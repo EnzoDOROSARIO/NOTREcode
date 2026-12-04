@@ -6,7 +6,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Menu, MenuEvents } from '@effect/ui-kit'
 import { Subscription } from '@effect/ui'
 import { Effect } from 'effect'
-import { shellChannel } from '../src/web/effect-ui/shell-channel.ts'
+import { shellChannel } from '@maocode/web-plugin/shell-channel'
 import {
   ArchiveSelected,
   ExpireToast,

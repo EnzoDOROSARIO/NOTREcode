@@ -1,14 +1,14 @@
 import { Component } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
-import { resolveSlot, slotItemKey } from '@maocode/docklayout'
-import { IslandEvents, IslandParams } from '@maocode/web-plugin'
 import { Effect, Layer, Option, Queue, Schema, Stream } from 'effect'
-import { pageRegistry as registry } from '../shell/page-registry.ts'
+import { IslandEvents, IslandParams } from './island.ts'
+import { slotSource } from './page-sources.ts'
 
 /**
- * A named slot drawn by an Effect UI view (`timeline.card:<tool>`, `timeline.tool.meta`, `timeline.turn.footer`): each
- * contributed item, in its declared order, is the body the page's registry loaded for it, drawn as a child of the view
- * (a second root inside the first would never get its clicks), with the slot input handed over as `IslandParams`.
+ * A named slot drawn by an Effect UI view (`timeline.card:<tool>`, `thread.row.badges`): each contributed item, in its
+ * declared order, is the body the page's registry loaded for it, drawn as a child of the view (a second root inside the
+ * first would never get its clicks), with the slot input handed over as `IslandParams`. The shell names the registry
+ * once at boot (`pageSlots.provide`, `page-sources.ts`), so a plugin's view draws slots without importing the shell.
  */
 
 class SlotItemGone extends Error {
@@ -19,7 +19,7 @@ class SlotItemGone extends Error {
 export const registryVersions = Stream.callback<number>(queue =>
   Effect.gen(function* () {
     yield* Effect.acquireRelease(
-      Effect.sync(() => registry.subscribe(() => Queue.offerUnsafe(queue, registry.version()))),
+      Effect.sync(() => slotSource().subscribe(() => Queue.offerUnsafe(queue, slotSource().version()))),
       unsubscribe => Effect.sync(unsubscribe),
     )
     return yield* Effect.never
@@ -38,16 +38,18 @@ const children = new Map<string, ReturnType<typeof childOf>>()
  */
 const childOf = (key: string, slot: string, id: string, params: Readonly<Record<string, string>>) =>
   Component.lazy(`Slot:${id}`, () =>
-    registry.load(slotItemKey({ slot, id })).then(
-      body => {
-        if (body === undefined) throw new SlotItemGone(id)
-        return body.component.pipe(Component.provide([Layer.succeed(IslandParams, IslandParams.of(params))]))
-      },
-      (error: unknown) => {
-        children.delete(key)
-        throw error
-      },
-    ),
+    slotSource()
+      .load(slot, id)
+      .then(
+        body => {
+          if (body === undefined) throw new SlotItemGone(id)
+          return body.component.pipe(Component.provide([Layer.succeed(IslandParams, IslandParams.of(params))]))
+        },
+        (error: unknown) => {
+          children.delete(key)
+          throw error
+        },
+      ),
   )
 
 const cachedChild = (slot: string, id: string, params: Readonly<Record<string, string>>) => {
@@ -75,22 +77,24 @@ export const slotItems = <Msg>(
   },
 ) => {
   const onEmit = options.onEmit
-  return resolveSlot(registry.slotItems(options.slot)).ordered.map(item =>
-    (options.inline === true ? h.span : h.div)
-      .key(`${options.key}:${item.id}`)
-      .attr('data-slot-item', item.id)
-      .children(
-        cachedChild(
-          options.slot,
-          item.id,
-          options.params,
-        )(h, {
-          key: `${options.key}:${item.id}`,
-          props: {},
-          // What an item emits is decoded before the host sees it: an event it does not know is dropped.
-          onEmit: onEmit === undefined ? undefined : event => decodeEvent(event).pipe(Option.map(onEmit), Option.getOrUndefined),
-          fallback: result => (result._tag === 'Failure' ? h.span.children(`${item.id} could not load: reload the page, or update the plugin.`) : h.span),
-        }),
-      ),
-  )
+  return slotSource()
+    .ordered(options.slot)
+    .map(item =>
+      (options.inline === true ? h.span : h.div)
+        .key(`${options.key}:${item.id}`)
+        .attr('data-slot-item', item.id)
+        .children(
+          cachedChild(
+            options.slot,
+            item.id,
+            options.params,
+          )(h, {
+            key: `${options.key}:${item.id}`,
+            props: {},
+            // What an item emits is decoded before the host sees it: an event it does not know is dropped.
+            onEmit: onEmit === undefined ? undefined : event => decodeEvent(event).pipe(Option.map(onEmit), Option.getOrUndefined),
+            fallback: result => (result._tag === 'Failure' ? h.span.children(`${item.id} could not load: reload the page, or update the plugin.`) : h.span),
+          }),
+        ),
+    )
 }

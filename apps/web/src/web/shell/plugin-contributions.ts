@@ -3,7 +3,7 @@ import { pageDialogs } from '@maocode/web-plugin/dialog'
 import { pluginEffectUi } from '../effect-ui/plugin-module.ts'
 import { iconMasks, isMask } from '@maocode/web-plugin/icons'
 import { KernelClient } from '../kernel-client.ts'
-import { toasts } from '../ui/toast.ts'
+import { toasts } from '@maocode/web-plugin/toast'
 import type { ShellRegistry } from './shell-layout.ts'
 
 /**

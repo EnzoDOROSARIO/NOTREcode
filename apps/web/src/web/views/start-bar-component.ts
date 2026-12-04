@@ -7,7 +7,7 @@ import { classes, truncate } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
-import { HostCall } from './host-call.ts'
+import { HostCall } from '@maocode/web-plugin/host-call'
 
 /**
  * Where a new thread works, beside its folder chip on the new-thread page: t3code's run context ("Current checkout" /

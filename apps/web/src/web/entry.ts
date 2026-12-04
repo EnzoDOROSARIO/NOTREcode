@@ -13,7 +13,7 @@ import { pageRegistry } from './shell/page-registry.ts'
 import { makeShellRoot } from './shell/root.ts'
 import { PageTheme } from './theme.ts'
 import { loadShellActions } from './views/palette.ts'
-import { remoteView, viewer } from './viewer.ts'
+import { remoteView, viewer } from '@maocode/web-plugin/viewer'
 
 const meta = (name: string): string => document.querySelector(`meta[name="${name}"]`)?.getAttribute('content') ?? ''
 

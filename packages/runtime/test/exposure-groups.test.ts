@@ -221,7 +221,7 @@ const runtimeDispatch = (file: string, argument: string) =>
   // A panel kind's count pill (`PanelKind.badge`): the query its plugin names, checked on the server as any call.
   // The new-thread start bar's host call: it forwards the operation its caller names to this server, or to a paired one
   // through `web.serverInvoke` (itself a literal there), checked on the server as any call.
-  (file === 'apps/web/src/web/views/host-call.ts' && (argument === 'request.operation' || argument === 'operation')) ||
+  (file === 'packages/web-plugin/src/host-call.ts' && (argument === 'request.operation' || argument === 'operation')) ||
   // A plugin island's client: it forwards whatever operation the island names, checked on the server as any call.
   (file === 'apps/web/src/web/shell/plugin-island.ts' && argument === 'operation') ||
   // A reference chip's lookup: the operation its plugin's `MentionSource.chip.read` names (R13-D), checked on the server.

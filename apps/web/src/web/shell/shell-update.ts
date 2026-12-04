@@ -479,6 +479,12 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         return runCommand({ ...model, settings: { ...model.settings, isOpen: false } }, { id: pageCommandId(decoded.command), input: decoded.input })
       case 'LookAsked':
         return step({ ...model, look: { owner: decoded.owner, theme: decoded.theme, layout: decoded.layout } })
+      // A plugin list's row pressed: the layout takes it, and past the drag threshold drags it over its drop targets.
+      case 'PressedSource':
+        return update(
+          model,
+          toPanels(LayoutMessage.PressedSource({ source: { kind: decoded.kind, params: decoded.params, title: decoded.title }, x: decoded.x, y: decoded.y })),
+        )
       default:
         return undefined
     }

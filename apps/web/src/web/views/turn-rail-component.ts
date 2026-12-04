@@ -3,7 +3,7 @@ import { Html } from '@effect/ui/html'
 import { Effect, Queue, Schema, Stream } from 'effect'
 import { classes } from '../design/common.ts'
 import { css } from '../design/css.ts'
-import { registryVersions, slotItems } from '../effect-ui/slot-items.ts'
+import { registryVersions, slotItems } from '@maocode/web-plugin/slot-items'
 import { iconMasks } from '@maocode/web-plugin/icons'
 
 /**

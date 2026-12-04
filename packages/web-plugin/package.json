@@ -30,12 +30,20 @@
     "./panel": "./src/panel.ts",
     "./quote-marks": "./src/quote-marks.ts",
     "./relative-time": "./src/relative-time.ts",
-    "./icons": "./src/icons.ts"
+    "./icons": "./src/icons.ts",
+    "./shell-channel": "./src/shell-channel.ts",
+    "./toast": "./src/toast.ts",
+    "./viewer": "./src/viewer.ts",
+    "./host-call": "./src/host-call.ts",
+    "./slot-items": "./src/slot-items.ts",
+    "./folder-picker": "./src/folder-picker.ts",
+    "./page-sources": "./src/page-sources.ts"
   },
   "dependencies": {
     "@effect/ui": "catalog:",
     "@effect/ui-kit": "catalog:",
     "@maocode/design": "workspace:*",
+    "@maocode/kernel": "workspace:*",
     "@maocode/transport": "workspace:*",
     "@maocode/ui-control": "workspace:*",
     "effect": "catalog:"

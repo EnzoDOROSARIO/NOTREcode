@@ -9,7 +9,7 @@ import { iconMasks, isMask } from '@maocode/web-plugin/icons'
 import { KernelClient } from '../kernel-client.ts'
 import { buttonClasses } from '../ui/button-classes.ts'
 import { composerRequest } from './composer-requests.ts'
-import { folderMask } from './folder-mask.ts'
+import { folderPicker } from '@maocode/web-plugin/folder-picker'
 
 /**
  * DSH's more-actions menu beside the composer's model (owner round 5, r5-img7): the actions a thread's plugins offer
@@ -63,7 +63,7 @@ const ReadFolder = Command.make('composer-more/ReadFolder', { args: { menuId: Sc
 
 /** The folded chip's entry: its picker opens where the chip sits, as a press on the chip would. */
 const OpenFolder = Command.make('composer-more/OpenFolder', { args: { pickerId: Schema.String } }, ({ pickerId }) =>
-  Effect.sync(() => (composerRequest({ _tag: 'OpenFolder', pickerId }), MoreMessage.Ran({ error: '' }))),
+  Effect.sync(() => (folderPicker.open(pickerId), MoreMessage.Ran({ error: '' }))),
 )
 
 const entryOf = (command: ComposerCommand): Entry => ({
@@ -193,7 +193,7 @@ const ComposerMoreNoDeps = MoreDef.make({
       ...usable.map(entry => ({ value: entry.id, label: entry.title })),
       ...pageEntries.map(entry => ({ value: entry.value, label: entry.label, disabled: entry.disabled })),
     ]
-    const iconOf = (name: string) => (name === 'folder' ? folderMask : isMask(name) ? iconMasks[name] : iconMasks.dots)
+    const iconOf = (name: string) => (isMask(name) ? iconMasks[name] : iconMasks.dots)
     return Menu(h, {
       key: 'composer-more',
       props: { open: model.open, id: `${h.props.id}-menu`, items, side: 'top', align: 'end' },

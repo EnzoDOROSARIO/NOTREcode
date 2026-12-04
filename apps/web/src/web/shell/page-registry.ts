@@ -1,6 +1,8 @@
-import { createRegistry } from '@maocode/docklayout/ui/body'
+import { resolveSlot } from '@maocode/docklayout/order'
+import { createRegistry, slotItemKey } from '@maocode/docklayout/ui/body'
 import { pagePanels } from '@maocode/web-plugin/page-panels'
-import { Struct } from 'effect'
+import { pageSlots, pageTurns } from '@maocode/web-plugin/page-sources'
+import { Effect, Stream, Struct } from 'effect'
 import { ShellLayout, shellKinds, type ShellRegistry } from './shell-layout.ts'
 
 /**
@@ -31,3 +33,14 @@ pagePanels.provide(() =>
     ),
   ),
 )
+
+// What a plugin's view draws inside itself (a list row's badges): the items this registry holds, in their declared order.
+pageSlots.provide({
+  ordered: slot => resolveSlot(pageRegistry.slotItems(slot)).ordered,
+  load: (slot, id) => pageRegistry.load(slotItemKey({ slot, id })),
+  version: pageRegistry.version,
+  subscribe: pageRegistry.subscribe,
+})
+
+// The turns a plugin's thread list follows, read from `agent.events` only once a view subscribes.
+pageTurns.provide(() => Stream.unwrap(Effect.promise(() => import('./turn-steps.ts')).pipe(Effect.map(module => module.turnSteps))))

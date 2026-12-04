@@ -1,4 +1,4 @@
-/** What a toast shows; the page keeps one at a time (`apps/web/src/web/ui/toast.ts`). */
+/** What a toast shows; the page keeps one at a time (the thread list draws it). */
 export interface ToastInput {
   readonly message: string
 }

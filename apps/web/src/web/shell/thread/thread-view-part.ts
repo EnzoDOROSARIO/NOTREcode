@@ -29,12 +29,12 @@ import { composerChannels } from '../../views/composer-facts.ts'
 import { ComposerRecall, PromptRecall, RecallStep } from '../../views/composer-recall.ts'
 import { keepDraft, readDraft } from '../../views/draft-store.ts'
 import { readStart, writeStart } from '../../views/start-memory.ts'
-import { composerRequest } from '../../views/composer-requests.ts'
+import { folderPicker } from '@maocode/web-plugin/folder-picker'
 import { Starters } from '../../views/starters-mount.ts'
 import { RecentThread, remember } from '../../views/recent-threads.ts'
 import type { TimelineEvents } from '../../views/timeline-component.ts'
 import { type TimelineFacts, timelineChannels } from '../../views/timeline-facts.ts'
-import { onServerMachine } from '../../viewer.ts'
+import { onServerMachine } from '@maocode/web-plugin/viewer'
 
 /** Loaded with the first panel that draws it, as the islands were: the page's entry carries none of them. */
 const Composer = Component.lazy('Composer', () => import('../../views/composer-component.ts').then(module => module.Composer))
@@ -524,7 +524,7 @@ class SetThreadFolder extends Command.Service<SetThreadFolder>()('SetThreadFolde
 /** The focused thread's folder picker opens where its chip sits (the focused tab keeps the plain ids). */
 const OpenFolderPicker = Command.make('OpenFolderPicker', { args: {} }, () =>
   Effect.sync(() => {
-    composerRequest({ _tag: 'OpenFolder', pickerId: 'thread-folder' })
+    folderPicker.open('thread-folder')
     return ThreadViewMessage.KeptStart()
   }),
 )

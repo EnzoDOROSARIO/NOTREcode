@@ -27,6 +27,11 @@ export const IslandEvents = UiSchema.TaggedEnum({
   },
   TitleChanged: { title: Schema.String },
   /**
+   * A press on a row that stands for a panel (a thread list row): past the drag threshold the page drags it over its
+   * drop targets, as a tab drag does, and a drop opens `kind` with `params` there.
+   */
+  PressedSource: { kind: Schema.String, params: Schema.Record(Schema.String, Schema.Json), title: Schema.String, x: Schema.Number, y: Schema.Number },
+  /**
    * An item of the composer's attachment row (`thread.composer.attachments`) now holds `count` things the next message
    * carries without words (the annotations' drafts): while any item holds one, Send works on an empty draft.
    */

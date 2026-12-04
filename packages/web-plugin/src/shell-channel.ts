@@ -1,4 +1,4 @@
-import { Effect, Schema, Stream, SubscriptionRef } from 'effect'
+import { Effect, Queue, Schema, Stream } from 'effect'
 
 /**
  * What the shell root publishes for its child panels: a child is made once with its props (`shell/children.ts` keeps one
@@ -31,16 +31,28 @@ const sameSnapshot = (left: ShellSnapshot, right: ShellSnapshot): boolean =>
   left.activeThreadId === right.activeThreadId && sameIds(left.openThreadIds, right.openThreadIds)
 
 export const makeShellChannel = (initial: ShellSnapshot = { activeThreadId: '', openThreadIds: [] }): ShellChannel => {
-  const ref = Effect.runSync(SubscriptionRef.make(initial))
+  let current = initial
+  const listeners = new Set<(snapshot: ShellSnapshot) => void>()
   return {
-    current: () => ref.value,
-    changes: SubscriptionRef.changes(ref),
+    current: () => current,
+    changes: Stream.callback<ShellSnapshot>(queue =>
+      Effect.acquireRelease(
+        Effect.sync(() => {
+          const listener = (snapshot: ShellSnapshot) => Queue.offerUnsafe(queue, snapshot)
+          listeners.add(listener)
+          listener(current)
+          return listener
+        }),
+        listener => Effect.sync(() => listeners.delete(listener)),
+      ),
+    ),
     publish: next => {
-      if (sameSnapshot(ref.value, next)) return
-      Effect.runSync(SubscriptionRef.set(ref, next))
+      if (sameSnapshot(current, next)) return
+      current = next
+      for (const listener of listeners) listener(next)
     },
   }
 }
 
-/** The page's channel: the shell publishes in its view, the islands read it (`main.ts`, `views/thread-list-component.ts`). */
+/** The page's channel: the shell publishes in its view (`shell/shell-view.ts`), the thread list reads it. */
 export const shellChannel = makeShellChannel()

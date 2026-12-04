@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Deferred, Effect, Fiber, Stream } from 'effect'
-import { makeShellChannel, type ShellChannel, type ShellSnapshot } from '../src/web/effect-ui/shell-channel.ts'
+import { makeShellChannel, type ShellChannel, type ShellSnapshot } from '../src/shell-channel.ts'
 
 /** Two snapshots, the first one resolving `ready`: the test publishes only to a listener, never on a sleep. */
 const readTwo = (channel: ShellChannel, ready: Deferred.Deferred<void>) =>

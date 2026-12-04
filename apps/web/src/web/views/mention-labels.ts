@@ -12,7 +12,7 @@ import { type MentionChip, type MentionSource, uiContributions } from '@maocode/
 import { AgentTones } from '@maocode/agents/agent-glyphs'
 import { Clock, Effect, type Schema } from 'effect'
 import { KernelClient } from '../kernel-client.ts'
-import { onServerMachine } from '../viewer.ts'
+import { onServerMachine } from '@maocode/web-plugin/viewer'
 import { type MentionLabel, type MentionLabels, MentionChips } from './mention-chips.ts'
 import { MentionTemplating } from './mention-templates.ts'
 

@@ -1,6 +1,6 @@
 import type { OperationDef, UnaryKind } from '@maocode/kernel'
 import { Effect, Schema } from 'effect'
-import type { KernelClient } from '../kernel-client.ts'
+import type { KernelClient } from './client.ts'
 
 type Client = typeof KernelClient.Service
 

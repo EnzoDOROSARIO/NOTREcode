@@ -4,7 +4,7 @@ import { Clock, Effect } from 'effect'
 import { copyText } from '@maocode/web-plugin/clipboard'
 import { describeError } from '../errors.ts'
 import type { KernelClient } from '../kernel-client.ts'
-import { toasts } from '../ui/toast.ts'
+import { toasts } from '@maocode/web-plugin/toast'
 import type { ThreadAct } from './thread-tab-act.ts'
 
 /**

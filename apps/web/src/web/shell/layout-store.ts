@@ -3,7 +3,7 @@ import { Effect, Layer, Option } from 'effect'
 import { KernelClient } from '../kernel-client.ts'
 import { applyThreadUrl } from '../layout-url.ts'
 import { PageUrl } from '../url-state.ts'
-import { viewer } from '../viewer.ts'
+import { viewer } from '@maocode/web-plugin/viewer'
 import { ShellLayout } from './shell-layout.ts'
 
 const deviceKey = 'maocode.device'

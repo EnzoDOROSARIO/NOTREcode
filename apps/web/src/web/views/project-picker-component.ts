@@ -6,12 +6,11 @@ import { threadsGet } from '@maocode/threads/contracts'
 import { Effect, Schema, Stream } from 'effect'
 import { classes, phoneTargets, truncate } from '../design/common.ts'
 import { css } from '../design/css.ts'
-import { composerRequests } from './composer-requests.ts'
-import { folderMask } from './folder-mask.ts'
+import { folderPicker } from '@maocode/web-plugin/folder-picker'
 import { describeError } from '../errors.ts'
 import { iconMasks } from '@maocode/web-plugin/icons'
 import { KernelClient } from '../kernel-client.ts'
-import { HostCall } from './host-call.ts'
+import { HostCall } from '@maocode/web-plugin/host-call'
 import { buttonClasses } from '../ui/button-classes.ts'
 
 /**
@@ -313,7 +312,7 @@ const rowsOf = (model: PickerModel, mode: typeof PickerMode.Type, forThread: boo
     value: pick(project.path),
     label: project.name,
     detail: tilde(project.path, model.home),
-    icon: folderMask,
+    icon: iconMasks.folder,
     section: 'Recent projects',
   }))
   // The last listing stays until the next one lands: the rows never blank between keystrokes, and the highlight keeps
@@ -325,7 +324,7 @@ const rowsOf = (model: PickerModel, mode: typeof PickerMode.Type, forThread: boo
     value: open(folder.path),
     label: folder.name,
     detail: folder.repository ? 'repository' : '',
-    icon: folderMask,
+    icon: iconMasks.folder,
     section: browse === null ? '' : tilde(browse.directory, model.home),
   }))
   if (query === '') {
@@ -334,7 +333,7 @@ const rowsOf = (model: PickerModel, mode: typeof PickerMode.Type, forThread: boo
       mode === 'choose' && !forThread ? [{ value: noFolderValue, label: 'No folder', detail: '', icon: iconMasks.chat, section: 'Recent projects' }] : []
     const server =
       mode === 'choose' && model.server !== '' && !model.projects.some(project => project.path === model.server)
-        ? [{ value: pick(model.server), label: nameOf(model.server), detail: 'server folder', icon: folderMask, section: 'Recent projects' }]
+        ? [{ value: pick(model.server), label: nameOf(model.server), detail: 'server folder', icon: iconMasks.folder, section: 'Recent projects' }]
         : []
     return [
       ...none,
@@ -377,8 +376,8 @@ export const ProjectPickerNoDeps = PickerDef.make({
   subscriptions: $ => [
     $.props.mode === 'choose' && ($.props.threadId === '' || ($.model.threadLoaded && $.model.threadProject === null))
       ? Subscription.make('folded', $.props.id, id =>
-          composerRequests.pipe(
-            Stream.filter(request => request._tag === 'OpenFolder' && request.pickerId === id),
+          folderPicker.requests.pipe(
+            Stream.filter(pickerId => pickerId === id),
             Stream.map(() => PickerMessage.Toggled({ open: true })),
           ),
         )
@@ -432,7 +431,7 @@ export const ProjectPickerNoDeps = PickerDef.make({
         .attr('data-tip', project)
         .attr('data-tip-side', 'top')
         .class(classes(styles.chip, styles.quiet))
-        .children(h.span.class(folderMask).attr('aria-hidden', 'true'), h.span.class(truncate).children(nameOf(project)))
+        .children(h.span.class(iconMasks.folder).attr('aria-hidden', 'true'), h.span.class(truncate).children(nameOf(project)))
     }
     const rows = rowsOf(model, props.mode, forThread)
     const items = rows.map(row => ({ value: row.value, label: row.label }))
@@ -507,7 +506,7 @@ export const ProjectPickerNoDeps = PickerDef.make({
                 .attr('data-project-chip', chosen)
                 .class(styles.chip)
                 .children(
-                  h.span.class(folderMask).attr('aria-hidden', 'true'),
+                  h.span.class(iconMasks.folder).attr('aria-hidden', 'true'),
                   h.span.class(truncate).children(triggerLabel),
                   h.span.class(iconMasks.chevronDown).attr('aria-hidden', 'true'),
                 ),
