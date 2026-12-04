@@ -210,6 +210,18 @@ describe('the Effect UI shell writes one entry per place, and Back returns to it
     }).pipe(Effect.scoped),
   )
 
+  it('a boot address naming a Settings section opens it where web.settingsOpensIn says, once that is read', () => {
+    const names = (commands: ReadonlyArray<{ readonly name: string }>) => commands.map(command => command.name)
+    const booted = shell.init('settings=usage')
+    assert.notInclude(names(booted.commands), 'OpenSettingsPanel', 'no tab before the placement is known')
+    const placed = shell.update(booted.model, ShellMessage.ReceivedSettingsPlacement({ opensIn: 'overlay' }))
+    assert.isTrue(placed.model.settingsShown, 'the dialog frame mounts')
+    assert.include(names(placed.commands), 'OpenSettingsFrame')
+    assert.notInclude(names(placed.commands), 'OpenSettingsPanel', 'an overlay installation gets no Settings tab')
+    const again = shell.update(placed.model, ShellMessage.ReceivedSettingsPlacement({ opensIn: 'overlay' }))
+    assert.notInclude(names(again.commands), 'OpenSettingsFrame', 'a later read opens nothing again')
+  })
+
   it.effect('Back onto a tab this device has since closed refines that entry to the tab it shows instead', () =>
     Effect.gen(function* () {
       fresh()

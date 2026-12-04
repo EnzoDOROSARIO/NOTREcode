@@ -76,6 +76,8 @@ export const ShellModel = Schema.Struct({
   settingsTab: Schema.String,
   /** Where Settings opens (`web.settingsOpensIn`): a tab (the default) or the dialog over the page. */
   settingsOpensIn: Schema.Literals(['tab', 'overlay']),
+  /** The boot address names a Settings section: it opens once `web.settingsOpensIn` says where, not before. */
+  settingsRestoring: Schema.Boolean,
   /** Every plugin's settings and which differ from the defaults, read while Settings shows: what its search reads. */
   settingsIndex: SettingsIndexSchema,
   /** The agent and model each thread runs with, chosen in the picker; absent means the installation default. */

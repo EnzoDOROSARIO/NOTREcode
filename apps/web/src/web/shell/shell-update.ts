@@ -210,7 +210,12 @@ const openSettings = (model: ShellModel): ShellStep => {
   return step({ ...model, settings: { ...model.settings, isOpen: true } }, loadingSettings())
 }
 
-const closeSettings = (model: ShellModel): ShellModel => ({ ...model, settings: { ...model.settings, isOpen: false }, settingsOpening: false })
+const closeSettings = (model: ShellModel): ShellModel => ({
+  ...model,
+  settings: { ...model.settings, isOpen: false },
+  settingsOpening: false,
+  settingsRestoring: false,
+})
 
 /** Shows a thread in the focused thread tab (`''` is the new-thread page); an unused new-thread model choice is dropped. */
 const openThreadFrom = (model: ShellModel, threadId: string, title: string): ShellModel => {
@@ -546,8 +551,10 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         return step({ ...model, installable: message.outcome === 'unavailable' ? false : model.installable })
       case 'OpenedSettings':
         return openSettings({ ...model, sidebarOpen: false })
-      case 'ReceivedSettingsPlacement':
-        return step({ ...model, settingsOpensIn: message.opensIn })
+      case 'ReceivedSettingsPlacement': {
+        const placed = { ...model, settingsOpensIn: message.opensIn, settingsRestoring: false }
+        return model.settingsRestoring ? openSettings(placed) : step(placed)
+      }
       case 'ReceivedSettingsIndex':
         return step({ ...model, settingsIndex: message.index })
       case 'OpenedSettingsTab':
@@ -864,6 +871,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       pluginsLoaded: false,
       settingsExpanded: false,
       settingsOpensIn: 'tab',
+      settingsRestoring: false,
       settingsIndex: { plugins: [], modified: [] },
       settingsShown: false,
       settingsOpening: false,
@@ -897,9 +905,8 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       ...lifted(theme.commands, message => ShellMessage.GotThemeMessage({ message })),
       ...lifted(panels.commands, toPanels),
     ]
-    if (state.settings === '') return step(model, started)
-    const opened = openSettings(model)
-    return step(opened.model, [...started, ...opened.commands])
+    // Where Settings opens is a config read that has not answered yet: opening now would always open the default tab.
+    return step(state.settings === '' ? model : { ...model, settingsRestoring: true }, started)
   }
 
   /**

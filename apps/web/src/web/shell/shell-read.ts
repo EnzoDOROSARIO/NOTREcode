@@ -54,9 +54,12 @@ const panelTitle = (model: ShellModel, panel: Panel): string | undefined => {
   return panel.title
 }
 
-/** Whether Settings is showing: its dialog, or the layout tab it became ("Open as tab"). */
+/** Whether Settings is showing: its dialog, the layout tab it became ("Open as tab"), or the section a boot address restores. */
 const settingsShowing = (model: ShellModel): boolean =>
-  model.settings.isOpen || model.settingsOpening || Object.values(model.panels.layout.panels).some(panel => panel.kind === shellKinds.settings)
+  model.settings.isOpen ||
+  model.settingsOpening ||
+  model.settingsRestoring ||
+  Object.values(model.panels.layout.panels).some(panel => panel.kind === shellKinds.settings)
 
 /** The place the page shows: the focused thread and tab (with its kind), and the Settings section (`''` when shut). */
 export type Place = Pick<PageUrlState, 'thread' | 'panel' | 'view' | 'settings'>
