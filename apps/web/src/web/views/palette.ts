@@ -113,10 +113,9 @@ const wordsStart = (query: string, text: string) => {
  * only for a query whose every word starts one of its own ("dark", "theme", "profile"): a subsequence would offer
  * "Theme: follow the system" for most queries, and the resting list stays short.
  */
-const actionRows = (actions: ReadonlyArray<ShellAction>, query: PaletteQuery): ReadonlyArray<PaletteRow> =>
+const actionRows = (actions: ReadonlyArray<ShellAction>, query: PaletteQuery, queried: Readonly<Record<string, Schema.Json>>): ReadonlyArray<PaletteRow> =>
   actions.flatMap(action =>
-    action
-      .palette(query)
+    [...action.palette(query), ...(action.rows?.listed(query, queried[action.name]) ?? [])]
       .filter(entry => entry.onQuery !== true || (query.query.trim() !== '' && wordsStart(query.query.trim(), `${entry.label} ${entry.keywords}`)))
       .map(entry => ({
         key: `action:${action.name}${entry.key === undefined ? '' : `:${entry.key}`}`,
@@ -190,9 +189,15 @@ export class Palette {
     readonly tools?: ReadonlyArray<PaletteTool>
     /** The shell actions (`shell-actions.ts`), once their chunk is here. */
     readonly actions?: ReadonlyArray<ShellAction>
+    /** The answers of the commands' row queries read at this open, by action name. */
+    readonly queried?: Readonly<Record<string, Schema.Json>>
   }): ReadonlyArray<PaletteRow> {
     const query = input.query.trim()
-    const actions = fuzzyRank(actionRows(input.actions ?? [], { ...input.context, query: input.query }), query, row => `${row.label} ${row.keywords}`)
+    const actions = fuzzyRank(
+      actionRows(input.actions ?? [], { ...input.context, query: input.query }, input.queried ?? {}),
+      query,
+      row => `${row.label} ${row.keywords}`,
+    )
     if (query === '') return actions
     // The curated actions stay on top; every exposed operation follows, then the threads.
     const tools = rankTools(toolRows(input.tools ?? []), query, input.context.threadId !== '')

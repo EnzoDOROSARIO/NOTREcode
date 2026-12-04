@@ -1,11 +1,27 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { fill, maoCli, openSession, openSettings, pickOption, platform, press, seeAttached, seeText, settingsTab, type Viewport } from './dev-session.ts'
+import type { Page } from '@playwright/test'
+import {
+  fill,
+  maoCli,
+  openSession,
+  openSettings,
+  pickOption,
+  platform,
+  press,
+  pressKey,
+  seeAttached,
+  seeText,
+  seeVisible,
+  settingsTab,
+  type Viewport,
+} from './dev-session.ts'
 
-const viewports: ReadonlyArray<Viewport> = [
-  { name: 'desktop', width: 1280, height: 800 },
-  { name: 'phone', width: 390, height: 844 },
-]
+const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
+
+const desktopView: Viewport = { name: 'desktop', width: 1280, height: 800 }
+const phoneView: Viewport = { name: 'phone', width: 390, height: 844 }
+const viewports: ReadonlyArray<Viewport> = [desktopView, phoneView]
 
 const phone = (viewport: Viewport) => viewport.width < 640
 
@@ -74,6 +90,41 @@ describe('web: budgets', () => {
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
       // Boots the dev server (Vite + runtime) and Chromium, then two viewports with a turn each.
+      60_000,
+    )
+
+    it.effect(
+      'a budget holding a run is a palette row, "Resume runs held by <id>", that resumes it',
+      () =>
+        Effect.gen(function* () {
+          const { paths, open, pageErrors, home } = yield* openSession(JSON.stringify([{ text: ['Resumed.'], usage: { inputTokens: 10, outputTokens: 2 } }]))
+          // Ten tokens a day: the turn's first model call is refused before the provider runs, and the run is held.
+          yield* maoCli(home, ['budgets', 'set', 'tiny', '--scope', 'installation', '--metric', 'tokens', '--window', 'day', '--limit', '10'])
+          const desktop = yield* open(desktopView)
+          yield* fill(desktop, '#message-draft', 'Spend over the budget')
+          yield* press(desktop, '#message-draft', 'Enter')
+          yield* seeText(desktop, '#run-reason', 'tiny')
+          // Raised without resuming: what continues the run is the palette row.
+          yield* maoCli(home, ['budgets', 'set', 'tiny', '--limit', '100000000', '--no-resume'])
+          const row = '#palette-list [role="option"][data-value=\'action:budgets.resume:row:{"budgetId":"tiny"}\']'
+          const palette = (viewport: Viewport, page: Page) =>
+            Effect.gen(function* () {
+              yield* pressKey(page, `${modKey}+k`)
+              yield* seeVisible(page, '#palette-input', 20_000)
+              yield* fill(page, '#palette-input', 'resume')
+              yield* seeText(page, row, 'Resume runs held by tiny')
+              yield* paths.shoot(page, `budgets-${viewport.name}-03-palette-resume.png`)
+            })
+          const phonePage = yield* open(phoneView)
+          yield* palette(phoneView, phonePage)
+          yield* Effect.promise(() => phonePage.close())
+          yield* palette(desktopView, desktop)
+          yield* Effect.promise(() => desktop.locator(row).click())
+          yield* seeText(desktop, '#messages', 'Resumed.')
+          yield* paths.shoot(desktop, 'budgets-desktop-04-resumed.png')
+          assert.deepStrictEqual(pageErrors, [])
+        }).pipe(Effect.scoped),
+      // Boots the dev server and Chromium, a refused turn, two CLI writes and the resumed turn.
       60_000,
     )
   })

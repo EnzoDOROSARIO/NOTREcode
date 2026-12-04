@@ -197,6 +197,25 @@ const PageCommandRow = Schema.Struct({
   onQuery: Schema.optionalKey(Schema.Boolean),
 })
 
+/**
+ * Palette rows a page command reads from a query, one per row its answer holds (a budget holding runs, a workspace, an
+ * account), as a `MentionSource` lists its rows. The palette calls `operation` with `input` (`{threadId}`: the focused
+ * thread) only while it is open and a word typed starts one of `keywords`, once per open, never at rest. It reads the
+ * rows at `list` (default: the answer itself), keeps those whose `when` field holds something (a non-empty list or text,
+ * `true`, a number other than 0), labels each with the first `label` template that fills (`Resume runs held by {id}`)
+ * and runs the command with `runWith`, whose string values `{field}` are that row's fields. A row is listed while every
+ * word typed starts one of its label's or the keywords'.
+ */
+const PageCommandRows = Schema.Struct({
+  operation: Schema.NonEmptyString,
+  input: JsonObject,
+  list: Schema.optionalKey(FieldPath),
+  when: Schema.optionalKey(FieldPath),
+  keywords: Schema.NonEmptyString,
+  label: Schema.NonEmptyArray(Schema.String),
+  runWith: JsonObject,
+})
+
 /** A UI contribution as data: what `ui.contributions` lists, so the TUI and the palette can reflect it too. */
 export const UiContribution = Schema.Union([
   Schema.TaggedStruct('PanelKind', {
@@ -388,6 +407,7 @@ export const UiContribution = Schema.Union([
     needsThread: Schema.optionalKey(Schema.Boolean),
     run: PageCommandRun,
     palette: Schema.optionalKey(Schema.Array(PageCommandRow)),
+    rows: Schema.optionalKey(PageCommandRows),
   }).check(
     Schema.makeFilter(command =>
       command.id.startsWith(`page.${pageCommandSegment(command.plugin)}.`)

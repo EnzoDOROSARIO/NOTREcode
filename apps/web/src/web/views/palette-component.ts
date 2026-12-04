@@ -1,14 +1,15 @@
-import { Command, Component, Mount, UiSchema } from '@effect/ui'
+import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
 import { Html, HtmlCommand } from '@effect/ui/html'
 import type { FieldSpec } from '@maocode/runtime-contracts/schema-fields'
 import { ThreadSearchHit, threadsSearch } from '@maocode/threads/contracts'
 import { SelectField } from '@maocode/web-plugin/select-field'
-import { Duration, Effect, Schema } from 'effect'
+import { Duration, Effect, Queue, Schema, Stream } from 'effect'
 import { classes, inlineError, truncate } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
 import { iconMasks } from '@maocode/web-plugin/icons'
 import { KernelClient } from '../kernel-client.ts'
+import { pageRegistry } from '../shell/page-registry.ts'
 import { overlayStyles } from './overlay-styles.ts'
 import { loadedShellActions, loadShellActions, Palette, PaletteContext } from './palette.ts'
 import { type BoundPaletteRow, WebCommands } from '../ui-control/commands.ts'
@@ -41,6 +42,8 @@ export const PaletteMessage = UiSchema.TaggedEnum({
   FoundHits: { hits: Schema.Array(ThreadSearchHit) },
   ToolsLoaded: { tools: Schema.Array(PaletteTool) },
   ActionsLoaded: {},
+  RowsRead: { name: Schema.String, answer: Schema.Json },
+  CommandsChanged: {},
   Failed: { message: Schema.String },
   ToolEdited: { key: Schema.String, value: Schema.String },
   ToolConfirmed: {},
@@ -75,6 +78,24 @@ export class LoadTools extends Command.Service<LoadTools>()('palette/LoadTools',
         loadPaletteTools.pipe(
           Effect.flatMap(body => body.list(client)),
           Effect.map(tools => PaletteMessage.ToolsLoaded({ tools })),
+          Effect.catch(error => Effect.succeed(PaletteMessage.Failed({ message: describeError(error) }))),
+        )
+    }),
+  )
+}
+
+/** One page command's row query (`PageCommand.rows`), read once per open when the query first names it. */
+export class ReadRows extends Command.Service<ReadRows>()('palette/ReadRows', {
+  args: { name: Schema.String, operation: Schema.String, input: Schema.Record(Schema.String, Schema.Json) },
+  success: PaletteMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return (rows: { readonly name: string; readonly operation: string; readonly input: Readonly<Record<string, Schema.Json>> }) =>
+        client.invokeById(rows.operation, rows.input).pipe(
+          Effect.flatMap(Schema.decodeUnknownEffect(Schema.Json)),
+          Effect.map(answer => PaletteMessage.RowsRead({ name: rows.name, answer })),
           Effect.catch(error => Effect.succeed(PaletteMessage.Failed({ message: describeError(error) }))),
         )
     }),
@@ -227,6 +248,10 @@ const PaletteModel = Schema.Struct({
   tools: Schema.Array(PaletteTool),
   /** The shell actions' chunk arrived: the rows read it from its module (`loadedShellActions`), functions and all. */
   actionsReady: Schema.Boolean,
+  /** The page commands whose row query this open asked for already. */
+  asked: Schema.Array(Schema.String),
+  /** Their answers, by action name. */
+  queried: Schema.Record(Schema.String, Schema.Json),
   /** The generated action being filled in; `null` lists the rows. */
   form: Schema.NullOr(ToolForm),
   result: Schema.NullOr(ToolResult),
@@ -248,17 +273,37 @@ const PaletteDef = Html.component({
  * palette is open (the plugins' UI loads after boot) gets its row without the query changing.
  */
 export const paletteRows = (model: PaletteModel, context: PaletteContext): ReadonlyArray<BoundPaletteRow> =>
-  WebCommands.rows(Palette.rows({ query: model.query, hits: model.hits, context, tools: model.tools, actions: loadedShellActions() ?? [] }))
+  WebCommands.rows(
+    Palette.rows({ query: model.query, hits: model.hits, context, tools: model.tools, actions: loadedShellActions() ?? [], queried: model.queried }),
+  )
+
+/** The row queries a query names now and this open has not read: each command's, once. */
+const rowReads = (model: PaletteModel, context: PaletteContext) => {
+  const query = { ...context, query: model.query }
+  const reads = (loadedShellActions() ?? []).flatMap(action => {
+    const read = model.asked.includes(action.name) ? undefined : action.rows?.read(query)
+    return read === undefined ? [] : [{ name: action.name, ...read }]
+  })
+  return { asked: [...model.asked, ...reads.map(read => read.name)], commands: reads.map(read => ReadRows.make(read)) }
+}
 
 const activeKey = (model: PaletteModel, rows: ReadonlyArray<BoundPaletteRow>) =>
   rows.some(row => row.key === model.active) ? model.active : (rows[0]?.key ?? '')
+
+/** Every registration on the page's registry: the plugins' page commands arrive with `ui.contributions`. */
+const commandChanges = Stream.callback<PaletteMessage>(queue =>
+  Effect.acquireRelease(
+    Effect.sync(() => pageRegistry.subscribe(() => Queue.offerUnsafe(queue, PaletteMessage.CommandsChanged()))),
+    unsubscribe => Effect.sync(unsubscribe),
+  ).pipe(Effect.andThen(Effect.never)),
+)
 
 const fieldId = (field: FieldSpec) => `tool-field-${field.flag.replace(/[^A-Za-z0-9_-]/gu, '-')}`
 
 export const PaletteNoDeps = PaletteDef.make({
   init: $ => {
     const query = $.props.query
-    const opened = $.set({
+    const seeded = $.set({
       query,
       active: '',
       hits: [],
@@ -266,11 +311,15 @@ export const PaletteNoDeps = PaletteDef.make({
       error: $.props.error,
       tools: [],
       actionsReady: loadedShellActions() !== undefined,
+      asked: [],
+      queried: {},
       form: $.props.tool === '' ? null : toolFormFor($.props.tool),
       result: null,
       running: false,
     })
-    const reads = [LoadTools.make(), ...(loadedShellActions() === undefined ? [LoadActions.make()] : [])]
+    const rows = rowReads(seeded.model, $.props.context)
+    const opened = seeded.evolve({ asked: rows.asked })
+    const reads = [LoadTools.make(), ...(loadedShellActions() === undefined ? [LoadActions.make()] : []), ...rows.commands]
     const search = query.trim() === '' ? [] : [SearchThreads.make({ query: query.trim() })]
     // A form opened by a command takes its own focus as it mounts; the rows start in the query field.
     return $.props.tool === ''
@@ -283,7 +332,9 @@ export const PaletteNoDeps = PaletteDef.make({
   },
   update: {
     Typed: ($, { value }) => {
-      const next = $.evolve({ query: value, active: '', hits: [], loading: value.trim() !== '', error: '' })
+      const typed = $.evolve({ query: value, active: '', hits: [], loading: value.trim() !== '', error: '' })
+      const rows = rowReads(typed.model, $.props.context)
+      const next = typed.evolve({ asked: rows.asked }).run(...rows.commands)
       return value.trim() === '' ? next : next.run(SearchThreads.make({ query: value.trim() }))
     },
     Moved: ($, { key }) => $.evolve({ active: key }),
@@ -293,7 +344,17 @@ export const PaletteNoDeps = PaletteDef.make({
     Closed: $ => $.emit(PaletteEvents.Closed()),
     FoundHits: ($, { hits }) => $.evolve({ hits, loading: false, error: '' }),
     ToolsLoaded: ($, { tools }) => $.evolve({ tools }),
-    ActionsLoaded: $ => $.evolve({ actionsReady: true }),
+    ActionsLoaded: $ => {
+      const ready = $.evolve({ actionsReady: true })
+      const rows = rowReads(ready.model, $.props.context)
+      return ready.evolve({ asked: rows.asked }).run(...rows.commands)
+    },
+    // A plugin's commands register once the page's `ui.contributions` answers, maybe after the person typed.
+    CommandsChanged: $ => {
+      const rows = rowReads($.model, $.props.context)
+      return rows.commands.length === 0 ? $ : $.evolve({ asked: rows.asked }).run(...rows.commands)
+    },
+    RowsRead: ($, { name, answer }) => $.evolve({ queried: { ...$.model.queried, [name]: answer } }),
     // A failure while a form is open is that form's own: it stays beside the fields the person filled in.
     Failed: ($, { message }) =>
       $.model.form === null ? $.evolve({ error: message, loading: false }) : $.evolve({ loading: false, form: { ...$.model.form, error: message } }),
@@ -317,6 +378,7 @@ export const PaletteNoDeps = PaletteDef.make({
       $.model.form === null ? $.evolve({ running: false, error: message }) : $.evolve({ running: false, form: { ...$.model.form, error: message } }),
     Focused: $ => $,
   },
+  subscriptions: () => [Subscription.make('commands', commandChanges)],
   view: (h, model) => {
     const rows = paletteRows(model, h.props.context)
     const active = activeKey(model, rows)
@@ -513,4 +575,4 @@ export const PaletteNoDeps = PaletteDef.make({
 })
 
 /** The palette on Effect UI: its Commands read through the page's connection, provided by the island at mount. */
-export const PaletteBody = PaletteNoDeps.pipe(Component.provide([LoadActions.layer, LoadTools.layer, SearchThreads.layer, RunTool.layer]))
+export const PaletteBody = PaletteNoDeps.pipe(Component.provide([LoadActions.layer, LoadTools.layer, SearchThreads.layer, RunTool.layer, ReadRows.layer]))

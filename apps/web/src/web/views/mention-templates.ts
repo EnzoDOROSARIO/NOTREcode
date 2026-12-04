@@ -66,9 +66,16 @@ const fill = (template: string, over: Over): string => {
 const filled = (templates: ReadonlyArray<string> | undefined, over: Over): ReadonlyArray<string> =>
   (templates ?? []).map(template => fill(template, over)).filter(text => text !== '')
 
-/** How a source's templates read a row. */
+/** The rows an answer holds at a dotted `list` path (the answer itself without one). */
+const listAt = (answer: Schema.Json, list: string | undefined): ReadonlyArray<Schema.Json> => {
+  const found = list === undefined ? answer : fieldOf(answer, list)
+  return Array.isArray(found) ? found : []
+}
+
+/** How a source's templates read a row; a page command's queried palette rows (`PageCommand.rows`) read theirs alike. */
 export class MentionTemplating {
   static readonly fieldOf = fieldOf
   static readonly textOf = textOf
   static readonly filled = filled
+  static readonly listAt = listAt
 }

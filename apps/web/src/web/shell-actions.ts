@@ -22,6 +22,7 @@ import { themeModes, themeNames } from './theme.ts'
 import { MessageLines } from './timeline.ts'
 import type { PaletteContext } from './views/palette.ts'
 import { QueueChange } from './views/queue-change.ts'
+import { MentionTemplating } from './views/mention-templates.ts'
 
 /**
  * The shell's UI actions, declared once: the command palette lists them (its resting rows, the theme and profile rows
@@ -73,6 +74,16 @@ export interface ShellAction {
    * the shell's own actions have theirs in `ui-control/commands.ts`.
    */
   readonly contributed?: { readonly affects: ReadonlyArray<string>; readonly needsThread: boolean }
+  /** Rows read from a query (`PageCommand.rows`): the palette reads them while open, for a query that names them. */
+  readonly rows?: QueriedRows
+}
+
+/** A command's palette rows that come from a query's answer, one per row it holds. */
+export interface QueriedRows {
+  /** The call this query names its rows with, or undefined while no word typed starts one of its keywords. */
+  readonly read: (query: PaletteQuery) => { readonly operation: string; readonly input: JsonObject } | undefined
+  /** Its rows for this query, from the answer read at this open. */
+  readonly listed: (query: PaletteQuery, answer: Schema.Json | undefined) => ReadonlyArray<PaletteEntry<Schema.Json>>
 }
 
 const action = <S extends Schema.Top & Schema.ConstraintDecoder<unknown>>(options: {
@@ -414,6 +425,55 @@ const runContributed = (call: ActionCall, command: PageCommand, input: JsonObjec
   return openPanel(call, kind, filled(run.params ?? {}, values))
 }
 
+const rowField = /^\{([A-Za-z_][A-Za-z0-9_.]*)\}$/u
+
+/** `runWith` for one row: a string value `{field}` is that row's field (left out when the row has none). */
+const rowInput = (template: JsonObject, row: Schema.Json): JsonObject =>
+  Object.fromEntries(
+    Object.entries(template).flatMap(([key, value]) => {
+      const path = typeof value === 'string' ? rowField.exec(value)?.[1] : undefined
+      if (path === undefined) return [[key, value]]
+      const given = MentionTemplating.fieldOf(row, path)
+      return given === undefined ? [] : [[key, given]]
+    }),
+  )
+
+/** Whether a `when` field holds something: a non-empty list or text, `true`, a number other than 0. */
+const holds = (value: Schema.Json | undefined): boolean => {
+  if (Array.isArray(value)) return value.length > 0
+  if (typeof value === 'string') return value !== ''
+  if (typeof value === 'number') return value !== 0
+  return value === true
+}
+
+const queriedRows = (command: PageCommand, rows: NonNullable<PageCommand['rows']>): QueriedRows => {
+  const keywords = rows.keywords.toLowerCase().split(/[^a-z0-9]+/u)
+  const wanted = (query: PaletteQuery) =>
+    (query.threadId !== '' || !actsOnThread(command)) &&
+    query.query
+      .toLowerCase()
+      .split(/[^a-z0-9]+/u)
+      .some(part => part !== '' && keywords.some(word => word.startsWith(part)))
+  return {
+    read: query => (wanted(query) ? { operation: rows.operation, input: filled(rows.input, { threadId: query.threadId, input: {} }) } : undefined),
+    listed: (query, answer) => (answer === undefined || !wanted(query) ? [] : entriesOf(rows, answer)),
+  }
+}
+
+/** One row per result the `when` field keeps, labelled by its first template that fills; two that run the same input are one. */
+const entriesOf = (rows: NonNullable<PageCommand['rows']>, answer: Schema.Json): ReadonlyArray<PaletteEntry<Schema.Json>> => {
+  const seen = new Set<string>()
+  return MentionTemplating.listAt(answer, rows.list).flatMap(row => {
+    if (rows.when !== undefined && !holds(MentionTemplating.fieldOf(row, rows.when))) return []
+    const label = MentionTemplating.filled(rows.label, { row, now: 0 })[0]
+    const input = rowInput(rows.runWith, row)
+    const key = JSON.stringify(input)
+    if (label === undefined || seen.has(key)) return []
+    seen.add(key)
+    return [{ key: `row:${key}`, label, keywords: rows.keywords, input, onQuery: true }]
+  })
+}
+
 /** The state a contributed command's run moves: the layout, the kernel, or the clipboard. */
 const affectedBy = { OpenPanel: 'layout.panels', Operation: 'kernel', Copy: 'clipboard' } satisfies Record<PageCommand['run']['_tag'], string>
 
@@ -427,29 +487,32 @@ const contributedAction = (command: PageCommand): ShellAction | undefined =>
     Result.try(() => inputSchemaOf(command.input)),
     {
       onFailure: () => undefined,
-      onSuccess: (input): ShellAction => ({
-        ...action({
-          name: command.id.slice('page.'.length),
-          title: command.title,
-          description: command.description,
-          input,
-          readOnly: command.readOnly ?? false,
-          destructive: command.destructive ?? false,
-          webmcpLocal: command.authority === 'any',
-          run: call => (isJsonObject(call.input) ? runContributed(call, command, call.input) : `${command.title} takes an object as its input.`),
-          palette: query =>
-            actsOnThread(command) && query.threadId === ''
-              ? []
-              : (command.palette ?? []).map((row, index) => ({
-                  key: String(index),
-                  label: row.label,
-                  keywords: row.keywords ?? '',
-                  input: row.input,
-                  onQuery: row.onQuery ?? false,
-                })),
-        }),
-        contributed: { affects: [affectedBy[command.run._tag]], needsThread: actsOnThread(command) },
-      }),
+      onSuccess: (input): ShellAction => {
+        const built: ShellAction = {
+          ...action({
+            name: command.id.slice('page.'.length),
+            title: command.title,
+            description: command.description,
+            input,
+            readOnly: command.readOnly ?? false,
+            destructive: command.destructive ?? false,
+            webmcpLocal: command.authority === 'any',
+            run: call => (isJsonObject(call.input) ? runContributed(call, command, call.input) : `${command.title} takes an object as its input.`),
+            palette: query =>
+              actsOnThread(command) && query.threadId === ''
+                ? []
+                : (command.palette ?? []).map((row, index) => ({
+                    key: String(index),
+                    label: row.label,
+                    keywords: row.keywords ?? '',
+                    input: row.input,
+                    onQuery: row.onQuery ?? false,
+                  })),
+          }),
+          contributed: { affects: [affectedBy[command.run._tag]], needsThread: actsOnThread(command) },
+        }
+        return command.rows === undefined ? built : { ...built, rows: queriedRows(command, command.rows) }
+      },
     },
   )
 

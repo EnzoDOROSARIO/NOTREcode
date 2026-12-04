@@ -10,6 +10,11 @@ raises the limit, lets one call through, or resumes what the budget held. Adapte
 | ------------------------------------------------------------- | --------------------------------------------------------- |
 | ![](../../apps/web/artifacts/budgets-desktop-02-settings.png) | ![](../../apps/web/artifacts/budgets-phone-01-header.png) |
 
+Typing "resume" in the web palette lists "Resume runs held by `<id>`" for each budget holding runs (`page.budgets.resume`
+reads `budgets.status` through `PageCommand.rows`, only then):
+[desktop](../../apps/web/artifacts/budgets-desktop-03-palette-resume.png),
+[phone](../../apps/web/artifacts/budgets-phone-03-palette-resume.png).
+
 Recorded CLI session: [`apps/cli/artifacts/budgets-session.txt`](../../apps/cli/artifacts/budgets-session.txt).
 
 ## Operations

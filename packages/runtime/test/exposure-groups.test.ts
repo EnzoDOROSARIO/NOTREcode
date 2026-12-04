@@ -215,6 +215,8 @@ const runtimeDispatch = (file: string, argument: string) =>
   // The composer's ⋯ menu: the same `ComposerCommand` runs, from the entries `ui.contributions` lists.
   (file === 'apps/web/src/web/views/composer-more-component.ts' && argument === 'payload.operation') ||
   // A plugin's page command (`PageCommand.run`): the operation its contribution names, checked on the server as any call.
+  // Its `PageCommand.rows`: the query the palette reads for that command's rows, checked the same way.
+  (file === 'apps/web/src/web/views/palette-component.ts' && argument === 'rows.operation') ||
   (file === 'apps/web/src/web/views/palette-tools-body.ts' && argument === 'request.operation') ||
   // A panel kind's count pill (`PanelKind.badge`): the query its plugin names, checked on the server as any call.
   // A plugin island's client: it forwards whatever operation the island names, checked on the server as any call.

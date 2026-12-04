@@ -406,10 +406,7 @@ const load = Effect.fn('mentions load')(function* (input: { readonly draft: stri
 })
 
 /** The rows a source's answer holds at its `list` path. */
-const listOf = (source: MentionSource, answer: Schema.Json): ReadonlyArray<Schema.Json> => {
-  const list = source.list === undefined ? answer : fieldOf(answer, source.list)
-  return Array.isArray(list) ? list : []
-}
+const listOf = (source: MentionSource, answer: Schema.Json): ReadonlyArray<Schema.Json> => MentionTemplating.listAt(answer, source.list)
 
 /** What the composer's `@` offers, what a pick inserts, and the read that fills it. */
 export class MentionRows {

@@ -48,6 +48,15 @@ export const budgetPageCommands = [
     input: PageCommands.input(BudgetIdInput),
     authority: 'human',
     run: { _tag: 'Operation', operation: 'budgets.resume', input: { id: '{input.budgetId}' } },
+    // "resume" in the palette reads budgets.status and offers one row per budget holding runs.
+    rows: {
+      operation: 'budgets.status',
+      input: {},
+      when: 'held',
+      keywords: 'resume budget held runs paused',
+      label: ['Resume runs held by {id}'],
+      runWith: { budgetId: '{id}' },
+    },
   },
   {
     _tag: 'PageCommand',

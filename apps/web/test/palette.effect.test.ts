@@ -78,6 +78,8 @@ const restingRows = () =>
       error: '',
       tools: [notesAdd],
       actionsReady: true,
+      asked: [],
+      queried: {},
       form: null,
       result: null,
       running: false,

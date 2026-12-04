@@ -1,0 +1,197 @@
+// @vitest-environment happy-dom
+import { HtmlCommand } from '@effect/ui/html'
+import { HtmlScene } from '@effect/ui/html/testing'
+import { Locator } from '@effect/ui/testing'
+import { assert, describe, it } from '@effect/vitest'
+import { budgetPageCommands } from '@maocode/budgets/ui-metadata'
+import { type PageCommand, UiContribution } from '@maocode/runtime-contracts/ui'
+import { Effect, Schema } from 'effect'
+import { pageRegistry } from '../src/web/shell/page-registry.ts'
+import { LoadTools, PaletteEvents, PaletteMessage, PaletteNoDeps, type PaletteProps, ReadRows, SearchThreads } from '../src/web/views/palette-component.ts'
+import { loadedShellActions, loadShellActions, Palette, type PaletteContext } from '../src/web/views/palette.ts'
+
+/**
+ * A page command's rows read from a query (`PageCommand.rows`, R13-G): one palette row per row its answer holds, as a
+ * `MentionSource` lists its rows. The palette reads the query only while open and only once a word typed starts one of
+ * the command's keywords, once per open: the resting palette calls nothing for it.
+ */
+
+const context: PaletteContext = {
+  threadId: '',
+  runId: '',
+  busy: false,
+  runFailed: false,
+  pendingApproval: null,
+  pendingReview: null,
+  composerOpen: false,
+  canSend: false,
+  canAttach: false,
+  enabledPlugins: [],
+  pluginsLoaded: false,
+}
+
+const props = (seed: Partial<PaletteProps> = {}): PaletteProps => ({ query: '', tool: '', error: '', context, ...seed })
+
+const decodeContribution = Schema.decodeUnknownSync(UiContribution)
+
+/** The command as `ui.contributions` decodes it, so its id, input and rows are checked as the page's are. */
+const pageCommandOf = (command: PageCommand | undefined): PageCommand => {
+  const decoded = decodeContribution(command)
+  if (decoded._tag !== 'PageCommand') throw new Error(`expected a PageCommand, got ${decoded._tag}`)
+  return decoded
+}
+
+/** A fixture plugin's command: deploy one of the workspaces `fixture.workspaces` lists, those that are ready. */
+const deployCommand = pageCommandOf({
+  _tag: 'PageCommand',
+  plugin: 'fixture',
+  id: 'page.fixture.deploy',
+  title: 'Deploy a workspace',
+  description: 'Deploys the workspace `name`. Run only when the user asked.',
+  input: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] },
+  authority: 'human',
+  run: { _tag: 'Operation', operation: 'fixture.deploy', input: { name: '{input.name}' } },
+  rows: {
+    operation: 'fixture.workspaces',
+    input: { all: true },
+    list: 'workspaces',
+    when: 'ready',
+    keywords: 'deploy ship workspace',
+    label: ['Deploy {name}'],
+    runWith: { name: '{name}' },
+  },
+})
+
+const answer = {
+  workspaces: [
+    { name: 'alpha', ready: true },
+    { name: 'beta', ready: false },
+    { name: 'gamma', ready: true },
+    { name: 'alpha', ready: true },
+  ],
+}
+
+const noHits = PaletteMessage.FoundHits({ hits: [] })
+
+const pendingReads = (pending: ReadonlyArray<{ readonly command: { readonly name: string } }>) =>
+  pending.filter(entry => entry.command.name === 'palette/ReadRows').length
+
+const opened = (seed: Partial<PaletteProps> = {}) =>
+  Effect.gen(function* () {
+    yield* loadShellActions
+    const s = yield* HtmlScene.make(PaletteNoDeps, props(seed))
+    s.resolve(LoadTools, PaletteMessage.ToolsLoaded({ tools: [] })).resolve(HtmlCommand.Focus, { found: true })
+    return s
+  })
+
+const withCommand = <A, E, R>(command: PageCommand, body: Effect.Effect<A, E, R>) =>
+  Effect.acquireUseRelease(
+    Effect.sync(() => pageRegistry.registerPageCommand(command)),
+    () => body,
+    remove => Effect.sync(remove),
+  )
+
+const withFixture = <A, E, R>(body: Effect.Effect<A, E, R>) => withCommand(deployCommand, body)
+
+describe('query-driven palette rows', () => {
+  it.effect('the resting palette reads no row query and lists none of its rows', () =>
+    withFixture(
+      Effect.gen(function* () {
+        const s = yield* opened()
+        s.check(current => assert.equal(pendingReads(current.pending), 0, 'nothing is read at rest'))
+        const deploy = (loadedShellActions() ?? []).find(action => action.name === 'fixture.deploy')
+        assert.isUndefined(deploy?.rows?.read({ ...context, query: '' }), 'an empty query names no row query')
+        // Even with an answer at hand, a query that names none of the keywords lists none of its rows.
+        const rows = Palette.rows({ query: '', hits: [], context, actions: loadedShellActions() ?? [], queried: { 'fixture.deploy': answer } })
+        assert.isFalse(rows.some(row => row.key.startsWith('action:fixture.deploy:')))
+        s.type(Locator.attr('id', 'palette-input'), 'zzz')
+        s.check(current => assert.equal(pendingReads(current.pending), 0, 'a query that names no keyword reads nothing'))
+        s.resolve(SearchThreads, noHits)
+      }),
+    ),
+  )
+
+  it.effect('a matching query reads the query once and lists one row per ready result, which runs the command with it', () =>
+    withFixture(
+      Effect.gen(function* () {
+        const s = yield* opened()
+        const input = Locator.attr('id', 'palette-input')
+        s.type(input, 'dep')
+        s.expectHas(ReadRows.make({ name: 'fixture.deploy', operation: 'fixture.workspaces', input: { all: true } }))
+        s.resolve(ReadRows, PaletteMessage.RowsRead({ name: 'fixture.deploy', answer }))
+        // `beta` is not ready and the second `alpha` runs the same input: two rows.
+        s.expect(Locator.attr('data-value', 'action:fixture.deploy:row:{"name":"alpha"}')).toHaveText('Deploy alpha')
+        s.expect(Locator.attr('data-value', 'action:fixture.deploy:row:{"name":"gamma"}')).toHaveText('Deploy gamma')
+        s.expect(Locator.attr('data-value', 'action:fixture.deploy:row:{"name":"beta"}')).toBeAbsent()
+        // Narrowing the query reads nothing again and keeps the row whose words it starts.
+        s.type(input, 'deploy gam')
+        s.check(current => assert.equal(pendingReads(current.pending), 0, 'read once per open'))
+        s.expect(Locator.attr('data-value', 'action:fixture.deploy:row:{"name":"alpha"}')).toBeAbsent()
+        s.click(Locator.attr('data-value', 'action:fixture.deploy:row:{"name":"gamma"}')).emitted(
+          PaletteEvents.Ran({ command: { id: 'page.fixture.deploy', input: { name: 'gamma' } } }),
+        )
+        s.resolve(SearchThreads, noHits)
+      }),
+    ),
+  )
+
+  it.effect('a command its plugin registers after the person typed reads its rows then', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      s.type(Locator.attr('id', 'palette-input'), 'deploy')
+      s.check(current => assert.equal(pendingReads(current.pending), 0, 'no command declares rows yet'))
+      yield* withFixture(
+        Effect.sync(() =>
+          s
+            .subscription('commands', PaletteMessage.CommandsChanged())
+            .expectHas(ReadRows.make({ name: 'fixture.deploy', operation: 'fixture.workspaces', input: { all: true } }))
+            .resolve(ReadRows, PaletteMessage.RowsRead({ name: 'fixture.deploy', answer }))
+            .expect(Locator.attr('data-value', 'action:fixture.deploy:row:{"name":"alpha"}'))
+            .toHaveText('Deploy alpha')
+            .resolve(SearchThreads, noHits),
+        ),
+      )
+    }),
+  )
+
+  it.effect('a command typed into the palette reads its rows at open', () =>
+    withFixture(
+      Effect.gen(function* () {
+        const s = yield* opened({ query: 'ship' })
+        s.expectHas(ReadRows.make({ name: 'fixture.deploy', operation: 'fixture.workspaces', input: { all: true } }))
+        s.resolve(ReadRows, PaletteMessage.RowsRead({ name: 'fixture.deploy', answer })).resolve(SearchThreads, noHits)
+      }),
+    ),
+  )
+})
+
+describe("budgets' rows", () => {
+  const resume = pageCommandOf(budgetPageCommands.find(command => command.id === 'page.budgets.resume'))
+
+  it.effect('"resume" lists Resume runs held by <id> for each budget holding runs, which runs page.budgets.resume', () =>
+    withCommand(
+      resume,
+      Effect.gen(function* () {
+        const s = yield* opened()
+        s.type(Locator.attr('id', 'palette-input'), 'resume')
+        s.expectHas(ReadRows.make({ name: 'budgets.resume', operation: 'budgets.status', input: {} }))
+        s.resolve(
+          ReadRows,
+          PaletteMessage.RowsRead({
+            name: 'budgets.resume',
+            answer: [
+              { id: 'daily', held: [{ runId: 'r1', mode: 'paused', reason: 'spent', at: 1 }] },
+              { id: 'weekly', held: [] },
+            ],
+          }),
+        )
+        s.expect(Locator.attr('data-value', 'action:budgets.resume:row:{"budgetId":"daily"}')).toHaveText('Resume runs held by daily')
+        s.expect(Locator.attr('data-value', 'action:budgets.resume:row:{"budgetId":"weekly"}')).toBeAbsent()
+        s.click(Locator.attr('data-value', 'action:budgets.resume:row:{"budgetId":"daily"}')).emitted(
+          PaletteEvents.Ran({ command: { id: 'page.budgets.resume', input: { budgetId: 'daily' } } }),
+        )
+        s.resolve(SearchThreads, noHits)
+      }),
+    ),
+  )
+})
