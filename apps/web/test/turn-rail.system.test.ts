@@ -41,7 +41,10 @@ describe('web: the turn rail (minimap)', () => {
           const card = page.locator('[data-turn-mark]').nth(1).locator('[data-part="turn-card"]')
           yield* Effect.promise(() => card.waitFor({ state: 'visible', timeout: 5_000 }))
           const shown = yield* Effect.promise(() => card.locator(':scope > span').allTextContents())
-          assert.deepStrictEqual(shown.slice(0, 2), ['Answered', 'Second: the tests'])
+          // The head is the turn's kind, then the time the timestamps plugin puts in `timeline.rail.meta` (745f5cb1a).
+          const kind = yield* Effect.promise(() => card.locator(':scope > span').first().locator(':scope > span').first().textContent())
+          assert.deepStrictEqual([kind, shown[1]], ['Answered', 'Second: the tests'])
+          assert.match(shown[0] ?? '', /^Answered\d{1,2}:\d{2}/u, 'the head names the time of the turn')
           assert.match(shown[2] ?? '', /^Answer 2\./u, 'the card previews the answer')
           // The card sits left of the rail, inside the window.
           const box = yield* Effect.promise(() => card.boundingBox())
