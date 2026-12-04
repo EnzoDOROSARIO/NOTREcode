@@ -15,9 +15,14 @@
  * The element is defined with the composer's own chunk, so the field types at once; it draws no reference until the
  * `@` completion's chunk hands it `references` (how a token reads, or `null` for one that stays text). A token the
  * draft ends on is still being typed and stays text until something follows it.
+ *
+ * A reference is reached from the keyboard as Notion and Linear reach theirs: an arrow that would step over it picks it
+ * first (`data-picked`, the browser's selection around it), Enter or Space then opens its card (`mentionOpen`, which
+ * `mention-card.ts` answers), Escape closes the card and puts the caret back in the text after it, and the next arrow
+ * steps past it. Typing or Backspace while it is picked replaces or deletes it, as with any selection.
  */
 import { Mentions, type MentionSpan } from '@maocode/runtime-contracts/mention-tokens'
-import { composerDrafted, composerEditorTag } from './composer-field.ts'
+import { composerDrafted, composerEditorTag, mentionClose, mentionOpen } from './composer-field.ts'
 
 /** How one token reads: its face's nodes, or `null` when its kind stays text. */
 export type ReferenceRenderer = (span: MentionSpan) => Node | null
@@ -58,6 +63,8 @@ const tokenSpans = (value: string, kept: ReadonlySet<string>): ReadonlyArray<Men
 
 const nothingKept: ReadonlySet<string> = new Set()
 
+const plainKey = (event: KeyboardEvent) => !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey && !event.isComposing
+
 export class ComposerEditor extends HTMLElement {
   static readonly tag = composerEditorTag
   static readonly drafted = composerDrafted
@@ -68,6 +75,8 @@ export class ComposerEditor extends HTMLElement {
   #composing = false
   /** A press is focusing the field: the browser puts the caret where it landed, so the kept selection must not. */
   #pressed = false
+  /** The reference an arrow picked: Enter or Space opens its card, Escape goes back to the text. */
+  #picked: HTMLElement | null = null
 
   connectedCallback() {
     // A value the page wrote before the element was defined is an own property that hides the accessor below.
@@ -87,6 +96,10 @@ export class ComposerEditor extends HTMLElement {
     this.addEventListener('compositionend', this.#onCompositionEnd)
     this.addEventListener('pointerdown', this.#onPress)
     this.addEventListener('focus', this.#onFocus)
+    this.addEventListener('blur', this.#onBlur)
+    // The window's capture phase: the page's views bind their keys in a capture listener on their root, which runs
+    // before this element's own, and a picked reference's Enter must reach no Send binding.
+    globalThis.addEventListener('keydown', this.#onKey, { capture: true })
     globalThis.document.addEventListener('selectionchange', this.#onSelection)
     this.#markEmpty()
   }
@@ -99,6 +112,8 @@ export class ComposerEditor extends HTMLElement {
     this.removeEventListener('compositionend', this.#onCompositionEnd)
     this.removeEventListener('pointerdown', this.#onPress)
     this.removeEventListener('focus', this.#onFocus)
+    this.removeEventListener('blur', this.#onBlur)
+    globalThis.removeEventListener('keydown', this.#onKey, { capture: true })
     globalThis.document.removeEventListener('selectionchange', this.#onSelection)
   }
 
@@ -206,6 +221,9 @@ export class ComposerEditor extends HTMLElement {
   #render(value: string, kept: ReadonlySet<string> = nothingKept) {
     const nodes: Array<Node> = []
     let at = 0
+    // A redraw (a label arrived) keeps the picked reference picked: the node that stands at its offset takes it over.
+    const pickedAt = this.#picked?.isConnected === true ? this.#spanOf(this.#picked)[0] : -1
+    this.#picked = null
     const renderer = this.#references
     if (renderer !== null) {
       for (const span of tokenSpans(value, kept)) {
@@ -215,6 +233,10 @@ export class ComposerEditor extends HTMLElement {
         const reference = document.createElement('span')
         reference.contentEditable = 'false'
         reference.dataset.token = value.slice(span.start, span.end)
+        if (span.start === pickedAt) {
+          reference.dataset.picked = ''
+          this.#picked = reference
+        }
         reference.append(face)
         nodes.push(reference)
         at = span.end
@@ -314,6 +336,7 @@ export class ComposerEditor extends HTMLElement {
   }
 
   readonly #onPress = () => {
+    this.#release()
     this.#pressed = true
     globalThis.addEventListener('pointerup', () => (this.#pressed = false), { once: true })
   }
@@ -327,6 +350,81 @@ export class ComposerEditor extends HTMLElement {
 
   readonly #onSelection = () => {
     if (this.#focused()) this.#readSelection()
+  }
+
+  readonly #onBlur = () => this.#release()
+
+  /** Where `reference` starts and ends in the draft. */
+  #spanOf(reference: HTMLElement): readonly [number, number] {
+    const start = this.#offsetOf(this, [...this.childNodes].indexOf(reference))
+    return [start, start + textOf(reference).length]
+  }
+
+  /** The reference the collapsed caret touches on one side, if any. */
+  #referenceBeside(side: 'after' | 'before'): HTMLElement | null {
+    const [start, end] = this.#readSelection()
+    if (start !== end) return null
+    let at = 0
+    for (const child of this.childNodes) {
+      const length = textOf(child).length
+      if (isReference(child) && (side === 'after' ? at === start : at + length === start)) return child
+      at += length
+    }
+    return null
+  }
+
+  #pick(reference: HTMLElement) {
+    this.#picked = reference
+    reference.dataset.picked = ''
+    const index = [...this.childNodes].indexOf(reference)
+    globalThis.getSelection()?.setBaseAndExtent(this, index, this, index + 1)
+    this.#selection = this.#spanOf(reference)
+  }
+
+  /** Lets go of the picked reference; with a side, the caret goes back to the text there. */
+  #release(side?: 'after' | 'before') {
+    const picked = this.#picked
+    if (picked === null) return
+    this.#picked = null
+    delete picked.dataset.picked
+    if (side === undefined || !picked.isConnected) return
+    const [start, end] = this.#spanOf(picked)
+    const at = side === 'after' ? end : start
+    this.setSelectionRange(at, at)
+  }
+
+  readonly #onKey = (event: KeyboardEvent) => {
+    if (event.target !== this) return
+    const picked = this.#picked
+    if (picked === null) {
+      if (!plainKey(event) || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return
+      const reference = this.#referenceBeside(event.key === 'ArrowRight' ? 'after' : 'before')
+      if (reference === null) return
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      this.#pick(reference)
+      return
+    }
+    const chip = picked.firstElementChild ?? picked
+    if (plainKey(event) && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      chip.dispatchEvent(new CustomEvent(mentionClose, { bubbles: true }))
+      this.#release(event.key === 'ArrowRight' ? 'after' : 'before')
+      return
+    }
+    if (plainKey(event) && (event.key === 'Enter' || event.key === ' ')) {
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      chip.dispatchEvent(new CustomEvent(mentionOpen, { bubbles: true }))
+      return
+    }
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      chip.dispatchEvent(new CustomEvent(mentionClose, { bubbles: true }))
+      this.#release('after')
+    }
   }
 
   /** A line break is a `\n` in the draft wherever the browser would put a `<div>` or a `<br>`. */
@@ -361,6 +459,7 @@ export class ComposerEditor extends HTMLElement {
   }
 
   readonly #onInput = () => {
+    this.#release()
     this.#markEmpty()
     if (this.#composing) return
     this.#normalize()

@@ -17,6 +17,7 @@ import { Effect, Option, Schema } from 'effect'
 import { css } from '../design/css.ts'
 import { buttonClasses } from '../ui/button-classes.ts'
 import type { PaletteCommand } from '../ui-control/palette-command.ts'
+import { mentionClose, mentionOpen } from './composer-field.ts'
 import { composerRequest } from './composer-requests.ts'
 import { ChipAction } from './mention-chips.ts'
 
@@ -214,12 +215,20 @@ export const bindMentionCards = Effect.fn('mention cards bind')(function* (input
   const onMoved = () => {
     if (shownFor !== null) hide()
   }
+  // The composer's picked reference, from the keyboard (`composer-editor.ts`): its card opens pinned, as a tap pins it.
+  const onAskedOpen = (event: Event) => {
+    const chip = chipOf(event.target)
+    if (chip !== null) show(chip, true)
+  }
+  const onAskedClose = () => hide()
 
   root.addEventListener('pointerover', onOver)
   root.addEventListener('pointerout', onOut)
   root.addEventListener('focusin', onFocus)
   root.addEventListener('focusout', onBlur)
   root.addEventListener('click', onClick)
+  root.addEventListener(mentionOpen, onAskedOpen)
+  root.addEventListener(mentionClose, onAskedClose)
   card.addEventListener('pointerover', onCardOver)
   card.addEventListener('pointerout', onCardOut)
   card.addEventListener('click', onCardClick)
@@ -235,6 +244,8 @@ export const bindMentionCards = Effect.fn('mention cards bind')(function* (input
       root.removeEventListener('focusin', onFocus)
       root.removeEventListener('focusout', onBlur)
       root.removeEventListener('click', onClick)
+      root.removeEventListener(mentionOpen, onAskedOpen)
+      root.removeEventListener(mentionClose, onAskedClose)
       globalThis.document.removeEventListener('keydown', onKey)
       globalThis.document.removeEventListener('pointerdown', onOutside, true)
       globalThis.removeEventListener('scroll', onMoved, true)

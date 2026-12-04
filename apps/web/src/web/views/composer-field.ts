@@ -32,3 +32,8 @@ export const composerFieldIn = (root: ParentNode): ComposerEditor | null => {
   const found = root.querySelector(composerEditorTag)
   return isEditor(found) ? found : null
 }
+
+/** Asks a composer reference's card to open, pinned: dispatched on the reference's node, bubbling to the field. */
+export const mentionOpen = 'mention-open'
+/** Asks a composer reference's card to close. */
+export const mentionClose = 'mention-close'

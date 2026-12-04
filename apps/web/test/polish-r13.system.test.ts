@@ -1,8 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
-import { Effect, FileSystem, Schema } from 'effect'
+import { Effect, FileSystem, Path, Schema } from 'effect'
 import { Created, panelsOf, stateOf } from './all-kinds-session.ts'
-import { openSession, platform, seeVisible, type Viewport, webmcpBrowser } from './dev-session.ts'
+import { composerValue, fill, openSession, platform, press, seeAttached, seeText, seeVisible, type Viewport, webmcpBrowser } from './dev-session.ts'
 import { pairedTools } from './paired-page.ts'
 
 /**
@@ -173,6 +173,77 @@ describe('web: R13-N polish', () => {
           assert.deepStrictEqual(pageErrors, [], 'the page reported no error')
         }).pipe(Effect.scoped),
       // Boots the dev server and Chromium, then walks two viewports.
+      240_000,
+    )
+
+    it.effect(
+      'a composer reference is reachable from the keyboard: an arrow picks it, Enter and Space open its card, Escape returns to the text',
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const { paths, open, home, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Noted.'] }]), { browserArgs: webmcpBrowser })
+          yield* artifacts(paths)
+          const skill = path.join(home, 'skills', 'release-notes')
+          yield* fs.makeDirectory(skill, { recursive: true })
+          yield* fs.writeFileString(path.join(skill, 'SKILL.md'), '---\nname: release-notes\ndescription: Write release notes by area.\n---\nGroup by area.\n')
+          for (const viewport of [desktop, phone]) {
+            const page = yield* open(viewport)
+            const { request } = yield* pairedTools(page, viewport)
+            const thread = Schema.decodeUnknownSync(Created)((yield* request('threads.create', { title: `Refs ${viewport.name}` })).body).id
+            yield* Effect.promise(() => page.goto(`${new URL(page.url()).origin}/?thread=${thread}`))
+            const field = '#message-draft'
+            yield* Effect.promise(() => page.locator(field).waitFor({ timeout: 15_000 }))
+            // The thread's stored draft lands after the field is drawn: type once it did, so it does not overwrite the words.
+            yield* Effect.promise(() => page.locator(`[data-thread-panel="${thread}"] ${field}`).waitFor({ timeout: 15_000 }))
+            yield* fill(page, field, 'use ')
+            yield* Effect.promise(() => page.waitForFunction(selector => document.querySelector(selector)?.textContent === 'use ', field, { timeout: 10_000 }))
+            yield* Effect.promise(() => page.locator(field).pressSequentially('@skill:release', { delay: 15 }))
+            yield* Effect.promise(() =>
+              page
+                .locator('#mentions[aria-busy="false"] [data-mention="skill"][data-active="true"]', { hasText: 'release-notes' })
+                .waitFor({ timeout: 15_000 }),
+            )
+            yield* press(page, field, 'Enter')
+            yield* Effect.promise(() => page.locator('#mentions').waitFor({ state: 'detached', timeout: 10_000 }))
+            yield* Effect.promise(() => page.locator(field).pressSequentially('now', { delay: 15 }))
+            yield* seeVisible(page, `${field} [data-mention-chip="skill"][data-state="known"]`, 10_000)
+            const drafted = yield* Effect.promise(() => composerValue(page.locator(field)))
+            assert.strictEqual(drafted, 'use @skill:release-notes now')
+
+            // Back over "now" and the space the pick wrote: the next arrow picks the reference instead of skipping it.
+            for (let step = 0; step < 4; step += 1) yield* press(page, field, 'ArrowLeft')
+            yield* press(page, field, 'ArrowLeft')
+            yield* seeAttached(page, `${field} [data-picked] [data-mention-chip="skill"]`)
+            yield* press(page, field, 'Enter')
+            yield* seeText(page, '[data-part="mention-card"]', 'Write release notes by area.')
+            assert.strictEqual(
+              yield* Effect.promise(() => composerValue(page.locator(field))),
+              drafted,
+              'Enter on a reference opens its card, it sends nothing',
+            )
+            yield* paths.shoot(page, `polish-r13/composer-reference-card-${viewport.name}.png`)
+            yield* press(page, field, 'Escape')
+            yield* Effect.promise(() => page.locator('[data-part="mention-card"]').waitFor({ state: 'detached', timeout: 5_000 }))
+            yield* Effect.promise(() => page.locator(`${field} [data-picked]`).waitFor({ state: 'detached', timeout: 5_000 }))
+
+            // Escape gave the caret back to the text, right after the reference.
+            const caret = yield* Effect.promise(() =>
+              page.locator(field).evaluate(node => ('selectionStart' in node && 'selectionEnd' in node ? [node.selectionStart, node.selectionEnd] : [])),
+            )
+            assert.deepStrictEqual(caret, ['use @skill:release-notes'.length, 'use @skill:release-notes'.length])
+            // Space opens the card too.
+            yield* press(page, field, 'ArrowLeft')
+            yield* seeAttached(page, `${field} [data-picked] [data-mention-chip="skill"]`)
+            yield* press(page, field, ' ')
+            yield* seeText(page, '[data-part="mention-card"]', 'Write release notes by area.')
+            yield* press(page, field, 'Escape')
+            assert.strictEqual(yield* Effect.promise(() => composerValue(page.locator(field))), drafted)
+            yield* Effect.promise(() => page.close())
+          }
+          assert.deepStrictEqual(pageErrors, [], 'the page reported no error')
+        }).pipe(Effect.scoped),
+      // Boots the dev server and Chromium, then drives the composer at two viewports.
       240_000,
     )
   })
