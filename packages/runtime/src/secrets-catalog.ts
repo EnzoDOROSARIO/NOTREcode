@@ -1,6 +1,7 @@
 import { contribute, definePlugin, Kernel } from '@maocode/kernel'
 import { secretBackends, secretsBackendNames, secretsLookup } from '@maocode/runtime-contracts/secret-backends'
 import { exposeTools } from '@maocode/mcp/contracts'
+import { secretReferenceFormat } from '@maocode/runtime-contracts/secret-reference'
 import { Effect, Option, Path, Schema } from 'effect'
 import { RuntimeConfig } from './config.ts'
 import { ConfigStore, type ConfigStoreShape, type ConfigTarget } from './config-store.ts'
@@ -225,6 +226,19 @@ const settingsSection = {
 } as const
 
 /**
+ * Every `secret:ALIAS` field of any plugin's settings (Schema format `secret-ref`) draws with this picker: Set or Missing,
+ * pick an alias, or store a new one. With this plugin off the field is plain text behind a `secret:` prefix.
+ */
+const settingControl = {
+  _tag: 'SettingControl',
+  plugin: 'secrets',
+  id: 'secrets.reference',
+  format: secretReferenceFormat,
+  title: 'Secret',
+  source: { _tag: 'Module', path: 'ui/secret-control.js' },
+} as const
+
+/**
  * The browser over every `secret:ALIAS` the installation references: its variable, whether the variable is set on the
  * server, and where the alias is written. Values never leave the server, not even their length, so the answer is safe
  * for a client, a log or an export. Plugins that store references outside the configuration append theirs through the
@@ -255,6 +269,11 @@ export const secretsPlugin = definePlugin({
     const { contributeUi } = yield* loadPluginEffect('@maocode/runtime-contracts/ui', () => import('@maocode/runtime-contracts/ui'))
     const { serveUiFolder } = yield* loadPluginEffect('@maocode/docklayout/serve-ui', () => import('@maocode/docklayout/serve-ui'))
     const root = path.resolve(yield* path.fromFileUrl(new URL('..', import.meta.url)))
-    return [...contributions, ...exposed, yield* serveUiFolder({ plugin: 'secrets', root }), contributeUi({ plugin: 'secrets', entries: [settingsSection] })]
+    return [
+      ...contributions,
+      ...exposed,
+      yield* serveUiFolder({ plugin: 'secrets', root }),
+      contributeUi({ plugin: 'secrets', entries: [settingsSection, settingControl] }),
+    ]
   }),
 })
