@@ -10,7 +10,7 @@ export const agentsPanel = {
   id: 'agents',
   title: 'Agents',
   description: 'Saved @handles with a brief, a model and tools: edit one, or start a thread that runs it.',
-  // A name from the page's outline set (`apps/web/src/web/icons.ts`).
+  // A name from the page's outline set (`@maocode/web-plugin/icons`).
   icon: 'users',
   multiple: true,
   source: { _tag: 'Island', module: '@maocode/agents/ui/agents' },

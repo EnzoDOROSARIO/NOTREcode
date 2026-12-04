@@ -3,7 +3,7 @@ import { Html } from '@effect/ui/html'
 import { Effect, Schema, Stream } from 'effect'
 import { classes } from '../design/common.ts'
 import { css } from '../design/css.ts'
-import { iconMasks } from '../icons.ts'
+import { iconMasks } from '@maocode/web-plugin/icons'
 import { Attachments, type Pending } from './attachments.ts'
 import { ComposerFacts, composerChannels } from './composer-facts.ts'
 

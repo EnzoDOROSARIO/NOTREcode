@@ -16,7 +16,7 @@ export const promptsPanel = {
   id: 'prompts',
   title: 'Prompts',
   description: 'Prompts you saved to send again.',
-  // A name from the page's own outline set (`apps/web/src/web/icons.ts`); an unknown one draws no glyph.
+  // A name from the page's own outline set (`@maocode/web-plugin/icons`); an unknown one draws no glyph.
   icon: 'plan',
   multiple: true,
   source: { _tag: 'Island', module: '@maocode/prompt-stash/ui/prompts' },

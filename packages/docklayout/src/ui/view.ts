@@ -831,6 +831,11 @@ export interface LayoutViewInputs<M, RV = never> {
     readonly item?: string
     /** The line an item draws while its code loads (a Settings section); default nothing, so a chip never stretches its bar. */
     readonly loading?: string
+    /**
+     * How many items the slot draws before it folds the rest, by rank, behind a `⋯` named `label` (a header bar's
+     * budget); default none: every item draws, and a row of chips wraps.
+     */
+    readonly overflowAfter?: { readonly wide: number; readonly phone: number; readonly label: string } | undefined
   }
 }
 
@@ -1984,11 +1989,11 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       // A command item is the host's own control (`SlotItem.command`): only the host's regions draw it.
       const ordered = orderSlot(registry.slotItems(slot.name)).filter(item => item.command === undefined)
       const items = slot.item === undefined ? ordered : ordered.filter(item => item.id === slot.item)
-      // The thread header keeps five actions on a wide page and three on a phone (DSH's bar: account and model, presence,
-      // the diff, the workspace), folding the rest by rank (`⋯`). Every other slot draws all its items: a status item that
+      // A slot that declares a budget folds the rest by rank (`⋯`). One without draws all its items: a status item that
       // has nothing to say draws nothing, so a budget counted by item folded empty chips behind a `⋯` that opened on
       // nothing (owner round 9); the status row wraps instead.
-      const budget = slot.name === 'thread.header.actions' ? (model.phone ? 3 : 5) : items.length
+      const overflow = slot.overflowAfter
+      const budget = overflow === undefined ? items.length : model.phone ? overflow.phone : overflow.wide
       const shown = items.slice(0, budget)
       const draw = (item: (typeof items)[number]) => {
         const key = slotItemKey(item)
@@ -2016,7 +2021,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
                 .attr('type', 'button')
                 .class(styles.iconButton)
                 .attr('data-wb-slot-overflow', '')
-                .attr('aria-label', 'More thread actions')
+                .attr('aria-label', overflow?.label ?? 'More')
                 .attr('aria-expanded', String(open))
                 .on('click', wrap(LayoutMessage.ToggledMenu({ menu })))
                 .children(glyph('more')),

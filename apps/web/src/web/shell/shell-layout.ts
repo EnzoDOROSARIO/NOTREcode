@@ -2,7 +2,7 @@ import type { IslandParams } from '@maocode/web-plugin'
 import type { Registry } from '@maocode/docklayout/ui/body'
 import { documentVersion, type Layout, type LayoutDocument, type Panel } from '@maocode/docklayout/tree'
 import { islands } from '../effect-ui/islands.ts'
-import { iconMasks } from '../icons.ts'
+import { iconMasks } from '@maocode/web-plugin/icons'
 import type { KernelClient } from '../kernel-client.ts'
 
 /**
@@ -54,6 +54,17 @@ export const shellSlots = {
   statusbar: 'statusbar.items',
   palette: 'palette.actions',
 } as const
+
+/**
+ * The slots that fold their items past a budget: the thread header keeps five actions on a wide page and three on a
+ * phone (DSH's bar: account and model, presence, the diff, the workspace).
+ */
+const overflowing = {
+  [shellSlots.threadHeader]: { wide: 5, phone: 3, label: 'More thread actions' },
+} as const
+
+/** The budget a slot declares, or none: every item draws. */
+export const slotOverflow = (slot: string) => (slot === shellSlots.threadHeader ? overflowing[slot] : undefined)
 
 /**
  * Registers the shell's kinds and one kind per island that opens as a panel, with the same fields a plugin's `PanelKind`

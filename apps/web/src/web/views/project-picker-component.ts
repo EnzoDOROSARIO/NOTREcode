@@ -7,7 +7,7 @@ import { Effect, Schema } from 'effect'
 import { classes, phoneTargets, truncate } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
-import { iconMasks } from '../icons.ts'
+import { iconMasks } from '@maocode/web-plugin/icons'
 import { KernelClient } from '../kernel-client.ts'
 import { buttonClasses } from '../ui/button-classes.ts'
 

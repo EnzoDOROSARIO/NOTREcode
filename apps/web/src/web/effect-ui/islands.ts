@@ -1,4 +1,4 @@
-import { iconMasks } from '../icons.ts'
+import { iconMasks } from '@maocode/web-plugin/icons'
 import type { IslandEvents, IslandModule, IslandParams } from './island.ts'
 import type { IslandId } from './island-loaders.ts'
 import type { KernelClient } from '../kernel-client.ts'

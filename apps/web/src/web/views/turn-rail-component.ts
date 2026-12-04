@@ -4,7 +4,7 @@ import { Effect, Queue, Schema, Stream } from 'effect'
 import { classes } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { registryVersions, slotItems } from '../effect-ui/slot-items.ts'
-import { iconMasks } from '../icons.ts'
+import { iconMasks } from '@maocode/web-plugin/icons'
 
 /**
  * DSH's minimap as an Effect UI component (owner round 3, r3-img14), loaded with the first thread that has two turns: a

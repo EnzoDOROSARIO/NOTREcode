@@ -5,7 +5,7 @@ import { SelectField } from '@maocode/web-plugin/select-field'
 import { Effect, Schema } from 'effect'
 import { classes, phoneTargets, truncate } from './design/common.ts'
 import { css } from './design/css.ts'
-import { iconMasks } from './icons.ts'
+import { iconMasks } from '@maocode/web-plugin/icons'
 import { buttonClasses } from './ui/button-classes.ts'
 import { Ui } from './ui/parts.ts'
 

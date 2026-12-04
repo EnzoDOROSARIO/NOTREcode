@@ -11,7 +11,7 @@ import { css } from '../design/css.ts'
 import type { KernelClient } from '../kernel-client.ts'
 import type { CommandItem } from './chrome.ts'
 import type { ShellBodyRequirements, ShellRegistry } from './shell-layout.ts'
-import { ShellMessage, type ShellModel } from './shell-model.ts'
+import { type RegionLayout, ShellMessage, type ShellModel } from './shell-model.ts'
 import { threadCoreItems, type ThreadRegionName } from './thread/thread-regions.ts'
 
 /**
@@ -23,6 +23,19 @@ import { threadCoreItems, type ThreadRegionName } from './thread/thread-regions.
  * A region and each of its items is a `display: contents` wrapper: no box, no layout, no style of its own. The shell's
  * own child rules (`shell/chrome.ts`) that a wrapper would hide are re-targeted in the shell's view (`styles.mainRegions`).
  */
+
+/**
+ * A region's settled items with `web.regions` applied: the hidden ones dropped, the ones `order` names first in that
+ * order, the rest after them as the slot settled them. An id no item has is ignored, so a plugin turned off leaves no gap.
+ */
+const arranged = <Item extends { readonly id: string }>(items: ReadonlyArray<Item>, prefs: RegionLayout[string] | undefined): ReadonlyArray<Item> => {
+  if (prefs === undefined) return items
+  const hidden = new Set(prefs.hidden ?? [])
+  const shown = items.filter(item => !hidden.has(item.id))
+  const order = prefs.order ?? []
+  const first = order.flatMap(id => shown.filter(item => item.id === id))
+  return [...first, ...shown.filter(item => !order.includes(item.id))]
+}
 
 /** The regions, by the name a plugin says in `contributeUi`: `shell.<part>`. */
 export const ShellRegions = {
@@ -145,7 +158,7 @@ export const makeRegion = (options: { readonly registry: ShellRegistry }) => {
   const itemView = makeLayoutView<ShellBodyRequirements>({ ...registry, slotItems: name => registry.slotItems(name).map(settled) })
   const region = (h: H, model: ShellModel, input: RegionOptions) => {
     const core = [...coreRegionItems, ...threadCoreItems].filter(item => item.slot === input.name)
-    const { ordered } = resolveSlot([...core, ...registry.slotItems(input.name)])
+    const ordered = arranged(resolveSlot([...core, ...registry.slotItems(input.name)]).ordered, model.regionLayout[input.name])
     return h.div
       .class(styles.contents)
       .attr('data-ui-region', input.name)

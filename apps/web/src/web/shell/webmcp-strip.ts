@@ -4,7 +4,7 @@ import { Clock, Effect, Schema, Stream } from 'effect'
 import { copyText } from '@maocode/web-plugin/clipboard'
 import { srOnly } from '../design/common.ts'
 import { css } from '../design/css.ts'
-import { iconMasks } from '../icons.ts'
+import { iconMasks } from '@maocode/web-plugin/icons'
 import { buttonClasses } from '../ui/button-classes.ts'
 
 /**

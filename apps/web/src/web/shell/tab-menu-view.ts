@@ -4,7 +4,7 @@ import { Menu } from '@effect/ui-kit'
 import { Schema } from 'effect'
 import { classes, truncate } from '../design/common.ts'
 import { css } from '../design/css.ts'
-import { iconMasks } from '../icons.ts'
+import { iconMasks } from '@maocode/web-plugin/icons'
 import { PaletteCommand, pageCommandId } from '../ui-control/palette-command.ts'
 
 /**

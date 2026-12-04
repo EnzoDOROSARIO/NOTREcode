@@ -315,6 +315,10 @@ export const panelClasses = {
     fontSize: 'sm',
     overflowWrap: 'anywhere',
   }),
+  errorRecovery: css.class({ margin: 0, color: 'fg' }),
+  /** Not read yet: the word and its quiet mark, never a blank or a `0`. */
+  unknown: css.class({ display: 'inline-flex', alignItems: 'center', gap: 1, color: 'fg-subtle', fontSize: 'sm' }),
+  unknownDot: css.class({ display: 'inline-block', flex: 'none', width: '8px', height: '8px', borderRadius: 'round', backgroundColor: 'fg-subtle' }),
   /** Loading: the shape of the rows that are coming, not a spinner. */
   skeleton: css.class({ display: 'flex', flexDirection: 'column', gap: 1.25, paddingBlock: 1 }),
   skeletonBar: css.class({ height: '12px', borderRadius: 'xs', backgroundColor: 'bg-muted', animation: 'pulse 1.6s ease-in-out infinite' }),
@@ -382,6 +386,15 @@ interface EmptyOptions<M> {
   readonly marker?: string
 }
 
+interface ErrorOptions<M> {
+  readonly message: string
+  readonly id?: string
+  /** What to change or do next, in the person's words. */
+  readonly recovery?: string | undefined
+  /** The one action that recovers (Retry), as its label and the message it sends. */
+  readonly action?: { readonly label: string; readonly onPress: M } | undefined
+}
+
 interface SegmentedOptions<M> {
   readonly label: string
   readonly value: string
@@ -433,8 +446,35 @@ export class PanelParts {
           : h.button.attr('type', 'button').class(segmentAction).on('click', options.action.onPress).children(options.action.label),
       )
 
-  static readonly error = <M>(h: Html.H<M>, options: { readonly message: string; readonly id?: string }) =>
-    h.p.attr('role', 'alert').attr('id', options.id).class(panelClasses.error).children(options.message)
+  /**
+   * A failed read: what failed and, given one, how to recover and the one action that does (DESIGN.md, "Four states").
+   * Without a recovery it is the one line.
+   */
+  static readonly error = <M>(h: Html.H<M>, options: ErrorOptions<M>) =>
+    options.recovery === undefined
+      ? h.p.attr('role', 'alert').attr('id', options.id).class(panelClasses.error).children(options.message)
+      : h.div
+          .attr('role', 'alert')
+          .attr('id', options.id)
+          .class(panelClasses.error)
+          .children(
+            h.p.attr('data-panel-error-message', '').class(panelClasses.emptyTitle).children(options.message),
+            h.p.attr('data-panel-error-recovery', '').class(panelClasses.errorRecovery).children(options.recovery),
+            options.action === undefined
+              ? null
+              : h.button.attr('type', 'button').class(segmentAction).on('click', options.action.onPress).children(options.action.label),
+          )
+
+  /** Not read yet (DESIGN.md, "Four states"): the word, its quiet mark and a Retry, so a first read never claims "none". */
+  static readonly unknown = <M>(h: Html.H<M>, options: { readonly retry: M; readonly label?: string }) =>
+    h.div
+      .attr('data-panel-unknown', '')
+      .class(panelClasses.unknown)
+      .children(
+        h.span.attr('aria-hidden', 'true').class(panelClasses.unknownDot),
+        h.span.children(options.label ?? 'Unknown'),
+        h.button.attr('type', 'button').class(segmentAction).on('click', options.retry).children('Retry'),
+      )
 
   static readonly loading = <M>(h: Html.H<M>, options: { readonly label: string; readonly rows?: number; readonly marker?: string }) =>
     h.div

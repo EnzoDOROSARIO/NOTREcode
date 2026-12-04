@@ -15,7 +15,7 @@ import { AgentTones, glyphMasks } from '@maocode/agents/agent-glyphs'
 import type { Mention, MentionKind } from '@maocode/runtime-contracts/mention-tokens'
 import { Schema } from 'effect'
 import { css } from '../design/css.ts'
-import { iconMasks } from '../icons.ts'
+import { iconMasks } from '@maocode/web-plugin/icons'
 
 /** What a lookup learned about one reference: `found: false` when nothing answers for its target. */
 export const MentionLabel = Schema.Struct({

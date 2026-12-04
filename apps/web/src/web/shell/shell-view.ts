@@ -12,7 +12,7 @@ import { shellChannel } from '../effect-ui/shell-channel.ts'
 import { islands } from '../effect-ui/islands.ts'
 import { EmptyActions } from '../empty-actions.ts'
 import { scopedId, withIdScope } from '../id-scope.ts'
-import { iconMasks } from '../icons.ts'
+import { iconMasks } from '@maocode/web-plugin/icons'
 import { providerIcon } from '@maocode/web-plugin/provider-icon'
 import type { KernelClient } from '../kernel-client.ts'
 import { viewer } from '../viewer.ts'
@@ -49,7 +49,7 @@ import { draftKind } from './plugin-contributions.ts'
 import { makeRegion, ShellRegions } from './regions.ts'
 import { SettingsSectionsPart } from './settings-sections-part.ts'
 import { TabMenu } from './tab-menu.ts'
-import { type ShellBodyRequirements, type ShellRegistry, shellKinds, shellSlots } from './shell-layout.ts'
+import { type ShellBodyRequirements, type ShellRegistry, shellKinds, shellSlots, slotOverflow } from './shell-layout.ts'
 import { ShellMessage, type ShellModel } from './shell-model.ts'
 import { ShellRead } from './shell-read.ts'
 import { sidebarView } from './sidebar.ts'
@@ -116,7 +116,7 @@ export const makeShellView = (options: ShellViewOptions) => {
     h: H,
     model: ShellModel,
     input: { readonly name: string; readonly input: Panel['params']; readonly key?: string; readonly item?: string; readonly loading?: string },
-  ) => layoutView(h, model.panels, { wrap: toPanels, slot: input })
+  ) => layoutView(h, model.panels, { wrap: toPanels, slot: { ...input, overflowAfter: slotOverflow(input.name) } })
 
   /** The kind a `page.panel.open` command item opens, if it names one the page knows. */
   const openedKind = (item: CommandItem) => {

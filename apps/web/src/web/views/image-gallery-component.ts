@@ -4,7 +4,7 @@ import { type AlertDialogParts, Dialog } from '@effect/ui-kit'
 import { Schema } from 'effect'
 import { classes, phoneTargets, srOnly } from '../design/common.ts'
 import { css } from '../design/css.ts'
-import { iconMasks } from '../icons.ts'
+import { iconMasks } from '@maocode/web-plugin/icons'
 import { ImageAction, inlineImageMenu } from './image-menu-component.ts'
 
 /**

@@ -3,7 +3,7 @@ import { Html, HtmlCommand } from '@effect/ui/html'
 import { Schema, Stream } from 'effect'
 import { classes } from '../design/common.ts'
 import { css } from '../design/css.ts'
-import { iconMasks } from '../icons.ts'
+import { iconMasks } from '@maocode/web-plugin/icons'
 import { type SettingsOrigin as Origin, SettingsOrigin } from '../url-state.ts'
 import { SettingsSectionsFacts, settingsSectionsFacts } from './settings-sections-facts.ts'
 

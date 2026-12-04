@@ -37,6 +37,13 @@ import { ThreadAct } from './thread-tab-act.ts'
  * run, review, picker and palette state from it. Every stateful child is a part whose Model sits under its field.
  */
 
+/** One region's `web.regions` entry: the item ids it hides, and the ids it draws first, in that order. */
+const RegionPrefs = Schema.Struct({ hidden: Schema.optionalKey(Schema.Array(Schema.String)), order: Schema.optionalKey(Schema.Array(Schema.String)) })
+
+/** `web.regions`: what a person set per region, by its slot name. */
+export const RegionLayout = Schema.Record(Schema.String, RegionPrefs)
+export type RegionLayout = typeof RegionLayout.Type
+
 const ThreadTitle = Schema.Struct({ threadId: Schema.String, title: Schema.String })
 
 /** `settings-groups.ts`' `SettingsIndex` as a Schema: each plugin's settings, and the keys that differ from the defaults. */
@@ -73,6 +80,8 @@ export const ShellModel = Schema.Struct({
   /** The app menu drawer on a phone. */
   sidebarOpen: Schema.Boolean,
   settingsTab: Schema.String,
+  /** `web.regions`: the region items a person hid or moved first, by region. */
+  regionLayout: RegionLayout,
   /** Where Settings opens (`web.settingsOpensIn`): a tab (the default) or the dialog over the page. */
   settingsOpensIn: Schema.Literals(['tab', 'overlay']),
   /** The boot address names a Settings section: it opens once `web.settingsOpensIn` says where, not before. */
@@ -187,6 +196,7 @@ export const ShellMessage = UiSchema.TaggedEnum({
   ClosedSidebar: {},
   OpenedSettings: {},
   ReceivedSettingsPlacement: { opensIn: Schema.Literals(['tab', 'overlay']) },
+  ReceivedRegionLayout: { layout: RegionLayout },
   ReceivedSettingsIndex: { index: SettingsIndexSchema },
   /** Settings leaves its dialog and becomes a panel (a tab that splits, moves and docks). */
   OpenedSettingsTab: {},

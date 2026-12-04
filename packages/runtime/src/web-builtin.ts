@@ -37,6 +37,16 @@ const WebConfig = Schema.Struct({
       default: 'tab',
     }),
   ),
+  regions: Schema.optionalKey(
+    Schema.Record(
+      Schema.String,
+      Schema.Struct({ hidden: Schema.optionalKey(Schema.Array(Schema.String)), order: Schema.optionalKey(Schema.Array(Schema.String)) }),
+    ).annotate({
+      description:
+        "Per region of the page (`thread.header`, `thread.composer.meter`, `shell.statusbar`…), the item ids to hide and the ids drawn first in that order, the core ones (`core:meter`) and plugins' alike. Every open page follows a change.",
+      default: {},
+    }),
+  ),
   statusChips: Schema.optionalKey(
     Schema.Struct({
       order: Schema.Array(Schema.String),
@@ -60,7 +70,7 @@ const WebConfig = Schema.Struct({
 export const webBuiltin = (): BuiltinPlugin =>
   builtin({
     id: 'web',
-    description: "Web UI preferences shared by every browser of the installation (theme, folded tool calls, the status bar's chips).",
+    description: "Web UI preferences shared by every browser of the installation (theme, folded tool calls, which region items show, the status bar's chips).",
     enabledByDefault: true,
     config: WebConfig,
     plugins: () => [],

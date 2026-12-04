@@ -11,7 +11,7 @@ import type { Body } from '@maocode/docklayout/ui/body'
 import { IslandEvents } from '@maocode/web-plugin'
 import { Effect, Schema } from 'effect'
 import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
-import { iconMasks, isMask } from '../src/web/icons.ts'
+import { iconMasks, isMask } from '@maocode/web-plugin/icons'
 import { coreRegionItems, ShellRegions } from '../src/web/shell/regions.ts'
 import { ThreadRegions } from '../src/web/shell/thread/thread-regions.ts'
 import type { ShellBodyRequirements } from '../src/web/shell/shell-layout.ts'
@@ -173,6 +173,29 @@ describe('the shell’s regions as slots', () => {
       yield* appeared(page.element, '[data-ui-region="shell.notices"] [data-ui-item="demo-notice"] [data-demo]', 'First')
       assert.deepStrictEqual(items(page.element, 'shell.notices'), ['demo-notice', ...regions['shell.notices']])
       conform(page.element)
+    }).pipe(Effect.scoped),
+  )
+
+  // Audit row 14: hiding or moving a core item takes a setting, not a plugin.
+  it.effect('hides and reorders a region’s items as `web.regions` says, and draws the slot’s own order again once it is cleared', () =>
+    Effect.gen(function* () {
+      const page = yield* bootShell()
+      yield* appeared(page.element, '#thread-title')
+      page.root.send(
+        ShellMessage.ReceivedRegionLayout({
+          layout: {
+            'shell.rail-foot': { hidden: ['core:install', 'core:gone'], order: ['core:settings', 'core:theme'] },
+            'shell.notices': { hidden: ['core:webmcp'] },
+          },
+        }),
+      )
+      yield* until(page.element, () => items(page.element, 'shell.rail-foot')[0] === 'core:settings')
+      assert.deepStrictEqual(items(page.element, 'shell.rail-foot'), ['core:settings', 'core:theme', 'core:connection'])
+      assert.deepStrictEqual(items(page.element, 'shell.notices'), ['core:connection', 'core:rail-undo'])
+      conform(page.element)
+      page.root.send(ShellMessage.ReceivedRegionLayout({ layout: {} }))
+      yield* until(page.element, () => items(page.element, 'shell.rail-foot')[0] === 'core:install')
+      assert.deepStrictEqual(items(page.element, 'shell.rail-foot'), regions['shell.rail-foot'])
     }).pipe(Effect.scoped),
   )
 

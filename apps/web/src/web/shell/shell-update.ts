@@ -606,6 +606,8 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       }
       case 'ReceivedSettingsIndex':
         return step({ ...model, settingsIndex: message.index })
+      case 'ReceivedRegionLayout':
+        return step({ ...model, regionLayout: message.layout })
       case 'OpenedSettingsTab':
         return step(closeSettings(model), [OpenSettingsPanel.make({}), ...loadingSettings()])
       case 'ToggledSettingsSize':
@@ -923,6 +925,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       badges: {},
       pluginsLoaded: false,
       settingsExpanded: false,
+      regionLayout: {},
       settingsOpensIn: 'tab',
       settingsRestoring: false,
       settingsIndex: { plugins: [], modified: [] },

@@ -2,7 +2,7 @@ import type { Html } from '@effect/ui/html'
 import { classes, phoneTargets, srOnly } from '../../design/common.ts'
 import { css } from '../../design/css.ts'
 import { scopedId } from '../../id-scope.ts'
-import { iconMasks } from '../../icons.ts'
+import { iconMasks } from '@maocode/web-plugin/icons'
 import { ThreadViewMessage, type ThreadViewModel, ThreadViewPart } from './thread-view-part.ts'
 
 /**

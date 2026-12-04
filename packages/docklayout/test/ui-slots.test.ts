@@ -11,7 +11,16 @@ import { emptyDocument, labelBody, layoutHost } from './ui-host.ts'
 
 /** `slots.test.ts` on the Effect UI layout part: the same slot budgets, drawn by the part's view in a scene. */
 
-const testSlot = (name: string, item?: string, phone = false, ranks: ReadonlyArray<number> = [5, 1, 4, 2, 3]) =>
+/** The thread header's budget as the shell declares it: five inline on a wide page, three on a phone. */
+const header = { wide: 5, phone: 3, label: 'More thread actions' }
+
+const testSlot = (
+  name: string,
+  item?: string,
+  phone = false,
+  ranks: ReadonlyArray<number> = [5, 1, 4, 2, 3],
+  budget: { readonly wide: number; readonly phone: number; readonly label: string } | null = name === 'thread.header.actions' ? header : null,
+) =>
   Effect.gen(function* () {
     const registry = createRegistry<IslandParams>()
     for (const rank of ranks) {
@@ -25,7 +34,8 @@ const testSlot = (name: string, item?: string, phone = false, ranks: ReadonlyArr
     }
     const keys = registry.slotItems(name).map(slotItemKey)
     yield* Effect.promise(() => Promise.all(keys.map(registry.load)))
-    const slot = item === undefined ? { name, input: {} } : { name, input: {}, item }
+    const overflowAfter = budget ?? undefined
+    const slot = item === undefined ? { name, input: {}, overflowAfter } : { name, input: {}, item, overflowAfter }
     const { part, Host } = layoutHost({ registry, defaultDocument: emptyDocument }, { slot })
     const s = yield* HtmlScene.make(Host, {})
     return s.given({ ...part.layoutInit().model, loaded: keys, phone })
@@ -97,6 +107,16 @@ describe('docked slot budgets', () => {
     Effect.gen(function* () {
       const s = yield* testSlot('thread.header.actions')
       s.expect(item(1)).toExist().expect(item(3)).toExist().expect(item(5)).toExist().expect(overflow).toBeAbsent()
+    }),
+  )
+
+  // The budget is the slot's declaration, not its name: the layout knows no shell slot (audit row 13).
+  it.effect('budgets a slot by what it declares: none draws every item, any slot may fold past its own count', () =>
+    Effect.gen(function* () {
+      const undeclared = yield* testSlot('thread.header.actions', undefined, false, [7, 1, 6, 4, 2, 5, 3], null)
+      undeclared.expect(item(7)).toExist().expect(overflow).toBeAbsent()
+      const declared = yield* testSlot('plugin.toolbar', undefined, false, [5, 1, 4, 2, 3], { wide: 2, phone: 1, label: 'More tools' })
+      declared.expect(item(1)).toExist().expect(item(2)).toExist().expect(item(4)).toBeAbsent().expect(Locator.attr('aria-label', 'More tools')).toExist()
     }),
   )
 

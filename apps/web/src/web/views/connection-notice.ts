@@ -1,6 +1,6 @@
 import type { Html } from '@effect/ui/html'
 import { css } from '../design/css.ts'
-import { iconMasks } from '../icons.ts'
+import { iconMasks } from '@maocode/web-plugin/icons'
 import { buttonClasses } from '../ui/button-classes.ts'
 
 /**

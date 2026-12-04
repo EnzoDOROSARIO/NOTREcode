@@ -16,7 +16,7 @@ export const toolkitPanel = {
   id: 'agent-toolkit',
   title: 'Agent toolkit',
   description: 'The tools, plugins, MCP servers, skills and memory a thread’s agent can use.',
-  // A name from the page's own outline set (`apps/web/src/web/icons.ts`).
+  // A name from the page's own outline set (`@maocode/web-plugin/icons`).
   icon: 'wrench',
   multiple: true,
   source: { _tag: 'Island', module: '@maocode/agent-toolkit/ui/toolkit' },

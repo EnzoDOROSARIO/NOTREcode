@@ -6,7 +6,7 @@ import { LayoutMessage } from '@maocode/docklayout/ui/model'
 import { modelsList } from '@maocode/models/contracts'
 import { threadsList, threadsWatch } from '@maocode/threads/contracts'
 import { loadChunk } from '@maocode/web-plugin/chunk-load'
-import { Clock, Effect, Option, Queue, Stream } from 'effect'
+import { Clock, Effect, Option, Queue, Schema, Stream } from 'effect'
 import { describeError } from '../errors.ts'
 import { installEvents } from '../install.ts'
 import { composerRequests } from '../views/composer-requests.ts'
@@ -17,7 +17,7 @@ import { ChromeParts } from './chrome-parts.ts'
 import { PanelBadgeCounts } from './panel-badges.ts'
 import type { ShellRegistry } from './shell-layout.ts'
 import { editable, sequenceIdle, sequenceStep } from './key-sequence.ts'
-import { ShellMessage, type ShellMessages, type ShellModel } from './shell-model.ts'
+import { RegionLayout, ShellMessage, type ShellMessages, type ShellModel } from './shell-model.ts'
 import { type Place, ShellRead } from './shell-read.ts'
 import type { ShellActions, ShellUpdate } from './shell-update.ts'
 import { ThemeMessage, ThemePart } from './theme-part.ts'
@@ -193,6 +193,17 @@ const settingsPlacement = onConfig((client, contracts) =>
     .pipe(Effect.map(result => ShellMessage.ReceivedSettingsPlacement({ opensIn: result.settings[0]?.value === 'overlay' ? 'overlay' : 'tab' }))),
 )
 
+const decodeRegionLayout = Schema.decodeUnknownOption(RegionLayout)
+
+/** `web.regions`, now and after every settings change: a value that does not decode is the default layout. */
+const regionLayout = onConfig((client, contracts) =>
+  client
+    .invoke(contracts.configGet, { key: 'web.regions' })
+    .pipe(
+      Effect.map(result => ShellMessage.ReceivedRegionLayout({ layout: Option.getOrElse(decodeRegionLayout(result.settings[0]?.value ?? {}), () => ({})) })),
+    ),
+)
+
 /** Every plugin's settings and the modified keys, while Settings shows: what its search and Modified filter read. */
 const settingsIndex = onConfig((client, contracts) =>
   Effect.all([client.invoke(contracts.configSchema, {}), client.invoke(contracts.configDiff, {})], { concurrency: 2 }).pipe(
@@ -290,6 +301,7 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
       ),
       Subscription.make('thread-titles', connected, on => (on ? threadTitles : Stream.empty)),
       Subscription.make('settings-placement', connected, on => (on ? settingsPlacement : Stream.empty)),
+      Subscription.make('region-layout', connected, on => (on ? regionLayout : Stream.empty)),
       // Read again on every Modified or search start, so a value written outside this page is listed.
       Subscription.make(
         'settings-index',

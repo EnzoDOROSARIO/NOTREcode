@@ -5,7 +5,7 @@ import { type ComposerCommand, uiContributions } from '@maocode/runtime-contract
 import { Effect, Schema } from 'effect'
 import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
-import { iconMasks, isMask } from '../icons.ts'
+import { iconMasks, isMask } from '@maocode/web-plugin/icons'
 import { KernelClient } from '../kernel-client.ts'
 import { buttonClasses } from '../ui/button-classes.ts'
 import { composerRequest } from './composer-requests.ts'
