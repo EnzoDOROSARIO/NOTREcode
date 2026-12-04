@@ -1,5 +1,5 @@
 import { UiSchema } from '@effect/ui'
-import { Html } from '@effect/ui/html'
+import { Html, HtmlCommand } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { Schema } from 'effect'
 
@@ -17,6 +17,7 @@ import { bindingOf, shortcutGroups, type Shortcut, type ShortcutGroup } from './
 const ShortcutsMessage = UiSchema.TaggedEnum({
   Searched: { value: Schema.String },
   ClickedClose: {},
+  Focused: {},
 })
 type ShortcutsMessage = typeof ShortcutsMessage.Type
 
@@ -24,6 +25,11 @@ type ShortcutsMessage = typeof ShortcutsMessage.Type
 export const ShortcutsEvents = UiSchema.TaggedEnum({ Closed: {} })
 
 const ShortcutsModel = Schema.Struct({ query: Schema.String })
+
+const touchScreen = (): boolean => globalThis.matchMedia?.('(hover: none)').matches ?? false
+
+const SheetDialog = Html.ref('ShortcutsDialog', 'section')
+const SheetSearch = Html.ref('ShortcutsSearch', 'input')
 
 const isApple = (): boolean => /mac|iphone|ipad/iu.test(`${navigator.platform} ${navigator.userAgent}`)
 
@@ -73,6 +79,8 @@ const styles = {
     borderRadius: 'lg',
     backgroundColor: 'bg-raised',
     boxShadow: 'popover',
+    // Focused only as the dialog itself on a touch screen, never by Tab: its border already marks it.
+    outline: 'none',
     phone: { top: '8px', right: '8px', left: '8px', width: 'auto', maxHeight: 'calc(100dvh - 16px)', padding: 1.5 },
   }),
   head: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1.5, flex: 'none' }),
@@ -189,10 +197,16 @@ const groupView = (h: Html.Tags<ShortcutsMessage>, group: ShortcutGroup, apple: 
 
 /** The sheet on Effect UI: static data, so it needs no connection and provides no Layer. */
 export const Shortcuts = ShortcutsDef.make({
-  init: () => ({ query: '' }),
+  // A modal sheet holds the focus (Raycast's and VS Code's help: the filter is focused). A touch screen focuses the dialog
+  // itself so the phone keyboard stays closed, the rule Settings follows; the shell gives the focus back as it closes.
+  init: $ =>
+    $.set({ query: '' }).run(
+      touchScreen() ? HtmlCommand.focus(SheetDialog, () => ShortcutsMessage.Focused()) : HtmlCommand.focus(SheetSearch, () => ShortcutsMessage.Focused()),
+    ),
   update: {
     Searched: ($, { value }) => $.set({ query: value }),
     ClickedClose: $ => $.emit(ShortcutsEvents.Closed()),
+    Focused: $ => $,
   },
   view: (h, model) => {
     const apple = isApple()
@@ -210,7 +224,9 @@ export const Shortcuts = ShortcutsDef.make({
           .attr('role', 'dialog')
           .attr('aria-modal', 'true')
           .attr('aria-labelledby', 'shortcuts-title')
+          .attr('tabindex', '-1')
           .class(styles.panel)
+          .ref(SheetDialog)
           // Escape closes the sheet from inside it too; the shell's own binding closes it from anywhere.
           .on('keydown', ({ key }) => (key === 'Escape' ? ShortcutsMessage.ClickedClose() : undefined))
           .children(
@@ -223,6 +239,7 @@ export const Shortcuts = ShortcutsDef.make({
             ),
             h.input
               .attr('id', 'shortcuts-search')
+              .ref(SheetSearch)
               .attr('type', 'search')
               .attr('aria-label', 'Filter shortcuts')
               .attr('placeholder', 'Filter shortcuts')

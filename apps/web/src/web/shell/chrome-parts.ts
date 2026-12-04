@@ -35,20 +35,23 @@ export type PluginManagerMessage = typeof PluginManagerMessage.Type
 const pluginManagerUpdate = (model: PluginManagerModel, message: PluginManagerMessage): PluginManagerModel =>
   message._tag === 'InstallClosed' ? { installOpen: false } : model
 
-/** The `?` sheet: open or not; its list and component load on the first open. */
-export const ShortcutsModel = Schema.Struct({ open: Schema.Boolean })
+/**
+ * The `?` sheet: open or not, and the id of the control that had the focus when `?` opened it (`''` for a command), which
+ * gets the focus back as the sheet closes. Its list and component load on the first open.
+ */
+export const ShortcutsModel = Schema.Struct({ open: Schema.Boolean, from: Schema.String })
 export type ShortcutsModel = typeof ShortcutsModel.Type
-export const ShortcutsMessage = UiSchema.TaggedEnum({ Toggled: {}, Opened: {}, Closed: {} })
+export const ShortcutsMessage = UiSchema.TaggedEnum({ Toggled: { from: Schema.String }, Opened: {}, Closed: {} })
 export type ShortcutsMessage = typeof ShortcutsMessage.Type
 
 const shortcutsUpdate = (model: ShortcutsModel, message: ShortcutsMessage): ShortcutsModel => {
   switch (message._tag) {
     case 'Toggled':
-      return { open: !model.open }
+      return { open: !model.open, from: model.open ? model.from : message.from }
     case 'Opened':
-      return { open: true }
+      return { open: true, from: model.open ? model.from : '' }
     case 'Closed':
-      return { open: false }
+      return { ...model, open: false }
   }
 }
 
@@ -59,7 +62,7 @@ const shortcutsSubscriptions = <M>(model: ShortcutsModel, wrap: (message: Shortc
       Stream.flatMap(event => {
         if (event.key === '?' && !event.metaKey && !event.ctrlKey && !event.altKey && !editable(event.target)) {
           event.preventDefault()
-          return Stream.make(wrap(ShortcutsMessage.Toggled()))
+          return Stream.make(wrap(ShortcutsMessage.Toggled({ from: event.target instanceof HTMLElement ? event.target.id : '' })))
         }
         if (event.key === 'Escape' && open) {
           event.preventDefault()

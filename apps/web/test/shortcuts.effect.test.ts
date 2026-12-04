@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import * as NodeServices from '@effect/platform-node/NodeServices'
+import { BrowserHost, HtmlCommand } from '@effect/ui/html'
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
@@ -7,6 +8,7 @@ import { Effect, FileSystem, Path } from 'effect'
 import { bindingOf, listsBinding, shortcutGroups } from '../src/web/views/shortcuts-list.ts'
 import { ChromeParts, ShortcutsMessage } from '../src/web/shell/chrome-parts.ts'
 import { Shortcuts, ShortcutsEvents } from '../src/web/views/shortcuts-component.ts'
+import { appeared } from './fixtures/appeared.ts'
 
 /**
  * The `?` shortcut sheet (`plans/onboarding.md`, chunk G): the bindings the shell really answers, grouped and
@@ -43,15 +45,20 @@ const handlers: ReadonlyArray<{ readonly file: string; readonly binding: string;
 
 describe('the shortcut sheet', () => {
   it('the shell opens and closes the sheet, and its list is data', () => {
-    const opened = ChromeParts.shortcutsUpdate({ open: false }, ShortcutsMessage.Toggled())
+    const opened = ChromeParts.shortcutsUpdate({ open: false, from: '' }, ShortcutsMessage.Toggled({ from: 'open-settings' }))
     assert.isTrue(opened.open)
-    assert.isFalse(ChromeParts.shortcutsUpdate(opened, ShortcutsMessage.Closed()).open)
+    // The control `?` was pressed on outlives the close, so the shell can give the focus back to it.
+    assert.deepStrictEqual(ChromeParts.shortcutsUpdate(opened, ShortcutsMessage.Closed()), { open: false, from: 'open-settings' })
+    assert.deepStrictEqual(ChromeParts.shortcutsUpdate(opened, ShortcutsMessage.Toggled({ from: '' })), { open: false, from: 'open-settings' })
+    assert.deepStrictEqual(ChromeParts.shortcutsUpdate({ open: false, from: 'open-settings' }, ShortcutsMessage.Opened()), { open: true, from: '' })
     assert.isAtLeast(shortcutGroups.length, 2)
   })
 
   it.effect('scene: every group and binding the shell answers is listed, the modifier named for the platform', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(Shortcuts, {})
+      // A wide screen's sheet opens with the caret in its filter.
+      s.resolve(HtmlCommand.Focus, { found: true })
       const palette = yield* Effect.promise(() => Promise.resolve(globalThis.navigator?.platform ?? ''))
       const mod = /mac|iphone|ipad/iu.test(palette) ? '⌘' : 'Ctrl'
       s.expect(Locator.attr('id', 'shortcuts-title'))
@@ -83,6 +90,8 @@ describe('the shortcut sheet', () => {
   it.effect('scene: the filter narrows the groups, and a query that matches nothing says so', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(Shortcuts, {})
+      // A wide screen's sheet opens with the caret in its filter.
+      s.resolve(HtmlCommand.Focus, { found: true })
       // `steer` is in one action only: the filter narrows to the group that carries it.
       s.fire(search(), 'input', { value: 'steer' })
         .expect(group('Composer'))
@@ -110,12 +119,37 @@ describe('the shortcut sheet', () => {
   it.effect('scene: Close and Escape both tell the shell the sheet is closed', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(Shortcuts, {})
+      // A wide screen's sheet opens with the caret in its filter.
+      s.resolve(HtmlCommand.Focus, { found: true })
       s.click(close()).emitted(ShortcutsEvents.Closed())
       s.fire(Locator.attr('id', 'shortcuts'), 'keydown', { key: 'Escape' }).emitted(ShortcutsEvents.Closed())
       // The backdrop closes it too, as every dialog in the app does.
       s.click(Locator.attr('aria-hidden', 'true')).emitted(ShortcutsEvents.Closed())
       s.fire(search(), 'input', { value: 'enter' }).expect(Locator.attr('data-shortcut', 'Enter')).toExist()
     }),
+  )
+
+  it.effect('the sheet takes the focus into its filter as it opens, as a modal dialog must', () =>
+    Effect.gen(function* () {
+      const launcher = document.body.appendChild(document.createElement('button'))
+      launcher.id = 'sheet-launcher'
+      yield* Effect.addFinalizer(() => Effect.sync(() => launcher.remove()))
+      const host = document.body.appendChild(document.createElement('div'))
+      yield* Effect.addFinalizer(() => Effect.sync(() => host.remove()))
+      launcher.focus()
+      const focusedSearch = Effect.callback<void>(resume => {
+        const check = () => {
+          if (document.activeElement?.id === 'shortcuts-search') resume(Effect.void)
+        }
+        document.addEventListener('focusin', check)
+        check()
+        return Effect.sync(() => document.removeEventListener('focusin', check))
+      })
+      yield* BrowserHost.mountEffect(Shortcuts, {}, host, { head: false })
+      yield* appeared(host, '#shortcuts')
+      yield* focusedSearch
+      assert.strictEqual(document.activeElement?.id, 'shortcuts-search', 'a modal sheet holds the focus, in its filter')
+    }).pipe(Effect.scoped),
   )
 
   it.layer(NodeServices.layer)(it => {

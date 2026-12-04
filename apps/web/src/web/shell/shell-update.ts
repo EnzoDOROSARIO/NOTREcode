@@ -727,8 +727,15 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         return step(EmptyActions.openPluginInstall(model))
       case 'GotOnboardingMessage':
         return step({ ...model, onboarding: ChromeParts.onboardingUpdate(model.onboarding, message.message) })
-      case 'GotShortcutsMessage':
-        return step({ ...model, shortcuts: ChromeParts.shortcutsUpdate(model.shortcuts, message.message) })
+      case 'GotShortcutsMessage': {
+        const shortcuts = ChromeParts.shortcutsUpdate(model.shortcuts, message.message)
+        // The sheet closing gives the focus back the way the palette does: to what `?` was pressed on, else the composer.
+        const closing = model.shortcuts.open && !shortcuts.open
+        return step(
+          { ...model, shortcuts },
+          closing ? [ReturnFocus.make({ launcher: model.shortcuts.from, fallback: ShellRead.inCurrent(model, '#message-draft') })] : [],
+        )
+      }
       case 'GotThemeMessage': {
         const next = ThemePart.update(model.theme, message.message)
         return step(
@@ -934,7 +941,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       settings: { id: 'settings', isOpen: false },
       plugins: {},
       onboarding: ChromeParts.onboardingInitial,
-      shortcuts: { open: false },
+      shortcuts: { open: false, from: '' },
       theme: theme.model,
       look: ChromeParts.lookInitial,
       accounts: {},

@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { HtmlCommand } from '@effect/ui/html'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
@@ -121,6 +122,8 @@ describe('the shortcut sheet’s bindings', () => {
   it.effect('scene: the sheet prints each binding’s command id beside its keys, and the filter finds a row by it', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(Shortcuts, {})
+      // The sheet opens with the caret in its filter.
+      s.resolve(HtmlCommand.Focus, { found: true })
       s.expect(Locator.attr('data-command-row', 'Anywhere/Mod+K'))
         .toHaveText('page.palette.open')
         // Interrupt then send: the one key that runs two commands draws both, under its own row; Enter and Alt+Enter send too.
@@ -142,6 +145,8 @@ describe('the shortcut sheet’s bindings', () => {
   it.effect('scene: a row naming two commands writes both ids apart, so reading or copying the row keeps two', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(Shortcuts, {})
+      // The sheet opens with the caret in its filter.
+      s.resolve(HtmlCommand.Focus, { found: true })
       // Drawn side by side with nothing between them, the two ids read — and copy — as one id no command has.
       s.expect(Locator.attr('data-command-row', 'Composer/Mod+Enter')).toHaveText('page.run.interrupt, page.composer.send')
       // A row that runs one command names exactly that one, with no separator to copy along.
