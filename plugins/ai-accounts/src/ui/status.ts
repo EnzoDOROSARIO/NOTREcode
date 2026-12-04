@@ -76,7 +76,6 @@ const BudgetRule = Schema.Struct({
   enabled: Schema.optionalKey(Schema.Boolean),
 })
 const BudgetEntries = Schema.Array(Schema.Struct({ budget: BudgetRule }))
-const PluginsOn = Schema.Array(Schema.Struct({ id: Schema.String, status: Schema.String }))
 type BudgetRule = typeof BudgetRule.Type
 
 const windowNames = new Map([
@@ -207,25 +206,17 @@ class LoadRules extends Command.Service<LoadRules>()('ai-accounts-status/LoadRul
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
-      const none = Message.LoadedRules({ rules: [] })
-      const rules = client.invokeById('budgets.list', {}).pipe(
-        Effect.flatMap(Schema.decodeUnknownEffect(BudgetEntries)),
-        Effect.map(entries =>
-          Message.LoadedRules({
-            rules: entries
-              .map(entry => entry.budget)
-              .flatMap(rule => (rule.metric === 'quotaPercent' && rule.account !== undefined ? [{ account: rule.account, words: ruleWords(rule) }] : [])),
-          }),
-        ),
-        Effect.orElseSucceed(() => none),
-      )
-      // Asked only while budgets is on: a call to an operation this server does not serve costs the page its reads.
       return () =>
-        client.invokeById('plugins.list', {}).pipe(
-          Effect.flatMap(Schema.decodeUnknownEffect(PluginsOn)),
-          Effect.map(list => list.some(each => each.id === 'budgets' && each.status === 'enabled')),
-          Effect.orElseSucceed(() => false),
-          Effect.flatMap(on => (on ? rules : Effect.succeed(none))),
+        client.invokeById('budgets.list', {}).pipe(
+          Effect.flatMap(Schema.decodeUnknownEffect(BudgetEntries)),
+          Effect.map(entries =>
+            Message.LoadedRules({
+              rules: entries
+                .map(entry => entry.budget)
+                .flatMap(rule => (rule.metric === 'quotaPercent' && rule.account !== undefined ? [{ account: rule.account, words: ruleWords(rule) }] : [])),
+            }),
+          ),
+          Effect.orElseSucceed(() => Message.LoadedRules({ rules: [] })),
         )
     }),
   )

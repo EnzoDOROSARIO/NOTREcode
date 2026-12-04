@@ -3,10 +3,11 @@ import { assert, describe, expect, it } from '@effect/vitest'
 import { createRegistry } from '@maocode/docklayout'
 import { uiContributions } from '@maocode/runtime-contracts/ui'
 import { PluginUi } from '@maocode/docklayout/sources'
-import { contribute, definePlugin, makeKernel } from '@maocode/kernel'
-import { Effect, FileSystem, Path } from 'effect'
+import { contribute, defineOperation, definePlugin, type KernelShape, makeKernel, OperationDenied } from '@maocode/kernel'
+import type { TransportClient } from '@maocode/transport/client'
+import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { renderPluginIslands } from '../../../tooling/plugin-islands/generate.ts'
-import { pluginIsland } from '../src/web/shell/plugin-island.ts'
+import { pluginIsland, reportingNotExposed } from '../src/web/shell/plugin-island.ts'
 import type { ShellBodyRequirements } from '../src/web/shell/shell-layout.ts'
 import hello from './fixtures/plugin-island/hello.ts'
 import panels from './fixtures/plugin-island/plugin.ts'
@@ -19,6 +20,35 @@ const base = definePlugin({
 })
 
 const fixtureModule = '@fixture/panels/ui/hello'
+
+const offPluginRead = defineOperation({
+  id: 'fixture.offPluginRead',
+  kind: 'query',
+  description: 'A read of a plugin this server does not load.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({}),
+})
+
+/**
+ * The page's connection over a real kernel, refusing an operation the kernel does not serve as the server's exposure does
+ * (`ensureExposed`): an unknown operation reads like an unexposed one, `by: 'transport'`.
+ */
+const servedBy = (kernel: KernelShape): TransportClient => {
+  const refused = (operationId: string) =>
+    Effect.fail(new OperationDenied({ operationId, by: 'transport', reason: `${operationId} is not exposed by this server`, hint: '' }))
+  return {
+    participant: { id: 'local', kind: 'human' },
+    invoke: (operation, input) => kernel.invoke(operation, input).pipe(Effect.catchTag('ResolutionError', () => refused(operation.id))),
+    invokeById: (operation, input) => kernel.invokeEncoded(operation, input).pipe(Effect.catchTag('ResolutionError', () => refused(operation))),
+    stream: (operation, input) => kernel.stream(operation, input),
+    generations: Stream.empty,
+    status: Stream.empty,
+    nextAttempt: Stream.empty,
+    retryNow: Effect.void,
+    protocol: Effect.succeed(2),
+    backlog: Effect.succeed({ streams: 0, queued: 0 }),
+  }
+}
 
 describe('plugin islands', () => {
   it.effect('loads a fixture plugin’s island by panel id only when requested', () =>
@@ -61,6 +91,21 @@ describe('plugin islands', () => {
     const item = await pluginIsland({ entry: { id: 'hello', module: fixtureModule, slot: 'thread.composer.dock' }, loaders, registry })
     assert.notStrictEqual(item.component, hello.component, 'a slot item’s island reads its data through the wrapper')
   })
+
+  it.effect('hides a slot item when its own read is refused, not when a by-id read of a plugin that is off is', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([base])
+      let hidden = 0
+      const client = reportingNotExposed({ client: servedBy(kernel), onRefused: () => hidden++ })
+      // An optional read of another plugin (budgets off): the island answers without it, and its other reads stay.
+      const optional = yield* Effect.flip(client.invokeById('budgets.list', {}))
+      assert.strictEqual(optional._tag, 'OperationDenied')
+      assert.strictEqual(hidden, 0, 'a refused by-id read leaves the item in its slot')
+      // The island's own read: nothing to show this person, so the item leaves.
+      yield* Effect.flip(client.invoke(offPluginRead, {}))
+      assert.strictEqual(hidden, 1, 'a refused read of its own contract hides the item')
+    }),
+  )
 
   it('names the missing module and how to recover', async () => {
     const registry = createRegistry<ShellBodyRequirements>()

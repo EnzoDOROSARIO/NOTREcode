@@ -7,14 +7,18 @@ import type { IslandModule } from '@maocode/web-plugin'
 import { KernelClient } from '../kernel-client.ts'
 import type { ShellBodyRequirements } from './shell-layout.ts'
 
-/** The page's connection, telling `onRefused` of each call the transport refused as not exposed to this page. */
-const reportingNotExposed = (options: { readonly client: TransportClient; readonly onRefused: () => void }): TransportClient => {
+/**
+ * The page's connection, telling `onRefused` of each call to the island's own contracts the transport refused as not
+ * exposed to this page. A by-id call is left out: an island reaches another plugin's operation by id because that
+ * plugin may be off, and a server refuses an operation it does not serve in the same words as one it does not expose,
+ * so its refusal says nothing about whether this person may see the item.
+ */
+export const reportingNotExposed = (options: { readonly client: TransportClient; readonly onRefused: () => void }): TransportClient => {
   const client = options.client
   const refused = (error: unknown) => (isNotExposed(error) ? Effect.sync(options.onRefused) : Effect.void)
   return {
     ...client,
     invoke: (operation, input, request) => client.invoke(operation, input, request).pipe(Effect.tapError(refused)),
-    invokeById: (operation, input, request) => client.invokeById(operation, input, request).pipe(Effect.tapError(refused)),
     stream: (operation, input, stream) => client.stream(operation, input, stream).pipe(Stream.tapError(error => refused(error))),
   }
 }
