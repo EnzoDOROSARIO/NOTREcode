@@ -38,7 +38,9 @@ const actionRows = (input: {
   readonly page?: string | undefined
 }): ReadonlyArray<PaletteRow> =>
   input.actions.flatMap(action => {
-    const entries = [...action.palette(input.query), ...(action.rows?.listed(input.query, input.queried[action.name]) ?? [])]
+    const listedEntries = [...action.palette(input.query), ...(action.rows?.listed(input.query, input.queried[action.name]) ?? [])]
+    // Two rows of one action with no key of their own would share one, and the list cannot draw two siblings alike.
+    const entries = listedEntries.map((entry, index) => (entry.key !== undefined || listedEntries.length === 1 ? entry : { ...entry, key: String(index) }))
     const row = (entry: PaletteEntry<Schema.Json>, group: string): PaletteRow => ({
       key: `action:${action.name}${entry.key === undefined ? '' : `:${entry.key}`}`,
       label: entry.label,

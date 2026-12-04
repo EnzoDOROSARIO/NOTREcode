@@ -231,8 +231,10 @@ describe('command palette rows', () => {
   it('keys every row it lists apart, so a query that names several rows of one action draws them all', () => {
     // `t` names the four Effort rows by "thinking": one shared key made the list throw and the palette vanish.
     for (const query of ['', 'effort', 'theme', ...'abcdefghijklmnopqrstuvwxyz']) {
-      const keys = rowsOf({ query, context }).map(row => row.key)
-      assert.deepStrictEqual(keys, [...new Set(keys)], query)
+      for (const over of [context, { ...context, threadId: '', runId: '', busy: false, pendingApproval: null }]) {
+        const keys = rowsOf({ query, context: over }).map(row => row.key)
+        assert.deepStrictEqual(keys, [...new Set(keys)], `${query} in ${over.threadId === '' ? 'a new thread' : 'a thread'}`)
+      }
     }
   })
 
