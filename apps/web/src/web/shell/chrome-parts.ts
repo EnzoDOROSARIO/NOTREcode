@@ -28,6 +28,8 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   /** `newTab`: open beside the current thread (middle click, Ctrl/⌘+Enter) instead of in its panel. */
   Selected: { threadId: Schema.String, title: Schema.String, newTab: Schema.Boolean },
   StartedNew: {},
+  /** A project's `+`: a new thread in that folder (`page.thread.new { project }`). */
+  StartedIn: { project: Schema.String },
   Archived: { threadId: Schema.String },
 })
 export type ThreadListMessage = typeof ThreadListMessage.Type

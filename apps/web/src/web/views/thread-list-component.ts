@@ -34,6 +34,9 @@ import { UrlSearch } from '../url-search.ts'
 import { viewer } from '../viewer.ts'
 import { ThreadRow, type ThreadProjectGroup } from './thread-list-helpers.ts'
 
+/** t3code's Add project: the folder picker over the server's folders (lazy: a list nobody adds to never loads it). */
+const ProjectPicker = Component.lazy('ProjectPicker', () => import('./project-picker-component.ts').then(module => module.ProjectPicker))
+
 /**
  * The sidebar's thread list as an Effect UI component (`plans/30-effect-ui.md`, phase 3): one `threads.list` page, more
  * on the bottom sentinel, a debounced search, project groups with row actions and the archive toast. A row a run is
@@ -89,6 +92,19 @@ const readCounts = (input: readonly [string, string]) =>
   )
 
 /**
+ * The folders threads run in (`projects.list`), read again after a project is added or removed (`version`). A
+ * subscription, like the counts: a read nobody asked a person for, so a scene that never adds a project never answers it.
+ */
+const readKnownProjects = (_version: number) =>
+  Stream.fromEffect(
+    Effect.gen(function* () {
+      const contracts = yield* Effect.promise(() => import('@maocode/threads/projects'))
+      const result = yield* KernelClient.use(client => client.invoke(contracts.projectsList, {}))
+      return ThreadListMessage.ReceivedKnownProjects({ paths: result.projects.map(project => project.path) })
+    }).pipe(Effect.catch(() => Effect.succeed(ThreadListMessage.ReceivedKnownProjects({ paths: [] })))),
+  )
+
+/**
  * The facts of the rows on the page, read again when the page or a turn changes (`version`). A subscription rather than
  * a Command: a read the page did not ask a person for, so a scene that resolves pages never has to answer it.
  */
@@ -119,6 +135,15 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   /** A row pressed with a mouse or pen: the layout drags it once it moves past the tab threshold, a click stays a click. */
   PressedRow: { threadId: Schema.String, title: Schema.String, x: Schema.Number, y: Schema.Number },
   StartedNew: {},
+  /** A project's `+`: a new thread that runs in that folder. */
+  StartedIn: { project: Schema.String },
+  /** `projects.list` answered: the folders threads run in, newest use first. */
+  ReceivedKnownProjects: { paths: Schema.Array(Schema.String) },
+  /** The Add project picker added a folder (`projects.add`). */
+  AddedProject: { path: Schema.String },
+  /** A project's Remove from the list: its threads stay (`projects.remove`). */
+  RemovedProject: { project: Schema.String },
+  ProjectRemoved: { project: Schema.String, error: Schema.String },
   ReceivedPage: { threads: Schema.Array(Thread), next: Schema.NullOr(Schema.String), append: Schema.Boolean },
   TypedQuery: { value: Schema.String },
   ClearedQuery: {},
@@ -200,6 +225,7 @@ export const ThreadListEvents = UiSchema.TaggedEnum({
   /** A row pressed where it may be dragged into the layout (`page.thread.open` with `to` is the drop). */
   Pressed: { threadId: Schema.String, title: Schema.String, x: Schema.Number, y: Schema.Number },
   StartedNew: {},
+  StartedIn: { project: Schema.String },
   Archived: { threadId: Schema.String },
 })
 
@@ -542,6 +568,23 @@ export class UndoSelected extends Command.Service<UndoSelected>()('thread-list-i
             refusedReason: refused === null ? '' : refused.reason,
           })
         })
+    }),
+  )
+}
+
+export class RemoveProject extends Command.Service<RemoveProject>()('thread-list-island/RemoveProject', {
+  args: { project: Schema.String },
+  success: ThreadListMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ project }) =>
+        Effect.promise(() => import('@maocode/threads/projects')).pipe(
+          Effect.flatMap(contracts => client.invoke(contracts.projectsRemove, { path: project })),
+          Effect.map(() => ThreadListMessage.ProjectRemoved({ project, error: '' })),
+          Effect.catch(error => Effect.succeed(ThreadListMessage.ProjectRemoved({ project, error: describeError(error) }))),
+        )
     }),
   )
 }
@@ -964,6 +1007,18 @@ const styles = {
   review: css.class({ flex: 'none', color: 'danger-ink', fontWeight: 'medium' }),
   sectionHeader: css.class({ marginTop: 1 }),
   hitTitleRow: css.class({ display: 'flex', alignItems: 'baseline', gap: 1, width: '100%', minWidth: 0 }),
+  // A project header: the toggle takes the row, its actions sit at the end (the toggle never holds a button).
+  projectHead: css.class({ display: 'flex', alignItems: 'center', gap: 0.5, '& > button:first-child': { flex: 1, minWidth: 0 } }),
+  projectActions: css.class({
+    display: 'flex',
+    flex: 'none',
+    alignItems: 'center',
+    opacity: 0,
+    _groupHover: { opacity: 1 },
+    _groupFocusWithin: { opacity: 1 },
+    touch: { opacity: 1 },
+    phone: { opacity: 1 },
+  }),
   rowActions: css.class({
     flex: 'none',
     opacity: 0,
@@ -1218,6 +1273,10 @@ const ThreadListDef = Html.component({
     projectQuery: Schema.String,
     /** Every project a page of every project showed: what the picker offers once one project narrows the list. */
     projects: Schema.Array(Schema.String),
+    /** The folders threads run in (`projects.list`): grouped by project, one with no thread yet still has its header. */
+    known: Schema.Array(Schema.String),
+    /** Bumped when a project is added or removed: `projects.list` is read again. */
+    knownVersion: Schema.Number,
     /** Every thread's counts per preset and section; `null` until `threads.counts` answered. */
     counts: Schema.NullOr(Counts),
     filtersOpen: Schema.Boolean,
@@ -1287,6 +1346,8 @@ export const ThreadListNoDeps = ThreadListDef.make({
       projectMenu: false,
       projectQuery: '',
       projects: PageUrl.read().project === '' ? [] : [PageUrl.read().project],
+      known: [],
+      knownVersion: 0,
       counts: null,
       filtersOpen: false,
       expandedParents: [],
@@ -1318,6 +1379,7 @@ export const ThreadListNoDeps = ThreadListDef.make({
     ),
   subscriptions: $ => [
     Subscription.make('url', PageUrl.changes.pipe(Stream.map(() => ThreadListMessage.UrlState(PageUrl.read())))),
+    Subscription.make('known-projects', $.model.knownVersion, readKnownProjects),
     Subscription.make(
       'counts',
       [$.model.project, `${$.model.factsVersion}:${$.model.threads.length}:${$.model.threads[0]?.updatedAt ?? 0}`] as const,
@@ -1402,6 +1464,22 @@ export const ThreadListNoDeps = ThreadListDef.make({
       PageUrl.write({ q: null })
       return $.evolve({ query: '', hits: [], opened: '', menu: '', renaming: null }).emit(ThreadListEvents.StartedNew())
     },
+    StartedIn: ($, { project }) => $.evolve({ opened: '', menu: '', renaming: null }).emit(ThreadListEvents.StartedIn({ project })),
+    ReceivedKnownProjects: ($, { paths }) => $.evolve({ known: paths, projects: [...new Set([...$.model.projects, ...paths])].sort() }),
+    // A folder just added shows under its own header: the list groups by project, as t3code's sidebar does.
+    AddedProject: $ => {
+      PageUrl.write({ group: 'project' }, 'push')
+      return $.evolve({ group: 'project', knownVersion: $.model.knownVersion + 1 })
+    },
+    RemovedProject: ($, { project }) => $.run(RemoveProject.make({ project })),
+    ProjectRemoved: ($, { project, error }) =>
+      error === ''
+        ? $.evolve({
+            known: $.model.known.filter(path => path !== project),
+            projects: $.model.projects.filter(path => path !== project),
+            knownVersion: $.model.knownVersion + 1,
+          })
+        : $.evolve({ error }),
     ArchiveThread: ($, { threadId }) => $.evolve({ menu: '' }).run(ArchiveThread.make({ threadId })),
     Archived: ($, { threadId }) => {
       const title = $.model.threads.find(thread => thread.id === threadId)?.title ?? threadId
@@ -1974,6 +2052,16 @@ export const ThreadListNoDeps = ThreadListDef.make({
       })
     }
 
+    /** t3code's Add project: the folder picker, beside the project picker it adds to. */
+    const addProject = () =>
+      h.span.key('add-project').children(
+        ProjectPicker(h, {
+          key: 'add-project',
+          props: { id: 'add-project', mode: 'add', project: '', threadId: '' },
+          onEmit: event => (event._tag === 'Added' ? ThreadListMessage.AddedProject({ path: event.path }) : undefined),
+        }),
+      )
+
     /**
      * DSH's row menu, one for the list: the open row's actions with their icons and keys, Snooze › and More › as
      * submenus. The `⋯` of every row is its trigger (`MenuTrigger`), so the popup floats over the list instead of pushing
@@ -2363,6 +2451,32 @@ export const ThreadListNoDeps = ThreadListDef.make({
         )
     }
 
+    /**
+     * t3code's project header: the folder, its count, then a new thread in it and (for a folder) Remove from the list.
+     * The actions sit beside the toggle, never inside it, and show on hover or focus; a touch screen always shows them.
+     */
+    const projectActions = (group: ThreadProjectGroup) =>
+      h.span.class(styles.projectActions).children(
+        h.button
+          .attr('type', 'button')
+          .class(styles.rowIcon)
+          .attr('data-project-new', group.key === '' ? 'none' : group.key)
+          .attr('aria-label', group.key === '' ? 'New thread' : `New thread in ${group.label}`)
+          .attr('data-tip', group.key === '' ? 'New thread' : `New thread in ${group.label}`)
+          .on('click', group.key === '' ? ThreadListMessage.StartedNew() : ThreadListMessage.StartedIn({ project: group.key }))
+          .children(h.span.class(iconMasks.compose).attr('aria-hidden', 'true')),
+        group.key === '' || !model.known.includes(group.key)
+          ? null
+          : h.button
+              .attr('type', 'button')
+              .class(styles.rowIcon)
+              .attr('data-project-remove', group.key)
+              .attr('aria-label', `Remove ${group.label} from the list`)
+              .attr('data-tip', 'Remove from the list')
+              .on('click', ThreadListMessage.RemovedProject({ project: group.key }))
+              .children(h.span.class(iconMasks.close).attr('aria-hidden', 'true')),
+      )
+
     const projectSection = (group: ThreadProjectGroup) => {
       const key = group.key === '' ? 'none' : group.key
       return h.li
@@ -2370,21 +2484,24 @@ export const ThreadListNoDeps = ThreadListDef.make({
         .class(styles.group)
         .attr('data-project', key)
         .children(
-          h.button
-            .attr('type', 'button')
-            .attr('id', `project-${key}`)
-            .class(styles.groupHeader)
-            .attr('aria-expanded', group.collapsed ? 'false' : 'true')
-            .attr('aria-controls', `project-rows-${key}`)
-            .on('click', ThreadListMessage.ToggledProject({ project: group.key }))
-            .children(
-              h.span.class(classes(iconMasks.chevron, group.collapsed ? false : styles.groupChevronOpen)).attr('aria-hidden', 'true'),
-              h.span
-                .class(classes(styles.groupLabel, truncate))
-                .attr('title', group.key === '' ? undefined : group.key)
-                .children(group.label),
-              h.span.class(styles.groupCount).children(String(group.threads.length)),
-            ),
+          h.div.class(classes(rowClass, styles.projectHead)).children(
+            h.button
+              .attr('type', 'button')
+              .attr('id', `project-${key}`)
+              .class(styles.groupHeader)
+              .attr('aria-expanded', group.collapsed ? 'false' : 'true')
+              .attr('aria-controls', `project-rows-${key}`)
+              .on('click', ThreadListMessage.ToggledProject({ project: group.key }))
+              .children(
+                h.span.class(classes(iconMasks.chevron, group.collapsed ? false : styles.groupChevronOpen)).attr('aria-hidden', 'true'),
+                h.span
+                  .class(classes(styles.groupLabel, truncate))
+                  .attr('title', group.key === '' ? undefined : group.key)
+                  .children(group.label),
+                h.span.class(styles.groupCount).children(String(group.threads.length)),
+              ),
+            projectActions(group),
+          ),
           ...(group.collapsed
             ? []
             : [
@@ -2462,6 +2579,8 @@ export const ThreadListNoDeps = ThreadListDef.make({
                 threads.filter(thread => placeOf(thread) === 'row'),
                 model.collapsed,
                 model.sort,
+                // Known folders without a thread yet keep their header (and its +) on the plain list only.
+                model.filter === 'all' && model.project === '' ? model.known : [],
               ).map(projectSection)),
           ...extraGroups(threads),
           ...(model.next === null
@@ -2578,7 +2697,7 @@ export const ThreadListNoDeps = ThreadListDef.make({
         ),
         // DSH's toolbar: the project picker, then the filters popover (presets with counts, the list's order and
         // grouping, Select threads). The compact landing leaves both to the dock's own list: the rows are what it is for.
-        model.compact ? null : h.div.class(styles.toolbar).children(projectPicker(), filtersMenu()),
+        model.compact ? null : h.div.class(styles.toolbar).children(projectPicker(), addProject(), filtersMenu()),
         // Only a phone keeps this row: a wide page starts a thread from the sidebar head (owner round 7).
         h.div.class(styles.phoneOnly).children(
           Button(h, { props: { type: 'button' }, onPress: ThreadListMessage.StartedNew() })
@@ -2612,6 +2731,7 @@ export const ThreadList = ThreadListNoDeps.pipe(
     ArchiveSelected.layer,
     UndoSelected.layer,
     RenameThread.layer,
+    RemoveProject.layer,
     ForkThread.layer,
     ExpireToast.layer,
     ReadClock.layer,

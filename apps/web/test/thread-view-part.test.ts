@@ -138,7 +138,17 @@ describe('thread view messages', () => {
     const model = { ...threadViewInitial('', ''), draft: 'New topic' }
     const next = send(model, { _tag: 'Submitted' })
     assert.strictEqual(next.commands[0]?.name, 'CreateThread')
-    assert.deepStrictEqual(argsOf(next.commands[0]), { text: 'New topic', title: 'New topic', correlationId: '' })
+    assert.deepStrictEqual(argsOf(next.commands[0]), { text: 'New topic', title: 'New topic', project: '', correlationId: '' })
+  })
+
+  it('a new thread is created in the folder its chip chose; a thread that exists never moves', () => {
+    const chosen = send({ ...threadViewInitial('', ''), draft: 'In the app' }, ThreadViewMessage.ChoseFolder({ project: '/srv/app' })).model
+    assert.strictEqual(chosen.project, '/srv/app')
+    assert.deepInclude(argsOf(send(chosen, { _tag: 'Submitted' }).commands[0]), { project: '/srv/app' })
+    const opened = openThread(ThreadViewPart.init().model, '', '', undefined, '/srv/tab')
+    assert.strictEqual(opened.project, '/srv/tab', 'a new-thread tab opened in a folder starts there')
+    const existing = threadViewInitial('t1', 'Fix login')
+    assert.strictEqual(send(existing, ThreadViewMessage.ChoseFolder({ project: '/srv/app' })).model.project, '')
   })
 
   it('a send a WebMCP page action asked for carries its correlation id to every kernel call', () => {
@@ -229,7 +239,7 @@ describe('thread view attachments', () => {
   it('a first message of only files names the thread after the first file and sends them once it exists', () => {
     const model = { ...threadViewInitial('', ''), pending: [dot] }
     const created = send(model, { _tag: 'Submitted' })
-    assert.deepStrictEqual(argsOf(created.commands[0]), { text: '', title: 'dot.png', correlationId: '' })
+    assert.deepStrictEqual(argsOf(created.commands[0]), { text: '', title: 'dot.png', project: '', correlationId: '' })
     const sent = send(created.model, { _tag: 'CreatedThread', threadId: 't9', title: 'dot.png', text: '', correlationId: '' })
     assert.deepInclude(argsOf(sent.commands[0]), { threadId: 't9', text: '', files: [dot] })
     assert.deepStrictEqual(sent.model.pending, [])

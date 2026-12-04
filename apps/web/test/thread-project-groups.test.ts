@@ -32,6 +32,17 @@ describe('thread list project groups', () => {
     assert.strictEqual(groups[2]?.label, 'No project')
   })
 
+  it('a known project with no thread yet keeps its own empty group', () => {
+    const groups = ThreadRow.projectGroups([thread('a', '/work/maocode', 5)], [], 'recent', ['/work/new-app', '/work/maocode'])
+    assert.deepStrictEqual(
+      groups.map(group => [group.key, group.threads.length]),
+      [
+        ['/work/maocode', 1],
+        ['/work/new-app', 0],
+      ],
+    )
+  })
+
   it('collapses a group without touching the others', () => {
     const threads = [thread('a', '/work/maocode', 5), thread('b', null, 9)]
     const groups = ThreadRow.projectGroups(threads, [''])

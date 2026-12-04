@@ -41,6 +41,12 @@ const agentOf = (panel: Pick<Panel, 'params'> | undefined): { readonly id: strin
   return typeof agent === 'string' && agent !== '' ? { id: agent, model: '' } : undefined
 }
 
+/** The folder a new-thread tab opened in (`page.thread.new { project }`); `''` for the server's own folder. */
+const projectOf = (panel: Pick<Panel, 'params'> | undefined): string => {
+  const project = panel?.params['project']
+  return typeof project === 'string' ? project : ''
+}
+
 /** The named slots the shell draws; a plugin adds items with `contributeUi` (packages/docklayout README, "Slots"). */
 export const shellSlots = {
   threadHeader: 'thread.header.actions',
@@ -147,6 +153,7 @@ const upgradeLayout = (layout: Layout): Layout => {
 export class ShellLayout {
   static readonly threadOf = threadOf
   static readonly agentOf = agentOf
+  static readonly projectOf = projectOf
   static readonly registerKinds = registerShellKinds
   static readonly defaultDocument = defaultDocument
   static readonly upgrade = upgradeLayout

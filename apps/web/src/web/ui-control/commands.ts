@@ -74,6 +74,8 @@ const specs = {
   'thread.holds': { affects: [`items.${WebItems.holds}`], when: focused },
   'picker.open': { affects: [Overlays], when: focused },
   'picker.effort': { affects: [`items.${WebItems.effort}`], when: focused },
+  // The new-thread page's folder chip: its `folder` row.
+  'composer.folder': { affects: [`items.${WebItems.folder}`] },
   'settings.open': { affects: [Overlays] },
   // The rail foot's launchers (`shell.rail-foot`): the board sheet, the browser's install prompt, the WebMCP strip.
   'board.open': { affects: [Overlays] },

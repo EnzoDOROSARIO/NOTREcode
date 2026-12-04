@@ -96,10 +96,16 @@ const drawnThreads = (threads: ReadonlyArray<Thread>, filter: ThreadFilter, unre
  * Threads by project, named projects in name order and the projectless group last (QA C: web threads carry
  * `project: null`, so one group holds them until the create path records a project). A collapsed key hides only its
  * own rows; rows are drawn in the order `sort` names inside a group. Two folders with the same name are told apart by
- * the shortest parent suffix that does it, and the key stays the path a collapse remembers.
+ * the shortest parent suffix that does it, and the key stays the path a collapse remembers. A `known` project with no
+ * thread yet (t3code's sidebar: a folder just added) still gets its group, empty.
  */
-const projectGroups = (threads: ReadonlyArray<Thread>, collapsed: ReadonlyArray<string>, sort: ThreadSort = 'recent'): ReadonlyArray<ThreadProjectGroup> => {
-  const byKey = new Map<string, Array<Thread>>()
+const projectGroups = (
+  threads: ReadonlyArray<Thread>,
+  collapsed: ReadonlyArray<string>,
+  sort: ThreadSort = 'recent',
+  known: ReadonlyArray<string> = [],
+): ReadonlyArray<ThreadProjectGroup> => {
+  const byKey = new Map<string, Array<Thread>>(known.map(project => [project, []]))
   for (const thread of threads) {
     const key = projectKey(thread)
     const group = byKey.get(key)

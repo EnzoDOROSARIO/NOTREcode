@@ -21,7 +21,7 @@ export const ThreadRegions = {
    * a plugin attaches beside them (the annotations' chip).
    */
   composerAttachments: 'thread.composer.attachments',
-  /** The composer card's control row, start group: attach, plan mode, then plugin controls (an agent preset). */
+  /** The composer card's control row, start group: attach, plan mode, the folder chip, then plugin controls (an agent preset). */
   composerStart: 'thread.composer.start',
   /** The composer card's control row, end group: the model and effort picker, the context ring, Send. */
   composerEnd: 'thread.composer.end',
@@ -79,6 +79,8 @@ export const threadCoreItems: ReadonlyArray<ThreadSlotItem> = [
   coreItem(ThreadRegions.composerAttachments, 'core:files', 100),
   coreItem(ThreadRegions.composerStart, 'core:attach', 100),
   coreItem(ThreadRegions.composerStart, 'core:plan', 200),
+  // t3code's folder chip: where a new thread will run, and where an open one does.
+  coreItem(ThreadRegions.composerStart, 'core:folder', 300),
   // DSH's order (owner round 5): more actions, the model, the tool running now, the context ring, the send seat.
   coreItem(ThreadRegions.composerEnd, 'core:more', 100),
   coreItem(ThreadRegions.composerEnd, 'core:model', 200),

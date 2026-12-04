@@ -133,6 +133,8 @@ describe('the web command catalog', () => {
     const shellTools = [
       // The rail foot's Board (the backlog plugin's command item): it opens a view, so an agent may too.
       'board.open',
+      // The new-thread page's folder: where a thread will run, chosen before anything is sent.
+      'composer.folder',
       'composer.removeattachment',
       'composer.reuse',
       'composer.starter',

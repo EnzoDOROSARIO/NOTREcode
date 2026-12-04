@@ -26,6 +26,7 @@ const ComposerMore = Component.lazy('ComposerMore', () => import('../../views/co
 const RunningTool = Component.lazy('RunningTool', () => import('../../views/running-tool-component.ts').then(module => module.RunningTool))
 const ColumnHandle = Component.lazy('ColumnHandle', () => import('../../views/column-handle-component.ts').then(module => module.ColumnHandle))
 const MeterLine = Component.lazy('MeterLine', () => import('../../views/meter-line-component.ts').then(module => module.MeterLine))
+const ProjectPicker = Component.lazy('ProjectPicker', () => import('../../views/project-picker-component.ts').then(module => module.ProjectPicker))
 const TurnRail = Component.lazy('TurnRail', () => import('../../views/turn-rail-component.ts').then(module => module.TurnRail))
 const ThreadContext = Component.lazy('ThreadContext', () => import('../../views/thread-context-component.ts').then(module => module.ThreadContext))
 
@@ -339,10 +340,12 @@ export const showThread = (
     readonly title: string
     readonly choice: { readonly id: string; readonly model: string; readonly effort?: string } | undefined
     readonly runId: string
+    /** The folder a new-thread tab opened in (`page.thread.new { project }`, a project's `+` in the thread list). */
+    readonly project?: string
   },
 ): ThreadPanelModel => ({
   ...model,
-  threadView: openThread(model.threadView, thread.threadId, thread.title, thread.choice),
+  threadView: openThread(model.threadView, thread.threadId, thread.title, thread.choice, thread.project),
   runControl: RunControlPart.init(thread.runId),
   reviewCard: ReviewCardPart.init(thread.threadId),
   holds: HoldsPart.initial,
@@ -779,6 +782,19 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                         inputs.region(ThreadRegions.composerStart, {
                           'core:attach': () => contextView(h, { panel: inputs.panel, part: 'plus', wrap: inputs.wrap }),
                           'core:plan': () => contextView(h, { panel: inputs.panel, part: 'plan', wrap: inputs.wrap }),
+                          'core:folder': () =>
+                            h.span.key(`folder:${inputs.panel}:${model.threadView.threadId}`).children(
+                              ProjectPicker(h, {
+                                key: `folder:${inputs.panel}:${model.threadView.threadId}`,
+                                props: {
+                                  id: scopedId('thread-folder'),
+                                  mode: 'choose',
+                                  project: model.threadView.project,
+                                  threadId: model.threadView.threadId,
+                                },
+                                onEmit: event => (event._tag === 'Chose' ? toThreadView(ThreadViewMessage.ChoseFolder({ project: event.project })) : undefined),
+                              }),
+                            ),
                         }),
                       ),
                       h.div.class(classes(styles.barEnd, phoneTargets)).children(

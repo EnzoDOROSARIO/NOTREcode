@@ -385,6 +385,59 @@
           "phone": "apps/web/artifacts/timeline/long-message-folded-phone.png"
         }
       ]
+    },
+    {
+      "id": "projects",
+      "title": "Start a thread in any folder",
+      "summary": "projects.list, add, remove and browse (t3code's projects): the thread list groups threads by folder with a + per project, Add project browses the server's folders by typed path, the new-thread page's folder chip picks where the thread runs, and the thread's tools work in that folder. A remote caller stays inside the known projects.",
+      "surfaces": ["web", "cli", "agent"],
+      "operations": ["projects.list", "projects.add", "projects.remove", "projects.browse"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/projects.test.ts",
+          "test": "browse lists folders under a typed path, filters by the typed name and marks repositories"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/projects.test.ts",
+          "test": "add, list and remove: a thread folder is known too, newest use first, and a removed one stays removed"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/projects.test.ts",
+          "test": "a remote caller browses and adds only inside the known projects"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/tools-core/test/fs.test.ts",
+          "test": "a thread started in a folder works in that folder; a label or no project keeps the installation root"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/thread-view-part.test.ts",
+          "test": "a new thread is created in the folder its chip chose; a thread that exists never moves"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/project-picker.system.test.ts",
+          "test": "adds a folder through the picker, starts a thread in it from its project, and the thread works there"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/project-picker.system.test.ts",
+          "test": "on a phone the folder chip opens a bottom sheet with the recent projects"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/project-picker/folder-chip-desktop.png",
+          "phone": "apps/web/artifacts/project-picker/folder-chip-phone.png"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/projects-session.txt"
+        }
+      ]
     }
   ]
 }

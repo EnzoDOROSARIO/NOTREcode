@@ -177,6 +177,8 @@ export const ThreadViewModel = Schema.Struct({
    * through `kept-streams.ts`, which exists to survive a live tab collection's restarts.
    */
   replay: Schema.Boolean,
+  /** The folder the new thread will run in (the composer's folder chip, `threads.create`'s `project`); `''` is the server's own. */
+  project: Schema.String,
 })
 export type ThreadViewModel = typeof ThreadViewModel.Type
 
@@ -184,6 +186,8 @@ const Profile = Schema.Struct({ participant: Schema.String, ...AuthorProfile.fie
 
 export const ThreadViewMessage = UiSchema.TaggedEnum({
   UpdatedDraft: { value: Schema.String },
+  /** The folder chip picked where the new thread runs (`page.composer.folder`); `''` is the server's own folder. */
+  ChoseFolder: { project: Schema.String },
   ReceivedStarters: { tasks: Schema.Array(Starter) },
   SelectedStarter: { id: Schema.String },
   /** "Show earlier messages" under a long thread: draw the rows the page already holds, or read the page before it. */
@@ -419,17 +423,19 @@ class RevealImage extends Command.Service<RevealImage>()('RevealImage', { args: 
 
 /** The first message of a new thread names it; the thread is created before the message is sent. */
 class CreateThread extends Command.Service<CreateThread>()('CreateThread', {
-  args: { text: Schema.String, title: Schema.String, correlationId: Schema.String },
+  args: { text: Schema.String, title: Schema.String, project: Schema.String, correlationId: Schema.String },
   success: ThreadViewMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
-      return ({ text, title, correlationId }) =>
-        client.invoke(threadsCreate, { title: Format.titleFrom(title) }, correlated(correlationId)).pipe(
-          Effect.map(thread => ThreadViewMessage.CreatedThread({ threadId: thread.id, title: thread.title, text, correlationId })),
-          Effect.catch(failed),
-        )
+      return ({ text, title, project, correlationId }) =>
+        client
+          .invoke(threadsCreate, project === '' ? { title: Format.titleFrom(title) } : { title: Format.titleFrom(title), project }, correlated(correlationId))
+          .pipe(
+            Effect.map(thread => ThreadViewMessage.CreatedThread({ threadId: thread.id, title: thread.title, text, correlationId })),
+            Effect.catch(failed),
+          )
     }),
   )
 }
@@ -685,7 +691,7 @@ const submitted = (model: ThreadViewModel, correlationId: string): ThreadViewSte
   if (model.threadId === '')
     return {
       model: { ...model, draft: '', busy: true, error: '' },
-      commands: [CreateThread.make({ text, title: text === '' ? (model.pending[0]?.name ?? 'Files') : text, correlationId })],
+      commands: [CreateThread.make({ text, title: text === '' ? (model.pending[0]?.name ?? 'Files') : text, project: model.project, correlationId })],
     }
   return {
     model: { ...model, draft: '', busy: true, error: '', pending: [] },
@@ -741,6 +747,9 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     // the field itself (`mention-composer.ts`), so a keystroke costs the page nothing but the draft it records.
     case 'UpdatedDraft':
       return only({ ...model, draft: message.value })
+    // Only a thread that does not exist yet picks where it runs: a thread never moves.
+    case 'ChoseFolder':
+      return only(model.threadId === '' ? { ...model, project: message.project } : model)
     case 'ReceivedStarters':
       return only({ ...model, starters: message.tasks })
     case 'SelectedStarter':
@@ -1130,6 +1139,7 @@ const emptyModel: ThreadViewModel = {
   shown: timelinePage,
   earlier: null,
   replay: false,
+  project: '',
 }
 
 /** A fresh view with the New thread page's kept draft, and its open-time read of who this page is and the default agent. */
@@ -1144,6 +1154,7 @@ export const openThread = (
   threadId: string,
   title: string,
   choice: { readonly id: string; readonly model: string; readonly effort?: string } | undefined,
+  project = '',
 ): ThreadViewModel => {
   const recent = remember({ recent: current.recent, left: { threadId: current.threadId, messages: current.messages, thumbs: current.thumbs } })
   const shown = recent.find(entry => entry.threadId === threadId)
@@ -1164,6 +1175,7 @@ export const openThread = (
     effort: choice?.effort ?? '',
     threadId,
     title,
+    project,
   }
 }
 

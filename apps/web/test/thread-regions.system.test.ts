@@ -29,7 +29,7 @@ const regions = {
   'thread.header': ['core:lead', 'core:lead-actions', 'core:title', 'core:budget', 'core:actions', 'core:run-state', 'core:trail'],
   'thread.body': ['core:landing', 'core:onboarding', 'core:timeline', 'core:run-control', 'core:review', 'core:holds'],
   'thread.composer': ['core:notices', 'core:composer'],
-  'thread.composer.start': ['core:attach', 'core:plan'],
+  'thread.composer.start': ['core:attach', 'core:plan', 'core:folder'],
   'thread.composer.end': ['core:more', 'core:model', 'core:running', 'core:context', 'core:send'],
   'thread.composer.dock': ['core:live', 'core:reminders', 'core:queue'],
   'thread.composer.meter': ['core:meter'],

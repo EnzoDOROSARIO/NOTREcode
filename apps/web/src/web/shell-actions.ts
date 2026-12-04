@@ -474,15 +474,27 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: 'New thread',
     description:
-      "Shows the new-thread page in the focused thread tab, or with `group` (a group id from page.state) in a new tab at the end of that group's strip, as its `+` does; the next message sent there creates the thread. `agent` (agents.list): a new tab whose thread runs that agent.",
-    input: Schema.Struct({ group: Schema.optionalKey(Schema.String), agent: Schema.optionalKey(Schema.NonEmptyString) }),
+      "Shows the new-thread page in the focused thread tab, or with `group` (a group id from page.state) in a new tab at the end of that group's strip, as its `+` does; the next message sent there creates the thread. `agent` (agents.list): a new tab whose thread runs that agent. `project` (projects.list): a new tab whose thread runs in that folder, as a project's `+` in the thread list does.",
+    input: Schema.Struct({
+      group: Schema.optionalKey(Schema.String),
+      agent: Schema.optionalKey(Schema.NonEmptyString),
+      project: Schema.optionalKey(Schema.NonEmptyString),
+    }),
     run: call => {
       const group = call.input.group
       const agent = call.input.agent
+      const project = call.input.project
       if (group !== undefined && call.model.panels.layout.groups[group] === undefined) return `No group ${group}: page.state lists the groups (layout.groups).`
-      // A tab of its own whose new-thread page runs the agent: the thread panel reads it from its `agent` param.
-      if (agent !== undefined) {
-        const opening = { kind: shellKinds.thread, params: { threadId: '', agent } }
+      // A tab of its own whose new-thread page runs the agent or in the folder: the thread panel reads its params.
+      if (agent !== undefined || project !== undefined) {
+        const params = Object.fromEntries(
+          [
+            ['threadId', ''],
+            ['agent', agent],
+            ['project', project],
+          ].filter((entry): entry is [string, string] => entry[1] !== undefined),
+        )
+        const opening = { kind: shellKinds.thread, params }
         return [
           call.m.GotPanelsMessage({
             message: LayoutMessage.OpenedPanel(group === undefined ? opening : { ...opening, to: { _tag: 'Center', group } }),
@@ -670,6 +682,20 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     },
     palette: query =>
       query.threadId === '' ? [] : [{ label: 'Reuse your last message', keywords: 'reuse repeat previous message again edit', input: empty, onQuery: true }],
+  }),
+  action({
+    name: 'composer.folder',
+    webmcpLocal: true,
+    title: 'Choose the folder',
+    description:
+      "Sets the folder the new thread on the focused new-thread page will run in, as its folder chip does: `project` is a known project's path (projects.list), `''` the server's own folder. A thread that exists never moves.",
+    input: Schema.Struct({ project: Schema.String }),
+    run: call => {
+      const thread = currentThread(call.model)
+      if (typeof thread === 'string') return thread
+      if (thread.threadView.threadId !== '') return 'This thread already runs in its folder: run page.thread.new { project } to start one elsewhere.'
+      return toThreadView(call, [ThreadViewMessage.ChoseFolder({ project: call.input.project })])
+    },
   }),
   action({
     name: 'composer.starter',
@@ -1455,6 +1481,7 @@ export type PageActions = typeof pageActions
 export const paletteless = {
   'tab.new': "A strip's + names its group; the palette opens the launcher as Open New tab, and New thread as its own row.",
   'thread.open': 'the palette lists threads.search hits, each running page.thread.open',
+  'composer.folder': "it needs a folder: the new-thread page's folder chip lists the projects and browses the server's folders",
   'tab.menu': 'the menu is the tab’s own: a right click, Shift+F10 or the Menu key on the tab opens it',
   'tab.layout': 'the layout’s own commands (split, move, maximize) are its keys and its group menu',
   'rail.add': "the rail's own + opens it; the palette lists Organize rail… and New sidebar folder",

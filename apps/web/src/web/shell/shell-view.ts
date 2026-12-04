@@ -181,6 +181,8 @@ export const makeShellView = (options: ShellViewOptions) => {
                 return ShellMessage.GotThreadListMessage({ message: ThreadListMessage.Archived({ threadId: event.threadId }) })
               case 'StartedNew':
                 return ShellMessage.GotThreadListMessage({ message: ThreadListMessage.StartedNew() })
+              case 'StartedIn':
+                return ShellMessage.GotThreadListMessage({ message: ThreadListMessage.StartedIn({ project: event.project }) })
             }
           },
         }),

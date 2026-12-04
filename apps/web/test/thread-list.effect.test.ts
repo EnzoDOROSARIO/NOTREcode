@@ -14,6 +14,7 @@ import {
   CopyLink,
   MarkThread,
   ReadClock,
+  RemoveProject,
   SearchThreads,
   ThreadListEvents,
   ThreadListMessage,
@@ -165,6 +166,26 @@ describe('the thread list tells the shell what was picked', () => {
         ThreadListEvents.Selected({ threadId: 'a', title: 'Alpha', newTab: true }),
       )
       s.send(ThreadListMessage.StartedNew()).emitted(ThreadListEvents.StartedNew())
+    }),
+  )
+
+  it.effect("a project's + starts a thread in that folder; Add project groups by project; Remove forgets the folder only", () =>
+    Effect.gen(function* () {
+      const s = yield* loaded([thread('a', 2)])
+      s.send(ThreadListMessage.StartedIn({ project: '/srv/app' })).emitted(ThreadListEvents.StartedIn({ project: '/srv/app' }))
+      s.send(ThreadListMessage.ReceivedKnownProjects({ paths: ['/srv/app', '/srv/docs'] }))
+      assert.deepStrictEqual(s.model.known, ['/srv/app', '/srv/docs'])
+      s.send(ThreadListMessage.AddedProject({ path: '/srv/new' }))
+      assert.strictEqual(s.model.group, 'project', 'a folder just added shows under its own header')
+      assert.strictEqual(s.model.knownVersion, 1, 'projects.list is read again')
+      s.send(ThreadListMessage.RemovedProject({ project: '/srv/docs' })).expectExact(RemoveProject.make({ project: '/srv/docs' }))
+      s.resolve(RemoveProject, ThreadListMessage.ProjectRemoved({ project: '/srv/docs', error: '' }))
+      assert.deepStrictEqual(s.model.known, ['/srv/app'])
+      assert.deepStrictEqual(
+        s.model.threads.map(each => each.id),
+        ['a'],
+        'its threads stay',
+      )
     }),
   )
 

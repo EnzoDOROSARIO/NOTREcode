@@ -102,7 +102,7 @@ describe('the web surface as a snapshot', () => {
     )
     assert.deepEqual(
       frame.items.map(item => `${item.list}:${item.id}`),
-      ['tabs:p1', `${WebItems.starters}:fix-tests`, 'effort:default', 'column:default'],
+      ['tabs:p1', `${WebItems.starters}:fix-tests`, `${WebItems.folder}:server`, 'effort:default', 'column:default'],
     )
     assert.equal(frame.composerLength, 0)
   })

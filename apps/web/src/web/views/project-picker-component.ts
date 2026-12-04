@@ -1,0 +1,530 @@
+import { Command, Component, UiSchema } from '@effect/ui'
+import { Html } from '@effect/ui/html'
+import { Combobox } from '@effect/ui-kit'
+import { BrowsedFolder, KnownProject, projectsAdd, projectsBrowse, projectsList } from '@maocode/threads/projects'
+import { threadsGet } from '@maocode/threads/contracts'
+import { Effect, Schema } from 'effect'
+import { classes, phoneTargets, truncate } from '../design/common.ts'
+import { css } from '../design/css.ts'
+import { describeError } from '../errors.ts'
+import { iconMasks } from '../icons.ts'
+import { KernelClient } from '../kernel-client.ts'
+import { buttonClasses } from '../ui/button-classes.ts'
+
+/**
+ * t3code's project picker, as a combobox over the server's folders: an empty search lists the recent projects, a typed
+ * path (`~/dev/`, `/srv/app`) lists the folders under it through `projects.browse`, and Enter on a folder opens it
+ * (`~/dev/` → `~/dev/maocode/`) until "Use …" picks the folder that is open. `choose` is the new-thread page's folder
+ * chip (`Chose`, `''` for the server's own folder); `add` is the thread list's Add project (`projects.add`, then `Added`).
+ * A thread that exists draws its folder as a quiet chip: a thread never moves.
+ */
+
+const PickerMode = Schema.Literals(['choose', 'add'])
+
+const Browse = Schema.Struct({
+  directory: Schema.String,
+  parent: Schema.NullOr(Schema.String),
+  home: Schema.String,
+  filter: Schema.String,
+  folders: Schema.Array(BrowsedFolder),
+  truncated: Schema.Boolean,
+})
+type Browse = typeof Browse.Type
+
+const PickerProps = Schema.Struct({ id: Schema.String, mode: PickerMode, project: Schema.String, threadId: Schema.String })
+
+export const ProjectPickerEvents = UiSchema.TaggedEnum({
+  Chose: { project: Schema.String },
+  Added: { path: Schema.String },
+})
+
+export const PickerMessage = UiSchema.TaggedEnum({
+  Toggled: { open: Schema.Boolean },
+  Typed: { value: Schema.String },
+  Loaded: { projects: Schema.Array(KnownProject), server: Schema.String, home: Schema.String },
+  LoadedThread: { project: Schema.NullOr(Schema.String) },
+  Browsed: { query: Schema.String, result: Schema.NullOr(Browse), error: Schema.String },
+  Picked: { value: Schema.String },
+  Closing: {},
+  Added: { path: Schema.String, error: Schema.String },
+})
+
+/** Item values: what a pick does is in its prefix, so a folder name can never be mistaken for an action. */
+const serverValue = 'server'
+const pick = (path: string) => `pick:${path}`
+const open = (path: string) => `open:${path}`
+
+const isTypedPath = (query: string) => query.startsWith('/') || query.startsWith('~')
+
+/**
+ * t3code's browse: a typed path is a folder and a name being typed in it (`~/dev/mao` → `~/dev/` and `mao`). The folder
+ * is read once; the name filters its rows here, so a keystroke never waits on the server or picks from a stale list.
+ */
+const splitTyped = (query: string) => {
+  if (query === '~') return { directory: '~/', leaf: '' }
+  const cut = query.lastIndexOf('/')
+  return { directory: query.slice(0, cut + 1), leaf: query.slice(cut + 1) }
+}
+
+/** What `projects.browse` is asked for a query: the folder alone, or with a hidden name's dot (hidden folders list only then). */
+const browseRequest = (query: string) => {
+  if (!isTypedPath(query)) return query
+  const typed = splitTyped(query)
+  return typed.leaf.startsWith('.') ? `${typed.directory}.` : typed.directory
+}
+
+/** `~` for the home folder, so a row reads `~/dev/maocode`, never `/Users/me/dev/maocode`. */
+const tilde = (path: string, home: string) => {
+  if (home === '' || home === '/') return path
+  if (path === home) return '~'
+  return path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path
+}
+
+const nameOf = (path: string) =>
+  path
+    .split('/')
+    .filter(segment => segment !== '')
+    .at(-1) ?? path
+
+/** The recent projects, the server's own folder and the home folder, read when the popup opens. */
+export class LoadProjects extends Command.Service<LoadProjects>()('project-picker/Load', { args: {}, success: PickerMessage, mode: 'switch' }) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      const decodeInfo = Schema.decodeUnknownOption(Schema.Struct({ project: Schema.NullOr(Schema.String) }))
+      return () =>
+        Effect.gen(function* () {
+          const listed = yield* client.invoke(projectsList, {}).pipe(Effect.orElseSucceed(() => ({ projects: [] })))
+          const info = yield* client.invokeById('runtime.info', {}).pipe(Effect.option)
+          const server = info._tag === 'Some' ? decodeInfo(info.value) : undefined
+          const home = yield* client.invoke(projectsBrowse, { path: '~' }).pipe(
+            Effect.map(result => result.home),
+            Effect.orElseSucceed(() => ''),
+          )
+          return PickerMessage.Loaded({
+            projects: listed.projects,
+            server: server !== undefined && server._tag === 'Some' ? (server.value.project ?? '') : '',
+            home,
+          })
+        })
+    }),
+  )
+}
+
+class LoadThread extends Command.Service<LoadThread>()('project-picker/Thread', { args: { threadId: Schema.String }, success: PickerMessage }) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ threadId }) =>
+        client.invoke(threadsGet, { thread: threadId }).pipe(
+          Effect.map(thread => PickerMessage.LoadedThread({ project: thread.project })),
+          Effect.orElseSucceed(() => PickerMessage.LoadedThread({ project: null })),
+        )
+    }),
+  )
+}
+
+/** The folders under the typed path; a newer keystroke cancels the read before it (`switch`). */
+export class BrowseFolders extends Command.Service<BrowseFolders>()('project-picker/Browse', {
+  args: { query: Schema.String },
+  success: PickerMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ query }) =>
+        client.invoke(projectsBrowse, { path: query }).pipe(
+          Effect.map(result => PickerMessage.Browsed({ query, result, error: '' })),
+          Effect.catch(error => Effect.succeed(PickerMessage.Browsed({ query, result: null, error: describeError(error) }))),
+        )
+    }),
+  )
+}
+
+/** A folder picked from the browser joins the known projects, so it is a recent project next time. */
+export class AddProject extends Command.Service<AddProject>()('project-picker/Add', { args: { path: Schema.String }, success: PickerMessage }) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ path }) =>
+        client.invoke(projectsAdd, { path }).pipe(
+          Effect.map(project => PickerMessage.Added({ path: project.path, error: '' })),
+          Effect.catch(error => Effect.succeed(PickerMessage.Added({ path, error: describeError(error) }))),
+        )
+    }),
+  )
+}
+
+/** The folder glyph, kept with the picker: the page's entry chunk never draws it. */
+const folderMask = css.class({
+  display: 'inline-flex',
+  flex: 'none',
+  width: '16px',
+  height: '16px',
+  backgroundColor: 'currentColor',
+  maskRepeat: 'no-repeat',
+  maskPosition: 'center',
+  maskSize: 'contain',
+  maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z'/%3E%3C/svg%3E")`,
+})
+
+const styles = {
+  chip: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 0.75,
+    maxWidth: '220px',
+    height: '28px',
+    paddingInline: 1,
+    border: 0,
+    borderRadius: 'md',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    font: 'inherit',
+    fontSize: 'sm',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '1px' },
+    phone: { height: '44px', maxWidth: '160px' },
+  }),
+  quiet: css.class({ cursor: 'default', _hover: { backgroundColor: 'transparent', color: 'fg-muted' } }),
+  positioner: css.class({
+    margin: 0,
+    padding: 0,
+    border: 0,
+    backgroundColor: 'transparent',
+    overflow: 'visible',
+    outline: 'none',
+    zIndex: 30,
+    '&:not([style*="--anchor-width"])': { opacity: 0, pointerEvents: 'none' },
+  }),
+  popup: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 'px',
+    width: '360px',
+    maxHeight: 'min(440px, var(--available-height, 440px))',
+    padding: 0.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'lg',
+    backgroundColor: 'bg-raised',
+    color: 'fg',
+    boxShadow: 'popover',
+    outline: 'none',
+    // A phone's picker is a bottom sheet (DSH): the whole width, over the home bar.
+    phone: {
+      position: 'fixed',
+      right: 0,
+      left: 0,
+      bottom: 0,
+      width: 'auto',
+      maxHeight: '80dvh',
+      borderBottomWidth: 0,
+      borderBottomLeftRadius: 0,
+      borderBottomRightRadius: 0,
+      paddingBottom: 1.5,
+    },
+  }),
+  searchBox: css.class({ position: 'relative', flex: 'none', marginBottom: 0.5, color: 'fg-subtle' }),
+  searchIcon: css.class({ position: 'absolute', top: 0, bottom: 0, left: '10px', display: 'flex', alignItems: 'center', pointerEvents: 'none' }),
+  search: css.class({
+    boxSizing: 'border-box',
+    width: '100%',
+    height: '32px',
+    paddingBlock: 0,
+    paddingRight: 1.25,
+    paddingLeft: 4,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'md',
+    backgroundColor: 'bg',
+    color: 'fg',
+    font: 'inherit',
+    fontSize: 'md',
+    appearance: 'none',
+    outline: 'none',
+    _focusVisible: { borderColor: 'focus' },
+    phone: { height: '44px', fontSize: 'lg' },
+  }),
+  list: css.class({ display: 'flex', flexDirection: 'column', gap: 'px', minHeight: 0, overflowY: 'auto' }),
+  heading: css.class({ paddingInline: 1.25, paddingTop: 0.75, paddingBottom: 0.25, color: 'fg-subtle', fontSize: 'xs', fontWeight: 'medium' }),
+  entry: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1.25,
+    minHeight: '32px',
+    paddingInline: 1.25,
+    borderRadius: 'md',
+    fontSize: 'sm',
+    cursor: 'pointer',
+    userSelect: 'none',
+    outline: 'none',
+    '&[data-highlighted]': { backgroundColor: 'bg-hover' },
+    phone: { minHeight: '44px' },
+  }),
+  label: css.class({ flex: 1, minWidth: 0 }),
+  path: css.class({ flex: 'none', maxWidth: '45%', color: 'fg-subtle', fontSize: 'xs' }),
+  icon: css.class({ flex: 'none', color: 'fg-muted' }),
+  note: css.class({ margin: 0, paddingInline: 1.25, paddingBlock: 0.75, color: 'fg-subtle', fontSize: 'sm' }),
+  error: css.class({ margin: 0, paddingInline: 1.25, paddingBlock: 0.75, color: 'danger-ink', fontSize: 'sm' }),
+}
+
+const PickerModel = Schema.Struct({
+  open: Schema.Boolean,
+  query: Schema.String,
+  projects: Schema.Array(KnownProject),
+  server: Schema.String,
+  home: Schema.String,
+  browse: Schema.NullOr(Browse),
+  /** The query the shown `browse` answers; a row for an older query is never picked. */
+  browsed: Schema.String,
+  /** The folder of the thread this chip belongs to, once read; `null` before or when it has none. */
+  threadProject: Schema.NullOr(Schema.String),
+  error: Schema.String,
+})
+type PickerModel = typeof PickerModel.Type
+
+const PickerDef = Html.component({ name: 'ProjectPicker', props: PickerProps, model: PickerModel, message: PickerMessage, events: ProjectPickerEvents })
+
+interface Row {
+  readonly value: string
+  readonly label: string
+  readonly detail: string
+  readonly icon: string
+  readonly section: string
+}
+
+const rowsOf = (model: PickerModel, mode: typeof PickerMode.Type): ReadonlyArray<Row> => {
+  const query = model.query.trim()
+  const useLabel = mode === 'add' ? 'Add' : 'Use'
+  const known = model.projects.map(project => ({
+    value: pick(project.path),
+    label: project.name,
+    detail: tilde(project.path, model.home),
+    icon: folderMask,
+    section: 'Recent projects',
+  }))
+  // The last listing stays until the next one lands: the rows never blank between keystrokes, and the highlight keeps
+  // its row across the read. A typed path's name filters the folder's rows here.
+  const browse = model.browse
+  const leaf = isTypedPath(query) ? splitTyped(query).leaf.toLowerCase() : ''
+  const matching = (browse?.folders ?? []).filter(folder => folder.name.toLowerCase().includes(leaf))
+  const folders = matching.map(folder => ({
+    value: open(folder.path),
+    label: folder.name,
+    detail: folder.repository ? 'repository' : '',
+    icon: folderMask,
+    section: browse === null ? '' : tilde(browse.directory, model.home),
+  }))
+  if (query === '') {
+    const server =
+      mode === 'choose'
+        ? [
+            {
+              value: serverValue,
+              label: model.server === '' ? 'Server folder' : nameOf(model.server),
+              detail: model.server === '' ? '' : 'server folder',
+              icon: folderMask,
+              section: 'Recent projects',
+            },
+          ]
+        : []
+    return [
+      ...server,
+      ...known,
+      { value: open(model.home === '' ? '~' : model.home), label: 'Browse folders…', detail: '~', icon: iconMasks.search, section: 'Browse' },
+    ]
+  }
+  if (isTypedPath(query) && browse !== null) {
+    // The open folder's own row keeps the value of the row that opened it: the highlight stays on it, so Enter, Enter
+    // opens a folder and then takes it.
+    const use = { value: open(browse.directory), label: `${useLabel} ${tilde(browse.directory, model.home)}`, detail: '', icon: iconMasks.check, section: '' }
+    // A typed name ranks its folders first: `~/dev/mao` then Enter opens maocode; a bare folder offers itself first.
+    return leaf === '' ? [use, ...folders] : [...folders, use]
+  }
+  const needle = query.toLowerCase()
+  return [...known.filter(row => row.detail.toLowerCase().includes(needle)), ...folders]
+}
+
+export const ProjectPickerNoDeps = PickerDef.make({
+  init: $ => {
+    const base = $.set({
+      open: false,
+      query: '',
+      projects: [],
+      server: '',
+      home: '',
+      browse: null,
+      browsed: '',
+      threadProject: null,
+      error: '',
+    })
+    if ($.props.threadId !== '') return base.run(LoadThread.make({ threadId: $.props.threadId }))
+    // The chip names the server's own folder before it is ever opened.
+    return $.props.mode === 'choose' ? base.run(LoadProjects.make()) : base
+  },
+  update: {
+    Toggled: ($, { open }) => {
+      if (!open) return $.evolve({ open })
+      return $.model.open ? $ : $.evolve({ open, query: '', error: '' }).run(LoadProjects.make())
+    },
+    Loaded: ($, { projects, server, home }) => $.evolve({ projects, server, home }),
+    LoadedThread: ($, { project }) => $.evolve({ threadProject: project }),
+    Typed: ($, { value }) => {
+      const next = $.evolve({ query: value, error: '' })
+      const request = browseRequest(value.trim())
+      return request === '' || request === $.model.browsed ? next : next.run(BrowseFolders.make({ query: request }))
+    },
+    Browsed: ($, { query, result, error }) => (query === browseRequest($.model.query.trim()) ? $.evolve({ browse: result, browsed: query, error }) : $),
+    Picked: ($, { value }) => {
+      const browsed = $.model.browse
+      const typed = $.model.query.trim()
+      const opensOpenFolder = browsed !== null && isTypedPath(typed) && splitTyped(typed).leaf === '' && value === open(browsed.directory)
+      if (value.startsWith('open:') && !opensOpenFolder) {
+        const path = tilde(value.slice('open:'.length), $.model.home)
+        const query = path.endsWith('/') ? path : `${path}/`
+        return $.evolve({ query, error: '' }).run(BrowseFolders.make({ query }))
+      }
+      if (value === serverValue) return $.evolve({ open: false }).emit(ProjectPickerEvents.Chose({ project: '' }))
+      if (!value.startsWith('pick:') && !opensOpenFolder) return $
+      const path = value.slice(value.indexOf(':') + 1)
+      const known = $.model.projects.some(project => project.path === path)
+      if ($.props.mode === 'choose' && known) return $.evolve({ open: false }).emit(ProjectPickerEvents.Chose({ project: path }))
+      return $.run(AddProject.make({ path }))
+    },
+    Closing: $ => $.evolve({ open: false }),
+    Added: ($, { path, error }) => {
+      if (error !== '') return $.evolve({ error })
+      const closed = $.evolve({ open: false })
+      return $.props.mode === 'add' ? closed.emit(ProjectPickerEvents.Added({ path })) : closed.emit(ProjectPickerEvents.Chose({ project: path }))
+    },
+  },
+  view: (h, model) => {
+    const props = h.props
+    if (props.threadId !== '') {
+      const project = model.threadProject
+      if (project === null) return h.span
+      return h.span
+        .attr('id', props.id)
+        .attr('data-project-chip', project)
+        .attr('data-tip', project)
+        .attr('data-tip-side', 'top')
+        .class(classes(styles.chip, styles.quiet))
+        .children(h.span.class(folderMask).attr('aria-hidden', 'true'), h.span.class(truncate).children(nameOf(project)))
+    }
+    const rows = rowsOf(model, props.mode)
+    const items = rows.map(row => ({ value: row.value, label: row.label }))
+    const chosen = props.project === '' ? model.server : props.project
+    const triggerLabel = chosen === '' ? 'Server folder' : nameOf(chosen)
+    const placeholder = props.mode === 'add' ? 'Type a path: ~/dev/…' : 'Search projects or type a path…'
+    const rowView = (combobox: Component.Headless.Parts<typeof Combobox>, row: Row, index: number) => {
+      const heading =
+        row.section !== '' && row.section !== rows[index - 1]?.section ? [h.div.class(styles.heading).attr('aria-hidden', 'true').children(row.section)] : []
+      return [
+        ...heading,
+        combobox
+          .item({ element: h.div, value: row.value })
+          .class(styles.entry)
+          .attr('data-folder-option', row.value)
+          .attr('title', row.value.includes(':') ? row.value.slice(row.value.indexOf(':') + 1) : undefined)
+          .children(
+            h.span.class(classes(row.icon, styles.icon)).attr('aria-hidden', 'true'),
+            h.span.class(classes(styles.label, truncate)).children(row.label),
+            row.detail === '' ? null : h.span.class(classes(styles.path, truncate)).children(row.detail),
+          ),
+      ]
+    }
+    return Combobox(h, {
+      key: 'project-picker',
+      props: {
+        open: model.open,
+        inputValue: model.query,
+        items,
+        filteredItems: items,
+        // A list of picks the kit keeps open on (`multiple`, always empty): opening a folder stays in the popup, and a
+        // pick that chooses a folder closes it here.
+        multiple: true,
+        value: [],
+        inputInPopup: true,
+        autoHighlight: true,
+        id: props.id,
+        side: props.mode === 'add' ? 'bottom' : 'top',
+        align: 'start',
+        sideOffset: 4,
+      },
+      onEmit: {
+        RequestedOpen: () => PickerMessage.Toggled({ open: true }),
+        // The kit closes an emptied list by itself (`none`): a folder still being read keeps the popup open.
+        RequestedClose: ({ reason }) => (reason === 'none' ? undefined : PickerMessage.Closing()),
+        Picked: ({ value }) => {
+          const picked = Array.isArray(value) ? value.at(-1) : value
+          return typeof picked === 'string' ? PickerMessage.Picked({ value: picked }) : undefined
+        },
+        // Only typing changes the path: a pick that opens a folder keeps the path it wrote, never the row's label.
+        RequestedInputValue: ({ inputValue, reason }) => (reason === 'input-change' ? PickerMessage.Typed({ value: inputValue }) : undefined),
+        Highlighted: () => undefined,
+        Settled: () => undefined,
+      },
+      view: combobox =>
+        h.span.children(
+          props.mode === 'add'
+            ? combobox
+                .trigger(h.button)
+                .attr('type', 'button')
+                .attr('aria-label', 'Add project')
+                .attr('data-tip', 'Add project')
+                .attr('data-tip-side', 'bottom')
+                .class(classes(buttonClasses.iconSm, phoneTargets))
+                .children(h.span.class(iconMasks.plus).attr('aria-hidden', 'true'))
+            : combobox
+                .trigger(h.button)
+                .attr('type', 'button')
+                .attr('aria-label', `Folder: ${triggerLabel}`)
+                .attr('data-tip', chosen === '' ? 'The folder this thread will run in' : chosen)
+                .attr('data-tip-side', 'top')
+                .attr('data-project-chip', chosen)
+                .class(styles.chip)
+                .children(
+                  h.span.class(folderMask).attr('aria-hidden', 'true'),
+                  h.span.class(truncate).children(triggerLabel),
+                  h.span.class(iconMasks.chevronDown).attr('aria-hidden', 'true'),
+                ),
+          combobox.positioner(h.div.class(styles.positioner)).children(
+            combobox
+              .popup(h.div.class(styles.popup))
+              .attr('id', `${props.id}-popup`)
+              .attr('data-project-picker', props.mode)
+              .children(
+                h.div.class(styles.searchBox).children(
+                  h.span.class(styles.searchIcon).children(h.span.class(iconMasks.search).attr('aria-hidden', 'true')),
+                  combobox
+                    .input(h.input)
+                    .attr('id', `${props.id}-search`)
+                    .attr('aria-label', props.mode === 'add' ? 'Folder path' : 'Search projects or type a path')
+                    .attr('placeholder', placeholder)
+                    .attr('autocomplete', 'off')
+                    .attr('spellcheck', 'false')
+                    .class(styles.search),
+                ),
+                combobox.list(h.div.class(styles.list)).children(...rows.flatMap((row, index) => rowView(combobox, row, index))),
+                rows.length === 0 && model.error === ''
+                  ? h.p.class(styles.note).children(isTypedPath(model.query.trim()) ? 'Reading folders…' : 'No project matches.')
+                  : null,
+                model.browse?.truncated === true && model.browsed === browseRequest(model.query.trim())
+                  ? h.p.class(styles.note).children('More folders match: type more of the name.')
+                  : null,
+                model.error === '' ? null : h.p.class(styles.error).attr('role', 'alert').children(model.error),
+              ),
+          ),
+        ),
+    })
+  },
+})
+
+export const ProjectPicker = ProjectPickerNoDeps.pipe(
+  Component.provide([LoadProjects.layer, LoadThread.layer, BrowseFolders.layer, AddProject.layer], { local: true }),
+)

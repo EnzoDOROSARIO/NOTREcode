@@ -310,7 +310,13 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
     for (const panel of panels) {
       const threadId = ShellLayout.threadOf(panel)
       const choice = model.agentChoices[threadId] ?? (threadId === '' ? ShellLayout.agentOf(panel) : undefined)
-      const thread = { threadId, title: ShellRead.panelTitle(model, panel) ?? '', choice, runId: model.runFollow[threadId] ?? '' }
+      const thread = {
+        threadId,
+        title: ShellRead.panelTitle(model, panel) ?? '',
+        choice,
+        runId: model.runFollow[threadId] ?? '',
+        project: ShellLayout.projectOf(panel),
+      }
       const item = threads[panel.id]
       if (item === undefined) {
         const opened = ThreadPanelPart.init()
@@ -647,6 +653,9 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         return step(asked, [...lifted(next.commands, toThreads(message.key)), ...opening])
       }
       case 'GotThreadListMessage':
+        // A project's `+` is `page.thread.new { project }`: the same command an agent or the palette runs.
+        if (message.message._tag === 'StartedIn')
+          return runCommand({ ...model, sidebarOpen: false }, { id: pageCommandId('thread.new'), input: { project: message.message.project } })
         return step(threadListAsked(model, message.message))
       case 'GotConfigMessage':
       case 'GotPluginManagerMessage':

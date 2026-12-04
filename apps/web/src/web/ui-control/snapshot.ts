@@ -54,6 +54,8 @@ interface WebThreadTab {
     readonly gallery: string
     /** The reasoning effort picked for this thread (`''` follows the provider): the `effort` row. */
     readonly effort: string
+    /** The folder the new thread will run in (`''` is the server's own): the `folder` row of the new-thread page. */
+    readonly project: string
   }
   readonly reviewCard: { readonly review: { readonly id: string; readonly status: string } | null }
   readonly runControl: { readonly runId: string; readonly pendingApproval: { readonly key: string } | null }
@@ -87,6 +89,8 @@ export class WebItems {
   static readonly holds = 'holds'
   /** The composer's effort: one selected row named by the effort (`page.picker.effort`). */
   static readonly effort = 'effort'
+  /** The new-thread page's folder: one selected row, its path or `server` (`page.composer.folder`). */
+  static readonly folder = 'folder'
   /** The conversation column's width: one selected row, its px or `default` (`page.thread.width`). */
   static readonly column = 'column'
   /** The page dialog's open question: one row named by its id (what page.dialog.answer and .choose take). */
@@ -162,6 +166,8 @@ const threadRows = (tab: WebThreadTab | undefined): ReadonlyArray<UiListItem> =>
     ...(threadView.earlier === null ? [] : rows(WebItems.timeline, [earlierRow])),
     // The holds part: one row while it is open, which is what `page.thread.holds` moves.
     ...(holds.open ? rows(WebItems.holds, ['holds']) : []),
+    // Where the new thread will run: one row, `server` for the server's own folder.
+    ...(threadView.threadId === '' ? [marked(WebItems.folder, threadView.project === '' ? 'server' : threadView.project, true)] : []),
     // The reasoning effort the next turn asks for: one row, `default` while the provider decides.
     marked(WebItems.effort, threadView.effort === '' ? 'default' : threadView.effort, true),
     // The column's width: one row named by its px, `default` until the handle moved.
