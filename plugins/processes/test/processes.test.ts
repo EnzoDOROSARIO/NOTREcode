@@ -125,6 +125,7 @@ describe('processes.count', () => {
     updatedAt: 0,
     log: '/dev/null',
     note: null,
+    terminal: false,
   })
 
   it.live('counts the running and the failed processes the list holds, for the Processes pill', () =>

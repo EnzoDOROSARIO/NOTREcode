@@ -270,8 +270,10 @@ presets.list
 presets.preview
 processes.count
 processes.follow
+processes.input
 processes.list
 processes.logs
+processes.resize
 processes.restart
 processes.scratchDeclare
 processes.scratchList

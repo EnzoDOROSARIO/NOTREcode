@@ -17,9 +17,11 @@ import {
   ProcessStartFailed,
 } from '../contracts.ts'
 import {
+  InputRequest,
   type PingInfo,
   type ProcessPaths,
   processPaths,
+  ResizeRequest,
   type StartRequest,
   startRequest,
   supervisorProtocol,
@@ -28,7 +30,9 @@ import {
 } from '../protocol.ts'
 import { supervisorControl } from '../control.ts'
 import { makeRegistry, migrations, type Registry } from './registry.ts'
+import type { Pty } from './pty.ts'
 import { decideRestart, runSession } from './session.ts'
+import { runTerminalSession } from './terminal-session.ts'
 
 const pollMs = 20
 /** How long `processes.start` waits for the child to report its pid. */
@@ -213,6 +217,8 @@ const supervisorProgram = (paths: ProcessPaths, registry: Registry, control: Ret
     const path = yield* Path.Path
     const host = yield* Host
     const sessions = new Map<string, Fiber.Fiber<void>>()
+    /** The live terminals by process name: what `input` and `resize` reach. */
+    const terminals = new Map<string, Pty>()
     const mutations = yield* Semaphore.make(1)
     const shutdown = yield* Deferred.make<void>()
     const lastSweep = yield* Ref.make(0)
@@ -232,21 +238,39 @@ const supervisorProgram = (paths: ProcessPaths, registry: Registry, control: Ret
         const state = { restarts: 0 }
         const run: Effect.Effect<void, never, Env> = Effect.gen(function* () {
           const started = yield* Clock.currentTimeMillis
+          const spawned = (pid: number) =>
+            Effect.gen(function* () {
+              const at = yield* Clock.currentTimeMillis
+              yield* registry.markRunning(request.name, pid, at)
+              yield* Deferred.succeed(gate, { _tag: 'Spawned' })
+            })
+          const size = request.terminal
           const exit = yield* Effect.exit(
-            runSession({
-              command: request.command,
-              cwd: request.cwd,
-              env: request.env,
-              log: logFile,
-              header: `--- ${request.name} started ${new Date(started).toISOString()} ---\n`,
-              flushMs,
-              onSpawned: pid =>
-                Effect.gen(function* () {
-                  const at = yield* Clock.currentTimeMillis
-                  yield* registry.markRunning(request.name, pid, at)
-                  yield* Deferred.succeed(gate, { _tag: 'Spawned' })
-                }),
-            }),
+            size === null
+              ? runSession({
+                  command: request.command,
+                  cwd: request.cwd,
+                  env: request.env,
+                  log: logFile,
+                  header: `--- ${request.name} started ${new Date(started).toISOString()} ---\n`,
+                  flushMs,
+                  onSpawned: spawned,
+                })
+              : runTerminalSession({
+                  command: request.command,
+                  cwd: request.cwd,
+                  env: request.env,
+                  log: logFile,
+                  cols: size.cols,
+                  rows: size.rows,
+                  flushMs,
+                  terminate: pid => terminateGroup(request.name, pid, stopGraceMs),
+                  onSpawned: pty =>
+                    Effect.gen(function* () {
+                      terminals.set(request.name, pty)
+                      yield* spawned(pty.pid)
+                    }),
+                }).pipe(Effect.ensuring(Effect.sync(() => terminals.delete(request.name)))),
           )
           if (Exit.isFailure(exit)) {
             if (Cause.hasInterruptsOnly(exit.cause)) return
@@ -307,6 +331,7 @@ const supervisorProgram = (paths: ProcessPaths, registry: Registry, control: Ret
           env: request.env,
           ports: request.ports,
           restart: request.restart,
+          terminal: request.terminal !== null,
         }
         const logFile = existing?.log ?? path.join(paths.logs, `${crypto.randomUUID()}.log`)
         const stored = existing === undefined ? yield* registry.insert(crypto.randomUUID(), spec, logFile, at) : yield* registry.reuse(spec, logFile, at)
@@ -362,6 +387,18 @@ const supervisorProgram = (paths: ProcessPaths, registry: Registry, control: Ret
         return current ?? record
       })
 
+    const liveTerminal = (name: string): Effect.Effect<Pty, ProcessNotFound> => {
+      const pty = terminals.get(name)
+      return pty === undefined
+        ? Effect.fail(
+            new ProcessNotFound({
+              name,
+              hint: 'No terminal of that name runs: `mao processes list` shows each process and whether it is a terminal; open a new terminal to type into.',
+            }),
+          )
+        : Effect.succeed(pty)
+    }
+
     const handle = (request: { readonly id: string; readonly op: string; readonly input: string }): Effect.Effect<unknown, DaemonError, Env> => {
       switch (request.op) {
         case 'ping':
@@ -409,7 +446,31 @@ const supervisorProgram = (paths: ProcessPaths, registry: Registry, control: Ret
                     env: stopped.env,
                     ports: stopped.ports,
                     restart: stopped.restart,
+                    terminal: stopped.terminal ? { cols: 80, rows: 24 } : null,
                   })
+                }),
+              ),
+            ),
+          )
+        // Keys and sizes skip the mutation lock: a start that waits on its child must not delay typing in another terminal.
+        case 'input':
+          return decodeInput(InputRequest, request.input).pipe(
+            Effect.flatMap(input =>
+              Effect.flatMap(liveTerminal(input.name), pty =>
+                Effect.sync(() => {
+                  pty.write(input.data)
+                  return {}
+                }),
+              ),
+            ),
+          )
+        case 'resize':
+          return decodeInput(ResizeRequest, request.input).pipe(
+            Effect.flatMap(input =>
+              Effect.flatMap(liveTerminal(input.name), pty =>
+                Effect.sync(() => {
+                  pty.resize(input.size)
+                  return {}
                 }),
               ),
             ),

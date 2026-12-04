@@ -1,13 +1,13 @@
 import { Schema } from 'effect'
 import type { Path } from 'effect'
-import { Ports, ProcessName, RestartPolicy } from './contracts.ts'
+import { Ports, ProcessName, RestartPolicy, TerminalSize } from './contracts.ts'
 
 /**
  * Wire protocol between the plugin and its supervisor: newline-free JSON files exchanged through a control directory,
  * plus a registration file that says where the supervisor lives. Bumping `supervisorProtocol` changes the file
  * layout or the request/response shape; the plugin and supervisor always ship together.
  */
-export const supervisorProtocol = 1
+export const supervisorProtocol = 2
 
 /** The main file a supervisor keeps: pid, protocol version, home and start time. */
 export const Registration = Schema.Struct({
@@ -41,13 +41,20 @@ export const startRequest = Schema.Struct({
   env: Schema.Record(Schema.String, Schema.String),
   ports: Ports,
   restart: RestartPolicy,
+  /** Run it on a pseudo-terminal of this size instead of pipes. */
+  terminal: Schema.NullOr(TerminalSize),
 })
 export type StartRequest = typeof startRequest.Type
+
+/** Keys typed into a terminal, as the terminal sends them (escape sequences included). */
+export const InputRequest = Schema.Struct({ name: ProcessName, data: Schema.String })
+
+export const ResizeRequest = Schema.Struct({ name: ProcessName, size: TerminalSize })
 
 export const WireRequest = Schema.Struct({
   /** Unique per call; names the response file. */
   id: Schema.String,
-  op: Schema.Literals(['ping', 'start', 'list', 'get', 'stop', 'restart', 'shutdown']),
+  op: Schema.Literals(['ping', 'start', 'list', 'get', 'stop', 'restart', 'shutdown', 'input', 'resize']),
   /** The op's input, JSON-encoded: the supervisor decodes it with that op's schema, so a mismatch fails loudly. */
   input: Schema.String,
 })

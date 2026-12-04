@@ -16,6 +16,13 @@ export const Ports = Schema.Record(
   Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65_535 })),
 )
 
+/** A terminal's size in character cells. */
+export const TerminalSize = Schema.Struct({
+  cols: Schema.Int.check(Schema.isBetween({ minimum: 2, maximum: 1000 })),
+  rows: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 500 })),
+})
+export type TerminalSize = typeof TerminalSize.Type
+
 export const RestartPolicy = Schema.Struct({
   policy: Schema.Literals(restartPolicies),
   /** Automatic restarts allowed before the supervisor gives up. Default 3. */
@@ -46,6 +53,8 @@ export const Process = Schema.Struct({
   log: Schema.String,
   /** Why it is not running, when it is not. */
   note: Schema.NullOr(Schema.String),
+  /** It runs on a pseudo-terminal: `processes.input` types into it and `processes.resize` sizes it. */
+  terminal: Schema.Boolean,
 })
 export type Process = typeof Process.Type
 
@@ -173,8 +182,35 @@ export const processesStart = defineOperation({
         maxRestarts: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 100 }))),
       }),
     ).annotate({ description: 'Restart on exit. Default `never`; `on-failure` retries a nonzero exit, `always` retries any exit.' }),
+    terminal: Schema.optionalKey(TerminalSize).annotate({
+      description: 'Run it on a pseudo-terminal of this size (an interactive shell) instead of pipes; `processes.input` types into it.',
+    }),
   }),
   output: Process,
+  error: ProcessesError,
+})
+
+export const processesInput = defineOperation({
+  id: 'processes.input',
+  kind: 'mutation',
+  description: `Types into a process started with \`terminal\`: \`data\` is what the keyboard sends, escape sequences and control characters included (\`\\r\` is Enter, \`\\u0003\` is Ctrl+C). ${mutates}`,
+  input: Schema.Struct({
+    name: ProcessName.annotate({ description: 'The process started with `terminal`, as `processes.list` names it.' }),
+    data: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(65_536)).annotate({ description: 'The keys, as a terminal sends them.' }),
+  }),
+  output: Schema.Struct({}),
+  error: ProcessesError,
+})
+
+export const processesResize = defineOperation({
+  id: 'processes.resize',
+  kind: 'mutation',
+  description: `Sets the size of a process's terminal in character cells, as a terminal window's resize does; the shell redraws for it. ${mutates}`,
+  input: Schema.Struct({
+    name: ProcessName.annotate({ description: 'The process started with `terminal`, as `processes.list` names it.' }),
+    size: TerminalSize,
+  }),
+  output: Schema.Struct({}),
   error: ProcessesError,
 })
 
@@ -425,6 +461,8 @@ export const processesScratchList = defineOperation({
 
 export const processOperations = [
   processesStart,
+  processesInput,
+  processesResize,
   processesList,
   processesCount,
   processesLogs,

@@ -132,6 +132,7 @@ describe('the process rows of the composer stack', () => {
         updatedAt: 1_000,
         log: '/tmp/plan-edit.log',
         note: null,
+        terminal: false,
       }
       const s = yield* HtmlScene.make(ProcessesNoDeps, {})
       s.resolve(LoadProcesses, ProcessesMessage.Loaded({ rows: [process], focus: 'plan-edit' })).expectHas(LoadLogs.make({ name: 'plan-edit' }))

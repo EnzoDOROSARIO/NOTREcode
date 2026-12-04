@@ -5,8 +5,10 @@ import {
   Process,
   processesCount,
   processesFollow,
+  processesInput,
   processesList,
   processesLogs,
+  processesResize,
   processesRestart,
   processesStart,
   processesStop,
@@ -15,6 +17,7 @@ import {
   type processStatuses,
   ProcessStartFailed,
   type RestartPolicy,
+  type TerminalSize,
 } from './contracts.ts'
 import { scanOsc } from '@maocode/inbox/osc'
 import { leftoversDisown, leftoversOwn, ownerOf } from '@maocode/leftovers'
@@ -144,13 +147,23 @@ export const processContributions = ({ client, followPollMs, attention, scratchD
       readonly env: Readonly<Record<string, string>>
       readonly ports: Readonly<Record<string, number>>
       readonly restart?: RestartPolicy | undefined
+      readonly terminal?: TerminalSize | undefined
     }) =>
       Effect.gen(function* () {
         const restart: RestartPolicy = request.restart ?? { policy: 'never', maxRestarts: 3 }
         const env = { ...request.env, ...portEnvironment(request.ports) }
         const started = yield* client.call({
           op: 'start',
-          input: { name: request.name, command: request.command, cwd: request.cwd, thread: request.thread, env, ports: request.ports, restart },
+          input: {
+            name: request.name,
+            command: request.command,
+            cwd: request.cwd,
+            thread: request.thread,
+            env,
+            ports: request.ports,
+            restart,
+            terminal: request.terminal ?? null,
+          },
           output: Process,
           timeoutMs: startTimeoutMs,
         })
@@ -214,8 +227,22 @@ export const processContributions = ({ client, followPollMs, attention, scratchD
               env: input.env ?? {},
               ports,
               restart,
+              terminal: input.terminal,
             })
           }),
+      }),
+
+      // Keys are small and frequent: a short bound, so a stuck supervisor fails the keystroke instead of queueing typing.
+      contribute(processesInput).impl({
+        name: 'supervisor',
+        strength: 'default',
+        run: input => client.call({ op: 'input', input: { name: input.name, data: input.data }, output: Schema.Struct({}), timeoutMs: 5_000 }),
+      }),
+
+      contribute(processesResize).impl({
+        name: 'supervisor',
+        strength: 'default',
+        run: input => client.call({ op: 'resize', input: { name: input.name, size: input.size }, output: Schema.Struct({}), timeoutMs: 5_000 }),
       }),
 
       threadFactsContribution,

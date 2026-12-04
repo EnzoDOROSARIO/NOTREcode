@@ -34,6 +34,7 @@ const process = (change: Pick<Process, 'name' | 'command' | 'status'> & Partial<
   updatedAt: 1_700_000_000_000,
   log: '/h/processes/web.log',
   note: null,
+  terminal: false,
   ...change,
 })
 

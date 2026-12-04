@@ -35,6 +35,10 @@ export const migrations: ReadonlyArray<Migration> = [
     id: '002-processes-thread',
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.asVoid(sql`ALTER TABLE processes ADD COLUMN thread TEXT`)),
   },
+  {
+    id: '003-processes-terminal',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.asVoid(sql`ALTER TABLE processes ADD COLUMN terminal INTEGER NOT NULL DEFAULT 0`)),
+  },
 ]
 
 const Row = Schema.Struct({
@@ -55,6 +59,7 @@ const Row = Schema.Struct({
   updated_at: Schema.Number,
   log_path: Schema.String,
   note: Schema.NullOr(Schema.String),
+  terminal: Schema.Number,
 })
 type ProcessRow = typeof Row.Type
 
@@ -100,11 +105,12 @@ const toProcess = (row: ProcessRow): Effect.Effect<Process, ProcessStorageFailur
       updatedAt: Math.trunc(row.updated_at),
       log: row.log_path,
       note: row.note,
+      terminal: row.terminal === 1,
     }
   })
 
 const columns =
-  'id, name, command, cwd, env, ports, restart_policy, max_restarts, status, pid, exit_code, restarts, started_at, updated_at, log_path, note, thread'
+  'id, name, command, cwd, env, ports, restart_policy, max_restarts, status, pid, exit_code, restarts, started_at, updated_at, log_path, note, thread, terminal'
 const literal = (sql: SqlClient.SqlClient) => sql.literal(columns)
 
 export interface StoredSpec {
@@ -115,6 +121,7 @@ export interface StoredSpec {
   readonly env: Readonly<Record<string, string>>
   readonly ports: Readonly<Record<string, number>>
   readonly restart: RestartPolicy
+  readonly terminal: boolean
 }
 
 /** The supervisor's process table. Only the supervisor writes it, so a record and its live session never disagree. */
@@ -137,9 +144,9 @@ export const makeRegistry = (sql: SqlClient.SqlClient) => {
 
   /** Inserts a first record for `name`; `undefined` when another one already holds the name. */
   const insert = (id: string, spec: StoredSpec, log: string, at: number) =>
-    one(sql`INSERT INTO processes (id, name, command, cwd, env, ports, restart_policy, max_restarts, status, pid, exit_code, restarts, started_at, updated_at, log_path, note, thread)
+    one(sql`INSERT INTO processes (id, name, command, cwd, env, ports, restart_policy, max_restarts, status, pid, exit_code, restarts, started_at, updated_at, log_path, note, thread, terminal)
       VALUES (${id}, ${spec.name}, ${spec.command}, ${spec.cwd}, ${JSON.stringify(spec.env)}, ${JSON.stringify(spec.ports)},
-        ${spec.restart.policy}, ${spec.restart.maxRestarts}, 'running', NULL, NULL, 0, ${at}, ${at}, ${log}, NULL, ${spec.thread})
+        ${spec.restart.policy}, ${spec.restart.maxRestarts}, 'running', NULL, NULL, 0, ${at}, ${at}, ${log}, NULL, ${spec.thread}, ${spec.terminal ? 1 : 0})
       ON CONFLICT (name) DO NOTHING
       RETURNING ${literal(sql)}`)
 
@@ -147,7 +154,7 @@ export const makeRegistry = (sql: SqlClient.SqlClient) => {
   const reuse = (spec: StoredSpec, log: string, at: number) =>
     one(sql`UPDATE processes
       SET command = ${spec.command}, cwd = ${spec.cwd}, thread = ${spec.thread}, env = ${JSON.stringify(spec.env)}, ports = ${JSON.stringify(spec.ports)},
-        restart_policy = ${spec.restart.policy}, max_restarts = ${spec.restart.maxRestarts},
+        restart_policy = ${spec.restart.policy}, max_restarts = ${spec.restart.maxRestarts}, terminal = ${spec.terminal ? 1 : 0},
         status = 'running', pid = NULL, exit_code = NULL, restarts = 0, started_at = ${at}, updated_at = ${at}, log_path = ${log}, note = NULL
       WHERE name = ${spec.name}
       RETURNING ${literal(sql)}`)

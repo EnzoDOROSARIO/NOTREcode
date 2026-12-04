@@ -29,6 +29,7 @@ const process = (name: string, over: Partial<Process> = {}): Process => ({
   updatedAt: 1_700_000_100_000,
   log: `/p/home/processes/${name}.log`,
   note: null,
+  terminal: false,
   ...over,
 })
 

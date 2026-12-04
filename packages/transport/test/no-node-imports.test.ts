@@ -201,6 +201,15 @@ const platformNodeReaders = [
   "plugins/web-tools/src/pinned-lookup.ts: from '@effect/platform-node/NodeHttpClient",
 ]
 
+/**
+ * Every import of a native pseudo-terminal binding. A pty has no Effect service (`effect/process` spawns pipes, never a
+ * terminal), so the processes supervisor reaches the prebuilt `@lydell/node-pty` (darwin and linux binaries, no build
+ * step) through one adapter, loaded only when a terminal starts; nothing else in the repository may load it.
+ */
+const ptyAdapters = ["plugins/processes/src/supervisor/pty.ts: import('@lydell/node-pty"]
+
+const ptySpecifier = /(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'`](?:@lydell\/)?node-pty(?=["'`])/gu
+
 const sourceFile = /\.(?:[cm]?[jt]s|tsx)$/u
 // Static imports and re-exports, dynamic `import()` and `require()`, also inside template strings that become child scripts.
 const nodeSpecifier =
@@ -241,6 +250,19 @@ describe('node:* imports', () => {
           { concurrency: 32 },
         )
         assert.deepStrictEqual(found.flat(), adapters)
+      }),
+    )
+
+    it.effect('a native pty binding loads only at the supervisor pty adapter', () =>
+      Effect.gen(function* () {
+        const sources = yield* workspaceSources
+        const found = yield* Effect.forEach(
+          // This file names the allowed imports itself.
+          sources.files.filter(file => file !== 'packages/transport/test/no-node-imports.test.ts'),
+          file => Effect.map(sources.read(file), text => Array.from(text.matchAll(ptySpecifier), match => `${file}: ${match[0]}`)),
+          { concurrency: 32 },
+        )
+        assert.deepStrictEqual(found.flat(), ptyAdapters)
       }),
     )
 

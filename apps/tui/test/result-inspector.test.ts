@@ -69,6 +69,7 @@ const process = (name: string): Process => ({
   updatedAt: 1_700_000_000_000,
   log: '/h/processes/web.log',
   note: null,
+  terminal: false,
   status: 'running',
 })
 

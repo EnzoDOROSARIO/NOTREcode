@@ -152,6 +152,14 @@ const designRows = {
     raw: 'document',
     why: 'One declared screenshot as a data URI the Plugins page draws: the bytes are the answer, and a table would drop them.',
   },
+  'processes.input': {
+    raw: 'protocol',
+    why: 'Keystrokes written to a process’s pseudo-terminal: the answer only acknowledges the write; the terminal draws the output.',
+  },
+  'processes.resize': {
+    raw: 'protocol',
+    why: 'A pseudo-terminal’s new size, sent as the window changes: an acknowledgement a terminal client reads, never a report.',
+  },
   'threads.export': {
     raw: 'document',
     why: 'The versioned JSON document `mao threads import` accepts; a table would break the round trip the command exists for.',
