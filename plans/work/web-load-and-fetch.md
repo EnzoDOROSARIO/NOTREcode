@@ -1,6 +1,6 @@
 # Web page: load only what is needed, fetch less
 
-> Status (2026-12-04): **Planned; slice L1 implemented in its own revision.** Owner ask r15-brief item 5: most things
+> Status (2026-12-04): **Slices L1, L2, L3 and L4 implemented, one revision each.** Owner ask r15-brief item 5: most things
 > lazy and invisible to the user (smooth, instant), fetch requests optimized. Measured on this M-series Mac (Node
 > 24.11) at `main@origin` `914f64c7`.
 
@@ -75,13 +75,35 @@ turns it into `bench/web-boot`.
     thread's tab. Cause not confirmed; the first step of L6 is to find which region remounts.
 13. Nothing is prefetched: the first thread open fetches 20 script chunks, the first Settings open 4, after the click.
 
+### Calls at boot after L2, L3 and L4 (2026-12-04)
+
+Same probe (Invoke/Stream frames the page sends in its first 5 s, 1280×800, one warm-up load first), on one scratch
+instance per side with three threads made by `mao threads new`, this Mac. Vite dev page (`verification/src/scratch`
+`up`), not the built page: the frames are the same, the script requests are not, so only calls are compared.
+
+| Operation          | `main@origin` `692d94d9` | After L2+L3+L4 | Slice |
+| ------------------ | ------------------------ | -------------- | ----- |
+| All calls          | 55, 55, 55               | 41, 41, 40     |       |
+| Streams            | 13                       | 5              |       |
+| `config.get`       | 7                        | 2              | L2    |
+| `config.changes`   | 4                        | 1              | L2 L3 |
+| `inbox.watch`      | 4                        | 1              | L4 L3 |
+| `inbox.counts`     | 4                        | 3              | L3    |
+| `threads.watch`    | 3                        | 1              | L3    |
+| `onboarding.status` | 3                       | 2–3            | L3    |
+
+Left for later slices: `inbox.counts` ×3 (one per bell `Changed`, not in flight together), `projects.list`,
+`web.accessRequests`, `reviews.list` and `server.clients` ×2 each (not in flight together, so no join; why each is
+asked twice is not checked yet), and the second `config.get` (not checked; `plugins/ai-accounts/src/ui/status.ts`
+reads `web.statusChips` by id).
+
 ## Targets
 
 | Measure                         | Baseline           | Target                         | Slices          |
 | ------------------------------- | ------------------ | ------------------------------ | --------------- |
 | Initial chunks                  | 362 109 B gz       | ≤ 314 000 (budget lowered)     | L1              |
 | Entry chunk                     | 58 067 B gz        | ≤ 58 200 (held)                | L1, L3          |
-| Calls at boot (first 5 s)       | 54–56              | ≤ 32                           | L2, L3, L4, L6  |
+| Calls at boot (first 5 s)       | 54–56              | ≤ 32 (40–41 after L2–L4)      | L2, L3, L4, L6  |
 | Calls to open a thread          | 57–63              | ≤ 35                           | L3, L5, L6      |
 | Scripts in the first 5 s        | 154                | ≤ 100                          | L8              |
 | First thread open after hover   | 20 chunk fetches   | 0 on click (fetched on hover)  | L7              |
@@ -105,7 +127,10 @@ Files: `apps/web/src/vite-config.ts`, `apps/web/src/web/entry.ts`, `apps/web/src
 5. Proof: bundle-size before/after; the built page served by a scratch kernel boots, opens a thread and Settings with
    the same calls as before (Playwright probe). Lower the initial budget with the measured number.
 
-### L2 — One follower for the page's `web.*` settings
+### L2 — One follower for the page's `web.*` settings (done)
+
+Done as `apps/web/src/web/web-settings.ts` (`followWebSettings`): a refcount over a `SubscriptionRef` per connection,
+not `Stream.share`, which cost the initial chunks 2.5 kB gz. Test: `apps/web/test/web-settings.test.ts`.
 
 Files: new `apps/web/src/web/web-settings.ts`; `shell/shell-subscriptions.ts`, `shell/theme-part.ts`,
 `shell/thread/thread-view-part.ts` (the `preferences` stream only).
@@ -117,7 +142,11 @@ Files: new `apps/web/src/web/web-settings.ts`; `shell/shell-subscriptions.ts`, `
    followers make at start and after `config.set other.key` (today 6 reads and 3 streams; after: 1 and 1, and 0 re-reads
    for the unrelated key).
 
-### L3 — Coalesce identical queries in flight in the transport client
+### L3 — Coalesce identical queries in flight in the transport client (done)
+
+Done, and identical subscriptions share one server stream too: refcounted, the last subscriber to leave cancels it, a
+late one first gets what the stream sent so far (up to 128 elements, then it opens its own). A write or a call by id
+(kind unknown) ends every join. Test: `packages/transport/test/client-coalesce.test.ts`.
 
 Files: `packages/transport/src/client.ts`, `packages/transport/test/client-coalesce.test.ts`.
 
@@ -128,7 +157,12 @@ Files: `packages/transport/src/client.ts`, `packages/transport/test/client-coale
    on the server side) and both get the result; a failure reaches both; a command is never coalesced.
 3. The client is in the entry chunk: measure; the change must fit under 58 200 or move a byte elsewhere.
 
-### L4 — One inbox follower per page
+### L4 — One inbox follower per page (done)
+
+Done through L3: every inbox island asks `inbox.watch {}` (`plugins/inbox/src/ui/inbox-feed.ts`), the row badge keeps its
+thread's rows. A per-client cache in the plugin would not work: each slot island gets its own wrapped client
+(`apps/web/src/web/shell/plugin-island.ts`). `inbox.counts` is not shared yet. Test:
+`plugins/inbox/test/inbox-feed.effect.test.ts`.
 
 Files: `plugins/inbox/src/ui/bell.ts`, `notifications.ts`, `row-badge.ts`, new `plugins/inbox/src/ui/inbox-feed.ts`.
 
@@ -209,4 +243,5 @@ The owner asked not to file these upstream; they stay here as notes.
 
 ## Resume here
 
-L1 implemented in its own revision. Next: L2 and L3 (disjoint), then L4 and L5.
+L1–L4 implemented, one revision each; boot calls 55 → 40–41. Next: L5 (one thread feed), then same-tick batching
+(the decision below) for the reads asked twice one after the other, then L6.
