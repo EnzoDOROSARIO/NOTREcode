@@ -67,6 +67,11 @@ export const ShellModel = Schema.Struct({
   /** The view the rail's × just hid: a toast offers Undo for a few seconds (a mis-click one pixel off its icon). */
   railUndo: Schema.NullOr(Schema.Struct({ panel: Schema.String, title: Schema.String })),
   webmcpRequested: Schema.Boolean,
+  /**
+   * Pairing on load (`webmcp.autoPair`): `unchecked` until the page asked `webmcp.page`, `pairing` while the current
+   * request is that automatic one, `checked` once declined, revoked or paired by a click (no re-pair this page load).
+   */
+  webmcpAuto: Schema.Literals(['unchecked', 'pairing', 'checked']),
   /** The tab's pairing, with the moment the server ends it (epoch ms), which the strip counts down to. */
   webmcpPairing: Schema.NullOr(Schema.Struct({ id: Schema.String, origin: Schema.String, participant: Schema.String })),
   webmcpError: Schema.String,
@@ -184,6 +189,8 @@ export const ShellMessage = UiSchema.TaggedEnum({
   /** The rail toast's moment for `panel` ended. */
   SettledRailUndo: { panel: Schema.String },
   WebMcpPairRequested: {},
+  /** `webmcp.page` answered for this tab: pair it now (`webmcp.autoPair`), folded into its chip (`webmcp.strip`) or not. */
+  WebMcpAutoChecked: { pair: Schema.Boolean, folded: Schema.Boolean },
   WebMcpPaired: { id: Schema.String, origin: Schema.String, participant: Schema.String },
   /** The strip's own controls: they move shell state so a page command, a click and a driver reach the same update. */
   WebMcpHid: {},

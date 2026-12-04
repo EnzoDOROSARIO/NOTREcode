@@ -185,7 +185,12 @@ Files: `plugins/annotations/src/{store,drafts,contracts}.ts`, the agent-loop quo
 1. Default of `webmcp.autoPair`: the owner asked for opt-out (default on). V1 ships `false` so the browser suites
    (which click Pair) keep their meaning; flipping it is one line plus a sweep of the WebMCP system tests. Owner to confirm.
 2. Upstream effect-ui issue for DOM ↔ instance and definition sites: file only when asked.
+3. `folded` still spends one 32 px row on the chip (the strip's existing Hide state). Moving the chip into the rail
+   foot or the status bar would hide the banner entirely; a small follow-up if the owner wants it.
+4. Only `mao serve` mints the owner credential; a `vite dev` page (`apps/web/src/dev.ts`) is a plain token and never
+   auto-pairs.
 
 ## Resume here
 
-V1 implemented as its own revision in this batch; V2–V7 not started.
+V1 implemented as its own revision in this batch (unit tests, screenshots in `apps/web/artifacts/webmcp-autopair-*`);
+V2–V7 not started.

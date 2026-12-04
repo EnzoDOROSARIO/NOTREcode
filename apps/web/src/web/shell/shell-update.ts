@@ -493,10 +493,15 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
     return ran.model.palette.open && !model.palette.open ? step({ ...ran.model, paletteFocus: from }, ran.commands) : ran
   }
 
+  /** The pairing ended without the person: an automatic one is checked again, so it pairs anew. */
+  const unpaired = (model: ShellModel) =>
+    ({ webmcpRequested: false, webmcpPairing: null, webmcpAuto: model.webmcpAuto === 'pairing' ? 'unchecked' : model.webmcpAuto }) satisfies Partial<ShellModel>
+
   const update = (model: ShellModel, message: ShellMessage): ShellStep => {
     switch (message._tag) {
       case 'ReceivedStatus': {
-        if (message.status !== 'connected') return step({ ...model, status: message.status, reconnected: false, webmcpRequested: false, webmcpPairing: null })
+        // A drop ends the pairing; an automatic one pairs again once the page is back.
+        if (message.status !== 'connected') return step({ ...model, ...unpaired(model), status: message.status, reconnected: false })
         // Back after a drop: the views whose code failed to load while it was down ask for it again.
         const retried = layout.layoutUpdate(model.panels, LayoutMessage.RetriedBodies())
         return step(
@@ -533,11 +538,22 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       case 'RequestedUrl':
         return message.external ? step(model) : appliedUrl(model, PageUrl.decode(message.search))
       case 'WebMcpPairRequested':
-        return step({ ...model, webmcpRequested: true, webmcpError: '', webmcpHidden: false, webmcpMenuOpen: false })
+        return step({ ...model, webmcpRequested: true, webmcpAuto: 'checked', webmcpError: '', webmcpHidden: false, webmcpMenuOpen: false })
+      case 'WebMcpAutoChecked':
+        if (model.webmcpAuto !== 'unchecked' || model.webmcpRequested || !message.pair) return step({ ...model, webmcpAuto: 'checked' })
+        return step({ ...model, webmcpRequested: true, webmcpAuto: 'pairing', webmcpError: '', webmcpHidden: message.folded, webmcpMenuOpen: false })
       case 'WebMcpPaired':
         return step(model.webmcpRequested ? { ...model, webmcpPairing: { id: message.id, origin: message.origin, participant: message.participant } } : model)
       case 'WebMcpPairEnded':
-        return step({ ...model, webmcpRequested: false, webmcpPairing: null, webmcpError: message.error, webmcpHidden: false, webmcpMenuOpen: false })
+        return step({
+          ...model,
+          webmcpRequested: false,
+          webmcpAuto: 'checked',
+          webmcpPairing: null,
+          webmcpError: message.error,
+          webmcpHidden: false,
+          webmcpMenuOpen: false,
+        })
       case 'WebMcpHid':
         return step({ ...model, webmcpHidden: true, webmcpMenuOpen: false })
       case 'WebMcpShown':
@@ -559,6 +575,8 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         // A pairing belongs to one kernel generation (`plugins/webmcp/src/pages.ts`), and a tab pairs only once the first
         // generation's plugins loaded: a load while paired is a new generation, which withdrew the pairing.
         if (model.webmcpPairing === null) return railOffers(loaded)
+        // An automatic pairing pairs again in the new generation; a clicked one waits for the next click.
+        if (model.webmcpAuto === 'pairing') return railOffers({ ...loaded, ...unpaired(model) })
         return railOffers({
           ...loaded,
           webmcpRequested: false,
@@ -901,6 +919,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       reconnected: false,
       railUndo: null,
       webmcpRequested: false,
+      webmcpAuto: 'unchecked',
       webmcpPairing: null,
       webmcpError: '',
       webmcpHidden: false,

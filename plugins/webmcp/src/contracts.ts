@@ -49,6 +49,23 @@ export const WebMcpOptions = Schema.Struct({
     }),
   ),
   /**
+   * Pair the owner's own loopback tab when it loads, without the Pair WebMCP click (owner round 15). Any other
+   * principal or origin still needs the click; the server re-checks all three on every automatic pairing.
+   */
+  autoPair: Schema.optionalKey(
+    Schema.Boolean.annotate({
+      description:
+        'Pair the installation owner’s tab on a loopback origin as soon as it loads, so an agent can drive it without the Pair WebMCP click. Other people and non-loopback origins still click. Off unless set.',
+    }),
+  ),
+  /** How a paired tab shows its pairing: the strip above the layout, or folded into its chip from the start. */
+  strip: Schema.optionalKey(
+    Schema.Literals(['shown', 'folded']).annotate({
+      description:
+        'How a paired tab shows its pairing: `shown` (default) draws the strip above the layout, `folded` starts as the chip the strip’s Hide makes.',
+    }),
+  ),
+  /**
    * Which exposed operations the page registers (`tools.surface`, channel `webmcp`): `auto` (default) registers every one
    * while they fit 40 tools and ~10k tokens, past that a core, the tools of the panels open now, and tools.search,
    * tools.describe and tools.call, which reach every other one. Page actions are always registered.
@@ -169,6 +186,10 @@ export const PageAccess = Schema.Struct({
   surface: ToolSurface,
   /** The origin patterns in effect: loopback, the origins this installation serves, and `webmcp.origins` when set. */
   origins: Schema.Array(Schema.String),
+  /** `webmcp.autoPair` is on, the origin is loopback and the caller is the owner: the page pairs itself on load. */
+  autoPair: Schema.Boolean,
+  /** `webmcp.strip`: how a paired tab shows its pairing. */
+  strip: Schema.Literals(['shown', 'folded']),
 })
 export type PageAccess = typeof PageAccess.Type
 
@@ -235,7 +256,11 @@ export const webmcpTab = defineOperation({
   description:
     'Manages a WebMCP pairing on the authenticated browser connection; it lasts while the paired tab keeps polling and ends when revoked or abandoned. Only that exact connection can listen, claim, finish or revoke its pairing. Runs only when the user pairs a browser tab.',
   input: Schema.Union([
-    Schema.TaggedStruct('Open', { origin: Schema.String.check(Schema.isMaxLength(512)) }),
+    Schema.TaggedStruct('Open', {
+      origin: Schema.String.check(Schema.isMaxLength(512)),
+      /** The page paired itself on load (`webmcp.autoPair`), not on a click: refused unless the owner's loopback tab. */
+      auto: Schema.optionalKey(Schema.Boolean),
+    }),
     Schema.TaggedStruct('Close', { pairing: PairingId }),
     Schema.TaggedStruct('Poll', { pairing: PairingId }),
     Schema.TaggedStruct('Claim', { pairing: PairingId, ticket: TicketId }),

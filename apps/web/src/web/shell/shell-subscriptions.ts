@@ -236,6 +236,18 @@ const settingsIndex = onConfig((client, contracts) =>
   ),
 )
 
+const webmcpContracts = loadChunk(() => import('@maocode/webmcp/contracts'))
+
+/** One `webmcp.page` read for this tab: whether it pairs on load (`webmcp.autoPair`), folded (`webmcp.strip`) or not. */
+const webmcpAutoCheck = Stream.fromEffect(
+  webmcpContracts.pipe(
+    Effect.flatMap(contracts => KernelClient.use(client => client.invoke(contracts.webmcpPage, { origin: globalThis.location.origin }))),
+    Effect.map(access => ({ pair: access.autoPair, folded: access.strip === 'folded' })),
+    Effect.orElseSucceed(() => ({ pair: false, folded: false })),
+    Effect.map(ShellMessage.WebMcpAutoChecked),
+  ),
+)
+
 interface PluginUiLoaded {
   readonly entries: number
   readonly enabled: ReadonlyArray<string>
@@ -273,7 +285,9 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
     document.documentElement.setAttribute(focusedThreadAttribute, ShellRead.currentThreadId(model))
     const connected = model.status === 'connected'
     const place = ShellRead.placeOf(model)
-    const pageAgentOn = model.enabledPlugins.includes('webmcp') && connected && model.webmcpRequested
+    const webmcpOn = model.enabledPlugins.includes('webmcp') && connected
+    const pageAgentOn = webmcpOn && model.webmcpRequested
+    const autoPairCheck = webmcpOn && model.pluginsLoaded && model.webmcpAuto === 'unchecked' && !model.webmcpRequested
     const badgeSources = connected ? PanelBadgeCounts.sourcesOf(options.registry.kinds()) : []
     return [
       Subscription.make(
@@ -417,6 +431,7 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
       ),
       // WebMCP: while that plugin is on and the browser can take tools, agents get every exposed operation and page
       // action as a tool; `on` alone restarts it, and it reads the newest Model.
+      Subscription.make('webmcp-auto-pair', autoPairCheck, on => (on ? webmcpAutoCheck : Stream.empty)),
       Subscription.make('page-agent', pageAgentOn, on =>
         on && options.pageAgent !== undefined ? options.pageAgent({ messages: ShellMessage, model: () => latest ?? model }) : Stream.empty,
       ),

@@ -1,6 +1,6 @@
 import { contributeUi } from '@maocode/runtime-contracts/ui'
 import { Host } from '@maocode/host'
-import { contribute, definePlugin, whenLoaded } from '@maocode/kernel'
+import { CallerSession, callerRootedAtOwner, contribute, definePlugin, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { resolveSetting } from '@maocode/runtime-contracts/config-resolve'
 import { Effect, Option, Schema } from 'effect'
@@ -56,6 +56,16 @@ const exposures = exposeTools({
 
 export { settingsSection }
 
+/** The caller is the installation owner: its live session says so, or it is an in-process caller rooted at the owner. */
+const ownerCalls = Effect.gen(function* () {
+  const session = yield* CallerSession
+  if (session === undefined) return yield* callerRootedAtOwner
+  return yield* session.check(webmcpPage.id).pipe(
+    Effect.map(authority => authority.owner),
+    Effect.catch(() => Effect.succeed(false)),
+  )
+})
+
 /**
  * The server half of WebMCP: which origins may register tools (loopback and the origins this installation serves, or
  * `webmcp.origins` when set), and the page channel (`page.tools` / `page.call`) that drives an open page over the Chrome DevTools
@@ -92,6 +102,7 @@ export const makeWebMcpPlugin = (options: WebMcpOptions = {}) =>
             Effect.gen(function* () {
               const patterns = settings.origins ?? [...defaultOrigins, ...(yield* served)]
               const allowed = originAllowed({ origin: input.origin, patterns })
+              const autoPair = allowed && settings.autoPair === true && originAllowed({ origin: input.origin, patterns: defaultOrigins }) && (yield* ownerCalls)
               return {
                 allowed,
                 reason: allowed
@@ -102,6 +113,8 @@ export const makeWebMcpPlugin = (options: WebMcpOptions = {}) =>
                 reads: settings.reads ?? false,
                 surface: settings.surface ?? {},
                 origins: patterns,
+                autoPair,
+                strip: settings.strip ?? 'shown',
               }
             }),
         }),

@@ -117,7 +117,17 @@ describe('webmcp.page', () => {
     Effect.gen(function* () {
       const kernel = yield* makeKernel([makeWebMcpPlugin()])
       const local = yield* kernel.invoke(webmcpPage, { origin: 'http://127.0.0.1:5173' })
-      assert.deepStrictEqual(local, { allowed: true, reason: '', operations: true, pageActions: true, reads: false, surface: {}, origins: defaultOrigins })
+      assert.deepStrictEqual(local, {
+        allowed: true,
+        reason: '',
+        operations: true,
+        pageActions: true,
+        reads: false,
+        surface: {},
+        origins: defaultOrigins,
+        autoPair: false,
+        strip: 'shown',
+      })
       const lan = yield* kernel.invoke(webmcpPage, { origin: 'http://192.168.1.10:3080' })
       assert.isFalse(lan.allowed)
       assert.include(lan.reason, 'webmcp.origins')
@@ -138,6 +148,8 @@ describe('webmcp.page', () => {
         reads: false,
         surface: { mode: 'progressive' },
         origins: ['https://mao.example.com'],
+        autoPair: false,
+        strip: 'shown',
       })
     }).pipe(Effect.scoped),
   )
@@ -234,10 +246,10 @@ describe('current WebMCP authority', () => {
   /** One browser connection: the shape only matters for identity, never for authority. */
   type Connection = { readonly pairedAt: number }
   const source = {}
-  const authority = (options: { readonly participant?: typeof owner; readonly grant?: ReadonlySet<string> } = {}) => ({
+  const authority = (options: { readonly participant?: typeof owner; readonly grant?: ReadonlySet<string>; readonly owner?: boolean } = {}) => ({
     participant: options.participant ?? owner,
     scope: {},
-    owner: true,
+    owner: options.owner ?? true,
     grant: options.grant ?? exact,
   })
   const credential = (read: () => ReturnType<typeof authority>, connection?: Connection): CallerSessionShape => ({
@@ -290,6 +302,40 @@ describe('current WebMCP authority', () => {
         ),
       )
       assert.include(JSON.stringify(substitute), 'different browser connection')
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('pairs on load only for the owner’s loopback tab with webmcp.autoPair on', () =>
+    Effect.gen(function* () {
+      const withPage = new Set([...exact, webmcpPage.id])
+      const open = (options: { readonly kernel: Effect.Success<ReturnType<typeof makeKernel>>; readonly origin: string; readonly owner?: boolean }) =>
+        options.kernel.invoke(webmcpTab, { _tag: 'Open', origin: options.origin, auto: true }).pipe(
+          Effect.provideService(
+            CallerSession,
+            credential(() => authority({ grant: withPage, owner: options.owner ?? true }), { pairedAt: 0 }),
+          ),
+          Effect.provideService(CurrentInvocation, human(owner.id, { correlationId: 'test' })),
+        )
+      const off = yield* makeKernel([makeWebMcpPlugin()])
+      assert.include(JSON.stringify(yield* Effect.flip(open({ kernel: off, origin: 'http://127.0.0.1:7340' }))), 'webmcp.autoPair')
+      const on = yield* makeKernel([makeWebMcpPlugin({ autoPair: true, strip: 'folded', origins: ['http://127.0.0.1:*', 'http://192.168.1.10:7340'] })])
+      const access = yield* withSession(
+        credential(() => authority({ grant: withPage }), { pairedAt: 0 }),
+        on.invoke(webmcpPage, { origin: 'http://127.0.0.1:7340' }),
+      )
+      assert.deepInclude(access, { autoPair: true, strip: 'folded' })
+      assert.include(
+        JSON.stringify(yield* Effect.flip(open({ kernel: on, origin: 'http://192.168.1.10:7340' }))),
+        'loopback',
+        'an allowed LAN origin still clicks',
+      )
+      assert.include(
+        JSON.stringify(yield* Effect.flip(open({ kernel: on, origin: 'http://127.0.0.1:7340', owner: false }))),
+        'owner',
+        'another person still clicks',
+      )
+      const opened = yield* open({ kernel: on, origin: 'http://127.0.0.1:7340' })
+      assert.strictEqual(opened._tag, 'Opened')
     }).pipe(Effect.scoped),
   )
 

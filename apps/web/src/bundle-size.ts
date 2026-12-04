@@ -496,7 +496,20 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * the build now resolves the app's `@effect/ui` and `@effect/ui/html` imports to the namespaces it uses
  * (`narrowEffectUiBarrels`, vite-config.ts), and `BrowserSocket` is imported by its own path.
  */
-export const webBudgets = { entryGzipBytes: 57_200, initialGzipBytes: 314_000 } as const
+/*
+ * Raised 58 200 → 58 400 (entry) and 362 200 → 362 450 (initial) on 2026-12-04 (visual-editing V1, WebMCP pairing on
+ * load), measured with `node apps/web/src/bundle-size.ts` on this Mac: entry 58 072 → 58 341, initial 362 108 → 362 377
+ * (+269 B gz). What stays in the entry is the shell's pairing state (the `webmcpAuto` field, one Message and its update)
+ * and the subscription that asks `webmcp.page` once per load; the contracts it reads are a lazy chunk. Tried first: the
+ * read as its own lazy module (entry 55 510 but initial 364 827: Rolldown split the shell model into a shared initial
+ * chunk, +2.4 kB) and the read by operation id without the contracts (entry 58 356, no gain). The lander reads ~50 more.
+ */
+/*
+ * Integrated on main with the lazy-load trim (round 15) on 2026-12-04, measured with `node apps/web/src/bundle-size.ts`
+ * on this Mac over the whole stack: entry 57 408, initial 313 744 B gz. Entry 57 200 → 57 500 for the pairing state
+ * above; initial 314 000 → 313 850 (kept lowered).
+ */
+export const webBudgets = { entryGzipBytes: 57_500, initialGzipBytes: 313_850 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

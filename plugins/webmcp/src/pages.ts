@@ -164,7 +164,10 @@ export const makePageChannel = () => {
       if (caller.session.connection === undefined || caller.authority.participant.kind !== 'human' || caller.authority.participant.onBehalfOf !== undefined)
         return yield* unavailable('Only the browser’s authenticated human connection can manage its pairing.')
       if (input._tag === 'Open') {
-        yield* configOf(input)
+        const policy = yield* configOf(input)
+        // A pairing nobody clicked for: only the owner's own tab on a loopback origin, with `webmcp.autoPair` on.
+        if (input.auto === true && !(policy.autoPair && caller.authority.owner))
+          return yield* unavailable('Automatic pairing is only for the owner’s tab on a loopback origin with webmcp.autoPair on. Click Pair WebMCP instead.')
         const kernel = yield* Kernel
         const generation = yield* kernel.generation
         const now = yield* Clock.currentTimeMillis

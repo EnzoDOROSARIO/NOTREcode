@@ -112,7 +112,7 @@ export const pageAgent = (options: {
     Effect.gen(function* () {
       const client = yield* KernelClient
       const origin = globalThis.location.origin
-      const opened = yield* client.invoke(webmcpTab, { _tag: 'Open', origin })
+      const opened = yield* client.invoke(webmcpTab, { _tag: 'Open', origin, auto: options.model().webmcpAuto === 'pairing' })
       if (opened._tag !== 'Opened') return Stream.make(options.messages.WebMcpPairEnded({ error: 'Could not pair this tab. Try again.' }))
       const pairing = opened.pairing
       yield* Effect.addFinalizer(() => client.invoke(webmcpTab, { _tag: 'Close', pairing }).pipe(Effect.timeout('2 seconds'), Effect.result, Effect.asVoid))
