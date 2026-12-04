@@ -79,6 +79,13 @@ describe('ui-metadata entries', () => {
     }
   })
 
+  // Dogfood 2026-12-04 #18: Pair WebMCP drew the `tab` mask, a folder beside the Projects folder in the same rail foot.
+  it('give each rail foot launcher an icon of its own, none a folder', () => {
+    const icons = launchers.map(([, entry]) => entry.icon)
+    assert.strictEqual(new Set(icons).size, icons.length, icons.join(' '))
+    assert.notInclude(icons, 'tab')
+  })
+
   // Owner round 9: a view of one thread that does not say so opens from the palette and the new tab's launcher with no
   // thread, and draws only "open it for a thread". Declaring the param makes the palette fill the focused thread.
   it('declare threadId on the panels that show one thread, so they open on the focused thread', () => {

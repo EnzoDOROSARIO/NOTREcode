@@ -28,7 +28,8 @@ export const pairLauncher = {
   slot: 'shell.rail-foot',
   id: 'pair-webmcp',
   title: 'Pair WebMCP',
-  icon: 'tab',
+  // The page's tools an agent drives once paired; `tab` drew as a folder beside the Projects folder (dogfood 2026-12-04 #18).
+  icon: 'wrench',
   rank: 400,
   source: { _tag: 'Command', command: 'page.webmcp.pair', input: {} },
 } satisfies UiContribution
