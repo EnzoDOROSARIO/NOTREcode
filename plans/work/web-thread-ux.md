@@ -372,7 +372,7 @@ Resume here: F1 (lead); F2, F3 and the F4 audit delegated.
 | G3    | ◐     | `r9-g3` | See I6. |
 | G4    | ◐     | `r9-g4` | DSH's agent directory in the new `plugins/agents` (agents.save / enable / remove / threads / events; agents stay in `agent-loop.agents`): list, editor with Settings / Threads / Events, icon glyphs, six colours, brief, model, effort, tool preset; Start thread runs the agent (proven by `agents.threads`). Open: a new agent gets the loop's default tools, not `@default`'s. |
 | G5    | ◐     | `r10-g5` | DSH's Agent toolkit in `plugins/agent-toolkit` (on by default): `toolkit.describe` (tools with source, owner, access; plugins, skills, MCP servers, memory, next-turn files, gaps naming the plugin to enable), the panel on the shared parts with six tabs and a filter, `mao toolkit describe`. Open: it opens on the given thread else the newest, not the focused one; DSH's APIs section and per-plugin settings button not ported. |
-| G6    | ○     | | DSH's Settings, plugin-rendered sections and shared parts, a tab by default (after W0's contracts land). |
+| G6    | ◐     | `r12-g6` | DSH's Settings: `SettingsSection` contribution (webmcp, inbox, leftovers, secrets, ai-accounts Accounts and Harnesses use it), All / maocode / Plugins with counts, icon nav under headings, big title, search over every setting's label, key and description, Modified with Reset, generic section from a plugin's config Schema, each column scrolls itself, a tab by default (`web.settingsOpensIn: overlay` keeps the dialog); enabling from a view goes through `plugins.enable`. Budgets: entry 57 300, initial 359 200 (measured; a restored Settings tab draws at boot). Open (B2 rest): Usage, Traces, Budgets, Profile still drawn by the shell; the generic form does not use the shared model picker yet. | DSH's Settings, plugin-rendered sections and shared parts, a tab by default (after W0's contracts land). |
 
 ### Owner answers (2026-12-03, annotations)
 
@@ -465,7 +465,7 @@ Answers (from the maocode lead, as the owner asked): DECIDED the phone switcher 
 
 | Slice | State | Branch | Notes |
 | ----- | ----- | ------ | ----- |
-| M1    | ◐     | | DSH's Settings look (nav with counts and icons, grouped rows, human labels, each column scrolls itself) — folded into G6 (helper g6-settings). |
+| M1    | ◐     | `r12-g6` | Folded into G6 (DONE there). Was: DSH's Settings look (nav with counts and icons, grouped rows, human labels, each column scrolls itself) — folded into G6 (helper g6-settings). |
 | M2    | ◐     | `r12-l2` | DONE: the unconfigured built-in provider cards are gone; DSH's add-account dialog (provider grid, Connect form with subscription or API key, verify before add through `accounts.enable { verify }`, Cancel removes the half-added account; API keys stored as `secret:` references), opened from the panel, its empty state and the status-bar popover's +; the composer picker is a top-layer popover anchored above the composer card. Open: Copilot cannot be verified from the web; the context popover still uses the old absolute pattern. Was: AI accounts: no unconfigured built-in provider cards, DSH's add-account dialog and connect form, the composer picker popover anchored (helper l2-accounts). |
 | M3    | ○     | | Sent messages draw annotation quotes, @ chips and image thumbnails like DSH; right-click on any image: Copy image, Download, Show in Finder. |
 | M4    | ○     | | The Version control panel is \"VCS graph\" and works on plain git; jj only when enabled. |
