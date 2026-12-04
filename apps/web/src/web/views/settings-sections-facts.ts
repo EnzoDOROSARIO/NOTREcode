@@ -13,9 +13,21 @@ export const SettingsSectionsFacts = Schema.Struct({
       title: Schema.String,
       /** The heading's category: its rows' icons take the category's tone (DSH's settings column). */
       category: Schema.Literals(['general', 'models', 'data', 'advanced', 'plugins']),
-      sections: Schema.Array(Schema.Struct({ value: Schema.String, label: Schema.String, icon: Schema.String, index: Schema.Number })),
+      sections: Schema.Array(
+        Schema.Struct({
+          value: Schema.String,
+          label: Schema.String,
+          icon: Schema.String,
+          index: Schema.Number,
+          /** The panel kind the row opens elsewhere (`''`: it shows its section here). */
+          opens: Schema.String,
+        }),
+      ),
     }),
   ),
+  /** The left rail's folders, and every view on it: what a ⋯ menu keeps, moves to a folder or takes out of one. */
+  folders: Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String })),
+  rail: Schema.Array(Schema.Struct({ kind: Schema.String, section: Schema.String, panel: Schema.String, folder: Schema.String })),
   /** How many sections each origin lists under the search: the All / maocode / Plugins counts. */
   counts: Schema.Struct({ all: Schema.Number, harness: Schema.Number, plugins: Schema.Number }),
   origin: SettingsOrigin,
@@ -34,6 +46,8 @@ export type SettingsSectionsFacts = typeof SettingsSectionsFacts.Type
 
 const emptyFacts: SettingsSectionsFacts = {
   groups: [],
+  folders: [],
+  rail: [],
   counts: { all: 0, harness: 0, plugins: 0 },
   origin: 'all',
   query: '',

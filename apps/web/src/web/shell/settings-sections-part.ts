@@ -6,6 +6,8 @@ import { css } from '../design/css.ts'
 import { islands } from '../effect-ui/islands.ts'
 import { iconMasks, isMask } from '@maocode/web-plugin/icons'
 import { type SettingsCategory, SettingsGroups, type SettingsIndex, type SettingsSection } from '../settings-groups.ts'
+import { LayoutMessage } from '@maocode/docklayout/ui/model'
+import type { PaletteCommand } from '../ui-control/palette-command.ts'
 import { PageUrl, SettingsOrigin } from '../url-state.ts'
 import { settingsSectionsFacts } from '../views/settings-sections-facts.ts'
 import type { ShellRegistry } from './shell-layout.ts'
@@ -203,6 +205,7 @@ const allSections = (registry: ShellRegistry, index: SettingsIndex, enabled: Rea
         icon: maskOf(section.icon, iconMasks.settings),
         keywords: `${section.keywords ?? ''} ${section.plugin ?? ''}`,
         description: section.description ?? '',
+        opens: section.opens ?? '',
       }
       return listed
     })
@@ -370,33 +373,48 @@ interface SettingsSectionsInputs<M, R> {
   readonly draw: (value: string) => View.Content<M, R>
   /** One plugin's settings as a form (`''`: every plugin's), under the search and the Modified filter. */
   readonly form: (input: { readonly plugin: string; readonly query: string; readonly modified: boolean }) => View.Content<M, R>
+  /** The left rail: its folders and every view on it (a kept section among them). */
+  readonly rail: SettingsRail
   readonly wrap: (message: SettingsSectionsMessage) => M
+  /** Runs one of the page's typed commands (`page.rail.*`): a ⋯ menu's choice. */
+  readonly run: (command: PaletteCommand) => M
+  /** The layout's own messages, as `page.layout.open` and `page.layout.close` send them. */
+  readonly layout: (message: LayoutMessage) => M
+}
+
+interface SettingsRail {
+  readonly folders: ReadonlyArray<{ readonly id: string; readonly name: string }>
+  /** Each view on the left rail: its kind, the section a `settings-section` panel shows, and the folder holding it. */
+  readonly kept: ReadonlyArray<{ readonly kind: string; readonly section: string; readonly panel: string; readonly folder: string }>
 }
 
 /** The search and Modified (DSH: under the section's title; on a phone's list, above the sections). */
 const tools = <M>(h: Html.H<M>, model: SettingsSectionsModel, wrap: (message: SettingsSectionsMessage) => M) =>
   // Keyed: the description above it comes and goes with the search, and an unkeyed row would be redrawn, dropping the
   // caret from the field being typed into (owner round 13 item 12).
-  h.div.key('settings-tools').class(styles.tools).children(
-    h.div.class(styles.searchBox).children(
-      h.span.class(classes(iconMasks.search, styles.searchIcon)).attr('aria-hidden', 'true'),
-      h.input
-        .attr('id', 'config-search')
-        .attr('type', 'search')
-        .class(styles.search)
-        .attr('aria-label', 'Search settings')
-        .attr('placeholder', 'Search settings')
-        .value(model.query)
-        .on('input', ({ value }) => wrap(SettingsSectionsMessage.Filtered({ value }))),
-    ),
-    h.button
-      .attr('type', 'button')
-      .attr('id', 'config-modified')
-      .attr('aria-pressed', String(model.modified))
-      .class(styles.modified)
-      .on('click', wrap(SettingsSectionsMessage.ToggledModified()))
-      .children('Modified'),
-  )
+  h.div
+    .key('settings-tools')
+    .class(styles.tools)
+    .children(
+      h.div.class(styles.searchBox).children(
+        h.span.class(classes(iconMasks.search, styles.searchIcon)).attr('aria-hidden', 'true'),
+        h.input
+          .attr('id', 'config-search')
+          .attr('type', 'search')
+          .class(styles.search)
+          .attr('aria-label', 'Search settings')
+          .attr('placeholder', 'Search settings')
+          .value(model.query)
+          .on('input', ({ value }) => wrap(SettingsSectionsMessage.Filtered({ value }))),
+      ),
+      h.button
+        .attr('type', 'button')
+        .attr('id', 'config-modified')
+        .attr('aria-pressed', String(model.modified))
+        .class(styles.modified)
+        .on('click', wrap(SettingsSectionsMessage.ToggledModified()))
+        .children('Modified'),
+    )
 
 /** The list's host and the shown section's panel; the host keeps one key so a push or a Back never remounts the list. */
 const view = <M, R>(h: Html.H<M>, model: SettingsSectionsModel, inputs: SettingsSectionsInputs<M, R>) => {
@@ -415,8 +433,16 @@ const view = <M, R>(h: Html.H<M>, model: SettingsSectionsModel, inputs: Settings
     groups: grouped.map(group => ({
       title: group.title,
       category: group.category,
-      sections: group.sections.map(section => ({ value: section.value, label: section.label, icon: section.icon, index: flat.indexOf(section) })),
+      sections: group.sections.map(section => ({
+        value: section.value,
+        label: section.label,
+        icon: section.icon,
+        index: flat.indexOf(section),
+        opens: section.opens ?? '',
+      })),
     })),
+    folders: inputs.rail.folders,
+    rail: inputs.rail.kept,
     counts: SettingsGroups.counts(matching),
     origin: model.origin,
     query: model.query,
@@ -447,6 +473,20 @@ const view = <M, R>(h: Html.H<M>, model: SettingsSectionsModel, inputs: Settings
               return inputs.wrap(SettingsSectionsMessage.Opened({ value: event.value, push: event.push }))
             case 'Back':
               return inputs.wrap(SettingsSectionsMessage.Back())
+            case 'Ran':
+              return inputs.run(event.command)
+            case 'OpenedPanel': {
+              // A row that opens a page opens that kind; a section kept in the sidebar opens on its own there.
+              const own = event.kind === ''
+              const to = event.docked ? { to: { _tag: 'Dock' as const, side: 'left' as const, index: inputs.rail.kept.length } } : {}
+              return inputs.layout(
+                LayoutMessage.OpenedPanel(
+                  own ? { kind: 'settings-section', params: { section: event.section }, title: event.title, ...to } : { kind: event.kind, params: {}, ...to },
+                ),
+              )
+            }
+            case 'ClosedPanel':
+              return inputs.layout(LayoutMessage.ClosedTab({ panel: event.panel }))
           }
         },
       }),

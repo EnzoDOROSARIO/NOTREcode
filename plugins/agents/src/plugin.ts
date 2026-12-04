@@ -8,7 +8,7 @@ import { agentsEnable, agentsEvents, agentsRemove, agentsSave, agentsThreads, op
 import { makeDirectory } from './directory.ts'
 import { exposures } from './exposures.ts'
 import { makeStore, migrations } from './store.ts'
-import { agentsPanel } from './ui-metadata.ts'
+import { agentsPanel, agentsSettingsLink } from './ui-metadata.ts'
 
 /**
  * The agent directory, ported from `@dshfiles/agents` (MIT): saved agents as identities (a handle, a name, a glyph and a
@@ -46,7 +46,7 @@ export const agentsPlugin = () =>
           }),
         ),
         exposures,
-        contributeUi({ plugin: 'agents', entries: [agentsPanel] }),
+        contributeUi({ plugin: 'agents', entries: [agentsPanel, agentsSettingsLink] }),
       ]
     }),
   })

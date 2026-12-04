@@ -457,6 +457,8 @@ const registerContributions = <R>(options: {
     if (entry._tag === 'PageCommand') return [options.registry.registerPageCommand(entry)]
     if (entry._tag === 'SettingsSection') {
       const { _tag, source, ...section } = entry
+      // A row that only opens a panel draws nothing in Settings.
+      if (source === undefined) return [options.registry.registerSettingsSection(section)]
       const item = itemOf({ _tag: 'SlotItem', plugin: entry.plugin, slot: settingsSectionSlot, id: entry.id, title: entry.title, source })
       return [options.registry.registerSlotItem(item), options.registry.registerSettingsSection(section)]
     }

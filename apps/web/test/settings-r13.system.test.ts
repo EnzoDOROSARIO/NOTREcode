@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem } from 'effect'
-import { openMenu, openSession, platform, seeAttached, seeVisible, type Viewport } from './dev-session.ts'
+import { openMenu, openSession, platform, seeAttached, seeGone, seeVisible, type Viewport } from './dev-session.ts'
 
 /**
  * Settings to DSH's (owner round 13 items 10, 11, 14): General opens on its own settings under topic headings with
@@ -21,7 +21,13 @@ const openSettings = (page: Page, viewport: Viewport) =>
     yield* seeVisible(page, `${panel} [role="tablist"][aria-label="Settings sections"]`, 20_000)
   })
 
-const top = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).first().evaluate(element => element.getBoundingClientRect().top))
+const top = (page: Page, selector: string) =>
+  Effect.promise(() =>
+    page
+      .locator(selector)
+      .first()
+      .evaluate(element => element.getBoundingClientRect().top),
+  )
 
 describe('Settings as DSH draws it', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
@@ -29,7 +35,7 @@ describe('Settings as DSH draws it', () => {
       'General shows its topics open, groups fold from their whole head, tones per heading, heads stay while columns scroll',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession('[]', { env: { MAOCODE_WEB_SETTINGS_OPENS_IN: 'tab' } })
+          const { paths, open, pageErrors } = yield* openSession('[]', { env: { MAOCODE_WEB_SETTINGS_OPENS_IN: 'tab', MAOCODE_WEB_ENABLE: 'agents' } })
           if (globalThis.process?.env.MAOCODE_SCREENSHOTS === '1')
             yield* (yield* FileSystem.FileSystem).makeDirectory(`${paths.artifacts}/settings-r13`, { recursive: true })
           const page = yield* open(desktop)
@@ -38,8 +44,7 @@ describe('Settings as DSH draws it', () => {
           yield* seeVisible(page, `${panel} [data-settings-section="plugin:webmcp.settings"]`, 20_000)
 
           // General: its topics open, Appearance as three cards.
-          for (const topic of ['Basics', 'Appearance', 'Transcript'])
-            yield* seeVisible(page, `${panel} [data-general-topic="${topic}"]`, 20_000)
+          for (const topic of ['Basics', 'Appearance', 'Transcript']) yield* seeVisible(page, `${panel} [data-general-topic="${topic}"]`, 20_000)
           yield* seeVisible(page, `${panel} li[data-key="web.busyEnter"]`)
           assert.strictEqual(yield* Effect.promise(() => page.locator(`${panel} [role="radiogroup"][aria-label="Appearance"] [role="radio"]`).count()), 3)
           yield* seeAttached(page, `${panel} [data-theme-mode="system"][aria-checked="true"]`)
@@ -88,8 +93,41 @@ describe('Settings as DSH draws it', () => {
           )
           assert.isAbove(new Set(tones.filter(tone => tone !== '')).size, 2, `headings wear different tones: ${tones.join(', ')}`)
           const switchBefore = yield* top(page, `${panel} [aria-label="Which sections"]`)
-          yield* Effect.promise(() => page.locator(`${panel} [role="tablist"][aria-label="Settings sections"]`).evaluate(list => list.parentElement?.scrollBy(0, 400)))
+          yield* Effect.promise(() =>
+            page.locator(`${panel} [role="tablist"][aria-label="Settings sections"]`).evaluate(list => list.parentElement?.scrollBy(0, 400)),
+          )
           assert.strictEqual(yield* top(page, `${panel} [aria-label="Which sections"]`), switchBefore, 'the origin switch stays while the list scrolls')
+
+          // A row's ⋯: Keep in sidebar puts the section on the left rail, then into a new folder and out of it again.
+          const row = `${panel} [data-settings-section="plugin:profile"]`
+          const more = `${panel} [data-settings-more="plugin:profile"]`
+          const railProfile = '[data-wb-rail="left"] [data-wb-rail-item]:has-text("Profile")'
+          const menuItem = (item: string) => `${panel} [data-settings-menu="plugin:profile"] [data-settings-menu-item="${item}"]`
+          yield* Effect.promise(() => page.locator(row).scrollIntoViewIfNeeded())
+          yield* Effect.promise(() => page.locator(row).hover())
+          yield* Effect.promise(() => page.locator(more).click())
+          yield* seeVisible(page, menuItem('keep'))
+          yield* shoot('04-row-menu')
+          yield* Effect.promise(() => page.locator(menuItem('keep')).click())
+          yield* seeAttached(page, railProfile)
+          yield* Effect.promise(() => page.locator(more).click())
+          yield* Effect.promise(() => page.locator(menuItem('move')).click())
+          yield* Effect.promise(() => page.locator(menuItem('new-folder')).click())
+          yield* Effect.promise(() => page.locator(more).click())
+          yield* seeVisible(page, menuItem('remove-folder'))
+          yield* shoot('05-row-menu-in-folder')
+          yield* Effect.promise(() => page.locator(menuItem('remove-folder')).click())
+          yield* Effect.promise(() => page.locator(more).click())
+          yield* seeVisible(page, menuItem('unkeep'))
+          assert.strictEqual(yield* Effect.promise(() => page.locator(menuItem('remove-folder')).count()), 0, 'out of its folder')
+          yield* Effect.promise(() => page.locator(menuItem('unkeep')).click())
+          yield* seeGone(page, railProfile)
+
+          // A row that opens a page elsewhere ends with ↗ and opens it in the layout (DSH's Agent directory).
+          const directory = `${panel} [data-settings-section="plugin:agents.directory"]`
+          yield* seeAttached(page, `${directory} [data-settings-opens="agents"]`)
+          yield* Effect.promise(() => page.locator(directory).click())
+          yield* seeVisible(page, '[role="tab"]:has-text("Agents")', 20_000)
           yield* Effect.promise(() => page.close())
 
           // A phone: the list, then General pushed.

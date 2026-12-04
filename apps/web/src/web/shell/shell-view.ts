@@ -3,6 +3,7 @@ import type { Html } from '@effect/ui/html'
 import type { Panel } from '@maocode/docklayout/tree'
 import { Layouts } from '@maocode/docklayout/tree'
 import { LayoutMessage } from '@maocode/docklayout/ui/model'
+import { SettingsGroups } from '../settings-groups.ts'
 import type { makeLayoutView } from '@maocode/docklayout/ui/view'
 import { ModelChanges } from '@maocode/threads/contracts'
 import type { Schema } from 'effect'
@@ -406,7 +407,10 @@ export const makeShellView = (options: ShellViewOptions) => {
       enabled: model.pluginsLoaded ? model.enabledPlugins : undefined,
       draw: value => settingsSectionPanel(h, model, value),
       form: input => settingsForm(h, input),
+      rail: SettingsGroups.rail(model.panels.layout),
       wrap: message => ShellMessage.GotSettingsSectionsMessage({ message }),
+      run: command => ShellMessage.PressedCommand({ command }),
+      layout: message => toPanels(message),
     })
 
   /** Draws the shell's panel kinds; a plugin's kind with a body never reaches here. */
@@ -427,6 +431,14 @@ export const makeShellView = (options: ShellViewOptions) => {
     // The dialog is closed while Settings is a tab (`OpenedSettingsTab`), so its sections are drawn once.
     if (panel.kind === shellKinds.settings)
       return h.div.class(classes(shellStyles.settingsTab, phoneTargets)).attr('data-settings-panel', '').children(settingsSections(h, model))
+    if (panel.kind === shellKinds.settingsSection) {
+      const section = typeof panel.params['section'] === 'string' && panel.params['section'] !== '' ? panel.params['section'] : 'general'
+      return h.div
+        .key(`settings-section:${panel.id}`)
+        .class(classes(shellStyles.panelPadding, phoneTargets))
+        .attr('data-settings-section-tab', section)
+        .children(settingsSectionPanel(h, model, section))
+    }
     // A shared draft: the panel's params name the draft (`''` lists them); picking or starting one retargets this tab.
     if (panel.kind === draftKind) {
       const draftId = typeof panel.params['draftId'] === 'string' ? panel.params['draftId'] : ''

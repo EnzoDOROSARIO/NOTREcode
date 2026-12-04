@@ -1,3 +1,5 @@
+import { Layouts, type Layout } from '@maocode/docklayout/tree'
+
 /**
  * Settings' section list, as data a unit test pins without a page (DSH's settings shell, VS Code's settings search):
  * what a section is, the headings it sits under, the origin filter (All / maocode / Plugins), the search over section
@@ -27,6 +29,8 @@ export interface SettingsSection {
   readonly keywords: string
   /** The one line under the section's title. */
   readonly description: string
+  /** A panel kind the row opens in the layout instead of a section here (`''`: none); the row ends with ↗. */
+  readonly opens?: string
 }
 
 /** One plugin's settings, as `config.schema` lists them: what the search reads besides the section words. */
@@ -149,6 +153,20 @@ const group = (sections: ReadonlyArray<SettingsSection>): ReadonlyArray<Settings
 /** A search or the Modified filter is on: the page shows the matching settings rather than one section. */
 const searching = (filter: Pick<SettingsFilter, 'query' | 'modified'>) => filter.modified || filter.query.trim() !== ''
 
+/** The left rail as Settings' ⋯ menus need it: its folders, and every view on it with its kind, section and folder. */
+const rail = (layout: Layout) => {
+  const dock = Layouts.docksOf(layout).left
+  const folders = dock.folders ?? []
+  const railed = dock.group === null ? [] : (layout.groups[dock.group]?.panels ?? [])
+  const kept = railed.flatMap(id => {
+    const panel = layout.panels[id]
+    if (panel === undefined) return []
+    const section = typeof panel.params['section'] === 'string' ? panel.params['section'] : ''
+    return [{ kind: panel.kind, section, panel: id, folder: folders.find(folder => folder.panels.includes(id))?.id ?? '' }]
+  })
+  return { folders: folders.map(folder => ({ id: folder.id, name: folder.name })), kept }
+}
+
 /** The list's grouping and filters, as one entry point: the shell's Settings part reads it, the unit test pins it. */
 export class SettingsGroups {
   static readonly generic = genericSections
@@ -158,4 +176,5 @@ export class SettingsGroups {
   static readonly group = group
   static readonly searching = searching
   static readonly labelOf = labelOf
+  static readonly rail = rail
 }

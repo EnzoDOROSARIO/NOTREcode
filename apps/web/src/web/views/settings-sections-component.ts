@@ -4,6 +4,7 @@ import { Schema, Stream } from 'effect'
 import { classes } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { iconMasks } from '@maocode/web-plugin/icons'
+import { PaletteCommand, pageCommandId } from '../ui-control/palette-command.ts'
 import { type SettingsOrigin as Origin, SettingsOrigin } from '../url-state.ts'
 import { SettingsSectionsFacts, settingsSectionsFacts } from './settings-sections-facts.ts'
 
@@ -22,6 +23,15 @@ export const SettingsSectionsMessage = UiSchema.TaggedEnum({
   Chose: { value: Schema.String },
   BackPressed: {},
   FocusMoved: {},
+  /** A row's ⋯ was pressed (or its row got the context-menu key): its menu opens, or closes when it was open. */
+  MenuToggled: { value: Schema.String },
+  /** Move to folder…: the menu lists the rail's folders. */
+  FoldersShown: {},
+  MenuClosed: {},
+  /** A menu item: one of the page's typed commands. */
+  Ran: { command: PaletteCommand },
+  Opened: { kind: Schema.String, section: Schema.String, title: Schema.String, docked: Schema.Boolean },
+  Closed: { panel: Schema.String },
 })
 
 /** What the list asks the shell. */
@@ -30,10 +40,17 @@ export const SettingsSectionsEvents = UiSchema.TaggedEnum({
   Focused: { value: Schema.String },
   Opened: { value: Schema.String, push: Schema.Boolean },
   Back: {},
+  Ran: { command: PaletteCommand },
+  /** The layout's `layout.open` and `layout.close`, as the page's tools run them: a panel opened (on the left rail when `docked`) or closed. */
+  OpenedPanel: { kind: Schema.String, section: Schema.String, title: Schema.String, docked: Schema.Boolean },
+  ClosedPanel: { panel: Schema.String },
 })
 
 const SettingsSectionsModel = Schema.Struct({
   facts: SettingsSectionsFacts,
+  /** The row whose ⋯ menu is open (`''`: none), and whether it lists the folders. */
+  menu: Schema.String,
+  folders: Schema.Boolean,
   /** Back was pressed: the next draw without the push puts the focus back on the row that opened the panel. */
   returning: Schema.Boolean,
 })
@@ -118,7 +135,77 @@ const styles = {
     phone: { minHeight: '44px', fontSize: 'md' },
   }),
   rowIcon: css.class({ flex: 'none', width: '16px', height: '16px' }),
-  rowLabel: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  rowLabel: css.class({ flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  kept: css.class({ flex: 'none', width: '12px', height: '12px', color: 'fg-subtle' }),
+  opens: css.class({ flex: 'none', width: '14px', height: '14px', color: 'fg-muted', transform: 'rotate(-45deg)' }),
+  // A row and its ⋯: the ⋯ shows while the row is hovered, holds the focus or has its menu open; a phone always shows it.
+  row: css.class({
+    position: 'relative',
+    display: 'flex',
+    alignItems: 'center',
+    '& > [data-settings-section]': { paddingRight: 4 },
+    _hover: { '& > [data-settings-more]': { opacity: 1 } },
+    '&:focus-within > [data-settings-more], &[data-menu-open="true"] > [data-settings-more]': { opacity: 1 },
+  }),
+  more: css.class({
+    position: 'absolute',
+    right: '4px',
+    top: '50%',
+    transform: 'translateY(-50%)',
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '24px',
+    height: '24px',
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    cursor: 'pointer',
+    opacity: 0,
+    _hover: { backgroundColor: 'bg-active', color: 'fg' },
+    phone: { opacity: 1, width: '44px', height: '44px', right: '0px' },
+  }),
+  // A press outside the menu closes it, as outside any menu.
+  layer: css.class({ position: 'fixed', inset: 0, zIndex: 2 }),
+  menu: css.class({
+    position: 'absolute',
+    top: '100%',
+    right: 0,
+    zIndex: 3,
+    display: 'flex',
+    flexDirection: 'column',
+    minWidth: '200px',
+    padding: 0.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'lg',
+    backgroundColor: 'bg-raised',
+    color: 'fg',
+    boxShadow: 'popover',
+  }),
+  menuItem: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 1,
+    minHeight: '32px',
+    paddingInline: 1,
+    borderWidth: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg',
+    font: 'inherit',
+    fontSize: 'sm',
+    textAlign: 'left',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover' },
+    _focusVisible: { backgroundColor: 'bg-hover', outlineWidth: 0 },
+    phone: { minHeight: '44px' },
+  }),
+  menuRule: css.class({ height: '1px', marginBlock: 0.5, backgroundColor: 'border' }),
   phoneHead: css.class({ display: 'flex', flex: '0 0 auto', alignItems: 'center', gap: 1 }),
   back: css.class({
     display: 'inline-flex',
@@ -159,8 +246,72 @@ const SettingsSectionsDef = Html.component({
   events: SettingsSectionsEvents,
 })
 
+type FactsSection = SettingsSectionsFacts['groups'][number]['sections'][number]
+
+/** The rail view showing a row: its own `settings-section` panel, or the kind the row opens; `undefined` when not kept. */
+const keptOf = (facts: SettingsSectionsFacts, section: FactsSection) =>
+  facts.rail.find(entry => (section.opens === '' ? entry.kind === 'settings-section' && entry.section === section.value : entry.kind === section.opens))
+
+const run = (name: string, input: Schema.Json) => SettingsSectionsMessage.Ran({ command: { id: pageCommandId(name), input } })
+
+/** A row's press: its section here, or the page it opens in the layout. */
+const choose = (section: FactsSection) =>
+  section.opens === ''
+    ? SettingsSectionsMessage.Chose({ value: section.value })
+    : SettingsSectionsMessage.Opened({ kind: section.opens, section: section.value, title: section.label, docked: false })
+
+/**
+ * A row's ⋯ menu as DSH's settings column has it, each item one of the page's typed commands: Keep in sidebar opens the
+ * section on its own on the left rail (`layout.open`; Remove from sidebar closes it), Move to folder… and Remove from
+ * folder are the rail's `page.rail.folder.*`.
+ */
+const menuView = SettingsSectionsDef.fragment((h, model: typeof SettingsSectionsModel.Type, section: FactsSection) => {
+  const item = (label: string, message: typeof SettingsSectionsMessage.Type, marker: string, more?: boolean) =>
+    h.button
+      .key(marker)
+      .attr('type', 'button')
+      .attr('role', 'menuitem')
+      .attr('data-settings-menu-item', marker)
+      .class(styles.menuItem)
+      .on('click', () => message)
+      .children(label, more === true ? h.span.class(iconMasks.chevron).attr('aria-hidden', 'true') : null)
+  const rail = keptOf(model.facts, section)
+  const kept = rail?.panel ?? ''
+  const folder = rail?.folder ?? ''
+  const items = model.folders
+    ? [
+        ...model.facts.folders
+          .filter(each => each.id !== folder)
+          .map(each => item(each.name === '' ? each.id : each.name, run('rail.folder.add', { panel: kept, onto: each.id }), `folder:${each.id}`)),
+        item('New folder', run('rail.folder.create', { panels: [kept] }), 'new-folder'),
+      ]
+    : [
+        kept === ''
+          ? item('Keep in sidebar', SettingsSectionsMessage.Opened({ kind: section.opens, section: section.value, title: section.label, docked: true }), 'keep')
+          : item('Remove from sidebar', SettingsSectionsMessage.Closed({ panel: kept }), 'unkeep'),
+        kept === '' ? null : item('Move to folder…', SettingsSectionsMessage.FoldersShown(), 'move', true),
+        kept === '' || folder === '' ? null : h.div.class(styles.menuRule).attr('role', 'separator'),
+        kept === '' || folder === '' ? null : item('Remove from folder', run('rail.folder.remove', { panel: kept }), 'remove-folder'),
+      ]
+  return [
+    h.div
+      .key('layer')
+      .class(styles.layer)
+      .attr('aria-hidden', 'true')
+      .on('click', () => SettingsSectionsMessage.MenuClosed()),
+    h.div
+      .key('menu')
+      .attr('role', 'menu')
+      .attr('aria-label', `${section.label} actions`)
+      .attr('data-settings-menu', section.value)
+      .class(styles.menu)
+      .on('keydown', ({ key }) => (key === 'Escape' ? SettingsSectionsMessage.MenuClosed() : undefined))
+      .children(items),
+  ]
+})
+
 export const SettingsSections = SettingsSectionsDef.make({
-  init: $ => $.set({ facts: settingsSectionsFacts.current(), returning: false }),
+  init: $ => $.set({ facts: settingsSectionsFacts.current(), returning: false, menu: '', folders: false }),
   subscriptions: () => [Subscription.make('facts', settingsSectionsFacts.changes.pipe(Stream.map(facts => SettingsSectionsMessage.Received({ facts }))))],
   update: {
     Received: ($, { facts }) => {
@@ -176,6 +327,12 @@ export const SettingsSections = SettingsSectionsDef.make({
     Chose: ($, { value }) => $.emit(SettingsSectionsEvents.Opened({ value, push: $.model.facts.phone })),
     BackPressed: $ => $.evolve({ returning: true }).emit(SettingsSectionsEvents.Back()),
     FocusMoved: $ => $,
+    MenuToggled: ($, { value }) => $.evolve({ menu: $.model.menu === value ? '' : value, folders: false }),
+    FoldersShown: $ => $.evolve({ folders: true }),
+    MenuClosed: $ => $.evolve({ menu: '', folders: false }),
+    Ran: ($, { command }) => $.evolve({ menu: '', folders: false }).emit(SettingsSectionsEvents.Ran({ command })),
+    Opened: ($, opened) => $.evolve({ menu: '', folders: false }).emit(SettingsSectionsEvents.OpenedPanel(opened)),
+    Closed: ($, { panel }) => $.evolve({ menu: '', folders: false }).emit(SettingsSectionsEvents.ClosedPanel({ panel })),
   },
   view: (h, model) => {
     const facts = model.facts
@@ -216,54 +373,85 @@ export const SettingsSections = SettingsSectionsDef.make({
             .class(styles.empty)
             .children(facts.modified && facts.query.trim() === '' ? 'Nothing differs from the defaults.' : 'No section matches.')
         : null,
-      h.div.key('settings-sections-scroll').class(styles.scroll).children(
       h.div
-        .attr('role', 'tablist')
-        .attr('aria-label', 'Settings sections')
-        .attr('aria-orientation', 'vertical')
-        .class(styles.tablist)
+        .key('settings-sections-scroll')
+        .class(styles.scroll)
         .children(
-          ...facts.groups.map(group =>
-            h.div
-              .key(group.title)
-              .attr('role', 'presentation')
-              .class(styles.group)
-              .attr('data-settings-group', group.title)
-              .children(
-                h.h3.class(styles.groupTitle).attr('aria-hidden', 'true').children(group.title),
-                ...group.sections.map(section => {
-                  const shown = section.value === facts.selected
-                  return h.button
-                    .key(section.value)
-                    .ref(sectionRef(section.value))
-                    .attr('id', `settings-section-${section.index}`)
-                    .attr('role', 'tab')
-                    .attr('type', 'button')
-                    .attr('aria-selected', String(shown))
-                    .attr('tabindex', section.value === facts.focused ? '0' : '-1')
-                    .attr('aria-controls', shown ? 'settings-section-panel' : undefined)
-                    .attr('data-settings-section', section.value)
-                    .class(styles.section)
-                    .on('click', () => SettingsSectionsMessage.Chose({ value: section.value }))
-                    .on(
-                      'keydown',
-                      ({ key }) => {
-                        if (key === 'Enter' || key === ' ') return SettingsSectionsMessage.Chose({ value: section.value })
-                        const target = targetIndex(flat.length, section.index, key)
-                        const next = flat[target]
-                        return target === section.index || next === undefined ? undefined : SettingsSectionsMessage.Moved({ value: next.value })
-                      },
-                      { preventDefault: true },
-                    )
-                    .children(
-                      h.span.class(classes(section.icon, styles.rowIcon, toneOf[group.category])).attr('aria-hidden', 'true'),
-                      h.span.class(styles.rowLabel).children(section.label),
-                    )
-                }),
+          h.div
+            .attr('role', 'tablist')
+            .attr('aria-label', 'Settings sections')
+            .attr('aria-orientation', 'vertical')
+            .class(styles.tablist)
+            .children(
+              ...facts.groups.map(group =>
+                h.div
+                  .key(group.title)
+                  .attr('role', 'presentation')
+                  .class(styles.group)
+                  .attr('data-settings-group', group.title)
+                  .children(
+                    h.h3.class(styles.groupTitle).attr('aria-hidden', 'true').children(group.title),
+                    ...group.sections.map(section => {
+                      const shown = section.value === facts.selected
+                      const tab = h.button
+                        .ref(sectionRef(section.value))
+                        .attr('id', `settings-section-${section.index}`)
+                        .attr('role', 'tab')
+                        .attr('type', 'button')
+                        .attr('aria-selected', String(shown))
+                        .attr('tabindex', section.value === facts.focused ? '0' : '-1')
+                        .attr('aria-controls', shown ? 'settings-section-panel' : undefined)
+                        .attr('data-settings-section', section.value)
+                        .class(styles.section)
+                        .on('click', () => choose(section))
+                        .on(
+                          'keydown',
+                          ({ key }) => {
+                            if (key === 'Enter' || key === ' ') return choose(section)
+                            if (key === 'ContextMenu') return SettingsSectionsMessage.MenuToggled({ value: section.value })
+                            const target = targetIndex(flat.length, section.index, key)
+                            const next = flat[target]
+                            return target === section.index || next === undefined ? undefined : SettingsSectionsMessage.Moved({ value: next.value })
+                          },
+                          { preventDefault: true },
+                        )
+                        .children(
+                          h.span.class(classes(section.icon, styles.rowIcon, toneOf[group.category])).attr('aria-hidden', 'true'),
+                          h.span.class(styles.rowLabel).children(section.label),
+                          keptOf(facts, section) === undefined
+                            ? null
+                            : h.span.class(classes(iconMasks.pin, styles.kept)).attr('title', 'In the sidebar').attr('aria-hidden', 'true'),
+                          // DSH's ↗: the row opens its page in the layout, not a section here.
+                          section.opens === ''
+                            ? null
+                            : h.span.class(classes(iconMasks.arrowRight, styles.opens)).attr('data-settings-opens', section.opens).attr('aria-hidden', 'true'),
+                        )
+                      const open = model.menu === section.value
+                      return h.div
+                        .key(section.value)
+                        .attr('role', 'presentation')
+                        .class(styles.row)
+                        .attr('data-menu-open', String(open))
+                        .children(
+                          tab,
+                          // DSH's row ⋯ (Keep in sidebar, Move to folder…, Remove from folder); the context-menu key on the row opens it too.
+                          h.button
+                            .attr('type', 'button')
+                            .attr('tabindex', '-1')
+                            .attr('aria-label', `More for ${section.label}`)
+                            .attr('aria-haspopup', 'menu')
+                            .attr('aria-expanded', String(open))
+                            .attr('data-settings-more', section.value)
+                            .class(styles.more)
+                            .on('click', () => SettingsSectionsMessage.MenuToggled({ value: section.value }))
+                            .children(h.span.class(iconMasks.dots).attr('aria-hidden', 'true')),
+                          open ? menuView(h, model, section) : null,
+                        )
+                    }),
+                  ),
               ),
-          ),
+            ),
         ),
-      ),
     )
   },
 })

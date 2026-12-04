@@ -154,8 +154,8 @@ describe('Settings › Secrets on the plugin UI API', () => {
             const section = entries.find(entry => entry._tag === 'SettingsSection' && entry.id === 'secrets.settings')
             assert.isDefined(section, 'the secrets section is contributed as a Settings section')
             if (section === undefined || section._tag !== 'SettingsSection') return
-            assert.strictEqual(section.source._tag, 'Module')
-            if (section.source._tag !== 'Module') return
+            assert.strictEqual(section.source?._tag, 'Module')
+            if (section.source?._tag !== 'Module') return
             assert.strictEqual(section.source.path, 'ui/secrets.js')
           }),
         })

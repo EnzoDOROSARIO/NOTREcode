@@ -413,7 +413,17 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * Lowered after round 12's ownership moves (N3: @ sources, budget chip and slot overflow left the app): entry 59 400 →
  * 57 550 and initial 361 500 → 358 500, against 57 352 and 358 298 B gz measured on this Mac (the lander reads ~100 more).
  */
-export const webBudgets = { entryGzipBytes: 57_550, initialGzipBytes: 358_500 } as const
+/*
+ * Initial 358 500 → 359 200 for Settings as DSH draws it (owner round 13: the sticky section head, the nav's tones, the
+ * rows' ⋯ menu and ↗, the settings-section panel kind): 358 298 → 358 973 B gz, entry 57 352 → 57 454, measured with the
+ * bundle-budget test on this Mac (Node 24). Tried first: the rail's facts moved out of the entry chunk into
+ * `settings-groups.ts` (entry 57 571 → 57 453) and the per-row rail matching into the lazy list component (initial
+ * 359 022 → 358 973); the rest is the shell's Settings part, which draws on the first frame Settings opens in.
+ *
+ * Initial 359 200 → 359 300 for R13-A on top of R13-B's width containers: 359 153 B gz measured on this Mac; the lander
+ * reads about 100 more.
+ */
+export const webBudgets = { entryGzipBytes: 57_550, initialGzipBytes: 359_300 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

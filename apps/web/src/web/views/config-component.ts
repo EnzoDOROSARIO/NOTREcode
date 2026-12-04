@@ -308,6 +308,8 @@ const styles = {
     // A group, list or JSON value takes its own line under the text.
     '&[data-wide="true"]': { gridTemplateColumns: 'minmax(0, 1fr)' },
     phone: { gridTemplateColumns: 'minmax(0, 1fr)' },
+    // A docked Settings (sidebar, stacked half): the control goes under the words, as on a phone.
+    paneNarrow: { gridTemplateColumns: 'minmax(0, 1fr)' },
   }),
   text: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0 }),
   label: css.class({ color: 'fg', fontSize: 'md', fontWeight: 'medium', overflowWrap: 'anywhere' }),

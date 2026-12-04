@@ -236,7 +236,13 @@ export const UiContribution = Schema.Union([
     description: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(160))),
     /** Order inside its heading, lowest first; ties keep `ui.contributions` order. */
     rank: Schema.optionalKey(Schema.Number),
-    source: UiSource,
+    /**
+     * A panel kind the row opens in the layout instead of drawing a section in Settings (DSH's Agent directory ↗); such a
+     * row ends with ↗ and needs no `source`.
+     */
+    opens: Schema.optionalKey(Schema.NonEmptyString),
+    /** What draws the section; omitted for a row that only `opens` a panel. */
+    source: Schema.optionalKey(UiSource),
   }),
   /**
    * How the timeline draws one tool's row, as data so the row draws with no chunk: its label and icon, the one line

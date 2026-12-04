@@ -20,6 +20,8 @@ export const shellKinds = {
   thread: 'thread',
   threads: 'threads',
   settings: 'settings',
+  /** One Settings section on its own, so it can be kept on the rail (DSH's settings ⋯ › Keep in sidebar). */
+  settingsSection: 'settings-section',
   railOrganize: 'rail-organize',
 } as const
 
@@ -85,6 +87,12 @@ const registerShellKinds = (registry: ShellRegistry): void => {
     title: 'Settings',
     icon: iconMasks.settings,
     multiple: false,
+  })
+  registry.registerKind({
+    id: shellKinds.settingsSection,
+    title: 'Settings section',
+    icon: iconMasks.settings,
+    instanceKey: 'section',
   })
   registry.registerKind({
     id: shellKinds.railOrganize,

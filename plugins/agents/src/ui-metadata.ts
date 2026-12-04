@@ -15,3 +15,17 @@ export const agentsPanel = {
   multiple: true,
   source: { _tag: 'Island', module: '@maocode/agents/ui/agents' },
 } satisfies UiContribution
+
+/** Settings › Agents & models › Agent directory ↗ (DSH's): the row opens the Agents panel in the layout. */
+export const agentsSettingsLink = {
+  _tag: 'SettingsSection',
+  plugin: 'agents',
+  id: 'agents.directory',
+  title: 'Agent directory',
+  group: 'harness',
+  category: 'models',
+  icon: 'users',
+  keywords: 'agents handles directory brief',
+  description: 'Saved @handles with a brief, a model and tools.',
+  opens: 'agents',
+} satisfies UiContribution
