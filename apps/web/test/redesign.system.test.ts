@@ -225,7 +225,9 @@ describe('web redesign: every view, desktop and phone, light and dark', () => {
             yield* checkContrast('empty')
 
             // Keyboard only: every Tab stop is visible and ringed, and the composer and Settings are reachable.
-            const walk = yield* tabWalk(page, 40)
+            // 60 stops: the first-run card lists one adopt button per CLI login this machine has, before the composer, so a
+            // machine with every CLI signed in used all of 40 on the shell and the card (main failed the same way).
+            const walk = yield* tabWalk(page, 60)
             for (const problem of walk.problems) findings.push(`${viewport.name} keyboard: ${problem}`)
             assert.isTrue(
               walk.stops.some(stop => stop.includes('#message-draft')),
