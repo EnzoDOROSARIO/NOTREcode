@@ -120,7 +120,8 @@ const openSettings = (page: Page, viewport: (typeof viewports)[number]) =>
   Effect.promise(async () => {
     if (viewport.touch) await page.getByRole('button', { name: 'Menu', exact: true }).click()
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
-    await page.getByRole('dialog').waitFor()
+    // Settings opens as a tab by default since fa6801be4: its section list is the same island in a tab or the dialog.
+    await page.locator('#settings-sections-island').waitFor()
   })
 
 describe('web: plugin frames on the served UI', () => {
@@ -201,7 +202,7 @@ describe('web: plugin frames on the served UI', () => {
 
             // Settings › Members: a shared island, not a frame, so it draws its empty state with the app's own buttons.
             yield* openSettings(page, viewport)
-            yield* Effect.promise(() => page.getByRole('dialog').getByRole('tab', { name: 'Members', exact: true }).click())
+            yield* Effect.promise(() => page.locator('#settings-sections-island').getByRole('tab', { name: 'Members', exact: true }).click())
             yield* Effect.promise(() => page.locator('#members-panel', { hasText: 'No organization yet' }).waitFor({ timeout: 20_000 }))
             yield* shoot(page, `served-frames-${viewport.name}-members.png`)
             yield* Effect.promise(() => page.close())
