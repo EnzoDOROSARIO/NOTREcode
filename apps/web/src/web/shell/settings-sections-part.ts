@@ -294,6 +294,8 @@ const styles = {
     borderBottomColor: 'border',
     backgroundColor: 'bg',
     '[data-wb-dock] &': { backgroundColor: 'bg-sidebar' },
+    // The Settings dialog is raised: a head painting the page's tone there was a dark band across it in dark mode.
+    'dialog &': { backgroundColor: 'bg-raised' },
   }),
   titleRow: css.class({ display: 'flex', alignItems: 'center', gap: 1.25, minWidth: 0 }),
   headIcon: css.class({ flex: 'none', width: '20px', height: '20px', color: 'accent' }),

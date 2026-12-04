@@ -1,8 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { Created, panelsOf, stateOf } from './all-kinds-session.ts'
-import { composerValue, fill, openSession, platform, press, seeAttached, seeText, seeVisible, type Viewport, webmcpBrowser } from './dev-session.ts'
+import { Created, drawn, panelsOf, stateOf } from './all-kinds-session.ts'
+import { lowContrast } from './fixtures/contrast.ts'
+import { composerValue, fill, openSession, platform, press, pressKey, seeAttached, seeText, seeVisible, type Viewport, webmcpBrowser } from './dev-session.ts'
 import { pairedTools } from './paired-page.ts'
 
 /**
@@ -12,6 +13,8 @@ import { pairedTools } from './paired-page.ts'
 
 const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
 const phone: Viewport = { name: 'phone', width: 390, height: 844, touch: true }
+const desktopDark: Viewport = { name: 'desktop-dark', width: 1280, height: 800, colorScheme: 'dark' }
+const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
 
 const artifacts = (paths: { readonly artifacts: string }) =>
   Effect.flatMap(FileSystem.FileSystem, fs => fs.makeDirectory(`${paths.artifacts}/polish-r13`, { recursive: true }))
@@ -54,6 +57,31 @@ const cutTabs = (page: Page) =>
       list.scrollLeft = 0
       return [...start, ...end]
     }),
+  )
+
+/**
+ * A sticky header painted another surface than the box it sticks in: in light the page and a dialog are one tone, so a
+ * header that paints `bg` inside a raised dialog only shows in dark, as a darker band across the dialog.
+ */
+const stickyBands = (page: Page, scope: string) =>
+  Effect.promise(() =>
+    page.evaluate(root => {
+      const painted = (element: Element | null): string => {
+        for (let at = element; at !== null; at = at.parentElement) {
+          const color = getComputedStyle(at).backgroundColor
+          if (color !== 'rgba(0, 0, 0, 0)' && color !== 'transparent') return color
+        }
+        return ''
+      }
+      return [...document.querySelectorAll(`${root} *`)].flatMap(element => {
+        const style = getComputedStyle(element)
+        if (style.position !== 'sticky' || element.getBoundingClientRect().height === 0) return []
+        const own = style.backgroundColor
+        if (own === 'rgba(0, 0, 0, 0)' || own === 'transparent') return []
+        const under = painted(element.parentElement)
+        return own === under ? [] : [`<${element.localName}> "${(element.textContent ?? '').trim().slice(0, 30)}" paints ${own} over ${under}`]
+      })
+    }, scope),
   )
 
 /** Tabs from the top of the page to the composer, and names every first-run control the walk stopped on before it. */
@@ -187,7 +215,7 @@ describe('web: R13-N polish', () => {
           const skill = path.join(home, 'skills', 'release-notes')
           yield* fs.makeDirectory(skill, { recursive: true })
           yield* fs.writeFileString(path.join(skill, 'SKILL.md'), '---\nname: release-notes\ndescription: Write release notes by area.\n---\nGroup by area.\n')
-          for (const viewport of [desktop, phone]) {
+          for (const viewport of [desktop, phone, desktopDark]) {
             const page = yield* open(viewport)
             const { request } = yield* pairedTools(page, viewport)
             const thread = Schema.decodeUnknownSync(Created)((yield* request('threads.create', { title: `Refs ${viewport.name}` })).body).id
@@ -223,6 +251,7 @@ describe('web: R13-N polish', () => {
               'Enter on a reference opens its card, it sends nothing',
             )
             yield* paths.shoot(page, `polish-r13/composer-reference-card-${viewport.name}.png`)
+            assert.deepStrictEqual(yield* lowContrast(page, '[data-part="mention-card"]'), [], `${viewport.name}: the card's text is readable`)
             yield* press(page, field, 'Escape')
             yield* Effect.promise(() => page.locator('[data-part="mention-card"]').waitFor({ state: 'detached', timeout: 5_000 }))
             yield* Effect.promise(() => page.locator(`${field} [data-picked]`).waitFor({ state: 'detached', timeout: 5_000 }))
@@ -245,6 +274,98 @@ describe('web: R13-N polish', () => {
         }).pipe(Effect.scoped),
       // Boots the dev server and Chromium, then drives the composer at two viewports.
       240_000,
+    )
+
+    it.effect(
+      'dark mode: every panel, Settings, the add-account dialog, the palette, the rail popovers and the notifications keep 4.5:1 text',
+      () =>
+        Effect.gen(function* () {
+          const { paths, open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Noted.'] }]), { browserArgs: webmcpBrowser })
+          yield* artifacts(paths)
+          const page = yield* open(desktopDark)
+          const { call, request } = yield* pairedTools(page, desktopDark)
+          const threadId = Schema.decodeUnknownSync(Created)((yield* request('threads.create', { title: 'Dark' })).body).id
+          yield* request('messages.send', { thread: threadId, parts: [{ _tag: 'Text', text: 'One message, so thread views have a thread.' }] })
+          const failures: Array<string> = []
+          const check = (label: string, scope?: string) =>
+            Effect.map(lowContrast(page, scope), low => {
+              for (const finding of low) failures.push(`${label}: ${finding}`)
+            })
+
+          // Every panel kind, in the centre.
+          for (const kind of stateOf(yield* call('page.state')).kinds) {
+            const before = new Set(panelsOf(stateOf(yield* call('page.state'))).map(panel => panel.id))
+            const params = kind.instanceKey === 'threadId' || kind.params.includes('threadId') ? { threadId } : {}
+            const opened = yield* call('page.layout.open', { kind: kind.id, params })
+            if (opened.isError) continue
+            const panel = panelsOf(stateOf(opened)).find(candidate => candidate.kind === kind.id && !before.has(candidate.id))
+            if (panel === undefined) continue
+            yield* call('page.layout.activate', { panel: panel.id })
+            if ((yield* drawn(page, panel.id)) === 'text') {
+              yield* check(`panel ${kind.id}`, `[data-wb-body="${panel.id}"]`)
+              for (const band of yield* stickyBands(page, `[data-wb-body="${panel.id}"]`)) failures.push(`panel ${kind.id}: ${band}`)
+            }
+            yield* call('page.layout.close', { panel: panel.id })
+          }
+
+          // The palette and its rows.
+          yield* pressKey(page, `${modKey}+k`)
+          yield* seeVisible(page, '#palette-input', 20_000)
+          yield* fill(page, '#palette-input', 'open')
+          yield* seeVisible(page, '#palette-list [role="option"] >> nth=0', 20_000)
+          yield* check('palette', '#palette')
+          yield* paths.shoot(page, 'polish-r13/dark-palette-desktop.png')
+          yield* pressKey(page, 'Escape')
+
+          // The rail's + popover, then the notifications popover.
+          yield* Effect.promise(() => page.locator('[data-wb-rail-add="left"]').click())
+          yield* seeVisible(page, '[data-wb-rail-add-popover="left"] [data-wb-rail-add-kind] >> nth=0', 30_000)
+          yield* check('rail add popover', '[data-wb-rail-add-popover="left"]')
+          yield* paths.shoot(page, 'polish-r13/dark-rail-add-desktop.png')
+          yield* pressKey(page, 'Escape')
+          yield* Effect.promise(() => page.locator('[data-rail-foot] #open-notifications').click())
+          yield* seeVisible(page, '[data-inbox-popover]', 15_000)
+          yield* check('notifications popover', '[data-inbox-popover]')
+          yield* paths.shoot(page, 'polish-r13/dark-notifications-desktop.png')
+          yield* pressKey(page, 'Escape')
+
+          // Settings, section by section.
+          yield* call('page.settings.open', {})
+          const dialog = page.getByRole('dialog')
+          yield* Effect.promise(() => dialog.getByRole('tab').first().waitFor({ timeout: 30_000 }))
+          const tabs = dialog.getByRole('tab')
+          const count = yield* Effect.promise(() => tabs.count())
+          for (let index = 0; index < count; index += 1) {
+            const tab = tabs.nth(index)
+            if (!(yield* Effect.promise(() => tab.isVisible()))) continue
+            const name = (yield* Effect.promise(() => tab.innerText())).trim()
+            yield* Effect.promise(() => tab.click())
+            yield* Effect.promise(() =>
+              page
+                .waitForFunction(() => document.querySelector('[role="dialog"] [aria-busy="true"]') === null, undefined, { timeout: 15_000 })
+                .catch(() => undefined),
+            )
+            yield* check(`settings ${name}`, '[role="dialog"]')
+            for (const band of yield* stickyBands(page, '[role="dialog"]')) failures.push(`settings ${name}: ${band}`)
+          }
+          yield* paths.shoot(page, 'polish-r13/dark-settings-desktop.png')
+          yield* pressKey(page, 'Escape')
+
+          // The add-account dialog.
+          yield* pressKey(page, `${modKey}+k`)
+          yield* fill(page, '#palette-input', 'Open AI accounts')
+          yield* Effect.promise(() => page.locator('#palette-list [data-value="action:panel.open:ai-accounts"]').first().click())
+          yield* seeVisible(page, '[data-ai-accounts-panel]', 30_000)
+          yield* Effect.promise(() => page.locator('[data-add-account="head"]').first().click())
+          yield* seeText(page, '[data-add-account-dialog] [data-add-step="choose"]', 'Choose a provider.')
+          yield* check('add account', '[data-add-account-dialog]')
+          yield* paths.shoot(page, 'polish-r13/dark-add-account-desktop.png')
+
+          assert.deepStrictEqual(failures, [], 'every dark surface keeps its text readable')
+          assert.deepStrictEqual(pageErrors, [], 'the page reported no error')
+        }).pipe(Effect.scoped),
+      // Justified: one dev process, every default panel kind opened and read in turn, then Settings section by section.
+      600_000,
     )
   })
 })
