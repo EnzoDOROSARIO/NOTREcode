@@ -14,6 +14,8 @@ const maxPreviewChars = 200_000
 const QuestionOption = Schema.Struct({
   label: Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(120)),
   description: Schema.optionalKey(Schema.Trimmed.check(Schema.isMaxLength(500))),
+  /** Self-contained HTML shown under this choice in a sandboxed frame: a mockup, a chart or a table for that option. */
+  preview: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(maxPreviewChars))),
 })
 type QuestionOption = typeof QuestionOption.Type
 
@@ -89,7 +91,7 @@ export const questionsAsk = defineOperation({
   id: 'questions.ask',
   kind: 'mutation',
   description:
-    'Ask the user a question and wait for the answer: brief and self-contained, with `options` to pick from (put a recommended one first and say so), `multiSelect` for several, and `allowCustom` (default true) for a typed answer. `preview` is optional self-contained HTML (a mockup, a chart, a table) shown in a sandboxed frame with no network. Use it only for information or a decision inspection cannot settle; keep working on what the answer does not block. An empty answer means the user skipped it: continue without it and do not ask again. Runs only when the work needs the user’s decision.',
+    'Ask the user a question and wait for the answer: brief and self-contained, with `options` to pick from (put a recommended one first and say so), `multiSelect` for several, and `allowCustom` (default true) for a typed answer. `preview` is optional self-contained HTML (a mockup, a chart, a table) shown in a sandboxed frame with no network; an option can carry its own `preview` the same way, shown under its choice. Use it only for information or a decision inspection cannot settle; keep working on what the answer does not block. An empty answer means the user skipped it: continue without it and do not ask again. Runs only when the work needs the user’s decision.',
   input: Schema.Struct({
     question: Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(4_000)),
     options: Schema.optionalKey(Schema.Array(QuestionOption).check(Schema.isMaxLength(maxOptions))),

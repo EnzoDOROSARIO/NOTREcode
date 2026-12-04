@@ -14,7 +14,10 @@ import { pluginSlots } from './fixtures/plugin-slots.ts'
 const question = (status: 'pending' | 'answered') => ({
   id: 'q-1',
   question: 'Ship it today?',
-  options: [{ label: 'Yes' }, { label: 'No', description: 'wait for review' }],
+  options: [
+    { label: 'Yes', preview: '<p>Today: ship the card</p>' },
+    { label: 'No', description: 'wait for review', preview: '<p>Review first</p>' },
+  ],
   multiSelect: false,
   allowCustom: true,
   preview: null,
@@ -62,6 +65,16 @@ describe('the agent loop timeline bodies on Effect UI', () => {
       assert.isTrue(answer instanceof HTMLButtonElement && answer.disabled, 'nothing is chosen yet')
       if (yes instanceof HTMLElement) yes.click()
       yield* appeared(shown, 'button[aria-pressed="true"]')
+      // A choice's own preview draws in the same sandboxed, no-network frame as the question's.
+      const choices = shown.querySelector('[aria-label="Choices"]')
+      const previews = [...(choices?.querySelectorAll('iframe') ?? [])]
+      assert.strictEqual(previews.length, 2, 'one preview per option that carries one')
+      for (const frame of previews) {
+        assert.strictEqual(frame.getAttribute('sandbox'), 'allow-scripts')
+        const srcdoc = frame.getAttribute('srcdoc') ?? ''
+        assert.include(srcdoc, "default-src 'none'")
+        assert.include(srcdoc, '--mao-color-bg:')
+      }
       const ready = [...shown.querySelectorAll('button')].find(button => button.textContent === 'Answer')
       assert.isTrue(ready instanceof HTMLButtonElement && !ready.disabled)
       if (ready instanceof HTMLElement) ready.click()

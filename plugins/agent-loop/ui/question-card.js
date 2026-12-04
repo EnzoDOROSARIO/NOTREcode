@@ -7,7 +7,7 @@ export default api => effectUi(api)
 
 const shapes = api => {
   const { Schema } = api
-  const Option = Schema.Struct({ label: Schema.String, description: Schema.optionalKey(Schema.String) })
+  const Option = Schema.Struct({ label: Schema.String, description: Schema.optionalKey(Schema.String), preview: Schema.optionalKey(Schema.String) })
   const Question = Schema.Struct({
     id: Schema.String,
     question: Schema.String,
@@ -49,8 +49,32 @@ const toggled = (state, label) => {
 }
 
 // The preview may run scripts, but only in an opaque origin with no network: it cannot reach the page, the kernel or the web.
+// The page's theme tokens are values here, since custom properties do not cross into another document; `:where(body)`
+// keeps the page's own CSS winning. Same policy as the artifacts card's page frame (`plugins/artifacts/ui/render-card.js`).
+const themeFallbacks = {
+  '--mao-color-bg': 'Canvas',
+  '--mao-color-bg-raised': 'Canvas',
+  '--mao-color-fg': 'CanvasText',
+  '--mao-color-fg-muted': 'GrayText',
+  '--mao-color-border': 'ButtonBorder',
+  '--mao-color-accent': 'Highlight',
+  '--mao-font-sans': 'system-ui, sans-serif',
+  '--mao-font-mono': 'ui-monospace, monospace',
+}
+const themeDocument = () => {
+  const root = globalThis.document?.documentElement
+  const style = root === undefined ? undefined : globalThis.getComputedStyle(root)
+  const declarations = Object.entries(themeFallbacks)
+    .map(([name, fallback]) => `${name}: ${style?.getPropertyValue(name).trim() || fallback}`)
+    .join(';')
+  const scheme = root?.dataset['scheme'] ?? 'light dark'
+  return (
+    `<style>:root{${declarations}}html{color-scheme:${scheme}}` +
+    `:where(body){margin:0;background:var(--mao-color-bg);color:var(--mao-color-fg);font:14px var(--mao-font-sans)}</style>`
+  )
+}
 const previewDocument = html =>
-  `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src data:">${html}`
+  `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src data:">${themeDocument()}${html}`
 
 const box = {
   margin: '4px 0 8px',
@@ -85,7 +109,15 @@ const action = {
   color: 'inherit',
   cursor: 'pointer',
 }
-const previewStyle = { width: '100%', height: '320px', border: '1px solid var(--mao-color-border)', borderRadius: '6px', background: 'white' }
+const previewStyle = { width: '100%', height: '320px', border: '1px solid var(--mao-color-border)', borderRadius: '6px', background: 'var(--mao-color-bg)' }
+const optionPreviewStyle = {
+  width: '100%',
+  height: '200px',
+  marginTop: '4px',
+  border: '1px solid var(--mao-color-border)',
+  borderRadius: '6px',
+  background: 'var(--mao-color-bg)',
+}
 const customStyle = { width: '100%', minHeight: '44px', marginTop: '4px', font: 'inherit', boxSizing: 'border-box' }
 
 const answered = question => {
@@ -170,17 +202,31 @@ const effectUi = api => {
                 .attr('aria-label', 'Choices')
                 .children(
                   ...question.options.map(option =>
-                    h.button
+                    h.div
                       .key(option.label)
-                      .attr('type', 'button')
-                      .attr('aria-pressed', state.selected.includes(option.label) ? 'true' : undefined)
-                      .on('click', Message.Toggled({ label: option.label }))
-                      .style(choice(state.selected.includes(option.label)))
+                      .style({ margin: '4px 0' })
                       .children(
-                        h.strong.children(option.label),
-                        ...(option.description === undefined
+                        h.button
+                          .key(option.label)
+                          .attr('type', 'button')
+                          .attr('aria-pressed', state.selected.includes(option.label) ? 'true' : undefined)
+                          .on('click', Message.Toggled({ label: option.label }))
+                          .style(choice(state.selected.includes(option.label)))
+                          .children(
+                            h.strong.children(option.label),
+                            ...(option.description === undefined
+                              ? []
+                              : [h.span.style({ display: 'block', color: 'var(--mao-color-fg-muted)' }).children(option.description)]),
+                          ),
+                        ...(option.preview === undefined
                           ? []
-                          : [h.span.style({ display: 'block', color: 'var(--mao-color-fg-muted)' }).children(option.description)]),
+                          : [
+                              h.iframe
+                                .attr('title', `Preview: ${option.label}`)
+                                .attr('sandbox', 'allow-scripts')
+                                .attr('srcdoc', previewDocument(option.preview))
+                                .style(optionPreviewStyle),
+                            ]),
                       ),
                   ),
                   ...(question.allowCustom

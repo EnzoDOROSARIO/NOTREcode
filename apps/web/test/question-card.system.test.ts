@@ -22,7 +22,22 @@ const prompt = 'Ask me before you ship'
 const asked = 'Ship the release?'
 const card = '[data-question]'
 const script = JSON.stringify([
-  { match: 'Ask me', toolCalls: [{ name: 'questions_ask', params: { question: asked, options: [{ label: 'Yes' }, { label: 'No' }], allowCustom: true } }] },
+  {
+    match: 'Ask me',
+    toolCalls: [
+      {
+        name: 'questions_ask',
+        params: {
+          question: asked,
+          options: [
+            { label: 'Yes', preview: '<p id="v">Ship it</p>' },
+            { label: 'No', preview: '<p>Wait for the review</p>' },
+          ],
+          allowCustom: true,
+        },
+      },
+    ],
+  },
   { match: 'Ask me', text: ['Noted the answer.'] },
 ])
 
@@ -85,6 +100,12 @@ describe('web: the question card after leaving the thread and coming back', () =
           // Bounded: a card that never appears must name its selector, not spend the test's whole budget.
           yield* seeVisible(page, `${card}[data-question="pending"]`, 30_000)
           yield* seeText(page, card, asked)
+          // Each choice's own preview draws in a sandboxed, no-network frame.
+          const previews = page.locator(`${card} [aria-label="Choices"] iframe`)
+          assert.strictEqual(yield* Effect.promise(() => previews.count()), 2, 'one preview per option')
+          for (let index = 0; index < 2; index += 1)
+            assert.strictEqual(yield* Effect.promise(() => previews.nth(index).getAttribute('sandbox')), 'allow-scripts')
+          yield* Effect.promise(() => page.frameLocator(`${card} [aria-label="Choices"] iframe`).first().locator('#v').waitFor({ timeout: 10_000 }))
           const asking = page.url()
 
           // Another thread, then back: the timeline unmounts, and the card is mounted again on the parked call.

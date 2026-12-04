@@ -87,12 +87,14 @@ describe('questions (ask the user)', () => {
         const asking = yield* kernel
           .invoke(questionsAsk, {
             question: 'Which database should the tests use?',
-            options: [{ label: 'SQLite (Recommended)', description: 'No setup.' }, { label: 'Postgres' }],
+            options: [{ label: 'SQLite (Recommended)', description: 'No setup.', preview: '<table><tr><td>sqlite</td></tr></table>' }, { label: 'Postgres' }],
             preview: '<table><tr><td>sqlite</td></tr></table>',
           })
           .pipe(withInvocation(agentIn(thread.id)), Effect.forkScoped)
         const pending = yield* pendingOf(kernel)
         assert.deepStrictEqual([pending.status, pending.askedBy, pending.recipient, pending.threadId], ['pending', 'agent:coder', 'alice', thread.id])
+        // A choice can carry its own self-contained HTML, drawn like the question's preview: each stays with its label.
+        assert.include(pending.options[0]?.preview ?? '', '<table>', 'the option keeps the preview it was asked with')
 
         const inbox = yield* kernel.invoke(inboxList, {}).pipe(withInvocation(alice))
         assert.include(
