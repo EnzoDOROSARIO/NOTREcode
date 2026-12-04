@@ -3,6 +3,14 @@
     {
       "name": "emi-wsl",
       "publicKey": "QSG59njcAtTTNQ4HfDe/odEOFu1BjQLJjlQUKITL9oc="
+    },
+    {
+      "name": "mac-1",
+      "publicKey": "CWCkQaY5SnwZdVBB40TqPtBZtN62blb45wTv8eI/v0g="
+    },
+    {
+      "name": "m1-perso",
+      "publicKey": "7arjB6f2nEYCDoYijQ4OuLkgtXDSNeeVE/RqtZST6O4="
     }
   ]
 }
