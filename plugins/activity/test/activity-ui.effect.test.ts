@@ -5,7 +5,7 @@ import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import type { ActivityEntry, KindReport } from '../src/contracts.ts'
 import { Effect } from 'effect'
-import { ActivityMessage, ActivityNoDeps, LoadActivity } from '../src/ui/activity.ts'
+import { ActivityEvents, ActivityMessage, ActivityNoDeps, LoadActivity } from '../src/ui/activity.ts'
 
 /**
  * The Activity panel (`plans/activity-log.md`, chunk D): one newest-first timeline over `activity.list`, one row per
@@ -156,10 +156,31 @@ describe('Activity on Effect UI', () => {
         .expect(Locator.attr('data-kind-report', 'health'))
         .toHaveAttribute('data-kind-state', 'withheld')
         .expect(Locator.attr('data-kind-report', 'health'))
-        .toHaveText('health: withheld — Ask an admin, or run `mao activity` on the host.')
+        .toHaveText('Health activity is hidden from you. Ask an admin, or run `mao activity` on the host.')
         // The one kind that answered ok is not restated: only the kinds that could not be read print.
         .expect(Locator.attr('data-kind-report', 'run'))
         .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: a kind no plugin records is a quiet note, never a config key, with one action that opens the plugins', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ActivityNoDeps, {})
+      const trace: KindReport = {
+        kind: 'trace',
+        state: 'unavailable',
+        count: 0,
+        message: 'Enable the plugin that owns trace activity, or drop it from activity.kinds.',
+      }
+      s.resolve(LoadActivity, loaded([run(1_700_000_200_000)], [runReport, trace]))
+        .expect(Locator.attr('data-kind-report', 'trace'))
+        .toHaveAttribute('role', 'note')
+        .expect(Locator.inside(Locator.attr('data-kind-report', 'trace'), Locator.attr('data-kind-text')))
+        .toHaveText('Trace activity is not recorded: no enabled plugin records it.')
+        .expect(Locator.attr('data-kind-action', 'trace'))
+        .toHaveText('Plugins')
+        .click(Locator.attr('data-kind-action', 'trace'))
+        .emitted(ActivityEvents.RunCommand({ command: 'settings.section', input: { section: 'plugins' } }))
     }),
   )
 

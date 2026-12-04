@@ -111,6 +111,7 @@ const quiet: ReadonlyArray<KindReport> = [
 /**
  * The kinds beside the rows: `decision` names what another participant did without recording which, so a caller that is
  * not the installation owner is given no rows from it and the kind says so — the line the panel prints above the list.
+ * `trace` has no owner on this installation (the observability plugin is off): the notice that offers the plugins.
  */
 const reports: ReadonlyArray<KindReport> = [
   kind({ kind: 'run', state: 'ok', count: 1 }),
@@ -120,7 +121,7 @@ const reports: ReadonlyArray<KindReport> = [
     count: 0,
     message: 'You are not the installation owner: a decision names what another participant did.',
   }),
-  kind({ kind: 'trace', state: 'ok', count: 0 }),
+  kind({ kind: 'trace', state: 'unavailable', count: 0, message: 'Enable the plugin that owns trace activity, or drop it from activity.kinds.' }),
   kind({ kind: 'health', state: 'ok', count: 1 }),
   kind({ kind: 'trigger', state: 'ok', count: 1 }),
   kind({ kind: 'plugin', state: 'ok', count: 1 }),

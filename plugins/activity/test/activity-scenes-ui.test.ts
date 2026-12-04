@@ -124,7 +124,7 @@ describe('the Activity panel from its scenes', () => {
         .expect(Locator.attr('data-kind-report', 'decision'))
         .toHaveAttribute('data-kind-state', 'withheld')
         .expect(Locator.attr('data-kind-report', 'decision'))
-        .toHaveText('decision: withheld — You are not the installation owner: a decision names what another participant did.')
+        .toHaveText('Decision activity is hidden from you. You are not the installation owner: a decision names what another participant did.')
         // The kinds that answered ok are not restated: only the kinds that could not be read print.
         .expect(Locator.attr('data-kind-report', 'run'))
         .toBeAbsent()

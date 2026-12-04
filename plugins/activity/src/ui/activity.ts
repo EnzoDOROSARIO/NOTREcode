@@ -83,6 +83,8 @@ export const ActivityMessage = UiSchema.TaggedEnum({
   ClosedMenu: {},
   ClickedEntry: { id: Schema.String },
   ClickedRetry: {},
+  /** A kind no enabled plugin records: open the plugins, where its owner is turned on. */
+  ClickedPlugins: {},
   /** The address bar moved (Back or Forward): these filters and this open entry are the ones it names now. */
   FilteredByUrl: { since: Schema.String, level: Schema.String, kinds: Schema.Array(Schema.String), entry: Schema.String },
   Failed: { message: Schema.String },
@@ -179,6 +181,22 @@ const styles = {
     overflowWrap: 'anywhere',
   }),
   reports: css.class({ margin: 0, padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 0.5 }),
+  // A quiet notice (GitHub's flash, Linear's inline banner without the colour): a hairline box, muted words, its action at the end.
+  report: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 1,
+    paddingBlock: 0.75,
+    paddingInline: 1.25,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'md',
+    color: 'fg-muted',
+    fontSize: 'sm',
+  }),
+  reportText: css.class({ flex: '1 1 240px', minWidth: 0, overflowWrap: 'anywhere' }),
   // One drawn filter row per width: three menus on a wide pane, one Filter menu on a narrow one or a phone.
   wideFilters: css.class({ display: 'contents', paneNarrow: { display: 'none' }, phone: { display: 'none' } }),
   narrowFilters: css.class({ display: 'none', paneNarrow: { display: 'contents' }, phone: { display: 'contents' } }),
@@ -442,14 +460,37 @@ const entryRow = ActivityDef.fragment((h, model: ActivityModel, run: ActivityRun
     )
 })
 
-/** A kind that could not be read, or that the caller may not read: one line with its message, always drawn. */
+const capitalized = (word: string): string => `${word.slice(0, 1).toUpperCase()}${word.slice(1)}`
+
+/**
+ * What a kind that is not `ok` says, in a person's words. An unavailable kind's server message names a config key, so
+ * the panel says what is missing and offers the Plugins section instead; a failed or withheld kind's message is the
+ * recovery its owner wrote.
+ */
+const reportText = (report: KindRow): string => {
+  const kind = `${capitalized(report.kind)} activity`
+  if (report.state === 'unavailable') return `${kind} is not recorded: no enabled plugin records it.`
+  const said = report.state === 'withheld' ? `${kind} is hidden from you.` : `${kind} could not be read.`
+  return report.message === null ? said : `${said} ${report.message}`
+}
+
+/** A kind that could not be read, or that the caller may not read: one quiet notice with its message, always drawn. */
 const kindReport = ActivityDef.fragment((h, report: KindRow) =>
   h.li
     .key(report.kind)
     .attr('data-kind-report', report.kind)
     .attr('data-kind-state', report.state)
-    .class(panelClasses.note)
-    .children(`${report.kind}: ${report.state}${report.message === null ? '' : ` — ${report.message}`}`),
+    .attr('role', 'note')
+    .class(styles.report)
+    .children(
+      h.span.attr('data-kind-text', '').class(styles.reportText).children(reportText(report)),
+      report.state === 'unavailable'
+        ? Button(h, { props: { type: 'button' }, onPress: ActivityMessage.ClickedPlugins() })
+            .attr('data-kind-action', report.kind)
+            .class(buttonClasses.secondarySm)
+            .children('Plugins')
+        : null,
+    ),
 )
 
 /** The filter row: one menu per filter on a wide pane, one Filter menu on a narrow one, and Clear once any is set. */
@@ -517,6 +558,7 @@ export const ActivityNoDeps = ActivityDef.make({
       return $.evolve({ expanded: id })
     },
     ClickedRetry: $ => $.evolve({ error: '' }).run(load($.model)),
+    ClickedPlugins: $ => $.emit(IslandEvents.RunCommand({ command: 'settings.section', input: { section: 'plugins' } })),
     FilteredByUrl: ($, { since, level, kinds, entry }) => {
       const kindsFilter = [...kinds]
       return $.evolve({ since, level, kindsFilter, expanded: entry, error: '' }).run(load({ ...$.model, since, level, kindsFilter }))
