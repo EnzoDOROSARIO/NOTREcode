@@ -24,16 +24,16 @@ phase". Written so any model can pick a slice and execute it without this conver
 | --- | ----- | ----- | ------- |
 | PP1 | Drag from anywhere: panel header grip, launcher tiles, Settings nav rows | ✓ `r14-f` (one gesture: a grip, tiles and rows start the tab drag; budgets entry 58 200, initial 362 200, docklayout 30 500 measured) | — |
 | PP2 | Settings nav ⋯ does not move the row | ✓ `r14-a` (the menu drew inside the scrolling list; now a fixed layer; Escape closes the menu first) | — |
-| PP3 | Settings controls from the schema, with plugin-provided controls | ○ | — |
+| PP3 | Settings controls from the schema, with plugin-provided controls | ◐ integ14 (choices never empty, groups name fields, descriptions draw code, word lists are token lists; open: `SettingControl` contribution, section audit, secret/folder/duration pickers) | — |
 | PP4 | Harnesses and Accounts sections as real panels | ○ | PP3 |
-| PP5 | Activity panel, wide and narrow | ○ | — |
+| PP5 | Activity panel, wide and narrow | ✓ integ14 (compact filter menus, one Filter menu when narrow, day groups, kind dot, quiet notice; proven wide, phone and narrow dock) | — |
 | PP6 | Copy pass: no config keys, op ids or backticks in UI text | ✓ `r14-a` (42 strings; `ui-copy-guard.test.ts`) | — |
-| PP7 | Auth as plugins: maocode works with no sign-in (`web-auth`) | ○ | — |
-| PP8 | Threads UI owned by the threads plugin, staged (a) list + new-thread page, (b) `thread-ui` | ◐ (a) in `agent-web-ux-pp8a-threads`; (b) planned below | (b) after (a) |
+| PP7 | Auth as plugins: maocode works with no sign-in (`web-auth`) | ✓ integ14 (sign-in moved into `plugins/web-auth`; with it off, loopback needs no sign-in and the served page opens straight into the app; sign-in stays on by default; op ids stay `web.*`) | — |
+| PP8 | Threads UI owned by the threads plugin, staged (a) list + new-thread page, (b) `thread-ui` | ◐ stage (a) done in integ14; (b) planned below | (b) after (a) |
 | PP9 | Narrow-dock quality pass for every panel | ○ | PP5 |
-| PP10 | Browser tests red on main | ✓ `r14-e` (3 outdated tests, 1 phone header bug); thread-regions + empty-draft jump in pp10b | — |
+| PP10 | Browser tests red on main | ✓ `r14-e` (3 outdated tests, 1 phone header bug); integ14 adds PP10b: thread-regions reads the new-thread page, an empty thread is a draft from `threads.list`'s `empty` on the first draw, tab-strip types by `#message-draft` | — |
 | PP11 | Inline HTML cards in the transcript and HTML previews in agent questions, plus the nudge that makes agents use them | ◐ `r14-d` (cards existed; added theme + full screen, the nudge, question previews; open: live theme repaint, open in tab, copy HTML) | — |
-| PP12 | Composer ↑ recalls earlier messages (per-thread history) | ○ | — |
+| PP12 | Composer ↑ recalls earlier messages (per-thread history) | ✓ integ14 (↑ in an empty box recalls; the composer follows its timeline behind a skip link) | — |
 
 ### PP1 — drag from anywhere (r14-img1, img2, img3)
 
@@ -116,7 +116,13 @@ DECIDED (lead, 2026-12-04, scoping (a)): the new-thread page is not its own kind
 `threadId: ''` and shares the thread panel's composer; the first send retargets the same tab. So (a) moved the thread
 list and the new-thread page's own list (the phone landing); the `thread` kind, `''` included, moves whole in (b).
 
-**(a) done** (workspace `agent-web-ux-pp8a-threads`, not landed): `refactor(web-plugin): give plugin views the page seams
+DECIDED (lead, 2026-12-04, integ14): New thread from the list goes through `page.thread.new`, the one path the palette
+and the keys use; the list keeps no second way to start a thread.
+
+DECIDED (lead, 2026-12-04, integ14): stage (b) first pins what a duplicate `thread` kind registration does in
+`packages/docklayout/src/ui/sources.ts`, then adds `overrides` to PanelKind only if that check shows load-order wins.
+
+**(a) done** (integrated in integ14 with PP12, PP5, PP3 and PP7): `refactor(web-plugin): give plugin views the page seams
 the thread list reads` and `feat(threads): the thread list is the threads plugin's panel kind`.
 1. `plugins/threads/src/ui/thread-list.ts` is the `threads` PanelKind (`ui-metadata.ts`), `thread-list-landing.ts` the
    `shell.phone-landing` item; the shell's own `threads` kind, `ThreadListChild`, `ThreadListMessage`, the
