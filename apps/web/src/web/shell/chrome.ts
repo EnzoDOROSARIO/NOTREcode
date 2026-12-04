@@ -238,6 +238,8 @@ const ThemeSwitchChild = Component.lazy('ThemeSwitch', () => import('../views/th
 
 /** The button is the host's only child, so the rail and the menu lay it out as their own row. */
 const switchHost = css.class({ display: 'contents' })
+/** The rail's square (`squareHeader`, 30 px), held while the lazy switch loads, so the rail's foot does not grow under it. */
+const railSwitchHost = css.class({ display: 'flex', flexDirection: 'column', alignItems: 'stretch', minHeight: '30px' })
 
 /**
  * The theme switch (`theme-component.ts`), keyed on `compact` because its props are read at mount; the shell keeps the
@@ -248,7 +250,7 @@ const themeSwitch = <M>(h: Html.H<M>, model: ShellModel, options: { readonly com
   const key = `theme-switch-island:${String(options.compact)}`
   return h.div
     .key(key)
-    .class(switchHost)
+    .class(options.compact ? railSwitchHost : switchHost)
     .children(
       ThemeSwitchChild(h, {
         key,

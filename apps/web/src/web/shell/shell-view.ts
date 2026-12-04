@@ -50,7 +50,7 @@ import { draftKind } from './plugin-contributions.ts'
 import { makeRegion, ShellRegions } from './regions.ts'
 import { SettingsSectionsPart } from './settings-sections-part.ts'
 import { TabMenu } from './tab-menu.ts'
-import { type ShellBodyRequirements, type ShellRegistry, shellKinds, shellSlots, slotOverflow } from './shell-layout.ts'
+import { type ShellBodyRequirements, ShellLayout, type ShellRegistry, shellKinds, shellSlots, slotOverflow } from './shell-layout.ts'
 import { ShellMessage, type ShellModel } from './shell-model.ts'
 import { modelShortName } from './model-short-name.ts'
 import { ShellRead } from './shell-read.ts'
@@ -408,6 +408,7 @@ export const makeShellView = (options: ShellViewOptions) => {
       registry,
       index: model.settingsIndex,
       enabled: model.pluginsLoaded ? model.enabledPlugins : undefined,
+      listReady: model.pluginsLoaded || model.status !== 'connected',
       draw: value => settingsSectionPanel(h, model, value),
       form: input => settingsForm(h, input),
       rail: SettingsGroups.rail(model.panels.layout),
@@ -420,8 +421,10 @@ export const makeShellView = (options: ShellViewOptions) => {
   const panelView = (h: H, model: ShellModel, panel: Panel): Content => {
     if (panel.kind === shellKinds.thread) {
       const item = model.threads[panel.id]
-      // The moment between a tab opening and its live panel joining (one update): an empty panel, not a flash of another.
-      if (item === undefined) return h.div.class(shellStyles.panelPadding).attr('aria-busy', 'true')
+      // The moment between a tab opening or being retargeted (the restored layout over the default's new thread) and its
+      // live panel following (one update): an empty panel, not a flash of another thread or of the new-thread layout.
+      if (item === undefined || model.threadSync[panel.id] !== ShellLayout.threadOf(panel))
+        return h.div.class(shellStyles.panelPadding).attr('aria-busy', 'true')
       const plain = model.currentPanel === '' ? panel.id : model.currentPanel
       return withIdScope(panel.id === plain ? '' : panel.id, () => ThreadPanelPart.view(h, item, threadInputs(h, model, item, panel.id)))
     }
@@ -648,8 +651,10 @@ export const makeShellView = (options: ShellViewOptions) => {
                     : null,
                 // The left rail's foot: a hairline, then its slot's items (Install, the plugins' launchers, theme, Settings,
                 // connection).
+                // Connected, it waits for the plugins' launchers, so the foot (its hairline) draws once at its full height
+                // instead of climbing as they arrive; before that the connection dot shows how the page stands.
                 railFoot: side =>
-                  side === 'left'
+                  side === 'left' && (model.pluginsLoaded || model.status !== 'connected')
                     ? h.div
                         .class(shellStyles.railFoot)
                         .attr('data-rail-foot', '')

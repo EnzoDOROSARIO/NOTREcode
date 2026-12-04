@@ -120,7 +120,13 @@ const pureCalls = [
  * on Linux by the +48 B the entry above measured there. The switcher is the phone's first frame, so it cannot load
  * lazily. The budget is the Linux estimate plus ~0.3 %.
  */
-export const layoutBudgets = { eagerGzipBytes: 30_150 } as const
+/*
+ * 2026-12-04: R13-L, the root draws empty until the saved layout answers, so a refresh never paints the default
+ * arrangement and swaps it for the restored one: one line in the view, 30 155 B on this Mac (bundle-budget test), about
+ * 30 203 B on Linux by the +48 B above. The view is the first frame, so it cannot load lazily; a bare `section` was tried
+ * first (no class, no attribute). The budget is the Linux estimate plus ~0.15 %.
+ */
+export const layoutBudgets = { eagerGzipBytes: 30_250 } as const
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(

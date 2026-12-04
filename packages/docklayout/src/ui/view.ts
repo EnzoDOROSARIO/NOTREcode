@@ -2046,6 +2046,9 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
     }
 
     if (inputs.slot !== undefined) return slotView(inputs.slot)
+    // Until the saved layout answers, the default arrangement would draw and then be swapped for the restored one: a
+    // refresh paints the layout once, from the restored document, onto an empty root.
+    if (!model.restored) return h.section
     const zen = model.zen === null ? undefined : model.layout.panels[model.zen]
     if (zen !== undefined) return zenView(zen)
     if (model.phone) return phoneView()

@@ -369,6 +369,8 @@ interface SettingsSectionsInputs<M, R> {
   readonly index: SettingsIndex
   /** The enabled plugins, once `plugins.list` answered. */
   readonly enabled: ReadonlyArray<string> | undefined
+  /** False while the plugins' sections are on their way: the list draws once, with them, instead of moving as they arrive. */
+  readonly listReady: boolean
   /** The shown section's panel. */
   readonly draw: (value: string) => View.Content<M, R>
   /** One plugin's settings as a form (`''`: every plugin's), under the search and the Modified filter. */
@@ -461,35 +463,40 @@ const view = <M, R>(h: Html.H<M>, model: SettingsSectionsModel, inputs: Settings
     .attr('data-pushed', String(inputs.phone && model.pushed))
     .children(
       listedPhone ? tools(h, model, inputs.wrap) : null,
-      SettingsSectionsChild(h, {
-        key: 'settings-sections',
-        onEmit: event => {
-          switch (event._tag) {
-            case 'ChoseOrigin':
-              return inputs.wrap(SettingsSectionsMessage.ChoseOrigin({ origin: event.origin }))
-            case 'Focused':
-              return inputs.wrap(SettingsSectionsMessage.Focused({ value: event.value }))
-            case 'Opened':
-              return inputs.wrap(SettingsSectionsMessage.Opened({ value: event.value, push: event.push }))
-            case 'Back':
-              return inputs.wrap(SettingsSectionsMessage.Back())
-            case 'Ran':
-              return inputs.run(event.command)
-            case 'OpenedPanel': {
-              // A row that opens a page opens that kind; a section kept in the sidebar opens on its own there.
-              const own = event.kind === ''
-              const to = event.docked ? { to: { _tag: 'Dock' as const, side: 'left' as const, index: inputs.rail.kept.length } } : {}
-              return inputs.layout(
-                LayoutMessage.OpenedPanel(
-                  own ? { kind: 'settings-section', params: { section: event.section }, title: event.title, ...to } : { kind: event.kind, params: {}, ...to },
-                ),
-              )
-            }
-            case 'ClosedPanel':
-              return inputs.layout(LayoutMessage.ClosedTab({ panel: event.panel }))
-          }
-        },
-      }),
+      // The plugins' sections join the list once their UI loaded: drawn before, the list's rows moved as they arrived.
+      !inputs.listReady
+        ? null
+        : SettingsSectionsChild(h, {
+            key: 'settings-sections',
+            onEmit: event => {
+              switch (event._tag) {
+                case 'ChoseOrigin':
+                  return inputs.wrap(SettingsSectionsMessage.ChoseOrigin({ origin: event.origin }))
+                case 'Focused':
+                  return inputs.wrap(SettingsSectionsMessage.Focused({ value: event.value }))
+                case 'Opened':
+                  return inputs.wrap(SettingsSectionsMessage.Opened({ value: event.value, push: event.push }))
+                case 'Back':
+                  return inputs.wrap(SettingsSectionsMessage.Back())
+                case 'Ran':
+                  return inputs.run(event.command)
+                case 'OpenedPanel': {
+                  // A row that opens a page opens that kind; a section kept in the sidebar opens on its own there.
+                  const own = event.kind === ''
+                  const to = event.docked ? { to: { _tag: 'Dock' as const, side: 'left' as const, index: inputs.rail.kept.length } } : {}
+                  return inputs.layout(
+                    LayoutMessage.OpenedPanel(
+                      own
+                        ? { kind: 'settings-section', params: { section: event.section }, title: event.title, ...to }
+                        : { kind: event.kind, params: {}, ...to },
+                    ),
+                  )
+                }
+                case 'ClosedPanel':
+                  return inputs.layout(LayoutMessage.ClosedTab({ panel: event.panel }))
+              }
+            },
+          }),
     )
   // DSH's section head: the icon and the big title, the origin tag, one line under it, then the search and Modified.
   const head = (label: string, icon: string, origin: string | null, description: string) =>

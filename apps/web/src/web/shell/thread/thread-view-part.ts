@@ -1612,6 +1612,9 @@ const noticesView = <M>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadView
   )
 }
 
+/** The field's own `minHeight` (`composer-component.ts`), held while its lazy island loads so the card never grows under it. */
+const composerHost = css.class({ minHeight: '44px' })
+
 /** The card's field: the thread view's facts are published here, where this draw knows them. */
 const composerView = <M>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadViewInputs<M>) => {
   composerChannels.of(inputs.panel).publish({
@@ -1628,6 +1631,7 @@ const composerView = <M>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadVie
   return h.div
     .key(`composer:${inputs.panel}`)
     .attr('data-composer-island', '')
+    .class(composerHost)
     .children(Composer(h, { key: `composer:${inputs.panel}`, props: { panel: inputs.panel }, onEmit: event => inputs.wrap(fromComposer(event)) }))
 }
 

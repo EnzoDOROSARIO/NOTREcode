@@ -452,8 +452,19 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * this Mac (Node 24). Tried first: the set-folder call loads with `thread-start.ts` and the row's button is a lazy
  * tools-core island; moving the device memory's write into the lazy chunk split it into a shared initial chunk
  * (360 863 against 360 617), so it stays with the read the first draw needs, beside the thread view's folder messages.
+ * Initial 359 850 → 360 000 for R13-L (a refresh paints once and holds still): main 359 766, with R13-L 359 921 B gz on
+ * this Mac (Node 24, `node apps/web/src/bundle-size.ts`); entry 57 818, under its budget. The growth is mostly the atomic
+ * stylesheet's: the boxes the composer's field, its control row, the meter line and the rail's theme switch keep while
+ * their lazy islands load, and the input dock's rules that space only what draws; a stylesheet cannot load lazily.
+ * Shorter selectors were tried first (−7 B).
+ *
+ * Initial 360 000 → 360 150 for R13-L's Show in Finder on a file reference: 360 083 B gz on this Mac with it (359 921
+ * before), entry 57 769. A reference's card is drawn by the composer's and the timeline's own modules, which the first
+ * frame carries; the button row, its decode and the platform's words are what grew.
+ *
+ * With R13-I below R13-L, the two together: initial 361 703 B gz measured on this Mac (budget 361 900).
  */
-export const webBudgets = { entryGzipBytes: 57_850, initialGzipBytes: 361_500 } as const
+export const webBudgets = { entryGzipBytes: 57_850, initialGzipBytes: 361_900 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

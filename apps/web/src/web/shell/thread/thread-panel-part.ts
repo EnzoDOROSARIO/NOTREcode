@@ -500,6 +500,8 @@ const styles = {
   }),
   /** A header child's host passes the box on: the child's root is the header row's item, not the host. */
   host: css.class({ display: 'contents' }),
+  /** The meter line's box while its lazy island loads (its own `minHeight`), so the composer above it never moves. */
+  meterHost: css.class({ minHeight: '28px' }),
   /** DSH's composer card: the field on top, one control row under it, one focus ring around both. */
   card: css.class({
     position: 'relative',
@@ -570,9 +572,13 @@ const styles = {
     flexDirection: 'column',
     // Each item spans the column (the plan, the queue, reminders are rows); a pill inside keeps its own width.
     alignItems: 'stretch',
-    gap: 0.5,
     marginBottom: 1,
-    '&:not(:has([data-ui-item] > *))': { display: 'none' },
+    // An item's host is there before its island knows it has nothing to show, and a flex gap spaces empty hosts too: the
+    // dock grew and shrank under the card on every load. It shows, and spaces its rows, only for what draws something.
+    '& [data-ui-item]:has(:is(button, a, p, li, [role])) ~ [data-ui-item]:has(:is(button, a, p, li, [role])) > *': {
+      marginTop: 0.5,
+    },
+    '&:not(:has(:is(button, a, p, li, [role])))': { display: 'none' },
   }),
   barStart: css.class({
     display: 'flex',
@@ -591,7 +597,9 @@ const styles = {
     alignItems: 'center',
     gap: 1,
     marginLeft: 'auto',
-    phone: { gap: 0.5 },
+    // The row's controls are lazy islands: the row keeps their height while they load, so the card never grows under them.
+    minHeight: '32px',
+    phone: { gap: 0.5, minHeight: '44px' },
     paneTight: { flex: '0 1 auto', minWidth: 0, gap: 0.5 },
   }),
   // The folder chip's seat (`core:folder`): a tight pane folds it into ⋯ (`composer-more-component.ts`). It stays laid
@@ -875,6 +883,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                 ? null
                 : h.div
                     .key(`meter:${inputs.panel}:${model.threadView.threadId}`)
+                    .class(styles.meterHost)
                     .children(MeterLine(h, { key: `meter:${inputs.panel}:${model.threadView.threadId}`, props: { threadId: model.threadView.threadId } })),
           }),
         ),

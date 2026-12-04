@@ -110,9 +110,9 @@
       "entry": ["bench/*.ts", "sandbox/main.ts", "scripts/*.ts", "src/hot/entry.ts"],
     },
     "apps/web": {
-      // The service worker install.ts registers by URL; a browser probe in test/fixtures is imported by URL from a page.
+      // The service worker install.ts registers by URL, and index.html loads theme-boot.js by path; a browser probe in test/fixtures is imported by URL from a page.
       // `pnpm run sandbox` launches `sandbox/main.ts`, whose page (`sandbox/index.html`) loads `sandbox/viewer.ts`.
-      "entry": ["public/sw.js", "test/fixtures/*.ts", "sandbox/main.ts", "sandbox/viewer.ts"],
+      "entry": ["public/sw.js", "public/theme-boot.js", "test/fixtures/*.ts", "sandbox/main.ts", "sandbox/viewer.ts"],
     },
     "deploy": {
       // `alchemy deploy alchemy.<target>.ts`; build-worker.ts bundles src/worker.ts (which imports the relay object) by
