@@ -118,7 +118,7 @@ describe('web: the rail foot tips', () => {
           assert.strictEqual(yield* tipOf(page, '#open-board'), 'Board')
           assert.strictEqual(yield* tipOf(page, '#open-notifications'), 'Notifications')
           yield* paths.shoot(page, 'rail-foot/rail-foot-desktop.png')
-          // A press runs the plugin's command: the board opens over the page.
+          // A press runs the plugin's command: the board opens as a panel.
           yield* Effect.promise(() => page.locator('#open-board').click())
           yield* seeVisible(page, '#backlog')
           yield* Effect.promise(() => page.close())

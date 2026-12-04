@@ -336,8 +336,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
    * A URL the browser landed on (Back, Forward, a pasted link, a reload) becomes the page's state: the focused thread
    * and panel through the layout, the Settings section through its dialog or its tab. Nothing here writes the URL back.
    */
-  const appliedUrl = (previous: ShellModel, state: PageUrlState): ShellStep => {
-    const model = { ...previous, backlog: { ...previous.backlog, open: state.board } }
+  const appliedUrl = (model: ShellModel, state: PageUrlState): ShellStep => {
     const shown = ShellRead.focusedUrlState(model)
     const named = state.panel === '' ? undefined : model.panels.layout.panels[state.panel]
     const commands: Array<ShellCommand> = []
@@ -685,10 +684,6 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
           lifted(next.commands, inner => ShellMessage.GotBudgetsMessage({ message: inner })),
         )
       }
-      case 'GotBacklogMessage': {
-        const next = ChromeParts.backlogUpdate(model.backlog, message.message)
-        return step({ ...model, backlog: next.model }, next.commands)
-      }
       case 'GotThemeMessage': {
         const next = ThemePart.update(model.theme, message.message)
         return step(
@@ -886,7 +881,6 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       usage: {},
       traces: {},
       budgets: { statuses: [] },
-      backlog: { open: PageUrl.read().board },
       theme: theme.model,
       profiles: ChromeParts.profilesInitial,
       accounts: {},

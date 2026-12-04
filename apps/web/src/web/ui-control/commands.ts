@@ -77,8 +77,7 @@ const specs = {
   // The new-thread page's folder chip: its `folder` row.
   'composer.folder': { affects: [`items.${WebItems.folder}`] },
   'settings.open': { affects: [Overlays] },
-  // The rail foot's launchers (`shell.rail-foot`): the board sheet, the browser's install prompt, the WebMCP strip.
-  'board.open': { affects: [Overlays] },
+  // The rail foot's launchers (`shell.rail-foot`): the browser's install prompt, the WebMCP strip.
   'app.install': { affects: ['install'] },
   'webmcp.pair': { affects: [`items.${WebItems.webmcp}`] },
   'settings.tab': { affects: [Overlays, Tabs] },

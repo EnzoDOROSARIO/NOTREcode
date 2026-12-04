@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 import { assert, afterEach, describe, it, vi } from '@effect/vitest'
 import type { Command, Component } from '@effect/ui'
-import { BacklogMessage, ChromeParts } from '../src/web/shell/chrome-parts.ts'
 import { SettingsSectionsMessage, SettingsSectionsPart } from '../src/web/shell/settings-sections-part.ts'
 import { bootModel } from './fixtures/shell-root.ts'
 import { Story } from '@effect/ui/testing'
@@ -392,13 +391,6 @@ describe('a view writes the choice it owns to the URL', () => {
     assert.deepInclude(restored.model, { query: 'usage', modified: true, origin: 'all' })
     // A reload boots on the URL it names.
     assert.deepInclude(SettingsSectionsPart.init(), { query: 'usage', modified: true, origin: 'all' })
-  })
-
-  it('the board being open, and its close', () => {
-    ran(ChromeParts.backlogUpdate({ open: false }, BacklogMessage.Opened()))
-    assert.include(search(), 'board=1')
-    ran(ChromeParts.backlogUpdate({ open: true }, BacklogMessage.Closed()))
-    assert.isFalse(search().includes('board='))
   })
 
   it('the Settings section a link names, restored when the page boots on that URL', () => {

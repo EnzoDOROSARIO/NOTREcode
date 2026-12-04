@@ -122,18 +122,16 @@ describe('web: backlog board', () => {
             }
             yield* openMenu(page, viewport)
             yield* click(page, 'button', 'Board')
-            // Drawn, not merely attached: the island's host is an element of its own, and a `hidden` left on it kept the
-            // whole board out of the layout (the board was in the DOM and invisible).
+            // The board is the backlog plugin's panel: drawn in the layout, not over it, so the page's own chrome stays.
             yield* seeVisible(page, '#backlog')
             yield* seeVisible(page, '#backlog-column-todo')
+            if (!phone(viewport)) yield* seeVisible(page, '[data-rail-foot] #open-settings')
+            // Its filter is the plugin's URL parameter (`p.backlog.board.filter`): Back and Forward over a link that names
+            // it redraw the board on that view.
             yield* Effect.promise(async () => {
-              await page.goBack()
-              await page.locator('#backlog').waitFor({ state: 'hidden', timeout: 5000 })
-              await page.goForward()
-              await page.locator('#backlog').waitFor({ state: 'visible', timeout: 5000 })
               await page.evaluate(() => {
                 const url = new URL(location.href)
-                url.searchParams.set('boardFilter', 'attention')
+                url.searchParams.set('p.backlog.board.filter', 'attention')
                 history.pushState(null, '', url)
               })
               await page.goBack()
@@ -143,6 +141,7 @@ describe('web: backlog board', () => {
               })
             })
             yield* pickOption(page, 'backlog-filter', 'all')
+            assert.notInclude(page.url(), 'p.backlog.board.filter', 'the default filter leaves the address bar')
             // The board is one page: one heading, and the item capture is its one primary action. An empty column still
             // draws, and says its name rather than counting nothing: a zero badge is noise on a board a person reads
             // at a glance, and the column keeps its place as a drop destination.
@@ -317,9 +316,9 @@ describe('web: backlog board', () => {
               [beforeTodo + 2, beforeDoing, beforeDone],
               'the arrows that move the caret leave every card in the column it was in',
             )
-            yield* press(page, '#backlog-close', 'Escape')
-            // Escape closes the open sheet, then the board.
-            yield* Effect.promise(() => page.locator('#backlog').waitFor({ state: 'detached', timeout: 0 }))
+            // Escape with no sheet open leaves the board: a panel closes with its tab, never by a stray key.
+            yield* pressKey(page, 'Escape')
+            yield* seeVisible(page, '#backlog')
             yield* Effect.promise(() => page.close())
           }
           assert.deepStrictEqual(pageErrors, [])

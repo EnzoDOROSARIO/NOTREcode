@@ -16,6 +16,7 @@ export const pluginIslands = {
   '@maocode/annotations/ui/layer': () => import('@maocode/annotations/ui/layer'),
   '@maocode/annotations/ui/panel': () => import('@maocode/annotations/ui/panel'),
   '@maocode/artifacts/ui/deliverables': () => import('@maocode/artifacts/ui/deliverables'),
+  '@maocode/backlog/ui/board': () => import('@maocode/backlog/ui/board'),
   '@maocode/backlog/ui/ready': () => import('@maocode/backlog/ui/ready'),
   '@maocode/best-of/ui/best-of': () => import('@maocode/best-of/ui/best-of'),
   '@maocode/code-intel/ui/problems': () => import('@maocode/code-intel/ui/problems'),

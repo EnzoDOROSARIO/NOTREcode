@@ -5,7 +5,7 @@ import { Effect, type Scope } from 'effect'
 import { bootModel } from './fixtures/shell-root.ts'
 import { PageUrl } from '../src/web/url-state.ts'
 import { LoadThreadsPage, ReadClock, ThreadListMessage, ThreadListNoDeps } from '../src/web/views/thread-list-component.ts'
-import { BacklogMessage, BacklogNoDeps, LoadBoard } from '../src/web/views/backlog-component.ts'
+import { BacklogMessage, BacklogNoDeps, LoadBoard, urlFilter } from '@maocode/backlog/ui/board'
 import { LoadUsage, UsageMessage, UsageNoDeps } from '../src/web/views/usage-component.ts'
 import { SettingsSectionsMessage, type SettingsSectionsModel, SettingsSectionsPart } from '../src/web/shell/settings-sections-part.ts'
 import { LoadPlugins, PluginManagerMessage, PluginManagerNoDeps } from '../src/web/views/plugin-manager-component.ts'
@@ -26,8 +26,8 @@ import { LoadSkills, SkillsMessage, SkillsNoDeps } from '../src/web/views/island
  * it (`Subscription.make('…Url', …)` in each view): the table hands the surface exactly the message that handler sends.
  */
 
-/** Where a link lands: the whole page, the board, or one Settings section a surface is drawn in. */
-type Placement = { readonly _tag: 'page' } | { readonly _tag: 'board' } | { readonly _tag: 'section'; readonly value: string }
+/** Where a link lands: the whole page, or one Settings section a surface is drawn in. */
+type Placement = { readonly _tag: 'page' } | { readonly _tag: 'section'; readonly value: string }
 
 /**
  * One surface's evidence. `chosen` is the choice as the URL carries it — the empty string is the surface's default — so
@@ -105,16 +105,16 @@ const threadList = (): Surface => {
   }
 }
 
-/** The board: which cards it draws, narrowed to the ones a person has to answer. */
+/** The backlog plugin's board panel: which cards it draws, narrowed to the ones a person has to answer (`PluginUrl`). */
 const board = (): Surface => {
   let choose = () => {}
   let readUrl = () => {}
   let chosen = () => ''
   return {
     surface: 'the board',
-    key: 'boardFilter',
+    key: 'p.backlog.board.filter',
     pick: 'attention',
-    placement: { _tag: 'board' },
+    placement: { _tag: 'page' },
     open: () =>
       Effect.gen(function* () {
         let panel = yield* Story.make(BacklogNoDeps, {})
@@ -123,7 +123,7 @@ const board = (): Surface => {
           panel = panel.send(BacklogMessage.Filtered({ filter: 'attention' }))
         }
         readUrl = () => {
-          panel = panel.send(BacklogMessage.UrlFilterChanged({ filter: PageUrl.read().boardFilter }))
+          panel = panel.send(BacklogMessage.UrlFilterChanged({ filter: urlFilter() }))
         }
         chosen = () => (panel.model.filter === 'all' ? '' : panel.model.filter)
       }),
@@ -429,12 +429,11 @@ const surfaces: ReadonlyArray<() => Surface> = [threadList, board, usage, settin
 
 /** Whether a link naming this surface lands on it: the shell's boot state, as a reload of that link reads it. */
 const lands = (placement: Placement): boolean => {
-  const link = placement._tag === 'section' ? `?settings=${encodeURIComponent(placement.value)}` : placement._tag === 'board' ? '?board=1' : ''
+  const link = placement._tag === 'section' ? `?settings=${encodeURIComponent(placement.value)}` : ''
   // A reload: the browser is at that URL, and the shell and the child it places read it there.
   goTo(link)
   const booted = bootModel(link.slice(1))
   if (placement._tag === 'section') return booted.settingsTab === placement.value
-  if (placement._tag === 'board') return booted.backlog.open
   return booted.settingsTab === 'general'
 }
 

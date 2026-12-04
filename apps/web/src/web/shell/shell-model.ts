@@ -9,8 +9,6 @@ import { PaletteCommand } from '../ui-control/palette-command.ts'
 import { PaletteAction, PaletteState } from '../views/palette.ts'
 import { PickerState } from '../views/picker.ts'
 import {
-  BacklogMessage,
-  BacklogModel,
   BudgetsMessage,
   BudgetsModel,
   ConfigMessage,
@@ -146,7 +144,6 @@ export const ShellModel = Schema.Struct({
   usage: EmptyModel,
   traces: EmptyModel,
   budgets: BudgetsModel,
-  backlog: BacklogModel,
   theme: ThemeModel,
   profiles: ProfilesModel,
   accounts: EmptyModel,
@@ -245,7 +242,6 @@ export const ShellMessage = UiSchema.TaggedEnum({
   GotUsageMessage: { message: UsageMessage },
   GotTracesMessage: { message: TracesMessage },
   GotBudgetsMessage: { message: BudgetsMessage },
-  GotBacklogMessage: { message: BacklogMessage },
   GotThemeMessage: { message: ThemeMessage },
   GotProfilesMessage: { message: ProfilesMessage },
   GotPanelsMessage: { message: LayoutMessage },

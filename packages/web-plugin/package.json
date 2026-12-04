@@ -9,6 +9,7 @@
     ".": "./src/island.ts",
     "./island-params": "./src/island-params.ts",
     "./url": "./src/params.ts",
+    "./url-state": "./src/url-state.ts",
     "./client": "./src/client.ts",
     "./design": "./src/design.ts",
     "./button-classes": "./src/button-classes.ts",

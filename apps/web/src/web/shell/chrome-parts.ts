@@ -1,10 +1,9 @@
-import { Command, Component, Subscription, UiSchema } from '@effect/ui'
+import { Command, Subscription, UiSchema } from '@effect/ui'
 import { BudgetStatus, budgetsStatus } from '@maocode/budgets/contracts'
 import { runsWatch } from '@maocode/runs/contracts'
 import { Effect, Layer, Schema, Stream } from 'effect'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
-import { PageUrl } from '../url-state.ts'
 import { editable } from './key-sequence.ts'
 
 /**
@@ -84,22 +83,6 @@ const shortcutsSubscriptions = <M>(model: ShortcutsModel, wrap: (message: Shortc
     ),
   ),
 ]
-
-/** The board's `open` flag; the URL says whether it was open, so a reload or a shared link reopens it. */
-export const BacklogModel = Schema.Struct({ open: Schema.Boolean })
-export type BacklogModel = typeof BacklogModel.Type
-export const BacklogMessage = UiSchema.TaggedEnum({ Opened: {}, Closed: {} })
-export type BacklogMessage = typeof BacklogMessage.Type
-
-/** Opening the board is a place worth coming back to; closing refines it, so Back does not reopen a board the user shut. */
-const WriteBoardUrl = Command.make('WriteBoardUrl', { args: { open: Schema.Boolean } }, ({ open }) =>
-  Effect.sync(() => PageUrl.write({ board: open ? '1' : null }, open ? 'push' : 'replace')).pipe(Effect.as(Component.noop)),
-)
-
-const backlogUpdate = (model: BacklogModel, message: BacklogMessage) => {
-  const open = message._tag === 'Opened'
-  return { model: { ...model, open }, commands: [WriteBoardUrl.make({ open })] }
-}
 
 /** The spend of every budget that covers a thread: what the header chip and the palette's held budgets show. */
 export const BudgetsModel = Schema.Struct({ statuses: Schema.Array(BudgetStatus) })
@@ -260,7 +243,6 @@ export class ChromeParts {
   static readonly pluginManagerUpdate = pluginManagerUpdate
   static readonly shortcutsUpdate = shortcutsUpdate
   static readonly shortcutsSubscriptions = shortcutsSubscriptions
-  static readonly backlogUpdate = backlogUpdate
   static readonly budgetsUpdate = budgetsUpdate
   static readonly budgetsSubscriptions = budgetsSubscriptions
   static readonly onboardingUpdate = onboardingUpdate

@@ -15,8 +15,6 @@ const patchOf = (state: typeof PageUrl.initial) => ({
   q: state.q === '' ? null : state.q,
   sort: state.sort === PageUrl.initial.sort ? null : state.sort,
   filter: state.filter === PageUrl.initial.filter ? null : state.filter,
-  board: state.board ? '1' : null,
-  boardFilter: state.boardFilter === PageUrl.initial.boardFilter ? null : state.boardFilter,
   usageBy: state.usageBy === PageUrl.initial.usageBy ? null : state.usageBy,
   usageRange: state.usageRange === PageUrl.initial.usageRange ? null : state.usageRange,
 })
@@ -80,24 +78,22 @@ describe('the typed URL state', () => {
       sessionQ: 'pnpm',
       session: 'claude:abc',
     })
-    assert.deepStrictEqual(PageUrl.decode('?sort=oldest&filter=archived&board=1&boardFilter=attention&usageBy=account&usageRange=30d'), {
+    assert.deepStrictEqual(PageUrl.decode('?sort=oldest&filter=archived&usageBy=account&usageRange=30d'), {
       ...PageUrl.initial,
       sort: 'oldest',
       filter: 'archived',
-      board: true,
-      boardFilter: 'attention',
       usageBy: 'account',
       usageRange: '30d',
     })
   })
 
   it('falls back to the default for a value it cannot decode, instead of refusing the link', () => {
-    assert.deepStrictEqual(PageUrl.decode('?sort=bogus&filter=&settings=NOT%20A%20SECTION&board=yes&usageBy=nope&usageRange=1y'), PageUrl.initial)
+    assert.deepStrictEqual(PageUrl.decode('?sort=bogus&filter=&settings=NOT%20A%20SECTION&usageBy=nope&usageRange=1y'), PageUrl.initial)
   })
 
   it('writes what differs from the default, over a search it does not own', () => {
-    const state = stateOf({ thread: 't1', q: 'hello world', filter: 'unread', board: true })
-    assert.strictEqual(PageUrl.patch('?as=alex&relay=1', patchOf(state)), '?as=alex&relay=1&thread=t1&q=hello+world&filter=unread&board=1')
+    const state = stateOf({ thread: 't1', q: 'hello world', filter: 'unread' })
+    assert.strictEqual(PageUrl.patch('?as=alex&relay=1', patchOf(state)), '?as=alex&relay=1&thread=t1&q=hello+world&filter=unread')
     assert.strictEqual(PageUrl.patch('?as=alex', patchOf(PageUrl.initial)), '?as=alex', 'a default state writes nothing and drops nothing')
   })
 
@@ -110,7 +106,6 @@ describe('the typed URL state', () => {
       q: 'x',
       sort: 'title',
       filter: 'unread',
-      boardFilter: 'attention',
       usageBy: 'project',
       usageRange: 'all',
     })

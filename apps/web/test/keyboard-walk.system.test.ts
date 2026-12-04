@@ -276,7 +276,7 @@ describe('web keyboard: the timeline, Settings tabs, the board and its sheet', (
               `the walk reaches the item sheet: ${sheet.stops.map(stop => `${stop.name}@${stop.where}`).join(' → ')}`,
             )
             yield* seeAttached(page, '#backlog-sheet-close')
-            // Escape on the sheet's own control closes the sheet, and Escape inside the board closes the board.
+            // Escape on the sheet's own control closes the sheet; the board is a panel, so it stays until its tab closes.
             yield* focus(page, '#backlog-sheet-close')
             yield* pressKey(page, 'Escape')
             yield* Effect.promise(() => page.locator('#backlog-sheet').waitFor({ state: 'detached', timeout: 5_000 }))
@@ -285,9 +285,6 @@ describe('web keyboard: the timeline, Settings tabs, the board and its sheet', (
             // also closed an open drawer, on the drawer launcher (`ClosedSidebar` in shell-update.ts). Either way closing a
             // sheet does not hand focus back to the card that opened it (the half of W12 this bundle reports).
             assert.oneOf(yield* focused(page), ['body#', 'button#open-sidebar'], 'closing the sheet leaves focus on the page, not on the card')
-            yield* focus(page, '#backlog-close')
-            yield* pressKey(page, 'Escape')
-            yield* Effect.promise(() => page.locator('#backlog').waitFor({ state: 'detached', timeout: 5_000 }))
             yield* shoot('04-closed')
 
             assert.deepStrictEqual(problems, [], `every Tab stop is drawn with its ring at ${viewport.name}`)

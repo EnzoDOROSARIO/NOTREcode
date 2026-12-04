@@ -59,8 +59,8 @@ const drawn = {
   backlog: {
     draw: ({ element, client }: SceneDraw) =>
       Effect.gen(function* () {
-        const module = yield* loading(() => import('../src/web/views/backlog-component.ts'))
-        yield* mountIsland({ component: module.Backlog, events: module.BacklogEvents, props: {}, element, layer: kernelLayer(client), onEvent: () => {} })
+        const module = yield* loading(() => import('@maocode/backlog/ui/board'))
+        yield* mountIsland({ component: module.Backlog, events: module.default.events, props: {}, element, layer: kernelLayer(client), onEvent: () => {} })
       }),
   },
   inbox: {

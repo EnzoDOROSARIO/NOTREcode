@@ -2,7 +2,7 @@
 import { UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { assert, describe, it } from '@effect/vitest'
-import { boardLauncher } from '@maocode/backlog/ui-metadata'
+import { boardLauncher, boardPanel } from '@maocode/backlog/ui-metadata'
 import { LayoutMessage } from '@maocode/docklayout'
 import { PluginUi } from '@maocode/docklayout/sources'
 import { UiContribution } from '@maocode/runtime-contracts/ui'
@@ -17,6 +17,7 @@ import { ThreadRegions } from '../src/web/shell/thread/thread-regions.ts'
 import type { ShellBodyRequirements } from '../src/web/shell/shell-layout.ts'
 import { ShellMessage } from '../src/web/shell/shell-model.ts'
 import { appeared } from './fixtures/appeared.ts'
+import { pageRegistry } from '../src/web/shell/page-registry.ts'
 import { bootShell, commandMessages, shellRegistry, until } from './fixtures/shell-root.ts'
 
 /**
@@ -39,7 +40,7 @@ const regions = {
   'shell.phone-lead': ['core:drawer-button'],
   'shell.threads': ['core:thread-list', 'core:sidebar-sections'],
   'shell.phone-landing': ['core:thread-list'],
-  'shell.overlays': ['core:settings', 'core:backlog', 'core:palette', 'core:shortcuts', 'core:tab-menu', 'core:dialog', 'core:tips'],
+  'shell.overlays': ['core:settings', 'core:palette', 'core:shortcuts', 'core:tab-menu', 'core:dialog', 'core:tips'],
   'shell.statusbar': ['core:status-row'],
 } as const
 
@@ -183,7 +184,7 @@ describe('the shell’s regions as slots', () => {
       const scene = yield* SceneKernel.make({ scene: 'rail-foot', fixtures: [] })
       PluginUi.registerContributions({
         registry,
-        entries: [pairLauncher, boardLauncher],
+        entries: [pairLauncher, boardPanel, boardLauncher],
         builtins: {},
         invoke: scene.client.invoke,
         icons: name => (isMask(name) ? iconMasks[name] : undefined),
@@ -199,9 +200,14 @@ describe('the shell’s regions as slots', () => {
       assert.strictEqual(board?.getAttribute('data-tip-side'), 'right', 'the tip sits beside the rail')
       assert.strictEqual(board?.getAttribute('aria-label'), 'Board')
       assert.strictEqual(board?.querySelector('[aria-hidden="true"] > span')?.className, iconMasks.panel, 'its icon is the mask its contribution names')
-      // A press runs the command the item names, as the palette's row does.
+      // A press runs the command the item names, as the palette's row does: the backlog's board opens as a panel. The
+      // page actions read the page's own registry, so the kind is registered there as `ui.contributions` would.
+      yield* Effect.acquireRelease(
+        Effect.sync(() => pageRegistry.registerKind({ id: boardPanel.id, title: boardPanel.title, plugin: boardPanel.plugin, multiple: false })),
+        remove => Effect.sync(remove),
+      )
       if (board instanceof HTMLElement) board.click()
-      yield* until(page.element, () => page.model().backlog.open)
+      yield* until(page.element, () => Object.values(page.model().panels.layout.panels).some(panel => panel.kind === boardPanel.id))
 
       // A phone draws no rail: the same items are its menu's rows, in the same order.
       page.root.send(ShellMessage.GotPanelsMessage({ message: LayoutMessage.ChangedViewport({ phone: true }) }))

@@ -2,7 +2,7 @@ import { Option, Schema, Stream } from 'effect'
 
 /**
  * The page URL is the state a link carries: which thread and panel are open, which Settings section, the thread
- * list's search, sort and filter, and the board's filter. Everything here is one typed vocabulary for that state —
+ * list's search, sort and filter. Everything here is one typed vocabulary for that state —
  * the Effect Schemas below are the only place a parameter's name, its accepted values and its default are written
  * down — and a view reads and writes it through `PageUrl`, never through `location` or `history` itself. Drafts,
  * secrets and transient state (an open menu, a hover, a running mutation) stay out of the URL.
@@ -28,10 +28,6 @@ export type ThreadFilter = typeof ThreadFilter.Type
 /** How the list groups its rows: DSH's state sections (the default), or one group per project. */
 export const ThreadGroup = Schema.Literals(['state', 'project'])
 export type ThreadGroup = typeof ThreadGroup.Type
-
-/** The board's filter: every card (the default), or only the ones a person has to answer. */
-export const BoardFilter = Schema.Literals(['all', 'attention'])
-export type BoardFilter = typeof BoardFilter.Type
 
 /** Settings › Traces' status filter: every stored trace (the default), or only the ones a span failed in. */
 export const TraceStatus = Schema.Literals(['all', 'error'])
@@ -100,13 +96,11 @@ export interface PageUrlState {
   readonly group: ThreadGroup
   /** The thread list's project: its path, or `''` for every project. */
   readonly project: string
-  readonly board: boolean
-  readonly boardFilter: BoardFilter
   readonly usageBy: UsageChartBy
   readonly usageRange: UsageRange
 }
 
-/** The state of a page whose URL names nothing: the new-thread page with the default list and a closed board. */
+/** The state of a page whose URL names nothing: the new-thread page with the default list. */
 const initial: PageUrlState = {
   thread: '',
   panel: '',
@@ -136,8 +130,6 @@ const initial: PageUrlState = {
   filter: 'all',
   group: 'state',
   project: '',
-  board: false,
-  boardFilter: 'all',
   usageBy: 'provider',
   usageRange: '7d',
 }
@@ -191,8 +183,6 @@ export class PageUrl {
       filter: decoded(ThreadFilter, raw(params, 'filter'), initial.filter),
       group: decoded(ThreadGroup, raw(params, 'group'), initial.group),
       project: raw(params, 'project'),
-      board: params.get('board') === '1',
-      boardFilter: decoded(BoardFilter, raw(params, 'boardFilter'), initial.boardFilter),
       usageBy: decoded(UsageChartBy, raw(params, 'usageBy'), initial.usageBy),
       usageRange: decoded(UsageRange, raw(params, 'usageRange'), initial.usageRange),
     }

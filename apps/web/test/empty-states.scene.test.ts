@@ -1,16 +1,16 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { BacklogMessage, BudgetsMessage, PluginsMessage, ThreadListMessage, TracesMessage, UsageMessage } from '../src/web/shell/chrome-parts.ts'
+import { BudgetsMessage, PluginsMessage, ThreadListMessage, TracesMessage, UsageMessage } from '../src/web/shell/chrome-parts.ts'
 import { ShellMessage, type ShellModel } from '../src/web/shell/shell-model.ts'
 import { ShellRead } from '../src/web/shell/shell-read.ts'
 import { appeared } from './fixtures/appeared.ts'
-import { bootModel, bootShell, commandMessages, shellUpdate, until } from './fixtures/shell-root.ts'
+import { bootModel, bootShell, commandMessages, shellUpdate } from './fixtures/shell-root.ts'
 // @vitest-environment happy-dom
 
 /**
  * VISION §2.15: every empty view offers one next action. Each view's own action lives in its component and is clicked
  * by its own test (`usage.effect.test.ts`, `plugins.effect.test.ts`, `traces.effect.test.ts`, `budgets.effect.test.ts`,
- * `backlog.effect.test.ts`, `thread-list.effect.test.ts`); this proves the shell's half: the root draws each view's
+ * `plugins/backlog/test/board-ui.effect.test.ts`, `thread-list.effect.test.ts`); this proves the shell's half: the root draws each view's
  * host, and the event the view emits reaches the branch that acts on it.
  */
 
@@ -74,19 +74,6 @@ describe('web: every empty view offers one next action, and the shell answers it
         next.commands.map(command => command.name),
         ['LoadBudgets'],
       )
-    }).pipe(Effect.scoped),
-  )
-
-  it.effect('the backlog board: the page draws its host while open, and closed it leaves the host hidden', () =>
-    Effect.gen(function* () {
-      const page = yield* bootShell()
-      yield* appeared(page.element, '#thread-title')
-      page.root.send(ShellMessage.GotBacklogMessage({ message: BacklogMessage.Opened() }))
-      yield* until(page.element, () => page.element.querySelector('#backlog-island:not([hidden])') !== null)
-      page.root.send(ShellMessage.GotBacklogMessage({ message: BacklogMessage.Closed() }))
-      // A host left `hidden` around the open board kept it off the screen: closed, the host alone is left, hidden.
-      yield* until(page.element, () => page.element.querySelector('#backlog-island[hidden]') !== null)
-      assert.isFalse(page.model().backlog.open)
     }).pipe(Effect.scoped),
   )
 

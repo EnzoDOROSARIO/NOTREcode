@@ -5,7 +5,7 @@ import type { PageCommand, PanelPlacement } from '@maocode/runtime-contracts/ui'
 import { JsonSchema, Result, Schema, SchemaRepresentation } from 'effect'
 import type { IslandEntry } from './effect-ui/islands.ts'
 import { islands } from './effect-ui/islands.ts'
-import { BacklogMessage, ShortcutsMessage } from './shell/chrome-parts.ts'
+import { ShortcutsMessage } from './shell/chrome-parts.ts'
 import { pageRegistry as registry } from './shell/page-registry.ts'
 import { SettingsSectionsMessage } from './shell/settings-sections-part.ts'
 import { ShellLayout, shellKinds } from './shell/shell-layout.ts'
@@ -371,7 +371,6 @@ export const panelOpenAction = action({
 })
 
 /** What the rail foot's plugin buttons open (each plugin contributes its button): off, the command names the way back. */
-const board = { label: 'The board', plugin: 'backlog' }
 const webmcp = { label: 'WebMCP pairing', plugin: 'webmcp' }
 
 /**
@@ -568,15 +567,6 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     input: noInput,
     run: call => [call.m.OpenedSettings()],
     palette: () => [{ label: 'Open settings', keywords: 'plugins usage preferences', input: empty }],
-  }),
-  action({
-    name: 'board.open',
-    webmcpLocal: true,
-    title: 'Open the board',
-    description: "Opens the backlog's board over the page, as the rail's Board button does; it needs the backlog plugin on.",
-    input: noInput,
-    run: call => (pluginOff(board, call.model) ? refusal(board) : [call.m.GotBacklogMessage({ message: BacklogMessage.Opened() })]),
-    palette: query => (pluginOff(board, query) ? [] : [{ label: 'Open the board', keywords: 'backlog kanban tasks items', input: empty, onQuery: true }]),
   }),
   action({
     name: 'app.install',

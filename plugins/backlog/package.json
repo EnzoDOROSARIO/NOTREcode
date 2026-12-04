@@ -11,6 +11,7 @@
     "./settings": "./src/settings.ts",
     "./tui/board": "./src/tui/board.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
+    "./ui/board": "./src/ui/board.ts",
     "./ui/ready": "./src/ui/ready.ts"
   },
   "dependencies": {

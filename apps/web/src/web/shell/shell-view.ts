@@ -21,7 +21,6 @@ import { connectionNotice } from '../views/connection-notice.ts'
 import type { PaletteContext } from '../views/palette.ts'
 import { pickerChannel } from '../views/picker-facts.ts'
 import {
-  BacklogChild,
   BudgetsChild,
   ConfigChild,
   DraftChild,
@@ -39,7 +38,6 @@ import {
 } from './children.ts'
 import { type CommandItem, ShellChrome, shellStyles } from './chrome.ts'
 import {
-  BacklogMessage,
   BudgetsMessage,
   IslandHostMessage,
   OnboardingMessage,
@@ -551,15 +549,6 @@ export const makeShellView = (options: ShellViewOptions) => {
       )
   }
 
-  /** The board: open, its child mounts; closed, a fresh hidden host, so closing unmounts it. */
-  const backlog = (h: H, model: ShellModel) =>
-    model.backlog.open
-      ? h.div
-          .key('backlog:open')
-          .attr('id', 'backlog-island')
-          .children(BacklogChild(h, { key: 'backlog', onEmit: () => ShellMessage.GotBacklogMessage({ message: BacklogMessage.Closed() }) }))
-      : h.div.key('backlog:closed').attr('id', 'backlog-island').attr('hidden', '')
-
   const shortcuts = (h: H, model: ShellModel) =>
     model.shortcuts.open
       ? h.div
@@ -755,7 +744,6 @@ export const makeShellView = (options: ShellViewOptions) => {
                       },
                     })
                   : null,
-              'core:backlog': () => backlog(h, model),
               'core:palette': () =>
                 paletteFrame(h, {
                   palette: model.palette,

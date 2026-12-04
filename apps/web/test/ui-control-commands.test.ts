@@ -131,8 +131,6 @@ describe('the web command catalog', () => {
     // Both lists are written out here on purpose: the tools an agent may drive are a decision a person reviews, so a new
     // one fails this case until it is named, and a tool that loses its command cannot slip out of the comparison.
     const shellTools = [
-      // The rail foot's Board (the backlog plugin's command item): it opens a view, so an agent may too.
-      'board.open',
       // The new-thread page's folder: where a thread will run, chosen before anything is sent.
       'composer.folder',
       'composer.removeattachment',

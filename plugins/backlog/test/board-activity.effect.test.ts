@@ -1,10 +1,9 @@
-// @vitest-environment happy-dom
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { type Activity, type Column, type Item, type ItemDetail } from '@maocode/backlog/contracts'
+import type { Activity, Column, Item, ItemDetail } from '../src/contracts.ts'
 import { Effect } from 'effect'
-import { BacklogMessage, BacklogNoDeps, LoadBoard, LoadItem } from '../src/web/views/backlog-component.ts'
+import { BacklogMessage, BacklogNoDeps, LoadBoard, LoadItem } from '../src/ui/board.ts'
 
 /**
  * The sheet's activity rows say who acted and for whom (`plans/30-effect-ui.md`): an agent that marked an item done on a

@@ -1,6 +1,17 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html, HtmlCommand } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
+import { css } from '@maocode/design/css'
+import { IslandEvents, type IslandModule, PluginUrl } from '@maocode/web-plugin'
+import { askPerson } from '@maocode/web-plugin/ask-person'
+import { buttonClasses } from '@maocode/web-plugin/button-classes'
+import { KernelClient } from '@maocode/web-plugin/client'
+import { classes, inlineError, phoneTargets, settingsNote, truncate } from '@maocode/web-plugin/design'
+import { PageDialog } from '@maocode/web-plugin/dialog'
+import { describeError } from '@maocode/web-plugin/errors'
+import { SelectField } from '@maocode/web-plugin/select-field'
+import { PluginUrlState } from '@maocode/web-plugin/url-state'
+import { Context, Effect, Layer, Option, Schema, Stream } from 'effect'
 import {
   backlogComment,
   backlogCreate,
@@ -13,28 +24,31 @@ import {
   Column,
   Item,
   ItemDetail,
-} from '@maocode/backlog/contracts'
-import { pluginsEnable } from '@maocode/plugin-manager/contracts'
-import { Context, Effect, Layer, Schema, Stream } from 'effect'
-import { askPerson } from '@maocode/web-plugin/ask-person'
-import { PageDialog } from '@maocode/web-plugin/dialog'
-import { SelectField } from '@maocode/web-plugin/select-field'
-import { classes, inlineError, phoneTargets, settingsNote, truncate } from '../design/common.ts'
-import { css } from '../design/css.ts'
-import { describeError, explainError } from '../errors.ts'
-import { KernelClient } from '../kernel-client.ts'
-import { buttonClasses } from '../ui/button-classes.ts'
-import { BoardFilter, PageUrl } from '../url-state.ts'
+} from '../contracts.ts'
 
 /**
- * The kanban board as an Effect UI island (`effect-ui/island.ts`): columns from `backlog.list`, drag or ←/→ to move, an
- * item sheet with links, spend, comments and activity, and the `backlog.watch` change that reads the board again. It
- * reads and writes through the page's connection, so the shell hands it nothing; its one event says the person closed
- * the board (`plans/30-effect-ui.md`, phase 1).
+ * The kanban board (`ui-metadata.ts` `boardPanel`), an Effect UI island the page loads from this plugin's `./ui/board`
+ * export: columns from `backlog.list`, drag or ←/→ to move, an item sheet with links, spend, comments and activity, and
+ * the `backlog.watch` change that reads the board again. A panel kind like any other view, so it docks, splits and
+ * closes with its tab, and exists only while the backlog plugin is on.
  */
+
+/** The board's filter: every card (the default), or only the ones a person has to answer. */
+export const BoardFilter = Schema.Literals(['all', 'attention'])
+export type BoardFilter = typeof BoardFilter.Type
+
+/** The panel kind, which is also the namespace of the board's URL parameters (`?p.backlog.board.filter=attention`). */
+export const boardKind = 'backlog.board'
+
+/** The filter is the board's one URL parameter, so a shared link opens the same view of the board. */
+export const urlParams = PluginUrl.declare({ filter: Schema.optionalKey(BoardFilter) })
+
+/** The filter the address bar names; a value this build does not know opens every card. */
+export const urlFilter = (): BoardFilter =>
+  Option.getOrElse(Schema.decodeUnknownOption(BoardFilter)(PluginUrlState.current({ plugin: boardKind, params: urlParams }).filter), (): BoardFilter => 'all')
+
 export const BacklogMessage = UiSchema.TaggedEnum({
   Loaded: { columns: Schema.Array(Column), items: Schema.Array(Item) },
-  Off: {},
   Failed: { message: Schema.String },
   Selected: { id: Schema.String },
   ClosedSheet: {},
@@ -52,10 +66,8 @@ export const BacklogMessage = UiSchema.TaggedEnum({
   /** The board's filter, from its select: every card, or the ones a person has to answer. */
   Filtered: { filter: BoardFilter },
   UrlFilterChanged: { filter: BoardFilter },
-  Enabled: {},
   AcceptConfirmed: {},
   AcceptCancelled: {},
-  Close: {},
   Refresh: {},
   /** The empty board's "Add an item": the caret goes to the new-item field in the header. */
   AddAsked: {},
@@ -68,28 +80,16 @@ export const BacklogMessage = UiSchema.TaggedEnum({
 })
 export type BacklogMessage = typeof BacklogMessage.Type
 
-/** What the island tells the page: the person closed the board. */
-export const BacklogEvents = UiSchema.TaggedEnum({ Closed: {} })
-export type BacklogEvents = typeof BacklogEvents.Type
-
 /** The type a dragged card carries, so a column accepts the board's own drags only. */
 const dragType = 'application/x-maocode-backlog'
 
 type BacklogReply = typeof BacklogMessage.Type
 
-/** A missing `backlog.list` means the plugin is off, the state the board draws with its switch. */
-const isOff = (error: unknown) => {
-  const explained = explainError(error)
-  return explained.tag === 'ResolutionError' || (explained.tag === 'OperationDenied' && explained.text.includes('backlog.list'))
-}
-
-export const boardFailure = (error: unknown): BacklogReply => (isOff(error) ? BacklogMessage.Off() : BacklogMessage.Failed({ message: describeError(error) }))
-
 /** The board read, as one Message: the columns and items, the plugin's off state, or why the read failed. */
 const readBoard = (client: Context.Service.Shape<typeof KernelClient>) =>
   client.invoke(backlogList, {}).pipe(
     Effect.map(board => BacklogMessage.Loaded({ columns: board.columns, items: board.items })),
-    Effect.catch(error => Effect.succeed(boardFailure(error))),
+    Effect.catch(error => Effect.succeed(BacklogMessage.Failed({ message: describeError(error) }))),
   )
 
 /** One write, then the board again (the sheet reloads from the watch); a write failure names its reason. */
@@ -214,20 +214,7 @@ class ReconcileBoard extends Command.Service<ReconcileBoard>()('backlog-island/R
   )
 }
 
-/** Turning the plugin on is a config write the running runtime applies at once (a new generation). */
-export class EnableBacklog extends Command.Service<EnableBacklog>()('backlog-island/EnableBacklog', {
-  args: {},
-  success: BacklogMessage,
-}) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const client = yield* KernelClient
-      return () => writeThenLoad(client)(client.invoke(pluginsEnable, { id: 'backlog' }))
-    }),
-  )
-}
-
-type BacklogService = LoadBoard | LoadItem | MoveItem | CreateItem | CommentItem | StartItem | ReconcileBoard | EnableBacklog | AskAccept
+type BacklogService = LoadBoard | LoadItem | MoveItem | CreateItem | CommentItem | StartItem | ReconcileBoard | AskAccept
 
 const field = {
   boxSizing: 'border-box',
@@ -247,7 +234,8 @@ const field = {
 } as const
 
 const styles = {
-  layer: css.class({ position: 'fixed', inset: 0, zIndex: 40, display: 'flex', flexDirection: 'column', backgroundColor: 'bg' }),
+  /** The panel's whole body: the board fills its tab and scrolls its columns, never the page. */
+  layer: css.class({ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, backgroundColor: 'bg' }),
   /** The board's page: one quiet lane, centred, so the columns read as a list and not as an edge-to-edge wall. */
   frame: css.class({
     display: 'flex',
@@ -273,7 +261,6 @@ const styles = {
   /** Reconcile and the filter: the board's own tools, stacked under the heading on a phone and after the capture. */
   tools: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0, phone: { order: 2, flex: '1 1 auto', flexWrap: 'wrap' } }),
   create: css.class({ display: 'flex', gap: 1, minWidth: 0, phone: { order: 3, flexBasis: '100%' } }),
-  close: css.class({ phone: { order: 1 } }),
   input: css.class(field, { minWidth: 0, flex: '1 1 auto' }),
   body: css.class({ position: 'relative', display: 'flex', flex: '1 1 auto', minHeight: 0 }),
   columns: css.class({
@@ -355,11 +342,10 @@ const styles = {
 }
 
 const BacklogModel = Schema.Struct({
-  /** `off`: the backlog plugin is not loaded; the board offers to turn it on. */
-  available: Schema.Literals(['loading', 'off', 'on', 'failed']),
+  available: Schema.Literals(['loading', 'on', 'failed']),
   columns: Schema.Array(Column),
   items: Schema.Array(Item),
-  /** Which cards are drawn: every one, or only the ones a person has to answer. The URL is its home (`boardFilter`). */
+  /** Which cards are drawn: every one, or only the ones a person has to answer. The URL is its home (`urlParams`). */
   filter: BoardFilter,
   /** The item the sheet shows; '' when closed. */
   selected: Schema.String,
@@ -384,10 +370,10 @@ interface BoardStep {
 }
 
 interface BoardSetter {
-  set(model: BacklogModel): Component.Step<BacklogModel, BacklogMessage, BacklogEvents, any, any>
+  set(model: BacklogModel): Component.Step<BacklogModel, BacklogMessage, IslandEvents, any, any>
 }
 
-const step = (apply: BoardSetter, next: BoardStep): Component.Step<BacklogModel, BacklogMessage, BacklogEvents, any, any> =>
+const step = (apply: BoardSetter, next: BoardStep): Component.Step<BacklogModel, BacklogMessage, IslandEvents, any, any> =>
   apply.set(next.model).run(...next.commands)
 
 /** Done while the item's review waits for a decision asks first: the move accepts that review (`acceptReview`). */
@@ -614,15 +600,13 @@ const board = (context: Board) =>
   context.h.div
     .attr('id', 'backlog')
     .class(classes(styles.layer, phoneTargets))
-    .attr('role', 'dialog')
-    .attr('aria-modal', 'true')
     .attr('aria-label', 'Board')
     .on(
       'keydown',
       ({ key }) => {
         if (key !== 'Escape') return undefined
         if (context.model.confirming !== null) return BacklogMessage.AcceptCancelled()
-        return context.model.selected === '' ? BacklogMessage.Close() : BacklogMessage.ClosedSheet()
+        return context.model.selected === '' ? undefined : BacklogMessage.ClosedSheet()
       },
       { preventDefault: true },
     )
@@ -657,7 +641,7 @@ const board = (context: Board) =>
                     .class(buttonClasses.secondarySm)
                     .children('Reconcile'),
                   // What the board draws: every card, or the ones a person has to answer. Its value is the URL's
-                  // `boardFilter`, so a shared link opens the same view of the board.
+                  // `p.backlog.board.filter`, so a shared link opens the same view of the board.
                   SelectField(context.h, {
                     key: 'backlog-filter',
                     props: {
@@ -674,11 +658,6 @@ const board = (context: Board) =>
                 ),
               ]
             : []),
-          Button(context.h, { props: { type: 'button' }, onPress: BacklogMessage.Close() })
-            .attr('id', 'backlog-close')
-            .class(classes(buttonClasses.icon, styles.close))
-            .attr('aria-label', 'Close board')
-            .children('×'),
         ),
         context.model.error === ''
           ? context.h.p.attr('id', 'backlog-error').attr('hidden', '')
@@ -690,35 +669,27 @@ const board = (context: Board) =>
                 .class(buttonClasses.secondarySm)
                 .children('Retry'),
             )
-          : context.model.available === 'off'
-            ? context.h.div.class(styles.columns).children(
-                context.h.p.class(settingsNote).children('The backlog plugin is off.'),
-                Button(context.h, { props: { type: 'button' }, onPress: BacklogMessage.Enabled() })
-                  .attr('id', 'backlog-enable')
-                  .class(buttonClasses.primarySm)
-                  .children('Turn on'),
-              )
-            : context.h.div.class(styles.body).children(
-                context.h.div.class(styles.columns).children(
-                  // No item yet: one line and the action that adds the first one.
-                  ...(context.model.items.length === 0
-                    ? [
-                        context.h.div
-                          .attr('id', 'backlog-empty')
-                          .class(styles.emptyBoard)
-                          .children(
-                            context.h.p.class(settingsNote).children('No item yet.'),
-                            Button(context.h, { props: { type: 'button' }, onPress: BacklogMessage.AddAsked() })
-                              .attr('id', 'backlog-add-empty')
-                              .attr('class', classes(buttonClasses.primarySm, phoneTargets))
-                              .children('Add an item'),
-                          ),
-                      ]
-                    : []),
-                  ...context.model.columns.map(shown => column(context, shown)),
-                ),
-                sheet(context),
+          : context.h.div.class(styles.body).children(
+              context.h.div.class(styles.columns).children(
+                // No item yet: one line and the action that adds the first one.
+                ...(context.model.items.length === 0
+                  ? [
+                      context.h.div
+                        .attr('id', 'backlog-empty')
+                        .class(styles.emptyBoard)
+                        .children(
+                          context.h.p.class(settingsNote).children('No item yet.'),
+                          Button(context.h, { props: { type: 'button' }, onPress: BacklogMessage.AddAsked() })
+                            .attr('id', 'backlog-add-empty')
+                            .attr('class', classes(buttonClasses.primarySm, phoneTargets))
+                            .children('Add an item'),
+                        ),
+                    ]
+                  : []),
+                ...context.model.columns.map(shown => column(context, shown)),
               ),
+              sheet(context),
+            ),
       ),
     )
 
@@ -726,7 +697,7 @@ const BacklogDef = Html.component({
   name: 'Backlog',
   model: BacklogModel,
   message: BacklogMessage,
-  events: BacklogEvents,
+  events: IslandEvents,
 })
 
 export const BacklogNoDeps = BacklogDef.make({
@@ -735,7 +706,7 @@ export const BacklogNoDeps = BacklogDef.make({
       available: 'loading',
       columns: [],
       items: [],
-      filter: PageUrl.read().boardFilter,
+      filter: urlFilter(),
       selected: '',
       detail: null,
       dragging: '',
@@ -753,12 +724,10 @@ export const BacklogNoDeps = BacklogDef.make({
       const loaded = { available: 'on' as const, columns, items, busy: false, error: '' }
       return $.model.selected === '' ? $.evolve(loaded) : $.evolve(loaded).run(LoadItem.make({ id: $.model.selected }))
     },
-    Off: $ => $.evolve({ available: 'off', busy: false }),
     Failed: ($, { message }) => $.evolve({ busy: false, error: message, available: $.model.available === 'loading' ? 'failed' : $.model.available }),
-    Enabled: $ => ($.model.busy ? $ : $.evolve({ busy: true }).run(EnableBacklog.make())),
     Selected: ($, { id }) => $.evolve({ selected: id, detail: null, comment: '' }).run(LoadItem.make({ id })),
     Filtered: ($, { filter }) => {
-      PageUrl.write({ boardFilter: filter === 'all' ? null : filter })
+      PluginUrlState.write({ plugin: boardKind, values: { filter: filter === 'all' ? '' : filter } })
       return $.evolve({ filter })
     },
     UrlFilterChanged: ($, { filter }) => $.evolve({ filter }),
@@ -786,7 +755,6 @@ export const BacklogNoDeps = BacklogDef.make({
         ? $
         : $.evolve({ busy: true, confirming: null }).run(MoveItem.make({ id: $.model.confirming.id, status: $.model.confirming.status, acceptReview: true })),
     AcceptCancelled: $ => $.evolve({ confirming: null }),
-    Close: $ => $.emit(BacklogEvents.Closed()),
     AddAsked: $ => $.run(HtmlCommand.focus(NewItemField, () => BacklogMessage.AddFocused())),
     AddFocused: $ => $,
     // The caret moves and nothing else does: a boundary sends no focus, so ↑ / ↓ never wraps or changes the filter.
@@ -796,7 +764,7 @@ export const BacklogNoDeps = BacklogDef.make({
     },
   },
   subscriptions: () => [
-    Subscription.make('boardUrl', PageUrl.changes.pipe(Stream.map(() => BacklogMessage.UrlFilterChanged({ filter: PageUrl.read().boardFilter })))),
+    Subscription.make('boardUrl', PluginUrlState.changes.pipe(Stream.map(() => BacklogMessage.UrlFilterChanged({ filter: urlFilter() })))),
     // Runs, reviews and syncs move items on the server: the watch is the signal to read the board again.
     Subscription.make(
       'boardChanges',
@@ -807,8 +775,7 @@ export const BacklogNoDeps = BacklogDef.make({
       ),
     ),
   ],
-  // Nothing until the first read answers: the board covers the page, so an empty one before the plugin answered would
-  // hide the page it opened over (and its modal would eat the clicks).
+  // Nothing until the first read answers, so the panel never flashes an empty board before the columns arrive.
   view: (h, model) => (model.available === 'loading' ? h.div.attr('id', 'backlog-island-empty').attr('hidden', '').children() : board({ h, model })),
 })
 
@@ -822,7 +789,8 @@ export const Backlog = BacklogNoDeps.pipe(
     CommentItem.layer,
     StartItem.layer,
     ReconcileBoard.layer,
-    EnableBacklog.layer,
     AskAccept.layer.pipe(Layer.provide(PageDialog.layer)),
   ]),
 )
+
+export default { component: Backlog, events: IslandEvents, urlParams } satisfies IslandModule

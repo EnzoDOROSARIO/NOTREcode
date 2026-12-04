@@ -60,7 +60,7 @@ const coreItem = (slot: ShellRegionName, id: string, rank: number): ShellSlotIte
 
 /**
  * The shell's own content, as the items it stands in for. `rank` is the order the shell drew them in: the thread list
- * above the plugins' sidebar sections, those above the status row; Settings before the board, the palette and the `?`
+ * above the plugins' sidebar sections, those above the status row; Settings before the palette and the `?`
  * sheet. The model picker opens from the composer card's chip (`thread-regions.ts`).
  */
 export const coreRegionItems: ReadonlyArray<ShellSlotItem> = [
@@ -81,15 +81,14 @@ export const coreRegionItems: ReadonlyArray<ShellSlotItem> = [
   coreItem(ShellRegions.statusbar, 'core:status-row', 100),
   coreItem(ShellRegions.phoneLanding, 'core:thread-list', 100),
   coreItem(ShellRegions.overlays, 'core:settings', 100),
-  coreItem(ShellRegions.overlays, 'core:backlog', 200),
-  coreItem(ShellRegions.overlays, 'core:palette', 300),
-  coreItem(ShellRegions.overlays, 'core:shortcuts', 400),
+  coreItem(ShellRegions.overlays, 'core:palette', 200),
+  coreItem(ShellRegions.overlays, 'core:shortcuts', 300),
   // A tab's own menu (`tab-menu.ts`), drawn against the tab it is open for.
-  coreItem(ShellRegions.overlays, 'core:tab-menu', 500),
+  coreItem(ShellRegions.overlays, 'core:tab-menu', 400),
   // The page dialog last: a question stacks over every other overlay until it is answered.
-  coreItem(ShellRegions.overlays, 'core:dialog', 600),
+  coreItem(ShellRegions.overlays, 'core:dialog', 500),
   // DSH's tooltips: one bubble for the page's icon-only controls (`tips.ts`).
-  coreItem(ShellRegions.overlays, 'core:tips', 700),
+  coreItem(ShellRegions.overlays, 'core:tips', 600),
 ]
 
 const styles = {

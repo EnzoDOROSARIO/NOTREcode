@@ -4,17 +4,21 @@
     {
       "id": "board",
       "title": "The board",
-      "summary": "A kanban board shared by people and agents: columns of items, an item sheet to add, comment, start an agent and read the activity, and a keyboard or drag move between columns. Off by default; Settings › Plugins turns it on.",
+      "summary": "A kanban board shared by people and agents: columns of items, an item sheet to add, comment, start an agent and read the activity, and a keyboard or drag move between columns. A panel of the backlog plugin, off by default; Settings › Plugins turns it on.",
       "surfaces": ["web", "cli"],
       "operations": ["backlog.list", "backlog.get", "backlog.create", "backlog.comment", "backlog.remove"],
       "settings": ["backlog.enabled", "backlog.columns"],
       "vision": ["8.1"],
       "reach": { "at": "/", "expect": "Board" },
       "proof": [
-        { "kind": "unit", "file": "apps/web/test/backlog.effect.test.ts", "test": "scene: the plugin off offers its switch, and turning it on adds the board" },
         {
           "kind": "unit",
-          "file": "apps/web/test/backlog.effect.test.ts",
+          "file": "plugins/backlog/test/board-ui.effect.test.ts",
+          "test": "two boards keep their own sheet: opening an item in one leaves the other closed"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/backlog/test/board-ui.effect.test.ts",
           "test": "scene: adding an item sends one create with the trimmed title, and a blank draft sends nothing"
         },
         {
@@ -65,7 +69,7 @@
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/backlog.effect.test.ts",
+          "file": "plugins/backlog/test/board-ui.effect.test.ts",
           "test": "scene: → moves the focused card one column, and a move to done while its review waits asks first"
         },
         {

@@ -27,8 +27,6 @@ export interface WebShellFace {
   readonly webmcpMenuOpen: boolean
   /** The `?` sheet. */
   readonly shortcuts: { readonly open: boolean }
-  /** The backlog's board, over the page (`page.board.open`). */
-  readonly backlog: { readonly open: boolean }
   /** The thread drawer, drawn on a phone only. */
   readonly sidebarOpen: boolean
   readonly panels: { readonly phone: boolean }
@@ -113,7 +111,6 @@ export class WebOverlays {
   static readonly picker = 'picker'
   static readonly settings = 'settings'
   static readonly shortcuts = 'shortcuts'
-  static readonly board = 'board'
   static readonly drawer = 'drawer'
   static readonly dialog = 'dialog'
 }
@@ -126,7 +123,6 @@ const overlaysOf = (model: WebShellFace): ReadonlyArray<UiOverlay> => [
   ...(model.picker.open ? [{ id: WebOverlays.picker, kind: 'picker' }] : []),
   ...(model.settings.isOpen ? [{ id: WebOverlays.settings, kind: 'dialog' }] : []),
   ...(model.shortcuts.open ? [{ id: WebOverlays.shortcuts, kind: 'sheet' }] : []),
-  ...(model.backlog.open ? [{ id: WebOverlays.board, kind: 'sheet' }] : []),
   ...(model.sidebarOpen && model.panels.phone ? [{ id: WebOverlays.drawer, kind: 'drawer' }] : []),
 ]
 

@@ -86,7 +86,7 @@ describe('ui-metadata entries', () => {
   })
 
   it('refuse a command on a panel kind and a command that is not a page command', () => {
-    const command = { _tag: 'Command', command: 'page.board.open', input: {} }
+    const command = { _tag: 'Command', command: 'page.panel.open', input: { kind: 'backlog.board' } }
     const panel = { _tag: 'PanelKind', plugin: 'demo', id: 'demo', title: 'Demo', source: command }
     assert.isTrue(Schema.is(UiContribution)({ ...boardLauncher, source: command }), 'a slot item may be a command')
     assert.isFalse(Schema.is(UiContribution)(panel), 'a panel has a view to load, never a command')

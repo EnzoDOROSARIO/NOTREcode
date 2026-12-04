@@ -266,7 +266,7 @@ The members settings tab (`plugins/members/ui/settings.html`) is the worked exam
 6. **First-party plugins ship `Module` bodies**, not frames: a frame still cannot use the page's primitives (its
    buttons, dialogs, fonts loaded by the page), only its tokens. Frames are for code the user has not trusted.
 7. **A button needs no code**: a slot item whose source is a `Command`
-   (`{ _tag: 'Command', command: 'page.board.open', input: {} }`) is drawn by the page as one of its own controls, from
+   (`{ _tag: 'Command', command: 'page.panel.open', input: { kind: 'backlog.board' } }`) is drawn by the page as one of its own controls, from
    the item's `title` and `icon`, and a press runs that page command as a palette row does. The left rail's foot
    (`shell.rail-foot`) takes them: the backlog's Board is `rank: 100`, between the page's own Install (200), theme (500),
    Settings (600) and connection dot (700); the item's `id` is the button's element id. On a phone the same items are

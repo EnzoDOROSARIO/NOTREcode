@@ -2,7 +2,7 @@ import { defineScenes } from '../../../tooling/ui-scenes/contracts.ts'
 import type { Board, Column, Item } from '../src/contracts.ts'
 
 /**
- * The Backlog island's scenes (`apps/web/src/web/views/backlog-component.ts`, plans/sandbox.md chunk A): a board with no
+ * The Backlog island's scenes (`plugins/backlog/src/ui/board.ts`, plans/sandbox.md chunk A): a board with no
  * item, the read still in flight, a read that failed, and the five states an item can be in — claimed and in progress, a
  * run that failed, one held in review, one mirrored from a tracker, and one closed. A scene answers `backlog.list` with
  * the board it sends, so the `.effect` test, the browser showcase and the screenshot runner all render the same columns

@@ -20,8 +20,25 @@ export const readyPanel = {
 } satisfies UiContribution
 
 /**
+ * The kanban board (`ui/board.ts`): a panel kind like any other view, so it docks, splits and closes with its tab (the
+ * way Linear opens a board as a view of the workspace, not a sheet over it), and the page carries none of its code until
+ * it opens. `multiple: false`: one board per installation, so opening it again focuses the open one.
+ */
+export const boardPanel = {
+  _tag: 'PanelKind',
+  plugin: 'backlog',
+  id: 'backlog.board',
+  title: 'Board',
+  description: 'The kanban board: every backlog item by column, its sheet, and the agent that works on it.',
+  icon: 'panel',
+  multiple: false,
+  paletteLabel: 'Open the board',
+  source: { _tag: 'Island', module: '@maocode/backlog/ui/board' },
+} satisfies UiContribution
+
+/**
  * The left rail foot's Board (owner round 6, item 2): a command item, so the page draws it as one of its own 30 px rail
- * buttons (a row of the phone's menu) on the first frame, and a press runs `page.board.open`. Only an enabled plugin
+ * buttons (a row of the phone's menu) on the first frame, and a press opens the board panel through `page.panel.open`. Only an enabled plugin
  * contributes, so turning the backlog off takes the button with it. Rank 100: above the page's Install (200).
  */
 export const boardLauncher = {
@@ -32,5 +49,5 @@ export const boardLauncher = {
   title: 'Board',
   icon: 'panel',
   rank: 100,
-  source: { _tag: 'Command', command: 'page.board.open', input: {} },
+  source: { _tag: 'Command', command: 'page.panel.open', input: { kind: 'backlog.board' } },
 } satisfies UiContribution

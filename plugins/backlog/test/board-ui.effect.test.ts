@@ -1,30 +1,17 @@
-// @vitest-environment happy-dom
 import { HtmlCommand } from '@effect/ui/html'
 import { HtmlScene } from '@effect/ui/html/testing'
-import { Locator, Story } from '@effect/ui/testing'
+import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { Column, Item, type ItemDetail } from '@maocode/backlog/contracts'
 import { SelectField, SelectFieldEvents } from '@maocode/web-plugin/select-field'
 import { Effect, Schema } from 'effect'
-import scenes from '../../../plugins/backlog/ui/scenes.ts'
-import {
-  AskAccept,
-  BacklogEvents,
-  BacklogMessage,
-  BacklogNoDeps,
-  CreateItem,
-  EnableBacklog,
-  LoadBoard,
-  LoadItem,
-  MoveItem,
-  boardFailure,
-} from '../src/web/views/backlog-component.ts'
-import { BacklogMessage as ShellMessage } from '../src/web/shell/chrome-parts.ts'
+import { Column, Item, type ItemDetail } from '../src/contracts.ts'
+import { AskAccept, BacklogMessage, BacklogNoDeps, CreateItem, LoadBoard, LoadItem, MoveItem } from '../src/ui/board.ts'
+import scenes from '../ui/scenes.ts'
 
 /**
- * The board (`plans/30-effect-ui.md`, phase 1) on Effect UI: the plugin's off state offers its switch, an item is added
- * with the trimmed title, a move to done asks first when the item's review waits, and the sheet's Escape closes the
- * sheet before the board.
+ * The board panel (`ui/board.ts`) on Effect UI: an item is added with the trimmed title, a move to done asks first when
+ * the item's review waits, Escape closes the item sheet and leaves the panel to its tab, and two boards keep their own
+ * sheet.
  *
  * The board a case starts from is the plugin's own scene (`plugins/backlog/ui/scenes.ts`): the same fixtures the browser
  * showcase and the screenshots render, decoded through `backlog.list`'s own output Schema by the scene's fake kernel. A
@@ -101,15 +88,6 @@ const refsAsked = (scene: { readonly pending: ReadonlyArray<{ readonly command: 
   scene.pending.map(entry => (entry.command.args as { readonly ref: { readonly key: string } }).ref.key)
 
 describe('the backlog board on Effect UI', () => {
-  it('a store failure that names backlog.list is a failure, not the plugin off', () => {
-    const reply = boardFailure({ _tag: 'BacklogStoreError', message: 'backlog.list: database is locked' })
-    assert.strictEqual(reply._tag, 'Failed')
-  })
-
-  it('a resolution error is still the plugin off', () => {
-    assert.strictEqual(boardFailure({ _tag: 'ResolutionError', message: 'no impl for backlog.list' })._tag, 'Off')
-  })
-
   it.effect('scene: a failed first read shows why and a Retry that reloads the board', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(BacklogNoDeps, {})
@@ -123,26 +101,6 @@ describe('the backlog board on Effect UI', () => {
         .resolve(LoadBoard, loadedOf('backlog-empty'))
         .expect(Locator.attr('id', 'backlog-column-todo'))
         .toExist()
-    }),
-  )
-
-  it.effect('scene: the plugin off offers its switch, and turning it on adds the board', () =>
-    Effect.gen(function* () {
-      const s = yield* HtmlScene.make(BacklogNoDeps, {})
-      s.resolve(LoadBoard, BacklogMessage.Off())
-        .expect(board)
-        .toExist()
-        .expect(Locator.text('The backlog plugin is off.'))
-        .toExist()
-        .click(Locator.attr('id', 'backlog-enable'))
-        .expectExact(EnableBacklog.make())
-        .resolve(EnableBacklog, loadedOf('backlog-empty'))
-        .expect(Locator.attr('id', 'backlog-enable'))
-        .toBeAbsent()
-        .expect(Locator.attr('id', 'backlog-column-todo'))
-        .toExist()
-        .expect(Locator.attr('id', 'backlog-column-todo'))
-        .toHaveAttribute('aria-label', 'Todo, 0 items')
     }),
   )
 
@@ -254,7 +212,7 @@ describe('the backlog board on Effect UI', () => {
         .toHaveText('0 calls · 0 tokens · $0.0000 · 0 attempts')
         .expect(Locator.text('Repro on Safari only'))
         .toExist()
-      // Escape closes the open sheet first (no event), then the board itself tells the page it closed.
+      // Escape closes the open sheet and nothing else: the board is a panel, closed with its tab, never by a stray key.
       const closed = yield* HtmlScene.make(BacklogNoDeps, {})
       closed
         .resolve(LoadBoard, loaded({ items: [shown] }))
@@ -265,17 +223,26 @@ describe('the backlog board on Effect UI', () => {
         .expect(Locator.attr('id', 'backlog-sheet'))
         .toBeAbsent()
         .keydown(board, 'Escape')
-        .emitted(BacklogEvents.Closed())
+        .expectIgnored()
+        .expect(board)
+        .toExist()
     }),
   )
 
-  it.effect('story: the island tells the page the board closed, and the page hears it as its own message', () =>
+  // Writing-plugins rule 7: two board panels (two windows on one installation) are two views of one board.
+  it.effect('two boards keep their own sheet: opening an item in one leaves the other closed', () =>
     Effect.gen(function* () {
-      const s = yield* Story.make(BacklogNoDeps, {})
-      s.resolve(LoadBoard, loadedOf('backlog-empty'))
-      s.send(BacklogMessage.Close()).expectNone().emitted(BacklogEvents.Closed())
-      // The page's half: the launcher opens with a request, and the board's event closes it.
-      assert.deepStrictEqual([ShellMessage.Opened()._tag, ShellMessage.Closed()._tag], ['Opened', 'Closed'])
+      const shown = item({ id: 'x2ct', title: 'Fix login', status: 'todo' })
+      const first = yield* HtmlScene.make(BacklogNoDeps, {})
+      const second = yield* HtmlScene.make(BacklogNoDeps, {})
+      first.resolve(LoadBoard, loaded({ items: [shown] }))
+      second.resolve(LoadBoard, loaded({ items: [shown] }))
+      first
+        .click(Locator.attr('id', 'backlog-card-x2ct'))
+        .resolve(LoadItem, BacklogMessage.LoadedDetail({ detail: detail(shown) }))
+        .expect(Locator.attr('id', 'backlog-sheet'))
+        .toExist()
+      second.expectNone().expect(Locator.attr('id', 'backlog-sheet')).toBeAbsent()
     }),
   )
 })

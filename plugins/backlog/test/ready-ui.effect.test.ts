@@ -63,7 +63,7 @@ const opened = (entries: ReadonlyArray<Readiness>) =>
   })
 
 describe('Ready work panel', () => {
-  live('the backlog plugin contributes one panel kind, drawn by its own Effect UI island', () =>
+  live('the backlog plugin contributes its panel kinds, each drawn by its own Effect UI island', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
       yield* session(
@@ -84,8 +84,11 @@ describe('Ready work panel', () => {
           })
           assert.deepStrictEqual(
             panels.map(panel => [panel.id, panel.title, panel.multiple ?? true, panel.source._tag, panel.source.module ?? panel.source.path]),
-            // One Ready work panel: a second one would answer the same question with the same read.
-            [['backlog.ready', 'Ready work', false, 'Island', '@maocode/backlog/ui/ready']],
+            // One Ready work panel and one board: a second of either would answer the same question with the same read.
+            [
+              ['backlog.ready', 'Ready work', false, 'Island', '@maocode/backlog/ui/ready'],
+              ['backlog.board', 'Board', false, 'Island', '@maocode/backlog/ui/board'],
+            ],
           )
           // The contributed module is this package's own `./ui/ready` export: a mountable component and the island's events.
           assert.isDefined(Island.component)
