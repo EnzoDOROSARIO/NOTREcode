@@ -2,6 +2,7 @@ import { contributeEach, type EachContribution, Kernel } from '@maocode/kernel'
 import { runsGet } from '@maocode/runs'
 import { Effect, Option, Schema } from 'effect'
 import type { SqlClient } from 'effect/sql'
+import { RunStates } from '@maocode/runs/contracts'
 
 /**
  * The seam a settled child reaches its coordinator through, without the coordinator polling `agent.children`: a
@@ -31,7 +32,6 @@ interface InjectStep {
 }
 
 /** The states a run never leaves: what `child-settled` reports. */
-const settledStates: ReadonlySet<string> = new Set(['completed', 'failed', 'cancelled'])
 
 /** The most a `child-settled` entry says, a status and one line, never a transcript: `maxEntryChars` code points. */
 const maxEntryChars = 300
@@ -73,7 +73,7 @@ const settledChildren = (deps: ChildSettledDeps, parentThreadId: string) =>
       row =>
         Effect.gen(function* () {
           const run = yield* Effect.option(kernel.invoke(runsGet, { runId: row.run_id }))
-          if (Option.isNone(run) || !settledStates.has(run.value.state)) return []
+          if (Option.isNone(run) || !RunStates.isTerminal(run.value.state)) return []
           const reason = Option.getOrNull(Option.flatMap(run, detail => Option.fromNullishOr(detail.reason)))
           const result = yield* deps.result(row.child_thread)
           const entry: InjectedEntry = {

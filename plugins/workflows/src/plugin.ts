@@ -7,6 +7,7 @@ import { Duration, Effect, Option, Schema, Stream } from 'effect'
 import { operations, WorkflowInvalid, type WorkflowStep, type WorkflowStepResult, workflowsRun } from './contracts.ts'
 import { exposures } from './exposures.ts'
 import { plan, renderPrompt } from './plan.ts'
+import { RunStates } from '@maocode/runs/contracts'
 
 export interface WorkflowsOptions {
   /**
@@ -17,7 +18,6 @@ export interface WorkflowsOptions {
 }
 
 /** A run that will not change state again. */
-const terminalStates: ReadonlyArray<string> = ['completed', 'failed', 'cancelled']
 
 /** A failed operation, and the error it wrapped when the kernel wrapped one. */
 const FailureShape = Schema.Struct({
@@ -52,7 +52,7 @@ const projectOf = (kernel: KernelShape, invocation: { readonly scope: { readonly
 /** Waits until a subagent's run reaches a terminal state, or the window closes on it. */
 const waitForRun = (kernel: KernelShape, runId: string, window: Duration.Duration) =>
   kernel.stream(runsWatch, { runId }).pipe(
-    Stream.filter(event => event.event._tag === 'Lifecycle' && terminalStates.includes(event.event.state)),
+    Stream.filter(event => event.event._tag === 'Lifecycle' && RunStates.isTerminal(event.event.state)),
     Stream.runHead,
     Effect.timeout(window),
     Effect.ignore,

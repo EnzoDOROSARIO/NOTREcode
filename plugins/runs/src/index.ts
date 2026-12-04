@@ -19,6 +19,7 @@ export {
   RunNotFound,
   RunPin,
   RunState,
+  RunStates,
   RunStateConflict,
   RunSummary,
   RunSuspended,

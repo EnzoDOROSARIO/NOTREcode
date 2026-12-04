@@ -12,6 +12,7 @@ import { Deferred, type Duration, Effect, FileSystem, Option, Path, Queue, Ref, 
 import { Host } from '../../packages/host/src/index.ts'
 import type { MockLlm } from './mock-llm.ts'
 import { Samples, type TreeSample } from './sample.ts'
+import { RunStates } from '../../plugins/runs/src/contracts.ts'
 
 /** The command line of one runtime build: the shipped bundle, or the Bun binary when the build has one. */
 interface RuntimeVariant {
@@ -288,8 +289,6 @@ const startTurn = (options: { readonly url: string; readonly token: string; read
     return yield* invoke({ ...options, operation: 'agent.run', body: { threadId: thread.id, model: 'mock/mock', wait: false }, schema: Started })
   })
 
-const terminal = new Set(['completed', 'failed', 'cancelled'])
-
 const awaitRun = (options: {
   readonly url: string
   readonly token: string
@@ -302,7 +301,7 @@ const awaitRun = (options: {
       // `agent.run` returns its id before the run row is committed, so `RunNotFound` is retried like a queued run.
       if (response.status === 200) {
         const detail = yield* decode('runs.get', response.text, RunDetail)
-        if (terminal.has(detail.state)) return detail.state
+        if (RunStates.isTerminal(detail.state)) return detail.state
       }
       yield* Effect.sleep('1 second')
     }

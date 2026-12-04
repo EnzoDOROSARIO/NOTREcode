@@ -22,6 +22,7 @@ import {
   bestofGet,
   bestofList,
 } from '../contracts.ts'
+import { RunStates } from '@maocode/runs/contracts'
 
 /**
  * The Best-of panel (work order N2): one task fanned out to N attempts, side by side, so a person can pick one. The
@@ -299,7 +300,6 @@ const usageLine = (evidence: BestOfEvidence): string => {
 const stateLine = (evidence: BestOfEvidence): string => (evidence.reason === null ? `run ${evidence.state}` : `run ${evidence.state}: ${evidence.reason}`)
 
 /** The states nothing drives any more: an attempt in one of them is not what cancelling would stop. */
-const settledStates: ReadonlyArray<string> = ['completed', 'failed', 'cancelled']
 
 /** What a candidate holds, for the confirm that lists what goes: its workspace, or the reason it has none. */
 const holdsWhat = (evidence: BestOfEvidence): string => evidence.workspace ?? 'shared workspace: nothing of its own to remove'
@@ -310,7 +310,7 @@ const losersOf = (comparison: BestOfComparison, keep: number): ReadonlyArray<Bes
 
 /** The attempts a cancel would stop: the ones a run still drives. */
 const runningOf = (comparison: BestOfComparison): ReadonlyArray<BestOfEvidence> =>
-  comparison.candidates.filter(candidate => !settledStates.includes(candidate.state))
+  comparison.candidates.filter(candidate => !RunStates.isTerminal(candidate.state))
 
 const BestOfDef = Html.component({ name: 'BestOf', model: BestOfModel, message: BestOfMessage, events: IslandEvents })
 

@@ -1,6 +1,16 @@
 import { agentEvents, agentInterrupt, agentRun, isAgentProgress, turnRunKind, type AgentEvent } from '@maocode/agent-loop/contracts'
 import { type OperationDef, type StreamKind, type UnaryKind } from '@maocode/kernel'
-import { type PendingApproval, type RunEvent, type RunState, type RunSummary, runsApprove, runsGet, runsReject, runsWatch } from '@maocode/runs/contracts'
+import {
+  type PendingApproval,
+  type RunEvent,
+  type RunState,
+  type RunSummary,
+  runsApprove,
+  runsGet,
+  runsReject,
+  runsWatch,
+  RunStates,
+} from '@maocode/runs/contracts'
 import { type AttachmentInput, type MessagePart, messagesSend } from '@maocode/threads/contracts'
 import { Cause, Deferred, Effect, Fiber, Option, Queue, Ref, Schema, Semaphore, Stream } from 'effect'
 import { cliErrors, type CliFailure } from './errors.ts'
@@ -64,9 +74,6 @@ export interface Emitted {
 type ApprovalAnswer = 'approve' | 'reject' | 'park'
 
 export type Decide<R = never> = (pending: PendingApproval, run: RunSummary) => Effect.Effect<ApprovalAnswer, CliFailure, R>
-
-const restingStates: ReadonlyArray<RunState> = ['waitingApproval', 'waiting', 'paused', 'completed', 'failed', 'cancelled']
-const terminalStates: ReadonlyArray<RunState> = ['completed', 'failed', 'cancelled']
 
 /** A tool call's input as the stream line carries it: the JSON it is, and nothing when it is not JSON at all. */
 const parseToolInput = (value: unknown): Schema.Json | undefined => Option.getOrUndefined(Schema.decodeUnknownOption(Schema.Json)(value))
@@ -212,14 +219,6 @@ const isParkedOnApproval = (resting: Option.Option<RunEvent>): boolean =>
     onSome: entry => entry.event._tag === 'Lifecycle' && entry.event.state === 'waitingApproval',
   })
 
-/** Waits until a run rests (terminal, parked or paused), following its journal from the start. */
-const untilResting = (calls: ReplCalls, runId: string) =>
-  calls.stream(runsWatch, { runId }).pipe(
-    Stream.filter(entry => entry.event._tag === 'Lifecycle' && restingStates.includes(entry.event.state)),
-    Stream.runHead,
-    Effect.mapError(cliErrors.renderError),
-  )
-
 /**
  * After Ctrl-C: `agent.interrupt` ends the turn at its next step boundary (a parked one at once), then wait for that
  * terminal state, so the run never stays `running` behind a closed process. Bounded: a hung driver cannot hold the exit.
@@ -230,7 +229,7 @@ const interruptRun = (calls: ReplCalls, runId: string, driver: Fiber.Fiber<unkno
     // This process may be the run's driver (`runs.approve` drives the resumed run here): let it reach the boundary where
     // the interrupt cancels the run, instead of killing it mid-step and leaving the run `running` with no driver.
     const terminal = calls.stream(runsWatch, { runId }).pipe(
-      Stream.filter(entry => entry.event._tag === 'Lifecycle' && terminalStates.includes(entry.event.state)),
+      Stream.filter(entry => entry.event._tag === 'Lifecycle' && RunStates.isTerminal(entry.event.state)),
       Stream.runHead,
       Effect.ignore,
     )
@@ -365,7 +364,7 @@ const runTurn = <R>(options: TurnOptions<R>): Effect.Effect<TurnOutcome, CliFail
     const driver = yield* Effect.gen(function* () {
       if (start._tag === 'answer') yield* answer(calls, { runId, answer: start.answer, reason: start.reason })
       else {
-        const resting = yield* untilResting(calls, runId)
+        const resting = yield* RunStates.untilResting(calls.stream(runsWatch, { runId })).pipe(Effect.mapError(cliErrors.renderError))
         // A run this turn started publishes `ApprovalNeeded` before it parks, so that line and the park are already on
         // their way when the journal reports the park: wait (bounded) until the follower rendered both instead of letting
         // the interrupt below drop them — `decide` may fail at once (a pipe), which skips the drain after the join and
@@ -452,7 +451,7 @@ const attachTurn = <R>(options: {
         Effect.forkChild({ startImmediately: true }),
       )
     const ended = yield* options.kernel.stream(runsWatch, { runId: options.runId }).pipe(
-      Stream.filter(entry => entry.event._tag === 'Lifecycle' && terminalStates.includes(entry.event.state)),
+      Stream.filter(entry => entry.event._tag === 'Lifecycle' && RunStates.isTerminal(entry.event.state)),
       Stream.runHead,
       Effect.map(head =>
         Option.flatMap(head, entry =>

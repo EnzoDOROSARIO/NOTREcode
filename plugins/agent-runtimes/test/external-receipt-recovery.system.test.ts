@@ -9,6 +9,7 @@ import { Duration, Effect, Fiber, Option, Ref, Schedule, Schema, Stream, type Sc
 import { ExternalReceipt, ExternalTurnReceipt } from '../src/external-receipt.ts'
 import { vibeProtocol, ExternalTurnOutput } from '../src/index.ts'
 import { messagesOf, scratch, session, textOf, type Scratch, type SessionOptions } from './harness.ts'
+import { RunStates } from '@maocode/runs/contracts'
 
 /**
  * The volatile half of a turn — the session the CLI opened, how many tools it called, the failure it reported — is
@@ -35,7 +36,7 @@ const post = (threadId: string, text: string) =>
 const settled = (runId: string) =>
   Effect.flatMap(Effect.service(Kernel), kernel =>
     kernel.stream(runsWatch, { runId }).pipe(
-      Stream.filter(event => event.event._tag === 'Lifecycle' && ['completed', 'failed', 'cancelled'].includes(event.event.state)),
+      Stream.filter(event => event.event._tag === 'Lifecycle' && RunStates.isTerminal(event.event.state)),
       Stream.runHead,
       Effect.andThen(kernel.invoke(runsGet, { runId })),
     ),

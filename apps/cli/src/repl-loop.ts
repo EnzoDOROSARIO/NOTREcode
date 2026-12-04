@@ -6,7 +6,7 @@ import { checkpointsList, checkpointsRewind } from '@maocode/checkpoints/contrac
 import { inboxList } from '@maocode/inbox/contracts'
 import { modelsList } from '@maocode/models/contracts'
 import { usageReport } from '@maocode/observability/contracts'
-import { runsGet, runsWatch, type RunState } from '@maocode/runs/contracts'
+import { runsGet, runsWatch, RunStates } from '@maocode/runs/contracts'
 import { messagesList, threadsCreate, threadsFork, threadsGet, threadsList, type Thread } from '@maocode/threads/contracts'
 import { threadsHandoff } from '@maocode/handoff/contracts'
 import type { RuntimeInfo } from '@maocode/runtime'
@@ -34,9 +34,6 @@ import { rewindLines } from '@maocode/checkpoints/rewind-lines'
  * terminal handling nor the slash commands below know which. Nothing here imports `@maocode/runtime` or
  * `../runtime.ts` (a type-only import aside): a thin client would drag a project runtime into the terminal.
  */
-
-/** A follower stops at a settled run: anything the REPL would report as an outcome. */
-const terminalRunStates: ReadonlyArray<RunState> = ['completed', 'failed', 'cancelled']
 
 export interface ReplOptions {
   readonly agent: string | undefined
@@ -588,7 +585,7 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
                 if (entry.event._tag === 'Lifecycle' && entry.event.state === 'running') resumed = true
               }),
             ),
-            Stream.filter(entry => resumed && entry.event._tag === 'Lifecycle' && terminalRunStates.includes(entry.event.state)),
+            Stream.filter(entry => resumed && entry.event._tag === 'Lifecycle' && RunStates.isTerminal(entry.event.state)),
             Stream.runHead,
           )
           if (Option.isNone(settled)) return

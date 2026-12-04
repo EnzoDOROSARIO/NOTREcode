@@ -11,6 +11,7 @@ import { type Fire, triggersPlugin, triggersRun } from '@maocode/triggers'
 import { ConfigProvider, Effect, Layer, Option, Queue, Schema, type Scope, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { type Goal, goalsPlugin, type GoalsOptions, goalsWatch } from '../src/index.ts'
+import { RunStates } from '@maocode/runs/contracts'
 
 const NoConfig = Schema.Struct({})
 
@@ -103,6 +104,6 @@ export const goalWhere = (kernel: KernelShape, threadId: string, predicate: (goa
 /** Waits until a run reaches a terminal state. */
 export const runEnded = (kernel: KernelShape, runId: string) =>
   kernel.stream(runsWatch, { runId }).pipe(
-    Stream.filter(event => event.event._tag === 'Lifecycle' && ['completed', 'failed', 'cancelled'].includes(event.event.state)),
+    Stream.filter(event => event.event._tag === 'Lifecycle' && RunStates.isTerminal(event.event.state)),
     Stream.runHead,
   )

@@ -6,6 +6,7 @@ import * as Terminal from 'effect/Terminal'
 import { runTui } from '../src/runtime.ts'
 import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
 import { frameMatching } from './screen-frames.ts'
+import { RunStates } from '@maocode/runs/contracts'
 
 /**
  * The Subagents screen (`agent.children` in the TUI): `/subagents` lists the subagents the open thread delegated to —
@@ -39,7 +40,6 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, NodeService
 const config = { plugins: { builtin: { inbox: { enabled: false } } } }
 
 /** The states a run never leaves: a child in one of them has settled, so its row shows its outcome. */
-const finalStates: ReadonlyArray<string> = ['completed', 'failed', 'cancelled']
 
 /** One `agent.delegate` answer: the child thread and the run its turn runs under. */
 const Delegated = Schema.Struct({
@@ -73,7 +73,7 @@ const childSettled = (connection: ReturnType<typeof localConnection>, input: { r
   Effect.gen(function* () {
     yield* connection.streamEncoded('runs.watch', { runId: input.runId }).pipe(
       Stream.mapEffect(event => decodeLifecycle(event)),
-      Stream.filter(each => each.event._tag === 'Lifecycle' && finalStates.includes(each.event.state ?? '')),
+      Stream.filter(each => each.event._tag === 'Lifecycle' && RunStates.isTerminal(each.event.state ?? '')),
       Stream.runHead,
     )
     const children = yield* decodeChildren(yield* connection.invokeEncoded('agent.children', { threadId: input.threadId }))

@@ -8,7 +8,7 @@ import { renderOutput } from '@maocode/runtime-contracts/render'
 import type { ScriptedStep } from '@maocode/models'
 import type { ModelRequest } from '@maocode/models/contracts'
 import { checksRun } from '@maocode/project-checks/contracts'
-import { runsList, runsWatch } from '@maocode/runs/contracts'
+import { runsList, runsWatch, RunStates } from '@maocode/runs/contracts'
 import { threadsCreate, threadsList } from '@maocode/threads/contracts'
 import { workspacesList } from '@maocode/workspace-jj/contracts'
 import { Effect, Exit, FileSystem, Option, Path, Stream } from 'effect'
@@ -220,7 +220,7 @@ describe('best-of-N', () => {
             const again = yield* kernel.invoke(bestofCancel, { batch: batch.id })
             assert.strictEqual(again.batch.id, batch.id)
 
-            yield* Effect.forEach(batch.candidates, candidate => whenTerminal(kernel, candidate.runId, ['completed', 'failed', 'cancelled']))
+            yield* Effect.forEach(batch.candidates, candidate => whenTerminal(kernel, candidate.runId, RunStates.terminal))
             const byThread = yield* Effect.forEach(batch.candidates, candidate => kernel.invoke(runsList, { threadId: candidate.threadId }))
             assert.deepStrictEqual(
               byThread.flat().filter(run => drivingStates.includes(run.state)),

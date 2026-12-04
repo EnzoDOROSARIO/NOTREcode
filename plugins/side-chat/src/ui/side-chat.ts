@@ -2,7 +2,7 @@ import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { threadsSideAsk, threadsSideOpen, threadsSidePromote } from '../contracts.ts'
-import { runsWatch } from '@maocode/runs/contracts'
+import { runsWatch, RunStates } from '@maocode/runs/contracts'
 import type { Message } from '@maocode/threads/contracts'
 import { Effect, Schema, Stream } from 'effect'
 import { inlineError, settingsNote } from '@maocode/web-plugin/design'
@@ -119,7 +119,7 @@ export class FollowAnswer extends Command.Service<FollowAnswer>()('side-chat-isl
       const client = yield* KernelClient
       return ({ runId }: { readonly runId: string }) =>
         client.stream(runsWatch, { runId }).pipe(
-          Stream.filter(entry => entry.event._tag === 'Lifecycle' && ['completed', 'failed', 'cancelled'].includes(entry.event.state)),
+          Stream.filter(entry => entry.event._tag === 'Lifecycle' && RunStates.isTerminal(entry.event.state)),
           Stream.runHead,
           Effect.match({
             onSuccess: () => SideChatMessage.Settled(),

@@ -1,13 +1,10 @@
 import { Kernel } from '@maocode/kernel'
-import { type RunState, runsGet, runsWatch } from '@maocode/runs'
+import { RunState, RunStates, runsGet, runsWatch } from '@maocode/runs'
 import { type Message, messagesWatch, participantKinds } from '@maocode/threads/contracts'
 import { Effect, Option, Ref, Schema, Stream } from 'effect'
 import { SourceFailed, type SourceEvent } from '../contracts.ts'
 import { triggerSource } from '../source.ts'
 import { type Json, Template } from '../template.ts'
-
-const terminal: ReadonlyArray<RunState> = ['completed', 'failed', 'cancelled']
-const RunStateLiteral = Schema.Literals(['queued', 'running', 'waitingApproval', 'waiting', 'paused', 'completed', 'failed', 'cancelled'])
 
 const failed = (type: string, hint: string) => (error: { readonly _tag: string; readonly message?: string }) =>
   new SourceFailed({ type, message: `${error._tag}${error.message === undefined ? '' : `: ${error.message}`}`, hint })
@@ -21,7 +18,7 @@ const RunConfig = Schema.Struct({
   runIds: Schema.optionalKey(Schema.Array(Schema.NonEmptyString).check(Schema.isMaxLength(100))).annotate({ description: 'Watch these runs only.' }),
   kind: Schema.optionalKey(Schema.String).annotate({ description: 'Run kind, e.g. agent.turn.' }),
   threadId: Schema.optionalKey(Schema.String),
-  states: Schema.optionalKey(Schema.Array(RunStateLiteral)).annotate({ description: 'Default: completed, failed, cancelled.' }),
+  states: Schema.optionalKey(Schema.Array(RunState)).annotate({ description: 'Default: completed, failed, cancelled.' }),
   all: Schema.optionalKey(Schema.Boolean).annotate({ description: 'With runIds: one event once every listed run reached a state (batched "all done").' }),
 })
 type RunConfig = typeof RunConfig.Type
@@ -66,12 +63,12 @@ export const runSource = triggerSource({
   describe: config => ({
     summary:
       config.runIds !== undefined
-        ? `${config.all === true ? 'all of ' : ''}run${config.runIds.length === 1 ? '' : 's'} ${config.runIds.join(', ')} ${(config.states ?? terminal).join('/')}`
-        : `runs${config.kind === undefined ? '' : ` of kind ${config.kind}`}${config.threadId === undefined ? '' : ` in thread ${config.threadId}`} ${(config.states ?? terminal).join('/')}`,
+        ? `${config.all === true ? 'all of ' : ''}run${config.runIds.length === 1 ? '' : 's'} ${config.runIds.join(', ')} ${(config.states ?? RunStates.terminal).join('/')}`
+        : `runs${config.kind === undefined ? '' : ` of kind ${config.kind}`}${config.threadId === undefined ? '' : ` in thread ${config.threadId}`} ${(config.states ?? RunStates.terminal).join('/')}`,
     once: config.all === true,
   }),
   events: (config, context) => {
-    const states: ReadonlyArray<string> = config.states ?? terminal
+    const states: ReadonlyArray<string> = config.states ?? RunStates.terminal
     const watched = (state: string) => states.includes(state)
     const hint = 'The run source reads runs.watch and runs.get; check that the runs plugin is loaded.'
     const previous = Template.objectOf(context.cursor)

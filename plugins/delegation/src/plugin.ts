@@ -25,6 +25,7 @@ import {
 } from './contracts.ts'
 import { firstModelResponse, makeStagger, type StaggerOptions } from './stagger.ts'
 import { resultsNoticeItem, subagentRowsItem, subagentsPanel } from './ui-metadata.ts'
+import { RunStates } from '@maocode/runs/contracts'
 
 export interface DelegationOptions {
   /** How deep delegation may nest: a coordinator's children are depth 1, their children depth 2. Default 2. */
@@ -138,7 +139,6 @@ const slotEntries = (input: { readonly entries: ReadonlyArray<unknown>; readonly
 const decodeRunModel = Schema.decodeUnknownOption(Schema.Struct({ model: Schema.String }))
 
 /** The run states a run never leaves: a child in one of them is done working. */
-const settledStates: ReadonlySet<string> = new Set(['completed', 'failed', 'cancelled'])
 
 /** Pages of a child thread `delegation.activity` reads for its tool calls: 20 × 500 messages, a bound on one read. */
 const activityPages = 20
@@ -593,7 +593,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             row =>
               Effect.gen(function* () {
                 const run = yield* Effect.option(kernel.invoke(runsGet, { runId: row.run_id }))
-                if (Option.isNone(run) || settledStates.has(run.value.state)) return []
+                if (Option.isNone(run) || RunStates.isTerminal(run.value.state)) return []
                 const read = yield* reading(row.child_thread)
                 const child: ChildActivity = {
                   threadId: row.child_thread,

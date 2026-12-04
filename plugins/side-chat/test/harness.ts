@@ -5,7 +5,7 @@ import { human } from '@maocode/kernel-test/invocation'
 import { modelsPlugin, scriptedModels, type ScriptedTurn } from '@maocode/models'
 import type { ModelRequest } from '@maocode/models/contracts'
 import { builtin, builtinPlugins, local } from '@maocode/runtime'
-import { runsWatch } from '@maocode/runs/contracts'
+import { runsWatch, RunStates } from '@maocode/runs/contracts'
 import { type Message, messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema, type Scope, Stream } from 'effect'
 import type { SqlClient } from 'effect/sql'
@@ -85,7 +85,7 @@ export const transcript = (messages: ReadonlyArray<Message>) => messages.map(tex
 /** Waits on the run's own journal until it settles (no polling, no sleep). */
 export const settled = (kernel: KernelShape, runId: string) =>
   kernel.stream(runsWatch, { runId }).pipe(
-    Stream.filter(entry => entry.event._tag === 'Lifecycle' && ['completed', 'failed', 'cancelled'].includes(entry.event.state)),
+    Stream.filter(entry => entry.event._tag === 'Lifecycle' && RunStates.isTerminal(entry.event.state)),
     Stream.runHead,
   )
 

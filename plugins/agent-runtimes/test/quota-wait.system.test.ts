@@ -7,6 +7,7 @@ import { messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { Clock, ConfigProvider, Effect, FileSystem, Ref, Stream, type Scope } from 'effect'
 import { agentExternalAccount, agentExternalAccountFailed, type ExternalAccountLease, ExternalAccountUnavailable, vibeProtocol } from '../src/index.ts'
 import { messagesOf, type Scratch, scratch, session, textOf } from './harness.ts'
+import { RunStates } from '@maocode/runs/contracts'
 
 /**
  * A kernel boot, a real SQLite database and one fake CLI process per case; the restart case boots two sessions on one
@@ -137,7 +138,7 @@ const started = (file: string) =>
 const settled = (runId: string) =>
   Effect.flatMap(Effect.service(Kernel), kernel =>
     kernel.stream(runsWatch, { runId }).pipe(
-      Stream.filter(event => event.event._tag === 'Lifecycle' && ['completed', 'failed', 'cancelled'].includes(event.event.state)),
+      Stream.filter(event => event.event._tag === 'Lifecycle' && RunStates.isTerminal(event.event.state)),
       Stream.runHead,
       Effect.andThen(kernel.invoke(runsGet, { runId })),
     ),

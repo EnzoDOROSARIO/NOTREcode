@@ -13,6 +13,7 @@ import { Effect, Layer, Result, Schema, Stream } from 'effect'
 import { askPerson } from '@maocode/web-plugin/ask-person'
 import { PageDialog } from '@maocode/web-plugin/dialog'
 import { agentChildren, ChildStatus } from '../contracts.ts'
+import { RunStates } from '@maocode/runs/contracts'
 
 /**
  * The Subagents panel: the children one coordinator thread delegated to (`agent.children`), each with its task, the
@@ -34,7 +35,6 @@ import { agentChildren, ChildStatus } from '../contracts.ts'
 const threadOf = (params: Readonly<Record<string, string>>): string => params['threadId'] ?? ''
 
 /** The states a run never leaves: a child in one of them has settled, so its row needs no live watch. */
-const settledStates: ReadonlySet<string> = new Set(['completed', 'failed', 'cancelled'])
 
 /** How much of the child's task and latest result one row shows: an index of children, never a transcript. */
 const lineLimit = 200
@@ -191,7 +191,7 @@ const rowView = SubagentsDef.fragment((h, model: SubagentsModel, row: ChildStatu
           // thread once, never twice.
           .on('keydown', ({ key }) => (key === 'Enter' ? SubagentsMessage.ClickedOpen({ threadId: row.threadId }) : undefined), { preventDefault: true })
           .children('Open'),
-        settledStates.has(row.state)
+        RunStates.isTerminal(row.state)
           ? []
           : Button(h, { props: { type: 'button', disabled: model.busy }, onPress: SubagentsMessage.ClickedStop({ runId: row.runId }) })
               .attr('data-child-stop', row.runId)
@@ -223,7 +223,7 @@ export const SubagentsNoDeps = SubagentsDef.make({
         children: $.model.children.map(row => (row.runId === runId ? { ...row, state } : row)),
       }),
     ChildMoved: ($, { runId, state }) =>
-      settledStates.has(state)
+      RunStates.isTerminal(state)
         ? // The settlement is what the coordinator is woken for: read the row again rather than guess that it reported.
           $.evolve({ busy: true }).run(LoadChildren.make())
         : $.evolve({ children: $.model.children.map(row => (row.runId === runId ? { ...row, state } : row)) }),

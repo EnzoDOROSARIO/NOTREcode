@@ -68,6 +68,7 @@ import {
   workersShare,
 } from './sharing-contracts.ts'
 import type { FederationStore } from './store.ts'
+import { RunStates } from '@maocode/runs/contracts'
 
 const day = 24 * 60 * 60 * 1_000
 const threadGrantTtlMs = 60 * 60 * 1_000
@@ -126,8 +127,6 @@ const decodeRemoteWorker = Schema.decodeUnknownEffect(Schema.toCodecJson(RemoteW
 const decodeRemoteCommand = Schema.decodeUnknownEffect(Schema.toCodecJson(RemoteCommandResult))
 const toJson = Schema.decodeUnknownOption(Schema.Json)
 const decodeFields = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Json))
-
-const terminalStates = new Set(['completed', 'failed', 'cancelled'])
 
 type ThreadFailure = ThreadNotFound | ThreadArchived | ThreadsStorageFailure | MessageAttachmentFailed | ThreadProjectUnavailable
 const threadFailureTags = new Set(['ThreadNotFound', 'ThreadArchived', 'ThreadsStorageFailure', 'MessageAttachmentFailed', 'ThreadProjectUnavailable'])
@@ -345,7 +344,7 @@ export const sharingContributions = (options: SharingOptions): ReadonlyArray<Con
           )
           const run = yield* decodeAgentRun(raw).pipe(Effect.mapError(protocol('agent.run')))
           yield* store.recordSharedRun({ runId: run.runId, resource: input.agent, capabilityId })
-          const reply = terminalStates.has(run.state) ? yield* lastAgentText(input.thread, agent, as) : null
+          const reply = RunStates.isTerminal(run.state) ? yield* lastAgentText(input.thread, agent, as) : null
           return { runId: run.runId, thread: input.thread, state: run.state, reply }
         }
         if (input.text === undefined) {
@@ -359,7 +358,7 @@ export const sharingContributions = (options: SharingOptions): ReadonlyArray<Con
         const raw = yield* byId('agent.run', kernel.invokeEncoded('agent.run', { threadId: thread.id, agent, wait: input.wait ?? true }))
         const run = yield* decodeAgentRun(raw).pipe(Effect.mapError(protocol('agent.run')))
         yield* store.recordSharedRun({ runId: run.runId, resource: input.agent, capabilityId })
-        const reply = terminalStates.has(run.state) ? yield* lastAgentText(thread.id, agent, caller.participant) : null
+        const reply = RunStates.isTerminal(run.state) ? yield* lastAgentText(thread.id, agent, caller.participant) : null
         return { runId: run.runId, thread: ResourceIds.of({ owner: self.did, thread: thread.id }), state: run.state, reply }
       }),
     )
@@ -835,7 +834,7 @@ export const sharingContributions = (options: SharingOptions): ReadonlyArray<Con
             // The journal is durable: it ends the stream even when a live delta was emitted before this subscription.
             const ended = kernel.stream(runsWatch, { runId: input.runId }).pipe(
               Stream.mapError(error => unavailable(error._tag)),
-              Stream.map(entry => (entry.event._tag === 'Lifecycle' && terminalStates.has(entry.event.state) ? entry.event.state : '')),
+              Stream.map(entry => (entry.event._tag === 'Lifecycle' && RunStates.isTerminal(entry.event.state) ? entry.event.state : '')),
               Stream.filter(final => final !== ''),
               Stream.take(1),
               Stream.map((final): Json => ({ _tag: 'RunEnded', runId: input.runId, state: final })),

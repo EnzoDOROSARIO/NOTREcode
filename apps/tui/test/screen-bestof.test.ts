@@ -6,6 +6,7 @@ import * as Terminal from 'effect/Terminal'
 import { runTui } from '../src/runtime.ts'
 import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
 import { frameMatching } from './screen-frames.ts'
+import { RunStates } from '@maocode/runs/contracts'
 
 /**
  * The Best of screen (SS13, the TUI half of the panel): one task fanned out to N attempts, each in its own thread, listed
@@ -59,8 +60,6 @@ const Threads = Schema.Struct({ threads: Schema.Array(Schema.Struct({ id: Schema
 const Started = Schema.Struct({ batch: Schema.Struct({ id: Schema.String }) })
 const Attempts = Schema.Struct({ candidates: Schema.Array(Schema.Struct({ state: Schema.String })) })
 
-const terminalStates: ReadonlyArray<string> = ['completed', 'failed', 'cancelled']
-
 /** The TUI, its terminal and its frames on one scratch home with the best-of built-in on. */
 const boot = (size: { readonly columns: number; readonly rows: number }) =>
   Effect.gen(function* () {
@@ -85,7 +84,7 @@ const untilSettled = (connection: Local, batch: string): Effect.Effect<void> =>
   Effect.gen(function* () {
     for (let attempt = 0; attempt < 400; attempt++) {
       const compared = yield* connection.invokeEncoded('bestof.compare', { batch }).pipe(Effect.flatMap(Schema.decodeUnknownEffect(Attempts)), Effect.orDie)
-      if (compared.candidates.length > 0 && compared.candidates.every(entry => terminalStates.includes(entry.state))) return
+      if (compared.candidates.length > 0 && compared.candidates.every(entry => RunStates.isTerminal(entry.state))) return
       yield* Effect.sleep('25 millis')
     }
     return yield* Effect.die(new Error(`no attempt of ${batch} settled after 10 s`))

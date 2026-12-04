@@ -2,7 +2,7 @@ import type { PinRef } from '@maocode/kernel'
 import { type Migration, transaction } from '@maocode/storage'
 import { Clock, Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { JournalError, RunEventBody, StaleEpoch } from './contracts.ts'
+import { JournalError, RunEventBody, StaleEpoch, RunStates } from './contracts.ts'
 import { CompensationState, RunState } from './run-schemas.ts'
 
 const statements = (...texts: ReadonlyArray<string>): Migration['run'] =>
@@ -642,8 +642,8 @@ export const makeJournal = (options: { readonly onEvent: Effect.Effect<void> }) 
             OR (state IN ('waiting', 'waitingApproval', 'paused') AND EXISTS (SELECT 1 FROM run_signals s WHERE s.run_id = runs.run_id AND s.consumed_at IS NULL AND s.kind != 'skip'))
             OR (state IN ('failed', 'cancelled') AND compensation IS NULL AND EXISTS (SELECT 1 FROM run_activities a WHERE a.run_id = runs.run_id AND a.compensable = 1))
             OR compensation IN ('pending', 'running')
-            OR (state IN ('completed', 'failed', 'cancelled') AND EXISTS (SELECT 1 FROM run_signals s WHERE s.run_id = runs.run_id AND s.consumed_at IS NULL AND s.kind != 'skip'))
-            OR (state = 'waiting' AND EXISTS (SELECT 1 FROM run_waits w JOIN runs c ON w.event = 'run.child:' || c.run_id WHERE w.run_id = runs.run_id AND w.kind = 'child' AND w.settled_at IS NULL AND c.state IN ('completed', 'failed', 'cancelled')))
+            OR (state IN ${sql.in(RunStates.terminal)} AND EXISTS (SELECT 1 FROM run_signals s WHERE s.run_id = runs.run_id AND s.consumed_at IS NULL AND s.kind != 'skip'))
+            OR (state = 'waiting' AND EXISTS (SELECT 1 FROM run_waits w JOIN runs c ON w.event = 'run.child:' || c.run_id WHERE w.run_id = runs.run_id AND w.kind = 'child' AND w.settled_at IS NULL AND c.state IN ${sql.in(RunStates.terminal)}))
           ) LIMIT 1000`,
           decodeLegacyRuns,
         ),
@@ -669,7 +669,7 @@ export const makeJournal = (options: { readonly onEvent: Effect.Effect<void> }) 
       settledWithSignals: (scope?: ProjectScope) =>
         query('settledWithSignals')(
           Effect.flatMap(
-            sql`SELECT run_id FROM runs WHERE state IN ('completed', 'failed', 'cancelled') AND ${inScope(scope)}
+            sql`SELECT run_id FROM runs WHERE state IN ${sql.in(RunStates.terminal)} AND ${inScope(scope)}
               AND EXISTS (SELECT 1 FROM run_signals s WHERE s.run_id = runs.run_id AND s.consumed_at IS NULL AND s.kind != 'skip')
               LIMIT 1000`,
             decodeRunIds,
@@ -688,7 +688,7 @@ export const makeJournal = (options: { readonly onEvent: Effect.Effect<void> }) 
           Effect.flatMap(
             sql`SELECT w.run_id, w.key, w.kind, w.due_at, w.event FROM run_waits w
               JOIN runs c ON w.event = 'run.child:' || c.run_id
-              WHERE w.kind = 'child' AND w.settled_at IS NULL AND c.state IN ('completed', 'failed', 'cancelled')
+              WHERE w.kind = 'child' AND w.settled_at IS NULL AND c.state IN ${sql.in(RunStates.terminal)}
                 AND w.run_id IN (SELECT run_id FROM runs WHERE state = 'waiting' AND ${inScope(scope)})
               LIMIT 1000`,
             decodeWaits,
@@ -745,9 +745,9 @@ export const makeJournal = (options: { readonly onEvent: Effect.Effect<void> }) 
       prunable: (options: { readonly before: number; readonly keepLatest: number; readonly limit: number }) =>
         query('prunable')(
           Effect.flatMap(
-            sql`SELECT * FROM runs WHERE parent_run_id IS NULL AND state IN ('completed', 'failed', 'cancelled')
+            sql`SELECT * FROM runs WHERE parent_run_id IS NULL AND state IN ${sql.in(RunStates.terminal)}
               AND (compensation IS NULL OR compensation IN ('done', 'failed')) AND updated_at < ${options.before}
-              AND run_id NOT IN (SELECT run_id FROM runs WHERE parent_run_id IS NULL AND state IN ('completed', 'failed', 'cancelled')
+              AND run_id NOT IN (SELECT run_id FROM runs WHERE parent_run_id IS NULL AND state IN ${sql.in(RunStates.terminal)}
                 ORDER BY updated_at DESC, run_id DESC LIMIT ${options.keepLatest})
               ORDER BY updated_at LIMIT ${options.limit}`,
             decodeRuns,
@@ -758,7 +758,7 @@ export const makeJournal = (options: { readonly onEvent: Effect.Effect<void> }) 
       size: query('size')(
         Effect.map(
           Effect.flatMap(
-            sql`SELECT COUNT(*) AS runs, SUM(CASE WHEN parent_run_id IS NULL AND state IN ('completed', 'failed', 'cancelled') THEN 1 ELSE 0 END) AS settled FROM runs`,
+            sql`SELECT COUNT(*) AS runs, SUM(CASE WHEN parent_run_id IS NULL AND state IN ${sql.in(RunStates.terminal)} THEN 1 ELSE 0 END) AS settled FROM runs`,
             decodeSize,
           ),
           ([row]) => ({ runs: row.runs, settled: row.settled ?? 0 }),

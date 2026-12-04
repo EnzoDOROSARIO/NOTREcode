@@ -36,6 +36,7 @@ import {
 import { ExternalThreadHistory } from './history.ts'
 import { cliModel, Protocols } from './protocols.ts'
 import { externalTurnBody } from './turn.ts'
+import { RunStates } from '@maocode/runs/contracts'
 
 const activeStates = ['queued', 'running', 'waitingApproval', 'waiting', 'paused'] as const
 const runErrorTags = ['RunNotFound', 'UnknownRunKind', 'RunStateConflict', 'JournalError', 'StaleEpoch'] as const
@@ -427,7 +428,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               const sent = { messageSeq: message.seq, messageId: message.id, mode }
               if (activeStates.some(state => state === detail.state)) {
                 const followUp = kernel.stream(runsWatch, { runId: input.runId }).pipe(
-                  Stream.filter(entry => entry.event._tag === 'Lifecycle' && ['completed', 'failed', 'cancelled'].includes(entry.event.state)),
+                  Stream.filter(entry => entry.event._tag === 'Lifecycle' && RunStates.isTerminal(entry.event.state)),
                   Stream.runHead,
                   // The follow-up answers the same request: an explicit model is kept for it, and a thread with none
                   // resolves the setting it has by then.

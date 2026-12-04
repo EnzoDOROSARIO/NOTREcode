@@ -11,6 +11,7 @@ import { messagesList, messagesSend, type Message, threadsCreate } from '@maocod
 import { workspaceRoot } from '@maocode/tools-core/contracts'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema, type Scope, Stream } from 'effect'
 import { handoffPlugin, type HandoffOptions } from '../src/index.ts'
+import { RunStates } from '@maocode/runs/contracts'
 
 const NoConfig = Schema.Struct({})
 
@@ -128,6 +129,6 @@ export const textsOf = (messages: ReadonlyArray<Message>) =>
 /** Waits on the run's own journal until it settles (no polling, no sleep). */
 export const settled = (kernel: KernelShape, runId: string) =>
   kernel.stream(runsWatch, { runId }).pipe(
-    Stream.filter(entry => entry.event._tag === 'Lifecycle' && ['completed', 'failed', 'cancelled'].includes(entry.event.state)),
+    Stream.filter(entry => entry.event._tag === 'Lifecycle' && RunStates.isTerminal(entry.event.state)),
     Stream.runHead,
   )

@@ -34,11 +34,6 @@ export const notifyGoalExtension = 'thread-notify.goal'
 /** The part of a turn's last answer one notice quotes. */
 export const defaultPreviewChars = 320
 
-const terminalStates = ['completed', 'failed', 'cancelled'] as const
-
-/** Whether a run state ends a turn: a parked run (`waitingApproval`, `waiting`, `paused`) has not ended. */
-export const isTurnEnd = (state: string): boolean => terminalStates.some(each => each === state)
-
 export class WatchModel {
   /**
    * Why `subscriber` may not hear `target`, or undefined when it may. A thread never watches itself, and a pair that

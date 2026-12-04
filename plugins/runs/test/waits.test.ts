@@ -5,6 +5,7 @@ import { TestClock } from 'effect/testing'
 import { awaitEvent, awaitTimer, runsCancel, runsGet, runsSignal, runsStart, runsWatch, runKind, WaitOutcome } from '../src/index.ts'
 import { activity } from '../src/index.ts'
 import { fileLines, fixtureAppend, platform, restart, scratch } from './fixtures.ts'
+import { RunStates } from '../src/contracts.ts'
 
 const AppendResult = Schema.Struct({ idempotencyKey: Schema.String, outcome: Schema.Literals(['appended', 'reconciled']) })
 
@@ -44,7 +45,7 @@ const plugins = [waitsPlugin]
 /** Completes once the run reaches a final or failed state, read from the journal's own event feed. */
 const settled = (kernel: KernelShape, runId: string) =>
   kernel.stream(runsWatch, { runId }).pipe(
-    Stream.filter(event => event.event._tag === 'Lifecycle' && ['completed', 'failed', 'cancelled'].includes(event.event.state)),
+    Stream.filter(event => event.event._tag === 'Lifecycle' && RunStates.isTerminal(event.event.state)),
     Stream.runHead,
     Effect.andThen(kernel.invoke(runsGet, { runId })),
   )

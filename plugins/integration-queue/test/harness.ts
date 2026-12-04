@@ -7,7 +7,7 @@ import { eventsPublish, eventsRecent, eventsWatch } from '@maocode/mcp/contracts
 import { projectChecksPlugin } from '@maocode/project-checks'
 import { type CheckDefinition, checksRun } from '@maocode/project-checks/contracts'
 import { runsPlugin } from '@maocode/runs'
-import { runsWatch } from '@maocode/runs/contracts'
+import { runsWatch, RunStates } from '@maocode/runs/contracts'
 import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { threadsPlugin } from '@maocode/threads'
 import { messagesSend, ThreadsStorageFailure, threadsCreate } from '@maocode/threads/contracts'
@@ -216,7 +216,7 @@ export const seedEntries = (filename: string, entries: ReadonlyArray<Integration
 /** Waits until the integration run `runId` is final: the recovery is logged inside the run, before it ends. */
 export const runSettled = (kernel: KernelShape, runId: string) =>
   kernel.stream(runsWatch, { runId }).pipe(
-    Stream.takeUntil(event => event.event._tag === 'Lifecycle' && ['completed', 'failed', 'cancelled'].includes(event.event.state)),
+    Stream.takeUntil(event => event.event._tag === 'Lifecycle' && RunStates.isTerminal(event.event.state)),
     Stream.runDrain,
   )
 

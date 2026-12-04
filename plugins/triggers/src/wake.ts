@@ -2,12 +2,11 @@ import { participantKinds } from '@maocode/threads/contracts'
 import type { TriggerAction, TriggerSpec, WakeInput, Writable } from './contracts.ts'
 import { Durations } from './duration.ts'
 import { Template, type Json } from './template.ts'
+import { RunStates } from '@maocode/runs/contracts'
 
 export type Expanded = { readonly _tag: 'Spec'; readonly spec: TriggerSpec } | { readonly _tag: 'Invalid'; readonly message: string; readonly hint: string }
 
 const invalid = (message: string, hint: string): Expanded => ({ _tag: 'Invalid', message, hint })
-
-const terminalStates = ['completed', 'failed', 'cancelled']
 
 /** Every author kind except automations: a wake on another thread hears agents and people, never trigger posts. */
 const conversationalAuthors = participantKinds.filter(kind => kind !== 'automation')
@@ -37,7 +36,11 @@ export const expandWake = (input: WakeInput, threadId: string): Expanded => {
       case 'run':
         return target === ''
           ? need('a run id')
-          : source('run', { runIds: target.split(',').map(id => id.trim()), states: input.event === undefined ? terminalStates : input.event.split(',') }, true)
+          : source(
+              'run',
+              { runIds: target.split(',').map(id => id.trim()), states: input.event === undefined ? RunStates.terminal : input.event.split(',') },
+              true,
+            )
       case 'thread':
         return target === ''
           ? need('a thread id')

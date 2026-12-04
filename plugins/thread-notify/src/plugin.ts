@@ -4,7 +4,7 @@ import { contributeUi } from '@maocode/runtime-contracts/ui'
 import { type Goal, goalsBlock, goalsComplete, goalsContinue, goalsGet } from '@maocode/goals/contracts'
 import { contribute, CurrentInvocation, definePlugin, type Invocation, KernelHandle, type KernelShape, withInvocation, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
-import { runsGet, runsWatch } from '@maocode/runs/contracts'
+import { runsGet, runsWatch, RunStates } from '@maocode/runs/contracts'
 import { type Migration, migrate } from '@maocode/storage'
 import { messagesList, messagesSend, threadsCreate, threadsGet } from '@maocode/threads/contracts'
 import { Cause, Clock, Effect, Stream } from 'effect'
@@ -12,15 +12,7 @@ import { SqlClient } from 'effect/sql'
 import { operations, type SubscriptionEntry, ThreadWatchRefused, threadsMute, threadsSubscriptions, threadsUnsubscribe } from './contracts.ts'
 import { makeWatchStore, type WatchRecord } from './store.ts'
 import { subscriptionsPanel } from './ui-metadata.ts'
-import {
-  defaultPreviewChars,
-  isTurnEnd,
-  notifyGoalExtension,
-  notifyQuestionExtension,
-  type NotifyTurnData,
-  notifyTurnExtension,
-  WatchModel,
-} from './watch-model.ts'
+import { defaultPreviewChars, notifyGoalExtension, notifyQuestionExtension, type NotifyTurnData, notifyTurnExtension, WatchModel } from './watch-model.ts'
 
 export interface ThreadNotifyOptions {
   /** How much of the turn's last answer a notice quotes, in characters. Default 320. */
@@ -292,7 +284,7 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
       const noticeOf = (kernel: KernelShape, runId: string) =>
         Effect.gen(function* () {
           const run = yield* kernel.invoke(runsGet, { runId }).pipe(Effect.catchTag('RunNotFound', () => Effect.succeed(null)))
-          if (run === null || run.kind !== turnRunKind || run.threadId === null || !isTurnEnd(run.state)) return null
+          if (run === null || run.kind !== turnRunKind || run.threadId === null || !RunStates.isTerminal(run.state)) return null
           const target = run.threadId
           const wakes = yield* store.wakesOf(target)
           if (wakes.length === 0) return null

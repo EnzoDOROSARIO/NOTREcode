@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { presentation } from '@maocode/cli-plugin/presentation'
-import { type RunEvent, runsWatch, type RunState } from '@maocode/runs/contracts'
+import { type RunEvent, runsWatch, type RunState, RunStates } from '@maocode/runs/contracts'
 import { threadsCreate } from '@maocode/threads/contracts'
 import { ConfigProvider, Deferred, Effect, Fiber, FileSystem, Layer, Option, Path, Ref, Schema, Stdio, Stream, Terminal, type Scope } from 'effect'
 import { followRun } from '@maocode/runs/cli/runs'
@@ -15,8 +15,6 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, NodeService
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer)), timeout)
 
 const script = JSON.stringify([{ text: ['Counted.'], usage: { inputTokens: 40, outputTokens: 10 } }])
-
-const terminalRunStates: ReadonlyArray<RunState> = ['completed', 'failed', 'cancelled']
 
 /** A terminal nothing reads: the turn does not prompt (the approval policy approves). */
 const quietTerminal = Layer.effect(
@@ -79,7 +77,7 @@ describe('a turn prints every run event the journal holds', () => {
               emit: ({ event }) => Effect.sleep('60 millis').pipe(Effect.andThen(Effect.sync(() => events.push(event)))),
             })
             const journal = yield* kernel.stream(runsWatch, { runId: run.run.runId }).pipe(
-              Stream.takeUntil(entry => entry.event._tag === 'Lifecycle' && terminalRunStates.includes(entry.event.state)),
+              Stream.takeUntil(entry => entry.event._tag === 'Lifecycle' && RunStates.isTerminal(entry.event.state)),
               Stream.runCollect,
             )
             return { run, journal: Array.from(journal) }

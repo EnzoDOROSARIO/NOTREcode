@@ -27,9 +27,9 @@ import {
 import { diffstatOf } from './diffstat.ts'
 import { exposures } from './exposures.ts'
 import { bestOfPanel } from './ui-metadata.ts'
+import { RunStates } from '@maocode/runs/contracts'
 
 /** The states in which nothing drives a run any more: a batch holding only these is settled, not open. */
-const terminalStates: ReadonlyArray<string> = ['completed', 'failed', 'cancelled']
 
 const migrations: ReadonlyArray<Migration> = [
   {
@@ -268,7 +268,7 @@ export const bestOfPlugin = (options: BestOfOptions = {}) =>
               Effect.gen(function* () {
                 const candidates = yield* candidatesOf(row.id)
                 const states = yield* Effect.forEach(candidates, candidate => stateOf(candidate.run_id), { concurrency: 4 })
-                return states.length === 0 || states.some(state => !terminalStates.includes(state))
+                return states.length === 0 || states.some(state => !RunStates.isTerminal(state))
               }),
             { concurrency: 2 },
           )
@@ -407,7 +407,7 @@ export const bestOfPlugin = (options: BestOfOptions = {}) =>
           // so its workspaces go with `force`), and then its rows go.
           const settled = (runId: string) =>
             kernel.stream(runsWatch, { runId }).pipe(
-              Stream.filter(event => event.event._tag === 'Lifecycle' && terminalStates.includes(event.event.state)),
+              Stream.filter(event => event.event._tag === 'Lifecycle' && RunStates.isTerminal(event.event.state)),
               Stream.runHead,
               Effect.timeout('30 seconds'),
               Effect.ignore,

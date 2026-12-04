@@ -1,5 +1,5 @@
 import { defineOperation, type Kernel, OperationDenied, PlanDrift } from '@maocode/kernel'
-import { Effect, Schema } from 'effect'
+import { Effect, Option, Schema, Stream } from 'effect'
 import { CompensationState, PendingApproval, PendingWait, runMachineId, runMachineVersion, RunState, RunStateFilter } from './run-schemas.ts'
 
 export { CompensationState, PendingApproval, PendingWait, RunState }
@@ -170,6 +170,32 @@ export type RunEventBody = typeof RunEventBody.Type
 
 export const RunEvent = Schema.Struct({ cursor: Schema.Number, runId: Schema.String, at: Schema.Number, event: RunEventBody })
 export type RunEvent = typeof RunEvent.Type
+
+type TerminalRunState = 'completed' | 'failed' | 'cancelled'
+type RestingRunState = TerminalRunState | 'waitingApproval' | 'waiting' | 'paused'
+
+const terminalStates: ReadonlyArray<TerminalRunState> = ['completed', 'failed', 'cancelled']
+const restingStates: ReadonlyArray<RestingRunState> = ['waitingApproval', 'waiting', 'paused', ...terminalStates]
+const terminalSet: ReadonlySet<string> = new Set(terminalStates)
+const restingSet: ReadonlySet<string> = new Set(restingStates)
+
+/**
+ * The lifecycle classes every waiter reads. `terminal`: the run is over for good. `resting`: no driver advances it until
+ * something outside answers (an approval, a signal, a resume) or it is over. One list, so a new state is classified once.
+ */
+export class RunStates {
+  static readonly terminal = terminalStates
+  static readonly resting = restingStates
+  static readonly isTerminal = (state: string): state is TerminalRunState => terminalSet.has(state)
+  static readonly isResting = (state: string): state is RestingRunState => restingSet.has(state)
+
+  /** The first `runs.watch` entry where the run rests (terminal, parked or paused); none when the stream ends first. */
+  static readonly untilResting = <E, R>(stream: Stream.Stream<RunEvent, E, R>): Effect.Effect<Option.Option<RunEvent>, E, R> =>
+    stream.pipe(
+      Stream.filter(entry => entry.event._tag === 'Lifecycle' && restingSet.has(entry.event.state)),
+      Stream.runHead,
+    )
+}
 
 const Signalled = Schema.Struct({ recorded: Schema.Boolean, run: RunSummary })
 
@@ -907,7 +933,7 @@ export interface ElsewherePlace {
   readonly runs: number
 }
 
-const settledRunStates: ReadonlyArray<RunState> = ['completed', 'failed', 'cancelled', 'paused']
+const settledRunStates: ReadonlyArray<RunState> = [...RunStates.terminal, 'paused']
 
 const threadPlace = (kind: 'thread' | 'team', source: string, row: typeof ElsewhereThread.Type): ElsewherePlace => {
   const active = row.state !== null && !settledRunStates.includes(row.state)

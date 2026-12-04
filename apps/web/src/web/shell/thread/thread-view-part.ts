@@ -1,7 +1,7 @@
 import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
 import { type Html, HtmlFiles } from '@effect/ui/html'
 import { AgentEvent, agentEvents, agentInterrupt, agentRun, agentSteer, agentsList, isAgentProgress } from '@maocode/agent-loop/contracts'
-import { type RunState, runsList, runsWatch } from '@maocode/runs/contracts'
+import { runsList, runsWatch, RunStates } from '@maocode/runs/contracts'
 import {
   Message as ThreadMessageSchema,
   type Message as ThreadMessage,
@@ -1134,13 +1134,11 @@ const readLastRun = (threadId: string): Stream.Stream<ThreadViewMessage, never, 
   Stream.fromEffect(
     KernelClient.use(client => client.invoke(runsList, { threadId, limit: 1 })).pipe(
       Effect.map(runs =>
-        ThreadViewMessage.ReceivedLastRun({ runId: runs[0]?.runId ?? '', active: runs[0] !== undefined && !settledRunStates.includes(runs[0].state) }),
+        ThreadViewMessage.ReceivedLastRun({ runId: runs[0]?.runId ?? '', active: runs[0] !== undefined && !RunStates.isTerminal(runs[0].state) }),
       ),
       Effect.catch(failed),
     ),
   )
-
-const settledRunStates: ReadonlyArray<RunState> = ['completed', 'failed', 'cancelled']
 
 /**
  * An external CLI runtime publishes no `TurnFinished` on `agent.events`, so the run's own lifecycle is what ends the turn:
@@ -1151,7 +1149,7 @@ const watchRun = (runId: string, replay: boolean) =>
     replay,
     `run:${runId}`,
     Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(runsWatch, { runId })))).pipe(
-      Stream.filter(entry => entry.event._tag === 'Lifecycle' && settledRunStates.includes(entry.event.state)),
+      Stream.filter(entry => entry.event._tag === 'Lifecycle' && RunStates.isTerminal(entry.event.state)),
       Stream.map(() => ThreadViewMessage.RunSettled({ runId })),
       Stream.catch(error => Stream.make(ThreadViewMessage.Failed({ message: describeError(error) }))),
     ),

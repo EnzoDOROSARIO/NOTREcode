@@ -1,7 +1,7 @@
 import { contribute, Kernel, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { modelsInvoke } from '@maocode/models/contracts'
-import { runsList, runsTimeline, type RunSummary, type TimelineEntry } from '@maocode/runs/contracts'
+import { runsList, runsTimeline, type RunSummary, type TimelineEntry, RunStates } from '@maocode/runs/contracts'
 import { type Migration, migrate } from '@maocode/storage'
 import { type Message, messagesList } from '@maocode/threads/contracts'
 import { Effect, Option, Schema, Stream } from 'effect'
@@ -32,7 +32,6 @@ const PathInput = Schema.Struct({ path: Schema.String })
 const decodePath = Schema.decodeUnknownOption(PathInput)
 const PatchInput = Schema.Struct({ patch: Schema.String })
 const decodePatch = Schema.decodeUnknownOption(PatchInput)
-const finished = new Set(['completed', 'failed', 'cancelled'])
 /** `step:<n>:tool:<i>:<activity>`: the step and the call's index address it, the activity (when recorded) is not compared. */
 const toolActivity = /^step:(\d+):tool:(\d+)(?::[^:]+)?(:approved)?$/
 
@@ -259,7 +258,7 @@ export const turnSummaryContributions = (options: TurnSummaryOptions = {}) =>
           turns: yield* Effect.forEach(turns, turn =>
             Effect.gen(function* () {
               const counts = countsOf(turn.calls)
-              const done = finished.has(turn.run.state)
+              const done = RunStates.isTerminal(turn.run.state)
               const durationMs = done ? Math.max(0, turn.run.updatedAt - turn.run.createdAt) : null
               const fallback = lineOf(counts, durationMs)
               const written = settings.model !== undefined && done ? yield* modelLine(settings.model, turn.run, counts, fallback) : Option.none<string>()

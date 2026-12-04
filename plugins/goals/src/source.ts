@@ -1,10 +1,8 @@
 import { Kernel } from '@maocode/kernel'
-import { type RunState, runsGet, runsList, runsWatch } from '@maocode/runs'
+import { runsGet, runsList, runsWatch, RunStates } from '@maocode/runs'
 import { type SourceEvent, SourceFailed, triggerSource } from '@maocode/triggers'
 import { Effect, Option, Schema, Stream } from 'effect'
 import type { Store } from './store.ts'
-
-const terminal: ReadonlyArray<RunState> = ['completed', 'failed', 'cancelled']
 
 const TurnsConfig = Schema.Struct({ goalId: Schema.NonEmptyString, threadId: Schema.NonEmptyString })
 
@@ -46,7 +44,7 @@ export const goalTurnsSource = (store: Store) =>
           const [latest] = yield* kernel.invoke(runsList, { kind: 'agent.turn', threadId: config.threadId, limit: 1 })
           const missed =
             latest !== undefined &&
-            terminal.includes(latest.state) &&
+            RunStates.isTerminal(latest.state) &&
             latest.runId !== stored.value.lastRunId &&
             latest.updatedAt >= stored.value.goal.createdAt
           return missed ? Stream.make(turnEnded(latest)) : Stream.empty
@@ -57,7 +55,7 @@ export const goalTurnsSource = (store: Store) =>
         Stream.mapEffect(event =>
           Effect.gen(function* () {
             const cursor = { after: event.cursor }
-            if (event.event._tag !== 'Lifecycle' || !terminal.includes(event.event.state))
+            if (event.event._tag !== 'Lifecycle' || !RunStates.isTerminal(event.event.state))
               return { key: null, subject: null, summary: '', data: null, cursor, checkpoint: true } satisfies SourceEvent
             const run = yield* (yield* Kernel).invoke(runsGet, { runId: event.runId })
             if (run.kind !== 'agent.turn' || run.threadId !== config.threadId)

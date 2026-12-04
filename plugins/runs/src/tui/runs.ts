@@ -1,5 +1,5 @@
 import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
-import { RunTimeline } from '@maocode/runs/contracts'
+import { RunState, RunTimeline, RunStates } from '@maocode/runs/contracts'
 import { Schema } from 'effect'
 
 /**
@@ -20,7 +20,7 @@ const Run = Schema.Struct({
   runId: Schema.String,
   kind: Schema.String,
   threadId: Schema.NullOr(Schema.String),
-  state: Schema.Literals(['queued', 'running', 'waitingApproval', 'waiting', 'paused', 'completed', 'failed', 'cancelled']),
+  state: RunState,
   reason: Schema.NullOr(Schema.String),
   pendingApproval: Schema.NullOr(Schema.Struct({ key: Schema.String, reason: Schema.String })),
   pendingWait: Schema.NullOr(
@@ -42,7 +42,6 @@ const RowKey = Schema.Struct({ runId: Schema.String, state: Schema.String, threa
 const glyphs = { queued: '○', running: '●', waitingApproval: '◐', waiting: '◐', paused: '◐', completed: '✓', failed: '✗', cancelled: '✗' } as const
 
 /** The states nothing drives any more: a settled run takes no pause, no resume and no cancel. */
-const settled = (state: string): boolean => state === 'completed' || state === 'failed' || state === 'cancelled'
 
 /** The row a fresh installation lists instead of an empty screen names no run, so no key can act on it. */
 const NOTHING_RECORDED = 'nothing has run here yet: a message in a thread starts a turn, and that turn opens a run (runs.list prints the same rows)'
@@ -123,7 +122,7 @@ const timelineText = (output: Schema.Json): string => {
 const pauseInput = (row: ScreenRow): Schema.Json => {
   const key = keyOf(row)
   if (key.state === 'paused') throw new Error('that run is paused already: press u to resume it from its journal, or x twice to cancel it')
-  if (settled(key.state))
+  if (RunStates.isTerminal(key.state))
     throw new Error(`that run already settled as ${key.state}: nothing pauses it now; Enter shows what it did, and a new message starts the next run`)
   if (key.state === 'waiting' || key.state === 'waitingApproval')
     throw new Error(`that run waits on ${waitingWord(key.state)}: nothing pauses it while it waits; ${nextStep(key)}`)
@@ -134,7 +133,7 @@ const pauseInput = (row: ScreenRow): Schema.Json => {
 const resumeInput = (row: ScreenRow): Schema.Json => {
   const key = keyOf(row)
   if (key.state === 'paused') return { runId: key.runId }
-  if (settled(key.state)) throw new Error(`that run settled as ${key.state}: nothing continues it, and Enter shows what it did`)
+  if (RunStates.isTerminal(key.state)) throw new Error(`that run settled as ${key.state}: nothing continues it, and Enter shows what it did`)
   if (key.state === 'waiting' || key.state === 'waitingApproval')
     throw new Error(`that run is ${key.state}, not paused: nothing resumes it before it wakes; ${nextStep(key)}`)
   throw new Error(`that run is ${key.state}, not paused: u resumes a paused run, and p pauses this one first`)
@@ -143,7 +142,7 @@ const resumeInput = (row: ScreenRow): Schema.Json => {
 /** Why this row takes no cancel: a settled run already stopped, and nothing of it is still running. */
 const cancelInput = (row: ScreenRow): Schema.Json => {
   const key = keyOf(row)
-  if (settled(key.state)) throw new Error(`that run settled as ${key.state} already: nothing of it is still running; Enter shows its timeline`)
+  if (RunStates.isTerminal(key.state)) throw new Error(`that run settled as ${key.state} already: nothing of it is still running; Enter shows its timeline`)
   return { runId: key.runId }
 }
 

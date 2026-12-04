@@ -1,23 +1,19 @@
 import { agentEvents, agentInterrupt, agentRun, isAgentProgress, turnRunKind, type AgentEvent } from '@maocode/agent-loop/contracts'
 import { type KernelShape } from '@maocode/kernel'
-import { type PendingApproval, type RunState, type RunSummary, runsApprove, runsGet, runsReject, runsWatch } from '@maocode/runs/contracts'
+import { type PendingApproval, type RunSummary, runsApprove, runsGet, runsReject, runsWatch, RunStates } from '@maocode/runs/contracts'
 import { type MessagePart, messagesSend } from '@maocode/threads/contracts'
 import { Deferred, Effect, Fiber, Ref, Schedule, Schema, Semaphore, Stream } from 'effect'
 import { AcpRpcError, rpcErrorOf, type AcpPeer } from './json-rpc.ts'
 import { acpMethods, RequestPermissionResponse, type SessionUpdate, type StopReason, type ToolKind } from './schema.ts'
 
 /**
- * Adapted from `apps/cli/src/turn.ts` (`settle`, `untilResting`, `runTurn`), retargeted to ACP `session/update`
+ * Adapted from `apps/cli/src/turn.ts` (`settle`, `runTurn`), retargeted to ACP `session/update`
  * notifications and `session/request_permission`. Extracting one shared turn driver into `@maocode/agent-loop` is
  * tracked in plans/14 I10; until then the two copies move together.
  */
 
-const restingStates: ReadonlyArray<RunState> = ['waitingApproval', 'waiting', 'paused', 'completed', 'failed', 'cancelled']
-
 /** What a parked approval gets answered with; `cancelled` ends the turn the ACP way and reports `cancelled`. */
 type ApprovalAnswer = 'approve' | 'reject' | 'cancelled'
-
-const terminalStates: ReadonlyArray<RunState> = ['completed', 'failed', 'cancelled']
 
 /** A settled turn: the run as it rested, and whether the client cancelled it (the prompt must then answer `cancelled`). */
 interface Settled {
@@ -103,14 +99,6 @@ export interface AcpPromptOptions {
   readonly active: Map<string, string>
 }
 
-/** Waits until a run rests (terminal, parked or paused), following its journal from the start. */
-const untilResting = (kernel: KernelShape, runId: string) =>
-  kernel.stream(runsWatch, { runId }).pipe(
-    Stream.filter(entry => entry.event._tag === 'Lifecycle' && restingStates.includes(entry.event.state)),
-    Stream.runHead,
-    Effect.mapError(rpcErrorOf),
-  )
-
 /**
  * The tool call the run parked on. `ApprovalNeeded` is published before the run rests, so the live feed only has to catch
  * up with it: reading the ref once raced the feed and named the approval key where the editor shows a call.
@@ -151,7 +139,7 @@ const decide = (options: AcpPromptOptions, lastToolCall: Ref.Ref<string | null>)
  */
 const awaitTerminal = (kernel: KernelShape, runId: string) =>
   kernel.stream(runsWatch, { runId }).pipe(
-    Stream.filter(entry => entry.event._tag === 'Lifecycle' && terminalStates.includes(entry.event.state)),
+    Stream.filter(entry => entry.event._tag === 'Lifecycle' && RunStates.isTerminal(entry.event.state)),
     Stream.runHead,
     Effect.timeoutOption('10 seconds'),
     Effect.mapError(rpcErrorOf),
@@ -236,7 +224,7 @@ export const runAcpPrompt = Effect.fn('acp prompt')(function* (options: AcpPromp
 
   const drive = () =>
     Effect.gen(function* () {
-      yield* untilResting(options.kernel, started.runId)
+      yield* RunStates.untilResting(options.kernel.stream(runsWatch, { runId: started.runId })).pipe(Effect.mapError(rpcErrorOf))
       const settled = yield* settle(options, started.runId, lastToolCall)
       // The native loop publishes TurnFinished before its run settles, so waiting for it flushes queued deltas. An
       // external runtime publishes no agent.events: its terminal run state is the completion signal. Bounded either way.

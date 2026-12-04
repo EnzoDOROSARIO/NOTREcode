@@ -4,6 +4,7 @@ import { Deferred, Effect, Fiber, Schema, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
 import { activity, awaitApproval, runChild, runKind, runsGet, runsKinds, runsReject, runsRetry, runsStart, runsTimeline, runsWatch } from '../src/index.ts'
 import { fileLines, fixtureAppend, platform, restart, scratch } from './fixtures.ts'
+import { RunStates } from '../src/contracts.ts'
 
 const AppendResult = Schema.Struct({ idempotencyKey: Schema.String, outcome: Schema.Literals(['appended', 'reconciled']) })
 
@@ -83,7 +84,7 @@ const linesOf = (file: string) => Effect.map(fileLines(file), lines => lines.map
 /** Completes once the run reaches a final or failed state, read from the journal's own event feed. */
 const settled = (kernel: KernelShape, runId: string) =>
   kernel.stream(runsWatch, { runId }).pipe(
-    Stream.filter(event => event.event._tag === 'Lifecycle' && ['completed', 'failed', 'cancelled'].includes(event.event.state)),
+    Stream.filter(event => event.event._tag === 'Lifecycle' && RunStates.isTerminal(event.event.state)),
     Stream.runHead,
     Effect.andThen(kernel.invoke(runsGet, { runId })),
   )
