@@ -14,7 +14,9 @@ import { rolldown } from 'rolldown'
  */
 // 74 000 → 74 200 (2026-12-04): main measured 74 100 B gz on this Mac before the owner-only field (+11 B, 74 111); no new
 // module entered the chunk.
-const budgetGzipBytes = 74_200
+// 74 200 → 74 620 (2026-12-04): main measured 74 519 B gz on this Mac with no new module in the chunk; the removals and
+// contract fields that landed since the last raise grew it.
+const budgetGzipBytes = 74_620
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(
