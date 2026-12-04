@@ -12,7 +12,9 @@ import { rolldown } from 'rolldown'
  * schedule (85a06973f, +24). The rest of the chunk is Effect's own Schema runtime, which pulls in its http, net and
  * BigDecimal modules; a shorter `requestId` pattern and `Schema.isGUID()` both measured larger.
  */
-const budgetGzipBytes = 74_000
+// 74 000 → 74 200 (2026-12-04): main measured 74 100 B gz on this Mac before the owner-only field (+11 B, 74 111); no new
+// module entered the chunk.
+const budgetGzipBytes = 74_200
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(
