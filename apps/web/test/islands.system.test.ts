@@ -173,6 +173,20 @@ const door = (page: Page) =>
     return (operation: string, input: Schema.Json) => invokeOperation({ server, token, operation, input })
   })
 
+/**
+ * A built-in Settings island's own row, by its section value: since fa6801be4 the Plugins group also lists the health
+ * plugin's settings form as a second "Health" row (`config:health`), so the label alone names two tabs.
+ */
+const islandSection = (page: Page, id: string) =>
+  Effect.promise(async () => {
+    const dialog = page.getByRole('dialog')
+    const back = dialog.locator('#settings-section-back')
+    if (await back.isVisible()) await back.click()
+    const row = dialog.locator(`[role="tab"][data-settings-section="island:${id}"]`)
+    await row.waitFor({ state: 'visible', timeout: 30_000 })
+    await row.click()
+  })
+
 /** The Activity filter chips: every one is a 44 px target on a phone. */
 const activityChips = ['[data-filter-since="2h"]', '[data-filter-level="warn"]', '[data-filter-kind="run"]']
 
@@ -339,7 +353,7 @@ describe('web: registry islands', () => {
             // stop it before the dismissal (the phone pass turns it on again).
             yield* call('config.set', { key: 'tracing.enabled', value: false })
             yield* openSettings(page, viewport)
-            yield* settingsTab(page, 'Health')
+            yield* islandSection(page, 'health')
             yield* seeAttached(page, '#health-list')
             yield* seeText(page, '#health-list', 'spans could not be posted')
             yield* shoot('health-01-panel')
@@ -354,7 +368,7 @@ describe('web: registry islands', () => {
             yield* shoot('health-02-doctor')
 
             // Backup: an archive of this installation, its restore preview, and the confirm cancelled (same dialog).
-            yield* settingsTab(page, 'Backup')
+            yield* islandSection(page, 'backup')
             yield* seeAttached(page, '#backup-panel')
             yield* shoot('backup-01-panel')
             yield* clickSelector(page, '[data-action="backup"]')
@@ -402,7 +416,7 @@ describe('web: Settings islands', () => {
           const page = yield* open(desktop)
 
           yield* openSettings(page, desktop)
-          yield* settingsTab(page, 'Health')
+          yield* islandSection(page, 'health')
           yield* seeAttached(page, '#health-panel')
           yield* seeAttached(page, '#health-empty')
           // The empty state says what lands here, and the Run doctor action is the panel's one write-free action.
@@ -410,14 +424,14 @@ describe('web: Settings islands', () => {
           yield* seeAttached(page, '[data-action="doctor"]')
 
           // The second island: its own tab, its own host slot, and the first one is no longer drawn.
-          yield* settingsTab(page, 'Backup')
+          yield* islandSection(page, 'backup')
           yield* seeAttached(page, '#backup-panel')
           yield* seeAttached(page, '#backup-empty')
           yield* seeGone(page, '#health-panel')
           yield* seeAttached(page, '[data-action="backup"]')
 
           // Back to the first one: the shell re-draws it rather than reusing the other island's slot.
-          yield* settingsTab(page, 'Health')
+          yield* islandSection(page, 'health')
           yield* seeAttached(page, '#health-panel')
           yield* seeGone(page, '#backup-panel')
 
