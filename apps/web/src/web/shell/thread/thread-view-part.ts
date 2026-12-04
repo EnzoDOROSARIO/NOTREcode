@@ -242,6 +242,8 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   ReceivedLastRun: { runId: Schema.String, active: Schema.Boolean },
   /** `runs.watch` saw the followed run reach a terminal state: the turn is over whatever runtime ran it. */
   RunSettled: { runId: Schema.String },
+  /** The failed run was retried (`runs.retry`): it works again under the same id. */
+  Retried: { runId: Schema.String },
   ToggledTool: { callId: Schema.String },
   /** "Ran 3 commands" pressed: the group holding the call `callId` opens, or closes with every call open in it. */
   ToggledCalls: { callId: Schema.String },
@@ -936,6 +938,8 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       return model.runId === '' ? only(model) : { model, commands: [InterruptTurn.make({ runId: model.runId })] }
     case 'RunSettled':
       return message.runId === model.runId ? only({ ...model, busy: false, live: idleStep, approvalCallId: '' }) : only(model)
+    case 'Retried':
+      return only({ ...model, runId: message.runId, busy: true, error: '' })
     case 'Interrupted':
       return only({ ...model, busy: false })
     case 'Failed':

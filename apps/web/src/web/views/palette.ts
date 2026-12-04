@@ -82,6 +82,8 @@ export const PaletteContext = Schema.Struct({
   threadId: Schema.String,
   runId: Schema.String,
   busy: Schema.Boolean,
+  /** The thread's last turn failed: Retry runs it again. */
+  runFailed: Schema.Boolean,
   pendingApproval: Schema.NullOr(Schema.Struct({ runId: Schema.String, approval: Schema.String })),
   /** The thread's review waiting for a decision. */
   pendingReview: Schema.NullOr(Schema.Struct({ reviewId: Schema.String })),

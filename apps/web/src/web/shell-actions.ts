@@ -15,6 +15,7 @@ import { ThreadMark } from './shell/thread-tab-act.ts'
 import { ThemeMessage } from './shell/theme-part.ts'
 import { HoldsMessage } from './shell/thread/holds-part.ts'
 import { ReviewCardMessage as ReviewMessage } from './shell/thread/review-card-part.ts'
+import { RunControlMessage } from './shell/thread/run-control-part.ts'
 import { ThreadPanelMessage, type ThreadPanelModel } from './shell/thread/thread-panel-part.ts'
 import { ThreadViewMessage } from './shell/thread/thread-view-part.ts'
 import { themeModes, themeNames } from './theme.ts'
@@ -1000,6 +1001,25 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       return [call.m.PaletteRan({ action: { _tag: 'Interrupt', runId: thread.runControl.runId, ...correlation(call) } })]
     },
     palette: query => (query.busy && query.runId !== '' ? [{ label: 'Interrupt turn', keywords: 'stop cancel', input: empty }] : []),
+  }),
+  action({
+    name: 'run.retry',
+    title: 'Retry the failed turn',
+    description:
+      "Runs the focused thread's failed turn again, as Retry on its failure line does: steps that finished are kept, the one that failed runs again. Spends model tokens: run only when the user asked.",
+    input: noInput,
+    run: call => {
+      const thread = currentThread(call.model)
+      if (typeof thread === 'string') return thread
+      if (thread.runControl.state !== 'failed' || thread.runControl.runId === '') return "The focused thread's last turn did not fail."
+      return [
+        call.m.GotThreadsMessage({
+          key: call.model.currentPanel,
+          message: ThreadPanelMessage.GotRunControlMessage({ message: RunControlMessage.Retry() }),
+        }),
+      ]
+    },
+    palette: query => (query.runFailed ? [{ label: 'Retry failed turn', keywords: 'again rerun error', input: empty }] : []),
   }),
   action({
     name: 'theme.choose',

@@ -22,10 +22,11 @@ export const RunControlMessage = UiSchema.TaggedEnum({
   Received: { facts: RunControlFacts },
   ClickedApprove: {},
   ClickedReject: {},
+  ClickedRetry: {},
 })
 
-/** The answer the person chose: the thread panel sends it with the approval key it holds. */
-export const RunControlEvents = UiSchema.TaggedEnum({ Approve: {}, Reject: {} })
+/** The answer the person chose (the thread panel sends it with the approval key it holds), or Retry on a failed run. */
+export const RunControlEvents = UiSchema.TaggedEnum({ Approve: {}, Reject: {}, Retry: {} })
 
 /**
  * The row that holds the two answers, and what each answer carries. Exported as declarations, not as class strings, so
@@ -78,6 +79,9 @@ const styles = {
   argsMore: css.class({ justifySelf: 'start', maxWidth: '100%' }),
   argsToggle: css.class({ color: 'fg-muted', cursor: 'pointer', fontSize: 'sm' }),
   reason: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm' }),
+  // DSH and Linear put the way out next to the failure: the line, then Retry at its end, on its first line.
+  failure: css.class({ display: 'flex', alignItems: 'baseline', gap: 1.5, phone: { flexDirection: 'column', alignItems: 'stretch' } }),
+  failureText: css.class({ flex: '1', minWidth: 0 }),
   actions: css.class(answersRow),
   answer: css.class(answerSeat),
 }
@@ -99,11 +103,29 @@ export const RunControl = RunControlDef.make({
     Received: ($, { facts }) => $.set(facts),
     ClickedApprove: $ => ($.model.pendingApproval === null || $.model.answering ? $ : $.emit(RunControlEvents.Approve())),
     ClickedReject: $ => ($.model.pendingApproval === null || $.model.answering ? $ : $.emit(RunControlEvents.Reject())),
+    ClickedRetry: $ => ($.model.state !== 'failed' || $.model.answering ? $ : $.emit(RunControlEvents.Retry())),
   },
   view: (h, facts) => {
     const id = (base: string) => (facts.scope === '' ? base : `${base}--${facts.scope}`)
     const failure =
-      facts.state === 'failed' && facts.reason !== '' ? [h.p.attr('id', id('run-reason')).class(inlineError).attr('role', 'alert').children(facts.reason)] : []
+      facts.state === 'failed' && facts.reason !== ''
+        ? [
+            h.div
+              .attr('id', id('run-failure'))
+              .class(styles.failure)
+              .children(
+                h.p.attr('id', id('run-reason')).class(classes(inlineError, styles.failureText)).attr('role', 'alert').children(facts.reason),
+                h.button
+                  .attr('type', 'button')
+                  .attr('id', id('retry'))
+                  .disabled(facts.answering)
+                  .attr('aria-busy', facts.answering ? 'true' : undefined)
+                  .class(`${buttonClasses.secondarySm} ${styles.answer}`)
+                  .on('click', RunControlMessage.ClickedRetry())
+                  .children('Retry'),
+              ),
+          ]
+        : []
     const error = facts.error === '' ? [] : [h.p.attr('id', id('run-error')).class(inlineError).attr('role', 'alert').children(facts.error)]
     const pending = facts.pendingApproval
     if (pending === null)

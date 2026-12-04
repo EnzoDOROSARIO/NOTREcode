@@ -57,6 +57,7 @@ const everything = {
   threadId: 't1',
   runId: '',
   busy: false,
+  runFailed: false,
   pendingApproval: null,
   pendingReview: null,
   heldBudgets: [],

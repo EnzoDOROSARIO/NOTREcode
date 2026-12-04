@@ -26,6 +26,7 @@ const context: PaletteContext = {
   threadId: 't1',
   runId: 'run-1',
   busy: true,
+  runFailed: false,
   pendingApproval: { runId: 'run-1', approval: 'approval-1' },
   pendingReview: null,
   heldBudgets: [],
@@ -135,6 +136,13 @@ describe('command palette rows', () => {
       rows.map(row => row.key),
       'action:run.interrupt',
     )
+  })
+
+  it('offers Retry only while the thread’s last turn failed (dogfood 2026-12-04 #5)', () => {
+    const keys = (runFailed: boolean) =>
+      rowsOf({ query: '', hits: [], context: { ...context, busy: false, pendingApproval: null, runFailed } }).map(row => row.key)
+    assert.notInclude(keys(false), 'action:run.retry')
+    assert.include(keys(true), 'action:run.retry')
   })
 
   it('fuzzy-filters actions by label or keyword', () => {

@@ -1,11 +1,12 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
-import { PendingApproval, RunEvent, runsApprove, runsReject, runsWatch } from '@maocode/runs/contracts'
-import { Effect, Schema, Stream } from 'effect'
+import { PendingApproval, RunEvent, runsApprove, runsReject, runsRetry, runsWatch } from '@maocode/runs/contracts'
+import { Effect, Layer, Schema, Stream } from 'effect'
 import { explainError } from '../../errors.ts'
 import { scopedId } from '../../id-scope.ts'
 import { KernelClient } from '../../kernel-client.ts'
 import { makeKeptStreams } from '../../kept-streams.ts'
+import type { RunControlEvents } from '../../views/run-control-component.ts'
 import { runControlChannels } from '../../views/run-control-facts.ts'
 
 /** Loaded with the first panel that draws it, as the islands were: the page's entry carries none of them. */
@@ -34,7 +35,11 @@ export const RunControlMessage = UiSchema.TaggedEnum({
   ReceivedRunEvent: { event: RunEvent },
   Approve: {},
   Reject: {},
+  /** Retry on the failed run's line, or `page.run.retry`: `runs.retry` runs the turn again from its journal. */
+  Retry: {},
   Answered: { state: Schema.String },
+  /** `runs.retry` answered: the run is live again, so the failure line goes and the thread works. */
+  Retried: { runId: Schema.String, state: Schema.String },
   Failed: { message: Schema.String, tag: Schema.String },
 })
 export type RunControlMessage = typeof RunControlMessage.Type
@@ -61,9 +66,23 @@ class AnswerApproval extends Command.Service<AnswerApproval>()('AnswerApproval',
   )
 }
 
+/** Committed steps are kept: only the step that failed runs again, so a retry repeats no tool call. */
+class RetryRun extends Command.Service<RetryRun>()('RetryRun', { args: { runId: Schema.String }, success: RunControlMessage }) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ runId }) =>
+        client.invoke(runsRetry, { runId }).pipe(
+          Effect.map(run => RunControlMessage.Retried({ runId, state: run.state })),
+          Effect.catch(error => Effect.succeed(failed(error))),
+        )
+    }),
+  )
+}
+
 interface RunControlStep {
   readonly model: RunControlModel
-  readonly commands: ReadonlyArray<Command.Command<RunControlMessage, AnswerApproval>>
+  readonly commands: ReadonlyArray<Command.Command<RunControlMessage, AnswerApproval | RetryRun>>
 }
 
 const init = (runId: string): RunControlModel => ({
@@ -99,8 +118,14 @@ const update = (model: RunControlModel, message: RunControlMessage): RunControlS
       return answer(model, true)
     case 'Reject':
       return answer(model, false)
+    case 'Retry':
+      return model.state !== 'failed' || model.answering || model.runId === ''
+        ? { model, commands: [] }
+        : { model: { ...model, answering: true, error: '', errorTag: '' }, commands: [RetryRun.make({ runId: model.runId })] }
     case 'Answered':
       return { model: { ...model, state: message.state, pendingApproval: null, answering: false, error: '', errorTag: '' }, commands: [] }
+    case 'Retried':
+      return { model: { ...model, state: message.state, reason: '', answering: false, error: '', errorTag: '' }, commands: [] }
     case 'Failed':
       return { model: { ...model, answering: false, error: message.message, errorTag: message.tag }, commands: [] }
   }
@@ -134,6 +159,17 @@ interface RunControlInputs<M> {
   readonly wrap: (message: RunControlMessage) => M
 }
 
+const answerOf = (event: typeof RunControlEvents.Type): RunControlMessage => {
+  switch (event._tag) {
+    case 'Approve':
+      return RunControlMessage.Approve()
+    case 'Reject':
+      return RunControlMessage.Reject()
+    case 'Retry':
+      return RunControlMessage.Retry()
+  }
+}
+
 /** The card's host: this draw's run, published on the tab's channel the card reads (`run-control-facts.ts`). */
 const view = <M>(h: Html.H<M>, model: RunControlModel, inputs: RunControlInputs<M>) => {
   runControlChannels.of(inputs.panel).publish({
@@ -153,7 +189,7 @@ const view = <M>(h: Html.H<M>, model: RunControlModel, inputs: RunControlInputs<
       RunControl(h, {
         key: `run-control:${inputs.panel}`,
         props: { panel: inputs.panel },
-        onEmit: event => inputs.wrap(event._tag === 'Approve' ? RunControlMessage.Approve() : RunControlMessage.Reject()),
+        onEmit: event => inputs.wrap(answerOf(event)),
       }),
     )
 }
@@ -161,7 +197,7 @@ const view = <M>(h: Html.H<M>, model: RunControlModel, inputs: RunControlInputs<
 /** The run control part: what the shell root calls for each thread panel. */
 export class RunControlPart {
   /** What the run control's Command needs: the page's connection. */
-  static readonly layer = AnswerApproval.layer
+  static readonly layer = Layer.merge(AnswerApproval.layer, RetryRun.layer)
   static readonly init = init
   static readonly update = update
   static readonly subscriptions = subscriptions

@@ -2,7 +2,10 @@
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
+import { assert } from '@effect/vitest'
 import { Effect } from 'effect'
+import { RunControlMessage as PartMessage, RunControlPart } from '../src/web/shell/thread/run-control-part.ts'
+import { ThreadPanelMessage, ThreadPanelPart } from '../src/web/shell/thread/thread-panel-part.ts'
 import { RunControl, RunControlEvents, RunControlMessage } from '../src/web/views/run-control-component.ts'
 import { type RunControlFacts, runControlChannels } from '../src/web/views/run-control-facts.ts'
 
@@ -53,4 +56,46 @@ describe('the run control card draws the run the thread panel publishes', () => 
       s.expect(Locator.attr('id', 'run-reason--rc-other')).toHaveText('The model refused.')
     }),
   )
+
+  it.effect('a failed run offers Retry next to its reason, and Retry reports itself (dogfood 2026-12-04 #5)', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('rc-failed', { ...parked, state: 'failed', reason: 'ModelError: the output did not match', pendingApproval: null })
+      s.expect(Locator.attr('id', 'run-reason')).toHaveText('ModelError: the output did not match')
+      s.expect(Locator.attr('id', 'retry')).toHaveText('Retry')
+      s.click(Locator.attr('id', 'retry')).emitted(RunControlEvents.Retry())
+    }),
+  )
+
+  it.effect('a run that did not fail offers no Retry', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('rc-done', { ...parked, state: 'completed', pendingApproval: null })
+      s.expect(Locator.attr('id', 'retry')).toBeAbsent()
+    }),
+  )
+})
+
+describe('Retry runs the failed turn again through runs.retry', () => {
+  const failedRun = { ...RunControlPart.init('run-1'), state: 'failed', reason: 'ModelError: boom' }
+
+  it('Retry on a failed run asks once and waits; a run that did not fail asks nothing', () => {
+    const asked = RunControlPart.update(failedRun, PartMessage.Retry())
+    assert.strictEqual(asked.commands.length, 1)
+    assert.isTrue(asked.model.answering)
+    assert.strictEqual(RunControlPart.update(asked.model, PartMessage.Retry()).commands.length, 0)
+    assert.strictEqual(RunControlPart.update({ ...failedRun, state: 'running' }, PartMessage.Retry()).commands.length, 0)
+  })
+
+  it('an accepted retry clears the failure and the thread works again under the same run', () => {
+    const panel = ThreadPanelPart.init().model
+    const failed = { ...panel, runControl: { ...failedRun, answering: true }, threadView: { ...panel.threadView, threadId: 't1', runId: 'run-1' } }
+    const retried = ThreadPanelPart.update(
+      failed,
+      ThreadPanelMessage.GotRunControlMessage({ message: PartMessage.Retried({ runId: 'run-1', state: 'running' }) }),
+    ).model
+    assert.strictEqual(retried.runControl.state, 'running')
+    assert.strictEqual(retried.runControl.reason, '')
+    assert.isFalse(retried.runControl.answering)
+    assert.isTrue(retried.threadView.busy)
+    assert.strictEqual(retried.threadView.runId, 'run-1')
+  })
 })

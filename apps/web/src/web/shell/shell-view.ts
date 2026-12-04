@@ -503,6 +503,7 @@ export const makeShellView = (options: ShellViewOptions) => {
       threadId: item?.threadView.threadId ?? '',
       runId,
       busy: item?.threadView.busy ?? false,
+      runFailed: item?.runControl.state === 'failed' && runId !== '',
       pendingApproval: pending === null || runId === '' ? null : { runId, approval: pending.key },
       pendingReview: review?.status === 'pending' ? { reviewId: review.id } : null,
       heldBudgets: model.budgets.statuses.flatMap(status => (status.held.length === 0 ? [] : [{ budgetId: status.id, runs: status.held.length }])),

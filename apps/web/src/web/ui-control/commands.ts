@@ -131,6 +131,7 @@ const specs = {
   'dialog.answer': { affects: [Overlays], when: snapshot => snapshot.overlays.some(overlay => overlay.id === WebOverlays.dialog) },
   'dialog.choose': { affects: [Overlays], when: snapshot => snapshot.overlays.some(overlay => overlay.id === WebOverlays.dialog) },
   'run.interrupt': { affects: [`items.${WebItems.runs}`], when: listed(WebItems.runs) },
+  'run.retry': { affects: [`items.${WebItems.runs}`], when: focused },
   'theme.choose': { affects: ['theme'] },
   'zen.toggle': { affects: ['layout.zen'] },
   'panel.open': { affects: ['layout.panels'] },

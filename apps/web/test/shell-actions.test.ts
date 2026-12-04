@@ -15,6 +15,7 @@ const everything: PaletteQuery = {
   threadId: 't1',
   runId: 'run-1',
   busy: true,
+  runFailed: true,
   pendingApproval: { runId: 'run-1', approval: 'a1' },
   pendingReview: { reviewId: 'r1' },
   heldBudgets: [{ budgetId: 'daily', runs: 1 }],

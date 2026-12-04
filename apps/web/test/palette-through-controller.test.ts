@@ -52,6 +52,7 @@ const context: PaletteContext = {
   threadId: 't1',
   runId: 'run-1',
   busy: true,
+  runFailed: false,
   pendingApproval: { runId: 'run-1', approval: 'approval-1' },
   pendingReview: { reviewId: 'r1' },
   heldBudgets: [{ budgetId: 'budget-1', runs: 2 }],
