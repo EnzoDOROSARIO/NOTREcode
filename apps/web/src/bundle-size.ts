@@ -422,8 +422,11 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  *
  * Initial 359 200 → 359 300 for R13-A on top of R13-B's width containers: 359 153 B gz measured on this Mac; the lander
  * reads about 100 more.
+ *
+ * Initial 359 300 → 359 400 for the composer editor and reference cards (R13-D): 359 221 B gz measured on this Mac;
+ * the lander reads about 100 more.
  */
-export const webBudgets = { entryGzipBytes: 57_550, initialGzipBytes: 359_300 } as const
+export const webBudgets = { entryGzipBytes: 57_550, initialGzipBytes: 359_400 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>
