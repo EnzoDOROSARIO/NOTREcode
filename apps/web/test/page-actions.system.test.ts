@@ -146,6 +146,12 @@ describe('page actions: the palette and WebMCP share one list', () => {
             yield* Effect.promise(() => page.reload())
             yield* seeAttached(page, '#connection[data-status="connected"]')
             assert.isFalse(yield* Effect.promise(() => page.evaluate(() => 'modelContext' in document)), 'diagnostics stay off until a trusted pairing')
+            // The WebMCP section is in the address since fa6801be4, so the reload reopened it over the page: a person shuts
+            // it before reaching the Pair control behind it.
+            if (yield* restoredDialog()) {
+              yield* Effect.promise(() => page.keyboard.press('Escape'))
+              yield* Effect.promise(() => page.getByRole('dialog').waitFor({ state: 'detached', timeout: 10_000 }))
+            }
             const paired = yield* pairedTools(page, viewport)
             yield* paired.list
             yield* Effect.promise(() => pageTools(page).ready(['page.state']))
