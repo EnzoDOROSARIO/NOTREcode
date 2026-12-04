@@ -1,7 +1,7 @@
 import { Effect, Layer, Option } from 'effect'
 import { Digest, Mac } from 'effect/crypto'
 import { HttpClient, HttpClientRequest } from 'effect/http'
-import { ArtifactStore, BlobStoreFailure } from './blob-store.ts'
+import { ArtifactStore, BlobStoreFailure, noLocalFile } from './blob-store.ts'
 import type { S3Target } from './options.ts'
 import { signRequest } from './sigv4.ts'
 
@@ -115,6 +115,7 @@ export const s3ArtifactStore = (options: S3ArtifactStoreOptions): Layer.Layer<Ar
               return yield* failure('delete', key, `the S3 endpoint ${options.endpoint} answered ${response.status} to a DELETE`)
             }),
           ),
+        locate: noLocalFile,
       }
     }),
   )

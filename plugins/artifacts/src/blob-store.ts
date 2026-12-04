@@ -20,7 +20,12 @@ export interface ArtifactStoreShape {
   readonly write: (key: string, bytes: Uint8Array) => Effect.Effect<void, BlobStoreFailure>
   readonly read: (key: string) => Effect.Effect<Option.Option<Uint8Array>, BlobStoreFailure>
   readonly remove: (key: string) => Effect.Effect<void, BlobStoreFailure>
+  /** The file on this machine that holds a key's bytes, for Show in Finder; a store that keeps no files answers none. */
+  readonly locate: (key: string) => Effect.Effect<Option.Option<string>, BlobStoreFailure>
 }
+
+/** What a store with no file per blob (SQLite, a bucket) answers to `locate`. */
+export const noLocalFile = (): Effect.Effect<Option.Option<string>> => Effect.succeed(Option.none())
 
 export class ArtifactStore extends Context.Service<ArtifactStore, ArtifactStoreShape>()('maocode/artifacts/ArtifactStore') {}
 
@@ -61,6 +66,11 @@ export const filesystemArtifactStore = (options: { readonly root: string }): Lay
             return Option.some(yield* fs.readFile(file))
           }).pipe(Effect.mapError(failure('read', key))),
         remove: key => fs.remove(fileOf(key), { force: true }).pipe(Effect.mapError(failure('delete', key))),
+        locate: key =>
+          fs.exists(fileOf(key)).pipe(
+            Effect.map(found => (found ? Option.some(fileOf(key)) : Option.none())),
+            Effect.mapError(failure('read', key)),
+          ),
       }
     }),
   )
@@ -98,6 +108,7 @@ export const sqliteArtifactStore: Layer.Layer<ArtifactStore, never, SqlClient.Sq
           Effect.mapError(failure('read', key)),
         ),
       remove: key => Effect.asVoid(sql`DELETE FROM artifact_blobs WHERE key = ${key}`).pipe(Effect.mapError(failure('delete', key))),
+      locate: noLocalFile,
     }
   }),
 )

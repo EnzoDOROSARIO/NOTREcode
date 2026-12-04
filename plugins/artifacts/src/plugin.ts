@@ -1,4 +1,15 @@
-import { contribute, CurrentInvocation, definePlugin, invoke, minIdPrefix, type Participant, resolveIdPrefix, whenLoaded } from '@maocode/kernel'
+import { Host } from '@maocode/host'
+import {
+  contribute,
+  CurrentInvocation,
+  definePlugin,
+  invoke,
+  localParticipant,
+  minIdPrefix,
+  type Participant,
+  resolveIdPrefix,
+  whenLoaded,
+} from '@maocode/kernel'
 import { contributeUi } from '@maocode/runtime-contracts/ui'
 import { serveUiFolder } from '@maocode/docklayout/serve-ui'
 import { exposeTools } from '@maocode/mcp/contracts'
@@ -11,6 +22,7 @@ import { Digest, Mac, SecureRandom } from 'effect/crypto'
 import { Base64 } from 'effect/encoding'
 import { FetchHttpClient, HttpClient } from 'effect/http'
 import { Dns, NetAddress } from 'effect/net'
+import { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
 import { ArtifactStore, blobMigrations, type BlobStoreFailure, filesystemArtifactStore, sqliteArtifactStore } from './blob-store.ts'
 import { catalogMigrations, makeCatalog } from './catalog.ts'
@@ -27,6 +39,8 @@ import {
   artifactsPut,
   artifactsRelease,
   artifactsRemove,
+  artifactsReveal,
+  ArtifactRevealRefused,
   ArtifactStorageFailure,
   type ArtifactPutInput,
   artifactUri,
@@ -37,6 +51,7 @@ import { artifactLeftovers } from './leftovers.ts'
 import { ArtifactLocalSource, makeLocalSource } from './local-source.ts'
 import { modelsAttachments } from './model-attachments.ts'
 import { ArtifactsOptions, resolveOptions, type S3Options, s3TargetOf } from './options.ts'
+import { Reveal } from './reveal.ts'
 import { s3ArtifactStore } from './s3-store.ts'
 import { isTextual, sniffMediaType } from './sniff.ts'
 import { loadSource } from './sources.ts'
@@ -230,6 +245,13 @@ const exposures = exposeTools({
       cli: { capabilities: [] },
       render: { _tag: 'Text', lines: [{ status: 'released {holder}: removed {removed} file(s), freed {freedBytes} bytes' }] },
     },
+    {
+      _tag: 'Tool',
+      operation: artifactsReveal.id,
+      title: 'Show a stored file in Finder',
+      cli: { positional: ['id'], capabilities: [] },
+      render: { _tag: 'Text', lines: [{ status: 'shown {path}' }] },
+    },
     { _tag: 'Internal', operation: artifactsOpen.id, reason: 'redeems a read handle for the HTTP route; callers use artifacts.get with include' },
   ],
 })
@@ -265,6 +287,8 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
               Effect.provideService(Path.Path, path.value),
             )
           : undefined
+      const spawner = yield* Effect.serviceOption(ChildProcessSpawner.ChildProcessSpawner)
+      const host = yield* Host
       const providedHttp = yield* Effect.serviceOption(HttpClient.HttpClient)
       const http = Option.isSome(providedHttp) ? providedHttp.value : Context.get(yield* Layer.build(FetchHttpClient.layer), HttpClient.HttpClient)
       const crypto = yield* Layer.build(Layer.mergeAll(Digest.layerWebCrypto, Mac.layerWebCrypto).pipe(Layer.provideMerge(SecureRandom.layerWebCrypto)))
@@ -541,6 +565,38 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
             }).pipe(Effect.withSpan('artifacts remove')),
         }),
         contribute(artifactsPrune).impl({ name: 'store', strength: 'default', run: () => prune }),
+        contribute(artifactsReveal).impl({
+          name: 'store',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              // A window opens on the server's screen: only the person sitting at it may ask for one.
+              const caller = (yield* CurrentInvocation).participant
+              const local = options.localParticipant ?? localParticipant
+              if (caller.id !== local.id || caller.kind !== local.kind)
+                return yield* new ArtifactRevealRefused({
+                  reason: 'remote-caller',
+                  message: `${caller.kind} caller ${caller.id} is not this machine's own user, so no file manager opens for it`,
+                  hint: 'Download the image instead; Show in Finder works from the web page or the CLI of the machine maocode runs on.',
+                })
+              const artifact = yield* lookup(yield* resolveId(input.id))
+              const file = yield* store.locate(artifact.id).pipe(Effect.mapError(blobFailure))
+              if (Option.isNone(file))
+                return yield* new ArtifactRevealRefused({
+                  reason: 'no-local-file',
+                  message: `the ${store.kind} artifact store keeps no file on this machine for ${artifact.id}`,
+                  hint: 'Download the image instead, or switch to the filesystem store with `mao config set artifacts.store filesystem`.',
+                })
+              if (Option.isNone(spawner) || Option.isNone(path))
+                return yield* new ArtifactRevealRefused({
+                  reason: 'no-file-manager',
+                  message: 'this host runs no processes, so it cannot open a file manager',
+                  hint: 'Download the image instead.',
+                })
+              yield* Reveal.run(spawner.value, Reveal.command({ platform: host.platform, file: file.value, folder: path.value.dirname(file.value) }))
+              return { id: artifact.id, path: file.value }
+            }).pipe(Effect.withSpan('artifacts reveal')),
+        }),
         contribute(artifactsRelease).impl({
           name: 'store',
           strength: 'default',

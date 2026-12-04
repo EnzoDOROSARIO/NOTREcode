@@ -5,7 +5,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Context, Effect, Layer, Option, Redacted } from 'effect'
 import { Base64 } from 'effect/encoding'
 import { FetchHttpClient } from 'effect/http'
-import { ArtifactStore, type ArtifactStoreShape } from '../src/blob-store.ts'
+import { ArtifactStore, type ArtifactStoreShape, noLocalFile } from '../src/blob-store.ts'
 import { artifactsGet, artifactsPut } from '../src/contracts.ts'
 import { artifactsPlugin } from '../src/plugin.ts'
 import { s3Server, testCredentials, testCrypto } from './s3-server.ts'
@@ -43,6 +43,7 @@ describe('headless artifacts', () => {
           Effect.sync(() => {
             blobs.delete(key)
           }),
+        locate: noLocalFile,
       }
       const sqlite = yield* Layer.build(sqlOnly(':memory:'))
       const kernel = yield* makeKernel([artifactsPlugin({ expose: false, store: 'r2' })]).pipe(Effect.provideContext(Context.add(sqlite, ArtifactStore, store)))

@@ -38,6 +38,7 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "artifacts.put",
   "artifacts.release",
   "artifacts.remove",
+  "artifacts.reveal",
   "compositions.approve",
   "compositions.blocks",
   "compositions.diff",
@@ -646,6 +647,7 @@ export interface ExposedOperations {
   readonly "artifacts.put": { readonly kind: "mutation"; readonly input: { readonly path?: string; readonly url?: string; readonly base64?: string; readonly text?: string; readonly name?: string; readonly mediaType?: string; readonly thread?: string; readonly pinned?: boolean; readonly holder?: string; readonly ttlSeconds?: number }; readonly output: Artifact }
   readonly "artifacts.release": { readonly kind: "mutation"; readonly input: { readonly holder: string; readonly confirm: true }; readonly output: { readonly holder: string; readonly removed: number; readonly freedBytes: number } }
   readonly "artifacts.remove": { readonly kind: "mutation"; readonly input: { readonly id: string; readonly confirm: true }; readonly output: { readonly removed: Artifact } }
+  readonly "artifacts.reveal": { readonly kind: "mutation"; readonly input: { readonly id: string }; readonly output: { readonly id: string; readonly path: string } }
   readonly "compositions.approve": { readonly kind: "mutation"; readonly input: { readonly id: string; readonly confirm: true }; readonly output: { readonly proposal: Proposal; readonly version: number; readonly generation: number | null } }
   readonly "compositions.blocks": { readonly kind: "query"; readonly input: unknown; readonly output: { readonly blocks: ReadonlyArray<{ readonly id: string; readonly description: string; readonly phases: ReadonlyArray<"admit" | "prepare" | "finalize" | "observe">; readonly params: unknown }> } }
   readonly "compositions.diff": { readonly kind: "query"; readonly input: { readonly from: number; readonly to?: number }; readonly output: { readonly from: number; readonly to: number; readonly changes: ReadonlyArray<DiffItem> } }

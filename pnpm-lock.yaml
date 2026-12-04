@@ -2875,6 +2875,9 @@ importers:
       '@maocode/docklayout':
         specifier: workspace:*
         version: link:../../packages/docklayout
+      '@maocode/host':
+        specifier: workspace:*
+        version: link:../../packages/host
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel

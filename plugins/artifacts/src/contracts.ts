@@ -67,6 +67,13 @@ export class ArtifactHandleInvalid extends Schema.TaggedError<ArtifactHandleInva
   hint: Schema.String,
 }) {}
 
+/** Show in Finder cannot run: the caller is not this machine's own user, the store keeps no file, or no file manager answered. */
+export class ArtifactRevealRefused extends Schema.TaggedError<ArtifactRevealRefused>()('ArtifactRevealRefused', {
+  reason: Schema.Literals(['remote-caller', 'no-local-file', 'no-file-manager']),
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
 /**
  * The id cannot name one artifact: shorter than the prefix `artifacts.list` prints, or a prefix several artifacts
  * share. `artifacts.get` and `artifacts.remove` accept the first 8+ characters of an artifact id.
@@ -191,6 +198,16 @@ export const artifactsRelease = defineOperation({
   error: ArtifactStorageFailure,
 })
 
+export const artifactsReveal = defineOperation({
+  id: 'artifacts.reveal',
+  kind: 'mutation',
+  description:
+    "Show one artifact's file in the file manager of the machine maocode runs on (Finder on macOS, its folder on Linux, Explorer on Windows). Only the installation's own user may run it, and only with the filesystem store; it opens a window on the server's screen and changes nothing. Runs only when the user asked.",
+  input: Schema.Struct({ id: ArtifactAddress }),
+  output: Schema.Struct({ id: ArtifactId, path: Schema.String }),
+  error: Schema.Union([ArtifactNotFound, ArtifactIdInvalid, ArtifactRevealRefused, ArtifactStorageFailure]),
+})
+
 /** Redeems a read handle: what the HTTP route (`GET /artifacts/<id>?token=`) calls. Callers use `artifacts.get` instead. */
 export const artifactsOpen = defineOperation({
   id: 'artifacts.open',
@@ -201,4 +218,13 @@ export const artifactsOpen = defineOperation({
   error: Schema.Union([ArtifactNotFound, ArtifactHandleInvalid, ArtifactStorageFailure]),
 })
 
-export const operations = [artifactsPut, artifactsGet, artifactsList, artifactsRemove, artifactsPrune, artifactsRelease, artifactsOpen] as const
+export const operations = [
+  artifactsPut,
+  artifactsGet,
+  artifactsList,
+  artifactsRemove,
+  artifactsPrune,
+  artifactsRelease,
+  artifactsReveal,
+  artifactsOpen,
+] as const
