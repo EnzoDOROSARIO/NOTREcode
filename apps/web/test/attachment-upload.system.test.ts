@@ -1,0 +1,69 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import * as NodeSocket from '@effect/platform-node/NodeSocket'
+import { assert, describe, it } from '@effect/vitest'
+import { InvalidInput, Kernel } from '@maocode/kernel'
+import { local } from '@maocode/runtime'
+import { messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
+import { type Authenticated, layerStaticTokens, serve } from '@maocode/transport'
+import { connect } from '@maocode/transport/client'
+import { ConfigProvider, Effect, FileSystem, Layer, Path } from 'effect'
+import { Base64 } from 'effect/encoding'
+import { webBuiltins } from '../src/server/profile.ts'
+import { uploadAttachments } from '../src/web/shell/thread/attachment-io.ts'
+
+const owner: Authenticated = { participant: { id: 'owner', kind: 'human' }, scope: {} }
+const maxFrameBytes = 64 * 1024
+
+/** A screenshot-sized PNG: the signature, then `size` bytes unique to `index`. */
+const screenshot = (index: number, size: number) => {
+  const bytes = new Uint8Array(size)
+  bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, index])
+  return { name: `shot-${index}.png`, mediaType: 'image/png', size, dataUrl: `data:image/png;base64,${Base64.encode(bytes)}` }
+}
+
+/**
+ * The composer's send path against a real server whose frame limit is smaller than the files together: each file goes
+ * in its own request, so the message carries all of them, where one `messages.send` holding them inline is refused.
+ */
+describe('sending many attachments from the web composer', () => {
+  it.layer(Layer.mergeAll(NodeServices.layer, NodeSocket.layerWebSocketConstructor), { excludeTestServices: true })(it => {
+    it.effect(
+      'uploads each file in its own frame, so files larger together than one frame all arrive',
+      () =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const fs = yield* FileSystem.FileSystem
+            const path = yield* Path.Path
+            const home = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-web-upload-' }), 'home')
+            yield* fs.makeDirectory(home, { recursive: true })
+            yield* fs.writeFileString(path.join(home, 'config.json'), JSON.stringify({}))
+            const runtime = local({ project: null, pluginLoad: 'off', builtins: webBuiltins({ scriptedTurns: undefined, project: null, coreTools: false }) })
+            const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { MAOCODE_HOME: home } })))
+            yield* Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const server = yield* serve({ expose: ['messages.send', 'artifacts.put'], maxFrameBytes }).pipe(
+                Effect.provide(layerStaticTokens(new Map([['owner-token', owner]]))),
+              )
+              const client = yield* connect(server.wsUrl, { token: 'owner-token' })
+              const thread = yield* kernel.invoke(threadsCreate, { title: 'screenshots' })
+              const files = [1, 2, 3].map(index => screenshot(index, 30 * 1024))
+
+              const inline = yield* Effect.flip(
+                client.invoke(messagesSend, { thread: thread.id, parts: [], attachments: files.map(file => ({ base64: file.dataUrl, name: file.name })) }),
+              )
+              assert.instanceOf(inline, InvalidInput, 'together the files overflow one frame')
+
+              const parts = yield* uploadAttachments(client, { threadId: thread.id, files, correlationId: '' })
+              yield* client.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'look' }, ...parts] })
+              const [message] = (yield* kernel.invoke(messagesList, { thread: thread.id })).messages
+              assert.deepStrictEqual(
+                message?.parts.flatMap(part => (part._tag === 'AttachmentRef' ? [part.name] : [])),
+                files.map(file => file.name),
+              )
+            }).pipe(Effect.provide(runtime.pipe(Layer.provide(environment))))
+          }),
+        ),
+      30_000,
+    )
+  })
+})

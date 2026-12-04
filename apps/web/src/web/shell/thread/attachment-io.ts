@@ -1,9 +1,10 @@
 import { HtmlFiles } from '@effect/ui/html'
-import { artifactsGet } from '@maocode/artifacts/contracts'
+import { artifactsGet, artifactsPut } from '@maocode/artifacts/contracts'
+import type { MessagePart } from '@maocode/threads/contracts'
 import { fsReadImage } from '@maocode/tools-core/contracts'
 import { Effect } from 'effect'
 import { KernelClient } from '../../kernel-client.ts'
-import { maxBytes } from '../../views/attachments.ts'
+import { maxBytes, type Pending } from '../../views/attachments.ts'
 
 /**
  * Loaded on first use (reading a picked, dropped or pasted file, or a thumbnail to draw), so the shell's chunk carries
@@ -38,4 +39,28 @@ export const loadImage = Effect.fn('image load')(function* (client: KernelClient
   }
   const image = yield* client.invoke(fsReadImage, input.threadId === '' ? { path: input.uri } : { path: input.uri, thread: input.threadId })
   return `data:${image.mediaType};base64,${image.base64}`
+})
+
+/**
+ * Stores each pending file in its own request, pinned to the thread like `messages.send` attachments, and returns the
+ * parts that reference them: thirty screenshots then never travel in one frame, whatever their total size.
+ */
+export const uploadAttachments = Effect.fn('attachments upload')(function* (
+  client: KernelClient['Service'],
+  input: { readonly threadId: string; readonly files: ReadonlyArray<Pending>; readonly correlationId: string },
+) {
+  return yield* Effect.forEach(input.files, file =>
+    client
+      .invoke(
+        artifactsPut,
+        { base64: file.dataUrl, name: file.name, thread: input.threadId, pinned: true },
+        input.correlationId === '' ? undefined : { correlationId: input.correlationId },
+      )
+      .pipe(
+        Effect.map((artifact): MessagePart => {
+          const ref = { _tag: 'AttachmentRef' as const, uri: artifact.uri, mediaType: artifact.mediaType, size: artifact.size }
+          return artifact.name === null ? ref : { ...ref, name: artifact.name }
+        }),
+      ),
+  )
 })

@@ -58,6 +58,8 @@ export const clientOperations: ReadonlyArray<string> = [
   // Attachment thumbnails and the artifact list: metadata, read handles and bytes on request.
   'artifacts.get',
   'artifacts.list',
+  // The composer stores each attachment in its own request before `messages.send` references it (one 20 MiB frame each).
+  'artifacts.put',
   'runs.start',
   'runs.resume',
   'runs.retry',

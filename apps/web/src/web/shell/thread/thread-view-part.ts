@@ -587,9 +587,10 @@ class SendMessage extends Command.Service<SendMessage>()('SendMessage', {
       const client = yield* KernelClient
       return ({ threadId, text, agentId, model, effort, files, correlationId }) =>
         Effect.gen(function* () {
-          const attachments = files.map(file => ({ base64: file.dataUrl, name: file.name }))
-          const message: typeof messagesSend.input.Type = { thread: threadId, parts: text === '' ? [] : [{ _tag: 'Text', text }] }
-          yield* client.invoke(messagesSend, attachments.length === 0 ? message : { ...message, attachments }, correlated(correlationId))
+          const attached =
+            files.length === 0 ? [] : yield* attachmentIo.pipe(Effect.flatMap(io => io.uploadAttachments(client, { threadId, files, correlationId })))
+          const parts: typeof messagesSend.input.Type.parts = [...(text === '' ? [] : [{ _tag: 'Text' as const, text }]), ...attached]
+          yield* client.invoke(messagesSend, { thread: threadId, parts }, correlated(correlationId))
           const input: Types.Mutable<typeof agentRun.input.Type> = { threadId }
           if (agentId !== '') input.agent = agentId
           if (model !== '') input.model = model
