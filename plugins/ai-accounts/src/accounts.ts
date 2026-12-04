@@ -37,6 +37,7 @@ import { type Driver, drivers, type ProfileEnvironment, quotaProbeFailure, Shell
 import { isMistralApi, readMistralBilling, unreadMistral } from './mistral-billing.ts'
 import type { AccountState, Store, StoredAccount } from './store.ts'
 import { readVibeAccountStatus } from './vibe-account-status.ts'
+import { CopilotSignIn } from './copilot-account-status.ts'
 
 interface CliOverride {
   readonly binary: string
@@ -427,6 +428,15 @@ export const makeAccounts = (deps: AccountsDeps) => {
         profileDir: account.profileDir,
         timeout: deps.settings.probeTimeout,
       })
+      return yield* recorded(reading)
+    }
+    // The server is the host: the Copilot CLI's own sign-in record in the profile answers without a status command. A
+    // record naming nobody leaves a turn's verdict (a refusal, reported windows) standing, as a remote profile does.
+    if (account.kind === 'copilot' && account.host === localHost && account.profileDir !== null) {
+      const reading = yield* CopilotSignIn.read({ fs: deps.fs, path: deps.path, profileDir: account.profileDir })
+      if (reading.state === 'authenticated') return yield* recorded(reading)
+      const auth = (yield* deps.store.state(account.id)).auth
+      if (auth !== null && !CopilotSignIn.fromRecord(auth.detail)) return auth
       return yield* recorded(reading)
     }
     if (driver.status === null) {

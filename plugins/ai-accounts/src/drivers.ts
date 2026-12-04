@@ -483,7 +483,9 @@ const copilotDriver: Driver = {
   }),
   status: null,
   statusFromRecorded: true,
-  statusUnknown: 'The GitHub Copilot CLI has no non-interactive status command; run accounts.login once, then routing treats the account as usable.',
+  // A local profile answers from the CLI's own sign-in record (`copilot-account-status.ts`); this covers a remote one.
+  statusUnknown:
+    'The GitHub Copilot CLI has no non-interactive status command to ask on another host; run accounts.login there once, then routing treats the account as usable.',
   login: ['login'],
   loginNote: 'Uses the browser flow on a desktop and a device code on a headless machine (force one with --device-code).',
   quota: null,

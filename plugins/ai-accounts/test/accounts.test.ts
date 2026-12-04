@@ -680,6 +680,29 @@ describe('sign-in state from the last recorded outcome', () => {
       }),
     spawns,
   )
+
+  it.effect('Copilot is verified on the server from its CLI’s own sign-in record in the profile, never its token', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* accountsKernel({ accounts: { probeOnSelect: false } })
+      const fs = yield* FileSystem.FileSystem
+      const account = yield* kernel.invoke(accountsAdd, { id: 'copilot-1', kind: 'copilot' })
+      const config = `${account.profileDir ?? ''}/config.json`
+      const before = yield* Effect.flip(kernel.invoke(accountsEnable, { account: 'copilot-1', verify: true }))
+      assert.match(before.message, /records no signed-in user/, 'nobody signed in yet: verify refuses with the next step')
+      // What `copilot login` 1.0.98 leaves behind: comment lines, the user record, and a token key that must stay unread.
+      const record = { loggedInUsers: [{ host: 'https://github.com', login: 'octo' }], lastLoggedInUser: { host: 'https://github.com', login: 'octo' } }
+      yield* fs.writeFileString(
+        config,
+        `// managed by copilot\n// do not edit\n${JSON.stringify({ ...record, copilotTokens: { 'https://github.com:octo': 'gho_secret' } })}\n`,
+      )
+      const signedIn = yield* kernel.invoke(accountsStatus, { account: 'copilot-1' })
+      assert.deepInclude(signedIn, { state: 'authenticated', method: 'octo' })
+      assert.notInclude(JSON.stringify(signedIn), 'gho_secret')
+      assert.isTrue((yield* kernel.invoke(accountsEnable, { account: 'copilot-1', verify: true })).enabled, 'verify passes without any login through maocode')
+      yield* fs.writeFileString(config, '{}\n')
+      assert.strictEqual((yield* kernel.invoke(accountsStatus, { account: 'copilot-1' })).state, 'unknown', 'a record that names nobody no longer counts')
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
 })
 
 describe('an interactive CLI login that did not sign in', () => {
