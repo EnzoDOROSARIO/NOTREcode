@@ -2,12 +2,14 @@ import * as NodeHttpClient from '@effect/platform-node/NodeHttpClient'
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, describe, it } from '@effect/vitest'
 import { connect } from '@maocode/transport/client'
-import { Effect, FileSystem, Layer, Option, Path, type Schema } from 'effect'
+import { Effect, FileSystem, Layer, Option, Path, Schema } from 'effect'
 import { HttpClient, HttpClientRequest } from 'effect/http'
 import { Runtime, server } from '../src/index.ts'
 import { environment, platform, scratch } from './harness.ts'
 
 const ownerToken = 'owner-token-5e09'
+
+const LocalSession = Schema.Struct({ token: Schema.String, participant: Schema.Struct({ id: Schema.String, kind: Schema.String }) })
 
 /** What `mao serve` leaves a fresh home on loopback: the minted owner credential and nothing else. */
 const ownerConfig = (extra: Readonly<Record<string, Schema.Json>> = {}): Schema.Json => ({
@@ -56,6 +58,7 @@ describe('browser sign-in on a loopback server', () => {
             const running = Option.getOrThrow((yield* Runtime).server)
             const local = yield* request({ method: 'GET', url: `${running.url}/web/local` })
             assert.notInclude(local.body, '"token"', 'no route hands a browser a credential without a sign-in')
+            assert.strictEqual(local.status, 204, 'the page’s probe gets “nothing here”, not a failed request in its console')
             assert.strictEqual((yield* request({ method: 'POST', url: `${running.url}/invoke/threads.list` })).status, 401, 'a call without a token is refused')
             const refused = yield* Effect.flip(Effect.scoped(connect(running.wsUrl, { token: 'not-a-session' })))
             assert.strictEqual(refused._tag, 'Unauthenticated', 'a WebSocket with an unknown token is refused')
@@ -63,6 +66,89 @@ describe('browser sign-in on a loopback server', () => {
             assert.notStrictEqual(foreign.status, 403, 'sign-in is the guard, so a foreign Host still reaches the sign-in page')
           }),
         ),
+      timeout,
+    )
+
+    it.effect(
+      'with web-auth off the loopback page needs no sign-in: /web/local hands it a credential that acts as the owner',
+      () =>
+        withOwnerHome(
+          ownerConfig({ plugins: { builtin: { 'web-auth': { enabled: false } } } }),
+          Effect.gen(function* () {
+            const running = Option.getOrThrow((yield* Runtime).server)
+            const origin = { origin: running.url }
+            const local = yield* request({ method: 'GET', url: `${running.url}/web/local`, headers: origin })
+            assert.strictEqual(local.status, 200, local.body)
+            const session = Schema.decodeUnknownSync(Schema.fromJsonString(LocalSession))(local.body)
+            assert.deepStrictEqual(session.participant, { id: 'owner', kind: 'human' }, 'the page is the owner at their own machine')
+            const reached = yield* request({
+              method: 'POST',
+              url: `${running.url}/invoke/ui.contributions`,
+              headers: { authorization: `Bearer ${session.token}` },
+            })
+            assert.strictEqual(reached.status, 200, 'the owner’s page reaches @ui without server.expose naming it')
+            const client = yield* Effect.scoped(Effect.map(connect(running.wsUrl, { token: session.token }), connected => connected.participant))
+            assert.strictEqual(client.id, 'owner')
+            const again = Schema.decodeUnknownSync(Schema.fromJsonString(LocalSession))(
+              (yield* request({ method: 'GET', url: `${running.url}/web/local` })).body,
+            )
+            assert.strictEqual(again.token, session.token, 'one credential per server process, so two tabs share it')
+            const signIn = yield* request({ method: 'POST', url: `${running.url}/web/login`, headers: origin })
+            assert.strictEqual(signIn.status, 404, 'no sign-in endpoint answers while web-auth is off')
+          }),
+        ),
+      timeout,
+    )
+
+    it.effect(
+      'with web-auth off a foreign Host or Origin is refused, so a rebinding page never reaches the owner’s credential',
+      () =>
+        withOwnerHome(
+          ownerConfig({ plugins: { builtin: { 'web-auth': { enabled: false } } } }),
+          Effect.gen(function* () {
+            const running = Option.getOrThrow((yield* Runtime).server)
+            const port = new URL(running.url).port
+            const rebound = yield* request({ method: 'GET', url: `${running.url}/web/local`, headers: { host: `rebound.example:${port}` } })
+            assert.strictEqual(rebound.status, 403, 'a page reached through another name is refused')
+            assert.include(rebound.body, '127.0.0.1', 'the refusal names the address that works')
+            assert.notInclude(rebound.body, '"token"')
+            const page = yield* request({ method: 'GET', url: `${running.url}/`, headers: { host: `rebound.example:${port}` } })
+            assert.strictEqual(page.status, 403, 'the page itself is refused too')
+            const crossSite = yield* request({ method: 'GET', url: `${running.url}/web/local`, headers: { origin: 'https://evil.example' } })
+            assert.strictEqual(crossSite.status, 403, 'another site’s script is refused')
+            const invoked = yield* request({
+              method: 'POST',
+              url: `${running.url}/invoke/threads.list`,
+              headers: { host: `rebound.example:${port}`, authorization: `Bearer ${ownerToken}` },
+            })
+            assert.strictEqual(invoked.status, 403, 'every route checks the Host, the transport included')
+            const named = yield* request({ method: 'GET', url: `${running.url}/web/local`, headers: { host: `localhost:${port}` } })
+            assert.strictEqual(named.status, 200, 'localhost is this machine too')
+          }),
+        ),
+      timeout,
+    )
+
+    it.effect(
+      'with web-auth off a bind other machines can reach refuses to start, naming both ways out',
+      () =>
+        Effect.gen(function* () {
+          const dirs = yield* scratch
+          yield* dirs.writeJson(dirs.installationFile, {
+            participant: { id: 'owner', kind: 'human' },
+            server: { host: '0.0.0.0', port: 0, tokens: [{ token: 'secret:SERVER_OWNER', participant: { id: 'owner', kind: 'human' } }] },
+            plugins: { builtin: { 'web-auth': { enabled: false } } },
+          })
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          yield* fs.makeDirectory(path.join(dirs.home, 'secrets'), { recursive: true })
+          yield* fs.writeFileString(path.join(dirs.home, 'secrets', 'SERVER_OWNER'), `${ownerToken}\n`)
+          const refused = yield* Effect.flip(Effect.scoped(Layer.build(serverLayer(dirs.home))))
+          const said = JSON.stringify(refused)
+          assert.include(said, 'web-auth', 'the refusal names the plugin that is off')
+          assert.include(said, 'mao plugins enable web-auth')
+          assert.include(said, '127.0.0.1')
+        }).pipe(Effect.scoped),
       timeout,
     )
   })

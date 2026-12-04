@@ -45,6 +45,23 @@ timer and Signed-in browsers, Pair a phone and Access requests.
 `web.redeem` is never exposed: only the `/web/login` route calls it, as a service, and it is rate limited to 20 failed
 redeems a minute per address.
 
+## Sign-in off
+
+`mao plugins disable web-auth` makes maocode usable with no sign-in at all, on this machine only, the way Jupyter, Vite
+and Docker Desktop's dashboards behave on localhost:
+
+- The page at `http://127.0.0.1:<port>` opens straight into the app. It reads `GET /web/local`, which answers a
+  credential minted per server process (never written anywhere) that speaks for the installation's participant, so the
+  owner's own authority applies. A reload asks again, so a restarted server is picked up.
+- Every sign-in surface leaves with the plugin: no sign-in screen, no login links, no Sign-out timer or Signed-in
+  browsers in Settings, no Pair a phone.
+- Two guards keep it on this machine. `mao serve` (and a live rebind) refuses any bind but loopback (`localhost`,
+  `127.0.0.0/8`, `::1`) with "turn sign-in on with `mao plugins enable web-auth`, or `mao config set server.host
+  127.0.0.1`"; a LAN, tailnet or `0.0.0.0` bind needs sign-in. And every request must name a loopback `Host` and, when
+  it carries one, a loopback `Origin`: a page that rebinds its own DNS name to 127.0.0.1 is refused with 403 before any
+  route, the transport included.
+- `server.tokens` keep working as before for the CLI, MCP clients and peers.
+
 ## Configuration
 
 `plugins.builtin.web-auth.config`:

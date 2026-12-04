@@ -38,15 +38,24 @@ export class OwnerTokens {
    * keep refusing an empty `server.tokens` there.
    */
   static readonly isConnectableHost = (host: string): boolean => {
+    if (OwnerTokens.isLoopbackHost(host)) return true
     const normalized = host.toLowerCase().replace(/^\[/u, '').replace(/\]$/u, '')
-    if (normalized === 'localhost' || normalized.endsWith('.localhost')) return true
-    if (normalized === '::1' || normalized === '0:0:0:0:0:0:0:1') return true
     if (normalized.endsWith('.ts.net')) return true
     const octets = ipv4(normalized)
     if (octets === undefined) return false
-    if (octets[0] === 127) return true
     // 100.64.0.0/10: the tailnet range. 100 at any other second octet is public.
     return octets[0] === 100 && octets[1] !== undefined && octets[1] >= 64 && octets[1] <= 127
+  }
+
+  /**
+   * A name only this machine answers to: `localhost` (and `*.localhost`), `127.0.0.0/8` or `::1`. Nothing on a network
+   * resolves to it, so a server that signs nobody in may bind it, and a request naming any other host was not typed here.
+   */
+  static readonly isLoopbackHost = (host: string): boolean => {
+    const normalized = host.toLowerCase().replace(/^\[/u, '').replace(/\]$/u, '')
+    if (normalized === 'localhost' || normalized.endsWith('.localhost')) return true
+    if (normalized === '::1' || normalized === '0:0:0:0:0:0:0:1') return true
+    return ipv4(normalized)?.[0] === 127
   }
 
   /** The participant an installation serves as: its configured one, else the local participant. */

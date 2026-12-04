@@ -1,6 +1,6 @@
 import { contribute, definePlugin, type KernelShape, whenLoaded } from '@maocode/kernel'
 import { titleProcess } from '@maocode/host'
-import { ConfigStores, OwnerTokens, maoCommandFor, ownerAuthorityOf, Runtime, type RuntimeShape, runtimePaths, uiExposure } from '@maocode/runtime'
+import { ConfigStores, LocalSignIn, OwnerTokens, maoCommandFor, ownerAuthorityOf, Runtime, type RuntimeShape, runtimePaths, uiExposure } from '@maocode/runtime'
 import { webLogin, webRequestAccess } from '@maocode/web-auth/contracts'
 import { Config, Effect, Option, Path, Schema, Stdio, Stream } from 'effect'
 import { cliErrors, type CliFailure } from '../errors.ts'
@@ -26,7 +26,15 @@ const ServerDocument = Schema.Struct({
   tokens: Schema.optionalKey(Schema.Array(Schema.Unknown)),
 })
 
-const InstallationHints = Schema.Struct({ server: Schema.optionalKey(ServerDocument), participant: Schema.optionalKey(Schema.Unknown) })
+const PluginsDocument = Schema.Struct({
+  builtin: Schema.optionalKey(Schema.Record(Schema.String, Schema.Struct({ enabled: Schema.optionalKey(Schema.Boolean) }))),
+})
+
+const InstallationHints = Schema.Struct({
+  server: Schema.optionalKey(ServerDocument),
+  participant: Schema.optionalKey(Schema.Unknown),
+  plugins: Schema.optionalKey(PluginsDocument),
+})
 
 /** The `@ui` exposure the served page needs; this is the plugin's own wording, said here when no link is minted. */
 const uiExposureHint = 'the served page needs "@ui" in server.expose: mao config set server.expose \'["@default","@ui"]\''
@@ -90,6 +98,8 @@ const announceEndpoints = (options: { readonly out: OutputShape; readonly url: s
 const announce = (options: { readonly kernel: KernelShape; readonly runtime: RuntimeShape; readonly url: string; readonly out: OutputShape }) =>
   Effect.gen(function* () {
     const settings = yield* CliSettings
+    // Nobody signs in on this machine: the address is the way in, and there is no link to keep out of a log.
+    if (LocalSignIn.off(options.runtime.config)) return yield* options.out.line(`web UI: ${options.url}  (this machine only; sign-in is off)`)
     const servedUi = uiServed(options.runtime)
     // A machine stream carries data, not a credential: no link, no QR, and the command that mints one as a diagnostic.
     if (settings.json) {
@@ -164,6 +174,8 @@ export const prepareServe = (options: ServeOptions): Effect.Effect<{ readonly ho
     const document = Option.getOrElse(yield* store.read({ scope: 'installation' }), () => ({}))
     const hints: Schema.Schema.Type<typeof InstallationHints> = Option.getOrElse(Schema.decodeUnknownOption(InstallationHints)(document), () => ({}))
     const host = options.host ?? hints.server?.host ?? '127.0.0.1'
+    const offRefusal = LocalSignIn.off({ plugins: { builtin: hints.plugins?.builtin ?? {} } }) ? LocalSignIn.remoteBindRefusal(host) : undefined
+    if (offRefusal !== undefined) return yield* cliErrors.failure(offRefusal.problem, offRefusal.hint, 'config_invalid')
     if ((hints.server?.tokens ?? []).length > 0) return { host, home: paths.home }
     if (!OwnerTokens.isConnectableHost(host))
       return yield* cliErrors.failure(

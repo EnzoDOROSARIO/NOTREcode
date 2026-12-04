@@ -162,6 +162,33 @@ describe('mao serve with an empty server.tokens', () => {
   )
 
   live(
+    'with web-auth off it refuses a bind other machines reach, and on loopback prints the address with no link',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const dirs = yield* scratch
+        const signInOff = { plugins: { builtin: { 'web-auth': { enabled: false } } } }
+        yield* fs.writeFileString(path.join(dirs.home, 'config.json'), JSON.stringify(signInOff))
+        const refused = yield* runMainIn({ home: dirs.home, project: dirs.project, args: ['serve', '--host', '0.0.0.0'] })
+        assert.strictEqual(refused.exitCode, 1)
+        assert.include(refused.stderr, 'web-auth is off, so binding 0.0.0.0 would let every machine')
+        assert.include(refused.stderr, 'mao plugins enable web-auth')
+        assert.include(refused.stderr, 'mao config set server.host 127.0.0.1')
+        assert.isFalse(yield* fs.exists(path.join(dirs.home, 'secrets')), 'nothing was minted for a refused bind')
+
+        const cli = yield* startCli({ home: dirs.home, project: dirs.project, args: ['serve', '--port', '0'], terminal: true })
+        const line = yield* untilLine(cli, 'web UI: ')
+        assert.match(line, /^web UI: http:\/\/127\.0\.0\.1:\d+ {2}\(this machine only; sign-in is off\)$/u)
+        assert.notInclude(line, '#login=', 'nobody signs in, so there is no link to print')
+        yield* cli.stop
+        yield* recordOutput({ name: 'serve-sign-in-off', command: 'mao serve --host 0.0.0.0 (web-auth off)', text: refused.output, replace: [] })
+      }),
+    // A refused start, then one runtime boot, plugin load and bind.
+    60_000,
+  )
+
+  live(
     'prints the one-use link itself on loopback even without a terminal, and it redeems',
     () =>
       Effect.gen(function* () {

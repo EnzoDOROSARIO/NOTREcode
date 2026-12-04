@@ -142,5 +142,6 @@ export const server = (options: ProfileOptions = {}) => runtimeLayer('server', o
 export const worker = (options: ProfileOptions = {}) => runtimeLayer('worker', options)
 export { TriggersRuntime } from './triggers-builtin.ts'
 export { OwnerTokens, ownerAuthorityOf, ownerOnlyOperations, type OwnerAuthority, type OwnerToken } from './owner-token.ts'
+export { LocalSignIn } from './local-sign-in.ts'
 export { OwnerTokenFailure, serverOwnerToken } from './owner-token-operation.ts'
 export { DoctorFinding, DoctorReport, installationDoctor } from './doctor-contracts.ts'
