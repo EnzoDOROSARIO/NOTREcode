@@ -80,21 +80,6 @@ const accountHeader = (h: H, model: PanelModel, view: AccountView) => {
     )
 }
 
-const providerHeader = (h: H, provider: { readonly id: string; readonly label: string; readonly models: number; readonly available: boolean }) =>
-  h.header
-    .class(styles.detailHead)
-    .attr('data-detail-head', `provider:${provider.id}`)
-    .children(
-      backButton(h),
-      AccountParts.providerMark(h, { provider: provider.id, size: 'tile', label: provider.label }),
-      h.div
-        .class(styles.detailText)
-        .children(
-          h.h3.class(styles.detailName).children(provider.label),
-          h.span.class(styles.detailMeta).children(`Built-in provider · ${provider.models} models · ${provider.available ? 'Available' : 'Needs a key'}`),
-        ),
-    )
-
 const tabLabels = { models: 'Models', settings: 'Settings', usage: 'Usage' } as const
 
 const tabStrip = (h: H, model: PanelModel) =>
@@ -309,7 +294,6 @@ const usageTab = (h: H, model: PanelModel, view: AccountView) => {
 
 export class AccountDetail {
   static readonly accountHeader = accountHeader
-  static readonly providerHeader = providerHeader
   static readonly tabStrip = tabStrip
   static readonly settingsTab = settingsTab
   static readonly usageTab = usageTab

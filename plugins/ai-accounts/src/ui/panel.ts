@@ -6,7 +6,7 @@ import { inlineError } from '@maocode/web-plugin/design'
 import { PageDialog } from '@maocode/web-plugin/dialog'
 import { headerChip } from '@maocode/web-plugin/header-chip'
 import { Layer } from 'effect'
-import type { AccountKind, AccountView } from '../contracts.ts'
+import type { AccountView } from '../contracts.ts'
 import type { AccountModelSettingsChange } from '../panel-contracts.ts'
 import { AccountDetail } from './panel-detail.ts'
 import { modelsTab } from './panel-models.ts'
@@ -16,19 +16,19 @@ import { AccountParts } from './parts.ts'
 
 /**
  * DSH's AI accounts page as a panel (owner round 7, r7-img3 / r7-img8), ported from `@dshfiles/ai-accounts` 0.1.0 (MIT,
- * `accounts-panel.tsx`, `account-rail.tsx`, `account-detail.tsx`): "AI accounts N" with Add account; the accounts and
- * built-in providers on the left with search and ⋯; the selected one's header and its Models / Settings / Usage tabs on
- * the right. Opened with `account` (the thread header's route chip does), it starts on that account. Each panel keeps
+ * `accounts-panel.tsx`, `account-rail.tsx`, `account-detail.tsx`): "AI accounts N" with Add account; the accounts on the
+ * left with search and ⋯ (only real accounts: a provider is offered in the add-account dialog, owner round 12); the
+ * selected one's header and its Models / Settings / Usage tabs on the right. Opened with `account` (the thread header's route chip does), it starts on that account. Each panel keeps
  * its own selection, search, tab and fold (writing plugins rule 7); a narrow pane shows the list, then the detail.
  */
 
 const accountOf = (target: string) => (target.startsWith('account:') ? target.slice('account:'.length) : '')
 
-const addableKinds: ReadonlyArray<AccountKind> = ['claude', 'codex', 'opencode', 'copilot', 'vibe']
+/** The add-account dialog loads with its first press: the panel's own chunk stays the list and the detail. */
+export const AddAccountChild = Component.lazy('AddAccountDialog', () => import('./add-account.ts').then(module => module.AddAccountDialog))
 
 const initial: PanelModel = {
   accounts: [],
-  providers: [],
   recovery: [],
   loaded: false,
   selected: '',
@@ -40,7 +40,7 @@ const initial: PanelModel = {
   expanded: false,
   addingModel: false,
   customModel: '',
-  addingAccount: false,
+  adding: false,
   renaming: false,
   nameDraft: '',
   recoveryOpen: false,
@@ -110,18 +110,15 @@ const matches = (view: AccountView, query: string) => {
 export const AiAccountsPanelNoDeps = PanelDef.make({
   init: $ => $.set(initial).run(LoadAccounts.make()),
   update: {
-    Loaded: ($, { accounts, providers, recovery, focus }) => {
-      const next = $.evolve({ accounts, providers, recovery, loaded: true, busy: false })
+    Loaded: ($, { accounts, recovery, focus }) => {
+      const next = $.evolve({ accounts, recovery, loaded: true, busy: false })
       const current = $.model.selected
-      const stillThere =
-        current !== '' && (accounts.some(view => `account:${view.account.id}` === current) || providers.some(provider => `provider:${provider.id}` === current))
-      if (stillThere) return accountOf(current) === '' ? next : next.run(LoadSettings.make({ account: accountOf(current) }))
+      if (current !== '' && accounts.some(view => `account:${view.account.id}` === current)) return next.run(LoadSettings.make({ account: accountOf(current) }))
       const focused = current === '' ? accounts.find(view => view.account.id === focus) : undefined
       const first = focused ?? accounts[0]
       if (first !== undefined)
         return next.evolve(selection(`account:${first.account.id}`, focused !== undefined)).run(LoadSettings.make({ account: first.account.id }))
-      const provider = providers[0]
-      return next.evolve(selection(provider === undefined ? '' : `provider:${provider.id}`, false))
+      return next.evolve(selection('', false))
     },
     LoadedSettings: ($, { settings }) => $.evolve({ settings, busy: false, error: '' }),
     Changed: ($, { notice }) => $.evolve({ busy: false, notice, error: '' }).run(LoadAccounts.make()),
@@ -143,7 +140,7 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
       const selected = accountOf($.model.selected)
       const change = (fields: Omit<AccountModelSettingsChange, 'account'>) =>
         closed.evolve({ busy: true }).run(ChangeSettings.make({ change: { account: selected, ...fields } }))
-      if (target === 'list') return value === 'add' ? closed.evolve({ addingAccount: true }) : closed.run(LoadAccounts.make())
+      if (target === 'list') return value === 'add' ? closed.evolve({ adding: true }) : closed.run(LoadAccounts.make())
       if (target === 'bulk') return change({ showAll: value === 'show-all' })
       if (target.startsWith('model:')) {
         const model = target.slice('model:'.length)
@@ -194,15 +191,26 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
     PressedLiftHold: ($, { account }) => $.evolve({ busy: true }).run(WriteAccount.make({ write: { _tag: 'LiftHold', account } })),
     PressedCheck: ($, { account }) => $.evolve({ busy: true }).run(WriteAccount.make({ write: { _tag: 'Check', account } })),
     PressedMove: ($, { account, direction }) => $.evolve({ busy: true }).run(WriteAccount.make({ write: { _tag: 'Move', account, direction } })),
-    ToggledAddingAccount: $ => $.evolve({ addingAccount: open => !open }),
-    PressedAddKind: ($, { kind }) => $.evolve({ busy: true, addingAccount: false }).run(WriteAccount.make({ write: { _tag: 'Add', kind } })),
+    PressedAddAccount: $ => $.evolve({ adding: true }),
+    ClosedAddAccount: ($, { added }) => {
+      const closed = $.evolve({ adding: false })
+      if (added === '') return closed
+      const name = $.model.accounts.find(view => view.account.id === added)?.account.displayName ?? added
+      return closed.evolve({ ...selection(`account:${added}`, true), notice: `Added ${name}.`, error: '' }).run(LoadAccounts.make())
+    },
   },
   view: (h, model) => {
     const shownAccounts = model.accounts.filter(view => matches(view, model.query))
-    const query = model.query.trim().toLowerCase()
-    const shownProviders = model.providers.filter(provider => query === '' || provider.label.toLowerCase().includes(query))
     const selectedAccount = model.accounts.find(view => `account:${view.account.id}` === model.selected)
-    const selectedProvider = model.providers.find(provider => `provider:${provider.id}` === model.selected)
+    const addButton = (where: string) =>
+      h.button
+        .attr('type', 'button')
+        .attr('data-add-account', where)
+        .attr('aria-haspopup', 'dialog')
+        .attr('aria-expanded', String(model.adding))
+        .class(where === 'head' ? buttonClasses.primarySm : buttonClasses.secondarySm)
+        .on('click', PanelMessage.PressedAddAccount())
+        .children('Add account')
     const cardMenu = (id: string) =>
       h.button
         .attr('type', 'button')
@@ -235,11 +243,12 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
             .children(h.span.class(panelGlyphs.more).attr('aria-hidden', 'true')),
         ),
         shownAccounts.length === 0
-          ? h.p
-              .class(styles.note)
+          ? h.div
+              .class(styles.emptyRail)
               .attr('data-accounts-empty', '')
               .children(
-                model.accounts.length === 0 ? (model.loaded ? 'No accounts yet. Add an account to get started.' : 'Loading accounts…') : 'No accounts match.',
+                h.p.class(styles.note).children(model.accounts.length === 0 ? (model.loaded ? 'No accounts yet.' : 'Loading accounts…') : 'No accounts match.'),
+                model.accounts.length === 0 && model.loaded ? addButton('empty') : null,
               )
           : h.ul.class(styles.cards).children(
               ...shownAccounts.map(view =>
@@ -249,18 +258,6 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
                   onSelect: PanelMessage.Selected({ target: `account:${view.account.id}` }),
                   actions: [cardMenu(view.account.id)],
                   detail: 'plan',
-                }),
-              ),
-            ),
-        shownProviders.length === 0
-          ? null
-          : h.ul.class(styles.cards).children(
-              ...shownProviders.map(provider =>
-                AccountParts.providerCard(h, {
-                  id: provider.id,
-                  label: provider.label,
-                  selected: model.selected === `provider:${provider.id}`,
-                  onSelect: PanelMessage.Selected({ target: `provider:${provider.id}` }),
                 }),
               ),
             ),
@@ -276,17 +273,6 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
               : AccountDetail.usageTab(h, model, selectedAccount)
         return [AccountDetail.accountHeader(h, model, selectedAccount), AccountDetail.tabStrip(h, model), body]
       }
-      if (selectedProvider !== undefined)
-        return [
-          AccountDetail.providerHeader(h, selectedProvider),
-          h.p
-            .class(styles.notice)
-            .children(
-              selectedProvider.available
-                ? `${selectedProvider.label} serves its models through this installation's own keys.`
-                : `Add an API key for ${selectedProvider.label} to call its models.`,
-            ),
-        ]
       return [h.p.class(styles.empty).children('Select an account to manage its models, settings and usage.')]
     }
     const menu = Menu(h, {
@@ -339,34 +325,8 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
                   .children('AI accounts', h.span.class(styles.count).attr('data-accounts-count', '').children(String(model.accounts.length))),
                 h.p.class(styles.subtitle).children('Manage your accounts and model settings.'),
               ),
-            h.button
-              .attr('type', 'button')
-              .attr('data-add-account', '')
-              .attr('aria-expanded', String(model.addingAccount))
-              .class(buttonClasses.primarySm)
-              .on('click', PanelMessage.ToggledAddingAccount())
-              .children('Add account'),
+            addButton('head'),
           ),
-        model.addingAccount
-          ? h.div
-              .class(styles.section)
-              .attr('data-add-kinds', '')
-              .children(
-                h.p.class(styles.note).children('Connect a provider to choose your models and track usage.'),
-                h.div.class(styles.kinds).children(
-                  ...addableKinds.map(kind =>
-                    h.button
-                      .key(kind)
-                      .attr('type', 'button')
-                      .attr('data-add-kind', kind)
-                      .attr('disabled', model.busy ? '' : undefined)
-                      .class(buttonClasses.secondarySm)
-                      .on('click', PanelMessage.PressedAddKind({ kind }))
-                      .children(AccountParts.kindLabels[kind]),
-                  ),
-                ),
-              )
-          : null,
         model.error === '' ? null : h.p.attr('role', 'alert').attr('data-panel-error', '').class(styles.notice, inlineError).children(model.error),
         model.notice === '' ? null : h.p.attr('role', 'status').attr('data-panel-notice', '').class(styles.notice).children(model.notice),
         h.div.class(styles.body).children(
@@ -385,6 +345,13 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
             ),
         ),
         menu,
+        model.adding
+          ? AddAccountChild(h, {
+              key: 'add-account',
+              props: { scope: 'accounts-panel-add' },
+              onEmit: event => PanelMessage.ClosedAddAccount({ added: event.added }),
+            })
+          : null,
       )
   },
 })

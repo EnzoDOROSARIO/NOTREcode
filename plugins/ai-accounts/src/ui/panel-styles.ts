@@ -68,7 +68,7 @@ export const panelStyles = {
     phone: { height: '44px', fontSize: 'md' },
   }),
   cards: css.class({ display: 'flex', flexDirection: 'column', gap: 1, margin: 0, padding: 0, listStyle: 'none' }),
-  kinds: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1 }),
+  emptyRail: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 1 }),
   detail: css.class({ display: 'flex', flexDirection: 'column', minWidth: 0, minHeight: 0, height: '100%', overflowY: 'auto' }),
   detailHead: css.class({
     display: 'flex',
@@ -177,5 +177,14 @@ export const panelGlyphs = {
   }),
   back: css.class(mask, {
     maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m15 18-6-6 6-6'/%3E%3C/svg%3E")`,
+  }),
+  close: css.class(mask, {
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M18 6 6 18M6 6l12 12'/%3E%3C/svg%3E")`,
+  }),
+  pencil: css.class(mask, {
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21.17 6.81a2.83 2.83 0 0 0-4-4L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z'/%3E%3C/svg%3E")`,
+  }),
+  plus: css.class(mask, {
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12h14M12 5v14'/%3E%3C/svg%3E")`,
   }),
 }

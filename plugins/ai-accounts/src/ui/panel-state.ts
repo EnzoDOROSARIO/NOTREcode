@@ -1,23 +1,12 @@
 import { Command, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { ModelProvider, modelsProviders } from '@maocode/models/providers-contracts'
 import { IslandEvents, IslandParams } from '@maocode/web-plugin'
 import { askPerson } from '@maocode/web-plugin/ask-person'
 import { KernelClient } from '@maocode/web-plugin/client'
 import { PageDialog } from '@maocode/web-plugin/dialog'
 import { describeError } from '@maocode/web-plugin/errors'
 import { Effect, Schema } from 'effect'
-import {
-  AccountKind,
-  accountsAdd,
-  accountsDisable,
-  accountsEnable,
-  accountsList,
-  accountsQuota,
-  accountsRemove,
-  accountsStatus,
-  AccountView,
-} from '../contracts.ts'
+import { accountsDisable, accountsEnable, accountsList, accountsQuota, accountsRemove, accountsStatus, AccountView } from '../contracts.ts'
 import {
   AccountModelSettings,
   AccountModelSettingsChange,
@@ -31,8 +20,8 @@ import {
 } from '../panel-contracts.ts'
 
 /**
- * The AI accounts panel's state and Commands: every press is one of the `accounts.*` operations (or `models.providers`
- * for the built-in providers), so the panel shows what the CLI and an agent see. Ported from `@dshfiles/ai-accounts`
+ * The AI accounts panel's state and Commands: every press is one of the `accounts.*` operations, so the panel shows what
+ * the CLI and an agent see; adding an account is the add-account dialog's (`add-account.ts`). Ported from `@dshfiles/ai-accounts`
  * 0.1.0 (MIT): `use-accounts-panel-state.ts`, `account-page-model.ts`.
  */
 
@@ -44,10 +33,9 @@ const OpenMenu = Schema.Struct({ target: Schema.String, x: Schema.Number, y: Sch
 
 export const PanelModel = Schema.Struct({
   accounts: Schema.Array(AccountView),
-  providers: Schema.Array(ModelProvider),
   recovery: Schema.Array(RecoveryEntry),
   loaded: Schema.Boolean,
-  /** `account:<id>`, `provider:<id>`, or empty before the first read. */
+  /** `account:<id>`, or empty before the first read. */
   selected: Schema.String,
   /** A narrow pane draws the list or the detail; this says which. */
   showDetail: Schema.Boolean,
@@ -58,7 +46,8 @@ export const PanelModel = Schema.Struct({
   expanded: Schema.Boolean,
   addingModel: Schema.Boolean,
   customModel: Schema.String,
-  addingAccount: Schema.Boolean,
+  /** The add-account dialog is open. */
+  adding: Schema.Boolean,
   renaming: Schema.Boolean,
   nameDraft: Schema.String,
   recoveryOpen: Schema.Boolean,
@@ -70,7 +59,7 @@ export const PanelModel = Schema.Struct({
 export type PanelModel = typeof PanelModel.Type
 
 export const PanelMessage = UiSchema.TaggedEnum({
-  Loaded: { accounts: Schema.Array(AccountView), providers: Schema.Array(ModelProvider), recovery: Schema.Array(RecoveryEntry), focus: Schema.String },
+  Loaded: { accounts: Schema.Array(AccountView), recovery: Schema.Array(RecoveryEntry), focus: Schema.String },
   LoadedSettings: { settings: AccountModelSettings },
   Changed: { notice: Schema.String },
   Failed: { message: Schema.String },
@@ -100,8 +89,8 @@ export const PanelMessage = UiSchema.TaggedEnum({
   ToggledRecovery: {},
   PressedLiftHold: { account: Schema.String },
   PressedCheck: { account: Schema.String },
-  ToggledAddingAccount: {},
-  PressedAddKind: { kind: AccountKind },
+  PressedAddAccount: {},
+  ClosedAddAccount: { added: Schema.String },
   PressedMove: { account: Schema.String, direction: Schema.Literals(['earlier', 'later']) },
 })
 export type PanelMessage = typeof PanelMessage.Type
@@ -111,7 +100,7 @@ export const PanelDef = Html.component({ name: 'AiAccountsPanel', model: PanelMo
 
 const failed = (error: unknown) => Effect.succeed(PanelMessage.Failed({ message: describeError(error) }))
 
-/** The accounts, the built-in providers and what routing skips; `focus` is the account the panel was opened on. */
+/** The accounts and what routing skips; `focus` is the account the panel was opened on. */
 export class LoadAccounts extends Command.Service<LoadAccounts>()('ai-accounts-panel/LoadAccounts', {
   args: {},
   success: PanelMessage,
@@ -124,8 +113,6 @@ export class LoadAccounts extends Command.Service<LoadAccounts>()('ai-accounts-p
       return () =>
         Effect.all({
           accounts: client.invoke(accountsList, {}),
-          // An installation without the models plugin lists no built-in provider; the accounts still draw.
-          providers: client.invoke(modelsProviders, {}).pipe(Effect.orElseSucceed(() => [])),
           recovery: client.invoke(accountsRecovery, {}).pipe(Effect.orElseSucceed(() => [])),
         }).pipe(
           Effect.map(read => PanelMessage.Loaded({ ...read, focus })),
@@ -178,7 +165,6 @@ const AccountWrite = Schema.Union([
   Schema.TaggedStruct('Move', { account: Schema.String, direction: Schema.Literals(['earlier', 'later']) }),
   Schema.TaggedStruct('Check', { account: Schema.String }),
   Schema.TaggedStruct('LiftHold', { account: Schema.String }),
-  Schema.TaggedStruct('Add', { kind: AccountKind }),
 ])
 type AccountWrite = typeof AccountWrite.Type
 
@@ -213,11 +199,6 @@ export class WriteAccount extends Command.Service<WriteAccount>()('ai-accounts-p
             })
           case 'LiftHold':
             return Effect.as(client.invoke(accountsClearRefusal, { account: write.account }), 'Hold lifted: routing may try this account again.')
-          case 'Add':
-            return Effect.map(
-              client.invoke(accountsAdd, { kind: write.kind }),
-              account => `Added ${account.displayName}: sign it in with \`mao accounts login --account ${account.id}\`.`,
-            )
         }
       }
       return ({ write }: { readonly write: AccountWrite }) =>

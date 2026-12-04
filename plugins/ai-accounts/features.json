@@ -434,7 +434,7 @@
     {
       "id": "accounts-panel",
       "title": "DSH's AI accounts panel",
-      "summary": "One panel lists every account and built-in provider with search and a ⋯ menu; the selected account shows its header (status, Show this account, ⋯) and its Models, Settings and Usage tabs: which models it offers with their effort, context window and visibility, its name, routing order and extra usage, and its quota windows. Every change is an accounts.* operation. The thread header's route chip opens the panel on the account the thread runs on; on a phone it shows the list, then the detail; two panels keep their own selection.",
+      "summary": "One panel lists every account (only real ones: providers are offered in the add-account dialog) with search and a ⋯ menu; the selected account shows its header (status, Show this account, ⋯) and its Models, Settings and Usage tabs: which models it offers with their effort, context window and visibility, its name, routing order and extra usage, and its quota windows. Every change is an accounts.* operation. The thread header's route chip opens the panel on the account the thread runs on; on a phone it shows the list, then the detail; two panels keep their own selection.",
       "surfaces": ["web", "agent", "mcp"],
       "operations": [
         "accounts.update",
@@ -518,6 +518,65 @@
           "kind": "screenshot",
           "desktop": "apps/web/artifacts/chrome/route-chip-01-list-desktop.png",
           "phone": "apps/web/artifacts/chrome/route-chip-01-list-phone.png"
+        }
+      ]
+    },
+    {
+      "id": "add-account",
+      "title": "Add an account the way DSH does",
+      "summary": "The AI accounts panel's Add account, its empty list and the status bar's + open one dialog: \"Add account · Choose a provider\" as a grid of provider cards (each subscription CLI, then each provider only an API key reaches), then \"Connect <provider> · Added only after verification\" with the account's name, the subscription or API-key mode, More options (an existing CLI profile), the official CLI's sign-in command to copy, and one Verify. The subscription mode adds a disabled account with its own private profile and enables it only once its CLI reports it signed in (accounts.enable with verify); Cancel removes it again. The API-key mode stores the pasted key through secrets.set and keeps only its secret: reference. A phone draws the dialog as a full-height sheet.",
+      "surfaces": ["web", "agent", "mcp", "cli"],
+      "operations": ["accounts.add", "accounts.login", "accounts.enable", "accounts.remove", "secrets.set", "models.providers"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/accounts.test.ts",
+          "test": "enable with verify keeps an account that is not signed in disabled, with the sign-in step, and enables a signed-in one"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/add-account.effect.test.ts",
+          "test": "scene: the grid offers every subscription CLI, then the providers only a key reaches, never the offline demo"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/add-account.effect.test.ts",
+          "test": "scene: a subscription prepares a disabled account, copies its sign-in line and verifies it before adding"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/add-account.effect.test.ts",
+          "test": "scene: Cancel removes the account it prepared; the API-key mode drops it too"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/add-account.effect.test.ts",
+          "test": "scene: a key-only provider asks for the key, stores it through secrets.set and adds the account once it resolves"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/panel.effect.test.ts",
+          "test": "scene: no account yet: the empty list and the header both open the add-account dialog"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/panel.effect.test.ts",
+          "test": "scene: an account the dialog added is selected and the list reads again"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/ai-accounts-add.system.test.ts",
+          "test": "the panel lists only real accounts; Add account and the status bar + open the provider grid, then the connect form in both modes, and Cancel adds nothing"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/ai-accounts-add/add-desktop-01-choose.png",
+          "phone": "apps/web/artifacts/ai-accounts-add/add-phone-01-choose.png"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/ai-accounts-add/add-desktop-02-connect-subscription.png",
+          "phone": "apps/web/artifacts/ai-accounts-add/add-phone-02-connect.png"
         }
       ]
     }

@@ -17,6 +17,7 @@ import {
   QuotaWindow,
 } from '../contracts.ts'
 import { QuotaSummary } from '../quota-summary.ts'
+import { panelGlyphs } from './panel-styles.ts'
 
 /**
  * DSH's account chips in the status bar (`statusbar.items`), ported from `@dshfiles/ai-accounts`' `QuotaStatusLine`: one
@@ -90,6 +91,9 @@ const Message = UiSchema.TaggedEnum({
   PickedChipAction: { value: Schema.String },
   /** The chip menu finished closing: a preference picked in it applies now, once the chip it hung from may leave. */
   SettledChipMenu: { open: Schema.Boolean },
+  /** The cards' +: the add-account dialog opens over the page and the cards close. */
+  PressedAddAccount: {},
+  ClosedAddAccount: { added: Schema.String },
 })
 
 class LoadAccounts extends Command.Service<LoadAccounts>()('ai-accounts-status/LoadAccounts', { args: {}, success: Message, mode: 'switch' }) {
@@ -451,6 +455,24 @@ const styles = {
     boxShadow: 'popover',
     outline: 'none',
   }),
+  cardsHead: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, paddingLeft: 1 }),
+  cardsTitle: css.class({ fontSize: 'xs', fontWeight: 'semibold', color: 'fg-muted' }),
+  addButton: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '28px',
+    height: '28px',
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+    '&:focus-visible': { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'accent' },
+    touch: { width: '44px', height: '44px' },
+  }),
   card: css.class({
     display: 'flex',
     flexDirection: 'column',
@@ -573,15 +595,30 @@ const Model = Schema.Struct({
   menuOpen: Schema.Boolean,
   /** Preferences picked in the menu, applied when it has closed (Hide takes away the chip the menu is anchored to). */
   pending: Schema.NullOr(Prefs),
+  /** The add-account dialog is open. */
+  adding: Schema.Boolean,
 })
+
+/** The add-account dialog the AI accounts panel opens too, loaded with the first press of +. */
+export const AddAccountChild = Component.lazy('AddAccountDialog', () => import('./add-account.ts').then(module => module.AddAccountDialog))
 
 const StatusDef = Html.component({ name: 'AccountStatus', model: Model, message: Message, events: IslandEvents })
 
 export const AccountStatusNoDeps = StatusDef.make({
   init: $ =>
-    $.set({ chips: [], now: 0, open: false, cardsFor: '', tip: '', thread: '', prefs: defaultPrefs, menuFor: '', menuOpen: false, pending: null }).run(
-      LoadAccounts.make(),
-    ),
+    $.set({
+      chips: [],
+      now: 0,
+      open: false,
+      cardsFor: '',
+      tip: '',
+      thread: '',
+      prefs: defaultPrefs,
+      menuFor: '',
+      menuOpen: false,
+      pending: null,
+      adding: false,
+    }).run(LoadAccounts.make()),
   update: {
     Loaded: ($, { chips, now, thread, prefs }) => $.evolve({ chips, now, thread, prefs }),
     OpenedChipMenu: ($, { account }) => $.evolve({ menuFor: account, menuOpen: true, open: false, tip: '' }),
@@ -606,6 +643,8 @@ export const AccountStatusNoDeps = StatusDef.make({
     Clicked: ($, { account }) =>
       $.model.open && $.model.cardsFor === account ? $.evolve({ open: false }) : $.evolve({ open: true, cardsFor: account, tip: '' }).run(LoadAccounts.make()),
     ClosedCards: $ => $.evolve({ open: false }),
+    PressedAddAccount: $ => $.evolve({ open: false, adding: true, tip: '' }),
+    ClosedAddAccount: ($, { added }) => (added === '' ? $.evolve({ adding: false }) : $.evolve({ adding: false }).run(LoadAccounts.make())),
     Hovered: ($, { account }) => ($.model.open || $.model.menuOpen ? $.evolve({}) : $.evolve({ tip: account })),
     Unhovered: ($, { account }) => ($.model.tip === account ? $.evolve({ tip: '' }) : $.evolve({})),
     ToggledEnabled: ($, { account, enabled }) =>
@@ -881,14 +920,41 @@ export const AccountStatusNoDeps = StatusDef.make({
                       .popup(h.div.class(styles.popover))
                       .attr('aria-label', 'AI accounts')
                       .attr('data-part', 'account-cards')
-                      .children(...model.chips.map(card)),
+                      .children(
+                        h.div
+                          .class(styles.cardsHead)
+                          .children(
+                            h.span.class(styles.cardsTitle).children('AI accounts'),
+                            h.button
+                              .attr('type', 'button')
+                              .attr('aria-label', 'Add account')
+                              .attr('aria-haspopup', 'dialog')
+                              .attr('data-tip', 'Add account')
+                              .attr('data-tip-side', 'bottom')
+                              .attr('data-part', 'account-add')
+                              .class(styles.addButton)
+                              .on('click', Message.PressedAddAccount())
+                              .children(h.span.class(panelGlyphs.plus).attr('aria-hidden', 'true')),
+                          ),
+                        ...model.chips.map(card),
+                      ),
                   ),
                 ),
               ]),
         )
       },
     })
-    return h.div.class(styles.wrap).children(menu, cards)
+    return h.div.class(styles.wrap).children(
+      menu,
+      cards,
+      model.adding
+        ? AddAccountChild(h, {
+            key: 'add-account',
+            props: { scope: 'account-status-add' },
+            onEmit: event => Message.ClosedAddAccount({ added: event.added }),
+          })
+        : null,
+    )
   },
 })
 

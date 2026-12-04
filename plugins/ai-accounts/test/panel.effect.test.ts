@@ -6,11 +6,12 @@ import { SelectField, SelectFieldEvents } from '@maocode/web-plugin/select-field
 import { Effect } from 'effect'
 import type { AccountView } from '../src/contracts.ts'
 import type { AccountModelRow, AccountModelSettings } from '../src/panel-contracts.ts'
-import { AiAccountsPanelNoDeps } from '../src/ui/panel.ts'
+import { AddAccountEvents } from '../src/ui/add-account.ts'
+import { AddAccountChild, AiAccountsPanelNoDeps } from '../src/ui/panel.ts'
 import { ChangeSettings, LoadAccounts, LoadSettings, PanelMessage, WriteAccount } from '../src/ui/panel-state.ts'
 
 /**
- * DSH's AI accounts panel on Effect UI (owner round 7, r7-img3): the list of accounts and built-in providers, the
+ * DSH's AI accounts panel on Effect UI (owner round 7, r7-img3): the list of accounts (only real ones), the
  * selected account's header and its Models / Settings / Usage tabs. Each scene drives one press and asserts the one
  * operation it asks for; the operations themselves are proven against the real store in `account-panel-ops.test.ts`.
  */
@@ -71,7 +72,6 @@ const settingsOf = (account: string, over: Partial<AccountModelSettings> = {}): 
 const loaded = (focus = '') =>
   PanelMessage.Loaded({
     accounts: [work, home],
-    providers: [{ id: 'deepseek', label: 'DeepSeek', models: 2, available: true }],
     recovery: [],
     focus,
   })
@@ -84,7 +84,7 @@ const opened = () =>
   })
 
 describe('AI accounts panel', () => {
-  it.effect('scene: the list draws each account and the built-in providers, the first selected, its models read', () =>
+  it.effect('scene: the list draws each account and no built-in provider, the first selected, its models read', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(AiAccountsPanelNoDeps, {})
       s.resolve(LoadAccounts, loaded())
@@ -96,8 +96,8 @@ describe('AI accounts panel', () => {
         // A signed-out account says so in words; a healthy one shows its dot alone.
         .expect(Locator.attr('data-account-card', 'home'))
         .toHaveText(/Sign-in expired/)
-        .expect(Locator.attr('data-provider-card', 'deepseek'))
-        .toHaveText(/DeepSeek.*Built-in provider/)
+        .expect(Locator.text('Built-in provider'))
+        .toBeAbsent()
         .resolve(LoadSettings, PanelMessage.LoadedSettings({ settings: settingsOf('work') }))
     }),
   )
@@ -200,6 +200,42 @@ describe('AI accounts panel', () => {
       s.resolve(LoadAccounts, PanelMessage.Failed({ message: 'accounts.list failed: the store is locked' }))
         .expect(Locator.attr('data-panel-error', ''))
         .toHaveText('accounts.list failed: the store is locked')
+    }),
+  )
+
+  it.effect('scene: no account yet: the empty list and the header both open the add-account dialog', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(AiAccountsPanelNoDeps, {})
+      s.resolve(LoadAccounts, PanelMessage.Loaded({ accounts: [], recovery: [], focus: '' }))
+        .expect(Locator.attr('data-accounts-empty', ''))
+        .toHaveText(/No accounts yet/)
+        .expect(Locator.attr('data-add-account', 'empty'))
+        .toHaveAttribute('aria-expanded', 'false')
+        .click(Locator.attr('data-add-account', 'empty'))
+        .expect(Locator.attr('data-add-account', 'head'))
+        .toHaveAttribute('aria-expanded', 'true')
+      s.childEmit(AddAccountChild, 'add-account', AddAccountEvents.Closed({ added: '' }))
+        .expect(Locator.attr('data-add-account', 'head'))
+        .toHaveAttribute('aria-expanded', 'false')
+        .click(Locator.attr('data-add-account', 'head'))
+        .expect(Locator.attr('data-add-account', 'empty'))
+        .toHaveAttribute('aria-expanded', 'true')
+    }),
+  )
+
+  it.effect('scene: an account the dialog added is selected and the list reads again', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      s.click(Locator.attr('data-add-account', 'head'))
+        .childEmit(AddAccountChild, 'add-account', AddAccountEvents.Closed({ added: 'home' }))
+        .expectExact(LoadAccounts.make())
+        .expect(Locator.attr('data-panel-notice', ''))
+        .toHaveText('Added Codex home.')
+        .resolve(LoadAccounts, loaded())
+        .expectExact(LoadSettings.make({ account: 'home' }))
+        .expect(Locator.attr('data-account-card', 'home'))
+        .toHaveAttribute('aria-current', 'true')
+        .resolve(LoadSettings, PanelMessage.LoadedSettings({ settings: settingsOf('home') }))
     }),
   )
 

@@ -6,7 +6,7 @@ import type { AccountModelRow } from '../panel-contracts.ts'
 
 /**
  * The AI accounts panel's parts any page can draw (`@maocode/ai-accounts/ui-parts`; not under `./ui/`, which the shell loads as islands): the provider mark, an account's
- * status, the account and built-in provider cards of DSH's account rail, a model row a page shows to pick a model for a
+ * status, the account card of DSH's account rail, a model row a page shows to pick a model for a
  * setting, and the switch. Each takes the page's `h` and the message a press sends, so the page keeps its own state.
  * Ported from `@dshfiles/ai-accounts` 0.1.0 (MIT): `panel-primitives.tsx` (`ProviderGlyph`), `account-group.tsx`,
  * `native-providers-list.tsx`, `account-connection-status.ts`.
@@ -267,33 +267,6 @@ const accountCard = <M>(
     )
 }
 
-/** A built-in provider (DeepSeek, …) in the same list, never dressed as a saved account: "Built-in provider". */
-const providerCard = <M>(
-  h: Html.Tags<M>,
-  input: { readonly id: string; readonly label: string; readonly selected: boolean; readonly onSelect: M; readonly actions?: View.Children<M> },
-) =>
-  h.li
-    .key(`provider-${input.id}`)
-    .class(cardStyles.card)
-    .attr('data-provider-card', input.id)
-    .attr('aria-current', input.selected ? 'true' : undefined)
-    .children(
-      h.button
-        .attr('type', 'button')
-        .attr('data-provider-select', input.id)
-        .attr('aria-label', `Select ${input.label}`)
-        .attr('aria-current', input.selected ? 'true' : undefined)
-        .class(cardStyles.select)
-        .on('click', input.onSelect)
-        .children(
-          providerMark(h, { provider: input.id, size: 'tile', label: input.label }),
-          h.span
-            .class(cardStyles.text)
-            .children(h.span.class(cardStyles.name).children(input.label), h.span.class(cardStyles.meta).children('Built-in provider')),
-        ),
-      ...(input.actions ?? []),
-    )
-
 const switchStyles = {
   target: css.class({
     display: 'inline-flex',
@@ -429,7 +402,6 @@ export class AccountParts {
   static readonly accountStatus = accountStatus
   static readonly statusDot = statusDot
   static readonly accountCard = accountCard
-  static readonly providerCard = providerCard
   static readonly switchControl = switchControl
   static readonly formatTokens = formatTokens
   static readonly effortLabel = effortLabel
