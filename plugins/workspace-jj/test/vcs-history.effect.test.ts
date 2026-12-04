@@ -2,6 +2,7 @@ import { HtmlCommand } from '@effect/ui/html'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
+import { IslandEvents } from '@maocode/web-plugin'
 import { Effect } from 'effect'
 import { vcsHistoryPanel } from '../src/ui-metadata.ts'
 import VcsHistoryIsland, {
@@ -108,6 +109,7 @@ const logOf = (vcs: VcsKind, landmarks: ReadonlyArray<VcsLandmark> = defaultLand
     revset: 'trunk()..(@ | working_copies())',
     truncated: false,
     landmarks: [...landmarks],
+    checkout: { kind: 'root' as const, name: 'app', repository: root },
     revisions: rows.flatMap(row => {
       const entry = byCommit.get(row.commitId)
       return entry === undefined ? [] : [{ ...entry, graph: row.graph }]
@@ -129,6 +131,7 @@ const opened = (vcs: VcsKind = 'jj') =>
     s.expectExact(LoadLog.make({ root: null, revset: '', hideEmpty: true, limit: 200 }), LoadRoots.make(), ReadFocus.make())
     return s
       .resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf(vcs), now }))
+      .emitted(IslandEvents.TitleChanged({ title: '' }))
       .resolve(LoadRoots, VcsHistoryMessage.RootsLoaded({ roots: [{ root: '/work/app-threads/thread-1', label: 'thread-1' }] }))
       .resolve(ReadFocus, VcsHistoryMessage.FocusAsked({ revision: '' }))
   })
@@ -197,18 +200,41 @@ describe('VCS graph on Effect UI', () => {
         assert.strictEqual(merge?.graph.outgoing.length, 2)
       })
       s.expect(Locator.inside(row('kkkkkkkk'), Locator.attr('data-age'))).toHaveText('1mo')
-      // A landmark the log does not hold is a disabled chip, never a guess.
-      s.expect(Locator.attr('data-vcs-landmark', 'trunk-remote')).toBeDisabled()
-      s.expect(Locator.attr('data-vcs-landmark', 'compare')).toBeDisabled()
+      // The landmarks are one quiet picker (owner round 13); one the log does not hold is dimmed in its menu, never a guess.
+      s.expect(Locator.attr('data-vcs-target')).toHaveAccessibleName('Go to a landmark: Current')
+      s.expect(Locator.attr('data-vcs-landmark')).toHaveCount(4)
+      s.expect(Locator.attr('data-vcs-landmark', 'trunk-remote')).toHaveAttribute('aria-disabled', 'true')
+      s.expect(Locator.attr('data-vcs-landmark', 'compare')).toBeAbsent()
     }),
   )
 
-  it.effect('scene: a landmark selects its revision, scrolls to it and reads its description and files', () =>
+  it.effect('story: a landmark picked from the target picker selects its revision, scrolls to it and reads it; one not in the view does nothing', () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(VcsHistoryNoDeps, {})
+      s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
+        .emitted(IslandEvents.TitleChanged({ title: '' }))
+        .resolve(LoadRoots, VcsHistoryMessage.RootsLoaded({ roots: [] }))
+        .resolve(ReadFocus, VcsHistoryMessage.FocusAsked({ revision: '' }))
+      s.send(VcsHistoryMessage.ToggledTarget({ open: true }))
+      assert.isTrue(s.model.targetOpen)
+      s.send(VcsHistoryMessage.PickedLandmark({ id: 'trunk-remote' }))
+      assert.isNull(s.model.selected, 'main@origin is not in this view')
+      s.send(VcsHistoryMessage.PickedLandmark({ id: 'trunk' }))
+      s.expectHas(ShowRevision.make({ root, changeId: 'kkkkkkkk' }))
+      assert.strictEqual(s.model.selected, 'kkkkkkkk')
+      assert.strictEqual(s.model.target, 'trunk')
+      assert.isFalse(s.model.targetOpen)
+      s.resolve(HtmlCommand.ScrollIntoView, { found: true })
+      s.resolve(ShowRevision, VcsHistoryMessage.Shown({ detail: { changeId: 'kkkkkkkk', description: 'base', files: [] } }))
+    }),
+  )
+
+  it.effect('scene: a selected revision reads its description and files, and the target picker names its landmark', () =>
     Effect.gen(function* () {
       const s = yield* opened()
-      s.click(Locator.attr('data-vcs-landmark', 'trunk'))
+      s.click(Locator.inside(row('kkkkkkkk'), Locator.attr('role', 'option')))
       s.expectHas(ShowRevision.make({ root, changeId: 'kkkkkkkk' }))
-      s.resolve(HtmlCommand.ScrollIntoView, { found: true })
+      s.expect(Locator.attr('data-vcs-target', 'trunk')).toHaveAccessibleName('Go to a landmark: main')
       s.expect(Locator.attr('aria-selected', 'true')).toHaveCount(1)
       s.resolve(
         ShowRevision,
@@ -302,6 +328,7 @@ describe('VCS graph on Effect UI', () => {
     Effect.gen(function* () {
       const s = yield* Story.make(VcsHistoryNoDeps, {})
       s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: { ...logOf('jj'), truncated: true }, now }))
+        .emitted(IslandEvents.TitleChanged({ title: '' }))
         .resolve(LoadRoots, VcsHistoryMessage.RootsLoaded({ roots: [] }))
         .resolve(ReadFocus, VcsHistoryMessage.FocusAsked({ revision: '' }))
       s.send(VcsHistoryMessage.ReachedEnd()).expectHas(LoadLog.make({ root: null, revset: '', hideEmpty: true, limit: 400 }))
@@ -316,6 +343,7 @@ describe('VCS graph on Effect UI', () => {
     Effect.gen(function* () {
       const s = yield* Story.make(VcsHistoryNoDeps, {})
       s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
+        .emitted(IslandEvents.TitleChanged({ title: '' }))
         .resolve(LoadRoots, VcsHistoryMessage.RootsLoaded({ roots: [] }))
         .resolve(ReadFocus, VcsHistoryMessage.FocusAsked({ revision: '' }))
       s.send(VcsHistoryMessage.OpenedRowMenu({ changeId: 'mmmmmmmm', x: 200, y: 120 }))
@@ -344,6 +372,7 @@ describe('VCS graph on Effect UI', () => {
     Effect.gen(function* () {
       const s = yield* Story.make(VcsHistoryNoDeps, {})
       s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
+        .emitted(IslandEvents.TitleChanged({ title: '' }))
         .resolve(LoadRoots, VcsHistoryMessage.RootsLoaded({ roots: [] }))
         .resolve(ReadFocus, VcsHistoryMessage.FocusAsked({ revision: '' }))
       s.send(VcsHistoryMessage.OpenedRowMenu({ changeId: 'aaaaaaaa', x: 0, y: 0 })).send(VcsHistoryMessage.PickedRowAction({ action: 'rebase' }))
@@ -370,6 +399,7 @@ describe('VCS graph on Effect UI', () => {
     Effect.gen(function* () {
       const s = yield* Story.make(VcsHistoryNoDeps, {})
       s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
+        .emitted(IslandEvents.TitleChanged({ title: '' }))
         .resolve(LoadRoots, VcsHistoryMessage.RootsLoaded({ roots: [] }))
         .resolve(ReadFocus, VcsHistoryMessage.FocusAsked({ revision: '' }))
       s.send(VcsHistoryMessage.DragEntered({ changeId: 'kkkkkkkk' }))
@@ -486,6 +516,7 @@ describe('VCS graph on Effect UI', () => {
     Effect.gen(function* () {
       const s = yield* Story.make(VcsHistoryNoDeps, {})
       s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('git'), now }))
+        .emitted(IslandEvents.TitleChanged({ title: '' }))
         .resolve(LoadRoots, VcsHistoryMessage.RootsLoaded({ roots: [] }))
         .resolve(ReadFocus, VcsHistoryMessage.FocusAsked({ revision: '' }))
       s.send(VcsHistoryMessage.OpenedRowMenu({ changeId: 'bbbbbbbb', x: 0, y: 0 })).send(VcsHistoryMessage.PickedRowAction({ action: 'bookmark' }))
@@ -534,7 +565,7 @@ describe('VCS graph on Effect UI', () => {
       s.expect(Locator.attr('data-vcs-hint')).toHaveText(/--root <path>/)
       s.click(Locator.attr('data-vcs-action', 'refresh'))
       s.expectHas(LoadLog.make({ root: null, revset: '', hideEmpty: true, limit: 200 }))
-      s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
+      s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now })).emitted(IslandEvents.TitleChanged({ title: '' }))
       s.expect(Locator.attr('data-vcs-problem')).toBeAbsent()
     }),
   )
@@ -569,8 +600,7 @@ describe('VCS graph on Effect UI', () => {
     Effect.gen(function* () {
       const one = yield* opened()
       const two = yield* opened()
-      one.click(Locator.attr('data-vcs-landmark', 'current'))
-      one.resolve(HtmlCommand.ScrollIntoView, { found: true })
+      one.click(Locator.inside(row('wwwwwwww'), Locator.attr('role', 'option')))
       one.resolve(ShowRevision, VcsHistoryMessage.ShowFailed({ changeId: 'wwwwwwww', problem: { message: 'gone', hint: '' } }))
       one.click(Locator.attr('data-vcs-action', 'search'))
       one.type(Locator.attr('id', 'vcs-history-search'), 'fix')
@@ -588,7 +618,7 @@ describe('VCS graph on Effect UI', () => {
       // The focus can arrive before the log: the row is selected once the log holds it.
       s.resolve(ReadFocus, VcsHistoryMessage.FocusAsked({ revision: 'aaaa' }))
       s.resolve(LoadRoots, VcsHistoryMessage.RootsLoaded({ roots: [] }))
-      s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
+      s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now })).emitted(IslandEvents.TitleChanged({ title: '' }))
       s.expectHas(ShowRevision.make({ root, changeId: 'aaaaaaaa' }))
       s.resolve(HtmlCommand.ScrollIntoView, { found: true })
       s.expect(Locator.inside(row('aaaaaaaa'), Locator.attr('role', 'option'))).toHaveAttribute('aria-selected', 'true')
@@ -601,7 +631,7 @@ describe('VCS graph on Effect UI', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(VcsHistoryNoDeps, {})
       s.resolve(LoadRoots, VcsHistoryMessage.RootsLoaded({ roots: [] }))
-      s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
+      s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now })).emitted(IslandEvents.TitleChanged({ title: '' }))
       s.resolve(ReadFocus, VcsHistoryMessage.FocusAsked({ revision: 'zzzz' }))
       const around = 'ancestors(zzzz, 8) | descendants(zzzz, 8)'
       s.expectExact(LoadLog.make({ root: null, revset: around, hideEmpty: true, limit: 200 }))

@@ -10,8 +10,10 @@ import { describeError } from '@maocode/web-plugin/errors'
 import { SelectField } from '@maocode/web-plugin/select-field'
 import { headerChip } from '@maocode/web-plugin/header-chip'
 import { Clock, Effect, Option, Queue, Schema, Stream } from 'effect'
+import { projectsList } from '@maocode/threads/projects'
 import { workspacesList } from '../contracts.ts'
 import {
+  VcsCheckout,
   VcsFileChange,
   VcsKind,
   VcsLandmark,
@@ -39,8 +41,7 @@ import { Rewrite, RewriteConfirm, type RewritePreview } from './rewrite-confirm.
 /**
  * The VCS graph (owner round 4, item 11; named for no one tool in round 12): DSH's Jujutsu page for a git or jj
  * repository. A header row with the repository picker, a quiet `git` / `jj` badge, Fetch, Push, Undo (jj) and Refresh;
- * the landmark chips (Current, the remote trunk, the trunk, Default)
- * that select their revision; then one row per revision — its lane graph, its workspaces and bookmarks, its description
+ * one target picker over the landmarks (Current, the remote trunk, the trunk, Default) that selects their revision; then one row per revision — its lane graph, its workspaces and bookmarks, its description
  * (or a muted "No changes" for an empty one) and its age. Selecting a row reads its whole description and its files.
  *
  * A thin view: the revisions, their lanes and the landmarks come from `vcs.log`, a row's details from `vcs.show`, and
@@ -55,6 +56,7 @@ const Log = Schema.Struct({
   revisions: Schema.Array(VcsRevision),
   truncated: Schema.Boolean,
   landmarks: Schema.Array(VcsLandmark),
+  checkout: VcsCheckout,
 })
 type Log = typeof Log.Type
 
@@ -84,7 +86,9 @@ export const VcsHistoryMessage = UiSchema.TaggedEnum({
   RootsLoaded: { roots: Schema.Array(RootOption) },
   ClickedRefresh: {},
   PickedRoot: { root: Schema.String },
-  ClickedLandmark: { changeId: Schema.String },
+  /** The target picker: its menu opened or closed, and the landmark picked from it. */
+  ToggledTarget: { open: Schema.Boolean },
+  PickedLandmark: { id: Schema.String },
   ClickedRow: { changeId: Schema.String },
   Shown: { detail: Detail },
   ShowFailed: { changeId: Schema.String, problem: Problem },
@@ -182,17 +186,25 @@ export class ReadFocus extends Command.Service<ReadFocus>()('vcs-history/ReadFoc
   )
 }
 
-/** The repositories the picker offers: the thread workspaces this installation recorded. */
+/**
+ * The repositories the picker offers: the project folders threads run in, newest use first, then the thread workspaces
+ * this installation recorded. Either list may be missing (no threads plugin, no workspaces without a project): the picker
+ * then offers what the other has, and always the repository the log read.
+ */
 export class LoadRoots extends Command.Service<LoadRoots>()('vcs-history/LoadRoots', { args: {}, success: VcsHistoryMessage }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+      const projects = client.invoke(projectsList, {}).pipe(
+        Effect.map(listed => listed.projects.map(project => ({ root: project.path, label: project.name }))),
+        Effect.orElseSucceed(() => []),
+      )
+      const workspaces = client.invoke(workspacesList, {}).pipe(
+        Effect.map(listed => listed.map(workspace => ({ root: workspace.path, label: workspace.name }))),
+        Effect.orElseSucceed(() => []),
+      )
       return () =>
-        client.invoke(workspacesList, {}).pipe(
-          Effect.map(workspaces => VcsHistoryMessage.RootsLoaded({ roots: workspaces.map(workspace => ({ root: workspace.path, label: workspace.name })) })),
-          // The picker without workspaces still offers the repository the log read.
-          Effect.catch(() => Effect.succeed(VcsHistoryMessage.RootsLoaded({ roots: [] }))),
-        )
+        Effect.map(Effect.all([projects, workspaces]), ([folders, checkouts]) => VcsHistoryMessage.RootsLoaded({ roots: [...folders, ...checkouts] }))
     }),
   )
 }
@@ -399,10 +411,12 @@ const styles = {
     borderBottomWidth: '1px',
     borderBottomStyle: 'solid',
     borderBottomColor: 'border',
-    overflowX: 'auto',
-    '& > *': { flex: 'none' },
+    minWidth: 0,
   }),
-  chipsEnd: css.class({ marginLeft: 'auto', display: 'flex', gap: 0.25 }),
+  chipsEnd: css.class({ marginLeft: 'auto', display: 'flex', flex: 'none', gap: 0.25 }),
+  /** The target picker's trigger: a quiet ghost button, as wide as the landmark it names. */
+  target: css.class({ gap: 0.75, minWidth: 0, maxWidth: '100%', color: 'fg-muted', _hover: { color: 'fg' }, '&[data-popup-open]': { color: 'fg' } }),
+  chevron: css.class({ flex: 'none', fontSize: 'xs', color: 'fg-subtle' }),
   field: css.class({
     flex: '1 1 auto',
     minWidth: 0,
@@ -684,6 +698,9 @@ const VcsHistoryModel = Schema.Struct({
   pending: Schema.NullOr(Rewrite),
   /** The row a drag is over, drawn as the drop's destination. */
   dropOver: Schema.NullOr(Schema.String),
+  /** The landmark picker's menu is open, and the landmark last picked from it (`''` for none). */
+  targetOpen: Schema.Boolean,
+  target: Schema.String,
 })
 type VcsHistoryModel = typeof VcsHistoryModel.Type
 
@@ -1106,11 +1123,25 @@ const rowMenu = VcsHistoryDef.fragment((h, model: VcsHistoryModel) => {
 
 const writeLabel = { fetch: 'Fetch', push: 'Push', undo: 'Undo' } satisfies Record<Write, string>
 
+/** What the tool badge says on hover: the system, and which checkout of the repository the graph reads. */
+const checkoutTip = (log: Log): string => {
+  const system = log.vcs === 'git' ? 'git' : 'Jujutsu'
+  if (log.checkout.kind === 'root') return `A ${system} repository`
+  const what = log.checkout.kind === 'workspace' ? 'workspace' : 'worktree'
+  return `${system} ${what} ${log.checkout.name} of ${log.checkout.repository}`
+}
+
 const toolbar = VcsHistoryDef.fragment((h, model: VcsHistoryModel) => {
   const log = model.log
   const root = log?.root ?? ''
+  const checkout = log?.checkout
+  // The repository's name, and the workspace or worktree the folder is when it is not the repository's own.
+  const rootLabel =
+    checkout === undefined || checkout.kind === 'root'
+      ? (root.split('/').at(-1) ?? root)
+      : `${checkout.repository.split('/').at(-1) ?? checkout.repository} · ${checkout.name}`
   const options = [
-    ...(root === '' ? [] : [{ value: root, label: root.split('/').at(-1) ?? root }]),
+    ...(root === '' ? [] : [{ value: root, label: rootLabel }]),
     ...model.roots.filter(option => option.root !== root).map(option => ({ value: option.root, label: option.label })),
   ]
   const busy = model.writing !== null || log === null
@@ -1142,7 +1173,8 @@ const toolbar = VcsHistoryDef.fragment((h, model: VcsHistoryModel) => {
       ? null
       : h.span
           .attr('data-vcs-kind', log.vcs)
-          .attr('data-tip', log.vcs === 'git' ? 'A git repository' : 'A Jujutsu repository')
+          .attr('data-vcs-checkout', log.checkout.kind)
+          .attr('data-tip', checkoutTip(log))
           .attr('data-tip-side', 'bottom')
           .class(styles.kind)
           .children(log.vcs),
@@ -1171,31 +1203,75 @@ const toolbar = VcsHistoryDef.fragment((h, model: VcsHistoryModel) => {
   )
 })
 
+/**
+ * The landmarks as one quiet target picker (owner round 13: four chips and a dead Compare read as noise): the locate
+ * glyph and the landmark the selection is on, else Current, opening a menu of Current, the remote trunk, the trunk and
+ * Default; one the view does not hold is listed, dimmed.
+ */
+const targetPicker = VcsHistoryDef.fragment((h, model: VcsHistoryModel) => {
+  const landmarks = model.log?.landmarks ?? []
+  // Two landmarks on one revision (main and main@origin) name the one picked, else the first.
+  const onSelected = landmarks.filter(landmark => landmark.changeId !== null && landmark.changeId === model.selected)
+  const on = onSelected.find(landmark => landmark.id === model.target) ?? onSelected[0]
+  return Menu(h, {
+    key: 'vcs-target',
+    props: {
+      open: model.targetOpen,
+      items: landmarks.map(landmark => ({ value: landmark.id, label: landmark.label, disabled: landmark.changeId === null })),
+      side: 'bottom',
+      align: 'start',
+    },
+    onEmit: {
+      Picked: ({ value }) => VcsHistoryMessage.PickedLandmark({ id: value }),
+      Highlighted: () => undefined,
+      RequestedQuery: () => undefined,
+      Settled: () => undefined,
+      RequestedOpen: () => VcsHistoryMessage.ToggledTarget({ open: true }),
+      RequestedClose: () => VcsHistoryMessage.ToggledTarget({ open: false }),
+    },
+    view: menu =>
+      h.span.children(
+        menu
+          .trigger({ element: h.button })
+          .attr('type', 'button')
+          .attr('data-vcs-target', on?.id ?? '')
+          .attr('aria-label', `Go to a landmark: ${on?.label ?? 'Current'}`)
+          .attr('data-tip', 'Go to Current, the trunk or Default')
+          .attr('data-tip-side', 'bottom')
+          .attr('disabled', landmarks.length === 0 ? '' : undefined)
+          .class(buttonClasses.ghostSm, styles.target)
+          .children(
+            h.span.class(glyphs.locate).attr('aria-hidden', 'true'),
+            h.span.class(truncate).children(on?.label ?? 'Current'),
+            h.span.class(styles.chevron).attr('aria-hidden', 'true').children('▾'),
+          ),
+        menu.positioner(h.div.class(headerChip.positioner)).children(
+          menu
+            .popup(h.div.class(headerChip.popup))
+            .attr('aria-label', 'Landmarks')
+            .children(
+              ...landmarks.map(landmark =>
+                menu
+                  .item({ element: h.div, value: landmark.id })
+                  .class(headerChip.entry, styles.menuEntry)
+                  .attr('data-vcs-landmark', landmark.id)
+                  .attr('aria-disabled', landmark.changeId === null ? 'true' : undefined)
+                  .attr('title', landmark.changeId === null ? `${landmark.label} is not in this view` : undefined)
+                  .children(landmark.label),
+              ),
+            ),
+        ),
+      ),
+  })
+})
+
 const chipsRow = VcsHistoryDef.fragment((h, model: VcsHistoryModel) =>
   h.div
     .attr('role', 'toolbar')
     .attr('aria-label', 'Landmarks')
     .class(styles.chips)
     .children(
-      h.span.class(styles.lead).attr('aria-hidden', 'true').children(h.span.class(glyphs.locate)),
-      ...(model.log?.landmarks ?? []).map(landmark => {
-        const changeId = landmark.changeId
-        return Button(h, {
-          props: { type: 'button', disabled: changeId === null },
-          onPress: VcsHistoryMessage.ClickedLandmark({ changeId: changeId ?? '' }),
-        })
-          .attr('data-vcs-landmark', landmark.id)
-          .attr('data-tip', changeId === null ? `${landmark.label} is not in this view` : `Select ${landmark.label}`)
-          .attr('data-tip-side', 'bottom')
-          .class(buttonClasses.ghostSm)
-          .children(landmark.label)
-      }),
-      Button(h, { props: { type: 'button', disabled: true }, onPress: VcsHistoryMessage.ClickedRefresh() })
-        .attr('data-vcs-landmark', 'compare')
-        .attr('data-tip', 'Compare is not available yet')
-        .attr('data-tip-side', 'bottom')
-        .class(buttonClasses.secondarySm)
-        .children('Compare'),
+      targetPicker(h, model),
       h.span.class(styles.chipsEnd).children(
         Button(h, { props: { type: 'button' }, onPress: VcsHistoryMessage.ToggledFilter() })
           .attr('data-vcs-action', 'filter')
@@ -1379,12 +1455,16 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
       rewriting: false,
       pending: null,
       dropOver: null,
+      targetOpen: false,
+      target: '',
     }).run(LoadLog.make({ root: null, revset: '', hideEmpty: true, limit: pageSize }), LoadRoots.make(), ReadFocus.make()),
   update: {
     Loaded: ($, { log, now }) => {
       const selected = log.revisions.some(revision => revision.changeId === $.model.selected) ? $.model.selected : null
-      // The tab keeps the kind's own title (VCS graph): the header's badge names the tool.
-      const next = $.evolve({ log, now, loading: false, problem: null, selected, detail: selected === null ? null : $.model.detail })
+      // The tab keeps the kind's own title (VCS graph): the header's badge names the tool. A layout saved while this panel
+      // named its tab "Jujutsu" (before owner round 12) still holds that title: the first read hands the kind's back.
+      const evolved = $.evolve({ log, now, loading: false, problem: null, selected, detail: selected === null ? null : $.model.detail })
+      const next = $.model.log === null ? evolved.emit(IslandEvents.TitleChanged({ title: '' })) : evolved
       return $.model.focus === '' ? next : focusOn(next, $.model.focus)
     },
     FocusAsked: ($, { revision }) => {
@@ -1410,10 +1490,12 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
       if ($.model.selected === changeId || root === undefined) return $.evolve({ selected: null, detail: null, detailProblem: null, patches: [] })
       return $.evolve({ selected: changeId, detail: null, detailProblem: null, patches: [] }).run(ShowRevision.make({ root, changeId }))
     },
-    ClickedLandmark: ($, { changeId }) => {
+    ToggledTarget: ($, { open }) => $.evolve({ targetOpen: open }),
+    PickedLandmark: ($, { id }) => {
       const root = $.model.log?.root
-      if (root === undefined || changeId === '') return $.evolve({})
-      return $.evolve({ selected: changeId, detail: null, detailProblem: null, query: '' }).run(
+      const changeId = $.model.log?.landmarks.find(landmark => landmark.id === id)?.changeId ?? null
+      if (root === undefined || changeId === null) return $.evolve({ targetOpen: false })
+      return $.evolve({ targetOpen: false, target: id, selected: changeId, detail: null, detailProblem: null, query: '' }).run(
         ShowRevision.make({ root, changeId }),
         HtmlCommand.scrollIntoView(rowRef(changeId), () => VcsHistoryMessage.Scrolled(), { block: 'nearest' }),
       )

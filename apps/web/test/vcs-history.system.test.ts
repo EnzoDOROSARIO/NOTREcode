@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { jj, runChild } from '@maocode/kernel-test/child'
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { Effect, FileSystem, Path } from 'effect'
 import { centerGroup, fill, openSession, platform, pressKey, seeAttached, seeVisible, type Viewport } from './dev-session.ts'
 
@@ -94,6 +94,13 @@ const paletteWith = (page: Page, row: { readonly query: string; readonly value: 
     return selector
   })
 
+/** Owner round 13: the landmarks are one target picker; its menu lists them, and a pick selects that revision. */
+const goToTrunk = (page: Page, panel: Locator) =>
+  Effect.gen(function* () {
+    yield* Effect.promise(() => panel.locator('[data-vcs-target]').click())
+    yield* Effect.promise(() => page.locator('[data-vcs-landmark="trunk"]').click())
+  })
+
 const panelIn = (scope: string) => `${scope} #vcs-history-panel[data-vcs="jj"]`
 
 describe('VCS graph on jj', () => {
@@ -161,8 +168,8 @@ describe('VCS graph on jj', () => {
             assert.isAtLeast(widest, 2)
             yield* paths.shoot(page, `vcs-history/${viewport.name}-01-rows.png`)
 
-            // The trunk landmark selects `main` and reads its files with `vcs.show`.
-            yield* Effect.promise(() => panel.locator('[data-vcs-landmark="trunk"]').click())
+            // The trunk landmark, picked from the target picker, selects `main` and reads its files with `vcs.show`.
+            yield* goToTrunk(page, panel)
             yield* seeVisible(page, `${panelIn(scope)} [data-vcs-file="src/graph.ts"]`, 30_000)
             assert.include(yield* Effect.promise(() => panel.locator('[data-vcs-description]').innerText()), 'feat(graph): lanes that turn once')
             yield* paths.shoot(page, `vcs-history/${viewport.name}-02-details.png`)
@@ -173,7 +180,7 @@ describe('VCS graph on jj', () => {
             yield* paths.shoot(page, `vcs-history/${viewport.name}-03-patch.png`)
             if (!phone) {
               // Owner round 8 (item 3): DSH's right-click menu. Set bookmark… names the trunk's revision, jj writes it.
-              yield* Effect.promise(() => panel.locator('[data-vcs-landmark="trunk"]').click())
+              yield* goToTrunk(page, panel)
               const trunk = panel.locator('[data-vcs-revision] > button[aria-selected="true"]').first()
               const at = yield* Effect.promise(async () => {
                 const box = await trunk.boundingBox()
