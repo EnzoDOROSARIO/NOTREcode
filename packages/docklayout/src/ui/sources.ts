@@ -467,5 +467,37 @@ const registerContributions = <R>(options: {
   }
 }
 
+/** What each registry has registered from `ui.contributions`, kept across generations (`syncContributions`). */
+const registeredBy = new WeakMap<object, Map<string, () => void>>()
+
+/**
+ * Brings `registry` to what `ui.contributions` lists now, keyed by each entry as listed, its plugin's version and its
+ * grants. An entry a generation left as it was keeps its registration, so its drawn island stays mounted: registering
+ * every entry again gave each a new body and remounted the rail's bell and the composer's tool chip on every live
+ * setting (owner round 13). A changed entry registers its replacement before the old one goes (make-before-break), so
+ * a drawn panel keeps its body until the next one loaded.
+ */
+const syncContributions = <R>(
+  options: Parameters<typeof registerContributions<R>>[0] & {
+    /** The generation's plugins: an entry of a plugin whose version moved registers again. */
+    readonly versions: ReadonlyArray<{ readonly id: string; readonly version: string }>
+  },
+): void => {
+  const registered = registeredBy.get(options.registry) ?? new Map<string, () => void>()
+  registeredBy.set(options.registry, registered)
+  const versions = new Map(options.versions.map(plugin => [plugin.id, plugin.version]))
+  const keyed = options.entries.map(entry => ({
+    entry,
+    key: JSON.stringify([entry, versions.get(entry.plugin) ?? '', options.grants?.[entry.plugin] ?? []]),
+  }))
+  for (const { entry, key } of keyed) if (!registered.has(key)) registered.set(key, registerContributions({ ...options, entries: [entry] }))
+  const current = new Set(keyed.map(({ key }) => key))
+  for (const [key, unregister] of registered) {
+    if (current.has(key)) continue
+    unregister()
+    registered.delete(key)
+  }
+}
+
 /** Plugin UI sources on the Effect UI registry: module, island and frame bodies, grants, registration from `ui.contributions`. */
-export const PluginUi = { importModuleBody, sharedApi, granted, grantTable, frameBody, registerContributions }
+export const PluginUi = { importModuleBody, sharedApi, granted, grantTable, frameBody, registerContributions, syncContributions }

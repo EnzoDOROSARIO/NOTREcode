@@ -114,6 +114,53 @@ describe('plugin UI sources on the Effect UI registry', () => {
     await expect(registry.load('graph.view')).rejects.toThrow('this page cannot host the module graph/ui/view.js: update the web app')
   })
 
+  it('keeps the registration of an entry a generation left as it was, and replaces a changed or removed one', () => {
+    const registry = createRegistry<IslandParams>()
+    const view = (title: string): UiContribution => ({ _tag: 'PanelKind', plugin: 'graph', id: 'graph.view', title, source: { _tag: 'Builtin', id: 'v' } })
+    const bell: UiContribution = { _tag: 'SlotItem', plugin: 'inbox', slot: 'rail.end', id: 'bell', title: 'Bell', source: { _tag: 'Builtin', id: 'b' } }
+    const sync = (entries: ReadonlyArray<UiContribution>, versions: ReadonlyArray<readonly [string, string]>) =>
+      PluginUi.syncContributions({
+        registry,
+        versions: versions.map(([id, version]) => ({ id, version })),
+        entries,
+        builtins: {},
+        invoke: () => Effect.die('unused'),
+      })
+    sync(
+      [view('View'), bell],
+      [
+        ['graph', '1'],
+        ['inbox', '1'],
+      ],
+    )
+    const kind = registry.kind('graph.view')
+    const item = registry.slotItems('rail.end')[0]
+    // A live setting written elsewhere: the same entries and versions, so nothing registers again and nothing remounts.
+    sync(
+      [view('View'), bell],
+      [
+        ['graph', '1'],
+        ['inbox', '1'],
+      ],
+    )
+    expect(registry.kind('graph.view')).toBe(kind)
+    expect(registry.slotItems('rail.end')[0]).toBe(item)
+    // Its plugin's version moved: registered again, while the other plugin's item stays.
+    sync(
+      [view('View'), bell],
+      [
+        ['graph', '2'],
+        ['inbox', '1'],
+      ],
+    )
+    expect(registry.kind('graph.view')).not.toBe(kind)
+    expect(registry.slotItems('rail.end')[0]).toBe(item)
+    // A changed entry replaces the old one, and an entry no longer listed leaves.
+    sync([view('Renamed')], [['graph', '2']])
+    expect(registry.kind('graph.view')?.title).toBe('Renamed')
+    expect(registry.slotItems('rail.end')).toEqual([])
+  })
+
   it('refuses a built-in or an island the page does not have, naming the update', async () => {
     const registry = createRegistry<IslandParams>()
     PluginUi.registerContributions({

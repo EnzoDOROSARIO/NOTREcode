@@ -234,7 +234,9 @@ export interface ShellSubscriptionOptions {
   readonly registry: ShellRegistry
   readonly shellActions: ShellActions
   /** Registers the plugins' UI contributions (`ui.contributions`) on the shell's registry and reads the enabled plugins. */
-  readonly loadPluginUi: Effect.Effect<PluginUiLoaded, unknown, KernelClient>
+  readonly loadPluginUi: (generation: {
+    readonly plugins: ReadonlyArray<{ readonly id: string; readonly version: string }>
+  }) => Effect.Effect<PluginUiLoaded, unknown, KernelClient>
   /** The page's dialog surface: every open and settle becomes `DialogChanged`, so the Model holds what it shows. */
   readonly dialogs: DialogHost
   /** The WebMCP bridge (`page-agent.ts`, a lazy chunk): it reads the newest Model and answers with the shell's messages. */
@@ -318,8 +320,8 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
       Subscription.make('plugin-ui', connected, on =>
         on
           ? Stream.unwrap(KernelClient.use(client => Effect.succeed(client.generations))).pipe(
-              Stream.mapEffect(() =>
-                options.loadPluginUi.pipe(
+              Stream.mapEffect(generation =>
+                options.loadPluginUi(generation).pipe(
                   Effect.map(loaded => ShellMessage.LoadedPluginUi({ entries: loaded.entries, enabled: [...loaded.enabled] })),
                   Effect.orElseSucceed(() => ShellMessage.LoadedPluginUi({ entries: 0, enabled: [] })),
                 ),
