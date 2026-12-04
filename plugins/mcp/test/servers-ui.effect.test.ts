@@ -35,7 +35,7 @@ describe('MCP servers on Effect UI', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(McpServersNoDeps, {})
       s.resolve(LoadServers, loaded([]))
-        .expect(Locator.text('No MCP server configured: `mao mcp add <name> -- <command…>` adds one.'))
+        .expect(Locator.text('No MCP server configured yet: add one from a terminal with mao mcp add.'))
         .toExist()
         .expect(Locator.attr('data-mcp-config-editor', ''))
         .toBeAbsent()
@@ -48,7 +48,7 @@ describe('MCP servers on Effect UI', () => {
       s.resolve(LoadServers, McpServersMessage.Failed({ message: 'McpStorageFailure: the servers table could not be read — check the SQLite file' }))
         .expect(HtmlLocator.role('alert'))
         .toHaveText('McpStorageFailure: the servers table could not be read — check the SQLite file')
-        .expect(Locator.text('No MCP server configured: `mao mcp add <name> -- <command…>` adds one.'))
+        .expect(Locator.text('No MCP server configured yet: add one from a terminal with mao mcp add.'))
         .toBeAbsent()
     }),
   )

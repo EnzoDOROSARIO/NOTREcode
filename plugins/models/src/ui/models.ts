@@ -267,7 +267,7 @@ const listView = ModelsDef.fragment((h, model: ModelsModel) => {
       .children(...model.models.map(row => modelRow(h, model, row)))
   if (model.listError !== '') return []
   if (model.loading) return h.p.attr('data-models-loading', '').attr('role', 'status').class(styles.loading).children('Reading the models…')
-  return h.p.attr('data-models-empty', '').class(settingsNote).children('No model offered yet: connect an account in Settings › Accounts, or run `mao setup`.')
+  return h.p.attr('data-models-empty', '').class(settingsNote).children('No model offered yet: connect an account in Settings › Accounts.')
 })
 
 export const ModelsNoDeps = ModelsDef.make({
@@ -342,9 +342,7 @@ export const ModelsNoDeps = ModelsDef.make({
         h.p
           .attr('data-models-hint', '')
           .class(settingsNote)
-          .children(
-            'This section reads models and refreshes the catalog: set the model a thread runs on with `mao config set agent-loop.defaultModel <provider/model>`.',
-          ),
+          .children('This section reads models and refreshes the catalog; a thread runs on the model picked in its composer.'),
       ),
 })
 

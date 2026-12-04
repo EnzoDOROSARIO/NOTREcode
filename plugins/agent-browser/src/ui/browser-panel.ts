@@ -210,7 +210,9 @@ const actionsView = BrowserPanelDef.fragment((h, model: BrowserPanelModel) =>
           .attr('role', 'group')
           .attr('aria-label', 'Close this thread browser')
           .children(
-            h.p.class(settingsNote).children('Close the browser? The page it is on is lost and its profile is removed; `browser.navigate` opens a new one.'),
+            h.p
+              .class(settingsNote)
+              .children('Close the browser? The page it shows is lost and its profile is removed. An agent opens a new one when it needs one.'),
             h.div.class(styles.actions).children(
               Button(h, { props: { type: 'button', disabled: model.busy }, onPress: BrowserPanelMessage.ConfirmedClose() })
                 .attr('data-browser-action', 'confirm-close')
@@ -279,7 +281,7 @@ export const BrowserPanelNoDeps = BrowserPanelDef.make({
         confirmingClose: false,
         shot: '',
         capturedAt: 0,
-        notice: 'Closed: this thread has no browser and no profile left. An agent that needs one again opens it with `browser.navigate`.',
+        notice: 'Closed: this thread has no browser and no profile left. An agent opens a new one when it needs one.',
       }),
     Unattached: $ => $.evolve({ unattached: true, busy: false }),
     Failed: ($, { message }) => $.evolve({ busy: false, confirmingClose: false, error: message }),

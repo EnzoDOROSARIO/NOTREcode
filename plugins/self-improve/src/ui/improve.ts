@@ -269,7 +269,7 @@ const proposalRow = ImproveDef.fragment((h, model: ImproveModel, proposal: Propo
       proposal.samples.length === 0 ? [] : h.p.attr('data-proposal-samples', proposal.id).class(styles.samples).children(proposal.samples.join(' · ')),
       h.p.attr('data-proposal-evidence', proposal.id).class(styles.text).children(evidenceOf(proposal)),
       proposal.proof == null
-        ? h.p.attr('data-proposal-noproof', proposal.id).class(settingsNote).children('No proof: improve.apply refuses this one, so it stays tracked work.')
+        ? h.p.attr('data-proposal-noproof', proposal.id).class(settingsNote).children('No proof: this one cannot be applied, so it stays tracked work.')
         : h.ul
             .attr('data-proposal-proof', proposal.id)
             .class(styles.proof)
@@ -414,7 +414,7 @@ export const ImproveNoDeps = ImproveDef.make({
             .attr('data-action', 'review')
             .class(buttonClasses.secondarySm)
             .children('Run review'),
-          h.span.class(styles.text).children('Reads recorded friction only; the model review stays off until `review.enabled` is set.'),
+          h.span.class(styles.text).children('Reads recorded friction only; the model review stays off until it is turned on in settings.'),
         ),
         model.proposals.length === 0
           ? // A failed read knows nothing about the list: the alert says why, and no empty state claims there is none.
@@ -423,7 +423,7 @@ export const ImproveNoDeps = ImproveDef.make({
             : h.p
                 .attr('id', 'improve-empty')
                 .class(settingsNote)
-                .children('No open proposal. Run review to turn recurring friction into one, or `mao ops run improve.signals` to read the friction first.')
+                .children('No open proposal. Run review to turn recurring friction into one, or read the friction first.')
           : h.ul
               .attr('id', 'improve-list')
               .class(styles.list)

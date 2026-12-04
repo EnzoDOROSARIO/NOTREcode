@@ -319,7 +319,7 @@ export const QueueNoDeps = QueueDef.make({
                     PanelParts.empty(h, {
                       icon: panelIcons.branch,
                       title: 'Nothing queued',
-                      text: 'The command palette’s “Integrations: Enqueue” adds a thread once its workspace is snapshotted (“Workspaces: Snapshot”); from the CLI, `mao integrations enqueue <thread>`.',
+                      text: 'The command palette’s “Integrations: Enqueue” adds a thread once its workspace is snapshotted (“Workspaces: Snapshot”); from a terminal, mao integrations enqueue does the same.',
                     }),
                   )
               : h.p.attr('id', 'queue-reading').attr('role', 'status').class(panelClasses.note).children('Reading the landing queue…')

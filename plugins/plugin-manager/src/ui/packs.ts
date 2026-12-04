@@ -422,7 +422,7 @@ export const PacksNoDeps = PacksDef.make({
                 PanelParts.empty(h, {
                   icon: panelIcons.box,
                   title: 'No pack here yet',
-                  text: 'Save one under <home>/packs, or install one with `mao packs install <source>`.',
+                  text: 'Install one from a terminal with mao packs install, or save a pack folder in your maocode home.',
                 }),
               )
             : []

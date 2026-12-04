@@ -447,7 +447,7 @@ export const CompositionsNoDeps = CompositionsDef.make({
             h.h2.class(panelClasses.sectionTitle).children('Proposals'),
             h.p
               .class(panelClasses.sectionNote)
-              .children('An agent proposes a composition change; a person decides it. `mao compositions proposals` lists the same ones.'),
+              .children('An agent proposes a change to how the pieces are composed; a person decides it. Proposals made from a terminal show here too.'),
             model.proposals.length === 0
               ? // A failed read knows nothing about the list: the alert says why, and no empty state claims there is none.
                 model.error === ''
@@ -455,7 +455,7 @@ export const CompositionsNoDeps = CompositionsDef.make({
                     PanelParts.empty(h, {
                       icon: panelIcons.list,
                       title: 'No proposal yet',
-                      text: '`mao compositions propose --reason "…" --change …` writes one, or ask the agent for a change.',
+                      text: 'Ask the agent for a change to how the pieces are composed, or propose one from a terminal with mao compositions propose.',
                     }),
                   )
                 : []
@@ -476,7 +476,7 @@ export const CompositionsNoDeps = CompositionsDef.make({
                     PanelParts.empty(h, {
                       icon: panelIcons.clock,
                       title: 'No stored composition yet',
-                      text: '`mao operations configure` saves the first version.',
+                      text: 'A saved version appears here once a change is applied.',
                     }),
                   )
                 : []

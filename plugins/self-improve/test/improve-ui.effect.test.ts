@@ -104,7 +104,7 @@ describe('Settings › Improve on Effect UI', () => {
         .expect(row('p2'))
         .toExist()
         .expect(Locator.attr('data-proposal-noproof', 'p2'))
-        .toHaveText('No proof: improve.apply refuses this one, so it stays tracked work.')
+        .toHaveText('No proof: this one cannot be applied, so it stays tracked work.')
         .expect(Locator.attr('data-proposal-noproof', 'p1'))
         .toBeAbsent()
         .expect(Locator.attr('data-proposal-action', 'apply'))
@@ -192,7 +192,7 @@ describe('Settings › Improve on Effect UI', () => {
       empty
         .resolve(LoadProposals, ImproveMessage.Loaded({ proposals: [] }))
         .expect(Locator.attr('id', 'improve-empty'))
-        .toHaveText('No open proposal. Run review to turn recurring friction into one, or `mao ops run improve.signals` to read the friction first.')
+        .toHaveText('No open proposal. Run review to turn recurring friction into one, or read the friction first.')
 
       // A failed read knows nothing about the list: the alert says why, and no empty state claims there is none.
       const failed = yield* HtmlScene.make(ImproveNoDeps, {})

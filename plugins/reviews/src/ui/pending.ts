@@ -158,7 +158,7 @@ export const PendingReviewsNoDeps = PendingReviewsDef.make({
                 PanelParts.empty(h, {
                   icon: panelIcons.check,
                   title: 'No review is waiting for a decision.',
-                  text: 'A run held for review lands here (`reviews.mode`); `mao review list --all` shows the decided ones.',
+                  text: 'A run held for review lands here, and leaves once a person decides it.',
                 }),
               )
             : []

@@ -548,10 +548,7 @@ const listView = PortalsDef.fragment((h, model: PortalsModel) =>
   h.div.attr('data-portal-tab-panel', 'portals').children(
     model.portals.length === 0
       ? model.error === ''
-        ? h.p
-            .attrs({ 'data-portals-empty': '' })
-            .class(panelClasses.note)
-            .children('No portal on this thread yet: open a port below, or run `mao portals open <thread> --port 5173`.')
+        ? h.p.attrs({ 'data-portals-empty': '' }).class(panelClasses.note).children('No portal on this thread yet: open a port below.')
         : []
       : h.ul
           .attrs({ 'data-portal-list': '' })

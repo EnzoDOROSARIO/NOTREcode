@@ -164,7 +164,7 @@ describe('web: the Deliverables panel', () => {
             yield* seeText(page, '[data-artifact]', 'plan.html')
             yield* seeText(page, '[data-artifact]', 'notes.txt')
             assert.strictEqual(yield* Effect.promise(() => page.locator('[data-artifact]').count()), 4, 'one row per stored file')
-            yield* seeText(page, '[data-deliverables-any-thread]', 'Newest files of the whole installation')
+            yield* seeText(page, '[data-deliverables-any-thread]', 'These are the newest files of the whole installation')
             yield* shot(page, `deliverables-${viewport.name}-01-list.png`)
 
             // The picture draws from its own bytes: an `<img>` over a data URL, which runs nothing.

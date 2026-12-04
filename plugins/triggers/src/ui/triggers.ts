@@ -343,7 +343,7 @@ export const TriggersNoDeps = TriggersDef.make({
             : h.p
                 .attr('id', 'triggers-empty')
                 .class(settingsNote)
-                .children('No trigger yet. `mao wake <thread> on timer 30m` or a project trigger file creates one.')
+                .children('No trigger yet. Ask the agent to wake this thread on a timer, or add a project trigger file.')
           : h.ul
               .attr('id', 'triggers-list')
               .class(styles.list)

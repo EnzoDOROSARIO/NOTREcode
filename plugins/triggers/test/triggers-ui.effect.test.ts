@@ -161,7 +161,7 @@ describe('Settings › Triggers on Effect UI', () => {
       empty
         .resolve(LoadTriggers, TriggersMessage.Loaded({ triggers: [] }))
         .expect(Locator.attr('id', 'triggers-empty'))
-        .toHaveText('No trigger yet. `mao wake <thread> on timer 30m` or a project trigger file creates one.')
+        .toHaveText('No trigger yet. Ask the agent to wake this thread on a timer, or add a project trigger file.')
 
       // A failed read knows nothing about the list: the alert says why, and no empty state claims there is none.
       const failed = yield* HtmlScene.make(TriggersNoDeps, {})

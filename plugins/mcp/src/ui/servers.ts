@@ -219,7 +219,7 @@ const listView = McpServersDef.fragment((h, model: McpServersModel) => {
       .children(...model.servers.map(row => serverRow(h, model, row)))
   if (model.error !== '') return []
   if (model.loading) return h.p.attr('data-mcp-loading', '').attr('role', 'status').class(styles.loading).children('Reading the MCP servers…')
-  return h.p.attr('data-mcp-empty', '').class(settingsNote).children('No MCP server configured: `mao mcp add <name> -- <command…>` adds one.')
+  return h.p.attr('data-mcp-empty', '').class(settingsNote).children('No MCP server configured yet: add one from a terminal with mao mcp add.')
 })
 
 export const McpServersNoDeps = McpServersDef.make({
@@ -263,7 +263,9 @@ export const McpServersNoDeps = McpServersDef.make({
         h.p
           .attr('data-mcp-hint', '')
           .class(settingsNote)
-          .children('This section reads, reconnects and removes: add a server with `mao mcp add <name> -- <command…>` (`--url <url>` for HTTP).'),
+          .children(
+            'This section reads, reconnects and removes. Add a server from a terminal with mao mcp add: a command for one that runs here, a URL for one over HTTP.',
+          ),
       ),
 })
 

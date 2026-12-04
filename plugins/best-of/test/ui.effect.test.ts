@@ -274,7 +274,7 @@ describe('Best-of on Effect UI', () => {
           }),
         )
         .expect(Locator.attr('id', 'best-of-notice'))
-        .toHaveText(/Kept candidate 1: 2 workspaces removed\. Land the kept attempt with `mao workspaces integrate --thread <id>`\./)
+        .toHaveText(/Kept candidate 1: 2 workspaces removed\. Land the kept attempt from a terminal with mao workspaces integrate\./)
         .expect(Locator.attr('data-discard', '1'))
         .toHaveText('2. workspace removed')
         .expect(Locator.attr('data-discard', '2'))

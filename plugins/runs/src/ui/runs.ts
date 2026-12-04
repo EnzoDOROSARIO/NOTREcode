@@ -288,7 +288,7 @@ export const RunsNoDeps = RunsDef.make({
                     PanelParts.empty(h, {
                       icon: panelIcons.bolt,
                       title: 'No run recorded yet',
-                      text: 'A turn in a thread, `mao runs list`, or any durable kind starts one, and it appears here.',
+                      text: 'A turn in a thread, or any durable job, starts one, and it appears here.',
                     }),
                   )
               : []

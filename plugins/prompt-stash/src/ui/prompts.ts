@@ -439,7 +439,7 @@ export const PromptsNoDeps = PromptsDef.make({
                   : PanelParts.empty(h, {
                       icon: panelIcons.list,
                       title: 'No saved prompt yet',
-                      text: 'Write one below, or `mao tool prompts.save text="…"` saves it from the terminal.',
+                      text: 'Write one below; a prompt saved from a terminal shows here too.',
                     }),
               )
             : []

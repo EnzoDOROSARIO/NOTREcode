@@ -101,7 +101,7 @@ describe('Portals on Effect UI', () => {
       const s = yield* HtmlScene.make(PortalsNoDeps, {})
       s.resolve(LoadPortals, loaded(rowsOf('portals-empty')))
         .resolve(LoadProcesses, processes([]))
-        .expect(Locator.text('No portal on this thread yet: open a port below, or run `mao portals open <thread> --port 5173`.'))
+        .expect(Locator.text('No portal on this thread yet: open a port below.'))
         .toExist()
     }),
   )

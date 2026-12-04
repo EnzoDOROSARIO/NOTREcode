@@ -774,7 +774,7 @@ export const TeamNoDeps = TeamDef.make({
                     PanelParts.empty(h, {
                       icon: panelIcons.users,
                       title: 'No team yet',
-                      text: '`mao team create <project>` makes one for a repository with a remote, then its invite code adds your teammates — or join one with the link a teammate sent.',
+                      text: 'Make one for a repository with a remote from a terminal with mao team create, then its invite code adds your teammates — or join one with the link a teammate sent.',
                     }),
                   )
                 : null,

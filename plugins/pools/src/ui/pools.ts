@@ -331,7 +331,7 @@ const offersSection = PoolsDef.fragment((h, model: PoolsModel) =>
     .children(
       h.h3.class(styles.heading).children('Offers'),
       model.offers.length === 0
-        ? h.p.attr('data-offers-empty', '').class(styles.note).children('No offer yet: contribute capacity with `mao pools offer <pool>`.')
+        ? h.p.attr('data-offers-empty', '').class(styles.note).children('No offer yet: a machine contributes capacity from a terminal with mao pools offer.')
         : h.ul
             .attr('data-offers-list', '')
             .class(panelClasses.list)
@@ -376,7 +376,7 @@ const leasesSection = PoolsDef.fragment((h, model: PoolsModel) =>
     .children(
       h.h3.class(styles.heading).children('Leases'),
       model.leases.length === 0
-        ? h.p.attr('data-leases-empty', '').class(styles.note).children('No lease yet: take one with `mao pools lease <pool>`.')
+        ? h.p.attr('data-leases-empty', '').class(styles.note).children('No lease yet: take one from a terminal with mao pools lease.')
         : h.ul
             .attr('data-leases-list', '')
             .class(panelClasses.list)
@@ -436,7 +436,7 @@ const ledgerSection = PoolsDef.fragment((h, model: PoolsModel) =>
               ),
             ),
       model.receipts.length === 0
-        ? h.p.attr('data-receipts-empty', '').class(styles.note).children('No receipt yet: one arrives when a lease is used (`mao pools use <pool> <lease>`).')
+        ? h.p.attr('data-receipts-empty', '').class(styles.note).children('No receipt yet: one arrives when a lease is used.')
         : h.ul
             .attr('data-pools-receipts', '')
             .class(panelClasses.list)

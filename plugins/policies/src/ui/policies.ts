@@ -305,11 +305,7 @@ export const PoliciesNoDeps = PoliciesDef.make({
           count: model.error === '' ? model.rules.length : undefined,
           subtitle: 'Rules that refuse a call outright, whatever its approval mode says.',
         }),
-        h.p
-          .class(panelClasses.note)
-          .children(
-            'Saving a rule stays a command: `mao policies save <name> --tool <operation> --match <regex> --reason <why>`, and only a person can run it.',
-          ),
+        h.p.class(panelClasses.note).children('A person saves a rule from a terminal with mao policies save; an agent cannot add one here.'),
         model.error === '' ? h.p.attr('id', 'policies-error') : PanelParts.error(h, { message: model.error, id: 'policies-error' }),
         model.notice === ''
           ? []
@@ -321,7 +317,7 @@ export const PoliciesNoDeps = PoliciesDef.make({
                 PanelParts.empty(h, {
                   icon: panelIcons.check,
                   title: 'No policy yet',
-                  text: 'Nothing is denied, and every call keeps the verdict its approval mode gives it. `mao policies save` adds one.',
+                  text: 'Nothing is denied, and every call keeps the verdict its approval mode gives it. A rule saved from a terminal denies here.',
                 }),
               )
             : []

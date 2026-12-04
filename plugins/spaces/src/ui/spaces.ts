@@ -1076,7 +1076,7 @@ export const SpacesNoDeps = SpacesDef.make({
               PanelParts.empty(h, {
                 icon: panelIcons.box,
                 title: 'No space yet',
-                text: '`mao spaces create "Launch" --team` makes one on the host, and its pages appear here.',
+                text: 'Make one for a repository from a terminal with mao spaces create, and its pages appear here.',
               }),
             )
           : h.div

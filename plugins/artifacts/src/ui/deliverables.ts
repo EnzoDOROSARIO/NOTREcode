@@ -444,9 +444,7 @@ const view = DeliverablesDef.fragment((h, model: DeliverablesModel) =>
         ? h.p
             .attr('data-deliverables-any-thread', '')
             .class(panelClasses.note)
-            .children(
-              'Newest files of the whole installation: a view that opens this panel from a thread names it with its `threadId` parameter, and the list is that thread’s.',
-            )
+            .children('These are the newest files of the whole installation. Open this panel beside a thread to see only that thread’s files.')
         : [],
       model.rows.length === 0
         ? model.error === ''
@@ -456,7 +454,7 @@ const view = DeliverablesDef.fragment((h, model: DeliverablesModel) =>
                 title: model.thread === '' ? 'No file stored yet' : 'No file on this thread yet',
                 text:
                   model.thread === ''
-                    ? 'An agent stores one with artifacts.put, and a file attached to a message lands here too.'
+                    ? 'Ask the agent for a page or a diagram, or attach a file to a message, and it lands here too.'
                     : 'Ask the agent for a page or a diagram, or attach a file to a message.',
               }),
             )

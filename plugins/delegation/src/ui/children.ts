@@ -290,7 +290,7 @@ export const SubagentsNoDeps = SubagentsDef.make({
                   PanelParts.empty(h, {
                     icon: panelIcons.users,
                     title: 'No subagent yet',
-                    text: 'An agent starts them with agent.delegate, and each one appears here as it starts.',
+                    text: 'An agent starts them, and each one appears here as it starts.',
                   }),
                 )
               : []

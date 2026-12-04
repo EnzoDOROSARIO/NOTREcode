@@ -448,7 +448,7 @@ export const PastSessionsNoDeps = PastSessionsDef.make({
                 .attr('id', 'past-sessions-empty')
                 .class(settingsNote)
                 .children(
-                  'No search yet. This looks in Claude Code, Codex, opencode and pi sessions with `sessions.search`; `mao sessions enable codex` adds a source, `mao sessions index` reads it.',
+                  'No search yet. This looks in Claude Code, Codex, opencode and pi sessions; add a source and index it from a terminal with mao sessions.',
                 )
           : model.hits.length === 0
             ? model.error !== ''

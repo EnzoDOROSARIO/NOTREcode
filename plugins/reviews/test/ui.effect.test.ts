@@ -127,9 +127,7 @@ describe('Pending reviews on Effect UI', () => {
       const play = yield* HtmlPlay.make(component, {}).pipe(Effect.provide(TestHost.layer()), Effect.provideService(KernelClient, answered.client))
       yield* play
         .expect(Locator.attr('data-review-empty'))
-        .toHaveText(
-          /No review is waiting for a decision\..*A run held for review lands here \(`reviews\.mode`\); `mao review list --all` shows the decided ones\./,
-        )
+        .toHaveText(/No review is waiting for a decision\..*A run held for review lands here, and leaves once a person decides it\./)
       yield* play.expect(row('rv-3')).toBeAbsent()
       yield* play.expect(Locator.attr('data-panel-count')).toBeAbsent()
     }),

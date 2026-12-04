@@ -438,7 +438,7 @@ const detailView = BestOfDef.fragment((h, model: BestOfModel) => {
         .attr('data-best-of-merge', '')
         .class(panelClasses.note)
         .children(
-          'Keeping lands nothing by itself: it keeps that attempt’s workspace and removes the others, then `mao workspaces integrate --thread <id>` lands the change.',
+          'Keeping lands nothing by itself: it keeps that attempt’s workspace and removes the others. Land the change from that workspace, or from a terminal with mao workspaces integrate.',
         ),
       discardedView(h, model),
       opened.cancelledAt !== null
@@ -527,7 +527,7 @@ export const BestOfNoDeps = BestOfDef.make({
         notice:
           kept.length === 0
             ? 'Nothing was kept.'
-            : `Kept candidate ${kept.map(index => index + 1).join(', ')}: ${removed} workspace${removed === 1 ? '' : 's'} removed${refused === 0 ? '' : `, ${refused} refused (see below)`}. Land the kept attempt with \`mao workspaces integrate --thread <id>\`.`,
+            : `Kept candidate ${kept.map(index => index + 1).join(', ')}: ${removed} workspace${removed === 1 ? '' : 's'} removed${refused === 0 ? '' : `, ${refused} refused (see below)`}. Land the kept attempt from a terminal with mao workspaces integrate.`,
       })
     },
     ClickedCancel: $ => {
@@ -581,7 +581,7 @@ export const BestOfNoDeps = BestOfDef.make({
                 PanelParts.empty(h, {
                   icon: panelIcons.branch,
                   title: 'No fan-out yet',
-                  text: '`mao best-of start --task "fix the failing test"` runs one task in as many workspaces as you ask, and it lands here.',
+                  text: 'Run one task in several workspaces from a terminal with mao best-of start, or ask the agent to, and the batch lands here.',
                 }),
               )
             : []

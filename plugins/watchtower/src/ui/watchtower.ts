@@ -184,10 +184,7 @@ const scanFacts = (row: WatchSourceRow): string =>
 /** The sources list: every watched project, oldest scan first in the order the configuration names them. */
 const sourcesView = WatchtowerDef.fragment((h, model: WatchtowerModel) =>
   model.rows.length === 0
-    ? h.p
-        .attr('id', 'watchtower-sources-empty')
-        .class(settingsNote)
-        .children('No project is watched yet: add one under Settings › Plugins › watchtower (the `sources` setting), then Scan now.')
+    ? h.p.attr('id', 'watchtower-sources-empty').class(settingsNote).children('No project is watched yet: add one in Settings › Watchtower, then Scan now.')
     : h.ul
         .attr('id', 'watchtower-sources')
         .class(styles.list)

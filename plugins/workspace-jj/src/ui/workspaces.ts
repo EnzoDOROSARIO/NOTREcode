@@ -410,7 +410,7 @@ const emptyView = WorkspacesDef.fragment((h, model: WorkspacesModel) => {
     PanelParts.empty(h, {
       icon: panelIcons.branch,
       title: 'No thread workspace yet',
-      text: 'The command palette’s “Workspaces: Create” makes one for a thread; from the CLI, `mao workspaces create <thread>`.',
+      text: 'The command palette’s “Workspaces: Create” makes one for a thread; from a terminal, mao workspaces create does the same.',
     }),
   )
 })

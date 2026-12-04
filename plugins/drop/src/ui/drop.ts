@@ -597,7 +597,7 @@ export const DropsNoDeps = DropsDef.make({
                     : PanelParts.empty(h, {
                         icon: panelIcons.inbox,
                         title: 'Nothing sent yet',
-                        text: '`mao drop <target> <file>` or the drop tool sends one from here.',
+                        text: 'Send one with the drop tool, or from a terminal with mao drop.',
                       }),
                 )
             : []

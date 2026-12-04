@@ -213,7 +213,9 @@ export const SessionsNoDeps = SessionsDef.make({
               .attr('id', 'sessions-signed-out')
               .attr('role', 'status')
               .class(settingsNote)
-              .children('This device is signed out. This page shows the sign-in screen within five seconds, and `mao web login` mints a fresh link.')
+              .children(
+                'This device is signed out. This page shows the sign-in screen within five seconds; sign in again there, or mint a fresh link from the server’s terminal with mao web login.',
+              )
           : [],
         model.current === null
           ? model.loading || model.error !== ''
