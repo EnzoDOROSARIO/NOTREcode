@@ -148,7 +148,7 @@ const palette = (page: Page, query: string) =>
     await page.keyboard.press(process.platform === 'darwin' ? 'Meta+k' : 'Control+k')
     await page.fill('#palette-input', query)
     // The active row, not the palette: the unfiltered list also holds the row, and Enter runs whichever row is active.
-    await page.locator('#palette [role="option"][aria-selected="true"]', { hasText: new RegExp(`^${query}$`, 'iu') }).waitFor({ timeout: 0 })
+    await page.locator('#palette [role="option"][aria-selected="true"]', { hasText: new RegExp(`^${query}$`, 'iu') }).waitFor({ timeout: 30_000 })
     await page.press('#palette-input', 'Enter')
   })
 
@@ -233,9 +233,9 @@ describe('web: the owner’s browser on `mao serve`', () => {
             yield* shoot(page, `served-owner-${viewport.name}-01-thread.png`)
 
             // Settings › Profile: the active profile, named, with no refusal.
-            yield* palette(page, 'switch profile')
+            yield* palette(page, 'Settings: Profile')
             yield* seen(page, '#profiles')
-            yield* Effect.promise(() => page.locator('#profile-active[data-active-profile="alex"]').waitFor({ timeout: 0 }))
+            yield* Effect.promise(() => page.locator('#profile-active[data-active-profile="alex"]').waitFor({ timeout: 30_000 }))
             assert.isTrue(
               yield* Effect.promise(
                 async () => (await page.locator('#profile-active', { hasText: 'alex, chosen with --profile or MAOCODE_PROFILE.' }).count()) === 1,
@@ -245,7 +245,7 @@ describe('web: the owner’s browser on `mao serve`', () => {
             assert.strictEqual(yield* count(page, '#profiles [role="alert"]'), 0, 'profiles.list is served to the owner')
             yield* shoot(page, `served-owner-${viewport.name}-02-profile.png`)
             yield* Effect.promise(() => page.keyboard.press('Escape'))
-            yield* Effect.promise(() => page.getByRole('dialog').waitFor({ state: 'detached', timeout: 0 }))
+            yield* Effect.promise(() => page.getByRole('dialog').waitFor({ state: 'detached', timeout: 30_000 }))
 
             // Activity: the owner's session reads its own decisions and traces; nothing is withheld.
             yield* palette(page, 'Open Activity')
