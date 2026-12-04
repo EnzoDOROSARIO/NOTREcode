@@ -380,6 +380,10 @@ describe('Settings › Secrets on the plugin UI API', () => {
           yield* TestHost.settle
           assert.deepStrictEqual(api.calls[1], { operation: 'secrets.set', input: { alias: 'GITHUB', value } })
           assert.strictEqual(rowOf(root, 'GITHUB')['data-secret-state'], 'set')
+          // Stored, not yet referenced: the row says so instead of pointing at a mapping that does not name it.
+          const github = strings(root.get(Locator.attr('data-secret-alias', 'GITHUB'))).join(' ')
+          assert.include(github, 'Not used by a setting')
+          assert.notInclude(github, 'secrets mapping')
         }).pipe(Effect.provide(TestHost.layer())),
       )
     }),

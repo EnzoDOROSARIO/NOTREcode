@@ -250,7 +250,7 @@ const settingText = where => where.replace(/^plugins\.[^.]+\.([^.]+)\.config\./u
 /** Where an alias is used, in one line: the first place, and how many more the tooltip names. */
 const usedText = entry =>
   entry.uses.length === 0
-    ? 'Used through the secrets mapping'
+    ? 'Not used by a setting'
     : entry.uses.length === 1
       ? `Used by ${settingText(entry.uses[0].where)}`
       : `Used by ${settingText(entry.uses[0].where)} and ${entry.uses.length - 1} more`
