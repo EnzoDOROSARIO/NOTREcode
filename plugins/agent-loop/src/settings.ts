@@ -44,8 +44,9 @@ export const optionalDefaultTools = [
 /**
  * The default agent's catalog: what plugins expose and every MCP server's tools, deferred behind `tools_search` once it
  * is large. Managing MCP servers spawns processes, and `tools.list` returns every schema at once, so both stay out.
+ * `fs.reveal` opens the server's file manager for the installation's own user only and refuses an agent, so it stays out.
  */
-const defaultDeferredTools = ['@exposed', 'mcp.*', '!mcp.servers.*', '!tools.list', '!tools.call', '!tools.surface']
+const defaultDeferredTools = ['@exposed', 'mcp.*', '!mcp.servers.*', '!tools.list', '!tools.call', '!tools.surface', '!fs.reveal']
 
 interface ResolvedDeferral {
   readonly mode: DeferredMode

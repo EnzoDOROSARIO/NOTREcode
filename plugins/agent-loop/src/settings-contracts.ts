@@ -69,7 +69,7 @@ const AgentDefinition = Schema.Struct({
   maxSteps: Schema.optionalKey(PositiveCount),
   /**
    * The catalog beyond `tools`: `@exposed` (what plugins mark, `tools.list`), operation ids, `prefix.*`, and `!pattern`
-   * to leave some out. Default for an agent without `tools`: `['@exposed', 'mcp.*', '!mcp.servers.*', '!tools.list', '!tools.call', '!tools.surface']`
+   * to leave some out. Default for an agent without `tools`: `['@exposed', 'mcp.*', '!mcp.servers.*', '!tools.list', '!tools.call', '!tools.surface', '!fs.reveal']`
    * (the exposed tools and every MCP server's tools); for an agent with `tools`: none.
    */
   deferredTools: Schema.optionalKey(Schema.Array(Schema.String)),
