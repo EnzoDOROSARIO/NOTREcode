@@ -18,8 +18,8 @@ per finding of §2, then new rows.
 | 2 | done (seam) / left (moves) | `PageCommand` exists (`web-app` `copyUrlCommand`). Still in `shell-actions.ts`: `review.accept/requestchanges/reject` (:603-620), `budget.resume/resumerun` (:882-897), webmcp ×4, `thread.remind`, `thread.queue`. |
 | 3 | **done** (M8b) | Every plugin view left `apps/web`, under its old id. Settings sections (`SettingsSection`, `plugin:<id>`): members → members, skills, memory, instructions, models, mcp-servers → mcp, past-sessions → sessions, triggers, improve → self-improve, session and sessions → web-app (`ui/sign-out-timer`, `ui/browsers`; the credential store is web-app's `LoginStore`). Panel kinds: side-chat, invite → invites, checkpoints, approval-mode → tools-core, review → reviews, portals, team, activity. `effect-ui/islands.ts` holds only health, backup and discover, and `IslandEntry` lost `plugin`, `params`, `opensIn`, `paletteLabel` and `badge`. A plugin's Settings section has a palette row (`settings.section`, `action:settings.section:plugin:<id>`). |
 | 4 | **done** (M8b) | Closed with #3: the Settings views are their plugins' `SettingsSection`s, listed only while the plugin is on. |
-| 5 | partial | Accounts and Harnesses landed (`ai-accounts` `SettingsSection`s). Left: Usage and Traces (`views/{usage,traces}-component.ts`, shell kinds `usage`/`traces` and the default rail, `shell-layout.ts:23-24,64-74`), Budgets (`views/budgets-component.ts`, `budget-notes.ts`), Profile (`views/profiles-component.ts`); their `SECTIONS` rows are `settings-sections-part.ts:135-176`. |
-| 6 | left | `core:budget` (`thread-regions.ts:66`), `LoadBudgets` in `chrome-parts.ts:96-110`. |
+| 5 | **done** (N1) | Every core Settings branch is a plugin's: Budgets (`plugins/budgets/src/ui/budgets.ts`, `plugin:budgets`), Usage (`plugins/observability/src/ui/usage.ts`, `PanelKind` `usage` with `rail: true` + `plugin:usage`), Traces (`…/ui/traces.ts`, kind `traces` + `plugin:traces`, plugin `tracing`), Profile (`plugins/config/src/ui/profiles.ts`, `plugin:profile`). The shell keeps only `general` and `plugins`; `shellKinds.usage/traces`, the default rail's p3/p4, `PageUrl.trace*/usage*`, `ProfilesModel`, `settings.profiles` and `EmptyActions.startThreadPage` are deleted. Generic seams that replaced the branches: `IslandEvents.RunCommand` (Start a thread runs `page.thread.new`), `IslandEvents.Changed` (the budget chip rereads), `IslandEvents.LookAsked` (the shell's generic `PageLook` applies theme and preset); a slot's opt-in `loading` line keeps a section's first open from being blank. |
+| 6 | left | `core:budget` (`thread-regions.ts:66`), `LoadBudgets` in `chrome-parts.ts`; the island's private `Changed` is now the generic `IslandEvents.Changed`, so the chip move is the remaining half. |
 | 7 | left | `shell-model.ts:66-69` webmcp fields, `core:webmcp` (`regions.ts:70`), `webmcp-strip.ts`. |
 | 8 | **done** | Board is `plugins/backlog/src/ui/board.ts`, kind `backlog.board`; `core:backlog`, `BacklogModel`, `?board`/`?boardFilter` and `page.board.open` deleted; filter is `p.backlog.board.filter`. |
 | 9 | done | `thread.row.badges` slot; `plugins/inbox/src/ui/row-badge.ts`. |
@@ -28,23 +28,21 @@ per finding of §2, then new rows.
 | 12 | left | `syncDraftKind` (`plugin-contributions.ts:40-53`), `views/draft-component.ts`. |
 | 13, 16 | not re-checked | — |
 | 14 | left | `web-builtin.ts` has `statusChips` only. |
-| 15 | partial | Board: its off-state switch is gone (the panel exists only while backlog is on). Budgets and Traces: with #5. |
+| 15 | **done** (N1) | Board, Budgets and Traces lost their own turn-on paths: each exists only while its plugin is on, and Settings › Plugins (or `mao plugins enable`) is the way to turn it on. |
 | 17, 18 | left | `thread.remind`; `core:review` (`thread-regions.ts:75`), `views/review-card-*.ts`. |
 | 19 | partial | agent-loop ships `ui/context-row`; `core:context` and `core:plan` still core (`thread-regions.ts:81,86`). |
 | E1 | done | The rail foot is one item per control; Board, Notifications, Pair, QR and Copy URL are plugin command items or islands. |
 | E2 | partial | `core:goal` gone (goals `ui/goal-row`); `core:live`, `core:reminders`, `core:queue` left (`thread-regions.ts:88-90`). |
 | E3 | left | `sidebarTop` is still fixed buttons (`chrome.ts:411`), no `shell.sidebar-top` region. |
-| 20 | done | `PluginUrlState` (B3), and M8b moved every plugin view's keys to it: `p.memory.q`, `p.skills.q`/`.skill`, `p.triggers.trigger`, `p.past-sessions.q`/`.session`, `p.activity.since`/`.level`/`.kinds`/`.entry`; team writes `p.team.*` without `PageUrl`. `PageUrl` keeps only the page's own keys plus `trace*` and `usage*` (B2, row 5). |
+| 20 | done | `PluginUrlState` (B3), and M8b moved every plugin view's keys to it: `p.memory.q`, `p.skills.q`/`.skill`, `p.triggers.trigger`, `p.past-sessions.q`/`.session`, `p.activity.since`/`.level`/`.kinds`/`.entry`; team writes `p.team.*` without `PageUrl`. N1 moved the last two: `p.usage.by`/`.range`, `p.tracing.trace`/`.status`/`.op`; `PageUrl` keeps only the page's own keys. |
 | 21 | left (new) | `packages/runtime/test/exposure-groups.test.ts` scans `apps/web/src` and `plugins/*/ui/`, not `plugins/*/src/ui/`: the moved islands are listed (`movedIslands`, 22 files after M8b) so they keep their coverage. Widening the scan to every `src/ui/` island finds 48 invoked operations in no exposure group, a contract made by a factory (`inbox.archive` via `stateMutation`) the collector cannot resolve, and the launcher's badge call (`view.badge.operation`). Fix: resolve factory contracts, list the badge call in `runtimeDispatch`, then decide each of the 48 (`@ui`, `@admin` or owner-only). |
 | 22 | done (M8b) | `islands-registry.test.ts` `viewPlugins` is gone with `IslandEntry.plugin`; `shell/view-descriptions.ts` keeps only the shell's own kinds and Discover. |
 
-Next run: B2 (row 5). Each of the four needs a shell seam first, which is why M8b stopped before it: Usage and
-Traces emit `StartThread` to the shell (no island event for it) and are shell kinds in the default layout
-(`shell-layout.ts` `p3`/`p4`) with `usage*`/`trace*` in `PageUrl`; Budgets emits `Changed` so the header chip
-(`core:budget`, row 6) reads again, and imports `pluginsEnable` and the shell's `amount`; Profile emits `Loaded({ look })`,
-which the shell applies as the theme and layout. Order: Budgets (a `budgets.watch` or the runs watch the chip already
-follows replaces `Changed`), then Usage and Traces as panel kinds plus `SettingsSection`s with a `thread.new` page
-command for `StartThread`, then Profile with a look event the shell owns.
+Next run (after N1, 2026-12-04): B2 landed (rows 5, 15, 20). Left: B4 rest (row 10 `MentionSource`, row 11 `core:meter`
+split; row 9 is done) and B5 (rows 13, 14, 16), then row 6 (the budget chip as a budgets `thread.header.actions` item
+plus `budget.resume*` as budgets `PageCommand`s). Known after N1: `apps/web/test/traces{,-phone}.system.test.ts` list the
+newest 50 traces client-side, and a busy page pushes the turn's trace out before a refresh shows it; the fix is to pass
+the view's operation filter to `traces.list` (server-side), not a longer list.
 
 ## 1. Summary
 
