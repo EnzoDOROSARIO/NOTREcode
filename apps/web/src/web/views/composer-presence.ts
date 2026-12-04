@@ -2,6 +2,7 @@ import { Effect, Queue, Schema, Stream } from 'effect'
 import { KernelClient } from '../kernel-client.ts'
 import { shouldShare, type SharedPresence } from './composer-cursors.ts'
 import type { SharedComposerClient } from './shared-composer.ts'
+import { type DraftField, composerFieldIn } from './composer-field.ts'
 
 /**
  * The gate between the thread composer and the shared-draft binder (plan invite-collab C7/H1): it reads
@@ -51,7 +52,7 @@ const waitForCompany = (options: {
 export interface BindWhenSharedOptions<Message> {
   readonly client: SharedComposerClient
   readonly threadId: string
-  readonly field: HTMLTextAreaElement
+  readonly field: DraftField
   /** The shell's caret container; the binder finds it next to the field when omitted. */
   readonly container?: HTMLElement | null | undefined
   /** The page message that records the field's text (`Message.UpdatedDraft`). */
@@ -77,7 +78,8 @@ export const compose = <Message>(options: {
     Effect.gen(function* () {
       // The element is the shell's caret container inside the composer form; without a field there is nothing to share.
       const container = options.element instanceof HTMLElement ? options.element : null
-      const field = container?.closest('form')?.querySelector('textarea')
+      const form = container?.closest('form')
+      const field = form === null || form === undefined ? null : composerFieldIn(form)
       if (container === null || field === null || field === undefined) return yield* Effect.never
       const client = yield* KernelClient
       return yield* bindWhenShared({

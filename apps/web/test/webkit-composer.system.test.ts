@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { webkit, type Browser, type Page } from '@playwright/test'
 import { Console, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess } from 'effect/process'
-import { fill, platform, seeAttached, seeText, type Viewport } from './dev-session.ts'
+import { fill, platform, seeAttached, seeText, type Viewport, composerValue } from './dev-session.ts'
 
 /**
  * The composer and the phone drawer on WebKit (plans/17-verification-debt.md W2): Safari is the second engine a person
@@ -92,7 +92,7 @@ const openWebkit = (turns: string) =>
  */
 const engineIgnored = /^Viewport argument key "interactive-widget" not recognized and ignored\.$/u
 
-const draft = (page: Page) => Effect.promise(() => page.locator('#message-draft').inputValue())
+const draft = (page: Page) => Effect.promise(() => composerValue(page.locator('#message-draft')))
 
 const seen = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).count())
 

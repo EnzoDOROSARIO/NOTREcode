@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
 import type { Page } from '@playwright/test'
-import { openSession, platform, type Viewport } from './dev-session.ts'
+import { openSession, platform, type Viewport, composerValue } from './dev-session.ts'
 
 /**
  * The empty thread (VISION §2.13 and §2.14): the first-run card is the empty page's one prompt, so no starter task is
@@ -105,7 +105,7 @@ describe('an empty thread', () => {
                 return (field as HTMLTextAreaElement | null)?.value.includes('src/queue.ts:2') ?? false
               }),
             )
-            const draft = yield* Effect.promise(() => page.locator('#message-draft').inputValue())
+            const draft = yield* Effect.promise(() => composerValue(page.locator('#message-draft')))
             assert.include(draft, 'src/queue.ts:2')
             assert.include(draft, 'queue drains twice on restart')
             assert.strictEqual(yield* Effect.promise(() => page.locator('[data-thread-empty="true"]').count()), 1, 'no thread was created')

@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path } from 'effect'
-import { fill, maoCli, openSession, platform, press, seeText, type Viewport } from './dev-session.ts'
+import { fill, maoCli, openSession, platform, press, seeText, type Viewport, composerValue } from './dev-session.ts'
 
 /**
  * DSH's `@` list (owner round 3, r3-img16/17): Skills first, then threads, folders and files under one head with the
@@ -14,7 +14,7 @@ const field = '#message-draft'
 const menu = '#mentions'
 
 const heads = (page: Page) => Effect.promise(() => page.locator(`${menu} > p`).evaluateAll(found => found.map(head => head.textContent ?? '')))
-const draft = (page: Page) => Effect.promise(() => page.locator(field).inputValue())
+const draft = (page: Page) => Effect.promise(() => composerValue(page.locator(field)))
 
 describe('web: the @ list in DSH sections', () => {
   it.layer(platform, { excludeTestServices: true })(it => {

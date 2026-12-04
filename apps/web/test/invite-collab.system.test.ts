@@ -192,6 +192,7 @@ const waitForField = (page: Page, value: string) =>
       return field !== null && field.value === expected
     },
     value,
+    () => page.locator('#message-draft').evaluate(node => JSON.stringify(['value' in node ? node.value : '', node.innerHTML])),
   )
 
 /** The composer bound to the thread's shared draft (`data-shared="on"`). */

@@ -1,15 +1,16 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { fill, maoCli, openSession, platform, press, seeText, type Viewport } from './dev-session.ts'
+import { fill, maoCli, openSession, platform, press, seeText, type Viewport, composerValue } from './dev-session.ts'
 
 /**
- * Owner rounds 11 and 13 (r11-img1, r13-img14/15): the composer showed `@thread:f10d4d36-… @skill:… @agent:… @file:…` as raw text. Each
- * picked reference reads as DSH's inline reference — accent text with an icon: a thread's title, `/` and a skill's name,
- * `@` and an agent's name in its colour, a file's name — while the field keeps the tokens the agent reads; each kind has
- * its own hover card and click. Backspace takes a chip whole and Undo puts it
- * back, the chips come back with the draft after a reload, and the sent message draws the same chips (a thread chip
- * opens that thread). `MAOCODE_SCREENSHOTS=1` writes `artifacts/chips-r13/*-{desktop,phone}.png`.
+ * Owner rounds 11 and 13 (r11-img1, r13-img14/15): the composer showed `@thread:f10d4d36-… @skill:… @agent:… @file:…` as
+ * raw text, then as grey boxes as wide as those tokens. Each picked reference now reads as DSH's inline reference, at its
+ * own width — accent text with an icon: a thread's title, `/` and a skill's name, `@` and an agent's name in its colour, a
+ * file's name — while the draft keeps the tokens the agent reads, and each kind has its own hover card and click.
+ * Backspace takes a reference whole and Undo puts it back, the references come back with the draft after a reload, and
+ * the sent message draws them the same way. `MAOCODE_SCREENSHOTS=1` writes `artifacts/chips-r13/*-{desktop,phone}.png`
+ * next to DSH's (`00-dsh-reference.webp`).
  */
 
 const viewports: ReadonlyArray<Viewport> = [
@@ -22,9 +23,8 @@ const script = JSON.stringify([answer])
 
 const field = '#message-draft'
 const menu = '#mentions'
-const chips = '[data-part="composer-chips"]'
 
-const draft = (page: Page) => Effect.promise(() => page.locator(field).inputValue())
+const draft = (page: Page) => Effect.promise(() => composerValue(page.locator(field)))
 
 /** Types `query` after what the field holds, waits for the row of `kind` showing `label`, and takes it with Enter. */
 const pick = (page: Page, input: { readonly query: string; readonly kind: string; readonly label: string }) =>
@@ -97,14 +97,14 @@ describe('web: picked @ references are chips', () => {
                 yield* pick(page, { query: '@agent:', kind: 'agent', label: '' })
                 yield* pick(page, { query: '@f:mention-chips.ts', kind: 'file', label: 'mention-chips.ts' })
 
-                // The field keeps the wire format; the mirror over it shows four chips, each saying what it names.
+                // The draft keeps the wire format; the editor draws four references, each saying what it names.
                 const value = yield* draft(page)
                 assert.match(
                   value,
                   new RegExp(`^compare @thread:${other.id} with @skill:release-notes @agent:[-\\w.]+ @file:[\\w./-]*mention-chips\\.ts $`, 'u'),
                 )
-                yield* Effect.promise(() => page.locator(`${chips} [data-mention-chip="thread"][data-state="known"]`).waitFor({ timeout: 10_000 }))
-                const drawn = yield* chipsIn(page, chips)
+                yield* Effect.promise(() => page.locator(`${field} [data-mention-chip="thread"][data-state="known"]`).waitFor({ timeout: 10_000 }))
+                const drawn = yield* chipsIn(page, field)
                 assert.deepStrictEqual(
                   drawn.map(chip => chip.kind),
                   ['thread', 'skill', 'agent', 'file'],
@@ -113,34 +113,54 @@ describe('web: picked @ references are chips', () => {
                   drawn.every(chip => chip.state === 'known'),
                   `every chip resolved: ${JSON.stringify(drawn)}`,
                 )
-                yield* seeText(page, `${chips} [data-mention-chip="thread"]`, 'Fix the login flow')
-                yield* seeText(page, `${chips} [data-mention-chip="file"]`, 'mention-chips.ts')
-                assert.strictEqual(yield* Effect.promise(() => page.locator(field).getAttribute('data-chips')), 'true')
-                // The raw tokens are not what the person sees: the field's own text is transparent over its chips.
-                assert.strictEqual(yield* Effect.promise(() => page.locator(field).evaluate(node => getComputedStyle(node).color)), 'rgba(0, 0, 0, 0)')
+                yield* seeText(page, `${field} [data-mention-chip="thread"]`, 'Fix the login flow')
+                yield* seeText(page, `${field} [data-mention-chip="file"]`, 'mention-chips.ts')
+                // What the person reads is what each reference names, at its own width: no token, no gap after it.
+                assert.strictEqual(
+                  (yield* Effect.promise(() => page.locator(field).innerText())).replaceAll(/\s+/gu, ' ').trim(),
+                  `compare Fix the login flow with /release-notes ${(yield* Effect.promise(() => page.locator(`${field} [data-mention-chip="agent"]`).innerText())).trim()} mention-chips.ts`,
+                )
+                const threadWidth = yield* Effect.promise(() =>
+                  page.locator(`${field} [data-mention-chip="thread"]`).evaluate(node => node.getBoundingClientRect().width),
+                )
+                assert.isBelow(threadWidth, 200, 'the thread reads as its title, not as its 44-character token')
                 yield* shoot('01-composer')
                 yield* paths.shoot(page, `follow-ups/01-thread-chip-${viewport.name}.png`)
 
-                // Backspace at the end takes the file chip and the space after it, whole; Undo puts it back.
+                // The composer's references have their cards too: a pointer (or a tap) on the skill shows its description.
+                const skillInField = page.locator(`${field} [data-mention-chip="skill"]`)
+                if (viewport.touch === true) yield* Effect.promise(() => skillInField.tap())
+                else yield* Effect.promise(() => skillInField.hover())
+                yield* seeText(page, '[data-part="mention-card"]', 'Write release notes by area.')
+                yield* Effect.promise(() => page.keyboard.press('Escape'))
+                yield* Effect.promise(() => page.locator(field).focus())
+                yield* Effect.promise(() => page.keyboard.press('ControlOrMeta+End'))
+
+                // Backspace takes the space the pick wrote, then the file reference whole; Undo puts both back.
+                yield* press(page, field, 'Backspace')
                 yield* press(page, field, 'Backspace')
                 assert.match(yield* draft(page), /@agent:[-\w.]+ $/u)
                 assert.notInclude(yield* draft(page), '@file:')
                 yield* press(page, field, 'ControlOrMeta+z')
-                assert.strictEqual(yield* draft(page), value, 'Undo restores the chip')
+                yield* press(page, field, 'ControlOrMeta+z')
+                assert.strictEqual(yield* draft(page), value, 'Undo restores the reference')
 
                 // The draft and its chips survive a reload (by the thread's address: the page's own address names the dock's view).
                 yield* Effect.promise(() => page.goto(`${new URL(page.url()).origin}/?thread=${mine.id}`))
                 yield* Effect.promise(() =>
                   page.waitForFunction(
-                    ([selector, expected]) => document.querySelector<HTMLTextAreaElement>(selector)?.value === expected,
+                    ([selector, expected]) => {
+                      const found = document.querySelector(selector)
+                      return found !== null && 'value' in found && found.value === expected
+                    },
                     [field, value] as const,
                     {
                       timeout: 15_000,
                     },
                   ),
                 )
-                yield* Effect.promise(() => page.locator(`${chips} [data-mention-chip="thread"][data-state="known"]`).waitFor({ timeout: 10_000 }))
-                assert.strictEqual((yield* chipsIn(page, chips)).length, 4, 'the chips come back with the draft')
+                yield* Effect.promise(() => page.locator(`${field} [data-mention-chip="thread"][data-state="known"]`).waitFor({ timeout: 10_000 }))
+                assert.strictEqual((yield* chipsIn(page, field)).length, 4, 'the chips come back with the draft')
 
                 // Sent: the message draws the same chips, and the field is empty again.
                 yield* press(page, field, 'Enter')

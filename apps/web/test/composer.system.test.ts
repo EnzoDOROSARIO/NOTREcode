@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { fill, openSession, platform, press, pressKey, seeAttached, seeText, type Viewport } from './dev-session.ts'
+import { fill, openSession, platform, press, pressKey, seeAttached, seeText, type Viewport, composerValue } from './dev-session.ts'
 
 const viewports: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 800 },
@@ -13,7 +13,7 @@ const script = JSON.stringify(viewports.map(viewport => ({ text: [`Answered (${v
 // One turn parked on the approval: the run holds the composer busy with an empty draft until the person approves.
 const parking = JSON.stringify([{ text: ['Writing.'], toolCalls: [{ name: 'demo_write', params: { text: 'hello' } }] }, { text: ['Saved.'] }])
 
-const draft = (page: Page) => Effect.promise(() => page.locator('#message-draft').inputValue())
+const draft = (page: Page) => Effect.promise(() => composerValue(page.locator('#message-draft')))
 
 /** The one right seat: the composer's stable answer to "what does this draft do now" (W10). */
 const seat = '[data-part="composer-seat"]'

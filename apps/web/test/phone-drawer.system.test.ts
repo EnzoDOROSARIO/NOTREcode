@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { openSession, platform, type Viewport } from './dev-session.ts'
+import { openSession, platform, type Viewport, composerValue } from './dev-session.ts'
 
 /**
  * A phone's menu drawer holds what a phone user looks for there: the threads and a new thread, not only the app's own
@@ -75,7 +75,7 @@ describe('the phone menu drawer', () => {
           yield* drawerOpen(page)
           yield* Effect.promise(() => page.locator('#drawer-new-thread').click())
           yield* Effect.promise(() => page.locator('[data-sidebar="closed"]').waitFor({ timeout: 5_000 }))
-          const draft = yield* Effect.promise(() => page.locator('#message-draft').inputValue())
+          const draft = yield* Effect.promise(() => composerValue(page.locator('#message-draft')))
           assert.strictEqual(draft, '', 'the new-thread page is empty')
           yield* paths.shoot(page, 'phone-drawer-03-new-thread.png')
           assert.deepStrictEqual(pageErrors, [], 'no page errors')

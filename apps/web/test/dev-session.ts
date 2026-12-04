@@ -274,6 +274,12 @@ export const seeVisible = (page: Page, selector: string, timeout = 5_000) => Eff
 export const fill = (page: Page, selector: string, value: string) =>
   waitStep({ page, step: `fill ${selector}`, locator: page.locator(selector) }).pipe(Effect.andThen(Effect.promise(() => page.fill(selector, value))))
 
+/**
+ * The composer's draft, as the page's draft readers see it: the editor's `value` (`composer-editor.ts`), each reference
+ * as its token. A contenteditable field has no `inputValue`.
+ */
+export const composerValue = (locator: Locator): Promise<string> => locator.evaluate(node => ('value' in node ? String(node.value) : ''))
+
 export const click = (page: Page, role: 'button' | 'tab', name: string) => Effect.promise(() => page.getByRole(role, { name, exact: true }).click())
 
 export const press = (page: Page, selector: string, key: string) => Effect.promise(() => page.press(selector, key))

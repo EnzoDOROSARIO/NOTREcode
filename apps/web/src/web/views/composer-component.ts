@@ -2,6 +2,7 @@ import { Component, Mount, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Effect, Schema, Stream } from 'effect'
 import { css } from '../design/css.ts'
+import { ComposerEditor, defineComposerEditor } from './composer-editor.ts'
 import { ComposerFacts, composerChannels } from './composer-facts.ts'
 import { adoptDrawn } from './echoes.ts'
 
@@ -54,15 +55,27 @@ export const SharedDraft = Mount.makeStream('ComposerSharedDraft', { args: { thr
   ),
 )
 
+defineComposerEditor()
+
+/** The field (`composer-editor.ts`): its draft is a plain property, written whenever the Model's draft changes. */
+export const Editor = Html.customElement({
+  tag: ComposerEditor.tag,
+  properties: { value: Schema.String },
+  events: { [ComposerEditor.drafted]: Schema.Struct({ value: Schema.String }) },
+})
+
 const styles = {
   field: css.class({ position: 'relative', display: 'flex', minWidth: 0 }),
   input: css.class({
     position: 'relative',
+    display: 'block',
     flex: 1,
     boxSizing: 'border-box',
+    minWidth: 0,
     minHeight: '44px',
     // DSH's editor grows to about 14 lines, then scrolls.
     maxHeight: '40dvh',
+    overflowY: 'auto',
     paddingTop: 1.5,
     paddingBottom: 0.5,
     paddingInline: 2,
@@ -72,12 +85,21 @@ const styles = {
     color: 'inherit',
     font: 'inherit',
     lineHeight: 'tight',
-    resize: 'none',
-    fieldSizing: 'content',
-    _placeholder: { color: 'fg-subtle' },
+    whiteSpace: 'pre-wrap',
+    overflowWrap: 'anywhere',
+    cursor: 'text',
     phone: { paddingInline: 1.5 },
-    // While the mirror under it draws chips, the field shows only its caret and selection; the mirror shows the text.
-    '&[data-chips="true"]': { color: 'transparent', caretColor: 'fg' },
+    // The placeholder of an empty draft, drawn where its first line would be.
+    '&[data-empty="true"]::before': {
+      content: 'attr(placeholder)',
+      position: 'absolute',
+      color: 'fg-subtle',
+      pointerEvents: 'none',
+      whiteSpace: 'nowrap',
+      overflow: 'hidden',
+      textOverflow: 'ellipsis',
+      maxWidth: 'calc(100% - 32px)',
+    },
   }),
 }
 
@@ -132,10 +154,9 @@ export const Composer = ComposerDef.make({
         .class(styles.field)
         .on('submit', ComposerMessage.Submitted())
         .children(
-          // The picked references' chips draw here, under the field (`mention-overlay.ts`, loaded with the `@` list).
-          h.div.attr('data-part', 'composer-chips').attr('data-draft', model.draft),
-          h.textarea
+          Editor(h)
             .attr('id', id('message-draft'))
+            .attr('data-part', 'composer-editor')
             .class(styles.input)
             .attr('aria-label', 'Message')
             // DSH's field says what it takes: the two keys that open its menus ride along after the words.
@@ -147,9 +168,8 @@ export const Composer = ComposerDef.make({
                   : 'Steer the turn at its next step'
                 : `${facts.threadId === '' ? 'Ask anything' : 'Reply'}   @ mention · / commands`,
             )
-            .attr('rows', '1')
             .value(model.draft)
-            .on('input', ({ value }) => ComposerMessage.Typed({ value }))
+            .on(ComposerEditor.drafted, ({ value }) => ComposerMessage.Typed({ value }))
             .on(
               'keydown',
               ({ key, shift, alt, meta, ctrl, composing }) => {

@@ -3,7 +3,7 @@ import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { Composer, ComposerEvents, ComposerMessage, Mentions, SharedDraft, receive } from '../src/web/views/composer-component.ts'
+import { Composer, ComposerEvents, Editor, ComposerMessage, Mentions, SharedDraft, receive } from '../src/web/views/composer-component.ts'
 import { ComposerTray, ComposerTrayEvents, ComposerTrayMessage, TrayScroll } from '../src/web/views/composer-tray-component.ts'
 import { type ComposerFacts, composerChannels } from '../src/web/views/composer-facts.ts'
 
@@ -41,8 +41,7 @@ describe('the composer reports what the person does', () => {
   it.effect('typing reports every edit; Enter sends; Shift+Enter keeps typing', () =>
     Effect.gen(function* () {
       const s = yield* opened('p-enter')
-      s.type(field, 'hello').emitted(ComposerEvents.Typed({ value: 'hello' }))
-      s.expect(field).toHaveValue('hello')
+      s.fireElement(Editor, field, 'draft-input', { value: 'hello' }).emitted(ComposerEvents.Typed({ value: 'hello' }))
       s.keydown(field, 'Enter', { shift: true }).expectIgnored()
       s.keydown(field, 'Enter').emitted(ComposerEvents.Submitted())
     }),
@@ -52,7 +51,7 @@ describe('the composer reports what the person does', () => {
     Effect.gen(function* () {
       const s = yield* opened('p-slash')
       s.keydown(field, '/').expectIgnored()
-      s.type(field, '/').emitted(ComposerEvents.Typed({ value: '/' }))
+      s.fireElement(Editor, field, 'draft-input', { value: '/' }).emitted(ComposerEvents.Typed({ value: '/' }))
     }),
   )
 

@@ -16,7 +16,8 @@
 @media (pointer: coarse) {
   input,
   textarea,
-  select {
+  select,
+  mao-composer-editor {
     font-size: 16px !important;
   }
 }

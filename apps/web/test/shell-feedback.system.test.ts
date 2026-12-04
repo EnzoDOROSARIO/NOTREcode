@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page, WebSocketRoute } from '@playwright/test'
 import { Effect } from 'effect'
-import { openSession, platform, pressKey, seeAttached, seeVisible, type Viewport } from './dev-session.ts'
+import { openSession, platform, pressKey, seeAttached, seeVisible, type Viewport, composerValue } from './dev-session.ts'
 
 /**
  * The shell says what the connection is doing, once, and gives the focus back where the person left it (plan: WW6).
@@ -102,7 +102,7 @@ describe('the shell across a dropped connection and around the palette', () => {
           assert.match(shown, /Retrying/u, `the bar counts down to the next attempt: ${shown}`)
           yield* seeVisible(page, '#connection-notice [data-connection-retry]')
           // Nothing is thrown away and nothing is sent on its own.
-          assert.strictEqual(yield* Effect.promise(() => page.locator('#message-draft').inputValue()), draft, 'the draft stays')
+          assert.strictEqual(yield* Effect.promise(() => composerValue(page.locator('#message-draft'))), draft, 'the draft stays')
           assert.strictEqual(yield* Effect.promise(() => page.getByText('Done.').count()), answered, 'the thread stays')
           yield* paths.shoot(page, 'shell-feedback-01-offline.png')
           yield* paths.shoot(page, 'messages-chrome/reconnect-desktop-01-reconnecting.png')
@@ -115,8 +115,9 @@ describe('the shell across a dropped connection and around the palette', () => {
           const back = yield* Effect.promise(() => page.locator('#connection-notice[data-status="connected"]').textContent())
           assert.strictEqual(back, 'Connected', 'the bar says the page is back before it fades')
           yield* Effect.promise(() => page.locator('#connection-notice').waitFor({ state: 'detached', timeout: 20_000 }))
-          assert.strictEqual(yield* Effect.promise(() => page.locator('#message-draft').inputValue()), draft, 'the draft survived the reconnect')
-          assert.strictEqual(yield* Effect.promise(() => page.getByText(draft).count()), 0, 'nothing was sent on its own')
+          assert.strictEqual(yield* Effect.promise(() => composerValue(page.locator('#message-draft'))), draft, 'the draft survived the reconnect')
+          // The composer's editor holds the draft as text too: what was sent is what the timeline shows.
+          assert.strictEqual(yield* Effect.promise(() => page.locator('#messages').getByText(draft).count()), 0, 'nothing was sent on its own')
           // A view whose code was fetched while the network was down loads again once it is back, instead of keeping the failure.
           yield* Effect.promise(() => page.getByText('could not load').first().waitFor({ state: 'detached', timeout: 15_000 }))
           yield* paths.shoot(page, 'shell-feedback-02-back.png')

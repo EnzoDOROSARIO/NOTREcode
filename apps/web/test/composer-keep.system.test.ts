@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
 import { invokeOperation } from '@maocode/kernel-test/child'
-import { fill, openSession, platform, press, seeText, type Viewport } from './dev-session.ts'
+import { fill, openSession, platform, press, seeText, type Viewport, composerValue } from './dev-session.ts'
 
 /**
  * Owner round 3, slice C4 (DSH's composer): a thread's unsent draft and its files survive a switch to another thread
@@ -16,7 +16,7 @@ const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
 const picture = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
 
 const tiles = (page: Page) => Effect.promise(() => page.locator('#attachment-tray [data-part="pending-file"]').count())
-const draftOf = (page: Page) => Effect.promise(() => page.locator('#message-draft').inputValue())
+const draftOf = (page: Page) => Effect.promise(() => composerValue(page.locator('#message-draft')))
 const seatLabel = (page: Page) => Effect.promise(() => page.locator('[data-part="composer-seat"] button').getAttribute('aria-label'))
 
 describe('web: the composer keeps its draft, strips its files and follows web.busyEnter', () => {

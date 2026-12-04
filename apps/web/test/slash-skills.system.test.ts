@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
-import { fill, openSession, platform, press, seeText, type Viewport } from './dev-session.ts'
+import { fill, openSession, platform, press, seeText, type Viewport, composerValue } from './dev-session.ts'
 
 /**
  * DSH's slash menu, on the composer card: a draft that starts with `/` (or the card's `+`) lists This thread, Commands and
@@ -72,7 +72,7 @@ describe('web: the slash menu', () => {
           yield* press(page, '#message-draft', 'Enter')
           // `/plan` ran agent.mode: the draft is empty again and the row shows the Plan chip.
           yield* Effect.promise(() => page.locator('[data-context-island="plan"] [data-mode="plan"]').waitFor({ timeout: 10_000 }))
-          assert.strictEqual(yield* Effect.promise(() => page.locator('#message-draft').inputValue()), '')
+          assert.strictEqual(yield* Effect.promise(() => composerValue(page.locator('#message-draft'))), '')
 
           // The `+` opens the same menu for no draft; File opens the file picker.
           yield* Effect.promise(() => page.locator('[data-context-island="plus"] button').click())

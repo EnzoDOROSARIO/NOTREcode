@@ -3,7 +3,7 @@ import { Mentions } from '@maocode/runtime-contracts/mention-tokens'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path } from 'effect'
 import { MentionCompletion } from '../src/web/views/mention-composer.ts'
-import { fill, openSession, platform, press, seeAttached, seeText, type Viewport } from './dev-session.ts'
+import { fill, openSession, platform, press, seeAttached, seeText, type Viewport, composerValue } from './dev-session.ts'
 
 /**
  * VISION 4.14 under a slow lookup: a mention read that comes back after the person typed on answers a draft nobody holds.
@@ -65,12 +65,13 @@ const installProbe = (page: Page) =>
       const record = () => {
         const menu = document.querySelector('#mentions')
         const field = document.querySelector('#message-draft')
-        if (menu === null || !(field instanceof HTMLTextAreaElement)) return
+        if (menu === null || field === null) return
+        const value = 'value' in field ? String(field.value) : ''
         const kinds = [...menu.querySelectorAll<HTMLElement>('[data-mention]')].map(row => row.dataset.mention ?? '')
         const busy = menu.getAttribute('aria-busy') === 'true'
         const last = state.painted.at(-1)
-        if (last !== undefined && last.draft === field.value && last.kinds.join() === kinds.join() && last.busy === busy) return
-        state.painted.push({ draft: field.value, kinds, busy })
+        if (last !== undefined && last.draft === value && last.kinds.join() === kinds.join() && last.busy === busy) return
+        state.painted.push({ draft: value, kinds, busy })
       }
       // The list marks its own staleness on the element it was painted into, so the attribute is what a repaint reports.
       new MutationObserver(record).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-busy'] })
@@ -206,7 +207,7 @@ describe('web: a delayed mention lookup', () => {
               `the list the person sees answers the draft in the field (${viewport.name})`,
             )
             assert.strictEqual(
-              yield* Effect.promise(() => page.locator(field).inputValue()),
+              yield* Effect.promise(() => composerValue(page.locator(field))),
               'read @agent:',
               `nothing an old tap carried reached the draft (${viewport.name})`,
             )

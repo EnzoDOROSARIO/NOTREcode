@@ -1,0 +1,393 @@
+/**
+ * The thread composer's field: a plain-text editor whose picked references are atomic inline nodes, as DSH's composer
+ * draws them (`@dshfiles/rich-composer`'s Lexical editor and its `ReferenceChipNode`, MIT): accent text with an icon, the
+ * width of what it says, never the width of its token. A textarea cannot draw that, because its text is the raw token
+ * (`@thread:<uuid>`) and its caret sits where that token's characters are; a chip drawn over it is either as wide as the
+ * token or leaves the caret beside the wrong letter.
+ *
+ * The wire format does not change: `value` is the draft as text, every reference written as its token
+ * (`@maocode/runtime-contracts/mention-tokens`), and `selectionStart`, `selectionEnd` and `setSelectionRange` count in
+ * that text, where a reference is as long as its token and a caret is never inside one. The drafts store, the shared
+ * draft's CRDT, the other people's carets, the `@` list and the agent loop read and write that string as they read a
+ * textarea's. The browser keeps what an editor owes a person: the caret, selection, IME composition, Undo of typing, a
+ * phone's keyboard and its autocorrect. A paste inserts plain text.
+ *
+ * The element is defined with the composer's own chunk, so the field types at once; it draws no reference until the
+ * `@` completion's chunk hands it `references` (how a token reads, or `null` for one that stays text). A token the
+ * draft ends on is still being typed and stays text until something follows it.
+ */
+import { Mentions, type MentionSpan } from '@maocode/runtime-contracts/mention-tokens'
+import { composerDrafted, composerEditorTag } from './composer-field.ts'
+
+/** How one token reads: its face's nodes, or `null` when its kind stays text. */
+export type ReferenceRenderer = (span: MentionSpan) => Node | null
+
+/** A point in the draft's DOM: a text node and an offset in it, or the editor and a child index. */
+interface DomPoint {
+  readonly node: Node
+  readonly offset: number
+}
+
+const isReference = (node: Node): node is HTMLElement => node instanceof HTMLElement && node.dataset.token !== undefined
+
+/**
+ * The `<br>` that ends the field: ours, for a draft that ends in a line break to show its empty last line, or the one a
+ * browser leaves after a deletion to keep the line's height. A block's last `<br>` draws no line of its own.
+ */
+const isTail = (node: Node): boolean =>
+  node instanceof HTMLBRElement && (node.dataset.tail !== undefined || (node.nextSibling === null && node.parentElement?.localName === composerEditorTag))
+
+/** The text a node stands for in the draft: a reference its token, a line break `\n`, a block its lines. */
+const textOf = (node: Node): string => {
+  if (node.nodeType === Node.TEXT_NODE) return node.textContent ?? ''
+  if (isReference(node)) return node.dataset.token ?? ''
+  if (isTail(node)) return ''
+  if (node instanceof HTMLBRElement) return '\n'
+  let text = ''
+  for (const child of node.childNodes) text += textOf(child)
+  // A block the browser wrapped a line in (Enter in an editor that ignores plain-text editing) is a line of its own.
+  return node instanceof HTMLDivElement || node instanceof HTMLParagraphElement ? `\n${text}` : text
+}
+
+/**
+ * The tokens that may be drawn as references: all but one the draft ends on, which the person may still be typing,
+ * unless it is a reference already (`kept`, as `offset:token`), which deleting what followed it does not undo.
+ */
+const tokenSpans = (value: string, kept: ReadonlySet<string>): ReadonlyArray<MentionSpan> =>
+  Mentions.spans(value).filter(span => span.end < value.length || kept.has(`${span.start}:${value.slice(span.start, span.end)}`))
+
+const nothingKept: ReadonlySet<string> = new Set()
+
+export class ComposerEditor extends HTMLElement {
+  static readonly tag = composerEditorTag
+  static readonly drafted = composerDrafted
+
+  #references: ReferenceRenderer | null = null
+  /** The selection in draft offsets, kept while focus is elsewhere, as a textarea keeps its own. */
+  #selection: readonly [number, number] = [0, 0]
+  #composing = false
+  /** A press is focusing the field: the browser puts the caret where it landed, so the kept selection must not. */
+  #pressed = false
+
+  connectedCallback() {
+    // A value the page wrote before the element was defined is an own property that hides the accessor below.
+    const early = Object.getOwnPropertyDescriptor(this, 'value')
+    if (early !== undefined) {
+      Reflect.deleteProperty(this, 'value')
+      this.value = String(early.value ?? '')
+    }
+    if (this.contentEditable !== 'false' || !this.hasAttribute('contenteditable')) this.#editable(true)
+    this.setAttribute('role', 'textbox')
+    this.setAttribute('aria-multiline', 'true')
+    this.spellcheck = true
+    this.addEventListener('beforeinput', this.#onBeforeInput)
+    this.addEventListener('input', this.#onInput)
+    this.addEventListener('paste', this.#onPaste)
+    this.addEventListener('compositionstart', this.#onCompositionStart)
+    this.addEventListener('compositionend', this.#onCompositionEnd)
+    this.addEventListener('pointerdown', this.#onPress)
+    this.addEventListener('focus', this.#onFocus)
+    globalThis.document.addEventListener('selectionchange', this.#onSelection)
+    this.#markEmpty()
+  }
+
+  disconnectedCallback() {
+    this.removeEventListener('beforeinput', this.#onBeforeInput)
+    this.removeEventListener('input', this.#onInput)
+    this.removeEventListener('paste', this.#onPaste)
+    this.removeEventListener('compositionstart', this.#onCompositionStart)
+    this.removeEventListener('compositionend', this.#onCompositionEnd)
+    this.removeEventListener('pointerdown', this.#onPress)
+    this.removeEventListener('focus', this.#onFocus)
+    globalThis.document.removeEventListener('selectionchange', this.#onSelection)
+  }
+
+  /** The draft as text, each reference as its token. */
+  get value(): string {
+    let text = ''
+    for (const child of this.childNodes) text += textOf(child)
+    return text
+  }
+
+  /** Puts a draft in the field; the caret goes to its end while the field has focus, as a textarea's does. */
+  set value(next: string) {
+    if (next === this.value) return
+    this.#render(next)
+    const end = next.length
+    this.#selection = [end, end]
+    if (this.#focused()) this.setSelectionRange(end, end)
+  }
+
+  get selectionStart(): number {
+    return this.#readSelection()[0]
+  }
+
+  get selectionEnd(): number {
+    return this.#readSelection()[1]
+  }
+
+  get selectionDirection(): 'forward' | 'backward' | 'none' {
+    return 'none'
+  }
+
+  get readOnly(): boolean {
+    return this.contentEditable === 'false'
+  }
+
+  set readOnly(locked: boolean) {
+    this.#editable(!locked)
+  }
+
+  /** Selects `[start, end)` of the draft; an end inside a reference moves to its nearer edge. */
+  setSelectionRange(start: number, end: number, _direction?: 'forward' | 'backward' | 'none') {
+    this.#selection = [start, end]
+    if (!this.#focused()) return
+    const anchor = this.#pointAt(start)
+    const focus = this.#pointAt(end)
+    globalThis.getSelection()?.setBaseAndExtent(anchor.node, anchor.offset, focus.node, focus.offset)
+  }
+
+  /** How tokens read: set by the `@` completion's chunk once it loads, and again whenever what they say changes. */
+  set references(renderer: ReferenceRenderer | null) {
+    this.#references = renderer
+    this.redraw()
+  }
+
+  /** Draws the references again (a label arrived), keeping the draft and its selection. */
+  redraw() {
+    if (this.#composing) return
+    const value = this.value
+    const [start, end] = this.#readSelection()
+    this.#render(value, new Set(this.#drawn()))
+    if (this.#focused()) this.setSelectionRange(start, end)
+  }
+
+  /** Where the caret would be drawn at `index` of the draft: what the other people's carets are placed by. */
+  caretRect(index: number): DOMRect {
+    const point = this.#pointAt(index)
+    const range = document.createRange()
+    range.setStart(point.node, point.offset)
+    range.collapse(true)
+    const rect = range.getBoundingClientRect()
+    if (rect.height > 0) return rect
+    // An empty line or an empty field has no box to measure: a zero-width marker stands in for the caret.
+    const marker = document.createElement('span')
+    marker.textContent = '\u200b'
+    range.insertNode(marker)
+    const measured = marker.getBoundingClientRect()
+    const parent = marker.parentNode
+    marker.remove()
+    parent?.normalize()
+    return measured
+  }
+
+  #editable(on: boolean) {
+    if (!on) {
+      this.contentEditable = 'false'
+      return
+    }
+    try {
+      this.contentEditable = 'plaintext-only'
+    } catch {
+      // A browser with no plain-text editing: rich editing, with the paste and the line breaks taken over below.
+      this.contentEditable = 'true'
+    }
+  }
+
+  #focused(): boolean {
+    return globalThis.document.activeElement === this
+  }
+
+  #markEmpty() {
+    this.dataset.empty = this.value === '' ? 'true' : 'false'
+  }
+
+  /** Rebuilds the DOM for `value`: its text, and a reference node for each token `references` draws. */
+  #render(value: string, kept: ReadonlySet<string> = nothingKept) {
+    const nodes: Array<Node> = []
+    let at = 0
+    const renderer = this.#references
+    if (renderer !== null) {
+      for (const span of tokenSpans(value, kept)) {
+        const face = renderer(span)
+        if (face === null) continue
+        if (span.start > at) nodes.push(document.createTextNode(value.slice(at, span.start)))
+        const reference = document.createElement('span')
+        reference.contentEditable = 'false'
+        reference.dataset.token = value.slice(span.start, span.end)
+        reference.append(face)
+        nodes.push(reference)
+        at = span.end
+      }
+    }
+    if (at < value.length) nodes.push(document.createTextNode(value.slice(at)))
+    if (value.endsWith('\n') || value === '') {
+      const tail = document.createElement('br')
+      tail.dataset.tail = ''
+      nodes.push(tail)
+    }
+    this.replaceChildren(...nodes)
+    this.#markEmpty()
+  }
+
+  /**
+   * The references the DOM holds, as `offset:token`: what the browser left after an edit. A reference it deleted whole
+   * is simply gone, so its Undo stays the browser's.
+   */
+  #drawn(): ReadonlyArray<string> {
+    const drawn: Array<string> = []
+    let at = 0
+    for (const child of this.childNodes) {
+      const text = textOf(child)
+      if (isReference(child)) drawn.push(`${at}:${text}`)
+      at += text.length
+    }
+    return drawn
+  }
+
+  /** The tokens `value` would draw as references now, in the form `#drawn` reads. */
+  #wanted(value: string): string {
+    const renderer = this.#references
+    if (renderer === null) return ''
+    return tokenSpans(value, new Set(this.#drawn()))
+      .filter(span => renderer(span) !== null)
+      .map(span => `${span.start}:${value.slice(span.start, span.end)}`)
+      .join(' ')
+  }
+
+  /** The draft offset a DOM point stands at. */
+  #offsetOf(node: Node, offset: number): number {
+    if (node === this) {
+      let text = ''
+      for (const child of [...this.childNodes].slice(0, offset)) text += textOf(child)
+      return text.length
+    }
+    let total = 0
+    const walk = (parent: Node): boolean => {
+      for (const child of parent.childNodes) {
+        if (child === node) {
+          total += child.nodeType === Node.TEXT_NODE ? offset : textOf(child).length * (offset > 0 ? 1 : 0)
+          return true
+        }
+        if (child.contains(node)) {
+          // Inside a reference: the caret is at its nearer edge, which is its end once past its first character.
+          if (isReference(child)) {
+            total += textOf(child).length
+            return true
+          }
+          if (child instanceof HTMLDivElement || child instanceof HTMLParagraphElement) total += 1
+          if (walk(child)) return true
+          continue
+        }
+        total += textOf(child).length
+      }
+      return false
+    }
+    walk(this)
+    return total
+  }
+
+  /** The DOM point at a draft offset: inside a text node, or beside a reference (never inside one). */
+  #pointAt(index: number): DomPoint {
+    let left = Math.max(0, index)
+    const children = [...this.childNodes]
+    for (const [position, child] of children.entries()) {
+      const length = textOf(child).length
+      if (child.nodeType === Node.TEXT_NODE && left <= length) return { node: child, offset: left }
+      if (isReference(child) && left < length) return { node: this, offset: left * 2 < length ? position : position + 1 }
+      if (isTail(child)) return { node: this, offset: position }
+      left -= length
+    }
+    return { node: this, offset: children.length }
+  }
+
+  #readSelection(): readonly [number, number] {
+    const selection = globalThis.getSelection()
+    if (selection === null || selection.rangeCount === 0 || !this.#focused()) return this.#selection
+    const anchor = selection.anchorNode
+    const focus = selection.focusNode
+    if (anchor === null || focus === null || !this.contains(anchor) || !this.contains(focus)) return this.#selection
+    const a = this.#offsetOf(anchor, selection.anchorOffset)
+    const b = this.#offsetOf(focus, selection.focusOffset)
+    this.#selection = a <= b ? [a, b] : [b, a]
+    return this.#selection
+  }
+
+  readonly #onPress = () => {
+    this.#pressed = true
+    globalThis.addEventListener('pointerup', () => (this.#pressed = false), { once: true })
+  }
+
+  /** Focus from a key or a script finds the selection where it was left, as a textarea's does; a press places its own. */
+  readonly #onFocus = () => {
+    if (this.#pressed) return
+    const [start, end] = this.#selection
+    this.setSelectionRange(start, end)
+  }
+
+  readonly #onSelection = () => {
+    if (this.#focused()) this.#readSelection()
+  }
+
+  /** A line break is a `\n` in the draft wherever the browser would put a `<div>` or a `<br>`. */
+  readonly #onBeforeInput = (event: InputEvent) => {
+    if (event.inputType !== 'insertParagraph' && event.inputType !== 'insertLineBreak') return
+    event.preventDefault()
+    this.#insert('\n')
+  }
+
+  readonly #onPaste = (event: ClipboardEvent) => {
+    const text = event.clipboardData?.getData('text/plain') ?? ''
+    event.preventDefault()
+    if (text !== '') this.#insert(text.replaceAll('\r\n', '\n'))
+  }
+
+  /**
+   * Inserts text at the selection as typing does: the browser's own insertion, so Undo takes it back, and its one
+   * `input` event, so every listener reads the draft it made. A line break, which browsers insert as markup of their
+   * own, and a browser with no `insertText`, get the draft rebuilt and an `input` event of ours.
+   */
+  #insert(text: string) {
+    const [start, end] = this.#readSelection()
+    const before = this.value
+    // oxlint-disable-next-line typescript/no-deprecated -- the one editing call that keeps the browser's Undo stack
+    const inserted = !text.includes('\n') && globalThis.document.execCommand('insertText', false, text)
+    if (!inserted || this.value === before) {
+      const next = `${before.slice(0, start)}${text}${before.slice(end)}`
+      this.#render(next)
+      this.setSelectionRange(start + text.length, start + text.length)
+      this.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: text }))
+    }
+  }
+
+  readonly #onInput = () => {
+    this.#markEmpty()
+    if (this.#composing) return
+    this.#normalize()
+    this.dispatchEvent(new CustomEvent(ComposerEditor.drafted, { detail: { value: this.value } }))
+  }
+
+  #normalize() {
+    // The browser's edits leave stray markup in a field it treats as rich text: a draft with nothing left holds nothing.
+    if (this.value === '' && this.childNodes.length > 0 && !(this.childNodes.length === 1 && isTail(this.childNodes[0] ?? this))) this.#render('')
+    // A token that gained a following character, or text typed into one, changes what is drawn as a reference.
+    const value = this.value
+    if (this.#wanted(value) !== this.#drawn().join(' ')) this.redraw()
+    else if (value.endsWith('\n') && !isTail(this.lastChild ?? this)) this.redraw()
+  }
+
+  readonly #onCompositionStart = () => {
+    this.#composing = true
+  }
+
+  readonly #onCompositionEnd = () => {
+    this.#composing = false
+    this.#onInput()
+  }
+}
+
+/** Defines the element once per page. */
+export const defineComposerEditor = () => {
+  if (globalThis.customElements !== undefined && globalThis.customElements.get(ComposerEditor.tag) === undefined)
+    globalThis.customElements.define(ComposerEditor.tag, ComposerEditor)
+}

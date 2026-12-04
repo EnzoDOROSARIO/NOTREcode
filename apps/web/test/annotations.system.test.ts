@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem } from 'effect'
-import { fill, openSession, platform, press, seeText, seeVisible, type Viewport } from './dev-session.ts'
+import { fill, openSession, platform, press, seeText, seeVisible, type Viewport, composerValue } from './dev-session.ts'
 
 /**
  * Annotations on the real dev app (the `annotations` plugin, DSH's Annotate): a person selects part of the agent's answer,
@@ -181,7 +181,7 @@ describe('web: annotations', () => {
             if (viewport.touch !== true) yield* seeVisible(page, '[data-annotation-pin="1"]')
 
             // No words, only the annotation: Send is on, and Enter sends it.
-            assert.strictEqual(yield* Effect.promise(() => page.locator('#message-draft').inputValue()), '')
+            assert.strictEqual(yield* Effect.promise(() => composerValue(page.locator('#message-draft'))), '')
             yield* Effect.promise(() => page.locator('#send:not([disabled])').waitFor({ state: 'visible', timeout: 10_000 }))
             yield* shoot('06-quote-only-draft')
             yield* press(page, '#message-draft', 'Enter')

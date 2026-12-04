@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem } from 'effect'
-import { fill, openSession, platform, press, seeText, seeVisible } from './dev-session.ts'
+import { fill, openSession, platform, press, seeText, seeVisible, composerValue } from './dev-session.ts'
 
 /**
  * Hot reload with state kept (plans/17 W1, `apps/web/README.md` Open 1): with `MAOCODE_EFFECT_UI_DEVTOOLS=1` the dev
@@ -85,7 +85,7 @@ describe('hot reload keeps the page’s state', () => {
           yield* seeDrawn(page, edited)
 
           assert.strictEqual(yield* Effect.promise(() => page.evaluate(() => window.__hmrMarker)), 1, 'the window kept its marker')
-          assert.strictEqual(yield* Effect.promise(() => page.locator('#message-draft').inputValue()), 'keep this draft', 'the composer kept its draft')
+          assert.strictEqual(yield* Effect.promise(() => composerValue(page.locator('#message-draft'))), 'keep this draft', 'the composer kept its draft')
           assert.strictEqual(yield* taps(page), '2', 'the island kept its model')
           assert.strictEqual(
             yield* Effect.promise(() => page.locator('[data-hmr-lines]').getAttribute('data-hmr-lines')),
@@ -109,7 +109,7 @@ describe('hot reload keeps the page’s state', () => {
           )
           assert.strictEqual(yield* taps(page), '3', 'the island kept the tap the first swap’s model allowed')
           assert.strictEqual(yield* Effect.promise(() => page.evaluate(() => window.__hmrMarker)), 1, 'the window kept its marker')
-          assert.strictEqual(yield* Effect.promise(() => page.locator('#message-draft').inputValue()), 'keep this draft', 'the composer kept its draft')
+          assert.strictEqual(yield* Effect.promise(() => composerValue(page.locator('#message-draft'))), 'keep this draft', 'the composer kept its draft')
           assert.strictEqual(yield* Effect.sync(() => page.url()), url, 'the page kept its URL')
           assert.deepStrictEqual(navigations, [], 'neither edit navigated: both were hot swaps')
           assert.deepStrictEqual(pageErrors, [], 'the page reported no error')

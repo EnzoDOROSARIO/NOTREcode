@@ -7,6 +7,7 @@
 import { Effect, Option, Queue, Schema, Stream } from 'effect'
 import { css } from '../design/css.ts'
 import { KernelClient } from '../kernel-client.ts'
+import { composerFieldIn } from './composer-field.ts'
 
 /** The fields of `starters.list` a row draws; the source and the prompt ride along, only the title and the prompt show. */
 const StarterRow = Schema.Struct({ id: Schema.String, title: Schema.String, prompt: Schema.String })
@@ -61,7 +62,7 @@ export const tasks = <Message>(host: StarterHost<Message>) =>
       if (!(host.element instanceof HTMLElement)) return yield* Effect.never
       const element = host.element
       const column = element.parentElement
-      const field = column?.querySelector('textarea') ?? null
+      const field = column === null || column === undefined ? null : composerFieldIn(column)
       const client = yield* KernelClient
       const answer = yield* client.invokeById('starters.list', {}).pipe(Effect.orElseSucceed(() => null))
       const decoded = Option.getOrNull(Schema.decodeUnknownOption(StarterAnswer)(answer))

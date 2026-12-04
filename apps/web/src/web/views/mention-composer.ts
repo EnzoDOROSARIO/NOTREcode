@@ -19,9 +19,10 @@ import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
 import { iconMasks } from '@maocode/web-plugin/icons'
 import { KernelClient } from '../kernel-client.ts'
+import { composerFieldIn } from './composer-field.ts'
 import { composerRequest, composerRequests } from './composer-requests.ts'
 import { mentionIcon } from './mention-chips.ts'
-import { bindChips } from './mention-overlay.ts'
+import { bindReferences } from './mention-references.ts'
 import { type CommandRun, type MentionRow, MentionRows } from './mention-rows.ts'
 
 /** The open list: the rows for the mention being typed, the active one, and what could not be listed. */
@@ -242,7 +243,7 @@ export const compose = (host: Host) =>
     Effect.gen(function* () {
       const column = host.element.parentElement
       const form = column?.querySelector('form') ?? null
-      const field = form?.querySelector('textarea') ?? null
+      const field = form === null ? null : composerFieldIn(form)
       if (!(host.element instanceof HTMLElement) || form === null || field === null) return yield* Effect.never
       const mode = host.element
       const events = yield* Queue.unbounded<OpenEvent>()
@@ -354,9 +355,8 @@ export const compose = (host: Host) =>
         onClosed()
       }
 
-      // The picked references as chips over the field: the composer draws an empty layer for them in its form.
-      const chips = form.querySelector('[data-part="composer-chips"]')
-      if (chips instanceof HTMLElement) yield* bindChips({ field, layer: chips }).pipe(Effect.forkScoped)
+      // The picked references, drawn in the field as DSH draws them.
+      yield* bindReferences({ field }).pipe(Effect.forkScoped)
 
       field.addEventListener('input', onInput)
       // The chunk loads after the field draws: a draft typed (or filled) before this listener existed is read now.

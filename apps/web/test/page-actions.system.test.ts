@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { pageTools } from '@maocode/webmcp/driver'
 import { pairedTools } from './paired-page.ts'
 import { Effect, Schema } from 'effect'
-import { openSession, openSettings, platform, seeAttached, seeText, settingsTab, type Viewport, webmcpBrowser } from './dev-session.ts'
+import { openSession, openSettings, platform, seeAttached, seeText, settingsTab, type Viewport, webmcpBrowser, composerValue } from './dev-session.ts'
 
 const variants: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 800 },
@@ -57,7 +57,7 @@ describe('page actions: the palette and WebMCP share one list', () => {
             // The message box, as the user would: type, attach, send.
             yield* ok('page.thread.new')
             yield* ok('page.composer.type', { text: `Write the notes (${viewport.name})` })
-            assert.strictEqual(yield* Effect.promise(() => page.locator('#message-draft').first().inputValue()), `Write the notes (${viewport.name})`)
+            assert.strictEqual(yield* Effect.promise(() => composerValue(page.locator('#message-draft').first())), `Write the notes (${viewport.name})`)
             yield* shoot('02-composer-by-agent')
             assert.isTrue((yield* call('page.composer.send', { confirm: true })).isError)
             yield* Effect.promise(() => page.locator('#send').click())
@@ -90,7 +90,7 @@ describe('page actions: the palette and WebMCP share one list', () => {
               yield* ok('page.layout.command', { command: 'splitRight', panel: fresh ?? '' })
               yield* ok('page.layout.activate', { panel: original ?? '' })
               yield* ok('page.thread.new')
-              yield* Effect.promise(() => page.locator('textarea[placeholder^="Ask anything"]').nth(1).waitFor())
+              yield* Effect.promise(() => page.locator('mao-composer-editor[placeholder^="Ask anything"]').nth(1).waitFor())
               // Since chunk F the checklist is an Effect UI island: wait for its mount, then count what the two panels drew.
               yield* Effect.promise(() => page.locator('#onboarding-title').waitFor())
               assert.strictEqual(yield* Effect.promise(() => page.locator('#onboarding:not([hidden])').count()), 1, 'one checklist, in the focused one')

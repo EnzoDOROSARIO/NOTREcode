@@ -6,6 +6,7 @@ import { Base64 } from 'effect/encoding'
 import * as Y from 'yjs'
 import { describeError } from '../errors.ts'
 import { cursorIntervalMillis, foldCursors, type Caret, type CursorState } from './composer-cursors.ts'
+import type { DraftField } from './composer-field.ts'
 
 /**
  * One shared draft bound to a text field: a Yjs document fed by `drafts.watch` and fed back with `drafts.update`. This
@@ -52,7 +53,7 @@ export const newCursorSession = (): string => {
 export const bindDraft = (options: {
   readonly client: DraftClient
   readonly draftId: string
-  readonly field: HTMLTextAreaElement
+  readonly field: DraftField
   readonly titleField: HTMLInputElement | null
   readonly emit: (event: DraftSyncEvent) => void
   /** Called after a remote edit changed the field, so a controlled parent keeps its own model in step with the draft. */

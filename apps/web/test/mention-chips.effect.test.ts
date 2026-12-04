@@ -5,53 +5,18 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect, Layer } from 'effect'
 import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
 import { KernelClient } from '../src/web/kernel-client.ts'
-import { ChipCaret, bindChips } from '../src/web/views/mention-overlay.ts'
+import { ComposerEditor, defineComposerEditor } from '../src/web/views/composer-editor.ts'
+import { bindReferences } from '../src/web/views/mention-references.ts'
 import type { MentionLabel } from '../src/web/views/mention-chips.ts'
 import { MentionCards, Timeline, TimelineMessage } from '../src/web/views/timeline-component.ts'
 import { type TimelineFacts, timelineChannels } from '../src/web/views/timeline-facts.ts'
 import { appeared } from './fixtures/appeared.ts'
 
 /**
- * The owner's round 11: a picked `@` reference reads as a chip (DSH's), not as `@thread:<uuid>`. The field keeps the
- * token (the wire format), so these cases prove the caret rules on the text, the chips a composer draws over its field
- * from what the kernel answers, and the chips a sent message draws. The browser proof is `mention-chips.system.test.ts`.
+ * Owner rounds 11 and 13: a picked `@` reference reads as DSH's inline reference, not as `@thread:<uuid>` and not as a
+ * grey box as wide as its token. The composer's editor keeps the token as the draft's text (the wire format) and draws
+ * each reference as what it names; a sent message draws the same. The browser proof is `mention-chips.system.test.ts`.
  */
-
-const draft = 'see @thread:t2 and @agent:vibe then @file:.agents/skills/animate/PROVENANCE.md and @thread:gone ok'
-const at = (token: string) => draft.indexOf(token)
-
-describe('a chip is one character for the caret', () => {
-  it('Backspace after a chip and Delete before it remove the whole token', () => {
-    const end = at('@agent:vibe') + '@agent:vibe'.length
-    assert.deepStrictEqual(ChipCaret.removed({ value: draft, caret: end, key: 'Backspace' }), [at('@agent:vibe'), end])
-    assert.deepStrictEqual(ChipCaret.removed({ value: draft, caret: at('@agent:vibe'), key: 'Delete' }), [at('@agent:vibe'), end])
-    // Anywhere else the keys edit one character, as always.
-    assert.isNull(ChipCaret.removed({ value: draft, caret: end + 1, key: 'Backspace' }))
-    assert.isNull(ChipCaret.removed({ value: draft, caret: 2, key: 'Delete' }))
-  })
-
-  it('Backspace at the end of a draft takes a picked chip with the space the pick wrote after it', () => {
-    assert.deepStrictEqual(ChipCaret.removed({ value: 'ask @agent:vibe ', caret: 16, key: 'Backspace' }), [4, 16])
-    assert.isNull(ChipCaret.removed({ value: 'ask @agent:vibe  ', caret: 17, key: 'Backspace' }))
-  })
-
-  it('the arrows step over a chip, and a caret that lands inside one moves to its nearer edge', () => {
-    const start = at('@thread:t2')
-    const end = start + '@thread:t2'.length
-    assert.strictEqual(ChipCaret.stepped({ value: draft, caret: end, key: 'ArrowLeft' }), start)
-    assert.strictEqual(ChipCaret.stepped({ value: draft, caret: start, key: 'ArrowRight' }), end)
-    assert.isNull(ChipCaret.stepped({ value: draft, caret: end + 1, key: 'ArrowLeft' }))
-    assert.deepStrictEqual(ChipCaret.snapped({ value: draft, start: start + 2, end: start + 2 }), [start, start])
-    assert.deepStrictEqual(ChipCaret.snapped({ value: draft, start: end - 2, end: end - 2 }), [end, end])
-    // A selection that starts or ends inside a chip grows to hold it whole.
-    assert.deepStrictEqual(ChipCaret.snapped({ value: draft, start: 1, end: start + 3 }), [1, end])
-  })
-
-  it('a token the draft ends on is still being typed: it stays text until something follows it', () => {
-    assert.deepStrictEqual(ChipCaret.spans('ask @agent:vi'), [])
-    assert.strictEqual(ChipCaret.spans('ask @agent:vibe ').length, 1)
-  })
-})
 
 const thread = (id: string, title: string) => ({
   id,
@@ -140,9 +105,10 @@ const sources = [
   },
 ]
 
-describe('the composer draws its references over its field', () => {
-  it.effect('each reference reads as its plugin declares; an undeclared kind stays text; the field keeps the tokens', () =>
+describe("the composer's editor keeps the draft's text and draws its references", () => {
+  it.effect('each reference reads as its plugin declares at its own width; an undeclared kind stays text; the value is the tokens', () =>
     Effect.gen(function* () {
+      defineComposerEditor()
       const scene = yield* SceneKernel.make({
         scene: 'mention-chips',
         fixtures: [
@@ -151,27 +117,47 @@ describe('the composer draws its references over its field', () => {
         ],
         call: operation => (operation === 'threads.get' ? { ok: true, output: thread('t2', 'Fix the login flow') } : undefined),
       })
-      const form = yield* Effect.acquireRelease(
-        Effect.sync(() => document.body.appendChild(document.createElement('form'))),
+      const field = yield* Effect.acquireRelease(
+        Effect.sync(() => {
+          const created = document.createElement(ComposerEditor.tag)
+          assert.instanceOf(created, ComposerEditor)
+          return document.body.appendChild(created)
+        }),
         created => Effect.sync(() => created.remove()),
       )
-      const layer = form.appendChild(document.createElement('div'))
-      const field = form.appendChild(document.createElement('textarea'))
-      field.value = 'see @thread:t2 and @agent:vibe then @file:.agents/skills/animate/PROVENANCE.md or @nope:x ok'
-      yield* bindChips({ field, layer }).pipe(Effect.provide(Layer.succeed(KernelClient, KernelClient.of(scene.client))), Effect.forkScoped)
+      const text = 'see @thread:t2 and @agent:vibe then @file:.agents/skills/animate/PROVENANCE.md or @nope:x ok'
+      field.value = text
+      yield* bindReferences({ field }).pipe(Effect.provide(Layer.succeed(KernelClient, KernelClient.of(scene.client))), Effect.forkScoped)
 
-      // A file reads as its name, a thread as its title, an agent as `@` and its name: no short id, no box.
-      yield* appeared(layer, '[data-mention-chip="file"][data-state="known"]', /^@file:\.agents\/skills\/animate\/PROVENANCE\.mdPROVENANCE\.md$/u)
-      yield* appeared(layer, '[data-mention-chip="thread"][data-state="known"]', /Fix the login flow$/u)
-      yield* appeared(layer, '[data-mention-chip="agent"][data-state="known"]', /@Vibe$/u)
-      // No plugin declares `@nope:`: it stays the text it was typed as.
-      assert.isNull(layer.querySelector('[data-mention-chip="nope"]'))
-      assert.include(layer.textContent ?? '', '@nope:x')
-      assert.strictEqual(
-        field.value,
-        'see @thread:t2 and @agent:vibe then @file:.agents/skills/animate/PROVENANCE.md or @nope:x ok',
-        'the wire format is unchanged',
+      // A file reads as its name, a thread as its title, an agent as `@` and its name: what it says, not its token.
+      yield* appeared(field, '[data-mention-chip="file"][data-state="known"]', 'PROVENANCE.md')
+      yield* appeared(field, '[data-mention-chip="thread"][data-state="known"]', 'Fix the login flow')
+      yield* appeared(field, '[data-mention-chip="agent"][data-state="known"]', '@Vibe')
+      // No plugin declares `@nope:`: once the answer says so, it is the text it was typed as.
+      assert.isNull(field.querySelector('[data-mention-chip="nope"]'))
+      assert.include(field.textContent ?? '', '@nope:x')
+      // Each reference is one atomic node holding its token, and the value is the wire format, unchanged.
+      assert.deepStrictEqual(
+        [...field.querySelectorAll('[data-token]')].map(node => [node.getAttribute('contenteditable'), node.getAttribute('data-token')]),
+        [
+          ['false', '@thread:t2'],
+          ['false', '@agent:vibe'],
+          ['false', '@file:.agents/skills/animate/PROVENANCE.md'],
+        ],
       )
+      assert.strictEqual(field.value, text)
+
+      // A token the draft ends on is still being typed: it stays text until something follows it.
+      field.value = 'ask @agent:vibe'
+      assert.isNull(field.querySelector('[data-token]'))
+      field.value = 'ask @agent:vibe '
+      yield* appeared(field, '[data-mention-chip="agent"]', '@Vibe')
+      // A line break is a `\n` of the draft, and an empty last line keeps its place.
+      field.value = 'one\ntwo\n'
+      assert.strictEqual(field.value, 'one\ntwo\n')
+      assert.strictEqual(field.dataset['empty'], 'false')
+      field.value = ''
+      assert.strictEqual(field.dataset['empty'], 'true')
     }).pipe(Effect.scoped),
   )
 })

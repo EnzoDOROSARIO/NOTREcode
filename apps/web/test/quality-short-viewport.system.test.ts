@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path } from 'effect'
-import { fill, openSession, platform, press, pressKey, type Viewport } from './dev-session.ts'
+import { fill, openSession, platform, press, pressKey, type Viewport, composerValue } from './dev-session.ts'
 
 /**
  * A short viewport (Q88): a phone-shaped Chromium page at 390 × 480, half the 390 × 844 the phone sessions measured
@@ -147,7 +147,7 @@ describe('a short viewport', () => {
           assert.isAtLeast(timeline.height, 1, `the timeline keeps a scroller of its own: ${JSON.stringify(timeline)}`)
           assert.isAtMost(timeline.bottom, atShort.viewport, `the timeline ends above the bottom edge: ${JSON.stringify(timeline)}`)
 
-          assert.strictEqual(yield* Effect.promise(() => page.locator('#message-draft').inputValue()), draft, 'the draft is still in the field at 390×480')
+          assert.strictEqual(yield* Effect.promise(() => composerValue(page.locator('#message-draft'))), draft, 'the draft is still in the field at 390×480')
 
           // 3. Back to 390×844: the layout answers and the field the person was typing in still holds the draft.
           yield* resizeTo(page, tall)
@@ -155,7 +155,7 @@ describe('a short viewport', () => {
           const atTall = yield* composerGeometry(page)
           yield* Effect.log(line('390×844 again', atTall))
           assert.isTrue(insideViewport(atTall), `the composer is inside the tall viewport again: ${line('390×844 again', atTall)}`)
-          assert.strictEqual(yield* Effect.promise(() => page.locator('#message-draft').inputValue()), draft, 'the draft survives the resize back')
+          assert.strictEqual(yield* Effect.promise(() => composerValue(page.locator('#message-draft'))), draft, 'the draft survives the resize back')
           assert.strictEqual(yield* sidewaysPan(page), 0, 'the tall viewport still has no sideways pan')
 
           // 4. The same round trip with keys only: Tab reaches the composer, and focus and geometry survive both resizes.
@@ -239,7 +239,7 @@ describe('a short viewport', () => {
           const page = yield* open(phoneLight)
           yield* ready(page)
           // The mutation: the composer is still focused and still in the document, and its box is 2000 px down.
-          yield* Effect.promise(() => page.addStyleTag({ content: 'textarea[aria-label="Message"]{position:fixed;top:2000px}' }))
+          yield* Effect.promise(() => page.addStyleTag({ content: 'mao-composer-editor[aria-label="Message"]{position:fixed;top:2000px}' }))
           yield* Effect.promise(() => page.locator('#message-draft').evaluate(node => node.focus()))
           const clipped = yield* composerGeometry(page)
           yield* Effect.log(line('mutated', clipped))

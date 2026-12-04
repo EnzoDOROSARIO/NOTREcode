@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { centerGroup, openSession, platform, pressKey, type Viewport } from './dev-session.ts'
+import { centerGroup, openSession, platform, pressKey, type Viewport, composerValue } from './dev-session.ts'
 
 /**
  * Every thread tab is a live thread view with its own state: two tabs side by side on two threads, one parked on an
@@ -83,8 +83,8 @@ describe('live thread tabs', () => {
             // Drafts are per tab.
             yield* Effect.promise(() => inPanel(page, first, '#message-draft').fill('draft for A'))
             yield* Effect.promise(() => inPanel(page, second, '#message-draft').fill('draft for B'))
-            assert.strictEqual(yield* Effect.promise(() => inPanel(page, first, '#message-draft').inputValue()), 'draft for A')
-            assert.strictEqual(yield* Effect.promise(() => inPanel(page, second, '#message-draft').inputValue()), 'draft for B')
+            assert.strictEqual(yield* Effect.promise(() => composerValue(inPanel(page, first, '#message-draft'))), 'draft for A')
+            assert.strictEqual(yield* Effect.promise(() => composerValue(inPanel(page, second, '#message-draft'))), 'draft for B')
             yield* paths.shoot(page, `workbench/${viewport.name}-06-live-tabs.png`)
 
             // Approving in A's tab continues A only.

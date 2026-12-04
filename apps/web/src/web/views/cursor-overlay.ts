@@ -2,6 +2,7 @@ import type { TransportClient } from '@maocode/transport/client'
 import { Effect, Schema } from 'effect'
 import { css } from '../design/css.ts'
 import type { Caret, CursorProfile } from './composer-cursors.ts'
+import type { DraftField } from './composer-field.ts'
 
 /**
  * The carets of a shared draft, drawn over its field (plan invite-collab C7). The overlay is plain DOM: the composer
@@ -93,7 +94,12 @@ const lineHeightOf = (marker: CaretPoint, style: CSSStyleDeclaration): number =>
  * field holds the text before the caret and one marker character, so wrapping, padding, border and font are the
  * textarea's own. The copy is fixed over the field, so a page scroll or a parent transform does not skew the answer.
  */
-const caretPoint = (field: HTMLTextAreaElement, index: number): CaretPoint => {
+const caretPoint = (field: DraftField, index: number): CaretPoint => {
+  // The composer's editor measures its own caret: its references are narrower than the tokens they stand for.
+  if (field.caretRect !== undefined) {
+    const caret = field.caretRect(index)
+    return { left: caret.left, top: caret.top, height: lineHeightOf({ left: 0, top: 0, height: caret.height }, globalThis.getComputedStyle(field)) }
+  }
   const rect = field.getBoundingClientRect()
   const style = globalThis.getComputedStyle(field)
   const mirror = document.createElement('div')
@@ -178,7 +184,7 @@ const makeProfiles = (options: {
 }
 
 export interface CursorOverlayOptions {
-  readonly field: HTMLTextAreaElement
+  readonly field: DraftField
   /** The element the shell draws for the overlay (the composer's `[data-part="composer-cursors"]`); one is created when omitted. */
   readonly container?: HTMLElement | null | undefined
   readonly profileOf?: (participant: string) => CursorProfile | undefined
@@ -278,7 +284,7 @@ export const createCursorOverlay = (options: CursorOverlayOptions): CursorOverla
  * `participants.resolve`, `nameOf` answers from `presence.list` until then, and `render` is what `bindDraft` calls.
  */
 export const mountCursorOverlay = (options: {
-  readonly field: HTMLTextAreaElement
+  readonly field: DraftField
   readonly container?: HTMLElement | null | undefined
   readonly invokeById: TransportClient['invokeById']
   readonly nameOf?: (participant: string) => string | undefined

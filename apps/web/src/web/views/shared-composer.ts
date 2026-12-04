@@ -3,6 +3,7 @@ import type { TransportClient } from '@maocode/transport/client'
 import { Effect } from 'effect'
 import type { SharedPresence } from './composer-cursors.ts'
 import { bindDraft, newCursorSession } from './draft-sync.ts'
+import type { DraftField } from './composer-field.ts'
 
 /**
  * The thread composer, shared (plan invite-collab C7, lead decisions 1 and 3): while one person is in the thread the
@@ -22,7 +23,7 @@ export type SharedComposerClient = Pick<TransportClient, 'participant' | 'invoke
 export interface BindSharedComposerOptions<Message> {
   readonly client: SharedComposerClient
   readonly threadId: string
-  readonly field: HTMLTextAreaElement
+  readonly field: DraftField
   /** The shell's caret container; found next to the field when omitted. */
   readonly container?: HTMLElement | null | undefined
   /** The page message that records the field's text (`Message.UpdatedDraft`). */
