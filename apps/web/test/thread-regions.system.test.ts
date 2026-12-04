@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path } from 'effect'
+import { ShellRegions } from '../src/web/shell/regions.ts'
 import { ThreadRegions } from '../src/web/shell/thread/thread-regions.ts'
 import { openSession, platform, pressKey, seeText, type Viewport, waitStep } from './dev-session.ts'
 
@@ -9,6 +10,10 @@ import { openSession, platform, pressKey, seeText, type Viewport, waitStep } fro
  * named slot, its built-in content a core item, and the region and item wrappers are `display: contents`, so the page a
  * person sees is the one it was before the wrappers. The four shots are the evidence: a wide page and a phone, light
  * and dark, each with a thread open.
+ *
+ * Every named region is reachable, but the start bar's (`thread.start`: the folder, where it works and the machine) is
+ * the new-thread page's alone (R13-I): a thread that exists never moves, so the test reads that region on the start page
+ * and its absence, with the quiet folder chip in the composer's start group, on the thread it opens.
  *
  * The header boxes are the guard for the flattening: the panel's own elements are the row's flex items now, so the model
  * chip still leads the row at its left and the commands control still ends it at its right.
@@ -26,21 +31,25 @@ const looks: ReadonlyArray<{ readonly id: string; readonly viewport: Viewport; r
 const script = JSON.stringify(looks.map(look => ({ text: [`Answered (${look.id}).`] })))
 
 const regions = {
-  'thread.header': ['core:lead', 'core:lead-actions', 'core:title', 'core:budget', 'core:actions', 'core:run-state', 'core:trail'],
+  'thread.header': ['core:lead', 'core:lead-actions', 'core:title', 'core:actions', 'core:run-state', 'core:trail'],
   'thread.body': ['core:landing', 'core:onboarding', 'core:timeline', 'core:run-control', 'core:review', 'core:holds'],
   'thread.composer': ['core:notices', 'core:composer'],
   'thread.composer.start': ['core:attach', 'core:plan', 'core:folder'],
   'thread.composer.end': ['core:more', 'core:model', 'core:running', 'core:context', 'core:send'],
   'thread.composer.dock': ['core:live', 'core:reminders', 'core:queue'],
   'thread.composer.meter': ['core:meter'],
+  'thread.start': ['core:project', 'core:where'],
   'thread.rail': ['core:rail'],
 } as const
 
-/** Every region drawn in the thread panel, its items in order, and the two wrappers the shell added. */
-const conform = (page: Page) =>
+/**
+ * Every region drawn in the thread panel, its items in order, and the two wrappers the shell added. `start` is the page
+ * the snapshot is read on: the new-thread page draws the start bar's region and its wrapper, an open thread neither.
+ */
+const conform = (page: Page, { start }: { readonly start: boolean }) =>
   Effect.promise(async () => {
-    const state = await page.evaluate(() => {
-      const panel = document.querySelector('[data-thread-panel]:not([data-thread-panel=""])')
+    const state = await page.evaluate(start => {
+      const panel = document.querySelector(start ? '[data-thread-panel=""]' : '[data-thread-panel]:not([data-thread-panel=""])')
       if (panel === null) return null
       return {
         drawn: [...panel.querySelectorAll('[data-ui-region]')].map(region => region.getAttribute('data-ui-region')),
@@ -51,6 +60,7 @@ const conform = (page: Page) =>
           ]),
         ),
         wrapperless: [...panel.querySelectorAll('[data-ui-region] > *')].every(item => item.hasAttribute('data-ui-item')),
+        startBar: panel.querySelector('[data-part="start-bar-row"]') !== null,
         header: panel.querySelector('header')?.getBoundingClientRect() ?? null,
         panelHeight: panel.getBoundingClientRect().height,
         chip: panel.querySelector('[data-part="composer-card"] [data-ui-item="core:model"] button')?.getBoundingClientRect() ?? null,
@@ -58,12 +68,21 @@ const conform = (page: Page) =>
         trail: panel.querySelector('[data-ui-item="core:trail"] [id^="thread-menu"]')?.getBoundingClientRect() ?? null,
         composer: panel.querySelector('[data-ui-region="thread.composer"] [data-composer-island]')?.getBoundingClientRect() ?? null,
       }
-    })
-    assert.isNotNull(state, 'a thread tab is open')
+    }, start)
+    assert.isNotNull(state, start ? 'the new-thread page draws its panel' : 'a thread tab is open')
     if (state === null) return state
-    assert.deepStrictEqual(state.drawn.toSorted(), Object.values(ThreadRegions).toSorted(), 'the panel draws each of its regions')
+    const expected: ReadonlyArray<string> = Object.values(ThreadRegions).filter(name => start || name !== ThreadRegions.start)
+    assert.deepStrictEqual(
+      // A phone's new-thread page also holds the shell's landing region (the threads plugin's list): not a thread region.
+      state.drawn.filter(name => name !== ShellRegions.phoneLanding).toSorted(),
+      expected.toSorted(),
+      start
+        ? 'the new-thread page draws each of its regions, the start bar’s among them'
+        : 'an open thread draws each region but the start bar’s, which only a new thread picks',
+    )
+    assert.strictEqual(state.startBar, start, start ? 'the new-thread page draws the start bar' : 'an open thread draws no start bar')
     // Plugin items (the agent preset in the start group) register as their plugin's UI arrives: the core items are the panel's.
-    for (const [name, ids] of Object.entries(regions))
+    for (const [name, ids] of Object.entries(regions).filter(([name]) => expected.includes(name)))
       assert.deepStrictEqual(
         (state.items[name] ?? []).filter((id: string | null) => id?.startsWith('core:') === true),
         ids,
@@ -98,6 +117,10 @@ describe('the thread panel’s regions on the real page', () => {
           for (const look of looks) {
             const page = yield* open(look.viewport)
             yield* waitStep({ page, step: 'the thread layout loaded', locator: page.locator('#thread-view [data-wb-root]:not([data-wb-loading])') })
+            // The new-thread page draws the start bar's region: the folder, where it works and the machine are picked
+            // here once, then never again (R13-I).
+            yield* waitStep({ page, step: 'the start bar drew', locator: page.locator('[data-part="start-bar-row"]') })
+            yield* conform(page, { start: true })
             // A draft sent opens the thread: the panel's thread id stops being empty.
             yield* waitStep({ page, step: 'the composer drew', locator: page.locator('#message-draft') })
             yield* Effect.promise(() => page.locator('#message-draft').click())
@@ -106,7 +129,9 @@ describe('the thread panel’s regions on the real page', () => {
             yield* seeText(page, '#messages', `Answered (${look.id}).`)
             yield* waitStep({ page, step: 'the thread tab drew', locator: page.locator('[data-thread-panel]:not([data-thread-panel=""])') })
 
-            const state = yield* conform(page)
+            // The thread's own panel draws every region but the start bar's: its folder is the quiet chip in the
+            // composer's start group, and the start bar is gone with the page that picked it.
+            const state = yield* conform(page, { start: false })
             // The wrappers have no box: the panel still fills its height, its header keeps its touch height, and the
             // composer sits at the bottom of the column.
             assert.isAtLeast(Math.round(state.panelHeight), look.phone ? 640 : 700, 'the panel fills its area')
