@@ -1287,6 +1287,12 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
             .class(styles.body)
             .attr('aria-labelledby', `wb-tab-${group.active}`)
             .attr('data-wb-body', group.active)
+            // A panel page's header grip (PP1) starts the tab gesture; the body reads the press for every kind's markup.
+            .on('pointerdown', pointer =>
+              document.elementFromPoint(pointer.x, pointer.y)?.closest('[data-grip]')
+                ? wrap(LayoutMessage.PressedTab({ panel: group.active, x: pointer.x, y: pointer.y, button: pointer.button }))
+                : undefined,
+            )
             .children(panel === undefined ? null : keyedBody(panel), overlayFor(group)),
         )
     }
@@ -1654,7 +1660,12 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         .on('pointerdown', () => (model.layout.active === group.id ? undefined : wrap(LayoutMessage.FocusedGroup({ group: group.id }))))
         .children(
           h.div.class(styles.dockHeader).children(
-            h.span.class(styles.grow).children(title),
+            h.span
+              .class(styles.grow)
+              .on('pointerdown', pointer =>
+                pointer.button === 0 ? wrap(LayoutMessage.PressedTab({ panel: shown.id, x: pointer.x, y: pointer.y, button: 0 })) : undefined,
+              )
+              .children('⋮⋮ ', title),
             h.div.class(styles.actions).children(
               h.button
                 .attr('type', 'button')

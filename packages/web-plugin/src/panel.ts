@@ -142,6 +142,36 @@ export const panelClasses = {
     backgroundColor: 'bg',
     // A side dock paints the sidebar's surface, so a header stuck there wears it too.
     '[data-wb-dock] &': { backgroundColor: 'bg-sidebar' },
+    // The drag grip shows under the pointer or the keyboard (PP1).
+    '&:hover [data-grip], &:focus-within [data-grip]': { opacity: 1 },
+  }),
+  // The panel's drag handle (owner round 14, PP1): a 6-dot grip in the header's inset, out of the row's flow so the
+  // title never moves. A pointer press on it starts the layout's tab drag; there is no drag-only action (the tab menu and
+  // the page commands stay the keyboard path), so it is decoration and not focusable.
+  grip: css.class({
+    position: 'absolute',
+    left: '-20px',
+    top: '4px',
+    display: 'none',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '16px',
+    height: '16px',
+    color: 'fg-subtle',
+    fontSize: 'sm',
+    lineHeight: 'none',
+    letterSpacing: 'normal',
+    cursor: 'grab',
+    userSelect: 'none',
+    touchAction: 'none',
+    opacity: 0,
+    transitionProperty: 'opacity',
+    transitionDuration: 'fast',
+    transitionTimingFunction: 'hover',
+    '[data-wb-body] &': { display: 'inline-flex' },
+    paneNarrow: { left: '-10px' },
+    // `!important`: the body selector above is more specific than the phone condition, and a phone draws no grip.
+    phone: { display: 'none !important' },
   }),
   heading: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0, flex: '1 1 320px' }),
   titleRow: css.class({ display: 'flex', alignItems: 'baseline', gap: 1, minWidth: 0 }),
@@ -434,6 +464,7 @@ export class PanelParts {
       .attr('data-panel-header', '')
       .class(panelClasses.header)
       .children(
+        h.span.class(panelClasses.grip).attr('data-grip', '').attr('aria-hidden', 'true').children('⋮⋮'),
         h.div
           .class(panelClasses.heading)
           .children(
