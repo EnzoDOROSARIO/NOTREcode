@@ -61,32 +61,40 @@ const FocusPanel = Command.make('FocusSettingsPanel', { args: {} }, () =>
 /** A frame: the Settings frame and its sections draw on the renders after the open, so the search may not be there yet. */
 const nextFrame = Effect.promise(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())))
 
-/** Where the opening itself puts the focus (the new Settings tab, the dialog's frame): the search may take it back. */
-const openingFocus = (active: Element | null) => active === null || active === document.body || active.matches('[data-wb-tab], [role="dialog"]')
-
 /**
  * Settings opened on a wide screen: the caret goes to its search, so typing finds a setting (VS Code's settings editor,
- * DSH's settings page). The search draws some frames after the open, and the opened tab or dialog then takes the focus
- * once: the search takes it back from those, never from a control the person moved to. A phone never runs this, so no
- * keyboard opens.
+ * DSH's settings page). The search draws some frames after the open, and the opened tab or dialog moves the focus on
+ * its own (the dialog to its first control, sometimes in the same task the search drew in): the search takes it back
+ * until a person presses a key or a pointer, never from where they moved it. A phone never runs this, so no keyboard
+ * opens.
  */
-const FocusSearch = Command.make('FocusSettingsSearch', { args: {} }, () =>
-  Effect.gen(function* () {
+const FocusSearch = Command.make('FocusSettingsSearch', { args: {} }, () => {
+  let personActed = false
+  const acted = () => {
+    personActed = true
+  }
+  return Effect.gen(function* () {
+    document.addEventListener('keydown', acted, true)
+    document.addEventListener('pointerdown', acted, true)
     let settled = 0
-    for (let frame = 0; frame < 300 && settled < 10; frame += 1) {
+    for (let frame = 0; frame < 300 && settled < 10 && !personActed; frame += 1) {
       const element = document.querySelector('#config-search')
       if (element instanceof HTMLElement) {
-        if (document.activeElement !== element) {
-          if (settled > 0 && !openingFocus(document.activeElement)) return Component.noop
-          element.focus()
-        }
+        if (document.activeElement !== element) element.focus()
         settled += 1
       }
       yield* nextFrame
     }
     return Component.noop
-  }),
-)
+  }).pipe(
+    Effect.ensuring(
+      Effect.sync(() => {
+        document.removeEventListener('keydown', acted, true)
+        document.removeEventListener('pointerdown', acted, true)
+      }),
+    ),
+  )
+})
 
 const WriteFilters = Command.make(
   'WriteSettingsFilters',

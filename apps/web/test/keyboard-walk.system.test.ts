@@ -233,9 +233,15 @@ describe('web keyboard: the timeline, Settings tabs, the board and its sheet', (
               'inside',
               'focus moves into the Settings dialog',
             )
+            // A wide screen hands the caret to the search a few frames after the open (FocusSettingsSearch), and the
+            // strip sits before it: wait for that hand-off, then walk back. Tabbing forward raced it, and once the search
+            // won, the walk ran on through the General panel's controls.
+            if (!phone(viewport)) {
+              yield* Effect.promise(() => page.waitForFunction(() => document.activeElement?.id === 'config-search', undefined, { timeout: 10_000 }))
+            }
             let start = ''
             for (let step = 0; step < 15 && start === ''; step++) {
-              yield* pressKey(page, 'Tab')
+              yield* pressKey(page, phone(viewport) ? 'Tab' : 'Shift+Tab')
               start = yield* focusedSection(page)
             }
             assert.notStrictEqual(start, '', 'Tab reaches the Settings tab strip')
