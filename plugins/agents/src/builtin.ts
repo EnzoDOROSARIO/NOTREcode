@@ -6,7 +6,8 @@ const AgentsOptions = Schema.Struct({})
 /**
  * The `agents` built-in entry, as data (the runtime builds it with its own `builtin()`, `builtin-entries.gen.ts`). On by
  * default: it adds five operations, two small tables and the Agents panel, and spends nothing until someone saves an
- * agent or a turn starts. It needs the agent loop (whose agents it edits) and the config built-in (which writes them).
+ * agent or a turn starts. It needs the agent loop (whose agents it edits) with the runs its turns are, and the config
+ * built-in (which writes them).
  */
 export const agentsBuiltin = {
   id: 'agents',
@@ -15,7 +16,7 @@ export const agentsBuiltin = {
   config: AgentsOptions,
   manifest: {
     name: 'Agents',
-    requires: { plugins: ['agent-loop', 'config'] },
+    requires: { plugins: ['agent-loop', 'runs', 'config'] },
     capabilities: { operations: ['agents.save', 'agents.remove', 'agents.enable', 'agents.threads', 'agents.events'] },
   },
   // The plugin stays lazily imported: a boot never evaluates it until the entry is enabled.
