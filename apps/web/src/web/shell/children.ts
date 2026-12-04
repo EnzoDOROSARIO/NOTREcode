@@ -10,8 +10,6 @@ import type { IslandEntry } from '../effect-ui/islands.ts'
  */
 
 export const ThreadListChild = Component.lazy('ThreadList', () => import('../views/thread-list-component.ts').then(module => module.ThreadList))
-export const UsageChild = Component.lazy('Usage', () => import('../views/usage-component.ts').then(module => module.Usage))
-export const TracesChild = Component.lazy('Traces', () => import('../views/traces-component.ts').then(module => module.Traces))
 export const ConfigChild = Component.lazy('Config', () => import('../views/config-component.ts').then(module => module.Config))
 export const PluginManagerChild = Component.lazy('PluginManager', () => import('../views/plugin-manager-component.ts').then(module => module.PluginManager))
 export const PluginsChild = Component.lazy('Plugins', () => import('../views/plugins-component.ts').then(module => module.Plugins))

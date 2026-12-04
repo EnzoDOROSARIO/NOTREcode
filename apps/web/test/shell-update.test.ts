@@ -8,6 +8,7 @@ import { LayoutMessage } from '@maocode/docklayout/ui/model'
 import { Effect, Layer } from 'effect'
 import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
 import { KernelClient } from '../src/web/kernel-client.ts'
+import { railOfferedKey } from '../src/web/shell/rail-offers.ts'
 import { SettingsSectionsMessage } from '../src/web/shell/settings-sections-part.ts'
 import { type ShellBodyRequirements, ShellLayout } from '../src/web/shell/shell-layout.ts'
 import { ShellMessage, type ShellModel } from '../src/web/shell/shell-model.ts'
@@ -29,6 +30,9 @@ const store = Layer.succeed(LayoutStore, browserStore({ key: layoutKey, storage:
 
 const registry = createRegistry<ShellBodyRequirements>()
 ShellLayout.registerKinds(registry)
+// Usage and Traces are plugin kinds asking for the rail: once the page's plugin UI loads they join it as p5 and p6.
+registry.registerKind({ id: 'usage', title: 'Usage', multiple: false, rail: true })
+registry.registerKind({ id: 'traces', title: 'Traces', multiple: false, rail: true })
 const shell = makeShellUpdate({ registry, shellActions: makeShellActions(Effect.succeed(() => [])), dialogs: makeDialogHost() })
 
 const search = (): string => globalThis.location.search
@@ -38,6 +42,7 @@ const fresh = (): void => {
   globalThis.history.go(-(entries() - 1))
   globalThis.history.replaceState(null, '', '/')
   globalThis.localStorage.removeItem(layoutKey)
+  globalThis.localStorage.removeItem(railOfferedKey)
 }
 
 /** The page's place writer and the layers its Commands run with, for one case. */
@@ -80,6 +85,7 @@ const harness = Effect.gen(function* () {
   /** The page a phone boots: connected, its saved layout restored (there is none), phone-sized. */
   const booted = settle(shell.init('').model, ShellMessage.ReceivedStatus({ status: 'connected' })).pipe(
     Effect.flatMap(model => settle(model, ShellMessage.GotPanelsMessage({ message: LayoutMessage.Restored({ document: null, notice: '' }) }))),
+    Effect.flatMap(model => settle(model, ShellMessage.LoadedPluginUi({ entries: 2, enabled: ['usage', 'tracing'] }))),
     Effect.flatMap(model => settle(model, ShellMessage.GotPanelsMessage({ message: LayoutMessage.ChangedViewport({ phone: true }) }))),
     Effect.tap(model => Effect.sync(() => write(ShellRead.placeOf(model)))),
   )
@@ -157,18 +163,18 @@ describe('the Effect UI shell writes one entry per place, and Back returns to it
       const thread = yield* page.withThreadA
       let mark = entries()
 
-      const usage = yield* page.step(thread, ShellMessage.GotPanelsMessage({ message: LayoutMessage.ActivatedTab({ panel: 'p3' }) }))
-      assert.strictEqual(search(), '?panel=p3&view=usage')
+      const usage = yield* page.step(thread, ShellMessage.GotPanelsMessage({ message: LayoutMessage.ActivatedTab({ panel: 'p5' }) }))
+      assert.strictEqual(search(), '?panel=p5&view=usage')
       assert.strictEqual(entries(), mark + 1)
 
       mark = entries()
-      const traces = yield* page.step(usage, ShellMessage.GotPanelsMessage({ message: LayoutMessage.ActivatedTab({ panel: 'p4' }) }))
+      const traces = yield* page.step(usage, ShellMessage.GotPanelsMessage({ message: LayoutMessage.ActivatedTab({ panel: 'p6' }) }))
       assert.strictEqual(entries(), mark + 1)
 
       const back = yield* page.pressBack(traces)
-      assert.strictEqual(shownPanel(back)?.id, 'p3')
+      assert.strictEqual(shownPanel(back)?.id, 'p5')
       const forward = yield* page.pressForward(back)
-      assert.strictEqual(shownPanel(forward)?.id, 'p4')
+      assert.strictEqual(shownPanel(forward)?.id, 'p6')
 
       mark = entries()
       const settings = yield* page.step(forward, ShellMessage.OpenedSettingsTab())
@@ -178,11 +184,11 @@ describe('the Effect UI shell writes one entry per place, and Back returns to it
       mark = entries()
       const section = yield* page.step(
         settings,
-        ShellMessage.GotSettingsSectionsMessage({ message: SettingsSectionsMessage.Opened({ value: 'usage', push: true }) }),
+        ShellMessage.GotSettingsSectionsMessage({ message: SettingsSectionsMessage.Opened({ value: 'plugin:usage', push: true }) }),
       )
-      assert.strictEqual(section.settingsTab, 'usage')
+      assert.strictEqual(section.settingsTab, 'plugin:usage')
       assert.strictEqual(entries(), mark + 1, 'a Settings section is exactly one entry')
-      assert.include(search(), 'settings=usage')
+      assert.include(search(), 'settings=plugin%3Ausage')
 
       const sectionBack = yield* page.pressBack(section)
       assert.strictEqual(sectionBack.settingsTab, 'general')
@@ -246,8 +252,8 @@ describe('the Effect UI shell writes one entry per place, and Back returns to it
       globalThis.history.replaceState(null, '', '/?panel=p9&view=usage')
       const landed = yield* page.step(booted, ShellMessage.ChangedUrl({ search: 'panel=p9&view=usage' }))
       assert.strictEqual(shownPanel(landed)?.kind, 'usage')
-      assert.strictEqual(shownPanel(landed)?.id, 'p3')
-      assert.include(search(), 'panel=p3')
+      assert.strictEqual(shownPanel(landed)?.id, 'p5')
+      assert.include(search(), 'panel=p5')
       assert.strictEqual(entries(), mark, 'a link is not a step of its own: the entry it landed on is refined')
 
       const elsewhere = yield* page.booted

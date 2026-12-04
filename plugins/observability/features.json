@@ -170,17 +170,17 @@
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/usage.effect.test.ts",
+          "file": "plugins/observability/test/ui-usage.effect.test.ts",
           "test": "draws the provider breakdown the store answered, largest first"
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/usage.effect.test.ts",
+          "file": "plugins/observability/test/ui-usage.effect.test.ts",
           "test": "breaks the same rows down by account and names the account that paid"
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/usage.effect.test.ts",
+          "file": "plugins/observability/test/ui-usage.effect.test.ts",
           "test": "breaks the same rows down by project, and a row with no project says so instead of inventing one"
         },
         {

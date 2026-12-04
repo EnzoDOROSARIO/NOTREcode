@@ -2,27 +2,48 @@ import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { SelectField } from '@maocode/web-plugin/select-field'
-import { pluginsEnable } from '@maocode/plugin-manager/contracts'
-import { runsInspect, tracesGet, tracesList } from '@maocode/observability/traces'
-import { type InspectorEvent, RunInspection, TraceDetail, type TraceSpan, TraceSummary } from '@maocode/observability/traces-schemas'
-import { Context, Effect, Schema, Stream } from 'effect'
-import { classes, truncate } from '../design/common.ts'
+import { css } from '@maocode/design/css'
+import { IslandEvents, type IslandModule, PluginUrl } from '@maocode/web-plugin'
+import { buttonClasses } from '@maocode/web-plugin/button-classes'
+import { KernelClient } from '@maocode/web-plugin/client'
+import { classes, truncate } from '@maocode/web-plugin/design'
+import { describeError } from '@maocode/web-plugin/errors'
 import { panelClasses, PanelParts } from '@maocode/web-plugin/panel'
-import { css } from '../design/css.ts'
-import { describeError, explainError } from '../errors.ts'
-import { KernelClient } from '../kernel-client.ts'
-import { PageUrl, TraceStatus } from '../url-state.ts'
-import { buttonClasses } from '../ui/button-classes.ts'
+import { PluginUrlState } from '@maocode/web-plugin/url-state'
+import { Context, Effect, Option, Schema, Stream } from 'effect'
+import { runsInspect, tracesGet, tracesList } from '../traces-contracts.ts'
+import { type InspectorEvent, RunInspection, TraceDetail, type TraceSpan, TraceSummary } from '../traces-schemas.ts'
+
+/** The list's status filter: every stored trace (the default), or only the ones a span failed in. */
+const TraceStatus = Schema.Literals(['all', 'error'])
+type TraceStatus = typeof TraceStatus.Type
+
+/** The traces view's own URL parameters (`p.tracing.trace`, `.status`, `.op`): the open trace and the list's filters. */
+export const urlParams = PluginUrl.declare({
+  trace: Schema.optionalKey(Schema.String),
+  status: Schema.optionalKey(TraceStatus),
+  op: Schema.optionalKey(Schema.String),
+})
+
+const decodeStatus = Schema.decodeUnknownOption(TraceStatus)
+
+/** The trace and filters the address bar names now; an absent or unknown value is the default. */
+const urlState = () => {
+  const carried = PluginUrlState.current({ plugin: 'tracing', params: urlParams })
+  return {
+    trace: carried['trace'] ?? '',
+    status: Option.getOrElse(decodeStatus(carried['status']), (): TraceStatus => 'all'),
+    op: carried['op'] ?? '',
+  }
+}
 
 /**
- * Settings › Traces as an Effect UI island (`effect-ui/island.ts`): the local trace store (`traces.list`, `traces.get`) as
- * a list and a span waterfall, and the run inspector (`runs.inspect`), over the page's connection. It reads its own data,
- * so the shell hands it no props, and its empty list's Start a thread leaves as one event
- * (`plans/30-effect-ui.md`, phase 1).
+ * Traces, the tracing plugin's panel kind and Settings section (`ui-metadata.ts`): the local trace store (`traces.list`,
+ * `traces.get`) as a list and a span waterfall, and the run inspector (`runs.inspect`), over the page's connection. It
+ * reads its own data, so the page hands it no props, and its empty list's Start a thread runs the page's `thread.new`.
  */
 export const TracesMessage = UiSchema.TaggedEnum({
   Loaded: { traces: Schema.Array(TraceSummary) },
-  Off: {},
   Failed: { message: Schema.String },
   Opened: { traceId: Schema.String },
   /** The address bar moved (Back or Forward): open the trace and the filters it names, or the list when it names none. */
@@ -42,17 +63,16 @@ export const TracesMessage = UiSchema.TaggedEnum({
   Inspected: {},
   ReceivedInspection: { inspection: RunInspection },
   Closed: {},
-  TurnedOn: {},
   StartThread: {},
   Refresh: {},
 })
 
-/** What the island tells the page: its empty list's "Start a thread" opens a new-thread page. */
-export const TracesEvents = UiSchema.TaggedEnum({ RequestedNewThread: {} })
+/** What the island tells the page: its empty list's "Start a thread" runs the page's `thread.new` (`RunCommand`). */
+export const TracesEvents = IslandEvents
 
 /** Writes the filters a person picked: a default is no parameter at all, so a link carries only the narrowing. */
 const writeFilters = (status: TraceStatus, operation: string): void => {
-  PageUrl.write({ traceStatus: status === 'all' ? null : status, traceOp: operation === '' ? null : operation })
+  PluginUrlState.write({ plugin: 'tracing', values: { status: status === 'all' ? '' : status, op: operation } })
 }
 
 /** The spans the tree draws: a folded span's descendants are left out, which is what makes a deep trace readable. */
@@ -144,21 +164,13 @@ const filteredTraces = (traces: ReadonlyArray<TraceSummary>, status: TraceStatus
   traces.filter(trace => (status === 'all' || trace.errors > 0) && (operation === '' || trace.operationId === operation))
 
 /**
- * The newest traces; a missing `traces.list` means the tracing plugin is off. Opening Settings alone stores about 50
- * traces of the page's own reads, so a window of 50 buried the turn traced just before it.
+ * The newest traces. Opening Settings alone stores about 50 traces of the page's own reads, so a window of 50 buried
+ * the turn traced just before it.
  */
 const listTraces = (client: Context.Service.Shape<typeof KernelClient>) =>
   client.invoke(tracesList, { limit: 200 }).pipe(
     Effect.map(result => TracesMessage.Loaded({ traces: result.traces })),
-    // The server reports an operation no loaded plugin serves like an unexposed one (so callers cannot probe): tracing is off.
-    Effect.catch(error => {
-      const explained = explainError(error)
-      return Effect.succeed(
-        explained.tag === 'ResolutionError' || (explained.tag === 'OperationDenied' && explained.text.includes('traces.list'))
-          ? TracesMessage.Off()
-          : TracesMessage.Failed({ message: explained.text }),
-      )
-    }),
+    Effect.catch(error => Effect.succeed(TracesMessage.Failed({ message: describeError(error) }))),
   )
 
 export class LoadTraces extends Command.Service<LoadTraces>()('traces-island/LoadTraces', {
@@ -200,23 +212,6 @@ export class InspectRun extends Command.Service<InspectRun>()('traces-island/Ins
       return ({ runId }: { readonly runId: string }) =>
         client.invoke(runsInspect, { runId }).pipe(
           Effect.map(inspection => TracesMessage.ReceivedInspection({ inspection })),
-          Effect.catch(error => Effect.succeed(TracesMessage.Failed({ message: describeError(error) }))),
-        )
-    }),
-  )
-}
-
-/** Tracing is off by default (a span per call costs ~5x a direct call): this turns it on live, then lists. */
-export class TurnOnTracing extends Command.Service<TurnOnTracing>()('traces-island/TurnOnTracing', {
-  args: {},
-  success: TracesMessage,
-}) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const client = yield* KernelClient
-      return () =>
-        client.invoke(pluginsEnable, { id: 'tracing' }).pipe(
-          Effect.andThen(listTraces(client)),
           Effect.catch(error => Effect.succeed(TracesMessage.Failed({ message: describeError(error) }))),
         )
     }),
@@ -331,8 +326,7 @@ const styles = {
 const TracesDef = Html.component({
   name: 'Traces',
   model: Schema.Struct({
-    /** `off` while the tracing plugin is not loaded (its operations are missing): turning it on is one click. */
-    available: Schema.Literals(['loading', 'off', 'on']),
+    available: Schema.Literals(['loading', 'on']),
     traces: Schema.Array(TraceSummary),
     /** The open trace's span tree, or the run inspection; one detail at a time. */
     selected: Schema.NullOr(TraceDetail),
@@ -608,7 +602,7 @@ const inspectionView = TracesDef.fragment((h, inspection: RunInspection) =>
 export const TracesNoDeps = TracesDef.make({
   init: $ => {
     // A link may name the trace it wants open, and the filters it wants the list narrowed to: both load with the list.
-    const url = PageUrl.read()
+    const url = urlState()
     const opened = url.trace
     return $.set({
       available: 'loading',
@@ -618,26 +612,25 @@ export const TracesNoDeps = TracesDef.make({
       runId: '',
       busy: opened !== '',
       error: '',
-      status: url.traceStatus,
-      operation: url.traceOp,
+      status: url.status,
+      operation: url.op,
       folded: [],
     }).run(LoadTraces.make(), ...(opened === '' ? [] : [OpenTrace.make({ traceId: opened })]))
   },
   update: {
     Refresh: $ => $.run(LoadTraces.make()),
-    StartThread: $ => $.emit(TracesEvents.RequestedNewThread()),
+    StartThread: $ => $.emit(TracesEvents.RunCommand({ command: 'thread.new', input: {} })),
     Loaded: ($, { traces }) => $.evolve({ available: 'on', traces, busy: false, error: '' }),
-    Off: $ => $.evolve({ available: 'off', busy: false }),
     Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
     Opened: ($, { traceId }) => {
-      PageUrl.write({ trace: traceId === '' ? null : traceId }, 'push')
+      PluginUrlState.write({ plugin: 'tracing', values: { trace: traceId }, mode: 'push' })
       return $.evolve({ busy: true, error: '' }).run(OpenTrace.make({ traceId }))
     },
     OpenedByUrl: ($, { traceId }) => {
-      const url = PageUrl.read()
+      const url = urlState()
       return traceId === ''
-        ? $.evolve({ selected: null, inspection: null, busy: false, status: url.traceStatus, operation: url.traceOp, folded: [] })
-        : $.evolve({ busy: true, error: '', status: url.traceStatus, operation: url.traceOp }).run(OpenTrace.make({ traceId }))
+        ? $.evolve({ selected: null, inspection: null, busy: false, status: url.status, operation: url.op, folded: [] })
+        : $.evolve({ busy: true, error: '', status: url.status, operation: url.op }).run(OpenTrace.make({ traceId }))
     },
     ChoseStatus: ($, { status }) => {
       writeFilters(status, $.model.operation)
@@ -668,29 +661,17 @@ export const TracesNoDeps = TracesDef.make({
         : $.evolve({ busy: true, error: '' }).run(InspectRun.make({ runId: $.model.runId.trim() })),
     ReceivedInspection: ($, { inspection }) => $.evolve({ busy: false, inspection, selected: null }),
     Closed: $ => {
-      PageUrl.write({ trace: null }, 'replace')
+      PluginUrlState.write({ plugin: 'tracing', values: { trace: '' } })
       return $.evolve({ selected: null, inspection: null }).run(LoadTraces.make())
     },
-    TurnedOn: $ => $.evolve({ busy: true, error: '' }).run(TurnOnTracing.make()),
   },
   subscriptions: () => [
     // A trace's waterfall is a place a link can name, so Back and Forward are that choice again.
-    Subscription.make('traceUrl', PageUrl.changes.pipe(Stream.map(() => TracesMessage.OpenedByUrl({ traceId: PageUrl.read().trace })))),
+    Subscription.make('traceUrl', PluginUrlState.changes.pipe(Stream.map(() => TracesMessage.OpenedByUrl({ traceId: urlState().trace })))),
   ],
   view: (h, model) => {
     const filtered = filteredTraces(model.traces, model.status, model.operation)
     const body = (() => {
-      if (model.available === 'off')
-        return [
-          h.p
-            .attr('id', 'traces-off')
-            .class(panelClasses.note)
-            .children('Tracing is off: no span is recorded until it is on (each call then costs a little more).'),
-          Button(h, { props: { type: 'button' }, onPress: TracesMessage.TurnedOn() })
-            .attr('id', 'traces-on')
-            .class(buttonClasses.primarySm)
-            .children('Turn tracing on'),
-        ]
       if (model.selected !== null) return [traceDetail(h, { trace: model.selected, folded: model.folded })]
       if (model.inspection !== null) return [inspectionView(h, model.inspection)]
       return [
@@ -767,4 +748,6 @@ export const TracesNoDeps = TracesDef.make({
 })
 
 /** Traces on Effect UI: its Commands read and inspect through the page's connection, provided by the island at mount. */
-export const Traces = TracesNoDeps.pipe(Component.provide([LoadTraces.layer, OpenTrace.layer, InspectRun.layer, TurnOnTracing.layer]))
+export const Traces = TracesNoDeps.pipe(Component.provide([LoadTraces.layer, OpenTrace.layer, InspectRun.layer]))
+
+export default { component: Traces, events: TracesEvents, urlParams } satisfies IslandModule

@@ -6,12 +6,12 @@ import { bootModel } from './fixtures/shell-root.ts'
 import { Story } from '@effect/ui/testing'
 import { Effect } from 'effect'
 import { LoadThreadsPage, ReadClock, SearchThreads, ThreadListMessage, ThreadListNoDeps } from '../src/web/views/thread-list-component.ts'
-import { LoadUsage, UsageMessage, UsageNoDeps } from '../src/web/views/usage-component.ts'
+import { LoadUsage, UsageMessage, UsageNoDeps } from '@maocode/observability/ui/usage'
 import { DiscoverMessage, DiscoverNoDeps, LoadCatalog, LoadSteps } from '../src/web/views/discover-component.ts'
 import { LoadPlugins as DiscoverLoadPlugins } from '../src/web/views/discover-component.ts'
 import { LoadPluginDetail, LoadPlugins, PluginManagerMessage, PluginManagerNoDeps } from '../src/web/views/plugin-manager-component.ts'
 import { PageUrl } from '../src/web/url-state.ts'
-import { LoadTraces, OpenTrace, TracesMessage, TracesNoDeps } from '../src/web/views/traces-component.ts'
+import { LoadTraces, OpenTrace, TracesMessage, TracesNoDeps } from '@maocode/observability/ui/traces'
 import { LoadTeam, TeamMessage, TeamNoDeps } from '@maocode/team/ui/team'
 import { ActivityMessage, ActivityNoDeps, LoadActivity } from '@maocode/activity/ui/activity'
 
@@ -75,13 +75,13 @@ describe('a view writes the choice it owns to the URL', () => {
       chart.resolve(LoadUsage, loaded('provider', '7d'))
       chart.send(UsageMessage.ChoseRange({ range: '30d' }))
       chart.resolve(LoadUsage, loaded('provider', '30d'))
-      assert.include(search(), 'usageRange=30d')
+      assert.include(search(), 'p.usage.range=30d')
       chart.send(UsageMessage.ChoseBreakdown({ by: 'account' }))
       chart.resolve(LoadUsage, loaded('account', '30d'))
-      assert.include(search(), 'usageBy=account')
+      assert.include(search(), 'p.usage.by=account')
 
       // Back: the address bar names the last window again, and the chart follows it without another choice.
-      globalThis.history.replaceState(null, '', '/?usageRange=30d')
+      globalThis.history.replaceState(null, '', '/?p.usage.range=30d')
       chart.send(UsageMessage.UrlState({ by: 'provider', range: '30d' }))
       assert.strictEqual(chart.model.by, 'provider')
       assert.strictEqual(chart.model.range, '30d')
@@ -150,7 +150,7 @@ describe('a view writes the choice it owns to the URL', () => {
       traces.resolve(LoadTraces, TracesMessage.Loaded({ traces: [] }))
       traces.send(TracesMessage.Opened({ traceId: 'tr-1' })).expectExact(OpenTrace.make({ traceId: 'tr-1' }))
       traces.resolve(OpenTrace, TracesMessage.Failed({ message: 'Disconnected: retry' }))
-      assert.include(search(), 'trace=tr-1')
+      assert.include(search(), 'p.tracing.trace=tr-1')
 
       // Back: the address bar names the list again, and the panel follows it without another click.
       globalThis.history.replaceState(null, '', '/')
@@ -158,7 +158,7 @@ describe('a view writes the choice it owns to the URL', () => {
       assert.isNull(traces.model.selected)
 
       // A reload boots on the URL it names: the waterfall loads with the list.
-      globalThis.history.replaceState(null, '', '/?trace=tr-1')
+      globalThis.history.replaceState(null, '', '/?p.tracing.trace=tr-1')
       const reloaded = yield* Story.make(TracesNoDeps, {})
       reloaded
         .resolve(LoadTraces, TracesMessage.Loaded({ traces: [] }))
@@ -170,17 +170,16 @@ describe('a view writes the choice it owns to the URL', () => {
 
   it.effect('the trace list’s two filters are the URL’s, and a status it cannot decode is every trace', () =>
     Effect.gen(function* () {
-      // The page declares both parameters, so a link that narrows the list carries them beside every other one.
-      assert.deepStrictEqual(PageUrl.decode('?traceStatus=error&traceOp=thread.send'), {
-        ...PageUrl.initial,
-        traceStatus: 'error',
-        traceOp: 'thread.send',
-      })
+      // The tracing plugin owns both parameters (`p.tracing.*`), so the page keeps no copy of them.
+      assert.deepStrictEqual(PageUrl.decode('?p.tracing.status=error&p.tracing.op=thread.send'), PageUrl.initial)
       // A value this build does not know is the default: a link opens the list rather than failing on it.
-      assert.deepStrictEqual(PageUrl.decode('?traceStatus=bogus&traceOp='), PageUrl.initial)
+      globalThis.history.replaceState(null, '', '/?p.tracing.status=bogus')
+      const widened = yield* Story.make(TracesNoDeps, {})
+      widened.resolve(LoadTraces, TracesMessage.Loaded({ traces: [] }))
+      assert.strictEqual(widened.model.status, 'all')
 
       // And the list boots on what the link names, without asking the person again.
-      globalThis.history.replaceState(null, '', '/?traceStatus=error&traceOp=thread.send')
+      globalThis.history.replaceState(null, '', '/?p.tracing.status=error&p.tracing.op=thread.send')
       const narrowed = yield* Story.make(TracesNoDeps, {})
       narrowed.resolve(LoadTraces, TracesMessage.Loaded({ traces: [] }))
       assert.strictEqual(narrowed.model.status, 'error')

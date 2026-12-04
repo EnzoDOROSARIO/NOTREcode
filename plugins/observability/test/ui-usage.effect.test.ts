@@ -6,8 +6,7 @@ import { type KernelShape, makeKernel } from '@maocode/kernel'
 import { sqlUsageStore, usagePlugin, usageRecord, usageReport, type UsageRecordInput } from '@maocode/observability'
 import { SqliteClient } from '@effect/sql-sqlite-node'
 import { Effect, Layer } from 'effect'
-import { LoadUsage, UsageEvents, UsageMessage, UsageNoDeps } from '../src/web/views/usage-component.ts'
-import { PageUrl } from '../src/web/url-state.ts'
+import { LoadUsage, UsageEvents, UsageMessage, UsageNoDeps } from '../src/ui/usage.ts'
 
 /**
  * Settings › Usage (owner ask O2, `plans/work/usage-charts.md`): the breakdowns the owner asked for — provider, account,
@@ -139,7 +138,7 @@ describe('Usage charts over the real aggregation', () => {
         .expect(Locator.text('No model call recorded per provider in this window yet. A model call records it.'))
         .toExist()
         .click(HtmlLocator.role('button', { name: 'Start a thread' }))
-        .emitted(UsageEvents.RequestedNewThread())
+        .emitted(UsageEvents.RunCommand({ command: 'thread.new', input: {} }))
     }).pipe(Effect.provide(store)),
   )
 
@@ -175,16 +174,14 @@ describe('Usage charts over the real aggregation', () => {
         .resolve(LoadUsage, yield* screenOf(kernel, 'project'))
         .expect(Locator.text('/src/maocode'))
         .toExist()
-      assert.include(globalThis.location.search, 'usageBy=project')
+      assert.include(globalThis.location.search, 'p.usage.by=project')
       globalThis.history.replaceState(null, '', '/')
     }).pipe(Effect.provide(store)),
   )
 
   it.effect('the breakdown and the window a link names are the ones it opens on', () =>
     Effect.gen(function* () {
-      globalThis.history.replaceState(null, '', '/?usageBy=account&usageRange=all')
-      assert.strictEqual(PageUrl.read().usageBy, 'account')
-      assert.strictEqual(PageUrl.read().usageRange, 'all')
+      globalThis.history.replaceState(null, '', '/?p.usage.by=account&p.usage.range=all')
       const kernel = yield* realKernel
       const s = yield* HtmlScene.make(UsageNoDeps, {})
       s.expect(Locator.attr('id', 'usage-by-account'))

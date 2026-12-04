@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { click, fill, openSession, openSettings, platform, press, seeAttached, seeText, settingsTab, type Viewport } from './dev-session.ts'
+import { click, fill, maoCli, openSession, openSettings, platform, press, seeAttached, seeText, settingsTab, type Viewport } from './dev-session.ts'
 
 const viewports: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 800 },
@@ -17,10 +17,12 @@ const script = JSON.stringify([
 describe('web: traces', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'Settings › Traces turns tracing on, lists the traced turn, opens its span waterfall and inspects its run',
+      'Settings › Traces appears once tracing is on, lists the traced turn, opens its span waterfall and inspects its run',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession(script)
+          const { paths, open, pageErrors, home } = yield* openSession(script)
+          // Off by default: tracing's section exists, and a turn records spans, only once the plugin is on.
+          yield* maoCli(home, ['plugins', 'enable', 'tracing'])
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             const shoot = (name: string) => paths.shoot(page, `traces-${viewport.name}-${name}.png`)
@@ -31,12 +33,9 @@ describe('web: traces', () => {
             })
 
             if (!phone(viewport)) {
-              // Off by default: nothing is traced until the user turns it on here.
               yield* openTraces
-              yield* seeAttached(page, '#traces-off')
-              yield* shoot('01-off')
-              yield* click(page, 'button', 'Turn tracing on')
               yield* seeAttached(page, '#inspect-form')
+              yield* shoot('01-on')
               yield* press(page, '#traces', 'Escape')
             }
 
@@ -46,25 +45,21 @@ describe('web: traces', () => {
 
             yield* openTraces
             // Spans are written by a background fiber after the call ends: refresh until the turn's trace is stored.
+            // The list is the newest 50 traces and every page read is one, so the run's row is read and opened as soon as it
+            // shows, before a later refresh pushes it out.
             const row = page.locator('#traces-list button:not([data-run=""])').first()
-            yield* Effect.promise(async () => {
+            const runId = yield* Effect.promise(async () => {
               for (let attempt = 0; attempt < 20; attempt++) {
                 await page.getByRole('button', { name: 'Refresh', exact: true }).click()
-                if (
-                  await row.waitFor({ state: 'attached', timeout: 500 }).then(
-                    () => true,
-                    () => false,
-                  )
-                )
-                  return
+                const found = await row.getAttribute('data-run', { timeout: 500 }).catch(() => null)
+                if (found !== null && found !== '') {
+                  await row.click({ timeout: 2_000 })
+                  return found
+                }
               }
               throw new Error('no stored trace of a run after 20 refreshes')
             })
-            yield* shoot('02-list')
-
-            const runId = (yield* Effect.promise(() => row.getAttribute('data-run'))) ?? ''
-            assert.notStrictEqual(runId, '')
-            yield* Effect.promise(() => row.click())
+            yield* shoot('02-opened')
             yield* seeText(page, '#trace-spans', 'op models.invoke')
             yield* seeText(page, '#trace-spans', 'op usage.record')
             yield* shoot('03-waterfall')

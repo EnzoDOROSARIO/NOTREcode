@@ -32,8 +32,6 @@ import {
   ProfilesChild,
   ShortcutsChild,
   ThreadListChild,
-  TracesChild,
-  UsageChild,
 } from './children.ts'
 import { type CommandItem, ShellChrome, shellStyles } from './chrome.ts'
 import {
@@ -45,8 +43,6 @@ import {
   SettingsDialogMessage,
   ShortcutsMessage,
   ThreadListMessage,
-  TracesMessage,
-  UsageMessage,
 } from './chrome-parts.ts'
 import { PanelBadgeCounts } from './panel-badges.ts'
 import { RailOrganize } from './rail-organize.ts'
@@ -335,33 +331,6 @@ export const makeShellView = (options: ShellViewOptions) => {
     }
   }
 
-  // While the chunk loads, the panel's own section and one busy line, so a first open is never a blank box.
-  const usage = (h: H, key: string) =>
-    h.div
-      .key(key)
-      .attr('id', 'usage-island')
-      .children(
-        UsageChild(h, {
-          key,
-          onEmit: () => ShellMessage.GotUsageMessage({ message: UsageMessage.StartThread() }),
-          fallback: result =>
-            h.section
-              .attr('id', 'usage')
-              .class(settingsPanel)
-              .children(
-                result._tag === 'Failure'
-                  ? h.p.attr('role', 'alert').class(settingsNote).children('Usage could not load: reload the page.')
-                  : h.p.attr('aria-busy', 'true').class(settingsNote).children('Reading usage…'),
-              ),
-        }),
-      )
-
-  const traces = (h: H, key: string) =>
-    h.div
-      .key(key)
-      .attr('id', 'traces-island')
-      .children(TracesChild(h, { key, onEmit: () => ShellMessage.GotTracesMessage({ message: TracesMessage.StartThread() }) }))
-
   /** One registered island (`effect-ui/islands.ts`) with its params: its one event opens the panel it names. */
   const island = (h: H, entry: (typeof islands)[number], params: Panel['params'], key: string) =>
     h.div
@@ -412,8 +381,6 @@ export const makeShellView = (options: ShellViewOptions) => {
           .attr('id', 'plugins-island')
           .children(PluginsChild(h, { key: 'plugins', onEmit: () => ShellMessage.GotPluginsMessage({ message: PluginsMessage.Install() }) })),
       )
-    if (value === 'usage') return usage(h, 'usage-settings')
-    if (value === 'traces') return traces(h, 'traces-settings')
     if (value === 'profile')
       return h.div
         .attr('id', 'profiles-island')
@@ -457,8 +424,6 @@ export const makeShellView = (options: ShellViewOptions) => {
       const plain = model.currentPanel === '' ? panel.id : model.currentPanel
       return withIdScope(panel.id === plain ? '' : panel.id, () => ThreadPanelPart.view(h, item, threadInputs(h, model, item, panel.id)))
     }
-    if (panel.kind === shellKinds.usage) return h.div.class(shellStyles.panelPadding).children(usage(h, 'usage-panel'))
-    if (panel.kind === shellKinds.traces) return h.div.class(shellStyles.panelPadding).children(traces(h, 'traces-panel'))
     if (panel.kind === shellKinds.threads) return threadsPanelView(h, model)
     if (panel.kind === shellKinds.railOrganize)
       return RailOrganize.view(h, model, {

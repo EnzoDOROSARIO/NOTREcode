@@ -15,9 +15,9 @@ describe('hiding a rail view offers Undo', () => {
     const started = update.init('').model
     const model = update.update(
       started,
-      ShellMessage.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: 'usage', params: {}, to: { _tag: 'Dock', side: 'left', index: 0 } }) }),
+      ShellMessage.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: 'settings', params: {}, to: { _tag: 'Dock', side: 'left', index: 0 } }) }),
     ).model
-    const panel = Object.values(model.panels.layout.panels).find(candidate => candidate.kind === 'usage')?.id ?? ''
+    const panel = Object.values(model.panels.layout.panels).find(candidate => candidate.kind === 'settings')?.id ?? ''
     return { model, panel }
   }
   const hidden = (model: ShellModel) => Layouts.docksOf(model.panels.layout).left.hidden ?? []
@@ -29,7 +29,7 @@ describe('hiding a rail view offers Undo', () => {
     assert.notStrictEqual(panel, '')
     const after = hide(model, panel)
     assert.include(hidden(after), panel)
-    assert.deepStrictEqual(after.railUndo, { panel, title: 'Usage' })
+    assert.deepStrictEqual(after.railUndo, { panel, title: 'Settings' })
     const undone = update.update(after, ShellMessage.UndidRailHide())
     // The Undo is the page command: run at once once the actions are loaded, else waiting for them.
     const waiting = undone.model.pageRun

@@ -1,7 +1,9 @@
 import { contribute, CurrentInvocation, definePlugin, Kernel } from '@maocode/kernel'
+import { contributeUi } from '@maocode/runtime-contracts/ui'
 import { type UsageEntry, type UsageGroup, usageRecord, usageReport } from '@maocode/runtime-contracts/usage'
 import { Clock, Effect, Schema } from 'effect'
 import { type ThreadRoute, type ThreadUsage, usageThread, usageThreadRoutes } from './contracts.ts'
+import { usagePanel, usageSettingsSection } from './ui-metadata.ts'
 import { type UsageCall, UsageStore } from './usage-store.ts'
 
 /** The most turns one thread's meter counts: `runs.list`'s own ceiling. */
@@ -165,6 +167,7 @@ export const usagePlugin = definePlugin({
           return { routes: routesOf({ calls, changes, turns }) }
         }),
       }),
+      contributeUi({ plugin: 'usage', entries: [usagePanel, usageSettingsSection] }),
     ]
   }),
 })

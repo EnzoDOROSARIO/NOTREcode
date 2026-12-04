@@ -1048,7 +1048,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: 'Open a Settings section',
     description:
-      'Opens Settings on one section: `profile`, `plugins`, `usage`, or one island panel’s own tab as `island:<id>`. The section ids are the ones Settings lists.',
+      'Opens Settings on one section: `general`, `plugins`, one island panel’s own tab as `island:<id>`, or a plugin’s section as `plugin:<id>` (`plugin:usage`). The section ids are the ones Settings lists.',
     input: Schema.Struct({ section: Schema.String.check(Schema.isNonEmpty()) }),
     // A phone pushes the section past the list, as its own palette row does: the row names the section.
     run: call => [

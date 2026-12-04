@@ -723,10 +723,6 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         return step({ ...model, onboarding: ChromeParts.onboardingUpdate(model.onboarding, message.message) })
       case 'GotShortcutsMessage':
         return step({ ...model, shortcuts: ChromeParts.shortcutsUpdate(model.shortcuts, message.message) })
-      // Their empty tables' "Start a thread" opens the new-thread page; Settings closes over it instead of covering it.
-      case 'GotUsageMessage':
-      case 'GotTracesMessage':
-        return step(EmptyActions.startThreadPage(model))
       case 'GotBudgetsMessage': {
         const next = ChromeParts.budgetsUpdate(model.budgets, message.message)
         return step(
@@ -941,8 +937,6 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       plugins: {},
       onboarding: ChromeParts.onboardingInitial,
       shortcuts: { open: false },
-      usage: {},
-      traces: {},
       budgets: { statuses: [] },
       theme: theme.model,
       profiles: ChromeParts.profilesInitial,

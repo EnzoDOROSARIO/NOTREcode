@@ -1,11 +1,10 @@
 import { assert, describe, it } from '@effect/vitest'
 import { EmptyActions } from '../src/web/empty-actions.ts'
-import { PluginsMessage, TracesMessage, UsageMessage } from '../src/web/shell/chrome-parts.ts'
+import { PluginsMessage } from '../src/web/shell/chrome-parts.ts'
 
 /**
  * VISION §2.15, the shell half. `empty-states.scene.test.ts` proves the root draws each empty view's host and its event reaches the shell's branch;
- * this proves what the shell does with it: the new-thread page on the focused tab (Settings closing over it) for Usage
- * and Traces, the plugin manager's Install form for Plugins. Each page below is the shell's shape around those fields,
+ * this proves what the shell does with it: the plugin manager's Install form for Plugins. Each page below is the shell's shape around those fields,
  * so the test needs no browser.
  */
 interface ShellPage {
@@ -23,15 +22,6 @@ const page = (): ShellPage => ({
 })
 
 describe('web: an empty view’s next action reaches the shell', () => {
-  it('Start a thread from an empty Usage or Traces shows the new-thread page and closes Settings over it', () => {
-    // Both sections emit `StartThread`; the shell places the same handler on each.
-    assert.strictEqual(UsageMessage.StartThread()._tag, 'StartThread')
-    assert.strictEqual(TracesMessage.StartThread()._tag, 'StartThread')
-    const next = EmptyActions.startThreadPage(page())
-    assert.deepStrictEqual(next.threadPanelRequest, { threadId: '', title: '', newTab: false, panel: '' }, 'the focused tab shows the new-thread page')
-    assert.isFalse(next.settings.isOpen, 'Settings closes instead of covering the page it opened')
-  })
-
   it('the first-run checklist belongs to the machine that runs the installation, never to a remote view', () => {
     // A page another machine reaches answers a browser that is not at the installation, and every step the card lists
     // (`Trust this project`, `Connect a model`) is that machine's own shell work: QA remote #6 found both screenshots

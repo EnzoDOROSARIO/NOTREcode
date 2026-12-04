@@ -15,8 +15,6 @@ const patchOf = (state: typeof PageUrl.initial) => ({
   q: state.q === '' ? null : state.q,
   sort: state.sort === PageUrl.initial.sort ? null : state.sort,
   filter: state.filter === PageUrl.initial.filter ? null : state.filter,
-  usageBy: state.usageBy === PageUrl.initial.usageBy ? null : state.usageBy,
-  usageRange: state.usageRange === PageUrl.initial.usageRange ? null : state.usageRange,
 })
 
 /** A clock a test advances by hand: the debounce's timer is the only thing that waits. */
@@ -73,17 +71,15 @@ describe('the typed URL state', () => {
         q: 'release notes',
       },
     )
-    assert.deepStrictEqual(PageUrl.decode('?sort=oldest&filter=archived&usageBy=account&usageRange=30d'), {
+    assert.deepStrictEqual(PageUrl.decode('?sort=oldest&filter=archived'), {
       ...PageUrl.initial,
       sort: 'oldest',
       filter: 'archived',
-      usageBy: 'account',
-      usageRange: '30d',
     })
   })
 
   it('falls back to the default for a value it cannot decode, instead of refusing the link', () => {
-    assert.deepStrictEqual(PageUrl.decode('?sort=bogus&filter=&settings=NOT%20A%20SECTION&usageBy=nope&usageRange=1y'), PageUrl.initial)
+    assert.deepStrictEqual(PageUrl.decode('?sort=bogus&filter=&settings=NOT%20A%20SECTION'), PageUrl.initial)
   })
 
   it('writes what differs from the default, over a search it does not own', () => {
@@ -97,12 +93,10 @@ describe('the typed URL state', () => {
       thread: 't7',
       panel: 'p4',
       view: 'settings',
-      settings: 'usage',
+      settings: 'plugin:usage',
       q: 'x',
       sort: 'title',
       filter: 'unread',
-      usageBy: 'project',
-      usageRange: 'all',
     })
     assert.deepStrictEqual(PageUrl.decode(PageUrl.patch('', patchOf(state))), state)
   })

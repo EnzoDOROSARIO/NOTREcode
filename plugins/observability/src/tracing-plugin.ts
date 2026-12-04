@@ -1,4 +1,5 @@
 import { contribute, definePlugin, Kernel, KernelHandle, type Contribution, type EachContribution } from '@maocode/kernel'
+import { contributeUi } from '@maocode/runtime-contracts/ui'
 import { Effect } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { tracesActivity } from './activity.ts'
@@ -10,6 +11,7 @@ import { makeTraceStore, type TraceStoreOptions, type TraceStoreOutcome } from '
 import { exportingTracer, type FinishedSpan, type SpanExporter } from './tracer-exporter.ts'
 import { runsInspect, tracesGet, tracesList } from './traces-contracts.ts'
 import { spanContribution } from './tracing.ts'
+import { tracesPanel, tracesSettingsSection } from './ui-metadata.ts'
 
 export interface TracingOptions {
   /** Keep spans in the local SQLite trace store and serve `traces.list`, `traces.get` and `runs.inspect`. Needs `SqlClient`. */
@@ -106,7 +108,11 @@ export const makeTracingPlugin = (options: TracingOptions = {}) => {
         const settings = { ...otlp, onOutcome: otlpHealth(report, otlp.endpoint) }
         exporters.push(yield* makeOtlpExporter(options.http === undefined ? settings : { ...settings, http: options.http }))
       }
-      return [spanContribution(exportingTracer(fanOut(exporters, options.includeDatabase === true)), storeReads), ...contributions]
+      return [
+        spanContribution(exportingTracer(fanOut(exporters, options.includeDatabase === true)), storeReads),
+        ...contributions,
+        contributeUi({ plugin: 'tracing', entries: [tracesPanel, tracesSettingsSection] }),
+      ]
     }),
   })
 }

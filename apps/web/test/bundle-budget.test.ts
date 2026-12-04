@@ -11,7 +11,6 @@ const lazyComponents = [
   'plugin-manager-component',
   'config-component',
   'plugins-component',
-  'usage-component',
   'onboarding-component',
   'thread-list-component',
   'timeline-component',

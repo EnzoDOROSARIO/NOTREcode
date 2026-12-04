@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem } from 'effect'
-import { click, fill, openSession, openSettings, platform, press, seeAttached, seeText, settingsTab, type Viewport } from './dev-session.ts'
+import { fill, maoCli, openSession, openSettings, platform, press, seeAttached, seeText, settingsTab, type Viewport } from './dev-session.ts'
 
 /**
  * Settings › Traces on a phone: the span tree indents by 8 px per level, keeps every duration flush right, and never
@@ -40,20 +40,14 @@ describe('web: traces on a phone', () => {
       'a deep trace at 390 px indents 8 px per level, right-aligns its durations and never pans sideways',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession(script)
+          const { paths, open, pageErrors, home } = yield* openSession(script)
+          // Off by default: tracing's section exists, and a turn records spans, only once the plugin is on.
+          yield* maoCli(home, ['plugins', 'enable', 'tracing'])
           const fs = yield* FileSystem.FileSystem
           // The captures this order owns, next to the feature: written only under `MAOCODE_SCREENSHOTS=1`.
           yield* fs.makeDirectory(`${paths.artifacts}/traces`, { recursive: true })
           const page = yield* open(phoneViewport)
           const shoot = (name: string) => paths.shoot(page, `traces/${name}`)
-
-          // Tracing is off by default: a turn records no span until it is on.
-          yield* openSettings(page, phoneViewport)
-          yield* settingsTab(page, 'Traces')
-          yield* seeAttached(page, '#traces-off')
-          yield* click(page, 'button', 'Turn tracing on')
-          yield* seeAttached(page, '#inspect-form')
-          yield* press(page, '#traces', 'Escape')
 
           yield* fill(page, '#message-draft', 'Trace this turn')
           yield* press(page, '#message-draft', 'Enter')
@@ -129,15 +123,15 @@ describe('web: traces on a phone', () => {
           yield* shoot('tree-phone-02-folded.png')
 
           // Opening a row put the trace in the address bar, which is how a link names it.
-          const traced = new URL(page.url()).searchParams.get('trace') ?? ''
+          const traced = new URL(page.url()).searchParams.get('p.tracing.trace') ?? ''
           const origin = new URL(page.url()).origin
           yield* Effect.promise(() => page.close())
 
           // The same stored trace at the two other frames the feature is proved in: a phone in the dark, and a desktop.
-          // A link names it (`?settings=traces&trace=…`), so a fresh page lands on its span tree instead of the newest list.
+          // A link names it (`?settings=plugin:traces&p.tracing.trace=…`), so a fresh page lands on its span tree instead of the newest list.
           for (const viewport of [phoneDark, desktop] as const) {
             const other = yield* open(viewport)
-            yield* Effect.promise(() => other.goto(`${origin}/?settings=traces&trace=${encodeURIComponent(traced)}`))
+            yield* Effect.promise(() => other.goto(`${origin}/?settings=plugin:traces&p.tracing.trace=${encodeURIComponent(traced)}`))
             // A link opens Settings before the page has read `web.settingsOpensIn`, so it lands in the Settings tab, the
             // default since fa6801be4, not the dialog this session asks for later. A phone lands on the section list: the
             // section itself opens on a tap of its row.

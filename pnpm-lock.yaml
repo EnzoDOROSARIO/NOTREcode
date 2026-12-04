@@ -5143,15 +5143,27 @@ importers:
 
   plugins/observability:
     dependencies:
+      '@effect/ui':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(effect@4.1.5)
+      '@effect/ui-kit':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(effect@4.1.5))(effect@4.1.5)
       '@maocode/activity':
         specifier: workspace:*
         version: link:../activity
       '@maocode/cli-plugin':
         specifier: workspace:*
         version: link:../../packages/cli-plugin
+      '@maocode/design':
+        specifier: workspace:*
+        version: link:../../packages/design
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
+      '@maocode/runs':
+        specifier: workspace:*
+        version: link:../runs
       '@maocode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
@@ -5161,6 +5173,12 @@ importers:
       '@maocode/storage-sqlite':
         specifier: workspace:*
         version: link:../storage-sqlite
+      '@maocode/threads':
+        specifier: workspace:*
+        version: link:../threads
+      '@maocode/web-plugin':
+        specifier: workspace:*
+        version: link:../../packages/web-plugin
       effect:
         specifier: 'catalog:'
         version: 4.1.5
@@ -5177,9 +5195,9 @@ importers:
       '@maocode/kernel-test':
         specifier: workspace:*
         version: link:../../packages/kernel/test
-      '@maocode/runs':
-        specifier: workspace:*
-        version: link:../runs
+      happy-dom:
+        specifier: 'catalog:'
+        version: 21.0.4
 
   plugins/pairing:
     dependencies:

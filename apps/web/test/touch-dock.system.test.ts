@@ -122,16 +122,23 @@ const dragging = (page: Page) =>
     return { ghost: (yield* count(page, '[data-wb-ghost]')) > 0, overlay: yield* count(page, overlay) }
   })
 
+/**
+ * Usage and Traces are their plugins' rail views (`PanelKind.rail`): tracing is off by default, so these sessions turn it
+ * on, and wait for Traces, the last view the page offers the rail, before they count the rail.
+ */
+const railViews = { env: { MAOCODE_WEB_ENABLE: 'tracing' } }
+const lastRailView = '[data-wb-rail="left"] [data-wb-rail-item][title="Traces"]'
+
 describe('touch pointers on the dock', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
       'a touch tap on the rail shows the sidebar and collapses it again, and no tap drags a tab',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession(JSON.stringify([]))
+          const { paths, open, pageErrors } = yield* openSession(JSON.stringify([]), railViews)
           const page = yield* open(tablet)
           yield* ready(page)
-          yield* wait(page.locator('[data-wb-rail="left"] [data-wb-rail-item]').first())
+          yield* wait(page.locator(lastRailView))
           yield* wait(page.locator('[data-wb-dock="left"] #thread-search'))
           assert.strictEqual(yield* count(page, '[data-wb-rail="left"] [data-wb-rail-item]'), 3, 'Threads, Usage and Traces')
           assert.strictEqual(yield* count(page, centerGroup), 1, 'one group in the main area')
@@ -163,7 +170,7 @@ describe('touch pointers on the dock', () => {
       'a touch drag splits the main group at its right edge (plans/17 WB3)',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession(JSON.stringify([]))
+          const { paths, open, pageErrors } = yield* openSession(JSON.stringify([]), railViews)
           const page = yield* open(tablet)
           yield* ready(page)
           yield* wait(page.locator('[data-wb-dock="left"] #thread-search'))
@@ -214,10 +221,10 @@ describe('touch pointers on the dock', () => {
       'a touch drag docks a tab on the rail and takes a rail item back (plans/17 WB9)',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession(JSON.stringify([]))
+          const { paths, open, pageErrors } = yield* openSession(JSON.stringify([]), railViews)
           const page = yield* open(tablet)
           yield* ready(page)
-          yield* wait(page.locator('[data-wb-rail="left"] [data-wb-rail-item]').first())
+          yield* wait(page.locator(lastRailView))
           // The sidebar's thread list mounts after the rail: a press that lands while it mounts never becomes a drag
           // (measured 2026-12-02: no ghost, the tab stays), so the finger waits for it like the other cases here.
           yield* wait(page.locator('[data-wb-dock="left"] #thread-search'))
@@ -256,10 +263,11 @@ describe('touch pointers on the dock', () => {
       'a phone keeps one panel through a touch tap and a touch drag, and draws no rail',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession(JSON.stringify([]))
+          const { paths, open, pageErrors } = yield* openSession(JSON.stringify([]), railViews)
           const page = yield* open(phone)
           yield* ready(page)
           assert.strictEqual(yield* count(page, '[data-wb-rail]'), 0, 'a phone draws no rail')
+          yield* wait(page.locator('[data-wb-switch]', { hasText: 'Traces' }))
           assert.strictEqual(yield* count(page, '[data-wb-switch]'), 4, 'every panel is in the switcher')
           const shown = () => Effect.promise(() => page.locator('[data-wb-body]').first().getAttribute('data-wb-body'))
 

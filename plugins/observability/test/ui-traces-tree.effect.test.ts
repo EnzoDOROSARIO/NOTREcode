@@ -2,10 +2,10 @@
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, afterEach, describe, it } from '@effect/vitest'
-import type { TraceDetail, TraceSpan, TraceSummary } from '@maocode/observability/traces-schemas'
+import type { TraceDetail, TraceSpan, TraceSummary } from '../src/traces-schemas.ts'
 import { SelectField, SelectFieldEvents } from '@maocode/web-plugin/select-field'
 import { Effect } from 'effect'
-import { LoadTraces, OpenTrace, TracesMessage, TracesNoDeps } from '../src/web/views/traces-component.ts'
+import { LoadTraces, OpenTrace, TracesMessage, TracesNoDeps } from '../src/ui/traces.ts'
 
 /**
  * Settings › Traces draws a stored trace as a span tree: a span with children folds them away and counts them, and the
@@ -168,8 +168,8 @@ describe('the traces span tree', () => {
       assert.strictEqual(s.model.status, 'error')
       assert.strictEqual(s.model.operation, 'thread.send')
       const picked = globalThis.location.search
-      assert.include(picked, 'traceStatus=error')
-      assert.include(picked, 'traceOp=thread.send')
+      assert.include(picked, 'p.tracing.status=error')
+      assert.include(picked, 'p.tracing.op=thread.send')
 
       // Back: the address bar names no filter again, and the panel follows it without another click.
       globalThis.history.replaceState(null, '', '/')

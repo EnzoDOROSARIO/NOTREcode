@@ -29,6 +29,8 @@ describe('phone tabs', () => {
           const page = yield* open(desktop)
           yield* ready(page)
           yield* Effect.promise(async () => {
+            // The usage plugin's kind registers with the page's plugin UI: its rail tab says it is there.
+            await page.locator('[data-wb-rail="left"] [data-wb-rail-item][title="Usage"]').waitFor({ timeout: 30_000 })
             await page.locator('[data-wb-group]:has([data-thread-panel]) [data-wb-menu]').first().click()
             await page.locator('[data-wb-open-kind="usage"]').first().click()
             await page.locator('[data-wb-tab]').nth(1).waitFor()
@@ -66,7 +68,7 @@ describe('phone tabs', () => {
       'goes back to the panel shown before on a phone, and closes every tab down to the empty main area',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession(JSON.stringify([]))
+          const { paths, open, pageErrors } = yield* openSession(JSON.stringify([]), { env: { MAOCODE_WEB_ENABLE: 'tracing' } })
           const page = yield* open(desktop)
           yield* ready(page)
           yield* Effect.promise(async () => {

@@ -136,14 +136,14 @@ describe('web: usage on a phone', () => {
 
           // The breakdown this width draws is the one the URL names: another breakdown is another link, and the table follows.
           yield* Effect.promise(() => page.getByRole('dialog').locator('#usage-by-model').click())
-          yield* Effect.promise(() => page.waitForURL(/usageBy=model/u, { timeout: 10_000 }))
+          yield* Effect.promise(() => page.waitForURL(/p\.usage\.by=model/u, { timeout: 10_000 }))
           // The read that follows a choice is a read: the table is drawn from its answer, and not before it.
           yield* seeVisible(page, '#usage-table')
           assert.deepStrictEqual(yield* innerTexts(page, '#usage-table thead th'), ['Period', 'Model', 'Cost', 'Tokens'])
 
           // The window is the second half of the same link: a chosen range is in the address bar and in every row.
           yield* Effect.promise(() => page.getByRole('dialog').locator('#usage-range-30d').click())
-          yield* Effect.promise(() => page.waitForURL(/usageRange=30d/u, { timeout: 10_000 }))
+          yield* Effect.promise(() => page.waitForURL(/p\.usage\.range=30d/u, { timeout: 10_000 }))
           yield* Effect.promise(() =>
             page.locator('#usage-table tbody td[data-part="usage-period"]', { hasText: 'Last 30 days' }).first().waitFor({ state: 'visible', timeout: 10_000 }),
           )

@@ -142,26 +142,6 @@ const shellSections: ReadonlyArray<SettingsSection> = [
     keywords: 'profiles switch theme layout preset',
     description: 'The active profile, where it comes from, and the others to switch to.',
   },
-  {
-    value: 'usage',
-    label: 'Usage',
-    group: 'harness',
-    category: 'data',
-    plugin: 'usage',
-    icon: iconMasks.clock,
-    keywords: 'tokens cost spend model account thread chart',
-    description: 'Tokens and cost by model, account and thread.',
-  },
-  {
-    value: 'traces',
-    label: 'Traces',
-    group: 'harness',
-    category: 'data',
-    plugin: 'tracing',
-    icon: iconMasks.search,
-    keywords: 'spans slow errors runs operations',
-    description: 'Spans of turns, tool calls and operations, slowest first.',
-  },
 ]
 
 /** Where each built-in Settings island sits and its one line; one not named here is Advanced, so it is never dropped. */

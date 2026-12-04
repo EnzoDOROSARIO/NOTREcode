@@ -188,7 +188,7 @@ describe('web redesign: every view, desktop and phone, light and dark', () => {
         `walks every view, ${viewport.name}`,
         () =>
           Effect.gen(function* () {
-            const { paths, open, pageErrors } = yield* openSession(script, { env: { MAOCODE_WEB_ENABLE: 'backlog' } })
+            const { paths, open, pageErrors } = yield* openSession(script, { env: { MAOCODE_WEB_ENABLE: 'backlog,tracing,budgets' } })
             const findings: Array<string> = []
 
             const page = yield* open(viewport)

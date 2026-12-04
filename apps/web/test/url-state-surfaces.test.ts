@@ -6,11 +6,11 @@ import { bootModel } from './fixtures/shell-root.ts'
 import { PageUrl } from '../src/web/url-state.ts'
 import { LoadThreadsPage, ReadClock, ThreadListMessage, ThreadListNoDeps } from '../src/web/views/thread-list-component.ts'
 import { BacklogMessage, BacklogNoDeps, LoadBoard, urlFilter } from '@maocode/backlog/ui/board'
-import { LoadUsage, UsageMessage, UsageNoDeps } from '../src/web/views/usage-component.ts'
+import { LoadUsage, UsageMessage, UsageNoDeps } from '@maocode/observability/ui/usage'
 import { SettingsSectionsMessage, type SettingsSectionsModel, SettingsSectionsPart } from '../src/web/shell/settings-sections-part.ts'
 import { LoadPlugins, PluginManagerMessage, PluginManagerNoDeps } from '../src/web/views/plugin-manager-component.ts'
 import { DiscoverMessage, DiscoverNoDeps, LoadCatalog, LoadSteps, LoadPlugins as DiscoverLoadPlugins } from '../src/web/views/discover-component.ts'
-import { LoadTraces, OpenTrace, TracesMessage, TracesNoDeps } from '../src/web/views/traces-component.ts'
+import { LoadTraces, OpenTrace, TracesMessage, TracesNoDeps } from '@maocode/observability/ui/traces'
 import { LoadTeam, TeamMessage, TeamNoDeps } from '@maocode/team/ui/team'
 import { LoadNotes, MemoryMessage, MemoryNoDeps, Search as SearchNotes } from '@maocode/memory/ui/memory'
 import { ActivityMessage, ActivityNoDeps, LoadActivity } from '@maocode/activity/ui/activity'
@@ -141,24 +141,27 @@ const usage = (): Surface => {
   const loaded = (by: 'provider' | 'account', range: '7d' | '30d') => UsageMessage.SucceededLoadUsage({ by, range, groups: [], titles: {}, now: 0 })
   return {
     surface: 'Settings › Usage',
-    key: 'usageRange',
+    key: 'p.usage.range',
     pick: '30d',
-    placement: { _tag: 'section', value: 'usage' },
+    placement: { _tag: 'section', value: 'plugin:usage' },
     open: () =>
       Effect.gen(function* () {
         let chart = yield* Story.make(UsageNoDeps, {})
-        const url = PageUrl.read()
-        chart = chart.resolve(LoadUsage, loaded(url.usageBy === 'account' ? 'account' : 'provider', url.usageRange === '30d' ? '30d' : '7d'))
+        chart = chart.resolve(
+          LoadUsage,
+          loaded(parameter('p.usage.by') === 'account' ? 'account' : 'provider', parameter('p.usage.range') === '30d' ? '30d' : '7d'),
+        )
         choose = () => {
           chart = chart.send(UsageMessage.ChoseRange({ range: '30d' }))
           chart = chart.resolve(LoadUsage, loaded('provider', '30d'))
         }
         // The chart asks again only when the address bar names a different window or breakdown.
         readUrl = () => {
-          const url = PageUrl.read()
-          const asked = url.usageBy !== chart.model.by || url.usageRange !== chart.model.range
-          chart = chart.send(UsageMessage.UrlState({ by: url.usageBy, range: url.usageRange }))
-          if (asked) chart = chart.resolve(LoadUsage, loaded(url.usageBy === 'account' ? 'account' : 'provider', url.usageRange === '30d' ? '30d' : '7d'))
+          const by = parameter('p.usage.by') === 'account' ? 'account' : 'provider'
+          const range = parameter('p.usage.range') === '30d' ? '30d' : '7d'
+          const asked = by !== chart.model.by || range !== chart.model.range
+          chart = chart.send(UsageMessage.UrlState({ by, range }))
+          if (asked) chart = chart.resolve(LoadUsage, loaded(by, range))
         }
         chosen = () => (chart.model.range === '7d' ? '' : chart.model.range)
       }),
@@ -175,7 +178,7 @@ const settingsSections = (): Surface => {
     surface: 'the Settings search',
     key: 'configQ',
     pick: 'usage',
-    placement: { _tag: 'section', value: 'usage' },
+    placement: { _tag: 'section', value: 'plugin:usage' },
     open: () =>
       Effect.sync(() => {
         // A reload: Settings reads `configQ` when it mounts (`init` in `shell/settings-sections-part.ts`).
@@ -266,21 +269,21 @@ const traces = (): Surface => {
   let chosen = () => ''
   return {
     surface: 'Settings › Traces',
-    key: 'trace',
+    key: 'p.tracing.trace',
     pick: 'tr-1',
-    placement: { _tag: 'section', value: 'traces' },
+    placement: { _tag: 'section', value: 'plugin:traces' },
     open: () =>
       Effect.gen(function* () {
         let panel = yield* Story.make(TracesNoDeps, {})
         panel = panel.resolve(LoadTraces, TracesMessage.Loaded({ traces: [] }))
-        if (PageUrl.read().trace !== '') panel = panel.resolve(OpenTrace, TracesMessage.ReceivedTrace({ trace }))
+        if (parameter('p.tracing.trace') !== '') panel = panel.resolve(OpenTrace, TracesMessage.ReceivedTrace({ trace }))
         choose = () => {
           panel = panel.send(TracesMessage.Opened({ traceId: 'tr-1' }))
           panel = panel.resolve(OpenTrace, TracesMessage.ReceivedTrace({ trace }))
         }
         readUrl = () => {
-          panel = panel.send(TracesMessage.OpenedByUrl({ traceId: PageUrl.read().trace }))
-          if (PageUrl.read().trace !== '') panel = panel.resolve(OpenTrace, TracesMessage.ReceivedTrace({ trace }))
+          panel = panel.send(TracesMessage.OpenedByUrl({ traceId: parameter('p.tracing.trace') }))
+          if (parameter('p.tracing.trace') !== '') panel = panel.resolve(OpenTrace, TracesMessage.ReceivedTrace({ trace }))
         }
         chosen = () => panel.model.selected?.traceId ?? ''
       }),

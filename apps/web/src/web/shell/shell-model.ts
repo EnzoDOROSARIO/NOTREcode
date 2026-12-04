@@ -26,8 +26,6 @@ import {
   ShortcutsMessage,
   ShortcutsModel,
   ThreadListMessage,
-  TracesMessage,
-  UsageMessage,
 } from './chrome-parts.ts'
 import { SettingsSectionsMessage, SettingsSectionsModel } from './settings-sections-part.ts'
 import { ThemeMessage, ThemeModel } from './theme-part.ts'
@@ -145,8 +143,6 @@ export const ShellModel = Schema.Struct({
   plugins: EmptyModel,
   onboarding: OnboardingModel,
   shortcuts: ShortcutsModel,
-  usage: EmptyModel,
-  traces: EmptyModel,
   budgets: BudgetsModel,
   theme: ThemeModel,
   profiles: ProfilesModel,
@@ -247,8 +243,6 @@ export const ShellMessage = UiSchema.TaggedEnum({
   GotPluginsMessage: { message: PluginsMessage },
   GotOnboardingMessage: { message: OnboardingMessage },
   GotShortcutsMessage: { message: ShortcutsMessage },
-  GotUsageMessage: { message: UsageMessage },
-  GotTracesMessage: { message: TracesMessage },
   GotBudgetsMessage: { message: BudgetsMessage },
   GotThemeMessage: { message: ThemeMessage },
   GotProfilesMessage: { message: ProfilesMessage },

@@ -1,9 +1,10 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import { LayoutMessage } from '@maocode/docklayout/ui/model'
-import { PluginsMessage, ThreadListMessage, TracesMessage, UsageMessage } from '../src/web/shell/chrome-parts.ts'
+import { PluginsMessage, ThreadListMessage } from '../src/web/shell/chrome-parts.ts'
 import { ShellMessage, type ShellModel } from '../src/web/shell/shell-model.ts'
 import { ShellRead } from '../src/web/shell/shell-read.ts'
+import { pageCommandId } from '../src/web/ui-control/palette-command.ts'
 import { appeared } from './fixtures/appeared.ts'
 import { bootModel, bootShell, commandMessages, shellUpdate } from './fixtures/shell-root.ts'
 // @vitest-environment happy-dom
@@ -41,29 +42,19 @@ const hostIn = (section: string, selector: string) =>
   })
 
 describe('web: every empty view offers one next action, and the shell answers it', () => {
-  it.effect('usage: its host is in Settings, and its Start a thread opens the new-thread page with Settings closed', () =>
-    Effect.gen(function* () {
-      yield* hostIn('usage', '#usage-island')
-      const next = shell.update(settingsOn('usage')(onThread(bootModel())), ShellMessage.GotUsageMessage({ message: UsageMessage.StartThread() }))
-      assert.strictEqual(shown(next.model), '', 'the focused tab shows the new-thread page')
-      assert.isFalse(next.model.settings.isOpen)
-    }).pipe(Effect.scoped),
-  )
+  it('a plugin island’s Start a thread (Usage, Traces: `RunCommand thread.new`) runs the page’s thread.new with Settings closed', () => {
+    const asked = LayoutMessage.BodyEmitted({ instance: 'settings', body: 'slot:settings.sections:usage', event: { _tag: 'RunCommand', command: 'thread.new', input: {} } })
+    const next = shell.update(settingsOn('plugins')(onThread(bootModel())), ShellMessage.GotPanelsMessage({ message: asked }))
+    // The page's own `thread.new`, as the palette runs it (queued until the actions' chunk is here).
+    assert.deepStrictEqual(next.model.pageRun, { id: pageCommandId('thread.new'), input: {} })
+    assert.isFalse(next.model.settings.isOpen)
+  })
 
   it.effect('plugins: its host is in Settings, and its Install a plugin opens the manager’s install form', () =>
     Effect.gen(function* () {
       yield* hostIn('plugins', '#plugins-island')
       const next = shell.update(settingsOn('plugins')(bootModel()), ShellMessage.GotPluginsMessage({ message: PluginsMessage.Install() }))
       assert.isTrue(next.model.pluginManager.installOpen)
-    }).pipe(Effect.scoped),
-  )
-
-  it.effect('traces: its host is in Settings, and its Start a thread opens the new-thread page with Settings closed', () =>
-    Effect.gen(function* () {
-      yield* hostIn('traces', '#traces-island')
-      const next = shell.update(settingsOn('traces')(onThread(bootModel())), ShellMessage.GotTracesMessage({ message: TracesMessage.StartThread() }))
-      assert.strictEqual(shown(next.model), '', 'the focused tab shows the new-thread page')
-      assert.isFalse(next.model.settings.isOpen)
     }).pipe(Effect.scoped),
   )
 

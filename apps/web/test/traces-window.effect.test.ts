@@ -5,7 +5,7 @@ import { Effect, Layer, Schema } from 'effect'
 import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
 import { mountIsland } from '../src/web/effect-ui/island.ts'
 import { KernelClient } from '../src/web/kernel-client.ts'
-import { Traces, TracesEvents } from '../src/web/views/traces-component.ts'
+import { Traces, TracesEvents } from '@maocode/observability/ui/traces'
 import { appeared } from './fixtures/appeared.ts'
 
 /**

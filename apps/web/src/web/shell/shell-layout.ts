@@ -19,8 +19,6 @@ export type ShellRegistry = Registry<ShellBodyRequirements>
 export const shellKinds = {
   thread: 'thread',
   threads: 'threads',
-  usage: 'usage',
-  traces: 'traces',
   settings: 'settings',
   railOrganize: 'rail-organize',
 } as const
@@ -66,18 +64,6 @@ const registerShellKinds = (registry: ShellRegistry): void => {
   // The thread id is the tab's own, never the focused thread's: `instanceKey` without `params`, so opening it fills nothing.
   registry.registerKind({ id: shellKinds.thread, title: 'Thread', icon: iconMasks.chat, instanceKey: 'threadId' })
   registry.registerKind({
-    id: shellKinds.usage,
-    title: 'Usage',
-    icon: iconMasks.clock,
-    multiple: false,
-  })
-  registry.registerKind({
-    id: shellKinds.traces,
-    title: 'Traces',
-    icon: iconMasks.search,
-    multiple: false,
-  })
-  registry.registerKind({
     id: shellKinds.threads,
     title: 'Threads',
     icon: iconMasks.threads,
@@ -114,15 +100,16 @@ const registerShellKinds = (registry: ShellRegistry): void => {
 const leftDock = { collapsed: false, width: 240 } as const
 const rightDock = { group: null, collapsed: false, width: 320 } as const
 
-/** The left sidebar's rail holds Threads, Usage and Traces (the thread list shown), the main area the new-thread page. */
+/**
+ * The left sidebar's rail holds Threads (the thread list shown), the main area the new-thread page. A plugin's kind with
+ * `rail: true` (Usage, Traces) joins the rail once per device while its plugin is on (`rail-offers.ts`).
+ */
 const defaultLayout: Layout = {
   root: { _tag: 'Leaf', group: 'g1' },
-  groups: { g1: { id: 'g1', panels: ['p1'], active: 'p1' }, g2: { id: 'g2', panels: ['p2', 'p3', 'p4'], active: 'p2' } },
+  groups: { g1: { id: 'g1', panels: ['p1'], active: 'p1' }, g2: { id: 'g2', panels: ['p2'], active: 'p2' } },
   panels: {
     p1: { id: 'p1', kind: shellKinds.thread, params: { threadId: '' } },
     p2: { id: 'p2', kind: shellKinds.threads, params: {} },
-    p3: { id: 'p3', kind: shellKinds.usage, params: {} },
-    p4: { id: 'p4', kind: shellKinds.traces, params: {} },
   },
   floating: [],
   active: 'g1',

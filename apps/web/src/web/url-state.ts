@@ -29,20 +29,8 @@ export type ThreadFilter = typeof ThreadFilter.Type
 export const ThreadGroup = Schema.Literals(['state', 'project'])
 export type ThreadGroup = typeof ThreadGroup.Type
 
-/** Settings › Traces' status filter: every stored trace (the default), or only the ones a span failed in. */
-export const TraceStatus = Schema.Literals(['all', 'error'])
-export type TraceStatus = typeof TraceStatus.Type
-
-/** What Settings › Usage breaks its chart down by: the four the owner asked for, then the two that already existed. */
-export const UsageChartBy = Schema.Literals(['provider', 'account', 'model', 'project', 'thread', 'participant'])
-export type UsageChartBy = typeof UsageChartBy.Type
-
-/** The window a usage chart covers: today, the last 7 days (the default), the last 30, or everything recorded. */
-export const UsageRange = Schema.Literals(['24h', '7d', '30d', 'all'])
-export type UsageRange = typeof UsageRange.Type
-
 /**
- * A Settings section: a shell tab (`general`, `usage`, …), an island's own tab (`island:health`), a plugin's page
+ * A Settings section: a shell tab (`general`, `plugins`), an island's own tab (`island:health`), a plugin's page
  * (`plugin:webmcp.settings`) or a plugin's settings form (`config:budgets`).
  */
 const SettingsSection = Schema.String.check(
@@ -71,18 +59,12 @@ export interface PageUrlState {
   readonly configQ: string
   /** Settings' Modified filter: only what differs from the defaults. */
   readonly configOnly: boolean
-  readonly trace: string
-  /** Settings › Traces' list, narrowed to what a person picked: a status, and the operation a trace started from. */
-  readonly traceStatus: TraceStatus
-  readonly traceOp: string
   readonly q: string
   readonly sort: ThreadSort
   readonly filter: ThreadFilter
   readonly group: ThreadGroup
   /** The thread list's project: its path, or `''` for every project. */
   readonly project: string
-  readonly usageBy: UsageChartBy
-  readonly usageRange: UsageRange
 }
 
 /** The state of a page whose URL names nothing: the new-thread page with the default list. */
@@ -97,16 +79,11 @@ const initial: PageUrlState = {
   plugin: '',
   configQ: '',
   configOnly: false,
-  trace: '',
-  traceStatus: 'all',
-  traceOp: '',
   q: '',
   sort: 'recent',
   filter: 'all',
   group: 'state',
   project: '',
-  usageBy: 'provider',
-  usageRange: '7d',
 }
 
 /** A parameter's raw value, `''` when the URL does not carry it. */
@@ -140,16 +117,11 @@ export class PageUrl {
       plugin: raw(params, 'plugin'),
       configQ: raw(params, 'configQ'),
       configOnly: params.get('configOnly') === '1',
-      trace: raw(params, 'trace'),
-      traceStatus: decoded(TraceStatus, raw(params, 'traceStatus'), initial.traceStatus),
-      traceOp: raw(params, 'traceOp'),
       q: raw(params, 'q'),
       sort: decoded(ThreadSort, raw(params, 'sort'), initial.sort),
       filter: decoded(ThreadFilter, raw(params, 'filter'), initial.filter),
       group: decoded(ThreadGroup, raw(params, 'group'), initial.group),
       project: raw(params, 'project'),
-      usageBy: decoded(UsageChartBy, raw(params, 'usageBy'), initial.usageBy),
-      usageRange: decoded(UsageRange, raw(params, 'usageRange'), initial.usageRange),
     }
   }
 
