@@ -1,0 +1,77 @@
+import { Schema } from 'effect'
+
+/**
+ * The relay between the Cloudflare Durable Object and the owner's maocode server. The server dials out (a hibernatable
+ * WebSocket, or HTTP pulls when sockets are unavailable), so a home server behind a tailnet needs no public address.
+ * Events carry the chat-bridge contracts' own shapes (`ChatInbound`, `ChatCommand`), so the server feeds them to the
+ * same handlers the Gateway listener feeds.
+ */
+
+/** A person's message in a watched place: `ChatInbound` of `@maocode/chat-bridge/contracts`. */
+const RelayInbound = Schema.Struct({
+  id: Schema.String,
+  place: Schema.String,
+  guild: Schema.String,
+  authorId: Schema.String,
+  authorName: Schema.String,
+  text: Schema.String,
+})
+
+/** A slash command sent in a watched place: `ChatCommand` with `kind: 'run'` (autocomplete is answered in the object). */
+export const RelayCommand = Schema.Struct({
+  id: Schema.String,
+  kind: Schema.Literal('run'),
+  name: Schema.Literals(['model', 'effort', 'profile']),
+  value: Schema.String,
+  place: Schema.String,
+  authorId: Schema.String,
+})
+
+/** A button press on a bot message: its `custom_id`, who pressed it and where. */
+export const RelayComponent = Schema.Struct({
+  id: Schema.String,
+  customId: Schema.String,
+  place: Schema.String,
+  authorId: Schema.String,
+})
+
+/** Object → server: one outbox entry. `seq` orders them; the server acks a `seq` once it handled everything up to it. */
+export const RelayEvent = Schema.Union([
+  Schema.TaggedStruct('Message', { seq: Schema.Int, message: RelayInbound }),
+  Schema.TaggedStruct('Command', { seq: Schema.Int, command: RelayCommand }),
+  Schema.TaggedStruct('Component', { seq: Schema.Int, component: RelayComponent }),
+])
+export type RelayEvent = typeof RelayEvent.Type
+
+/** One place the object reads: a mirrored thread or a channel top-level posts open mirrors in. */
+const WatchedPlace = Schema.Struct({
+  place: Schema.String,
+  guild: Schema.String,
+  /** Resume after this message id instead of the place's latest one (the server's own cursor). */
+  after: Schema.optionalKey(Schema.String),
+})
+
+/** Server → object. */
+export const RelayRequest = Schema.Union([
+  /** First socket frame: the relay token. Nothing is sent on a socket before it. */
+  Schema.TaggedStruct('Hello', { token: Schema.String }),
+  /** Everything up to `seq` was handled: the object forgets it. */
+  Schema.TaggedStruct('Ack', { seq: Schema.Int }),
+  /** The answer to a `Command` or `Component`, shown privately to the person who sent it. */
+  Schema.TaggedStruct('Answer', { id: Schema.String, text: Schema.String }),
+  /** The whole watch list (it replaces the previous one) and the bot's user id, whose own messages are skipped. */
+  Schema.TaggedStruct('Watch', { bot: Schema.String, places: Schema.Array(WatchedPlace) }),
+  /** What a command's autocomplete offers, answered by the object inside Discord's three seconds. */
+  Schema.TaggedStruct('Choices', { name: Schema.String, choices: Schema.Array(Schema.String) }),
+  /** The bot just posted in `place` (an agent answered): replies usually follow, so read it at the active rate. */
+  Schema.TaggedStruct('Touch', { place: Schema.String }),
+])
+export type RelayRequest = typeof RelayRequest.Type
+
+export const decodeRelayRequest = Schema.decodeUnknownOption(Schema.fromJsonString(RelayRequest))
+export const decodeRelayEvent = Schema.decodeUnknownOption(Schema.fromJsonString(RelayEvent))
+export const encodeRelayEvent = Schema.encodeSync(Schema.fromJsonString(RelayEvent))
+export const encodeRelayRequest = Schema.encodeSync(Schema.fromJsonString(RelayRequest))
+
+/** `GET /relay/events?after=<seq>`: the HTTP pull, for servers that cannot hold a socket. */
+export const RelayEvents = Schema.Struct({ events: Schema.Array(RelayEvent) })
