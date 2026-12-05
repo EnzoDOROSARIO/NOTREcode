@@ -906,6 +906,26 @@ const reportSeen = (model: ThreadViewModel): ThreadViewStep => {
   return { model, commands: [SeeThread.make({ threadId: model.threadId, seq: newest })] }
 }
 
+/** Messages an open reads back to reach its "Since you left" line; a place older than that opens on the oldest read. */
+const lineReach = 1_000
+
+/**
+ * Zulip lands on the first unread message however far back it is: while the reader's place is older than the loaded
+ * tail, the page before it is read, and once the line is loaded every row read is drawn (at most `lineReach`).
+ */
+const reachLine = (step: ThreadViewStep): ThreadViewStep => {
+  const model = step.model
+  const seen = model.seen
+  const oldest = model.messages[0]?.seq
+  if (model.replay || oldest === undefined || seen.thread !== model.threadId || seen.seq === 0 || seen.line === 'follow') return step
+  if (oldest > seen.seq && model.earlier !== null)
+    return model.messages.length >= lineReach
+      ? step
+      : { ...step, commands: [...step.commands, LoadEarlier.make({ threadId: model.threadId, cursor: model.earlier, opened: model.opened })] }
+  const rows = rowsOf(model).length
+  return rows > model.shown ? { ...step, model: { ...model, shown: rows } } : step
+}
+
 /**
  * A page that could not report (hidden, or the call failed) holds the place where it last reported: the replies it
  * missed get the line.
@@ -1106,13 +1126,13 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       }
     }
     case 'ReceivedSeen':
-      return reportSeen({ ...model, seen: { thread: message.thread, seq: message.seq, line: 'pending' }, reported: message.seq })
+      return reachLine(reportSeen({ ...model, seen: { thread: message.thread, seq: message.seq, line: 'pending' }, reported: message.seq }))
     case 'Returned':
       return reportSeen(model)
     case 'Saw':
       return only({ ...model, reported: Math.max(model.reported, message.seq), seen: sawUpTo(model, message.seq) })
     case 'ReceivedMessages':
-      return receivedMessages(model, message.event)
+      return message.event._tag === 'Snapshot' ? reachLine(receivedMessages(model, message.event)) : receivedMessages(model, message.event)
     case 'ReceivedNames':
       return only({
         ...model,
@@ -1132,7 +1152,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       // this tab left, for an open it has since replaced, or a second answer for a page already joined draws nothing.
       if (message.threadId !== model.threadId || message.opened !== model.opened || message.cursor !== model.earlier) return only(model)
       const loaded = withThumbs({ ...model, messages: upsertAll(model.messages, message.messages), earlier: message.next, error: '' }, message.messages)
-      return { model: { ...loaded.model, shown: loaded.model.shown + timelinePage }, commands: loaded.commands }
+      return reachLine({ model: { ...loaded.model, shown: loaded.model.shown + timelinePage }, commands: loaded.commands })
     }
     case 'ReceivedAgentEvent':
       return only(onAgentEvent(model, message.event))

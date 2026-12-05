@@ -566,6 +566,25 @@ describe('thread view "Since you left" line', () => {
     assert.strictEqual(arrive(read, fromAgent(3), 3).seen.seq, 1)
   })
 
+  it('a place older than the loaded tail reads earlier pages until the line is loaded, and draws every row after it', () => {
+    const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, at) => fromAgent(from + at))
+    const model = { ...threadViewInitial('t1', 'Fix login'), me: 'alice' }
+    const seen = send(model, ThreadViewMessage.ReceivedSeen({ thread: 't1', seq: 10 })).model
+    const tail = send(seen, received({ _tag: 'Snapshot', thread: 't1', messages: range(101, 180), cursor: 180, earlier: 101 }))
+    const first = tail.commands.find(command => command.name === 'LoadEarlier')
+    assert.deepInclude(argsOf(first), { threadId: 't1', cursor: 101 })
+    const page = (cursor: number, messages: ReadonlyArray<ThreadMessage>, next: number | null) =>
+      ThreadViewMessage.ReceivedEarlier({ threadId: 't1', opened: tail.model.opened, cursor, messages: [...messages], next })
+    const middle = send(tail.model, page(101, range(21, 100), 21))
+    assert.deepInclude(argsOf(middle.commands.find(command => command.name === 'LoadEarlier')), { cursor: 21 })
+    const reached = send(middle.model, page(21, range(1, 20), null))
+    assert.isUndefined(
+      reached.commands.find(command => command.name === 'LoadEarlier'),
+      'the line is loaded: no more pages',
+    )
+    assert.isAtLeast(reached.model.shown, 170, 'every row after the line is drawn')
+  })
+
   it('replies that arrive while the tab is hidden draw the line the reader comes back to', () => {
     const read = send(opened(2, [message(1), fromAgent(2)]), ThreadViewMessage.Saw({ seq: 2 })).model
     const hidden = arrive(read, fromAgent(3), 0)
