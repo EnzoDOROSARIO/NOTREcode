@@ -1,11 +1,12 @@
 /**
  * A real MCP server over stdio, built with Effect's McpServer, for the client tests: `echo` (read-only), `add_tool`
  * (registers a tool at runtime, so the server sends `tools/list_changed`) and `bump` (sends `resources/updated` for
- * `fake://counter` to subscribed sessions) and `exit` (the process exits before answering). Run with `node fake-mcp-server.ts`.
+ * `fake://counter` to subscribed sessions) and `exit` (the process exits before answering). With `FAKE_DOWN_WHEN` set to
+ * a path that exists, it exits before answering anything: a server that is down for now. Run with `node fake-mcp-server.ts`.
  */
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Context, Effect, Layer, Schema } from 'effect'
+import { Context, Effect, FileSystem, Layer, Schema } from 'effect'
 import { McpProtocol, McpSchema, McpServer } from 'effect/ai'
 
 const Args = Schema.Record(Schema.String, Schema.Unknown)
@@ -83,8 +84,12 @@ const registrations = Layer.effectDiscard(
   }),
 )
 
+const downWhen = process.env['FAKE_DOWN_WHEN']
+
 NodeRuntime.runMain(
-  Layer.launch(
-    McpServer.layerStdio({ name: 'fake', version: '1.0.0', protocols: [McpProtocol.v2025_11_25], registrations }).pipe(Layer.provide(NodeServices.layer)),
-  ),
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    if (downWhen !== undefined && (yield* fs.exists(downWhen))) return yield* Effect.sync(() => process.exit(3))
+    return yield* Layer.launch(McpServer.layerStdio({ name: 'fake', version: '1.0.0', protocols: [McpProtocol.v2025_11_25], registrations }))
+  }).pipe(Effect.provide(NodeServices.layer)),
 )

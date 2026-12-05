@@ -1,7 +1,7 @@
 import { type AnyOperation, type Contribution, contribute, defineOperation, KernelHandle, type KernelHandleShape } from '@maocode/kernel'
 import { Secrets } from '@maocode/runtime-contracts/secrets'
 import { Cause, type Duration, Effect, Exit, Option, Predicate, Queue, Redacted, Schema, Scope, Semaphore } from 'effect'
-import { McpClient, McpClientError, McpProtocol, type McpSchema } from 'effect/ai'
+import { McpClient, McpClientError, McpProtocol, McpSchema } from 'effect/ai'
 import { FetchHttpClient } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { McpToolFailed, type ServerConfig, type ServerStatus } from './contracts.ts'
@@ -17,7 +17,8 @@ interface ToolBinding {
 
 /** A client on its own transport scope, with the tools it declared; `Live` adds the scope and its borrowers. */
 interface Connection {
-  readonly client: McpClient.McpClient
+  /** Absent on a connection started from a saved tool list: the server could not be reached yet. */
+  readonly client: McpClient.McpClient | undefined
   tools: ReadonlyArray<McpSchema.Tool>
   alive: boolean
   error: string | null
@@ -64,7 +65,13 @@ interface Entry {
 export interface Lease {
   readonly status: ServerStatus
   readonly bindings: ReadonlyArray<ToolBinding>
+  /** The tool list a connected server answered, encoded for storage, so the next start can list them before it connects. */
+  readonly listed: string | undefined
 }
+
+const SavedTools = Schema.fromJsonString(Schema.Array(McpSchema.Tool))
+const decodeSaved = Schema.decodeUnknownOption(SavedTools)
+const encodeSaved = Schema.encodeOption(SavedTools)
 
 const ToolOutput = Schema.Struct({
   /** The text blocks joined by blank lines: what a model reads. */
@@ -125,7 +132,13 @@ const bindTool = (options: { readonly sessions: Sessions; readonly entry: Entry;
     Effect.scoped(
       options.sessions
         .borrow(live)
-        .pipe(Effect.flatMap(held => held.client.callTool({ tool: held.tools.find(each => each.name === target.name) ?? target, arguments: input }))),
+        .pipe(
+          Effect.flatMap(held =>
+            held.client === undefined
+              ? Effect.fail(new McpClientError.McpClientError({ reason: new McpClientError.TransportError({ description: 'not connected' }) }))
+              : held.client.callTool({ tool: held.tools.find(each => each.name === target.name) ?? target, arguments: input }),
+          ),
+        ),
     )
   const answer = (result: McpSchema.CallToolResult) =>
     result.isError === true
@@ -238,7 +251,12 @@ export const makeConnectionPool = (options: PoolOptions) => {
   }
 
   /** Re-lists tools on `tools/list_changed` and asks the kernel to re-register them; every notification becomes an event. */
-  const watchNotifications = (name: string, live: Connection, notifications: Queue.Dequeue<McpSchema.JsonRpcNotification>, handle: KernelHandleShape) =>
+  const watchNotifications = (
+    name: string,
+    live: Connection & { readonly client: McpClient.McpClient },
+    notifications: Queue.Dequeue<McpSchema.JsonRpcNotification>,
+    handle: KernelHandleShape,
+  ) =>
     Queue.take(notifications).pipe(
       Effect.flatMap(notification =>
         Effect.gen(function* () {
@@ -277,7 +295,16 @@ export const makeConnectionPool = (options: PoolOptions) => {
         })
         const stdio = yield* stdioTransport({ command, protocol: McpProtocol.v2025_11_25 })
         const client = yield* McpClient.make(identity).pipe(Effect.provideService(McpClient.Transport, stdio.transport))
-        const live: Live = { client, tools: yield* client.listTools(), alive: true, error: null, scope, borrowers: 0, retired: false, closed: false }
+        const live: Live & { readonly client: McpClient.McpClient } = {
+          client,
+          tools: yield* client.listTools(),
+          alive: true,
+          error: null,
+          scope,
+          borrowers: 0,
+          retired: false,
+          closed: false,
+        }
         yield* Effect.forEach(config.subscribe ?? [], uri =>
           stdio
             .request('resources/subscribe', { uri })
@@ -406,12 +433,33 @@ export const makeConnectionPool = (options: PoolOptions) => {
     state: entry === undefined ? 'failed' : entry.live.alive ? 'connected' : 'disconnected',
     error: entry === undefined ? (failures.get(config.name) ?? 'not connected') : entry.live.error,
     operations: bindings.map(binding => binding.operation.id),
-    serverInfo: entry?.live.client.serverInfo === undefined ? null : { name: entry.live.client.serverInfo.name, version: entry.live.client.serverInfo.version },
+    serverInfo: Option.match(Option.fromNullishOr(entry?.live.client?.serverInfo), {
+      onNone: () => null,
+      onSome: info => ({ name: info.name, version: info.version }),
+    }),
   })
 
-  /** Leases `config`'s connection for the calling generation's scope; a server that cannot connect is reported, not fatal. */
-  const lease = (config: ServerConfig) =>
+  /** A connection that is down from the start: it lists the tools the server answered last time, and the first call connects. */
+  const offline = (config: ServerConfig, tools: ReadonlyArray<McpSchema.Tool>) =>
+    Effect.map(Scope.make(), (scope): Live => ({
+      client: undefined,
+      tools,
+      alive: false,
+      error: `${failures.get(config.name) ?? 'not connected'}; its saved tools stay listed and the next call reconnects`,
+      scope,
+      borrowers: 0,
+      retired: false,
+      closed: false,
+    }))
+
+  /**
+   * Leases `config`'s connection for the calling generation's scope; a server that cannot connect is reported, not fatal.
+   * `saved` is the tool list a previous start stored (`Lease.listed`): a server that cannot connect now still lists those
+   * tools, and the first call to one reconnects (OpenCode 2.4.5).
+   */
+  const lease = (options: { readonly config: ServerConfig; readonly saved?: string | undefined }) =>
     Effect.gen(function* () {
+      const config = options.config
       const handle = yield* KernelHandle
       const key = `${config.name}\n${JSON.stringify(config)}`
       let entry = entries.get(key)
@@ -422,12 +470,14 @@ export const makeConnectionPool = (options: PoolOptions) => {
         const resolved = yield* Effect.exit(resolveValues(config.transport._tag === 'Stdio' ? config.transport.env : config.transport.headers))
         if (Exit.isFailure(resolved)) {
           failures.set(config.name, `${messageOf(Cause.squash(resolved.cause))}; check the command, URL and secrets, then run mcp.servers.refresh`)
-          return { status: statusOf(config, undefined, []), bindings: [] } satisfies Lease
+          return { status: statusOf(config, undefined, []), bindings: [], listed: undefined } satisfies Lease
         }
         const values = resolved.value
         const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-        const opened = yield* openGeneration(config, handle, values)
-        if (Option.isNone(opened)) return { status: statusOf(config, undefined, []), bindings: [] } satisfies Lease
+        const connected = yield* openGeneration(config, handle, values)
+        const saved = Option.flatMap(Option.fromUndefinedOr(options.saved), decodeSaved)
+        const opened = Option.isSome(connected) || Option.isNone(saved) ? connected : Option.some(yield* offline(config, saved.value))
+        if (Option.isNone(opened)) return { status: statusOf(config, undefined, []), bindings: [], listed: undefined } satisfies Lease
         failures.delete(config.name)
         entry = {
           key,
@@ -462,6 +512,7 @@ export const makeConnectionPool = (options: PoolOptions) => {
           return statusOf(config, held, bindings)
         },
         bindings,
+        listed: held.live.client === undefined ? undefined : Option.getOrUndefined(encodeSaved(held.live.tools)),
       } satisfies Lease
     })
 

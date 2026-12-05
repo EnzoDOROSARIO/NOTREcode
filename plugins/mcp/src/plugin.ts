@@ -136,6 +136,15 @@ const migrations = [
     }),
   },
   standingApprovalMigration,
+  {
+    // The tool list each server answered last, for the config it answered it under: a server that cannot connect at the
+    // next start keeps those tools listed and reconnects on the first call.
+    id: '003-tool-lists',
+    run: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      yield* sql`CREATE TABLE IF NOT EXISTS mcp_tool_lists (name TEXT PRIMARY KEY, config TEXT NOT NULL, tools TEXT NOT NULL, updated_at INTEGER NOT NULL)`
+    }),
+  },
 ]
 
 const ConfigJson = Schema.fromJsonString(ServerConfig)
@@ -157,8 +166,24 @@ const makeStore = (sql: SqlClient.SqlClient) => ({
       sql`INSERT INTO mcp_servers (name, config, updated_at) VALUES (${config.name}, ${text}, ${Date.now()})
           ON CONFLICT (name) DO UPDATE SET config = excluded.config, updated_at = excluded.updated_at`.pipe(Effect.asVoid, Effect.mapError(SqlFailure.of)),
     ),
+  /** The saved tool list of each server, kept only where it was saved under the server's current config. */
+  savedTools: (configs: ReadonlyArray<ServerConfig>) =>
+    Effect.gen(function* () {
+      const rows = yield* sql<{ readonly name: string; readonly config: string; readonly tools: string }>`SELECT name, config, tools FROM mcp_tool_lists`
+      const current = new Map(yield* Effect.forEach(configs, config => Effect.map(encodeConfig(config), text => [config.name, text] as const)))
+      return new Map(rows.filter(row => current.get(row.name) === row.config).map(row => [row.name, row.tools]))
+    }).pipe(Effect.mapError(SqlFailure.of)),
+  saveTools: (config: ServerConfig, tools: string) =>
+    Effect.flatMap(Effect.mapError(encodeConfig(config), SqlFailure.of), text =>
+      sql`INSERT INTO mcp_tool_lists (name, config, tools, updated_at) VALUES (${config.name}, ${text}, ${tools}, ${Date.now()})
+          ON CONFLICT (name) DO UPDATE SET config = excluded.config, tools = excluded.tools, updated_at = excluded.updated_at`.pipe(
+        Effect.asVoid,
+        Effect.mapError(SqlFailure.of),
+      ),
+    ),
   remove: (name: string) =>
-    sql`DELETE FROM mcp_servers WHERE name = ${name}`.pipe(
+    sql`DELETE FROM mcp_tool_lists WHERE name = ${name}`.pipe(
+      Effect.andThen(sql`DELETE FROM mcp_servers WHERE name = ${name}`),
       Effect.flatMap(() => sql<{ readonly changes: number }>`SELECT changes() AS changes`),
       Effect.map(rows => (rows[0]?.changes ?? 0) > 0),
       Effect.mapError(SqlFailure.of),
@@ -245,8 +270,20 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
       const store = makeStore(sql)
       const standing = makeStandingApprovals(sql)
       const configs = yield* store.all
+      const saved = configs.length === 0 ? new Map<string, string>() : yield* store.savedTools(configs)
       const leased =
-        configs.length === 0 ? [] : yield* Effect.flatMap(poolFor, connections => Effect.forEach(configs, connections.lease, { concurrency: 'unbounded' }))
+        configs.length === 0
+          ? []
+          : yield* Effect.flatMap(poolFor, connections =>
+              Effect.forEach(configs, config => connections.lease({ config, saved: saved.get(config.name) }), { concurrency: 'unbounded' }),
+            )
+      yield* Effect.forEach(
+        configs.flatMap((config, index) => {
+          const listed = leased[index]?.listed
+          return listed === undefined || listed === saved.get(config.name) ? [] : [{ config, listed }]
+        }),
+        each => store.saveTools(each.config, each.listed),
+      )
       const bindings = leased.flatMap(lease => lease.bindings)
       operations = [...staticOperations, ...bindings.map(binding => binding.operation)]
       version = versionOf(bindings.map(binding => `${binding.operation.id}@${binding.operation.version ?? ''}`))

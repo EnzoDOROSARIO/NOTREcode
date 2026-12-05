@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { makeKernel } from '@maocode/kernel'
-import { Effect, Queue, Schema, Stream } from 'effect'
+import { Effect, FileSystem, Path, Queue, Schema, Stream } from 'effect'
 import { HarnessEvent, mcpServersAdd, mcpServersList, mcpServersRemove, toolsList } from '../src/contracts.ts'
 import { mcpPlugin } from '../src/index.ts'
 import { awaitGeneration, fixtureServer, hasOperation, services } from './harness.ts'
@@ -88,6 +88,34 @@ describe('MCP client', () => {
           assert.deepInclude(yield* kernel.invokeEncoded('mcp.fake.bump', {}), { text: 'count 1' })
           const [status] = yield* kernel.invoke(mcpServersList, {})
           assert.strictEqual(status?.state, 'connected')
+        }),
+      ).pipe(Effect.provide(services())),
+    spawnTimeout * 2,
+  )
+
+  it.live(
+    'a server that is down at the next start lists the tools it answered last time, and the first call connects it',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const down = (yield* Path.Path).join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-mcp-down-' }), 'down')
+          const server = { name: 'fake', transport: { _tag: 'Stdio' as const, command: 'node', args: [fixtureServer], env: { FAKE_DOWN_WHEN: down } } }
+          // The first start connects and saves the tool list; both kernels share one database, like two runs of one installation.
+          yield* Effect.scoped(Effect.flatMap(makeKernel([mcpPlugin()]), kernel => kernel.invoke(mcpServersAdd, { server })))
+          yield* fs.writeFileString(down, '')
+
+          const kernel = yield* makeKernel([mcpPlugin()])
+          assert.isTrue(hasOperation('mcp.fake.echo')(yield* kernel.operations), 'the saved tools are listed while the server is down')
+          const [offline] = yield* kernel.invoke(mcpServersList, {})
+          assert.strictEqual(offline?.state, 'disconnected')
+          assert.match(offline?.error ?? '', /saved tools stay listed and the next call reconnects/)
+          assert.match(JSON.stringify(yield* Effect.flip(kernel.invokeEncoded('mcp.fake.echo', { text: 'x' }))), /reconnecting failed/)
+
+          yield* fs.remove(down)
+          assert.deepInclude(yield* kernel.invokeEncoded('mcp.fake.echo', { text: 'up' }), { text: 'echo: up' })
+          const [online] = yield* kernel.invoke(mcpServersList, {})
+          assert.strictEqual(online?.state, 'connected')
         }),
       ).pipe(Effect.provide(services())),
     spawnTimeout * 2,
