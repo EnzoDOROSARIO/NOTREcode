@@ -69,6 +69,32 @@ describe('a view keeps its shareable choices in the URL', () => {
     assert.deepStrictEqual(UrlStateCheck.findings({ files: [fixture], keys }), [])
   })
 
+  it('a plugin view counts too, and is clean once it declares its panel URL state or imports a module that does', () => {
+    const local = view('plugins/runs/src/ui/runs.ts', 'const RunsModel = Schema.Struct({ query: Schema.String })')
+    assert.deepStrictEqual(
+      UrlStateCheck.findings({ files: [local], keys }).map(finding => [finding.path, finding.name]),
+      [['plugins/runs/src/ui/runs.ts', 'query']],
+    )
+    assert.include(UrlStateCheck.findings({ files: [local], keys })[0]?.hint ?? '', 'PanelUrl')
+    const declared = view(
+      'plugins/runs/src/ui/runs.ts',
+      "const url = PanelUrl.make({ plugin: 'runs', fields: { q: Schema.String }, defaults: { q: '' } })\nconst RunsModel = Schema.Struct({ query: Schema.String })",
+    )
+    assert.deepStrictEqual(UrlStateCheck.findings({ files: [declared], keys }), [])
+    const seam = view('plugins/threads/src/ui/list-url.ts', "export const listUrl = PanelUrl.make({ plugin: 'threads', fields: {}, defaults: {} })")
+    const list = view('plugins/threads/src/ui/thread-list.ts', "import { listUrl } from './list-url.ts'\nconst ListModel = Schema.Struct({ sort: ThreadSort })")
+    assert.deepStrictEqual(UrlStateCheck.findings({ files: [seam, list], keys }), [])
+    const byHand = view(
+      'plugins/runs/src/ui/runs.ts',
+      "globalThis.history.replaceState(null, '', `?p.runs.q=${q}`)\nconst RunsModel = Schema.Struct({ query: Schema.String })",
+    )
+    assert.deepStrictEqual(
+      UrlStateCheck.findings({ files: [byHand], keys }).map(finding => finding.name),
+      ['query'],
+      'an address bar written by hand is not per-panel state',
+    )
+  })
+
   it('a search, a sort and an activity window count like a filter', () => {
     const fixture = (field: string) =>
       view('apps/web/src/web/views/fixture-component.ts', `const FixtureDef = Html.component({ model: Schema.Struct({ ${field}: Schema.String }) })`)

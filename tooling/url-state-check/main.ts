@@ -57,11 +57,14 @@ const outsideTheUrl: ReadonlyMap<string, string> = new Map([
     'the Settings list island draws the query `settings-sections.ts` keeps in the URL (`settingsQ`) as props, not as its own state',
   ],
   ['apps/web/src/web/views/settings-sections-facts.ts', 'these are facts derived from that model: `settings-sections.ts` is where `settingsQ` lives'],
+  ['plugins/inbox/src/ui/bell.ts', "the bell's filter belongs to its drawer, a popover gone when it closes"],
+  ['plugins/launcher/src/ui/launcher.ts', "Choose a view's search is a picker over a pending choice: the pick replaces the tab and the query with it"],
+  ['plugins/threads/src/ui/project-picker.ts', "the project picker's query is a combobox popover over a pending folder choice"],
 ])
 
 /** The hint a module that keeps a shareable choice to itself gets. */
 const unsharedHint =
-  'read it with `PageUrl.read().<key>` and write a change with `PageUrl.write({ <key>: … })`, declaring the key in `apps/web/src/web/url-state.ts`; a field that must stay out of the URL goes in `outsideTheUrl` here with its reason'
+  'a page view reads it with `PageUrl.read().<key>` and writes it with `PageUrl.write({ <key>: … })`, declaring the key in `apps/web/src/web/url-state.ts`; a plugin view declares it with `PanelUrl.make` from `@maocode/web-plugin/url-state` (`api.urlState.make` in a module) and reads and writes it there; a field that must stay out of the URL goes in `outsideTheUrl` here with its reason'
 
 /** The hint a module naming a parameter `url-state.ts` does not declare gets. */
 const unknownHint = 'declare the parameter in `apps/web/src/web/url-state.ts`: `PageUrlState`, the decode and the initial state are its one home'
@@ -121,20 +124,27 @@ export class UrlStateCheck {
   /** The findings of a set of view modules, given the parameter names `url-state.ts` declares. */
   static findings(options: { readonly files: ReadonlyArray<ViewFile>; readonly keys: ReadonlyArray<string> }): ReadonlyArray<Finding> {
     const declared = new Set(options.keys)
-    return options.files.flatMap(file => findingsIn(file, declared))
+    const seams = new Set(options.files.filter(file => declaresPanelUrl(file.text)).map(file => file.path))
+    return options.files.flatMap(file => findingsIn(file, declared, seams))
   }
 
-  /** Every view module of a checkout, sorted by path: what the command judges and the test proves is clean. */
+  /**
+   * Every view module of a checkout, sorted by path: the page's views and every plugin's UI (`plugins/<plugin>/src/ui`), what
+   * the command judges and the test proves is clean.
+   */
   static read(options: { readonly root: string }) {
     return Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const directory = path.join(options.root, 'apps/web/src/web/views')
-      const entries = yield* fs.readDirectory(directory, { recursive: true })
+      const plugins = yield* fs.readDirectory(path.join(options.root, 'plugins'))
+      const directories = ['apps/web/src/web/views', ...plugins.toSorted().map(plugin => `plugins/${plugin}/src/ui`)]
       const files: Array<ViewFile> = []
-      for (const entry of entries.filter(name => name.endsWith('.ts') && !name.endsWith('.gen.ts')).toSorted()) {
-        const relative = path.join('apps/web/src/web/views', entry)
-        files.push({ path: relative, text: yield* fs.readFileString(path.join(directory, entry)) })
+      for (const directory of directories) {
+        const absolute = path.join(options.root, directory)
+        if (!(yield* fs.exists(absolute))) continue
+        const entries = yield* fs.readDirectory(absolute, { recursive: true })
+        for (const entry of entries.filter(name => name.endsWith('.ts') && !name.endsWith('.gen.ts')).toSorted())
+          files.push({ path: path.join(directory, entry), text: yield* fs.readFileString(path.join(absolute, entry)) })
       }
       return files
     })
@@ -146,14 +156,29 @@ export class UrlStateCheck {
   }
 }
 
+/** Whether a module declares a plugin panel's URL state (`PanelUrl.make`, or `api.urlState.make` in a module). */
+const declaresPanelUrl = (text: string): boolean => /\b(?:PanelUrl|urlState)\s*\.\s*make\s*\(/u.test(text)
+
+/** The repository paths a module imports relatively (`./list-url.ts` from `plugins/threads/src/ui/thread-list.ts`). */
+const relativeImports = (file: ViewFile): ReadonlyArray<string> => {
+  const directory = file.path.split('/').slice(0, -1)
+  return [...file.text.matchAll(/from\s+'(\.{1,2}\/[^']+)'/gu)].map(match => {
+    const parts = [...directory]
+    for (const part of (match[1] ?? '').split('/'))
+      if (part === '..') parts.pop()
+      else if (part !== '.') parts.push(part)
+    return parts.join('/')
+  })
+}
+
 /** The findings of one module: the choices it keeps to itself, and the parameters it names that the page does not know. */
-const findingsIn = (file: ViewFile, declared: ReadonlySet<string>): ReadonlyArray<Finding> => {
+const findingsIn = (file: ViewFile, declared: ReadonlySet<string>, seams: ReadonlySet<string>): ReadonlyArray<Finding> => {
   if (!file.text.includes('Schema') && !file.text.includes('PageUrl')) return []
   const found: Array<Finding> = []
   const starts = lineStarts(file.text)
   const at = (offset: number) => lineAt(starts, offset)
   const exempt = outsideTheUrl.get(file.path)
-  const writesUrl = /\bPageUrl\s*\.\s*(?:read|write)\b/u.test(file.text)
+  const writesUrl = /\bPageUrl\s*\.\s*(?:read|write)\b/u.test(file.text) || seams.has(file.path) || relativeImports(file).some(imported => seams.has(imported))
   const models: Array<ObjectExpression> = []
   const parameters: Array<{ readonly name: string; readonly line: number }> = []
 
