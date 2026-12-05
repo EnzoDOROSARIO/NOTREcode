@@ -677,14 +677,24 @@ const styles = {
   }),
   // The phone's 44 px thumb target around the 32 px square (DESIGN.md, Phone 2).
   rowAction: css.class({ flex: 'none', phone: { minWidth: '44px', minHeight: '44px' } }),
-  filters: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1, '& > *': { flex: '1 1 240px' } }),
+  // Linear's and Raycast's filter bar: the two segmented switches side by side at their own height, the tag chips on a
+  // row of their own under them (owner round 28: the switches stretched to the chips' height as two grey slabs).
+  filters: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: 1 }),
+  segments: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }),
   // One quiet chip per tag (GitHub's topics at DSH's scale): 4 px corners, the chosen one outlined, never colour alone.
-  tags: css.class({ display: 'flex', flexWrap: 'wrap', gap: 0.75, '&&': { flex: '1 1 100%' } }),
+  // A phone scrolls the row sideways instead of stacking it four chips deep above the list.
+  tags: css.class({
+    display: 'flex',
+    flexWrap: 'wrap',
+    gap: 0.5,
+    phone: { flexWrap: 'nowrap', overflowX: 'auto', scrollbarWidth: 'none', marginInline: -1, paddingInline: 1 },
+  }),
   tag: css.class({
     display: 'inline-flex',
     alignItems: 'center',
     gap: 0.75,
-    minHeight: '28px',
+    flex: 'none',
+    minHeight: '26px',
     paddingInline: 1,
     borderWidth: '1px',
     borderStyle: 'solid',
@@ -694,6 +704,7 @@ const styles = {
     color: 'fg-muted',
     font: 'inherit',
     fontSize: 'sm',
+    whiteSpace: 'nowrap',
     cursor: 'pointer',
     _hover: { color: 'fg', backgroundColor: 'bg-hover' },
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
@@ -1080,37 +1091,42 @@ const filtersView = PluginManagerDef.fragment((h, model: PluginManagerModel) => 
       .children(label, h.span.class(segmented.count).children(String(count)))
   return h.div.class(styles.filters).children(
     h.div
-      .class(segmented.track)
-      .attr('role', 'group')
-      .attr('aria-label', 'Where plugins come from')
+      .class(styles.segments)
+      .attr('id', 'plugin-segments')
       .children(
-        segment('from', 'all', 'All', model.plugins.length, model.origin === 'all', PluginManagerMessage.ChoseOrigin({ origin: 'all' })),
-        segment('from', 'builtin', 'Built-in', builtins, model.origin === 'builtin', PluginManagerMessage.ChoseOrigin({ origin: 'builtin' })),
-        segment(
-          'from',
-          'installed',
-          'Installed',
-          model.plugins.length - builtins,
-          model.origin === 'installed',
-          PluginManagerMessage.ChoseOrigin({ origin: 'installed' }),
-        ),
-      ),
-    h.div
-      .class(segmented.track)
-      .attr('role', 'group')
-      .attr('aria-label', 'Plugin status')
-      .children(
-        segment('status', 'all', 'All', counts.all, model.status === 'all', PluginManagerMessage.ChoseStatus({ status: 'all' })),
-        segment('status', 'on', 'On', counts.on, model.status === 'on', PluginManagerMessage.ChoseStatus({ status: 'on' })),
-        segment('status', 'off', 'Off', counts.off, model.status === 'off', PluginManagerMessage.ChoseStatus({ status: 'off' })),
-        segment(
-          'status',
-          'attention',
-          'Needs attention',
-          counts.attention,
-          model.status === 'attention',
-          PluginManagerMessage.ChoseStatus({ status: 'attention' }),
-        ),
+        h.div
+          .class(segmented.track)
+          .attr('role', 'group')
+          .attr('aria-label', 'Where plugins come from')
+          .children(
+            segment('from', 'all', 'All', model.plugins.length, model.origin === 'all', PluginManagerMessage.ChoseOrigin({ origin: 'all' })),
+            segment('from', 'builtin', 'Built-in', builtins, model.origin === 'builtin', PluginManagerMessage.ChoseOrigin({ origin: 'builtin' })),
+            segment(
+              'from',
+              'installed',
+              'Installed',
+              model.plugins.length - builtins,
+              model.origin === 'installed',
+              PluginManagerMessage.ChoseOrigin({ origin: 'installed' }),
+            ),
+          ),
+        h.div
+          .class(segmented.track)
+          .attr('role', 'group')
+          .attr('aria-label', 'Plugin status')
+          .children(
+            segment('status', 'all', 'All', counts.all, model.status === 'all', PluginManagerMessage.ChoseStatus({ status: 'all' })),
+            segment('status', 'on', 'On', counts.on, model.status === 'on', PluginManagerMessage.ChoseStatus({ status: 'on' })),
+            segment('status', 'off', 'Off', counts.off, model.status === 'off', PluginManagerMessage.ChoseStatus({ status: 'off' })),
+            segment(
+              'status',
+              'attention',
+              'Needs attention',
+              counts.attention,
+              model.status === 'attention',
+              PluginManagerMessage.ChoseStatus({ status: 'attention' }),
+            ),
+          ),
       ),
     tagsView(h, model),
   )

@@ -28,6 +28,7 @@ export const segmented = {
     color: 'fg-muted',
     font: 'inherit',
     fontSize: 'sm',
+    whiteSpace: 'nowrap',
     cursor: 'pointer',
     _hover: { color: 'fg' },
     '&[aria-pressed="true"]': { backgroundColor: 'bg-raised', color: 'fg', fontWeight: 'semibold' },
