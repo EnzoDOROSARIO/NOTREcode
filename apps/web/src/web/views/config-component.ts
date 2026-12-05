@@ -307,7 +307,13 @@ const styles = {
   groupHeadRow: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 1 }),
   groupCount: css.class({ color: 'fg-muted', fontSize: 'sm' }),
   groupTitle: css.class({ margin: 0, fontSize: 'md', fontWeight: 'semibold' }),
-  groupDescription: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm' }),
+  // A sidebar-wide Settings lists the plugins as an extension list does (VS Code): one line each, the whole text its tooltip.
+  groupDescription: css.class({
+    margin: 0,
+    color: 'fg-muted',
+    fontSize: 'sm',
+    paneTight: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+  }),
   // DSH's settings rows: no box around them, a hairline between, the words left and the control right.
   list: css.class({ margin: 0, padding: 0, listStyle: 'none' }),
   row: css.class({
@@ -894,7 +900,12 @@ export const ConfigNoDeps = ConfigDef.make({
                 .attr('id', `config-group-${group.plugin.id}-count`)
                 .children(TextKit.plural({ count: group.rows.length, one: 'setting' })),
             ),
-            group.plugin.description === '' ? [] : h.span.class(styles.groupDescription).children(...descriptionNodes(h, group.plugin.description)),
+            group.plugin.description === ''
+              ? []
+              : h.span
+                  .class(styles.groupDescription)
+                  .attr('data-tip', group.plugin.description)
+                  .children(...descriptionNodes(h, group.plugin.description)),
           )
           return h.section
             .key(group.plugin.id)
