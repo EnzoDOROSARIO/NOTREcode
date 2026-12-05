@@ -18,7 +18,7 @@ import { ReviewCardMessage as ReviewMessage } from './shell/thread/review-card-p
 import { RunControlMessage } from './shell/thread/run-control-part.ts'
 import { ThreadPanelMessage, type ThreadPanelModel } from './shell/thread/thread-panel-part.ts'
 import { ThreadViewMessage } from './shell/thread/thread-view-part.ts'
-import { themeModes, themeNames } from './theme.ts'
+import { themeModes, themeNames, WebTheme } from './theme.ts'
 import { MessageLines } from './timeline.ts'
 import type { PaletteContext } from './views/palette.ts'
 import { PromptRecall, RecallStep } from './views/composer-recall.ts'
@@ -1235,8 +1235,12 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     name: 'theme.choose',
     title: 'Choose the theme',
     description:
-      "Paints the page light, dark or following the system, and/or with a built-in theme (default, warm, contrast); saved as the installation's web.theme. Run only when the user asked.",
-    input: Schema.Struct({ mode: Schema.optionalKey(Schema.Literals(themeModes)), name: Schema.optionalKey(Schema.Literals(themeNames)) }),
+      "Paints the page light, dark or following the system, and/or with a theme by id: a built-in one (default, warm, contrast) or one a plugin contributes (`ui.contributions` lists each `Theme`: neutral, dracula, koi-pond…); `motion` lets its decoration move. Saved as the installation's web.theme. Run only when the user asked.",
+    input: Schema.Struct({
+      mode: Schema.optionalKey(Schema.Literals(themeModes)),
+      name: Schema.optionalKey(WebTheme.fields.name),
+      motion: Schema.optionalKey(Schema.Boolean),
+    }),
     run: call => [call.m.GotThemeMessage({ message: ThemeMessage.Chose(call.input) })],
     palette: () => themeRows.map(row => ({ ...row, page: 'Change theme…' })),
   }),

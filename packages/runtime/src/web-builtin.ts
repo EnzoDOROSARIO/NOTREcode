@@ -3,12 +3,18 @@ import { builtin, type BuiltinPlugin } from './builtins.ts'
 
 /** The color scheme the web UI paints: the operating system's, or one picked. */
 const webThemeModes = ['system', 'light', 'dark'] as const
-/** The web UI's built-in themes (`@maocode/design` `themeNames`; `apps/web/test/theme.test.ts` keeps the two lists equal). */
-const webThemeNames = ['default', 'warm', 'contrast'] as const
-
 const WebTheme = Schema.Struct({
   mode: Schema.Literals(webThemeModes).annotate({ description: 'Follow the system, or always light or dark.' }),
-  name: Schema.Literals(webThemeNames).annotate({ description: 'default (graphite), warm (stone and clay) or contrast (high contrast).' }),
+  name: Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,47}$/u)).annotate({
+    description:
+      'A built-in theme, default (graphite), warm (stone and clay) or contrast (high contrast), or the id of a theme a plugin contributes (the themes plugin: neutral, dracula, koi-pond, night-reef…; Settings › Appearance lists them). A theme no plugin contributes paints the default colours.',
+  }),
+  motion: Schema.optionalKey(
+    Schema.Boolean.annotate({
+      description:
+        "Let a theme's decoration move (Koi Pond's water, a scene's drift, Dracula's stars). Off by default; a system that asks for reduced motion keeps it still.",
+    }),
+  ),
 })
 
 const WebConfig = Schema.Struct({

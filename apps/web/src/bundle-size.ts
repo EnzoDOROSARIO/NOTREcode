@@ -616,6 +616,14 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * Linux lander. Each stack's own measurement and what it tried first is in the comments above; the new panels
  * (whiteboard, terminal, board views) load lazily.
  */
+/*
+ * Initial 316 380 → 316 850 on 2026-12-05 for contributed themes (owner round 20 item 9): measured on this Mac on the
+ * original base 313 758 → 314 220 B gz (+462; entry 57 193 → 57 210), and 316 747 at this stack's tip on main. Tried
+ * lazy first: the theme catalog comes from
+ * `ui.contributions`, and the CSS generator, the contracts, the decorations and the cache writes load in
+ * `theme-painter.ts` and per-theme chunks; what stays is the cached rules painted before the page connects (`theme.ts`,
+ * +224) and the theme command's paint step and motion choice (`theme-part.ts`, +225).
+ */
 export const webBudgets = { entryGzipBytes: 59_700, initialGzipBytes: 320_340 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */

@@ -1,6 +1,6 @@
 import { Command, Subscription, UiSchema } from '@effect/ui'
 import { loadChunk } from '@maocode/web-plugin/chunk-load'
-import { Effect, Option, Queue, Schema, Stream } from 'effect'
+import { Effect, Layer, Option, Queue, Schema, Stream } from 'effect'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { PageTheme, themeModes, themeNames, WebTheme } from '../theme.ts'
@@ -27,7 +27,7 @@ export type ThemeModel = typeof ThemeModel.Type
 
 export const ThemeMessage = UiSchema.TaggedEnum({
   Loaded: { theme: WebTheme },
-  Chose: { mode: Schema.optionalKey(Schema.Literals(themeModes)), name: Schema.optionalKey(Schema.Literals(themeNames)) },
+  Chose: { mode: Schema.optionalKey(Schema.Literals(themeModes)), name: Schema.optionalKey(WebTheme.fields.name), motion: Schema.optionalKey(Schema.Boolean) },
   ProfileAsked: { theme: Schema.NullOr(Schema.String) },
   SystemChanged: {},
   Painted: { theme: WebTheme },
@@ -38,12 +38,34 @@ export type ThemeMessage = typeof ThemeMessage.Type
 
 const themeKey = 'web.theme'
 
-const PaintTheme = Command.make('PaintTheme', { args: { theme: WebTheme } }, ({ theme }) =>
-  Effect.sync(() => {
-    PageTheme.apply(theme)
-    return ThemeMessage.Painted({ theme })
-  }),
-)
+/** Whether a decoration is up, so a built-in theme loads the painter chunk only to take one down. */
+let decorated = false
+
+/**
+ * A contributed theme's colours and decoration, painted by a lazy chunk (`theme-painter.ts`) so the entry carries none
+ * of it. Best effort: a page that cannot read the contributions keeps the rules it painted last.
+ */
+const paintContributed = (theme: WebTheme) =>
+  Effect.gen(function* () {
+    if (PageTheme.isBuiltIn(theme.name) && !decorated) return
+    const painter = yield* loadChunk(() => import('../theme-painter.ts'))
+    decorated = yield* painter.paintTheme(theme)
+    // oxlint-disable-next-line effect-antislop/no-silent-error-swallow -- best effort: the rules painted last stay, and the next Loaded paints again.
+  }).pipe(Effect.catch(() => Effect.void))
+
+class PaintTheme extends Command.Service<PaintTheme>()('PaintTheme', { args: { theme: WebTheme }, success: ThemeMessage }) {
+  static readonly layer = this.toLayer(
+    Effect.map(
+      KernelClient,
+      client =>
+        ({ theme }: { readonly theme: WebTheme }) =>
+          Effect.sync(() => PageTheme.apply(theme)).pipe(
+            Effect.andThen(Effect.provideService(paintContributed(theme), KernelClient, client)),
+            Effect.as(ThemeMessage.Painted({ theme })),
+          ),
+    ),
+  )
+}
 
 class SaveTheme extends Command.Service<SaveTheme>()('SaveTheme', { args: { theme: WebTheme }, success: ThemeMessage }) {
   static readonly layer = this.toLayer(
@@ -51,7 +73,7 @@ class SaveTheme extends Command.Service<SaveTheme>()('SaveTheme', { args: { them
       const client = yield* KernelClient
       return ({ theme }: { readonly theme: WebTheme }) =>
         loadChunk(() => import('@maocode/config/contracts')).pipe(
-          Effect.flatMap(contracts => client.invoke(contracts.configSet, { key: themeKey, value: { mode: theme.mode, name: theme.name } })),
+          Effect.flatMap(contracts => client.invoke(contracts.configSet, { key: themeKey, value: theme })),
           Effect.as(ThemeMessage.Saved({ theme })),
           Effect.catch(error =>
             Effect.succeed(
@@ -67,13 +89,17 @@ class SaveTheme extends Command.Service<SaveTheme>()('SaveTheme', { args: { them
 
 interface ThemeStep {
   readonly model: ThemeModel
-  readonly commands: ReadonlyArray<Command.Command<ThemeMessage, SaveTheme>>
+  readonly commands: ReadonlyArray<Command.Command<ThemeMessage, SaveTheme | PaintTheme>>
 }
 
 /** The theme the page paints: the profile's asks over the installation's choice. */
-const painted = (model: ThemeModel): WebTheme => ({ mode: model.profile.mode ?? model.theme.mode, name: model.profile.name ?? model.theme.name })
+const painted = (model: ThemeModel): WebTheme => ({
+  ...model.theme,
+  mode: model.profile.mode ?? model.theme.mode,
+  name: model.profile.name ?? model.theme.name,
+})
 
-const same = (a: WebTheme, b: WebTheme) => a.mode === b.mode && a.name === b.name
+const same = (a: WebTheme, b: WebTheme) => a.mode === b.mode && a.name === b.name && a.motion === b.motion
 
 const init = (): ThemeStep => {
   const theme = PageTheme.stored()
@@ -88,13 +114,18 @@ const saveNext = (model: ThemeModel): ThemeStep =>
 
 const update = (model: ThemeModel, message: ThemeMessage): ThemeStep => {
   switch (message._tag) {
+    // A contributed theme painted from the cache before the page connected reads its entry again: its decoration and
+    // any change to its colours arrive with the first answer.
     case 'Loaded':
-      return same(message.theme, model.theme) || model.saving
-        ? { model, commands: [] }
-        : { model: { ...model, theme: message.theme }, commands: [PaintTheme.make({ theme: painted({ ...model, theme: message.theme }) })] }
+      if (model.saving) return { model, commands: [] }
+      if (same(message.theme, model.theme))
+        return { model, commands: PageTheme.isBuiltIn(painted(model).name) ? [] : [PaintTheme.make({ theme: painted(model) })] }
+      return { model: { ...model, theme: message.theme }, commands: [PaintTheme.make({ theme: painted({ ...model, theme: message.theme }) })] }
     // A person's pick wins over the profile's for this page: the switch must not look broken.
     case 'Chose': {
-      const theme = { mode: message.mode ?? model.theme.mode, name: message.name ?? model.theme.name }
+      const motion = message.motion ?? model.theme.motion
+      const [mode, name] = [message.mode ?? model.theme.mode, message.name ?? model.theme.name]
+      const theme: WebTheme = motion === undefined ? { mode, name } : { mode, name, motion }
       if (model.saving) return { model: { ...model, theme, notice: '', queued: theme, profile: {} }, commands: [PaintTheme.make({ theme })] }
       return { model: { ...model, theme, notice: '', saving: true, profile: {} }, commands: [PaintTheme.make({ theme }), SaveTheme.make({ theme })] }
     }
@@ -140,7 +171,7 @@ const subscriptions = <M>(model: ThemeModel, wrap: (message: ThemeMessage) => M)
 ]
 
 export class ThemePart {
-  static readonly layer = SaveTheme.layer
+  static readonly layer = Layer.mergeAll(SaveTheme.layer, PaintTheme.layer)
   static readonly init = init
   static readonly update = update
   static readonly subscriptions = subscriptions

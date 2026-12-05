@@ -51,3 +51,24 @@
     min-height: 44px;
   }
 }
+
+/*
+ * A contributed theme's decoration (`theme-painter.ts`) sits fixed behind the page and shows only through the
+ * conversation's pane, as dshfiles' backdrop does: the layout lets it through there, under the theme's own background as
+ * a reading veil, and every other pane, the sidebar and the composer stay opaque.
+ */
+#mao-theme-decoration {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+}
+:root[data-decorated] [data-wb-root]:not([data-phone]),
+:root[data-decorated] [data-wb-root][data-phone]:has([data-wb-body] [data-thread-panel]) {
+  background-color: transparent;
+}
+:root[data-decorated] [data-wb-group]:has([data-thread-panel]),
+:root[data-decorated] [data-wb-body]:has([data-thread-panel]) {
+  background-color: color-mix(in srgb, var(--mao-color-bg) 70%, transparent);
+}

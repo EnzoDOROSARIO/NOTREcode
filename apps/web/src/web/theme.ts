@@ -1,21 +1,30 @@
 import { Option, Schema } from 'effect'
 
 /**
- * The page's theme: a scheme (`system`, `light`, `dark`) and a built-in theme from the maocode preset. It is painted
- * as two attributes on `<html>` the preset's conditions read (`data-scheme`, `data-theme`), so every `--mao-*` variable
- * and every class follows at once; plugin frames get the new tokens through `mao.theme`
- * (`@maocode/docklayout/sources`). The installation's choice is `web.theme`; the last one painted is kept in
- * `localStorage` so the next load paints it before the first frame.
+ * The page's theme: a scheme (`system`, `light`, `dark`), a theme by id (a built-in one of the maocode preset, or one a
+ * plugin contributes: `ui.contributions` `Theme`), and whether its decoration may move. It is painted as two attributes
+ * on `<html>` the preset's conditions read (`data-scheme`, `data-theme`), so every `--mao-*` variable and every class
+ * follows at once; a contributed theme adds its own `--mao-color-*` rules for the same attributes
+ * (`@maocode/design/theme`). Plugin frames get the new tokens through `mao.theme` (`@maocode/docklayout/sources`). The
+ * installation's choice is `web.theme`; the last one painted, and a contributed theme's rules, are kept in
+ * `localStorage` so the next load paints them before the first frame.
  */
 export const themeModes = ['system', 'light', 'dark'] as const
 export const themeNames = ['default', 'warm', 'contrast'] as const
 
-export const WebTheme = Schema.Struct({ mode: Schema.Literals(themeModes), name: Schema.Literals(themeNames) })
+/** `name` is a theme id; the installation's `web.theme` Schema holds it to what a selector carries. */
+export const WebTheme = Schema.Struct({ mode: Schema.Literals(themeModes), name: Schema.String, motion: Schema.optionalKey(Schema.Boolean) })
 export type WebTheme = typeof WebTheme.Type
 
 export const modeLabels = { system: 'System', light: 'Light', dark: 'Dark' } satisfies Readonly<Record<WebTheme['mode'], string>>
 
+/** Whether a theme id is one the preset paints itself; any other is a plugin's. */
+const isBuiltIn = (name: string) => themeNames.some(builtIn => builtIn === name)
+
 const storageKey = 'maocode.theme'
+/** A contributed theme's rules, as painted last (`theme-painter.ts` writes them). */
+const cssKey = 'maocode.theme.css'
+const styleId = 'mao-theme-contributed'
 const darkQuery = '(prefers-color-scheme: dark)'
 
 const defaultTheme: WebTheme = { mode: 'system', name: 'default' }
@@ -38,6 +47,22 @@ const systemScheme = (): 'light' | 'dark' => (globalThis.matchMedia?.(darkQuery)
 /** The scheme a theme paints now. */
 const schemeOf = (theme: WebTheme): 'light' | 'dark' => (theme.mode === 'system' ? systemScheme() : theme.mode)
 
+/** The rules painted last; they name their theme in every selector, so they are kept only for that theme. */
+const cachedCss = (name: string): string | undefined => {
+  try {
+    const css = globalThis.localStorage?.getItem(cssKey) ?? undefined
+    return css?.includes(`[data-theme="${name}"]`) === true ? css : undefined
+  } catch {
+    return undefined
+  }
+}
+
+const writeStyle = (css: string) => {
+  const found = document.getElementById(styleId)
+  const style = found ?? document.head.appendChild(Object.assign(document.createElement('style'), { id: styleId }))
+  if (style.textContent !== css) style.textContent = css
+}
+
 /**
  * Paints a theme: `data-scheme` always (a named theme needs it to pick its dark values), `data-theme` for a named
  * one, `color-scheme` for native controls and scrollbars, the browser bar's color from the painted sidebar surface.
@@ -50,6 +75,8 @@ const applyTheme = (theme: WebTheme): void => {
   root.dataset['schemeMode'] = theme.mode
   if (theme.name === 'default') delete root.dataset['theme']
   else root.dataset['theme'] = theme.name
+  const cached = isBuiltIn(theme.name) ? undefined : cachedCss(theme.name)
+  if (cached !== undefined) writeStyle(cached)
   root.style.colorScheme = scheme
   const surface = getComputedStyle(root).getPropertyValue('--mao-color-bg-sidebar').trim()
   if (surface !== '') for (const meta of document.querySelectorAll('meta[name="theme-color"]')) meta.setAttribute('content', surface)
@@ -71,7 +98,7 @@ const onSystemScheme = (listener: () => void): (() => void) => {
 /** The theme a profile's words ask for: a mode, a colour name, or nothing when they name neither. */
 interface ThemeWords {
   readonly mode?: WebTheme['mode']
-  readonly name?: WebTheme['name']
+  readonly name?: (typeof themeNames)[number]
 }
 
 /** The words that name a theme, in the order their precedence reads: `contrast` wins over `warm`, `warm` over the rest. */
@@ -80,7 +107,7 @@ const themeWords = [
   ['warm', 'warm'],
   ['graphite', 'default'],
   ['default', 'default'],
-] as const satisfies ReadonlyArray<readonly [string, WebTheme['name']]>
+] as const satisfies ReadonlyArray<readonly [string, (typeof themeNames)[number]]>
 
 /** Theme words a profile may carry (`"dark"`, `"warm"`, `"light high-contrast"`, `"graphite"`): what they ask, if anything. */
 const fromWords = (text: string): ThemeWords => {
@@ -100,6 +127,9 @@ export class PageTheme {
   static readonly systemScheme = systemScheme
   static readonly schemeOf = schemeOf
   static readonly apply = applyTheme
+  static readonly cssKey = cssKey
+  static readonly writeCss = writeStyle
+  static readonly isBuiltIn = isBuiltIn
   static readonly onSystemScheme = onSystemScheme
   static readonly nextMode = nextMode
   static readonly fromWords = fromWords
