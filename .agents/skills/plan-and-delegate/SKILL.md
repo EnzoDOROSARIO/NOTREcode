@@ -135,3 +135,7 @@ A read-only audit by the strongest model over the landed range (`<base>::main@or
    report them; ask only what inspection cannot answer.
 5. Concurrent ref writers (a branch cleanup) can hold git's `packed-refs.lock`: check every `jj` exit before
    forgetting a workspace, or its unsaved description is lost.
+6. Never run `jj op restore`, `jj op undo` or `jj undo` in a repository shared by several workspaces: the op log is
+   shared, so it rewinds every agent's work since that operation (2026-12-05: a helper's restore rewound another
+   workspace's describe and new). Undo your own change on single revisions instead (`jj abandon`, `jj restore
+   --from`, `jj duplicate`, `jj rebase`), and recover a lost revision by id from `jj op log` / `jj evolog`.
