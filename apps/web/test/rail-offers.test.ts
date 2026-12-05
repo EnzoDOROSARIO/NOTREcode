@@ -61,7 +61,15 @@ describe('a panel kind asking for the rail', () => {
     expect(loaded.model.panels.layout.groups[left]?.active).toBe(railShown)
     expect(loaded.model.panels.layout.active).toBe(booted.model.panels.layout.active)
     expect(loaded.model.railOffered).toEqual(['graph.rail'])
-    expect(loaded.commands.map(command => command.name)).toContain('RememberRailOffered')
+    // A reload before the layout's save lands lost the tab for good while storage said it was offered: the offer is
+    // written once the save that holds the tab has landed.
+    expect(loaded.commands.map(command => command.name)).not.toContain('RememberRailOffered')
+    const earlier = shell.update(loaded.model, ShellMessage.GotPanelsMessage({ message: LayoutMessage.Saved({ revision: loaded.model.panels.revision - 1 }) }))
+    expect(earlier.commands.map(command => command.name)).not.toContain('RememberRailOffered')
+    const saved = shell.update(earlier.model, ShellMessage.GotPanelsMessage({ message: LayoutMessage.Saved({ revision: loaded.model.panels.revision }) }))
+    expect(saved.commands.map(command => command.name)).toContain('RememberRailOffered')
+    const twice = shell.update(saved.model, ShellMessage.GotPanelsMessage({ message: LayoutMessage.Saved({ revision: loaded.model.panels.revision }) }))
+    expect(twice.commands.map(command => command.name)).not.toContain('RememberRailOffered')
 
     const panel = Object.values(loaded.model.panels.layout.panels).find(candidate => candidate.kind === 'graph.rail')
     expect(panel).toBeDefined()

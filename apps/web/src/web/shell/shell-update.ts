@@ -432,7 +432,8 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
     )
     // A menu the person opened stays open: the offer lands while the page's plugin UI registers, right after boot.
     const kept = { ...restored, panels: { ...restored.panels, menu: model.panels.menu } }
-    return step(kept, [RememberRailOffered.make({ kinds: kept.railOffered })])
+    // Recorded once the layout that holds the tabs is saved: a reload before then offers them again instead of losing them.
+    return step({ ...kept, railOfferSave: kept.panels.revision })
   }
 
   /**
@@ -857,9 +858,17 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         const draggedFromSettings =
           next.model.gesture.value === 'dragging' && next.model.gesture.context.source?.kind === shellKinds.settingsSection && model.settings.isOpen
         const base = draggedFromSettings ? closeSettings(model) : model
+        const offerSaved = model.railOfferSave !== null && next.model.saved >= model.railOfferSave
         return step(
-          { ...base, panels: next.model, tabSubmenu: submenu, sidebarOpen: opened ? false : base.sidebarOpen, railUndo },
-          lifted(next.commands, toPanels),
+          {
+            ...base,
+            panels: next.model,
+            tabSubmenu: submenu,
+            sidebarOpen: opened ? false : base.sidebarOpen,
+            railUndo,
+            railOfferSave: offerSaved ? null : model.railOfferSave,
+          },
+          [...lifted(next.commands, toPanels), ...(offerSaved ? [RememberRailOffered.make({ kinds: model.railOffered })] : [])],
         )
       }
       case 'RanTabMenu': {
@@ -1019,6 +1028,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       installable: false,
       enabledPlugins: [],
       railOffered: readRailOffered(),
+      railOfferSave: null,
       badges: {},
       pluginsLoaded: false,
       settingsExpanded: false,

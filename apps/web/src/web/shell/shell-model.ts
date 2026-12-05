@@ -127,6 +127,8 @@ export const ShellModel = Schema.Struct({
   enabledPlugins: Schema.Array(Schema.String),
   /** Rail panels this device was already offered: a closed one is not put back. */
   railOffered: Schema.Array(Schema.String),
+  /** The layout revision holding the tabs just offered: storage records the offer once its save lands, not before. */
+  railOfferSave: Schema.NullOr(Schema.Int),
   /** How many things wait in each panel kind that declares a badge (`PanelKind.badge`), by kind id: its pill's count. */
   badges: Schema.Record(Schema.String, Schema.Int),
   /**
