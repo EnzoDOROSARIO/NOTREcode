@@ -8,7 +8,7 @@ import { classes, inlineError, phoneTargets } from '@maocode/web-plugin/design'
 import { describeError } from '@maocode/web-plugin/errors'
 import { stackCard, stackIcons, stackReadable, stackRow, stackText } from '@maocode/web-plugin/stack-card'
 import { Clock, Effect, Schema, Stream } from 'effect'
-import { processesFollow, processesList, processesStop } from '../contracts.ts'
+import { processesFollow, processesList, processesShutdown, processesStop } from '../contracts.ts'
 import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
@@ -32,6 +32,9 @@ const tailLines = 8
 export const ProcessRowsMessage = UiSchema.TaggedEnum({
   Loaded: { threadId: Schema.String, rows: Schema.Array(Row), now: Schema.Number },
   Failed: { message: Schema.String },
+  /** An older build's supervisor runs processes for this home: the read failed, and one press replaces it. */
+  Outdated: { message: Schema.String },
+  PressedRestart: {},
   Refresh: {},
   /** Once a second while a row runs: the durations move. */
   Ticked: { now: Schema.Number },
@@ -63,9 +66,33 @@ export class LoadProcessRows extends Command.Service<LoadProcessRows>()('process
                       .toSorted((left, right) => left.startedAt - right.startedAt),
                     now,
                   }),
-                onFailure: error => ProcessRowsMessage.Failed({ message: `The thread's processes could not be read: ${describeError(error)}` }),
+                onFailure: error => {
+                  const message = `The thread's processes could not be read: ${describeError(error)}`
+                  return error._tag === 'SupervisorUnavailable' && error.outdated !== undefined
+                    ? ProcessRowsMessage.Outdated({ message })
+                    : ProcessRowsMessage.Failed({ message })
+                },
               }),
             )
+    }),
+  )
+}
+
+/**
+ * Restart supervisor: `processes.shutdown` on the older build's supervisor, which stops what it runs, then the list is
+ * read again and that read starts a current supervisor. A person's press, never automatic: their processes end.
+ */
+export class RestartSupervisor extends Command.Service<RestartSupervisor>()('process-rows/RestartSupervisor', { args: {}, success: ProcessRowsMessage }) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return () =>
+        client.invoke(processesShutdown, { confirm: true }).pipe(
+          Effect.match({
+            onSuccess: () => ProcessRowsMessage.Refresh(),
+            onFailure: error => ProcessRowsMessage.Failed({ message: `The supervisor could not be restarted: ${describeError(error)}` }),
+          }),
+        )
     }),
   )
 }
@@ -125,6 +152,8 @@ const Model = Schema.Struct({
   /** The rows whose Stop was pressed and has not answered. */
   stopping: Schema.Array(Schema.String),
   error: Schema.String,
+  /** The error is an older build's supervisor, so the error offers Restart supervisor; `restarting` once it was pressed. */
+  restart: Schema.Literals(['none', 'offered', 'restarting']),
 })
 type Model = typeof Model.Type
 
@@ -197,7 +226,7 @@ const rowView = Def.fragment((h, model: Model, row: Row) => {
 })
 
 export const ProcessRowsNoDeps = Def.make({
-  init: $ => $.set({ threadId: '', rows: [], now: 0, open: [], output: {}, stopping: [], error: '' }).run(LoadProcessRows.make()),
+  init: $ => $.set({ threadId: '', rows: [], now: 0, open: [], output: {}, stopping: [], error: '', restart: 'none' }).run(LoadProcessRows.make()),
   update: {
     Loaded: ($, { threadId, rows, now }) => {
       const names = new Set(rows.map(row => row.name))
@@ -206,13 +235,16 @@ export const ProcessRowsNoDeps = Def.make({
         rows,
         now: Math.max($.model.now, now),
         error: '',
+        restart: 'none',
         // A process that stopped leaves the stack, and its fold and output with it.
         open: $.model.open.filter(name => names.has(name)),
         stopping: $.model.stopping.filter(name => names.has(name)),
         output: Object.fromEntries(Object.entries($.model.output).filter(([name]) => names.has(name))),
       })
     },
-    Failed: ($, { message }) => $.evolve({ error: message, stopping: [] }),
+    Failed: ($, { message }) => $.evolve({ error: message, stopping: [], restart: 'none' }),
+    Outdated: ($, { message }) => $.evolve({ error: message, stopping: [], restart: $.model.restart === 'restarting' ? 'restarting' : 'offered' }),
+    PressedRestart: $ => ($.model.restart === 'offered' ? $.evolve({ restart: 'restarting' }).run(RestartSupervisor.make()) : $),
     Refresh: $ => $.run(LoadProcessRows.make()),
     Ticked: ($, { now }) => $.evolve({ now }),
     Toggled: ($, { name }) => $.evolve({ open: $.model.open.includes(name) ? $.model.open.filter(each => each !== name) : [...$.model.open, name] }),
@@ -241,10 +273,21 @@ export const ProcessRowsNoDeps = Def.make({
       .children(
         ...model.rows.map(row => rowView(h, model, row)),
         model.error === '' ? null : h.p.class(inlineError).attr('role', 'alert').attr('data-process-rows-error', '').children(model.error),
+        model.restart === 'none'
+          ? null
+          : h.div.class(phoneTargets).children(
+              h.button
+                .attr('type', 'button')
+                .class(stackRow.action)
+                .attr('data-process-rows-action', 'restart-supervisor')
+                .disabled(model.restart === 'restarting')
+                .on('click', ProcessRowsMessage.PressedRestart())
+                .children(model.restart === 'restarting' ? 'Restarting supervisor…' : 'Restart supervisor'),
+            ),
       ),
 })
 
 /** The rows on Effect UI: their reads take this instance's thread (`local`), never a sibling island's. */
-export const ProcessRows = ProcessRowsNoDeps.pipe(Component.provide([LoadProcessRows.layer, StopProcessRow.layer], { local: true }))
+export const ProcessRows = ProcessRowsNoDeps.pipe(Component.provide([LoadProcessRows.layer, StopProcessRow.layer, RestartSupervisor.layer], { local: true }))
 
 export default { component: ProcessRows, events: IslandEvents } satisfies IslandModule

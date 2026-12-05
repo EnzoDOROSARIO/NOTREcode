@@ -6,7 +6,14 @@ import { IslandEvents } from '@maocode/web-plugin'
 import { Effect } from 'effect'
 import { processRowsItem } from '../src/ui-metadata.ts'
 import { LoadLogs, LoadProcesses, ProcessesMessage, ProcessesNoDeps, Stop } from '../src/ui/processes.ts'
-import processRowsIsland, { LoadProcessRows, ProcessRows, ProcessRowsMessage, ProcessRowsNoDeps, StopProcessRow } from '../src/ui/process-rows.ts'
+import processRowsIsland, {
+  LoadProcessRows,
+  ProcessRows,
+  ProcessRowsMessage,
+  ProcessRowsNoDeps,
+  RestartSupervisor,
+  StopProcessRow,
+} from '../src/ui/process-rows.ts'
 
 /**
  * DSH's process rows in the stack above the composer (owner round 6, r6-img4/5), the processes plugin's slot item: one
@@ -143,6 +150,25 @@ describe('the process rows of the composer stack', () => {
         .resolve(Stop, ProcessesMessage.Stopped({ name: 'plan-edit' }))
         .resolve(LoadProcesses, ProcessesMessage.Loaded({ rows: [process], focus: 'plan-edit' }))
       s.expect(Locator.attr('data-logs', 'plan-edit')).toBeAbsent()
+    }),
+  )
+  // mao-live: an older build's supervisor still ran processes, and the rows said only "Run `mao processes shutdown`".
+  it.effect("an older build's busy supervisor offers Restart supervisor, which runs processes.shutdown and reads again", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ProcessRowsNoDeps, {})
+      const restart = Locator.attr('data-process-rows-action', 'restart-supervisor')
+      s.expectHas(LoadProcessRows.make()).resolve(
+        LoadProcessRows,
+        ProcessRowsMessage.Outdated({ message: 'a supervisor from an older maocode build runs 1 process' }),
+      )
+      s.expect(Locator.attr('data-process-rows-error', '')).toHaveText(/older maocode build/u)
+      s.click(restart).expectHas(RestartSupervisor.make())
+      s.expect(restart).toHaveText('Restarting supervisor…')
+      s.resolve(RestartSupervisor, ProcessRowsMessage.Refresh())
+        .expectHas(LoadProcessRows.make())
+        .resolve(LoadProcessRows, ProcessRowsMessage.Loaded({ threadId: 't1', rows: [], now: 0 }))
+      s.expect(restart).toBeAbsent()
+      s.expect(Locator.attr('data-process-rows-error', '')).toBeAbsent()
     }),
   )
 })

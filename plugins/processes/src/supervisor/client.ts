@@ -159,27 +159,38 @@ export const makeSupervisorClient = (options: SupervisorClientOptions) =>
 
     /**
      * A live supervisor another build started holds the lock, so a spawned one cannot take over and its answers do not
-     * decode here: name it and the command that replaces it instead of spawning (dogfood 2026-12-05 d-web #1).
+     * decode here (dogfood 2026-12-05 d-web #1). It is this home's own supervisor, so it is replaced, not reported: one
+     * that runs nothing is stopped through the `ping` and `shutdown` requests every protocol shares, and the caller starts
+     * a current one. One that still runs processes is not stopped behind a person's back — their dev servers and shells
+     * would end mid-work — so it is named with how many it runs and the one action that replaces it, which the process
+     * rows offer as a button (`outdated`).
      */
-    const otherBuild = (registration: Registration | undefined): Effect.Effect<void, SupervisorUnavailable> =>
+    const replaceOtherBuild = (registration: Registration | undefined): Effect.Effect<void, ProcessesFailure> =>
       Effect.gen(function* () {
         if (registration === undefined || registration.protocol === supervisorProtocol || !(yield* host.isAlive(registration.pid))) return
+        const running = (yield* control.ping(750))?.running
+        if (running === 0) {
+          yield* exchange({ op: 'shutdown', input: {}, output: ShutdownResult, timeoutMs: requestTimeoutMs })
+          const deadline = (yield* Clock.currentTimeMillis) + requestTimeoutMs
+          if (yield* awaitSupervisorGone(registration.pid, deadline)) return
+        }
+        const what = running === undefined ? 'does not answer' : `runs ${running} process${running === 1 ? '' : 'es'}`
         return yield* new SupervisorUnavailable({
           home: paths.home,
-          message: `a supervisor from another maocode build still runs for this home (pid ${registration.pid}, protocol ${registration.protocol}; this build speaks protocol ${supervisorProtocol})`,
-          hint: 'Run `mao processes shutdown` on that machine to stop it and the processes it runs; the next terminal, preview or process call starts a current one.',
+          message: `a supervisor from an older maocode build ${what} for this home (pid ${registration.pid}, protocol ${registration.protocol}; this build speaks protocol ${supervisorProtocol})`,
+          hint: 'Restart the supervisor: `mao processes shutdown --yes` stops it and what it runs, and the next terminal, preview or process call starts a current one.',
+          outdated: { pid: registration.pid, protocol: registration.protocol, running: running ?? null },
         })
       })
 
     const ensure: Effect.Effect<void, ProcessesFailure> = Effect.gen(function* () {
       const registration = yield* control.registration
       if (registration !== undefined && registration.protocol === supervisorProtocol && (yield* answered(750))) return
-      yield* otherBuild(registration)
       yield* gate.withPermit(
         Effect.gen(function* () {
           const latest = yield* control.registration
           if (latest !== undefined && latest.protocol === supervisorProtocol && (yield* answered(750))) return
-          yield* otherBuild(latest)
+          yield* replaceOtherBuild(latest)
           yield* spawnDaemon
         }),
       )

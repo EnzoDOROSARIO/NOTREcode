@@ -96,6 +96,11 @@ export class SupervisorUnavailable extends Schema.TaggedError<SupervisorUnavaila
   home: Schema.String,
   message: Schema.String,
   hint: Schema.String,
+  /**
+   * Set when an older build's supervisor still holds this home and was not stopped automatically because it runs
+   * processes (`running`) or does not answer (`null`): `processes.shutdown` replaces it, which a page offers as one button.
+   */
+  outdated: Schema.optionalKey(Schema.Struct({ pid: Schema.Int, protocol: Schema.Int, running: Schema.NullOr(Schema.Int) })),
 }) {}
 
 /** A request the supervisor could not decode: a version mismatch between the plugin and the supervisor it found. */
