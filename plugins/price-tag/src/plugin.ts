@@ -1,7 +1,10 @@
+import { imageSizeOf } from '@maocode/artifacts/image-size'
 import { contribute, definePlugin, Kernel } from '@maocode/kernel'
 import { contributeUi } from '@maocode/runtime-contracts/ui'
-import { Clock, Effect, Option, Schema } from 'effect'
+import { Clock, Effect, Option, Result, Schema } from 'effect'
+import { Base64 } from 'effect/encoding'
 import { usageQuote } from './contracts.ts'
+import { type ImageSize, ProviderRules } from './provider-rules.ts'
 import { type QuoteBudget, type QuoteFacts, type QuotePrice, quoteTurn, type QuoteWindow } from './quote.ts'
 import { priceTagEntries } from './ui-metadata.ts'
 
@@ -9,11 +12,23 @@ import { priceTagEntries } from './ui-metadata.ts'
  * Every figure is read by operation id and decoded with the few fields the quote needs, so the plugin depends on none of
  * the plugins it reads: any of them off, the quote keeps what the others answered (no price reads `?`, no account no share).
  */
+const AttachmentLite = Schema.Struct({
+  _tag: Schema.String,
+  mediaType: Schema.String,
+  uri: Schema.optionalKey(Schema.String),
+  data: Schema.optionalKey(Schema.String),
+})
 const ContextLite = Schema.Struct({
   model: Schema.String,
-  window: Schema.Struct({ used: Schema.Number }),
-  prefix: Schema.Struct({ tokens: Schema.Number }),
-  cache: Schema.NullOr(Schema.Struct({ cachedTokens: Schema.Number })),
+  messages: Schema.Array(Schema.Struct({ role: Schema.String, attachments: Schema.optionalKey(Schema.Array(AttachmentLite)) })),
+  window: Schema.Struct({ used: Schema.Number, compactAt: Schema.Number }),
+  breakdown: Schema.Array(Schema.Struct({ section: Schema.String, tokens: Schema.Number })),
+  compaction: Schema.Struct({ enabled: Schema.Boolean, summarize: Schema.Struct({ tokens: Schema.Number }) }),
+})
+const RoutesLite = Schema.Struct({ routes: Schema.Array(Schema.Struct({ model: Schema.String, lastAt: Schema.Number })) })
+const ArtifactLite = Schema.Struct({ base64: Schema.NullOr(Schema.String) })
+const PromptCacheLite = Schema.Struct({
+  settings: Schema.Array(Schema.Struct({ value: Schema.NullOr(Schema.Struct({ ttl: Schema.optionalKey(Schema.Literals(['5m', '1h'])) })) })),
 })
 const ThreadUsageLite = Schema.Struct({ turns: Schema.NullOr(Schema.Number), steps: Schema.Number })
 const ReportLite = Schema.Struct({
@@ -23,6 +38,7 @@ const PriceLite = Schema.Struct({
   inputPerMillion: Schema.Number,
   outputPerMillion: Schema.Number,
   cachedInputPerMillion: Schema.optionalKey(Schema.Number),
+  cacheWritePerMillion: Schema.optionalKey(Schema.Number),
 })
 const ModelsLite = Schema.Array(Schema.Struct({ id: Schema.String, provider: Schema.String, price: Schema.NullOr(PriceLite) }))
 const AccountLite = Schema.NullOr(Schema.Struct({ id: Schema.String }))
@@ -58,6 +74,37 @@ const priceOf = (models: typeof ModelsLite.Type, model: string): QuotePrice | nu
   return found?.price ?? null
 }
 
+const imageTypes: ReadonlySet<string> = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
+/** Base64 characters decoded for an image's header: a JPEG's frame header can sit behind 64 KB of EXIF. */
+const headerChars = 256 * 1024
+/** The images a quote reads the size of: a provider takes 100 at most, and the newest are the ones it keeps. */
+const maxImages = 100
+
+const sizeOfBase64 = (base64: string): ImageSize | null => {
+  const head = Base64.decode(base64.slice(0, headerChars - (headerChars % 4)))
+  return Result.isSuccess(head) ? (imageSizeOf(head.success) ?? null) : null
+}
+
+/** The pixel size of every image the prompt carries, read from the bytes the store holds; `null` for one it cannot read. */
+const imagesOf = Effect.fn('price-tag images')(function* (messages: (typeof ContextLite.Type)['messages']) {
+  const attachments = messages
+    .filter(message => message.role === 'user')
+    .flatMap(message => message.attachments ?? [])
+    .filter(attachment => imageTypes.has(attachment.mediaType))
+    .slice(-maxImages)
+  return yield* Effect.forEach(
+    attachments,
+    attachment => {
+      if (attachment.data !== undefined) return Effect.succeed(sizeOfBase64(attachment.data))
+      if (attachment.uri === undefined || !attachment.uri.startsWith('artifact:')) return Effect.succeed(null)
+      return Effect.map(read(ArtifactLite, 'artifacts.get', { id: attachment.uri.slice('artifact:'.length), include: 'base64' }), found =>
+        Option.match(found, { onNone: () => null, onSome: artifact => (artifact.base64 === null ? null : sizeOfBase64(artifact.base64)) }),
+      )
+    },
+    { concurrency: 4 },
+  )
+})
+
 /** The window a turn eats into first: the shortest plan window ai-accounts last read. */
 const currentWindow = (windows: ReadonlyArray<typeof WindowLite.Type>) =>
   windows
@@ -72,7 +119,7 @@ const quote = Effect.fn('price-tag quote')(function* (input: typeof usageQuote.i
   )
   const model = input.model ?? Option.getOrNull(Option.map(context, found => found.model))
   const provider = model === null ? '' : providerOf(model)
-  const [usage, report, models, payer, budgets] = yield* Effect.all(
+  const [usage, report, models, payer, budgets, routes, promptCache] = yield* Effect.all(
     [
       read(ThreadUsageLite, 'usage.thread', { threadId: input.thread }),
       read(ReportLite, 'usage.report', { groupBy: 'hour', thread: input.thread }),
@@ -81,17 +128,35 @@ const quote = Effect.fn('price-tag quote')(function* (input: typeof usageQuote.i
         ? Effect.succeed(Option.some(input.account === undefined ? null : { id: input.account }))
         : read(AccountLite, 'models.account', { provider, model }),
       read(BudgetsLite, 'budgets.status', { thread: input.thread }),
+      read(RoutesLite, 'usage.threadRoutes', { threadId: input.thread }),
+      read(PromptCacheLite, 'config.get', { key: 'agent-loop.promptCache', thread: input.thread }),
     ],
     { concurrency: 'unbounded' },
   )
+  const now = yield* Clock.currentTimeMillis
+  const lastCallAt = Option.match(routes, {
+    onNone: () => null,
+    onSome: found => found.routes.filter(route => route.model === model).reduce<number | null>((last, route) => Math.max(last ?? 0, route.lastAt), null),
+  })
+  // The lifetime the agent loop asks Anthropic for; the provider's default 5 minutes when nothing set it.
+  const ttl = Option.getOrNull(promptCache)?.settings[0]?.value?.ttl ?? '5m'
+  const rule = model === null ? null : ProviderRules.cacheRuleOf(model, ttl)
+  const images = Option.isSome(context) ? yield* imagesOf(context.value.messages) : []
   const account = Option.getOrNull(payer)?.id ?? null
   const window = account === null ? null : yield* windowOf(account)
   const reportGroups = Option.match(report, { onNone: () => [], onSome: found => found.groups.slice(-recentHours) })
   const facts: QuoteFacts = {
-    contextTokens: Option.match(context, { onNone: () => 0, onSome: found => found.window.used }),
-    cachedPrefixTokens: Option.match(context, {
+    model,
+    // `agent.context` counts an attachment as its reference's characters; the images are priced on their own.
+    contextTokens: Option.match(context, {
       onNone: () => 0,
-      onSome: found => (found.cache !== null && found.cache.cachedTokens > 0 ? found.prefix.tokens : 0),
+      onSome: found => found.window.used - (found.breakdown.find(part => part.section === 'attachments')?.tokens ?? 0),
+    }),
+    images,
+    cache: { rule, state: ProviderRules.cacheStateOf(rule, lastCallAt === null ? null : Math.max(0, now - lastCallAt)) },
+    compaction: Option.match(context, {
+      onNone: () => null,
+      onSome: found => ({ enabled: found.compaction.enabled, compactAt: found.window.compactAt, summarizeTokens: found.compaction.summarize.tokens }),
     }),
     draftChars: input.draftChars ?? 0,
     turns: Option.match(usage, { onNone: () => null, onSome: found => found.turns }),

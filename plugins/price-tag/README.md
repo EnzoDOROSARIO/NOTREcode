@@ -13,8 +13,11 @@ starts no process: it only reads what other plugins already recorded.
 2. Calls per turn: one up to the thread's recorded calls per turn (`usage.thread`); one to three before any turn.
 3. Output per call: the lowest and highest per-hour average of the thread's last 12 recorded hours (`usage.report`);
    200 to 2,000 tokens before any turn.
-4. Price: `models.list`. The first call reads the cached prefix when the thread already hit the cache, later calls
-   re-send the prompt as cached input. No price: `costMicros: null`, shown as `$?`.
+4. Price: `models.list`, split into cached read, cache write and uncached input by the provider's documented cache
+   rule (`src/provider-rules.ts`): warm, cold or unknown from the age of the thread's last call to the model
+   (`usage.threadRoutes`); images sized from their stored bytes and priced by the provider's formula; past the
+   compaction threshold, a summarizer call first and a cold prompt after it. No price: `costMicros: null`, shown as
+   `$?`. Accuracy measured in [docs/research/price-tag-accuracy-2026-12-05.md](../../docs/research/price-tag-accuracy-2026-12-05.md).
 5. Quota share: the shortest plan window of the paying account (`models.account`, `accounts.list`), calibrated as
    `usedPercent / tokens recorded on the account since the window opened`. No calibration: `share: null`, shown `?`.
 6. Budgets: `budgets.status` for the thread; tokens, cost and quota-percent budgets are measured, calls budgets not.

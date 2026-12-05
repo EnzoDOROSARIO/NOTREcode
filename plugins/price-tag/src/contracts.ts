@@ -36,7 +36,21 @@ export const Quote = Schema.Struct({
   /** Why Send should ask once (the window would end past 100 % at this pace, or a budget pass its 80 % mark); `null` when it need not. */
   warn: Schema.NullOr(Schema.String),
   /** What the estimate is made of, so a reader can check it. `assumed`: no turn was recorded yet, so defaults stood in. */
-  basis: Schema.Struct({ promptTokens: Count, calls: QuoteRange, outputPerCall: QuoteRange, assumed: Schema.Boolean }),
+  basis: Schema.Struct({
+    promptTokens: Count,
+    calls: QuoteRange,
+    outputPerCall: QuoteRange,
+    assumed: Schema.Boolean,
+    /**
+     * The provider cache the next call finds, from the age of the thread's last call to this model against the lifetime
+     * the provider documents: `warm` within it, `cold` past the longest one, `unknown` between (priced both ways).
+     */
+    cache: Schema.Literals(['warm', 'cold', 'unknown']),
+    /** The prompt's images in tokens, by each provider's formula from their stored pixel size; bounds for an unread size. */
+    imageTokens: QuoteRange,
+    /** True when the prompt passes the compaction threshold, so the turn pays a summary first and starts cold. */
+    compacts: Schema.Boolean,
+  }),
 })
 export type Quote = typeof Quote.Type
 
