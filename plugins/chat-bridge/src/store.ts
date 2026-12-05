@@ -1,7 +1,7 @@
 import { type Migration } from '@maocode/storage'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { type ChatBinding, ChatBridgeStorageFailed } from './contracts.ts'
+import { type ChatBinding, ChatBridgeStorageFailed, ChatEffort, type ChatRoute } from './contracts.ts'
 
 export const migrations: ReadonlyArray<Migration> = [
   {
@@ -23,6 +23,22 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    /** What the owner's turns from chat run on (one nullable column each, the thread default when null), and the channel. */
+    id: '002-chat-bridge-route',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.andThen(
+        sql`ALTER TABLE chat_bindings ADD COLUMN route_model TEXT`,
+        Effect.andThen(
+          sql`ALTER TABLE chat_bindings ADD COLUMN route_effort TEXT`,
+          Effect.andThen(
+            sql`ALTER TABLE chat_bindings ADD COLUMN route_agent TEXT`,
+            sql`ALTER TABLE chat_bindings ADD COLUMN channel TEXT NOT NULL DEFAULT ''`,
+          ),
+        ),
+      ),
+    ),
+  },
 ]
 
 const BindingRow = Schema.Struct({
@@ -33,6 +49,10 @@ const BindingRow = Schema.Struct({
   name: Schema.String,
   created_by: Schema.String,
   created_at: Schema.Int,
+  route_model: Schema.NullOr(Schema.String),
+  route_effort: Schema.NullOr(ChatEffort),
+  route_agent: Schema.NullOr(Schema.String),
+  channel: Schema.String,
 })
 const decodeBindings = Schema.decodeUnknownEffect(Schema.Array(BindingRow))
 const Claimed = Schema.Array(Schema.Struct({ key: Schema.String }))
@@ -42,10 +62,12 @@ const bindingOf = (row: typeof BindingRow.Type): ChatBinding => ({
   thread: row.thread,
   platform: row.platform,
   place: row.place,
+  channel: row.channel,
   url: row.url,
   name: row.name,
   createdBy: row.created_by,
   createdAt: row.created_at,
+  route: { model: row.route_model, effort: row.route_effort, agent: row.route_agent },
 })
 
 const failure = (what: string) => (cause: unknown) =>
@@ -69,10 +91,15 @@ export const makeBridgeStore = (sql: SqlClient.SqlClient) => {
     byThread: (thread: string) => Effect.map(select('thread', thread), rows => rows[0]),
     byPlace: (place: string) => Effect.map(select('place', place), rows => rows[0]),
     insert: (binding: ChatBinding) =>
-      sql`INSERT INTO chat_bindings (thread, platform, place, url, name, created_by, created_at)
-          VALUES (${binding.thread}, ${binding.platform}, ${binding.place}, ${binding.url}, ${binding.name}, ${binding.createdBy}, ${binding.createdAt})`.pipe(
+      sql`INSERT INTO chat_bindings (thread, platform, place, channel, url, name, created_by, created_at)
+          VALUES (${binding.thread}, ${binding.platform}, ${binding.place}, ${binding.channel}, ${binding.url}, ${binding.name}, ${binding.createdBy}, ${binding.createdAt})`.pipe(
         Effect.asVoid,
         Effect.mapError(failure('record the chat binding')),
+      ),
+    setRoute: (thread: string, route: ChatRoute) =>
+      sql`UPDATE chat_bindings SET route_model = ${route.model}, route_effort = ${route.effort}, route_agent = ${route.agent} WHERE thread = ${thread}`.pipe(
+        Effect.asVoid,
+        Effect.mapError(failure('record the chat route')),
       ),
     remove: (thread: string) =>
       sql`DELETE FROM chat_bindings WHERE thread = ${thread}`.pipe(Effect.asVoid, Effect.mapError(failure('remove the chat binding'))),

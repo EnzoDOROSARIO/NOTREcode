@@ -8,11 +8,13 @@ The chat bridge mirrors one maocode thread into one Discord thread: the thread's
 
 1. **Follow a thread from Discord**: `mao chat-bridge bind --thread <id> --remote` opens a public thread in the configured channel; the owner's messages and the agent's answers appear there as they are posted.
 2. **Answer from Discord**: a person replies in that Discord thread; the reply lands in the maocode thread as `<name> (Discord): <text>`, and the owner decides whether to run the agent on it.
-3. **Stop mirroring**: `mao chat-bridge unbind --thread <id> --confirm --remote` stops both directions; the Discord thread keeps its history.
-4. **Check the connection**: `mao chat-bridge status --remote` says whether the bot is connected and, when not, the one repair (store the token, switch on the Message Content intent, invite the bot).
+3. **Prompt from Discord**: as the Discord account that owns the bot (or anyone `chat-bridge.prompters` allows), your message in the thread starts a turn; `/model`, `/effort` and `/profile` there pick what the next turns run on.
+4. **Stop mirroring**: `mao chat-bridge unbind --thread <id> --confirm --remote` stops both directions; the Discord thread keeps its history.
+5. **Check the connection**: `mao chat-bridge status --remote` says whether the bot is connected and, when not, the one repair (store the token, switch on the Message Content intent, invite the bot).
 
 ## Key settings
 
 1. `chat-bridge.discordGuild`, `chat-bridge.discordChannel`: the Discord server and the text channel mirrors open in.
 2. `chat-bridge.discordToken`: the bot token as a secret reference (default `secret:DISCORD_BOT_TOKEN`; store it with `mao secrets set DISCORD_BOT_TOKEN`).
-3. `chat-bridge.enabled`: load the plugin at all (default off).
+3. `chat-bridge.prompters`, `chat-bridge.promptChannels`: who may start turns from Discord (`owner` by default, `all`, or Discord user ids) and in which channels (`all` bound ones by default, or channel ids).
+4. `chat-bridge.enabled`: load the plugin at all (default off).

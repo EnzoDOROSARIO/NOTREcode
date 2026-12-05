@@ -3596,12 +3596,18 @@ importers:
 
   plugins/chat-bridge:
     dependencies:
+      '@maocode/agent-loop':
+        specifier: workspace:*
+        version: link:../agent-loop
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
       '@maocode/mcp':
         specifier: workspace:*
         version: link:../mcp
+      '@maocode/models':
+        specifier: workspace:*
+        version: link:../models
       '@maocode/storage':
         specifier: workspace:*
         version: link:../../packages/storage

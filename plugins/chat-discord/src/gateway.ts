@@ -62,7 +62,10 @@ const Frame = Schema.Struct({
 const decodeFrame = Schema.decodeUnknownEffect(Schema.fromJsonString(Frame))
 const Hello = Schema.Struct({ heartbeat_interval: Schema.Number })
 const decodeHello = Schema.decodeUnknownEffect(Hello)
-const Ready = Schema.Struct({ user: Schema.Struct({ id: Schema.String, username: Schema.String }) })
+const Ready = Schema.Struct({
+  user: Schema.Struct({ id: Schema.String, username: Schema.String }),
+  application: Schema.optionalKey(Schema.Struct({ id: Schema.String })),
+})
 const decodeReady = Schema.decodeUnknownEffect(Ready)
 
 /** The fields of a `MESSAGE_CREATE` a mirror reads; everything else in the payload is ignored. */
@@ -81,6 +84,37 @@ const MessageCreate = Schema.Struct({
   }),
 })
 const decodeMessageCreate = Schema.decodeUnknownEffect(MessageCreate)
+
+/** The fields of an `INTERACTION_CREATE` a slash command reads: who, where, which command and the typed value. */
+const InteractionCreate = Schema.Struct({
+  id: Schema.String,
+  token: Schema.String,
+  type: Schema.Int,
+  guild_id: Schema.optionalKey(Schema.String),
+  channel_id: Schema.String,
+  member: Schema.Struct({ user: Schema.Struct({ id: Schema.String }) }),
+  data: Schema.Struct({
+    name: Schema.String,
+    options: Schema.optionalKey(Schema.Array(Schema.Struct({ name: Schema.String, value: Schema.optionalKey(Schema.Unknown) }))),
+  }),
+})
+const decodeInteractionCreate = Schema.decodeUnknownEffect(InteractionCreate)
+const decodeOptionValue = Schema.decodeUnknownOption(Schema.Union([Schema.String, Schema.Number]))
+
+/** Discord's interaction types for a sent command and for an option being typed. */
+const applicationCommand = 2
+const autocomplete = 4
+
+/** A slash command in a guild channel or thread: sent (`run`) or still being typed (`suggest`). */
+export interface DiscordInteraction {
+  readonly id: string
+  readonly token: string
+  readonly kind: 'run' | 'suggest'
+  readonly name: string
+  readonly value: string
+  readonly channelId: string
+  readonly userId: string
+}
 
 /** Discord's plain message and its inline reply: the two kinds a person types. Joins, pins and system notices are not. */
 const humanMessageTypes = new Set([0, 19])
@@ -102,8 +136,10 @@ export interface GatewayOptions {
   readonly guildId: string
   /** Every human message of the guild; the bridge decides which channel is a mirror. */
   readonly onMessage: (message: DiscordMessage) => Effect.Effect<void>
-  /** The bot's own identity, once Discord accepted the token. */
-  readonly onReady?: (bot: { readonly id: string; readonly name: string }) => Effect.Effect<void>
+  /** The bot's own identity and its application, once Discord accepted the token. */
+  readonly onReady?: (bot: { readonly id: string; readonly name: string; readonly applicationId: string }) => Effect.Effect<void>
+  /** Slash commands in this guild, sent or being typed. */
+  readonly onInteraction?: (interaction: DiscordInteraction) => Effect.Effect<void>
 }
 
 const textOf = (chunk: string | Uint8Array) => (typeof chunk === 'string' ? chunk : new TextDecoder().decode(chunk))
@@ -150,7 +186,25 @@ export const runGatewaySession = (options: GatewayOptions) =>
           if (frame.op !== opDispatch) return
           if (frame.t === 'READY') {
             const ready = yield* decodeReady(frame.d).pipe(Effect.orElseSucceed(() => undefined))
-            if (ready !== undefined && options.onReady !== undefined) yield* options.onReady({ id: ready.user.id, name: ready.user.username })
+            if (ready !== undefined && options.onReady !== undefined)
+              yield* options.onReady({ id: ready.user.id, name: ready.user.username, applicationId: ready.application?.id ?? ready.user.id })
+            return
+          }
+          if (frame.t === 'INTERACTION_CREATE') {
+            const interaction = yield* decodeInteractionCreate(frame.d).pipe(Effect.orElseSucceed(() => undefined))
+            if (interaction === undefined || interaction.guild_id !== options.guildId || options.onInteraction === undefined) return
+            if (interaction.type !== applicationCommand && interaction.type !== autocomplete) return
+            const option = interaction.data.options?.find(each => each.name === interaction.data.name) ?? interaction.data.options?.[0]
+            const value = decodeOptionValue(option?.value)
+            yield* options.onInteraction({
+              id: interaction.id,
+              token: interaction.token,
+              kind: interaction.type === autocomplete ? 'suggest' : 'run',
+              name: interaction.data.name,
+              value: value._tag === 'Some' ? String(value.value) : '',
+              channelId: interaction.channel_id,
+              userId: interaction.member.user.id,
+            })
             return
           }
           if (frame.t !== 'MESSAGE_CREATE') return

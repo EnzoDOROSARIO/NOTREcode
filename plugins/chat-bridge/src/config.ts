@@ -19,6 +19,19 @@ export const ChatBridgeConfig = Schema.Struct({
   ),
   discordGuild: Schema.optionalKey(DiscordId.annotate({ description: 'The Discord server (guild) id mirrors live in.' })),
   discordChannel: Schema.optionalKey(DiscordId.annotate({ description: 'The Discord text channel id each mirror opens its thread in.' })),
+  prompters: Schema.optionalKey(
+    Schema.Union([Schema.Literals(['owner', 'all']), Schema.Array(DiscordId)]).annotate({
+      description:
+        'Who may start a turn from a mirrored Discord thread and set its model, effort and profile with /model, /effort and /profile: `owner` (the Discord account that owns the bot), `all`, or a list of Discord user ids. Everyone else’s messages stay plain messages.',
+      default: 'owner',
+    }),
+  ),
+  promptChannels: Schema.optionalKey(
+    Schema.Union([Schema.Literal('all'), Schema.Array(DiscordId)]).annotate({
+      description: 'Which channels’ mirrors may start turns: `all` bound ones, or a list of Discord channel ids.',
+      default: 'all',
+    }),
+  ),
 })
 export type ChatBridgeConfig = typeof ChatBridgeConfig.Type
 

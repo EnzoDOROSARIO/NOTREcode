@@ -16,6 +16,33 @@ const publicThread = 11
 /** A week, the longest auto-archive Discord allows without boosts: a quiet mirror stays open between sessions. */
 const autoArchiveMinutes = 10_080
 
+/** Interaction callback types: a message, and autocomplete choices. */
+const channelMessage = 4
+const autocompleteResult = 8
+
+/** An interaction answer only its author sees. */
+const ephemeral = 64
+
+/** Discord shows at most 25 autocomplete choices. */
+const maxChoices = 25
+
+/** A chat-input slash command with one string option of its own name. */
+export interface SlashCommand {
+  readonly name: string
+  readonly description: string
+  readonly type: 1
+  readonly options: ReadonlyArray<{
+    readonly name: string
+    readonly description: string
+    readonly type: 3
+    readonly required: true
+    readonly autocomplete: true
+  }>
+}
+
+/** What one interaction is answered with. */
+export type InteractionAnswer = { readonly _tag: 'Reply'; readonly text: string } | { readonly _tag: 'Choices'; readonly choices: ReadonlyArray<string> }
+
 /** How often one call waits out a 429 before giving up: Discord's buckets reset in seconds, not minutes. */
 const maxRateLimitWaits = 5
 
@@ -31,6 +58,11 @@ export class DiscordRequestFailed extends Schema.TaggedError<DiscordRequestFaile
 
 const Created = Schema.Struct({ id: Schema.String })
 const decodeCreated = Schema.decodeUnknownEffect(Created)
+const Application = Schema.Struct({
+  owner: Schema.Struct({ id: Schema.String }),
+  team: Schema.optionalKey(Schema.NullOr(Schema.Struct({ members: Schema.Array(Schema.Struct({ user: Schema.Struct({ id: Schema.String }) })) }))),
+})
+const decodeApplication = Schema.decodeUnknownEffect(Application)
 const ErrorBody = Schema.Struct({ code: Schema.optionalKey(Schema.Int), message: Schema.optionalKey(Schema.String) })
 const decodeErrorBody = Schema.decodeUnknownEffect(ErrorBody)
 const RateLimited = Schema.Struct({ retry_after: Schema.Number })
@@ -53,7 +85,8 @@ export interface DiscordRestOptions {
 }
 
 /**
- * The three Discord calls a mirror needs: open a public thread in a channel, post one message, rename a thread. Every
+ * The Discord calls a mirror needs: open a public thread in a channel, post one message, rename a thread, register and
+ * answer its slash commands. Every
  * post disables mentions (`allowed_mentions.parse = []`), so a mirrored line never pings `@everyone` or a person; a 429
  * waits Discord's own `retry_after` and retries, bounded.
  */
@@ -114,6 +147,34 @@ export const makeDiscordRest = Effect.fn('discord rest make')(function* (options
         ),
         'post to Discord',
       ).pipe(Effect.flatMap(value => decodeCreated(value).pipe(Effect.mapError(() => missingId('post to Discord'))))),
+    /** The Discord accounts that own this bot: its application's owner, or every member of the team that owns it. */
+    applicationOwners: call(HttpClientRequest.get('/oauth2/applications/@me'), 'read the bot owner').pipe(
+      Effect.flatMap(value => decodeApplication(value).pipe(Effect.mapError(() => missingId('read the bot owner')))),
+      Effect.map(application =>
+        application.team === null || application.team === undefined ? [application.owner.id] : application.team.members.map(member => member.user.id),
+      ),
+    ),
+    /** Replace this application's slash commands on one server: guild commands show at once, global ones take an hour. */
+    registerCommands: (input: { readonly applicationId: string; readonly guildId: string; readonly commands: ReadonlyArray<SlashCommand> }) =>
+      call(
+        HttpClientRequest.put(`/applications/${input.applicationId}/guilds/${input.guildId}/commands`).pipe(HttpClientRequest.bodyJsonUnsafe(input.commands)),
+        'register the slash commands',
+      ).pipe(Effect.asVoid),
+    /** Answer one interaction: a private line to whoever sent the command, or the choices while they type. */
+    respond: (input: { readonly id: string; readonly token: string; readonly answer: InteractionAnswer }) =>
+      call(
+        HttpClientRequest.post(`/interactions/${input.id}/${input.token}/callback`).pipe(
+          HttpClientRequest.bodyJsonUnsafe(
+            input.answer._tag === 'Reply'
+              ? { type: channelMessage, data: { content: clip(input.answer.text, maxContent), flags: ephemeral, allowed_mentions: { parse: [] } } }
+              : {
+                  type: autocompleteResult,
+                  data: { choices: input.answer.choices.slice(0, maxChoices).map(choice => ({ name: clip(choice, 100), value: clip(choice, 100) })) },
+                },
+          ),
+        ),
+        'answer the slash command',
+      ).pipe(Effect.asVoid),
     /** A thread's new name, after the maocode thread was renamed or the mirror is closed. */
     rename: (input: { readonly channelId: string; readonly name: string }) =>
       call(

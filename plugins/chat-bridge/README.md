@@ -9,11 +9,18 @@ Mirror one maocode thread into one Discord thread, both ways. Off by default.
    (`<name> (Discord): <text>` plus a `chat-bridge.inbound` extension part with the Discord ids). It never starts a turn:
    running the agent, approving and steering stay the owner's, in maocode. Bots, webhooks, system notices, other channels
    and other servers are dropped.
-3. `chatBridge.unbind { thread, confirm: true }` stops both directions and posts a closing line; the Discord thread keeps its
+3. Prompting from Discord: `chat-bridge.prompters` says who may start a turn: `owner` (default, the Discord account
+   that owns the bot, read from Discord), `all`, or a list of Discord user ids; `chat-bridge.promptChannels` says where:
+   `all` bound channels (default) or a list. Their message in a mirrored thread is added the same way, then starts a turn (`agent.run`, as the `chat-bridge` bot)
+   on the thread's route; the answer is mirrored back. Anyone else's message stays a plain message. The route is set by
+   `chatBridge.route { thread, model?, effort?, agent? }` or, in the Discord thread, by `/model`, `/effort` and
+   `/profile` (registered on the server when the listener connects, read over the Gateway, answered privately, with
+   suggestions from `models.list` and `agents.list`). Only someone allowed to prompt there changes it.
+4. `chatBridge.unbind { thread, confirm: true }` stops both directions and posts a closing line; the Discord thread keeps its
    history. Without `confirm` it previews.
-4. `chatBridge.status` names the connection state (`connecting`, `ready`, `refused`, `unconfigured`), the bot, the configured
+5. `chatBridge.status` names the connection state (`connecting`, `ready`, `refused`, `unconfigured`), the bot, the configured
    server and channel, and the repair when it is not ready. `chatBridge.bindings` lists the mirrors.
-5. `chatBridge.serve` (internal) holds the Discord Gateway connection; `mao serve` runs it, so a one-shot CLI call never opens
+6. `chatBridge.serve` (internal) holds the Discord Gateway connection; `mao serve` runs it, so a one-shot CLI call never opens
    a second connection.
 
 Each relayed message is claimed once in `chat_relays`, so a Gateway replay or a second observer relays it once.
@@ -33,6 +40,7 @@ mao secrets set DISCORD_BOT_TOKEN                               # masked prompt;
 mao plugins enable chat-bridge
 mao config set chat-bridge.discordGuild <server id>
 mao config set chat-bridge.discordChannel <channel id>
+mao config set chat-bridge.prompters all                         # optional: default is the bot's owner only
 # restart `mao serve`: the Gateway listener starts with the server
 mao chat-bridge status --remote                                      # discord: ready as <bot>
 mao chat-bridge bind --thread <thread id> --name "<name>" --remote   # prints the Discord thread link
@@ -59,4 +67,7 @@ mao-live chat-bridge bind --thread <thread id> --remote
 2. `plugins/chat-discord/test/{gateway,rest,adapter}.test.ts`: identify intents, heartbeat, human-only filter, reconnect
    versus refused (4014 → portal repair), mentions disabled, 429 wait, 403 repair, no token in errors. In-memory Gateway
    and loopback REST, no network.
-3. Live, 2026-12-05, scratch home and scripted model against the owner's server: [artifacts](artifacts/).
+3. `plugins/chat-bridge/test/prompting.test.ts` and `plugins/chat-discord/test/interactions-gateway.test.ts`: owner
+   turns, stranger refused, route from slash commands and the typed operation, suggestions, Gateway interactions answered
+   through the callback.
+4. Live, 2026-12-05, scratch home and scripted model against the owner's server: [artifacts](artifacts/).

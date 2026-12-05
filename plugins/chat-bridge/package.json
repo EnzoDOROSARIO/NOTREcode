@@ -10,8 +10,10 @@
     "./config": "./src/config.ts"
   },
   "dependencies": {
+    "@maocode/agent-loop": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
+    "@maocode/models": "workspace:*",
     "@maocode/storage": "workspace:*",
     "@maocode/threads": "workspace:*",
     "effect": "catalog:"

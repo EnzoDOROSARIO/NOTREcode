@@ -1,43 +1,6 @@
-import * as NodeHttpServer from '@effect/platform-node/NodeHttpServer'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, Layer, Redacted, Schema } from 'effect'
-import { FetchHttpClient, HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
-import { makeDiscordRest } from '../src/rest.ts'
-
-interface Call {
-  readonly method: string
-  readonly path: string
-  readonly authorization: string | undefined
-  readonly body: unknown
-}
-
-/**
- * Discord's REST API on a loopback socket: it records each call and answers from a script (a status and a body per call,
- * then 200 with a fresh id). Nothing leaves the machine.
- */
-const fakeDiscord = (script: ReadonlyArray<{ readonly status: number; readonly body: object }>) =>
-  Effect.gen(function* () {
-    const calls: Array<Call> = []
-    const context = yield* Layer.build(NodeHttpServer.layerTest)
-    const baseUrl = yield* Effect.gen(function* () {
-      yield* HttpServer.serveEffect(
-        Effect.gen(function* () {
-          const request = yield* HttpServerRequest.HttpServerRequest
-          calls.push({
-            method: request.method,
-            path: new URL(request.url, 'http://fixture').pathname,
-            authorization: request.headers.authorization,
-            body: yield* request.json,
-          })
-          const answer = script[calls.length - 1] ?? { status: 200, body: { id: `id-${calls.length}` } }
-          return HttpServerResponse.setHeader(HttpServerResponse.jsonUnsafe(answer.body, { status: answer.status }), 'connection', 'close')
-        }),
-      )
-      return yield* HttpServer.addressFormattedWith(address => Effect.succeed(address))
-    }).pipe(Effect.provideContext(context))
-    const rest = yield* makeDiscordRest({ token: Redacted.make('test-bot-token'), baseUrl }).pipe(Effect.provide(FetchHttpClient.layer))
-    return { rest, calls }
-  })
+import { Effect, Schema } from 'effect'
+import { fakeDiscord } from './fake-rest.ts'
 
 describe('discord rest', () => {
   it.live('opens a public week-long thread in the channel, then posts into it with every mention disabled', () =>
@@ -90,6 +53,20 @@ describe('discord rest', () => {
         assert.include(error.message, '403 (code 50001, Missing Access)')
         assert.include(error.hint, 'Invite the bot')
         assert.notInclude(`${error.message} ${error.hint}`, 'test-bot-token')
+      }),
+    ),
+  )
+
+  it.live('reads who owns the bot: the application owner, or every member of its team', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const solo = yield* fakeDiscord([{ status: 200, body: { id: 'app-1', owner: { id: 'owner-1' }, team: null } }])
+        assert.deepStrictEqual(yield* solo.rest.applicationOwners, ['owner-1'])
+        assert.strictEqual(solo.calls[0]?.path, '/oauth2/applications/@me')
+        const team = yield* fakeDiscord([
+          { status: 200, body: { id: 'app-1', owner: { id: 'team-user' }, team: { members: [{ user: { id: 'member-1' } }, { user: { id: 'member-2' } }] } } },
+        ])
+        assert.deepStrictEqual(yield* team.rest.applicationOwners, ['member-1', 'member-2'])
       }),
     ),
   )

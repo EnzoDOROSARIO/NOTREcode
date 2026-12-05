@@ -44,17 +44,48 @@ export interface ChatInbound {
   readonly text: string
 }
 
+/** A slash command the platform could carry: each sets one part of the thread's route for the next turns. */
+export const chatCommandNames = ['model', 'effort', 'profile'] as const
+export type ChatCommandName = (typeof chatCommandNames)[number]
+
+/**
+ * A slash command typed in a mirrored chat thread: `run` when it is sent, `suggest` while its value is being typed (the
+ * platform shows the choices the bridge answers).
+ */
+export interface ChatCommand {
+  readonly id: string
+  readonly kind: 'run' | 'suggest'
+  readonly name: ChatCommandName
+  readonly value: string
+  readonly place: string
+  readonly authorId: string
+}
+
+/** What the bridge answers a command: a private line to its author, or the choices to offer while typing. */
+export type ChatCommandAnswer = { readonly _tag: 'Reply'; readonly text: string } | { readonly _tag: 'Choices'; readonly choices: ReadonlyArray<string> }
+
+/** The handlers a listener feeds: people's messages, and their slash commands. */
+export interface ChatHandlers {
+  readonly message: (message: ChatInbound) => Effect.Effect<void>
+  readonly command: (command: ChatCommand) => Effect.Effect<ChatCommandAnswer>
+}
+
 /**
  * One chat platform, as the bridge sees it: open a thread, post one line into it, listen for people's messages. Each
  * `chat-<platform>` package builds one; the bridge holds no platform types, tokens or sockets.
  */
 export interface ChatAdapter {
   readonly platform: string
-  readonly openThread: (input: { readonly name: string }) => Effect.Effect<{ readonly place: string; readonly url: string }, ChatAdapterFailed>
+  /** A new public thread in the configured channel; `channel` is the channel it was opened in. */
+  readonly openThread: (input: {
+    readonly name: string
+  }) => Effect.Effect<{ readonly place: string; readonly url: string; readonly channel: string }, ChatAdapterFailed>
   readonly post: (input: { readonly place: string; readonly text: string }) => Effect.Effect<{ readonly id: string }, ChatAdapterFailed>
-  /** Runs until the scope closes, handing each person's message to `onMessage`; reconnects on its own. */
-  readonly listen: (onMessage: (message: ChatInbound) => Effect.Effect<void>) => Effect.Effect<void, never, Scope.Scope>
+  /** Runs until the scope closes, handing each person's message and slash command to `handlers`; reconnects on its own. */
+  readonly listen: (handlers: ChatHandlers) => Effect.Effect<void, never, Scope.Scope>
   readonly connection: Effect.Effect<ChatConnection>
+  /** The platform accounts that own this bot (Discord: the application's owner or team): who `owner` means. */
+  readonly owners: Effect.Effect<ReadonlyArray<string>>
 }
 
 /** An adapter for an installation that enabled the bridge without configuring a platform: every call says how to. */
@@ -66,9 +97,22 @@ export const unconfiguredAdapter = (input: { readonly problem: string; readonly 
     openThread: () => refused,
     post: () => refused,
     listen: () => Effect.void,
+    owners: Effect.succeed([]),
     connection: Effect.succeed({ platform: 'none', state: 'unconfigured', bot: null, guild: null, channel: null, problem: input.problem, hint }),
   }
 }
+
+/** Reasoning effort as `agent.run` takes it. */
+export const ChatEffort = Schema.Literals(['low', 'medium', 'high'])
+
+/** What the next turns started from chat run on; `null` leaves the thread's own default. */
+export const ChatRoute = Schema.Struct({
+  model: Schema.NullOr(Schema.String),
+  effort: Schema.NullOr(ChatEffort),
+  /** The agent profile (an `agents.list` id). */
+  agent: Schema.NullOr(Schema.String),
+})
+export type ChatRoute = typeof ChatRoute.Type
 
 /** One maocode thread mirrored into one chat thread. */
 export const ChatBinding = Schema.Struct({
@@ -76,11 +120,14 @@ export const ChatBinding = Schema.Struct({
   platform: Schema.String,
   /** The platform's id of the mirrored thread. */
   place: Schema.String,
+  /** The channel the mirrored thread lives in. */
+  channel: Schema.String,
   /** A link that opens the chat thread. */
   url: Schema.String,
   name: Schema.String,
   createdBy: Schema.String,
   createdAt: Schema.Int,
+  route: ChatRoute,
 })
 export type ChatBinding = typeof ChatBinding.Type
 
@@ -131,6 +178,21 @@ export const chatBridgeStatus = defineOperation({
   error: ChatBridgeStorageFailed,
 })
 
+export const chatBridgeRoute = defineOperation({
+  id: 'chatBridge.route',
+  kind: 'mutation',
+  description:
+    'Set what the turns the owner starts from a mirrored chat thread run on: `model` (a `models.list` id), `effort` (low, medium, high) and `agent` (an `agents.list` profile). An omitted field keeps its value; an empty string clears it back to the thread default. The Discord slash commands /model, /effort and /profile call the same thing. Runs only when the user asked.',
+  input: Schema.Struct({
+    thread: Schema.NonEmptyString.annotate({ description: 'The mirrored maocode thread.' }),
+    model: Schema.optionalKey(Schema.String.annotate({ description: 'A model id from `mao models list`; empty clears it.' })),
+    effort: Schema.optionalKey(Schema.Literals(['low', 'medium', 'high', '']).annotate({ description: 'Reasoning effort; empty clears it.' })),
+    agent: Schema.optionalKey(Schema.String.annotate({ description: 'An agent profile id from `mao agents list`; empty clears it.' })),
+  }),
+  output: Schema.Struct({ binding: ChatBinding }),
+  error: errors,
+})
+
 /**
  * The listener: hold the chat platform connection and add people's replies to their mirrored threads until interrupted.
  * Internal: `mao serve` runs it, so a one-shot CLI call never opens a second connection.
@@ -144,7 +206,7 @@ export const chatBridgeServe = defineOperation({
   output: ChatConnection,
 })
 
-export const operations = [chatBridgeBind, chatBridgeBindings, chatBridgeUnbind, chatBridgeStatus, chatBridgeServe] as const
+export const operations = [chatBridgeBind, chatBridgeBindings, chatBridgeUnbind, chatBridgeStatus, chatBridgeRoute, chatBridgeServe] as const
 
 /** The typed part an inbound chat message carries next to its text: who wrote it, where, under which platform id. */
 export const chatInboundExtension = 'chat-bridge.inbound'

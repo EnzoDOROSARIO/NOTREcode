@@ -1,0 +1,144 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { agentLoopPlugin } from '@maocode/agent-loop'
+import { CurrentInvocation, Kernel, type KernelShape } from '@maocode/kernel'
+import { human } from '@maocode/kernel-test/invocation'
+import { modelsPlugin, scriptedModels, type ScriptedTurn } from '@maocode/models'
+import type { ModelRequest } from '@maocode/models/contracts'
+import { builtin, builtinPlugins, local } from '@maocode/runtime'
+import { type Message, messagesList } from '@maocode/threads/contracts'
+import { ConfigProvider, Deferred, Effect, FileSystem, Layer, Path, Queue, Schema, type Scope, Stream } from 'effect'
+import { type ChatAdapter, type ChatCommand, type ChatCommandAnswer, type ChatInbound, chatBridgePlugin, chatBridgeServe } from '../src/index.ts'
+
+const NoConfig = Schema.Struct({})
+
+interface Post {
+  readonly place: string
+  readonly text: string
+}
+
+/**
+ * A chat platform in memory: every thread opened and every line posted is recorded (and signalled, so a test waits on
+ * the post rather than a clock); `say` hands the bridge a person's message and `command` a slash command, as the
+ * platform's listener would, and `command` resolves with the bridge's answer.
+ */
+const recordingAdapter = Effect.gen(function* () {
+  const opened: Array<{ readonly name: string }> = []
+  const posts: Array<Post> = []
+  const posted = yield* Queue.unbounded<Post>()
+  const inbound = yield* Queue.unbounded<ChatInbound>()
+  const commands = yield* Queue.unbounded<{ readonly command: ChatCommand; readonly answer: Deferred.Deferred<ChatCommandAnswer> }>()
+  let listeners = 0
+  const adapter: ChatAdapter = {
+    platform: 'discord',
+    openThread: input =>
+      Effect.sync(() => {
+        opened.push({ name: input.name })
+        return { place: `place-${opened.length}`, channel: 'channel-1', url: `https://chat.test/place-${opened.length}` }
+      }),
+    post: input =>
+      Effect.gen(function* () {
+        posts.push({ place: input.place, text: input.text })
+        yield* Queue.offer(posted, { place: input.place, text: input.text })
+        return { id: `post-${posts.length}` }
+      }),
+    listen: handlers =>
+      Effect.gen(function* () {
+        listeners++
+        yield* Queue.take(inbound).pipe(Effect.flatMap(handlers.message), Effect.forever, Effect.forkScoped)
+        yield* Queue.take(commands).pipe(
+          Effect.flatMap(entry => Effect.flatMap(handlers.command(entry.command), answer => Deferred.succeed(entry.answer, answer))),
+          Effect.forever,
+          Effect.forkScoped,
+        )
+      }),
+    owners: Effect.succeed(['discord-owner']),
+    connection: Effect.succeed({ platform: 'discord', state: 'ready', bot: 'maobot', guild: 'guild-1', channel: 'channel-1', problem: null, hint: null }),
+  }
+  return {
+    adapter,
+    opened,
+    posts,
+    listeners: () => listeners,
+    nextPost: Queue.take(posted).pipe(Effect.timeout('6 seconds')),
+    say: (message: ChatInbound) => Queue.offer(inbound, message),
+    command: (command: ChatCommand) =>
+      Effect.gen(function* () {
+        const answer = yield* Deferred.make<ChatCommandAnswer>()
+        yield* Queue.offer(commands, { command, answer })
+        return yield* Deferred.await(answer).pipe(Effect.timeout('6 seconds'))
+      }),
+  }
+})
+
+export type Recording = Effect.Success<typeof recordingAdapter>
+
+export interface SessionOptions {
+  /** Who may prompt; the recording platform's owner is `discord-owner`. */
+  readonly prompters?: 'owner' | 'all' | ReadonlyArray<string>
+  readonly promptChannels?: 'all' | ReadonlyArray<string>
+  /** Every model call; defaults to answering "parser fixed". */
+  readonly script?: (request: ModelRequest) => ScriptedTurn
+  /** Agent profiles besides `default`. */
+  readonly agents?: ReadonlyArray<{ readonly id: string; readonly systemPrompt: string }>
+}
+
+/** One process on a scratch home: the local runtime, scripted models `scripted/default` and `scripted/fast`, the bridge. */
+export const session = <A, E>(
+  options: SessionOptions,
+  use: (input: { readonly kernel: KernelShape; readonly chat: Recording }) => Effect.Effect<A, E, Kernel | Scope.Scope>,
+) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const home = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-chat-bridge-' }), 'home')
+    const chat = yield* recordingAdapter
+    const script = options.script ?? (() => ({ text: ['parser fixed'] }))
+    const runtime = local({
+      project: null,
+      pluginLoad: 'off',
+      builtins: [
+        ...builtinPlugins.filter(entry => entry.id !== 'chat-bridge'),
+        builtin({
+          id: 'models',
+          description: 'Scripted models.',
+          enabledByDefault: true,
+          config: NoConfig,
+          plugins: () => [modelsPlugin(), scriptedModels({ turns: [script], repeat: true, models: ['default', 'fast'] })],
+        }),
+        builtin({
+          id: 'agent-loop',
+          description: 'Native agent loop.',
+          enabledByDefault: true,
+          config: NoConfig,
+          plugins: () => [
+            agentLoopPlugin({
+              defaultModel: 'scripted/default',
+              agents: [
+                { id: 'default', systemPrompt: 'You are agent default.', tools: [] },
+                ...(options.agents ?? []).map(agent => ({ id: agent.id, systemPrompt: agent.systemPrompt, tools: [] })),
+              ],
+            }),
+          ],
+        }),
+      ],
+      plugins: [chatBridgePlugin({ adapter: chat.adapter, prompters: options.prompters ?? 'owner', promptChannels: options.promptChannels ?? 'all' })],
+    })
+    const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { MAOCODE_HOME: home } })))
+    return yield* Effect.gen(function* () {
+      return yield* use({ kernel: yield* Kernel, chat })
+    }).pipe(Effect.provideService(CurrentInvocation, human('owner', { correlationId: 'test' })), Effect.provide(runtime.pipe(Layer.provide(environment))))
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
+
+/** What `mao serve` does: open the listener, and resolve once it reported its first connection state. */
+export const serving = (kernel: KernelShape) =>
+  Effect.gen(function* () {
+    const started = yield* Deferred.make<void>()
+    yield* kernel.stream(chatBridgeServe, {}).pipe(
+      Stream.runForEach(() => Deferred.succeed(started, undefined)),
+      Effect.forkScoped,
+    )
+    yield* Deferred.await(started).pipe(Effect.timeout('4 seconds'))
+  })
+
+export const textOf = (message: Message) => message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join('\n')
+export const messagesOf = (kernel: KernelShape, thread: string) => Effect.map(kernel.invoke(messagesList, { thread, limit: 100 }), page => page.messages)

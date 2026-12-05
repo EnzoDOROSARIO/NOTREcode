@@ -1,5 +1,7 @@
 import { contribute, CurrentInvocation, definePlugin, type Invocation, KernelHandle, whenLoaded, withInvocation } from '@maocode/kernel'
+import { agentRun, agentsList } from '@maocode/agent-loop/contracts'
 import { exposeTools } from '@maocode/mcp/contracts'
+import { modelsList } from '@maocode/models/contracts'
 import { migrate } from '@maocode/storage'
 import { type Message, messagesSend, threadsGet } from '@maocode/threads/contracts'
 import { Cause, Clock, Effect, Queue, Stream } from 'effect'
@@ -11,6 +13,8 @@ import {
   type ChatBinding,
   chatBridgeBind,
   chatBridgeBindings,
+  chatBridgeRoute,
+  type ChatCommand,
   chatBridgeServe,
   type ChatInbound,
   chatInboundExtension,
@@ -23,7 +27,30 @@ import { makeBridgeStore, migrations } from './store.ts'
 export interface ChatBridgeOptions {
   /** The platform mirrors open on; `unconfiguredAdapter` when the installation named none. */
   readonly adapter: ChatAdapter
+  /**
+   * Who may start a turn from a mirrored thread and set its route (`chat-bridge.prompters`): `owner` (default, the
+   * accounts that own the bot), `all`, or a list of chat user ids. Anyone else's message stays a plain message.
+   */
+  readonly prompters?: 'owner' | 'all' | ReadonlyArray<string>
+  /** Which channels' mirrors may start turns (`chat-bridge.promptChannels`): `all` bound ones (default), or a list. */
+  readonly promptChannels?: 'all' | ReadonlyArray<string>
 }
+
+const efforts = ['low', 'medium', 'high'] as const
+
+/** The `agent.run` input an owner's chat message starts: only the route parts the thread set, the rest its default. */
+interface OwnerTurn {
+  threadId: string
+  model?: string
+  agent?: string
+  reasoningEffort?: (typeof efforts)[number]
+}
+
+/** The ids a person types for a model: `provider/name`, as `agent.run` and `mao models list` take them. */
+const modelIdOf = (model: { readonly id: string; readonly provider: string }) => (model.id.includes('/') ? model.id : `${model.provider}/${model.id}`)
+
+/** At most this many choices while typing: Discord shows 25. */
+const maxChoices = 25
 
 /** Who wrote what the bridge adds from chat: one bot participant, so nothing a chat user writes passes for a person here. */
 const bridgeParticipant = { id: 'chat-bridge', kind: 'bot' } as const
@@ -57,6 +84,16 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
       const handle = yield* KernelHandle
       const adapter = options.adapter
       const where = platformName(adapter.platform)
+      const prompters = options.prompters ?? 'owner'
+      const promptChannels = options.promptChannels ?? 'all'
+      /** Whether this author may start a turn, or set the route, in this mirror. */
+      const mayPrompt = (authorId: string, binding: ChatBinding) =>
+        Effect.gen(function* () {
+          if (promptChannels !== 'all' && !promptChannels.includes(binding.channel)) return false
+          if (prompters === 'all') return true
+          if (prompters === 'owner') return (yield* adapter.owners).includes(authorId)
+          return prompters.includes(authorId)
+        })
 
       /** Posts leave in the order maocode wrote them, one at a time, outside the `messages.send` that caused them. */
       const outbound = yield* Queue.unbounded<{ readonly binding: ChatBinding; readonly message: Message }>()
@@ -109,7 +146,91 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
               ],
             })
             .pipe(withInvocation(invocation))
+          if (!(yield* mayPrompt(inbound.authorId, binding))) return
+          // Someone allowed to prompt, speaking from chat: start the turn they asked for, on the route the thread's slash commands set.
+          const run: OwnerTurn = { threadId: binding.thread }
+          if (binding.route.model !== null) run.model = binding.route.model
+          if (binding.route.agent !== null) run.agent = binding.route.agent
+          if (binding.route.effort !== null) run.reasoningEffort = binding.route.effort
+          yield* kernel.invoke(agentRun, run).pipe(
+            withInvocation(invocation),
+            // Say why in the thread the owner is typing in, with the repair the refusal carries.
+            Effect.catch(error =>
+              adapter.post({ place: binding.place, text: `No turn started: ${'hint' in error ? error.hint : error._tag}` }).pipe(Effect.ignore),
+            ),
+          )
         }).pipe(Effect.catchCause(cause => Effect.logWarning(`a ${where} message was not added to its thread: ${Cause.pretty(cause)}`)))
+
+      /** The model and profile ids a route may name, read from their operations each time. */
+      const routeChoices = Effect.gen(function* () {
+        const kernel = yield* handle.ready
+        const models = yield* kernel.invoke(modelsList, {}).pipe(Effect.orElseSucceed(() => []))
+        const agents = yield* kernel.invoke(agentsList, {}).pipe(Effect.orElseSucceed(() => []))
+        return {
+          model: models.filter(model => model.available).map(modelIdOf),
+          profile: agents.map(agent => agent.id),
+          effort: Array.from<string>(efforts),
+        }
+      })
+
+      /** One route change, checked against the choices; the refusal names them. */
+      const changeRoute = (input: { readonly thread: string; readonly model?: string; readonly effort?: string; readonly agent?: string }) =>
+        Effect.gen(function* () {
+          const binding = yield* store.byThread(input.thread)
+          if (binding === undefined)
+            return yield* new ChatBridgeRefused({
+              message: `thread ${input.thread} is not mirrored`,
+              hint: 'Mirror it first with `mao chat-bridge bind --thread <id>`.',
+            })
+          const choices = yield* routeChoices
+          const pick = <K extends 'model' | 'profile' | 'effort'>(kind: K, value: string | undefined, current: string | null) => {
+            if (value === undefined) return Effect.succeed(current)
+            if (value === '') return Effect.succeed(null)
+            if (choices[kind].includes(value)) return Effect.succeed(value)
+            return Effect.fail(
+              new ChatBridgeRefused({ message: `${value} is not a ${kind} here`, hint: `Pick one of: ${choices[kind].join(', ') || 'none configured'}.` }),
+            )
+          }
+          const model = yield* pick('model', input.model, binding.route.model)
+          const agent = yield* pick('profile', input.agent, binding.route.agent)
+          const effortValue = yield* pick('effort', input.effort, binding.route.effort)
+          const effort = efforts.find(each => each === effortValue) ?? null
+          const route = { model, effort, agent }
+          yield* store.setRoute(input.thread, route)
+          return { ...binding, route }
+        })
+
+      const fieldOf = { model: 'model', effort: 'effort', profile: 'agent' } as const
+
+      /** A slash command: only someone allowed to prompt sets the route; anyone sees the choices while typing. */
+      const answerCommand = (command: ChatCommand) =>
+        Effect.gen(function* () {
+          if (command.kind === 'suggest') {
+            const choices = (yield* routeChoices)[command.name]
+            const typed = command.value.toLowerCase()
+            return { _tag: 'Choices', choices: choices.filter(choice => choice.toLowerCase().includes(typed)).slice(0, maxChoices) } as const
+          }
+          const binding = yield* store.byPlace(command.place)
+          if (binding === undefined) return { _tag: 'Reply', text: 'This thread is not mirrored from maocode.' } as const
+          if (!(yield* mayPrompt(command.authorId, binding)))
+            return { _tag: 'Reply', text: 'Only the people this installation lets prompt here (`chat-bridge.prompters`) set what its turns run on.' } as const
+          const changed = yield* changeRoute({ thread: binding.thread, [fieldOf[command.name]]: command.value })
+          const set = command.name === 'model' ? changed.route.model : command.name === 'effort' ? changed.route.effort : changed.route.agent
+          return { _tag: 'Reply', text: `Next turns here use ${set ?? 'the thread default'}.` } as const
+        }).pipe(
+          Effect.catchTag('ChatBridgeRefused', error => Effect.succeed({ _tag: 'Reply', text: `${error.message}. ${error.hint}` } as const)),
+          Effect.catchCause(cause =>
+            Effect.as(Effect.logWarning(`a ${where} command failed: ${Cause.pretty(cause)}`), {
+              _tag: 'Reply',
+              text: 'That did not work; `mao chat-bridge status` says why.',
+            } as const),
+          ),
+        )
+
+      const route = contribute(chatBridgeRoute).impl({
+        name: 'chat-bridge',
+        run: input => Effect.map(changeRoute(input), binding => ({ binding })),
+      })
 
       const bind = contribute(chatBridgeBind).impl({
         name: 'chat-bridge',
@@ -125,10 +246,12 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
               thread: thread.id,
               platform: adapter.platform,
               place: opened.place,
+              channel: opened.channel,
               url: opened.url,
               name,
               createdBy: (yield* CurrentInvocation).participant.id,
               createdAt: yield* Clock.currentTimeMillis,
+              route: { model: null, effort: null, agent: null },
             }
             yield* store.insert(binding)
             yield* adapter.post({
@@ -202,6 +325,16 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           },
           {
             _tag: 'Tool',
+            operation: chatBridgeRoute.id,
+            render: {
+              _tag: 'Text',
+              lines: [
+                '{binding.thread} → model {binding.route.model|default:default} · effort {binding.route.effort|default:default} · profile {binding.route.agent|default:default}',
+              ],
+            },
+          },
+          {
+            _tag: 'Tool',
             operation: chatBridgeUnbind.id,
             render: {
               _tag: 'Text',
@@ -216,12 +349,12 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
         run: () =>
           Stream.unwrap(
             Effect.gen(function* () {
-              yield* adapter.listen(relayIn)
+              yield* adapter.listen({ message: relayIn, command: answerCommand })
               return Stream.concat(Stream.fromEffect(adapter.connection), Stream.never)
             }),
           ),
       })
 
-      return [mirrorOut, bind, bindings, unbind, status, serve, whenLoaded(exposures)]
+      return [mirrorOut, bind, bindings, unbind, status, route, serve, whenLoaded(exposures)]
     }),
   })

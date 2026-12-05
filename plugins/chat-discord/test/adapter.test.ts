@@ -15,7 +15,10 @@ const adapterOn = Effect.gen(function* () {
     baseUrl: 'http://127.0.0.1:9',
   }).pipe(Effect.provide(FetchHttpClient.layer))
   const inbound = yield* Queue.unbounded<ChatInbound>()
-  yield* adapter.listen(message => Queue.offer(inbound, message).pipe(Effect.asVoid))
+  yield* adapter.listen({
+    message: message => Queue.offer(inbound, message).pipe(Effect.asVoid),
+    command: () => Effect.succeed({ _tag: 'Reply', text: '' }),
+  })
   return { gateway, adapter, nextInbound: Queue.take(inbound).pipe(Effect.timeout('4 seconds')) }
 })
 
