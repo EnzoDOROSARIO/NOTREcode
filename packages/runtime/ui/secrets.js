@@ -247,6 +247,18 @@ const styles = {
   },
   alert: { margin: '0', color: 'var(--mao-color-danger, var(--mao-color-fg))', fontSize: '0.875em' },
   footer: { display: 'flex', gap: '6px' },
+  split: { position: 'relative', display: 'inline-flex' },
+  splitMain: { borderTopRightRadius: '0', borderBottomRightRadius: '0' },
+  splitMore: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    minWidth: target,
+    padding: '0 6px',
+    marginLeft: '-1px',
+    borderTopLeftRadius: '0',
+    borderBottomLeftRadius: '0',
+  },
   tone: {
     set: 'var(--mao-color-success, var(--mao-color-fg))',
     missing: 'var(--mao-color-warning, var(--mao-color-fg))',
@@ -293,6 +305,9 @@ const styles = {
   }),
   muted: { color: 'var(--mao-color-fg-muted)' },
 }
+
+/** The Add menu sits at the foot of the list: it opens upward. */
+const upPanel = { ...styles.menuPanel, top: 'auto', bottom: 'calc(100% + 4px)', minWidth: 'min(320px, 90vw)' }
 
 /** What `secrets.set` takes as an alias: letters, digits and underscores, not starting with a digit. */
 const aliasPattern = /^[A-Za-z_][A-Za-z0-9_]*$/
@@ -393,6 +408,12 @@ const effectUi = api => {
   const decodeProjects = Schema.decodeUnknownOption(Schema.Struct({ projects: Schema.Array(Folder) }))
   const decodeInfo = Schema.decodeUnknownOption(Schema.Struct({ project: Schema.NullOr(Schema.String) }))
   const decodeRevealed = Schema.decodeUnknownOption(Schema.Struct({ alias: Schema.String, value: Schema.String }))
+  /** A provider that reads a key, and the variable it conventionally reads it from (`models.providers`). */
+  const Provider = Schema.Struct({ id: Schema.String, label: Schema.String, keyVariable: Schema.String })
+  const decodeProviders = Schema.decodeUnknownOption(
+    Schema.Array(Schema.Struct({ id: Schema.String, label: Schema.String, keyVariable: Schema.optionalKey(Schema.NullOr(Schema.String)) })),
+  )
+  const MenuId = Schema.Literals(['', 'host', 'project', 'add', 'provider'])
   /** The field's value as the form hands it (JSON text): a reference names its alias; anything else names none. */
   const decodeAlias = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.String.check(Schema.isPattern(/^secret:[A-Za-z0-9_]+$/))))
   const aliasOf = text => {
@@ -433,7 +454,9 @@ const effectUi = api => {
     projects: Schema.Array(Folder),
     /** The project the server itself runs in, read with the folders; `''` when it has none. */
     current: Schema.String,
-    menu: Schema.Literals(['', 'host', 'project']),
+    menu: MenuId,
+    /** The providers Add for a provider… offers, read when the Add menu first opens; `null` until then. */
+    providers: Schema.NullOr(Schema.Array(Provider)),
     scope: ScopeFilter,
     descending: Schema.Boolean,
     /**
@@ -454,7 +477,10 @@ const effectUi = api => {
     HostsLoaded: { hosts: Schema.Array(Schema.String) },
     /** The folders registered there, and the server's own project (`''` for none). */
     ProjectsLoaded: { projects: Schema.Array(Folder), current: Schema.String },
-    MenuToggled: { menu: Schema.Literals(['', 'host', 'project']) },
+    MenuToggled: { menu: MenuId },
+    ProvidersLoaded: { providers: Schema.Array(Provider) },
+    /** Add for a provider… picked one: a new secret named after its variable, or that row's form when it exists. */
+    AddingFor: { alias: Schema.String },
     HostPicked: { host: Schema.String },
     ProjectPicked: { project: Schema.String },
     Scoped: { scope: ScopeFilter },
@@ -517,6 +543,7 @@ const effectUi = api => {
   class Read extends api.ui.Command.Service()('secrets/Read', { args: { host: Schema.String, project: Schema.String }, success: Message }) {}
   class LoadHosts extends api.ui.Command.Service()('secrets/Hosts', { args: {}, success: Message }) {}
   class LoadProjects extends api.ui.Command.Service()('secrets/Projects', { args: { host: Schema.String }, success: Message }) {}
+  class LoadProviders extends api.ui.Command.Service()('secrets/Providers', { args: {}, success: Message }) {}
   class Forget extends api.ui.Command.Service()('secrets/Forget', { args: { alias: Schema.String }, success: Message }) {}
   class Store extends api.ui.Command.Service()('secrets/Store', {
     args: { alias: Schema.String, value: Schema.String, replace: Schema.Boolean },
@@ -589,6 +616,23 @@ const effectUi = api => {
           ]),
           ([projects, current]) => Message.ProjectsLoaded({ projects, current }),
         ),
+      ),
+    ),
+    LoadProviders.toLayer(
+      Effect.succeed(() =>
+        Effect.match(api.invoke('models.providers', {}), {
+          onSuccess: output => {
+            const answer = decodeProviders(output)
+            const providers = answer._tag === 'Some' ? answer.value : []
+            return Message.ProvidersLoaded({
+              providers: providers.flatMap(each =>
+                typeof each.keyVariable === 'string' ? [{ id: each.id, label: each.label, keyVariable: each.keyVariable }] : [],
+              ),
+            })
+          },
+          // No models plugin: no provider to offer, and a plain Add secret still works.
+          onFailure: () => Message.ProvidersLoaded({ providers: [] }),
+        }),
       ),
     ),
     Forget.toLayer(
@@ -673,6 +717,7 @@ const effectUi = api => {
         projects: [],
         current: '',
         menu: '',
+        providers: null,
         scope: 'all',
         descending: false,
         revealed: null,
@@ -690,7 +735,19 @@ const effectUi = api => {
       Refreshed: $ => ($.model.busy ? $ : $.evolve({ busy: true, error: null }).run(reading($.model))),
       HostsLoaded: ($, { hosts }) => $.evolve({ hosts }),
       ProjectsLoaded: ($, { projects, current }) => $.evolve({ projects, current }),
-      MenuToggled: ($, { menu }) => $.evolve({ menu: $.model.menu === menu ? '' : menu }),
+      MenuToggled: ($, { menu }) => {
+        const next = $.evolve({ menu: $.model.menu === menu ? '' : menu })
+        return menu === 'add' && $.model.providers === null ? next.run(LoadProviders.make({})) : next
+      },
+      ProvidersLoaded: ($, { providers }) => $.evolve({ providers }),
+      AddingFor: ($, { alias }) => {
+        const entry = ($.model.entries ?? []).find(each => each.alias === alias)
+        const form =
+          entry === undefined
+            ? { alias, value: '', adding: true, replace: false, error: null }
+            : { alias, value: '', adding: false, replace: entry.state === 'set', error: null }
+        return $.evolve({ menu: '', pending: null, form })
+      },
       HostPicked: ($, { host }) => {
         if ($.model.revealed !== null) onScreen.delete($.model.revealed.seq)
         const next = { ...$.model, host, project: '', projects: [], current: '', menu: '', busy: true, error: null, revealed: null, form: null, pending: null }
@@ -1141,22 +1198,87 @@ const effectUi = api => {
               ? emptyView(h, state, entries)
               : table(h, state, shown),
           adding ? h.div.style({ ...styles.table, padding: '8px 12px' }).children(formView(h, state)) : [],
-          state.host !== '' || adding
-            ? []
-            : h.div
-                .style(styles.footer)
-                .children(
-                  button(
-                    h,
-                    { ...styles.button, ...styles.withIcon },
-                    { 'data-secrets-add': '' },
-                    [icon(h, 'plus'), 'Add secret'],
-                    Message.Opened({ alias: '', replace: false }),
-                  ),
-                ),
+          state.host !== '' || adding ? [] : addMenu(h, state),
         )
     )
   }
+
+  /** One row of the Add menu: a menu item with its label and, for a provider, the variable it pre-fills. */
+  const addItem = (h, attrs, children, message) => h.li.children(button(h, styles.option(false, false), { role: 'menuitem', ...attrs }, children, message))
+
+  /** GitHub's split "Add secret ▾": the button adds a blank secret, the chevron offers Add for a provider… */
+  const addMenu = (h, state) =>
+    h.div.style(styles.footer).children(
+      h.div.style(styles.split).children(
+        button(
+          h,
+          { ...styles.button, ...styles.withIcon, ...styles.splitMain },
+          { 'data-secrets-add': '' },
+          [icon(h, 'plus'), 'Add secret'],
+          Message.Opened({ alias: '', replace: false }),
+        ),
+        button(
+          h,
+          { ...styles.button, ...styles.splitMore },
+          {
+            'data-secrets-add-menu': '',
+            'aria-haspopup': 'menu',
+            'aria-expanded': String(state.menu === 'add' || state.menu === 'provider'),
+            'aria-label': 'More ways to add a secret',
+            title: 'More ways to add a secret',
+          },
+          [icon(h, 'chevronDown')],
+          Message.MenuToggled({ menu: state.menu === 'provider' ? 'provider' : 'add' }),
+        ),
+        state.menu === 'add'
+          ? h.ul
+              .attr('role', 'menu')
+              .attr('aria-label', 'Add secret')
+              .style(upPanel)
+              .children(
+                addItem(
+                  h,
+                  { 'data-secrets-add-provider': '' },
+                  [h.span.style(styles.menuLabel).children('Add for a provider…')],
+                  Message.MenuToggled({ menu: 'provider' }),
+                ),
+              )
+          : state.menu === 'provider'
+            ? h.ul
+                .attr('role', 'menu')
+                .attr('aria-label', 'Add for a provider')
+                .style(upPanel)
+                .children(
+                  ...(state.providers ?? [])
+                    .toSorted((left, right) => left.label.localeCompare(right.label))
+                    .map(provider =>
+                      h.li
+                        .key(provider.id)
+                        .children(
+                          button(
+                            h,
+                            styles.option(false, false),
+                            { role: 'menuitem', 'data-secrets-provider-option': provider.id, title: `New secret ${provider.keyVariable}` },
+                            [
+                              h.span.style(styles.menuLabel).children(provider.label),
+                              h.span.style({ ...styles.meta, ...mono, whiteSpace: 'nowrap', overflowWrap: 'normal' }).children(provider.keyVariable),
+                            ],
+                            Message.AddingFor({ alias: provider.keyVariable }),
+                          ),
+                        ),
+                    ),
+                  state.providers === null
+                    ? h.li
+                        .attr('role', 'status')
+                        .style({ ...styles.muted, padding: '8px', fontSize: '0.875em' })
+                        .children('Loading providers…')
+                    : state.providers.length === 0
+                      ? h.li.style({ ...styles.muted, padding: '8px', fontSize: '0.875em' }).children('No provider reads a key here.')
+                      : [],
+                )
+            : [],
+      ),
+    )
 
   const pickerList = (h, state) => {
     const shown = pickableOf(state)

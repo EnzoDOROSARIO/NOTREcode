@@ -49,6 +49,18 @@ describe('secret:ALIAS fields and Settings › Secrets (owner r18 #4-5)', () => 
             yield* Effect.promise(() => secrets.waitFor({ timeout: 30_000 }))
             yield* paths.shoot(page, `${dir}/secrets-${viewport.name}.png`)
             if (viewport.touch === true) assert.deepStrictEqual(yield* smallTargets(secrets), [], 'every Secrets control is a 44 px target on a phone')
+            // Add secret ▾ › Add for a provider… lists the providers that read a key, each with the variable it pre-fills.
+            yield* Effect.promise(() => secrets.locator('[data-secrets-add-menu]').click())
+            yield* Effect.promise(() => secrets.locator('[data-secrets-add-provider]').click())
+            const anthropic = secrets.locator('[data-secrets-provider-option="anthropic"]')
+            yield* Effect.promise(() => anthropic.waitFor({ timeout: 30_000 }))
+            assert.include(yield* Effect.promise(() => anthropic.innerText()), 'ANTHROPIC_API_KEY')
+            if (viewport.touch === true)
+              assert.deepStrictEqual(yield* smallTargets(secrets.locator('[role="menu"]')), [], 'every provider row is a 44 px target on a phone')
+            yield* paths.shoot(page, `${dir}/secrets-add-provider-${viewport.name}.png`)
+            yield* Effect.promise(() => anthropic.click())
+            assert.strictEqual(yield* Effect.promise(() => secrets.locator('[data-secret-name]').inputValue()), 'ANTHROPIC_API_KEY')
+            yield* Effect.promise(() => secrets.locator('[data-secret-cancel]').click())
 
             yield* settingsTab(page, 'Runtime')
             const tokens = dialog.locator('[data-key="server.tokens"]')

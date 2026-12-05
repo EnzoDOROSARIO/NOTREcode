@@ -394,6 +394,45 @@ describe('Settings › Secrets on the plugin UI API', () => {
       )
     }),
   )
+  it.effect('Add secret ▾ › Add for a provider… pre-fills the variable the provider reads its key from', () =>
+    Effect.gen(function* () {
+      const api = server([anthropic])
+      const providers = [
+        { id: 'anthropic', label: 'Anthropic', models: 4, available: true, keyVariable: 'ANTHROPIC_API_KEY' },
+        { id: 'deepseek', label: 'DeepSeek', models: 2, available: false, keyVariable: 'DEEPSEEK_API_KEY' },
+        { id: 'offline', label: 'Offline', models: 1, available: true, keyVariable: null },
+      ]
+      const invoke: SecretsApi['invoke'] = (operation, input) => (operation === 'models.providers' ? Effect.succeed(providers) : api.invoke(operation, input))
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const root = yield* section(invoke)
+          yield* TestHost.settle
+          Locator.fire(root.get(Locator.attr('data-secrets-add-menu')), 'click')
+          yield* TestHost.settle
+          Locator.fire(root.get(Locator.attr('data-secrets-add-provider')), 'click')
+          yield* TestHost.settle
+          const offered = Locator.all(root.container, Locator.attr('data-secrets-provider-option')).map(node => node.attrs['data-secrets-provider-option'])
+          assert.deepStrictEqual(offered, ['anthropic', 'deepseek'], 'a provider that needs no key is not offered')
+          Locator.fire(root.get(Locator.attr('data-secrets-provider-option', 'deepseek')), 'click')
+          yield* TestHost.settle
+          assert.strictEqual(root.get(Locator.attr('data-secret-name')).props?.['value'], 'DEEPSEEK_API_KEY')
+          assert.isUndefined(one(root, Locator.attr('data-secrets-provider-option')), 'picking closes the menu')
+          // A provider whose key is stored already opens that row's Replace form instead of a duplicate.
+          Locator.fire(root.get(Locator.attr('data-secret-cancel')), 'click')
+          yield* TestHost.settle
+          Locator.fire(root.get(Locator.attr('data-secrets-add-menu')), 'click')
+          yield* TestHost.settle
+          Locator.fire(root.get(Locator.attr('data-secrets-add-provider')), 'click')
+          yield* TestHost.settle
+          Locator.fire(root.get(Locator.attr('data-secrets-provider-option', 'anthropic')), 'click')
+          yield* TestHost.settle
+          assert.isDefined(one(root, Locator.attr('data-secret-form', 'ANTHROPIC_API_KEY')))
+          assert.isUndefined(one(root, Locator.attr('data-secret-name')))
+        }).pipe(Effect.provide(TestHost.layer())),
+      )
+    }),
+  )
+
   it.effect('a table: Name sorts both ways, and the scope filter keeps the aliases a config layer names', () =>
     Effect.gen(function* () {
       const api = server([
