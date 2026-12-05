@@ -182,6 +182,13 @@ const drawn = {
         })
       }),
   },
+  runs: {
+    draw: ({ element, client }: SceneDraw) =>
+      Effect.gen(function* () {
+        const module = yield* loading(() => import('@maocode/runs/ui/runs'))
+        yield* mountIsland({ component: module.Runs, events: module.RunsEvents, props: {}, element, layer: kernelLayer(client), onEvent: () => {} })
+      }),
+  },
   watchtower: {
     draw: ({ element, client }: SceneDraw) =>
       Effect.gen(function* () {

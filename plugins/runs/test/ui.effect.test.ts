@@ -39,7 +39,11 @@ const run = (runId: string, over: Partial<RunSummary> = {}): RunSummary => ({
   ...over,
 })
 
-const loaded = (rows: ReadonlyArray<RunSummary>) => RunsMessage.Loaded({ rows: [...rows] })
+/** The moment every scene reads its ages against: a minute after the fixtures' runs last moved. */
+const now = 1_700_000_062_400
+
+const loaded = (rows: ReadonlyArray<RunSummary>, titles: ReadonlyArray<{ readonly id: string; readonly title: string }> = []) =>
+  RunsMessage.Loaded({ rows: [...rows], titles: [...titles], now })
 
 /** A panel opened on a URL that names none of its state: the read of its URL state answers the defaults. */
 const opened = (url: Partial<typeof runsUrl.defaults> = {}) =>
@@ -76,18 +80,78 @@ describe('Runs on Effect UI', () => {
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
 
-  it.effect('scene: three runs draw as three rows in the order the list returned them', () =>
+  it.effect('scene: three runs draw as three rows, each named by its thread and kind, never by its raw id', () =>
     Effect.gen(function* () {
       const s = yield* opened()
-      s.resolve(LoadRuns, loaded([run('run_cccccccc'), run('run_aaaaaaaa'), run('run_bbbbbbbb', { state: 'failed', reason: 'the model failed' })]))
+      s.resolve(
+        LoadRuns,
+        loaded(
+          [
+            run('run_cccccccc'),
+            run('run_aaaaaaaa', { threadId: null, kind: 'integrations.batch' }),
+            run('run_bbbbbbbb', { state: 'failed', reason: 'the model failed' }),
+          ],
+          [{ id: 'thread-abc', title: 'Fix the flaky login test' }],
+        ),
+      )
         .expect(Locator.attr('data-run'))
         .toHaveCount(3)
-        .expect(Locator.attr('data-runs-list'))
-        .toHaveText(/run_cccccccc[\s\S]*run_aaaaaaaa[\s\S]*run_bbbbbbbb/)
+        .expect(Locator.attr('data-run-title', 'run_cccccccc'))
+        .toHaveText('Fix the flaky login test')
+        // A run no thread drives is named by what it does.
+        .expect(Locator.attr('data-run-title', 'run_aaaaaaaa'))
+        .toHaveText('integrations.batch')
         .expect(Locator.attr('data-run', 'run_bbbbbbbb'))
-        .toHaveText(/failed · agent · thread thread-a · 2\.4s/)
+        .toHaveText(/Failed[\s\S]*agent[\s\S]*bbbbbbbb[\s\S]*2\.4s/)
         .expect(Locator.attr('data-runs-empty'))
         .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: a failed run shows the first line of its error under its name, and running runs come first', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      s.resolve(
+        LoadRuns,
+        loaded([
+          run('run_aaaaaaaa'),
+          run('run_bbbbbbbb', { state: 'failed', reason: 'ProviderError: 529 overloaded\n  at retry (agent-loop.ts:88)' }),
+          run('run_cccccccc', { state: 'running', updatedAt: now - 30_000 }),
+        ]),
+      )
+        .expect(Locator.attr('data-run-reason', 'run_bbbbbbbb'))
+        .toHaveText('ProviderError: 529 overloaded')
+        .expect(Locator.attr('data-runs-list'))
+        .toHaveText(/cccccccc[\s\S]*aaaaaaaa[\s\S]*bbbbbbbb/)
+    }),
+  )
+
+  it.effect('scene: a running run nothing moved for ten minutes says it may be stuck', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      s.resolve(
+        LoadRuns,
+        loaded([run('run_aaaaaaaa', { state: 'running', updatedAt: now - 15 * 60_000 }), run('run_bbbbbbbb', { state: 'running', updatedAt: now - 60_000 })]),
+      )
+        .expect(Locator.attr('data-run-stuck', 'run_aaaaaaaa'))
+        .toHaveText('No update for 15m')
+        .expect(Locator.attr('data-run-stuck', 'run_bbbbbbbb'))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: Failed reads only the failed runs, in that panel alone', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      s.resolve(LoadRuns, loaded([run('run_aaaaaaaa'), run('run_bbbbbbbb', { state: 'failed' })]))
+        .click(Locator.attr('data-runs-show', 'failed'))
+        .expectExact(runsUrl.save({ show: 'failed' }, 'push'), LoadRuns.make({ show: 'failed' }))
+        .resolve(runsUrl.writing, undefined)
+        .resolve(LoadRuns, loaded([run('run_bbbbbbbb', { state: 'failed' })]))
+        .expect(Locator.attr('data-runs-show', 'failed'))
+        .toHaveAttribute('aria-pressed', 'true')
+        .expect(Locator.attr('data-run'))
+        .toHaveCount(1)
     }),
   )
 
@@ -196,10 +260,10 @@ describe('Runs on Effect UI', () => {
       const live = yield* opened()
       const all = yield* opened()
       live
-        .expectExact(LoadRuns.make({ live: false }))
+        .expectExact(LoadRuns.make({ show: 'all' }))
         .resolve(LoadRuns, loaded([...rows, run('run_bbbbbbbb')]))
         .click(Locator.attr('data-runs-show', 'live'))
-        .expectExact(runsUrl.save({ show: 'live' }, 'push'), LoadRuns.make({ live: true }))
+        .expectExact(runsUrl.save({ show: 'live' }, 'push'), LoadRuns.make({ show: 'live' }))
         .resolve(runsUrl.writing, undefined)
         .resolve(LoadRuns, loaded(rows))
         .expect(Locator.attr('data-runs-show', 'live'))
@@ -220,7 +284,7 @@ describe('Runs on Effect UI', () => {
       const rows = [run('run_aaaaaaaa', { state: 'running' }), run('run_bbbbbbbb', { state: 'failed' })]
       const s = yield* HtmlScene.make(RunsNoDeps, {})
       s.resolve(runsUrl.reading, { q: 'failed', show: 'live' })
-        .expectExact(LoadRuns.make({ live: true }))
+        .expectExact(LoadRuns.make({ show: 'live' }))
         .resolve(LoadRuns, loaded(rows))
         .expect(Locator.attr('data-runs-filter'))
         .toHaveValue('failed')

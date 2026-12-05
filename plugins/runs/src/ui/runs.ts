@@ -9,14 +9,17 @@ import { classes, phoneTargets, srOnly } from '@maocode/web-plugin/design'
 import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
 import { explainError } from '@maocode/web-plugin/errors'
 import { PanelUrl } from '@maocode/web-plugin/url-state'
-import { Effect, Schema, Stream } from 'effect'
+import { Clock, Effect, Schema, Stream } from 'effect'
 import { RunSummary, runsList } from '../contracts.ts'
 import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
- * The Runs panel (`plans/work/plugin-ui.md` §4, chunk G): the runs `runs.list` holds, newest first, one row each with
- * its state, its kind, its thread and how long it took, and Enter on a row opening that run's stored trace in
- * Settings › Traces. Until now a run was inspected only by pasting its id into the Traces inspector.
+ * The Runs panel (`plans/work/plugin-ui.md` §4, chunk G), rebuilt after GitHub Actions' run list, Inngest's filter bar
+ * and Temporal's state words (docs/research/panels-r29b-2026-12-05.md): one row per run, named by the thread it drives
+ * (its title from `threads.list`, an optional peer) or by its kind, a state mark, the first line of a failure under the
+ * name in red, the duration and age at the end, the short id muted; running runs first, a running run nothing moved for
+ * ten minutes flagged as maybe stuck; All / Running / Failed as the state filter; the whole row opens the run's stored
+ * trace in Settings › Traces.
  *
  * An Effect UI island (`effect-ui/island.ts`): it reads through the page's connection and the shell gives it a palette
  * row and a panel kind from the plugin's own `ui-metadata.ts` (`contributeUi`), never a line in `apps/web`.
@@ -47,10 +50,19 @@ const liveStates = ['running', 'parked'] as const
 
 const shows = [
   { value: 'all', label: 'All' },
-  { value: 'live', label: 'Live' },
+  { value: 'live', label: 'Running' },
+  { value: 'failed', label: 'Failed' },
 ]
 
-const Show = Schema.Literals(['all', 'live'])
+const Show = Schema.Literals(['all', 'live', 'failed'])
+type Show = typeof Show.Type
+
+/** How long a running run may go without an update before its row says it may be stuck. */
+const stuckAfter = 10 * 60_000
+
+/** The thread titles the rows are named by: the newest threads, archived ones too, read once with the runs. */
+const ThreadTitles = Schema.Struct({ threads: Schema.Array(Schema.Struct({ id: Schema.String, title: Schema.String })) })
+const ThreadTitle = Schema.Struct({ id: Schema.String, title: Schema.String })
 
 /** This panel's shareable state: the filter and the All or Live choice. */
 export const runsUrl = PanelUrl.make({ plugin: 'runs', fields: { q: Schema.String, show: Show }, defaults: { q: '', show: 'all' } })
@@ -73,7 +85,8 @@ const listStep = ({ tag, message }: { tag: string; message: string }): string =>
 const traceStep = (runId: string): string => `read the run with \`mao runs show ${runId === '' ? '<id>' : runId}\``
 
 export const RunsMessage = UiSchema.TaggedEnum({
-  Loaded: { rows: Schema.Array(RunSummary) },
+  /** The runs, the titles of the threads they drive (empty when the threads plugin is off), and when the read answered. */
+  Loaded: { rows: Schema.Array(RunSummary), titles: Schema.Array(ThreadTitle), now: Schema.Int },
   Failed: { message: Schema.String, tag: Schema.String },
   TypedQuery: { value: Schema.String },
   ClickedOpen: { runId: Schema.String },
@@ -83,28 +96,43 @@ export const RunsMessage = UiSchema.TaggedEnum({
   TraceAbsent: { runId: Schema.String },
   TraceFailed: { message: Schema.String, tag: Schema.String },
   Refreshed: {},
-  PickedShow: { live: Schema.Boolean },
+  PickedShow: { show: Show },
   /** This panel's URL state, as it opened or as Back and Forward left it. */
   ReadUrl: { q: Schema.String, show: Show },
 })
 
-/** `runs.list`: every run this installation holds, most recently updated first; only the live ones with `live`. */
+/** No run drives a thread, or the threads plugin is off: every row is named by its kind. */
+const noTitles: ReadonlyArray<typeof ThreadTitle.Type> = []
+
+/** What one state filter asks `runs.list` for. */
+const statesOf = (show: Show) => (show === 'live' ? { states: [...liveStates] } : show === 'failed' ? { states: ['failed' as const] } : {})
+
+/**
+ * `runs.list`: every run this installation holds, most recently updated first, narrowed by the state filter; with the
+ * titles of the threads they drive, read by id through `threads.list` so the threads plugin stays an optional peer.
+ */
 export class LoadRuns extends Command.Service<LoadRuns>()('runs-island/LoadRuns', {
-  args: { live: Schema.Boolean },
+  args: { show: Show },
   success: RunsMessage,
   mode: 'switch',
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
-      return ({ live }: { readonly live: boolean }) =>
-        client.invoke(runsList, live ? { limit: runLimit, states: [...liveStates] } : { limit: runLimit }).pipe(
-          Effect.match({
-            onSuccess: rows => RunsMessage.Loaded({ rows }),
-            onFailure: error => {
-              const explained = explainError(error)
-              return RunsMessage.Failed({ message: explained.text, tag: explained.tag })
-            },
+      const titles = client.invokeById('threads.list', { limit: 200, includeArchived: true }).pipe(
+        Effect.flatMap(value => Schema.decodeUnknownEffect(ThreadTitles)(value)),
+        Effect.map(page => page.threads.map(thread => ({ id: thread.id, title: thread.title }))),
+        Effect.orElseSucceed(() => noTitles),
+      )
+      return ({ show }: { readonly show: Show }) =>
+        client.invoke(runsList, { limit: runLimit, ...statesOf(show) }).pipe(
+          Effect.flatMap(rows =>
+            rows.some(row => row.threadId !== null) ? Effect.map(titles, found => ({ rows, titles: found })) : Effect.succeed({ rows, titles: noTitles }),
+          ),
+          Effect.flatMap(read => Effect.map(Clock.currentTimeMillis, now => RunsMessage.Loaded({ rows: read.rows, titles: [...read.titles], now }))),
+          Effect.catch(error => {
+            const explained = explainError(error)
+            return Effect.succeed(RunsMessage.Failed({ message: explained.text, tag: explained.tag }))
           }),
         )
     }),
@@ -136,27 +164,69 @@ export class LoadRunTrace extends Command.Service<LoadRunTrace>()('runs-island/L
 }
 
 const styles = {
-  row: css.class({
+  item: css.class({ '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' } }),
+  // The whole row is the one button that opens the trace (GitHub Actions: the run's line is the link).
+  open: css.class({
+    boxSizing: 'border-box',
+    display: 'flex',
+    alignItems: 'flex-start',
+    gap: 1.25,
+    width: '100%',
+    minHeight: '52px',
+    paddingBlock: 1.25,
+    paddingInline: 2,
+    border: 0,
+    backgroundColor: 'transparent',
+    color: 'fg',
+    font: 'inherit',
+    textAlign: 'left',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
+    _disabled: { cursor: 'progress' },
+    phone: { paddingInline: 1.5, flexWrap: 'wrap' },
+  }),
+  glyph: css.class({ flex: 'none', width: '16px', textAlign: 'center', fontSize: 'sm', lineHeight: 'tight' }),
+  // On a phone the duration and age wrap under the name instead of squeezing it.
+  main: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, minWidth: 0, flex: '1 1 0', phone: { flexBasis: 'calc(100% - 32px)' } }),
+  title: css.class({ fontWeight: 'medium', fontSize: 'md', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  meta: css.class({ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 0.75, color: 'fg-muted', fontSize: 'sm' }),
+  reason: css.class({ margin: 0, color: 'danger-ink', fontSize: 'sm', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  aside: css.class({
     display: 'flex',
     flexDirection: 'column',
-    gap: 1,
-    paddingBlock: 1.25,
-    paddingInline: 1.75,
-    '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
+    alignItems: 'flex-end',
+    gap: 0.25,
+    flex: 'none',
+    color: 'fg-subtle',
+    fontSize: 'sm',
+    fontVariantNumeric: 'tabular-nums',
+    phone: { flexDirection: 'row', gap: 1, marginLeft: 3 },
   }),
-  head: css.class({ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 1.5, flexWrap: 'wrap' }),
-  title: css.class({ fontWeight: 'medium', fontSize: 'sm', fontFamily: 'mono', overflowWrap: 'anywhere' }),
-  facts: css.class({ color: 'fg-muted', fontSize: 'sm', fontVariantNumeric: 'tabular-nums' }),
-  reason: css.class({ margin: 0, color: 'danger-ink', fontSize: 'sm', overflowWrap: 'anywhere' }),
-  actions: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1 }),
 }
+
+/** A state's mark and colour: Temporal's words, GitHub Actions' glyphs. */
+const stateMarks = {
+  queued: { glyph: '○', word: 'Queued', tone: css.class({ color: 'fg-subtle' }) },
+  running: { glyph: '●', word: 'Running', tone: css.class({ color: 'accent' }) },
+  waitingApproval: { glyph: '◐', word: 'Waiting for approval', tone: css.class({ color: 'warning' }) },
+  waiting: { glyph: '◐', word: 'Waiting', tone: css.class({ color: 'warning' }) },
+  paused: { glyph: '‖', word: 'Paused', tone: css.class({ color: 'warning' }) },
+  completed: { glyph: '✓', word: 'Completed', tone: css.class({ color: 'success' }) },
+  failed: { glyph: '✕', word: 'Failed', tone: css.class({ color: 'danger' }) },
+  cancelled: { glyph: '⊘', word: 'Cancelled', tone: css.class({ color: 'fg-subtle' }) },
+} satisfies Record<RunRow['state'], { readonly glyph: string; readonly word: string; readonly tone: string }>
 
 const RunsModel = Schema.Struct({
   rows: Schema.Array(RunSummary),
   /** The filter the field holds: what narrows the list, kept in this instance alone. */
   query: Schema.String,
-  /** Live: only the running and parked runs, read again from the server; this instance's own choice. */
-  live: Schema.Boolean,
+  /** The state filter, read again from the server: every run, the live ones or the failed ones; this instance's own. */
+  show: Show,
+  /** The titles of the threads the rows drive, by id. */
+  titles: Schema.Array(ThreadTitle),
+  /** When the last read answered: the clock ages and “stuck” are measured from. */
+  now: Schema.Int,
   notice: Schema.String,
   /** The failure exactly as the operation described it, and the one step that follows it. */
   error: Schema.String,
@@ -174,70 +244,107 @@ const RunsDef = Html.component({ name: 'Runs', model: RunsModel, message: RunsMe
 /** `2026-11-29 14:02` in UTC: when the run last moved, the same in every reader's browser. */
 const moment = (at: number): string => new Date(at).toISOString().slice(0, 16).replace('T', ' ')
 
-/** What the row says under its id: the state and kind, the thread it drives, how long it took, when it last moved. */
-const facts = (row: RunRow): string => {
-  const parts: Array<string> = [row.state, row.kind]
-  if (row.threadId !== null) parts.push(`thread ${row.threadId.slice(0, 8)}`)
-  parts.push(TextKit.duration({ millis: row.updatedAt - row.createdAt }))
-  parts.push(`updated ${moment(row.updatedAt)}`)
-  return parts.join(' · ')
+/** The run's name: the title of the thread it drives, else its kind; never its raw id. */
+const titleOf = (model: RunsModel, row: RunRow): string => {
+  const title = row.threadId === null ? undefined : model.titles.find(thread => thread.id === row.threadId)?.title
+  return title === undefined || title === '' ? row.kind : title
 }
+
+/** Running runs first (what a person looks for), then the list's own order: most recently updated first. */
+const ordered = (rows: ReadonlyArray<RunRow>): ReadonlyArray<RunRow> => rows.toSorted((a, b) => Number(b.state === 'running') - Number(a.state === 'running'))
+
+/** The id's first 8 hex digits (a UUID's head, wherever it sits), else its last segment: what a person can compare. */
+const shortId = (runId: string): string => /[0-9a-f]{8}/u.exec(runId)?.[0] ?? (runId.split(':').at(-1) ?? runId).slice(0, 12)
+
+const isStuck = (model: RunsModel, row: RunRow) => row.state === 'running' && model.now - row.updatedAt > stuckAfter
 
 /** What a waiting or parked run waits for: the decision or the timer the row would otherwise hide. */
 const waitingFor = (row: RunRow): string | undefined => {
-  if (row.pendingApproval !== null) return `Waiting for approval: ${row.pendingApproval.reason}`
+  if (row.pendingApproval !== null) return `Asks: ${row.pendingApproval.reason}`
   if (row.pendingWait === null) return undefined
   const until = row.pendingWait.until === null ? '' : ` until ${moment(row.pendingWait.until)}`
   return row.pendingWait.kind === 'child' ? `Waiting for child run ${row.pendingWait.event ?? ''}` : `Waiting for ${row.pendingWait.kind}${until}`
 }
 
-/** The rows the filter leaves: a run matches on its id, kind, state or thread, so a pasted id finds its run. */
+/** The rows the filter leaves: a run matches on its name, id, kind, state or thread, so a pasted id finds its run. */
 const visible = (model: RunsModel): ReadonlyArray<RunRow> => {
   const query = model.query.trim().toLowerCase()
-  if (query === '') return model.rows
-  return model.rows.filter(row => `${row.runId} ${row.kind} ${row.state} ${row.threadId ?? ''}`.toLowerCase().includes(query))
+  const rows = ordered(model.rows)
+  if (query === '') return rows
+  return rows.filter(row => `${titleOf(model, row)} ${row.runId} ${row.kind} ${row.state} ${row.threadId ?? ''}`.toLowerCase().includes(query))
 }
 
-/** One run: its id and facts, why it failed or what it waits for, and the one action that inspects its trace. */
-const rowView = RunsDef.fragment((h, model: RunsModel, row: RunRow) =>
-  h.li
+/** One run: one button that opens its trace — state mark, name, kind and short id, the failure's first line, time. */
+const rowView = RunsDef.fragment((h, model: RunsModel, row: RunRow) => {
+  const mark = stateMarks[row.state]
+  const reason = row.reason?.split('\n')[0]?.trim() ?? ''
+  const waiting = waitingFor(row)
+  return h.li
     .key(row.runId)
     .attr('data-run', row.runId)
-    .class(styles.row)
+    .class(styles.item)
     .children(
-      h.div.class(styles.head).children(h.span.class(styles.title).children(row.runId), h.span.class(styles.facts).children(facts(row))),
-      row.reason === null ? [] : h.p.class(styles.reason).children(row.reason),
-      waitingFor(row) === undefined ? [] : h.p.class(panelClasses.note).children(waitingFor(row) ?? ''),
-      h.div.class(styles.actions).children(
-        Button(h, { props: { type: 'button', disabled: model.busy }, onPress: RunsMessage.ClickedOpen({ runId: row.runId }) })
-          .attr('data-run-open', row.runId)
-          .attr('aria-label', `Open the trace of run ${row.runId}`)
-          .class(buttonClasses.secondarySm)
-          // Enter is handled here, with the button's own native activation cancelled, so a keyboard and a click open
-          // the run once, never twice.
-          .on('keydown', ({ key }) => (key === 'Enter' ? RunsMessage.ClickedOpen({ runId: row.runId }) : undefined), { preventDefault: true })
-          .children('Open trace'),
-      ),
-    ),
-)
+      h.button
+        .attr('type', 'button')
+        .attr('data-run-open', row.runId)
+        .attr('aria-label', `${titleOf(model, row)}, ${mark.word}: open its trace`)
+        .class(styles.open)
+        .disabled(model.busy)
+        // Enter is handled here, with the button's own native activation cancelled, so a keyboard and a click open
+        // the run once, never twice.
+        .on('keydown', ({ key }) => (key === 'Enter' ? RunsMessage.ClickedOpen({ runId: row.runId }) : undefined), { preventDefault: true })
+        .on('click', () => RunsMessage.ClickedOpen({ runId: row.runId }))
+        .children(
+          h.span.attr('aria-hidden', 'true').attr('data-run-state', row.state).class(classes(styles.glyph, mark.tone)).children(mark.glyph),
+          h.span.class(styles.main).children(
+            h.span.attr('data-run-title', row.runId).class(styles.title).children(titleOf(model, row)),
+            h.span.class(styles.meta).children(
+              h.span.children(mark.word),
+              h.span.attr('aria-hidden', 'true').children('·'),
+              h.span.children(row.kind),
+              h.span.class(panelClasses.mono).attr('data-tip', row.runId).children(shortId(row.runId)),
+              isStuck(model, row)
+                ? h.span
+                    .attr('data-run-stuck', row.runId)
+                    .class(panelClasses.chipWarning)
+                    .children(`No update for ${TextKit.age({ now: model.now, at: row.updatedAt, style: 'row' })}`)
+                : [],
+            ),
+            reason === ''
+              ? []
+              : h.span
+                  .attr('data-run-reason', row.runId)
+                  .class(styles.reason)
+                  .attr('data-tip', row.reason ?? '')
+                  .children(reason),
+            waiting === undefined ? [] : h.span.class(panelClasses.note).children(waiting),
+          ),
+          h.span
+            .class(styles.aside)
+            .children(
+              h.span.children(TextKit.duration({ millis: row.updatedAt - row.createdAt })),
+              h.span.attr('data-tip', TextKit.timestamp({ at: row.updatedAt })).children(TextKit.age({ now: model.now, at: row.updatedAt, style: 'detail' })),
+            ),
+        ),
+    )
+})
 
 export const RunsNoDeps = RunsDef.make({
   init: $ =>
-    $.set({ rows: [], query: '', live: false, notice: '', error: '', step: '', opening: '', busy: false }).run(
-      LoadRuns.make({ live: false }),
+    $.set({ rows: [], query: '', show: 'all', titles: [], now: 0, notice: '', error: '', step: '', opening: '', busy: false }).run(
+      LoadRuns.make({ show: 'all' }),
       runsUrl.load(values => RunsMessage.ReadUrl(values)),
     ),
   update: {
-    Loaded: ($, { rows }) => $.evolve({ rows, busy: false, error: '', step: '' }),
+    Loaded: ($, { rows, titles, now }) => $.evolve({ rows, titles, now, busy: false, error: '', step: '' }),
     Failed: ($, { message, tag }) => {
       const step = listStep({ message, tag })
       return $.evolve({ busy: false, error: step === runsOff ? (message.split(' — ')[0] ?? message) : message, step })
     },
     TypedQuery: ($, { value }) => $.evolve({ query: value }).run(runsUrl.save({ q: value })),
     ReadUrl: ($, { q, show }) => {
-      const live = show === 'live'
-      const next = $.evolve({ query: q, live })
-      return live === $.model.live ? next : next.evolve({ busy: true, error: '', step: '' }).run(LoadRuns.make({ live }))
+      const next = $.evolve({ query: q, show })
+      return show === $.model.show ? next : next.evolve({ busy: true, error: '', step: '' }).run(LoadRuns.make({ show }))
     },
     ClickedOpen: ($, { runId }) => $.evolve({ busy: true, notice: '', error: '', step: '', opening: runId }).run(LoadRunTrace.make({ runId })),
     OpenedTrace: ($, { traceId }) => $.evolve({ busy: false, notice: '' }).emit(IslandEvents.OpenPanel({ kind: 'traces', params: { trace: traceId } })),
@@ -253,9 +360,8 @@ export const RunsNoDeps = RunsDef.make({
             notice: `Tracing was off while this run ran: Settings › Traces turns it on, and runs after that keep their span. (Run ${$.model.opening}.)`,
           })
         : $.evolve({ busy: false, error: message, step: traceStep($.model.opening) }),
-    Refreshed: $ => $.evolve({ busy: true, error: '', step: '' }).run(LoadRuns.make({ live: $.model.live })),
-    PickedShow: ($, { live }) =>
-      $.evolve({ live, busy: true, error: '', step: '' }).run(runsUrl.save({ show: live ? 'live' : 'all' }, 'push'), LoadRuns.make({ live })),
+    Refreshed: $ => $.evolve({ busy: true, error: '', step: '' }).run(LoadRuns.make({ show: $.model.show })),
+    PickedShow: ($, { show }) => $.evolve({ show, busy: true, error: '', step: '' }).run(runsUrl.save({ show }, 'push'), LoadRuns.make({ show })),
   },
   subscriptions: () => [Subscription.make('runsUrl', runsUrl.changes.pipe(Stream.map(values => RunsMessage.ReadUrl(values))))],
   view: (h, model) => {
@@ -272,7 +378,6 @@ export const RunsNoDeps = RunsDef.make({
           PanelParts.header(h, {
             title: 'Runs',
             count: model.error === '' ? model.rows.length : undefined,
-            subtitle: 'Every durable run of this installation: turns, jobs and workflows, with their state and trace.',
             actions: [
               Button(h, { props: { type: 'button', disabled: model.busy }, onPress: RunsMessage.Refreshed() })
                 .attr('data-runs-refresh', '')
@@ -297,16 +402,16 @@ export const RunsNoDeps = RunsDef.make({
               .attr('data-runs-filter', '')
               .attr('type', 'search')
               .attr('aria-label', 'Filter runs')
-              .attr('placeholder', 'run id, kind, state or thread')
+              .attr('placeholder', 'Filter by thread, kind, state or id')
               .value(model.query)
               .on('input', ({ value }) => RunsMessage.TypedQuery({ value })),
           ),
           h.div.class(panelClasses.toolbar).children(
             PanelParts.segmented(h, {
               label: 'Show',
-              value: model.live ? 'live' : 'all',
+              value: model.show,
               options: shows,
-              onPick: value => RunsMessage.PickedShow({ live: value === 'live' }),
+              onPick: value => RunsMessage.PickedShow({ show: value === 'live' ? 'live' : value === 'failed' ? 'failed' : 'all' }),
               marker: 'data-runs-show',
             }),
           ),
@@ -322,12 +427,12 @@ export const RunsNoDeps = RunsDef.make({
                       text: 'Clear the filter to see them all.',
                     }),
                   )
-                : model.live
+                : model.show !== 'all'
                   ? h.div.attr('data-runs-empty', '').children(
                       PanelParts.empty(h, {
-                        icon: panelIcons.bolt,
-                        title: 'Nothing is running',
-                        action: { label: 'Show all runs', onPress: RunsMessage.PickedShow({ live: false }) },
+                        icon: model.show === 'failed' ? panelIcons.check : panelIcons.bolt,
+                        title: model.show === 'failed' ? 'No run failed' : 'Nothing is running',
+                        action: { label: 'Show all runs', onPress: RunsMessage.PickedShow({ show: 'all' }) },
                       }),
                     )
                   : h.div.attr('data-runs-empty', '').children(
