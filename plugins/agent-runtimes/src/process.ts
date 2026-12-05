@@ -4,7 +4,7 @@ import { makeOscScanner, type TerminalNotification } from '@maocode/inbox/osc'
 import { shellEnvironment } from '@maocode/tools-core/contracts'
 import { Secrets } from '@maocode/runtime-contracts/secrets'
 import { Effect, Option, PlatformError, Redacted, Ref, Stream } from 'effect'
-import { ExternalAgentFailure, type ExternalEvent, type ExternalProtocol } from '@maocode/agent-runtime-contracts'
+import { ExternalAgentFailure, type ExternalEvent, type ExternalProtocol, type McpGatewayServer } from '@maocode/agent-runtime-contracts'
 import { terminalEvents } from './protocol-commandcode.ts'
 
 /** stderr kept for the run's reason line: enough for the CLI's own error, never the whole transcript. */
@@ -28,6 +28,8 @@ export interface ProcessRequest<E> {
   readonly exportDir: string | null
   /** The thread's approval mode lets tools run unasked; see `ExternalProtocolArgs.fullAccess`. */
   readonly fullAccess: boolean
+  /** maocode's MCP server for this CLI (`ExternalProtocolArgs.mcpGateway`); only a turn on this machine is handed one. */
+  readonly mcpGateway?: McpGatewayServer | undefined
   /** Registers the way to stop the CLI, before it can produce output. */
   readonly register: (kill: Effect.Effect<void>) => void
   /** Drops the registration when the process scope closes, however it ended. */
@@ -95,6 +97,7 @@ export const runExternalProcess = <E>(
         fullAccess: request.fullAccess,
         model: request.model,
         exportDir: request.exportDir,
+        mcpGateway: request.mcpGateway ?? null,
       })
       // The account's profile variables select its CLI session; the base is the calling thread's terminal environment, so
       // a shared server runs this CLI with the terminal that started the turn, not with its own allowlist alone. The lease

@@ -84,9 +84,9 @@ describe('the shared capability built-ins', () => {
     assert.isDefined(entry)
     if (entry?.configSchema === undefined) return
     const decode = Schema.decodeUnknownSync(entry.configSchema)
-    assert.deepStrictEqual(decode({}), { auth: 'oidc' }, 'no auth setting bills the subscription')
-    assert.deepStrictEqual(decode({ auth: 'cli' }), { auth: 'cli' }, 'an explicit cli stays explicit')
-    assert.deepStrictEqual(decode({ auth: 'oidc' }), { auth: 'oidc' })
+    assert.deepStrictEqual(decode({}), { auth: 'oidc', mcpGateway: true }, 'no auth setting bills the subscription')
+    assert.deepStrictEqual(decode({ auth: 'cli' }), { auth: 'cli', mcpGateway: true }, 'an explicit cli stays explicit')
+    assert.deepStrictEqual(decode({ auth: 'oidc', mcpGateway: false }), { auth: 'oidc', mcpGateway: false }, 'the MCP gateway turns off')
   })
 
   it.live('loads every supported external runtime when enabled', () =>

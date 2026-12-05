@@ -35,6 +35,7 @@ import {
 } from '@maocode/agent-runtime-contracts'
 import { ExternalThreadHistory } from './history.ts'
 import { cliModel, Protocols } from './protocols.ts'
+import { McpGateway } from './mcp-gateway.ts'
 import { externalTurnBody } from './turn.ts'
 import { RunStates } from '@maocode/runs/contracts'
 
@@ -215,6 +216,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         remoteSetup: definition.remoteSetup,
         /** Four hours: a worker turn survives a long build, and a lost worker still leaves a limit that ends it. */
         remoteTurnTimeoutMs: definition.remoteTurnTimeoutMs ?? 14_400_000,
+        mcpGateway: yield* McpGateway,
         publish: event => bus.publish(agentEventsTopic, event),
         spawner,
         fileSystem,

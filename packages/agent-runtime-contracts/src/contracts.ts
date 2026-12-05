@@ -221,6 +221,21 @@ export class ExternalAgentFailure extends Schema.TaggedError<ExternalAgentFailur
   hint: Schema.String,
 }) {}
 
+/**
+ * The MCP server a wrapped CLI is handed for one turn: maocode itself, as `mao mcp serve` on stdio, so a turn on a
+ * subscription route sees the same operations and configured MCP servers a native agent does (t3code's MCP gateway).
+ * Each protocol writes it in its CLI's own config form.
+ */
+export const McpGatewayServer = Schema.Struct({
+  /** The server name the CLI shows tools under (`mcp__maocode__…` in Claude Code). */
+  name: Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]+$/)),
+  command: Schema.String,
+  args: Schema.Array(Schema.String),
+  /** Variables the server process needs on top of the CLI's own environment (`MAOCODE_HOME`). */
+  env: Schema.Record(Schema.String, Schema.String),
+})
+export type McpGatewayServer = typeof McpGatewayServer.Type
+
 /** What one turn tells a protocol when it builds the CLI's arguments. */
 export interface ExternalProtocolArgs {
   readonly prompt: string
@@ -239,6 +254,11 @@ export interface ExternalProtocolArgs {
    * instructions in an untrusted folder trusts it for this run.
    */
   readonly trustWorkspace?: boolean
+  /**
+   * maocode's own MCP server for this turn; absent or null when the gateway is off or the turn runs on a worker, where
+   * `mao mcp serve` would reach another installation. A protocol whose CLI takes no MCP config ignores it.
+   */
+  readonly mcpGateway?: McpGatewayServer | null
 }
 
 /**

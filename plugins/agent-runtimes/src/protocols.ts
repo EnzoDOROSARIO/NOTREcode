@@ -9,6 +9,7 @@ import {
   type ExternalProtocol,
   type ExternalProtocolArgs,
   type ExternalRateLimitWindow,
+  type McpGatewayServer,
   opencodeAgentId,
   vibeAgentId,
 } from '@maocode/agent-runtime-contracts'
@@ -300,6 +301,20 @@ export const cliModel = (agent: string, model: string): Option.Option<string> =>
   return nativeModelAgents.has(agent) && rest.includes('/') ? Option.none() : Option.some(rest)
 }
 
+/**
+ * Claude Code's `--mcp-config` (a JSON string is accepted beside a file) and its allow rule for that server's tools: a
+ * headless turn cannot ask, and the kernel's own guards decide what an MCP caller may change.
+ */
+const claudeGatewayArgs = (gateway: McpGatewayServer | null | undefined) =>
+  gateway == null
+    ? []
+    : [
+        '--mcp-config',
+        JSON.stringify({ mcpServers: { [gateway.name]: { type: 'stdio', command: gateway.command, args: gateway.args, env: gateway.env } } }),
+        '--allowedTools',
+        `mcp__${gateway.name}`,
+      ]
+
 const claudeArgs = (input: ExternalProtocolArgs) => [
   '-p',
   '--output-format',
@@ -307,6 +322,7 @@ const claudeArgs = (input: ExternalProtocolArgs) => [
   '--input-format',
   'stream-json',
   '--verbose',
+  ...claudeGatewayArgs(input.mcpGateway),
   ...(input.model == null ? [] : ['--model', input.model]),
   ...(input.sessionId === null ? [] : ['--resume', input.sessionId]),
 ]
@@ -331,12 +347,30 @@ export const claudeCodeProtocol: ExternalProtocol = {
  */
 const codexSandbox = (fullAccess: boolean) => (fullAccess ? 'workspace-write' : 'read-only')
 
+/** A TOML key or a TOML basic string: a JSON string literal is both, quoting only what needs it. */
+const tomlKey = (key: string) => (/^[A-Za-z0-9_-]+$/u.test(key) ? key : JSON.stringify(key))
+
+/** Codex's `-c mcp_servers.<name>.…` overrides, TOML values: the server for this run only, never the user's config.toml. */
+const codexGatewayArgs = (gateway: McpGatewayServer | null | undefined) => {
+  if (gateway == null) return []
+  const prefix = `mcp_servers.${gateway.name}`
+  const env = Object.entries(gateway.env).map(([key, value]) => `${tomlKey(key)} = ${JSON.stringify(value)}`)
+  return [
+    '-c',
+    `${prefix}.command=${JSON.stringify(gateway.command)}`,
+    '-c',
+    `${prefix}.args=${JSON.stringify(gateway.args)}`,
+    ...(env.length === 0 ? [] : ['-c', `${prefix}.env={ ${env.join(', ')} }`]),
+  ]
+}
+
 const codexArgs = (input: ExternalProtocolArgs) => [
   'exec',
   '--json',
   '--skip-git-repo-check',
   '--sandbox',
   codexSandbox(input.fullAccess),
+  ...codexGatewayArgs(input.mcpGateway),
   // `codex exec` takes its model before the `resume` subcommand and the prompt, which are the turn's positionals.
   ...(input.model == null ? [] : ['--model', input.model]),
   ...(input.sessionId === null ? [] : ['resume', input.sessionId]),

@@ -4,7 +4,7 @@ import { Kernel, type Plugin } from '@maocode/kernel'
 import { runsWatch } from '@maocode/runs'
 import type { RuntimeServices } from '@maocode/runtime'
 import { Effect, Stream } from 'effect'
-import { codexProtocol, codexProtocolId } from '../src/index.ts'
+import { codexProtocol, codexProtocolId, McpGateway, mcpGatewayFor } from '../src/index.ts'
 import { type Scratch, accountIn, live, messagesOf, scratch, session, spawns, textOf, threadWith } from './harness.ts'
 
 /**
@@ -158,6 +158,18 @@ describe.concurrent('a codex turn on the CLI', () => {
         // before the process started, not inferred from what the CLI said afterwards.
         const policy = seen.progress.flatMap((event, index) => (event.key === 'external-approval-policy' ? [[index, event.label, event.phase] as const] : []))
         assert.deepStrictEqual(policy, [[0, 'read-only', 'started']], 'one policy entry, first in the journal')
+      }),
+    spawns(1),
+  )
+
+  live(
+    'hands a turn on this machine the MCP gateway the runtime was set up with',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const text = yield* codexTurn(dirs).pipe(Effect.provideService(McpGateway, mcpGatewayFor({ home: dirs.home })))
+        assert.include(text, '--sandbox read-only -c mcp_servers.maocode.command="mao" -c mcp_servers.maocode.args=')
+        assert.include(text, `mcp_servers.maocode.env={ MAOCODE_HOME = "${dirs.home}" } ping]`)
       }),
     spawns(1),
   )

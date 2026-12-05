@@ -5,7 +5,7 @@ import { harnessVersionTargets } from '@maocode/agent-runtime-contracts'
 import { fakeProtocol } from '@maocode/agent-runtime-contracts/testing'
 import { contribute, definePlugin, Kernel, type Plugin } from '@maocode/kernel'
 import { Effect, Layer, Option, Schema } from 'effect'
-import { claudeCodeProtocol, codexProtocol, externalAgentPlugin, withProtocols } from '../src/index.ts'
+import { claudeCodeProtocol, codexProtocol, externalAgentPlugin, mcpGatewayFor, withProtocols } from '../src/index.ts'
 import { cliModel } from '../src/protocols.ts'
 import { scratch, session } from './harness.ts'
 
@@ -240,6 +240,47 @@ describe('claude code arguments', () => {
     assert.deepStrictEqual(claudeCodeProtocol.args({ prompt: 'hi', sessionId: 's1', fullAccess: false }).slice(-2), ['--resume', 's1'])
     assert.include(claudeCodeProtocol.stdin('hi') ?? '', '"type":"user"')
     assert.include(claudeCodeProtocol.stdin('hi') ?? '', '"text":"hi"')
+  })
+})
+
+describe('the MCP gateway a CLI turn is handed', () => {
+  const gateway = mcpGatewayFor({ home: '/tmp/a home/.maocode' })
+
+  it('is maocode on stdio against this installation, serving a native agent’s catalog without the administration', () => {
+    assert.deepStrictEqual(gateway, {
+      name: 'maocode',
+      command: 'mao',
+      args: ['mcp', 'serve', '--expose', 'mcp.*', '--exclude', 'mcp.servers.*', '--exclude', 'mcp.approvals.*'],
+      env: { MAOCODE_HOME: '/tmp/a home/.maocode' },
+    })
+  })
+
+  it('goes in Claude Code’s --mcp-config, with its tools allowed, before the model and the session', () => {
+    const args = claudeCodeProtocol.args({ prompt: 'hi', sessionId: 's1', fullAccess: false, model: 'claude-opus-4-1', mcpGateway: gateway })
+    const at = args.indexOf('--mcp-config')
+    assert.deepStrictEqual(JSON.parse(args[at + 1] ?? 'null'), {
+      mcpServers: { maocode: { type: 'stdio', command: 'mao', args: gateway.args, env: gateway.env } },
+    })
+    assert.deepStrictEqual(args.slice(at + 2, at + 4), ['--allowedTools', 'mcp__maocode'])
+    assert.deepStrictEqual(args.slice(-4), ['--model', 'claude-opus-4-1', '--resume', 's1'])
+  })
+
+  it('goes in Codex’s -c mcp_servers overrides as TOML, before the model and the prompt', () => {
+    const args = codexProtocol.args({ prompt: 'hi', sessionId: null, fullAccess: false, model: 'gpt-5-codex', mcpGateway: gateway })
+    assert.deepStrictEqual(args.slice(5, -3), [
+      '-c',
+      'mcp_servers.maocode.command="mao"',
+      '-c',
+      'mcp_servers.maocode.args=["mcp","serve","--expose","mcp.*","--exclude","mcp.servers.*","--exclude","mcp.approvals.*"]',
+      '-c',
+      'mcp_servers.maocode.env={ MAOCODE_HOME = "/tmp/a home/.maocode" }',
+    ])
+    assert.deepStrictEqual(args.slice(-3), ['--model', 'gpt-5-codex', 'hi'])
+  })
+
+  it('adds nothing when the gateway is off or the turn runs on a worker', () => {
+    assert.notInclude(claudeCodeProtocol.args({ prompt: 'hi', sessionId: null, fullAccess: false, mcpGateway: null }), '--mcp-config')
+    assert.notInclude(codexProtocol.args({ prompt: 'hi', sessionId: null, fullAccess: false }), '-c')
   })
 })
 

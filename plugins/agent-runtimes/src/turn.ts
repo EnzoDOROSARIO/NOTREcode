@@ -20,6 +20,7 @@ import {
   type ExternalProtocolReport,
   ExternalProcessResult,
   type ExternalTurnInput,
+  type McpGatewayServer,
   sessionMarkerKind,
   vibeProtocolId,
 } from '@maocode/agent-runtime-contracts'
@@ -144,6 +145,8 @@ export interface TurnDeps {
   readonly remoteSetup: ReadonlyArray<string> | undefined
   /** How long a turn on a fleet worker may run before the worker kills its process group. */
   readonly remoteTurnTimeoutMs: number
+  /** maocode's MCP server, handed to each CLI turn that runs on this machine; absent when the gateway is off. */
+  readonly mcpGateway: McpGatewayServer | undefined
   readonly publish: (event: AgentEvent) => Effect.Effect<void>
   readonly register: (runId: string, kill: Effect.Effect<void>) => void
   readonly unregister: (runId: string) => void
@@ -558,6 +561,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               prompt,
               sessionId: resumable,
               fullAccess,
+              // A worker's `mao mcp serve` would reach another installation: the remote runner never passes it on.
+              mcpGateway: deps.mcpGateway,
               model: runModel,
               exportDir,
               register: (kill: Effect.Effect<void>) => deps.register(runId, kill),

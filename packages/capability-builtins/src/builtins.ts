@@ -590,6 +590,11 @@ const AgentRuntimesConfig = Schema.Struct({
   remoteTurnTimeoutMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({
     description: 'How long a turn on a fleet worker may run before its process group is killed. Default 4 h.',
   }),
+  mcpGateway: Schema.Boolean.annotate({
+    description:
+      "Hand each Claude Code and Codex turn on this machine maocode's own MCP server (`mao mcp serve`): the exposed operations and the configured MCP servers' tools. Default true.",
+    default: true,
+  }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
 })
 
 const agentRuntimesEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
@@ -601,8 +606,18 @@ const agentRuntimesEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =
     config: AgentRuntimesConfig,
     manifest: { name: 'Agent runtimes', requires: { plugins: ['agent-loop', 'runs'] }, capabilities: { permissions: ['process'] } },
     load: async config => {
-      const { claudeCodeRuntime, codexRuntime, commandcodeRuntime, copilotRuntime, opencodeRuntime, piRuntime, protocolsLayer, vibeRuntime } =
-        await import('@maocode/agent-runtimes')
+      const {
+        claudeCodeRuntime,
+        codexRuntime,
+        commandcodeRuntime,
+        copilotRuntime,
+        McpGateway,
+        mcpGatewayFor,
+        opencodeRuntime,
+        piRuntime,
+        protocolsLayer,
+        vibeRuntime,
+      } = await import('@maocode/agent-runtimes')
       // The protocols these runtimes resolve, declared once here: a distribution that ships another CLI swaps this
       // layer for `withProtocols([itsProtocol])`, which keeps them and adds its own.
       const platform = Layer.merge(options.platform, protocolsLayer)
@@ -612,9 +627,21 @@ const agentRuntimesEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =
       const turnLimits = config.remoteTurnTimeoutMs === undefined ? {} : { remoteTurnTimeoutMs: config.remoteTurnTimeoutMs }
       // The config Schema decodes `auth` with `oidc` as its default, so a profile that sets nothing bills the subscription.
       const auth = config.auth
+      // The gateway reaches this installation, whose home is known only once the runtime resolved it at setup.
+      const gatewayed = <R>(plugin: Plugin<R>): Plugin<R | RuntimeConfig> =>
+        config.mcpGateway
+          ? definePlugin({
+              id: plugin.id,
+              version: plugin.version,
+              operations: plugin.operations ?? [],
+              setup: Effect.flatMap(RuntimeConfig, runtimeConfig =>
+                Effect.provideService(plugin.setup, McpGateway, mcpGatewayFor({ home: runtimeConfig.home })),
+              ),
+            })
+          : plugin
       return [
-        withSetupServices<EventBus, PlatformServices>(claudeCodeRuntime({ ...turnLimits, ...setup }), platform),
-        withSetupServices<EventBus, PlatformServices>(codexRuntime({ ...turnLimits, ...setup }), platform),
+        gatewayed(withSetupServices<EventBus, PlatformServices>(claudeCodeRuntime({ ...turnLimits, ...setup }), platform)),
+        gatewayed(withSetupServices<EventBus, PlatformServices>(codexRuntime({ ...turnLimits, ...setup }), platform)),
         withSetupServices<EventBus, PlatformServices>(copilotRuntime({ ...turnLimits, ...setup }), platform),
         // Command Code is keyed: it leases an `api/commandcode` account and never runs on an ambient key or `cmd login`,
         // so it takes neither the subscription `auth` mode nor a worker (`remoteSetup`): its key is set in the child here.
