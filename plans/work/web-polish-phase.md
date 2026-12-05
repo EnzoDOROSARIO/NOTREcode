@@ -30,7 +30,7 @@ phase". Written so any model can pick a slice and execute it without this conver
 | PP6 | Copy pass: no config keys, op ids or backticks in UI text | ✓ `r14-a` (42 strings; `ui-copy-guard.test.ts`) | — |
 | PP7 | Auth as plugins: maocode works with no sign-in (`web-auth`) | ✓ integ14 (sign-in moved into `plugins/web-auth`; with it off, loopback needs no sign-in and the served page opens straight into the app; sign-in stays on by default; op ids stay `web.*`) | — |
 | PP8 | Threads UI owned by the threads plugin, staged (a) list + new-thread page, (b) `thread-ui` | ◐ stage (a) done in integ14; (b) planned below | (b) after (a) |
-| PP9 | Narrow-dock quality pass for every panel | ○ | PP5 |
+| PP9 | Narrow-dock quality pass for every panel | ✓ `agent-web-ux-h-review` (dock-fit checks 28 px controls, two-row bars, 20 ch columns; 7 panels fixed); open: the left-dock composer row overlaps its model chip and send button, which no check measures yet | PP5 |
 | PP10 | Browser tests red on main | ✓ `r14-e` (3 outdated tests, 1 phone header bug); integ14 adds PP10b: thread-regions reads the new-thread page, an empty thread is a draft from `threads.list`'s `empty` on the first draw, tab-strip types by `#message-draft` | — |
 | PP11 | Inline HTML cards in the transcript and HTML previews in agent questions, plus the nudge that makes agents use them | ◐ `r14-d` (cards existed; added theme + full screen, the nudge, question previews; open: live theme repaint, open in tab, copy HTML) | — |
 | PP12 | Composer ↑ recalls earlier messages (per-thread history) | ✓ integ14 (↑ in an empty box recalls; the composer follows its timeline behind a skip link) | — |
@@ -226,6 +226,11 @@ preregistration in b3 covers it; (3) WebMCP `page.composer.*` names change to `p
 Extend `apps/web/test/dock-fit.system.test.ts` with visual checks beyond overflow (filters wrapping into more than two
 rows, controls below 28 px, text columns under 20 ch), and fix each panel it flags, borrowing each panel's narrow layout
 from a reference app.
+
+Done 2026-12-05: the check runs in `dock-fit.system.test.ts`; fixed side-chat's and the inbox's replaced button classes,
+28 px Settings ⋯ / copy action / Packs field, the launcher and Settings' plugin list in a tight pane (one-line
+descriptions, VS Code's quick pick and extension list), the user bubble's width in a tight pane, and the VCS graph
+toolbar order. Not yet measured: controls overlapping each other (the left-dock composer).
 
 ### PP10 — browser tests red on main (found 2026-12-04 by R13-N)
 
