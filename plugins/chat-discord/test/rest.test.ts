@@ -1,6 +1,6 @@
 import * as NodeHttpServer from '@effect/platform-node/NodeHttpServer'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, Layer, Redacted } from 'effect'
+import { Effect, Layer, Redacted, Schema } from 'effect'
 import { FetchHttpClient, HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { makeDiscordRest } from '../src/rest.ts'
 
@@ -75,8 +75,8 @@ describe('discord rest', () => {
       Effect.gen(function* () {
         const { rest, calls } = yield* fakeDiscord([])
         yield* rest.send({ channelId: 'thread-1', content: 'x'.repeat(2_500) })
-        const body = calls[0]?.body
-        assert.isTrue(typeof body === 'object' && body !== null && 'content' in body && typeof body.content === 'string' && body.content.length === 2_000)
+        const body = Schema.decodeUnknownSync(Schema.Struct({ content: Schema.String }))(calls[0]?.body)
+        assert.strictEqual(body.content.length, 2_000)
       }),
     ),
   )

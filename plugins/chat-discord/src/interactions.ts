@@ -62,7 +62,7 @@ export class ChatRefusal extends Schema.TaggedError<ChatRefusal>()('ChatRefusal'
 }) {}
 
 /** Where an interaction arrived: the bot installation, its guild (or a DM), and the channel or thread. */
-export interface ChatPlace {
+interface ChatPlace {
   readonly installation: string
   readonly guild: string
   readonly channel: string

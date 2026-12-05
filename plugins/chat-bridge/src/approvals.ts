@@ -14,9 +14,6 @@ import { ChatActor, type ChatLink, ChatIdentity, ChatLinks } from './identity.ts
 const BoundedId = Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(200))
 const Millis = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 
-/** How long a guest message waits for its owner before it is stale: long enough to read a phone, short enough to expire. */
-export const pendingLifetime = 30 * 60_000
-
 /**
  * One guest message waiting for the owner. It keeps the actor and the pseudonymous subject it will speak as, so the
  * dispatch after Allow sends exactly what was admitted and nothing the guest typed meanwhile.
@@ -50,16 +47,16 @@ export interface PendingDecider {
   readonly manages: boolean
 }
 
-export type PendingRefusalReason = 'expired' | 'already-answered' | 'not-owner'
+type PendingRefusalReason = 'expired' | 'already-answered' | 'not-owner'
 
-export interface PendingRefused {
+interface PendingRefused {
   readonly _tag: 'PendingRefused'
   readonly reason: PendingRefusalReason
   /** What the inbox tells whoever pressed. */
   readonly hint: string
 }
 
-export interface PendingAnswered {
+interface PendingAnswered {
   readonly _tag: 'Allowed' | 'Denied'
   readonly pending: PendingMessage
   readonly answeredBy: string
@@ -119,16 +116,16 @@ export const runApprovalButtons = [
   { id: 'deny', label: 'Deny', style: 'danger' },
 ] as const
 
-export type RunApprovalRefusalReason = 'other-user' | 'not-linked' | 'no-approve' | 'expired' | 'already-answered'
+type RunApprovalRefusalReason = 'other-user' | 'not-linked' | 'no-approve' | 'expired' | 'already-answered'
 
-export interface RunApprovalRefused {
+interface RunApprovalRefused {
   readonly _tag: 'RunApprovalRefused'
   readonly reason: RunApprovalRefusalReason
   /** What the presser is told: a button that opens nothing still says why, and who can. */
   readonly hint: string
 }
 
-export interface RunApprovalAnswered {
+interface RunApprovalAnswered {
   readonly _tag: 'Allowed' | 'Denied'
   readonly ask: RunApprovalAsk
   readonly answeredBy: string

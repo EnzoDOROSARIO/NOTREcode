@@ -8,6 +8,7 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
+    "@maocode/chat-bridge": "workspace:*",
     "effect": "catalog:"
   }
 }

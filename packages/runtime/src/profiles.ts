@@ -844,6 +844,14 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
               ),
             )
         }
+        // A served installation with the chat bridge on keeps its chat connection (the Discord Gateway) while it serves.
+        if (profile === 'server' && operations.some(operation => operation.id === 'bridge.serve'))
+          yield* Effect.forkScoped(
+            shape.streamEncoded('bridge.serve', {}).pipe(
+              Stream.runDrain,
+              Effect.catchCause(cause => Effect.logWarning('the chat bridge stopped listening; run mao bridge status, then restart mao serve', cause)),
+            ),
+          )
         // A served installation with the relay built-in on keeps its outbound relay connection while it serves.
         if (profile === 'server' && operations.some(operation => operation.id === 'relay.serve'))
           yield* Effect.forkScoped(

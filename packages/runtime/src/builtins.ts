@@ -57,6 +57,7 @@ import { RelayPortals } from '@maocode/relay/config'
 import { portalsBuiltin } from './portals-builtin.ts'
 import { shareLinksBuiltin } from './share-links-builtin.ts'
 import { teamBuiltin } from './team-builtin.ts'
+import { chatBridgeBuiltin } from './chat-bridge-builtin.ts'
 import { ParticipantsOptions } from '@maocode/participants/settings'
 import { PresenceOptions } from '@maocode/presence/settings'
 import { isBuiltinEnabled } from './builtin-enabled.ts'
@@ -770,6 +771,8 @@ export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
   // into a git history that may be pushed. Its `team.commitTrailers` setting is switchable per installation, project and
   // thread, and shows in `mao config` / Settings exactly like any built-in's config field.
   teamBuiltin(),
+  // Off by default: when on it holds a resident Discord Gateway connection under the installation's bot token.
+  chatBridgeBuiltin(),
   backupBuiltin(),
   doctorBuiltin(),
   secretsBuiltin(),

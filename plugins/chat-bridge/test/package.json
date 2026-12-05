@@ -1,0 +1,20 @@
+{
+  "name": "@maocode/chat-bridge-test",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@maocode/agent-loop": "workspace:*",
+    "@maocode/chat-bridge": "workspace:*",
+    "@maocode/kernel": "workspace:*",
+    "@maocode/kernel-test": "workspace:*",
+    "@maocode/models": "workspace:*",
+    "@maocode/runs": "workspace:*",
+    "@maocode/runtime": "workspace:*",
+    "@maocode/threads": "workspace:*",
+    "effect": "catalog:"
+  }
+}

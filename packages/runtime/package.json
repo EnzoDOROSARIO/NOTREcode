@@ -40,6 +40,8 @@
     "@maocode/carrier-iroh": "workspace:*",
     "@maocode/carrier-lan": "workspace:*",
     "@maocode/catch-up": "workspace:*",
+    "@maocode/chat-bridge": "workspace:*",
+    "@maocode/chat-discord": "workspace:*",
     "@maocode/compositions": "workspace:*",
     "@maocode/compute": "workspace:*",
     "@maocode/compute-docker": "workspace:*",

@@ -659,6 +659,12 @@ export const adminOperations: ReadonlyArray<string> = [
   // Team space (rule 11): a roster names every teammate's installation key and url, and the threads they see; a commit
   // link maps a public commit to a thread. Everything a person runs at the CLI, none of it for a paired device.
   // `team.peer.*` is deliberately absent: only the federation allowlist reaches it.
+  // Chat bridge (`bridge.*`, since `mao chat` is the turn command): a mirror posts a thread's messages to a chat channel other people read, and its status names the
+  // configured server and channel. Owner decisions, like the team roster.
+  'bridge.bind',
+  'bridge.bindings',
+  'bridge.unbind',
+  'bridge.status',
   'team.create',
   'team.list',
   'team.invite',

@@ -10,19 +10,18 @@ import { type ChatActor, type ChatLink, ChatIdentity, ChatLinks } from './identi
  * that says why and what to do next, never a silent admit.
  */
 
-export const BindingWho = Schema.Literals(['linked', 'team', 'anyone'])
-export type BindingWho = typeof BindingWho.Type
+const BindingWho = Schema.Literals(['linked', 'team', 'anyone'])
+type BindingWho = typeof BindingWho.Type
 
 /**
  * What an admitted guest message does next: `approve` waits in the binding owner's inbox, `direct` dispatches at once
  * (only for an isolated target with budgets, chosen explicitly).
  */
-export const GuestWrites = Schema.Literals(['approve', 'direct'])
-export type GuestWrites = typeof GuestWrites.Type
+const GuestWrites = Schema.Literals(['approve', 'direct'])
+type GuestWrites = typeof GuestWrites.Type
 
 /** The rights a chat guest may ever hold. Steering and approving are not a guest's to give. */
-export const chatGuestRights = ['read', 'queue'] as const
-export type ChatGuestRight = (typeof chatGuestRights)[number]
+const chatGuestRights = ['read', 'queue'] as const
 
 /**
  * How much of a conversation one binding lets in. `linked` admits only people who proved a chat link, `team` only
@@ -60,7 +59,7 @@ export interface BindingFacts {
   readonly bindingRevoked: boolean
 }
 
-export type AdmissionRefusalReason =
+type AdmissionRefusalReason =
   | 'members-unavailable'
   | 'binding-revoked'
   | 'not-linked'
@@ -242,15 +241,3 @@ export const admission = (facts: BindingFacts): Admission => {
   if (facts.policy.who !== 'anyone') return refusal('not-linked', ChatIdentity.ref(facts.actor), facts.policy.org)
   return guestAdmission({ thread: facts.thread, binding: facts.binding, actor: facts.actor, policy: facts.policy, granted: facts.granted })
 }
-
-/**
- * `chat.bind` fails closed the same way: with no members plugin there is no share, no organization and no policy to
- * enforce, so the binding is refused instead of accepting messages nobody can be checked against.
- */
-export const bindRefusal = (options: { readonly members: boolean }): { readonly ok: true } | { readonly ok: false; readonly hint: string } =>
-  options.members
-    ? { ok: true }
-    : {
-        ok: false,
-        hint: 'Enable the members plugin on this installation first: a chat binding admits people through a thread share, and there is none without it.',
-      }

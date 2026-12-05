@@ -29,11 +29,12 @@ export const fakeGateway = Effect.gen(function* () {
       writeAll: () => Effect.void,
     }),
   })
-  const send = (payload: object) => Queue.offer(toClient, { _tag: 'Frame', json: JSON.stringify(payload) })
+  const send = (payload: { readonly op: number; readonly d: unknown; readonly t?: string; readonly s?: number }) =>
+    Queue.offer(toClient, { _tag: 'Frame', json: JSON.stringify(payload) })
   return {
     socket,
     hello: (heartbeatInterval: number) => send({ op: 10, d: { heartbeat_interval: heartbeatInterval } }),
-    dispatch: (input: { readonly t: string; readonly s: number; readonly d: object }) => send({ op: 0, ...input }),
+    dispatch: (input: { readonly t: string; readonly s: number; readonly d: unknown }) => send({ op: 0, t: input.t, s: input.s, d: input.d }),
     reconnect: send({ op: 7, d: null }),
     close: (code: number) => Queue.offer(toClient, { _tag: 'Close', code }),
     /** The next frame the client sent, bounded so a frame that never comes fails the test instead of hanging it. */
@@ -58,6 +59,6 @@ export const messageCreate = (input: {
   content: input.content,
   tts: false,
   mentions: [],
-  ...(input.webhook === undefined ? {} : { webhook_id: input.webhook }),
+  webhook_id: input.webhook,
   author: { ...(input.author ?? { id: 'discord-owner', username: 'owner' }), global_name: null },
 })

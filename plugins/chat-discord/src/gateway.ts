@@ -18,20 +18,29 @@ const opInvalidSession = 9
 const opHello = 10
 
 /** Close codes that no reconnect repairs: a bad token, and intents the application was not granted. */
-const fatalCloses: Readonly<Record<number, { readonly message: string; readonly hint: string }>> = {
-  4004: {
-    message: 'Discord refused the bot token',
-    hint: 'Store the bot token again with `mao secrets set DISCORD_BOT_TOKEN`, then `mao chat status`.',
-  },
-  4013: {
-    message: 'Discord refused the Gateway intents',
-    hint: 'Update maocode: it asked Discord for intents Discord does not know.',
-  },
-  4014: {
-    message: 'Discord has not granted the Message Content intent',
-    hint: 'In the Discord developer portal, open the application → Bot and switch on Message Content Intent, then `mao chat status`.',
-  },
-}
+const fatalCloses = new Map([
+  [
+    4004,
+    {
+      message: 'Discord refused the bot token',
+      hint: 'Store the bot token again with `mao secrets set DISCORD_BOT_TOKEN`, then `mao bridge status`.',
+    },
+  ],
+  [
+    4013,
+    {
+      message: 'Discord refused the Gateway intents',
+      hint: 'Update maocode: it asked Discord for intents Discord does not know.',
+    },
+  ],
+  [
+    4014,
+    {
+      message: 'Discord has not granted the Message Content intent',
+      hint: 'In the Discord developer portal, open the application → Bot and switch on Message Content Intent, then `mao bridge status`.',
+    },
+  ],
+])
 
 /** The Gateway closed for good: no reconnect will fix it, and `hint` says what will. */
 export class DiscordGatewayRefused extends Schema.TaggedError<DiscordGatewayRefused>()('DiscordGatewayRefused', {
@@ -161,14 +170,11 @@ export const runGatewaySession = (options: GatewayOptions) =>
       // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- Gateway frames are handled in arrival order
       while (true) {
         const chunks = yield* reader.pull.pipe(
-          Effect.catchTag('SocketError', error => {
+          Effect.mapError((error): DiscordGatewayRefused | DiscordGatewayDropped => {
             const reason = error.reason
-            if (reason._tag === 'SocketCloseError') {
-              const fatal = fatalCloses[reason.code]
-              if (fatal !== undefined) return Effect.fail(new DiscordGatewayRefused(fatal))
-              return Effect.fail(new DiscordGatewayDropped({ message: `the Gateway closed (${reason.code})` }))
-            }
-            return Effect.fail(new DiscordGatewayDropped({ message: `the Gateway connection failed (${reason._tag})` }))
+            if (reason._tag !== 'SocketCloseError') return new DiscordGatewayDropped({ message: `the Gateway connection failed (${reason._tag})` })
+            const fatal = fatalCloses.get(reason.code)
+            return fatal === undefined ? new DiscordGatewayDropped({ message: `the Gateway closed (${reason.code})` }) : new DiscordGatewayRefused(fatal)
           }),
         )
         // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- Gateway frames are handled in arrival order
@@ -177,7 +183,7 @@ export const runGatewaySession = (options: GatewayOptions) =>
     }),
   )
 
-/** The Gateway socket on this host's WebSocket (Node 22+, browsers, workerd all have a global one). */
+/** The Gateway socket on this host's WebSocket (Node 22+, browsers, workerd all have a global one); it dials per session. */
 export const gatewaySocket = Socket.makeWebSocket(gatewayUrl).pipe(Effect.provide(Socket.layerWebSocketConstructorGlobal))
 
 /**
@@ -188,6 +194,6 @@ export const runGateway = (options: GatewayOptions) =>
   runGatewaySession(options).pipe(
     Effect.retry({
       while: error => error._tag === 'DiscordGatewayDropped',
-      schedule: Schedule.exponential(Duration.seconds(1)).pipe(Schedule.either(Schedule.spaced(Duration.minutes(1)))),
+      schedule: Schedule.min([Schedule.exponential(Duration.seconds(1)), Schedule.spaced(Duration.minutes(1))]),
     }),
   )

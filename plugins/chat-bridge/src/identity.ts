@@ -12,8 +12,8 @@ const BoundedId = Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(20
 const Millis = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 
 /** `discord`, `slack`, `telegram`: the adapter that verified the event, never a chat room or a bot's name. */
-export const ChatPlatform = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{1,31}$/))
-export type ChatPlatform = typeof ChatPlatform.Type
+const ChatPlatform = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{1,31}$/))
+type ChatPlatform = typeof ChatPlatform.Type
 
 /**
  * What one adapter proves about the sender of one event. `installation` is the bot installation that received it and
@@ -53,11 +53,8 @@ export class ChatIdentity {
 }
 
 /** Eight characters in two groups, from the alphabet that has no look-alike pair to mistype. */
-export const LinkCode = Schema.String.check(Schema.isPattern(/^[0-9a-hjkmnp-tv-z]{4}-[0-9a-hjkmnp-tv-z]{4}$/))
-export type LinkCode = typeof LinkCode.Type
-
-/** How long a link stays claimable: long enough to paste a DM, short enough to not linger in a chat log. */
-export const linkLifetime = 10 * 60_000
+const LinkCode = Schema.String.check(Schema.isPattern(/^[0-9a-hjkmnp-tv-z]{4}-[0-9a-hjkmnp-tv-z]{4}$/))
+type LinkCode = typeof LinkCode.Type
 
 /**
  * One link: a signed participant offers a code in maocode, then sends it to the bot in a DM. The row keeps the actor it
@@ -78,7 +75,7 @@ export type ChatLink = typeof ChatLink.Type
 export type LinkState = 'live' | 'used' | 'expired' | 'revoked'
 
 /** Why a code was refused, in the order the checks run: a stranger's replay never learns a code was expired. */
-export type LinkRefusalReason = 'unknown-code' | 'other-actor' | 'revoked' | 'used' | 'expired'
+type LinkRefusalReason = 'unknown-code' | 'other-actor' | 'revoked' | 'used' | 'expired'
 
 export interface LinkRefused {
   readonly _tag: 'LinkRefused'

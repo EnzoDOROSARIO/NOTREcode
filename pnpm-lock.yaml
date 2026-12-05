@@ -1749,6 +1749,12 @@ importers:
       '@maocode/catch-up':
         specifier: workspace:*
         version: link:../../plugins/catch-up
+      '@maocode/chat-bridge':
+        specifier: workspace:*
+        version: link:../../plugins/chat-bridge
+      '@maocode/chat-discord':
+        specifier: workspace:*
+        version: link:../../plugins/chat-discord
       '@maocode/compositions':
         specifier: workspace:*
         version: link:../../plugins/compositions
@@ -3588,8 +3594,65 @@ importers:
         specifier: 'catalog:'
         version: 21.0.4
 
+  plugins/chat-bridge:
+    dependencies:
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@maocode/mcp':
+        specifier: workspace:*
+        version: link:../mcp
+      '@maocode/storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
+      '@maocode/threads':
+        specifier: workspace:*
+        version: link:../threads
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.7
+
+  plugins/chat-bridge/test:
+    devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.7(effect@4.1.7)(redis@6.3.1)
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@maocode/agent-loop':
+        specifier: workspace:*
+        version: link:../../agent-loop
+      '@maocode/chat-bridge':
+        specifier: workspace:*
+        version: link:..
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../../packages/kernel
+      '@maocode/kernel-test':
+        specifier: workspace:*
+        version: link:../../../packages/kernel/test
+      '@maocode/models':
+        specifier: workspace:*
+        version: link:../../models
+      '@maocode/runs':
+        specifier: workspace:*
+        version: link:../../runs
+      '@maocode/runtime':
+        specifier: workspace:*
+        version: link:../../../packages/runtime
+      '@maocode/threads':
+        specifier: workspace:*
+        version: link:../../threads
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.7
+
   plugins/chat-discord:
     dependencies:
+      '@maocode/chat-bridge':
+        specifier: workspace:*
+        version: link:../chat-bridge
       effect:
         specifier: 'catalog:'
         version: 4.1.7
@@ -3602,6 +3665,9 @@ importers:
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@maocode/chat-bridge':
+        specifier: workspace:*
+        version: link:../../chat-bridge
       '@maocode/chat-discord':
         specifier: workspace:*
         version: link:..

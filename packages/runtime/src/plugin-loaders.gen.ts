@@ -19,6 +19,8 @@ type PluginModules = {
   '@maocode/cache': typeof import('@maocode/cache')
   '@maocode/carrier-iroh': typeof import('@maocode/carrier-iroh')
   '@maocode/carrier-lan': typeof import('@maocode/carrier-lan')
+  '@maocode/chat-bridge': typeof import('@maocode/chat-bridge')
+  '@maocode/chat-discord': typeof import('@maocode/chat-discord')
   '@maocode/compositions': typeof import('@maocode/compositions')
   '@maocode/compute': typeof import('@maocode/compute')
   '@maocode/compute-docker': typeof import('@maocode/compute-docker')
@@ -103,6 +105,8 @@ export const pluginLoaders: PluginLoaders = {
   '@maocode/cache': () => import('@maocode/cache'),
   '@maocode/carrier-iroh': () => import('@maocode/carrier-iroh'),
   '@maocode/carrier-lan': () => import('@maocode/carrier-lan'),
+  '@maocode/chat-bridge': () => import('@maocode/chat-bridge'),
+  '@maocode/chat-discord': () => import('@maocode/chat-discord'),
   '@maocode/compositions': () => import('@maocode/compositions'),
   '@maocode/compute': () => import('@maocode/compute'),
   '@maocode/compute-docker': () => import('@maocode/compute-docker'),
