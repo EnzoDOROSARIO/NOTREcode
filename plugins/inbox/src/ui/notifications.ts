@@ -204,8 +204,7 @@ export const NotificationInboxNoDeps = Definition.make({
             h.div.class(styles.actions).children(
               Button(h, { props: { type: 'button' }, onPress: InboxMessage.Changed() })
                 .attr('data-part', 'retry')
-                .class(buttonClasses.secondarySm)
-                .class(styles.touch)
+                .class(buttonClasses.secondarySm, styles.touch)
                 .children('Retry'),
             ),
           ]
@@ -282,8 +281,7 @@ export const NotificationInboxNoDeps = Definition.make({
                           .key(action.id)
                           .attr('data-decision', action.id)
                           .attr('data-decision-style', action.style)
-                          .class(decisionButtons[action.style])
-                          .class(styles.touch)
+                          .class(decisionButtons[action.style], styles.touch)
                           .children(action.label),
                       ),
                     ),

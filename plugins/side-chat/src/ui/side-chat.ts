@@ -260,8 +260,7 @@ export const SideChatNoDeps = Definition.make({
           h.div.class(styles.sheetClose).children(
             Button(h, { props: { type: 'button' }, onPress: SideChatMessage.Close() })
               .attr('id', 'side-chat-close')
-              .class(buttonClasses.ghostSm)
-              .class(styles.touch)
+              .class(buttonClasses.ghostSm, styles.touch)
               .children('Back to thread'),
           ),
           h.p
@@ -296,8 +295,7 @@ export const SideChatNoDeps = Definition.make({
                         Button(h, { props: { type: 'button', disabled: model.busy }, onPress: SideChatMessage.ChosePromote({ messageId: message.id }) })
                           .key(`promote-${message.id}`)
                           .attr('data-promote', message.id)
-                          .class(buttonClasses.secondarySm)
-                          .class(styles.touch)
+                          .class(buttonClasses.secondarySm, styles.touch)
                           .children('Promote'),
                       ),
                 ),
@@ -321,8 +319,7 @@ export const SideChatNoDeps = Definition.make({
             h.div.class(styles.actions).children(
               Button(h, { props: { type: 'submit', disabled: model.busy || model.text.trim() === '' }, onPress: SideChatMessage.Submitted() })
                 .attr('id', 'side-chat-ask')
-                .class(buttonClasses.primarySm)
-                .class(styles.touch)
+                .class(buttonClasses.primarySm, styles.touch)
                 .children(model.busy ? 'Asking…' : 'Ask'),
             ),
           ),
