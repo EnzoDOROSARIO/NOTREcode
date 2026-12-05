@@ -40,6 +40,15 @@ describe('budget and cap ratchet', () => {
     expect(increasesOf({ file: entry.file, before: entry.after, after: entry.after })).toEqual([])
   })
 
+  it('checks eager-only docklayout budgets, including the transition from two fields', () => {
+    const before = 'export const layoutBudgets = { eagerGzipBytes: 32_300 } as const'
+    const after = 'export const layoutBudgets = { eagerGzipBytes: 32_451 } as const'
+    const historical = 'export const layoutBudgets = { eagerGzipBytes: 32_300, bodyGzipBytes: 17_200 } as const'
+    const increase = [`${dock}: eagerGzipBytes 32300 → 32451`]
+    expect(increasesOf({ file: dock, before, after })).toEqual(increase)
+    expect(increasesOf({ file: dock, before: historical, after })).toEqual(increase)
+  })
+
   it('fails closed when a tracked budget declaration stops being readable', () => {
     expect(() => increasesOf({ file: sdk, before: 'const budgetGzipBytes = 73_000', after: 'const budgetGzipBytes = measure()' })).toThrow(sdk)
   })

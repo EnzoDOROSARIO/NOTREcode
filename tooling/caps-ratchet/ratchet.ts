@@ -16,15 +16,17 @@ const readBudgets = (file: string, source: string) => {
     file === web
       ? /^\s*export const webBudgets\s*=\s*\{\s*entryGzipBytes:\s*([\d_]+),\s*initialGzipBytes:\s*([\d_]+),?\s*\}\s+as const\s*$/mu.exec(text)
       : file === dock
-        ? /^\s*export const layoutBudgets\s*=\s*\{\s*eagerGzipBytes:\s*([\d_]+),\s*bodyGzipBytes:\s*([\d_]+),?\s*\}\s+as const\s*$/mu.exec(text)
+        ? // A landing range can include declarations from before the body budget was removed.
+          /^\s*export const layoutBudgets\s*=\s*\{\s*eagerGzipBytes:\s*([\d_]+)(?:,\s*bodyGzipBytes:\s*([\d_]+))?,?\s*\}\s+as const\s*$/mu.exec(text)
         : /^\s*const budgetGzipBytes\s*=\s*([\d_]+)\s*$/mu.exec(text)
   const first = Number(match?.[1]?.replaceAll('_', ''))
   const second = Number(match?.[2]?.replaceAll('_', ''))
-  if (!Number.isSafeInteger(first) || (file !== sdk && !Number.isSafeInteger(second))) {
+  if (!Number.isSafeInteger(first) || ((file === web || match?.[2] !== undefined) && !Number.isSafeInteger(second))) {
     throw new Error(`Cannot read budget literals in ${file}; update the ratchet alongside any declaration format change.`)
   }
   if (file === web) return { entryGzipBytes: first, initialGzipBytes: second }
-  if (file === dock) return { eagerGzipBytes: first, bodyGzipBytes: second }
+  if (file === dock && match?.[2] !== undefined) return { eagerGzipBytes: first, bodyGzipBytes: second }
+  if (file === dock) return { eagerGzipBytes: first }
   return { budgetGzipBytes: first }
 }
 
