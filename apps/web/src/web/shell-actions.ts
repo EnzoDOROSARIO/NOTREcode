@@ -288,6 +288,7 @@ interface PanelOpening {
   readonly id: string
   readonly title: string
   readonly params?: ReadonlyArray<string> | undefined
+  readonly needs?: ReadonlyArray<string> | undefined
   readonly opensIn?: PanelPlacement | undefined
 }
 
@@ -311,6 +312,8 @@ const placement = (opensIn: PanelPlacement | undefined, model: ShellModel): Drop
  * where `opensIn` says. The one path for the built-in islands, a plugin's `PanelKind` and a `PageCommand` that opens one.
  */
 const openPanel = (call: ActionCall, kind: PanelOpening, given: JsonObject): ReadonlyArray<ShellMessage> | string => {
+  const missing = (kind.needs ?? []).find(param => typeof given[param] !== 'string' || given[param] === '')
+  if (missing !== undefined) return `${kind.title} opens on one ${missing}: pass params.${missing}, or open it from a row that names one.`
   const fill = showsThread(kind) && !Object.hasOwn(given, 'threadId')
   const threadId = focusedThreadId(call.model)
   if (fill && threadId === '') return `${kind.title} shows one thread: focus a thread tab first (page.thread.open), or pass params.threadId.`
@@ -394,7 +397,7 @@ export const panelOpenAction = action({
   },
   palette: query =>
     registry.kinds().flatMap(kind =>
-      supersededKinds.has(kind.id) || (showsThread(kind) && query.threadId === '')
+      supersededKinds.has(kind.id) || (showsThread(kind) && query.threadId === '') || (kind.needs ?? []).length > 0
         ? []
         : [
             {

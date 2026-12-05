@@ -14,8 +14,11 @@ export interface OpenableView {
   readonly icon?: string
   /** The plugin whose view it is; omitted for the shell's own. */
   readonly plugin?: string
-  /** It shows one thread (`threadId`): only a page with a thread focused can open it. */
-  readonly threadView: boolean
+  /**
+   * It opens only bound to something: one thread (`threadId`, which a page with a thread focused fills in) or a param it
+   * `needs` (one plugin). The launcher leaves it out; a row or a link that names the value opens it.
+   */
+  readonly bound: boolean
   /** How many things wait in it (`PanelKind.badge`): the query whose answer holds the count, and where. */
   readonly badge?: {
     readonly operation: string

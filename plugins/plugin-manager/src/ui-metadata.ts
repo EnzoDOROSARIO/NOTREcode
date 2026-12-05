@@ -42,6 +42,7 @@ export const pluginPanel = {
   icon: 'install',
   description: 'One plugin: what it is, its settings, what it adds, what it needs and what it may do.',
   params: ['plugin'],
+  needs: ['plugin'],
   source: { _tag: 'Island', module: '@maocode/plugin-manager/ui/plugin' },
 } satisfies UiContribution
 

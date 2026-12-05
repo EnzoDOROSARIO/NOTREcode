@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
 import { WebMcpBridge } from '@maocode/webmcp/bridge'
+import { pagePanels } from '@maocode/web-plugin/page-panels'
 import { Effect } from 'effect'
 import { pageRegistry as registry } from '../src/web/shell/page-registry.ts'
 import { ShellMessage } from '../src/web/shell/shell-model.ts'
@@ -64,6 +65,29 @@ describe('shell actions: one list for the palette and WebMCP', () => {
       )
       const refused = opener?.run({ m: ShellMessage, model: withThread(''), input: { kind: 'test.tasks' }, correlationId: '' })
       assert.isString(refused)
+    } finally {
+      remove()
+    }
+  })
+
+  it('a kind that needs a param is never offered bare: no palette row, no launcher view, and a bare open names the param', async () => {
+    const actions = (await Effect.runPromise(loadShellActions))()
+    const remove = registry.registerKind({ id: 'test.plugin', title: 'Plugin', plugin: 'test', params: ['plugin'], needs: ['plugin'] })
+    try {
+      assert.notInclude(
+        PaletteRows.rows({ query: 'plugin', context: everything, actions }).map(row => row.label),
+        'Open Plugin',
+      )
+      const opener = actions.find(action => action.name === 'panel.open')
+      const bare = opener?.run({ m: ShellMessage, model: withThread(''), input: { kind: 'test.plugin' }, correlationId: '' })
+      assert.isString(bare)
+      assert.match(String(bare), /params\.plugin/u)
+      assert.deepStrictEqual(
+        opener?.run({ m: ShellMessage, model: withThread(''), input: { kind: 'test.plugin', params: { plugin: 'usage' } }, correlationId: '' }),
+        [ShellMessage.GotPanelsMessage({ message: { _tag: 'OpenedPanel', kind: 'test.plugin', params: { plugin: 'usage' } } })],
+      )
+      const views = await pagePanels.views()
+      assert.isTrue(views.find(view => view.kind === 'test.plugin')?.bound, 'the launcher leaves a bound view out')
     } finally {
       remove()
     }

@@ -68,7 +68,7 @@ export class LoadViews extends Command.Service<LoadViews>()('launcher/LoadViews'
         Effect.all([Effect.promise(() => panels.views()), pluginsOff], { concurrency: 'unbounded' }).pipe(
           Effect.flatMap(([listed, off]) =>
             Effect.forEach(
-              listed.filter(view => !view.threadView && (view.plugin === undefined || !off.includes(view.plugin))),
+              listed.filter(view => !view.bound && (view.plugin === undefined || !off.includes(view.plugin))),
               view =>
                 Effect.map(countOf(view), count => ({
                   kind: view.kind,

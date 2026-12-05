@@ -412,6 +412,12 @@ export const UiContribution = Schema.Union([
      */
     params: Schema.optionalKey(Schema.Array(PanelParam)),
     /**
+     * The params the view cannot open without (one plugin's page needs `plugin`): the palette, the new tab's launcher and
+     * the rail `+` never offer it bare, and `page.panel.open` without one refuses, naming it. It opens from a link or a row
+     * that names the value. `threadId` needs no entry here: a kind that reads it is filled from the focused thread.
+     */
+    needs: Schema.optionalKey(Schema.Array(PanelParam)),
+    /**
      * The param that makes two panels of this kind distinct: opening one whose value is open focuses it. Default: the
      * first of `params`. A panel whose value is empty or missing always opens a new tab.
      */
@@ -438,6 +444,10 @@ export const UiContribution = Schema.Union([
         ? undefined
         : `instanceKey ${kind.instanceKey} is not one of the panel's params; declare it in params`,
     ),
+    Schema.makeFilter(kind => {
+      const missing = (kind.needs ?? []).filter(param => !(kind.params ?? []).includes(param))
+      return missing.length === 0 ? undefined : `needs ${missing.join(', ')} is not one of the panel's params; declare it in params`
+    }),
   ),
   Schema.TaggedStruct('SlotItem', {
     plugin: Schema.NonEmptyString,

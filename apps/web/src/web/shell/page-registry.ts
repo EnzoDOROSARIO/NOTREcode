@@ -15,7 +15,7 @@ export const pageRegistry: ShellRegistry = createRegistry()
 ShellLayout.registerKinds(pageRegistry)
 
 // What a plugin's view may offer to open (the new tab's launcher): every kind but the new-tab one, a thread tab as New
-// thread. A kind whose params name a thread shows one thread, so it waits for a focused thread. The shell's descriptions
+// thread. A kind whose params name a thread shows one thread, and one that needs a param opens only bound to it. The shell's descriptions
 // load with the list, never with the first paint.
 pagePanels.provide(() =>
   import('./view-descriptions.ts').then(({ viewDescriptions }) =>
@@ -28,7 +28,7 @@ pagePanels.provide(() =>
               title: kind.id === shellKinds.thread ? 'New thread' : kind.title,
               ...Struct.pick(kind, ['icon', 'plugin', 'badge']),
               description: kind.description ?? viewDescriptions.get(kind.id),
-              threadView: (kind.params ?? []).includes('threadId'),
+              bound: (kind.params ?? []).includes('threadId') || (kind.needs ?? []).length > 0,
             },
           ],
     ),
