@@ -931,6 +931,17 @@ export interface LayoutViewInputs<M, RV = never> {
  * aria and `data-wb-*` attribute is kept. A kind's body is drawn as a child component with its params as
  * `IslandParams` and its panel id as `IslandInstance`, keyed by the panel, and its events come back as `BodyEmitted`.
  */
+/**
+ * The `h` the layout view is drawn with: a component's own `h` carries `keepAlive`, which keeps each panel's body alive
+ * across moves and behind other tabs (`keptBodies`); an `h` without it (a slot region, a scene) mounts bodies as before.
+ */
+export type LayoutH<M> = Html.H<M> & {
+  readonly keepAlive?: Component.KeepAliveHelpers<unknown, unknown, M, unknown, Html.H<M>>['keepAlive']
+}
+
+/** How many hidden panel views stay alive, least recently shown first out (a browser's few live background tabs). */
+const keptBodies = 8
+
 export const makeLayoutView = <R>(registry: Registry<R>) => {
   /**
    * One provided component per body code, instance and params: a new one each draw would mount the body again. Keyed by
@@ -940,6 +951,30 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
   /** The panels the layout held at its last draw: what a body's `IslandInstance.live` answers from. */
   let held: LayoutModel['layout']['panels'] = {}
   const live = (panel: string) => Object.hasOwn(held, panel)
+  /**
+   * Keep-alive bookkeeping (`LayoutH`): each kept body's key (`<panel> <body code> <params>`, so a plugin reload's next
+   * body or a retargeted panel is a new child and the one it replaces ends), newest drawn first, one per panel; and the
+   * keys drawn for the layout model now (several draws of one model add up: the shell draws its slots with this view).
+   */
+  let recent: ReadonlyArray<string> = []
+  let drawnFor: LayoutModel | undefined
+  const drawn = new Set<string>()
+  const bodyIds = new WeakMap<object, number>()
+  let bodies = 0
+  const panelOf = (key: string) => key.slice(0, key.indexOf(' '))
+  const shown = (model: LayoutModel, key: string) => {
+    if (drawnFor !== model) {
+      drawnFor = model
+      drawn.clear()
+    }
+    drawn.add(key)
+    recent = [key, ...recent.filter(each => panelOf(each) !== panelOf(key) && live(panelOf(each)))]
+  }
+  /** Whether a body stays alive: drawn now, or among the newest hidden ones of open panels. */
+  const keeps = (key: string) => {
+    const rank = recent.filter(each => !drawn.has(each) && live(panelOf(each))).indexOf(key)
+    return live(panelOf(key)) && (drawn.has(key) || (rank >= 0 && rank < keptBodies))
+  }
   const componentOf = (body: Body<R>, instance: string, params: Params) => {
     const text = paramsText(params)
     const cacheKey = JSON.stringify([instance, text])
@@ -954,7 +989,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
     return made
   }
 
-  return <M, RV = never>(h: Html.H<M>, model: LayoutModel, inputs: LayoutViewInputs<M, RV>) => {
+  return <M, RV = never>(h: LayoutH<M>, model: LayoutModel, inputs: LayoutViewInputs<M, RV>) => {
     held = model.layout.panels
     const wrap = inputs.wrap
     type Out = LayoutChild<M, Hosted<R> | RV>
@@ -988,7 +1023,14 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
      * A body's view, a "loading" line that asks for its code once drawn, or what to do when it failed. A body whose
      * next version is loading, or failed to, stays drawn (make-before-break); the failure is said under it.
      */
-    const hostedBody = (options: { readonly key: string; readonly instance: string; readonly input: Params; readonly loading?: string | undefined }): Out => {
+    const hostedBody = (options: {
+      readonly key: string
+      readonly instance: string
+      readonly input: Params
+      readonly loading?: string | undefined
+      /** A panel's body (not a slot item's): kept alive when `h` can keep it. */
+      readonly panel?: boolean
+    }): Out => {
       const body = model.loaded.includes(options.key) ? registry.loaded(options.key) : undefined
       const failure = model.failed[options.key]
       if (body === undefined && failure !== undefined)
@@ -1007,13 +1049,11 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
           .onMount(ShowBody({ key: options.key }).pipe(Mount.map(wrap)))
           .children(options.loading ?? 'Loading…')
       const encode = Schema.encodeUnknownOption(body.events)
-      return h.div.class(styles.contents).children(
-        componentOf(
-          body,
-          options.instance,
-          options.input,
-        )(h, {
-          key: options.instance,
+      const component = componentOf(body, options.instance, options.input)
+      // Given the `s` of an `h.keepAlive` block, the body is kept alive under `key`; given `h`, it is an ordinary child.
+      const bodyOf = (target: View.HelperBase<M, unknown>, key: string) =>
+        component(target, {
+          key,
           props: {},
           onEmit: event =>
             wrap(
@@ -1023,15 +1063,31 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
                 event: Option.getOrNull(Option.filter(encode(event), isJson)),
               }),
             ),
-        }),
-        failure === undefined
-          ? null
-          : h.p
-              .class(styles.placeholder)
-              .attr('role', 'status')
-              .attr('data-wb-reload-failed', options.key)
-              .children(`The updated view could not load (${failure}); the previous version stays. Reload the page to try again.`),
-      )
+        })
+      const kept = () => {
+        if (options.panel !== true || h.keepAlive === undefined) return undefined
+        const id = bodyIds.get(body.component) ?? bodyIds.set(body.component, (bodies += 1)).get(body.component)
+        const key = `${options.instance} ${id} ${JSON.stringify(paramsText(options.input))}`
+        shown(model, key)
+        // The predicate must read its argument's Model; the layout's own state is the one this view last drew from.
+        return h.keepAlive(
+          $ => $.model !== undefined && keeps($.key),
+          s => bodyOf(s, key),
+        )
+      }
+      const child = kept() ?? bodyOf(h, options.instance)
+      return h.div
+        .class(styles.contents)
+        .children(
+          child,
+          failure === undefined
+            ? null
+            : h.p
+                .class(styles.placeholder)
+                .attr('role', 'status')
+                .attr('data-wb-reload-failed', options.key)
+                .children(`The updated view could not load (${failure}); the previous version stays. Reload the page to try again.`),
+        )
     }
 
     const panelBody = (panel: Panel): Out => {
@@ -1041,7 +1097,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
           .class(styles.placeholder)
           .attr('role', 'alert')
           .children(`No plugin provides "${panel.kind}" panels any more. Close this tab, or install the plugin again to get it back.`)
-      if (kind.body !== undefined) return hostedBody({ key: kind.id, instance: panel.id, input: panel.params })
+      if (kind.body !== undefined) return hostedBody({ key: kind.id, instance: panel.id, input: panel.params, panel: true })
       return inputs.panelView === undefined ? h.p.class(styles.placeholder).children(titleOf(panel)) : inputs.panelView(panel)
     }
 

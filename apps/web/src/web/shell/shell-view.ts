@@ -4,7 +4,7 @@ import type { Panel } from '@maocode/docklayout/tree'
 import { Layouts, Rails } from '@maocode/docklayout/tree'
 import { LayoutMessage } from '@maocode/docklayout/ui/model'
 import { SettingsGroups } from '../settings-groups.ts'
-import type { makeLayoutView } from '@maocode/docklayout/ui/view'
+import type { LayoutH, makeLayoutView } from '@maocode/docklayout/ui/view'
 import { ModelChanges } from '@maocode/threads/contracts'
 import type { Schema } from 'effect'
 import { classes, phoneTargets, settingsNote, settingsPanel } from '../design/common.ts'
@@ -540,7 +540,8 @@ export const makeShellView = (options: ShellViewOptions) => {
     return item === undefined || item.threadView.threadId === '' ? 'maocode' : `${item.threadView.title} · maocode`
   }
 
-  const view = (h: H, model: ShellModel) => {
+  // The root's own `h`, with `keepAlive`: the layout keeps each panel's view alive while it moves or waits behind a tab.
+  const view = (h: LayoutH<ShellMessage>, model: ShellModel) => {
     // The thread list (the threads plugin's panel) marks the row the shell shows and keeps open threads unbadged.
     shellChannel.publish({ activeThreadId: ShellRead.currentThreadId(model), openThreadIds: [...ShellRead.openThreadIdsOf(model)] })
     const item = ShellRead.currentThread(model)

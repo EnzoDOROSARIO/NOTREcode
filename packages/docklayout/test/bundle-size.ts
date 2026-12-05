@@ -232,7 +232,13 @@ const pureCalls = [
  * panel header actions draw on the first frame; their menu contents remain lazy. ~100 B over the lander's estimate
  * (this Mac + ~30 B).
  */
-export const layoutBudgets = { eagerGzipBytes: 34_080 } as const
+/*
+ * 34 080 → 34 330 on 2026-12-05 for panel views kept alive across moves (`h.keepAlive` with an 8-view LRU in the
+ * view): `node packages/docklayout/test/print-bundle-size.ts` measures 34 199 B on this Mac against 33 950 on its parent.
+ * Trimmed from 34 308 by keeping one key list instead of side maps; it runs on the first draw of a panel body, so it
+ * cannot load later. ~100 B over the lander's estimate (this Mac + ~30 B).
+ */
+export const layoutBudgets = { eagerGzipBytes: 34_330 } as const
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(

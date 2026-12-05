@@ -809,7 +809,14 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * panel bodies still load lazily; the shell's panel actions, thread-menu bindings and timeline draw at boot. The budgets
  * leave ~100 B over the macOS lander's estimate (this Mac + ~30 B).
  */
-export const webBudgets = { entryGzipBytes: 65_390, initialGzipBytes: 324_850 } as const
+/*
+ * Entry 65 390 → 65 680 and initial 324 850 → 325 140 on 2026-12-05 for panel views kept alive across moves (the layout
+ * writes each hosted panel body in the shell root's `h.keepAlive` block, with an 8-view LRU). `node
+ * apps/web/src/bundle-size.ts` on this Mac: entry 65 551 / initial 325 007 B gz, against 65 328 / 324 786 on its parent.
+ * The bookkeeping runs on the first draw of any panel body, so it cannot load later; trimmed from +358 to +250 B gz in
+ * the layout's own budget first. ~100 B over the macOS lander's estimate (this Mac + ~30 B).
+ */
+export const webBudgets = { entryGzipBytes: 65_680, initialGzipBytes: 325_140 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>
