@@ -40,13 +40,17 @@
     "./page-sources": "./src/page-sources.ts",
     "./reach-edge": "./src/reach-edge.ts",
     "./grip": "./src/grip.ts",
-    "./theme-decoration": "./src/theme-decoration.ts"
+    "./theme-decoration": "./src/theme-decoration.ts",
+    "./markdown": "./src/markdown.ts",
+    "./markdown-blocks": "./src/markdown-blocks.ts",
+    "./inline-refs": "./src/inline-refs.ts"
   },
   "dependencies": {
     "@effect/ui": "catalog:",
     "@effect/ui-kit": "catalog:",
     "@maocode/design": "workspace:*",
     "@maocode/kernel": "workspace:*",
+    "@maocode/runtime-contracts": "workspace:*",
     "@maocode/transport": "workspace:*",
     "@maocode/ui-control": "workspace:*",
     "effect": "catalog:",

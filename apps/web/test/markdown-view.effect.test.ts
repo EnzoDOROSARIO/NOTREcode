@@ -5,10 +5,10 @@ import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Schema } from 'effect'
-import { InlineRefs } from '../src/web/inline-refs.ts'
-import { parseBlocks } from '../src/web/markdown-blocks.ts'
+import { InlineRefs } from '@maocode/web-plugin/inline-refs'
+import { parseBlocks } from '@maocode/web-plugin/markdown-blocks'
 import { MermaidDiagram } from '@maocode/web-plugin/diagram-frame'
-import { type MarkdownRefs, markdownNodes } from '../src/web/views/markdown-view.ts'
+import { type MarkdownRefs, markdownNodes } from '@maocode/web-plugin/markdown'
 
 /** The timeline's Markdown on Effect UI (`views/markdown-view.ts`): the parser's blocks drawn as elements, never HTML. */
 const Prose = Html.component({

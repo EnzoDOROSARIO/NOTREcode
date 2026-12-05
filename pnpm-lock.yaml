@@ -2131,6 +2131,9 @@ importers:
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../kernel
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../runtime-contracts
       '@maocode/transport':
         specifier: workspace:*
         version: link:../transport

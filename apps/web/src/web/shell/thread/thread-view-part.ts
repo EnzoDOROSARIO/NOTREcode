@@ -71,7 +71,7 @@ const onThisMachine = onServerMachine(globalThis.location?.hostname ?? '')
 const revealable = (uri: string) => onThisMachine && uri.startsWith('artifact:')
 
 /** What a message names (`inline-refs.ts`): read with the first gallery opened, so the page's entry carries none of it. */
-const inlineRefs = loadChunk(() => import('../../inline-refs.ts'))
+const inlineRefs = loadChunk(() => import('@maocode/web-plugin/inline-refs'))
 
 const NamedImage = Schema.Struct({ uri: Schema.String, name: Schema.String })
 

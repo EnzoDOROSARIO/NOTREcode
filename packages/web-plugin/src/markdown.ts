@@ -3,10 +3,10 @@ import type { View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { Effect } from 'effect'
 import { Mentions, type MentionSpan } from '@maocode/runtime-contracts/mention-tokens'
-import { copyText } from '@maocode/web-plugin/clipboard'
-import { MermaidDiagram, MermaidDocument } from '@maocode/web-plugin/diagram-frame'
-import { srOnly } from '../design/common.ts'
-import { type InlineRef, InlineRefs } from '../inline-refs.ts'
+import { copyText } from './clipboard.ts'
+import { MermaidDiagram, MermaidDocument } from './diagram-frame.ts'
+import { srOnly } from './design.ts'
+import { type InlineRef, InlineRefs } from './inline-refs.ts'
 import {
   type Block,
   cell,
@@ -23,8 +23,8 @@ import {
   tableScroll,
   tableStyle,
   topHeadingStyle,
-} from '../markdown-blocks.ts'
-import { buttonClasses } from '../ui/button-classes.ts'
+} from './markdown-blocks.ts'
+import { buttonClasses } from './button-classes.ts'
 
 /**
  * Markdown as Effect UI elements, for a `prose` container (`markdown-blocks.ts`): paragraphs, headings, lists, quotes,

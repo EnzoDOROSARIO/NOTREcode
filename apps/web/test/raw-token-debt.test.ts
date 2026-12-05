@@ -174,6 +174,9 @@ const rawTokenDiff = (pinned: ReadonlyArray<RawEscape>, found: ReadonlyArray<Raw
 const sourceDirectories: ReadonlyArray<string> = [
   'src',
   '../../plugins/agent-browser/src/ui',
+  // The Markdown renderer the timeline and plugin islands share.
+  '../../packages/web-plugin/src',
+  '../../plugins/backlog/src/ui',
   // The page's own views, moved into the plugins they show (`plans/work/web-ui-ownership-audit.md` B1).
   '../../plugins/activity/src/ui',
   '../../plugins/checkpoints/src/ui',
@@ -236,15 +239,34 @@ const collectRawEscapes = (
  */
 const rawTokenDebt: ReadonlyArray<RawEscape> = [
   // Markdown: a 5 px span pad, the list indent and the fade under a table's scroll bar.
-  { file: 'src/web/markdown-blocks.ts', recipe: 'codeSpan', property: 'paddingInline', value: '5px', count: 1 },
-  { file: 'src/web/markdown-blocks.ts', recipe: 'prose.& ul, & ol', property: 'paddingLeft', value: '22px', count: 1 },
+  { file: '../../packages/web-plugin/src/markdown-blocks.ts', recipe: 'codeSpan', property: 'paddingInline', value: '5px', count: 1 },
+  { file: '../../packages/web-plugin/src/markdown-blocks.ts', recipe: 'prose.& ul, & ol', property: 'paddingLeft', value: '22px', count: 1 },
   {
-    file: 'src/web/markdown-blocks.ts',
+    file: '../../packages/web-plugin/src/markdown-blocks.ts',
     recipe: 'tableFrame.&::after',
     property: 'backgroundImage',
     value: 'linear-gradient(to right, transparent, var(--mao-color-bg))',
     count: 1,
   },
+  // Shared button recipes, read since the scan covers `@maocode/web-plugin` (where the Markdown renderer moved): hover
+  // tints mixed over a token, and the square buttons' zero font size that hides their label for the glyph.
+  {
+    file: '../../packages/web-plugin/src/button-classes.ts',
+    recipe: 'accentHover',
+    property: 'backgroundColor',
+    value: 'color-mix(in oklab, var(--mao-color-accent) 90%, var(--mao-color-fg))',
+    count: 1,
+  },
+  {
+    file: '../../packages/web-plugin/src/button-classes.ts',
+    recipe: 'primaryHover',
+    property: 'backgroundColor',
+    value: 'color-mix(in oklab, var(--mao-color-fg) 85%, var(--mao-color-bg))',
+    count: 1,
+  },
+  { file: '../../packages/web-plugin/src/button-classes.ts', recipe: 'squareHeader', property: 'fontSize', value: '0', count: 1 },
+  { file: '../../packages/web-plugin/src/button-classes.ts', recipe: 'squareMd', property: 'fontSize', value: '0', count: 1 },
+  { file: '../../packages/web-plugin/src/button-classes.ts', recipe: 'squareSm', property: 'fontSize', value: '0', count: 1 },
   // A long message's fold: the mask fades its last lines into the bubble, and no token spells a mask.
   {
     file: 'src/web/views/timeline-component.ts',

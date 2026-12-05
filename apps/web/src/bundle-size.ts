@@ -663,7 +663,16 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * macOS lander measured 60 451 at this line. The tab's anchor attributes draw with the first frame, so they cannot be
  * lazy. ~100 B above the lander's number.
  */
-export const webBudgets = { entryGzipBytes: 60_560, initialGzipBytes: 322_430 } as const
+/*
+ * Initial 322 430 → 322 560 on 2026-12-05 for the backlog rebuild (owner round 26): the timeline's Markdown renderer
+ * moved from apps/web to `@maocode/web-plugin/markdown` so the board's feed, peek and comments draw Markdown with the
+ * same renderer (golden rule 15). Measured on this Mac with `node apps/web/src/bundle-size.ts`: main@origin 322 404 B gz
+ * (entry 60 415), the line's tip 322 464 (entry 60 453). The renderer draws a thread's first page, so it cannot be lazy.
+ * Tried first, measured on an earlier base: the helpers grouped under a namespace class (+14 B over the kept shape), an
+ * inline flag on `markdownNodes` (−28 B, a muddier API); the separate `InlineMarkdown` view helper is kept. The budget
+ * sits ~100 B above for the Linux lander.
+ */
+export const webBudgets = { entryGzipBytes: 60_560, initialGzipBytes: 322_560 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>
