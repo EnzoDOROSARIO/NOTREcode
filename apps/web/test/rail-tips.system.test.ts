@@ -70,7 +70,7 @@ describe('web: the rail foot tips', () => {
             }
             await page.locator(tip).waitFor({ state: 'visible', timeout: 2_000 })
           })
-          assert.strictEqual(yield* Effect.promise(() => page.locator(tip).textContent()), 'Settings')
+          assert.strictEqual(yield* Effect.promise(() => page.locator(tip).textContent()), 'Settings (G then S)')
           const box = yield* Effect.promise(() => page.locator(tip).boundingBox())
           assert.isAtLeast(box?.x ?? 0, (button?.x ?? 0) + (button?.width ?? 0), 'the tip sits right of the rail')
           yield* paths.shoot(page, 'web-thread-ux/rail-tip-desktop.png')
