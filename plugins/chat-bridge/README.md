@@ -14,7 +14,9 @@ Mirror one maocode thread into one Discord thread, both ways. Off by default.
 3. Prompting from Discord: `chat-bridge.prompters` says who may start a turn: `owner` (default, the Discord account
    that owns the bot, read from Discord), `all`, or a list of Discord user ids; `chat-bridge.promptChannels` says where:
    `all` bound channels (default) or a list. Their message in a mirrored thread is added the same way, then starts a turn (`agent.run`, as the `chat-bridge` bot)
-   on the thread's route; the answer is mirrored back. Anyone else's message stays a plain message. The route is set by
+   on the thread's route; the answer is mirrored back. Anyone else's message stays a plain message. A
+   top-level post by someone allowed, in a bound channel (the configured one or any channel a mirror lives in), opens a
+   new maocode thread on this server, starts its Discord thread from that post and runs the turn. The route is set by
    `chatBridge.route { thread, model?, effort?, agent? }` or, in the Discord thread, by `/model`, `/effort` and
    `/profile` (registered on the server when the listener connects, read over the Gateway, answered privately, with
    suggestions from `models.list` and `agents.list`). Only someone allowed to prompt there changes it.

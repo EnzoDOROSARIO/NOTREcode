@@ -178,9 +178,8 @@ const filesystemOf = (directory: string) =>
 const hardware = Effect.gen(function* () {
   const platform = globalThis.process.platform
   const darwin = platform === 'darwin'
-  const cpu = yield* (darwin
-    ? output('sysctl', ['-n', 'machdep.cpu.brand_string'])
-    : output('sh', ['-c', "lscpu | sed -n 's/^Model name: *//p' | head -1"])
+  const cpu = yield* (
+    darwin ? output('sysctl', ['-n', 'machdep.cpu.brand_string']) : output('sh', ['-c', "lscpu | sed -n 's/^Model name: *//p' | head -1"])
   ).pipe(Effect.orElseSucceed(() => 'unknown cpu'))
   const cores = yield* (darwin ? output('sysctl', ['-n', 'hw.ncpu']) : output('nproc', [])).pipe(Effect.orElseSucceed(() => '?'))
   return { platform, cpu: cpu.trim(), cores: cores.trim(), node: globalThis.process.version }
@@ -282,7 +281,9 @@ const program = Effect.gen(function* () {
     yield* fs.makeDirectory(path.join(excluded, 'node_modules', 'pkg'), { recursive: true })
     yield* fs.writeFileString(path.join(excluded, 'node_modules', 'pkg', 'index.js'), 'module.exports = 1\n')
     const nodeModules = yield* kernel.invoke(workspacesRecipe, { thread: 'excluded', project: excluded })
-    yield* Console.log(JSON.stringify({ kind: 'exclusion', pattern: 'node_modules/**', files: nodeModules.files.length, withheld: nodeModules.withheld.length }))
+    yield* Console.log(
+      JSON.stringify({ kind: 'exclusion', pattern: 'node_modules/**', files: nodeModules.files.length, withheld: nodeModules.withheld.length }),
+    )
 
     const warm: Array<{ createMs: number; dstAllocBytes: number }> = []
     const cold: Array<{ createMs: number; dstAllocBytes: number; processMs: number }> = []
@@ -410,6 +411,12 @@ const program = Effect.gen(function* () {
       ),
     ),
   )
-}).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.provide(temporaryDatabase('workspace-create-bench.db')), Effect.provide(Workspace.layer('/maocode-bench-installation')), Effect.provide(ShellJobs.layer))
+}).pipe(
+  Effect.scoped,
+  Effect.provide(NodeServices.layer),
+  Effect.provide(temporaryDatabase('workspace-create-bench.db')),
+  Effect.provide(Workspace.layer('/maocode-bench-installation')),
+  Effect.provide(ShellJobs.layer),
+)
 
 await Effect.runPromise(program)

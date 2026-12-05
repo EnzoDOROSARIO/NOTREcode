@@ -132,10 +132,16 @@ export const makeDiscordRest = Effect.fn('discord rest make')(function* (options
 
   return {
     /** A public thread in `channelId`, named after the maocode thread: the Discord side of one mirror. */
-    startThread: (input: { readonly channelId: string; readonly name: string }) =>
+    startThread: (input: { readonly channelId: string; readonly name: string; readonly fromMessage?: string | undefined }) =>
       call(
-        HttpClientRequest.post(`/channels/${input.channelId}/threads`).pipe(
-          HttpClientRequest.bodyJsonUnsafe({ name: clip(input.name, maxThreadName), type: publicThread, auto_archive_duration: autoArchiveMinutes }),
+        HttpClientRequest.post(
+          input.fromMessage === undefined ? `/channels/${input.channelId}/threads` : `/channels/${input.channelId}/messages/${input.fromMessage}/threads`,
+        ).pipe(
+          HttpClientRequest.bodyJsonUnsafe(
+            input.fromMessage === undefined
+              ? { name: clip(input.name, maxThreadName), type: publicThread, auto_archive_duration: autoArchiveMinutes }
+              : { name: clip(input.name, maxThreadName), auto_archive_duration: autoArchiveMinutes },
+          ),
         ),
         'open a Discord thread',
       ).pipe(Effect.flatMap(value => decodeCreated(value).pipe(Effect.mapError(() => missingId('open a Discord thread'))))),

@@ -35,7 +35,7 @@ describe('discord chat adapter', () => {
         // The message after READY is handled after it, so its arrival proves the ready state was recorded.
         yield* gateway.dispatch({ t: 'MESSAGE_CREATE', s: 2, d: messageCreate({ id: 'm-1', channel: 'thread-1', content: 'hi' }) })
         const message = yield* nextInbound
-        assert.deepStrictEqual(message, { id: 'm-1', place: 'thread-1', authorId: 'discord-owner', authorName: 'owner', text: 'hi' })
+        assert.deepStrictEqual(message, { id: 'm-1', place: 'thread-1', guild: 'guild-1', authorId: 'discord-owner', authorName: 'owner', text: 'hi' })
         assert.deepInclude(yield* adapter.connection, { state: 'ready', bot: 'maobot', guild: 'guild-1', channel: 'channel-1', problem: null })
       }),
     ),

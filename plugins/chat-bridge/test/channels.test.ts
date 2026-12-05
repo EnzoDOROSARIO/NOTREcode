@@ -56,8 +56,8 @@ describe('mirrors in several channels and servers', () => {
           assert.include(pointer.text, 'https://chat.test/place-2')
           const header = yield* chat.nextPost
           assert.strictEqual(header.place, 'place-2')
-          yield* chat.say({ id: 'd-old', place: 'place-1', authorId: 'guest', authorName: 'guest', text: 'in the old thread' })
-          yield* chat.say({ id: 'd-new', place: 'place-2', authorId: 'guest', authorName: 'guest', text: 'in the new thread' })
+          yield* chat.say({ id: 'd-old', place: 'place-1', guild: 'guild-1', authorId: 'guest', authorName: 'guest', text: 'in the old thread' })
+          yield* chat.say({ id: 'd-new', place: 'place-2', guild: 'guild-1', authorId: 'guest', authorName: 'guest', text: 'in the new thread' })
           yield* kernel.stream(messagesWatch, { thread: thread.id }).pipe(
             Stream.filter(event =>
               event._tag === 'Delta'

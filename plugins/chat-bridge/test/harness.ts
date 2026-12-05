@@ -22,7 +22,7 @@ interface Post {
  * platform's listener would, and `command` resolves with the bridge's answer.
  */
 const recordingAdapter = Effect.gen(function* () {
-  const opened: Array<{ readonly name: string; readonly channel: string | undefined; readonly guild: string | undefined }> = []
+  const opened: Array<{ readonly name: string; readonly channel: string | undefined; readonly guild: string | undefined; readonly fromMessage?: string }> = []
   let listenedGuilds: ReadonlyArray<string> = []
   const posts: Array<Post> = []
   const posted = yield* Queue.unbounded<Post>()
@@ -33,7 +33,11 @@ const recordingAdapter = Effect.gen(function* () {
     platform: 'discord',
     openThread: input =>
       Effect.sync(() => {
-        opened.push({ name: input.name, channel: input.channel, guild: input.guild })
+        opened.push(
+          input.fromMessage === undefined
+            ? { name: input.name, channel: input.channel, guild: input.guild }
+            : { name: input.name, channel: input.channel, guild: input.guild, fromMessage: input.fromMessage },
+        )
         return {
           place: `place-${opened.length}`,
           channel: input.channel ?? 'channel-1',

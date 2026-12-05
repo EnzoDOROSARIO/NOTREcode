@@ -70,4 +70,16 @@ describe('discord rest', () => {
       }),
     ),
   )
+
+  it.live('starts a thread from a top-level message, which makes that message its first line', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { rest, calls } = yield* fakeDiscord([{ status: 201, body: { id: 'thread-9' } }])
+        const thread = yield* rest.startThread({ channelId: 'channel-1', name: 'Fix the flaky test', fromMessage: 'message-9' })
+        assert.strictEqual(thread.id, 'thread-9')
+        assert.strictEqual(calls[0]?.path, '/channels/channel-1/messages/message-9/threads')
+        assert.deepStrictEqual(calls[0]?.body, { name: 'Fix the flaky test', auto_archive_duration: 10_080 })
+      }),
+    ),
+  )
 })

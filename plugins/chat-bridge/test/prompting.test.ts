@@ -4,7 +4,7 @@ import { runsList } from '@maocode/runs/contracts'
 import { messagesWatch, threadsCreate } from '@maocode/threads/contracts'
 import { Effect, Stream } from 'effect'
 import { chatBridgeBind, chatBridgeBindings, chatBridgeRoute } from '../src/index.ts'
-import { serving, session, textOf } from './harness.ts'
+import { messagesOf, serving, session, textOf } from './harness.ts'
 
 /** The scripted agent answers with the route it was called on, so a post in chat names the model, effort and profile. */
 const script = (request: ModelRequest) => ({
@@ -18,6 +18,7 @@ const timeout = 20_000
 const message = (input: { readonly id: string; readonly author: string; readonly text: string }) => ({
   id: input.id,
   place: 'place-1',
+  guild: 'guild-1',
   authorId: input.author,
   authorName: input.author,
   text: input.text,
@@ -146,5 +147,39 @@ describe('prompting from chat', () => {
         )
       }),
     2 * timeout,
+  )
+
+  it.live(
+    'starts a new mirrored thread and its turn from an allowed person’s top-level post in a bound channel; nobody else’s',
+    () =>
+      session(options, ({ kernel, chat }) =>
+        Effect.gen(function* () {
+          yield* serving(kernel)
+          yield* chat.say({ id: 'top-stranger', place: 'channel-1', guild: 'guild-1', authorId: 'stranger', authorName: 'stranger', text: 'do my homework' })
+          yield* chat.say({ id: 'top-elsewhere', place: 'channel-7', guild: 'guild-1', authorId: owner, authorName: owner, text: 'not a bound channel' })
+          yield* chat.say({
+            id: 'top-1',
+            place: 'channel-1',
+            guild: 'guild-1',
+            authorId: owner,
+            authorName: owner,
+            text: 'Fix the flaky login test\nit fails on CI',
+          })
+          const header = yield* chat.nextPost
+          assert.strictEqual(header.place, 'place-1')
+          const answer = yield* chat.nextPost
+          assert.strictEqual(answer.place, 'place-1')
+          assert.include(answer.text, 'route model=scripted/default')
+          assert.deepStrictEqual(chat.opened, [{ name: 'Fix the flaky login test', channel: 'channel-1', guild: 'guild-1', fromMessage: 'top-1' }])
+          const bindings = (yield* kernel.invoke(chatBridgeBindings, {})).bindings
+          assert.strictEqual(bindings.length, 1, 'one new mirror: the stranger and the unbound channel open none')
+          const thread = bindings[0]?.thread ?? ''
+          const fromChat = (yield* messagesOf(kernel, thread)).filter(each => each.author.id === 'chat-bridge').map(textOf)
+          assert.deepStrictEqual(fromChat, ['discord-owner (Discord): Fix the flaky login test\nit fails on CI'])
+          const runs = yield* kernel.invoke(runsList, { threadId: thread, kind: 'agent.turn' })
+          assert.strictEqual(runs.length, 1)
+        }),
+      ),
+    timeout,
   )
 })

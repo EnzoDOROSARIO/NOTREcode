@@ -37,8 +37,10 @@ export type ChatConnection = typeof ChatConnection.Type
 /** One message a person typed in a mirrored chat thread, as the adapter decoded it. */
 export interface ChatInbound {
   readonly id: string
-  /** The platform's id of the thread it was posted in. */
+  /** The platform's id of where it was posted: a mirrored thread, or a channel for a top-level post. */
   readonly place: string
+  /** The server it was posted in. */
+  readonly guild: string
   readonly authorId: string
   readonly authorName: string
   readonly text: string
@@ -83,6 +85,8 @@ export interface ChatAdapter {
     readonly name: string
     readonly channel?: string | undefined
     readonly guild?: string | undefined
+    /** Start the thread from this message (a top-level post), instead of as a bare thread. */
+    readonly fromMessage?: string | undefined
   }) => Effect.Effect<{ readonly place: string; readonly url: string; readonly channel: string; readonly guild: string }, ChatAdapterFailed>
   readonly post: (input: { readonly place: string; readonly text: string }) => Effect.Effect<{ readonly id: string }, ChatAdapterFailed>
   /** Runs until the scope closes, handing each person's message and slash command to `handlers`; reconnects on its own. */
@@ -146,7 +150,9 @@ export const chatBridgeBind = defineOperation({
   input: Schema.Struct({
     thread: Schema.NonEmptyString.annotate({ description: 'The maocode thread to mirror.' }),
     name: Schema.optionalKey(Schema.NonEmptyString.annotate({ description: 'The chat thread’s name; defaults to the maocode thread’s title.' })),
-    channel: Schema.optionalKey(Schema.NonEmptyString.annotate({ description: 'The Discord channel id to open it in; defaults to chat-bridge.discordChannel.' })),
+    channel: Schema.optionalKey(
+      Schema.NonEmptyString.annotate({ description: 'The Discord channel id to open it in; defaults to chat-bridge.discordChannel.' }),
+    ),
     guild: Schema.optionalKey(Schema.NonEmptyString.annotate({ description: 'That channel’s Discord server id; defaults to chat-bridge.discordGuild.' })),
   }),
   output: Schema.Struct({ binding: ChatBinding, created: Schema.Boolean }),

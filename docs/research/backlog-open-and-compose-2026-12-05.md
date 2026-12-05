@@ -22,12 +22,12 @@ left out: **how an item opens** and **what you write with**.
 
 ## 1. How Linear opens an issue
 
-| Way             | What happens                                                                                                           | Board under it                       |
-| --------------- | ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
-| Click, `Enter`  | The issue page replaces the view (breadcrumb `Team › ENG-142`, `↑`/`↓` to the previous/next issue, `Esc` back)         | kept: same scroll and focus on return |
-| `Space` (peek)  | A panel slides over the right of the view, about half its width, raised (shadow, hairline); `Space`/`Esc` closes it    | **not reflowed**: columns stay put   |
-| Peek + `j`/`k`  | the highlight moves in the list behind, and the peek follows it                                                        | —                                    |
-| Phone           | the issue page, full screen                                                                                            | —                                    |
+| Way            | What happens                                                                                                        | Board under it                        |
+| -------------- | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| Click, `Enter` | The issue page replaces the view (breadcrumb `Team › ENG-142`, `↑`/`↓` to the previous/next issue, `Esc` back)      | kept: same scroll and focus on return |
+| `Space` (peek) | A panel slides over the right of the view, about half its width, raised (shadow, hairline); `Space`/`Esc` closes it | **not reflowed**: columns stay put    |
+| Peek + `j`/`k` | the highlight moves in the list behind, and the peek follows it                                                     | —                                     |
+| Phone          | the issue page, full screen                                                                                         | —                                     |
 
 Issue page anatomy _(recall)_: a main column (title 20–24 px semibold, description, sub-issues with a progress bar, one
 activity + comment timeline, a comment composer at the end) and a properties sidebar on the right (~280 px: Status,
@@ -36,22 +36,22 @@ column: properties as rows under the title.
 
 ## 2. What you write with
 
-| Need                                   | DSH / dshfiles                                     | maocode before                                  |
-| -------------------------------------- | -------------------------------------------------- | ----------------------------------------------- |
-| `@` threads, files, skills, items      | the host composer's list                           | none: a textarea                                |
-| `/` commands, `+` menu                 | the host composer's                                | none                                            |
-| References drawn as chips              | yes (Lexical `ReferenceChipNode`)                   | raw tokens                                      |
-| Capture grammar (`bug:`, `!1`, `#tag`) | live chips under the field                         | painted under a transparent textarea: selected text vanished (r28-img14) |
-| Attachments                            | files stored with the item                         | none (no item file store; plans/31)             |
+| Need                                   | DSH / dshfiles                    | maocode before                                                           |
+| -------------------------------------- | --------------------------------- | ------------------------------------------------------------------------ |
+| `@` threads, files, skills, items      | the host composer's list          | none: a textarea                                                         |
+| `/` commands, `+` menu                 | the host composer's               | none                                                                     |
+| References drawn as chips              | yes (Lexical `ReferenceChipNode`) | raw tokens                                                               |
+| Capture grammar (`bug:`, `!1`, `#tag`) | live chips under the field        | painted under a transparent textarea: selected text vanished (r28-img14) |
+| Attachments                            | files stored with the item        | none (no item file store; plans/31)                                      |
 
 ## 3. Verdicts
 
-| Element                         | Best              | Verdict                                                                                                             |
-| ------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------- |
-| Click / Enter opens             | Linear            | **copy**: the item page covers the board (one layer, board kept underneath, so its scroll survives); Esc returns   |
-| Space peeks                     | Linear            | **copy**: an overlay on the right, 50 % / 400–640 px, shadow; the board does not move; j/k follow                  |
-| Item page layout                | Linear            | **copy**: main column + 280 px properties sidebar; one column under 720 px                                         |
-| Phone                           | Linear            | **copy**: both are full screen                                                                                     |
-| Capture, feed and comment boxes | DSH               | **copy**: the page lends its thread composer to plugin islands (`@maocode/web-plugin/composer`)                   |
-| Capture grammar painting        | dshfiles          | **adapt**: keep the parsed chips under the field; drop the painted copy (it is what broke selection)              |
-| Attachments                     | dshfiles          | **skip for now**: needs an item file store; `@f:` mentions a project file meanwhile                                |
+| Element                         | Best     | Verdict                                                                                                          |
+| ------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------- |
+| Click / Enter opens             | Linear   | **copy**: the item page covers the board (one layer, board kept underneath, so its scroll survives); Esc returns |
+| Space peeks                     | Linear   | **copy**: an overlay on the right, 50 % / 400–640 px, shadow; the board does not move; j/k follow                |
+| Item page layout                | Linear   | **copy**: main column + 280 px properties sidebar; one column under 720 px                                       |
+| Phone                           | Linear   | **copy**: both are full screen                                                                                   |
+| Capture, feed and comment boxes | DSH      | **copy**: the page lends its thread composer to plugin islands (`@maocode/web-plugin/composer`)                  |
+| Capture grammar painting        | dshfiles | **adapt**: keep the parsed chips under the field; drop the painted copy (it is what broke selection)             |
+| Attachments                     | dshfiles | **skip for now**: needs an item file store; `@f:` mentions a project file meanwhile                              |

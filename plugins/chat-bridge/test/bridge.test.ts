@@ -20,7 +20,14 @@ describe('chat bridge mirror', () => {
           const thread = yield* kernel.invoke(threadsCreate, { title: 'Fix the parser' })
           const first = yield* kernel.invoke(chatBridgeBind, { thread: thread.id, name: 'maocode test 2026-12-05' })
           assert.isTrue(first.created)
-          assert.deepInclude(first.binding, { thread: thread.id, platform: 'discord', place: 'place-1', name: 'maocode test 2026-12-05', createdBy: 'owner' })
+          assert.deepInclude(first.binding, {
+            thread: thread.id,
+            platform: 'discord',
+            place: 'place-1',
+            guild: 'guild-1',
+            name: 'maocode test 2026-12-05',
+            createdBy: 'owner',
+          })
           const header = yield* chat.nextPost
           assert.strictEqual(header.place, 'place-1')
           assert.include(header.text, 'Fix the parser')
@@ -72,12 +79,12 @@ describe('chat bridge mirror', () => {
           yield* kernel.invoke(chatBridgeBind, { thread: thread.id })
           yield* chat.nextPost
           yield* serving(kernel)
-          const reply = { id: 'd-1', place: 'place-1', authorId: 'discord-guest', authorName: 'astahmer', text: 'looks good, ship it' }
-          yield* chat.say({ id: 'd-0', place: 'place-elsewhere', authorId: 'discord-guest', authorName: 'astahmer', text: 'not a mirror' })
+          const reply = { id: 'd-1', place: 'place-1', guild: 'guild-1', authorId: 'discord-guest', authorName: 'astahmer', text: 'looks good, ship it' }
+          yield* chat.say({ id: 'd-0', place: 'place-elsewhere', guild: 'guild-1', authorId: 'discord-guest', authorName: 'astahmer', text: 'not a mirror' })
           yield* chat.say(reply)
           yield* chat.say(reply)
           // A marker after the replay: once it lands, every earlier inbound message was handled.
-          yield* chat.say({ id: 'd-2', place: 'place-1', authorId: 'discord-guest', authorName: 'astahmer', text: 'marker' })
+          yield* chat.say({ id: 'd-2', place: 'place-1', guild: 'guild-1', authorId: 'discord-guest', authorName: 'astahmer', text: 'marker' })
           yield* kernel.stream(messagesWatch, { thread: thread.id }).pipe(
             Stream.filter(event =>
               event._tag === 'Delta'
@@ -126,7 +133,7 @@ describe('chat bridge mirror', () => {
           const closing = yield* chat.nextPost
           assert.include(closing.text, 'no longer mirrored')
           yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'after the end' }] })
-          yield* chat.say({ id: 'd-9', place: 'place-1', authorId: 'discord-guest', authorName: 'astahmer', text: 'still there?' })
+          yield* chat.say({ id: 'd-9', place: 'place-1', guild: 'guild-1', authorId: 'discord-guest', authorName: 'astahmer', text: 'still there?' })
           const status = yield* kernel.invoke(chatBridgeStatus, {})
           assert.strictEqual(status.bindings, 0)
           assert.strictEqual(status.connection.state, 'ready')

@@ -3,7 +3,7 @@ import { agentRun, agentsList } from '@maocode/agent-loop/contracts'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { modelsList } from '@maocode/models/contracts'
 import { migrate } from '@maocode/storage'
-import { type Message, messagesSend, threadsGet } from '@maocode/threads/contracts'
+import { type Message, messagesSend, threadsCreate, threadsGet } from '@maocode/threads/contracts'
 import { Cause, Clock, Effect, Queue, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
@@ -87,10 +87,10 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
       const where = platformName(adapter.platform)
       const prompters = options.prompters ?? 'owner'
       const promptChannels = options.promptChannels ?? 'all'
-      /** Whether this author may start a turn, or set the route, in this mirror. */
-      const mayPrompt = (authorId: string, binding: ChatBinding) =>
+      /** Whether this author may start a turn, or set the route, in this channel. */
+      const mayPrompt = (authorId: string, channel: string) =>
         Effect.gen(function* () {
-          if (promptChannels !== 'all' && !promptChannels.includes(binding.channel)) return false
+          if (promptChannels !== 'all' && !promptChannels.includes(channel)) return false
           if (prompters === 'all') return true
           if (prompters === 'owner') return (yield* adapter.owners).includes(authorId)
           return prompters.includes(authorId)
@@ -124,14 +124,80 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
         }),
       )
 
+      /** Open a chat thread for a maocode thread, record the mirror and post its header. */
+      const openMirror = (input: {
+        readonly thread: string
+        readonly title: string
+        readonly name: string
+        readonly createdBy: string
+        readonly channel?: string | undefined
+        readonly guild?: string | undefined
+        readonly fromMessage?: string | undefined
+      }) =>
+        Effect.gen(function* () {
+          const opened = yield* adapter.openThread({ name: input.name, channel: input.channel, guild: input.guild, fromMessage: input.fromMessage })
+          const binding: ChatBinding = {
+            thread: input.thread,
+            platform: adapter.platform,
+            place: opened.place,
+            channel: opened.channel,
+            guild: opened.guild,
+            url: opened.url,
+            name: input.name,
+            createdBy: input.createdBy,
+            createdAt: yield* Clock.currentTimeMillis,
+            route: { model: null, effort: null, agent: null },
+          }
+          yield* store.insert(binding)
+          yield* adapter.post({
+            place: binding.place,
+            text: `Mirroring the maocode thread “${input.title}”. Replies here are added to it; only the people this installation lets prompt start the agent.`,
+          })
+          return binding
+        })
+
+      /** The channels a top-level post may open a mirror in: the configured one, and every channel a mirror lives in. */
+      const boundChannels = Effect.gen(function* () {
+        const configured = (yield* adapter.connection).channel
+        const channels = new Set((yield* store.all).map(binding => binding.channel))
+        if (configured !== null) channels.add(configured)
+        return channels
+      })
+
+      /**
+       * A top-level post in a bound channel from someone allowed to prompt there: a new maocode thread on this server, its
+       * chat thread started from that post. Anything else at the top level is not the bridge's.
+       */
+      const mirrorFromPost = (inbound: ChatInbound, text: string) =>
+        Effect.gen(function* () {
+          if (!(yield* boundChannels).has(inbound.place)) return undefined
+          if (!(yield* mayPrompt(inbound.authorId, inbound.place))) return undefined
+          if (!(yield* store.claim(`in:${adapter.platform}:${inbound.id}`, yield* Clock.currentTimeMillis))) return undefined
+          const kernel = yield* handle.ready
+          const title = (text.split('\n')[0] ?? text).slice(0, 80)
+          const thread = yield* kernel
+            .invoke(threadsCreate, { title })
+            .pipe(withInvocation({ participant: bridgeParticipant, scope: {}, correlationId: `chat:${inbound.id}` }))
+          return yield* openMirror({
+            thread: thread.id,
+            title,
+            name: title,
+            createdBy: bridgeParticipant.id,
+            channel: inbound.place,
+            guild: inbound.guild,
+            fromMessage: inbound.id,
+          })
+        })
+
       /** A person's chat message, added to the mirrored thread once; a place nobody bound is ignored. */
       const relayIn = (inbound: ChatInbound) =>
         Effect.gen(function* () {
           const text = inbound.text.trim()
           if (text === '') return
-          const binding = yield* store.byPlace(inbound.place)
+          const mirrored = yield* store.byPlace(inbound.place)
+          if (mirrored !== undefined && !(yield* store.claim(`in:${adapter.platform}:${inbound.id}`, yield* Clock.currentTimeMillis))) return
+          const binding = mirrored ?? (yield* mirrorFromPost(inbound, text))
           if (binding === undefined) return
-          if (!(yield* store.claim(`in:${adapter.platform}:${inbound.id}`, yield* Clock.currentTimeMillis))) return
           const kernel = yield* handle.ready
           const invocation: Invocation = { participant: bridgeParticipant, scope: { thread: binding.thread }, correlationId: `chat:${inbound.id}` }
           yield* kernel
@@ -147,7 +213,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
               ],
             })
             .pipe(withInvocation(invocation))
-          if (!(yield* mayPrompt(inbound.authorId, binding))) return
+          if (!(yield* mayPrompt(inbound.authorId, binding.channel))) return
           // Someone allowed to prompt, speaking from chat: start the turn they asked for, on the route the thread's slash commands set.
           const run: OwnerTurn = { threadId: binding.thread }
           if (binding.route.model !== null) run.model = binding.route.model
@@ -213,7 +279,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           }
           const binding = yield* store.byPlace(command.place)
           if (binding === undefined) return { _tag: 'Reply', text: 'This thread is not mirrored from maocode.' } as const
-          if (!(yield* mayPrompt(command.authorId, binding)))
+          if (!(yield* mayPrompt(command.authorId, binding.channel)))
             return { _tag: 'Reply', text: 'Only the people this installation lets prompt here (`chat-bridge.prompters`) set what its turns run on.' } as const
           const changed = yield* changeRoute({ thread: binding.thread, [fieldOf[command.name]]: command.value })
           const set = command.name === 'model' ? changed.route.model : command.name === 'effort' ? changed.route.effort : changed.route.agent
@@ -264,23 +330,13 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
             const kernel = yield* handle.ready
             const thread = yield* kernel.invoke(threadsGet, { thread: input.thread })
             const name = input.name ?? thread.title
-            const opened = yield* adapter.openThread({ name, channel: input.channel, guild: input.guild })
-            const binding: ChatBinding = {
+            const binding = yield* openMirror({
               thread: thread.id,
-              platform: adapter.platform,
-              place: opened.place,
-              channel: opened.channel,
-              guild: opened.guild,
-              url: opened.url,
+              title: thread.title,
               name,
               createdBy: (yield* CurrentInvocation).participant.id,
-              createdAt: yield* Clock.currentTimeMillis,
-              route: { model: null, effort: null, agent: null },
-            }
-            yield* store.insert(binding)
-            yield* adapter.post({
-              place: binding.place,
-              text: `Mirroring the maocode thread “${thread.title}”. Replies here are added to it; only its owner starts the agent.`,
+              channel: input.channel,
+              guild: input.guild,
             })
             return { binding, created: true }
           }).pipe(

@@ -90,7 +90,7 @@ export const discordAdapter = Effect.fn('discord adapter make')(function* (
     openThread: input => {
       const channel = input.channel ?? options.channelId
       const guild = input.guild ?? options.guildId
-      return rest.startThread({ channelId: channel, name: input.name }).pipe(
+      return rest.startThread({ channelId: channel, name: input.name, fromMessage: input.fromMessage }).pipe(
         Effect.mapError(failed),
         Effect.tap(() => admit(guild)),
         Effect.map(thread => ({ place: thread.id, channel, guild, url: `https://discord.com/channels/${guild}/${thread.id}` })),
@@ -129,7 +129,14 @@ export const discordAdapter = Effect.fn('discord adapter make')(function* (
                 )
             },
             onMessage: message =>
-              handlers.message({ id: message.id, place: message.channelId, authorId: message.authorId, authorName: message.authorName, text: message.content }),
+              handlers.message({
+                id: message.id,
+                place: message.channelId,
+                guild: message.guildId,
+                authorId: message.authorId,
+                authorName: message.authorName,
+                text: message.content,
+              }),
           }).pipe(
             Effect.catchTag('DiscordGatewayRefused', error =>
               Effect.andThen(

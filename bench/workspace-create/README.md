@@ -14,12 +14,12 @@ The fixture is a real jj repository in the box's temp directory: a tracked `READ
 Every sample makes a brand-new workspace, records how long the call took and `du -sk` of the directory it produced, then
 removes it again, so the disk never holds more than one extra copy.
 
-| series       | what it runs                                                                                                     |
-| ------------ | ---------------------------------------------------------------------------------------------------------------- |
-| `warm`       | `workspaces.create` on a kernel built once, after the fixture is in memory. 15 samples                         |
-| `cold`       | the same call in a fresh Node process (`--once`), so `createMs` is the call and `processMs` the whole process     |
-| `baseline`   | `workspaces.create` on a fixture whose recipe has the same `setup` and no `copy`: the jj workspace and setup alone |
-| `plain`/`clone` | the same `vendor/` copy straight through the box's `cp`, without version control or setup                     |
+| series          | what it runs                                                                                                       |
+| --------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `warm`          | `workspaces.create` on a kernel built once, after the fixture is in memory. 15 samples                             |
+| `cold`          | the same call in a fresh Node process (`--once`), so `createMs` is the call and `processMs` the whole process      |
+| `baseline`      | `workspaces.create` on a fixture whose recipe has the same `setup` and no `copy`: the jj workspace and setup alone |
+| `plain`/`clone` | the same `vendor/` copy straight through the box's `cp`, without version control or setup                          |
 
 `warm` and `cold` alternate run by run, so a box that drifts under another agent's build moves both series together. One
 JSON line per sample and one summary line; the bench never asserts on time.
@@ -67,15 +67,15 @@ v24.21.0, effect 4.1.5. This order was planned for the 16-core Linux box (vibe-l
 and the filesystem is APFS, not ext4/btrfs.
 
 The box was shared with other agents through every pass — load average 42–72 on 10 cores, recorded per pass in the table
-and in every summary line. Read the *ratios* in one row, never a single number across rows.
+and in every summary line. Read the _ratios_ in one row, never a single number across rows.
 
 Limits, all of which argue for the ratio and against the absolutes:
 
-- Nothing flushes the page cache, so "cold" is a cold *process*, the definition [bench/forge](../forge/README.md) uses.
+- Nothing flushes the page cache, so "cold" is a cold _process_, the definition [bench/forge](../forge/README.md) uses.
   The fixture's 200 MB was just written by the bench, so it is in page cache when the copies read it.
 - One filesystem per box. A network mount, an overlay (Docker's default upper layer) or a filesystem without cloning is
   where `cp -c` and `--reflink=auto` fall back to a real copy; the fallback cost is the `plain` row.
 - `spaceDeltaMb` on a shared volume carries other writers' noise; the medians separate by 200 MB against 0.4 MB, and a
   single sample can go negative.
 - `baseline` is a 0-file recipe, not the same project with the copy disabled, so it also pays a smaller untracked-file
-  listing. That errs toward a *smaller* copy share, never a larger one.
+  listing. That errs toward a _smaller_ copy share, never a larger one.

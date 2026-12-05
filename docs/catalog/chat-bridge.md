@@ -8,7 +8,7 @@ The chat bridge mirrors one maocode thread into one Discord thread: the thread's
 
 1. **Follow a thread from Discord**: `mao chat-bridge bind --thread <id> --remote` opens a public thread in the configured channel; the owner's messages and the agent's answers appear there as they are posted.
 2. **Answer from Discord**: a person replies in that Discord thread; the reply lands in the maocode thread as `<name> (Discord): <text>`, and the owner decides whether to run the agent on it.
-3. **Prompt from Discord**: as the Discord account that owns the bot (or anyone `chat-bridge.prompters` allows), your message in the thread starts a turn; `/model`, `/effort` and `/profile` there pick what the next turns run on.
+3. **Prompt from Discord**: as the Discord account that owns the bot (or anyone `chat-bridge.prompters` allows), your message in the thread starts a turn, and a top-level post in the channel opens a new thread and starts one; `/model`, `/effort` and `/profile` there pick what the next turns run on.
 4. **Several channels and servers**: `--channel <id> --guild <id>` on `bind` mirrors into any channel the bot can see; `mao chat-bridge move --thread <id> --channel <id> --confirm` moves a mirror and leaves a pointer in the old thread.
 5. **Stop mirroring**: `mao chat-bridge unbind --thread <id> --confirm --remote` stops both directions; the Discord thread keeps its history.
 6. **Check the connection**: `mao chat-bridge status --remote` says whether the bot is connected and, when not, the one repair (store the token, switch on the Message Content intent, invite the bot).
