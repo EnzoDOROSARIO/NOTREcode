@@ -132,6 +132,8 @@ export const Review = Schema.Struct({
   reviewer: Schema.NullOr(Schema.Struct({ agent: Schema.String, threadId: Schema.String, runId: Schema.NullOr(Schema.String) })),
   agentVerdict: Schema.NullOr(AgentVerdict),
   integration: Schema.NullOr(Integration),
+  /** The REVIEW.md files the review follows, relative to the workspace: the root one, then the folders above the changes. */
+  guidelines: Schema.optionalKey(Schema.Array(Schema.String)),
 })
 export type Review = typeof Review.Type
 

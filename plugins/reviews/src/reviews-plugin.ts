@@ -8,6 +8,7 @@ import { workspaceRoot } from '@maocode/tools-core/contracts'
 import { workspacesIntegrate } from '@maocode/workspace-jj/contracts'
 import { Clock, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { RunChanges } from './changes.ts'
+import { ReviewGuidelines } from './guidelines.ts'
 import { Humans } from './guards.ts'
 import {
   type DiffFile,
@@ -120,8 +121,9 @@ const hunkOf = (files: ReadonlyArray<DiffFile>, comment: { readonly file: string
 const Deliveries = Schema.Struct({ deliveries: Schema.Array(Schema.Struct({ reviewId: Schema.String, ids: Schema.Array(Schema.String) })) })
 const decodeDeliveries = Schema.decodeUnknownOption(Deliveries)
 
-const reviewerPrompt = (review: Review) =>
+const reviewerPrompt = (review: Review, guidelines: string) =>
   [
+    ...(guidelines === '' ? [] : [guidelines, '']),
     `Review the work agent ${review.agent} did in thread ${review.threadId} (review ${review.id}, round ${review.round}).`,
     '',
     `The agent's summary: ${review.summary.length === 0 ? '(none)' : review.summary}`,
@@ -304,6 +306,24 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
           ),
         )
 
+      /** A REVIEW.md of the reviewed workspace, or `undefined` when there is none there; a read that fails is logged. */
+      const readGuideline = (threadId: string, file: string) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const root = yield* kernel.invoke(workspaceRoot, {}).pipe(withInvocation(service(threadId, `reviews:guidelines:${threadId}`)))
+          const absolute = path.join(root.root, file)
+          if (!(yield* fs.exists(absolute))) return undefined
+          return yield* fs.readFileString(absolute)
+        }).pipe(
+          Effect.catch(error =>
+            Effect.as(Effect.logWarning(`reviews: reading ${file} of ${threadId} failed (${error._tag}); the review goes on without it`), undefined),
+          ),
+        )
+
+      /** The REVIEW.md files that exist for a change, root first, closest folder last. */
+      const guidelinesOf = (threadId: string, changes: Review['changes']) =>
+        Effect.filter(ReviewGuidelines.candidatesOf(changes), file => Effect.map(readGuideline(threadId, file), text => text !== undefined))
+
       /** A comment needs an anchor in the diff; without hunks (tool-call source) it needs a file the run touched. */
       const checkAnchor = (review: Review, comment: { readonly file: string; readonly line: number; readonly side: 'new' | 'old' }) => {
         const file = review.changes.files.find(candidate => candidate.path === comment.file || candidate.oldPath === comment.file)
@@ -330,7 +350,13 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
           if (Option.isNone(yield* Effect.option(kernel.operation('agent.run'))))
             return yield* new ReviewsFailure({ message: 'agent.run is not registered', hint: 'Enable the agent loop, or set the review mode to `human`.' })
           const thread = yield* kernel.invoke(threadsCreate, { title: `Review ${review.id.slice(0, 8)} of ${review.threadId.slice(0, 8)}` })
-          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: reviewerPrompt(review) }] })
+          const guidelines = yield* Effect.forEach(review.guidelines ?? [], file =>
+            Effect.map(readGuideline(review.threadId, file), text => (text === undefined ? [] : [{ path: file, text }])),
+          )
+          yield* kernel.invoke(messagesSend, {
+            thread: thread.id,
+            parts: [{ _tag: 'Text', text: reviewerPrompt(review, ReviewGuidelines.render(guidelines.flat())) }],
+          })
           const started = yield* kernel.invokeEncoded('agent.run', { threadId: thread.id, agent: reviewer })
           const runId = Option.getOrNull(Option.map(Schema.decodeUnknownOption(Schema.Struct({ runId: Schema.String }))(started), value => value.runId))
           return { agent: reviewer, threadId: thread.id, runId }
@@ -439,6 +465,7 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
             reviewer: null,
             agentVerdict: null,
             integration: null,
+            guidelines: yield* guidelinesOf(input.threadId, changes),
           }
           yield* store.save(draft)
           yield* announce(draft, input.startedBy)

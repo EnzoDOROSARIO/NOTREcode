@@ -59,7 +59,7 @@ Channels: every exposed operation is an agent tool and an MCP tool (`exposeTools
 
 Mode resolution, first match wins: the thread's own `reviews.mode` (`mao config set reviews.mode human --thread <id>`), the trigger that started the run (`trigger:<id>` participant, or `*`), `delegated` for runs another agent started, the agent, the project, then `mode`. Modes: `off`, `human`, `agent` (the reviewer agent decides), `agent-then-human` (a reviewer's accept or reject waits for a human; its request for changes goes straight back).
 
-The reviewer agent is a normal `agents` entry of the agent loop with `reviews.submit` and `fs.read` in its `tools`. Its review runs in its own thread (never gated itself).
+The reviewer agent is a normal `agents` entry of the agent loop with `reviews.submit` and `fs.read` in its `tools`. Its review runs in its own thread (never gated itself). Its prompt carries the project's `REVIEW.md` files, as Claude Code's `/code-review` follows them: the workspace root's, then one per folder above a changed file (old paths too), root first and the closest folder last, each cut at 8 000 characters. `reviews.get` lists them under `guidelines`, so a person deciding the review sees the same rules.
 
 ## Design decisions
 
