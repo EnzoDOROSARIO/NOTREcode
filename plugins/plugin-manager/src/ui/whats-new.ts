@@ -79,6 +79,8 @@ const styles = {
     borderStyle: 'solid',
     borderColor: 'border',
     borderRadius: 'lg',
+    // A side dock is 240 px of page: the border and the inset give the note its lines back (dock-fit, PP9).
+    paneTight: { paddingInline: 1 },
   }),
   head: css.class({ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 1.5, flexWrap: 'wrap' }),
   title: css.class({ margin: 0, fontWeight: 'medium', fontSize: 'md', overflowWrap: 'anywhere' }),
