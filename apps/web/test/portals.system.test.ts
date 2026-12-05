@@ -4,7 +4,7 @@ import { Effect, Schema } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { invokeOperation } from '@maocode/kernel-test/child'
 import { makeNodeHttpServer } from '@maocode/transport'
-import { fill, openSession, openThreads, pickOption, platform, pressKey, seeAttached, seeText, type Viewport } from './dev-session.ts'
+import { fill, openSession, openThreads, platform, pressKey, seeAttached, seeText, type Viewport } from './dev-session.ts'
 
 /**
  * The Portals panel and the status-bar count on the real app: a thread opens a portal on a listening port through the
@@ -108,19 +108,19 @@ describe('web: portals', () => {
             if (data.thread === '') Object.assign(data, yield* fixture(page))
             yield* openThread(page, viewport)
 
-            // The panel: its form first, saying there is no portal on the thread yet.
+            // The panel: nothing listens through a managed process, so its empty state offers the port field.
             yield* openFromPalette(page, 'Open Portals')
             yield* seeAttached(page, '[data-portals-panel]')
-            yield* seeAttached(page, '[data-portal-form]')
+            yield* seeAttached(page, '[data-portals-empty]')
             yield* shoot('portals-01-panel')
 
-            // Open on a port through the form itself: the plugin probes it, records the portal and the row shows its time.
+            // Share a port nothing lists (VS Code's Forward a Port): the plugin probes it, records the portal and the row shows its time.
+            yield* clickSelector(page, '[data-portals-empty] button')
+            yield* seeAttached(page, '[data-portal-form]')
             yield* fill(page, '#portal-port', String(port))
-            yield* fill(page, '#portal-title', 'Fixture server')
             yield* clickSelector(page, '[data-action="open"]')
             yield* seeAttached(page, '[data-portal][data-status="open"]')
             yield* seeText(page, '[data-portal][data-status="open"]', `127.0.0.1:${port}`)
-            yield* seeText(page, '[data-portal][data-status="open"]', 'Fixture server')
             yield* seeText(page, '[data-portal][data-status="open"]', 'min left')
             yield* shoot('portals-02-rows')
 
@@ -148,14 +148,14 @@ describe('web: portals', () => {
             yield* shoot('portals-03-link')
 
             // Extend asks first, then pushes the expiry out; the row still shows the same portal.
-            yield* pickOption(page, 'portal-lifetime', '3600')
+            yield* clickSelector(page, '[data-lifetime="3600"]')
             yield* clickSelector(page, '[data-portal-action="extend"]')
             yield* seeAttached(page, '[data-confirm="extend"]')
-            yield* seeText(page, '[data-confirm="extend"]', 'Extend Fixture server to 1 h from now?')
+            yield* seeText(page, '[data-confirm="extend"]', `Extend 127.0.0.1:${port} to 1 h from now?`)
             yield* shoot('portals-04-confirm')
             if (phone(viewport)) yield* Effect.forEach([...rowActions, ...extendConfirm], selector => seeTouchTarget(page, selector), { discard: true })
             yield* clickSelector(page, '[data-confirm="extend"] [data-action="confirm"]')
-            yield* seeText(page, '[data-portals-notice]', 'Fixture server now expires')
+            yield* seeText(page, '[data-portals-notice]', `127.0.0.1:${port} now expires`)
 
             // The status bar counts the open portal of the focused thread: a wide screen docks the thread list, a phone
             // shows it from the switcher and comes back to the panel it left.
@@ -164,15 +164,22 @@ describe('web: portals', () => {
             yield* shoot('portals-05-status')
             if (phone(viewport)) {
               yield* seeTouchTarget(page, '[data-statusbar] [data-portals-status] button')
-              // A phone shows one panel: the palette brings the Portals panel back from the thread list.
-              yield* openFromPalette(page, 'Open Portals')
+              // A phone shows one panel: its switcher's Portals tab brings back the panel this test left. The palette
+              // cannot here — it lists a panel that shows a thread only while one is focused, and the thread list is
+              // what a phone shows instead, so "Open Portals" there is the operation's row, not the panel's.
+              yield* Effect.promise(() =>
+                page
+                  .locator('[data-wb-switch]', { hasText: /^Portals$/u })
+                  .first()
+                  .click(),
+              )
             }
             yield* seeAttached(page, '[data-portal][data-status="open"]')
 
             // Close asks first too; confirming ends the portal for every viewer and the row says closed.
             yield* clickSelector(page, '[data-portal][data-status="open"] [data-portal-action="close"]')
             yield* seeAttached(page, '#page-dialog')
-            yield* seeText(page, '#page-dialog', 'Close Fixture server for every viewer?')
+            yield* seeText(page, '#page-dialog', `Close 127.0.0.1:${port} for every viewer?`)
             if (phone(viewport)) yield* Effect.forEach([...rowActions, ...closeConfirm], selector => seeTouchTarget(page, selector), { discard: true })
             yield* clickSelector(page, '#page-dialog-confirm')
             yield* seeText(page, '[data-portals-notice]', 'every open channel ended')

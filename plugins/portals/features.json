@@ -26,7 +26,7 @@
         {
           "kind": "unit",
           "file": "plugins/portals/test/portals-ui.effect.test.ts",
-          "test": "scene: Open needs a port or a process, then opens exactly that on the open thread"
+          "test": "scene: a running process of the thread is listed by its port with Share, and Share opens a portal on exactly it"
         },
         {
           "kind": "unit",

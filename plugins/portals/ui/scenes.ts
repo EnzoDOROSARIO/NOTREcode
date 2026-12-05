@@ -1,17 +1,18 @@
 import { defineScenes } from '../../../tooling/ui-scenes/contracts.ts'
 import type { PortalListed } from '../src/contracts.ts'
+import type { Process } from '@maocode/processes/contracts'
 
 /**
  * The Portals panel's scenes (`plugins/portals/src/ui/portals.ts`, plans/sandbox.md chunk A): no portal
- * on the thread, the read still in flight, a read that failed, and the two rows a thread keeps — one closed, one that ran
- * out — with the form under them. A scene answers `portals.list` and `processes.list`, so the browser showcase, the
+ * on the thread, the read still in flight, a read that failed, and the ports this machine's processes listen on beside
+ * the two ended rows a thread keeps — one closed, one that ran out. A scene answers `portals.list` and `processes.list`, so the browser showcase, the
  * screenshot runner and the TUI scene test all render the same rows through the real panel and the real `/portals` screen.
  *
  * The thread a scene draws is the viewer's own (`apps/web/sandbox/islands.ts` passes it as the island's `threadId`).
  *
  * A moment in a capture never moves, and the panel reads "how long it has left" against the browser's clock: an `open`
  * row would say `N min left` for one day and `expired` the next, so the populated scene holds the two rows whose text is
- * a state — `closed` and `expired` — and an open portal's actions are proven by `portals.effect.test.ts` instead. The
+ * a state — `closed` and `expired` — and an open portal's actions are proven by `portals-ui.effect.test.ts` instead. The
  * owner's port and process name are on the closed row (a `manage` holder sees them); the expired one is a reader's view.
  */
 
@@ -44,8 +45,33 @@ const expired: PortalListed = {
 
 const portals = (rows: ReadonlyArray<PortalListed>) => ({ ok: true as const, output: rows })
 
-/** No managed process on this installation: the form still offers its port field. */
+/** No managed process on this installation: the panel offers Share another port from its empty state. */
 const noProcesses = { ok: true as const, output: [] }
+
+const running = (name: string, thread: string | null, ports: Record<string, number>): Process => ({
+  name,
+  command: 'pnpm run dev',
+  cwd: '/home/pat/maocode',
+  thread,
+  env: {},
+  ports,
+  restart: { policy: 'never', maxRestarts: 3 },
+  status: 'running',
+  pid: 4242,
+  exitCode: null,
+  restarts: 0,
+  startedAt: now - hour,
+  updatedAt: now - hour,
+  log: `/home/pat/.maocode/processes/${name}.log`,
+  note: null,
+  terminal: false,
+})
+
+/** What VS Code's Ports view would list: this thread's dev server and terminal, and another thread's API. */
+const listening = {
+  ok: true as const,
+  output: [running('dev-server', 't1', { web: 5173 }), running('terminal:t1:p12', null, { app: 3000 }), running('api', 't9', { http: 8787 })],
+}
 
 export default defineScenes({
   plugin: 'portals',
@@ -66,16 +92,19 @@ export default defineScenes({
       label: 'The read failed',
       state: 'error',
       viewport: 'desktop',
-      fixtures: [{ operation: 'portals.list', reply: { ok: false, error: 'PortalsError: database is locked — check the SQLite file' } }],
+      fixtures: [
+        { operation: 'portals.list', reply: { ok: false, error: 'PortalsError: database is locked — check the SQLite file' } },
+        { operation: 'processes.list', reply: noProcesses },
+      ],
     },
     {
       id: 'portals-populated',
-      label: 'One closed portal and one that ran out',
+      label: 'Three listening ports, one closed portal and one that ran out',
       state: 'populated',
       viewport: 'desktop',
       fixtures: [
         { operation: 'portals.list', reply: portals([closed, expired]) },
-        { operation: 'processes.list', reply: noProcesses },
+        { operation: 'processes.list', reply: listening },
       ],
     },
     {
@@ -85,7 +114,7 @@ export default defineScenes({
       viewport: 'phone',
       fixtures: [
         { operation: 'portals.list', reply: portals([closed, expired]) },
-        { operation: 'processes.list', reply: noProcesses },
+        { operation: 'processes.list', reply: listening },
       ],
     },
   ],

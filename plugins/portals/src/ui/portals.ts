@@ -17,9 +17,9 @@ import { Process, processesList } from '@maocode/processes/contracts'
 import { Clock, Effect, Layer, Schema, Stream } from 'effect'
 import { askPerson } from '@maocode/web-plugin/ask-person'
 import { PageDialog } from '@maocode/web-plugin/dialog'
-import { SelectField } from '@maocode/web-plugin/select-field'
 import { copyText } from '@maocode/web-plugin/clipboard'
-import { panelClasses, PanelParts } from '@maocode/web-plugin/panel'
+import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
+import { ProcessNames } from '@maocode/processes/names'
 import { css } from '@maocode/design/css'
 import { IslandEvents, type IslandModule, IslandParams } from '@maocode/web-plugin'
 import { ThreadId, islandParams } from '@maocode/web-plugin/island-params'
@@ -77,12 +77,16 @@ const Port = Schema.Int.check(Schema.isBetween({ minimum: 1024, maximum: 65_535 
 export const PortalsMessage = UiSchema.TaggedEnum({
   /** `maxTtlSeconds` is `portals.maxTtlSeconds` as the list's read found it; left out when that read could not. */
   Loaded: { threadId: Schema.String, portals: Schema.Array(PortalListed), now: Schema.Number, maxTtlSeconds: Schema.optionalKey(Schema.Number) },
-  /** The processes the form can open on: an empty list with an `error` keeps the port field usable. */
+  /** The processes whose ports the panel lists: an empty list with an `error` keeps Share another port usable. */
   LoadedProcesses: { processes: Schema.Array(Process), error: Schema.String },
+  /** Share on one listed port: the process and its named port, so the portal follows the process, titled by its name. */
+  ClickedShare: { process: Schema.String, portName: Schema.String, title: Schema.String },
+  /** VS Code's Forward a Port: the one port field opens only when a person asks for a port nothing lists. */
+  ClickedAddPort: {},
+  CancelledAddPort: {},
   TypedPort: { value: Schema.String },
-  TypedTitle: { value: Schema.String },
-  SelectedProcess: { value: Schema.String },
   SelectedLifetime: { value: Schema.String },
+  /** The port field's Share: the typed port, at the picked lifetime. */
   ClickedOpen: {},
   Opened: { portal: Portal },
   ClickedExtend: { id: Schema.String },
@@ -210,6 +214,7 @@ export class OpenPortal extends Command.Service<OpenPortal>()('portals-island/Op
     thread: Schema.String,
     port: Schema.optionalKey(Port),
     process: Schema.optionalKey(Schema.String),
+    portName: Schema.optionalKey(Schema.String),
     title: Schema.optionalKey(Schema.String),
     ttlSeconds: Schema.Int,
   },
@@ -218,7 +223,14 @@ export class OpenPortal extends Command.Service<OpenPortal>()('portals-island/Op
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
-      return (args: { readonly thread: string; readonly port?: number; readonly process?: string; readonly title?: string; readonly ttlSeconds: number }) =>
+      return (args: {
+        readonly thread: string
+        readonly port?: number
+        readonly process?: string
+        readonly portName?: string
+        readonly title?: string
+        readonly ttlSeconds: number
+      }) =>
         client.invoke(portalsOpen, args).pipe(
           Effect.match({
             onSuccess: portal => PortalsMessage.Opened({ portal }),
@@ -365,41 +377,15 @@ const styles = {
     '&[aria-selected="true"]': { backgroundColor: 'bg-active', color: 'fg' },
     phone: { minHeight: '44px', fontSize: 'base' },
   }),
-  form: css.class({
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 1.5,
-    paddingBlock: 1.5,
-    paddingInline: 1.75,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
-    borderRadius: 'lg',
-  }),
-  fields: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1.5 }),
-  field: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, fontSize: 'sm', color: 'fg-muted' }),
-  input: css.class({
-    minHeight: '28px',
-    paddingInline: 1,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border-strong',
-    borderRadius: 'md',
-    backgroundColor: 'bg',
-    color: 'fg',
-    fontSize: 'sm',
-  }),
-  row: css.class({
+  portNumber: css.class({ flex: 'none', minWidth: '52px', fontFamily: 'mono', fontSize: 'sm', fontVariantNumeric: 'tabular-nums', color: 'fg' }),
+  addRow: css.class({ display: 'flex', alignItems: 'flex-end', flexWrap: 'wrap', gap: 1, phone: { alignItems: 'stretch', flexDirection: 'column' } }),
+  addField: css.class({ flex: '0 1 160px', phone: { flex: '1 1 auto' } }),
+  ended: css.class({
     display: 'flex',
     flexDirection: 'column',
     gap: 1,
-    paddingBlock: 1.25,
-    paddingInline: 1.75,
-    '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
+    '& > summary': { cursor: 'pointer', color: 'fg-muted', fontSize: 'sm', minHeight: '28px', phone: { minHeight: '44px' } },
   }),
-  head: css.class({ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 1.5, flexWrap: 'wrap' }),
-  title: css.class({ fontWeight: 'medium', fontSize: 'md', overflowWrap: 'anywhere' }),
-  facts: css.class({ color: 'fg-muted', fontSize: 'sm', fontVariantNumeric: 'tabular-nums' }),
   auditLine: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm', fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }),
   actions: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1 }),
   link: css.class({ margin: 0, fontFamily: 'mono', fontSize: 'xs', overflowWrap: 'anywhere' }),
@@ -430,9 +416,9 @@ const PortalsModel = Schema.Struct({
   auditError: Schema.String,
   /** `portals.maxTtlSeconds`, or `0` when the list's read could not find it: no preset then claims a maximum. */
   maxTtlSeconds: Schema.Number,
+  /** The port field's draft, drawn only while `adding`. */
   port: Schema.String,
-  process: Schema.String,
-  title: Schema.String,
+  adding: Schema.Boolean,
   lifetime: Schema.String,
   /** `close:<id>` or `extend:<id>` while that row waits for its confirmation; empty when none does. */
   pending: Schema.String,
@@ -456,7 +442,7 @@ const moment = (at: number): string => new Date(at).toISOString().slice(0, 16).r
 /** What a portal has left, in the user's words: `closed` and `expired` are states, not remaining time. */
 const left = (row: PortalRow, now: number): string => {
   if (row.closedAt !== null) return 'closed'
-  if (row.expiresAt <= now) return 'expired'
+  if (row.status === 'expired' || row.expiresAt <= now) return 'expired'
   const minutes = Math.floor((row.expiresAt - now) / 60_000)
   const hours = Math.floor(minutes / 60)
   return hours === 0 ? `${minutes} min left` : `${hours} h ${minutes % 60} min left`
@@ -464,24 +450,43 @@ const left = (row: PortalRow, now: number): string => {
 
 const lifetimeOf = (seconds: string): string => lifetimes.find(lifetime => String(lifetime.seconds) === seconds)?.label ?? '8 h'
 
+/** Where the portal carries to, what runs there and whose machine it is: what the caller may see of it. */
+const facts = (row: PortalRow): string =>
+  [row.port === undefined ? undefined : `127.0.0.1:${row.port}`, row.process ?? undefined, row.owner].filter(fact => fact !== undefined).join(' · ')
+
+/** The port field's number when it is one a portal can carry: never a privileged port, never past 65535. */
 const portValue = (value: string): number | undefined => {
   if (!/^\d{1,5}$/u.test(value)) return undefined
   const port = Number(value)
   return port >= 1024 && port <= 65_535 ? port : undefined
 }
 
-/** The portal's one-line facts: its state, whose machine it is, and what it carries when the caller may see it. */
-const facts = (row: PortalRow): string =>
-  [row.status, row.owner, row.port === undefined ? undefined : `127.0.0.1:${row.port}`, row.process ?? undefined].filter(fact => fact !== undefined).join(' · ')
-
-/** What the form would open with: a port, or the process whose exported port the plugin resolves. */
-const openArguments = (model: PortalsModel) => {
-  const title = model.title.trim() === '' ? {} : { title: model.title.trim() }
-  const ttlSeconds = Number(model.lifetime)
-  if (model.process !== '') return { thread: model.threadId, process: model.process, ttlSeconds, ...title }
-  const port = portValue(model.port)
-  return port === undefined ? undefined : { thread: model.threadId, port, ttlSeconds, ...title }
+/** One port a running process listens on, as VS Code's Ports view lists it: the number, what runs there, whose it is. */
+interface Listening {
+  readonly process: string
+  readonly portName: string
+  readonly port: number
+  readonly name: string
+  readonly ours: boolean
 }
+
+/** Every named port of a running process, this thread's first, then by number: the ports a portal can carry. */
+const listeningOf = (model: PortalsModel): ReadonlyArray<Listening> =>
+  model.processes
+    .filter(process => process.status === 'running')
+    .flatMap(process =>
+      Object.entries(process.ports).map(([portName, port]) => ({
+        process: process.name,
+        portName,
+        port,
+        name: ProcessNames.displayName(process.name),
+        ours: ProcessNames.threadOf(process) === model.threadId,
+      })),
+    )
+    .toSorted((left, right) => Number(right.ours) - Number(left.ours) || left.port - right.port)
+
+const openRows = (model: PortalsModel) => model.portals.filter(row => row.status === 'open')
+const endedRows = (model: PortalsModel) => model.portals.filter(row => row.status !== 'open')
 
 const confirmation = (model: PortalsModel): { readonly kind: 'close' | 'extend'; readonly id: string } | undefined => {
   const [kind, id] = model.pending.split(':')
@@ -524,7 +529,7 @@ const auditRowView = PortalsDef.fragment((h, row: PortalEvent) =>
   h.li
     .key(String(row.id))
     .attr('data-portal-event', row.kind)
-    .class(styles.row)
+    .class(panelClasses.row)
     .children(h.p.class(styles.auditLine).children(`${row.kind} · ${row.participant ?? 'unknown'} · ${row.carrier ?? 'this machine'} · ${moment(row.at)}`)),
 )
 
@@ -543,31 +548,116 @@ const auditView = PortalsDef.fragment((h, model: PortalsModel) =>
           .children(...model.trail.map(row => auditRowView(h, row))),
 )
 
-/** The Portals tab: this thread's rows, or the state that says there is none yet, and the form that opens one. */
-const listView = PortalsDef.fragment((h, model: PortalsModel) =>
-  h.div.attr('data-portal-tab-panel', 'portals').children(
-    model.portals.length === 0
-      ? model.error === ''
-        ? h.p.attrs({ 'data-portals-empty': '' }).class(panelClasses.note).children('No portal on this thread yet: open a port below.')
-        : []
-      : h.ul
-          .attrs({ 'data-portal-list': '' })
-          .class(panelClasses.list)
-          .children(...model.portals.map(row => rowView(h, model, row))),
-    formView(h, model),
+/** The lifetime a Share and an Extend use, as one segmented control (the three a person picks from), and the port field. */
+const toolbarView = PortalsDef.fragment((h, model: PortalsModel, empty: boolean) =>
+  h.div.class(panelClasses.toolbar).children(
+    h.div.class(panelClasses.filter).children(
+      h.span.class(panelClasses.filterLabel).children('Lifetime'),
+      PanelParts.segmented(h, {
+        label: 'Lifetime',
+        value: model.lifetime,
+        options: lifetimes.map(lifetime => ({ value: String(lifetime.seconds), label: lifetime.label })),
+        onPick: value => PortalsMessage.SelectedLifetime({ value }),
+        marker: 'data-lifetime',
+      }),
+    ),
+    empty || model.adding
+      ? []
+      : Button(h, { props: { type: 'button', disabled: model.busy }, onPress: PortalsMessage.ClickedAddPort() })
+          .attr('data-action', 'add-port')
+          .class(buttonClasses.secondarySm)
+          .children('Share another port'),
   ),
 )
 
-/** One portal: what it is, how long it has, and what the manage holders may do with it. */
+/** VS Code's Forward a Port: one field, opened on request, for a port no running process lists. */
+const addPortView = PortalsDef.fragment((h, model: PortalsModel) => {
+  const port = portValue(model.port)
+  return h.div
+    .attr('data-portal-add', '')
+    .attr('data-portal-form', '')
+    .class(styles.addRow)
+    .children(
+      h.label.class(`${panelClasses.field} ${styles.addField}`).children(
+        'Port',
+        h.input
+          .attr('id', 'portal-port')
+          .attr('type', 'text')
+          .attr('inputmode', 'numeric')
+          .attr('autocomplete', 'off')
+          .attr('aria-label', 'Port')
+          .attr('placeholder', '5173')
+          .class(panelClasses.input)
+          .value(model.port)
+          .on('input', ({ value }) => PortalsMessage.TypedPort({ value }))
+          .on('keydown', ({ key }) => (key === 'Enter' ? PortalsMessage.ClickedOpen() : key === 'Escape' ? PortalsMessage.CancelledAddPort() : undefined)),
+      ),
+      Button(h, { props: { type: 'button', disabled: model.busy || port === undefined }, onPress: PortalsMessage.ClickedOpen() })
+        .attr('data-action', 'open')
+        .class(buttonClasses.primarySm)
+        .children('Share'),
+      Button(h, { props: { type: 'button' }, onPress: PortalsMessage.CancelledAddPort() })
+        .attr('data-action', 'cancel-add')
+        .class(buttonClasses.ghostSm)
+        .children('Cancel'),
+      model.port === '' || port !== undefined ? [] : h.p.attr('data-portal-port-invalid', '').class(panelClasses.note).children('A port from 1024 to 65535'),
+    )
+})
+
+/** One port a process listens on: its number, what runs there, and Share, or the portal already carrying it. */
+const listeningRowView = PortalsDef.fragment((h, model: PortalsModel, entry: Listening) => {
+  const shared = openRows(model).find(row => row.port === entry.port)
+  return h.li
+    .key(`${entry.process}:${entry.portName}`)
+    .attr('data-listening', String(entry.port))
+    .class(panelClasses.row)
+    .children(
+      h.span.class(styles.portNumber).children(String(entry.port)),
+      h.div
+        .class(panelClasses.rowMain)
+        .children(
+          h.span.class(panelClasses.rowTitle).children(entry.name),
+          h.span.class(panelClasses.rowMeta).children(entry.ours ? 'This thread' : 'Another thread'),
+        ),
+      shared === undefined
+        ? Button(h, {
+            props: { type: 'button', disabled: model.busy },
+            onPress: PortalsMessage.ClickedShare({ process: entry.process, portName: entry.portName, title: entry.name }),
+          })
+            .attr('data-listening-action', 'share')
+            .class(buttonClasses.secondarySm)
+            .children('Share')
+        : h.span.attr('data-listening-shared', shared.id).class(panelClasses.chipSuccess).children('Shared'),
+    )
+})
+
+/** What a portal has left as a chip: green while it runs, quiet once closed, amber once it ran out. */
+const leftChip = PortalsDef.fragment((h, model: PortalsModel, row: PortalRow) => {
+  const text = left(row, model.now)
+  const tone = row.status === 'open' ? panelClasses.chipSuccess : row.status === 'expired' ? panelClasses.chipWarning : panelClasses.chip
+  return h.span
+    .attr('data-portal-left', text)
+    .attr('title', row.closedAt === null ? `until ${moment(row.expiresAt)}` : `closed ${moment(row.closedAt)}`)
+    .class(tone)
+    .children(text)
+})
+
+/** One portal, as ngrok lists an endpoint: its name, where it carries to, the time it has left, and what to do with it. */
 const rowView = PortalsDef.fragment((h, model: PortalsModel, row: PortalRow) =>
   h.li
     .key(row.id)
-    .class(styles.row)
+    .class(`${panelClasses.row} ${panelClasses.rowStack}`)
     .attr('data-portal', row.id)
     .attr('data-status', row.status)
     .children(
-      h.div.class(styles.head).children(h.span.class(styles.title).children(row.title), h.span.class(styles.facts).children(facts(row))),
-      h.p.class(styles.facts).children(`${left(row, model.now)}${row.closedAt === null ? ` · until ${moment(row.expiresAt)}` : ''}`),
+      h.div
+        .class(panelClasses.rowHead)
+        .children(
+          h.div
+            .class(panelClasses.rowMain)
+            .children(h.span.class(panelClasses.rowTitle).children(row.title), h.span.class(panelClasses.rowMeta).children(facts(row))),
+          leftChip(h, model, row),
+        ),
       row.status === 'open' ? actionsView(h, model, row) : [],
       asks(model, 'extend', row.id) ? extendConfirmView(h, model, row) : [],
     ),
@@ -589,7 +679,7 @@ const actionsView = PortalsDef.fragment((h, model: PortalsModel, row: PortalRow)
       .children('Extend'),
     Button(h, { props: { type: 'button', disabled: model.busy }, onPress: PortalsMessage.ClickedClose({ id: row.id }) })
       .attr('data-portal-action', 'close')
-      .class(buttonClasses.danger)
+      .class(buttonClasses.dangerGhost)
       .children('Close'),
   ),
 )
@@ -638,82 +728,68 @@ const extendConfirmView = PortalsDef.fragment((h, model: PortalsModel, row: Port
     ),
 )
 
-/** Open on a port, or on a process whose exported port the plugin resolves; the lifetime is shared with Extend. */
-const formView = PortalsDef.fragment((h, model: PortalsModel) =>
+const sectionHead = PortalsDef.fragment((h, title: string, count: number) =>
   h.div
-    .attr('data-portal-form', '')
-    .class(styles.form)
+    .class(panelClasses.sectionHead)
+    .children(h.h2.class(panelClasses.sectionTitle).children(title, ' ', h.span.class(panelClasses.count).children(String(count)))),
+)
+
+/**
+ * The Portals tab, after VS Code's Ports view and ngrok's endpoints: the portals that run, the ports this machine's
+ * processes listen on (each with Share), the ended portals folded under one line, and the port field only on request.
+ */
+const listView = PortalsDef.fragment((h, model: PortalsModel) => {
+  const open = openRows(model)
+  const ended = endedRows(model)
+  const listening = listeningOf(model)
+  const empty = open.length === 0 && listening.length === 0 && model.error === ''
+  return h.div
+    .attr('data-portal-tab-panel', 'portals')
+    .class(panelClasses.section)
     .children(
-      h.div.class(styles.fields).children(
-        h.label.class(styles.field).children(
-          'Port',
-          h.input
-            .attr('id', 'portal-port')
-            .attr('type', 'text')
-            .attr('inputmode', 'numeric')
-            .attr('aria-label', 'Port')
-            .attr('placeholder', '5173')
-            .class(styles.input)
-            .value(model.port)
-            .on('input', ({ value }) => PortalsMessage.TypedPort({ value })),
-        ),
-        h.label.class(styles.field).children(
-          'Process',
-          SelectField(h, {
-            key: 'process',
-            props: {
-              id: 'portal-process',
-              label: 'Process',
-              value: model.process,
-              wide: true,
-              options: [
-                { value: '', label: 'No process: use the port' },
-                ...model.processes.map(entry => ({
-                  value: entry.name,
-                  label: `${entry.name} · ${Object.values(entry.ports)[0] === undefined ? 'no port' : String(Object.values(entry.ports)[0])}`,
-                })),
-              ],
-            },
-            onEmit: ({ value }) => PortalsMessage.SelectedProcess({ value }),
-          }),
-        ),
-        h.label.class(styles.field).children(
-          'Lifetime',
-          SelectField(h, {
-            key: 'lifetime',
-            props: {
-              id: 'portal-lifetime',
-              label: 'Lifetime',
-              value: model.lifetime,
-              wide: true,
-              options: lifetimes.map(lifetime => ({ value: String(lifetime.seconds), label: lifetime.label })),
-            },
-            onEmit: ({ value }) => PortalsMessage.SelectedLifetime({ value }),
-          }),
-        ),
-        h.label.class(styles.field).children(
-          'Title',
-          h.input
-            .attr('id', 'portal-title')
-            .attr('type', 'text')
-            .attr('aria-label', 'Title')
-            .attr('placeholder', 'Web dev server')
-            .class(styles.input)
-            .value(model.title)
-            .on('input', ({ value }) => PortalsMessage.TypedTitle({ value })),
-        ),
-      ),
+      toolbarView(h, model, empty && !model.adding),
       model.processesError === ''
         ? []
-        : h.p.attr('data-portal-processes-error', '').class(panelClasses.note).children('Processes are off: pass a port instead.'),
-      h.div.class(styles.actions).children(
-        Button(h, { props: { type: 'button', disabled: model.busy || openArguments(model) === undefined }, onPress: PortalsMessage.ClickedOpen() })
-          .attr('data-action', 'open')
-          .class(buttonClasses.primarySm)
-          .children('Open'),
-      ),
-    ),
-)
+        : h.p.attr('data-portal-processes-error', '').class(panelClasses.note).children('Processes are off: share a port by its number instead.'),
+      model.adding ? addPortView(h, model) : [],
+      empty && !model.adding
+        ? PanelParts.empty(h, {
+            icon: panelIcons.box,
+            title: 'Nothing to share yet',
+            text: 'A dev server this thread starts shows up here with its port.',
+            action: { label: 'Share a port', onPress: PortalsMessage.ClickedAddPort() },
+            marker: 'data-portals-empty',
+          })
+        : [],
+      open.length === 0
+        ? []
+        : h.section
+            .attr('data-portals-shared', '')
+            .class(panelClasses.section)
+            .children(
+              sectionHead(h, 'Shared', open.length),
+              h.ul
+                .attr('data-portal-list', '')
+                .class(panelClasses.list)
+                .children(...open.map(row => rowView(h, model, row))),
+            ),
+      listening.length === 0
+        ? []
+        : h.section
+            .attr('data-portals-listening', '')
+            .class(panelClasses.section)
+            .children(
+              sectionHead(h, 'Ports', listening.length),
+              h.ul.class(panelClasses.list).children(...listening.map(entry => listeningRowView(h, model, entry))),
+            ),
+      ended.length === 0
+        ? []
+        : h.details
+            .attr('data-portals-ended', String(ended.length))
+            .class(styles.ended)
+            .children(h.summary.children(`${ended.length} ended`), h.ul.class(panelClasses.list).children(...ended.map(row => rowView(h, model, row)))),
+    )
+})
 
 export const PortalsNoDeps = PortalsDef.make({
   init: $ =>
@@ -728,15 +804,14 @@ export const PortalsNoDeps = PortalsDef.make({
       auditError: '',
       maxTtlSeconds: 0,
       port: '',
-      process: '',
-      title: '',
+      adding: false,
       lifetime: String(defaultLifetime),
       pending: '',
       notice: '',
       link: '',
       refusal: '',
       error: '',
-      busy: false,
+      busy: true,
     }).run(LoadPortals.make(), LoadProcesses.make()),
   update: {
     Loaded: ($, { threadId, portals, now, maxTtlSeconds }) => {
@@ -750,20 +825,26 @@ export const PortalsNoDeps = PortalsDef.make({
     AuditFailed: ($, { message }) => $.evolve({ auditError: message }),
     Refused: ($, { hint }) => $.evolve({ threadId: '', portals: [], now: 0, refusal: hint, busy: false, error: '' }),
     TypedPort: ($, { value }) => $.evolve({ port: value }),
-    TypedTitle: ($, { value }) => $.evolve({ title: value }),
-    SelectedProcess: ($, { value }) => $.evolve({ process: value }),
     SelectedLifetime: ($, { value }) => $.evolve({ lifetime: value }),
+    ClickedAddPort: $ => $.evolve({ adding: true, notice: '', error: '' }),
+    CancelledAddPort: $ => $.evolve({ adding: false, port: '' }),
+    ClickedShare: ($, { process, portName, title }) =>
+      $.evolve({ busy: true, notice: '', error: '', pending: '' }).run(
+        OpenPortal.make({ thread: $.model.threadId, process, portName, title, ttlSeconds: Number($.model.lifetime) }),
+      ),
     ClickedOpen: $ => {
-      const input = openArguments($.model)
-      if (input === undefined) return $.evolve({})
-      return $.evolve({ busy: true, notice: '', error: '', pending: '' }).run(OpenPortal.make(input))
+      const port = portValue($.model.port)
+      if (port === undefined) return $.evolve({})
+      return $.evolve({ busy: true, notice: '', error: '', pending: '' }).run(
+        OpenPortal.make({ thread: $.model.threadId, port, ttlSeconds: Number($.model.lifetime) }),
+      )
     },
     Opened: ($, { portal }) =>
       $.evolve({
         busy: false,
         port: '',
-        title: '',
-        notice: `Opened 127.0.0.1:${portal.port} · ${portal.title}.`,
+        adding: false,
+        notice: `Shared 127.0.0.1:${portal.port} · ${portal.title}.`,
       }).run(LoadPortals.make()),
     ClickedExtend: ($, { id }) => $.evolve({ pending: `extend:${id}`, notice: '', error: '' }),
     ClickedExtendTo: ($, { id, ttlSeconds }) => $.evolve({ pending: '', busy: true, notice: '', error: '' }).run(ExtendPortal.make({ portal: id, ttlSeconds })),
@@ -819,15 +900,19 @@ export const PortalsNoDeps = PortalsDef.make({
     if (model.threadId === '' && model.error === '')
       return h.section
         .attrs(key)
+        .attr('aria-busy', String(model.busy))
         .attr('data-panel-page', '')
         .class(panelClasses.pageLane)
         .children(
-          h.p
-            .attrs({ 'data-portals-empty': '' })
-            .class(panelClasses.note)
-            .children(
-              model.refusal === '' ? 'Open a thread to see its portals: one carries a local dev server to everyone who may read the thread.' : model.refusal,
-            ),
+          PanelParts.header(h, { title: 'Portals' }),
+          model.busy
+            ? PanelParts.loading(h, { label: "Reading the thread's portals" })
+            : PanelParts.empty(h, {
+                icon: panelIcons.box,
+                title: 'Open a thread to see its portals',
+                text: model.refusal === '' ? undefined : model.refusal,
+                marker: 'data-portals-empty',
+              }),
         )
     return h.section
       .attrs(key)
@@ -835,7 +920,7 @@ export const PortalsNoDeps = PortalsDef.make({
       .attr('data-panel-page', '')
       .class(panelClasses.pageLane)
       .children(
-        PanelParts.header(h, { title: 'Portals', subtitle: 'Local dev servers this thread shares with everyone who may read it.' }),
+        PanelParts.header(h, { title: 'Portals', count: model.threadId === '' ? undefined : openRows(model).length }),
         tabBarView(h, model),
         model.error === ''
           ? h.p.attrs({ 'data-portals-error': '' })

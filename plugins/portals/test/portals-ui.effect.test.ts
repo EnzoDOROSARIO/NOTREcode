@@ -4,7 +4,6 @@ import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import type { Portal } from '../src/contracts.ts'
 import { PortalListed } from '../src/contracts.ts'
-import { SelectField, SelectFieldEvents } from '@maocode/web-plugin/select-field'
 import type { Process } from '@maocode/processes/contracts'
 import { Effect, Schema } from 'effect'
 import scenes from '../ui/scenes.ts'
@@ -97,30 +96,36 @@ describe('Portals on Effect UI', () => {
     }),
   )
 
-  it.effect('scene: a thread with no portal says how to open one, without claiming the read failed', () =>
+  it.effect('scene: a thread with nothing listening and no portal draws the empty state, without claiming the read failed', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(PortalsNoDeps, {})
       s.resolve(LoadPortals, loaded(rowsOf('portals-empty')))
         .resolve(LoadProcesses, processes([]))
-        .expect(Locator.text('No portal on this thread yet: open a port below.'))
+        .expect(Locator.attr('data-portals-empty', ''))
         .toExist()
+        .expect(Locator.text('Nothing to share yet'))
+        .toExist()
+        .expect(HtmlLocator.role('alert'))
+        .toBeAbsent()
     }),
   )
 
-  it.effect('scene: the populated thread draws its closed and expired portals, each reading as the state it is in', () =>
+  it.effect('scene: the populated thread folds its closed and expired portals under one Ended group, each reading as its state', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(PortalsNoDeps, {})
       s.resolve(LoadPortals, loaded(rowsOf('portals-populated')))
         .resolve(LoadProcesses, processes([]))
-        // The closed row keeps what the owner's port carried, and says when it stopped rather than how long is left.
+        .expect(Locator.attr('data-portals-ended', '2'))
+        .toExist()
         .expect(inPortal('ptl_a1b2c3d4e5f6', Locator.text('Preview the sandbox viewer')))
         .toExist()
-        .expect(inPortal('ptl_a1b2c3d4e5f6', Locator.text('closed · local · 127.0.0.1:5173 · dev-server')))
+        // The closed row keeps what the owner's port carried: the address and the process, never a bare id.
+        .expect(inPortal('ptl_a1b2c3d4e5f6', Locator.text('127.0.0.1:5173 · dev-server · local')))
         .toExist()
-        .expect(inPortal('ptl_a1b2c3d4e5f6', Locator.text('closed')))
+        .expect(inPortal('ptl_a1b2c3d4e5f6', Locator.attr('data-portal-left', 'closed')))
         .toExist()
         // The expired row is a reader's view: no port, no process name, and nothing left to extend or close.
-        .expect(inPortal('ptl_z9y8x7w6v5u4', Locator.text('expired · pat')))
+        .expect(inPortal('ptl_z9y8x7w6v5u4', Locator.attr('data-portal-left', 'expired')))
         .toExist()
         .expect(inPortal('ptl_z9y8x7w6v5u4', button('Extend')))
         .toBeAbsent()
@@ -158,41 +163,59 @@ describe('Portals on Effect UI', () => {
         .toExist()
         .expect(inPortal('ptl_a', Locator.text('127.0.0.1:5173')))
         .toExist()
-        .expect(inPortal('ptl_a', Locator.text('7 h 58 min left')))
+        .expect(inPortal('ptl_a', Locator.attr('data-portal-left', '7 h 58 min left')))
         .toExist()
-        .expect(inPortal('ptl_b', Locator.text('closed')))
+        .expect(inPortal('ptl_b', Locator.attr('data-portal-left', 'closed')))
         .toExist()
         .expect(inPortal('ptl_b', button('Close')))
         .toBeAbsent()
     }),
   )
 
-  it.effect('scene: Open needs a port or a process, then opens exactly that on the open thread', () =>
+  it.effect('scene: a running process of the thread is listed by its port with Share, and Share opens a portal on exactly it', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(PortalsNoDeps, {})
       s.resolve(LoadPortals, loaded([]))
-        .resolve(LoadProcesses, processes([process('dev')]))
-        .expect(button('Open'))
-        .toBeDisabled()
-        .type(HtmlLocator.label('Port'), '5173')
-        .click(button('Open'))
-        .expectExact(OpenPortal.make({ thread: 't1', port: 5173, ttlSeconds: 28_800 }))
+        .resolve(LoadProcesses, processes([process('dev', { thread: 't1' }), process('other', { thread: 't9', ports: { api: 8080 } })]))
+        .expect(Locator.inside(Locator.attr('data-listening', '5173'), Locator.text('dev')))
+        .toExist()
+        .expect(Locator.inside(Locator.attr('data-listening', '5173'), Locator.text('This thread')))
+        .toExist()
+        .expect(Locator.inside(Locator.attr('data-listening', '8080'), Locator.text('Another thread')))
+        .toExist()
+        // No free-text port and no empty select until a person asks for a port nothing here lists.
+        .expect(HtmlLocator.label('Port'))
+        .toBeAbsent()
+        .click(Locator.inside(Locator.attr('data-listening', '5173'), button('Share')))
+        .expectExact(OpenPortal.make({ thread: 't1', process: 'dev', portName: 'web', title: 'dev', ttlSeconds: 28_800 }))
         .resolve(OpenPortal, PortalsMessage.Opened({ portal: portalRecord({ id: 'ptl_a' }) }))
-        .expect(Locator.text('Opened 127.0.0.1:5173 · Web dev server.'))
+        .expect(Locator.text('Shared 127.0.0.1:5173 · Web dev server.'))
         .toExist()
         .expectExact(LoadPortals)
         .resolve(LoadPortals, loaded([portal({ id: 'ptl_a' })]))
+        // Once shared, the port says so instead of offering a second portal on it.
+        .expect(Locator.inside(Locator.attr('data-listening', '5173'), Locator.attr('data-listening-shared', 'ptl_a')))
+        .toExist()
+        .expect(Locator.inside(Locator.attr('data-listening', '5173'), button('Share')))
+        .toBeAbsent()
     }),
   )
 
-  it.effect('scene: picking a process opens on its port, and a refused port says what to do', () =>
+  it.effect('scene: Share another port opens one port field, which shares that port at the picked lifetime', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(PortalsNoDeps, {})
       s.resolve(LoadPortals, loaded([]))
-        .resolve(LoadProcesses, processes([process('dev')]))
-        .childEmit(SelectField, 'process', SelectFieldEvents.Changed({ value: 'dev' }))
-        .click(button('Open'))
-        .expectExact(OpenPortal.make({ thread: 't1', process: 'dev', ttlSeconds: 28_800 }))
+        .resolve(LoadProcesses, processes([]))
+        .click(Locator.attr('data-lifetime', '3600'))
+        .click(button('Share a port'))
+        .expect(button('Share'))
+        .toBeDisabled()
+        .type(HtmlLocator.label('Port'), '80')
+        .expect(Locator.text('A port from 1024 to 65535'))
+        .toExist()
+        .type(HtmlLocator.label('Port'), '5173')
+        .click(Locator.inside(Locator.attr('data-portal-add', ''), button('Share')))
+        .expectExact(OpenPortal.make({ thread: 't1', port: 5173, ttlSeconds: 3_600 }))
         .resolve(OpenPortal, PortalsMessage.Failed({ message: 'PortalRefused: 5173 is this server’s own port — pick another one' }))
         .expect(HtmlLocator.role('alert'))
         .toHaveText('PortalRefused: 5173 is this server’s own port — pick another one')
@@ -231,7 +254,7 @@ describe('Portals on Effect UI', () => {
       const s = yield* HtmlScene.make(PortalsNoDeps, {})
       s.resolve(LoadPortals, loaded([portal({ id: 'ptl_a' })]))
         .resolve(LoadProcesses, processes([]))
-        .childEmit(SelectField, 'lifetime', SelectFieldEvents.Changed({ value: '86400' }))
+        .click(Locator.attr('data-lifetime', '86400'))
         .click(inPortal('ptl_a', button('Extend')))
         .expect(Locator.attr('data-confirm', 'extend'))
         .toExist()
@@ -279,9 +302,9 @@ describe('Portals on Effect UI', () => {
           LoadProcesses,
           PortalsMessage.LoadedProcesses({ processes: [], error: 'OperationDenied: processes.list is not exposed — pass a port instead' }),
         )
-        .expect(Locator.text('Processes are off: pass a port instead.'))
+        .expect(Locator.text('Processes are off: share a port by its number instead.'))
         .toExist()
-        .expect(button('Open'))
+        .expect(button('Share a port'))
         .toExist()
     }),
   )
