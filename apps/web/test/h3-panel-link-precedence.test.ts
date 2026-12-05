@@ -45,10 +45,10 @@ describe('a shared panel link lands on its view, not on a coincidental local tab
     assert.strictEqual(landed.layout.groups['g1']?.active, 'p2', 'a same-device link names the tab directly')
   })
 
-  it('leaves the layout alone when the link names a kind this device has no tab of', () => {
-    const untouched = documentOf(withoutUsage)
-    const landed = applyThreadUrl(untouched, { ...PageUrl.initial, panel: 'p2', view: 'usage' })
-    assert.strictEqual(landed, untouched, 'no Usage tab is mounted, so nothing is opened or focused')
+  it('opens the view when the link names a kind this device has no tab of', () => {
+    const landed = applyThreadUrl(documentOf(withoutUsage), { ...PageUrl.initial, panel: 'p2', view: 'usage' })
+    assert.strictEqual(landed.layout.panels['p6']?.kind, 'usage', 'no Usage tab was mounted, so one opens')
+    assert.strictEqual(landed.layout.groups['g1']?.active, 'p6', 'the new tab is shown, not the Traces tab the id names here')
   })
 })
 

@@ -45,15 +45,30 @@ describe('the thread in the URL', () => {
     assert.strictEqual(applyThreadUrl(untouched, PageUrl.initial).layout.panels['p1']?.params['threadId'], '')
   })
 
+  it('opens a view the link names in the main area when the focus sits in a side area', () => {
+    const docked: Layout = {
+      ...base,
+      groups: { ...base.groups, g2: { id: 'g2', panels: ['p4'], active: 'p4' } },
+      panels: { ...base.panels, p4: { id: 'p4', kind: 'threads', params: {} } },
+      docks: { left: { group: 'g2', collapsed: false, width: 280 }, right: { group: null, collapsed: false, width: 320 } },
+      active: 'g2',
+      seq: 5,
+    }
+    const opened = applyThreadUrl(documentOf(docked), { ...PageUrl.initial, view: 'backlog.board' })
+    assert.deepStrictEqual(opened.layout.groups['g1']?.panels, ['p1', 'p2', 'p5'], 'the board joins the main group, not the sidebar')
+    assert.strictEqual(opened.layout.active, 'g1')
+    const thread = documentOf(base)
+    assert.strictEqual(applyThreadUrl(thread, { ...PageUrl.initial, view: 'thread' }), thread, 'a thread view without a thread opens nothing')
+  })
+
   it('lands a link from another device on the kind of panel it names, since that device minted the panel id', () => {
     const foreign = applyThreadUrl(documentOf(base), { ...PageUrl.initial, panel: 'p9-elsewhere', view: 'usage' })
     assert.strictEqual(foreign.layout.groups['g1']?.active, 'p2', 'the panel of the kind the link names is focused')
-    const noSuchKind = documentOf(base)
-    assert.strictEqual(
-      applyThreadUrl(noSuchKind, { ...PageUrl.initial, panel: 'p9-elsewhere', view: 'traces' }),
-      noSuchKind,
-      'a kind this layout has no panel of leaves the layout alone',
-    )
+    const opened = applyThreadUrl(documentOf(base), { ...PageUrl.initial, panel: 'p9-elsewhere', view: 'traces' })
+    const traces = Object.values(opened.layout.panels).find(panel => panel.kind === 'traces')
+    assert.isDefined(traces, 'a kind this layout has no tab of is opened, not dropped')
+    assert.strictEqual(opened.layout.groups['g1']?.active, traces?.id, 'and shown in the main area')
+    assert.strictEqual(traces?.id, 'p3', 'its id comes from the layout sequence, not the sender')
     const namedHere = applyThreadUrl(documentOf(base), { ...PageUrl.initial, panel: 'p1', view: 'usage' })
     assert.strictEqual(namedHere.layout.groups['g1']?.active, 'p1', 'the panel id wins over the kind when this device has it')
   })
