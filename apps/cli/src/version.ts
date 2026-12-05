@@ -11,7 +11,7 @@ declare global {
   var MAO_SOURCE_COMMIT: string | undefined
 }
 
-export const version = '0.0.2'
+export const version = '0.0.3'
 
 /** The build stamp, short enough for one line: `0.0.1 (source 2721c4a4)`, or the bare version from a source run. */
 export const versionLabel = globalThis.MAO_SOURCE_COMMIT === undefined ? version : `${version} (source ${globalThis.MAO_SOURCE_COMMIT.slice(0, 12)})`
