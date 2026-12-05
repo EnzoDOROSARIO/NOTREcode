@@ -3,6 +3,7 @@ import { definePlugin, KernelHandle } from '@maocode/kernel'
 import { Config, Effect, Option, Path, Schema } from 'effect'
 import { makeAttention, pollAttention } from './attention.ts'
 import { processOperations } from './contracts.ts'
+import { frameProbeClient, frameProbeContribution } from './frame-probe.ts'
 import { processContributions } from './processes.ts'
 import { makeSupervisorClient, type SupervisorClientOptions } from './supervisor/client.ts'
 import { portsChip, processesPanel, processRowsItem } from './ui-metadata.ts'
@@ -83,10 +84,11 @@ export const processesPlugin = (options: ProcessesOptions = {}) =>
       // Attach on boot when a supervisor already runs (a restart or a hot reload); never spawn here, so loading the
       // plugin in a kernel that does no process work costs one file read and no process.
       yield* client.attach.pipe(Effect.ignore)
+      const probe = frameProbeContribution(yield* frameProbeClient)
       if (options.terminalNotifications === false)
-        return [...(yield* processContributions({ client, followPollMs: options.followPollMs ?? 100, scratchDirectory })), processUi]
+        return [...(yield* processContributions({ client, followPollMs: options.followPollMs ?? 100, scratchDirectory })), probe, processUi]
       const attention = yield* makeAttention({ home })
       yield* Effect.forkScoped(pollAttention({ attention, handle: yield* KernelHandle, every: options.notifyPollMs ?? 1_000 }))
-      return [...(yield* processContributions({ client, followPollMs: options.followPollMs ?? 100, attention, scratchDirectory })), processUi]
+      return [...(yield* processContributions({ client, followPollMs: options.followPollMs ?? 100, attention, scratchDirectory })), probe, processUi]
     }),
   })

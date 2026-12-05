@@ -273,6 +273,7 @@ processes.follow
 processes.input
 processes.list
 processes.logs
+processes.probe
 processes.resize
 processes.restart
 processes.scratchDeclare

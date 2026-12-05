@@ -264,6 +264,8 @@ export const clientOperations: ReadonlyArray<string> = [
   // Processes this installation runs: what is running. Its output is @admin (see below).
   'processes.list',
   'processes.count',
+  // Whether the preview panel may frame an address: one headers-only request from the server, answering a verdict.
+  'processes.probe',
   // Which resources peers shared with this participant.
   'capabilities.list',
   // The shared threads this installation already cached: resource id, title, owner and fetch time, read from the local

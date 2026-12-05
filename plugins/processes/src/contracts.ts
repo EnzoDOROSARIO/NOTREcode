@@ -225,6 +225,32 @@ export const processesList = defineOperation({
   error: ProcessesError,
 })
 
+export const FrameProbe = Schema.Struct({
+  /** The address as the probe read it: a bare `localhost:5173` becomes `http://localhost:5173/`. */
+  url: Schema.String,
+  verdict: Schema.Literals(['open', 'refused', 'unreachable']),
+  /** The HTTP status, or null when nothing answered. */
+  status: Schema.NullOr(Schema.Int),
+  /** The header that refused framing (`X-Frame-Options: deny`), or `''`. */
+  detail: Schema.String,
+})
+export type FrameProbe = typeof FrameProbe.Type
+
+export const processesProbe = defineOperation({
+  id: 'processes.probe',
+  kind: 'query',
+  description:
+    'Whether a web address answers and lets a page at `origin` show it in a frame: `open`, `refused` (the X-Frame-Options or CSP frame-ancestors header that refuses it is in `detail`) or `unreachable`. One GET from the server, headers only, 3 s, no cookies. The preview panel asks before every address it frames. Read-only.',
+  input: Schema.Struct({
+    url: Schema.String.annotate({ description: 'The address: `http://localhost:5173/`, or a bare `localhost:5173`.' }),
+    origin: Schema.optionalKey(Schema.String).annotate({
+      description: "The framing page's origin (`http://192.168.1.44:7340`); without it only a page that allows any origin is `open`.",
+    }),
+  }),
+  output: FrameProbe,
+  error: ProcessesError,
+})
+
 export const processesCount = defineOperation({
   id: 'processes.count',
   kind: 'query',
@@ -464,6 +490,7 @@ export const processOperations = [
   processesInput,
   processesResize,
   processesList,
+  processesProbe,
   processesCount,
   processesLogs,
   processesFollow,

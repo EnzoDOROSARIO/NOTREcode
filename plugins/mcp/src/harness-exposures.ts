@@ -1578,6 +1578,12 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   { _tag: 'Tool', operation: 'processes.logs' },
   {
     _tag: 'Tool',
+    operation: 'processes.probe',
+    cli: { capabilities: ['tools', 'processes'], positional: ['url'] },
+    render: { _tag: 'Text', lines: ['{verdict}  {url}', { status: '{detail}' }] },
+  },
+  {
+    _tag: 'Tool',
     operation: 'processes.start',
     cli: { capabilities: ['tools', 'processes'], positional: ['name', 'command'] },
     render: {
