@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { attributeOwners, killable } from '../src/attribute.ts'
+import { HostOwners } from '../src/attribute.ts'
 import type { PsRow } from '../src/parse.ts'
 
 const row = (pid: number, ppid: number, command: string): PsRow => ({ pid, ppid, cpuPercent: 0, memoryBytes: 0, cpuTimeMs: 0, command })
@@ -28,7 +28,7 @@ const machine: ReadonlyArray<PsRow> = [
 ]
 
 describe('attributeOwners', () => {
-  const owners = attributeOwners({ rows: machine, selfPid: 812, supervised: [{ pid: 701, name: 'dev', thread: 'thread-a' }] })
+  const owners = HostOwners.attribute({ rows: machine, selfPid: 812, supervised: [{ pid: 701, name: 'dev', thread: 'thread-a' }] })
 
   it('names the server itself and leaves the owner’s own processes unowned', () => {
     assert.deepStrictEqual(owners.get(812), { kind: 'server', label: 'maocode server', thread: null })
@@ -62,7 +62,7 @@ describe('attributeOwners', () => {
   })
 
   it('offers End only for what this server or its supervisor started', () => {
-    const endable = [...owners].filter(([, owner]) => killable(owner)).map(([pid]) => pid)
+    const endable = [...owners].filter(([, owner]) => HostOwners.killable(owner)).map(([pid]) => pid)
     assert.deepStrictEqual(
       endable.toSorted((left, right) => left - right),
       [701, 702, 900, 901, 950, 951, 960],
@@ -70,7 +70,26 @@ describe('attributeOwners', () => {
   })
 
   it('survives a parent cycle a racing ps can print', () => {
-    const cyclic = attributeOwners({ rows: [row(10, 11, 'a'), row(11, 10, 'b')], selfPid: 999, supervised: [] })
+    const cyclic = HostOwners.attribute({ rows: [row(10, 11, 'a'), row(11, 10, 'b')], selfPid: 999, supervised: [] })
     assert.strictEqual(cyclic.size, 0)
+  })
+})
+
+describe('ownerUsage', () => {
+  it('sums each owner once and folds every other installation’s mao process into one row', () => {
+    const rows = [...machine, row(1000, 500, 'mao serve :7341'), row(1001, 1000, '/Users/me/.local/bin/claude'), row(1100, 1, 'mao tui')].map(each => ({
+      ...each,
+      cpuPercent: 1,
+      memoryBytes: 10,
+    }))
+    const usage = HostOwners.usage({ rows, owners: HostOwners.attribute({ rows, selfPid: 812, supervised: [] }) })
+    const others = usage.filter(entry => entry.owner.kind === 'mao')
+    assert.deepStrictEqual(others, [
+      { owner: { kind: 'mao', label: 'Other maocode installations', thread: null }, processes: 3, cpuPercent: 3, memoryBytes: 30 },
+    ])
+    assert.deepStrictEqual(
+      usage.find(entry => entry.owner.kind === 'server'),
+      { owner: { kind: 'server', label: 'maocode server', thread: null }, processes: 1, cpuPercent: 1, memoryBytes: 10 },
+    )
   })
 })

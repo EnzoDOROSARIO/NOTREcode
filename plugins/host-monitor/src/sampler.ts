@@ -1,8 +1,8 @@
 import type { Kernel } from '@maocode/kernel'
 import { Clock, Duration, Effect, FileSystem, Ref, Semaphore, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { attributeOwners, killable, type ProcessOwner, type SupervisedProcess } from './attribute.ts'
-import type { HostMetrics, HostProcess, HostSample, OwnerUsage } from './contracts.ts'
+import { HostOwners, type ProcessOwner, type SupervisedProcess } from './attribute.ts'
+import type { HostMetrics, HostProcess, HostSample } from './contracts.ts'
 import { HostParse, type PsRow, type Traffic } from './parse.ts'
 
 /**
@@ -131,7 +131,7 @@ export const makeSampler = Effect.fn('host sampler make')(function* (options: Sa
       return { pid: row.pid, ppid: row.ppid, cpuPercent, memoryBytes: row.memoryBytes, cpuTimeMs: row.cpuTimeMs, command: row.command }
     })
     const supervised = yield* options.supervised
-    const owners = attributeOwners({ rows, selfPid: options.selfPid, supervised })
+    const owners = HostOwners.attribute({ rows, selfPid: options.selfPid, supervised })
 
     const darwinLines = linux ? [] : (machineText ?? '').split('\n')
     const cores = linux ? (machineText ?? '').split('\n').filter(line => /^cpu\d+\s/u.test(line)).length : Number(darwinLines[0])
@@ -172,20 +172,7 @@ export const makeSampler = Effect.fn('host sampler make')(function* (options: Sa
           }
     const volume = HostParse.df(dfText ?? '')
 
-    const usage = new Map<string, OwnerUsage>()
-    for (const row of rows) {
-      const owner = owners.get(row.pid)
-      if (owner === undefined) continue
-      const key = `${owner.kind}\u0000${owner.label}\u0000${owner.thread ?? ''}`
-      const sum = usage.get(key)
-      usage.set(key, {
-        owner,
-        processes: (sum?.processes ?? 0) + 1,
-        cpuPercent: (sum?.cpuPercent ?? 0) + row.cpuPercent,
-        memoryBytes: (sum?.memoryBytes ?? 0) + row.memoryBytes,
-      })
-    }
-    const maocode = [...usage.values()].sort((left, right) => right.cpuPercent - left.cpuPercent || right.memoryBytes - left.memoryBytes)
+    const maocode = HostOwners.usage({ rows, owners })
 
     const sample: HostSample = {
       at,
@@ -253,6 +240,6 @@ export const processRows = (reading: Reading): ReadonlyArray<HostProcess> =>
       memoryBytes: row.memoryBytes,
       cpuTimeMs: row.cpuTimeMs,
       owner: owner ?? null,
-      killable: killable(owner),
+      killable: HostOwners.killable(owner),
     }
   })

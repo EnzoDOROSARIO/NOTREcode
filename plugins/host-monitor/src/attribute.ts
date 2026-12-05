@@ -1,3 +1,4 @@
+import type { OwnerUsage } from './contracts.ts'
 import { HostParse, type PsRow } from './parse.ts'
 
 /**
@@ -51,7 +52,7 @@ const titled = (command: string): ProcessOwner | undefined => {
  * unless it is a harness CLI or a test runner itself; a server's plain child is `child` under its own title or program.
  * A harness CLI or a test runner outside those trees is the person's own, like any other process.
  */
-export const attributeOwners = (options: {
+const attributeOwners = (options: {
   readonly rows: ReadonlyArray<PsRow>
   readonly selfPid: number
   readonly supervised: ReadonlyArray<SupervisedProcess>
@@ -94,6 +95,31 @@ export const attributeOwners = (options: {
   return owners
 }
 
+const otherInstallations: ProcessOwner = { kind: 'mao', label: 'Other maocode installations', thread: null }
+
+/**
+ * What maocode causes, one row per owner, heaviest first. Every `mao` process outside this server's tree is another
+ * installation's (a second server, its TUI, a REPL) or one this one cannot tell apart from those: its title names no
+ * installation, so they share one row instead of one row per title.
+ */
+const ownerUsage = (options: { readonly rows: ReadonlyArray<PsRow>; readonly owners: ReadonlyMap<number, ProcessOwner> }) => {
+  const usage = new Map<string, OwnerUsage>()
+  for (const row of options.rows) {
+    const found = options.owners.get(row.pid)
+    if (found === undefined) continue
+    const owner = found.kind === 'mao' ? otherInstallations : found
+    const key = `${owner.kind}\u0000${owner.label}\u0000${owner.thread ?? ''}`
+    const sum = usage.get(key)
+    usage.set(key, {
+      owner,
+      processes: (sum?.processes ?? 0) + 1,
+      cpuPercent: (sum?.cpuPercent ?? 0) + row.cpuPercent,
+      memoryBytes: (sum?.memoryBytes ?? 0) + row.memoryBytes,
+    })
+  }
+  return [...usage.values()].sort((left, right) => right.cpuPercent - left.cpuPercent || right.memoryBytes - left.memoryBytes)
+}
+
 /**
  * What a person may end from the dashboard: what this server started (its children, harness CLIs, test runs) and what
  * the supervisor runs for a thread. Never the server or a supervisor, and never a worker or another `mao` process: their
@@ -101,4 +127,6 @@ export const attributeOwners = (options: {
  */
 const endable: ReadonlySet<OwnerKind> = new Set(['supervised', 'harness', 'test', 'child'])
 
-export const killable = (owner: ProcessOwner | undefined): boolean => owner !== undefined && endable.has(owner.kind)
+const killable = (owner: ProcessOwner | undefined): boolean => owner !== undefined && endable.has(owner.kind)
+
+export const HostOwners = { attribute: attributeOwners, usage: ownerUsage, killable }
