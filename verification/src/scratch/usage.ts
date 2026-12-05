@@ -11,6 +11,8 @@ export interface Parsed {
   readonly flags: ReadonlyMap<string, string>
   /** `--click`, `--select` and `--role` in the order they were given: one ordered list per viewport. */
   readonly steps: ReadonlyArray<ShotStep>
+  /** `--config key=value`, every one in order: `up` writes each through `mao config set` before the server boots. */
+  readonly configs: ReadonlyArray<string>
   readonly switches: ReadonlySet<string>
   readonly rest: ReadonlyArray<string>
 }
@@ -59,6 +61,7 @@ One scripted scratch maocode instance: web + kernel on --port 0, its own MAOCODE
 --dir defaults to $MAOCODE_VERIFY_DIR. --json prints the result as JSON. Evidence defaults to verification/results/scratch/<time>/.
 --turns <file> replays that JSON array of turns instead of the default scripted replies, so a {"toolCalls": […]} turn draws a real tool row.
 --pass-env NAME[,NAME…] on up also hands the server those variables from this shell (secret:ALIAS reads MAOCODE_SECRET_ALIAS), e.g. a bot token for a live proof; values are never printed.
+--config key=value on up (repeatable) writes that setting into the scratch home with \`mao config set\` before the server boots, so a plugin configured at boot starts with it; an unknown key or an invalid value is refused before anything starts, and no value is printed.
 --url only drives a remote installation: it is refused by up, down, doctor, mao, map and processes, which own a local scratch instance.`
 
 const valued = new Set([
@@ -79,6 +82,7 @@ const valued = new Set([
   '--ready-timeout-ms',
   '--turns',
   '--pass-env',
+  '--config',
   '--url',
   '--token',
 ])
@@ -108,6 +112,7 @@ export const parse = (args: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     const flags = new Map<string, string>()
     const steps: Array<ShotStep> = []
+    const configs: Array<string> = []
     const switches = new Set<string>()
     const separator = args.indexOf('--')
     const head = separator === -1 ? args : args.slice(0, separator)
@@ -119,6 +124,7 @@ export const parse = (args: ReadonlyArray<string>) =>
         const value = head[++index]
         if (value === undefined) return yield* new UsageError({ message: `${arg} needs a value`, hint: usage })
         if (arg === '--click') steps.push({ kind: 'text', text: value })
+        else if (arg === '--config') configs.push(value)
         else if (arg === '--select') {
           if (value.trim() === '')
             return yield* new UsageError({
@@ -164,5 +170,5 @@ export const parse = (args: ReadonlyArray<string>) =>
         message: '--token only authenticates a remote installation',
         hint: 'Pass --token secret:ALIAS together with --url <url>; export MAOCODE_SECRET_ALIAS with a token from the remote server’s server.tokens. A local scratch instance needs no token.',
       })
-    return { command, flags, steps, switches, rest } satisfies Parsed
+    return { command, flags, steps, configs, switches, rest } satisfies Parsed
   })

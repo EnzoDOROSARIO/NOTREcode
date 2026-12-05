@@ -92,10 +92,29 @@ export const opensBrowser = Effect.gen(function* () {
 /** The installation's local identity: boot recovery and any in-process call stamp this participant. */
 const devParticipant = { id: 'web-dev', kind: 'human' } as const
 
+type Json = typeof Schema.Json.Type
+
+const isJsonObject = (value: Json | undefined): value is { readonly [key: string]: Json } =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+/**
+ * `--keep-config`: the settings already in the home (`mao config set` wrote them, validated) under this session's dev
+ * config. Objects merge key by key; anywhere both set a value the dev config wins, so a seed never unseals the home.
+ */
+export const layDevConfig = (options: { readonly seed: Json | undefined; readonly dev: Json }): Json => {
+  if (!isJsonObject(options.seed) || !isJsonObject(options.dev)) return options.dev
+  const seed = options.seed
+  const dev = options.dev
+  const keys = [...new Set([...Object.keys(seed), ...Object.keys(dev)])]
+  return Object.fromEntries(keys.map(key => [key, key in dev ? layDevConfig({ seed: seed[key], dev: dev[key] ?? null }) : (seed[key] ?? null)]))
+}
+
+const ConfigFileJson = Schema.fromJsonString(Schema.Json)
+
 /** One builtin plugin's settings in the dev config file: switched on, and its own config where a flag sets it. */
-interface DevBuiltinSettings {
+type DevBuiltinSettings = {
   readonly enabled?: boolean
-  readonly config?: typeof Schema.Json.Type
+  readonly config?: Json
 }
 
 export const devConfig = (options: {
@@ -178,6 +197,8 @@ export interface DevOptions {
   readonly profile?: string | undefined
   /** `mao --safe`: core plugins only, no profile or project config, no plugin files. `MAOCODE_SAFE` says the same. */
   readonly safe?: boolean | undefined
+  /** Keep the settings already in the home's `config.json` and lay the dev config over them (`layDevConfig`). */
+  readonly keepConfig?: boolean | undefined
 }
 
 /**
@@ -199,7 +220,8 @@ export const startDev = Effect.fn('web dev start')(function* (options: DevOption
 
   yield* fs.makeDirectory(home, { recursive: true })
   const configFile = path.join(home, 'config.json')
-  if ((yield* fs.exists(configFile)) && !(yield* fs.readFileString(configFile)).includes('secret:WEB_DEV_TOKEN'))
+  const existing = (yield* fs.exists(configFile)) ? yield* fs.readFileString(configFile) : undefined
+  if (existing !== undefined && options.keepConfig !== true && !existing.includes('secret:WEB_DEV_TOKEN'))
     return yield* new WebHomeRefused({
       file: configFile,
       hint: 'Pass a dev --home (for example apps/web/.runtime/home), or remove that config.json if it is disposable.',
@@ -222,21 +244,25 @@ export const startDev = Effect.fn('web dev start')(function* (options: DevOption
   const owner = Option.getOrUndefined(yield* Config.option(Config.String('MAOCODE_WEB_OWNER'))) === '1'
   if ((secondParticipant === undefined) !== (secondToken === undefined))
     return yield* Effect.die('MAOCODE_WEB_SECOND_PARTICIPANT and MAOCODE_WEB_SECOND_TOKEN go together')
+  const seed = options.keepConfig === true && existing !== undefined ? yield* Schema.decodeUnknownEffect(ConfigFileJson)(existing) : undefined
   yield* fs.writeFileString(
     configFile,
     `${JSON.stringify(
-      devConfig({
-        serverPort: options.serverPort,
-        reviewMode: options.reviewMode,
-        enable,
-        modelsAccounts: options.modelsAccounts,
-        defaultModel: options.defaultModel,
-        secondParticipant,
-        presenceHeartbeatMillis,
-        webmcpReads,
-        allowUnenforcedNetwork,
-        settingsOpensIn,
-        owner,
+      layDevConfig({
+        seed,
+        dev: devConfig({
+          serverPort: options.serverPort,
+          reviewMode: options.reviewMode,
+          enable,
+          modelsAccounts: options.modelsAccounts,
+          defaultModel: options.defaultModel,
+          secondParticipant,
+          presenceHeartbeatMillis,
+          webmcpReads,
+          allowUnenforcedNetwork,
+          settingsOpensIn,
+          owner,
+        }),
       }),
       null,
       2,
@@ -341,6 +367,7 @@ const dev = Command.make(
     profile: Flag.String('profile').pipe(Flag.optional),
     'core-tools': Flag.Boolean('core-tools').pipe(Flag.withDefault(false)),
     safe: Flag.Boolean('safe').pipe(Flag.withDefault(false)),
+    'keep-config': Flag.Boolean('keep-config').pipe(Flag.withDefault(false)),
   },
   flags =>
     Effect.gen(function* () {
@@ -359,6 +386,7 @@ const dev = Command.make(
         profile: Option.getOrUndefined(flags.profile),
         coreTools: flags['core-tools'],
         safe: flags.safe,
+        keepConfig: flags['keep-config'],
       })
       yield* Console.log(`READY ${JSON.stringify({ url: started.url, wsUrl: started.wsUrl, home: started.home, safe: started.safe })}`)
       return yield* Effect.never

@@ -161,6 +161,7 @@ const smoke = (parsed: Parsed) => {
         readyTimeoutMs: readyTimeoutOf(parsed),
         turns: parsed.flags.get('--turns'),
         passEnv: parsed.flags.get('--pass-env'),
+        config: parsed.configs,
       }),
       started =>
         Scratch.down({ dir: started.dir, dryRun: false }).pipe(
@@ -603,6 +604,7 @@ const program = Effect.gen(function* () {
             readyTimeoutMs: readyTimeoutOf(parsed),
             turns: parsed.flags.get('--turns'),
             passEnv: parsed.flags.get('--pass-env'),
+            config: parsed.configs,
           }),
         ),
         json,

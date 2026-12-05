@@ -47,6 +47,11 @@ $S down --dry-run && $S down             # stops the process group, deletes the 
    from: a live proof the owner named runs as
    `MAOCODE_SECRET_DISCORD_BOT_TOKEN="$(…)" $S up --pass-env secret:DISCORD_BOT_TOKEN`. The seal's own variables
    (`HOME`, `MAOCODE_HOME`, the scripted model) cannot be passed.
+   `up --config key=value` (repeatable) writes a setting into the scratch home through `mao config set` before the
+   server boots, so a plugin configured at boot (chat-bridge's Discord listener) starts with it, and each value is read
+   by its setting's Schema (`chat-bridge.discordGuild=400055537120706571` stays text, `server.port=8123` is a number).
+   An unknown key or an invalid value is refused by key before anything starts; no value is printed. With the bot token
+   above: `$S up --pass-env secret:DISCORD_BOT_TOKEN --config chat-bridge.enabled=true --config chat-bridge.discordGuild=…`.
 4. `shot` waits for the live connection and for `--expect` to be **visible** before shooting; on failure it saves
    `<name>-<viewport>-failed.png`: look at it first. `--click <text>` clicks that exact text first, which is how a
    screenshot opens a thread's timeline (click its sidebar row) rather than the new-thread page.

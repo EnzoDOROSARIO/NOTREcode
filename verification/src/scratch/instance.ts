@@ -167,6 +167,62 @@ const passedEnvironment = Effect.fn('scratch pass env')(function* (options: {
   return passed
 })
 
+/** `error: …` and `hint: …`, the two lines a refused `mao` command prints on stderr. */
+const refusalLine = (output: string, label: string) =>
+  output
+    .split('\n')
+    .find(line => line.startsWith(`${label}: `))
+    ?.slice(label.length + 2)
+
+/**
+ * `up --config key=value` (repeatable): each setting goes through `mao config set` on the scratch home before the
+ * server boots, so it is decoded by that setting's own Schema (a digit-only id stays text, a port becomes a number) and a
+ * plugin configured at boot starts with it. The first unknown key or invalid value is refused by key. No value is ever
+ * printed, since a value may be a secret reference: a refusal masks it.
+ */
+const seedConfig = Effect.fn('scratch seed config')(function* (options: {
+  readonly entries: ReadonlyArray<string>
+  readonly state: Pick<ScratchState, 'home' | 'user' | 'scriptFile' | 'project'>
+}) {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+  const host = yield* Host
+  const layout = yield* repoLayout
+  const env = yield* sealedEnvironment(options.state)
+  const settings: Array<string> = []
+  // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one config file: writes stay in order, the first refusal stops
+  for (const entry of options.entries) {
+    const equals = entry.indexOf('=')
+    const key = equals === -1 ? entry.trim() : entry.slice(0, equals).trim()
+    if (equals <= 0 || key === '')
+      return yield* fail(
+        `--config ${key === '' ? '<missing key>' : key} is not key=value`,
+        'Pass --config <key>=<value>, like --config chat-bridge.discordGuild=400055537120706571.',
+      )
+    const value = entry.slice(equals + 1)
+    const result = yield* Effect.scoped(
+      Effect.gen(function* () {
+        const handle = yield* spawner.spawn(
+          ChildProcess.make(host.execPath, [layout.cli, 'config', 'set', key, value], { cwd: options.state.project, env, extendEnv: false, stdin: 'ignore' }),
+        )
+        const [exitCode, stderr] = yield* Effect.all([handle.exitCode, Stream.mkString(Stream.decodeText(handle.stderr)), Stream.runDrain(handle.stdout)], {
+          concurrency: 'unbounded',
+        })
+        return { exitCode: Number(exitCode), stderr }
+      }),
+    ).pipe(Effect.mapError(platformError(`--config ${key}: could not run \`mao config set\``, 'Run `pnpm install`, then retry `up`.')))
+    if (result.exitCode !== 0) {
+      const masked = (text: string) => (value === '' ? text : text.replaceAll(value, '<value>'))
+      const reason = refusalLine(result.stderr, 'error') ?? `mao config set exited ${result.exitCode}`
+      return yield* fail(
+        `--config ${key} was refused: ${masked(reason)}`,
+        masked(refusalLine(result.stderr, 'hint') ?? `Check it with \`mao config search ${key}\`, then retry \`up\`.`),
+      )
+    }
+    settings.push(key)
+  }
+  return settings
+})
+
 const stateFile = (dir: string) => Effect.map(Path.Path, path => path.join(dir, 'state.json'))
 
 /** `owned:scratch/<dir>`: the leftover id an abandoned scratch home is listed under. */
@@ -262,6 +318,8 @@ const up = Effect.fn('scratch up')(function* (options: {
   readonly turns: string | undefined
   /** `--pass-env NAME[,NAME…]`: variables (or `secret:ALIAS`) from this shell the server also gets, never printed. */
   readonly passEnv?: string | undefined
+  /** `--config key=value`, repeatable: settings written into the scratch home through `mao config set` before boot. */
+  readonly config?: ReadonlyArray<string> | undefined
 }) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
@@ -308,6 +366,7 @@ const up = Effect.fn('scratch up')(function* (options: {
   )
 
   const passed = yield* passedEnvironment({ names: options.passEnv, env: yield* host.env }).pipe(
+    Effect.tap(() => seedConfig({ entries: options.config ?? [], state: partial })),
     Effect.tapError(() => fs.remove(dir, { recursive: true }).pipe(Effect.ignore)),
   )
   const env = { ...(yield* sealedEnvironment(partial)), ...passed }
@@ -320,7 +379,18 @@ const up = Effect.fn('scratch up')(function* (options: {
         .spawn(
           ChildProcess.make(
             '/bin/sh',
-            ['-c', 'exec "$@" >"$MAOCODE_VERIFY_LOG" 2>&1', 'sh', host.execPath, layout.dev, '--port', '0', '--home', partial.home],
+            [
+              '-c',
+              'exec "$@" >"$MAOCODE_VERIFY_LOG" 2>&1',
+              'sh',
+              host.execPath,
+              layout.dev,
+              '--port',
+              '0',
+              '--home',
+              partial.home,
+              ...((options.config ?? []).length > 0 ? ['--keep-config'] : []),
+            ],
             {
               cwd: layout.webDirectory,
               env: { ...env, MAOCODE_VERIFY_LOG: partial.log },
@@ -572,6 +642,7 @@ export class Scratch {
   static readonly prepareScript = prepareScript
   static readonly sealedEnvironment = sealedEnvironment
   static readonly passedEnvironment = passedEnvironment
+  static readonly seedConfig = seedConfig
   static readonly stateFile = stateFile
   static readonly readState = readState
   static readonly up = up
