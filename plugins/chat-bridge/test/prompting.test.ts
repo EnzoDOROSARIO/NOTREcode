@@ -46,6 +46,7 @@ describe('prompting from chat', () => {
           yield* chat.say(message({ id: 'd-2', author: owner, text: 'fix the parser' }))
           const answer = yield* chat.nextPost
           assert.include(answer.text, 'route model=scripted/default effort=none system=You are agent default.')
+          assert.strictEqual(answer.text.split('\n')[0], '**🤖 default · scripted/default**')
           const runs = yield* kernel.invoke(runsList, { threadId: thread, kind: 'agent.turn' })
           assert.strictEqual(runs.length, 1, 'one turn: the owner’s, never the stranger’s')
         }),
@@ -70,6 +71,7 @@ describe('prompting from chat', () => {
           yield* chat.say(message({ id: 'd-3', author: owner, text: 'review it' }))
           const answer = yield* chat.nextPost
           assert.include(answer.text, 'route model=scripted/fast effort=high system=You are the reviewer.')
+          assert.strictEqual(answer.text.split('\n')[0], '**🤖 reviewer · scripted/fast**')
         }),
       ),
     timeout,

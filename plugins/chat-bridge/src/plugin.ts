@@ -3,7 +3,7 @@ import { agentRun, agentsList } from '@maocode/agent-loop/contracts'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { modelsList } from '@maocode/models/contracts'
 import { migrate } from '@maocode/storage'
-import { type Message, messagesSend, threadsCreate, threadsGet } from '@maocode/threads/contracts'
+import { type Message, messagesSend, ModelChanges, threadsCreate, threadsGet } from '@maocode/threads/contracts'
 import { Cause, Clock, Effect, Queue, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
@@ -64,8 +64,12 @@ const textOf = (message: Message) =>
     .join('\n')
     .trim()
 
-/** How a maocode author reads in chat: an agent by its agent id, anyone else by their participant id. */
-const labelOf = (message: Message) => (message.author.kind === 'agent' ? `🤖 ${message.author.id.replace(/^agent:/u, '')}` : message.author.id)
+const labelOf = (message: Message) => {
+  if (message.author.kind !== 'agent') return message.author.id
+  const profile = message.author.id.replace(/^agent:/u, '')
+  const model = ModelChanges.currentOf([message])
+  return model === null ? `🤖 ${profile}` : `🤖 ${profile} · ${model.model}`
+}
 
 /**
  * The chat bridge, first slice (plans/work/chat-bots.md): mirror one maocode thread into one thread of a configured chat
