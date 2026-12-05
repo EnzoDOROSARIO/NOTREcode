@@ -80,6 +80,17 @@ const entryScore = (text: string, words: ReadonlyArray<string>): number => {
 
 /** Query parsing, snippets and ranking shared by the FTS5 path and the LIKE fallback. */
 export class ThreadSearch {
+  /**
+   * The thread a pasted query may name, as Linear's ⌘K jumps to a pasted issue id or URL: the `thread` of a link to a
+   * page (`…/?thread=<id>`), or the query itself when it is one word (a whole id or the prefix a list shows).
+   * Undefined for text with spaces, which only full-text search reads.
+   */
+  static namedThread(query: string): string | undefined {
+    const linked = URL.parse(query)?.searchParams.get('thread')
+    if (linked !== undefined && linked !== null && linked !== '') return linked
+    return /^\S+$/u.test(query) ? query : undefined
+  }
+
   /** The terms a query searches for: lowercased words, identifiers kept whole, deduplicated. */
   static queryTerms(query: string): ReadonlyArray<string> {
     return [...new Set(wordsOf(query))]

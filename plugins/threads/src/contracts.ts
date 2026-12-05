@@ -219,7 +219,7 @@ export const threadsSearch = defineOperation({
   id: 'threads.search',
   kind: 'query',
   description:
-    'Full-text search over thread titles and message text, best match first. Each hit carries a snippet, the number of matched entries and the thread. Archived threads are left out unless `includeArchived` is true.',
+    'Full-text search over thread titles and message text, best match first; a query that is a thread id, its unique prefix or a link carrying `thread=<id>` lists that thread first, archived or not. Each hit carries a snippet, the number of matched entries and the thread. Archived threads are left out unless `includeArchived` is true.',
   input: Schema.Struct({
     query: Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(200)),
     project: Schema.optionalKey(Schema.String),

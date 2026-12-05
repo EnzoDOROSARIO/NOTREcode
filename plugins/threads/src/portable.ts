@@ -51,6 +51,7 @@ import {
   threadsRename,
   threadsSetProject,
   threadsSearch,
+  type ThreadSearchHit,
   threadsUnarchive,
   threadsWatch,
   ThreadsStorageFailure,
@@ -410,18 +411,29 @@ export const makePortableThreadsPlugin = (
           strength: 'default',
           run: input =>
             Effect.gen(function* () {
-              const terms = ThreadSearch.queryTerms(input.query)
-              if (terms.length === 0) return { hits: [] }
-              const scope = { project: input.project, includeArchived: input.includeArchived }
               const limit = input.limit ?? defaultSearchLimit
+              // A pasted id or link names one thread, archived or not: it leads, ahead of the text matches.
+              const candidate = ThreadSearch.namedThread(input.query)
+              const named =
+                candidate === undefined ? null : yield* store.resolveThread(candidate).pipe(Effect.catchTag('ThreadNotFound', () => Effect.succeed(null)))
+              const idHits =
+                named === null || (input.project !== undefined && (named.project ?? '') !== input.project)
+                  ? []
+                  : [{ thread: named, snippet: named.title, matches: 1 }]
+              const withNamed = (hits: ReadonlyArray<ThreadSearchHit>) => ({
+                hits: [...idHits, ...hits.filter(hit => hit.thread.id !== named?.id)].slice(0, limit),
+              })
+              const terms = ThreadSearch.queryTerms(input.query)
+              if (terms.length === 0) return withNamed([])
+              const scope = { project: input.project, includeArchived: input.includeArchived }
               if (!store.fullTextSearch) {
                 const rows = yield* store.searchLike({ terms, ...scope })
-                return { hits: ThreadSearch.rankHits({ rows, terms, limit }) }
+                return withNamed(ThreadSearch.rankHits({ rows, terms, limit }))
               }
               const match = ThreadSearch.ftsMatchExpression(terms)
-              if (match === undefined) return { hits: [] }
+              if (match === undefined) return withNamed([])
               const rows = yield* store.searchFullText({ match, ...scope })
-              return { hits: ThreadSearch.rankHits({ rows, terms, limit }) }
+              return withNamed(ThreadSearch.rankHits({ rows, terms, limit }))
             }),
         }),
         contribute(threadsWatch).impl({

@@ -131,6 +131,22 @@ describe('threads.search', () => {
     }).pipe(Effect.provide(database)),
   )
 
+  it.live('a pasted thread id, its unique prefix or a link to it names that thread first, archived or not', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
+      const { login, docs } = yield* seed(kernel)
+      const first = (query: string) => Effect.map(kernel.invoke(threadsSearch, { query }), answer => answer.hits.map(hit => hit.thread.id))
+      assert.deepStrictEqual(yield* first(docs), [docs], 'the whole id')
+      assert.deepStrictEqual(yield* first(docs.slice(0, 8)), [docs], 'the unique prefix a list shows')
+      assert.deepStrictEqual(yield* first(`http://127.0.0.1:7340/?thread=${docs}&panel=p1`), [docs], 'a link carries the id in `thread`')
+      yield* kernel.invoke(threadsArchive, { thread: login })
+      assert.deepStrictEqual(yield* first(login), [login], 'an archived thread opens by its id, as Linear opens an archived issue')
+      const [hit] = (yield* kernel.invoke(threadsSearch, { query: docs })).hits
+      assert.deepStrictEqual({ snippet: hit?.snippet, matches: hit?.matches }, { snippet: 'Write docs', matches: 1 })
+      assert.deepStrictEqual(yield* first(docs.slice(0, 3)), [], 'too short to name one thread: plain text search')
+    }).pipe(Effect.provide(database)),
+  )
+
   it.live('a long message yields one clipped line around the first match', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernelWithBus([threadsPlugin])
