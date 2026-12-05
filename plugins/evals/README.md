@@ -69,7 +69,9 @@ one.
 This repository's own tasks, the ones that compare maocode's roles, live in [`.maocode/evals/`](../../.maocode/evals):
 `refactor-split-module` (a multi-file refactor its tests guard), `fix-failing-test` (a bug a failing test shows, plus
 a held-out check), `plan-lockout` (a plan judged by rubric, no file may change) and `ui-copy` (copy rules checked by
-JSON Schema and greps, then judged by rubric). `project-tasks.test.ts` proves each one's starting files fail its
+JSON Schema and greps, then judged by rubric). Five more compare code mode with plain tools: `rename-across-files`,
+`orders-summary`, `todo-report`, `license-headers` (many tool calls) and `fix-pagination` (one file, the control);
+the results are in the [codemode README](../codemode/README.md#does-code-mode-help-an-agent-finish-tasks-eval-2026-12-05). `project-tasks.test.ts` proves each one's starting files fail its
 checks and its scripted solution passes them.
 
 ## Task files

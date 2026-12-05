@@ -354,3 +354,27 @@ first. On the bug task the planner still plans instead of fixing, as its role sa
 | A `score` on `decide.ask`, so the judge is one seam | CANDIDATE | Today the eval judge is its own model call (§12 research log). |
 | YAML task files and an editor JSON Schema for `.eval.json` | DEFERRED | JSON with line arrays reads well enough; YAML would add a parser to the loader. |
 
+## 13. Code mode against plain tools, on Flash (2026-12-05)
+
+The owner asked whether code mode, and its pre-started sandbox, makes agents finish real tasks better. A configuration
+can now enable plugins and set settings in each run's home (`plugins`, `settings`), and each row counts the turn's tool
+calls. Five new tasks (four with many tool calls, one control), four configurations, two repeats, DeepSeek 4.1 Flash on
+`opencode-go-alex` by reference. Budget printed first: estimate 379 200 µ$, accepted exactly, 25 000 µ$ per run (1 $
+ceiling for 40 runs). Spent 223 990 µ$. Eval `mxanpegj-iyzo`.
+
+| Config        | Pass  | Score | Cost (µ$) | Time (median per run) | Tool calls |
+| ------------- | ----- | ----- | --------- | --------------------- | ---------- |
+| tools         | 10/10 | 1.00  | 39 822    | 414 s (40 s)          | 121        |
+| codemode-cold | 10/10 | 1.00  | 54 181    | 670 s (52 s)          | 78         |
+| codemode-warm | 10/10 | 1.00  | 63 504    | 788 s (56 s)          | 116        |
+| psycho-warm   | 10/10 | 1.00  | 66 483    | 869 s (81 s)          | 107        |
+
+Reading: no configuration passed more; code mode cost 36–67 % more and took 62–110 % longer, because each step carries
+the typed API (input tokens +60–130 %) and Flash already batches with `sed`. The pre-started child's ≈0.1 s per program
+is invisible against 30–160 s turns. Decision below; per-task table in [the codemode README](../../plugins/codemode/README.md#does-code-mode-help-an-agent-finish-tasks-eval-2026-12-05).
+
+| Item | Status | Why |
+| ---- | ------ | --- |
+| `codemode.prestart` stays off by default | DECIDED (2026-12-05) | 10× faster program start in the bench, no gain at the turn level in the eval; plugin rule 1. |
+| Code mode stays an opt-in plugin, `toolMode: tools` | DECIDED (2026-12-05) | Same eval: same passes, more cost and time on Flash. |
+| Re-run with a tool set without a shell, a call-heavy model and tasks of dozens of reads | OPEN | Where code mode is meant to win and this eval did not test. |

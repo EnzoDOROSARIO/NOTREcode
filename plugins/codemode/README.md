@@ -161,6 +161,51 @@ The idle child, the whole cost of `on` while code mode is loaded (no CPU while i
 3. **A burst still pays the cold start** at p95: the slot holds one child. A larger pool stays deferred
    ([plans/31](../../plans/31-deferred.md)).
 
+## Does code mode help an agent finish tasks? (eval 2026-12-05)
+
+Five tasks in [`.maocode/evals/`](../../.maocode/evals): four that take many tool calls (`rename-across-files`: rename a
+function in 14 files; `orders-summary`: sum 12 order files into a JSON report; `todo-report`: list the TODO comments of
+11 files; `license-headers`: add a header to 12 files) and a one-file control (`fix-pagination`). Each runs under four
+configurations, twice, on DeepSeek 4.1 Flash (`opencode-go/deepseek-v4.1-flash`, account `opencode-go-alex` by
+reference), native agent loop, every run in its own scratch home (eval `mxanpegj-iyzo`, `mao evals results`):
+
+1. `tools`: code mode off (today's default).
+2. `codemode-cold`: `plugins: ["codemode"]`, `codemode.toolMode: codemode`, `prestart: false`.
+3. `codemode-warm`: the same with `prestart: true`.
+4. `psycho-warm`: the same with `backend: psychoscript`.
+
+Budget printed first: estimate 379 200 µ$, accepted exactly; 25 000 µ$ hard cap per run, so at most 1 $ for the 40
+runs. Spent: **223 990 µ$** cash. Tool calls are the model's own (a `code.run` program's calls count as one). Time is
+the whole run, about 10 s of it setup.
+
+| Config        | Pass  | Score | Cost (µ$) | Time, sum (median per run) | Tool calls | Input tokens |
+| ------------- | ----- | ----- | --------- | -------------------------- | ---------- | ------------ |
+| tools         | 10/10 | 1.00  | 39 822    | 414 s (40 s)               | 121        | 1.13 M       |
+| codemode-cold | 10/10 | 1.00  | 54 181    | 670 s (52 s)               | 78         | 1.81 M       |
+| codemode-warm | 10/10 | 1.00  | 63 504    | 788 s (56 s)               | 116        | 2.59 M       |
+| psycho-warm   | 10/10 | 1.00  | 66 483    | 869 s (81 s)               | 107        | 2.56 M       |
+
+Per task, mean of two runs: cost, time, tool calls.
+
+| Task                | tools             | codemode-cold     | codemode-warm       | psycho-warm        |
+| ------------------- | ----------------- | ----------------- | ------------------- | ------------------ |
+| rename-across-files | 5 256, 53 s, 28.0 | 7 844, 90 s, 11.5 | 8 140, 92 s, 21.5   | 8 728, 132 s, 14.0 |
+| orders-summary      | 4 999, 44 s, 13.0 | 5 654, 51 s, 7.0  | 4 477, 37 s, 4.0    | 6 804, 75 s, 7.5   |
+| todo-report         | 3 576, 35 s, 7.0  | 4 300, 49 s, 5.0  | 4 950, 57 s, 6.5    | 3 226, 41 s, 5.0   |
+| license-headers     | 2 988, 46 s, 6.0  | 6 669, 97 s, 10.5 | 11 200, 163 s, 19.5 | 9 492, 125 s, 18.5 |
+| fix-pagination      | 3 093, 29 s, 6.5  | 2 623, 48 s, 5.0  | 2 986, 45 s, 6.5    | 4 990, 61 s, 8.5   |
+
+1. **On these tasks code mode does not pay on Flash.** Every configuration passed every run, so it did not make the
+   agent succeed more; it cost 36–67 % more and took 62–110 % longer. It cut the model's tool calls only on
+   `codemode-cold` (78 against 121), and each step carries the typed API in its prompt, so input tokens rose 60–130 %.
+   Flash with plain tools already finishes these tasks in a few shell calls (`sed` over all files at once).
+2. **The warm sandbox is invisible at this scale.** `codemode-warm` against `codemode-cold` differs by model variance
+   (116 against 78 calls), not by the ≈0.1 s a program saves. So `codemode.prestart` stays off, and code mode stays an
+   opt-in plugin with `toolMode: tools` by default.
+3. **Two runs per cell**: one task's swing (license-headers 6.0 → 19.5 calls) is larger than any config effect on it,
+   so read the totals, not single cells. What this does not test: a weaker tool set (no shell), a model that makes many
+   small calls, or tasks where one program replaces dozens of reads; those are where code mode is meant to win.
+
 ## Tests
 
 `pnpm exec vitest run plugins/codemode` (unit + system):
