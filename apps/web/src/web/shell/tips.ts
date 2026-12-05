@@ -15,13 +15,17 @@ import { css } from '../design/css.ts'
  */
 
 /**
- * DSH's (Radix's TooltipProvider) and Linear's timing: the first hover tip after a short rest, the next one at once while
- * the pointer moves between tipped controls (`skipWindow` after the last tip hid). Focus shows a tip at once.
+ * macOS's and VS Code's timing (owner round 29: 300 ms flickered as the pointer crossed the page): the first hover tip
+ * after a calm rest, the next one at once while the pointer moves between tipped controls (`skipWindow` after the last
+ * tip hid). Focus shows a tip at once. A place whose own text already says it declares `data-tip-when="cut"`.
  */
-const tipTiming = { first: 300, skipWindow: 400 }
+const tipTiming = { first: 650, skipWindow: 500 }
 
 const tipDelay = (input: { readonly now: number; readonly lastHiddenAt: number | null }) =>
   input.lastHiddenAt !== null && input.now - input.lastHiddenAt <= tipTiming.skipWindow ? 0 : tipTiming.first
+
+/** A finger has no hover to rest on: a tap would flash the bubble over what it pressed. */
+const tipHovers = (pointerType: string) => pointerType !== 'touch'
 
 /** The gap between the control and the bubble, and to the window's edge. */
 const gap = 6
@@ -88,6 +92,7 @@ const tipPlacement = (input: { readonly anchor: Box; readonly tip: Size; readonl
 /** The tip's rules as plain functions: its timing, whether a label is cut, and where the bubble goes. */
 export class TipRules {
   static readonly delay = tipDelay
+  static readonly hovers = tipHovers
   static readonly anyCut = anyCut
   static readonly placement = tipPlacement
 }
@@ -134,7 +139,8 @@ export const Tips = Mount.makeStream('ShellTips', { args: {} }, (host: Element) 
           tip.style.top = `${at.top}px`
         }
         const targetOf = (event: Event) => (event.target instanceof Element ? event.target.closest<HTMLElement>('[data-tip]') : null)
-        const onOver = (event: Event) => {
+        const onOver = (event: PointerEvent) => {
+          if (!tipHovers(event.pointerType)) return
           const target = targetOf(event)
           hovered = target
           if (target === shownFor) return

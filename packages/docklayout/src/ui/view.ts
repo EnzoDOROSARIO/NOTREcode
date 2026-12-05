@@ -1636,6 +1636,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         .attr('data-fold-target', String(foldTarget))
         .attr('tabindex', group.active === panel.id ? '0' : '-1')
         .attr('data-tip', title)
+        .attr('data-tip-when', 'cut')
         .attr('data-tip-side', side === 'left' ? 'right' : 'left')
         .on('pointerdown', pointer =>
           wrap(LayoutMessage.PressedTab({ panel: panel.id, x: pointer.x, y: pointer.y, button: pointer.pointerType === 'mouse' ? pointer.button : 0 })),

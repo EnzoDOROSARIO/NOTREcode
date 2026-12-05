@@ -159,6 +159,16 @@ describe('rail polish scenes', () => {
     }),
   )
 
+  it.effect('a rail icon whose label shows its name tips only while that label is cut (VS Code’s activity bar has no label to repeat)', () =>
+    Effect.gen(function* () {
+      const { s, idOf } = yield* scene(false)
+      s.expect(Locator.attr('data-wb-rail-item', idOf('notes')))
+        .toHaveAttribute('data-tip', 'Notes')
+        .expect(Locator.attr('data-wb-rail-item', idOf('notes')))
+        .toHaveAttribute('data-tip-when', 'cut')
+    }),
+  )
+
   it.effect('a copy drag draws the copy cursor on the layout and a + in its ghost; a plain drag neither', () =>
     Effect.gen(function* () {
       const { s, idOf, model } = yield* scene(false)

@@ -4,8 +4,8 @@ import { Effect, FileSystem, Path } from 'effect'
 import { type Argument, parseSync, Visitor } from 'oxc-parser'
 
 /**
- * One tooltip system on the page: a hint is `data-tip` (`src/web/shell/tips.ts`), which shows after DSH's and Linear's
- * 300 ms rest and at once while the pointer moves between tipped controls. A native `title` waits the browser's own
+ * One tooltip system on the page: a hint is `data-tip` (`src/web/shell/tips.ts`), which shows after macOS's and VS Code's
+ * 650 ms rest and at once while the pointer moves between tipped controls. A native `title` waits the browser's own
  * second or so, draws the operating system's bubble and doubles a `data-tip` bubble where both are set.
  */
 const titleCalls = (text: string): ReadonlyArray<number> => {
