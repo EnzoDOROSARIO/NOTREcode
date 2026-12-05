@@ -18,7 +18,7 @@ export const problemsPanel = {
   id: 'problems',
   title: 'Problems',
   description: 'Type and lint problems of the open project.',
-  icon: 'check',
+  icon: 'alert',
   multiple: true,
   source: { _tag: 'Island', module: '@maocode/code-intel/ui/problems' },
 } satisfies UiContribution

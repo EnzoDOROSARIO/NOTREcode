@@ -6,7 +6,7 @@ export const activityPanel = {
   plugin: 'activity',
   id: 'activity',
   title: 'Activity',
-  icon: 'clock',
+  icon: 'activity',
   multiple: false,
   description: 'Runs, decisions, traces and failures across this installation, newest first.',
   source: { _tag: 'Island', module: '@maocode/activity/ui/activity' },

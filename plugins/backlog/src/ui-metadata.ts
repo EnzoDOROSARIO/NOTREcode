@@ -14,7 +14,7 @@ export const readyPanel = {
   id: 'backlog.ready',
   title: 'Ready work',
   description: 'Open backlog items, and what each one still waits on.',
-  icon: 'list-checks',
+  icon: 'listChecks',
   multiple: false,
   source: { _tag: 'Island', module: '@maocode/backlog/ui/ready' },
 } satisfies UiContribution
@@ -30,7 +30,7 @@ export const boardPanel = {
   id: 'backlog.board',
   title: 'Board',
   description: 'The kanban board: every backlog item by column, its sheet, and the agent that works on it.',
-  icon: 'panel',
+  icon: 'kanban',
   multiple: false,
   /** `item`: the card whose sheet opens with the board (the palette's Backlog row); omitted opens the board alone. */
   params: ['item'],
@@ -49,7 +49,7 @@ export const boardLauncher = {
   slot: 'shell.rail-foot',
   id: 'open-board',
   title: 'Board',
-  icon: 'panel',
+  icon: 'kanban',
   rank: 100,
   source: { _tag: 'Command', command: 'page.panel.open', input: { kind: 'backlog.board' } },
 } satisfies UiContribution
@@ -62,7 +62,7 @@ export const backlogMentionSource = {
   kind: 'backlog',
   alias: 'b',
   title: 'Backlog',
-  icon: 'backlog',
+  icon: 'kanban',
   rank: 50,
   bare: 3,
   operation: 'backlog.list',
@@ -105,7 +105,7 @@ export const backlogPaletteScope = {
   title: 'Backlog',
   prefix: 'b',
   rank: 40,
-  icon: 'backlog',
+  icon: 'kanban',
   search: {
     operation: 'backlog.list',
     input: { search: '{query}', limit: '{limit}' },

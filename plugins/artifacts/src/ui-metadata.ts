@@ -21,7 +21,7 @@ export const deliverablesPanel = {
   id: 'deliverables',
   title: 'Deliverables',
   description: 'Files agents stored or a message attached, with a preview of each.',
-  icon: 'attach',
+  icon: 'package',
   multiple: true,
   source: { _tag: 'Island', module: '@maocode/artifacts/ui/deliverables' },
 } satisfies UiContribution

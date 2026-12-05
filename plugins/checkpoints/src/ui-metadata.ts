@@ -6,7 +6,7 @@ export const checkpointsPanel = {
   plugin: 'checkpoints',
   id: 'checkpoints',
   title: 'Checkpoints',
-  icon: 'clock',
+  icon: 'history',
   multiple: true,
   params: ['threadId'],
   description: 'The points this thread can rewind to, and what changed since each.',

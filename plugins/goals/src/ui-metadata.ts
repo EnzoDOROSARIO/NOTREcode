@@ -13,7 +13,7 @@ export const goalsPanel = {
   id: 'goals',
   title: 'Goals',
   description: 'Long-running objectives agents keep working on.',
-  icon: 'now',
+  icon: 'target',
   multiple: true,
   source: { _tag: 'Island', module: '@maocode/goals/ui/goals' },
 } satisfies UiContribution

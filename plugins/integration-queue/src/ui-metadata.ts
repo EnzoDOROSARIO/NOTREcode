@@ -14,7 +14,7 @@ const queuePanel: UiContribution = {
   id: 'integration-queue',
   title: 'Landing queue',
   description: 'Thread workspaces waiting to land, by target branch.',
-  icon: 'branch',
+  icon: 'merge',
   multiple: true,
   // The integrations still in flight, read again on each queue change.
   badge: { operation: 'integrations.list', input: { status: ['queued', 'running'], limit: 100 }, watch: 'integrations.watch' },

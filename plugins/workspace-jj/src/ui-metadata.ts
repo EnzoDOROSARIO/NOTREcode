@@ -21,7 +21,7 @@ export const pullRequestPanel = {
   plugin: 'workspace-jj',
   id: 'pull-request',
   title: 'Pull request',
-  icon: 'branch',
+  icon: 'pullRequest',
   multiple: true,
   // One thread workspace's pull request: the palette opens it on the focused thread, the launcher leaves it to threads.
   params: ['threadId'],
@@ -84,7 +84,7 @@ export const workspacesPanel = {
   id: 'workspaces',
   title: 'Workspaces',
   description: 'Every thread workspace, its revision and what it has to land.',
-  icon: 'panel',
+  icon: 'folder',
   multiple: false,
   source: { _tag: 'Island', module: '@maocode/workspace-jj/ui/workspaces' },
 } satisfies UiContribution
@@ -103,7 +103,7 @@ export const vcsHistoryPanel = {
   description: 'Version control graph: the commits, branches and tags of the project.',
   // The words a person searches by are the tools' and their nouns, not the panel's name (dogfood 2026-12-04 #10).
   keywords: 'jj jujutsu git revisions commits changes history log branches bookmarks',
-  icon: 'branch',
+  icon: 'graph',
   multiple: true,
   rail: true,
   source: { _tag: 'Island', module: '@maocode/workspace-jj/ui/vcs-history' },

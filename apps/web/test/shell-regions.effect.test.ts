@@ -221,7 +221,7 @@ describe('the shell’s regions as slots', () => {
       assert.strictEqual(board?.getAttribute('data-tip'), 'Board', 'its title is its tip')
       assert.strictEqual(board?.getAttribute('data-tip-side'), 'right', 'the tip sits beside the rail')
       assert.strictEqual(board?.getAttribute('aria-label'), 'Board')
-      assert.strictEqual(board?.querySelector('[aria-hidden="true"] > span')?.className, iconMasks.panel, 'its icon is the mask its contribution names')
+      assert.strictEqual(board?.querySelector('[aria-hidden="true"] > span')?.className, iconMasks.kanban, 'its icon is the mask its contribution names')
       // A press runs the command the item names, as the palette's row does: the backlog's board opens as a panel. The
       // page actions read the page's own registry, so the kind is registered there as `ui.contributions` would.
       yield* Effect.acquireRelease(
