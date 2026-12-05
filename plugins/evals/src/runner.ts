@@ -467,6 +467,20 @@ export const makeRunner = (services: RunnerServices) => {
         const script = input.dry ? path.join(root, 'script.json') : undefined
         if (script !== undefined) yield* fs.writeFileString(script, JSON.stringify(cell.task.script ?? []))
         const place = { cwd: workspace, home, script }
+        // Runs before the scratch directory is removed: the home's process supervisor, and what the agent started under
+        // it, outlive the turn and kept writing into the home and workspace while they were removed (ENOTEMPTY). A run
+        // that never started one has no registration file, and skips the extra `mao` start.
+        yield* Effect.addFinalizer(() =>
+          fs.exists(path.join(home, 'processes', 'supervisor.json')).pipe(
+            Effect.flatMap(started => (started ? mao(['processes', 'shutdown', '--yes', '--json'], place) : Effect.succeed(null))),
+            Effect.tap(result =>
+              result === null || result.exitCode === 0
+                ? Effect.void
+                : Effect.logWarning(`eval run could not stop its supervisor: ${failureLine(result.stderr)}`),
+            ),
+            Effect.ignore,
+          ),
+        )
         const refused = yield* Effect.gen(function* () {
           for (const account of options.accounts ?? []) yield* signIn(account, path.join(root, 'profiles', account.id), place)
           // The hard budget lives in the run's own home: the budgets plugin refuses a model call past it.

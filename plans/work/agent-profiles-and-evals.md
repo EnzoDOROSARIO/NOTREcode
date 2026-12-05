@@ -380,7 +380,7 @@ is invisible against 30–160 s turns. Decision below; per-task table in [the co
 | Re-run without a shell and with a task of dozens of reads | DONE (2026-12-05) | Below. |
 | A call-heavy model (not Flash) against code mode | OPEN | Flash batches on its own; a model that makes many small calls is untested. |
 | An eval run's budget leaves room for the guard's pre-call reservation (≈ prompt at list price + 4 096 output tokens) | FIXED (2026-12-05) | The budgets guard now reserves a call at the largest output an earlier call to the model wrote (the 4 096 ceiling only until one was seen); the eval's streaming guard stays the hard ceiling, and the overshoot is recorded in the pause alert and the row's detail. |
-| A run's scratch home is removed after its process supervisor stops writing | OPEN | `ENOTEMPTY` on `home/processes` aborted one eval after its rows were stored. |
+| A run's scratch home is removed after its process supervisor stops writing | FIXED (2026-12-05) | The home's supervisor and what it ran outlived the turn and kept writing during the removal; each run now runs `mao processes shutdown` in its home (when one was started) before the scratch directory goes. |
 
 ### Without a shell (second eval)
 

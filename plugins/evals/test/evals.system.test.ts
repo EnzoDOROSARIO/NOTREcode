@@ -469,6 +469,50 @@ describe('evals', () => {
   )
 
   it.live(
+    'stops the run home’s process supervisor before removing the home, so what it still writes cannot fail the cleanup',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const host = yield* Host
+        const fs = yield* FileSystem.FileSystem
+        const pidFile = `${dirs.runs}/../supervised.pid`
+        // A supervised process outlives the turn and keeps creating files in the workspace while the run removes it.
+        const writer: EvalTask = {
+          id: 'writer',
+          title: 'Starts a process that keeps writing',
+          prompt: 'Start the writer.',
+          files: {},
+          scorers: [{ type: 'command', run: 'true' }],
+          tokenGuess: { input: 10, output: 10 },
+          script: [
+            {
+              toolCalls: [
+                {
+                  id: 'c1',
+                  name: 'processes_start',
+                  params: { name: 'writer', command: `echo $$ > "${pidFile}"; i=0; while :; do i=$((i+1)); : > tick-$i; done` },
+                },
+              ],
+            },
+            { text: ['Started.'] },
+          ],
+        }
+        yield* session(
+          { home: dirs.home, evals: { scratchRoot: dirs.runs, tasks: [writer] } },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const ran = yield* kernel.invoke(evalsRun, { configs: [{ label: 'plain' }], dry: true, budgetMicros: 1, acceptTotalMicros: 0 })
+            assert.deepInclude(ran.results[0], { task: 'writer', pass: true }, ran.results[0]?.detail)
+            assert.deepStrictEqual(yield* dirs.left, [], 'the scratch home is removed')
+          }),
+        )
+        const pid = Number((yield* fs.readFileString(pidFile)).trim())
+        assert.isFalse(yield* host.isAlive(pid), 'the process the run started is stopped with its home')
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    timeout,
+  )
+
+  it.live(
     'a configuration enables plugins and sets settings in each run’s home, and each row counts the turn’s tool calls',
     () =>
       Effect.gen(function* () {
