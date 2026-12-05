@@ -2,7 +2,7 @@ import { Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import type { SearchHit, SessionMessage, SessionSummary } from '../src/contracts.ts'
 import { Effect } from 'effect'
-import { PastSessionsMessage, PastSessionsNoDeps, SearchSessions, ShowSession } from '../src/ui/past-sessions.ts'
+import { PastSessionsMessage, PastSessionsNoDeps, pastSessionsUrl, SearchSessions, ShowSession } from '../src/ui/past-sessions.ts'
 
 /**
  * Settings › Past sessions: a session read (`sessions.show`) belongs to the request that asked for it, never to the
@@ -65,7 +65,7 @@ const nextPage = PastSessionsMessage.Loaded({
 describe('Settings › Past sessions: a session read belongs to the request that asked for it', () => {
   it.effect('a page for a session Back has closed stays out of the section', () =>
     Effect.gen(function* () {
-      const s = yield* Story.make(PastSessionsNoDeps, {})
+      const s = yield* Story.make(PastSessionsNoDeps, {}).pipe(Effect.map(s => s.resolve(pastSessionsUrl.reading, pastSessionsUrl.defaults)))
       s.send(PastSessionsMessage.OpenedByUrl({ query: 'checkout', id: 'claude:abc' }))
         .expectExact(SearchSessions.make({ query: 'checkout' }), ShowSession.make({ id: 'claude:abc', offset: 0 }))
         .keepPending(SearchSessions.make({ query: 'checkout' }))
@@ -87,7 +87,7 @@ describe('Settings › Past sessions: a session read belongs to the request that
 
   it.effect('two Load more presses before the page lands ask for one page and append it once', () =>
     Effect.gen(function* () {
-      const s = yield* Story.make(PastSessionsNoDeps, {})
+      const s = yield* Story.make(PastSessionsNoDeps, {}).pipe(Effect.map(s => s.resolve(pastSessionsUrl.reading, pastSessionsUrl.defaults)))
       s.send(PastSessionsMessage.OpenedByUrl({ query: 'checkout', id: 'claude:abc' }))
         .keepPending(SearchSessions.make({ query: 'checkout' }))
         .keepPending(ShowSession.make({ id: 'claude:abc', offset: 0 }))
@@ -114,7 +114,7 @@ describe('Settings › Past sessions: a session read belongs to the request that
 
   it.effect('a failure belongs to the session that asked for it, not to the section’s open one', () =>
     Effect.gen(function* () {
-      const s = yield* Story.make(PastSessionsNoDeps, {})
+      const s = yield* Story.make(PastSessionsNoDeps, {}).pipe(Effect.map(s => s.resolve(pastSessionsUrl.reading, pastSessionsUrl.defaults)))
       s.send(PastSessionsMessage.OpenedByUrl({ query: 'checkout', id: 'claude:abc' }))
         .keepPending(SearchSessions.make({ query: 'checkout' }))
         .keepPending(ShowSession.make({ id: 'claude:abc', offset: 0 }))

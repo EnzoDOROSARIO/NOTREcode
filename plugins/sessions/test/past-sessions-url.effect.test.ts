@@ -1,17 +1,13 @@
-// @vitest-environment happy-dom
-import { assert, afterEach, describe, it } from '@effect/vitest'
+import { assert, describe, it } from '@effect/vitest'
 import { Story } from '@effect/ui/testing'
 import { Effect } from 'effect'
 import type { SessionSummary } from '../src/contracts.ts'
-import { PastSessionsMessage, PastSessionsNoDeps, SearchSessions, ShowSession } from '../src/ui/past-sessions.ts'
+import { PastSessionsMessage, PastSessionsNoDeps, pastSessionsUrl, SearchSessions, ShowSession } from '../src/ui/past-sessions.ts'
 
 /**
  * Settings › Past sessions owns its search and open session in the address bar as `p.past-sessions.q` and
- * `p.past-sessions.session` (`PluginUrl`): a link, a reload and Back are those again.
+ * `p.past-sessions.session` (`PanelUrl`): a link, a reload and Back are those again.
  */
-
-/** The page's search, as the address bar holds it after the view answered. */
-const search = () => globalThis.location.search
 
 /** One archived session, as `sessions.show` answers it: the id is what the URL carries. */
 const pastSession = (): SessionSummary => ({
@@ -25,22 +21,25 @@ const pastSession = (): SessionSummary => ({
   path: '/home/me/.claude/projects/project/abc.jsonl',
 })
 
-afterEach(() => {
-  globalThis.history.replaceState(null, '', '/')
-})
-
-describe('Settings › Past sessions writes its search and open session to the URL', () => {
+describe('Settings › Past sessions keeps its search and open session in the URL', () => {
   it.effect('the past session a search opened, and Back on it', () =>
     Effect.gen(function* () {
       const panel = yield* Story.make(PastSessionsNoDeps, {})
-      panel.send(PastSessionsMessage.TypedQuery({ value: 'pnpm' }))
-      assert.include(search(), 'p.past-sessions.q=pnpm')
-      panel.send(PastSessionsMessage.ClickedOpen({ id: 'claude:abc' })).expectExact(ShowSession.make({ id: 'claude:abc', offset: 0 }))
-      assert.include(search(), 'p.past-sessions.session=claude%3Aabc')
+      panel.resolve(pastSessionsUrl.reading, pastSessionsUrl.defaults)
+      panel
+        .send(PastSessionsMessage.TypedQuery({ value: 'pnpm' }))
+        .expectExact(pastSessionsUrl.save({ q: 'pnpm' }))
+        .resolve(pastSessionsUrl.writing, undefined)
+      panel
+        .send(PastSessionsMessage.ClickedOpen({ id: 'claude:abc' }))
+        .expectExact(ShowSession.make({ id: 'claude:abc', offset: 0 }), pastSessionsUrl.save({ session: 'claude:abc' }))
+        .resolve(pastSessionsUrl.writing, undefined)
       panel.resolve(ShowSession, PastSessionsMessage.Loaded({ session: pastSession(), messages: [], next: null, append: false }))
       // The same row again closes it, and the address bar names no session.
-      panel.send(PastSessionsMessage.ClickedOpen({ id: 'claude:abc' }))
-      assert.isFalse(search().includes('p.past-sessions.session='))
+      panel
+        .send(PastSessionsMessage.ClickedOpen({ id: 'claude:abc' }))
+        .expectExact(pastSessionsUrl.save({ session: '' }))
+        .resolve(pastSessionsUrl.writing, undefined)
       assert.strictEqual(panel.model.open, '')
 
       // Back: the address bar names the session it named before, and that session is read again.
@@ -53,8 +52,8 @@ describe('Settings › Past sessions writes its search and open session to the U
       assert.strictEqual(panel.model.open, 'codex:xyz')
 
       // A reload boots on the query and the session the URL names, and reads both.
-      globalThis.history.replaceState(null, '', '/?p.past-sessions.q=pnpm&p.past-sessions.session=claude%3Aabc')
       const reloaded = yield* Story.make(PastSessionsNoDeps, {})
+      reloaded.resolve(pastSessionsUrl.reading, { q: 'pnpm', session: 'claude:abc' })
       assert.strictEqual(reloaded.model.query, 'pnpm')
       assert.strictEqual(reloaded.model.open, 'claude:abc')
       reloaded

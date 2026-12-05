@@ -4,7 +4,7 @@ import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import type { SearchHit, SessionMessage, SessionSummary } from '../src/contracts.ts'
 import { Effect } from 'effect'
-import { AskConfirm, ImportSession, PastSessionsMessage, PastSessionsNoDeps, SearchSessions, ShowSession } from '../src/ui/past-sessions.ts'
+import { AskConfirm, ImportSession, PastSessionsMessage, PastSessionsNoDeps, pastSessionsUrl, SearchSessions, ShowSession } from '../src/ui/past-sessions.ts'
 
 /**
  * Settings › Past sessions (channel parity rank 7): the sessions of Claude Code, Codex, opencode and pi that
@@ -60,8 +60,9 @@ const row = (id: string) => Locator.attr('data-session-hit', id)
 describe('Settings › Past sessions on Effect UI', () => {
   it.effect('scene: a search lists the sessions it matched, with their source, title and snippet', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(PastSessionsNoDeps, {})
+      const s = yield* HtmlScene.make(PastSessionsNoDeps, {}).pipe(Effect.map(s => s.resolve(pastSessionsUrl.reading, pastSessionsUrl.defaults)))
       s.type(Locator.attr('id', 'past-sessions-search'), 'checkout')
+        .resolve(pastSessionsUrl.writing, undefined)
         .click(Locator.attr('data-action', 'search'))
         .expectExact(SearchSessions.make({ query: 'checkout' }))
         .resolve(SearchSessions, twoHits)
@@ -85,11 +86,13 @@ describe('Settings › Past sessions on Effect UI', () => {
 
   it.effect('scene: opening a session shows its messages, and only that session', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(PastSessionsNoDeps, {})
+      const s = yield* HtmlScene.make(PastSessionsNoDeps, {}).pipe(Effect.map(s => s.resolve(pastSessionsUrl.reading, pastSessionsUrl.defaults)))
       s.type(Locator.attr('id', 'past-sessions-search'), 'checkout')
+        .resolve(pastSessionsUrl.writing, undefined)
         .click(Locator.attr('data-action', 'search'))
         .resolve(SearchSessions, twoHits)
         .click(Locator.attr('data-session-open', 'claude:abc'))
+        .resolve(pastSessionsUrl.writing, undefined)
         .expectExact(ShowSession.make({ id: 'claude:abc', offset: 0 }))
         .resolve(
           ShowSession,
@@ -110,6 +113,7 @@ describe('Settings › Past sessions on Effect UI', () => {
         .toHaveText('a fixed seed would tell you')
         // The open session is closed by the same row, leaving the list.
         .click(Locator.attr('data-session-open', 'claude:abc'))
+        .resolve(pastSessionsUrl.writing, undefined)
         .expect(Locator.attr('data-session-detail', 'claude:abc'))
         .toBeAbsent()
     }),
@@ -117,11 +121,13 @@ describe('Settings › Past sessions on Effect UI', () => {
 
   it.effect('scene: importing one session asks first, then names the thread it made', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(PastSessionsNoDeps, {})
+      const s = yield* HtmlScene.make(PastSessionsNoDeps, {}).pipe(Effect.map(s => s.resolve(pastSessionsUrl.reading, pastSessionsUrl.defaults)))
       s.type(Locator.attr('id', 'past-sessions-search'), 'checkout')
+        .resolve(pastSessionsUrl.writing, undefined)
         .click(Locator.attr('data-action', 'search'))
         .resolve(SearchSessions, twoHits)
         .click(Locator.attr('data-session-open', 'claude:abc'))
+        .resolve(pastSessionsUrl.writing, undefined)
         .expectExact(ShowSession.make({ id: 'claude:abc', offset: 0 }))
         .resolve(ShowSession, PastSessionsMessage.Loaded({ session: session(), messages: [message()], next: null, append: false }))
         // Import is the one write this section has, and it asks a person first, in the page dialog.
@@ -144,13 +150,14 @@ describe('Settings › Past sessions on Effect UI', () => {
 
   it.effect('scene: a page with no search yet says where sessions come from, and a failure is an alert', () =>
     Effect.gen(function* () {
-      const fresh = yield* HtmlScene.make(PastSessionsNoDeps, {})
+      const fresh = yield* HtmlScene.make(PastSessionsNoDeps, {}).pipe(Effect.map(s => s.resolve(pastSessionsUrl.reading, pastSessionsUrl.defaults)))
       fresh.expect(Locator.attr('id', 'past-sessions-empty')).toHaveText('No search yet.')
 
       // A search that matched nothing is not the same as a search nobody ran.
-      const none = yield* HtmlScene.make(PastSessionsNoDeps, {})
+      const none = yield* HtmlScene.make(PastSessionsNoDeps, {}).pipe(Effect.map(s => s.resolve(pastSessionsUrl.reading, pastSessionsUrl.defaults)))
       none
         .type(Locator.attr('id', 'past-sessions-search'), 'nothing-matches')
+        .resolve(pastSessionsUrl.writing, undefined)
         .click(Locator.attr('data-action', 'search'))
         .expectExact(SearchSessions.make({ query: 'nothing-matches' }))
         .resolve(SearchSessions, PastSessionsMessage.Searched({ hits: [], indexing: false }))
@@ -162,6 +169,7 @@ describe('Settings › Past sessions on Effect UI', () => {
       // A failed read knows nothing about the archive: the alert says why, and no empty state claims there is none.
       const failed = yield* HtmlScene.make(PastSessionsNoDeps, {})
       failed
+        .resolve(pastSessionsUrl.reading, { q: 'nothing-matches', session: '' })
         .resolve(SearchSessions, PastSessionsMessage.Failed({ message: 'SessionSourceDisabled: claude is not enabled' }))
         .expect(HtmlLocator.role('alert'))
         .toHaveText('SessionSourceDisabled: claude is not enabled')

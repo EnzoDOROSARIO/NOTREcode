@@ -7,10 +7,10 @@ import { askPerson } from '@maocode/web-plugin/ask-person'
 import { PageDialog } from '@maocode/web-plugin/dialog'
 import { classes, inlineError, phoneTargets, settingsNote, settingsPanel } from '@maocode/web-plugin/design'
 import { css } from '@maocode/design/css'
-import { IslandEvents, type IslandModule, PluginUrl } from '@maocode/web-plugin'
+import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
 import { describeError } from '@maocode/web-plugin/errors'
 import { KernelClient } from '@maocode/web-plugin/client'
-import { PluginUrlState } from '@maocode/web-plugin/url-state'
+import { PanelUrl } from '@maocode/web-plugin/url-state'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { TextKit } from '@maocode/runtime-contracts/text'
 import { SessionSources } from './session-sources.ts'
@@ -33,13 +33,14 @@ const hitLimit = 20
 /** One page of a session's messages: enough to recognize it, short enough to draw on a phone. */
 const pageSize = 50
 
-/** Settings › Past sessions' own URL parameters (`p.past-sessions.q`, `p.past-sessions.session`): the search and the session a link opens. */
-export const urlParams = PluginUrl.declare({ q: Schema.optionalKey(Schema.String), session: Schema.optionalKey(Schema.String) })
+/** Settings › Past sessions' own URL state (`p.past-sessions.q`, `.session`): the search and the session a link opens. */
+export const pastSessionsUrl = PanelUrl.make({
+  plugin: 'past-sessions',
+  fields: { q: Schema.String, session: Schema.String },
+  defaults: { q: '', session: '' },
+})
 
-const urlState = () => {
-  const carried = PluginUrlState.current({ plugin: 'past-sessions', params: urlParams })
-  return { q: carried['q'] ?? '', session: carried['session'] ?? '' }
-}
+const openedByUrl = (values: typeof pastSessionsUrl.defaults) => PastSessionsMessage.OpenedByUrl({ query: values.q, id: values.session })
 
 export const PastSessionsMessage = UiSchema.TaggedEnum({
   Searched: { hits: Schema.Array(SearchHit), indexing: Schema.Boolean },
@@ -50,7 +51,7 @@ export const PastSessionsMessage = UiSchema.TaggedEnum({
   /** The thread `sessions.import` made, named in the notice so the reader knows where to find it. */
   Imported: { threadId: Schema.String, title: Schema.String },
   TypedQuery: { value: Schema.String },
-  /** The address bar moved (Back or Forward): this is the search and the session it names now. */
+  /** The section opened, or the address bar moved (Back or Forward): this is the search and the session it names now. */
   OpenedByUrl: { query: Schema.String, id: Schema.String },
   ClickedSearch: {},
   ClickedOpen: { id: Schema.String },
@@ -317,28 +318,22 @@ const opened = (model: PastSessionsModel, id: string): PastSessionsModel =>
     : { ...model, open: id, session: null, messages: [], next: null, pending: '', notice: '', error: '', busy: true, more: null }
 
 export const PastSessionsNoDeps = PastSessionsDef.make({
-  init: $ => {
-    // A link may carry the search and the session it opened: both load with the section.
-    const url = urlState()
-    const query = url.q
-    return $.set({
+  // A link may carry the search and the session it opened: both load with the section.
+  init: $ =>
+    $.set({
       hits: null,
-      query,
+      query: '',
       indexing: false,
-      open: url.session,
+      open: '',
       session: null,
       messages: [],
       next: null,
       pending: '',
       notice: '',
       error: '',
-      busy: query.trim() !== '' || url.session !== '',
+      busy: false,
       more: null,
-    }).run(
-      ...(query.trim() === '' ? [] : [SearchSessions.make({ query: query.trim() })]),
-      ...(url.session === '' ? [] : [ShowSession.make({ id: url.session, offset: 0 })]),
-    )
-  },
+    }).run(pastSessionsUrl.load(openedByUrl)),
   update: {
     Searched: ($, { hits, indexing }) => $.evolve({ hits, indexing, busy: false, error: '' }),
     // A page answers the session the reader has open and the page that asked for it, not the panel: closing a session
@@ -357,10 +352,7 @@ export const PastSessionsNoDeps = PastSessionsDef.make({
         notice: `Imported “${title === '' ? threadId : title}” as a thread. It is in the thread list.`,
         error: '',
       }),
-    TypedQuery: ($, { value }) => {
-      PluginUrlState.write({ plugin: 'past-sessions', values: { q: value.trim() === '' ? '' : value } })
-      return $.evolve({ query: value })
-    },
+    TypedQuery: ($, { value }) => $.evolve({ query: value }).run(pastSessionsUrl.save({ q: value.trim() === '' ? '' : value })),
     OpenedByUrl: ($, { query, id }) => {
       const next = $.evolve({ ...opened($.model, id), query })
       return next.run(
@@ -372,8 +364,9 @@ export const PastSessionsNoDeps = PastSessionsDef.make({
     ClickedOpen: ($, { id }) => {
       // The row that is open closes it, whether the command names it or names nothing: one session at a time.
       const closing = id === '' || $.model.open === id
-      PluginUrlState.write({ plugin: 'past-sessions', values: { session: closing ? '' : id } })
-      return closing ? $.evolve(opened($.model, '')) : $.evolve(opened($.model, id)).run(ShowSession.make({ id, offset: 0 }))
+      return closing
+        ? $.evolve(opened($.model, '')).run(pastSessionsUrl.save({ session: '' }))
+        : $.evolve(opened($.model, id)).run(ShowSession.make({ id, offset: 0 }), pastSessionsUrl.save({ session: id }))
     },
     ClickedMore: $ => {
       const next = $.model.next
@@ -403,15 +396,7 @@ export const PastSessionsNoDeps = PastSessionsDef.make({
   },
   subscriptions: () => [
     // The search and the open session are what a link carries, so Back and Forward are those choices again.
-    Subscription.make(
-      'pastSessionsUrl',
-      PluginUrlState.changes.pipe(
-        Stream.map(() => {
-          const url = urlState()
-          return PastSessionsMessage.OpenedByUrl({ query: url.q, id: url.session })
-        }),
-      ),
-    ),
+    Subscription.make('pastSessionsUrl', pastSessionsUrl.changes.pipe(Stream.map(openedByUrl))),
   ],
   view: (h, model) =>
     h.section
@@ -468,4 +453,4 @@ export const PastSessions = PastSessionsNoDeps.pipe(
   Component.provide([SearchSessions.layer, ShowSession.layer, ImportSession.layer, AskConfirm.layer.pipe(Layer.provide(PageDialog.layer))]),
 )
 
-export default { component: PastSessions, events: PastSessionsEvents, urlParams } satisfies IslandModule
+export default { component: PastSessions, events: PastSessionsEvents } satisfies IslandModule
