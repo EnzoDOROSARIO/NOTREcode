@@ -11,6 +11,9 @@ export class BrowserRefused extends Schema.TaggedError<BrowserRefused>()('Browse
   hint: Schema.String,
 }) {}
 
+/** The refusal every operation answers while the plugin is off: the panel draws it as its off state, not as a failure. */
+export const browserOffMessage = 'the thread browser is off'
+
 const BrowserThread = Schema.Struct({ threadId: Schema.NonEmptyString })
 const BrowserNavigateInput = Schema.Struct({ threadId: Schema.NonEmptyString, url: Schema.NonEmptyString })
 const BrowserReferenceInput = Schema.Struct({ threadId: Schema.NonEmptyString, ref: Schema.NonEmptyString })

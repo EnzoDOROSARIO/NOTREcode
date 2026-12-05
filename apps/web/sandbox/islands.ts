@@ -51,7 +51,7 @@ export const loading = <Module>(load: () => Promise<Module>): Effect.Effect<Modu
       }),
   })
 
-/** The thread the Portals and Checkpoints panels read: a panel is one thread's rows, and a scene declares them for one thread. */
+/** The thread the Portals, Checkpoints and Thread browser panels read: a panel is one thread's rows, and a scene declares them for one thread. */
 const sceneThread = 't1'
 
 /** The thread the Review panel reads: its scenes declare one thread's diff (`plugins/reviews/ui/scenes.ts`). */
@@ -112,6 +112,21 @@ const drawn = {
           props: {},
           element,
           // The panel reads its thread from `IslandParams`, so a scene provides the one thread it declares portals for.
+          layer: Layer.merge(kernelLayer(client), Layer.succeed(IslandParams, { threadId: sceneThread })),
+          onEvent: () => {},
+        })
+      }),
+  },
+  'agent-browser': {
+    draw: ({ element, client }: SceneDraw) =>
+      Effect.gen(function* () {
+        const module = yield* loading(() => import('@maocode/agent-browser/ui/browser-panel'))
+        yield* mountIsland({
+          component: module.BrowserPanel,
+          events: module.BrowserPanelEvents,
+          props: {},
+          element,
+          // The panel reads its thread from `IslandParams`, so a scene provides the one thread it declares a browser for.
           layer: Layer.merge(kernelLayer(client), Layer.succeed(IslandParams, { threadId: sceneThread })),
           onEvent: () => {},
         })

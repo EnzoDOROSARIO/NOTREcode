@@ -1,13 +1,14 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { HtmlScene } from '@effect/ui/html/testing'
+import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { uiContributions } from '@maocode/runtime-contracts/ui'
 import { contribute, definePlugin, makeKernel } from '@maocode/kernel'
-import { Effect } from 'effect'
+import { Effect, Schema } from 'effect'
 import { browserPlugin } from '../src/plugin.ts'
 import { BrowserPanelMessage, BrowserPanelNoDeps, CaptureScreen, CloseBrowser, LoadFrame } from '../src/ui/browser-panel.ts'
 import Island from '../src/ui/browser-panel.ts'
+import scenes from '../ui/scenes.ts'
 
 /**
  * The thread browser panel (work order Q33): the browser an agent drives for UI work, drawn beside the thread it belongs
@@ -36,6 +37,7 @@ type LoadedMessage = Extract<typeof BrowserPanelMessage.Type, { _tag: 'Loaded' }
 const loaded = (over: Partial<Omit<LoadedMessage, '_tag'>> = {}): LoadedMessage =>
   BrowserPanelMessage.Loaded({
     threadId,
+    threadTitle: 'Fix the settings form',
     url: 'http://127.0.0.1:5173/settings',
     title: 'Settings · maocode',
     shot,
@@ -91,16 +93,18 @@ describe('the thread browser panel kind', () => {
 })
 
 describe('the thread browser panel on Effect UI', () => {
-  it.effect('scene: the thread, the page it is on and the frame it captured are what the panel shows', () =>
+  it.effect('scene: the thread by its title, the page as a tab and an address bar, and the frame it captured', () =>
     Effect.gen(function* () {
       const s = yield* opened()
       s.expect(panel).toExist()
-      s.expect(Locator.attr('data-browser-thread', threadId)).toHaveText(`thread ${threadId.slice(0, 8)}`)
+      // The thread is named the way the rail names it, never by its id.
+      s.expect(Locator.attr('data-panel-title', '')).toHaveText('Fix the settings form')
+      s.expect(Locator.text(threadId.slice(0, 8))).toBeAbsent()
       s.expect(Locator.attr('data-browser-title', '')).toHaveText('Settings · maocode')
       s.expect(Locator.attr('data-browser-url', '')).toHaveText('http://127.0.0.1:5173/settings')
       // The frame is the PNG the sidecar answered, drawn from the panel's own state and never re-requested.
       s.expect(frame).toHaveAttribute('src', `data:image/png;base64,${shot}`)
-      s.expect(Locator.attr('data-browser-captured', String(capturedAt))).toHaveText(/^Captured \d{2}:\d{2}:\d{2} · http:\/\/127\.0\.0\.1:5173\/settings$/)
+      s.expect(Locator.attr('data-browser-captured', String(capturedAt))).toHaveText(/^Captured \d{2}:\d{2}:\d{2}$/)
       s.expect(Locator.attr('data-browser-holder', 'agent')).toExist()
       s.expect(takeOver).toExist()
       s.expect(giveBack).toBeAbsent()
@@ -169,24 +173,44 @@ describe('the thread browser panel on Effect UI', () => {
         .toBeAbsent()
         .expect(Locator.attr('data-browser-action', 'refresh'))
         .toBeAbsent()
-        .expect(Locator.attr('id', 'browser-panel-closed'))
-        .toHaveText(/^The browser closes with its thread/)
+        .expect(Locator.attr('data-browser-empty', 'closed'))
+        .toExist()
     }),
   )
 
-  it.effect('scene: a refused read says why and how to recover, and draws no frame that claims a page it never saw', () =>
+  it.effect('scene: a browser that never opened a page is an empty state naming the tool that opens one, not a blank frame', () =>
     Effect.gen(function* () {
-      const s = yield* opened(
-        BrowserPanelMessage.Failed({
-          message: 'BrowserRefused: the thread browser is off — Turn it on where a browser may run: `mao plugins enable agent-browser`',
-        }),
-      )
-      s.expect(Locator.attr('id', 'browser-panel-error')).toHaveAttribute('role', 'alert')
-      s.expect(Locator.attr('id', 'browser-panel-error')).toHaveText(/^BrowserRefused: the thread browser is off/)
+      const s = yield* opened(loaded({ url: 'about:blank', title: '' }))
+      s.expect(Locator.attr('data-browser-empty', 'blank')).toExist()
+      s.expect(Locator.text('No page open yet')).toExist()
+      s.expect(Locator.text('browser.navigate', { exact: false })).toExist()
       s.expect(frame).toBeAbsent()
-      s.expect(Locator.attr('id', 'browser-panel-noframe')).toBeAbsent()
-      // The panel is still the way back in: Refresh asks the same operation again.
-      s.click(Locator.attr('data-browser-action', 'refresh')).expectExact(LoadFrame.make()).resolve(LoadFrame, loaded())
+      s.expect(Locator.text('about:blank')).toBeAbsent()
+      s.expect(takeOver).toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: a browser that is off is an empty state with the command that turns it on, not a raw refusal', () =>
+    Effect.gen(function* () {
+      const s = yield* opened(BrowserPanelMessage.Failed({ message: 'BrowserRefused: the thread browser is off — Turn it on', off: true }))
+      s.expect(Locator.attr('data-browser-empty', 'off')).toExist()
+      s.expect(Locator.text('The thread browser is off')).toExist()
+      s.expect(Locator.text('mao plugins enable agent-browser', { exact: false })).toExist()
+      s.expect(Locator.attr('role', 'alert')).toBeAbsent()
+      s.expect(Locator.text('BrowserRefused', { exact: false })).toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: another refused read says why with a Retry, and draws no frame that claims a page it never saw', () =>
+    Effect.gen(function* () {
+      const s = yield* opened(BrowserPanelMessage.Failed({ message: 'the browser for thread 6b1d did not answer within 30 seconds', off: false }))
+      s.expect(Locator.attr('id', 'browser-panel-error')).toHaveAttribute('role', 'alert')
+      s.expect(Locator.attr('id', 'browser-panel-error')).toHaveText(/did not answer within 30 seconds/)
+      s.expect(frame).toBeAbsent()
+      // The panel is still the way back in: Retry asks the same operation again.
+      s.click(Locator.inside(Locator.attr('id', 'browser-panel-error'), HtmlLocator.role('button', { name: 'Retry' })))
+        .expectExact(LoadFrame.make())
+        .resolve(LoadFrame, loaded())
     }),
   )
 
@@ -194,7 +218,7 @@ describe('the thread browser panel on Effect UI', () => {
     Effect.gen(function* () {
       const s = yield* opened(BrowserPanelMessage.Unattached())
       s.expect(Locator.attr('data-browser-state', 'unattached')).toExist()
-      s.expect(Locator.attr('id', 'browser-panel-orphan')).toHaveText(/^This panel was opened without a thread: open it beside a thread/)
+      s.expect(Locator.attr('data-browser-empty', 'unattached')).toExist()
       s.expect(Locator.attr('data-browser-action', 'refresh')).toBeAbsent()
       s.expect(Locator.attr('data-browser-action', 'close')).toBeAbsent()
     }),
@@ -211,6 +235,24 @@ describe('the thread browser panel on Effect UI', () => {
       two.expect(Locator.attr('data-browser-url', '')).toHaveText('http://127.0.0.1:5174/')
       two.expect(takeOver).toExist()
       two.expect(openInTab).toBeAbsent()
+    }),
+  )
+
+  /** The scenes the viewer photographs answer through the same messages: a drifted fixture fails here, not in a picture. */
+  it.effect('scene fixtures: the populated scene draws its frame, and the empty one draws the no-page state', () =>
+    Effect.gen(function* () {
+      const output = (scene: string, operation: string) => {
+        const reply = scenes.scenes.find(each => each.id === scene)?.fixtures.find(each => each.operation === operation)?.reply
+        assert.isTrue(reply?.ok === true, `${operation} answers in ${scene}`)
+        return reply?.ok === true ? reply.output : undefined
+      }
+      const page = Schema.decodeUnknownSync(Schema.Struct({ url: Schema.String, title: Schema.String }))(output('agent-browser-populated', 'browser.snapshot'))
+      const shotOf = Schema.decodeUnknownSync(Schema.Struct({ base64: Schema.String }))(output('agent-browser-populated', 'browser.screenshot'))
+      const s = yield* opened(loaded({ url: page.url, title: page.title, shot: shotOf.base64 }))
+      s.expect(frame).toHaveAttribute('src', `data:image/png;base64,${shotOf.base64}`)
+      const blank = Schema.decodeUnknownSync(Schema.Struct({ url: Schema.String }))(output('agent-browser-empty', 'browser.snapshot'))
+      const empty = yield* opened(loaded({ url: blank.url, title: '', shot: '' }))
+      empty.expect(Locator.attr('data-browser-empty', 'blank')).toExist()
     }),
   )
 })

@@ -3,6 +3,7 @@ import { Effect, Schema } from 'effect'
 import {
   BrowserRefused,
   browserClick,
+  browserOffMessage,
   browserClose,
   browserConsole,
   browserFill,
@@ -40,7 +41,7 @@ export type BrowserOptions = typeof BrowserOptions.Type
 const off = () =>
   Effect.fail(
     new BrowserRefused({
-      message: 'the thread browser is off',
+      message: browserOffMessage,
       hint: 'Turn it on where a browser may run: `mao plugins enable agent-browser` (an embedder passing `agent-browser.enabled` does the same). It starts its own Chromium in a fresh profile and never opens the browser you are signed into.',
     }),
   )
