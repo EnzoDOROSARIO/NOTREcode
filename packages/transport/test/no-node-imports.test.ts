@@ -112,6 +112,9 @@ const processReaders = [
   // (a worker's `env` never reaches it); no Effect runtime exists when the config is evaluated.
   'vitest.config.ts',
   // The memory-growth bench reads its own heap after a forced GC: the runtime under test lives in this process.
+  // The psychoscript bench hands its child a script string that reads the module path and program from argv and
+  // writes the result to stdout; that child runs plain Node before any Effect runtime, by design of the comparison.
+  'bench/psychoscript-codemode/main.ts',
   'bench/memory/growth.ts',
   // Spawns its own `--once` child with the running node (execPath), reads PATH for jj/git and names the host platform.
   'bench/workspace-create/run.ts',

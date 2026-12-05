@@ -636,3 +636,9 @@ land in maocode, and the verdict under the coherence filter above. Adopted and a
 
 Summary: adapt 7 (IN2, IN3, IN6, IN7, IN9, IN11, IN12), candidate 1 (IN10), defer 2 (IN4, IN8), reject 4 (IN1, IN5,
 IN13, IN14). Nothing is adopted as-is: every library that would land whole duplicates a seam we already own.
+
+## psychoscript (2026-12-05)
+
+| #   | Idea                                                                                                | Tag     | Why, and the seam it would use                                                                                                                                                                                                                                                                                                          | Source                                                                                     |
+| --- | --------------------------------------------------------------------------------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| PS1 | psychoscript, a confined resumable JS interpreter (MIT, npm 0.12.0), as a second `code.run` backend | `ADAPT` | Warm runs cost ~0.5 ms against ~170 ms of child boot for a 10-call program (M4), no network by construction, runs on workerd (PI1). Opt-in `backend` setting on the existing sandbox contract; today's process sandbox stays default. Full log: [docs/research/psychoscript-2026-12-05.md](../docs/research/psychoscript-2026-12-05.md) | [anomalyco/psychoscript `fe37f22`](https://github.com/anomalyco/psychoscript/tree/fe37f22) |
