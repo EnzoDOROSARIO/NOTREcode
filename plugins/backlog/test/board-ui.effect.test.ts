@@ -5,7 +5,19 @@ import { assert, describe, it } from '@effect/vitest'
 import { SelectField, SelectFieldEvents } from '@maocode/web-plugin/select-field'
 import { Effect, Schema } from 'effect'
 import { Column, Item, type ItemDetail } from '../src/contracts.ts'
-import { AskAccept, BacklogMessage, BacklogNoDeps, CaptureItems, CreateItem, LoadBoard, LoadItem, MoveItem, WriteItems } from '../src/ui/board.ts'
+import {
+  AnswerTriage,
+  AskAccept,
+  BacklogMessage,
+  BacklogNoDeps,
+  CaptureItems,
+  CommentItem,
+  LoadBoard,
+  LoadItem,
+  MoveItem,
+  SuggestTriage,
+  WriteItems,
+} from '../src/ui/board.ts'
 import scenes from '../ui/scenes.ts'
 
 /**
@@ -126,15 +138,19 @@ describe('the backlog board on Effect UI', () => {
     }),
   )
 
-  it.effect('scene: the empty board keeps its columns and says no item exists yet', () =>
+  it.effect('scene: the empty board keeps its columns, each with a quiet "No items" line that adds an item there', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(BacklogNoDeps, {})
       s.resolve(LoadBoard, loadedOf('backlog-empty'))
-        .expect(Locator.text('No item yet.'))
-        .toExist()
         // Every column still draws, so the board a person meets is the five stages, not a blank page.
         .expect(Locator.attr('id', 'backlog-column-done'))
         .toHaveAttribute('aria-label', 'Done, 0 items')
+        .expect(Locator.attr('id', 'backlog-empty-done'))
+        .toHaveText('No items')
+        .click(Locator.attr('id', 'backlog-empty-done'))
+        .resolve(HtmlCommand.Focus, { found: true })
+        .expect(Locator.attr('id', 'backlog-capture-layer'))
+        .toExist()
     }),
   )
 
@@ -143,7 +159,7 @@ describe('the backlog board on Effect UI', () => {
       const s = yield* HtmlScene.make(BacklogNoDeps, {})
       s.resolve(LoadBoard, loadedOf('backlog-populated'))
         .expect(Locator.attr('id', 'backlog-column-doing'))
-        .toHaveAttribute('aria-label', 'In progress, 1 items')
+        .toHaveAttribute('aria-label', 'In progress, 2 items')
         .expect(Locator.attr('id', 'backlog-card-k3f9'))
         .toHaveAttribute('aria-label', 'b:k3f9 Open a scene by its URL in the viewer, doing. j and k move between items, x picks, s sets the status.')
         .expect(Locator.attr('id', 'backlog-card-m7p2'))
@@ -157,18 +173,36 @@ describe('the backlog board on Effect UI', () => {
     }),
   )
 
-  it.effect('scene: adding an item sends one create with the trimmed title, and a blank draft sends nothing', () =>
+  it.effect('scene: c opens the composer over the board; Enter captures the trimmed draft into Todo, a blank one sends nothing', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(BacklogNoDeps, {})
-      s.resolve(LoadBoard, loadedOf('backlog-empty')).type(Locator.attr('id', 'backlog-new'), '  Ship it  ').click(Locator.attr('id', 'backlog-add'))
-      s.expectExact(CreateItem.make({ title: 'Ship it' }))
-      s.resolve(CreateItem, loaded({ items: [item({ id: 'k3f9', title: 'Ship it', status: 'todo' })] }))
-        .expect(Locator.attr('id', 'backlog-new'))
-        .toHaveValue('')
+      s.resolve(LoadBoard, loadedOf('backlog-empty'))
+        .keydown(board, 'c')
+        .resolve(HtmlCommand.Focus, { found: true })
+        .type(Locator.attr('id', 'backlog-dump'), '  Ship it  ')
+        .keydown(Locator.attr('id', 'backlog-dump'), 'Enter')
+        // The composer closes as it sends, and the focus goes back to New.
+        .resolve(HtmlCommand.Focus, { found: true })
+        .expectExact(CaptureItems.make({ text: 'Ship it', status: 'todo' }))
+        // The composer closes at once: the draft is on its way, and the board answers with the new card.
+        .expect(Locator.attr('id', 'backlog-capture-layer'))
+        .toBeAbsent()
+        .resolve(CaptureItems, loaded({ items: [item({ id: 'k3f9', title: 'Ship it', status: 'todo' })] }))
         .expect(Locator.text('Ship it'))
         .toExist()
       const blank = yield* HtmlScene.make(BacklogNoDeps, {})
-      blank.resolve(LoadBoard, loadedOf('backlog-empty')).type(Locator.attr('id', 'backlog-new'), '   ').click(Locator.attr('id', 'backlog-add')).expectNone()
+      blank
+        .resolve(LoadBoard, loadedOf('backlog-empty'))
+        .click(Locator.attr('id', 'backlog-new'))
+        .resolve(HtmlCommand.Focus, { found: true })
+        .type(Locator.attr('id', 'backlog-dump'), '   ')
+        .keydown(Locator.attr('id', 'backlog-dump'), 'Enter')
+        .expectNone()
+        // Escape closes the composer, and nothing was sent.
+        .keydown(Locator.attr('id', 'backlog-dump'), 'Escape')
+        .resolve(HtmlCommand.Focus, { found: true })
+        .expect(Locator.attr('id', 'backlog-capture-layer'))
+        .toBeAbsent()
     }),
   )
 
@@ -378,22 +412,168 @@ describe('the board as Linear does it', () => {
     }),
   )
 
-  it.effect('the feed sends a brain dump to capture on Cmd+Enter, keeps Enter for new lines, and a blank dump sends nothing', () =>
+  it.effect("the feed's composer sends a brain dump on Enter, keeps Shift+Enter for new lines, and a blank dump sends nothing", () =>
     Effect.gen(function* () {
       const dump = '- bug: login fails !1\n- idea: dark board'
       const s = yield* HtmlScene.make(BacklogNoDeps, {})
       s.resolve(LoadBoard, loaded({ columns: [todo, doing], items: three }))
         .click(Locator.attr('id', 'backlog-layout-feed'))
+        .expectExact(SuggestTriage.make())
+        .resolve(SuggestTriage, BacklogMessage.Suggested({ entries: [] }))
         .type(Locator.attr('id', 'backlog-dump'), dump)
-        .keydown(Locator.attr('id', 'backlog-dump'), 'Enter')
+        // What the draft makes, before it is sent: two items, read by the capture's own grammar.
+        .expect(Locator.attr('id', 'backlog-parsed'))
+        .toHaveText(/2 items/u)
+        .keydown(Locator.attr('id', 'backlog-dump'), 'Enter', { shift: true })
         .expectIgnored()
-        .keydown(Locator.attr('id', 'backlog-dump'), 'Enter', { meta: true })
-        .expectExact(CaptureItems.make({ text: dump }))
+        .keydown(Locator.attr('id', 'backlog-dump'), 'Enter')
+        .expectExact(CaptureItems.make({ text: dump, status: '' }))
         .resolve(CaptureItems, loaded({ columns: [todo, doing], items: three }))
+        .expectExact(SuggestTriage.make())
+        .resolve(SuggestTriage, BacklogMessage.Suggested({ entries: [] }))
         .expect(Locator.attr('id', 'backlog-dump'))
         .toHaveValue('')
-        .click(Locator.attr('id', 'backlog-capture-send'))
+        .keydown(Locator.attr('id', 'backlog-dump'), 'Enter')
         .expectNone()
+    }),
+  )
+})
+
+/** Owner round 26 (docs/research/backlog-redesign-2026-12-05.md §4): Linear's columns and cards, dshfiles' feed. */
+describe('the board as Linear draws it, and the feed as dshfiles does', () => {
+  const inbox = column('inbox', 'Inbox', 'backlog')
+  const parent = item({
+    id: 'p1',
+    title: 'Ship the board',
+    status: 'todo',
+    priority: 'urgent',
+    estimate: 3,
+    dueOn: '2026-12-24',
+    tags: ['web'],
+    assignee: { id: 'agent:explorer', kind: 'agent' },
+  })
+  const children = [item({ id: 'c1', title: 'Columns', status: 'done', parent: 'p1' }), item({ id: 'c2', title: 'Cards', status: 'doing', parent: 'p1' })]
+
+  it.effect("a column's header counts its items, folds to a strip and back, and its + opens the composer on that column", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(BacklogNoDeps, {})
+      s.resolve(LoadBoard, loaded({ columns: [todo, doing, done], items: [parent, ...children] }))
+        .expect(Locator.attr('id', 'backlog-column-todo'))
+        .toHaveAttribute('aria-label', 'Todo, 1 items')
+        .click(Locator.attr('id', 'backlog-fold-done'))
+        .expect(Locator.attr('id', 'backlog-fold-done'))
+        .toHaveAttribute('aria-expanded', 'false')
+        // Folded, the column keeps its count but draws no card.
+        .expect(cardAt('c1'))
+        .toBeAbsent()
+        .click(Locator.attr('id', 'backlog-fold-done'))
+        .expect(cardAt('c1'))
+        .toExist()
+        .click(Locator.attr('id', 'backlog-add-doing'))
+        .resolve(HtmlCommand.Focus, { found: true })
+        .type(Locator.attr('id', 'backlog-dump'), 'bug: retry flakes !2')
+        .keydown(Locator.attr('id', 'backlog-dump'), 'Enter')
+        // The composer closes as it sends, and the focus goes back to New.
+        .resolve(HtmlCommand.Focus, { found: true })
+        .expectExact(CaptureItems.make({ text: 'bug: retry flakes !2', status: 'doing' }))
+        .resolve(CaptureItems, loaded({ columns: [todo, doing, done], items: [parent, ...children] }))
+    }),
+  )
+
+  it.effect('a card carries its id, assignee, priority, label, estimate, due day and sub-item progress; its … picks it', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(BacklogNoDeps, {})
+      s.resolve(LoadBoard, loaded({ columns: [todo, doing, done], items: [parent, ...children] }))
+        .expect(Locator.attr('aria-label', 'Priority urgent'))
+        .toExist()
+        .expect(Locator.attr('aria-label', '3 points'))
+        .toExist()
+        .expect(Locator.attr('aria-label', 'Due 2026-12-24'))
+        .toHaveText('Dec 24')
+        .expect(Locator.attr('aria-label', '1 of 2 sub-items done'))
+        .toHaveText('1/2')
+        .expect(Locator.attr('title', 'agent:explorer'))
+        .toHaveText('e')
+        .click(Locator.attr('id', 'backlog-props-p1'))
+        .expect(Locator.attr('id', 'backlog-picks'))
+        .toHaveAttribute('aria-label', '1 picked')
+        .click(Locator.attr('id', 'backlog-set-priority'))
+        .click(Locator.attr('id', 'backlog-menu-high'))
+        .expectExact(WriteItems.make({ writes: [{ id: 'p1', change: { _tag: 'Priority', priority: 'high' } }], reorder: null }))
+        .resolve(WriteItems, loaded({ columns: [todo, doing, done], items: [parent, ...children] }))
+    }),
+  )
+
+  it.effect('the feed shows what triage would do inline: Accept applies it, Dismiss turns it down', () =>
+    Effect.gen(function* () {
+      const bug = item({ id: 'b9', title: 'login fails on **Safari**', status: 'inbox', priority: 'high', tags: ['bug'], body: 'Repro: open `/login`' })
+      const s = yield* HtmlScene.make(BacklogNoDeps, {})
+      s.resolve(LoadBoard, loaded({ columns: [inbox, todo, done], items: [bug] }))
+        .click(Locator.attr('id', 'backlog-layout-feed'))
+        .expectExact(SuggestTriage.make())
+        .resolve(SuggestTriage, BacklogMessage.Suggested({ entries: [{ id: 'b9', outcome: 'accepted', reason: 'a high bug' }] }))
+        .expect(Locator.attr('id', 'backlog-suggestion-b9'))
+        .toHaveText(/Move to Todo · a high bug/u)
+        // The title and its preview are Markdown: emphasis and code are elements, not asterisks and backticks.
+        .expect(Locator.tag('strong'))
+        .toHaveText('Safari')
+        .expect(Locator.tag('code'))
+        .toHaveText('/login')
+        .click(Locator.attr('id', 'backlog-accept-b9'))
+        .expectExact(AnswerTriage.make({ id: 'b9', mode: 'apply' }))
+        .expect(Locator.attr('id', 'backlog-suggestion-b9'))
+        .toBeAbsent()
+        .resolve(AnswerTriage, loaded({ columns: [inbox, todo, done], items: [{ ...bug, status: 'todo' }] }))
+        .expectExact(SuggestTriage.make())
+        .resolve(SuggestTriage, BacklogMessage.Suggested({ entries: [] }))
+      const dismissing = yield* HtmlScene.make(BacklogNoDeps, {})
+      dismissing
+        .resolve(LoadBoard, loaded({ columns: [inbox, todo, done], items: [bug] }))
+        .click(Locator.attr('id', 'backlog-layout-feed'))
+        .resolve(SuggestTriage, BacklogMessage.Suggested({ entries: [{ id: 'b9', outcome: 'duplicate', reason: 'possible duplicate of b:k3f9' }] }))
+        .expect(Locator.attr('id', 'backlog-suggestion-b9'))
+        .toHaveText(/Flag as a possible duplicate of b:k3f9/u)
+        .click(Locator.attr('id', 'backlog-dismiss-b9'))
+        .expectExact(AnswerTriage.make({ id: 'b9', mode: 'dismiss' }))
+        .resolve(AnswerTriage, loaded({ columns: [inbox, todo, done], items: [bug] }))
+        .resolve(SuggestTriage, BacklogMessage.Suggested({ entries: [] }))
+    }),
+  )
+
+  it.effect('filters that keep nothing say so, and Clear filters brings the board back', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(BacklogNoDeps, {})
+      s.resolve(LoadBoard, loaded({ columns: [todo, doing, done], items: [parent, ...children] }))
+        .type(Locator.attr('id', 'backlog-search'), 'nothing matches this')
+        .expect(Locator.text('No items match'))
+        .toExist()
+        .click(Locator.attr('id', 'backlog-clear-filters'))
+        .expect(cardAt('p1'))
+        .toExist()
+        .expect(Locator.attr('id', 'backlog-search'))
+        .toHaveValue('')
+    }),
+  )
+
+  it.effect("Enter on the board's own buttons is theirs: the board answers it on a card only, and Enter sends a comment", () =>
+    Effect.gen(function* () {
+      const shown = item({ id: 'x2ct', title: 'Fix login', status: 'todo' })
+      const s = yield* HtmlScene.make(BacklogNoDeps, {})
+      s.resolve(LoadBoard, loaded({ columns: [todo, doing], items: [shown] }))
+        // A key the board does not answer keeps its default, so Enter activates the focused New button.
+        .keydown(Locator.attr('id', 'backlog-new'), 'Enter')
+        .expectIgnored()
+        .expectDefaultPrevented(false)
+        .click(Locator.attr('id', 'backlog-card-x2ct'))
+        .resolve(LoadItem, BacklogMessage.LoadedDetail({ detail: detail(shown) }))
+        .type(Locator.attr('id', 'backlog-comment'), 'Repro on Safari only')
+        .keydown(Locator.attr('id', 'backlog-comment'), 'Enter', { shift: true })
+        .expectIgnored()
+        .keydown(Locator.attr('id', 'backlog-comment'), 'Enter')
+        .expectExact(CommentItem.make({ id: 'x2ct', body: 'Repro on Safari only' }))
+        .resolve(CommentItem, loaded({ columns: [todo, doing], items: [shown] }))
+        // The open peek follows the reload, so the comment it just sent is drawn.
+        .resolve(LoadItem, BacklogMessage.LoadedDetail({ detail: detail(shown) }))
     }),
   )
 })

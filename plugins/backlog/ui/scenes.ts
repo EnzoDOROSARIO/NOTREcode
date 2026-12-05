@@ -22,7 +22,7 @@ const hour = 3_600_000
 const column = (id: string, name: string, category: Column['category']): Column => ({ id, name, category })
 
 const columns: ReadonlyArray<Column> = [
-  column('backlog', 'Backlog', 'backlog'),
+  column('backlog', 'Inbox', 'backlog'),
   column('todo', 'Todo', 'todo'),
   column('doing', 'In progress', 'doing'),
   column('review', 'Review', 'review'),
@@ -48,6 +48,9 @@ const item = (input: {
   readonly estimate?: number
   readonly dueOn?: string
   readonly parent?: string
+  readonly assignee?: Item['assignee']
+  readonly updatedAt?: number
+  readonly createdAt?: number
 }): Item => ({
   id: input.id,
   title: input.title,
@@ -55,7 +58,7 @@ const item = (input: {
   status: input.status,
   priority: input.priority,
   tags: [...(input.tags ?? [])],
-  assignee: input.claim === undefined || input.claim === null ? null : input.claim.holder,
+  assignee: input.assignee ?? (input.claim === undefined || input.claim === null ? null : input.claim.holder),
   parent: input.parent ?? null,
   attention: input.attention ?? 'none',
   attentionNote: input.attentionNote ?? null,
@@ -68,8 +71,8 @@ const item = (input: {
   rank: 0,
   revision: input.revision ?? 1,
   createdBy: person,
-  createdAt: now - 6 * hour,
-  updatedAt: now - hour,
+  createdAt: input.createdAt ?? now - 6 * hour,
+  updatedAt: input.updatedAt ?? now - hour,
 })
 
 const claimed = item({
@@ -123,9 +126,124 @@ const mirrored = item({
   external: { source: 'linear', key: 'MAO-142', url: 'https://linear.app/maocode/issue/MAO-142', state: 'closed', version: '7', syncedAt: now - hour },
 })
 
-const shipped = item({ id: 'd4v7', title: 'Ship the phone layout', status: 'done', priority: 'none', revision: 2 })
+const shipped = item({ id: 'd4v7', title: 'Ship the phone layout', status: 'done', priority: 'none', revision: 2, updatedAt: now - 30 * hour })
+
+const owner = { id: 'astahmer', kind: 'human' }
+const day = 24 * hour
+
+/** The rest of a week of real work, so every column, chip and feed day has something to draw. */
+const week: ReadonlyArray<Item> = [
+  item({
+    id: 'n4b8',
+    title: 'Retry does nothing after a **timeout**',
+    status: 'backlog',
+    priority: 'high',
+    tags: ['bug', 'web'],
+    body: 'Seen on the phone layout:\n- start a run\n- drop the network\n- press `Retry`',
+    updatedAt: now - hour / 3,
+    createdAt: now - hour / 3,
+  }),
+  item({
+    id: 'q8w3',
+    title: 'Should the feed hide done items?',
+    status: 'backlog',
+    priority: 'none',
+    tags: ['question'],
+    updatedAt: now - 2 * hour,
+    createdAt: now - 2 * hour,
+  }),
+  item({
+    id: 'h6t2',
+    title: 'A keyboard cheat sheet on `?`',
+    status: 'backlog',
+    priority: 'none',
+    tags: ['idea'],
+    updatedAt: now - day - 3 * hour,
+    createdAt: now - day - 3 * hour,
+  }),
+  item({
+    id: 'a9k4',
+    title: 'Show the estimate total in each column header',
+    status: 'todo',
+    priority: 'medium',
+    tags: ['board'],
+    estimate: 2,
+    dueOn: '2025-12-19',
+    assignee: owner,
+    updatedAt: now - 3 * day,
+  }),
+  item({
+    id: 'f3j7',
+    title: 'Remember folded columns in the link',
+    status: 'todo',
+    priority: 'low',
+    tags: ['board', 'url'],
+    estimate: 1,
+    updatedAt: now - 4 * day,
+  }),
+  item({
+    id: 'w2e5',
+    title: 'Render comment bodies as Markdown in the peek',
+    status: 'doing',
+    priority: 'high',
+    tags: ['peek'],
+    estimate: 3,
+    dueOn: '2025-12-16',
+    assignee: owner,
+    body: 'Use the timeline renderer (`@maocode/web-plugin/markdown`) so a comment reads like a message.',
+    updatedAt: now - 5 * hour,
+  }),
+  item({
+    id: 'v7y1',
+    title: 'Move a card to the top with Alt+Shift+↑',
+    status: 'review',
+    priority: 'medium',
+    tags: ['keyboard'],
+    estimate: 1,
+    assignee: agent,
+    updatedAt: now - day,
+  }),
+  item({ id: 'x5r3', title: 'Count sub-items on the parent card', status: 'done', priority: 'low', tags: ['board'], estimate: 1, updatedAt: now - 2 * day }),
+]
 
 const board = (items: ReadonlyArray<Item>) => ({ ok: true as const, output: { columns, items } satisfies Board })
+
+const populated = [claimed, blocked, inReview, mirrored, shipped, firstChild, secondChild, ...week]
+
+/** The claimed item opened in the peek: its sub-items, a Markdown comment from its agent, and what it spent. */
+const claimedDetail = {
+  ok: true as const,
+  output: {
+    item: claimed,
+    comments: [
+      {
+        id: 'cm1',
+        item: 'k3f9',
+        author: agent,
+        body: 'Parsed the id with `URLSearchParams`; **scrolling** the picked scene into view is next (b:c2h9).',
+        at: now - 90 * 60_000,
+        externalId: null,
+      },
+    ],
+    activity: [
+      { id: 'a1', item: 'k3f9', at: now - 6 * hour, actor: person, kind: 'created' as const, text: 'created it' },
+      { id: 'a2', item: 'k3f9', at: now - 2 * hour, actor: agent, kind: 'claimed' as const, text: 'claimed it for an hour' },
+      { id: 'a3', item: 'k3f9', at: now - 2 * hour, actor: agent, kind: 'moved' as const, text: 'moved it todo → doing' },
+    ],
+    receipts: [],
+    spent: { calls: 12, tokens: 48_210, costMicros: 182_000 },
+    children: ['c1h8', 'c2h9'],
+  },
+}
+
+/** What triage would do with the inbox: the feed draws the high bug as a suggestion to accept. */
+const suggestions = {
+  ok: true as const,
+  output: [
+    { id: 'n4b8', outcome: 'accepted' as const, reason: 'a high bug' },
+    { id: 'q8w3', outcome: 'kept' as const, reason: 'a note, idea or question stays in the inbox' },
+  ],
+}
 
 export default defineScenes({
   plugin: 'backlog',
@@ -147,17 +265,25 @@ export default defineScenes({
     },
     {
       id: 'backlog-populated',
-      label: 'One item per state: claimed, blocked, in review, mirrored and done',
+      label: 'A week of work: claimed, blocked, in review, mirrored, overdue and done',
       state: 'populated',
       viewport: 'desktop',
-      fixtures: [{ operation: 'backlog.list', reply: board([claimed, blocked, inReview, mirrored, shipped, firstChild, secondChild]) }],
+      fixtures: [
+        { operation: 'backlog.list', reply: board(populated) },
+        { operation: 'backlog.triage', reply: suggestions },
+        { operation: 'backlog.get', reply: claimedDetail },
+      ],
     },
     {
       id: 'backlog-phone',
       label: 'The board on a phone',
       state: 'phone',
       viewport: 'phone',
-      fixtures: [{ operation: 'backlog.list', reply: board([claimed, blocked, inReview, mirrored, shipped, firstChild, secondChild]) }],
+      fixtures: [
+        { operation: 'backlog.list', reply: board(populated) },
+        { operation: 'backlog.triage', reply: suggestions },
+        { operation: 'backlog.get', reply: claimedDetail },
+      ],
     },
   ],
 })

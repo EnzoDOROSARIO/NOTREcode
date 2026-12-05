@@ -1,4 +1,4 @@
-import { Command, Component, Subscription, UiSchema } from '@effect/ui'
+import { Command, Component, Subscription, UiSchema, type View } from '@effect/ui'
 import { Html, HtmlCommand } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { css } from '@maocode/design/css'
@@ -6,30 +6,37 @@ import { IslandEvents, type IslandModule, IslandParams, PluginUrl } from '@maoco
 import { askPerson } from '@maocode/web-plugin/ask-person'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { KernelClient } from '@maocode/web-plugin/client'
-import { classes, inlineError, phoneTargets, settingsNote, truncate } from '@maocode/web-plugin/design'
+import { classes, inlineError, phoneTargets, srOnly, truncate } from '@maocode/web-plugin/design'
+import { iconMasks } from '@maocode/web-plugin/icons'
+import { InlineMarkdown, markdownNodes } from '@maocode/web-plugin/markdown'
+import { prose as markdownProse } from '@maocode/web-plugin/markdown-blocks'
 import { PageDialog } from '@maocode/web-plugin/dialog'
 import { describeError } from '@maocode/web-plugin/errors'
 import { SelectField } from '@maocode/web-plugin/select-field'
 import { PluginUrlState } from '@maocode/web-plugin/url-state'
 import { Clock, Context, Effect, Layer, Schema, Stream } from 'effect'
 import { BoardView, BoardViews, type Group } from '../board-view.ts'
+import { Capture } from '../capture.ts'
 import {
   backlogCapture,
   backlogComment,
-  backlogCreate,
   backlogGet,
   backlogList,
   backlogMove,
   backlogReconcile,
   backlogReorder,
   backlogStart,
+  backlogTriage,
   backlogUpdate,
   backlogWatch,
   Column,
+  type ColumnCategory,
   Item,
   ItemDetail,
   Priority,
+  TriageEntry,
 } from '../contracts.ts'
+import { Glyphs } from './glyphs.ts'
 
 /**
  * The kanban board (`ui-metadata.ts` `boardPanel`), an Effect UI island the page loads from this plugin's `./ui/board`
@@ -83,8 +90,6 @@ export const BacklogMessage = UiSchema.TaggedEnum({
   Dropped: { completed: Schema.Boolean },
   /** A drop on a group (`before` is '' at its end) or on a card (`before` is that card, or the one after it). */
   DroppedOn: { group: Schema.String, before: Schema.String },
-  Drafted: { value: Schema.String },
-  Created: {},
   CommentDrafted: { value: Schema.String },
   Commented: {},
   Started: { id: Schema.String },
@@ -95,9 +100,19 @@ export const BacklogMessage = UiSchema.TaggedEnum({
   AcceptConfirmed: {},
   AcceptCancelled: {},
   Refresh: {},
-  /** The empty board's "Add an item": the caret goes to the new-item field in the header. */
-  AddAsked: {},
-  AddFocused: {},
+  /** `c`, New or a group's `+`: the composer opens over the board, its items landing in `status` ('' for the inbox). */
+  CaptureOpened: { status: Schema.String },
+  CaptureClosed: {},
+  /** A group's chevron: it folds to its header and count, or opens again (Linear's hidden columns). */
+  GroupToggled: { key: Schema.String },
+  /** A card's `…`: the item is picked, so the floating bar offers its properties. */
+  CardMenu: { id: Schema.String },
+  /** What triage would do with the inbox (`backlog.triage` preview): the feed draws each as a suggestion. */
+  Suggested: { entries: Schema.Array(TriageEntry) },
+  /** A suggestion answered: accept applies it, dismiss turns it down until the item changes. */
+  SuggestionAnswered: { id: Schema.String, accept: Schema.Boolean },
+  OverflowToggled: {},
+  FiltersCleared: {},
   /** A key on the board, its modifiers, whether it was typed into a field, and the card it was pressed on ('' elsewhere). */
   Keyed: { key: Schema.String, shift: Schema.Boolean, mod: Schema.Boolean, alt: Schema.Boolean, editable: Schema.Boolean, at: Schema.String },
   /** A click on a card: Shift extends the pick to it, Cmd/Ctrl toggles it, a plain click peeks it. */
@@ -222,19 +237,7 @@ export class MoveItem extends Command.Service<MoveItem>()('backlog-island/MoveIt
   )
 }
 
-export class CreateItem extends Command.Service<CreateItem>()('backlog-island/CreateItem', {
-  args: { title: Schema.String },
-  success: BacklogMessage,
-}) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const client = yield* KernelClient
-      return ({ title }: { readonly title: string }) => writeThenLoad(client)(client.invoke(backlogCreate, { title, status: 'todo' }))
-    }),
-  )
-}
-
-class CommentItem extends Command.Service<CommentItem>()('backlog-island/CommentItem', {
+export class CommentItem extends Command.Service<CommentItem>()('backlog-island/CommentItem', {
   args: { id: Schema.String, body: Schema.String },
   success: BacklogMessage,
 }) {
@@ -295,140 +298,210 @@ export class WriteItems extends Command.Service<WriteItems>()('backlog-island/Wr
   )
 }
 
-/** A brain dump to the inbox (`backlog.capture`): one item per list entry, triaged when the board says so. */
+/** A brain dump (`backlog.capture`): one item per list entry, in `status` ('' for the inbox), triaged when the board says so. */
 export class CaptureItems extends Command.Service<CaptureItems>()('backlog-island/CaptureItems', {
-  args: { text: Schema.String },
+  args: { text: Schema.String, status: Schema.String },
   success: BacklogMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
-      return ({ text }: { readonly text: string }) => writeThenLoad(client)(client.invoke(backlogCapture, { text }))
+      return ({ text, status }: { readonly text: string; readonly status: string }) =>
+        writeThenLoad(client)(client.invoke(backlogCapture, status === '' ? { text } : { text, status }))
     }),
   )
 }
 
-type BacklogService = LoadBoard | LoadItem | MoveItem | CreateItem | CommentItem | StartItem | ReconcileBoard | AskAccept | WriteItems | CaptureItems
+/** What triage would do with the inbox, by its rules alone: free, and nothing is written. */
+export class SuggestTriage extends Command.Service<SuggestTriage>()('backlog-island/SuggestTriage', {
+  args: {},
+  success: BacklogMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return () =>
+        client.invoke(backlogTriage, { mode: 'preview' }).pipe(
+          Effect.map(entries => BacklogMessage.Suggested({ entries })),
+          // A preview that fails only hides the suggestions: the feed itself still draws.
+          Effect.catch(() => Effect.succeed<BacklogReply>(BacklogMessage.Suggested({ entries: [] }))),
+        )
+    }),
+  )
+}
+
+/** A suggestion's answer: `apply` makes the move or the flag, `dismiss` records the refusal; then the board again. */
+export class AnswerTriage extends Command.Service<AnswerTriage>()('backlog-island/AnswerTriage', {
+  args: { id: Schema.String, mode: Schema.Literals(['apply', 'dismiss']) },
+  success: BacklogMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ id, mode }: { readonly id: string; readonly mode: 'apply' | 'dismiss' }) =>
+        writeThenLoad(client)(client.invoke(backlogTriage, { ids: [id], mode }))
+    }),
+  )
+}
+
+type BacklogService =
+  | LoadBoard
+  | LoadItem
+  | MoveItem
+  | CommentItem
+  | StartItem
+  | ReconcileBoard
+  | AskAccept
+  | WriteItems
+  | CaptureItems
+  | SuggestTriage
+  | AnswerTriage
 
 const field = {
   boxSizing: 'border-box',
-  minHeight: '32px',
+  minHeight: '28px',
   paddingBlock: 0.5,
   paddingInline: 1,
   borderWidth: '1px',
   borderStyle: 'solid',
-  borderColor: 'border',
+  borderColor: 'border-strong',
   borderRadius: 'md',
   backgroundColor: 'bg-raised',
   color: 'fg',
   font: 'inherit',
   fontSize: 'md',
-  _focus: { borderColor: 'border-strong' },
-  phone: { minHeight: '44px' },
+  phone: { minHeight: '44px', fontSize: 'base' },
+} as const
+
+/** A property chip (Linear's card and row chips): 20 tall, a hairline, the glyph then a short word. */
+const chip = {
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: 0.5,
+  boxSizing: 'border-box',
+  height: '20px',
+  maxWidth: '100%',
+  paddingInline: 0.75,
+  borderWidth: '1px',
+  borderStyle: 'solid',
+  borderColor: 'border',
+  borderRadius: 'sm',
+  color: 'fg-muted',
+  fontSize: 'xs',
+  lineHeight: 'none',
+  whiteSpace: 'nowrap',
+  fontVariantNumeric: 'tabular-nums',
+} as const
+
+/** Two lines, then an ellipsis (Linear's card title, dshfiles' feed preview). */
+const clampTwo = { display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: '2', overflow: 'hidden' } as const
+
+/** A quiet icon button: the header's `+`, a group's chevron, a card's `…`. */
+const iconButton = {
+  display: 'inline-flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  flex: 'none',
+  width: '24px',
+  height: '24px',
+  padding: 0,
+  borderWidth: 0,
+  borderRadius: 'sm',
+  backgroundColor: 'transparent',
+  color: 'fg-subtle',
+  cursor: 'pointer',
+  _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+  phone: { width: '44px', height: '44px' },
 } as const
 
 const styles = {
   /** The panel's whole body: the board fills its tab and scrolls its groups, never the page. */
-  layer: css.class({ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, minWidth: 0, overflow: 'hidden', backgroundColor: 'bg' }),
-  frame: css.class({ display: 'flex', flexDirection: 'column', flex: '1 1 auto', width: '100%', minWidth: 0, minHeight: 0 }),
-  head: css.class({
-    containerType: 'inline-size',
-    containerName: 'board-head',
-    display: 'flex',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: 1,
-    paddingBlock: 1,
-    paddingInline: 2,
-    borderBottomWidth: '1px',
-    borderBottomStyle: 'solid',
-    borderBottomColor: 'border',
-    phone: { paddingInline: 1, rowGap: 1 },
-    paneCompact: { paddingInline: 1, rowGap: 1 },
-  }),
-  title: css.class({ margin: 0, fontSize: 'lg', fontWeight: 'semibold' }),
-  /** Board, List, Feed: one segmented control, the pressed one raised. */
-  layouts: css.class({ display: 'inline-flex', gap: 0.25, padding: 0.25, borderRadius: 'md', backgroundColor: 'bg-muted' }),
-  layoutButton: css.class({ '&[aria-pressed="true"]': { backgroundColor: 'bg-raised', borderColor: 'border' } }),
-  /**
-   * The title, the layouts and the tools on one line; the capture under them. In a side dock (the header's own width, not
-   * the viewport's: Activity's narrow layout) the tools take their own line, the filter first, so no row wraps twice.
-   */
-  bar: css.class({ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1, minWidth: 0, flex: '1 1 100%' }),
-  tools: css.class({
-    display: 'flex',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: 1,
-    marginLeft: 'auto',
-    minWidth: 0,
-    phone: { marginLeft: 0, flex: '1 1 100%' },
-    '@container board-head (max-width: 560px)': { marginLeft: 0, flex: '1 1 100%' },
-  }),
-  create: css.class({ display: 'flex', gap: 1, minWidth: 0, flex: '1 1 16rem', phone: { flexBasis: '100%' } }),
-  input: css.class(field, { minWidth: 0, flex: '1 1 auto' }),
-  search: css.class(field, {
-    width: '12rem',
-    minWidth: 0,
-    phone: { flex: '1 1 auto', width: 'auto' },
-    '@container board-head (max-width: 560px)': { flex: '1 1 8rem', width: 'auto' },
-  }),
-  /** Display options and the property menu: a quiet strip under the header, never a modal over the board. */
-  strip: css.class({
-    display: 'flex',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: 1.5,
-    paddingBlock: 1,
-    paddingInline: 2,
-    borderBottomWidth: '1px',
-    borderBottomStyle: 'solid',
-    borderBottomColor: 'border',
-    backgroundColor: 'bg-raised',
-    fontSize: 'sm',
-    phone: { paddingInline: 1 },
-  }),
-  check: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.5, color: 'fg-muted', cursor: 'pointer', phone: { minHeight: '44px' } }),
-  stripLabel: css.class({ color: 'fg-muted', fontWeight: 'medium' }),
-  options: css.class({ display: 'flex', flexWrap: 'wrap', gap: 0.5 }),
-  key: css.class({ color: 'fg-subtle', fontFamily: 'mono', fontSize: 'xs' }),
-  body: css.class({ position: 'relative', display: 'flex', flex: '1 1 auto', minWidth: 0, minHeight: 0 }),
-  columns: css.class({
-    display: 'flex',
-    gap: 1.5,
-    flex: '1 1 auto',
-    minWidth: 0,
-    padding: 2,
-    overflowX: 'auto',
-    scrollSnapType: 'x mandatory',
-    phone: { padding: 1, gap: 1 },
-    paneNarrow: { padding: 1, gap: 1 },
-  }),
-  column: css.class({
+  layer: css.class({
+    position: 'relative',
     display: 'flex',
     flexDirection: 'column',
-    gap: 1,
-    flex: '0 0 272px',
+    height: '100%',
     minHeight: 0,
-    padding: 1,
-    borderRadius: 'lg',
-    backgroundColor: 'bg-muted',
-    scrollSnapAlign: 'start',
-    phone: { flexBasis: '85%' },
-    paneNarrow: { flexBasis: '85%' },
-    '&[data-drop="true"]': { outlineWidth: '1px', outlineStyle: 'dashed', outlineColor: 'border-strong' },
+    minWidth: 0,
+    overflow: 'hidden',
+    backgroundColor: 'bg',
   }),
-  columnHead: css.class({ display: 'flex', alignItems: 'baseline', gap: 1, margin: 0, fontSize: 'sm', fontWeight: 'medium', color: 'fg-muted' }),
-  /** A count of cards a person can count, and the estimate they add up to: drawn only when there is one. */
-  count: css.class({ color: 'fg-subtle', fontFamily: 'mono', fontVariantNumeric: 'tabular-nums', fontWeight: 'normal' }),
-  cards: css.class({ display: 'flex', flexDirection: 'column', gap: 1, margin: 0, padding: 0, listStyle: 'none', overflowY: 'auto', minHeight: '2rem' }),
-  card: css.class({
+  /** One 44 px toolbar row (Linear's view header): layouts, search, filters, then Display, New and the overflow. */
+  head: css.class({
     display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'stretch',
+    flex: 'none',
+    alignItems: 'center',
+    gap: 1,
+    minHeight: '44px',
+    paddingInline: 2,
+    borderBottomWidth: '1px',
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'border',
+    // A phone wraps the header (DESIGN.md Phone 7): the layouts and actions on the first row, the search on its own.
+    phone: { flexWrap: 'wrap', paddingInline: 1, paddingBlock: 0.5, gap: 0.5, minHeight: '52px' },
+    paneCompact: { paddingInline: 1 },
+  }),
+  /** Board, List, Feed: one bordered segment of icon buttons, the pressed one raised. */
+  layouts: css.class({
+    display: 'inline-flex',
+    flex: 'none',
+    padding: 0.25,
+    gap: 0.25,
+    borderRadius: 'md',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+  }),
+  layoutButton: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 0.75,
+    height: '24px',
+    paddingInline: 1,
+    borderWidth: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    font: 'inherit',
+    fontSize: 'sm',
+    cursor: 'pointer',
+    _hover: { color: 'fg' },
+    '&[aria-pressed="true"]': { backgroundColor: 'bg-active', color: 'fg' },
+    phone: { height: '40px', paddingInline: 1.5 },
+  }),
+  /** A word that folds away in a narrow pane, leaving its glyph (the button keeps its aria-label). */
+  wideOnly: css.class({ phone: { display: 'none' }, paneCompact: { display: 'none' } }),
+  searchBox: css.class({
+    position: 'relative',
+    display: 'flex',
+    alignItems: 'center',
+    flex: '0 1 220px',
+    minWidth: '120px',
+    phone: { order: 9, flex: '1 1 100%' },
+  }),
+  searchIcon: css.class({ position: 'absolute', left: '8px', color: 'fg-subtle', pointerEvents: 'none' }),
+  search: css.class(field, { width: '100%', minWidth: 0, paddingLeft: 4, borderColor: 'border' }),
+  filters: css.class({ display: 'flex', alignItems: 'center', gap: 0.5, minWidth: 0, overflowX: 'auto', paneCompact: { display: 'none' } }),
+  filterChip: css.class(chip, {
+    height: '24px',
     gap: 0.5,
-    width: '100%',
-    padding: 1,
+    backgroundColor: 'bg-muted',
+    color: 'fg',
+    cursor: 'pointer',
+    font: 'inherit',
+    fontSize: 'xs',
+    _hover: { borderColor: 'border-strong' },
+  }),
+  spacer: css.class({ flex: '1 1 auto' }),
+  errorLine: css.class({ marginTop: 1, paddingInline: 2, phone: { paddingInline: 1 } }),
+  toolButton: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 0.75,
+    flex: 'none',
+    height: '28px',
+    paddingInline: 1,
     borderWidth: '1px',
     borderStyle: 'solid',
     borderColor: 'border',
@@ -436,49 +509,290 @@ const styles = {
     backgroundColor: 'bg-raised',
     color: 'fg',
     font: 'inherit',
+    fontSize: 'sm',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover' },
+    '&[aria-expanded="true"]': { backgroundColor: 'bg-active' },
+    phone: { height: '44px', minWidth: '44px', justifyContent: 'center', paddingInline: 1 },
+  }),
+  kbd: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    minWidth: '18px',
+    height: '18px',
+    paddingInline: 0.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'xs',
+    backgroundColor: 'bg-muted',
+    color: 'fg-muted',
+    fontFamily: 'mono',
+    fontSize: 'xs',
+    lineHeight: 'none',
+    phone: { display: 'none' },
+  }),
+  iconButton: css.class(iconButton),
+  /** Display, the overflow and a filter's menu: a popover under the header's end, never a strip that pushes the board. */
+  popover: css.class({
+    position: 'absolute',
+    top: '48px',
+    right: '8px',
+    zIndex: 4,
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 1.5,
+    width: '320px',
+    maxWidth: 'calc(100% - 16px)',
+    maxHeight: 'calc(100% - 64px)',
+    overflowY: 'auto',
+    boxSizing: 'border-box',
+    padding: 1.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'lg',
+    backgroundColor: 'bg-raised',
+    boxShadow: 'popover',
+    fontSize: 'sm',
+    animationName: 'enter',
+    animationDuration: 'base',
+    animationTimingFunction: 'out',
+    phone: { top: '56px', left: '8px', right: '8px', width: 'auto' },
+  }),
+  menu: css.class({ width: '240px', gap: 0.25, padding: 0.5 }),
+  menuRow: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1,
+    minHeight: '32px',
+    paddingInline: 1,
+    borderWidth: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg',
+    font: 'inherit',
+    fontSize: 'sm',
+    textAlign: 'left',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover' },
+    phone: { minHeight: '44px' },
+  }),
+  optionRow: css.class({ display: 'grid', gridTemplateColumns: '88px minmax(0, 1fr)', alignItems: 'center', gap: 1 }),
+  optionLabel: css.class({ color: 'fg-muted' }),
+  check: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 1,
+    minHeight: '28px',
+    color: 'fg',
+    cursor: 'pointer',
+    phone: { minHeight: '44px' },
+  }),
+  sectionLabel: css.class({ margin: 0, color: 'fg-subtle', fontSize: 'xs', fontWeight: 'medium' }),
+  propChips: css.class({ display: 'flex', flexWrap: 'wrap', gap: 0.5 }),
+  propChip: css.class(chip, {
+    height: '24px',
+    backgroundColor: 'transparent',
+    font: 'inherit',
+    fontSize: 'xs',
+    cursor: 'pointer',
+    '&[aria-pressed="true"]': { backgroundColor: 'bg-active', borderColor: 'border-strong', color: 'fg' },
+    phone: { height: '36px' },
+  }),
+  body: css.class({ position: 'relative', display: 'flex', flex: '1 1 auto', minWidth: 0, minHeight: 0 }),
+  /** The board's lane: columns side by side, each as tall as its cards; the lane scrolls sideways. */
+  lane: css.class({
+    display: 'flex',
+    alignItems: 'flex-start',
+    gap: 1,
+    flex: '1 1 auto',
+    minWidth: 0,
+    paddingBlock: 1.5,
+    paddingInline: 2,
+    overflowX: 'auto',
+    overflowY: 'hidden',
+    scrollSnapType: 'x proximity',
+    phone: { paddingInline: 1, scrollSnapType: 'x mandatory' },
+    paneNarrow: { paddingInline: 1 },
+  }),
+  column: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    flex: '0 0 296px',
+    maxHeight: '100%',
+    minHeight: 0,
+    scrollSnapAlign: 'start',
+    borderRadius: 'lg',
+    phone: { flexBasis: '86%' },
+    paneNarrow: { flexBasis: '86%' },
+    '&[data-drop="true"]': { backgroundColor: 'bg-hover' },
+  }),
+  /** A folded column: a 40 px strip with its chevron, glyph, count and name read downwards. */
+  folded: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    gap: 1,
+    flex: '0 0 40px',
+    paddingBlock: 0.5,
+    borderRadius: 'lg',
+    backgroundColor: 'bg-sidebar',
+    phone: { flexBasis: '48px' },
+  }),
+  foldedName: css.class({ writingMode: 'vertical-rl', color: 'fg-muted', fontSize: 'sm', whiteSpace: 'nowrap' }),
+  columnHead: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 0.75,
+    minHeight: '36px',
+    paddingInline: 0.5,
+    phone: { minHeight: '44px' },
+  }),
+  columnName: css.class({
+    margin: 0,
+    minWidth: 0,
+    color: 'fg',
+    fontSize: 'md',
+    fontWeight: 'medium',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  }),
+  count: css.class({ color: 'fg-subtle', fontSize: 'sm', fontVariantNumeric: 'tabular-nums' }),
+  cards: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 0.75,
+    minHeight: 0,
+    margin: 0,
+    padding: 0.25,
+    paddingBottom: 1,
+    listStyle: 'none',
+    overflowY: 'auto',
+  }),
+  /** An empty column's one quiet line: it is where a drop lands and where a new item is added. */
+  emptyColumn: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 0.75,
+    width: '100%',
+    minHeight: '40px',
+    paddingInline: 1.5,
+    borderWidth: '1px',
+    borderStyle: 'dashed',
+    borderColor: 'border',
+    borderRadius: 'md',
+    backgroundColor: 'transparent',
+    color: 'fg-subtle',
+    font: 'inherit',
+    fontSize: 'sm',
+    cursor: 'pointer',
+    _hover: { color: 'fg-muted', borderColor: 'border-strong' },
+    phone: { minHeight: '44px' },
+  }),
+  cardSlot: css.class({ position: 'relative' }),
+  card: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'stretch',
+    gap: 0.75,
+    width: '100%',
+    boxSizing: 'border-box',
+    padding: 1.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'md',
+    backgroundColor: 'bg-raised',
+    boxShadow: 'raised',
+    color: 'fg',
+    font: 'inherit',
     fontSize: 'md',
     textAlign: 'left',
     cursor: 'grab',
+    _hover: { borderColor: 'border-strong' },
     _active: { cursor: 'grabbing' },
-    // The page's focus ring stays: a keyboard walk has to see which card it is on (DESIGN.md).
-    _focus: { borderColor: 'border-strong' },
     '&[data-caret="true"]': { borderColor: 'border-strong' },
+    '&[data-selected="true"]': { borderColor: 'accent' },
     '&[data-picked="true"]': { backgroundColor: 'accent-subtle', borderColor: 'accent' },
     '&[data-carried="true"]': { opacity: 0.5 },
-    phone: { minHeight: '44px' },
   }),
-  cardTitle: css.class({ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0 }),
-  cardMark: css.class({ flex: '0 0 auto', width: '6px', height: '6px', borderRadius: 'px', backgroundColor: 'fg-muted', transform: 'rotate(45deg)' }),
-  cardMeta: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1, color: 'fg-muted', fontSize: 'xs', fontFamily: 'mono' }),
-  /** The list: one scrolling column of sections, each a sticky heading over its rows. */
+  cardTop: css.class({ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0, height: '18px', color: 'fg-subtle', fontSize: 'xs' }),
+  cardId: css.class({ fontFamily: 'mono', fontSize: 'xs', color: 'fg-subtle', whiteSpace: 'nowrap' }),
+  cardTitle: css.class(clampTwo, {
+    margin: 0,
+    fontSize: 'md',
+    fontWeight: 'medium',
+    lineHeight: 'snug',
+    overflowWrap: 'anywhere',
+  }),
+  titleRow: css.class({ display: 'flex', alignItems: 'flex-start', gap: 0.75, minWidth: 0 }),
+  glyphSeat: css.class({ display: 'inline-flex', alignItems: 'center', height: '18px', flex: 'none' }),
+  chips: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.5, minWidth: 0, '&:empty': { display: 'none' } }),
+  chip: css.class(chip),
+  chipOverdue: css.class(chip, { color: 'danger-ink' }),
+  labelDot: css.class({ flex: 'none', width: '6px', height: '6px', borderRadius: 'full', backgroundColor: 'fg-subtle' }),
+  /** A person or an agent: its initial in an 18 px mark (DESIGN.md identity: a mark, no hue). */
+  avatar: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flex: 'none',
+    width: '18px',
+    height: '18px',
+    borderRadius: 'sm',
+    backgroundColor: 'bg-muted',
+    color: 'fg-muted',
+    fontSize: '3xs',
+    fontWeight: 'medium',
+    lineHeight: 'none',
+    textTransform: 'uppercase',
+    '&[data-agent="true"]': { borderWidth: '1px', borderStyle: 'dashed', borderColor: 'border-strong', backgroundColor: 'transparent' },
+  }),
+  cardMenu: css.class(iconButton, {
+    position: 'absolute',
+    top: '8px',
+    right: '32px',
+    opacity: 0,
+    backgroundColor: 'bg-raised',
+    _groupHover: { opacity: 1 },
+    '.group:focus-within &': { opacity: 1 },
+    phone: { display: 'none' },
+    touch: { display: 'none' },
+  }),
+  /** The list: one scrolling column of sections, each a sticky band over its rows. */
   list: css.class({ display: 'flex', flexDirection: 'column', flex: '1 1 auto', minWidth: 0, overflowY: 'auto' }),
   section: css.class({
     display: 'flex',
     flexDirection: 'column',
-    '&[data-drop="true"]': { outlineWidth: '1px', outlineStyle: 'dashed', outlineColor: 'border-strong' },
+    '&[data-drop="true"]': { backgroundColor: 'bg-hover' },
   }),
   sectionHead: css.class({
     position: 'sticky',
     top: 0,
     zIndex: 1,
     display: 'flex',
-    alignItems: 'baseline',
-    gap: 1,
+    alignItems: 'center',
+    gap: 0.75,
+    minHeight: '36px',
     margin: 0,
-    paddingBlock: 0.75,
-    paddingInline: 2,
-    fontSize: 'sm',
-    fontWeight: 'medium',
-    color: 'fg-muted',
-    backgroundColor: 'bg-muted',
-    phone: { paddingInline: 1 },
+    paddingLeft: 1,
+    paddingRight: 2,
+    backgroundColor: 'bg-sidebar',
+    borderBottomWidth: '1px',
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'border',
+    phone: { paddingRight: 1, minHeight: '44px' },
   }),
   rows: css.class({ display: 'flex', flexDirection: 'column', margin: 0, padding: 0, listStyle: 'none' }),
   row: css.class({
     display: 'grid',
-    gridTemplateColumns: '4.5rem 5rem minmax(10rem, 1fr) minmax(0, max-content)',
+    gridTemplateColumns: '16px 64px 16px minmax(10rem, 1fr) minmax(0, max-content)',
     alignItems: 'center',
-    gap: 1,
+    columnGap: 1.5,
     width: '100%',
     minHeight: '36px',
     paddingInline: 2,
@@ -489,69 +803,424 @@ const styles = {
     backgroundColor: 'transparent',
     color: 'fg',
     font: 'inherit',
-    fontSize: 'sm',
+    fontSize: 'md',
     textAlign: 'left',
-    cursor: 'grab',
-    _active: { cursor: 'grabbing' },
-    _hover: { backgroundColor: 'bg-muted' },
-    _focus: { backgroundColor: 'bg-muted' },
+    cursor: 'default',
+    _hover: { backgroundColor: 'bg-hover' },
+    '&[data-caret="true"]': { backgroundColor: 'bg-hover' },
+    '&[data-selected="true"]': { backgroundColor: 'bg-active', borderLeftWidth: '2px', borderLeftStyle: 'solid', borderLeftColor: 'accent' },
     '&[data-picked="true"]': { backgroundColor: 'accent-subtle' },
     '&[data-carried="true"]': { opacity: 0.5 },
-    phone: { gridTemplateColumns: 'minmax(0, 1fr)', rowGap: 0.25, minHeight: '44px', paddingBlock: 0.75, paddingInline: 1 },
+    phone: { gridTemplateColumns: '16px 16px minmax(0, 1fr) auto', minHeight: '44px', paddingInline: 1, columnGap: 1 },
+    paneCompact: { gridTemplateColumns: '16px 16px minmax(0, 1fr) auto', paddingInline: 1 },
   }),
-  rowMeta: css.class({
+  rowId: css.class({
+    color: 'fg-subtle',
+    fontFamily: 'mono',
+    fontSize: 'xs',
+    whiteSpace: 'nowrap',
+    phone: { display: 'none' },
+    paneCompact: { display: 'none' },
+  }),
+  rowTitle: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  rowEnd: css.class({
     display: 'flex',
+    alignItems: 'center',
     justifyContent: 'flex-end',
-    gap: 1,
+    gap: 0.75,
     minWidth: 0,
     overflow: 'hidden',
-    color: 'fg-muted',
+    color: 'fg-subtle',
     fontSize: 'xs',
-    fontFamily: 'mono',
     whiteSpace: 'nowrap',
-    phone: { justifyContent: 'flex-start', flexWrap: 'wrap' },
   }),
-  rowLead: css.class({ color: 'fg-muted', fontSize: 'xs', fontFamily: 'mono', phone: { display: 'none' } }),
-  /** The feed: its list scrolls and the capture box stays under it. */
-  feed: css.class({ display: 'flex', flexDirection: 'column', flex: '1 1 auto', minWidth: 0, minHeight: 0 }),
-  capture: css.class({
+  rowDate: css.class({
+    flex: 'none',
+    width: '48px',
+    textAlign: 'right',
+    fontVariantNumeric: 'tabular-nums',
+    phone: { display: 'none' },
+    paneCompact: { display: 'none' },
+  }),
+  /** The chips a row keeps on a phone: none, so the title keeps the width. */
+  rowChips: css.class({
     display: 'flex',
-    alignItems: 'flex-end',
+    alignItems: 'center',
+    gap: 0.5,
+    minWidth: 0,
+    overflow: 'hidden',
+    phone: { display: 'none' },
+    paneCompact: { display: 'none' },
+  }),
+  /** The feed: its entries scroll, newest at the bottom, and the composer stays under them. */
+  feed: css.class({ display: 'flex', flexDirection: 'column', flex: '1 1 auto', minWidth: 0, minHeight: 0 }),
+  feedScroll: css.class({ display: 'flex', flexDirection: 'column-reverse', flex: '1 1 auto', minHeight: 0, overflowY: 'auto' }),
+  feedLane: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 0.25,
+    width: '100%',
+    maxWidth: '880px',
+    marginInline: 'auto',
+    boxSizing: 'border-box',
+    paddingBlock: 2,
+    paddingInline: 2,
+    phone: { paddingInline: 1 },
+  }),
+  daySeparator: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1.5,
+    marginBlock: 1,
+    paddingInline: 1,
+    color: 'fg-subtle',
+    fontSize: 'xs',
+    fontWeight: 'medium',
+    '&::after': { content: '""', flex: '1 1 auto', height: '1px', backgroundColor: 'border' },
+  }),
+  entry: css.class({
+    display: 'grid',
+    gridTemplateColumns: '44px 16px minmax(0, 1fr)',
+    columnGap: 1.5,
+    rowGap: 0.5,
+    alignItems: 'start',
+    paddingBlock: 1,
+    paddingInline: 1,
+    borderRadius: 'md',
+    _hover: { backgroundColor: 'bg-hover' },
+    '&[data-selected="true"]': { backgroundColor: 'bg-active' },
+    phone: { gridTemplateColumns: '16px minmax(0, 1fr)', paddingInline: 0.5 },
+  }),
+  entryTime: css.class({
+    gridRow: '1',
+    paddingTop: 0.25,
+    color: 'fg-subtle',
+    fontSize: 'xs',
+    fontVariantNumeric: 'tabular-nums',
+    whiteSpace: 'nowrap',
+    phone: { display: 'none' },
+  }),
+  entryGlyph: css.class({ gridRow: '1', gridColumn: '2', display: 'inline-flex', alignItems: 'center', height: '20px', phone: { gridColumn: '1' } }),
+  entryBody: css.class({ gridRow: '1', gridColumn: '3', display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0, phone: { gridColumn: '2' } }),
+  entryTitle: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 0.75,
+    minWidth: 0,
+    padding: 0,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    color: 'fg',
+    font: 'inherit',
+    fontSize: 'base',
+    fontWeight: 'medium',
+    textAlign: 'left',
+    cursor: 'pointer',
+    '&[data-closed="true"]': { color: 'fg-muted', textDecorationLine: 'line-through' },
+  }),
+  /** A title is Markdown on one line: its paragraph flows inline and truncates. */
+  inlineProse: css.class({
+    minWidth: 0,
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+    fontSize: 'base',
+    lineHeight: 'snug',
+    '& p': { display: 'inline', margin: 0 },
+  }),
+  preview: css.class(clampTwo, {
+    color: 'fg-muted',
+    fontSize: 'sm',
+    lineHeight: 'tight',
+    '& p, & ul, & ol, & pre, & blockquote': { margin: 0 },
+  }),
+  activityLine: css.class({ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0, margin: 0, color: 'fg-subtle', fontSize: 'xs' }),
+  activityRule: css.class({ flex: 'none', width: '12px', height: '1px', backgroundColor: 'border' }),
+  suggestion: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    flexWrap: 'wrap',
     gap: 1,
-    padding: 1.5,
+    marginTop: 0.25,
+    paddingBlock: 0.5,
+    paddingInline: 1,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'md',
+    backgroundColor: 'bg-raised',
+    color: 'fg-muted',
+    fontSize: 'sm',
+  }),
+  suggestionText: css.class({ flex: '1 1 12rem', minWidth: 0, phone: { flexBasis: '100%' } }),
+  /** The composer card (dshfiles' capture box): the draft with its grammar painted in place, the parse, the toolbar. */
+  composer: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 1,
+    boxSizing: 'border-box',
+    paddingTop: 1.25,
+    paddingBottom: 1,
+    paddingInline: 1.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border-strong',
+    borderRadius: 'xl',
+    backgroundColor: 'bg-raised',
+    boxShadow: 'raised',
+    '&:focus-within': { borderColor: 'accent' },
+  }),
+  composerDock: css.class({
+    width: '100%',
+    maxWidth: '880px',
+    marginInline: 'auto',
+    boxSizing: 'border-box',
+    paddingInline: 2,
+    paddingBottom: 2,
+    phone: { paddingInline: 1, paddingBottom: 1 },
+  }),
+  editor: css.class({ display: 'grid', minWidth: 0 }),
+  /** The textarea and the painted copy share one box and one metric, so every token sits under its own letters. */
+  editorText: css.class({
+    gridArea: '1 / 1',
+    boxSizing: 'border-box',
+    margin: 0,
+    padding: 0,
+    borderWidth: 0,
+    font: 'inherit',
+    fontSize: 'base',
+    lineHeight: 'base',
+    whiteSpace: 'pre-wrap',
+    overflowWrap: 'anywhere',
+    phone: { fontSize: 'base' },
+  }),
+  mirror: css.class({ color: 'fg', pointerEvents: 'none', userSelect: 'none' }),
+  draft: css.class({
+    resize: 'none',
+    overflow: 'hidden',
+    backgroundColor: 'transparent',
+    color: 'transparent',
+    caretColor: 'fg',
+    outlineStyle: 'none',
+    '&::placeholder': { color: 'fg-subtle' },
+    '&::selection': { color: 'transparent', backgroundColor: 'accent-subtle' },
+  }),
+  tokenKind: css.class({ borderRadius: 'xs', backgroundColor: 'bg-muted', color: 'fg', fontWeight: 'medium' }),
+  tokenTag: css.class({ color: 'accent-ink' }),
+  tokenRef: css.class({ color: 'accent-ink', textDecorationLine: 'underline', textDecorationColor: 'border-strong' }),
+  tokenPriority: css.class({ borderRadius: 'xs', backgroundColor: 'warning-subtle', color: 'warning-ink' }),
+  tokenList: css.class({ color: 'fg-subtle' }),
+  parsed: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.5, color: 'fg-subtle', fontSize: 'xs' }),
+  composerBar: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1,
+    paddingTop: 1,
     borderTopWidth: '1px',
     borderTopStyle: 'solid',
     borderTopColor: 'border',
-    backgroundColor: 'bg-raised',
-    phone: { padding: 1 },
+    color: 'fg-subtle',
+    fontSize: 'xs',
   }),
-  dump: css.class(field, { flex: '1 1 auto', minWidth: 0, minHeight: '64px', paddingBlock: 1, resize: 'vertical', lineHeight: 'normal' }),
-  emptyBoard: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 1, alignSelf: 'flex-start', minWidth: '12rem', padding: 1 }),
+  hints: css.class({ display: 'flex', alignItems: 'center', gap: 0.5, minWidth: 0, overflow: 'hidden', whiteSpace: 'nowrap', phone: { display: 'none' } }),
+  send: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flex: 'none',
+    width: '28px',
+    height: '28px',
+    marginLeft: 'auto',
+    borderWidth: 0,
+    borderRadius: 'md',
+    backgroundColor: 'bg-inverse',
+    color: 'fg-inverse',
+    cursor: 'pointer',
+    _disabled: { backgroundColor: 'bg-muted', color: 'fg-subtle', cursor: 'default' },
+    phone: { width: '44px', height: '44px' },
+  }),
+  /** `c` or `+`: the composer over the board, under the header, as Linear's create modal sits over the view. */
+  captureLayer: css.class({
+    position: 'absolute',
+    inset: 0,
+    zIndex: 5,
+    display: 'flex',
+    justifyContent: 'center',
+    alignItems: 'flex-start',
+    paddingTop: 6,
+    paddingInline: 2,
+    phone: { paddingTop: 4, paddingInline: 1 },
+  }),
+  scrim: css.class({ position: 'absolute', inset: 0, borderWidth: 0, padding: 0, backgroundColor: 'scrim', cursor: 'default' }),
+  captureCard: css.class({
+    position: 'relative',
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 1,
+    width: '640px',
+    maxWidth: '100%',
+    animationName: 'enter',
+    animationDuration: 'base',
+    animationTimingFunction: 'out',
+  }),
+  /** The picked items' bar, floating at the bottom centre like Linear's: what a property key would change. */
+  bulk: css.class({
+    position: 'absolute',
+    left: '50%',
+    bottom: '16px',
+    zIndex: 3,
+    transform: 'translateX(-50%)',
+    display: 'flex',
+    alignItems: 'center',
+    gap: 0.5,
+    maxWidth: 'calc(100% - 24px)',
+    boxSizing: 'border-box',
+    paddingBlock: 0.5,
+    paddingInline: 1,
+    overflowX: 'auto',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'lg',
+    backgroundColor: 'bg-raised',
+    boxShadow: 'popover',
+    fontSize: 'sm',
+    whiteSpace: 'nowrap',
+  }),
+  bulkLabel: css.class({ paddingInline: 0.5, color: 'fg-muted', fontVariantNumeric: 'tabular-nums' }),
+  bulkField: css.class(field, { width: '12rem' }),
+  /** A view with nothing to draw: one line and one action (DESIGN.md "Empty / loading / error"). */
+  empty: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 1.5,
+    flex: '1 1 auto',
+    padding: 4,
+    textAlign: 'center',
+  }),
+  emptyTitle: css.class({ margin: 0, color: 'fg', fontSize: 'md', fontWeight: 'medium' }),
+  /** The peek (Linear's Space): the item beside the list, which keeps its scroll; a bottom sheet on a phone. */
   sheet: css.class({
     display: 'flex',
     flexDirection: 'column',
-    gap: 1.5,
-    flex: '0 0 380px',
-    padding: 2,
+    flex: '0 0 440px',
+    minWidth: 0,
     overflowY: 'auto',
     borderLeftWidth: '1px',
     borderLeftStyle: 'solid',
     borderLeftColor: 'border',
     backgroundColor: 'bg-raised',
-    phone: { position: 'absolute', inset: 0, flexBasis: 'auto', borderLeftWidth: 0, padding: 1.5 },
+    paneCompact: { position: 'absolute', inset: 0, zIndex: 4, flexBasis: 'auto', borderLeftWidth: 0 },
+    phone: { position: 'absolute', inset: 0, zIndex: 4, flexBasis: 'auto', borderLeftWidth: 0 },
   }),
-  sheetHead: css.class({ display: 'flex', alignItems: 'flex-start', gap: 1, minWidth: 0 }),
+  sheetHead: css.class({
+    position: 'sticky',
+    top: 0,
+    zIndex: 1,
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1,
+    minHeight: '44px',
+    paddingInline: 2,
+    backgroundColor: 'bg-raised',
+    borderBottomWidth: '1px',
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'border',
+    color: 'fg-subtle',
+    fontSize: 'xs',
+    phone: { paddingInline: 1.5 },
+  }),
+  sheetBody: css.class({ display: 'flex', flexDirection: 'column', gap: 2.5, paddingBlock: 2, paddingInline: 2.5, phone: { paddingInline: 1.5 } }),
   /** The item's own title, wrapped rather than clipped: a long name never pans the board sideways. */
-  sheetTitle: css.class({ margin: 0, marginRight: 'auto', minWidth: 0, fontSize: 'lg', fontWeight: 'semibold', overflowWrap: 'anywhere' }),
-  label: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, fontSize: 'xs', color: 'fg-muted' }),
-  props: css.class({ display: 'grid', gridTemplateColumns: 'auto minmax(0, 1fr)', columnGap: 2, rowGap: 0.5, margin: 0, fontSize: 'sm' }),
-  sheetSection: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, margin: 0, fontSize: 'sm' }),
-  subhead: css.class({ margin: 0, fontSize: 'sm', fontWeight: 'semibold' }),
-  plain: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, margin: 0, padding: 0, listStyle: 'none' }),
-  note: css.class({ margin: 0, padding: 1, borderRadius: 'md', backgroundColor: 'bg-muted', fontSize: 'sm' }),
-  text: css.class({ margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontSize: 'sm' }),
-  muted: css.class({ color: 'fg-muted', overflowWrap: 'anywhere', fontSize: 'xs' }),
-  actions: css.class({ display: 'flex', gap: 1, flexWrap: 'wrap' }),
+  sheetTitle: css.class({ margin: 0, minWidth: 0, fontSize: 'lg', fontWeight: 'semibold', lineHeight: 'snug', overflowWrap: 'anywhere' }),
+  attention: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1,
+    margin: 0,
+    paddingBlock: 1,
+    paddingInline: 1.5,
+    borderRadius: 'md',
+    backgroundColor: 'warning-subtle',
+    color: 'fg',
+    fontSize: 'sm',
+  }),
+  props: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, margin: 0 }),
+  prop: css.class({
+    display: 'grid',
+    gridTemplateColumns: '96px minmax(0, 1fr)',
+    alignItems: 'center',
+    gap: 1,
+    minHeight: '32px',
+    phone: { minHeight: '44px' },
+  }),
+  propName: css.class({ color: 'fg-muted', fontSize: 'sm' }),
+  propValue: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 0.75,
+    justifySelf: 'start',
+    maxWidth: '100%',
+    minHeight: '28px',
+    paddingInline: 0.75,
+    borderWidth: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg',
+    font: 'inherit',
+    fontSize: 'sm',
+    textAlign: 'left',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover' },
+    '&[data-unset="true"]': { color: 'fg-subtle' },
+    phone: { minHeight: '44px' },
+  }),
+  sheetSection: css.class({ display: 'flex', flexDirection: 'column', gap: 1, margin: 0 }),
+  subhead: css.class({ display: 'flex', alignItems: 'center', gap: 1, margin: 0, color: 'fg-muted', fontSize: 'sm', fontWeight: 'medium' }),
+  progressBar: css.class({ flex: '0 0 64px', height: '4px', overflow: 'hidden', borderRadius: 'full', backgroundColor: 'bg-muted' }),
+  progressFill: css.class({ height: '100%', backgroundColor: 'success' }),
+  plain: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, margin: 0, padding: 0, listStyle: 'none' }),
+  subRow: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1,
+    width: '100%',
+    minHeight: '32px',
+    paddingInline: 0.75,
+    borderWidth: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg',
+    font: 'inherit',
+    fontSize: 'sm',
+    textAlign: 'left',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover' },
+    phone: { minHeight: '44px' },
+  }),
+  timeline: css.class({ display: 'flex', flexDirection: 'column', gap: 1, margin: 0, padding: 0, listStyle: 'none' }),
+  event: css.class({ display: 'flex', alignItems: 'baseline', gap: 1, color: 'fg-subtle', fontSize: 'xs', overflowWrap: 'anywhere' }),
+  eventDot: css.class({ flex: 'none', width: '6px', height: '6px', borderRadius: 'full', backgroundColor: 'border-strong', transform: 'translateY(-1px)' }),
+  comment: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 0.5,
+    paddingBlock: 1,
+    paddingInline: 1.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'lg',
+    backgroundColor: 'bg',
+    fontSize: 'sm',
+  }),
+  commentHead: css.class({ display: 'flex', alignItems: 'center', gap: 0.75, color: 'fg-muted', fontSize: 'xs' }),
+  commentForm: css.class({ display: 'flex', alignItems: 'flex-end', gap: 1 }),
+  commentField: css.class(field, { flex: '1 1 auto', minWidth: 0 }),
+  muted: css.class({ margin: 0, color: 'fg-subtle', overflowWrap: 'anywhere', fontSize: 'xs' }),
+  actions: css.class({ display: 'flex', gap: 1, flexWrap: 'wrap', marginLeft: 'auto' }),
 }
 
 const BacklogModel = Schema.Struct({
@@ -574,7 +1243,6 @@ const BacklogModel = Schema.Struct({
   /** The items a drag carries, and the group it started in: the groups outline while it is set. */
   dragging: Schema.Array(Schema.String),
   dragFrom: Schema.String,
-  draft: Schema.String,
   comment: Schema.String,
   /** A write the board waits for: the controls that would send another stay disabled. */
   busy: Schema.Boolean,
@@ -583,10 +1251,16 @@ const BacklogModel = Schema.Struct({
   confirming: Schema.NullOr(Schema.Struct({ id: Schema.String, status: Schema.String })),
   menu: Schema.NullOr(MenuKind),
   menuText: Schema.String,
-  /** The display options strip is open. */
+  /** The Display popover is open. */
   display: Schema.Boolean,
-  /** The feed's capture box. */
+  /** The overflow menu (Reconcile) is open. */
+  overflow: Schema.Boolean,
+  /** The composer's draft, in the feed or over the board. */
   dump: Schema.String,
+  /** The composer over the board is open, its items landing in this column ('' for the inbox); null when closed. */
+  capture: Schema.NullOr(Schema.String),
+  /** What triage would do with the inbox, read for the feed's inline suggestions. */
+  suggestions: Schema.Array(TriageEntry),
 })
 
 type BacklogModel = typeof BacklogModel.Type
@@ -647,8 +1321,11 @@ const targets = (board: BacklogModel) => (board.picked.length > 0 ? board.picked
  */
 const cardRef = (id: string) => Html.ref(`BacklogCard-${id}`, 'button')
 
-/** The empty board's one action, and `c`: the caret goes to the new-item field, so typing adds an item. */
-const NewItemField = Html.ref('NewItemField', 'input')
+/** The composer's draft: `c`, New and a group's `+` put the caret there. */
+const ComposerField = Html.ref('BacklogComposerField', 'textarea')
+/** New: the composer over the board gives the focus back to it when it closes, so a keyboard walk goes on from there. */
+const NewButton = Html.ref('BacklogNewButton', 'button')
+const focusNew = HtmlCommand.focus(NewButton, () => BacklogMessage.Focused())
 const MenuField = Html.ref('BacklogMenuField', 'input')
 
 const focusCard = (id: string) => HtmlCommand.focus(cardRef(id), () => BacklogMessage.Focused())
@@ -754,6 +1431,8 @@ const horizontal = new Map<string, 'left' | 'right'>([
 const onKey = (current: BacklogModel, key: { key: string; shift: boolean; mod: boolean; alt: boolean; editable: boolean; at: string }): BoardStep => {
   const board = key.at === '' || key.at === current.caret ? current : { ...current, caret: key.at }
   if (key.key === 'Escape') {
+    if (board.capture !== null) return stay({ ...board, capture: null })
+    if (board.display || board.overflow) return stay({ ...board, display: false, overflow: false })
     if (board.menu !== null) return stay({ ...board, menu: null, menuText: '' })
     if (board.confirming !== null) return stay({ ...board, confirming: null })
     if (board.selected !== '') return stay({ ...board, selected: '', detail: null })
@@ -792,7 +1471,7 @@ const onKey = (current: BacklogModel, key: { key: string; shift: boolean; mod: b
   if (key.key === 'V') return stay({ ...board, display: !board.display })
   const menu = menuKeys.get(key.key)
   if (menu !== undefined) return openMenu(board, menu)
-  if (key.key === 'c') return { model: board, commands: [HtmlCommand.focus(NewItemField, () => BacklogMessage.Focused())] }
+  if (key.key === 'c') return openCapture(board, '')
   return stay(board)
 }
 
@@ -804,6 +1483,24 @@ const menuKeys = new Map<string, MenuKind>([
   ['E', 'estimate'],
   ['D', 'due'],
 ])
+
+/**
+ * The composer opens over the board on `status`, or on the first todo column when none is named (New and `c` add work
+ * to do, as the board's add always did; the feed's composer is the inbox's). In the feed it is already there, so the
+ * caret just goes to it.
+ */
+const openCapture = (board: BacklogModel, status: string): BoardStep => ({
+  model:
+    board.view.layout === 'feed'
+      ? board
+      : {
+          ...board,
+          capture: status === '' ? (board.columns.find(column => column.category === 'todo')?.id ?? '') : status,
+          display: false,
+          overflow: false,
+        },
+  commands: [HtmlCommand.focus(ComposerField, () => BacklogMessage.Focused())],
+})
 
 const peek = (board: BacklogModel, id: string): BoardStep =>
   id === ''
@@ -847,21 +1544,92 @@ const cost = (micros: number) => `$${(micros / 1_000_000).toFixed(4)}`
 
 const shows = (model: BacklogModel, property: (typeof BoardViews.properties)[number]) => model.view.props.includes(property)
 
-/** The facts a card or row carries beside its title, the ones the display options keep, in Linear's order. */
-const facts = (model: BacklogModel, item: Item): ReadonlyArray<string> => {
+const categoryOf = (model: BacklogModel, status: string): ColumnCategory => model.columns.find(column => column.id === status)?.category ?? 'todo'
+
+const columnName = (model: BacklogModel, status: string) => model.columns.find(column => column.id === status)?.name ?? status
+
+const priorityNames = { none: 'No priority', urgent: 'Urgent', high: 'High', medium: 'Medium', low: 'Low' } satisfies Readonly<Record<Priority, string>>
+
+const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const
+
+/** `2026-12-24` as Linear prints a due day: `Dec 24`. */
+const dayLabel = (day: string) => `${months[Number(day.slice(5, 7)) - 1] ?? ''} ${Number(day.slice(8, 10))}`
+
+/** A moment as the list's date column prints it: `Dec 2`. */
+const dateLabel = (at: number) => {
+  const when = new Date(at)
+  return `${months[when.getMonth()]} ${when.getDate()}`
+}
+
+/** How long ago, in the feed's activity line: `now`, `5m`, `3h`, `2d`. */
+const ago = (at: number, now: number) => {
+  const minutes = Math.max(0, Math.floor((now - at) / 60_000))
+  if (minutes < 1) return 'now'
+  if (minutes < 60) return `${minutes}m`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `${hours}h`
+  const days = Math.floor(hours / 24)
+  return days < 7 ? `${days}d` : dateLabel(at)
+}
+
+const clock = (at: number) => {
+  const when = new Date(at)
+  return `${String(when.getHours()).padStart(2, '0')}:${String(when.getMinutes()).padStart(2, '0')}`
+}
+
+/** A due day already behind the board's read: the chip turns to the danger ink, as Linear's overdue date does. */
+const overdue = (model: BacklogModel, day: string) => {
+  const today = new Date(model.readAt)
+  const stamp = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
+  return model.readAt > 0 && day < stamp
+}
+
+const statusGlyph = (h: Html.H<BacklogMessage>, model: BacklogModel, status: string) =>
+  h.span.class(Glyphs.status[categoryOf(model, status)]).attr('aria-hidden', 'true').children()
+
+const priorityGlyph = (h: Html.H<BacklogMessage>, priority: Priority) => h.span.class(Glyphs.priority[priority]).attr('aria-hidden', 'true').children()
+
+const avatar = (h: Html.H<BacklogMessage>, who: { readonly id: string; readonly kind: string }) =>
+  h.span
+    .class(styles.avatar)
+    .attr('data-agent', String(who.kind === 'agent'))
+    .attr('title', who.id)
+    .children(who.id.replace(/^agent:/u, '').slice(0, 1))
+
+/** The chips a card or row carries, the ones the display options keep, in Linear's order. */
+const chipsOf = ({ h, model }: Board, item: Item, options: { readonly priority: boolean }) => {
   const progress = BoardViews.subProgress(model.columns, model.items, item.id)
   return [
-    ...(shows(model, 'id') ? [`b:${item.id}`] : []),
-    // The mark is a shape; the word says what it means, so the state is never carried by color alone.
-    ...(item.attention === 'none' ? [] : [`needs ${item.attention}`]),
-    ...(shows(model, 'priority') && item.priority !== 'none' ? [item.priority] : []),
-    ...(shows(model, 'assignee') && item.assignee !== null ? [`@${item.assignee.id}`] : []),
-    ...(shows(model, 'labels') ? item.tags.map(tag => `#${tag}`) : []),
-    ...(shows(model, 'estimate') && item.estimate !== null ? [`${item.estimate} pt`] : []),
-    ...(shows(model, 'due') && item.dueOn !== null ? [`due ${item.dueOn}`] : []),
-    ...(shows(model, 'subs') && progress.total > 0 ? [`${progress.done}/${progress.total} sub`] : []),
-    ...(item.claim === null ? [] : [`claimed by ${item.claim.holder.id}`]),
-    ...(item.external === null ? [] : [item.external.key]),
+    ...(options.priority && shows(model, 'priority') && item.priority !== 'none'
+      ? [
+          h.span
+            .class(styles.chip)
+            .attr('aria-label', `Priority ${item.priority}`)
+            .attr('title', priorityNames[item.priority])
+            .children(priorityGlyph(h, item.priority)),
+        ]
+      : []),
+    ...(shows(model, 'labels') ? item.tags.map(tag => h.span.class(styles.chip).children(h.span.class(styles.labelDot).children(), tag)) : []),
+    ...(shows(model, 'estimate') && item.estimate !== null
+      ? [h.span.class(styles.chip).attr('aria-label', `${item.estimate} points`).children(h.span.class(Glyphs.mark.estimate).children(), String(item.estimate))]
+      : []),
+    ...(shows(model, 'due') && item.dueOn !== null
+      ? [
+          h.span
+            .class(overdue(model, item.dueOn) ? styles.chipOverdue : styles.chip)
+            .attr('aria-label', `Due ${item.dueOn}`)
+            .children(h.span.class(Glyphs.mark.calendar).children(), dayLabel(item.dueOn)),
+        ]
+      : []),
+    ...(shows(model, 'subs') && progress.total > 0
+      ? [
+          h.span
+            .class(styles.chip)
+            .attr('aria-label', `${progress.done} of ${progress.total} sub-items done`)
+            .children(h.span.class(Glyphs.progress(progress.done, progress.total)).children(), `${progress.done}/${progress.total}`),
+        ]
+      : []),
+    ...(item.claim === null ? [] : [h.span.class(styles.chip).children(h.span.class(Glyphs.status.doing).children(), `${item.claim.holder.id} working`)]),
   ]
 }
 
@@ -900,141 +1668,454 @@ const keyHandler =
     const digit = model.menu !== null && /^\d$/u.test(key)
     if (!answered.has(key) && !digit) return undefined
     if (editable && key !== 'Escape') return undefined
-    if (key === 'Escape' && model.menu === null && model.confirming === null && model.selected === '' && model.picked.length === 0) return undefined
+    // Enter and Space peek a card; anywhere else on the board they belong to the focused control (New, Display, a tab).
+    if (at === '' && (key === 'Enter' || key === ' ')) return undefined
+    if (key === 'Escape' && !escapable(model)) return undefined
     return BacklogMessage.Keyed({ key, shift, mod: meta || ctrl, alt, editable, at })
   }
+
+/** Whether Escape has something to close: a menu, a popover, the composer, the peek or a pick. */
+const escapable = (model: BacklogModel) =>
+  model.menu !== null ||
+  model.confirming !== null ||
+  model.selected !== '' ||
+  model.picked.length > 0 ||
+  model.capture !== null ||
+  model.display ||
+  model.overflow
 
 const cardLabel = (item: Item) =>
   `b:${item.id} ${item.title}, ${item.status}${item.attention === 'none' ? '' : `, needs ${item.attention}`}. j and k move between items, x picks, s sets the status.`
 
-/** One item as a pressable, draggable, droppable button: a board card or a list row. */
-const itemButton = ({ h, model }: Board, item: Item, group: Group, after: string, shape: 'card' | 'row') =>
+/** The button that carries one item: draggable, focusable by the caret, its key and click wired to the board. */
+const itemControl = ({ h, model }: Board, item: Item, group: Group, className: string) =>
+  h.button
+    .attr('id', `backlog-card-${item.id}`)
+    .attr('type', 'button')
+    .class(className)
+    .ref(cardRef(item.id))
+    .draggable({ [dragType]: item.id }, { effectAllowed: 'move' })
+    .on('dragstart', () => BacklogMessage.Dragged({ id: item.id, from: group.key }))
+    .on('dragend', ({ dropped }) => BacklogMessage.Dropped({ completed: dropped }))
+    .on('click', ({ shift, meta, ctrl }) => BacklogMessage.Clicked({ id: item.id, shift, mod: meta || ctrl }))
+    // A key on a focused card acts on that card, whichever way the focus got there (Tab, a click, the caret).
+    .on('keydown', keyHandler(model, item.id), { preventDefault: true })
+    .attr('data-selected', String(item.id === model.selected))
+    .attr('data-caret', String(item.id === model.caret))
+    .attr('data-picked', String(model.picked.includes(item.id)))
+    .attr('data-carried', String(model.dragging.includes(item.id)))
+    .attr('aria-pressed', String(model.picked.includes(item.id)))
+    .attr('aria-label', cardLabel(item))
+
+const dropSlot = (h: Html.H<BacklogMessage>, item: Item, group: Group, after: string) =>
   h.li
     .key(`${group.key}-${item.id}`)
+    .class(classes(styles.cardSlot, 'group'))
     .dropTarget({ accepts: [dragType], dropEffect: 'move' })
     .on('drop', ({ y, height }) => BacklogMessage.DroppedOn({ group: group.key, before: y < height / 2 ? item.id : after }))
-    .children(
-      h.button
-        .attr('id', `backlog-card-${item.id}`)
-        .class(shape === 'card' ? styles.card : styles.row)
-        .ref(cardRef(item.id))
-        .draggable({ [dragType]: item.id }, { effectAllowed: 'move' })
-        .on('dragstart', () => BacklogMessage.Dragged({ id: item.id, from: group.key }))
-        .on('dragend', ({ dropped }) => BacklogMessage.Dropped({ completed: dropped }))
-        .on('click', ({ shift, meta, ctrl }) => BacklogMessage.Clicked({ id: item.id, shift, mod: meta || ctrl }))
-        // A key on a focused card acts on that card, whichever way the focus got there (Tab, a click, the caret).
-        .on('keydown', keyHandler(model, item.id), { preventDefault: true })
-        .attr('data-selected', String(item.id === model.selected))
-        .attr('data-caret', String(item.id === model.caret))
-        .attr('data-picked', String(model.picked.includes(item.id)))
-        .attr('data-carried', String(model.dragging.includes(item.id)))
-        .attr('aria-pressed', String(model.picked.includes(item.id)))
-        .attr('aria-label', cardLabel(item))
+
+/** Linear's card: the id and the assignee, the title, then the property chips; `…` on hover opens its properties. */
+const card = (board: Board, item: Item, group: Group, after: string) => {
+  const { h, model } = board
+  return dropSlot(h, item, group, after).children(
+    itemControl(board, item, group, styles.card).children(
+      h.span
+        .class(styles.cardTop)
         .children(
-          ...(shape === 'row'
-            ? [h.span.class(styles.rowLead).children(shows(model, 'id') ? `b:${item.id}` : ''), h.span.class(styles.rowLead).children(item.status)]
-            : []),
-          h.span
-            .class(styles.cardTitle)
-            .children(
-              ...(item.attention === 'none' ? [] : [h.span.class(styles.cardMark).attr('data-mark', 'attention').attr('aria-hidden', 'true').children()]),
-              h.span.class(truncate).children(item.title),
-            ),
-          h.span
-            .class(shape === 'card' ? styles.cardMeta : styles.rowMeta)
-            .children(
-              ...(shape === 'row' ? facts(model, item).filter(fact => fact !== `b:${item.id}`) : facts(model, item)).map(fact => h.span.children(fact)),
-            ),
+          ...(shows(model, 'id') ? [h.span.class(styles.cardId).children(`b:${item.id}`)] : []),
+          ...(item.external === null ? [] : [h.span.class(styles.cardId).children(item.external.key)]),
+          h.span.class(styles.spacer).children(),
+          ...(shows(model, 'assignee') && item.assignee !== null ? [avatar(h, item.assignee)] : []),
         ),
-    )
+      h.span
+        .class(styles.titleRow)
+        .children(
+          ...(item.attention === 'none'
+            ? []
+            : [
+                h.span
+                  .class(styles.glyphSeat)
+                  .attr('data-mark', 'attention')
+                  .attr('title', `Needs ${item.attention}`)
+                  .children(h.span.class(Glyphs.mark.diamond).children()),
+              ]),
+          ...(model.view.group === 'status' ? [] : [h.span.class(styles.glyphSeat).children(statusGlyph(h, model, item.status))]),
+          h.span.class(classes(markdownProse, styles.cardTitle)).children(...InlineMarkdown(h, item.title)),
+        ),
+      h.span.class(styles.chips).children(...chipsOf(board, item, { priority: true })),
+    ),
+    h.button
+      .attr('type', 'button')
+      .attr('id', `backlog-props-${item.id}`)
+      .class(styles.cardMenu)
+      .attr('aria-label', `Properties of b:${item.id}`)
+      .on('click', () => BacklogMessage.CardMenu({ id: item.id }))
+      .children(h.span.class(iconMasks.dots).children()),
+  )
+}
 
-const groupHead = (h: Html.H<BacklogMessage>, group: Group, className: string) =>
-  h.h3
-    .class(className)
-    .children(
-      group.title,
-      ...(group.items.length === 0 ? [] : [h.span.class(styles.count).children(String(group.items.length))]),
-      ...(group.estimate === 0 ? [] : [h.span.class(styles.count).children(`${group.estimate} pt`)]),
-    )
+/** Linear's list row: priority, id, status, title, then chips, assignee and the day it was made. */
+const row = (board: Board, item: Item, group: Group, after: string) => {
+  const { h, model } = board
+  return dropSlot(h, item, group, after).children(
+    itemControl(board, item, group, styles.row).children(
+      shows(model, 'priority') ? priorityGlyph(h, item.priority) : h.span.children(),
+      h.span.class(styles.rowId).children(shows(model, 'id') ? `b:${item.id}` : ''),
+      statusGlyph(h, model, item.status),
+      h.span
+        .class(styles.titleRow)
+        .children(
+          ...(item.attention === 'none'
+            ? []
+            : [h.span.class(styles.glyphSeat).attr('data-mark', 'attention').children(h.span.class(Glyphs.mark.diamond).children())]),
+          h.span.class(classes(markdownProse, styles.rowTitle)).children(...InlineMarkdown(h, item.title)),
+        ),
+      h.span
+        .class(styles.rowEnd)
+        .children(
+          h.span.class(styles.rowChips).children(...chipsOf(board, item, { priority: false })),
+          ...(item.external === null ? [] : [h.span.class(styles.cardId).children(item.external.key)]),
+          ...(shows(model, 'assignee') && item.assignee !== null ? [avatar(h, item.assignee)] : []),
+          h.span.class(styles.rowDate).children(dateLabel(item.createdAt)),
+        ),
+    ),
+  )
+}
 
-const column = (board: Board, group: Group) =>
-  board.h.section
-    .key(group.key)
-    .attr('id', `backlog-column-${group.key}`)
-    .class(styles.column)
-    .dropTarget({ accepts: [dragType], dropEffect: 'move' })
-    .on('drop', () => BacklogMessage.DroppedOn({ group: group.key, before: '' }))
-    .attr('data-drop', String(board.model.dragging.length > 0))
-    .attr('aria-label', `${group.title}, ${group.items.length} items`)
-    .children(
-      groupHead(board.h, group, styles.columnHead),
-      board.h.ul.class(styles.cards).children(...group.items.map((item, index) => itemButton(board, item, group, group.items[index + 1]?.id ?? '', 'card'))),
-    )
+/** A group's leading glyph: the column's status circle, a priority mark, or nothing for the other groupings. */
+const groupGlyph = (h: Html.H<BacklogMessage>, model: BacklogModel, group: Group) => {
+  if (model.view.group === 'status') return [statusGlyph(h, model, group.key)]
+  if (model.view.group === 'priority') {
+    const priority = BoardViews.priorities.find(each => each === group.key)
+    return priority === undefined ? [] : [priorityGlyph(h, priority)]
+  }
+  return []
+}
 
-const listSection = (board: Board, group: Group) =>
-  board.h.section
+const chevron = (h: Html.H<BacklogMessage>, group: Group) =>
+  h.button
+    .attr('type', 'button')
+    .attr('id', `backlog-fold-${group.key}`)
+    .class(styles.iconButton)
+    .attr('aria-expanded', String(!group.collapsed))
+    .attr('aria-label', `${group.collapsed ? 'Show' : 'Fold'} ${group.title}`)
+    .on('click', () => BacklogMessage.GroupToggled({ key: group.key }))
+    .children(h.span.class(group.collapsed ? iconMasks.chevron : iconMasks.chevronDown).children())
+
+/** A group's `+`: a new item that lands in it. Only a status group has a place to land; the others add to the inbox. */
+const addInGroup = (h: Html.H<BacklogMessage>, model: BacklogModel, group: Group) =>
+  h.button
+    .attr('type', 'button')
+    .attr('id', `backlog-add-${group.key}`)
+    .class(styles.iconButton)
+    .attr('aria-label', `New item in ${group.title}`)
+    .attr('title', 'New item')
+    .on('click', () => BacklogMessage.CaptureOpened({ status: model.view.group === 'status' ? group.key : '' }))
+    .children(h.span.class(iconMasks.plus).children())
+
+// An empty group says its name and its quiet "No items" row, not a count of nothing.
+const groupCounts = (h: Html.H<BacklogMessage>, model: BacklogModel, group: Group) => [
+  ...(group.items.length === 0 ? [] : [h.span.class(styles.count).children(String(group.items.length))]),
+  ...(group.estimate === 0 || !shows(model, 'estimate') ? [] : [h.span.class(styles.count).attr('title', 'Points').children(`· ${group.estimate} pt`)]),
+]
+
+const column = (board: Board, group: Group) => {
+  const { h, model } = board
+  const drop = (className: string) =>
+    h.section
+      .class(className)
+      .key(group.key)
+      .attr('id', `backlog-column-${group.key}`)
+      .dropTarget({ accepts: [dragType], dropEffect: 'move' })
+      .on('drop', () => BacklogMessage.DroppedOn({ group: group.key, before: '' }))
+      .attr('data-drop', String(model.dragging.length > 0))
+      .attr('aria-label', `${group.title}, ${group.items.length} items`)
+  if (group.collapsed)
+    return drop(styles.folded).children(
+      chevron(h, group),
+      ...groupGlyph(h, model, group),
+      h.span.class(styles.count).children(String(group.items.length)),
+      h.span.class(styles.foldedName).children(group.title),
+    )
+  return drop(styles.column).children(
+    h.div
+      .class(styles.columnHead)
+      .children(
+        chevron(h, group),
+        ...groupGlyph(h, model, group),
+        h.h3.class(styles.columnName).children(group.title),
+        ...groupCounts(h, model, group),
+        h.span.class(styles.spacer).children(),
+        addInGroup(h, model, group),
+      ),
+    h.ul.class(styles.cards).children(
+      ...(group.items.length === 0
+        ? [
+            h.li.key(`${group.key}-empty`).children(
+              h.button
+                .attr('type', 'button')
+                .attr('id', `backlog-empty-${group.key}`)
+                .class(styles.emptyColumn)
+                .on('click', () => BacklogMessage.CaptureOpened({ status: model.view.group === 'status' ? group.key : '' }))
+                .children(h.span.class(iconMasks.plus).children(), 'No items'),
+            ),
+          ]
+        : group.items.map((item, index) => card(board, item, group, group.items[index + 1]?.id ?? ''))),
+    ),
+  )
+}
+
+const listSection = (board: Board, group: Group) => {
+  const { h, model } = board
+  return h.section
     .key(group.key)
     .attr('id', `backlog-column-${group.key}`)
     .class(styles.section)
     .dropTarget({ accepts: [dragType], dropEffect: 'move' })
     .on('drop', () => BacklogMessage.DroppedOn({ group: group.key, before: '' }))
-    .attr('data-drop', String(board.model.dragging.length > 0))
+    .attr('data-drop', String(model.dragging.length > 0))
     .attr('aria-label', `${group.title}, ${group.items.length} items`)
     .children(
-      groupHead(board.h, group, styles.sectionHead),
-      board.h.ul.class(styles.rows).children(...group.items.map((item, index) => itemButton(board, item, group, group.items[index + 1]?.id ?? '', 'row'))),
-    )
-
-/**
- * dshfiles' feed: by last activity under Today, Yesterday, This week, Earlier, and the capture box pinned under it, where
- * a pasted list becomes one inbox item per line. Cmd/Ctrl+Enter sends; Enter breaks the line, as a brain dump needs.
- */
-const feed = (board: Board) => {
-  const items = [...new Map(groupsOf(board.model).flatMap(group => group.items.map(item => [item.id, item] as const))).values()]
-  return board.h.div.class(styles.feed).children(
-    board.h.div
-      .key('feed-list')
-      .class(styles.list)
-      .children(
-        ...BoardViews.feed(items, board.model.readAt).map(section =>
-          listSection(board, { key: `feed-${section.title}`, title: section.title, items: section.items, estimate: 0 }),
+      h.div
+        .class(styles.sectionHead)
+        .children(
+          chevron(h, group),
+          ...groupGlyph(h, model, group),
+          h.h3.class(styles.columnName).children(group.title),
+          ...groupCounts(h, model, group),
+          h.span.class(styles.spacer).children(),
+          addInGroup(h, model, group),
         ),
-      ),
-    board.h.form
-      .key('feed-capture')
-      .attr('id', 'backlog-capture')
-      .class(styles.capture)
-      .on('submit', () => BacklogMessage.Dumped())
-      .children(
-        board.h.textarea
-          .attr('id', 'backlog-dump')
-          .class(styles.dump)
-          .attr('rows', '3')
-          .attr('placeholder', 'Brain dump: one line per item, bug: !1 #tag')
-          .attr('aria-label', 'Capture items')
-          .value(board.model.dump)
-          .on('input', ({ value }) => BacklogMessage.DumpDrafted({ value }))
-          .on('keydown', ({ key, meta, ctrl }) => (key === 'Enter' && (meta || ctrl) ? BacklogMessage.Dumped() : undefined), { preventDefault: true }),
-        Button(board.h, { props: { type: 'submit' }, onPress: BacklogMessage.Dumped() })
-          .attr('id', 'backlog-capture-send')
-          .class(buttonClasses.primarySm)
-          .children('Capture'),
-      ),
-  )
+      group.collapsed
+        ? h.ul.class(styles.rows).children()
+        : h.ul.class(styles.rows).children(...group.items.map((item, index) => row(board, item, group, group.items[index + 1]?.id ?? ''))),
+    )
 }
 
-const checkbox = (h: Html.H<BacklogMessage>, options: { id: string; label: string; checked: boolean; toggle: BacklogMessage }) =>
-  h.label
-    .class(styles.check)
-    .attr('for', options.id)
+/** The suggestion triage has for an item, worded for the person: what accepting does, and why. */
+const suggestionOf = (model: BacklogModel, id: string) => {
+  const entry = model.suggestions.find(each => each.id === id)
+  if (entry === undefined) return undefined
+  if (entry.outcome === 'accepted')
+    return `Move to ${columnName(model, model.columns.find(column => column.category === 'todo')?.id ?? 'todo')} · ${entry.reason}`
+  if (entry.outcome === 'duplicate') return `Flag as a ${entry.reason}`
+  return undefined
+}
+
+const prose = (h: Html.H<BacklogMessage>, text: string, className: string) => h.div.class(classes(markdownProse, className)).children(...markdownNodes(h, text))
+
+/** One feed entry (dshfiles' `FeedEntry`): time, status, the rendered title, a preview, chips, a suggestion, activity. */
+const feedEntry = (board: Board, item: Item, timeShown: boolean) => {
+  const { h, model } = board
+  const suggestion = suggestionOf(model, item.id)
+  const closed = ['done', 'dropped'].includes(categoryOf(model, item.status))
+  const group: Group = { key: 'feed', title: 'Feed', items: [], estimate: 0, collapsed: false }
+  const preview = item.body.trim().slice(0, 600)
+  return h.article
+    .key(`feed-${item.id}`)
+    .class(styles.entry)
+    .attr('data-selected', String(item.id === model.selected))
     .children(
-      h.input
-        .attr('id', options.id)
-        .attr('type', 'checkbox')
-        .checked(options.checked)
-        .on('change', () => options.toggle),
-      options.label,
+      h.span
+        .class(styles.entryTime)
+        .attr('title', new Date(item.updatedAt).toISOString())
+        .children(timeShown ? clock(item.updatedAt) : ''),
+      h.span
+        .class(styles.entryGlyph)
+        .attr('title', columnName(model, item.status))
+        .children(statusGlyph(h, model, item.status)),
+      h.div.class(styles.entryBody).children(
+        itemControl(board, item, group, styles.entryTitle)
+          .attr('data-closed', String(closed))
+          .children(
+            ...(item.attention === 'none'
+              ? []
+              : [h.span.class(styles.glyphSeat).attr('data-mark', 'attention').children(h.span.class(Glyphs.mark.diamond).children())]),
+            h.span.class(classes(markdownProse, styles.inlineProse)).children(...InlineMarkdown(h, item.title)),
+          ),
+        ...(preview === '' ? [] : [prose(h, preview, styles.preview)]),
+        h.div
+          .class(styles.chips)
+          .children(
+            ...(item.priority === 'none' ? [] : [h.span.class(styles.chip).children(priorityGlyph(h, item.priority), priorityNames[item.priority])]),
+            ...chipsOf(board, item, { priority: false }),
+            ...(item.links.length === 0
+              ? []
+              : [
+                  h.span
+                    .class(styles.chip)
+                    .attr('aria-label', `${item.links.length} links`)
+                    .children(h.span.class(iconMasks.link).children(), String(item.links.length)),
+                ]),
+            ...(item.external === null ? [] : [h.span.class(styles.chip).children(item.external.key)]),
+          ),
+        ...(suggestion === undefined
+          ? []
+          : [
+              h.div
+                .attr('id', `backlog-suggestion-${item.id}`)
+                .class(styles.suggestion)
+                .attr('role', 'group')
+                .attr('aria-label', `Triage suggestion for b:${item.id}`)
+                .children(
+                  h.span.class(Glyphs.mark.wand).attr('aria-hidden', 'true').children(),
+                  h.span.class(styles.suggestionText).children(suggestion),
+                  Button(h, { props: { type: 'button' }, onPress: BacklogMessage.SuggestionAnswered({ id: item.id, accept: true }) })
+                    .attr('id', `backlog-accept-${item.id}`)
+                    .class(buttonClasses.secondarySm)
+                    .children('Accept'),
+                  Button(h, { props: { type: 'button' }, onPress: BacklogMessage.SuggestionAnswered({ id: item.id, accept: false }) })
+                    .attr('id', `backlog-dismiss-${item.id}`)
+                    .class(buttonClasses.ghostSm)
+                    .children('Dismiss'),
+                ),
+            ]),
+        h.p
+          .class(styles.activityLine)
+          .children(
+            h.span.class(styles.activityRule).children(),
+            h.span.class(truncate).children(`${item.createdBy.id} · ${item.revision > 1 ? 'updated' : 'captured'} ${ago(item.updatedAt, model.readAt)}`),
+          ),
+      ),
     )
+}
+
+const tokenClass = {
+  text: '',
+  list: styles.tokenList,
+  kind: styles.tokenKind,
+  priority: styles.tokenPriority,
+  tag: styles.tokenTag,
+  ref: styles.tokenRef,
+} satisfies Readonly<Record<ReturnType<typeof Capture.tokens>[number]['kind'], string>>
+
+/** What the draft will make, before it is sent: dshfiles' live triage chips, read by the capture's own grammar. */
+const parsedChips = (h: Html.H<BacklogMessage>, text: string) => {
+  const items = Capture.parse(text)
+  if (items.length === 0) return []
+  const first = items[0]
+  if (items.length > 1)
+    return [
+      h.span.children(`${items.length} items`),
+      ...[...new Set(items.flatMap(item => item.tags))].map(tag => h.span.class(styles.chip).children(h.span.class(styles.labelDot).children(), tag)),
+    ]
+  return first === undefined
+    ? []
+    : [
+        ...(first.priority === undefined ? [] : [h.span.class(styles.chip).children(priorityGlyph(h, first.priority), priorityNames[first.priority])]),
+        ...first.tags.map(tag => h.span.class(styles.chip).children(h.span.class(styles.labelDot).children(), tag)),
+        ...(first.body === '' ? [] : [h.span.children('with a description')]),
+      ]
+}
+
+/**
+ * dshfiles' composer: the draft and a painted copy under it, so `bug:`, `!1`, `#tag` and `b:<id>` show what the grammar
+ * reads as they are typed; the parse as chips; Enter sends, Shift+Enter breaks the line, Escape closes the popover.
+ */
+const composer = ({ h, model }: Board, place: 'feed' | 'popover') => {
+  const text = model.dump
+  const lines = Math.min(10, Math.max(place === 'popover' ? 3 : 1, text.split('\n').length))
+  const target = model.capture ?? ''
+  return h.form
+    .key(`composer-${place}`)
+    .attr('id', place === 'feed' ? 'backlog-capture' : 'backlog-capture-popover')
+    .class(styles.composer)
+    .on('submit', () => BacklogMessage.Dumped())
+    .children(
+      h.div.class(styles.editor).children(
+        h.div
+          .class(classes(styles.editorText, styles.mirror))
+          .attr('aria-hidden', 'true')
+          // A trailing line break needs a character after it, or the painted copy is one line shorter than the draft.
+          .children(
+            ...Capture.tokens(text).map(token => (token.kind === 'text' ? token.text : h.span.class(tokenClass[token.kind]).children(token.text))),
+            '\u200b',
+          ),
+        h.textarea
+          .attr('id', 'backlog-dump')
+          .class(classes(styles.editorText, styles.draft))
+          .ref(ComposerField)
+          .attr('rows', String(lines))
+          .attr('placeholder', place === 'feed' ? 'Capture an item, or paste a list' : 'Title, then a description')
+          .attr('aria-label', 'Capture items')
+          .attr('spellcheck', 'false')
+          .value(text)
+          .on('input', ({ value }) => BacklogMessage.DumpDrafted({ value }))
+          .on(
+            'keydown',
+            ({ key, shift }) => {
+              if (key === 'Enter' && !shift) return BacklogMessage.Dumped()
+              if (key === 'Escape' && place === 'popover') return BacklogMessage.CaptureClosed()
+              return undefined
+            },
+            { preventDefault: true },
+          ),
+      ),
+      ...(text.trim() === ''
+        ? []
+        : [
+            h.div
+              .attr('id', 'backlog-parsed')
+              .class(styles.parsed)
+              .children(...parsedChips(h, text)),
+          ]),
+      h.div.class(styles.composerBar).children(
+        h.span
+          .class(styles.chip)
+          .children(
+            statusGlyph(h, model, target === '' ? (model.columns[0]?.id ?? '') : target),
+            columnName(model, target === '' ? (model.columns[0]?.id ?? '') : target),
+          ),
+        h.span
+          .class(styles.hints)
+          .children(
+            h.span.class(styles.kbd).children('↵'),
+            'add',
+            h.span.class(styles.kbd).children('⇧↵'),
+            'new line ·',
+            h.span.class(styles.tokenKind).children('bug:'),
+            h.span.class(styles.tokenPriority).children('!1'),
+            h.span.class(styles.tokenTag).children('#tag'),
+            h.span.class(styles.tokenRef).children('b:id'),
+          ),
+        h.button
+          .attr('type', 'submit')
+          .attr('id', 'backlog-capture-send')
+          .class(styles.send)
+          .attr('aria-label', 'Add')
+          .attr('disabled', text.trim() === '' ? '' : undefined)
+          .children(h.span.class(iconMasks.send).children()),
+      ),
+    )
+}
+
+/** The feed: one entry per item, oldest first under one heading per day, the composer docked under the newest. */
+const feed = (board: Board) => {
+  const { h, model } = board
+  const items = [...new Map(groupsOf(model).flatMap(group => group.items.map(item => [item.id, item] as const))).values()]
+  const sections = BoardViews.feed(items, model.readAt)
+  return h.div.class(styles.feed).children(
+    h.div
+      .key('feed-list')
+      .class(styles.feedScroll)
+      .attr('role', 'feed')
+      .attr('aria-label', 'Backlog feed')
+      .children(
+        h.div
+          .class(styles.feedLane)
+          .children(
+            ...(items.length === 0 ? emptyView(board) : []),
+            ...sections.flatMap(section => [
+              h.div.key(`day-${section.title}`).class(styles.daySeparator).attr('role', 'separator').children(section.title),
+              ...section.items.map((item, index) =>
+                feedEntry(board, item, index === 0 || clock(section.items[index - 1]?.updatedAt ?? 0) !== clock(item.updatedAt)),
+              ),
+            ]),
+          ),
+      ),
+    h.div.key('feed-composer').class(styles.composerDock).children(composer(board, 'feed')),
+  )
+}
 
 const propertyNames = {
   id: 'ID',
@@ -1042,46 +2123,112 @@ const propertyNames = {
   assignee: 'Assignee',
   labels: 'Labels',
   estimate: 'Estimate',
-  due: 'Due',
-  subs: 'Progress',
+  due: 'Due date',
+  subs: 'Sub-items',
 } satisfies Readonly<Record<(typeof BoardViews.properties)[number], string>>
 
-/** Linear's display options: grouping, ordering, empty groups, sub-items, and the properties a card shows. */
-const displayStrip = ({ h, model }: Board) => {
+const groupingNames = {
+  status: 'Status',
+  priority: 'Priority',
+  assignee: 'Assignee',
+  label: 'Label',
+  parent: 'Parent',
+  none: 'No grouping',
+} satisfies Readonly<Record<(typeof BoardViews.groupings)[number], string>>
+const orderingNames = { manual: 'Manual', priority: 'Priority', created: 'Created', updated: 'Updated', due: 'Due date' } satisfies Readonly<
+  Record<(typeof BoardViews.orderings)[number], string>
+>
+
+const checkbox = (h: Html.H<BacklogMessage>, options: { id: string; label: string; checked: boolean; toggle: BacklogMessage }) =>
+  h.label
+    .class(styles.check)
+    .attr('for', options.id)
+    .children(
+      options.label,
+      h.input
+        .attr('id', options.id)
+        .attr('type', 'checkbox')
+        .checked(options.checked)
+        .on('change', () => options.toggle),
+    )
+
+/** Linear's Display popover: grouping and ordering, three switches, then the properties a card shows as toggle chips. */
+const displayPopover = ({ h, model }: Board) => {
   const view = model.view
   const set = (next: Partial<BoardView>) => BacklogMessage.Viewed({ view: { ...view, ...next } })
   return h.div
     .key('display')
     .attr('id', 'backlog-display')
-    .class(styles.strip)
-    .attr('role', 'group')
+    .class(classes(styles.popover, phoneTargets))
+    .attr('role', 'dialog')
     .attr('aria-label', 'Display options')
     .children(
-      SelectField(h, {
-        key: 'backlog-group',
-        props: { id: 'backlog-group', label: 'Group by', value: view.group, options: BoardViews.groupings.map(value => ({ value, label: `Group: ${value}` })) },
-        onEmit: { Changed: ({ value }) => set({ group: BoardViews.groupings.find(known => known === value) ?? view.group }) },
-      }),
-      SelectField(h, {
-        key: 'backlog-order',
-        props: { id: 'backlog-order', label: 'Order by', value: view.order, options: BoardViews.orderings.map(value => ({ value, label: `Order: ${value}` })) },
-        onEmit: { Changed: ({ value }) => set({ order: BoardViews.orderings.find(known => known === value) ?? view.order }) },
-      }),
-      checkbox(h, { id: 'backlog-desc', label: 'Reverse', checked: view.desc, toggle: set({ desc: !view.desc }) }),
-      checkbox(h, { id: 'backlog-empty-groups', label: 'Empty groups', checked: view.empty, toggle: set({ empty: !view.empty }) }),
-      checkbox(h, { id: 'backlog-subs', label: 'Sub-items', checked: view.subs, toggle: set({ subs: !view.subs }) }),
-      checkbox(h, { id: 'backlog-attention', label: 'Needs attention', checked: view.attention, toggle: set({ attention: !view.attention }) }),
-      h.span.class(styles.stripLabel).children('Show'),
-      ...BoardViews.properties.map(property =>
-        checkbox(h, {
-          id: `backlog-prop-${property}`,
-          label: propertyNames[property],
-          checked: view.props.includes(property),
-          toggle: set({ props: BoardViews.properties.filter(each => (each === property ? !view.props.includes(each) : view.props.includes(each))) }),
+      h.div.class(styles.optionRow).children(
+        h.span.class(styles.optionLabel).children('Grouping'),
+        SelectField(h, {
+          key: 'backlog-group',
+          props: {
+            id: 'backlog-group',
+            label: 'Grouping',
+            value: view.group,
+            options: BoardViews.groupings.map(value => ({ value, label: groupingNames[value] })),
+            wide: true,
+          },
+          onEmit: { Changed: ({ value }) => set({ group: BoardViews.groupings.find(known => known === value) ?? view.group }) },
         }),
+      ),
+      h.div.class(styles.optionRow).children(
+        h.span.class(styles.optionLabel).children('Ordering'),
+        SelectField(h, {
+          key: 'backlog-order',
+          props: {
+            id: 'backlog-order',
+            label: 'Ordering',
+            value: view.order,
+            options: BoardViews.orderings.map(value => ({ value, label: orderingNames[value] })),
+            wide: true,
+          },
+          onEmit: { Changed: ({ value }) => set({ order: BoardViews.orderings.find(known => known === value) ?? view.order }) },
+        }),
+      ),
+      h.div.children(
+        checkbox(h, { id: 'backlog-desc', label: 'Reverse order', checked: view.desc, toggle: set({ desc: !view.desc }) }),
+        checkbox(h, { id: 'backlog-empty-groups', label: 'Show empty groups', checked: view.empty, toggle: set({ empty: !view.empty }) }),
+        checkbox(h, { id: 'backlog-subs', label: 'Show sub-items', checked: view.subs, toggle: set({ subs: !view.subs }) }),
+        checkbox(h, { id: 'backlog-attention', label: 'Only needs attention', checked: view.attention, toggle: set({ attention: !view.attention }) }),
+      ),
+      h.p.class(styles.sectionLabel).children('Display properties'),
+      h.div.class(styles.propChips).children(
+        ...BoardViews.properties.map(property =>
+          h.button
+            .attr('type', 'button')
+            .attr('id', `backlog-prop-${property}`)
+            .class(styles.propChip)
+            .attr('aria-pressed', String(view.props.includes(property)))
+            .on('click', () =>
+              set({ props: BoardViews.properties.filter(each => (each === property ? !view.props.includes(each) : view.props.includes(each))) }),
+            )
+            .children(propertyNames[property]),
+        ),
       ),
     )
 }
+
+const overflowMenu = ({ h }: Board) =>
+  h.div
+    .key('overflow')
+    .attr('id', 'backlog-overflow')
+    .class(classes(styles.popover, styles.menu))
+    .attr('role', 'menu')
+    .children(
+      h.button
+        .attr('type', 'button')
+        .attr('id', 'backlog-reconcile')
+        .attr('role', 'menuitem')
+        .class(styles.menuRow)
+        .on('click', () => BacklogMessage.Reconciled())
+        .children('Reconcile with trackers'),
+    )
 
 const menuKinds = MenuKind.literals
 
@@ -1089,10 +2236,11 @@ const menuTitles = {
   status: 'Status',
   priority: 'Priority',
   assignee: 'Assignee',
-  labels: 'Toggle label',
-  estimate: 'Estimate (points)',
-  due: 'Due day',
+  labels: 'Label',
+  estimate: 'Estimate',
+  due: 'Due date',
 } satisfies Readonly<Record<MenuKind, string>>
+const menuKeysShown = { status: 'S', priority: 'P', assignee: 'A', labels: 'L', estimate: '⇧E', due: '⇧D' } satisfies Readonly<Record<MenuKind, string>>
 const menuHints = {
   status: '',
   priority: '',
@@ -1102,33 +2250,38 @@ const menuHints = {
   due: 'YYYY-MM-DD, or empty to clear',
 } satisfies Readonly<Record<MenuKind, string>>
 
-/** The picked items, and the menu a key or a button opened: options with their digit, or one field. */
-const pickStrip = ({ h, model }: Board) => {
+/** The picked items and the menu a key or a button opened, floating at the bottom like Linear's selection bar. */
+const pickBar = ({ h, model }: Board) => {
   const count = targets(model).length
   const menu = model.menu
-  const optionButton = (value: string, label: string, digit: number) =>
-    Button(h, { props: { type: 'button' }, onPress: BacklogMessage.MenuChose({ value }) })
+  const option = (value: string, label: View.Children<BacklogMessage>, digit: number) =>
+    h.button
+      .attr('type', 'button')
       .attr('id', `backlog-menu-${value}`)
-      .class(buttonClasses.secondarySm)
-      .children(h.span.class(styles.key).children(String(digit)), ` ${label}`)
+      .class(styles.toolButton)
+      .on('click', () => BacklogMessage.MenuChose({ value }))
+      .children(...label, h.span.class(styles.kbd).children(String(digit)))
   const menuBody = () => {
     if (menu === null)
       return menuKinds.map(kind =>
-        Button(h, { props: { type: 'button' }, onPress: BacklogMessage.MenuOpened({ kind }) })
+        h.button
+          .attr('type', 'button')
           .attr('id', `backlog-set-${kind}`)
-          .class(buttonClasses.ghostSm)
-          .children(menuTitles[kind]),
+          .class(styles.toolButton)
+          .on('click', () => BacklogMessage.MenuOpened({ kind }))
+          .children(menuTitles[kind], h.span.class(styles.kbd).children(menuKeysShown[kind])),
       )
-    if (menu === 'status') return model.columns.map((column, index) => optionButton(column.id, column.name, index + 1))
-    if (menu === 'priority') return BoardViews.priorityKeys.map((priority, index) => optionButton(priority, priority, index))
+    if (menu === 'status') return model.columns.map((shown, index) => option(shown.id, [statusGlyph(h, model, shown.id), shown.name], index + 1))
+    if (menu === 'priority')
+      return BoardViews.priorityKeys.map((priority, index) => option(priority, [priorityGlyph(h, priority), priorityNames[priority]], index))
     return [
       h.form
-        .class(styles.create)
+        .class(styles.commentForm)
         .on('submit', () => BacklogMessage.MenuChose({ value: '' }))
         .children(
           h.input
             .attr('id', 'backlog-menu-field')
-            .class(styles.input)
+            .class(styles.bulkField)
             .ref(MenuField)
             .value(model.menuText)
             .attr('placeholder', menuHints[menu])
@@ -1144,81 +2297,59 @@ const pickStrip = ({ h, model }: Board) => {
   return h.div
     .key('picks')
     .attr('id', 'backlog-picks')
-    .class(classes(styles.strip, phoneTargets))
+    .class(styles.bulk)
     .attr('role', 'group')
     .attr('aria-label', menu === null ? `${count} picked` : `${menuTitles[menu]} for ${count} items`)
     .children(
-      h.span.class(styles.stripLabel).children(menu === null ? `${model.picked.length} picked` : `${menuTitles[menu]} · ${count}`),
-      h.div.class(styles.options).children(...menuBody()),
-      Button(h, { props: { type: 'button' }, onPress: menu === null ? BacklogMessage.ClearedPicks() : BacklogMessage.MenuClosed() })
+      h.span.class(styles.bulkLabel).children(menu === null ? `${model.picked.length} picked` : `${menuTitles[menu]} · ${count}`),
+      ...menuBody(),
+      h.button
+        .attr('type', 'button')
         .attr('id', 'backlog-picks-close')
-        .class(buttonClasses.ghostSm)
-        .children(menu === null ? 'Clear' : 'Cancel'),
+        .class(styles.iconButton)
+        .attr('aria-label', menu === null ? 'Clear the pick' : 'Cancel')
+        .on('click', () => (menu === null ? BacklogMessage.ClearedPicks() : BacklogMessage.MenuClosed()))
+        .children(h.span.class(iconMasks.close).children()),
     )
 }
+
+/** One property row of the peek: its name, then its value as a control that opens the same menu its key does. */
+const propertyRow = (h: Html.H<BacklogMessage>, options: { name: string; kind: MenuKind; unset: boolean; value: View.Children<BacklogMessage> }) =>
+  h.div.class(styles.prop).children(
+    h.span.class(styles.propName).children(options.name),
+    h.button
+      .attr('type', 'button')
+      .attr('id', `backlog-prop-row-${options.kind}`)
+      .class(styles.propValue)
+      .attr('data-unset', String(options.unset))
+      .attr('aria-label', `${options.name}: change`)
+      .on('click', () => BacklogMessage.MenuOpened({ kind: options.kind }))
+      .children(...options.value),
+  )
 
 const sheet = ({ h, model }: Board) => {
   const detail = model.detail
   if (model.selected === '' || detail === null) return h.div.attr('hidden', '')
   const item = detail.item
-  const closed = model.columns.find(column => column.id === item.status)?.category
-  const startable = closed !== 'done' && closed !== 'dropped' && closed !== 'review' && item.claim === null
+  const category = categoryOf(model, item.status)
+  const startable = category !== 'done' && category !== 'dropped' && category !== 'review' && item.claim === null
   const progress = BoardViews.subProgress(model.columns, model.items, item.id)
   const parent = item.parent === null ? undefined : model.items.find(each => each.id === item.parent)
-  const property = (name: string, value: string) => [h.dt.class(styles.muted).children(name), h.dd.attr('style', 'margin:0').children(value)]
+  const timeline = [
+    ...detail.comments.map(comment => ({ at: comment.at, key: comment.id, comment })),
+    ...detail.activity.filter(entry => entry.kind !== 'commented').map(entry => ({ at: entry.at, key: entry.id, entry })),
+  ]
+    .toSorted((left, right) => left.at - right.at)
+    .slice(-40)
   return h.aside
     .attr('id', 'backlog-sheet')
     .class(classes(styles.sheet, phoneTargets))
     .attr('aria-label', `Item b:${item.id}`)
     .children(
       h.div.class(styles.sheetHead).children(
-        h.h3.class(styles.sheetTitle).children(item.title),
-        Button(h, { props: { type: 'button' }, onPress: BacklogMessage.ClosedSheet() })
-          .attr('id', 'backlog-sheet-close')
-          .class(buttonClasses.icon)
-          .attr('aria-label', 'Close item')
-          .children('×'),
-      ),
-      h.span.class(styles.muted).children(`b:${item.id} · ${item.createdBy.id}${item.external === null ? '' : ` · ${item.external.key}`}`),
-      ...(item.attention === 'none'
-        ? []
-        : [
-            h.p
-              .attr('id', 'backlog-attention')
-              .class(styles.note)
-              .attr('role', 'status')
-              .children(`${item.attention}: ${item.attentionNote ?? ''}`),
-          ]),
-      h.label
-        .class(styles.label)
-        .attr('for', 'backlog-status')
-        .children(
-          'Status',
-          SelectField(h, {
-            key: 'backlog-status',
-            props: {
-              id: 'backlog-status',
-              label: 'Status',
-              value: item.status,
-              options: model.columns.map(shown => ({ value: shown.id, label: shown.name })),
-              wide: true,
-            },
-            onEmit: { Changed: ({ value }) => BacklogMessage.Moved({ id: item.id, status: value }) },
-          }),
-        ),
-      h.dl
-        .attr('id', 'backlog-properties')
-        .class(styles.props)
-        .children(
-          ...property('Priority', item.priority === 'none' ? 'No priority' : item.priority),
-          ...property('Assignee', item.assignee?.id ?? 'Unassigned'),
-          ...property('Labels', item.tags.length === 0 ? 'None' : item.tags.join(', ')),
-          ...property('Estimate', item.estimate === null ? 'None' : `${item.estimate} pt`),
-          ...property('Due', item.dueOn ?? 'None'),
-          ...(parent === undefined ? [] : property('Parent', `b:${parent.id} ${parent.title}`)),
-          ...(progress.total === 0 ? [] : property('Sub-items', `${progress.done} of ${progress.total} done`)),
-        ),
-      h.div.class(styles.actions).children(
+        h.span.class(styles.cardId).children(`b:${item.id}`),
+        ...(item.external === null ? [] : [h.span.class(styles.cardId).children(`· ${item.external.key}`)]),
+        h.span.class(styles.spacer).children(),
         ...(startable
           ? [
               Button(h, { props: { type: 'button' }, onPress: BacklogMessage.Started({ id: item.id }) })
@@ -1227,203 +2358,396 @@ const sheet = ({ h, model }: Board) => {
                 .children('Start agent'),
             ]
           : []),
+        h.button
+          .attr('type', 'button')
+          .attr('id', 'backlog-sheet-close')
+          .class(styles.iconButton)
+          .attr('aria-label', 'Close item')
+          .on('click', () => BacklogMessage.ClosedSheet())
+          .children(h.span.class(iconMasks.close).children()),
       ),
-      ...(item.body === '' ? [] : [h.p.class(styles.text).children(item.body)]),
-      ...(detail.children.length === 0
-        ? []
-        : [
-            h.section.class(styles.sheetSection).children(
-              h.h4.class(styles.subhead).children('Sub-items'),
-              h.ul.class(styles.plain).children(
-                ...detail.children.map(child =>
-                  h.li.key(child).children(
-                    Button(h, { props: { type: 'button' }, onPress: BacklogMessage.Selected({ id: child }) })
-                      .class(buttonClasses.ghostSm)
-                      .children(`b:${child} ${model.items.find(each => each.id === child)?.title ?? ''}`),
+      h.div.class(styles.sheetBody).children(
+        h.h3.class(styles.sheetTitle).children(item.title),
+        ...(item.attention === 'none'
+          ? []
+          : [
+              h.p
+                .attr('id', 'backlog-attention')
+                .class(styles.attention)
+                .attr('role', 'status')
+                .children(
+                  h.span.class(Glyphs.mark.diamond).children(),
+                  `Needs ${item.attention}${item.attentionNote === null ? '' : `: ${item.attentionNote}`}`,
+                ),
+            ]),
+        h.div
+          .attr('id', 'backlog-properties')
+          .class(styles.props)
+          .children(
+            h.div.class(styles.prop).children(
+              h.span.class(styles.propName).children('Status'),
+              SelectField(h, {
+                key: 'backlog-status',
+                props: {
+                  id: 'backlog-status',
+                  label: 'Status',
+                  value: item.status,
+                  options: model.columns.map(shown => ({ value: shown.id, label: shown.name })),
+                },
+                onEmit: { Changed: ({ value }) => BacklogMessage.Moved({ id: item.id, status: value }) },
+              }),
+            ),
+            propertyRow(h, {
+              name: 'Priority',
+              kind: 'priority',
+              unset: item.priority === 'none',
+              value: [priorityGlyph(h, item.priority), priorityNames[item.priority]],
+            }),
+            propertyRow(h, {
+              name: 'Assignee',
+              kind: 'assignee',
+              unset: item.assignee === null,
+              value: item.assignee === null ? ['Unassigned'] : [avatar(h, item.assignee), item.assignee.id],
+            }),
+            propertyRow(h, {
+              name: 'Labels',
+              kind: 'labels',
+              unset: item.tags.length === 0,
+              value:
+                item.tags.length === 0
+                  ? ['Add label']
+                  : item.tags.map(tag => h.span.class(styles.chip).children(h.span.class(styles.labelDot).children(), tag)),
+            }),
+            propertyRow(h, {
+              name: 'Estimate',
+              kind: 'estimate',
+              unset: item.estimate === null,
+              value: [h.span.class(Glyphs.mark.estimate).children(), item.estimate === null ? 'No estimate' : `${item.estimate} pt`],
+            }),
+            propertyRow(h, {
+              name: 'Due date',
+              kind: 'due',
+              unset: item.dueOn === null,
+              value: [h.span.class(Glyphs.mark.calendar).children(), item.dueOn ?? 'No due date'],
+            }),
+            ...(parent === undefined
+              ? []
+              : [
+                  h.div.class(styles.prop).children(
+                    h.span.class(styles.propName).children('Parent'),
+                    h.button
+                      .attr('type', 'button')
+                      .class(styles.propValue)
+                      .on('click', () => BacklogMessage.Selected({ id: parent.id }))
+                      .children(statusGlyph(h, model, parent.status), h.span.class(truncate).children(parent.title)),
                   ),
+                ]),
+          ),
+        ...(item.body === ''
+          ? []
+          : [
+              h.div
+                .attr('id', 'backlog-description')
+                .class(markdownProse)
+                .children(...markdownNodes(h, item.body)),
+            ]),
+        ...(detail.children.length === 0
+          ? []
+          : [
+              h.section.class(styles.sheetSection).children(
+                h.h4.class(styles.subhead).children(
+                  'Sub-items',
+                  h.span.class(styles.count).children(`${progress.done}/${progress.total}`),
+                  h.span
+                    .class(styles.progressBar)
+                    .attr('role', 'progressbar')
+                    .attr('aria-valuenow', String(progress.done))
+                    .attr('aria-valuemax', String(progress.total))
+                    .children(
+                      h.span
+                        .class(styles.progressFill)
+                        .attr('style', `display:block;width:${progress.total === 0 ? 0 : Math.round((progress.done / progress.total) * 100)}%`)
+                        .children(),
+                    ),
+                ),
+                h.ul.class(styles.plain).children(
+                  ...detail.children.map(child => {
+                    const shown = model.items.find(each => each.id === child)
+                    return h.li.key(child).children(
+                      h.button
+                        .attr('type', 'button')
+                        .class(styles.subRow)
+                        .on('click', () => BacklogMessage.Selected({ id: child }))
+                        .children(
+                          shown === undefined ? h.span.children() : statusGlyph(h, model, shown.status),
+                          h.span.class(styles.cardId).children(`b:${child}`),
+                          h.span.class(truncate).children(shown?.title ?? ''),
+                        ),
+                    )
+                  }),
                 ),
               ),
-            ),
-          ]),
-      h.section
-        .class(styles.sheetSection)
-        .children(
-          h.h4.class(styles.subhead).children('Links'),
-          item.links.length === 0
-            ? h.p.class(styles.muted).children('None')
-            : h.ul.class(styles.plain).children(...item.links.map(link => h.li.class(truncate).children(`${link.type} ${link.target} (${link.relation})`))),
-        ),
-      h.section.class(styles.sheetSection).children(
-        h.h4.class(styles.subhead).children('Spent'),
+            ]),
+        ...(item.links.length === 0
+          ? []
+          : [
+              h.section
+                .class(styles.sheetSection)
+                .children(
+                  h.h4.class(styles.subhead).children('Links'),
+                  h.ul
+                    .class(styles.plain)
+                    .children(
+                      ...item.links.map(link => h.li.class(classes(truncate, styles.muted)).children(`${link.relation} · ${link.type} ${link.target}`)),
+                    ),
+                ),
+            ]),
         h.p
           .attr('id', 'backlog-spent')
           .class(styles.muted)
-          .children(`${detail.spent.calls} calls · ${detail.spent.tokens} tokens · ${cost(detail.spent.costMicros)} · ${detail.receipts.length} attempts`),
-      ),
-      h.section.class(styles.sheetSection).children(
-        h.h4.class(styles.subhead).children('Comments'),
-        h.ul
-          .class(styles.plain)
           .children(
-            ...detail.comments.map(comment =>
-              h.li.key(comment.id).children(h.span.class(styles.muted).children(comment.author.id), h.p.class(styles.text).children(comment.body)),
+            `${detail.spent.calls} calls · ${detail.spent.tokens.toLocaleString('en-US')} tokens · ${cost(detail.spent.costMicros)} · ${detail.receipts.length} attempts`,
+          ),
+        h.section.class(styles.sheetSection).children(
+          h.h4.class(styles.subhead).children('Activity'),
+          h.ul.class(styles.timeline).children(
+            ...timeline.map(entry =>
+              'comment' in entry && entry.comment !== undefined
+                ? h.li
+                    .key(entry.key)
+                    .class(styles.comment)
+                    .children(
+                      h.span.class(styles.commentHead).children(avatar(h, entry.comment.author), entry.comment.author.id, `· ${ago(entry.at, model.readAt)}`),
+                      h.div.class(markdownProse).children(...markdownNodes(h, entry.comment.body)),
+                    )
+                : h.li
+                    .key(entry.key)
+                    .class(styles.event)
+                    .children(
+                      h.span.class(styles.eventDot).children(),
+                      // Kind, actor and the writer's own words in one line: an attributed write names who did it and for whom.
+                      h.span.children(
+                        'entry' in entry && entry.entry !== undefined ? `${entry.entry.kind} · ${entry.entry.actor.id} · ${entry.entry.text}` : '',
+                      ),
+                      h.span.children(`· ${ago(entry.at, model.readAt)}`),
+                    ),
             ),
           ),
-        h.form
-          .class(styles.create)
-          .on('submit', () => BacklogMessage.Commented())
-          .children(
-            h.input
-              .attr('id', 'backlog-comment')
-              .class(styles.input)
-              .value(model.comment)
-              .attr('placeholder', 'Comment')
-              .attr('aria-label', 'Comment')
-              .on('input', ({ value }) => BacklogMessage.CommentDrafted({ value })),
-            Button(h, { props: { type: 'submit' }, onPress: BacklogMessage.Commented() })
-              .attr('id', 'backlog-comment-send')
-              .class(buttonClasses.secondarySm)
-              .children('Send'),
-          ),
-      ),
-      h.section.class(styles.sheetSection).children(
-        h.h4.class(styles.subhead).children('Activity'),
-        h.ul.class(styles.plain).children(
-          ...detail.activity
-            .toReversed()
-            .slice(0, 30)
-            .map(entry => h.li.key(entry.id).class(styles.muted).children(`${entry.kind} · ${entry.actor.id} · ${entry.text}`)),
+          h.form
+            .class(styles.commentForm)
+            .on('submit', () => BacklogMessage.Commented())
+            .children(
+              h.textarea
+                .attr('id', 'backlog-comment')
+                .class(styles.commentField)
+                .attr('rows', '2')
+                .value(model.comment)
+                .attr('placeholder', 'Leave a comment')
+                .attr('aria-label', 'Comment')
+                .on('input', ({ value }) => BacklogMessage.CommentDrafted({ value }))
+                // Enter sends and Shift+Enter breaks the line, as in the feed's composer.
+                .on('keydown', ({ key, shift }) => (key === 'Enter' && !shift ? BacklogMessage.Commented() : undefined), { preventDefault: true }),
+              Button(h, { props: { type: 'submit' }, onPress: BacklogMessage.Commented() })
+                .attr('id', 'backlog-comment-send')
+                .class(buttonClasses.secondarySm)
+                .children('Comment'),
+            ),
         ),
       ),
     )
 }
 
 const layoutNames = { board: 'Board', list: 'List', feed: 'Feed' } satisfies Readonly<Record<(typeof BoardViews.layouts)[number], string>>
+const layoutGlyphs = { board: Glyphs.mark.board, list: Glyphs.mark.list, feed: Glyphs.mark.feed } satisfies Readonly<
+  Record<(typeof BoardViews.layouts)[number], string>
+>
+
+/** The filters a link or the display set, as chips a click removes (Linear's filter bar). */
+const filterChips = ({ h, model }: Board) => {
+  const view = model.view
+  const chipFor = (id: string, label: string, next: Partial<BoardView>) =>
+    h.button
+      .attr('type', 'button')
+      .attr('id', `backlog-filter-${id}`)
+      .class(styles.filterChip)
+      .attr('aria-label', `Remove filter ${label}`)
+      .on('click', () => BacklogMessage.Viewed({ view: { ...view, ...next } }))
+      .children(label, h.span.class(iconMasks.close).attr('aria-hidden', 'true').children())
+  return [
+    ...(view.attention ? [chipFor('attention', 'Needs attention', { attention: false })] : []),
+    ...(view.statuses.length === 0
+      ? []
+      : [chipFor('status', `Status: ${view.statuses.map(status => columnName(model, status)).join(', ')}`, { statuses: [] })]),
+    ...(view.priorities.length === 0 ? [] : [chipFor('priority', `Priority: ${view.priorities.join(', ')}`, { priorities: [] })]),
+    ...(view.assignees.length === 0 ? [] : [chipFor('assignee', `Assignee: ${view.assignees.join(', ')}`, { assignees: [] })]),
+    ...(view.labels.length === 0 ? [] : [chipFor('label', `Label: ${view.labels.join(', ')}`, { labels: [] })]),
+  ]
+}
+
+const header = (context: Board) => {
+  const { h, model } = context
+  return h.header
+    .key('head')
+    .class(styles.head)
+    .children(
+      h.h2.class(srOnly).children('Board'),
+      h.div
+        .class(styles.layouts)
+        .attr('role', 'group')
+        .attr('aria-label', 'Layout')
+        .children(
+          ...BoardViews.layouts.map(layout =>
+            h.button
+              .attr('type', 'button')
+              .attr('id', `backlog-layout-${layout}`)
+              .class(styles.layoutButton)
+              .attr('aria-pressed', String(model.view.layout === layout))
+              .attr('aria-label', layoutNames[layout])
+              .on('click', () => BacklogMessage.Viewed({ view: { ...model.view, layout } }))
+              .children(h.span.class(layoutGlyphs[layout]).children(), h.span.class(styles.wideOnly).children(layoutNames[layout])),
+          ),
+        ),
+      h.div.class(styles.searchBox).children(
+        h.span.class(classes(iconMasks.search, styles.searchIcon)).attr('aria-hidden', 'true').children(),
+        h.input
+          .attr('id', 'backlog-search')
+          .attr('type', 'search')
+          .class(styles.search)
+          .value(model.view.search)
+          .attr('placeholder', 'Search')
+          .attr('aria-label', 'Filter items')
+          .on('input', ({ value }) => BacklogMessage.Viewed({ view: { ...model.view, search: value } })),
+      ),
+      h.div.class(styles.filters).children(...filterChips(context)),
+      h.span.class(styles.spacer).children(),
+      h.button
+        .attr('type', 'button')
+        .attr('id', 'backlog-display-toggle')
+        .class(styles.toolButton)
+        .attr('aria-expanded', String(model.display))
+        .attr('aria-label', 'Display')
+        .on('click', () => BacklogMessage.DisplayToggled())
+        .children(h.span.class(Glyphs.mark.sliders).children(), h.span.class(styles.wideOnly).children('Display')),
+      h.button
+        .attr('type', 'button')
+        .attr('id', 'backlog-new')
+        .ref(NewButton)
+        .class(styles.toolButton)
+        .attr('aria-label', 'New item')
+        .attr('aria-keyshortcuts', 'C')
+        .on('click', () => BacklogMessage.CaptureOpened({ status: '' }))
+        .children(
+          h.span.class(iconMasks.plus).children(),
+          h.span.class(styles.wideOnly).children('New'),
+          h.span.class(classes(styles.kbd, styles.wideOnly)).children('C'),
+        ),
+      h.button
+        .attr('type', 'button')
+        .attr('id', 'backlog-more')
+        .class(styles.iconButton)
+        .attr('aria-label', 'More')
+        .attr('aria-expanded', String(model.overflow))
+        .on('click', () => BacklogMessage.OverflowToggled())
+        .children(h.span.class(iconMasks.dots).children()),
+    )
+}
+
+/** Nothing to draw: no item yet (one action: New), or none that the filters keep (one action: Clear filters). */
+const emptyView = ({ h, model }: Board) =>
+  model.items.length === 0
+    ? [
+        h.div
+          .key('empty')
+          .attr('id', 'backlog-empty')
+          .class(styles.empty)
+          .children(
+            h.p.class(styles.emptyTitle).children('No items yet'),
+            Button(h, { props: { type: 'button' }, onPress: BacklogMessage.CaptureOpened({ status: '' }) })
+              .attr('id', 'backlog-add-empty')
+              .attr('class', classes(buttonClasses.primarySm, phoneTargets))
+              .children('New item'),
+          ),
+      ]
+    : [
+        h.div
+          .key('empty')
+          .attr('id', 'backlog-empty')
+          .class(styles.empty)
+          .children(
+            h.p.class(styles.emptyTitle).children('No items match'),
+            Button(h, { props: { type: 'button' }, onPress: BacklogMessage.FiltersCleared() })
+              .attr('id', 'backlog-clear-filters')
+              .attr('class', classes(buttonClasses.secondarySm, phoneTargets))
+              .children('Clear filters'),
+          ),
+      ]
+
+const captureLayer = (context: Board) => {
+  const { h } = context
+  return h.div
+    .key('capture')
+    .attr('id', 'backlog-capture-layer')
+    .class(styles.captureLayer)
+    .children(
+      h.button
+        .attr('type', 'button')
+        .attr('id', 'backlog-capture-scrim')
+        .class(styles.scrim)
+        .attr('aria-label', 'Close')
+        .attr('tabindex', '-1')
+        .on('click', () => BacklogMessage.CaptureClosed()),
+      h.div.class(styles.captureCard).attr('role', 'dialog').attr('aria-label', 'New item').children(composer(context, 'popover')),
+    )
+}
 
 const board = (context: Board) => {
   const model = context.model
   const h = context.h
   const groups = groupsOf(model)
+  const nothing = groups.every(group => group.items.length === 0)
+  const layout = model.view.layout
   return h.div
     .attr('id', 'backlog')
     .class(classes(styles.layer, phoneTargets))
     .attr('aria-label', 'Board')
     .on('keydown', keyHandler(model, ''), { preventDefault: true })
     .children(
-      h.div.class(styles.frame).children(
-        h.header
-          .key('head')
-          .class(styles.head)
-          .children(
-            h.div.class(styles.bar).children(
-              h.h2.class(styles.title).children('Board'),
-              ...(model.available === 'on'
-                ? [
-                    h.div
-                      .class(styles.layouts)
-                      .attr('role', 'group')
-                      .attr('aria-label', 'Layout')
-                      .children(
-                        ...BoardViews.layouts.map(layout =>
-                          Button(h, { props: { type: 'button' }, onPress: BacklogMessage.Viewed({ view: { ...model.view, layout } }) })
-                            .attr('id', `backlog-layout-${layout}`)
-                            .class(classes(buttonClasses.ghostSm, styles.layoutButton))
-                            .attr('aria-pressed', String(model.view.layout === layout))
-                            .children(layoutNames[layout]),
-                        ),
-                      ),
-                    h.div.class(styles.tools).children(
-                      h.input
-                        .attr('id', 'backlog-search')
-                        .attr('type', 'search')
-                        .class(styles.search)
-                        .value(model.view.search)
-                        .attr('placeholder', 'Filter')
-                        .attr('aria-label', 'Filter items')
-                        .on('input', ({ value }) => BacklogMessage.Viewed({ view: { ...model.view, search: value } })),
-                      Button(h, { props: { type: 'button' }, onPress: BacklogMessage.DisplayToggled() })
-                        .attr('id', 'backlog-display-toggle')
-                        .attr('aria-expanded', String(model.display))
-                        .class(buttonClasses.secondarySm)
-                        .children('Display'),
-                      Button(h, { props: { type: 'button' }, onPress: BacklogMessage.Reconciled() })
-                        .attr('id', 'backlog-reconcile')
-                        .class(buttonClasses.ghostSm)
-                        .children('Reconcile'),
-                    ),
-                  ]
-                : []),
+      header(context),
+      // Each overlay sits in a slot that is always drawn, so opening one never shifts the board, and a focused card
+      // keeps the focus.
+      h.div.key('display-slot').children(...(model.display ? [displayPopover(context)] : [])),
+      h.div.key('overflow-slot').children(...(model.overflow ? [overflowMenu(context)] : [])),
+      model.error === ''
+        ? h.p.key('error').attr('id', 'backlog-error').attr('hidden', '')
+        : h.p.key('error').attr('id', 'backlog-error').class(classes(inlineError, styles.errorLine)).attr('role', 'alert').children(model.error),
+      model.available === 'failed'
+        ? h.div
+            .key('failed')
+            .class(styles.empty)
+            .children(
+              h.p.class(styles.emptyTitle).children('Could not read the board'),
+              Button(h, { props: { type: 'button' }, onPress: BacklogMessage.Refresh() })
+                .attr('id', 'backlog-retry')
+                .class(buttonClasses.secondarySm)
+                .children('Retry'),
+            )
+        : h.div
+            .key('body')
+            .class(styles.body)
+            .children(
+              layout === 'feed'
+                ? feed(context)
+                : layout === 'list'
+                  ? h.div.class(styles.list).children(...(nothing ? emptyView(context) : groups.map(group => listSection(context, group))))
+                  : h.div
+                      .class(styles.lane)
+                      .children(...(nothing && model.items.length > 0 ? emptyView(context) : groups.map(group => column(context, group)))),
+              sheet(context),
             ),
-            ...(model.available === 'on'
-              ? [
-                  // The capture on its own line under the bar: one field and its Add, the board's primary action.
-                  h.form
-                    .class(styles.create)
-                    .on('submit', () => BacklogMessage.Created())
-                    .children(
-                      h.input
-                        .attr('id', 'backlog-new')
-                        .class(styles.input)
-                        .value(model.draft)
-                        .attr('placeholder', 'New item')
-                        .attr('aria-label', 'New item title')
-                        .ref(NewItemField)
-                        .on('input', ({ value }) => BacklogMessage.Drafted({ value })),
-                      Button(h, { props: { type: 'submit' }, onPress: BacklogMessage.Created() })
-                        .attr('id', 'backlog-add')
-                        .class(buttonClasses.primarySm)
-                        .children('Add'),
-                    ),
-                ]
-              : []),
-          ),
-        // Each strip sits in a slot that is always drawn, so opening one never shifts the board's own elements, and a
-        // focused card keeps the focus.
-        h.div.key('display-slot').children(...(model.display && model.available === 'on' ? [displayStrip(context)] : [])),
-        h.div.key('picks-slot').children(...(model.picked.length > 0 || model.menu !== null ? [pickStrip(context)] : [])),
-        model.error === ''
-          ? h.p.key('error').attr('id', 'backlog-error').attr('hidden', '')
-          : h.p.key('error').attr('id', 'backlog-error').class(inlineError).attr('role', 'alert').children(model.error),
-        model.available === 'failed'
-          ? h.div
-              .key('failed')
-              .class(styles.columns)
-              .children(
-                Button(h, { props: { type: 'button' }, onPress: BacklogMessage.Refresh() })
-                  .attr('id', 'backlog-retry')
-                  .class(buttonClasses.secondarySm)
-                  .children('Retry'),
-              )
-          : h.div
-              .class(styles.body)
-              .children(
-                model.view.layout === 'feed'
-                  ? feed(context)
-                  : model.view.layout === 'list'
-                    ? h.div.class(styles.list).children(...emptyNote(context), ...groups.map(group => listSection(context, group)))
-                    : h.div.class(styles.columns).children(...emptyNote(context), ...groups.map(group => column(context, group))),
-                sheet(context),
-              ),
-      ),
+      h.div.key('picks-slot').children(...(model.picked.length > 0 || model.menu !== null ? [pickBar(context)] : [])),
+      h.div.key('capture-slot').children(...(model.capture !== null && layout !== 'feed' ? [captureLayer(context)] : [])),
     )
 }
-
-/** No item yet: one line and the action that adds the first one. */
-const emptyNote = ({ h, model }: Board) =>
-  model.items.length > 0
-    ? []
-    : [
-        h.div
-          .attr('id', 'backlog-empty')
-          .class(styles.emptyBoard)
-          .children(
-            h.p.class(settingsNote).children('No item yet.'),
-            Button(h, { props: { type: 'button' }, onPress: BacklogMessage.AddAsked() })
-              .attr('id', 'backlog-add-empty')
-              .attr('class', classes(buttonClasses.primarySm, phoneTargets))
-              .children('Add an item'),
-          ),
-      ]
 
 const BacklogDef = Html.component({
   name: 'Backlog',
@@ -1447,7 +2771,6 @@ export const BacklogNoDeps = BacklogDef.make({
       detail: null,
       dragging: [],
       dragFrom: '',
-      draft: '',
       comment: '',
       busy: false,
       error: '',
@@ -1455,7 +2778,10 @@ export const BacklogNoDeps = BacklogDef.make({
       menu: null,
       menuText: '',
       display: false,
+      overflow: false,
       dump: '',
+      capture: null,
+      suggestions: [],
     }).run(LoadBoard.make()),
   update: {
     Refresh: $ => ($.model.busy ? $ : $.run(LoadBoard.make(), ...($.model.selected === '' ? [] : [LoadItem.make({ id: $.model.selected })]))),
@@ -1475,11 +2801,28 @@ export const BacklogNoDeps = BacklogDef.make({
         selected: asked,
         opened: true,
       }
-      return asked === '' ? $.evolve(loaded) : $.evolve(loaded).run(LoadItem.make({ id: asked }))
+      // The feed draws triage's suggestions: they are read again with the board, since any write may change them.
+      const follow = [...(asked === '' ? [] : [LoadItem.make({ id: asked })]), ...($.model.view.layout === 'feed' ? [SuggestTriage.make()] : [])]
+      return $.evolve(loaded).run(...follow)
     },
+    Suggested: ($, { entries }) => $.evolve({ suggestions: entries }),
+    SuggestionAnswered: ($, { id, accept }) =>
+      $.evolve({ busy: true, suggestions: $.model.suggestions.filter(entry => entry.id !== id) }).run(
+        AnswerTriage.make({ id, mode: accept ? 'apply' : 'dismiss' }),
+      ),
     Failed: ($, { message }) => $.evolve({ busy: false, error: message, available: $.model.available === 'loading' ? 'failed' : $.model.available }),
     Selected: ($, { id }) => step($, peek({ ...$.model, caret: id }, id)),
-    Viewed: ($, { view }) => step($, writeView($.model, view)),
+    Viewed: ($, { view }) => {
+      const next = writeView($.model, view)
+      return view.layout === 'feed' && $.model.view.layout !== 'feed' ? step($, { ...next, commands: [SuggestTriage.make()] }) : step($, next)
+    },
+    FiltersCleared: $ =>
+      step($, writeView($.model, { ...$.model.view, attention: false, priorities: [], assignees: [], labels: [], statuses: [], search: '' })),
+    GroupToggled: ($, { key }) => step($, writeView($.model, { ...$.model.view, hidden: toggled($.model.view.hidden, key) })),
+    CaptureOpened: ($, { status }) => step($, openCapture($.model, status)),
+    CaptureClosed: $ => $.evolve({ capture: null }).run(focusNew),
+    CardMenu: ($, { id }) => $.evolve({ caret: id, picked: [id], menu: null, menuText: '' }),
+    OverflowToggled: $ => $.evolve({ overflow: !$.model.overflow, display: false }),
     UrlViewChanged: ($, { view }) => $.evolve({ view }),
     ClosedSheet: $ => $.evolve({ selected: '', detail: null }),
     LoadedDetail: ($, { detail }) => (detail.item.id === $.model.selected ? $.evolve({ detail }) : $),
@@ -1488,11 +2831,6 @@ export const BacklogNoDeps = BacklogDef.make({
     Dragged: ($, { id, from }) => $.evolve({ dragging: $.model.picked.includes(id) ? $.model.picked : [id], dragFrom: from }),
     Dropped: $ => $.evolve({ dragging: [], dragFrom: '' }),
     DroppedOn: ($, { group, before }) => step($, dropOn($.model, group, before)),
-    Drafted: ($, { value }) => $.evolve({ draft: value }),
-    Created: $ => {
-      const title = $.model.draft.trim()
-      return title === '' ? $ : $.evolve({ draft: '', busy: true }).run(CreateItem.make({ title }))
-    },
     CommentDrafted: ($, { value }) => $.evolve({ comment: value }),
     Commented: $ => {
       const comment = $.model.comment.trim()
@@ -1501,14 +2839,12 @@ export const BacklogNoDeps = BacklogDef.make({
         : $.evolve({ comment: '', busy: true }).run(CommentItem.make({ id: $.model.selected, body: comment }))
     },
     Started: ($, { id }) => $.evolve({ busy: true }).run(StartItem.make({ id })),
-    Reconciled: $ => $.evolve({ busy: true }).run(ReconcileBoard.make()),
+    Reconciled: $ => $.evolve({ busy: true, overflow: false }).run(ReconcileBoard.make()),
     AcceptConfirmed: $ =>
       $.model.confirming === null
         ? $
         : $.evolve({ busy: true, confirming: null }).run(MoveItem.make({ id: $.model.confirming.id, status: $.model.confirming.status, acceptReview: true })),
     AcceptCancelled: $ => $.evolve({ confirming: null }),
-    AddAsked: $ => $.run(HtmlCommand.focus(NewItemField, () => BacklogMessage.AddFocused())),
-    AddFocused: $ => $,
     Focused: $ => $,
     Keyed: ($, key) => step($, onKey($.model, key)),
     Clicked: ($, click) => step($, onClick($.model, click)),
@@ -1518,9 +2854,17 @@ export const BacklogNoDeps = BacklogDef.make({
     MenuClosed: $ => $.evolve({ menu: null, menuText: '' }),
     MenuTyped: ($, { value }) => $.evolve({ menuText: value }),
     MenuChose: ($, { value }) => step($, chooseFromMenu($.model, value)),
-    DisplayToggled: $ => $.evolve({ display: !$.model.display }),
+    DisplayToggled: $ => $.evolve({ display: !$.model.display, overflow: false }),
     DumpDrafted: ($, { value }) => $.evolve({ dump: value }),
-    Dumped: $ => ($.model.dump.trim() === '' ? $ : $.evolve({ dump: '', busy: true }).run(CaptureItems.make({ text: $.model.dump }))),
+    // The draft clears at once and the composer closes; a refused capture names its reason in the board's error line.
+    Dumped: $ =>
+      $.model.dump.trim() === ''
+        ? $
+        : $.evolve({ dump: '', busy: true, capture: null }).run(
+            CaptureItems.make({ text: $.model.dump.trim(), status: $.model.capture ?? '' }),
+            // Over the board the composer closes as it sends: the focus goes back to New, not to the page.
+            ...($.model.capture === null ? [] : [focusNew]),
+          ),
   },
   subscriptions: () => [
     Subscription.make('boardUrl', PluginUrlState.changes.pipe(Stream.map(() => BacklogMessage.UrlViewChanged({ view: urlView() })))),
@@ -1544,12 +2888,13 @@ export const Backlog = BacklogNoDeps.pipe(
     LoadBoard.layer,
     LoadItem.layer,
     MoveItem.layer,
-    CreateItem.layer,
     CommentItem.layer,
     StartItem.layer,
     ReconcileBoard.layer,
     WriteItems.layer,
     CaptureItems.layer,
+    SuggestTriage.layer,
+    AnswerTriage.layer,
     AskAccept.layer.pipe(Layer.provide(PageDialog.layer)),
   ]),
 )

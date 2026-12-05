@@ -19,7 +19,7 @@
         {
           "kind": "unit",
           "file": "plugins/backlog/test/board-ui.effect.test.ts",
-          "test": "scene: adding an item sends one create with the trimmed title, and a blank draft sends nothing"
+          "test": "scene: c opens the composer over the board; Enter captures the trimmed draft into Todo, a blank one sends nothing"
         },
         {
           "kind": "system",

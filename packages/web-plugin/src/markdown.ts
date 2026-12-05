@@ -240,3 +240,9 @@ export const markdownNodes = <Msg>(h: Html.H<Msg>, source: string, refs?: Markdo
   if (globalThis.document !== undefined) listenForCopies(globalThis.document)
   return parseBlocks(source).map(item => block(h, item, refs))
 }
+
+/**
+ * One line of Markdown as phrasing content (inline code and `**strong**`, no links): a title drawn inside a button or a
+ * row, where a block or a nested link would not belong.
+ */
+export const InlineMarkdown = <Msg>(h: Html.H<Msg>, text: string): View.Children<Msg> => inline(h, text, undefined, false)

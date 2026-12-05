@@ -270,16 +270,19 @@ describe('web keyboard: the timeline, Settings tabs, the board and its sheet', (
             yield* focus(page, '#open-board')
             yield* pressKey(page, 'Enter')
             yield* seeVisible(page, '#backlog')
-            yield* fill(page, '#backlog-new', `Keyboard item (${viewport.name})`)
-            yield* press(page, '#backlog-new', 'Enter')
-            yield* seeAttached(page, `#backlog button:has-text("Keyboard item (${viewport.name})")`)
+            // New, by key: Enter on it opens the composer with the caret in its draft, and Enter there adds the item.
+            yield* focus(page, '#backlog-new')
+            yield* pressKey(page, 'Enter')
+            yield* fill(page, '#backlog-dump', `Keyboard item (${viewport.name})`)
+            yield* press(page, '#backlog-dump', 'Enter')
+            yield* seeAttached(page, `#backlog button[id^="backlog-card-"]:has-text("Keyboard item (${viewport.name})")`)
             const board = yield* tabWalk(page, 60)
             problems.push(...board.problems.map(problem => `${viewport.name} board: ${problem}`))
             assert.isTrue(
               board.stops.some(stop => stop.where === 'board'),
               `the walk reaches the board: ${board.stops.map(stop => `${stop.name}@${stop.where}`).join(' → ')}`,
             )
-            yield* focus(page, `#backlog button:has-text("Keyboard item (${viewport.name})")`)
+            yield* focus(page, `#backlog button[id^="backlog-card-"]:has-text("Keyboard item (${viewport.name})")`)
             yield* pressKey(page, 'Enter')
             yield* seeAttached(page, '#backlog-sheet')
             yield* shoot('03-board')

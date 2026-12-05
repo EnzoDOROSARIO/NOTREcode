@@ -180,9 +180,9 @@
                   },
                   {
                     "kind": "trace",
-                    "state": "ok",
+                    "state": "unavailable",
                     "count": 0,
-                    "message": null
+                    "message": "Enable the plugin that owns trace activity, or drop it from activity.kinds."
                   },
                   {
                     "kind": "health",
@@ -308,9 +308,9 @@
                   },
                   {
                     "kind": "trace",
-                    "state": "ok",
+                    "state": "unavailable",
                     "count": 0,
-                    "message": null
+                    "message": "Enable the plugin that owns trace activity, or drop it from activity.kinds."
                   },
                   {
                     "kind": "health",
@@ -362,7 +362,7 @@
                 "columns": [
                   {
                     "id": "backlog",
-                    "name": "Backlog",
+                    "name": "Inbox",
                     "category": "backlog"
                   },
                   {
@@ -416,7 +416,7 @@
       },
       {
         "id": "backlog-populated",
-        "label": "One item per state: claimed, blocked, in review, mirrored and done",
+        "label": "A week of work: claimed, blocked, in review, mirrored, overdue and done",
         "state": "populated",
         "viewport": "desktop",
         "fixtures": [
@@ -428,7 +428,7 @@
                 "columns": [
                   {
                     "id": "backlog",
-                    "name": "Backlog",
+                    "name": "Inbox",
                     "category": "backlog"
                   },
                   {
@@ -485,6 +485,9 @@
                     },
                     "external": null,
                     "budgetMicros": null,
+                    "estimate": 5,
+                    "dueOn": "2025-12-20",
+                    "rank": 0,
                     "revision": 3,
                     "createdBy": {
                       "id": "local",
@@ -499,7 +502,7 @@
                     "body": "",
                     "status": "todo",
                     "priority": "urgent",
-                    "tags": [],
+                    "tags": ["capture"],
                     "assignee": null,
                     "parent": null,
                     "attention": "blocked",
@@ -515,6 +518,9 @@
                     "claim": null,
                     "external": null,
                     "budgetMicros": null,
+                    "estimate": 1,
+                    "dueOn": null,
+                    "rank": 0,
                     "revision": 1,
                     "createdBy": {
                       "id": "local",
@@ -538,6 +544,9 @@
                     "claim": null,
                     "external": null,
                     "budgetMicros": null,
+                    "estimate": null,
+                    "dueOn": null,
+                    "rank": 0,
                     "revision": 1,
                     "createdBy": {
                       "id": "local",
@@ -568,6 +577,9 @@
                       "syncedAt": 1765996400000
                     },
                     "budgetMicros": null,
+                    "estimate": null,
+                    "dueOn": null,
+                    "rank": 0,
                     "revision": 1,
                     "createdBy": {
                       "id": "local",
@@ -591,15 +603,411 @@
                     "claim": null,
                     "external": null,
                     "budgetMicros": null,
+                    "estimate": null,
+                    "dueOn": null,
+                    "rank": 0,
                     "revision": 2,
                     "createdBy": {
                       "id": "local",
                       "kind": "human"
                     },
                     "createdAt": 1765978400000,
+                    "updatedAt": 1765892000000
+                  },
+                  {
+                    "id": "c1h8",
+                    "title": "Parse the scene id from the query",
+                    "body": "",
+                    "status": "done",
+                    "priority": "high",
+                    "tags": [],
+                    "assignee": null,
+                    "parent": "k3f9",
+                    "attention": "none",
+                    "attentionNote": null,
+                    "links": [],
+                    "claim": null,
+                    "external": null,
+                    "budgetMicros": null,
+                    "estimate": 2,
+                    "dueOn": null,
+                    "rank": 0,
+                    "revision": 1,
+                    "createdBy": {
+                      "id": "local",
+                      "kind": "human"
+                    },
+                    "createdAt": 1765978400000,
                     "updatedAt": 1765996400000
+                  },
+                  {
+                    "id": "c2h9",
+                    "title": "Scroll the picked scene into view",
+                    "body": "",
+                    "status": "todo",
+                    "priority": "medium",
+                    "tags": ["sandbox"],
+                    "assignee": null,
+                    "parent": "k3f9",
+                    "attention": "none",
+                    "attentionNote": null,
+                    "links": [],
+                    "claim": null,
+                    "external": null,
+                    "budgetMicros": null,
+                    "estimate": 3,
+                    "dueOn": null,
+                    "rank": 0,
+                    "revision": 1,
+                    "createdBy": {
+                      "id": "local",
+                      "kind": "human"
+                    },
+                    "createdAt": 1765978400000,
+                    "updatedAt": 1765996400000
+                  },
+                  {
+                    "id": "n4b8",
+                    "title": "Retry does nothing after a **timeout**",
+                    "body": "Seen on the phone layout:\n- start a run\n- drop the network\n- press `Retry`",
+                    "status": "backlog",
+                    "priority": "high",
+                    "tags": ["bug", "web"],
+                    "assignee": null,
+                    "parent": null,
+                    "attention": "none",
+                    "attentionNote": null,
+                    "links": [],
+                    "claim": null,
+                    "external": null,
+                    "budgetMicros": null,
+                    "estimate": null,
+                    "dueOn": null,
+                    "rank": 0,
+                    "revision": 1,
+                    "createdBy": {
+                      "id": "local",
+                      "kind": "human"
+                    },
+                    "createdAt": 1765998800000,
+                    "updatedAt": 1765998800000
+                  },
+                  {
+                    "id": "q8w3",
+                    "title": "Should the feed hide done items?",
+                    "body": "",
+                    "status": "backlog",
+                    "priority": "none",
+                    "tags": ["question"],
+                    "assignee": null,
+                    "parent": null,
+                    "attention": "none",
+                    "attentionNote": null,
+                    "links": [],
+                    "claim": null,
+                    "external": null,
+                    "budgetMicros": null,
+                    "estimate": null,
+                    "dueOn": null,
+                    "rank": 0,
+                    "revision": 1,
+                    "createdBy": {
+                      "id": "local",
+                      "kind": "human"
+                    },
+                    "createdAt": 1765992800000,
+                    "updatedAt": 1765992800000
+                  },
+                  {
+                    "id": "h6t2",
+                    "title": "A keyboard cheat sheet on `?`",
+                    "body": "",
+                    "status": "backlog",
+                    "priority": "none",
+                    "tags": ["idea"],
+                    "assignee": null,
+                    "parent": null,
+                    "attention": "none",
+                    "attentionNote": null,
+                    "links": [],
+                    "claim": null,
+                    "external": null,
+                    "budgetMicros": null,
+                    "estimate": null,
+                    "dueOn": null,
+                    "rank": 0,
+                    "revision": 1,
+                    "createdBy": {
+                      "id": "local",
+                      "kind": "human"
+                    },
+                    "createdAt": 1765902800000,
+                    "updatedAt": 1765902800000
+                  },
+                  {
+                    "id": "a9k4",
+                    "title": "Show the estimate total in each column header",
+                    "body": "",
+                    "status": "todo",
+                    "priority": "medium",
+                    "tags": ["board"],
+                    "assignee": {
+                      "id": "astahmer",
+                      "kind": "human"
+                    },
+                    "parent": null,
+                    "attention": "none",
+                    "attentionNote": null,
+                    "links": [],
+                    "claim": null,
+                    "external": null,
+                    "budgetMicros": null,
+                    "estimate": 2,
+                    "dueOn": "2025-12-19",
+                    "rank": 0,
+                    "revision": 1,
+                    "createdBy": {
+                      "id": "local",
+                      "kind": "human"
+                    },
+                    "createdAt": 1765978400000,
+                    "updatedAt": 1765740800000
+                  },
+                  {
+                    "id": "f3j7",
+                    "title": "Remember folded columns in the link",
+                    "body": "",
+                    "status": "todo",
+                    "priority": "low",
+                    "tags": ["board", "url"],
+                    "assignee": null,
+                    "parent": null,
+                    "attention": "none",
+                    "attentionNote": null,
+                    "links": [],
+                    "claim": null,
+                    "external": null,
+                    "budgetMicros": null,
+                    "estimate": 1,
+                    "dueOn": null,
+                    "rank": 0,
+                    "revision": 1,
+                    "createdBy": {
+                      "id": "local",
+                      "kind": "human"
+                    },
+                    "createdAt": 1765978400000,
+                    "updatedAt": 1765654400000
+                  },
+                  {
+                    "id": "w2e5",
+                    "title": "Render comment bodies as Markdown in the peek",
+                    "body": "Use the timeline renderer (`@maocode/web-plugin/markdown`) so a comment reads like a message.",
+                    "status": "doing",
+                    "priority": "high",
+                    "tags": ["peek"],
+                    "assignee": {
+                      "id": "astahmer",
+                      "kind": "human"
+                    },
+                    "parent": null,
+                    "attention": "none",
+                    "attentionNote": null,
+                    "links": [],
+                    "claim": null,
+                    "external": null,
+                    "budgetMicros": null,
+                    "estimate": 3,
+                    "dueOn": "2025-12-16",
+                    "rank": 0,
+                    "revision": 1,
+                    "createdBy": {
+                      "id": "local",
+                      "kind": "human"
+                    },
+                    "createdAt": 1765978400000,
+                    "updatedAt": 1765982000000
+                  },
+                  {
+                    "id": "v7y1",
+                    "title": "Move a card to the top with Alt+Shift+↑",
+                    "body": "",
+                    "status": "review",
+                    "priority": "medium",
+                    "tags": ["keyboard"],
+                    "assignee": {
+                      "id": "explorer",
+                      "kind": "agent"
+                    },
+                    "parent": null,
+                    "attention": "none",
+                    "attentionNote": null,
+                    "links": [],
+                    "claim": null,
+                    "external": null,
+                    "budgetMicros": null,
+                    "estimate": 1,
+                    "dueOn": null,
+                    "rank": 0,
+                    "revision": 1,
+                    "createdBy": {
+                      "id": "local",
+                      "kind": "human"
+                    },
+                    "createdAt": 1765978400000,
+                    "updatedAt": 1765913600000
+                  },
+                  {
+                    "id": "x5r3",
+                    "title": "Count sub-items on the parent card",
+                    "body": "",
+                    "status": "done",
+                    "priority": "low",
+                    "tags": ["board"],
+                    "assignee": null,
+                    "parent": null,
+                    "attention": "none",
+                    "attentionNote": null,
+                    "links": [],
+                    "claim": null,
+                    "external": null,
+                    "budgetMicros": null,
+                    "estimate": 1,
+                    "dueOn": null,
+                    "rank": 0,
+                    "revision": 1,
+                    "createdBy": {
+                      "id": "local",
+                      "kind": "human"
+                    },
+                    "createdAt": 1765978400000,
+                    "updatedAt": 1765827200000
                   }
                 ]
+              }
+            }
+          },
+          {
+            "operation": "backlog.triage",
+            "reply": {
+              "ok": true,
+              "output": [
+                {
+                  "id": "n4b8",
+                  "outcome": "accepted",
+                  "reason": "a high bug"
+                },
+                {
+                  "id": "q8w3",
+                  "outcome": "kept",
+                  "reason": "a note, idea or question stays in the inbox"
+                }
+              ]
+            }
+          },
+          {
+            "operation": "backlog.get",
+            "reply": {
+              "ok": true,
+              "output": {
+                "item": {
+                  "id": "k3f9",
+                  "title": "Open a scene by its URL in the viewer",
+                  "body": "A deep link names one scene, so a capture, a docs page and a person load the same page.",
+                  "status": "doing",
+                  "priority": "high",
+                  "tags": ["sandbox"],
+                  "assignee": {
+                    "id": "explorer",
+                    "kind": "agent"
+                  },
+                  "parent": null,
+                  "attention": "none",
+                  "attentionNote": null,
+                  "links": [
+                    {
+                      "type": "thread",
+                      "target": "t1",
+                      "relation": "attempt",
+                      "at": 1765992800000
+                    }
+                  ],
+                  "claim": {
+                    "holder": {
+                      "id": "explorer",
+                      "kind": "agent"
+                    },
+                    "at": 1765992800000,
+                    "until": 1766003600000
+                  },
+                  "external": null,
+                  "budgetMicros": null,
+                  "estimate": 5,
+                  "dueOn": "2025-12-20",
+                  "rank": 0,
+                  "revision": 3,
+                  "createdBy": {
+                    "id": "local",
+                    "kind": "human"
+                  },
+                  "createdAt": 1765978400000,
+                  "updatedAt": 1765996400000
+                },
+                "comments": [
+                  {
+                    "id": "cm1",
+                    "item": "k3f9",
+                    "author": {
+                      "id": "explorer",
+                      "kind": "agent"
+                    },
+                    "body": "Parsed the id with `URLSearchParams`; **scrolling** the picked scene into view is next (b:c2h9).",
+                    "at": 1765994600000,
+                    "externalId": null
+                  }
+                ],
+                "activity": [
+                  {
+                    "id": "a1",
+                    "item": "k3f9",
+                    "at": 1765978400000,
+                    "actor": {
+                      "id": "local",
+                      "kind": "human"
+                    },
+                    "kind": "created",
+                    "text": "created it"
+                  },
+                  {
+                    "id": "a2",
+                    "item": "k3f9",
+                    "at": 1765992800000,
+                    "actor": {
+                      "id": "explorer",
+                      "kind": "agent"
+                    },
+                    "kind": "claimed",
+                    "text": "claimed it for an hour"
+                  },
+                  {
+                    "id": "a3",
+                    "item": "k3f9",
+                    "at": 1765992800000,
+                    "actor": {
+                      "id": "explorer",
+                      "kind": "agent"
+                    },
+                    "kind": "moved",
+                    "text": "moved it todo → doing"
+                  }
+                ],
+                "receipts": [],
+                "spent": {
+                  "calls": 12,
+                  "tokens": 48210,
+                  "costMicros": 182000
+                },
+                "children": ["c1h8", "c2h9"]
               }
             }
           }
@@ -619,7 +1027,7 @@
                 "columns": [
                   {
                     "id": "backlog",
-                    "name": "Backlog",
+                    "name": "Inbox",
                     "category": "backlog"
                   },
                   {
@@ -676,6 +1084,9 @@
                     },
                     "external": null,
                     "budgetMicros": null,
+                    "estimate": 5,
+                    "dueOn": "2025-12-20",
+                    "rank": 0,
                     "revision": 3,
                     "createdBy": {
                       "id": "local",
@@ -690,7 +1101,7 @@
                     "body": "",
                     "status": "todo",
                     "priority": "urgent",
-                    "tags": [],
+                    "tags": ["capture"],
                     "assignee": null,
                     "parent": null,
                     "attention": "blocked",
@@ -706,6 +1117,9 @@
                     "claim": null,
                     "external": null,
                     "budgetMicros": null,
+                    "estimate": 1,
+                    "dueOn": null,
+                    "rank": 0,
                     "revision": 1,
                     "createdBy": {
                       "id": "local",
@@ -729,6 +1143,9 @@
                     "claim": null,
                     "external": null,
                     "budgetMicros": null,
+                    "estimate": null,
+                    "dueOn": null,
+                    "rank": 0,
                     "revision": 1,
                     "createdBy": {
                       "id": "local",
@@ -759,6 +1176,9 @@
                       "syncedAt": 1765996400000
                     },
                     "budgetMicros": null,
+                    "estimate": null,
+                    "dueOn": null,
+                    "rank": 0,
                     "revision": 1,
                     "createdBy": {
                       "id": "local",
@@ -782,15 +1202,411 @@
                     "claim": null,
                     "external": null,
                     "budgetMicros": null,
+                    "estimate": null,
+                    "dueOn": null,
+                    "rank": 0,
                     "revision": 2,
                     "createdBy": {
                       "id": "local",
                       "kind": "human"
                     },
                     "createdAt": 1765978400000,
+                    "updatedAt": 1765892000000
+                  },
+                  {
+                    "id": "c1h8",
+                    "title": "Parse the scene id from the query",
+                    "body": "",
+                    "status": "done",
+                    "priority": "high",
+                    "tags": [],
+                    "assignee": null,
+                    "parent": "k3f9",
+                    "attention": "none",
+                    "attentionNote": null,
+                    "links": [],
+                    "claim": null,
+                    "external": null,
+                    "budgetMicros": null,
+                    "estimate": 2,
+                    "dueOn": null,
+                    "rank": 0,
+                    "revision": 1,
+                    "createdBy": {
+                      "id": "local",
+                      "kind": "human"
+                    },
+                    "createdAt": 1765978400000,
                     "updatedAt": 1765996400000
+                  },
+                  {
+                    "id": "c2h9",
+                    "title": "Scroll the picked scene into view",
+                    "body": "",
+                    "status": "todo",
+                    "priority": "medium",
+                    "tags": ["sandbox"],
+                    "assignee": null,
+                    "parent": "k3f9",
+                    "attention": "none",
+                    "attentionNote": null,
+                    "links": [],
+                    "claim": null,
+                    "external": null,
+                    "budgetMicros": null,
+                    "estimate": 3,
+                    "dueOn": null,
+                    "rank": 0,
+                    "revision": 1,
+                    "createdBy": {
+                      "id": "local",
+                      "kind": "human"
+                    },
+                    "createdAt": 1765978400000,
+                    "updatedAt": 1765996400000
+                  },
+                  {
+                    "id": "n4b8",
+                    "title": "Retry does nothing after a **timeout**",
+                    "body": "Seen on the phone layout:\n- start a run\n- drop the network\n- press `Retry`",
+                    "status": "backlog",
+                    "priority": "high",
+                    "tags": ["bug", "web"],
+                    "assignee": null,
+                    "parent": null,
+                    "attention": "none",
+                    "attentionNote": null,
+                    "links": [],
+                    "claim": null,
+                    "external": null,
+                    "budgetMicros": null,
+                    "estimate": null,
+                    "dueOn": null,
+                    "rank": 0,
+                    "revision": 1,
+                    "createdBy": {
+                      "id": "local",
+                      "kind": "human"
+                    },
+                    "createdAt": 1765998800000,
+                    "updatedAt": 1765998800000
+                  },
+                  {
+                    "id": "q8w3",
+                    "title": "Should the feed hide done items?",
+                    "body": "",
+                    "status": "backlog",
+                    "priority": "none",
+                    "tags": ["question"],
+                    "assignee": null,
+                    "parent": null,
+                    "attention": "none",
+                    "attentionNote": null,
+                    "links": [],
+                    "claim": null,
+                    "external": null,
+                    "budgetMicros": null,
+                    "estimate": null,
+                    "dueOn": null,
+                    "rank": 0,
+                    "revision": 1,
+                    "createdBy": {
+                      "id": "local",
+                      "kind": "human"
+                    },
+                    "createdAt": 1765992800000,
+                    "updatedAt": 1765992800000
+                  },
+                  {
+                    "id": "h6t2",
+                    "title": "A keyboard cheat sheet on `?`",
+                    "body": "",
+                    "status": "backlog",
+                    "priority": "none",
+                    "tags": ["idea"],
+                    "assignee": null,
+                    "parent": null,
+                    "attention": "none",
+                    "attentionNote": null,
+                    "links": [],
+                    "claim": null,
+                    "external": null,
+                    "budgetMicros": null,
+                    "estimate": null,
+                    "dueOn": null,
+                    "rank": 0,
+                    "revision": 1,
+                    "createdBy": {
+                      "id": "local",
+                      "kind": "human"
+                    },
+                    "createdAt": 1765902800000,
+                    "updatedAt": 1765902800000
+                  },
+                  {
+                    "id": "a9k4",
+                    "title": "Show the estimate total in each column header",
+                    "body": "",
+                    "status": "todo",
+                    "priority": "medium",
+                    "tags": ["board"],
+                    "assignee": {
+                      "id": "astahmer",
+                      "kind": "human"
+                    },
+                    "parent": null,
+                    "attention": "none",
+                    "attentionNote": null,
+                    "links": [],
+                    "claim": null,
+                    "external": null,
+                    "budgetMicros": null,
+                    "estimate": 2,
+                    "dueOn": "2025-12-19",
+                    "rank": 0,
+                    "revision": 1,
+                    "createdBy": {
+                      "id": "local",
+                      "kind": "human"
+                    },
+                    "createdAt": 1765978400000,
+                    "updatedAt": 1765740800000
+                  },
+                  {
+                    "id": "f3j7",
+                    "title": "Remember folded columns in the link",
+                    "body": "",
+                    "status": "todo",
+                    "priority": "low",
+                    "tags": ["board", "url"],
+                    "assignee": null,
+                    "parent": null,
+                    "attention": "none",
+                    "attentionNote": null,
+                    "links": [],
+                    "claim": null,
+                    "external": null,
+                    "budgetMicros": null,
+                    "estimate": 1,
+                    "dueOn": null,
+                    "rank": 0,
+                    "revision": 1,
+                    "createdBy": {
+                      "id": "local",
+                      "kind": "human"
+                    },
+                    "createdAt": 1765978400000,
+                    "updatedAt": 1765654400000
+                  },
+                  {
+                    "id": "w2e5",
+                    "title": "Render comment bodies as Markdown in the peek",
+                    "body": "Use the timeline renderer (`@maocode/web-plugin/markdown`) so a comment reads like a message.",
+                    "status": "doing",
+                    "priority": "high",
+                    "tags": ["peek"],
+                    "assignee": {
+                      "id": "astahmer",
+                      "kind": "human"
+                    },
+                    "parent": null,
+                    "attention": "none",
+                    "attentionNote": null,
+                    "links": [],
+                    "claim": null,
+                    "external": null,
+                    "budgetMicros": null,
+                    "estimate": 3,
+                    "dueOn": "2025-12-16",
+                    "rank": 0,
+                    "revision": 1,
+                    "createdBy": {
+                      "id": "local",
+                      "kind": "human"
+                    },
+                    "createdAt": 1765978400000,
+                    "updatedAt": 1765982000000
+                  },
+                  {
+                    "id": "v7y1",
+                    "title": "Move a card to the top with Alt+Shift+↑",
+                    "body": "",
+                    "status": "review",
+                    "priority": "medium",
+                    "tags": ["keyboard"],
+                    "assignee": {
+                      "id": "explorer",
+                      "kind": "agent"
+                    },
+                    "parent": null,
+                    "attention": "none",
+                    "attentionNote": null,
+                    "links": [],
+                    "claim": null,
+                    "external": null,
+                    "budgetMicros": null,
+                    "estimate": 1,
+                    "dueOn": null,
+                    "rank": 0,
+                    "revision": 1,
+                    "createdBy": {
+                      "id": "local",
+                      "kind": "human"
+                    },
+                    "createdAt": 1765978400000,
+                    "updatedAt": 1765913600000
+                  },
+                  {
+                    "id": "x5r3",
+                    "title": "Count sub-items on the parent card",
+                    "body": "",
+                    "status": "done",
+                    "priority": "low",
+                    "tags": ["board"],
+                    "assignee": null,
+                    "parent": null,
+                    "attention": "none",
+                    "attentionNote": null,
+                    "links": [],
+                    "claim": null,
+                    "external": null,
+                    "budgetMicros": null,
+                    "estimate": 1,
+                    "dueOn": null,
+                    "rank": 0,
+                    "revision": 1,
+                    "createdBy": {
+                      "id": "local",
+                      "kind": "human"
+                    },
+                    "createdAt": 1765978400000,
+                    "updatedAt": 1765827200000
                   }
                 ]
+              }
+            }
+          },
+          {
+            "operation": "backlog.triage",
+            "reply": {
+              "ok": true,
+              "output": [
+                {
+                  "id": "n4b8",
+                  "outcome": "accepted",
+                  "reason": "a high bug"
+                },
+                {
+                  "id": "q8w3",
+                  "outcome": "kept",
+                  "reason": "a note, idea or question stays in the inbox"
+                }
+              ]
+            }
+          },
+          {
+            "operation": "backlog.get",
+            "reply": {
+              "ok": true,
+              "output": {
+                "item": {
+                  "id": "k3f9",
+                  "title": "Open a scene by its URL in the viewer",
+                  "body": "A deep link names one scene, so a capture, a docs page and a person load the same page.",
+                  "status": "doing",
+                  "priority": "high",
+                  "tags": ["sandbox"],
+                  "assignee": {
+                    "id": "explorer",
+                    "kind": "agent"
+                  },
+                  "parent": null,
+                  "attention": "none",
+                  "attentionNote": null,
+                  "links": [
+                    {
+                      "type": "thread",
+                      "target": "t1",
+                      "relation": "attempt",
+                      "at": 1765992800000
+                    }
+                  ],
+                  "claim": {
+                    "holder": {
+                      "id": "explorer",
+                      "kind": "agent"
+                    },
+                    "at": 1765992800000,
+                    "until": 1766003600000
+                  },
+                  "external": null,
+                  "budgetMicros": null,
+                  "estimate": 5,
+                  "dueOn": "2025-12-20",
+                  "rank": 0,
+                  "revision": 3,
+                  "createdBy": {
+                    "id": "local",
+                    "kind": "human"
+                  },
+                  "createdAt": 1765978400000,
+                  "updatedAt": 1765996400000
+                },
+                "comments": [
+                  {
+                    "id": "cm1",
+                    "item": "k3f9",
+                    "author": {
+                      "id": "explorer",
+                      "kind": "agent"
+                    },
+                    "body": "Parsed the id with `URLSearchParams`; **scrolling** the picked scene into view is next (b:c2h9).",
+                    "at": 1765994600000,
+                    "externalId": null
+                  }
+                ],
+                "activity": [
+                  {
+                    "id": "a1",
+                    "item": "k3f9",
+                    "at": 1765978400000,
+                    "actor": {
+                      "id": "local",
+                      "kind": "human"
+                    },
+                    "kind": "created",
+                    "text": "created it"
+                  },
+                  {
+                    "id": "a2",
+                    "item": "k3f9",
+                    "at": 1765992800000,
+                    "actor": {
+                      "id": "explorer",
+                      "kind": "agent"
+                    },
+                    "kind": "claimed",
+                    "text": "claimed it for an hour"
+                  },
+                  {
+                    "id": "a3",
+                    "item": "k3f9",
+                    "at": 1765992800000,
+                    "actor": {
+                      "id": "explorer",
+                      "kind": "agent"
+                    },
+                    "kind": "moved",
+                    "text": "moved it todo → doing"
+                  }
+                ],
+                "receipts": [],
+                "spent": {
+                  "calls": 12,
+                  "tokens": 48210,
+                  "costMicros": 182000
+                },
+                "children": ["c1h8", "c2h9"]
               }
             }
           }
@@ -833,7 +1649,7 @@
       },
       {
         "id": "budgets-error",
-        "label": "The read failed, so the panel draws its off state",
+        "label": "The read failed, and the panel says why",
         "state": "error",
         "viewport": "desktop",
         "fixtures": [
@@ -2812,6 +3628,8 @@
                     "additions": 3,
                     "deletions": 1,
                     "binary": false,
+                    "fingerprint": "v1",
+                    "viewed": false,
                     "hunks": [
                       {
                         "header": "@@ -1,4 +1,5 @@",
@@ -2900,6 +3718,8 @@
                     "additions": 0,
                     "deletions": 0,
                     "binary": false,
+                    "fingerprint": "v2",
+                    "viewed": true,
                     "hunks": []
                   },
                   {
@@ -2909,6 +3729,8 @@
                     "additions": 0,
                     "deletions": 0,
                     "binary": true,
+                    "fingerprint": "v3",
+                    "viewed": false,
                     "hunks": []
                   }
                 ],
@@ -2961,6 +3783,8 @@
                     "additions": 3,
                     "deletions": 1,
                     "binary": false,
+                    "fingerprint": "v1",
+                    "viewed": false,
                     "hunks": [
                       {
                         "header": "@@ -1,4 +1,5 @@",
@@ -3049,6 +3873,8 @@
                     "additions": 0,
                     "deletions": 0,
                     "binary": false,
+                    "fingerprint": "v2",
+                    "viewed": true,
                     "hunks": []
                   },
                   {
@@ -3058,6 +3884,8 @@
                     "additions": 0,
                     "deletions": 0,
                     "binary": true,
+                    "fingerprint": "v3",
+                    "viewed": false,
                     "hunks": []
                   }
                 ],
