@@ -218,10 +218,15 @@ export const readSource = (context: ReaderContext, source: Source, options: { re
     )
     signals.push(...pages.flat())
 
-    // A release feed is the changelog of a project that publishes one; its entries are changelog lines either way.
+    // A release feed is the changelog of a project that publishes one; its titles and release-note items are changelog
+    // lines either way.
     const feeds = yield* Effect.forEach(source.feeds ?? [], url =>
       Effect.gen(function* () {
-        const cached = () => options.previousSignals.filter(signal => signal.location === url)
+        // Kept lines carry no entry boundaries, so their changelog section is the newest few lines in document order.
+        const cached = () => {
+          const kept = options.previousSignals.filter(signal => signal.location === url)
+          return { signals: kept, section: kept.slice(0, 6).map(signal => signal.text) }
+        }
         if (options.offline) return cached()
         if (Option.isNone(context.http)) {
           warnings.push(
@@ -250,16 +255,18 @@ export const readSource = (context: ReaderContext, source: Source, options: { re
           warnings.push(`${url} is not an Atom or RSS feed with entries; fix sources[${source.id}].feeds`)
           return cached()
         }
-        return entries.map((entry): Signal => ({ kind: 'changelog', text: entry.title, location: url }))
+        const newest = entries[0]
+        return {
+          signals: entries.flatMap((entry): ReadonlyArray<Signal> => [entry.title, ...entry.items].map(text => ({ kind: 'changelog', text, location: url }))),
+          // The newest release's notes under its title; a release with no notes (Codex's alpha tags) gives the newest titles.
+          section:
+            newest !== undefined && newest.items.length > 0 ? [newest.title, ...newest.items.slice(0, 12)] : entries.slice(0, 6).map(entry => entry.title),
+        }
       }),
     )
-    const feedSignals = feeds.flat()
-    signals.push(...feedSignals)
-    // A checkout with no changelog section still gets one: the first feed's titles, the newest as the sections' heading.
-    if (changelog.length === 0) {
-      const titles = feedSignals.filter(signal => signal.location === source.feeds?.[0]).map(signal => signal.text)
-      if (titles.length > 0) changelog.push(titles[0] ?? '', ...titles.slice(1, 6))
-    }
+    for (const feed of feeds) signals.push(...feed.signals)
+    // A checkout with no changelog section still gets one: the first feed's.
+    if (changelog.length === 0) changelog.push(...(feeds[0]?.section ?? []))
 
     return { root, head, signals, changelog, warnings } satisfies SourceContent
   }).pipe(Effect.withSpan('watchtower source read', { attributes: { source: source.id, offline: options.offline } }))

@@ -44,8 +44,9 @@ export const Source = Schema.Struct({
   /** Pages (Markdown or HTML) whose headings are features; fetched only when the entry point provides an `HttpClient`. */
   docsUrls: Schema.optionalKey(Schema.Array(Schema.String)),
   /**
-   * Atom or RSS 2.0 feeds (a GitHub repository's `releases.atom`); each entry title is a changelog line. Fetched only
-   * when the entry point provides an HttpClient.
+   * Atom or RSS 2.0 feeds (a GitHub repository's `releases.atom`); each entry's title and release-note items are
+   * changelog lines, and the first feed's newest notes stand in for a missing changelog. Fetched only when the entry
+   * point provides an HttpClient.
    */
   feeds: Schema.optionalKey(Schema.Array(Schema.String)),
   help: Schema.optionalKey(Schema.Array(HelpCommand)),

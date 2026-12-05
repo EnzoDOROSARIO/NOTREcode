@@ -17,6 +17,7 @@ const atom = `<?xml version="1.0" encoding="UTF-8"?>
     <id>tag:github.com,2008:Repository/1/v1.2.0</id>
     <link rel="alternate" type="text/html" href="https://github.com/pingdotgg/t3code/releases/tag/v1.2.0"/>
     <title>v1.2.0 — MCP &amp; skills</title>
+    <content type="html">&lt;ul&gt;&lt;li&gt;&lt;strong&gt;MCP gateway.&lt;/strong&gt; Every agent gets the app&amp;#39;s MCP servers.&lt;/li&gt;&lt;li&gt;Import skills from Claude Code by &lt;a href=&quot;https://github.com/a&quot;&gt;@a&lt;/a&gt; in #12&lt;/li&gt;&lt;/ul&gt;</content>
   </entry>
   <entry>
     <id>tag:github.com,2008:Repository/1/v1.1.0</id>
@@ -37,23 +38,28 @@ it.live('reads a release feed into the scan and the report, keeps it offline and
       const kernel = yield* makeKernel([watchtowerPlugin({ sources: [{ id: 'rel', name: 'Rel', feeds: [url] }] })])
 
       const first = yield* kernel.invoke(watchtowerScan, {})
-      assert.deepStrictEqual(first.sources[0]?.changelog, ['v1.2.0 — MCP & skills', 'v1.1.0: faster scans'])
-      assert.strictEqual(first.sources[0]?.signalCount, 2)
+      // The newest release's notes are the changelog section, under its title; every title and item is a signal.
+      assert.deepStrictEqual(first.sources[0]?.changelog, [
+        'v1.2.0 — MCP & skills',
+        "MCP gateway. Every agent gets the app's MCP servers.",
+        'Import skills from Claude Code',
+      ])
+      assert.strictEqual(first.sources[0]?.signalCount, 4)
       assert.deepStrictEqual(first.sources[0]?.warnings, [])
       const report = yield* kernel.invoke(watchtowerReport, {})
-      assert.match(report.markdown, /Changelog v1\.2\.0 — MCP & skills:/)
+      assert.match(report.markdown, /Changelog v1\.2\.0 — MCP & skills:\n- MCP gateway\./)
 
       const offline = yield* kernel.invoke(watchtowerScan, { offline: true })
-      assert.strictEqual(offline.sources[0]?.signalCount, 2)
+      assert.strictEqual(offline.sources[0]?.signalCount, 4)
 
       yield* Ref.set(page, HttpServerResponse.text('unavailable', { status: 503 }))
       const unavailable = yield* kernel.invoke(watchtowerScan, {})
-      assert.strictEqual(unavailable.sources[0]?.signalCount, 2)
+      assert.strictEqual(unavailable.sources[0]?.signalCount, 4)
       assert.match(unavailable.sources[0]?.warnings[0] ?? '', /HTTP 503/)
 
       yield* Ref.set(page, HttpServerResponse.text('<html><body><h1>Releases</h1></body></html>'))
       const notAFeed = yield* kernel.invoke(watchtowerScan, {})
-      assert.strictEqual(notAFeed.sources[0]?.signalCount, 2)
+      assert.strictEqual(notAFeed.sources[0]?.signalCount, 4)
       assert.match(notAFeed.sources[0]?.warnings.join('\n') ?? '', /not an Atom or RSS feed/)
     }).pipe(Effect.provide(database), Effect.provide(FetchHttpClient.layer), Effect.provide(NodeServices.layer)),
   ),

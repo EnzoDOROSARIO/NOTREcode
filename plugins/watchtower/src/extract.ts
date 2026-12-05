@@ -124,19 +124,47 @@ const decodeXmlEntities = (text: string): string =>
     .replace(/&#39;/g, "'")
     .replace(/&amp;/g, '&')
 
-/** One entry of an Atom or RSS feed: the title is a changelog line, the link points at it. */
+/** One entry of an Atom or RSS feed: the title and each release-note item are changelog lines, the link points at it. */
 interface FeedEntry {
   readonly title: string
   readonly link: string | null
+  readonly items: ReadonlyArray<string>
 }
 
 const feedTitle = /<title\b[^>]*>([\s\S]*?)<\/title>/i
 const atomLink = /<link\b[^>]*\bhref\s*=\s*["']([^"']*)["']/i
 const rssLink = /<link\b[^>]*>([\s\S]*?)<\/link>/i
+const feedBody = /<(content(?::encoded)?|description)\b[^>]*>([\s\S]*?)<\/\1>/i
+const maxItemsPerEntry = 20
+
+/** A Chinese, Japanese or Korean line still names products in Latin (`新增 Environment 插件`), so any CJK letter marks it. */
+const hasCjk = (text: string): boolean => /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(text)
+
+/**
+ * The list items of a release-note body (escaped HTML in Atom `<content>`, HTML or Markdown in RSS), without the
+ * credits GitHub appends (`by @user in #123`, `(#123, #124)`, `@a, @b`) or "made their first contribution" lines. A note
+ * written in two languages (DSH: Chinese, then English) keeps the English items, which the catalog's words match.
+ */
+const bodyItems = (raw: string): ReadonlyArray<string> => {
+  const body = decodeXmlEntities(raw.replace(/<!\[CDATA\[|\]\]>/g, ''))
+  const html = [...body.matchAll(/<li\b[^>]*>([\s\S]*?)<\/li>/gi)].map(match => match[1] ?? '')
+  const lines = html.length > 0 ? html : [...body.matchAll(/^\s*[-*]\s+(.+)$/gm)].map(match => match[1] ?? '')
+  const items = lines
+    .map(line =>
+      decodeXmlEntities(cleanInline(line))
+        .replace(/\s*\((?:#\d+(?:,\s*)?)+\)$/, '')
+        .replace(/\s+in\s+(?:#\d+|https?:\/\/\S+)$/, '')
+        .replace(/(?:\s+by)?(?:,?\s*(?:and\s+)?@[\w-]+)+$/, '')
+        .trim(),
+    )
+    .filter(item => item.length > 0 && !/made their first contribution/i.test(item))
+  const english = items.filter(item => !hasCjk(item))
+  return (english.length > 0 ? english : items).slice(0, maxItemsPerEntry)
+}
 
 /**
  * The entries of an Atom or RSS 2.0 feed (a GitHub repository's `releases.atom`), in document order, newest first: the
- * first title and link of each entry, decoded and whitespace-collapsed. No XML parser: a feed is flat enough that
+ * first title and link of each entry, decoded and whitespace-collapsed, and the items of its release notes. No XML parser: a feed is flat enough that
  * splitting on `<entry` (else `<item`) reads it, and a page that is neither yields nothing.
  */
 const feedEntries = (input: { readonly text: string; readonly limit?: number }): ReadonlyArray<FeedEntry> => {
@@ -155,7 +183,8 @@ const feedEntries = (input: { readonly text: string; readonly limit?: number }):
             .trim()
     if (title.length === 0) continue
     const link = atomLink.exec(block)?.[1] ?? rssLink.exec(block)?.[1]
-    entries.push({ title, link: link === undefined ? null : decodeXmlEntities(link).trim() })
+    const body = feedBody.exec(block)?.[2]
+    entries.push({ title, link: link === undefined ? null : decodeXmlEntities(link).trim(), items: body === undefined ? [] : bodyItems(body) })
   }
   return entries
 }
