@@ -41,11 +41,12 @@ const hybridPrompt = (options: { readonly deferred: boolean; readonly backend: C
   [
     `${marker} (hybrid)`,
     '',
-    `Use your tools as usual. When you would make more than 5 independent reads or queries (read many files, total data across files, read every match of a search), make one \`${runTool}\` call instead: write the body of an async ${languageOf(options.backend)} that calls each tool as \`api.<namespace>.<name>(input)\` (\`fs_read\` → \`api.fs.read\`) with the same input as the tool and gets the same result object back. Run independent calls with \`Promise.all\`, aggregate in code and \`return\` only what you need (JSON). A failed call throws \`OperationError\` (\`tag\`, \`data\` with the hint). Edits and a few reads stay plain tool calls.`,
+    `Use your tools as usual. When you would make more than 5 independent reads or queries (read many files, total data across files, read every match of a search), make one \`${runTool}\` call instead: write the body of an async ${languageOf(options.backend)} that calls each tool as \`api.<namespace>.<name>(input)\` (\`fs_read\` → \`api.fs.read\`) with the same input as the tool and gets the same result object back. Run independent calls with \`Promise.all\`, aggregate in code and \`return\` only what you need (JSON). A failed call throws \`OperationError\` (\`tag\`, \`data\` with the hint). Only batch independent reads or queries in \`${runTool}\`; never edit files inside \`${runTool}\`: every edit, and a few reads, stay plain tool calls.`,
     ...(options.deferred ? ['', deferredNote] : []),
   ].join('\n')
 
-const hybridRunNote = ' Use it instead of more than 5 independent reads or queries: one program calls them all and returns only the aggregate.'
+const hybridRunNote =
+  ' Use it instead of more than 5 independent reads or queries: one program calls them all and returns only the aggregate. Never edit files inside it: edits stay plain tool calls.'
 
 /**
  * The agent-loop integration: an `around` on `models.invoke` for agent participants that applies the agent's tool

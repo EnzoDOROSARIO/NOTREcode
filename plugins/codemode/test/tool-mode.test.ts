@@ -107,8 +107,10 @@ describe('tool modes', () => {
         assert.include(system, 'more than 5 independent reads or queries')
         assert.include(system, '`fs_read` → `api.fs.read`')
         assert.notInclude(system, 'grep(input: GrepInput)', 'the typed api is what made code mode cost more; hybrid leaves it out')
+        assert.include(system, `Only batch independent reads or queries in \`code_run\`; never edit files inside \`code_run\``)
         const run = request?.tools?.find(tool => tool.name === 'code_run')
         assert.include(run?.description ?? '', 'Use it instead of more than 5 independent reads or queries')
+        assert.include(run?.description ?? '', 'Never edit files inside it', 'the edit tasks are where hybrid cost more than tools')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // One turn on a fresh runtime with SQLite files.
     10_000,
