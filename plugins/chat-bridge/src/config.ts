@@ -20,6 +20,12 @@ export const ChatBridgeConfig = Schema.Struct({
   ),
   discordGuild: Schema.optionalKey(DiscordId.annotate({ description: 'The Discord server (guild) id mirrors live in.' })),
   discordChannel: Schema.optionalKey(DiscordId.annotate({ description: 'The Discord text channel id each mirror opens its thread in.' })),
+  lockChannel: Schema.optionalKey(
+    DiscordId.annotate({
+      description:
+        'A quiet Discord channel id for the single-listener lock (one message naming which maocode server listens to the bot); defaults to chat-bridge.discordChannel, where busy traffic can push it out of the recent messages a new server reads.',
+    }),
+  ),
   prompters: Schema.optionalKey(
     Schema.Union([Schema.Literals(['owner', 'all']), Schema.Array(DiscordId)]).annotate({
       description:

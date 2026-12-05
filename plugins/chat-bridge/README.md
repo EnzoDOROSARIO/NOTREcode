@@ -81,7 +81,9 @@ mao chat-bridge takeover            # preview: who holds the bot
 mao chat-bridge takeover --confirm  # this server listens now; the old holder stops at its next renewal (≤ 30 s)
 ```
 
-An agent is refused (`person-only`). The lock needs Read Message History in the channel: without it the bridge does not
+A busy mirror channel can push the lock out of the last 100 messages a new server reads: `mao config set
+chat-bridge.lockChannel <quiet channel id>` keeps it there instead. An agent is refused (`person-only`). The lock needs
+Read Message History in its channel: without it the bridge does not
 listen and its status names the permission.
 
 ### On mao-live (cachyos)

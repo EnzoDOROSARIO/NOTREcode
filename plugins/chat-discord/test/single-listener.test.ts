@@ -12,7 +12,7 @@ import { fakeBotId, type FakeChannel, fakeChannel, fakeDiscord, testInstance } f
  */
 const lease = { ttlMs: 10_000, renewMs: 50 }
 
-const server = (options: { readonly channel: FakeChannel; readonly home: string; readonly scope: Scope.Scope }) =>
+const server = (options: { readonly channel: FakeChannel; readonly home: string; readonly scope: Scope.Scope; readonly lockChannelId?: string }) =>
   Effect.gen(function* () {
     const gateway = yield* fakeGateway
     const discord = yield* fakeDiscord([], options.channel)
@@ -20,6 +20,7 @@ const server = (options: { readonly channel: FakeChannel; readonly home: string;
       token: Redacted.make('test-bot-token'),
       guildId: 'guild-1',
       channelId: 'channel-1',
+      lockChannelId: options.lockChannelId,
       socket: gateway.socket,
       baseUrl: discord.baseUrl,
       instance: testInstance(options.home),
@@ -92,6 +93,21 @@ describe('one listener per bot', () => {
         assert.include(locksIn(channel)[0]?.content ?? '', 'held by test-host (/scratch/a)')
         yield* Scope.close(scope, Exit.void)
         assert.deepStrictEqual(locksIn(channel), [])
+      }),
+    ),
+  )
+
+  it.live('keeps the lock in chat-bridge.lockChannel when one is set, and leaves the mirror channel alone', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const quiet = { id: 'channel-lock', messages: [] }
+        const first = yield* server({ channel: quiet, home: '/scratch/a', scope: yield* Effect.scope, lockChannelId: 'channel-lock' })
+        yield* first.listens
+        assert.include(locksIn(quiet)[0]?.content ?? '', 'held by test-host (/scratch/a)')
+        const second = yield* server({ channel: quiet, home: '/scratch/b', scope: yield* Effect.scope, lockChannelId: 'channel-lock' })
+        const waiting = yield* second.reaches(connection => connection.state === 'standby')
+        assert.include(waiting.problem ?? '', 'test-host (/scratch/a)')
+        assert.strictEqual(locksIn(quiet).length, 1)
       }),
     ),
   )

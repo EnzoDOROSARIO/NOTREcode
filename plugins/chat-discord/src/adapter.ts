@@ -16,6 +16,8 @@ export interface DiscordAdapterOptions {
   readonly socket?: Socket.Socket
   /** Defaults to Discord's REST root. */
   readonly baseUrl?: string
+  /** The channel the single-listener lock lives in; defaults to `channelId`. */
+  readonly lockChannelId?: string | undefined
   /** This maocode server, as the single-listener lock names it. */
   readonly instance: BridgeInstance
   /** The lock's lease and how often its holder renews it (and a standby server looks again). */
@@ -96,7 +98,7 @@ export const discordAdapter = Effect.fn('discord adapter make')(function* (
     )
   const failed = (error: { readonly message: string; readonly hint: string }) => new ChatAdapterFailed({ message: error.message, hint: error.hint })
   const lease = options.lease ?? defaultLease
-  const guard = yield* makeGuard({ rest, channelId: options.channelId, instance: options.instance, ttlMs: lease.ttlMs })
+  const guard = yield* makeGuard({ rest, channelId: options.lockChannelId ?? options.channelId, instance: options.instance, ttlMs: lease.ttlMs })
   /** A takeover wakes a server waiting in standby at once instead of at its next look. */
   const wake = yield* Queue.sliding<void>(1)
   const pause = Effect.raceFirst(Effect.sleep(Duration.millis(lease.renewMs)), Queue.take(wake))
@@ -138,7 +140,7 @@ export const discordAdapter = Effect.fn('discord adapter make')(function* (
               SubscriptionRef.update(connection, current => ({
                 ...current,
                 state: 'connecting' as const,
-                problem: `the chat-bridge lock in channel ${options.channelId} could not be read: ${error.message}`,
+                problem: `the chat-bridge lock in channel ${options.lockChannelId ?? options.channelId} could not be read: ${error.message}`,
                 hint: `${error.hint} The bot also needs Read Message History there: it is how two servers on one bot agree which one listens.`,
               })),
               undefined,
