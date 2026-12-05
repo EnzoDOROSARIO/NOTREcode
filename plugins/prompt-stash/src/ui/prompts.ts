@@ -1,4 +1,4 @@
-import { Command, Component, UiSchema } from '@effect/ui'
+import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { css } from '@maocode/design/css'
@@ -8,7 +8,8 @@ import { KernelClient } from '@maocode/web-plugin/client'
 import { srOnly } from '@maocode/web-plugin/design'
 import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
 import { describeError } from '@maocode/web-plugin/errors'
-import { Effect, Layer, Schema } from 'effect'
+import { PanelUrl } from '@maocode/web-plugin/url-state'
+import { Effect, Layer, Schema, Stream } from 'effect'
 import { askPerson } from '@maocode/web-plugin/ask-person'
 import { PageDialog } from '@maocode/web-plugin/dialog'
 import { PromptMutation, promptsList, promptsRemove, promptsSave, SavedPrompt } from '../contracts.ts'
@@ -46,7 +47,12 @@ export class ClipboardRefused extends Schema.TaggedError<ClipboardRefused>()('Cl
   hint: Schema.String,
 }) {}
 
+/** This panel's shareable state: its search (`p.prompt-stash.<panel>.q`). */
+export const promptsUrl = PanelUrl.make({ plugin: 'prompt-stash', fields: { q: Schema.String }, defaults: { q: '' } })
+
 export const PromptsMessage = UiSchema.TaggedEnum({
+  /** This panel's URL state, as it opened or as Back and Forward left it. */
+  ReadUrl: { q: Schema.String },
   Loaded: { prompts: Schema.Array(SavedPrompt) },
   TypedQuery: { value: Schema.String },
   ClickedOpen: { id: Schema.String },
@@ -341,10 +347,16 @@ const saveForm = PromptsDef.fragment((h, model: PromptsModel) =>
 
 export const PromptsNoDeps = PromptsDef.make({
   init: $ =>
-    $.set({ prompts: [], query: '', openId: '', title: '', text: '', confirmId: '', notice: '', error: '', busy: false }).run(LoadPrompts.make({ search: '' })),
+    $.set({ prompts: [], query: '', openId: '', title: '', text: '', confirmId: '', notice: '', error: '', busy: false }).run(
+      LoadPrompts.make({ search: '' }),
+      promptsUrl.load(values => PromptsMessage.ReadUrl(values)),
+    ),
   update: {
     Loaded: ($, { prompts }) => $.evolve({ prompts: [...prompts], busy: false, error: '' }),
-    TypedQuery: ($, { value }) => $.evolve({ query: value, openId: '', confirmId: '', busy: true, error: '' }).run(LoadPrompts.make({ search: value })),
+    ReadUrl: ($, { q }) =>
+      q === $.model.query ? $.evolve({}) : $.evolve({ query: q, openId: '', confirmId: '', busy: true, error: '' }).run(LoadPrompts.make({ search: q })),
+    TypedQuery: ($, { value }) =>
+      $.evolve({ query: value, openId: '', confirmId: '', busy: true, error: '' }).run(LoadPrompts.make({ search: value }), promptsUrl.save({ q: value })),
     ClickedOpen: ($, { id }) => $.evolve({ openId: id, confirmId: '', notice: '', error: '' }),
     Closed: $ => $.evolve({ openId: '' }),
     ClickedCopy: ($, { id }) => {
@@ -394,6 +406,7 @@ export const PromptsNoDeps = PromptsDef.make({
       }),
     Failed: ($, { message }) => $.evolve({ busy: false, error: message, notice: '' }),
   },
+  subscriptions: () => [Subscription.make('promptsUrl', promptsUrl.changes.pipe(Stream.map(values => PromptsMessage.ReadUrl(values))))],
   view: (h, model) => {
     const open = promptOf(model, model.openId)
     const filtered = model.query.trim() !== ''

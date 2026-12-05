@@ -1,4 +1,4 @@
-import { Command, Component, UiSchema } from '@effect/ui'
+import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { css } from '@maocode/design/css'
 import { ModelInfo, ModelRecommendation, modelsList, modelsRecommend } from '@maocode/models/contracts'
@@ -8,7 +8,8 @@ import { KernelClient } from '@maocode/web-plugin/client'
 import { classes, inlineError, settingsNote, settingsPanel } from '@maocode/web-plugin/design'
 import { describeError } from '@maocode/web-plugin/errors'
 import { SelectField } from '@maocode/web-plugin/select-field'
-import { Effect, Option, Schema } from 'effect'
+import { PanelUrl } from '@maocode/web-plugin/url-state'
+import { Effect, Option, Schema, Stream } from 'effect'
 
 /**
  * Settings › Decisions: the judge `decide.ask` answers with, and every place that asks it. The judge model is a picker
@@ -27,7 +28,12 @@ const DecideSettings = Schema.Struct({
 
 const JevSwitch = Schema.Struct({ enabled: Schema.optionalKey(Schema.Boolean) })
 
+/** The page's shareable state: its search over the callers (`p.decide.q`). */
+export const decisionsUrl = PanelUrl.make({ plugin: 'decide', fields: { q: Schema.String }, defaults: { q: '' } })
+
 export const DecisionsMessage = UiSchema.TaggedEnum({
+  /** The page's URL state, as it opened or as Back and Forward left it. */
+  ReadUrl: { q: Schema.String },
   Loaded: {
     callers: Schema.Array(DecisionCaller),
     models: Schema.Array(Schema.String),
@@ -196,7 +202,11 @@ const answeredBy = (model: DecisionsModel) => {
 const DecisionsDef = Html.component({ name: 'DecisionsSettings', model: DecisionsModel, message: DecisionsMessage, events: IslandEvents })
 
 export const DecisionsNoDeps = DecisionsDef.make({
-  init: $ => $.set({ callers: [], models: [], recommended: null, judge: null, jev: false, query: '', error: '', loaded: false }).run(LoadDecisions.make()),
+  init: $ =>
+    $.set({ callers: [], models: [], recommended: null, judge: null, jev: false, query: '', error: '', loaded: false }).run(
+      LoadDecisions.make(),
+      decisionsUrl.load(values => DecisionsMessage.ReadUrl(values)),
+    ),
   update: {
     Loaded: ($, loaded) =>
       $.evolve({
@@ -209,11 +219,13 @@ export const DecisionsNoDeps = DecisionsDef.make({
         loaded: true,
       }),
     Failed: ($, { message }) => $.evolve({ error: message, loaded: true }),
-    Searched: ($, { value }) => $.evolve({ query: value }),
+    ReadUrl: ($, { q }) => $.evolve({ query: q }),
+    Searched: ($, { value }) => $.evolve({ query: value }).run(decisionsUrl.save({ q: value })),
     PickedModel: ($, { value }) => $.evolve({ judge: value === '' ? null : value, error: '' }).run(SetJudgeModel.make({ model: value })),
     Saved: $ => $.run(LoadDecisions.make()),
     OpenedSetting: ($, { key }) => $.emit(IslandEvents.RunCommand({ command: 'settings.section', input: { section: 'general', query: key } })),
   },
+  subscriptions: () => [Subscription.make('decisionsUrl', decisionsUrl.changes.pipe(Stream.map(values => DecisionsMessage.ReadUrl(values))))],
   view: (h, model) => {
     const shown = matching(model.callers, model.query)
     const active = model.callers.filter(caller => caller.active).length

@@ -5,7 +5,7 @@ import { IslandEvents } from '@maocode/web-plugin'
 import { SelectField, SelectFieldEvents } from '@maocode/web-plugin/select-field'
 import { Effect } from 'effect'
 import { decisionsSettingsSection } from '../src/ui-metadata.ts'
-import DecisionsIsland, { Decisions, DecisionsMessage, DecisionsNoDeps, LoadDecisions, SetJudgeModel } from '../src/ui/decisions.ts'
+import DecisionsIsland, { Decisions, DecisionsMessage, DecisionsNoDeps, decisionsUrl, LoadDecisions, SetJudgeModel } from '../src/ui/decisions.ts'
 
 /**
  * Settings › Decisions (owner round 18, img2): the judge model is a picker over the models this installation calls, and
@@ -33,7 +33,7 @@ const caller = (id: string) => Locator.attr('data-decision-caller', id)
 
 const opened = Effect.gen(function* () {
   const s = yield* HtmlScene.make(DecisionsNoDeps, {})
-  return s.resolve(LoadDecisions, loaded)
+  return s.resolve(decisionsUrl.reading, decisionsUrl.defaults).resolve(LoadDecisions, loaded)
 })
 
 describe('Settings › Decisions', () => {
@@ -65,6 +65,8 @@ describe('Settings › Decisions', () => {
     Effect.gen(function* () {
       const s = yield* opened
       s.type(Locator.attr('id', 'decisions-callers-search'), 'backlog.start')
+        .expectExact(decisionsUrl.save({ q: 'backlog.start' }))
+        .resolve(decisionsUrl.writing, undefined)
         .expect(caller('plans/judge-step'))
         .toBeAbsent()
         .click(Locator.attr('data-decision-setting', 'backlog.readinessAdvice'))
@@ -85,6 +87,18 @@ describe('Settings › Decisions', () => {
         .expectExact(SetJudgeModel.make({ model: '' }))
         .resolve(SetJudgeModel, DecisionsMessage.Saved())
         .resolve(LoadDecisions, loaded)
+    }),
+  )
+
+  it.effect('scene: a link opens the page on its search', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(DecisionsNoDeps, {})
+      s.resolve(decisionsUrl.reading, { q: 'backlog.start' })
+        .resolve(LoadDecisions, loaded)
+        .expect(Locator.attr('id', 'decisions-callers-search'))
+        .toHaveValue('backlog.start')
+        .expect(caller('plans/judge-step'))
+        .toBeAbsent()
     }),
   )
 })

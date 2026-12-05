@@ -18,6 +18,7 @@ import PromptsIsland, {
   clipboardHint,
   copiedNote,
   mutationNote,
+  promptsUrl,
 } from '../src/ui/prompts.ts'
 import { promptsPanel } from '../src/ui-metadata.ts'
 import { database } from './harness.ts'
@@ -101,6 +102,9 @@ const review = prompt()
 /** The library these scenes read: the release notes first, the diff review second. */
 const library = [notes, review]
 
+/** A panel opened on a URL that names no search: the read of its URL state answers the default. */
+const opened = () => Effect.map(HtmlScene.make(PromptsNoDeps, {}), s => s.resolve(promptsUrl.reading, promptsUrl.defaults))
+
 /** One scene of this panel, as `HtmlScene.make` yields it. */
 type PromptsScene = Effect.Success<ReturnType<typeof HtmlScene.make<typeof PromptsNoDeps>>>
 
@@ -119,7 +123,7 @@ describe('Prompts panel', () => {
 
   it.effect('scene: both prompts are listed, and the search box asks prompts.list for the rows it narrows to', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(PromptsNoDeps, {})
+      const s = yield* opened()
       listed(s, library)
         .expect(Locator.attr('data-prompts-list'))
         .toHaveText(/Release notes[\s\S]*Review the diff/u)
@@ -127,7 +131,8 @@ describe('Prompts panel', () => {
         .toHaveCount(2)
         // The search is the plugin's own: the box calls the operation rather than filtering rows it already holds.
         .type(Locator.attr('data-prompts-search'), 'diff')
-        .expectExact(LoadPrompts.make({ search: 'diff' }))
+        .expectExact(LoadPrompts.make({ search: 'diff' }), promptsUrl.save({ q: 'diff' }))
+        .resolve(promptsUrl.writing, undefined)
         .resolve(LoadPrompts, PromptsMessage.Loaded({ prompts: [review] }))
         .expect(Locator.attr('data-prompt', review.id))
         .toExist()
@@ -143,7 +148,7 @@ describe('Prompts panel', () => {
       // A body that is markup and a line break: the panel draws characters, never markup.
       const body = 'Review the <b>diff</b> before merging.\nCheck the edge cases.'
       const markup = prompt({ text: body })
-      const s = yield* HtmlScene.make(PromptsNoDeps, {})
+      const s = yield* opened()
       listed(s, [markup])
         .click(Locator.attr('data-prompt-action', 'open'))
         .expect(Locator.attr('data-prompt-open', markup.id))
@@ -166,7 +171,7 @@ describe('Prompts panel', () => {
 
   it.effect('scene: Save asks prompts.save once with the typed title and text, then shows the library it answered', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(PromptsNoDeps, {})
+      const s = yield* opened()
       listed(s, [])
         .expect(Locator.attr('data-prompts-empty'))
         .toHaveText(/No saved prompt yet/u)
@@ -198,7 +203,7 @@ describe('Prompts panel', () => {
 
   it.effect('scene: Remove asks first, names the prompt, and deletes it at the revision the panel read', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(PromptsNoDeps, {})
+      const s = yield* opened()
       listed(s, library)
         .click(Locator.inside(Locator.attr('data-prompt', notes.id), Locator.attr('data-prompt-action', 'remove')))
         // One press only asks a person, in the page dialog, naming the prompt: the row is still there, and nothing was sent.
@@ -213,7 +218,7 @@ describe('Prompts panel', () => {
         .expect(Locator.attr('data-prompt', notes.id))
         .toBeAbsent()
       // Keep it cancels the removal the first press asked for.
-      const kept = yield* HtmlScene.make(PromptsNoDeps, {})
+      const kept = yield* opened()
       listed(kept, library)
         .click(Locator.inside(Locator.attr('data-prompt', notes.id), Locator.attr('data-prompt-action', 'remove')))
         .resolve(AskRemove, PromptsMessage.CancelledRemove())
@@ -225,10 +230,11 @@ describe('Prompts panel', () => {
 
   it.effect('scene: two panels keep their own search, prompt and half-typed Save', () =>
     Effect.gen(function* () {
-      const first = yield* HtmlScene.make(PromptsNoDeps, {})
-      const second = yield* HtmlScene.make(PromptsNoDeps, {})
+      const first = yield* opened()
+      const second = yield* opened()
       listed(first, library)
         .type(Locator.attr('data-prompts-search'), 'diff')
+        .resolve(promptsUrl.writing, undefined)
         .resolve(LoadPrompts, PromptsMessage.Loaded({ prompts: [review] }))
         .click(Locator.attr('data-prompt-action', 'open'))
         .type(Locator.attr('data-prompts-text'), 'A prompt the first panel is still writing')
@@ -256,4 +262,15 @@ describe('Prompts panel', () => {
     assert.include(mutationNote('limit'), 'prompt-stash.maxPrompts')
     assert.include(mutationNote('conflict'), 'read it and try again')
   })
+
+  it.effect('scene: a link opens the panel on its search, asked of prompts.list', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(PromptsNoDeps, {})
+      s.resolve(promptsUrl.reading, { q: 'diff' })
+        .expectExact(LoadPrompts.make({ search: 'diff' }))
+        .resolve(LoadPrompts, PromptsMessage.Loaded({ prompts: [review] }))
+        .expect(Locator.attr('data-prompts-search'))
+        .toHaveValue('diff')
+    }),
+  )
 })
