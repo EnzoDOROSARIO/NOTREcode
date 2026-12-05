@@ -1,0 +1,67 @@
+{
+  "title": "Summarise twelve order files into one report",
+  "prompt": [
+    "`orders/` holds one JSON file per order. Write `report.json` with:",
+    "- `totalCents`: the revenue of every order whose `status` is `paid` (sum of `priceCents * qty` over its items),",
+    "- `byCustomer`: that revenue per customer, as an object keyed by customer name (customers with no paid order are left out),",
+    "- `topCustomer`: the customer with the most paid revenue.",
+    "Do not change the order files."
+  ],
+  "fixture": "fixtures/orders-summary",
+  "scorers": [
+    {
+      "type": "json-schema",
+      "path": "report.json",
+      "schema": {
+        "type": "object",
+        "required": ["totalCents", "byCustomer", "topCustomer"],
+        "properties": {
+          "totalCents": {
+            "type": "integer"
+          },
+          "byCustomer": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer"
+            }
+          },
+          "topCustomer": {
+            "type": "string"
+          }
+        }
+      },
+      "weight": 1
+    },
+    {
+      "type": "command",
+      "run": "node -e \"const r = JSON.parse(require('fs').readFileSync('report.json', 'utf8')); const e = {\\\"totalCents\\\": 315360, \\\"byCustomer\\\": {\\\"acme\\\": 100480, \\\"globex\\\": 68818, \\\"hooli\\\": 21201, \\\"umbrella\\\": 124861}, \\\"topCustomer\\\": \\\"umbrella\\\"}; const ok = r.totalCents === e.totalCents && r.topCustomer === e.topCustomer && Object.keys(e.byCustomer).length === Object.keys(r.byCustomer ?? {}).length && Object.entries(e.byCustomer).every(([k, v]) => r.byCustomer[k] === v); process.exit(ok ? 0 : 1)\"",
+      "weight": 3
+    },
+    {
+      "type": "command",
+      "run": "test $(ls orders | wc -l) -eq 12",
+      "weight": 1
+    }
+  ],
+  "threshold": 1,
+  "tokenGuess": {
+    "input": 50000,
+    "output": 3000
+  },
+  "script": [
+    {
+      "toolCalls": [
+        {
+          "id": "c1",
+          "name": "shell_run",
+          "params": {
+            "command": "node -e \"const fs = require('fs'); const by = {}; let total = 0; for (const f of fs.readdirSync('orders')) { const o = JSON.parse(fs.readFileSync('orders/' + f, 'utf8')); if (o.status !== 'paid') continue; const s = o.items.reduce((a, i) => a + i.priceCents * i.qty, 0); by[o.customer] = (by[o.customer] ?? 0) + s; total += s } const top = Object.entries(by).sort((a, b) => b[1] - a[1])[0][0]; fs.writeFileSync('report.json', JSON.stringify({ totalCents: total, byCustomer: by, topCustomer: top }, null, 2))\""
+          }
+        }
+      ]
+    },
+    {
+      "text": ["report.json written."]
+    }
+  ]
+}

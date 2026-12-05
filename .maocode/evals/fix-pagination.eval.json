@@ -1,0 +1,43 @@
+{
+  "title": "Fix pagination so its tests pass (one file, control task)",
+  "prompt": ["`node --test` fails. Fix `src/page.js` so pages are 1-based and the last partial page counts. Do not edit the tests."],
+  "fixture": "fixtures/fix-pagination",
+  "scorers": [
+    {
+      "type": "command",
+      "run": "node --test",
+      "weight": 3
+    },
+    {
+      "type": "command",
+      "run": "node --input-type=module -e \"import { page, pageCount } from './src/page.js'; const a = [1, 2, 3, 4, 5]; process.exit(JSON.stringify(page(a, 2, 2)) === '[3,4]' && pageCount(a, 5) === 1 && pageCount([], 3) === 0 ? 0 : 1)\"",
+      "weight": 2
+    },
+    {
+      "type": "command",
+      "run": "grep -q \"assert.deepEqual(page(items, 1, 3), \\[1, 2, 3\\])\" test/page.test.js",
+      "weight": 1
+    }
+  ],
+  "threshold": 1,
+  "tokenGuess": {
+    "input": 40000,
+    "output": 2000
+  },
+  "script": [
+    {
+      "toolCalls": [
+        {
+          "id": "c1",
+          "name": "shell_run",
+          "params": {
+            "command": "printf '%s\\n' 'export const page = (items, number, size) => items.slice((number - 1) * size, number * size)' '' 'export const pageCount = (items, size) => Math.ceil(items.length / size)' > src/page.js && node --test"
+          }
+        }
+      ]
+    },
+    {
+      "text": ["Fixed: 1-based start and a ceiling page count."]
+    }
+  ]
+}

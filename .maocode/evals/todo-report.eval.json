@@ -1,0 +1,42 @@
+{
+  "title": "Collect every TODO comment across eleven files into a report",
+  "prompt": [
+    "Write `TODO.md` listing every `// TODO:` comment under `src/`.",
+    "It starts with the line `# TODO`, then an empty line, then one line per comment, sorted by file path and then line number, in the form `- src/<file>:<line> <text after \"TODO: \">`.",
+    "Do not change the source files."
+  ],
+  "fixture": "fixtures/todo-report",
+  "scorers": [
+    {
+      "type": "command",
+      "run": "node -e \"const got = require('fs').readFileSync('TODO.md', 'utf8').trim(); process.exit(got === \\\"# TODO\\n\\n- src/auth.js:9 handle errors in auth\\n- src/cache.js:6 handle errors in cache\\n- src/cart.js:4 handle errors in cart\\n- src/cart.js:10 handle unicode in cart\\n- src/checkout.js:4 handle retries in checkout\\n- src/checkout.js:8 handle unicode in checkout\\n- src/db.js:4 handle retries in db\\n- src/http.js:8 handle large payloads in http\\n- src/http.js:10 handle retries in http\\n- src/i18n.js:6 handle large payloads in i18n\\n- src/i18n.js:10 handle large payloads in i18n\\n- src/logger.js:4 handle errors in logger\\n- src/logger.js:9 handle retries in logger\\n- src/mailer.js:3 handle retries in mailer\\n- src/mailer.js:10 handle timeouts in mailer\\n- src/search.js:3 handle empty input in search\\n- src/search.js:7 handle unicode in search\\\" ? 0 : 1)\"",
+      "weight": 3
+    },
+    {
+      "type": "command",
+      "run": "test $(grep -rc 'TODO:' src | awk -F: '{s+=$2} END {print s}') -eq 17",
+      "weight": 1
+    }
+  ],
+  "threshold": 1,
+  "tokenGuess": {
+    "input": 50000,
+    "output": 3000
+  },
+  "script": [
+    {
+      "toolCalls": [
+        {
+          "id": "c1",
+          "name": "shell_run",
+          "params": {
+            "command": "{ printf '# TODO\\n\\n'; grep -rno 'TODO: .*' src | sort -t: -k1,1 -k2,2n | sed -E 's/^([^:]+):([0-9]+):TODO: /- \\1:\\2 /'; } > TODO.md"
+          }
+        }
+      ]
+    },
+    {
+      "text": ["TODO.md written."]
+    }
+  ]
+}

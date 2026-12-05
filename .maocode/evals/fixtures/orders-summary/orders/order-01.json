@@ -1,0 +1,22 @@
+{
+  "id": "order-01",
+  "customer": "umbrella",
+  "status": "paid",
+  "items": [
+    {
+      "sku": "SKU-254",
+      "priceCents": 6618,
+      "qty": 1
+    },
+    {
+      "sku": "SKU-174",
+      "priceCents": 8929,
+      "qty": 1
+    },
+    {
+      "sku": "SKU-474",
+      "priceCents": 9698,
+      "qty": 1
+    }
+  ]
+}

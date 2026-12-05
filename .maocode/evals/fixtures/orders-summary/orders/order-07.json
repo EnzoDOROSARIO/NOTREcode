@@ -1,0 +1,12 @@
+{
+  "id": "order-07",
+  "customer": "globex",
+  "status": "paid",
+  "items": [
+    {
+      "sku": "SKU-660",
+      "priceCents": 1178,
+      "qty": 5
+    }
+  ]
+}

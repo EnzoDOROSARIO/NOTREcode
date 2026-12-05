@@ -1,0 +1,22 @@
+{
+  "id": "order-12",
+  "customer": "globex",
+  "status": "paid",
+  "items": [
+    {
+      "sku": "SKU-708",
+      "priceCents": 8287,
+      "qty": 5
+    },
+    {
+      "sku": "SKU-916",
+      "priceCents": 7624,
+      "qty": 1
+    },
+    {
+      "sku": "SKU-960",
+      "priceCents": 1683,
+      "qty": 3
+    }
+  ]
+}

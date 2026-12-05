@@ -1,0 +1,12 @@
+{
+  "id": "order-04",
+  "customer": "initech",
+  "status": "refunded",
+  "items": [
+    {
+      "sku": "SKU-328",
+      "priceCents": 9701,
+      "qty": 1
+    }
+  ]
+}

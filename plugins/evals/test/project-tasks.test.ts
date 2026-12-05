@@ -55,7 +55,17 @@ describe('the repository’s eval tasks', () => {
         const path = yield* Path.Path
         const loaded = yield* loadTaskFiles({ fs, path, directories: [directory] })
         assert.deepStrictEqual(loaded.skipped, [])
-        assert.deepStrictEqual(loaded.tasks.map(entry => entry.task.id).sort(), ['fix-failing-test', 'plan-lockout', 'refactor-split-module', 'ui-copy'])
+        assert.deepStrictEqual(loaded.tasks.map(entry => entry.task.id).sort(), [
+          'fix-failing-test',
+          'fix-pagination',
+          'license-headers',
+          'orders-summary',
+          'plan-lockout',
+          'refactor-split-module',
+          'rename-across-files',
+          'todo-report',
+          'ui-copy',
+        ])
         const scorers = makeScorers({ fs, path, spawner: yield* ChildProcessSpawner.ChildProcessSpawner })
         // The judge is out of scope here: a perfect verdict isolates the deterministic checks.
         const judge = () => Effect.succeed({ score: 1, reason: '' })

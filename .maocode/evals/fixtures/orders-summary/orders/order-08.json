@@ -1,0 +1,12 @@
+{
+  "id": "order-08",
+  "customer": "hooli",
+  "status": "paid",
+  "items": [
+    {
+      "sku": "SKU-733",
+      "priceCents": 3524,
+      "qty": 4
+    }
+  ]
+}

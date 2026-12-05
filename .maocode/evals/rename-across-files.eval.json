@@ -1,0 +1,46 @@
+{
+  "title": "Rename a function across thirteen files and its test",
+  "prompt": [
+    "Rename the function `formatUserName` to `formatDisplayName` everywhere in `src/` and `test/`: its definition, every import and every call.",
+    "`node --test` must still pass. Change nothing else."
+  ],
+  "fixture": "fixtures/rename-across-files",
+  "scorers": [
+    {
+      "type": "command",
+      "run": "node --test",
+      "weight": 3
+    },
+    {
+      "type": "command",
+      "run": "! grep -rq formatUserName src test",
+      "weight": 2
+    },
+    {
+      "type": "command",
+      "run": "grep -q 'export const formatDisplayName' src/names.js && test $(grep -rl formatDisplayName src test | wc -l) -eq 14",
+      "weight": 2
+    }
+  ],
+  "threshold": 1,
+  "tokenGuess": {
+    "input": 60000,
+    "output": 3000
+  },
+  "script": [
+    {
+      "toolCalls": [
+        {
+          "id": "c1",
+          "name": "shell_run",
+          "params": {
+            "command": "for f in src/*.js test/*.js; do sed -i.bak 's/formatUserName/formatDisplayName/g' \"$f\" && rm \"$f.bak\"; done && node --test"
+          }
+        }
+      ]
+    },
+    {
+      "text": ["Renamed in 14 files; the tests pass."]
+    }
+  ]
+}

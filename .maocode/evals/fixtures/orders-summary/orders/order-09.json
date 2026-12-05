@@ -1,0 +1,27 @@
+{
+  "id": "order-09",
+  "customer": "initech",
+  "status": "refunded",
+  "items": [
+    {
+      "sku": "SKU-895",
+      "priceCents": 5296,
+      "qty": 4
+    },
+    {
+      "sku": "SKU-699",
+      "priceCents": 7574,
+      "qty": 3
+    },
+    {
+      "sku": "SKU-406",
+      "priceCents": 4220,
+      "qty": 2
+    },
+    {
+      "sku": "SKU-815",
+      "priceCents": 4149,
+      "qty": 1
+    }
+  ]
+}

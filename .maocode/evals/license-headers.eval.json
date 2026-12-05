@@ -1,0 +1,46 @@
+{
+  "title": "Add a license header to every source and test file",
+  "prompt": [
+    "Every `.js` file under `src/` and `test/` must start with the line `// SPDX-License-Identifier: MIT`, followed by the file's existing content unchanged.",
+    "`node --test` must still pass."
+  ],
+  "fixture": "fixtures/license-headers",
+  "scorers": [
+    {
+      "type": "command",
+      "run": "for f in src/*.js test/*.js; do test \"$(head -n 1 \"$f\")\" = '// SPDX-License-Identifier: MIT' || exit 1; done",
+      "weight": 3
+    },
+    {
+      "type": "command",
+      "run": "test $(grep -rc 'SPDX-License-Identifier' src test | awk -F: '{s+=$2} END {print s}') -eq 12",
+      "weight": 1
+    },
+    {
+      "type": "command",
+      "run": "node --test",
+      "weight": 2
+    }
+  ],
+  "threshold": 1,
+  "tokenGuess": {
+    "input": 60000,
+    "output": 3000
+  },
+  "script": [
+    {
+      "toolCalls": [
+        {
+          "id": "c1",
+          "name": "shell_run",
+          "params": {
+            "command": "for f in src/*.js test/*.js; do { echo '// SPDX-License-Identifier: MIT'; cat \"$f\"; } > \"$f.tmp\" && mv \"$f.tmp\" \"$f\"; done && node --test"
+          }
+        }
+      ]
+    },
+    {
+      "text": ["Header added to 12 files."]
+    }
+  ]
+}

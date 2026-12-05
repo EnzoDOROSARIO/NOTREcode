@@ -1,0 +1,22 @@
+{
+  "id": "order-10",
+  "customer": "acme",
+  "status": "paid",
+  "items": [
+    {
+      "sku": "SKU-637",
+      "priceCents": 8261,
+      "qty": 3
+    },
+    {
+      "sku": "SKU-846",
+      "priceCents": 7503,
+      "qty": 3
+    },
+    {
+      "sku": "SKU-723",
+      "priceCents": 1349,
+      "qty": 1
+    }
+  ]
+}
