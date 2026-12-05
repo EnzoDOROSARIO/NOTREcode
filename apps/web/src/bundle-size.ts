@@ -758,7 +758,13 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * for it, both on the first paint. Measured on this Mac with `node apps/web/src/bundle-size.ts`: entry 63 430 → 63 593
  * (+163), initial 321 715 → 321 873 (+158) B gz. ~65 B above the measurement.
  */
-export const webBudgets = { entryGzipBytes: 63_660, initialGzipBytes: 321_940 } as const
+/*
+ * Entry 63 660 → 63 770 and initial 321 940 → 322 060 on 2026-12-05 for panel actions as palette rows: the frame dims an
+ * action whose view no enabled plugin registers (`PanelActions.blockedBy`, the check the palette shares), on the first
+ * paint; the palette row itself lives in the lazy actions chunk. Measured on this Mac with `node apps/web/src/bundle-size.ts`:
+ * entry 63 566 → 63 669 (+103), initial 321 852 → 321 954 (+102) B gz. ~100 B above the measurement.
+ */
+export const webBudgets = { entryGzipBytes: 63_770, initialGzipBytes: 322_060 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

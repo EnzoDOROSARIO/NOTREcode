@@ -148,6 +148,8 @@ const specs = {
   'theme.choose': { affects: ['theme'] },
   'zen.toggle': { affects: ['layout.zen'] },
   'panel.open': { affects: ['layout.panels'] },
+  // A view's declared action runs its page command: a panel opens, a form opens in the palette, or an operation runs.
+  'panel.action': { affects: ['layout.panels', Overlays, 'kernel'] },
   'palette.open': { affects: [Overlays] },
   'history.back': { affects: [Place, Tabs] },
   'thread.next': { affects: [Place, Tabs] },

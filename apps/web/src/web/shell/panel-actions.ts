@@ -9,14 +9,29 @@ import type { ShellRegistry } from './shell-layout.ts'
 const actsOnThread = (command: PageCommand): boolean =>
   command.needsThread === true || Object.values(command.run._tag === 'OpenPanel' ? (command.run.params ?? {}) : command.run.input).includes('{threadId}')
 
+/** The panel kind a command opens, given its input: the shell's own `page.panel.open`, or a plugin command's `OpenPanel`. */
+const opensKind = (options: { readonly action: PanelAction; readonly command: PageCommand | undefined }) => {
+  if (options.command?.run._tag === 'OpenPanel') return options.command.run.kind
+  const kind = options.action.input?.['kind']
+  return options.action.command === 'page.panel.open' && typeof kind === 'string' ? kind : undefined
+}
+
 /**
- * Why an action cannot run now, in the person's words: its command acts on a thread and none is focused. A command no
- * plugin contributed is the shell's own (`page.panel.open`), which runs anywhere.
+ * Why an action cannot run now, in the person's words: its command acts on a thread and none is focused, or it opens a
+ * view no enabled plugin registers. A command no plugin contributed is the shell's own (`page.panel.open`).
  */
-const blockedBy = (options: { readonly action: PanelAction; readonly commands: ReadonlyArray<PageCommand>; readonly threadId: string }) => {
+const blockedBy = (options: {
+  readonly action: PanelAction
+  readonly registry: ShellRegistry
+  readonly commands: ReadonlyArray<PageCommand>
+  readonly threadId: string
+}) => {
   const command = options.commands.find(entry => entry.id === options.action.command)
-  if (command === undefined) return undefined
-  return actsOnThread(command) && options.threadId === '' ? `${options.action.title}: open a thread first` : undefined
+  if (command !== undefined && actsOnThread(command) && options.threadId === '') return `${options.action.title}: open a thread first`
+  const kind = opensKind({ action: options.action, command })
+  return kind !== undefined && options.registry.kind(kind) === undefined
+    ? `${options.action.title}: turn on the plugin that adds it in Settings › Plugins`
+    : undefined
 }
 
 /**
@@ -37,12 +52,13 @@ const actionsOf = <M>(options: {
     title: action.title,
     icon: action.icon !== undefined && isMask(action.icon) ? iconMasks[action.icon] : undefined,
     primary: action.primary === true,
-    disabled: blockedBy({ action, commands, threadId: options.threadId }),
+    disabled: blockedBy({ action, registry: options.registry, commands, threadId: options.threadId }),
     message: options.run({ id: action.command, input: action.input ?? {} }),
   }))
 }
 
 export class PanelActions {
   static readonly actsOnThread = actsOnThread
+  static readonly blockedBy = blockedBy
   static readonly of = actionsOf
 }

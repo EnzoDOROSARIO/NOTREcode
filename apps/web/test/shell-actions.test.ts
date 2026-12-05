@@ -3,7 +3,9 @@ import { assert, describe, it } from '@effect/vitest'
 import { WebMcpBridge } from '@maocode/webmcp/bridge'
 import { pagePanels } from '@maocode/web-plugin/page-panels'
 import { Effect } from 'effect'
+import { emptyLayout, Layouts } from '@maocode/docklayout/tree'
 import { pageRegistry as registry } from '../src/web/shell/page-registry.ts'
+import { PanelActions } from '../src/web/shell/panel-actions.ts'
 import { ShellMessage } from '../src/web/shell/shell-model.ts'
 import { loadShellActions } from '../src/web/views/palette.ts'
 import { PaletteRows } from '../src/web/views/palette-rows.ts'
@@ -67,6 +69,69 @@ describe('shell actions: one list for the palette and WebMCP', () => {
       assert.isString(refused)
     } finally {
       remove()
+    }
+  })
+
+  it('lists each declared panel action as a row of its view, which runs the action’s page command as its button does', async () => {
+    const actions = (await Effect.runPromise(loadShellActions))()
+    const remove = registry.registerKind({
+      id: 'test.tasks',
+      title: 'Tasks',
+      plugin: 'test',
+      actions: [
+        { id: 'new', title: 'New task', command: 'page.palette.tool', input: { operation: 'tasks.add' }, primary: true },
+        { id: 'archive', title: 'Show archived', command: 'page.panel.open', input: { kind: 'test.tasks' } },
+      ],
+    })
+    try {
+      // Rows for a query only, so a view's actions never crowd the resting list.
+      assert.notInclude(
+        PaletteRows.rows({ query: '', context: everything, actions }).map(row => row.label),
+        'Tasks: New task',
+      )
+      const rows = PaletteRows.rows({ query: 'tasks', context: everything, actions })
+      assert.deepStrictEqual(
+        rows.filter(row => row.label.startsWith('Tasks: ')).map(row => [row.label, row.action]),
+        [
+          ['Tasks: New task', { _tag: 'Page', name: 'panel.action', input: { kind: 'test.tasks', action: 'new' } }],
+          ['Tasks: Show archived', { _tag: 'Page', name: 'panel.action', input: { kind: 'test.tasks', action: 'archive' } }],
+        ],
+      )
+      const runner = actions.find(action => action.name === 'panel.action')
+      assert.deepStrictEqual(runner?.run({ m: ShellMessage, model: withThread(''), input: { kind: 'test.tasks', action: 'new' }, correlationId: '' }), [
+        ShellMessage.PressedCommand({ command: { id: 'page.palette.tool', input: { operation: 'tasks.add' } } }),
+      ])
+      assert.isString(runner?.run({ m: ShellMessage, model: withThread(''), input: { kind: 'test.tasks', action: 'gone' }, correlationId: '' }))
+    } finally {
+      remove()
+    }
+  })
+
+  it('an action opening a view no plugin registers is dimmed in the frame with the way to turn it on, and not offered in the palette', async () => {
+    const actions = (await Effect.runPromise(loadShellActions))()
+    const removeUsage = registry.registerKind({
+      id: 'test.usage',
+      title: 'Spend',
+      plugin: 'test',
+      actions: [{ id: 'traces', title: 'Show spans', command: 'page.panel.open', input: { kind: 'test.spans' }, primary: true }],
+    })
+    const layout = Layouts.openPanel(emptyLayout, { kind: 'test.usage', params: {} })
+    const panel = Object.values(layout.panels)[0]
+    if (panel === undefined) throw new Error('the layout opened the panel')
+    const frame = () => PanelActions.of({ registry, panel, threadId: '', run: command => command })
+    const rowLabels = () => PaletteRows.rows({ query: 'spend', context: everything, actions }).map(row => row.label)
+    try {
+      assert.strictEqual(frame()[0]?.disabled, 'Show spans: turn on the plugin that adds it in Settings › Plugins')
+      assert.notInclude(rowLabels(), 'Spend: Show spans')
+      const removeSpans = registry.registerKind({ id: 'test.spans', title: 'Spans', plugin: 'test' })
+      try {
+        assert.isUndefined(frame()[0]?.disabled)
+        assert.include(rowLabels(), 'Spend: Show spans')
+      } finally {
+        removeSpans()
+      }
+    } finally {
+      removeUsage()
     }
   })
 

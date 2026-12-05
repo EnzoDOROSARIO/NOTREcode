@@ -411,6 +411,42 @@ export const panelOpenAction = action({
     ),
 })
 
+/**
+ * A view's declared actions (`PanelKind.actions`) as palette rows, `<View>: <Action>` for a query (VS Code lists a view's
+ * title actions in its command palette): each runs the action's page command, as its button in the frame does. One the
+ * frame draws dimmed (it acts on a thread and none is focused, or opens a view no plugin adds) is left out.
+ */
+const panelActionAction = action({
+  name: 'panel.action',
+  title: "Run a panel's action",
+  description:
+    "Runs one action a panel kind declares (`kind` and `action`, its `PanelKind.actions` id) as its button in the panel's title row or sidebar bar does: the action's page command with its input.",
+  input: Schema.Struct({ kind: Schema.String, action: Schema.String }),
+  run: call => {
+    const declared = registry.kind(call.input.kind)?.actions?.find(entry => entry.id === call.input.action)
+    if (declared === undefined) return 'This panel no longer offers that action. Reopen the palette to choose one it offers now.'
+    return [call.m.PressedCommand({ command: { id: declared.command, input: declared.input ?? {} } })]
+  },
+  palette: query => {
+    const commands = registry.pageCommands()
+    return registry.kinds().flatMap(kind =>
+      (kind.actions ?? []).flatMap(declared =>
+        PanelActions.blockedBy({ action: declared, registry, commands, threadId: query.threadId }) !== undefined
+          ? []
+          : [
+              {
+                key: `${kind.id}:${declared.id}`,
+                label: `${kind.title}: ${declared.title}`,
+                keywords: `${kind.id} ${kind.keywords ?? ''} ${declared.title}`,
+                input: { kind: kind.id, action: declared.id },
+                onQuery: true,
+              },
+            ],
+      ),
+    )
+  },
+})
+
 /** What the rail foot's plugin buttons open (each plugin contributes its button): off, the command names the way back. */
 const webmcp = { label: 'WebMCP pairing', plugin: 'webmcp' }
 
@@ -1821,7 +1857,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
 ]
 
 /** The page's own actions: a contributed command never takes one of their names. */
-const ownActions: ReadonlyArray<ShellAction> = [...shellActions, panelOpenAction]
+const ownActions: ReadonlyArray<ShellAction> = [...shellActions, panelOpenAction, panelActionAction]
 const ownNames: ReadonlySet<string> = new Set(ownActions.map(each => each.name))
 
 /**
