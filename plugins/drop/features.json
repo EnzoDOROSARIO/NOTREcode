@@ -161,6 +161,30 @@
           "test": "gives a paired client target discovery, decline and revoke, but not secret import or installation audit"
         }
       ]
+    },
+    {
+      "id": "channel",
+      "title": "Send to a channel another plugin delivers",
+      "summary": "A `channel` target hands a text or a file to the plugin that delivers that channel (Taildrop from tailscale, for one) through the internal `drop.channel.deliver`, keyed by the channel's name. Only the owner sends; an agent is refused, a secret never goes over a channel, the limits and the safe file name apply, and the row keeps metadata only with its audit events. No plugin for that channel: the send fails with the step to enable one and stores nothing.",
+      "surfaces": ["server"],
+      "operations": ["drop.channel.deliver"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/drop/test/channel.test.ts",
+          "test": "a channel send with no plugin delivering it fails `invalid` with the enable-a-plugin hint and stores nothing"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/drop/test/channel.test.ts",
+          "test": "a contributed `drop.channel.deliver` impl gets the text and the row is `delivered`"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/drop/test/channel.test.ts",
+          "test": "a secret or an agent caller to a channel is refused"
+        }
+      ]
     }
   ]
 }

@@ -63,6 +63,8 @@ const describeTarget = (target: Target): string => {
       return target.deviceId
     case 'peer':
       return target.participant === undefined ? target.installation : `${target.participant} (on ${target.installation})`
+    case 'channel':
+      return `${target.address} (${target.channel})`
   }
 }
 

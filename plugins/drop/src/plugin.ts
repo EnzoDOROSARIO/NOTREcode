@@ -13,6 +13,7 @@ import {
   type SealedEnvelope,
   dropAccept,
   dropAudit,
+  dropChannelDeliver,
   dropDecline,
   dropKeysGet,
   dropKeysRegister,
@@ -37,7 +38,7 @@ import { dropOutboxDrain, dropPeerDeliver, makeDropOutbox } from './outbox.ts'
 import { DropCryptoLayer, openEnvelope, seal } from './seal.ts'
 import { DropOptions } from './settings.ts'
 import { makeDropStore, type DropStore, type StoredDrop, viewOf } from './store.ts'
-import { type Caller, isUnknownOperation, labelOf, listTargets, resolveTarget, type ResolvedTarget } from './targets.ts'
+import { type Caller, isMissingImpl, isUnknownOperation, labelOf, listTargets, resolveTarget, type ResolvedTarget } from './targets.ts'
 import { dropsPanel } from './ui-metadata.ts'
 
 /* oxlint-disable antislop/no-export-bag -- this module is the plugin's seam: the runtime built-in (D3) and the tests share its options and factories. */
@@ -252,6 +253,96 @@ const makeDrop = (deps: DropPluginDeps) => {
     announce: arrival => Effect.asVoid(bus.publish(dropTopic, arrival)),
   })
 
+  /**
+   * A channel send: the owner only, text or a file within the limits, handed to the plugin that delivers that channel
+   * (`drop.channel.deliver`). The row keeps metadata only, since the bytes now live on the channel's side.
+   */
+  const sendToChannel = (options: {
+    readonly input: typeof dropSend.input.Type
+    readonly target: { readonly channel: string; readonly address: string }
+    readonly caller: Caller
+    readonly now: number
+  }) =>
+    Effect.gen(function* () {
+      const { input, target, caller, now } = options
+      const kernel = yield* Kernel
+      if (caller.kind === 'agent')
+        return yield* failure(
+          'agent-refused',
+          `an agent may not send over the ${target.channel} channel`,
+          'Ask the user to send it (`mao drop send`), or drop it to the owner’s devices instead.',
+        )
+      if (caller.id.startsWith('guest:') || ((yield* CallerGrant) !== undefined && !(yield* CallerOwner)))
+        return yield* forbidden(`only the installation owner may send over the ${target.channel} channel`, 'Ask the installation owner to send it.')
+      const payload = input.payload
+      if (payload.kind === 'secret')
+        return yield* invalid(
+          `the ${target.channel} channel carries text and files, never a secret`,
+          'Send the secret to a paired device or a thread participant instead.',
+        )
+      const size = payload.kind === 'text' ? encoder.encode(payload.text).length : base64Bytes(payload.base64)
+      if (payload.kind === 'text' && size > textLimitBytes)
+        return yield* failure(
+          'too-large',
+          `the text is ${size} bytes, above the ${textLimitBytes}-byte limit`,
+          'Send it as a file instead (`mao drop <target> <file>`).',
+        )
+      if (payload.kind === 'file' && size > settings.maxBytes)
+        return yield* failure(
+          'too-large',
+          `the file is ${size} bytes, above this installation’s ${settings.maxBytes}-byte drop limit`,
+          'Send a smaller file (compress it, or split it), or raise `drop.maxBytes` up to the artifacts limit in the plugin config.',
+        )
+      const id = input.id ?? (yield* newId)
+      const name = payload.kind === 'file' ? safeFileName(payload.name) : null
+      yield* kernel
+        .invoke(dropChannelDeliver, {
+          channel: target.channel,
+          address: target.address,
+          id,
+          payload: payload.kind === 'text' ? { kind: 'text', text: payload.text } : { kind: 'file', base64: payload.base64, name: name ?? 'file' },
+        })
+        .pipe(
+          Effect.catch(error =>
+            Schema.is(DropFailure)(error)
+              ? Effect.fail(error)
+              : isUnknownOperation(error) || isMissingImpl(error)
+                ? Effect.fail(
+                    invalid(
+                      `no enabled plugin delivers \`${target.channel}\``,
+                      'See which plugins are on with `mao plugins list`, then enable the one for that channel.',
+                    ),
+                  )
+                : Effect.fail(storageOf(`the ${target.channel} channel did not take the drop`, 'Run `mao doctor`, then retry.')),
+          ),
+        )
+      const ttlSeconds = input.ttlSeconds ?? settings.ttlSeconds
+      const stored: StoredDrop = {
+        id,
+        recipient: `channel:${target.channel}:${target.address}`,
+        sender: caller.id,
+        targetKind: 'channel',
+        kind: payload.kind,
+        name,
+        size,
+        risky: name !== null && riskyFileName(name),
+        mediaType: null,
+        thread: input.thread ?? null,
+        note: input.note ?? null,
+        status: 'delivered',
+        viewOnce: false,
+        text: null,
+        artifact: null,
+        envelope: null,
+        createdAt: now,
+        expiresAt: input.expiresAt ?? now + ttlSeconds * 1_000,
+      }
+      yield* store.insert(stored)
+      yield* store.appendEvent({ drop: id, at: now, event: 'sent', actor: caller.id, targetKind: 'channel' })
+      yield* store.appendEvent({ drop: id, at: now, event: 'delivered', actor: caller.id, targetKind: 'channel' })
+      return { drop: viewOf(stored) }
+    })
+
   const send = (input: typeof dropSend.input.Type) =>
     Effect.gen(function* () {
       const invocation = yield* CurrentInvocation
@@ -259,6 +350,7 @@ const makeDrop = (deps: DropPluginDeps) => {
       const now = yield* deps.now
       const kernel = yield* Kernel
       yield* sweep(now)
+      if (input.target.kind === 'channel') return yield* sendToChannel({ input, target: input.target, caller, now })
       const resolved = yield* resolveTarget({ kernel, store, target: input.target, caller, now })
 
       const ttlSeconds = input.ttlSeconds ?? settings.ttlSeconds
@@ -691,7 +783,7 @@ export const makeDropPlugin = (options: DropPluginOptions = {}) =>
   definePlugin({
     id: 'drop',
     version: '0.1.0',
-    operations: [...operations, dropPeerDeliver, dropOutboxDrain],
+    operations: [...operations, dropPeerDeliver, dropOutboxDrain, dropChannelDeliver],
     setup: Effect.gen(function* () {
       const settings = resolveDropOptions(yield* Schema.decodeUnknownEffect(DropOptions)(options))
       const sql = yield* SqlClient.SqlClient

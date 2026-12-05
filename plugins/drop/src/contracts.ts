@@ -80,9 +80,16 @@ const PeerTarget = Schema.Struct({
   /** The person on that installation, when the send names one; absent sends to the installation itself. */
   participant: Schema.optionalKey(Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(200))),
 })
-export const Target = Schema.Union([DeviceTarget, ParticipantTarget, PeerTarget])
+/** A transport another plugin delivers (`drop.channel.deliver`, keyed by `channel`): drop records it, never names it. */
+const ChannelTarget = Schema.Struct({
+  kind: Schema.Literal('channel'),
+  channel: Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,31}$/)),
+  /** Where on that channel, in its own words (a tailnet host for Taildrop). */
+  address: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(200)),
+})
+export const Target = Schema.Union([DeviceTarget, ParticipantTarget, PeerTarget, ChannelTarget])
 export type Target = typeof Target.Type
-const targetKinds = ['device', 'participant', 'peer'] as const
+const targetKinds = ['device', 'participant', 'peer', 'channel'] as const
 export const TargetKind = Schema.Literals(targetKinds)
 export type TargetKind = typeof TargetKind.Type
 
@@ -346,6 +353,27 @@ export const dropAudit = defineOperation({
   }),
   output: Schema.Struct({ events: Schema.Array(DropEvent) }),
   error: DropFailure,
+})
+
+export const dropChannelDeliver = defineOperation({
+  id: 'drop.channel.deliver',
+  kind: 'mutation',
+  description:
+    'Internal: hand one text or file drop to the plugin that delivers `channel` (Taildrop, for one). Called by drop.send after it authorized and bounded the send; implemented per channel. Runs only when the user asked (a send they made).',
+  input: Schema.Struct({
+    channel: Schema.String,
+    address: Schema.String,
+    /** The drop this delivery belongs to: a text becomes `note-<id>.txt` on a channel that only carries files. */
+    id: DropId,
+    payload: Schema.Union([
+      Schema.Struct({ kind: Schema.Literal('text'), text: Schema.String }),
+      /** `name` is already made safe by drop (`file-name.ts`). */
+      Schema.Struct({ kind: Schema.Literal('file'), base64: Schema.String, name: Schema.String }),
+    ]),
+  }),
+  output: Schema.Struct({}),
+  error: DropFailure,
+  matchKey: input => input.channel,
 })
 
 export const operations = [

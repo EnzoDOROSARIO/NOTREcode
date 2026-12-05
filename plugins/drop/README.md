@@ -48,6 +48,15 @@ and then delivered over the federation seam, which is a signed, resource-free `p
 Files are re-stored on the recipient through `artifacts.put` under `drop:<id>`, so the two installations keep their own
 stores; a secret crosses as the envelope its sender sealed and is opened only where its key lives.
 
+## Channel targets (`drop.channel.deliver`)
+
+A `channel` target (`{ kind: 'channel', channel, address }`) is a transport another plugin delivers, such as Taildrop from
+the tailscale plugin. Drop authorizes it (the owner only: agents are `agent-refused`, guests and paired grants
+`forbidden`), refuses a secret, checks the text and `maxBytes` limits, sanitizes the file name, then calls the internal
+`drop.channel.deliver`, keyed by `channel`. The row is stored `delivered` as `channel:<channel>:<address>` with its
+metadata only, plus the `sent` and `delivered` audit events. With no plugin delivering that channel the send fails
+`invalid` and stores nothing. A channel plugin lists its targets by wrapping `drop.targets`. Nothing here names a channel.
+
 ## Secrets
 
 A secret is sealed with X25519 + HKDF-SHA-256 + AES-256-GCM (the relay channel's HPKE-shaped base mode, ported in
@@ -82,7 +91,8 @@ never from input.
 
 `drop.targets` (query), `drop.send`, `drop.list`, `drop.watch` (subscription), `drop.open`, `drop.accept`,
 `drop.decline`, `drop.revoke`, `drop.keys.register`, `drop.keys.get`, `drop.audit` (owner only), `drop.outbox.drain`.
-`drop.peer.deliver` is the peer-facing half: served to other installations only, never to people. Each operation names,
+`drop.peer.deliver` is the peer-facing half: served to other installations only, never to people. `drop.channel.deliver`
+is the internal seam a channel plugin implements. Each operation names,
 in its description, who may call it and when; the refusals are `DropFailure` with a `reason` and the command that
 recovers. Actor events (`sent`, `delivered`, `opened`, `accepted`, `declined`, `revoked`, `expired`, `refused`) land in
 `drop_events`, newest 200 per read, and never carry a payload.

@@ -48,6 +48,12 @@ export const isUnknownOperation = (error: unknown): boolean => {
   return tag === 'ResolutionError' && kind === 'UnknownOperation'
 }
 
+/** No plugin implements the operation for this key (a channel nobody delivers). */
+export const isMissingImpl = (error: unknown): boolean => {
+  const { tag, kind } = tagOf(error)
+  return tag === 'ResolutionError' && kind === 'MissingImpl'
+}
+
 const isDenied = (error: unknown): boolean => tagOf(error).tag === 'OperationDenied'
 
 const unexpected = (what: string): DropFailure =>
@@ -278,12 +284,7 @@ export const listTargets = (options: {
     const all = [...fromDevices, ...fromThread]
     const seen = new Set<string>()
     const deduped = all.filter(candidate => {
-      const key =
-        candidate.target.kind === 'device'
-          ? `device:${candidate.target.deviceId}`
-          : candidate.target.kind === 'participant'
-            ? `participant:${candidate.target.participant}:${candidate.target.thread}`
-            : `peer:${candidate.target.installation}`
+      const key = targetKey(candidate.target)
       if (seen.has(key)) return false
       seen.add(key)
       return true
@@ -294,6 +295,20 @@ export const listTargets = (options: {
         : deduped.filter(candidate => candidate.label.toLowerCase().includes(query) || JSON.stringify(candidate.target).toLowerCase().includes(query))
     return matched.slice(0, options.limit)
   })
+
+/** One key per distinct target, so a target listed twice (a device that is also a participant's) shows once. */
+const targetKey = (target: Target): string => {
+  switch (target.kind) {
+    case 'device':
+      return `device:${target.deviceId}`
+    case 'participant':
+      return `participant:${target.participant}:${target.thread}`
+    case 'channel':
+      return `channel:${target.channel}:${target.address}`
+    case 'peer':
+      return `peer:${target.installation}`
+  }
+}
 
 /** One target resolved and authorized: the recipient the row names, whether it is online, and whether it holds a key. */
 export const resolveTarget = (options: {
@@ -351,6 +366,14 @@ export const resolveTarget = (options: {
         thread: null,
       }
     }
+
+    // A channel is delivered by another plugin straight from `drop.send`: it has no recipient here, so no key either.
+    if (target.kind === 'channel')
+      return yield* failure(
+        'invalid',
+        `the ${target.channel} channel carries text and files, not secrets, and has no recipient key here`,
+        'Send a secret to a paired device or a thread participant instead.',
+      )
 
     // A peer installation: another machine, a teammate or a federated participant. The outbox drains it (D5); the row and
     // its authorization live here, so the core never depends on one transport and never on a tailnet.
