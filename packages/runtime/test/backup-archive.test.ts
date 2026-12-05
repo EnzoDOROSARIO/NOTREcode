@@ -55,6 +55,17 @@ const archiveOf = (entries: ReadonlyArray<{ readonly path: string; readonly byte
     return { target, written, root: dirs.home }
   })
 
+/**
+ * A name as `tar -t` lists it, back to its text. BSD tar prints the raw UTF-8 bytes; GNU tar, outside a UTF-8 locale,
+ * prints each non-ASCII byte as a `\ooo` octal escape. Both are the same name, so the listing reads either way.
+ */
+const listedName = (line: string): string =>
+  new TextDecoder('utf-8', { fatal: true }).decode(
+    Uint8Array.from(
+      line.split(/(\\[0-7]{3})/u).flatMap(part => (/^\\[0-7]{3}$/u.test(part) ? [Number.parseInt(part.slice(1), 8)] : [...new TextEncoder().encode(part)])),
+    ),
+  )
+
 describe('the names a backup archive carries', () => {
   it.live('places each fixture on the side of the 100-byte name boundary it was chosen for', () =>
     Effect.sync(() => {
@@ -139,7 +150,7 @@ describe('the names a backup archive carries', () => {
   )
 
   it.live(
-    'hands GNU tar the same names and payloads',
+    'hands the system tar, GNU or BSD, the same names and payloads',
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
@@ -154,11 +165,11 @@ describe('the names a backup archive carries', () => {
             })
             return { stdout, code: Number(code) }
           })
-        // An integration claim: GNU tar reads the archive, so this is not our writer agreeing with our reader.
+        // An integration claim: the system tar reads the archive, so this is not our writer agreeing with our reader.
         const listed = yield* run(['-tzf', '-'])
         assert.strictEqual(listed.code, 0, 'tar lists the archive')
         assert.deepStrictEqual(
-          listed.stdout.split('\n').filter(Boolean),
+          listed.stdout.split('\n').filter(Boolean).map(listedName),
           fixture.map(entry => entry.path),
         )
 
