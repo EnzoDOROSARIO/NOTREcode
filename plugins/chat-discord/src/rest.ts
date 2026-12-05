@@ -40,7 +40,7 @@ const hintOf = (status: number) => {
   if (status === 401) return 'The bot token was refused: store it again with `mao secrets set DISCORD_BOT_TOKEN`.'
   if (status === 403 || status === 404)
     return 'Invite the bot to the server and give it View Channels, Send Messages, Create Public Threads and Send Messages in Threads on that channel.'
-  return 'Retry in a moment; `mao bridge status` shows whether the bot is connected.'
+  return 'Retry in a moment; `mao chat-bridge status` shows whether the bot is connected.'
 }
 
 const clip = (text: string, limit: number) => (text.length <= limit ? text : `${text.slice(0, limit - 1)}…`)

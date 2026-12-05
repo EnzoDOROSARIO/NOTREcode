@@ -9,13 +9,13 @@ import {
   ChatBridgeRefused,
   ChatBridgeStorageFailed,
   type ChatBinding,
-  bridgeBind,
-  bridgeBindings,
-  bridgeServe,
+  chatBridgeBind,
+  chatBridgeBindings,
+  chatBridgeServe,
   type ChatInbound,
   chatInboundExtension,
-  bridgeStatus,
-  bridgeUnbind,
+  chatBridgeStatus,
+  chatBridgeUnbind,
   operations,
 } from './contracts.ts'
 import { makeBridgeStore, migrations } from './store.ts'
@@ -111,7 +111,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
             .pipe(withInvocation(invocation))
         }).pipe(Effect.catchCause(cause => Effect.logWarning(`a ${where} message was not added to its thread: ${Cause.pretty(cause)}`)))
 
-      const bind = contribute(bridgeBind).impl({
+      const bind = contribute(chatBridgeBind).impl({
         name: 'chat-bridge',
         run: input =>
           Effect.gen(function* () {
@@ -151,9 +151,9 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           ),
       })
 
-      const bindings = contribute(bridgeBindings).impl({ name: 'chat-bridge', run: () => Effect.map(store.all, all => ({ bindings: all })) })
+      const bindings = contribute(chatBridgeBindings).impl({ name: 'chat-bridge', run: () => Effect.map(store.all, all => ({ bindings: all })) })
 
-      const unbind = contribute(bridgeUnbind).impl({
+      const unbind = contribute(chatBridgeUnbind).impl({
         name: 'chat-bridge',
         run: input =>
           Effect.gen(function* () {
@@ -167,7 +167,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           }),
       })
 
-      const status = contribute(bridgeStatus).impl({
+      const status = contribute(chatBridgeStatus).impl({
         name: 'chat-bridge',
         run: () =>
           Effect.gen(function* () {
@@ -180,7 +180,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
         entries: [
           {
             _tag: 'Tool',
-            operation: bridgeStatus.id,
+            operation: chatBridgeStatus.id,
             render: {
               _tag: 'Text',
               lines: [
@@ -192,17 +192,17 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           },
           {
             _tag: 'Tool',
-            operation: bridgeBindings.id,
+            operation: chatBridgeBindings.id,
             render: { _tag: 'Text', lines: [{ each: 'bindings', empty: 'no thread is mirrored', lines: ['{thread} → {name} · {url}'] }] },
           },
           {
             _tag: 'Tool',
-            operation: bridgeBind.id,
+            operation: chatBridgeBind.id,
             render: { _tag: 'Text', lines: ['{created|yes:mirroring}{created|no:already mirrored} {binding.thread} → {binding.name}', '{binding.url}'] },
           },
           {
             _tag: 'Tool',
-            operation: bridgeUnbind.id,
+            operation: chatBridgeUnbind.id,
             render: {
               _tag: 'Text',
               lines: ['{removed|yes:stopped mirroring}{removed|no:would stop mirroring (pass --confirm)} {binding.thread} → {binding.url}'],
@@ -211,7 +211,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
         ],
       })
 
-      const serve = contribute(bridgeServe).impl({
+      const serve = contribute(chatBridgeServe).impl({
         name: 'chat-bridge',
         run: () =>
           Stream.unwrap(

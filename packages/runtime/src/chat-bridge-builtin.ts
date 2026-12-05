@@ -7,7 +7,7 @@ import { loadPlugin } from './plugin-loaders.gen.ts'
 import { Secrets } from './secrets.ts'
 
 /**
- * The chat bridge (`bridge.*`): mirror a maocode thread into a Discord thread, both ways, with no turn started from chat.
+ * The chat bridge (`chatBridge.*`): mirror a maocode thread into a Discord thread, both ways, with no turn started from chat.
  * Off by default: when on, it holds a resident Gateway connection under the installation's bot token. The token is the
  * `secret:` reference in `chat-bridge.discordToken`, resolved here, server-side; neither package loads until enabled.
  */
@@ -23,7 +23,7 @@ export const chatBridgeBuiltin = (): BuiltinPlugin =>
       name: 'Chat bridge',
       requires: { plugins: ['threads'] },
       capabilities: {
-        operations: ['bridge.*'],
+        operations: ['chatBridge.*'],
         permissions: ['net', 'secrets'],
         access: { net: true, secrets: ['DISCORD_BOT_TOKEN'] },
       },

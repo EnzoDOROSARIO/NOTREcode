@@ -20,7 +20,7 @@ export interface DiscordAdapterOptions {
 /**
  * Discord as a chat-bridge platform: a mirror is a public thread in the configured channel, a post is one message with
  * mentions off, and the listener is a resident Gateway connection that reconnects on drops and reports a refused token
- * or a withheld intent through `bridge.status` with the repair.
+ * or a withheld intent through `chatBridge.status` with the repair.
  */
 export interface DiscordChatAdapter extends ChatAdapter {
   /** Every connection state from now on, starting with the current one. */

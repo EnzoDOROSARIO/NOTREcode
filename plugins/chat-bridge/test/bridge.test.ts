@@ -8,7 +8,16 @@ import { builtin, builtinPlugins, local } from '@maocode/runtime'
 import { runsList } from '@maocode/runs/contracts'
 import { type Message, messagesList, messagesSend, messagesWatch, threadsCreate } from '@maocode/threads/contracts'
 import { ConfigProvider, Deferred, Effect, FileSystem, Layer, Path, Queue, Schema, type Scope, Stream } from 'effect'
-import { bridgeBind, bridgeBindings, bridgeServe, bridgeStatus, bridgeUnbind, type ChatAdapter, type ChatInbound, chatBridgePlugin } from '../src/index.ts'
+import {
+  chatBridgeBind,
+  chatBridgeBindings,
+  chatBridgeServe,
+  chatBridgeStatus,
+  chatBridgeUnbind,
+  type ChatAdapter,
+  type ChatInbound,
+  chatBridgePlugin,
+} from '../src/index.ts'
 
 const NoConfig = Schema.Struct({})
 
@@ -95,7 +104,7 @@ const session = <A, E>(use: (input: { readonly kernel: KernelShape; readonly cha
 const serving = (kernel: KernelShape) =>
   Effect.gen(function* () {
     const started = yield* Deferred.make<void>()
-    yield* kernel.stream(bridgeServe, {}).pipe(
+    yield* kernel.stream(chatBridgeServe, {}).pipe(
       Stream.runForEach(() => Deferred.succeed(started, undefined)),
       Effect.forkScoped,
     )
@@ -115,17 +124,17 @@ describe('chat bridge mirror', () => {
       session(({ kernel, chat }) =>
         Effect.gen(function* () {
           const thread = yield* kernel.invoke(threadsCreate, { title: 'Fix the parser' })
-          const first = yield* kernel.invoke(bridgeBind, { thread: thread.id, name: 'maocode test 2026-12-05' })
+          const first = yield* kernel.invoke(chatBridgeBind, { thread: thread.id, name: 'maocode test 2026-12-05' })
           assert.isTrue(first.created)
           assert.deepInclude(first.binding, { thread: thread.id, platform: 'discord', place: 'place-1', name: 'maocode test 2026-12-05', createdBy: 'owner' })
           const header = yield* chat.nextPost
           assert.strictEqual(header.place, 'place-1')
           assert.include(header.text, 'Fix the parser')
-          const again = yield* kernel.invoke(bridgeBind, { thread: thread.id })
+          const again = yield* kernel.invoke(chatBridgeBind, { thread: thread.id })
           assert.isFalse(again.created)
           assert.deepStrictEqual(chat.opened, ['maocode test 2026-12-05'], 'no second chat thread')
-          assert.strictEqual(chat.listeners(), 0, 'binding opens no connection: only `bridge.serve` (mao serve) listens')
-          const listed = yield* kernel.invoke(bridgeBindings, {})
+          assert.strictEqual(chat.listeners(), 0, 'binding opens no connection: only `chatBridge.serve` (mao serve) listens')
+          const listed = yield* kernel.invoke(chatBridgeBindings, {})
           assert.deepStrictEqual(
             listed.bindings.map(binding => binding.thread),
             [thread.id],
@@ -141,7 +150,7 @@ describe('chat bridge mirror', () => {
       session(({ kernel, chat }) =>
         Effect.gen(function* () {
           const thread = yield* kernel.invoke(threadsCreate, { title: 'Fix the parser' })
-          yield* kernel.invoke(bridgeBind, { thread: thread.id })
+          yield* kernel.invoke(chatBridgeBind, { thread: thread.id })
           yield* chat.nextPost
           yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'fix it please' }] })
           yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true })
@@ -162,7 +171,7 @@ describe('chat bridge mirror', () => {
       session(({ kernel, chat }) =>
         Effect.gen(function* () {
           const thread = yield* kernel.invoke(threadsCreate, { title: 'Fix the parser' })
-          yield* kernel.invoke(bridgeBind, { thread: thread.id })
+          yield* kernel.invoke(chatBridgeBind, { thread: thread.id })
           yield* chat.nextPost
           yield* serving(kernel)
           const reply = { id: 'd-1', place: 'place-1', authorId: 'discord-owner', authorName: 'astahmer', text: 'looks good, ship it' }
@@ -207,20 +216,20 @@ describe('chat bridge mirror', () => {
       session(({ kernel, chat }) =>
         Effect.gen(function* () {
           const thread = yield* kernel.invoke(threadsCreate, { title: 'Fix the parser' })
-          yield* kernel.invoke(bridgeBind, { thread: thread.id })
+          yield* kernel.invoke(chatBridgeBind, { thread: thread.id })
           yield* chat.nextPost
           yield* serving(kernel)
-          const preview = yield* kernel.invoke(bridgeUnbind, { thread: thread.id })
+          const preview = yield* kernel.invoke(chatBridgeUnbind, { thread: thread.id })
           assert.isFalse(preview.removed)
           assert.strictEqual(preview.binding?.place, 'place-1')
-          assert.strictEqual((yield* kernel.invoke(bridgeBindings, {})).bindings.length, 1, 'a preview changes nothing')
-          const ended = yield* kernel.invoke(bridgeUnbind, { thread: thread.id, confirm: true })
+          assert.strictEqual((yield* kernel.invoke(chatBridgeBindings, {})).bindings.length, 1, 'a preview changes nothing')
+          const ended = yield* kernel.invoke(chatBridgeUnbind, { thread: thread.id, confirm: true })
           assert.isTrue(ended.removed)
           const closing = yield* chat.nextPost
           assert.include(closing.text, 'no longer mirrored')
           yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'after the end' }] })
           yield* chat.say({ id: 'd-9', place: 'place-1', authorId: 'discord-owner', authorName: 'astahmer', text: 'still there?' })
-          const status = yield* kernel.invoke(bridgeStatus, {})
+          const status = yield* kernel.invoke(chatBridgeStatus, {})
           assert.strictEqual(status.bindings, 0)
           assert.strictEqual(status.connection.state, 'ready')
           assert.strictEqual(chat.posts.length, 2, 'header and closing line only')

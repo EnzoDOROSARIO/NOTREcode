@@ -22,6 +22,6 @@ export const ChatBridgeConfig = Schema.Struct({
 })
 export type ChatBridgeConfig = typeof ChatBridgeConfig.Type
 
-/** What `bridge.status` and `bridge.bind` say until both ids are set. */
+/** What `chatBridge.status` and `chatBridge.bind` say until both ids are set. */
 export const unconfiguredHint =
   'Set the Discord server and channel: `mao config set chat-bridge.discordGuild <server id>` and `mao config set chat-bridge.discordChannel <channel id>`, then `mao secrets set DISCORD_BOT_TOKEN`.'

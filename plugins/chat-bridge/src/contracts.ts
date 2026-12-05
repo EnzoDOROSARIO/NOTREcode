@@ -19,7 +19,7 @@ export class ChatBridgeStorageFailed extends Schema.TaggedError<ChatBridgeStorag
   hint: Schema.String,
 }) {}
 
-/** A connector's state as `bridge.status` reports it: no ids of people, no message text, never a credential. */
+/** A connector's state as `chatBridge.status` reports it: no ids of people, no message text, never a credential. */
 export const ChatConnection = Schema.Struct({
   platform: Schema.String,
   state: Schema.Literals(['connecting', 'ready', 'refused', 'unconfigured']),
@@ -86,8 +86,8 @@ export type ChatBinding = typeof ChatBinding.Type
 
 const errors = Schema.Union([ChatBridgeRefused, ChatAdapterFailed, ChatBridgeStorageFailed])
 
-export const bridgeBind = defineOperation({
-  id: 'bridge.bind',
+export const chatBridgeBind = defineOperation({
+  id: 'chatBridge.bind',
   kind: 'mutation',
   description:
     'Mirror a maocode thread into a new thread of the configured chat channel (Discord): its messages are posted there, and what people write there is added to the maocode thread as a message, without starting a turn. Idempotent: a thread already mirrored returns its binding. Runs only when the user asked.',
@@ -99,8 +99,8 @@ export const bridgeBind = defineOperation({
   error: errors,
 })
 
-export const bridgeBindings = defineOperation({
-  id: 'bridge.bindings',
+export const chatBridgeBindings = defineOperation({
+  id: 'chatBridge.bindings',
   kind: 'query',
   description: 'The maocode threads mirrored into chat, each with its chat thread link. Read-only.',
   input: Schema.Struct({}),
@@ -108,8 +108,8 @@ export const bridgeBindings = defineOperation({
   error: ChatBridgeStorageFailed,
 })
 
-export const bridgeUnbind = defineOperation({
-  id: 'bridge.unbind',
+export const chatBridgeUnbind = defineOperation({
+  id: 'chatBridge.unbind',
   kind: 'mutation',
   description:
     'Stop mirroring a maocode thread: nothing more is posted either way, and the chat thread keeps its history. Without `confirm: true` it only previews which binding it would end. Runs only when the user asked.',
@@ -121,8 +121,8 @@ export const bridgeUnbind = defineOperation({
   error: errors,
 })
 
-export const bridgeStatus = defineOperation({
-  id: 'bridge.status',
+export const chatBridgeStatus = defineOperation({
+  id: 'chatBridge.status',
   kind: 'query',
   description:
     'Whether the chat bridge is connected (bot name, configured server and channel), how many threads it mirrors, and the repair when it is not connected. Read-only.',
@@ -135,8 +135,8 @@ export const bridgeStatus = defineOperation({
  * The listener: hold the chat platform connection and add people's replies to their mirrored threads until interrupted.
  * Internal: `mao serve` runs it, so a one-shot CLI call never opens a second connection.
  */
-export const bridgeServe = defineOperation({
-  id: 'bridge.serve',
+export const chatBridgeServe = defineOperation({
+  id: 'chatBridge.serve',
   kind: 'stream',
   description:
     'Hold the chat platform connection and add replies from mirrored chat threads to their maocode threads until interrupted. Internal: the server profile runs it.',
@@ -144,7 +144,7 @@ export const bridgeServe = defineOperation({
   output: ChatConnection,
 })
 
-export const operations = [bridgeBind, bridgeBindings, bridgeUnbind, bridgeStatus, bridgeServe] as const
+export const operations = [chatBridgeBind, chatBridgeBindings, chatBridgeUnbind, chatBridgeStatus, chatBridgeServe] as const
 
 /** The typed part an inbound chat message carries next to its text: who wrote it, where, under which platform id. */
 export const chatInboundExtension = 'chat-bridge.inbound'
