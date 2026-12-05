@@ -1941,3 +1941,55 @@ Forgetting keeps those commits in the repo; kept for the lead to decide.
 
 Also kept: `agent-ci-throttle` (files modified in the last 2 hours), and `thread-410c9f`, `thread-a86b46` whose roots no longer exist (protected `thread-*`).
 
+
+## Result (2026-12-05 05:52 CET)
+
+1. Deleted 1446 origin branches (213 LANDED, 1233 EQUIVALENT) in 15 batches of up to 100 with `git push --porcelain origin --force-with-lease=refs/heads/<name>:<sha> :refs/heads/<name>`; the lease refuses a branch that moved after the scan. 1446 deletions reported, 0 rejected.
+2. Verified: `git ls-remote --heads origin` → 287 heads (1733 − 1446); none of the deleted names remain. Kept 192, ASK 95.
+3. Local jj bookmarks were not touched; some still show `@origin (not created yet)` until deleted locally.
+4. Forgot 42 workspaces (`jj workspace forget`, which also removed the git worktree, then `rm -rf` of the root, every root checked under /Users/astahmer/dev/maocode-threads/). `jj workspace list`: 100 → 58.
+
+### Forgotten workspaces
+
+1. `agent-dogfood-mao-fleet` — `/Users/astahmer/dev/maocode-threads/agent-dogfood-mao-fleet`
+2. `agent-loc-gc28-stale-docs` — `/Users/astahmer/dev/maocode-threads/agent-loc-gc28-stale-docs`
+3. `agent-loc-gc3-drop-peer-outbox` — `/Users/astahmer/dev/maocode-threads/agent-loc-gc3-drop-peer-outbox`
+4. `agent-loc-gc9-serve-safe` — `/Users/astahmer/dev/maocode-threads/agent-loc-gc9-serve-safe`
+5. `agent-loc-gh1-1-backup-preview-target` — `/Users/astahmer/dev/maocode-threads/agent-loc-gh1-1-backup-preview-target`
+6. `agent-loc-gh10-10-skills-history-race` — `/Users/astahmer/dev/maocode-threads/agent-loc-gh10-10-skills-history-race`
+7. `agent-loc-gh3-3-checkpoint-diff-race` — `/Users/astahmer/dev/maocode-threads/agent-loc-gh3-3-checkpoint-diff-race`
+8. `agent-loc-gh5-5-checkpoint-diff-hints` — `/Users/astahmer/dev/maocode-threads/agent-loc-gh5-5-checkpoint-diff-hints`
+9. `agent-loc-gh6-6-panel-link-precedence` — `/Users/astahmer/dev/maocode-threads/agent-loc-gh6-6-panel-link-precedence`
+10. `agent-loc-gk15-git` — `/Users/astahmer/dev/maocode-threads/agent-loc-gk15-git`
+11. `agent-loc-gq10-catalog-fallback` — `/Users/astahmer/dev/maocode-threads/agent-loc-gq10-catalog-fallback`
+12. `agent-loc-gq13-25-fleet-disk-reading-order` — `/Users/astahmer/dev/maocode-threads/agent-loc-gq13-25-fleet-disk-reading-order`
+13. `agent-loc-gq21-webmcp-strip-commands` — `/Users/astahmer/dev/maocode-threads/agent-loc-gq21-webmcp-strip-commands`
+14. `agent-loc-gq22-cli-output-claims` — `/Users/astahmer/dev/maocode-threads/agent-loc-gq22-cli-output-claims`
+15. `agent-loc-gq23-adopt-logins` — `/Users/astahmer/dev/maocode-threads/agent-loc-gq23-adopt-logins`
+16. `agent-loc-gq25-doctor-bundle` — `/Users/astahmer/dev/maocode-threads/agent-loc-gq25-doctor-bundle`
+17. `agent-loc-gq26-team-federation` — `/Users/astahmer/dev/maocode-threads/agent-loc-gq26-team-federation`
+18. `agent-loc-gq45-13-pinned-plan-retry` — `/Users/astahmer/dev/maocode-threads/agent-loc-gq45-13-pinned-plan-retry`
+19. `agent-loc-gq9-check-jq` — `/Users/astahmer/dev/maocode-threads/agent-loc-gq9-check-jq`
+20. `agent-loc-gr3-servers` — `/Users/astahmer/dev/maocode-threads/agent-loc-gr3-servers`
+21. `agent-loc-gv47-shell-guards` — `/Users/astahmer/dev/maocode-threads/agent-loc-gv47-shell-guards`
+22. `agent-tui-keys-mouse` — `/Users/astahmer/dev/maocode-threads/agent-tui-keys-mouse`
+23. `ci-green` — `/Users/astahmer/dev/maocode-threads/agent-ci-green`
+24. `docs-golden` — `/Users/astahmer/dev/maocode-threads/agent-docs-golden`
+25. `dogfood-fleet-2` — `/Users/astahmer/dev/maocode-threads/agent-dogfood-fleet-2`
+26. `dogfood-fleet-3` — `/Users/astahmer/dev/maocode-threads/agent-dogfood-fleet-3`
+27. `loc-gf38-git` — `/Users/astahmer/dev/maocode-threads/agent-loc-gf38-git`
+28. `loc-gm13-m12` — `/Users/astahmer/dev/maocode-threads/agent-loc-gm13-m12`
+29. `loc-gm17-m12` — `/Users/astahmer/dev/maocode-threads/agent-loc-gm17-m12`
+30. `loc-gm18-m12` — `/Users/astahmer/dev/maocode-threads/agent-loc-gm18-m12`
+31. `loc-gm19-m12` — `/Users/astahmer/dev/maocode-threads/agent-loc-gm19-m12`
+32. `loc-gm20-m12` — `/Users/astahmer/dev/maocode-threads/agent-loc-gm20-m12`
+33. `loc-gm3-m12` — `/Users/astahmer/dev/maocode-threads/agent-loc-gm3-m12`
+34. `loc-gm8-m12` — `/Users/astahmer/dev/maocode-threads/agent-loc-gm8-m12`
+35. `loc-gr22-git` — `/Users/astahmer/dev/maocode-threads/agent-loc-gr22-git`
+36. `main-red-contract` — `/Users/astahmer/dev/maocode-threads/agent-main-red-contract`
+37. `main-red-tui` — `/Users/astahmer/dev/maocode-threads/agent-main-red-tui`
+38. `opus-night-review` — `/Users/astahmer/dev/maocode-threads/agent-opus-night-review`
+39. `opus-startup` — `/Users/astahmer/dev/maocode-threads/agent-opus-startup`
+40. `opus-vdebt` — `/Users/astahmer/dev/maocode-threads/agent-opus-vdebt`
+41. `stuck-2` — `/Users/astahmer/dev/maocode-threads/agent-stuck-2`
+42. `stuck-3` — `/Users/astahmer/dev/maocode-threads/agent-stuck-3`
