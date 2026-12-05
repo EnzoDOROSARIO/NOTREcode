@@ -1,0 +1,50 @@
+# Code-mode prestart: a cold sandbox against a pre-started one
+
+`codemode.prestart` (off by default) keeps one sandbox child started and idle, so the next `code.run` skips the
+`node --permission` boot that [bench/codemode-spawn](../codemode-spawn/README.md) measured at ≈90 ms. `main.ts` runs
+`return 1` through the same `makeSandbox` the operation uses, with prestart off and on, and samples the idle child.
+
+```bash
+node bench/codemode-prestart/main.ts                       # 20 programs per row, 2 warmup, 500 ms gap
+node bench/codemode-prestart/main.ts --runs 50 --gap-ms 1000 --json
+```
+
+## Rows
+
+1. `cold`: prestart off; the child is spawned for the program (today's default).
+2. `prestarted`: prestart on; before each program the bench waits for the refill and then `--gap-ms`. The gap stands in
+   for the model's turn between two programs, which takes seconds; without it the claimed child may still be booting.
+3. `back-to-back`: prestart on, no wait: a burst of programs gets a child that is still booting, or none.
+4. `idle child`: the waiting child, one sample per second (`footprint` on macOS, RSS everywhere).
+
+## The numbers
+
+Host: **Apple M4, 24 GB, macOS 27.2, Node 24.11.1**, the owner's working machine under load (load average 17–24), so
+read the spread. Two runs back to back, 2026-12-05:
+
+| row          | run 1 median (p95)           | run 2 median (p95)           |
+| ------------ | ---------------------------- | ---------------------------- |
+| cold         | 134.8 ms (178.5)             | 92.9 ms (168.4)              |
+| prestarted   | 13.3 ms (35.0)               | 7.8 ms (16.6)                |
+| back-to-back | 21.1 ms (167.5)              | 17.9 ms (85.5)               |
+| idle child   | 35 MB footprint, 75.5 MB RSS | 39 MB footprint, 78.6 MB RSS |
+
+Run 2, verbatim:
+
+```text
+darwin/arm64, Node 24.11.1, load average 17.82, 18.16, 13.32: 20 programs per row, 2 warmup, 500 ms gap
+cold          median 92.9 ms   p95 168.4   min 81.5   max 195.6
+prestarted    median 7.8 ms   p95 16.6   min 4.4   max 30.8
+back-to-back  median 17.9 ms   p95 85.5   min 3.4   max 87.9
+idle child    footprint median 39 MB (min 39, max 39)   RSS median 78.6 MB (min 66.3, max 78.6), 5 samples
+```
+
+## Reading it
+
+1. A pre-started program skips the boot: ≈90–135 ms → ≈8–13 ms median on this machine. What is left is the start
+   line, the V8 context and the `done` line.
+2. The cost is one idle Node process, ≈35–39 MB footprint (≈75–79 MB RSS), for as long as code mode is loaded.
+3. A burst does not wait on the slot: a program that finds no ready child spawns cold, so `back-to-back`'s p95 is the
+   cold number. A pool larger than one is deferred until a bench shows concurrent programs paying it
+   ([plans/31](../../plans/31-deferred.md)).
+4. The default stays off: the owner decides it from these numbers and an eval at turn level.

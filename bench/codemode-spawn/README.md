@@ -74,3 +74,6 @@ rejects on isolation grounds.
 - One machine, one runtime: the number moves with the Node build, the page cache and the load. Record the load when you
   quote it.
 - Warm, not cold, in the file sense: the 90 ms is after two warmup launches of the same runner file.
+
+With `codemode.prestart` on, a program skips this boot: [bench/codemode-prestart](../codemode-prestart/README.md) has the
+before/after numbers and the idle child's memory.

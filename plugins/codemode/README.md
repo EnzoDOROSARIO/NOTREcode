@@ -144,7 +144,9 @@ the program's own run is the launch minus that.
    sample in 88–93 ms: [`bench/codemode-spawn/README.md`](../../bench/codemode-spawn/README.md)) and in 132–186 ms on the
    Linux box in Measured, with the program's own run inside that. `codemode.prestart` keeps one child warm so a program
    skips that start; the child is still used by exactly one program and never reused, so isolation between programs is
-   unchanged. `bench/codemode-prestart` has the before/after medians and the idle child's memory (plans/17 E2). A pool larger than one is deferred until a bench shows concurrent programs
+   unchanged. [`bench/codemode-prestart/README.md`](../../bench/codemode-prestart/README.md) has the before/after medians
+   (≈90–135 ms cold → ≈8–13 ms pre-started on an M4 under load) and the idle child's memory (≈35–39 MB footprint)
+   (plans/17 E2). A pool larger than one is deferred until a bench shows concurrent programs
    waiting on it ([plans/31](../../plans/31-deferred.md)).
 5. **Network isolation** needs an OS sandbox on Node 24 (see the threat model); on Node 25+ the runner should add `--permission` network denial when available.
 6. **Progressive disclosure**: the whole API goes into the prompt. For large registries a `search`/`describe` pair (Cloudflare) or per-namespace loading (Anthropic) would keep the prompt small.
