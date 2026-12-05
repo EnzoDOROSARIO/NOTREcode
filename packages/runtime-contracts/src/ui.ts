@@ -671,6 +671,11 @@ export const UiContribution = Schema.Union([
     destructive: Schema.optionalKey(Schema.Boolean),
     /** `true`: it acts on the focused thread; its rows are listed and it runs only while a thread tab is focused. */
     needsThread: Schema.optionalKey(Schema.Boolean),
+    /**
+     * `thread`: also an entry of a thread's ⋯ menu (and its tab's), under its title, run with `{ threadId }` of that
+     * thread: `{input.threadId}` in the run names it. Absent: the palette and WebMCP only.
+     */
+    menu: Schema.optionalKey(Schema.Literals(['thread'])),
     run: PageCommandRun,
     palette: Schema.optionalKey(Schema.Array(PageCommandRow)),
     rows: Schema.optionalKey(PageCommandRows),

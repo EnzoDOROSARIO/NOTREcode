@@ -8,6 +8,7 @@ import { describeError } from '../errors.ts'
 import { css } from '../design/css.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { ShellLayout, shellKinds } from './shell-layout.ts'
+import { pageRegistry } from './page-registry.ts'
 import { ShellMessage, type ShellModel } from './shell-model.ts'
 import type { TabFacts } from './tab-menu-view.ts'
 import { ThreadAct } from './thread-tab-act.ts'
@@ -63,6 +64,13 @@ const factsOf = (model: ShellModel, panel: Panel, anchor: string): TabFacts | nu
     rightClosable: group.panels.slice(group.panels.indexOf(panel.id) + 1).some(closable),
     place: dock ?? (Layouts.isFloating(layout, group.id) ? 'floating' : 'main'),
     maximized: layout.maximized === group.id,
+    pluginEntries:
+      threadId === ''
+        ? []
+        : pageRegistry
+            .pageCommands()
+            .filter(command => command.menu === 'thread')
+            .map(command => ({ command: command.id, label: command.title })),
   }
 }
 

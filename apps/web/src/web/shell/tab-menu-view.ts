@@ -35,6 +35,8 @@ const TabFacts = Schema.Struct({
   rightClosable: Schema.Boolean,
   place: Schema.Literals(['main', 'floating', 'left', 'right']),
   maximized: Schema.Boolean,
+  /** The plugins' page commands that declare `menu: 'thread'`: listed for a thread tab, run with its `threadId`. */
+  pluginEntries: Schema.Array(Schema.Struct({ command: Schema.String, label: Schema.String })),
 })
 export type TabFacts = typeof TabFacts.Type
 
@@ -136,6 +138,7 @@ const sectionsOf = (facts: TabFacts): ReadonlyArray<ReadonlyArray<Entry>> => [
           { value: 'mention', label: '@Mention thread', icon: 'at' },
           { value: 'status', label: 'Change status', icon: 'circleCheck', entries: statusEntries },
           { value: 'copy', label: 'Copy', icon: 'copy', entries: copyEntries },
+          ...facts.pluginEntries.map(entry => ({ value: `plugin:${entry.command}`, label: entry.label, icon: 'command' }) satisfies Entry),
         ] satisfies ReadonlyArray<Entry>,
       ]),
   [
@@ -181,6 +184,8 @@ const commandOf = (facts: TabFacts, value: string): PaletteCommand | undefined =
       return option === '' ? undefined : run('thread.copy', { ...thread, what: option })
     case 'layout':
       return option === '' ? undefined : run('tab.layout', { ...tab, action: option })
+    case 'plugin':
+      return option === '' ? undefined : { id: option, input: thread }
     case 'rail':
       return option === 'hide'
         ? run('rail.hide', { panel: facts.panel, hidden: true })
