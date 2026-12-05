@@ -26,6 +26,12 @@ export const ChatBridgeConfig = Schema.Struct({
       default: 'owner',
     }),
   ),
+  catchUp: Schema.optionalKey(
+    Schema.Literals(['offer', 'off']).annotate({
+      description: 'Offer one catch-up turn for allowed messages after a pause or outage. Off still records messages but does not offer a turn.',
+      default: 'offer',
+    }),
+  ),
   promptChannels: Schema.optionalKey(
     Schema.Union([Schema.Literal('all'), Schema.Array(DiscordId)]).annotate({
       description: 'Which channels’ mirrors may start turns: `all` bound ones, or a list of Discord channel ids.',

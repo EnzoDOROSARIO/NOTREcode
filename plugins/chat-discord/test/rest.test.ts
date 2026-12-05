@@ -1,8 +1,27 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, Schema } from 'effect'
+import { Effect, Schema, Stream } from 'effect'
 import { fakeDiscord } from './fake-rest.ts'
 
 describe('discord rest', () => {
+  it.live('pages Discord history oldest first and filters bot and webhook messages', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const message = (id: number) => ({ id: String(id), channel_id: '10', type: 0, content: `message ${id}`, author: { id: '42', username: 'owner' } })
+        const firstPage = Array.from({ length: 100 }, (_, index) => message(110 - index))
+        const { rest, calls } = yield* fakeDiscord([
+          { status: 200, body: firstPage },
+          { status: 200, body: [message(113), { ...message(112), webhook_id: '1' }, { ...message(111), author: { ...message(111).author, bot: true } }] },
+        ])
+        const messages = yield* rest.history({ channelId: '10', guildId: '5', after: '10' }).pipe(Stream.runCollect)
+        assert.deepStrictEqual(
+          messages.map(message => message.id),
+          [...Array.from({ length: 100 }, (_, index) => String(11 + index)), '113'],
+        )
+        assert.include(calls[0]?.path, 'after=10')
+        assert.include(calls[1]?.path, 'after=110')
+      }),
+    ),
+  )
   it.live('opens a public week-long thread in the channel, then posts into it with every mention disabled', () =>
     Effect.scoped(
       Effect.gen(function* () {

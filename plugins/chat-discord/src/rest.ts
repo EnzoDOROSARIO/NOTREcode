@@ -1,5 +1,6 @@
-import { Duration, Effect, Redacted, Schema } from 'effect'
+import { Duration, Effect, Option, Redacted, Schema, Stream } from 'effect'
 import { HttpClient, HttpClientRequest } from 'effect/http'
+import { DiscordMessagePayload, isHumanMessage } from './message.ts'
 
 /** Discord's REST root; a test points the client at its own loopback fixture instead. */
 export const discordApi = 'https://discord.com/api/v10'
@@ -58,6 +59,8 @@ export class DiscordRequestFailed extends Schema.TaggedError<DiscordRequestFaile
 
 const Created = Schema.Struct({ id: Schema.String })
 const decodeCreated = Schema.decodeUnknownEffect(Created)
+const decodeHistory = Schema.decodeUnknownEffect(Schema.Array(DiscordMessagePayload))
+const historyPageSize = 100
 const Application = Schema.Struct({
   owner: Schema.Struct({ id: Schema.String }),
   team: Schema.optionalKey(Schema.NullOr(Schema.Struct({ members: Schema.Array(Schema.Struct({ user: Schema.Struct({ id: Schema.String }) })) }))),
@@ -131,6 +134,49 @@ export const makeDiscordRest = Effect.fn('discord rest make')(function* (options
   const missingId = (what: string) => new DiscordRequestFailed({ message: `${what}: Discord answered without an id`, hint: hintOf(0), status: 0 })
 
   return {
+    history: (input: { readonly channelId: string; readonly guildId: string; readonly after: string }) =>
+      Stream.paginate(input.after, after =>
+        Effect.gen(function* () {
+          const body = yield* call(
+            HttpClientRequest.get(`/channels/${input.channelId}/messages`).pipe(HttpClientRequest.setUrlParams({ after, limit: String(historyPageSize) })),
+            'read Discord history',
+          ).pipe(
+            Effect.mapError(error =>
+              error.status === 403
+                ? new DiscordRequestFailed({
+                    status: error.status,
+                    message: error.message,
+                    hint: 'Give the bot Read Message History on the mirror’s channel, then reconnect.',
+                  })
+                : error,
+            ),
+          )
+          const page = yield* decodeHistory(body).pipe(
+            Effect.mapError(
+              () =>
+                new DiscordRequestFailed({
+                  status: 0,
+                  message: 'Discord returned invalid message history',
+                  hint: 'Check `mao chat-bridge status`, then reconnect to retry.',
+                }),
+            ),
+          )
+          // Discord returns each `after` page newest first. Even a bot-only page must advance the scan.
+          const next = page.length === historyPageSize ? page[0]?.id : undefined
+          const messages = page
+            .toReversed()
+            .filter(message => message.channel_id === input.channelId && isHumanMessage(message))
+            .map(message => ({
+              id: message.id,
+              place: message.channel_id,
+              guild: input.guildId,
+              authorId: message.author.id,
+              authorName: message.author.global_name ?? message.author.username,
+              text: message.content,
+            }))
+          return [messages, next === after ? Option.none() : Option.fromUndefinedOr(next)] as const
+        }),
+      ),
     /** A public thread in `channelId`, named after the maocode thread: the Discord side of one mirror. */
     startThread: (input: { readonly channelId: string; readonly name: string; readonly fromMessage?: string | undefined }) =>
       call(

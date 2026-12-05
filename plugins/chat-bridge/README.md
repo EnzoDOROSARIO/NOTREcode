@@ -8,9 +8,8 @@ Mirror one maocode thread into one Discord thread, both ways. Off by default.
    every text message of the maocode thread (the owner's, the agent's answers) is posted there with mentions disabled,
    cut at Discord's 2,000 characters. Tool calls, reasoning and attachments are not posted.
 2. What a person types in that Discord thread is added to the maocode thread as a `chat-bridge` bot message
-   (`<name> (Discord): <text>` plus a `chat-bridge.inbound` extension part with the Discord ids). It never starts a turn:
-   running the agent, approving and steering stay the owner's, in maocode. Bots, webhooks, system notices, other channels
-   and other servers are dropped.
+   (`<name> (Discord): <text>` plus a `chat-bridge.inbound` extension part with the Discord ids). The rules below decide
+   whether it also starts a turn. Bots, webhooks, system notices, other channels and other servers are dropped.
 3. Prompting from Discord: `chat-bridge.prompters` says who may start a turn: `owner` (default, the Discord account
    that owns the bot, read from Discord), `all`, or a list of Discord user ids; `chat-bridge.promptChannels` says where:
    `all` bound channels (default) or a list. Their message in a mirrored thread is added the same way, then starts a turn (`agent.run`, as the `chat-bridge` bot)
@@ -31,7 +30,12 @@ Mirror one maocode thread into one Discord thread, both ways. Off by default.
    paused it, and one when it answers again. A wider pause still holds after a narrower one ends. `chatBridge.status`
    lists what is paused and until when. References: Slack's and Discord's bot snooze, PagerDuty maintenance windows,
    GitHub's disable workflow.
-7. `chatBridge.serve` (internal) holds the Discord Gateway connection; `mao serve` runs it, so a one-shot CLI call never opens
+7. On resume and whenever the Gateway connects, the bridge reads Discord history after each mirror's saved message id.
+   Recovered messages start no turns. Messages from allowed authors collect into one offer per maocode thread; Run starts
+   one turn using the saved conversation, and Dismiss leaves the messages without a turn. CLI: `mao chat-bridge thread --thread <id>`
+   then `mao chat-bridge catch-up --thread <id> --through <offer token> --action run` (or `dismiss`). Set `chat-bridge.catchUp`
+   to `off` to keep importing without offering a turn (default: `offer`).
+8. `chatBridge.serve` (internal) holds the Discord Gateway connection; `mao serve` runs it, so a one-shot CLI call never opens
    a second connection.
 
 Each relayed message is claimed once in `chat_relays`, so a Gateway replay or a second observer relays it once.

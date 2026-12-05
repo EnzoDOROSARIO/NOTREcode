@@ -669,6 +669,8 @@ export const adminOperations: ReadonlyArray<string> = [
   'chatBridge.move',
   'chatBridge.pause',
   'chatBridge.resume',
+  'chatBridge.thread',
+  'chatBridge.catchUp',
   'team.create',
   'team.list',
   'team.invite',

@@ -1,7 +1,7 @@
 import { type Migration } from '@maocode/storage'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { type ChatBinding, ChatBridgeStorageFailed, ChatEffort, type ChatPause, type ChatRoute } from './contracts.ts'
+import { type ChatBinding, ChatBridgeStorageFailed, ChatCatchUpOffer, ChatEffort, type ChatPause, type ChatRoute } from './contracts.ts'
 
 export const migrations: ReadonlyArray<Migration> = [
   {
@@ -56,6 +56,15 @@ export const migrations: ReadonlyArray<Migration> = [
       )`.pipe(Effect.asVoid),
     ),
   },
+  {
+    id: '004-chat-bridge-catch-up',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.andThen(
+        sql`ALTER TABLE chat_bindings ADD COLUMN last_seen TEXT`,
+        sql`CREATE TABLE chat_catch_up (thread TEXT PRIMARY KEY, through TEXT NOT NULL, count INTEGER NOT NULL)`,
+      ).pipe(Effect.asVoid),
+    ),
+  },
 ]
 
 const BindingRow = Schema.Struct({
@@ -66,6 +75,7 @@ const BindingRow = Schema.Struct({
   name: Schema.String,
   created_by: Schema.String,
   created_at: Schema.Int,
+  last_seen: Schema.NullOr(Schema.String),
   route_model: Schema.NullOr(Schema.String),
   route_effort: Schema.NullOr(ChatEffort),
   route_agent: Schema.NullOr(Schema.String),
@@ -73,6 +83,7 @@ const BindingRow = Schema.Struct({
   guild: Schema.String,
 })
 const decodeBindings = Schema.decodeUnknownEffect(Schema.Array(BindingRow))
+const decodeOffers = Schema.decodeUnknownEffect(Schema.Array(ChatCatchUpOffer))
 const Claimed = Schema.Array(Schema.Struct({ key: Schema.String }))
 const decodeClaimed = Schema.decodeUnknownEffect(Claimed)
 const PauseRow = Schema.Struct({
@@ -102,6 +113,7 @@ const bindingOf = (row: typeof BindingRow.Type): ChatBinding => ({
   name: row.name,
   createdBy: row.created_by,
   createdAt: row.created_at,
+  lastSeen: row.last_seen,
   route: { model: row.route_model, effort: row.route_effort, agent: row.route_agent },
 })
 
@@ -138,12 +150,39 @@ export const makeBridgeStore = (sql: SqlClient.SqlClient) => {
       ),
     /** Point a mirror at its new chat thread; the old one is no longer a place this bridge reads. */
     move: (input: { readonly thread: string; readonly place: string; readonly channel: string; readonly guild: string; readonly url: string }) =>
-      sql`UPDATE chat_bindings SET place = ${input.place}, channel = ${input.channel}, guild = ${input.guild}, url = ${input.url} WHERE thread = ${input.thread}`.pipe(
+      sql`UPDATE chat_bindings SET last_seen = NULL, place = ${input.place}, channel = ${input.channel}, guild = ${input.guild}, url = ${input.url} WHERE thread = ${input.thread}`.pipe(
         Effect.asVoid,
         Effect.mapError(failure('move the chat binding')),
       ),
     remove: (thread: string) =>
-      sql`DELETE FROM chat_bindings WHERE thread = ${thread}`.pipe(Effect.asVoid, Effect.mapError(failure('remove the chat binding'))),
+      Effect.andThen(sql`DELETE FROM chat_catch_up WHERE thread = ${thread}`, sql`DELETE FROM chat_bindings WHERE thread = ${thread}`).pipe(
+        sql.withTransaction,
+        Effect.asVoid,
+        Effect.mapError(failure('remove the chat binding')),
+      ),
+    seen: (binding: ChatBinding, id: string) =>
+      sql`UPDATE chat_bindings SET last_seen = ${id} WHERE thread = ${binding.thread} AND place = ${binding.place}
+        AND (last_seen IS NULL OR length(last_seen) < length(${id}) OR (length(last_seen) = length(${id}) AND last_seen < ${id}))`.pipe(
+        Effect.asVoid,
+        Effect.mapError(failure('save the chat history cursor')),
+      ),
+    offer: (thread: string) =>
+      sql`SELECT through, count FROM chat_catch_up WHERE thread = ${thread}`.pipe(
+        Effect.flatMap(decodeOffers),
+        Effect.map(rows => rows[0] ?? null),
+        Effect.mapError(failure('read a catch-up offer')),
+      ),
+    addToOffer: (thread: string, id: string) =>
+      sql`INSERT INTO chat_catch_up (thread, through, count) VALUES (${thread}, ${id}, 1)
+        ON CONFLICT (thread) DO UPDATE SET through = excluded.through, count = count + 1`.pipe(
+        Effect.asVoid,
+        Effect.mapError(failure('save a catch-up offer')),
+      ),
+    takeOffer: (thread: string, through: string) =>
+      sql`DELETE FROM chat_catch_up WHERE thread = ${thread} AND through = ${through} RETURNING through`.pipe(
+        Effect.map(rows => rows.length > 0),
+        Effect.mapError(failure('resolve a catch-up offer')),
+      ),
     pauses: sql`SELECT * FROM chat_pauses ORDER BY paused_at, rowid`.pipe(
       Effect.flatMap(decodePauses),
       Effect.map(rows => rows.map(pauseOf)),
@@ -158,8 +197,9 @@ export const makeBridgeStore = (sql: SqlClient.SqlClient) => {
         Effect.mapError(failure('record the chat pause')),
       ),
     /** Drop one pause; the answer is whether it was there, so two processes ending it tell chat once. */
-    resume: (scope: ChatPause['scope'], target: string | null) =>
-      sql`DELETE FROM chat_pauses WHERE scope = ${scope} AND target = ${target ?? ''} RETURNING scope`.pipe(
+    resume: (pause: ChatPause) =>
+      sql`DELETE FROM chat_pauses WHERE scope = ${pause.scope} AND target = ${pause.target ?? ''}
+        AND paused_at = ${pause.pausedAt} AND until IS ${pause.until} RETURNING scope`.pipe(
         Effect.map(rows => rows.length > 0),
         Effect.mapError(failure('end the chat pause')),
       ),

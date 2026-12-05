@@ -22,6 +22,7 @@ describe('discord mirrors in several servers', () => {
         const inbound = yield* Queue.unbounded<ChatInbound>()
         yield* adapter.listen({
           guilds: ['guild-9'],
+          ready: () => Effect.void,
           message: message => Queue.offer(inbound, message).pipe(Effect.asVoid),
           command: () => Effect.succeed({ _tag: 'Reply', text: '' }),
         })

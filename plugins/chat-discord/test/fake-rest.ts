@@ -24,9 +24,10 @@ export const fakeDiscord = (script: ReadonlyArray<{ readonly status: number; rea
       yield* HttpServer.serveEffect(
         Effect.gen(function* () {
           const request = yield* HttpServerRequest.HttpServerRequest
+          const url = new URL(request.url, 'http://fixture')
           const call = {
             method: request.method,
-            path: new URL(request.url, 'http://fixture').pathname,
+            path: `${url.pathname}${url.search}`,
             authorization: request.headers.authorization,
             body: yield* request.json,
           }

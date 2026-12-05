@@ -55,7 +55,12 @@ export const chatBridgeBuiltin = (): BuiltinPlugin =>
             const adapter = yield* discord
               .discordAdapter({ token: token.value, guildId: guild, channelId: channel })
               .pipe(Effect.provide(FetchHttpClient.layer))
-            return yield* chatBridgePlugin({ adapter, prompters: config.prompters ?? 'owner', promptChannels: config.promptChannels ?? 'all' }).setup
+            return yield* chatBridgePlugin({
+              adapter,
+              prompters: config.prompters ?? 'owner',
+              promptChannels: config.promptChannels ?? 'all',
+              catchUp: config.catchUp ?? 'offer',
+            }).setup
           }),
         }),
       ]

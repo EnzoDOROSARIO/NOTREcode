@@ -22,7 +22,7 @@ const landed = (kernel: KernelShape, thread: string, text: string) =>
 const say = (input: { readonly id: string; readonly place: string; readonly text: string }) => ({
   id: input.id,
   place: input.place,
-  guild: 'guild-1',
+  guild: input.place === 'place-2' ? 'guild-9' : 'guild-1',
   authorId: owner,
   authorName: owner,
   text: input.text,

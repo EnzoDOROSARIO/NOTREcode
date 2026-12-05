@@ -20,9 +20,9 @@ const utc = (at: number) => `${new Date(at).toISOString().slice(0, 16).replace('
 
 /** A pause's length the way a person said it: `2 hours`, `30 minutes`, `20 ms`. */
 const spanText = (millis: number) => {
-  const unit = units.find(each => millis % each.millis === 0) ?? units[units.length - 1]
+  const unit = units.find(each => millis % each.millis === 0)
+  if (unit === undefined || unit.name === 'ms') return `${millis} ms`
   const count = millis / unit.millis
-  if (unit.name === 'ms') return `${count} ms`
   return `${count} ${unit.name}${count === 1 ? '' : 's'}`
 }
 
@@ -36,7 +36,8 @@ export class ChatPauses {
     const unit = units.find(each => each.words.some(known => known === word))
     const amount = Number(match[1])
     if (unit === undefined || !(amount > 0)) return undefined
-    return Math.round(amount * unit.millis)
+    const millis = Math.round(amount * unit.millis)
+    return millis > 0 && millis <= 365 * day ? millis : undefined
   }
 
   /** Whether this pause is about this mirror: everything, its channel, or its thread. */

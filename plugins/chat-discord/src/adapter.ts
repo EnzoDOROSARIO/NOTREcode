@@ -1,5 +1,5 @@
 import { type ChatAdapter, ChatAdapterFailed, chatCommandNames, type ChatConnection } from '@maocode/chat-bridge/contracts'
-import { Effect, type Redacted, Ref, type Stream, SubscriptionRef } from 'effect'
+import { Effect, type Redacted, Ref, Stream, SubscriptionRef } from 'effect'
 import type { HttpClient } from 'effect/http'
 import type { Socket } from 'effect/socket'
 import { gatewaySocket, runGateway } from './gateway.ts'
@@ -96,6 +96,7 @@ export const discordAdapter = Effect.fn('discord adapter make')(function* (
         Effect.map(thread => ({ place: thread.id, channel, guild, url: `https://discord.com/channels/${guild}/${thread.id}` })),
       )
     },
+    history: input => rest.history({ channelId: input.place, guildId: input.guild, after: input.after }).pipe(Stream.mapError(failed)),
     post: input => rest.send({ channelId: input.place, content: input.text }).pipe(Effect.mapError(failed)),
     listen: handlers =>
       Ref.update(guilds, known => new Set([...known, ...handlers.guilds])).pipe(
@@ -108,6 +109,7 @@ export const discordAdapter = Effect.fn('discord adapter make')(function* (
               Effect.gen(function* () {
                 yield* SubscriptionRef.update(connection, current => ({ ...current, state: 'ready' as const, bot: bot.name, problem: null, hint: null }))
                 yield* Ref.set(application, bot.applicationId)
+                yield* handlers.ready()
                 yield* Effect.forEach(yield* Ref.get(guilds), register, { discard: true, concurrency: 'unbounded' })
               }),
             onInteraction: interaction => {

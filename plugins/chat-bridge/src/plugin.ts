@@ -4,7 +4,7 @@ import { exposeTools } from '@maocode/mcp/contracts'
 import { modelsList } from '@maocode/models/contracts'
 import { migrate } from '@maocode/storage'
 import { type Message, messagesSend, ModelChanges, threadsCreate, threadsGet } from '@maocode/threads/contracts'
-import { Cause, Clock, Duration, Effect, Queue, Ref, Stream } from 'effect'
+import { Cause, Clock, Duration, Effect, Queue, Ref, Semaphore, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
   type ChatAdapter,
@@ -13,6 +13,8 @@ import {
   type ChatBinding,
   chatBridgeBind,
   chatBridgeBindings,
+  chatBridgeCatchUp,
+  chatBridgeThread,
   chatBridgeMove,
   chatBridgePause,
   chatBridgeResume,
@@ -39,6 +41,7 @@ export interface ChatBridgeOptions {
   readonly prompters?: 'owner' | 'all' | ReadonlyArray<string>
   /** Which channels' mirrors may start turns (`chat-bridge.promptChannels`): `all` bound ones (default), or a list. */
   readonly promptChannels?: 'all' | ReadonlyArray<string>
+  readonly catchUp?: 'offer' | 'off'
 }
 
 const efforts = ['low', 'medium', 'high'] as const
@@ -89,12 +92,16 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
     operations,
     setup: Effect.gen(function* () {
       yield* migrate({ plugin: 'chat-bridge', migrations })
-      const store = makeBridgeStore(yield* SqlClient.SqlClient)
+      const sql = yield* SqlClient.SqlClient
+      const store = makeBridgeStore(sql)
+      const intake = yield* Semaphore.make(1)
+      const historyGaps = new Set<string>()
       const handle = yield* KernelHandle
       const adapter = options.adapter
       const where = platformName(adapter.platform)
       const prompters = options.prompters ?? 'owner'
       const promptChannels = options.promptChannels ?? 'all'
+      const offersEnabled = options.catchUp !== 'off'
       /** Whether this author may start a turn, or set the route, in this channel. */
       const mayPrompt = (authorId: string, channel: string) =>
         Effect.gen(function* () {
@@ -143,15 +150,16 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
        */
       const endPause = (pause: ChatPause, resumedBy: string | null) =>
         Effect.gen(function* () {
-          if (!(yield* store.resume(pause.scope, pause.target))) return []
+          if (!(yield* store.resume(pause))) return []
           const endedAt = yield* Clock.currentTimeMillis
           yield* Ref.update(recentlyEnded, ended => [...ended.filter(each => each.endedAt > endedAt - 60_000), { pause, endedAt }])
           yield* Queue.offer(pausesChanged, undefined)
           const remaining = yield* pausesNow
           const freed = (yield* store.all).filter(binding => ChatPauses.covers(pause, binding) && !remaining.some(other => ChatPauses.covers(other, binding)))
+          yield* Effect.forEach(freed, recover, { discard: true })
           yield* tell(freed, ChatPauses.resumedLine(pause, resumedBy))
           return freed
-        })
+        }).pipe(intake.withPermit)
 
       /** Ends every pause whose time ran out, then waits for the next end time or a change; run by `chatBridge.serve` only. */
       const pauseTimer = Effect.gen(function* () {
@@ -222,6 +230,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
             name: input.name,
             createdBy: input.createdBy,
             createdAt: yield* Clock.currentTimeMillis,
+            lastSeen: null,
             route: { model: null, effort: null, agent: null },
           }
           yield* store.insert(binding)
@@ -267,45 +276,106 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           })
         })
 
-      /** A person's chat message, added to the mirrored thread once; a place nobody bound is ignored. */
-      const relayIn = (inbound: ChatInbound) =>
+      const invocationFor = (binding: ChatBinding, id: string): Invocation => ({
+        participant: bridgeParticipant,
+        scope: { thread: binding.thread },
+        correlationId: `chat:${id}`,
+      })
+      const runTurn = (binding: ChatBinding) =>
         Effect.gen(function* () {
-          const text = inbound.text.trim()
-          if (text === '') return
-          const mirrored = yield* store.byPlace(inbound.place)
-          if (mirrored !== undefined && !(yield* store.claim(`in:${adapter.platform}:${inbound.id}`, yield* Clock.currentTimeMillis))) return
-          const binding = mirrored ?? (yield* mirrorFromPost(inbound, text))
-          if (binding === undefined) return
           const kernel = yield* handle.ready
-          const invocation: Invocation = { participant: bridgeParticipant, scope: { thread: binding.thread }, correlationId: `chat:${inbound.id}` }
-          yield* kernel
-            .invoke(messagesSend, {
-              thread: binding.thread,
-              parts: [
-                { _tag: 'Text', text: `${inbound.authorName} (${where}): ${text}` },
-                {
-                  _tag: 'Extension',
-                  kind: chatInboundExtension,
-                  data: { platform: adapter.platform, place: inbound.place, messageId: inbound.id, authorId: inbound.authorId, authorName: inbound.authorName },
-                },
-              ],
-            })
-            .pipe(withInvocation(invocation))
-          if (yield* isPaused(binding)) return
-          if (!(yield* mayPrompt(inbound.authorId, binding.channel))) return
-          // Someone allowed to prompt, speaking from chat: start the turn they asked for, on the route the thread's slash commands set.
           const run: OwnerTurn = { threadId: binding.thread }
           if (binding.route.model !== null) run.model = binding.route.model
           if (binding.route.agent !== null) run.agent = binding.route.agent
           if (binding.route.effort !== null) run.reasoningEffort = binding.route.effort
-          yield* kernel.invoke(agentRun, run).pipe(
-            withInvocation(invocation),
-            // Say why in the thread the owner is typing in, with the repair the refusal carries.
+          return yield* kernel.invoke(agentRun, run)
+        })
+
+      const record = (input: {
+        readonly binding: ChatBinding
+        readonly inbound: ChatInbound
+        readonly deferred: boolean
+        readonly claimed?: boolean
+        readonly advance: boolean
+      }) =>
+        Effect.gen(function* () {
+          const text = input.inbound.text.trim()
+          if (text === '' || input.inbound.guild !== input.binding.guild) return false
+          const allowed = yield* mayPrompt(input.inbound.authorId, input.binding.channel)
+          const kernel = yield* handle.ready
+          return yield* Effect.gen(function* () {
+            const added = input.claimed === true || (yield* store.claim(`in:${adapter.platform}:${input.inbound.id}`, yield* Clock.currentTimeMillis))
+            if (added) {
+              yield* kernel
+                .invoke(messagesSend, {
+                  thread: input.binding.thread,
+                  parts: [
+                    { _tag: 'Text', text: `${input.inbound.authorName} (${where}): ${text}` },
+                    {
+                      _tag: 'Extension',
+                      kind: chatInboundExtension,
+                      data: {
+                        platform: adapter.platform,
+                        place: input.inbound.place,
+                        messageId: input.inbound.id,
+                        authorId: input.inbound.authorId,
+                        authorName: input.inbound.authorName,
+                      },
+                    },
+                  ],
+                })
+                .pipe(withInvocation(invocationFor(input.binding, input.inbound.id)))
+              if (input.deferred && allowed && offersEnabled) yield* store.addToOffer(input.binding.thread, input.inbound.id)
+            }
+            if (input.advance) yield* store.seen(input.binding, input.inbound.id)
+            return added && allowed && !input.deferred
+          }).pipe(sql.withTransaction)
+        })
+
+      const recover = (binding: ChatBinding) =>
+        adapter.history({ place: binding.place, guild: binding.guild, after: binding.lastSeen ?? binding.place }).pipe(
+          Stream.runForEach(inbound => record({ binding, inbound, deferred: true, advance: true })),
+          Effect.tap(() => Effect.sync(() => historyGaps.delete(binding.place))),
+          Effect.catch(error => {
+            historyGaps.add(binding.place)
+            return Effect.logWarning('Discord history was not fully recovered', {
+              thread: binding.thread,
+              error: error._tag,
+              hint: 'Check the bot’s Read Message History permission; reconnect or resume to retry.',
+            })
+          }),
+        )
+      const recoverAll = () =>
+        Effect.flatMap(store.all, bindings => Effect.forEach(bindings, binding => recover(binding).pipe(intake.withPermit), { discard: true })).pipe(
+          Effect.catch(error => Effect.logWarning(error.message)),
+        )
+
+      const relayIn = (inbound: ChatInbound) =>
+        Effect.gen(function* () {
+          const binding = yield* Effect.gen(function* () {
+            const mirrored = yield* store.byPlace(inbound.place)
+            const text = inbound.text.trim()
+            if (text === '') return undefined
+            const target = mirrored ?? (yield* mirrorFromPost(inbound, text))
+            if (target === undefined) return undefined
+            const deferred = (yield* isPaused(target)) || historyGaps.has(target.place)
+            const shouldRun = yield* record({
+              binding: target,
+              inbound,
+              deferred,
+              claimed: mirrored === undefined,
+              advance: !historyGaps.has(target.place),
+            }).pipe(Effect.tapError(() => Effect.sync(() => historyGaps.add(target.place))))
+            return shouldRun ? target : undefined
+          }).pipe(intake.withPermit)
+          if (binding === undefined || (yield* isPaused(binding))) return
+          yield* runTurn(binding).pipe(
+            withInvocation(invocationFor(binding, inbound.id)),
             Effect.catch(error =>
               adapter.post({ place: binding.place, text: `No turn started: ${'hint' in error ? error.hint : error._tag}` }).pipe(Effect.ignore),
             ),
           )
-        }).pipe(Effect.catchCause(cause => Effect.logWarning(`a ${where} message was not added to its thread: ${Cause.pretty(cause)}`)))
+        }).pipe(Effect.catch(error => Effect.logWarning(`a ${where} message was not added to its thread`, { error: error._tag })))
 
       /** The model and profile ids a route may name, read from their operations each time. */
       const routeChoices = Effect.gen(function* () {
@@ -490,19 +560,61 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
             const covered = (yield* store.all).filter(binding => ChatPauses.covers(paused, binding))
             yield* tell(covered, ChatPauses.pausedLine(paused))
             return { pause: paused, mirrors: covered.length }
-          }),
+          }).pipe(intake.withPermit),
       })
 
       const resume = contribute(chatBridgeResume).impl({
         name: 'chat-bridge',
         run: input =>
           Effect.gen(function* () {
+            if (input.thread !== undefined && input.channel !== undefined)
+              return yield* new ChatBridgeRefused({
+                message: 'resume one scope, not both',
+                hint: 'Pass only `--thread <id>`, only `--channel <id>`, or neither to resume the global pause.',
+              })
             const scope = input.thread !== undefined ? 'thread' : input.channel !== undefined ? 'channel' : 'all'
             const target = input.thread ?? input.channel ?? null
             const found = (yield* store.pauses).find(each => each.scope === scope && each.target === target)
             if (found === undefined) return { resumed: null, mirrors: 0 }
             const freed = yield* endPause(found, (yield* CurrentInvocation).participant.id)
             return { resumed: found, mirrors: freed.length }
+          }),
+      })
+
+      const threadState = contribute(chatBridgeThread).impl({
+        name: 'chat-bridge',
+        run: input =>
+          Effect.gen(function* () {
+            const binding = yield* store.byThread(input.thread)
+            if (binding === undefined) return { pause: null, offer: null }
+            const pause = (yield* pausesNow).find(each => ChatPauses.covers(each, binding)) ?? null
+            return { pause, offer: pause === null && offersEnabled ? yield* store.offer(input.thread) : null }
+          }),
+      })
+
+      const catchUp = contribute(chatBridgeCatchUp).impl({
+        name: 'chat-bridge',
+        run: input =>
+          Effect.gen(function* () {
+            if (!offersEnabled) return { decided: false }
+            const binding = yield* Effect.gen(function* () {
+              const current = yield* store.byThread(input.thread)
+              if (current === undefined || (yield* isPaused(current))) return undefined
+              return (yield* store.takeOffer(input.thread, input.through)) ? current : undefined
+            }).pipe(intake.withPermit)
+            if (binding === undefined) return { decided: false }
+            if (input.action === 'run')
+              yield* runTurn(binding).pipe(
+                Effect.mapError(
+                  error =>
+                    new ChatBridgeRefused({
+                      message: 'The catch-up turn did not complete',
+                      hint:
+                        ('hint' in error ? error.hint : undefined) ?? 'The messages are still in the thread. Check Runs before asking again in the composer.',
+                    }),
+                ),
+              )
+            return { decided: true }
           }),
       })
 
@@ -532,6 +644,8 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
             operation: chatBridgeResume.id,
             render: { _tag: 'Text', lines: ['[[resumed {resumed.scope} {resumed.target|default:everything} · ]]{mirrors} mirrors told'] },
           },
+          { _tag: 'Tool', operation: chatBridgeThread.id },
+          { _tag: 'Tool', operation: chatBridgeCatchUp.id },
           {
             _tag: 'Tool',
             operation: chatBridgeBindings.id,
@@ -574,13 +688,13 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           Stream.unwrap(
             Effect.gen(function* () {
               const guilds = [...new Set((yield* store.all.pipe(Effect.orElseSucceed(() => []))).map(binding => binding.guild))]
-              yield* adapter.listen({ guilds, message: relayIn, command: answerCommand })
+              yield* adapter.listen({ guilds, ready: recoverAll, message: relayIn, command: answerCommand })
               yield* Effect.forkScoped(pauseTimer)
               return Stream.concat(Stream.fromEffect(adapter.connection), Stream.never)
             }),
           ),
       })
 
-      return [mirrorOut, bind, bindings, unbind, status, route, move, pause, resume, serve, whenLoaded(exposures)]
+      return [mirrorOut, bind, bindings, unbind, status, route, move, pause, resume, threadState, catchUp, serve, whenLoaded(exposures)]
     }),
   })

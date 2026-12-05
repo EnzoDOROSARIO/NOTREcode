@@ -1,5 +1,5 @@
 import { defineOperation } from '@maocode/kernel'
-import { Effect, Schema, type Scope } from 'effect'
+import { Effect, Schema, type Scope, Stream } from 'effect'
 
 /** A chat request this installation will not do as asked; `hint` is the one next step, in the user's words. */
 export class ChatBridgeRefused extends Schema.TaggedError<ChatBridgeRefused>()('ChatBridgeRefused', {
@@ -70,6 +70,8 @@ export type ChatCommandAnswer = { readonly _tag: 'Reply'; readonly text: string 
 export interface ChatHandlers {
   /** Every server a mirror lives in when the listener starts; the configured one is added by the adapter. */
   readonly guilds: ReadonlyArray<string>
+  /** Called on every connection before live messages are handed over. */
+  readonly ready: () => Effect.Effect<void>
   readonly message: (message: ChatInbound) => Effect.Effect<void>
   readonly command: (command: ChatCommand) => Effect.Effect<ChatCommandAnswer>
 }
@@ -88,6 +90,8 @@ export interface ChatAdapter {
     /** Start the thread from this message (a top-level post), instead of as a bare thread. */
     readonly fromMessage?: string | undefined
   }) => Effect.Effect<{ readonly place: string; readonly url: string; readonly channel: string; readonly guild: string }, ChatAdapterFailed>
+  /** Human messages strictly after the cursor, oldest first (including across pages). */
+  readonly history: (input: { readonly place: string; readonly guild: string; readonly after: string }) => Stream.Stream<ChatInbound, ChatAdapterFailed>
   readonly post: (input: { readonly place: string; readonly text: string }) => Effect.Effect<{ readonly id: string }, ChatAdapterFailed>
   /** Runs until the scope closes, handing each person's message and slash command to `handlers`; reconnects on its own. */
   readonly listen: (handlers: ChatHandlers) => Effect.Effect<void, never, Scope.Scope>
@@ -104,6 +108,7 @@ export const unconfiguredAdapter = (input: { readonly problem: string; readonly 
     platform: 'none',
     openThread: () => refused,
     post: () => refused,
+    history: () => Stream.fromEffect(refused),
     listen: () => Effect.void,
     owners: Effect.succeed([]),
     connection: Effect.succeed({ platform: 'none', state: 'unconfigured', bot: null, guild: null, channel: null, problem: input.problem, hint }),
@@ -137,6 +142,7 @@ export const ChatBinding = Schema.Struct({
   createdBy: Schema.String,
   createdAt: Schema.Int,
   route: ChatRoute,
+  lastSeen: Schema.NullOr(Schema.String),
 })
 export type ChatBinding = typeof ChatBinding.Type
 
@@ -195,6 +201,32 @@ export const ChatPause = Schema.Struct({
   until: Schema.NullOr(Schema.Int),
 })
 export type ChatPause = typeof ChatPause.Type
+
+export const ChatCatchUpOffer = Schema.Struct({ through: Schema.String, count: Schema.Int })
+export const ChatThreadState = Schema.Struct({ pause: Schema.NullOr(ChatPause), offer: Schema.NullOr(ChatCatchUpOffer) })
+
+export const chatBridgeThread = defineOperation({
+  id: 'chatBridge.thread',
+  kind: 'query',
+  description: 'Read the pause and pending Discord catch-up offer for one mirrored maocode thread.',
+  input: Schema.Struct({ thread: Schema.NonEmptyString.annotate({ description: 'The mirrored maocode thread.' }) }),
+  output: ChatThreadState,
+  error: ChatBridgeStorageFailed,
+})
+
+export const chatBridgeCatchUp = defineOperation({
+  id: 'chatBridge.catchUp',
+  kind: 'mutation',
+  description:
+    'Run one turn for the pending Discord catch-up offer, or dismiss it without running. A stale offer changes nothing. Runs only when the user asked.',
+  input: Schema.Struct({
+    thread: Schema.NonEmptyString.annotate({ description: 'The mirrored maocode thread.' }),
+    through: Schema.NonEmptyString.annotate({ description: 'The offer token from chatBridge.thread.' }),
+    action: Schema.Literals(['run', 'dismiss']).annotate({ description: 'Run one turn or dismiss the offer.' }),
+  }),
+  output: Schema.Struct({ decided: Schema.Boolean }),
+  error: errors,
+})
 
 export const chatBridgeStatus = defineOperation({
   id: 'chatBridge.status',
@@ -286,6 +318,8 @@ export const operations = [
   chatBridgeMove,
   chatBridgePause,
   chatBridgeResume,
+  chatBridgeThread,
+  chatBridgeCatchUp,
   chatBridgeServe,
 ] as const
 

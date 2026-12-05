@@ -25,6 +25,8 @@ const recordingAdapter = Effect.gen(function* () {
   const opened: Array<{ readonly name: string; readonly channel: string | undefined; readonly guild: string | undefined; readonly fromMessage?: string }> = []
   let listenedGuilds: ReadonlyArray<string> = []
   const posts: Array<Post> = []
+  const history: Array<ChatInbound> = []
+  const historyReads: Array<string> = []
   const posted = yield* Queue.unbounded<Post>()
   const inbound = yield* Queue.unbounded<ChatInbound>()
   const commands = yield* Queue.unbounded<{ readonly command: ChatCommand; readonly answer: Deferred.Deferred<ChatCommandAnswer> }>()
@@ -51,10 +53,18 @@ const recordingAdapter = Effect.gen(function* () {
         yield* Queue.offer(posted, { place: input.place, text: input.text })
         return { id: `post-${posts.length}` }
       }),
+    history: (input: { readonly place: string; readonly after: string }) =>
+      Stream.suspend(() => {
+        historyReads.push(input.after)
+        const messages = history.filter(message => message.place === input.place)
+        const start = messages.findIndex(message => message.id === input.after) + 1
+        return Stream.fromIterable(messages.slice(start))
+      }),
     listen: handlers =>
       Effect.gen(function* () {
         listeners++
         listenedGuilds = handlers.guilds
+        yield* handlers.ready()
         yield* Queue.take(inbound).pipe(Effect.flatMap(handlers.message), Effect.forever, Effect.forkScoped)
         yield* Queue.take(commands).pipe(
           Effect.flatMap(entry => Effect.flatMap(handlers.command(entry.command), answer => Deferred.succeed(entry.answer, answer))),
@@ -72,7 +82,13 @@ const recordingAdapter = Effect.gen(function* () {
     listeners: () => listeners,
     listenedGuilds: () => listenedGuilds,
     nextPost: Queue.take(posted).pipe(Effect.timeout('6 seconds')),
-    say: (message: ChatInbound) => Queue.offer(inbound, message),
+    historyReads,
+    offline: (message: ChatInbound) => Effect.sync(() => history.push(message)),
+    say: (message: ChatInbound) =>
+      Effect.andThen(
+        Effect.sync(() => history.push(message)),
+        Queue.offer(inbound, message),
+      ),
     command: (command: ChatCommand) =>
       Effect.gen(function* () {
         const answer = yield* Deferred.make<ChatCommandAnswer>()

@@ -1,5 +1,6 @@
 import { Duration, Effect, Fiber, Redacted, Ref, Schedule, Schema } from 'effect'
 import { Socket } from 'effect/socket'
+import { DiscordMessagePayload, isHumanMessage } from './message.ts'
 
 /** Discord's Gateway address, version 10 with JSON frames. */
 export const gatewayUrl = 'wss://gateway.discord.gg/?v=10&encoding=json'
@@ -69,21 +70,7 @@ const Ready = Schema.Struct({
 const decodeReady = Schema.decodeUnknownEffect(Ready)
 
 /** The fields of a `MESSAGE_CREATE` a mirror reads; everything else in the payload is ignored. */
-const MessageCreate = Schema.Struct({
-  id: Schema.String,
-  channel_id: Schema.String,
-  guild_id: Schema.optionalKey(Schema.String),
-  type: Schema.Int,
-  content: Schema.String,
-  webhook_id: Schema.optionalKey(Schema.String),
-  author: Schema.Struct({
-    id: Schema.String,
-    username: Schema.String,
-    global_name: Schema.optionalKey(Schema.NullOr(Schema.String)),
-    bot: Schema.optionalKey(Schema.Boolean),
-  }),
-})
-const decodeMessageCreate = Schema.decodeUnknownEffect(MessageCreate)
+const decodeMessageCreate = Schema.decodeUnknownEffect(DiscordMessagePayload)
 
 /** The fields of an `INTERACTION_CREATE` a slash command reads: who, where, which command and the typed value. */
 const InteractionCreate = Schema.Struct({
@@ -115,9 +102,6 @@ export interface DiscordInteraction {
   readonly channelId: string
   readonly userId: string
 }
-
-/** Discord's plain message and its inline reply: the two kinds a person types. Joins, pins and system notices are not. */
-const humanMessageTypes = new Set([0, 19])
 
 /** One message a person typed in a guild channel or thread: never a bot's, a webhook's or a system notice. */
 export interface DiscordMessage {
@@ -211,7 +195,7 @@ export const runGatewaySession = (options: GatewayOptions) =>
           if (frame.t !== 'MESSAGE_CREATE') return
           const message = yield* decodeMessageCreate(frame.d).pipe(Effect.orElseSucceed(() => undefined))
           if (message === undefined || message.guild_id === undefined || !(yield* options.admitsGuild(message.guild_id))) return
-          if (message.author.bot === true || message.webhook_id !== undefined || !humanMessageTypes.has(message.type)) return
+          if (!isHumanMessage(message)) return
           yield* options.onMessage({
             id: message.id,
             guildId: message.guild_id,
