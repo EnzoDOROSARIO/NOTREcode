@@ -702,7 +702,16 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * the lazy component's declaration and the update that drops a tag once other words replace its error. Tried first,
  * measured on an earlier base: without that update (−33 B), which left a stale fix beside a later notice. ~100 B above.
  */
-export const webBudgets = { entryGzipBytes: 61_150, initialGzipBytes: 323_820 } as const
+/*
+ * Entry 61 150 → 61 300 and initial 323 820 → 324 010 on 2026-12-05 for the dogfood d-phone fixes that draw with the
+ * first frame, measured on this Mac one revision at a time over the Settings fix (entry 61 051, initial 323 712): the
+ * phone header, the paste line count and the + sheet's touch focus (61 054, 323 768), and New folder opening the folder
+ * it made (61 099, 323 802): the layout's update opens it with its name field focused, which cannot wait for the rail
+ * popovers' chunk, since the edit is the layout's own. The rest of the line measures 61 172, 323 906 at its tip (the
+ * rail offer recorded with the saved layout, the one-line phone header, the row menu's focus, Tab in the ⋯), and the macOS lander
+ * measured ~30 B more entry than this Mac on the previous base, so the budgets sit ~100 B above the tip.
+ */
+export const webBudgets = { entryGzipBytes: 61_300, initialGzipBytes: 324_010 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

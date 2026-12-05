@@ -772,6 +772,10 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
       }
       case 'EditedRail': {
         const layout = Rails.apply(model.layout, message.edit)
+        // A new folder opens at once with its name field focused, as Finder and iOS name a new folder.
+        const created = message.edit._tag === 'CreateFolder' && layout !== model.layout ? `f${model.layout.seq}` : undefined
+        if (created !== undefined)
+          return commit({ ...model, menu: `${folderMenu}${created}`, menuText: '' }, layout, [FocusSelector.make({ selector: `#wb-folder-name-${created}` })])
         // A folder's popover closes with its folder (deleted, or dissolved by the edit).
         const folder = model.menu?.startsWith(folderMenu) === true ? model.menu.slice(folderMenu.length) : undefined
         const gone = folder !== undefined && folderName(layout, folder) === undefined

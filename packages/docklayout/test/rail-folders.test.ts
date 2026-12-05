@@ -140,6 +140,7 @@ describe('rail folders', () => {
         .toHaveCount(3)
         .click(Locator.attr('data-wb-rail-add', 'left'))
         .click(Locator.attr('data-wb-rail-new-folder', 'left'))
+        .resolve(FocusSelector, LayoutMessage.FocusedElement())
         .expect(rail)
         .toHaveCount(4)
         .expect(Locator.attr('data-wb-rail-folder'))
@@ -147,6 +148,25 @@ describe('rail folders', () => {
         // An empty folder is named "Folder" until a view is dropped in or it is renamed.
         .expect(Locator.inside(Locator.attr('data-wb-rail-folder', 'f8'), Locator.attr('data-wb-folder-label')))
         .toHaveText('Folder')
+    }),
+  )
+
+  // Dogfood 2026-12-05 d-phone #12: New folder made a silent "Folder" and left the + open. It opens the new folder with
+  // its name field focused, as Finder and iOS name a new folder at once.
+  it.effect('New folder opens the new folder to be named', () =>
+    Effect.gen(function* () {
+      yield* Effect.promise(RailPopoversChunk.fetch)
+      const s = yield* HtmlScene.make(host({}), {})
+      s.resolve(LoadLayout, restore(folded().layout))
+        .click(Locator.attr('data-wb-rail-add', 'left'))
+        .mounted(RailPopoversChunk.mount, LayoutMessage.LoadedBody({ key: RailPopoversChunk.key }))
+        .click(Locator.attr('data-wb-rail-new-folder', 'left'))
+        .expectExact(FocusSelector.make({ selector: '#wb-folder-name-f7' }))
+        .resolve(FocusSelector, LayoutMessage.FocusedElement())
+        .expect(Locator.attr('data-wb-rail-add-popover', 'left'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-wb-folder-name', 'f7'))
+        .toHaveValue('')
     }),
   )
 

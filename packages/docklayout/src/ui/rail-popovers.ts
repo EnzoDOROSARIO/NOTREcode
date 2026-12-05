@@ -397,12 +397,15 @@ const addContents = <M, R>(
             ),
       ),
     h.div.class(styles.foot).children(
-      inputs.menuItem({
-        label: 'New folder',
-        message: LayoutMessage.EditedRail({ edit: { _tag: 'CreateFolder', side: options.side, name: '' } }),
-        data: ['data-wb-rail-new-folder', options.side],
-        icon: 'folder',
-      }),
+      // A phone draws no rail to drop views into a folder: it offers none to make.
+      model.phone
+        ? null
+        : inputs.menuItem({
+            label: 'New folder',
+            message: LayoutMessage.EditedRail({ edit: { _tag: 'CreateFolder', side: options.side, name: '' } }),
+            data: ['data-wb-rail-new-folder', options.side],
+            icon: 'folder',
+          }),
       inputs.menuItem({
         label: 'Organize rail…',
         message: LayoutMessage.RequestedRailOrganize({ side: options.side }),
