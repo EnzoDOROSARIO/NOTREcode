@@ -138,6 +138,7 @@ best-of-N batch per case with the matrix as its candidate list, plus isolated ho
 | Presets stay model-free; restrictions are `tools.rules` call rules whose refusal names how to grant the call. | DECIDED |
 | Executors: no push, no config/plugin/account writes, no installs, no secret reads; file tools stay inside the workspace, a shell is held to it by `tools.sandbox` mode `enforce`. | DECIDED |
 | Planner routes: Opus, then GPT-6.2 Sol on each Codex account, then Terra. Cheap executor: DeepSeek 4.1 Flash on every account, Luna last. | DECIDED (owner) |
+| A template's Sol route is the newest Sol each account's CLI lists (`{ account, prefer: [6.2, 6.1, 6] }`), 6.2 when nothing lists that account's models. | DECIDED (maocode lead, 2026-12-05) |
 | Roles `qa-tester` (drives the app like a user, writes findings, never product code) and `lead` (plans, delegates, integrates, lands; host-default tools). | DECIDED (owner) |
 | `evals` is a plugin, off by default, cost-gated per run and per eval, one scratch home + workspace per run, results in a stored table. | DECIDED |
 | Skill evals, and a `skill-eval-builder` role launched from a button next to a skill with no evals. | CANDIDATE |
@@ -190,16 +191,24 @@ exactly; 100 000 µ$ per run. Spent: subscription quota, 0 $ cash.
 | ------ | ----- | ----- | ---- | --------------- | ------------------------------- | ------------------------------------ |
 | executor | gpt-6.1-terra | 3 | 3/3 | 243 534 / 1 609 | 218 s (73 s per run) | 0.25 $ |
 | cheap-executor | gpt-6-luna | 3 | 3/3 | 149 476 / 771 | 175 s (58 s per run) | 0.015 $ |
-| planner | gpt-6.2-sol | 1 | refused | 0 | 37 s | 0 |
+| planner | gpt-6.2-sol | 1 | refused (CLI 0.159.2 too old, see below) | 0 | 37 s | 0 |
 | planner | gpt-6.1-sol | 1 | 0/1, by role | 16 849 / 187 | 45 s | 0.036 $ |
 
 Reading: on one-file tasks the cheap executor passes as often as the executor at about a sixteenth of the
 API-equivalent cost and a fifth less time, so these tasks do not separate the two; harder tasks will. The planner
 left `package.json` untouched, as its brief says ("plan, do not build"), so its file check fails by design. No
-instruction or preset change was warranted, so nothing was rerun. Codex refuses `gpt-6.2-sol` on a ChatGPT account
-(`model_not_in_accessible_catalog`; that account offers `gpt-6.1-sol`, `gpt-6-sol`, `gpt-6.1-terra`, `gpt-6-luna`), so
-the planner's Sol routes on `codex-alex2` and `codex-emialex` cannot be called as written (owner decision: 6.1 Sol
-there, or keep 6.2 for API accounts).
+instruction or preset change was warranted, so nothing was rerun.
+
+**Corrected 2026-12-05:** the `gpt-6.2-sol` refusal (`model_not_in_accessible_catalog`) is the CLI's version, not the
+account. The Codex server filters each CLI's catalog by its client version; the eval spawned `codex` from `PATH`, the
+Nix profile's `codex-cli 0.159.2`. Proof, one `model/list` on `codex app-server` with only a copy of `codex-alex2`'s
+`auth.json` in a scratch `CODEX_HOME`: 0.159.2 lists `gpt-6.1-terra, gpt-6.1-sol, gpt-6-astra, gpt-6-sol, gpt-6-luna,
+gpt-5.6-luna` (its `models_cache.json` records `client_version: 0.159.2`); 0.174.0 (npm latest) lists `gpt-6.2-sol` and
+`gpt-6.2-astra` first, same file. The live profile `~/.codex-dshx/codex-alex2` gives the same answer as the bare copy, so
+the per-run copy (no `config.toml`, no cache) is not the cause. DSH serves `gpt-6.2-sol` on `codex-emialex` and
+`codex-alex2` (77 and 74 successful records in its serving store). Fixes: update Codex in the Nix setup; a Codex
+refusal of this kind now names `codex --version` and the update as the next step; and the templates pick each
+account's Sol from what its CLI lists, so an old CLI falls to 6.1 Sol instead of losing the route.
 
 ### DeepSeek 4.1 Flash, native agent loop, account `opencode-go-alex` by reference
 
