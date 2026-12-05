@@ -151,6 +151,36 @@
       ]
     },
     {
+      "id": "capture-triage",
+      "title": "Brain dumps, triaged",
+      "summary": "The Feed layout lists items by last activity under a capture box: a pasted list becomes one inbox item per line with dshfiles' grammar (bug:, !1, #tag), and triage moves prioritised work to todo, flags suspected duplicates and, when the board opts in, asks the judge whether a capture is work.",
+      "surfaces": ["web", "agent", "server"],
+      "operations": ["backlog.capture", "backlog.triage"],
+      "settings": ["backlog.triage"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/backlog/test/triage.test.ts",
+          "test": "a captured list lands in the inbox, one item per entry; triage moves the prioritised task to todo and flags a duplicate"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/backlog/test/triage.test.ts",
+          "test": "with triage on decide, the judge accepts an actionable capture the rules would keep; capture triages on its own"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/backlog/test/capture.test.ts",
+          "test": "a list is one item per entry, whatever the marker; blank lines and empty entries are dropped"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/backlog-desktop-10-feed-capture.png",
+          "phone": "apps/web/artifacts/backlog-phone-10-feed-capture.png"
+        }
+      ]
+    },
+    {
       "id": "item-properties",
       "title": "Estimate, due day and manual order",
       "summary": "An item carries Linear's estimate (points) and due day, and the board keeps one shared manual order: backlog.reorder moves items after another one, or to the top, without counting as an edit.",

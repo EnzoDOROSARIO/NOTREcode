@@ -84,6 +84,10 @@ export const BacklogSettings = Schema.Struct({
     description:
       'Reviewed executor lanes (`backlog.dispatchOrder`): each one is a `plans.previewOrders` request, the digest and base the owner approved, the project its attempts live in, and one exact execution binding per order. Off by default; `tickMinutes` adds a timer that invokes the dispatch.',
   }),
+  triage: Schema.optionalKey(Schema.Literals(['off', 'rules', 'decide'])).annotate({
+    description:
+      'Triage a capture as soon as it lands (`backlog.capture`): `rules` flags suspected duplicates and moves a prioritised bug or task to todo, for free; `decide` also asks a judge (`decide.ask`) whether a kept item is actionable work. `off` (default) leaves captures in the inbox until `backlog.triage` runs, since `decide` spends model tokens on every capture.',
+  }),
   readinessAdvice: Schema.optionalKey(Schema.Literals(['off', 'decide'])).annotate({
     description:
       'Ask a judge (`decide.ask`) whether an item the rules already call ready is specified enough to start: `decide` adds an `advisor:` line to the attempt’s prompt when the judge reads it as underspecified, `off` never asks. The item stays startable whatever the verdict: no blocker, child, claim or lease is waived. Default `off`, because it spends model tokens on every item revision inspected.',

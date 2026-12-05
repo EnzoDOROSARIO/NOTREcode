@@ -21,7 +21,7 @@ providers, sync engine), `~/.references/vibe-kanban` (`crates/db/src/models/task
 | 2   | dshfiles    | A `b:` ref in a thread links the item and moves it to doing                             | `ADOPT`  | An `observe` on `messages.send`; both halves switchable (`refs.link`, `refs.moveToDoing`).                                                                                                 |
 | 3   | dshfiles    | Fixed statuses `inbox/todo/doing/done/dropped`                                          | `ADAPT`  | Columns are config (`columns`); each has a **category** the lifecycle targets, so renaming or splitting a column never breaks a start or a review. A `review` category is added.           |
 | 4   | dshfiles    | Priority `none/urgent/high/medium/low`, tags, parent/child, attention flags             | `ADOPT`  | Same vocabulary; attention gains `review` (a run is held) and `tracker` (the tracker disagrees).                                                                                           |
-| 5   | dshfiles    | Capture grammar (`bug:`, `!1`, `#tag` from free text), freshness, triage, peers, Notion | `REJECT` | Not needed for a first board; each is a separate plugin on these operations later (no fork needed: `backlog.create` is the seam).                                                          |
+| 5   | dshfiles    | Capture grammar (`bug:`, `!1`, `#tag` from free text), freshness, triage, peers, Notion | `ADAPT`  | Grammar and triage adopted in round 21 (`backlog.capture`, `backlog.triage`, the Feed layout: see "Views, keyboard and brain dumps"). Freshness, peers and Notion are still out.           |
 | 6   | dshfiles    | Leases swept by a background job                                                        | `ADAPT`  | Claims with `until`; `backlog.reconcile` releases expired ones, and renews the lease of an item whose run is still active.                                                                 |
 | 7   | Vibe Kanban | Task → attempt (agent run in its own worktree) → review → merge → done                  | `ADAPT`  | `backlog.start` = claim + `threads.create` + `workspaces.create` (workspace-jj) + prompt + `agent.run`. Several attempts per item are links (`relation: attempt`), no attempt table (VK1). |
 | 8   | Vibe Kanban | Merging moves the task to Done                                                          | `ADAPT`  | Accepting the review (with `integrate` when asked) moves the item to done through an `observe` on `reviews.accept` (VK3).                                                                  |
@@ -37,6 +37,27 @@ providers, sync engine), `~/.references/vibe-kanban` (`crates/db/src/models/task
 | 18  | Symphony    | Reconciliation each tick; a run ends at a handoff state (Human Review), never Done      | `ADOPT`  | Item runs always end in a review gate (a `finalize` on `reviews.mode`); reconcile moves an ungated completed run to review and flags failed runs; the sync **never marks done** (SY2/SY3). |
 | 19  | Symphony    | No database; the tracker is the recovery source                                         | `REJECT` | Durable by construction: our SQLite is the authority for the board; the tracker is the authority for its issue text (SY4).                                                                 |
 | 20  | Symphony    | Stall detection, retries with backoff, workspace cleanup of terminal issues             | `REJECT` | Runs already own stalls (leases, recovery) and retries (`runs.retry`); workspace removal stays an explicit `workspaces.remove`.                                                            |
+
+## Views, keyboard and brain dumps
+
+The board follows Linear's issue views and dshfiles' feed; [docs/research/linear-board.md](../../docs/research/linear-board.md)
+has the sources and the adopt/adapt/defer table.
+
+1. **Board, List, Feed** (`Cmd/Ctrl+B` toggles board and list). Display options group by status, priority, assignee,
+   label or parent (or none), order by manual, priority, created, updated or due (reversible except manual), and pick
+   the properties a card shows. Every option and filter is a `p.backlog.board.*` URL parameter, so a link is a saved
+   view.
+2. **Keyboard**: `j`/`k` and arrows move, `x` picks, `Shift` extends, `Cmd/Ctrl+A` picks all, `Esc` closes a menu, the
+   peek, then the pick. `s`, `p`, `a`, `l`, `Shift+E`, `Shift+D` set status, priority, assignee, a label, the estimate
+   or the due day on the picks; digits choose in the status and priority menus. `Space` peeks, `Shift+←/→` moves a
+   card one column, `Alt+Shift+↑/↓` sends it to the top or bottom.
+3. **Drag**: a picked card carries the pick. Dropping on another group writes that group's value (status, priority,
+   assignee, label, parent); dropping between cards writes the shared manual order (`backlog.reorder`).
+4. **Item properties**: estimate (points), due day (`YYYY-MM-DD`), manual rank, sub-items with their progress.
+5. **Brain dumps**: the Feed's capture box sends a text to `backlog.capture`; a list is one inbox item per entry.
+   `backlog.triage` flags a suspected duplicate (never closes it), accepts a prioritised bug or task into todo, and with
+   `triage: 'decide'` asks the judge whether a kept capture is work. `triage: 'rules'` or `'decide'` triages every
+   capture as it lands; the default `off` spends nothing.
 
 ## Lifecycle
 

@@ -14,6 +14,7 @@ import { PluginUrlState } from '@maocode/web-plugin/url-state'
 import { Clock, Context, Effect, Layer, Schema, Stream } from 'effect'
 import { BoardView, BoardViews, type Group } from '../board-view.ts'
 import {
+  backlogCapture,
   backlogComment,
   backlogCreate,
   backlogGet,
@@ -110,6 +111,9 @@ export const BacklogMessage = UiSchema.TaggedEnum({
   MenuChose: { value: Schema.String },
   DisplayToggled: {},
   Focused: {},
+  /** The feed's capture box: a brain dump drafted, then sent to `backlog.capture`. */
+  DumpDrafted: { value: Schema.String },
+  Dumped: {},
 })
 export type BacklogMessage = typeof BacklogMessage.Type
 
@@ -291,7 +295,20 @@ export class WriteItems extends Command.Service<WriteItems>()('backlog-island/Wr
   )
 }
 
-type BacklogService = LoadBoard | LoadItem | MoveItem | CreateItem | CommentItem | StartItem | ReconcileBoard | AskAccept | WriteItems
+/** A brain dump to the inbox (`backlog.capture`): one item per list entry, triaged when the board says so. */
+export class CaptureItems extends Command.Service<CaptureItems>()('backlog-island/CaptureItems', {
+  args: { text: Schema.String },
+  success: BacklogMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ text }: { readonly text: string }) => writeThenLoad(client)(client.invoke(backlogCapture, { text }))
+    }),
+  )
+}
+
+type BacklogService = LoadBoard | LoadItem | MoveItem | CreateItem | CommentItem | StartItem | ReconcileBoard | AskAccept | WriteItems | CaptureItems
 
 const field = {
   boxSizing: 'border-box',
@@ -495,6 +512,20 @@ const styles = {
     phone: { justifyContent: 'flex-start', flexWrap: 'wrap' },
   }),
   rowLead: css.class({ color: 'fg-muted', fontSize: 'xs', fontFamily: 'mono', phone: { display: 'none' } }),
+  /** The feed: its list scrolls and the capture box stays under it. */
+  feed: css.class({ display: 'flex', flexDirection: 'column', flex: '1 1 auto', minWidth: 0, minHeight: 0 }),
+  capture: css.class({
+    display: 'flex',
+    alignItems: 'flex-end',
+    gap: 1,
+    padding: 1.5,
+    borderTopWidth: '1px',
+    borderTopStyle: 'solid',
+    borderTopColor: 'border',
+    backgroundColor: 'bg-raised',
+    phone: { padding: 1 },
+  }),
+  dump: css.class(field, { flex: '1 1 auto', minWidth: 0, minHeight: '64px', paddingBlock: 1, resize: 'vertical', lineHeight: 'normal' }),
   emptyBoard: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 1, alignSelf: 'flex-start', minWidth: '12rem', padding: 1 }),
   sheet: css.class({
     display: 'flex',
@@ -554,6 +585,8 @@ const BacklogModel = Schema.Struct({
   menuText: Schema.String,
   /** The display options strip is open. */
   display: Schema.Boolean,
+  /** The feed's capture box. */
+  dump: Schema.String,
 })
 
 type BacklogModel = typeof BacklogModel.Type
@@ -952,16 +985,43 @@ const listSection = (board: Board, group: Group) =>
       board.h.ul.class(styles.rows).children(...group.items.map((item, index) => itemButton(board, item, group, group.items[index + 1]?.id ?? '', 'row'))),
     )
 
-/** dshfiles' feed: by last activity under Today, Yesterday, This week, Earlier; rows peek like the list's. */
-const feed = (board: Board) =>
-  board.h.div.class(styles.list).children(
-    ...BoardViews.feed(
-      groupsOf(board.model)
-        .flatMap(group => group.items)
-        .filter((item, index, all) => all.findIndex(each => each.id === item.id) === index),
-      board.model.readAt,
-    ).map(section => listSection(board, { key: `feed-${section.title}`, title: section.title, items: section.items, estimate: 0 })),
+/**
+ * dshfiles' feed: by last activity under Today, Yesterday, This week, Earlier, and the capture box pinned under it, where
+ * a pasted list becomes one inbox item per line. Cmd/Ctrl+Enter sends; Enter breaks the line, as a brain dump needs.
+ */
+const feed = (board: Board) => {
+  const items = [...new Map(groupsOf(board.model).flatMap(group => group.items.map(item => [item.id, item] as const))).values()]
+  return board.h.div.class(styles.feed).children(
+    board.h.div
+      .key('feed-list')
+      .class(styles.list)
+      .children(
+        ...BoardViews.feed(items, board.model.readAt).map(section =>
+          listSection(board, { key: `feed-${section.title}`, title: section.title, items: section.items, estimate: 0 }),
+        ),
+      ),
+    board.h.form
+      .key('feed-capture')
+      .attr('id', 'backlog-capture')
+      .class(styles.capture)
+      .on('submit', () => BacklogMessage.Dumped())
+      .children(
+        board.h.textarea
+          .attr('id', 'backlog-dump')
+          .class(styles.dump)
+          .attr('rows', '3')
+          .attr('placeholder', 'Brain dump: one line per item, bug: !1 #tag')
+          .attr('aria-label', 'Capture items')
+          .value(board.model.dump)
+          .on('input', ({ value }) => BacklogMessage.DumpDrafted({ value }))
+          .on('keydown', ({ key, meta, ctrl }) => (key === 'Enter' && (meta || ctrl) ? BacklogMessage.Dumped() : undefined), { preventDefault: true }),
+        Button(board.h, { props: { type: 'submit' }, onPress: BacklogMessage.Dumped() })
+          .attr('id', 'backlog-capture-send')
+          .class(buttonClasses.primarySm)
+          .children('Capture'),
+      ),
   )
+}
 
 const checkbox = (h: Html.H<BacklogMessage>, options: { id: string; label: string; checked: boolean; toggle: BacklogMessage }) =>
   h.label
@@ -1395,6 +1455,7 @@ export const BacklogNoDeps = BacklogDef.make({
       menu: null,
       menuText: '',
       display: false,
+      dump: '',
     }).run(LoadBoard.make()),
   update: {
     Refresh: $ => ($.model.busy ? $ : $.run(LoadBoard.make(), ...($.model.selected === '' ? [] : [LoadItem.make({ id: $.model.selected })]))),
@@ -1458,6 +1519,8 @@ export const BacklogNoDeps = BacklogDef.make({
     MenuTyped: ($, { value }) => $.evolve({ menuText: value }),
     MenuChose: ($, { value }) => step($, chooseFromMenu($.model, value)),
     DisplayToggled: $ => $.evolve({ display: !$.model.display }),
+    DumpDrafted: ($, { value }) => $.evolve({ dump: value }),
+    Dumped: $ => ($.model.dump.trim() === '' ? $ : $.evolve({ dump: '', busy: true }).run(CaptureItems.make({ text: $.model.dump }))),
   },
   subscriptions: () => [
     Subscription.make('boardUrl', PluginUrlState.changes.pipe(Stream.map(() => BacklogMessage.UrlViewChanged({ view: urlView() })))),
@@ -1486,6 +1549,7 @@ export const Backlog = BacklogNoDeps.pipe(
     StartItem.layer,
     ReconcileBoard.layer,
     WriteItems.layer,
+    CaptureItems.layer,
     AskAccept.layer.pipe(Layer.provide(PageDialog.layer)),
   ]),
 )

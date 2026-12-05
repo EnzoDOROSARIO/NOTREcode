@@ -31,10 +31,14 @@ import {
   type backlogList,
   type backlogReady,
   type backlogReorder,
+  type backlogCapture,
+  type backlogTriage,
+  type TriageEntry,
   type backlogSplit,
   type backlogStart,
   type backlogUpdate,
 } from './contracts.ts'
+import { Capture } from './capture.ts'
 import { ItemRefs } from './refs.ts'
 import { type BacklogSettings, defaultColumns, defaultPrompt } from './settings.ts'
 import type { Store } from './store.ts'
@@ -104,6 +108,15 @@ interface ChildItemSpec {
   budgetMicros?: number
 }
 
+/** One captured entry as the item it creates: what the grammar found, and the column the caller named. */
+interface CaptureSpec {
+  title: string
+  body: string
+  tags: ReadonlyArray<string>
+  priority?: Item['priority']
+  status?: string
+}
+
 export interface BacklogOptions {
   readonly store: Store
   readonly settings: BacklogSettings
@@ -123,6 +136,7 @@ export const makeBacklog = (options: BacklogOptions) =>
     const leaseMillis = (settings.leaseMinutes ?? 120) * minute
     const serialized = <A, E, R>(effect: Effect.Effect<A, E, R>) => Semaphore.withPermit(writes)(effect)
     const readinessAdvice = settings.readinessAdvice ?? 'off'
+    const triageMode = settings.triage ?? 'off'
     /**
      * Answers already paid for, keyed by item id and revision: the start that follows an inspection reuses its verdict
      * instead of asking again, and an edit to the item asks once more.
@@ -534,6 +548,96 @@ export const makeBacklog = (options: BacklogOptions) =>
           return yield* commit(next, { actor, kind: 'updated', text: `updated ${fields.join(', ')}` })
         }),
       )
+
+    /** Whether the judge reads one kept capture as actionable work; any abstain, refusal or unreadable answer is a no. */
+    const judgedActionable = (item: Item) =>
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const answer = yield* DecisionAdvice.ask(kernel, {
+          question: 'Is this backlog capture actionable work (not a note, an idea or a question to discuss)?',
+          criteria: 'A pass is a concrete change someone could start: a fix, a feature, a chore with a describable outcome.',
+          evidence: `Title: ${item.title}\nBody: ${item.body === '' ? '(empty)' : item.body.slice(0, 2_000)}\nTags: ${item.tags.length === 0 ? '(none)' : item.tags.join(', ')}`,
+        }).pipe(
+          Effect.timeoutOption('30 seconds'),
+          Effect.catchCause(cause => Effect.logDebug(`backlog ${item.id}: the triage judge abstained`, cause).pipe(Effect.as(Option.none<unknown>()))),
+        )
+        return Option.isSome(answer) && Option.exists(DecisionAdvice.reasoned(answer.value), verdict => verdict.verdict === 'pass')
+      }).pipe(Effect.withSpan('backlog triage judge', { attributes: { itemId: item.id } }))
+
+    /**
+     * Linear's triage over the inbox (docs/research/linear-board.md L13–L14): a suspected duplicate is linked and
+     * flagged, never closed; a prioritised bug or task is accepted into the todo column; the judge, when the board opts
+     * in, accepts a kept capture it reads as work. Items outside the inbox are skipped.
+     */
+    const entry = (id: string, outcome: TriageEntry['outcome'], reason: string): TriageEntry => ({ id, outcome, reason })
+
+    const triage = (input: typeof backlogTriage.input.Type) =>
+      Effect.gen(function* () {
+        const actor = yield* caller
+        const all = yield* store.all()
+        const inInbox = (item: Item) => board.columns.find(column => column.id === item.status)?.category === 'backlog'
+        const chosen = input.ids === undefined ? all.filter(inInbox) : yield* Effect.forEach(input.ids, raw => load(raw))
+        return yield* Effect.forEach(chosen, item =>
+          Effect.gen(function* () {
+            if (!inInbox(item)) return entry(item.id, 'skipped', `in ${item.status}, not the inbox`)
+            const key = Capture.titleKey(item.title)
+            const twin = all.find(
+              other =>
+                other.id !== item.id &&
+                !board.isClosed(other) &&
+                Capture.titleKey(other.title) === key &&
+                (!inInbox(other) || other.createdAt < item.createdAt),
+            )
+            if (twin !== undefined) {
+              const reason = `possible duplicate of b:${twin.id}`
+              yield* serialized(
+                Effect.gen(function* () {
+                  const latest = yield* load(item.id)
+                  const at = yield* Clock.currentTimeMillis
+                  const linked = BoardRules.hasLink(latest, 'item', twin.id)
+                    ? latest
+                    : BoardRules.withLink(latest, { type: 'item', target: twin.id, relation: 'related', at })
+                  yield* commit({ ...linked, attention: 'needs-input', attentionNote: reason }, { actor, kind: 'attention', text: `triage: ${reason}` })
+                }),
+              )
+              return entry(item.id, 'duplicate', reason)
+            }
+            const work = !item.tags.some(tag => tag === 'note' || tag === 'idea' || tag === 'question')
+            const prioritised = work && item.priority !== 'none'
+            const judged = !prioritised && triageMode === 'decide' && !item.tags.includes('note') && (yield* judgedActionable(item))
+            if (!prioritised && !judged) return entry(item.id, 'kept', work ? 'no priority yet' : 'a note, idea or question stays in the inbox')
+            const reason = prioritised ? `a ${item.priority} ${item.tags.includes('bug') ? 'bug' : 'task'}` : 'the judge read it as actionable work'
+            yield* moveTo({ id: item.id, status: board.columnFor('todo') })
+            return entry(item.id, 'accepted', reason)
+          }),
+        )
+      })
+
+    /** A brain dump as inbox items (dshfiles' grammar, `capture.ts`), triaged on the spot when the board says so. */
+    const capture = (input: typeof backlogCapture.input.Type) =>
+      Effect.gen(function* () {
+        const parsed = Capture.parse(input.text)
+        if (parsed.length === 0) return yield* new ItemInvalid({ message: 'nothing to capture', hint: 'write a title, or one list entry per item' })
+        const created = yield* serialized(
+          Effect.gen(function* () {
+            const actor = yield* caller
+            const at = yield* Clock.currentTimeMillis
+            return yield* Effect.forEach(parsed, entry => {
+              const spec: CaptureSpec = {
+                title: entry.title,
+                body: entry.body,
+                tags: entry.tags,
+              }
+              if (entry.priority !== undefined) spec.priority = entry.priority
+              if (input.status !== undefined) spec.status = input.status
+              return createItem(spec, actor, at)
+            })
+          }),
+        )
+        if (triageMode === 'off') return created
+        yield* triage({ ids: created.map(item => item.id) })
+        return yield* Effect.forEach(created, item => load(item.id))
+      })
 
     /**
      * The shared manual order: the board as it reads now (rank, then priority and recency for equal ranks), the moved
@@ -1277,6 +1381,8 @@ export const makeBacklog = (options: BacklogOptions) =>
       create,
       update,
       reorder,
+      capture,
+      triage,
       moveTo,
       doneOnBehalf,
       comment,

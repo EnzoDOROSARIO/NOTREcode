@@ -358,6 +358,34 @@ export const backlogMove = defineOperation({
   error: WriteError,
 })
 
+export const backlogCapture = defineOperation({
+  id: 'backlog.capture',
+  kind: 'mutation',
+  description: `Capture a brain dump as inbox items. ${userAsked} A list (every line starting with -, *, 1. or [ ]) is one item per entry; any other text is one item, its first line the title. In each title \`bug:\`, \`idea:\`, \`note:\`, \`question:\`, \`task:\` set a kind tag, \`!1\`–\`!4\` the priority (urgent to low) and \`#tag\` a tag; \`b:<id>\` links an item. With the board's \`triage\` setting on, the new items are triaged right away.`,
+  input: Schema.Struct({
+    text: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(20_000)),
+    status: Schema.optionalKey(ColumnId).annotate({ description: 'The column the items land in; default the first column (the inbox).' }),
+  }),
+  output: Schema.Array(Item),
+  error: WriteError,
+})
+
+export const TriageOutcome = Schema.Literals(['accepted', 'kept', 'duplicate', 'skipped'])
+
+export const TriageEntry = Schema.Struct({ id: ItemId, outcome: TriageOutcome, reason: Schema.String })
+export type TriageEntry = typeof TriageEntry.Type
+
+export const backlogTriage = defineOperation({
+  id: 'backlog.triage',
+  kind: 'mutation',
+  description: `Triage inbox items, Linear's way. ${userAsked} A suspected duplicate (an open item with the same title) is linked and flagged needs-input, never closed; a prioritised bug or task moves to the todo column; anything else stays in the inbox. With the board's \`triage\` setting on \`decide\`, the judge (decide.ask) is asked whether a kept item is actionable work and accepts it when it is. Items outside the inbox are skipped. Default: every inbox item.`,
+  input: Schema.Struct({
+    ids: Schema.optionalKey(Schema.Array(Schema.String).check(Schema.isMaxLength(200))),
+  }),
+  output: Schema.Array(TriageEntry),
+  error: WriteError,
+})
+
 export const backlogReorder = defineOperation({
   id: 'backlog.reorder',
   kind: 'mutation',
@@ -709,6 +737,8 @@ export const operations = [
   backlogUpdate,
   backlogMove,
   backlogReorder,
+  backlogCapture,
+  backlogTriage,
   backlogDone,
   backlogComment,
   backlogRemove,

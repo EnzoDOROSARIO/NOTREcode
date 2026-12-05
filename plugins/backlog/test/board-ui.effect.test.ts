@@ -5,7 +5,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { SelectField, SelectFieldEvents } from '@maocode/web-plugin/select-field'
 import { Effect, Schema } from 'effect'
 import { Column, Item, type ItemDetail } from '../src/contracts.ts'
-import { AskAccept, BacklogMessage, BacklogNoDeps, CreateItem, LoadBoard, LoadItem, MoveItem, WriteItems } from '../src/ui/board.ts'
+import { AskAccept, BacklogMessage, BacklogNoDeps, CaptureItems, CreateItem, LoadBoard, LoadItem, MoveItem, WriteItems } from '../src/ui/board.ts'
 import scenes from '../ui/scenes.ts'
 
 /**
@@ -375,6 +375,25 @@ describe('the board as Linear does it', () => {
         .keydown(cardAt('b2'), ' ')
         .expect(Locator.attr('id', 'backlog-sheet'))
         .toBeAbsent()
+    }),
+  )
+
+  it.effect('the feed sends a brain dump to capture on Cmd+Enter, keeps Enter for new lines, and a blank dump sends nothing', () =>
+    Effect.gen(function* () {
+      const dump = '- bug: login fails !1\n- idea: dark board'
+      const s = yield* HtmlScene.make(BacklogNoDeps, {})
+      s.resolve(LoadBoard, loaded({ columns: [todo, doing], items: three }))
+        .click(Locator.attr('id', 'backlog-layout-feed'))
+        .type(Locator.attr('id', 'backlog-dump'), dump)
+        .keydown(Locator.attr('id', 'backlog-dump'), 'Enter')
+        .expectIgnored()
+        .keydown(Locator.attr('id', 'backlog-dump'), 'Enter', { meta: true })
+        .expectExact(CaptureItems.make({ text: dump }))
+        .resolve(CaptureItems, loaded({ columns: [todo, doing], items: three }))
+        .expect(Locator.attr('id', 'backlog-dump'))
+        .toHaveValue('')
+        .click(Locator.attr('id', 'backlog-capture-send'))
+        .expectNone()
     }),
   )
 })
