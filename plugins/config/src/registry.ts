@@ -1,6 +1,6 @@
 import { type BuiltinPlugin, InstallationConfigFile, runtimeSettings } from '@maocode/runtime'
-import { SettingDeprecation, settingDeprecationKey, settingUnitKey } from '@maocode/runtime/schemas'
-import { Option, Schema, SchemaAST } from 'effect'
+import { settingUnitKey } from '@maocode/runtime/schemas'
+import { Schema } from 'effect'
 import type { ConfigScope, PluginSettings, SettingInfo } from './contracts.ts'
 
 type JsonSchema = { readonly [key: string]: Schema.Json }
@@ -19,10 +19,6 @@ export interface SettingDefinition {
   /** Reads the environment variable named in `info.env` into a value; `undefined` leaves the files in charge. */
   readonly fromEnv?: (raw: string) => Schema.Json | undefined
 }
-
-/** Adds `deprecated` only when the Schema carried the annotation: an optional key, not an explicit `undefined`. */
-export const withDeprecation = <A extends object>(setting: A, deprecated: SettingDeprecation | undefined): A & { readonly deprecated?: SettingDeprecation } =>
-  deprecated === undefined ? setting : { ...setting, deprecated }
 
 export interface SettingsRegistry {
   readonly plugins: ReadonlyArray<PluginSettings>
@@ -63,8 +59,6 @@ interface CoreSetting {
   readonly scopes?: ReadonlyArray<ConfigScope>
   readonly merge?: MergeRule
   readonly secret?: boolean
-  /** Kept for compatibility: the diff says how to move off it. */
-  readonly deprecated?: SettingDeprecation
   readonly env?: { readonly name: string; readonly read: (raw: string) => Schema.Json | undefined }
   /** Replaces the JSON Schema derived from the file Schema (an enum in a meaningful order). */
   readonly jsonSchema?: JsonSchema
@@ -217,22 +211,19 @@ const coreDefinition =
     const runtime = runtimeSettings[key]
     const scopes = setting.scopes ?? installationOnly
     return {
-      info: withDeprecation(
-        {
-          key,
-          plugin: 'runtime',
-          description: setting.description,
-          path: setting.path,
-          scopes: runtime?.thread === true ? [...scopes, 'thread'] : scopes,
-          apply: runtime?.apply ?? 'restart',
-          secret: setting.secret ?? false,
-          hasDefault: setting.default !== undefined,
-          default: setting.default ?? null,
-          env: setting.env?.name ?? null,
-          jsonSchema: setting.jsonSchema ?? schemaAt(fileSchema, setting.path),
-        },
-        setting.deprecated,
-      ),
+      info: {
+        key,
+        plugin: 'runtime',
+        description: setting.description,
+        path: setting.path,
+        scopes: runtime?.thread === true ? [...scopes, 'thread'] : scopes,
+        apply: runtime?.apply ?? 'restart',
+        secret: setting.secret ?? false,
+        hasDefault: setting.default !== undefined,
+        default: setting.default ?? null,
+        env: setting.env?.name ?? null,
+        jsonSchema: setting.jsonSchema ?? schemaAt(fileSchema, setting.path),
+      },
       merge: setting.merge ?? 'override',
       ...(setting.env === undefined ? {} : { fromEnv: setting.env.read }),
     }
@@ -315,23 +306,6 @@ const describedBy = (fieldSchema: JsonSchema): string | undefined => {
   return checks.map(check => (isObject(check) ? plainString(check['description']) : undefined)).find(text => text !== undefined)
 }
 
-/**
- * The `maocode/deprecated` annotation on each top-level field of a built-in's config Schema, by field name. Read from
- * the AST: `Schema.toJsonSchemaDocument` emits only the annotations it knows, so a generated JSON Schema never carries
- * it. A Schema that is not an object has no named fields to deprecate, so it contributes nothing.
- */
-const deprecationsOf = (schema: Schema.Top): ReadonlyMap<string, SettingDeprecation> => {
-  const deprecations = new Map<string, SettingDeprecation>()
-  if (!SchemaAST.isObjects(schema.ast)) return deprecations
-  for (const signature of schema.ast.propertySignatures) {
-    // `.annotate` lands on the type's resolved annotations; `.annotateKey` on the property signature's context.
-    const annotation = SchemaAST.resolve(signature.type)?.[settingDeprecationKey] ?? signature.type.context?.annotations?.[settingDeprecationKey]
-    const decoded = Schema.decodeUnknownOption(SettingDeprecation)(annotation)
-    if (Option.isSome(decoded) && typeof signature.name === 'string') deprecations.set(signature.name, decoded.value)
-  }
-  return deprecations
-}
-
 /** `<id>.enabled`, then one setting per top-level field of the built-in's config Schema (or one `<id>.config` when it has none). */
 const builtinDefinitions = (entry: BuiltinPlugin): ReadonlyArray<SettingDefinition> => {
   const enabled: SettingDefinition = {
@@ -352,7 +326,6 @@ const builtinDefinitions = (entry: BuiltinPlugin): ReadonlyArray<SettingDefiniti
   }
   if (entry.configSchema === undefined) return [enabled]
   const schema = jsonSchemaOf(entry.configSchema)
-  const deprecations = deprecationsOf(entry.configSchema)
   const properties = schema['properties']
   const fields = isObject(properties) ? Object.entries(properties).filter((pair): pair is [string, JsonSchema] => isObject(pair[1])) : []
   if (fields.length === 0 && schema['type'] === 'object' && schema['additionalProperties'] === undefined) return [enabled]
@@ -383,25 +356,21 @@ const builtinDefinitions = (entry: BuiltinPlugin): ReadonlyArray<SettingDefiniti
       const note = noteIn(builtinFieldNotes, key)
       const annotatedDefault = fieldSchema['default']
       const defaultValue = annotatedDefault ?? note?.default
-      const deprecated = deprecations.get(field)
       return {
-        info: withDeprecation(
-          {
-            key,
-            plugin: entry.id,
-            description: describedBy(fieldSchema) ?? note?.description ?? `${entry.id} ${field}.`,
-            path: ['plugins', 'builtin', entry.id, 'config', field],
-            scopes: (entry.threadSettings ?? []).includes(field) ? [...both, 'thread'] : both,
-            // The runtime rebuilds the built-in with its new config in the next generation.
-            apply: 'live',
-            secret: secretFields.has(key),
-            hasDefault: defaultValue !== undefined,
-            default: defaultValue ?? null,
-            env: null,
-            jsonSchema: fieldSchema,
-          },
-          deprecated,
-        ),
+        info: {
+          key,
+          plugin: entry.id,
+          description: describedBy(fieldSchema) ?? note?.description ?? `${entry.id} ${field}.`,
+          path: ['plugins', 'builtin', entry.id, 'config', field],
+          scopes: (entry.threadSettings ?? []).includes(field) ? [...both, 'thread'] : both,
+          // The runtime rebuilds the built-in with its new config in the next generation.
+          apply: 'live',
+          secret: secretFields.has(key),
+          hasDefault: defaultValue !== undefined,
+          default: defaultValue ?? null,
+          env: null,
+          jsonSchema: fieldSchema,
+        },
         merge: 'builtin-config',
       }
     }),

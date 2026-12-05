@@ -232,14 +232,6 @@ const removeSetting = (options: Where & { readonly key: string }) =>
     )
   })
 
-/** The line under a diff row whose setting is deprecated: when it started, what replaces it, and why. */
-export const deprecationLines = (setting: DiffEntry): ReadonlyArray<string> => {
-  const deprecated = setting.deprecated
-  if (deprecated === undefined) return []
-  const details = [`since ${deprecated.since}`, ...(deprecated.replacement === undefined ? [] : [`use ${deprecated.replacement}`])]
-  return [`    deprecated ${details.join('; ')} — ${deprecated.reason}`]
-}
-
 /**
  * One diff row: the key, the value in effect and the layer that wrote it, with what the plugin would use instead. The row
  * stays one line while it fits the terminal; a value or a default that does not (a token list, a JSON object) moves under
@@ -290,7 +282,6 @@ const showDiff = (options: { readonly plugins: ReadonlyArray<string>; readonly t
                     .filter(layer => !layer.active)
                     .map(layer => `${layer.source} sets ${show(layer.value)}, not loaded until \`mao trust\``)
                   for (const line of diffRow({ setting, unloaded, width })) yield* out.line(line)
-                  for (const line of deprecationLines(setting)) yield* out.line(line)
                 }
               }),
             { discard: true },

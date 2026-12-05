@@ -1,5 +1,5 @@
 import { defineOperation } from '@maocode/kernel'
-import { ConfigStoreFailure, PendingRestart, SettingApply, SettingDeprecation } from '@maocode/runtime/schemas'
+import { ConfigStoreFailure, PendingRestart, SettingApply } from '@maocode/runtime/schemas'
 import { Schema } from 'effect'
 
 export { ConfigStoreFailure }
@@ -56,8 +56,6 @@ export const SettingInfo = Schema.Struct({
   /** An environment variable that overrides every file. */
   env: Schema.NullOr(Schema.String),
   jsonSchema: JsonSchemaObject,
-  /** The Schema field's `maocode/deprecated` annotation: the setting still resolves, and the diff says how to move off it. */
-  deprecated: Schema.optionalKey(SettingDeprecation),
 })
 export type SettingInfo = typeof SettingInfo.Type
 
@@ -97,8 +95,6 @@ export const EffectiveSetting = Schema.Struct({
   description: Schema.String,
   /** A merge rule worth knowing: the stricter approval wins, directories concatenate, a project replaces a plugin's whole config. */
   note: Schema.NullOr(Schema.String),
-  /** The Schema field's `maocode/deprecated` annotation, when it carries one. */
-  deprecated: Schema.optionalKey(SettingDeprecation),
 })
 export type EffectiveSetting = typeof EffectiveSetting.Type
 
@@ -213,8 +209,6 @@ export const DiffEntry = Schema.Struct({
   source: ValueSource,
   layers: Schema.Array(LayerValue),
   apply: ApplyMode,
-  /** The Schema field's `maocode/deprecated` annotation, when it carries one. */
-  deprecated: Schema.optionalKey(SettingDeprecation),
 })
 export type DiffEntry = typeof DiffEntry.Type
 
@@ -228,8 +222,6 @@ export const configDiff = defineOperation({
   output: Schema.Struct({
     groups: Schema.Array(DiffGroup),
     count: Schema.Int,
-    /** Modified settings whose Schema field carries `maocode/deprecated`. */
-    stale: Schema.optionalKey(Schema.Array(Schema.Struct({ key: Schema.String, plugin: Schema.String, deprecated: SettingDeprecation }))),
   }),
   error: ReadErrors,
 })

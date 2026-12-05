@@ -28,7 +28,7 @@
     {
       "id": "settings-browser",
       "title": "Every setting, with its Schema, default and scopes",
-      "summary": "config.schema returns each setting's type, default, description, scopes and deprecation, config.get reads a value for an installation, project, profile or thread, config.location says which file and layer answered, and config.search finds a setting by name or description. Settings › General draws the same list as a vertical section list on the desktop and on a phone.",
+      "summary": "config.schema returns each setting's type, default, description and scopes, config.get reads a value for an installation, project, profile or thread, config.location says which file and layer answered, and config.search finds a setting by name or description. Settings › General draws the same list as a vertical section list on the desktop and on a phone.",
       "surfaces": ["web", "agent"],
       "operations": ["config.schema", "config.get", "config.location", "config.search"],
       "proof": [

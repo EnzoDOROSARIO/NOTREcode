@@ -20,7 +20,7 @@ import {
   type WriteResult,
 } from './contracts.ts'
 import { ConfigShare, SecretReferences } from './portable.ts'
-import { type SettingDefinition, SettingsCatalog, type SettingsRegistry, withDeprecation } from './registry.ts'
+import { type SettingDefinition, SettingsCatalog, type SettingsRegistry } from './registry.ts'
 import { ConfigDocument, type FileLayer, type Layers, type ProfileLayer, resolveSetting, validateDocument } from './resolve.ts'
 import type { ConfigStoreShape, ConfigTarget, JsonObject } from './store.ts'
 import { TextKit } from '@maocode/runtime-contracts/text'
@@ -368,31 +368,22 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
         setting => !setting.hasDefault || !ConfigDocument.sameJson(setting.value, setting.default) || setting.layers.some(layer => !layer.active),
       )
       const plugins = [...new Set(meaningful.map(setting => setting.plugin))]
-      const stale = modified.flatMap(setting =>
-        setting.deprecated === undefined ? [] : [{ key: setting.key, plugin: setting.plugin, deprecated: setting.deprecated }],
-      )
       return {
         groups: plugins.map(plugin => ({
           plugin,
           settings: meaningful
             .filter(setting => setting.plugin === plugin)
-            .map(setting =>
-              withDeprecation(
-                {
-                  key: setting.key,
-                  value: setting.value,
-                  default: setting.default,
-                  hasDefault: setting.hasDefault,
-                  source: setting.source,
-                  layers: setting.layers,
-                  apply: setting.apply,
-                },
-                setting.deprecated,
-              ),
-            ),
+            .map(setting => ({
+              key: setting.key,
+              value: setting.value,
+              default: setting.default,
+              hasDefault: setting.hasDefault,
+              source: setting.source,
+              layers: setting.layers,
+              apply: setting.apply,
+            })),
         })),
         count: meaningful.length,
-        stale,
       }
     })
 

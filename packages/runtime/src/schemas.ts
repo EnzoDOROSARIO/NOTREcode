@@ -22,7 +22,7 @@ export const PluginPlacement = Schema.Literals(['local', 'worker', 'remote'])
 export type PluginPlacement = typeof PluginPlacement.Type
 
 export { SettingApply } from './settings.ts'
-export { deprecatedSetting, SettingDeprecation, settingDeprecationKey, settingUnitKey } from './settings.ts'
+export { settingUnitKey } from './settings.ts'
 
 /** A screenshot file inside the plugin's package: a relative path to a PNG, WebP or JPEG, never `..` or absolute. */
 const ScreenshotFile = Schema.String.check(

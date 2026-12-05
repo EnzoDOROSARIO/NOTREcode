@@ -137,28 +137,6 @@ export const runtimeSettings: RuntimeSettingTable = {
   },
 }
 
-const IsoDate = Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/))
-
-/**
- * What a setting's `maocode/deprecated` annotation says: when it started being deprecated, what replaces it, and why.
- * The value still resolves; the diff lists it as stale so the user moves it.
- */
-export const SettingDeprecation = Schema.Struct({
-  since: IsoDate,
-  replacement: Schema.optionalKey(Schema.String),
-  reason: Schema.String,
-})
-export type SettingDeprecation = typeof SettingDeprecation.Type
-
-/**
- * The annotation key a Schema field carries to deprecate a setting. `Schema.toJsonSchemaDocument` drops unknown
- * annotations, so the registry reads it from the Schema AST, not from the JSON Schema it generates.
- */
-export const settingDeprecationKey = 'maocode/deprecated'
-
-/** `Schema.Int.annotate(deprecatedSetting({ since: '2026-11-01', replacement: 'runs.leaseMillis', reason: '…' }))` */
-export const deprecatedSetting = (deprecation: SettingDeprecation) => ({ [settingDeprecationKey]: deprecation })
-
 /**
  * The annotation key a number setting names its unit with (`%`, `ms`, `px`): the settings form draws it inside the
  * field's end. JSON Schema has no unit keyword, so the registry keeps this one `x-` key when it generates a setting's

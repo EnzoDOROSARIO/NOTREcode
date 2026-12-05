@@ -368,7 +368,6 @@ const styles = {
   source: css.class({ color: 'fg-subtle', fontSize: 'xs' }),
   control: css.class({ display: 'flex', alignItems: 'flex-start', gap: 1, minWidth: 0, '& > :first-child': { flex: '1 1 auto', minWidth: 0 } }),
   json: css.class(fieldBase, { minHeight: '64px', maxHeight: '160px', overflowY: 'auto', fontFamily: 'mono', fontSize: 'sm', overflowWrap: 'anywhere' }),
-  deprecated: css.class({ color: 'warning-ink', fontSize: 'xs' }),
   // A font-size row's sample: a card of conversation text across the row, at the size being typed.
   preview: css.class({
     gridColumn: '1 / -1',
@@ -589,14 +588,6 @@ const matches = (props: ConfigProps, setting: EffectiveSetting) => {
     .every(word => haystack.includes(word))
 }
 
-/** What a deprecated setting says: since when, why, and what to use instead. */
-const deprecationText = (deprecation: { readonly since: string; readonly replacement?: string; readonly reason: string }) =>
-  [
-    `Deprecated since ${deprecation.since}`,
-    `. ${deprecation.reason}`,
-    deprecation.replacement === undefined ? '' : ` Use ${deprecation.replacement} instead.`,
-  ].join('')
-
 const ConfigDef = Html.component({ name: 'Config', props: ConfigProps, model: ConfigModel, message: ConfigMessage, events: ConfigEvents })
 
 /** A General row's extras: the name a person reads, a number's unit, and a sample of text the value sizes. */
@@ -626,7 +617,6 @@ const rowView = ConfigDef.fragment((h, model: ConfigModel, info: SettingInfo, se
     .attr('data-key', info.key)
     .attr('data-shape', shape.kind === 'nullable' ? `nullable-${shape.inner.kind}` : shape.kind)
     .attr('data-wide', String(isWide(shape)))
-    .attr('data-deprecated', String(info.deprecated !== undefined))
     .children(
       h.div.class(styles.text).children(
         // A person reads the setting's name; its key stays in the tooltip and in the search.
@@ -641,9 +631,6 @@ const rowView = ConfigDef.fragment((h, model: ConfigModel, info: SettingInfo, se
               .class(styles.description)
               .attr('data-setting-description', info.key)
               .children(...descriptionNodes(h, info.description)),
-        info.deprecated === undefined
-          ? []
-          : h.span.class(styles.deprecated).attr('data-setting-deprecated', info.key).children(deprecationText(info.deprecated)),
         setting.modified || info.apply === 'restart'
           ? h.span
               .class(styles.source)

@@ -1,7 +1,7 @@
 import { InstallationConfigFile, ProfileConfig, ProjectConfigFile } from '@maocode/runtime'
 import { Effect, Schema } from 'effect'
 import { type ConfigScope, ConfigValueInvalid, type EffectiveSetting, type LayerValue, type ValueSource } from './contracts.ts'
-import { type SettingDefinition, type SettingsRegistry, withDeprecation } from './registry.ts'
+import type { SettingDefinition, SettingsRegistry } from './registry.ts'
 import type { JsonObject } from './store.ts'
 
 export interface FileLayer {
@@ -172,24 +172,21 @@ export const resolveSetting = (definition: SettingDefinition, layers: Layers): E
   const inactive = setting.filter(layer => !layer.active)
   if (inactive.length > 0 && note === null) note = 'The project is not trusted, so its value does not load; `mao trust` loads it.'
 
-  return withDeprecation(
-    {
-      key: info.key,
-      plugin: info.plugin,
-      value: effective.value,
-      source: effective.source,
-      default: info.default,
-      hasDefault: info.hasDefault,
-      modified: setting.length > 0,
-      layers: setting,
-      apply: info.apply,
-      scopes: info.scopes,
-      secret: info.secret,
-      description: info.description,
-      note,
-    },
-    info.deprecated,
-  )
+  return {
+    key: info.key,
+    plugin: info.plugin,
+    value: effective.value,
+    source: effective.source,
+    default: info.default,
+    hasDefault: info.hasDefault,
+    modified: setting.length > 0,
+    layers: setting,
+    apply: info.apply,
+    scopes: info.scopes,
+    secret: info.secret,
+    description: info.description,
+    note,
+  }
 }
 
 const decodeOptions = { onExcessProperty: 'error', errors: 'all' } as const
