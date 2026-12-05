@@ -4,6 +4,7 @@ import { slotItemKey } from '@maocode/docklayout'
 import type { TransportClient } from '@maocode/transport/client'
 import { isNotExposed } from '@maocode/web-plugin/client'
 import type { IslandModule } from '@maocode/web-plugin'
+import { lendComposer } from '../views/composer-loan.ts'
 import { KernelClient } from '../kernel-client.ts'
 import type { ShellBodyRequirements } from './shell-layout.ts'
 
@@ -60,6 +61,7 @@ export const pluginIsland = (options: {
   readonly loaders: Readonly<Record<string, () => Promise<{ readonly default: IslandModule<unknown, ShellBodyRequirements> }>>>
   readonly registry: { readonly hideSlotItem: (key: string) => void }
 }): Promise<IslandModule<unknown, ShellBodyRequirements>> => {
+  lendComposer()
   const load = Object.hasOwn(options.loaders, options.entry.module) ? options.loaders[options.entry.module] : undefined
   if (load === undefined) return Promise.reject(new Error(`Island ${options.entry.module} is not bundled; rebuild the web app with the plugin's UI export`))
   const slot = options.entry.slot

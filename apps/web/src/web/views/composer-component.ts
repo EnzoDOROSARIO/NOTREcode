@@ -1,6 +1,8 @@
 import { Component, Mount, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Effect, Schema, Stream } from 'effect'
+import { classes } from '@maocode/web-plugin/design'
+import { PluginComposer } from '@maocode/web-plugin/composer'
 import { css } from '../design/css.ts'
 import { ComposerEditor, defineComposerEditor } from './composer-editor.ts'
 import { ComposerFacts, composerChannels } from './composer-facts.ts'
@@ -85,7 +87,6 @@ const styles = {
     paddingBottom: 0.5,
     paddingInline: 2,
     border: 0,
-    outline: 'none',
     backgroundColor: 'transparent',
     color: 'inherit',
     fontFamily: 'inherit',
@@ -93,21 +94,7 @@ const styles = {
     lineHeight: 'tight',
     // `web.fontSize`, set on the thread panel: the draft reads at the size of the conversation it joins.
     $raw: { fontSize: 'var(--mao-conversation-text, 14px)' },
-    whiteSpace: 'pre-wrap',
-    overflowWrap: 'anywhere',
-    cursor: 'text',
     phone: { paddingInline: 1.5 },
-    // The placeholder of an empty draft, drawn where its first line would be.
-    '&[data-empty="true"]::before': {
-      content: 'attr(placeholder)',
-      position: 'absolute',
-      color: 'fg-subtle',
-      pointerEvents: 'none',
-      whiteSpace: 'nowrap',
-      overflow: 'hidden',
-      textOverflow: 'ellipsis',
-      maxWidth: 'calc(100% - 32px)',
-    },
   }),
 }
 
@@ -166,7 +153,7 @@ export const Composer = ComposerDef.make({
           Editor(h)
             .attr('id', id('message-draft'))
             .attr('data-part', 'composer-editor')
-            .class(styles.input)
+            .class(classes(styles.input, PluginComposer.field))
             .attr('aria-label', 'Message')
             // DSH's field says what it takes: the two keys that open its menus ride along after the words.
             .attr(

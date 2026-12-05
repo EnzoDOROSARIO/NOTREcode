@@ -1,6 +1,7 @@
 import { Context, Effect, Layer, Schema, type Scope } from 'effect'
 import { IslandParams, mountIsland } from '../src/web/effect-ui/island.ts'
 import { KernelClient } from '../src/web/kernel-client.ts'
+import { lendComposer } from '../src/web/views/composer-loan.ts'
 
 /**
  * The viewer's one hand-written map: each scene-viewed plugin to the island its `plugins/<id>/ui/scenes.ts` declares
@@ -181,6 +182,8 @@ const drawn = {
  * no entry in this map, which reads `undefined` for any id — what the viewer says in place of a blank frame.
  */
 export const sceneIsland = (plugin: string): SceneIsland | undefined => {
+  // A scene's island draws the page's composer where it has one, as the page lends it to every plugin island.
+  lendComposer()
   // SAFETY: `in` checked the id against the map's own keys, so reading that key is one of its entries.
   const id: keyof typeof drawn | undefined = plugin in drawn ? (plugin as keyof typeof drawn) : undefined
   return id === undefined ? undefined : drawn[id]

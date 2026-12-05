@@ -1,0 +1,21 @@
+import { PluginComposer } from '@maocode/web-plugin/composer'
+import { Effect, Stream } from 'effect'
+import { composerRequest } from './composer-requests.ts'
+
+/**
+ * The thread composer, lent to every plugin island (`@maocode/web-plugin/composer`): the field's element and its `@` and
+ * `/` list load with the first lent field drawn, in the chunks the thread composer already uses.
+ */
+export const lendComposer = () =>
+  PluginComposer.lend({
+    complete: element =>
+      Stream.unwrap(
+        Effect.promise(() => Promise.all([import('./composer-editor.ts'), import('./mention-composer.ts')])).pipe(
+          Effect.map(([editor, mentions]) => {
+            editor.defineComposerEditor()
+            return mentions.compose({ element })
+          }),
+        ),
+      ),
+    browse: menuId => composerRequest({ _tag: 'OpenCommands', menuId }),
+  })
