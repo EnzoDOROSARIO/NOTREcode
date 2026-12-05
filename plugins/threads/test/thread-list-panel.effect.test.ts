@@ -6,7 +6,7 @@ import { IslandEvents } from '@maocode/web-plugin'
 import { Effect } from 'effect'
 import Landing from '../src/ui/thread-list-landing.ts'
 import Island, { LoadThreadsPage, ReadClock, ThreadList, ThreadListLanding, ThreadListMessage, ThreadListNoDeps } from '../src/ui/thread-list.ts'
-import { urlParams } from '../src/ui/list-url.ts'
+import { listUrl } from '../src/ui/list-url.ts'
 import { phoneLandingThreads, threadListPanel } from '../src/ui-metadata.ts'
 
 /**
@@ -20,7 +20,7 @@ describe('the thread list is the threads plugin’s panel', () => {
     assert.deepInclude(threadListPanel, { plugin: 'threads', id: 'threads', multiple: false })
     assert.deepStrictEqual(threadListPanel.source, { _tag: 'Island', module: '@maocode/threads/ui/thread-list' })
     assert.strictEqual(Island.component, ThreadList)
-    assert.strictEqual(Island.urlParams, urlParams)
+    assert.strictEqual(listUrl.nameOf({ instance: '', name: 'q' }), 'p.threads.q')
     assert.deepInclude(phoneLandingThreads, { plugin: 'threads', slot: 'shell.phone-landing' })
     assert.deepStrictEqual(phoneLandingThreads.source, { _tag: 'Island', module: '@maocode/threads/ui/thread-list-landing' })
     assert.strictEqual(Landing.component, ThreadListLanding)

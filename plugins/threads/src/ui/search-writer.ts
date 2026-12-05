@@ -58,5 +58,5 @@ export class UrlSearch {
 
   /** The thread list's search writer: one debounced `q`, replaced in the current history entry. */
   static debouncedSearch = (timers: Timers<TimerHandle> = browserTimers): Debounced<string> =>
-    UrlSearch.debounced(UrlSearch.searchDelayMillis, value => ListUrl.write({ q: value.trim() === '' ? null : value }, 'replace'), timers)
+    UrlSearch.debounced(UrlSearch.searchDelayMillis, value => ListUrl.write({ q: value.trim() === '' ? '' : value }, 'replace'), timers)
 }

@@ -29,7 +29,7 @@ import { KernelClient } from '@maocode/web-plugin/client'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { toasts } from '@maocode/web-plugin/toast'
 import { copyText } from '@maocode/web-plugin/clipboard'
-import { ListUrl, ThreadSort, ThreadFilter, ThreadGroup, urlParams } from './list-url.ts'
+import { ListUrl, ThreadSort, ThreadFilter, ThreadGroup } from './list-url.ts'
 import { UrlSearch } from './search-writer.ts'
 import { viewer } from '@maocode/web-plugin/viewer'
 import { ThreadRow, type ThreadProjectGroup } from './thread-list-helpers.ts'
@@ -1461,7 +1461,7 @@ const makeThreadList = (compact: boolean) =>
       ReceivedShell: ($, { snapshot }) => $.evolve({ activeThreadId: snapshot.activeThreadId, openThreadIds: snapshot.openThreadIds }),
       Selected: ($, { threadId, title, newTab, focus }) => {
         searchWriter.cancel()
-        ListUrl.write({ q: null })
+        ListUrl.write({ q: '' })
         return $.evolve({ query: '', hits: [], searching: false, opened: threadId, menu: '', renaming: null, cursor: threadId }).emit(
           opened({ threadId, title, newTab, focus }),
         )
@@ -1471,7 +1471,7 @@ const makeThreadList = (compact: boolean) =>
       PressedRow: ($, { threadId, title, x, y }) => $.emit(IslandEvents.PressedSource({ kind: 'thread', params: { threadId }, title, x, y })),
       StartedNew: $ => {
         searchWriter.cancel()
-        ListUrl.write({ q: null })
+        ListUrl.write({ q: '' })
         return $.evolve({ query: '', hits: [], opened: '', menu: '', renaming: null }).emit(IslandEvents.RunCommand({ command: 'thread.new', input: {} }))
       },
       StartedIn: ($, { project }) =>
@@ -1606,7 +1606,7 @@ const makeThreadList = (compact: boolean) =>
       ToggledProjectMenu: ($, { open }) => $.evolve({ projectMenu: open, projectQuery: '' }),
       TypedProjectQuery: ($, { value }) => $.evolve({ projectQuery: value }),
       ChoseProject: ($, { project }) => {
-        ListUrl.write({ project: project === '' ? null : project }, 'push')
+        ListUrl.write({ project }, 'push')
         const next = $.evolve({ project, projectMenu: false, projectQuery: '', selected: [] })
         return project === $.model.project ? next : next.run(LoadThreadsPage.make(pageRequest($.model.filter, project)))
       },
@@ -1618,7 +1618,7 @@ const makeThreadList = (compact: boolean) =>
       },
       ClearedQuery: $ => {
         searchWriter.cancel()
-        ListUrl.write({ q: null })
+        ListUrl.write({ q: '' })
         return $.evolve({ query: '', hits: [], searching: false, error: '', selected: [] })
       },
       UrlState: ($, { q, sort, filter, group, project }) => {
@@ -1652,12 +1652,12 @@ const makeThreadList = (compact: boolean) =>
       },
       LoadedCounts: ($, { counts }) => $.evolve({ counts }),
       ResetList: $ => {
-        ListUrl.write({ filter: null, sort: null, group: null }, 'push')
+        ListUrl.write({ filter: 'all', sort: 'recent', group: 'state' }, 'push')
         const next = $.evolve({ filter: 'all', sort: 'recent', group: 'state', filtersOpen: false, selected: [] })
         return crossesArchive($.model.filter, 'all') ? next.run(LoadThreadsPage.make(pageRequest('all', $.model.project))) : next
       },
       ChoseGroup: ($, { group }) => {
-        ListUrl.write({ group: group === 'state' ? null : group }, 'push')
+        ListUrl.write({ group }, 'push')
         return $.evolve({ group })
       },
       MarkThread: ($, { threadId, mark }) => $.evolve({ menu: '' }).run(MarkThread.make({ threadId, mark })),
@@ -1670,11 +1670,11 @@ const makeThreadList = (compact: boolean) =>
       },
       LoadedFacts: ($, { facts }) => $.evolve({ facts: { ...$.model.facts, ...Object.fromEntries(facts.map(fact => [fact.thread, fact])) } }),
       ChoseSort: ($, { sort }) => {
-        ListUrl.write({ sort: sort === 'recent' ? null : sort }, 'push')
+        ListUrl.write({ sort }, 'push')
         return $.evolve({ sort, selected: [] })
       },
       ChoseFilter: ($, { filter }) => {
-        ListUrl.write({ filter: filter === 'all' ? null : filter }, 'push')
+        ListUrl.write({ filter }, 'push')
         // Another scope draws other rows, so a pick taken in the old one would name a row nobody can see.
         const next = $.evolve({ filter, selected: [], selecting: filter === 'archived' ? false : $.model.selecting })
         // Only the Archived view asks for archived threads, so crossing that boundary needs a page of its own.
@@ -2859,4 +2859,4 @@ export { ListUrl } from './list-url.ts'
 export { ThreadRow }
 
 /** The threads plugin's `threads` panel (`ui-metadata.ts`): the list in a dock or a tab. */
-export default { component: ThreadList, events: IslandEvents, urlParams } satisfies IslandModule
+export default { component: ThreadList, events: IslandEvents } satisfies IslandModule

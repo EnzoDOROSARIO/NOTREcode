@@ -1,6 +1,5 @@
-import { PluginUrl } from '@maocode/web-plugin'
-import { PluginUrlState } from '@maocode/web-plugin/url-state'
-import { Option, Schema } from 'effect'
+import { PanelUrl } from '@maocode/web-plugin/url-state'
+import { Schema } from 'effect'
 
 /** The thread list's order: newest first (the default), oldest first, or by title. */
 export const ThreadSort = Schema.Literals(['recent', 'oldest', 'title'])
@@ -18,52 +17,35 @@ export const ThreadGroup = Schema.Literals(['state', 'project'])
 export type ThreadGroup = typeof ThreadGroup.Type
 
 /**
- * The list's own URL parameters (`p.threads.q`, `.sort`, `.filter`, `.group`, `.project`): its search, order, preset,
- * grouping and project, so a link, a reload and Back land on the same list.
+ * The list's own URL state (`p.threads.q`, `.sort`, `.filter`, `.group`, `.project`): its search, order, preset,
+ * grouping and project (`''` for every project), so a link, a reload and Back land on the same list.
  */
-export const urlParams = PluginUrl.declare({
-  q: Schema.optionalKey(Schema.String),
-  sort: Schema.optionalKey(ThreadSort),
-  filter: Schema.optionalKey(ThreadFilter),
-  group: Schema.optionalKey(ThreadGroup),
-  project: Schema.optionalKey(Schema.String),
+export const listUrl = PanelUrl.make({
+  plugin: 'threads',
+  fields: { q: Schema.String, sort: ThreadSort, filter: ThreadFilter, group: ThreadGroup, project: Schema.String },
+  defaults: { q: '', sort: 'recent', filter: 'all', group: 'state', project: '' },
 })
 
 /** The list's URL state with every default filled in. */
-export interface ListUrlState {
-  readonly q: string
-  readonly sort: ThreadSort
-  readonly filter: ThreadFilter
-  readonly group: ThreadGroup
-  /** Its path, or `''` for every project. */
-  readonly project: string
-}
+export type ListUrlState = typeof listUrl.defaults
 
-/** One parameter's change: a value sets it, `null` removes it, an absent name keeps its value. */
-type ListUrlPatch = Partial<Readonly<Record<keyof ListUrlState, string | null>>>
-
-/** Decodes one parameter, falling back to its default: a link with a typo opens the list it is on, never an error. */
-const decoded = <A>(schema: Schema.Codec<A, string>, value: string | undefined, fallback: A): A =>
-  value === undefined || value === '' ? fallback : Option.getOrElse(Schema.decodeUnknownOption(schema)(value), () => fallback)
-
+/**
+ * The list is one per page (`multiple: false`) and draws its rows from its first `init`, before any Command could run,
+ * so it reads and writes its panel-less names synchronously (`readShared`), through the same `PanelUrl` every plugin view declares.
+ */
 export class ListUrl {
   static read(): ListUrlState {
-    const carried = PluginUrlState.current({ plugin: 'threads', params: urlParams })
-    return {
-      q: carried['q'] ?? '',
-      sort: decoded(ThreadSort, carried['sort'], 'recent'),
-      filter: decoded(ThreadFilter, carried['filter'], 'all'),
-      group: decoded(ThreadGroup, carried['group'], 'state'),
-      project: carried['project'] ?? '',
-    }
+    return listUrl.readShared()
   }
 
-  /** `push` adds a history entry (a preset, a project), `replace` refines the current one (a keystroke in the search). */
-  static write(changes: ListUrlPatch, mode: 'push' | 'replace' = 'replace'): void {
-    const values = Object.fromEntries(Object.entries(changes).map(([name, value]) => [name, value ?? '']))
-    PluginUrlState.write({ plugin: 'threads', values, mode })
+  /**
+   * `push` adds a history entry (a preset, a project), `replace` refines the current one (a keystroke in the search); a
+   * default leaves the address bar.
+   */
+  static write(changes: Partial<ListUrlState>, mode: 'push' | 'replace' = 'replace'): void {
+    listUrl.writeShared(changes, mode)
   }
 
   /** Back and Forward. */
-  static readonly changes = PluginUrlState.changes
+  static readonly changes = listUrl.changes
 }

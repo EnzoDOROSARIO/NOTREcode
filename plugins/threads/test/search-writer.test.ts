@@ -33,7 +33,7 @@ const fakeTimers = () => {
 describe('the thread list’s own URL state', () => {
   it('reads its defaults where there is no address bar, so a test or a replay page can mount it', () => {
     assert.deepStrictEqual(ListUrl.read(), { q: '', sort: 'recent', filter: 'all', group: 'state', project: '' })
-    ListUrl.write({ q: null })
+    ListUrl.write({ q: '' })
   })
 })
 
