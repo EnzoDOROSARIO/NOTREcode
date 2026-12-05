@@ -802,7 +802,14 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * 62 978 B gz and initial 321 863 B gz, against main@origin xpokwstu's 62 801 and 321 088. The chrome line's tips, palette
  * width and inline rename run on the first render; the lander reads ~30 B more, so both sit ~100 B above its estimate.
  */
-export const webBudgets = { entryGzipBytes: 65_230, initialGzipBytes: 324_130 } as const
+/*
+ * Entry 65 230 → 65 390 and initial 324 130 → 324 850 on 2026-12-05 for the integrated web, operations, secret-sharing
+ * and codemode lines on top of round 31's rail line. `node apps/web/src/bundle-size.ts` on this Mac measured 65 263 entry
+ * / 324 716 initial B gz on the combined tip (main@origin qnyykusv alone: entry ≤ 65 230, initial ≤ 324 130). The new
+ * panel bodies still load lazily; the shell's panel actions, thread-menu bindings and timeline draw at boot. The budgets
+ * leave ~100 B over the macOS lander's estimate (this Mac + ~30 B).
+ */
+export const webBudgets = { entryGzipBytes: 65_390, initialGzipBytes: 324_850 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

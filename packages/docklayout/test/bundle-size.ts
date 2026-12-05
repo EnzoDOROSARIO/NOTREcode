@@ -226,7 +226,13 @@ const pureCalls = [
  * against main@origin xpokwstu's 31 658 (the phone tab switcher's long-press menu and the calmer tips' rail attribute run
  * on the first render). Linux (cachyos) reads ~59 B above this Mac, so the budget is that estimate plus ~100 B.
  */
-export const layoutBudgets = { eagerGzipBytes: 33_990 } as const
+/*
+ * 33 990 → 34 080 on 2026-12-05 for the integrated stack on top of round 31's rail line:
+ * `node packages/docklayout/test/print-bundle-size.ts` measures 33 949 B on this Mac. The phone tab menu bindings and
+ * panel header actions draw on the first frame; their menu contents remain lazy. ~100 B over the lander's estimate
+ * (this Mac + ~30 B).
+ */
+export const layoutBudgets = { eagerGzipBytes: 34_080 } as const
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(
