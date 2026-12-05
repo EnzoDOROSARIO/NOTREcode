@@ -271,6 +271,32 @@
       ]
     },
     {
+      "id": "maocode-version",
+      "title": "Which maocode runs, in Settings › General",
+      "summary": "installation.version names the version, the commit the build was made from (linked to its GitHub page) and that commit's time: a release binary from its build stamp, a source checkout from git, unknown when neither answers. Settings › General's About draws the same answer (apps/web/artifacts/config-desktop-04-about.png, config-phone-04-about.png; a web scene is still to write).",
+      "surfaces": ["cli", "agent", "mcp"],
+      "evidence": {
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["apps/cli/artifacts/installation-version.txt"]
+        }
+      },
+      "operations": ["installation.version"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/plugin-manager/test/checkout-update.system.test.ts",
+          "test": "names the version, the checkout commit with its GitHub page and its time, or unknown with no checkout"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/config.effect.test.ts",
+          "test": "scene: General’s About shows the version, the linked commit and the release time; unknown reads as unknown"
+        }
+      ]
+    },
+    {
       "id": "update-maocode",
       "title": "Update maocode from the status bar",
       "summary": "The status bar's Update · N counts the revisions the maocode checkout is behind its fetched remote branch and opens a popover with what is new, Check for updates, Update… and Open details for Update maocode: the incoming revisions (id, subject, author), the files and installs they change, Check for updates (a fetch on the person's press) and Update… (a fast-forward after the page dialog, refused for a jj checkout, local edits or a diverged history, with the commands to update by hand).",

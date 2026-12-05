@@ -335,6 +335,57 @@ describe('Settings › Config on Effect UI', () => {
     }),
   )
 
+  /** Owner r26 #5: General names which maocode runs, the commit linked to GitHub, and when it was made. */
+  it.effect('scene: General’s About shows the version, the linked commit and the release time; unknown reads as unknown', () =>
+    Effect.gen(function* () {
+      const commit = 'a'.repeat(40)
+      const stamped = {
+        version: '0.0.2',
+        commit,
+        commitUrl: `https://github.com/astahmer/maocode/commit/${commit}`,
+        releasedAt: '2026-12-05T09:30:00Z',
+        source: 'build' as const,
+      }
+      const s = yield* HtmlScene.make(ConfigNoDeps, every)
+      s.resolve(
+        LoadConfig,
+        ConfigMessage.Loaded({ plugins: [{ id: 'x', description: '', settings: [poll] }], settings: [pollValue], themes: [], version: stamped }),
+      )
+        .expect(Locator.attr('data-version', '0.0.2'))
+        .toHaveText('maocode 0.0.2')
+        .expect(Locator.attr('id', 'config-version-commit'))
+        .toHaveAttribute('href', `https://github.com/astahmer/maocode/commit/${commit}`)
+        .expect(Locator.attr('id', 'config-version-commit'))
+        .toHaveText('aaaaaaaaaaaa')
+        .expect(Locator.attr('id', 'config-version-released'))
+        .toHaveText('2026-12-05 09:30')
+      const unknown = yield* HtmlScene.make(ConfigNoDeps, every)
+      unknown
+        .resolve(
+          LoadConfig,
+          ConfigMessage.Loaded({
+            plugins: [{ id: 'x', description: '', settings: [poll] }],
+            settings: [pollValue],
+            themes: [],
+            version: { version: '0.0.2', commit: null, commitUrl: null, releasedAt: null, source: 'unknown' },
+          }),
+        )
+        .expect(Locator.attr('id', 'config-version-released'))
+        .toHaveText('Unknown')
+        .expect(Locator.attr('id', 'config-version-commit'))
+        .toBeAbsent()
+      // A plugin's own form names no version.
+      const form = yield* HtmlScene.make(ConfigNoDeps, { ...every, plugin: 'x' })
+      form
+        .resolve(
+          LoadConfig,
+          ConfigMessage.Loaded({ plugins: [{ id: 'x', description: '', settings: [poll] }], settings: [pollValue], themes: [], version: stamped }),
+        )
+        .expect(Locator.attr('id', 'config-version'))
+        .toBeAbsent()
+    }),
+  )
+
   it.effect('scene: a setting with no shape keeps its raw JSON behind a closed "Edit as JSON" disclosure (owner r17 #12)', () =>
     Effect.gen(function* () {
       const raw = info({ key: 'annotations.config', plugin: 'annotations', jsonSchema: jsonOf(Schema.Unknown) })

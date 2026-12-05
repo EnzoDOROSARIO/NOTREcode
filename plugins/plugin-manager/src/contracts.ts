@@ -442,6 +442,28 @@ export const UpdateStatus = Schema.Struct({
 })
 export type UpdateStatus = typeof UpdateStatus.Type
 
+export const InstallationVersion = Schema.Struct({
+  version: Schema.String,
+  /** The commit this maocode was built from; `null` when no build stamp or checkout says. */
+  commit: Schema.NullOr(Schema.String),
+  /** That commit's page in the repository releases are published from; `null` without a commit. */
+  commitUrl: Schema.NullOr(Schema.String),
+  /** When that commit was made (ISO 8601): the release time of this build's source; `null` when unknown. */
+  releasedAt: Schema.NullOr(Schema.String),
+  /** `build`: stamped into a release binary; `checkout`: read from the source checkout it runs from; `unknown`: neither. */
+  source: Schema.Literals(['build', 'checkout', 'unknown']),
+})
+export type InstallationVersion = typeof InstallationVersion.Type
+
+export const installationVersion = defineOperation({
+  id: 'installation.version',
+  kind: 'query',
+  description:
+    'Which maocode this installation runs: its version, the commit it was built from with that commit’s GitHub page, and the commit’s time. A release binary answers from its build stamp, a source checkout from git; what nobody can tell is null. Changes nothing.',
+  input: Schema.Struct({}),
+  output: InstallationVersion,
+})
+
 export const installationUpdates = defineOperation({
   id: 'installation.updates',
   kind: 'query',
@@ -1085,6 +1107,7 @@ export const operations = [
   pluginsConfigure,
   pluginsWhatsNew,
   pluginsWhatsNewAck,
+  installationVersion,
   installationUpdates,
   installationFetchUpdates,
   installationUpdate,

@@ -727,6 +727,8 @@ export const uiOperations: ReadonlyArray<string> = [
   'installation.info',
   // The status bar's `Update · N` and the Update maocode panel: how far the checkout is behind, as last fetched (a read).
   'installation.updates',
+  // Which maocode this is (Settings › General's About): the version and the commit a bug report names.
+  'installation.version',
   'tools.list',
   'tools.search',
   // What one channel lists as tools now (the WebMCP page registers its panel actions from it): a read of the same list.

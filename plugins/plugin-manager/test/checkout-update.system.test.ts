@@ -140,4 +140,23 @@ describe('Update maocode: the checkout it runs from', () => {
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     30_000,
   )
+
+  /** Owner r26 #5: Settings › General names the version, the commit (linked) and when it was made, from one operation. */
+  it.effect(
+    'names the version, the checkout commit with its GitHub page and its time, or unknown with no checkout',
+    () =>
+      Effect.gen(function* () {
+        const { checkout } = yield* fixture([])
+        const version = yield* (yield* make(checkout)).version()
+        const head = yield* git(checkout, 'rev-parse', 'HEAD')
+        assert.strictEqual(version.source, 'checkout')
+        assert.strictEqual(version.commit, head)
+        assert.strictEqual(version.commitUrl, `https://github.com/astahmer/maocode/commit/${head}`)
+        assert.match(version.releasedAt ?? '', /^\d{4}-\d{2}-\d{2}T/u)
+        assert.match(version.version, /^\d+\.\d+\.\d+/u)
+        const none = yield* (yield* make(null)).version()
+        assert.deepStrictEqual([none.source, none.commit, none.commitUrl, none.releasedAt], ['unknown', null, null, null])
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    30_000,
+  )
 })

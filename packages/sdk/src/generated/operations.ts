@@ -122,6 +122,7 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "installation.restorePreview",
   "installation.update",
   "installation.updates",
+  "installation.version",
   "instructions.list",
   "instructions.resolve",
   "invites.audit",
@@ -768,6 +769,7 @@ export interface ExposedOperations {
   readonly "installation.restorePreview": { readonly kind: "query"; readonly input: { readonly archive: string; readonly home?: string }; readonly output: InstallationRestoreOutput }
   readonly "installation.update": { readonly kind: "mutation"; readonly input: { readonly confirm: true }; readonly output: { readonly from: string; readonly to: string; readonly count: number; readonly next: ReadonlyArray<string>; readonly status: InstallationFetchUpdatesOutput } }
   readonly "installation.updates": { readonly kind: "query"; readonly input: unknown; readonly output: InstallationFetchUpdatesOutput }
+  readonly "installation.version": { readonly kind: "query"; readonly input: unknown; readonly output: { readonly version: string; readonly commit: string | null; readonly commitUrl: string | null; readonly releasedAt: string | null; readonly source: "build" | "checkout" | "unknown" } }
   readonly "instructions.list": { readonly kind: "query"; readonly input: InstructionsListInput; readonly output: { readonly workspaceRoot: string; readonly entries: ReadonlyArray<{ readonly path: string; readonly scope: "global" | "project" | "directory"; readonly reason: GlobalRoot | Ancestor | Nested | Imported; readonly status: { readonly _tag: "Loaded" } | { readonly _tag: "NotApplicable" } | { readonly _tag: "Skipped"; readonly problem: string; readonly recovery: string }; readonly applyTo?: ReadonlyArray<string>; readonly alwaysApply?: boolean; readonly description?: string; readonly matched?: Matched; readonly hash?: string; readonly bytes?: number; readonly fromCache?: boolean }>; readonly diagnostics: ReadonlyArray<string> } }
   readonly "instructions.resolve": { readonly kind: "query"; readonly input: InstructionsListInput; readonly output: { readonly workspaceRoot: string; readonly documents: ReadonlyArray<{ readonly path: string; readonly scope: "global" | "project" | "directory"; readonly content: string; readonly reason: GlobalRoot | Ancestor | Nested | Imported; readonly applyTo?: ReadonlyArray<string>; readonly matched?: Matched; readonly hash: string }> } }
   readonly "invites.audit": { readonly kind: "query"; readonly input: { readonly thread: string }; readonly output: { readonly thread: string; readonly events: ReadonlyArray<{ readonly invite: string | null; readonly thread: string; readonly kind: "created" | "joined" | "revoked" | "refused"; readonly participant: string | null; readonly reason: string | null; readonly at: number }> } }

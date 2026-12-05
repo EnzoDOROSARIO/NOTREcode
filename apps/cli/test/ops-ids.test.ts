@@ -181,6 +181,7 @@ installation.fetchUpdates
 installation.info
 installation.update
 installation.updates
+installation.version
 instructions.list
 instructions.resolve
 integrations.cancel

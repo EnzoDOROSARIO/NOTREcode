@@ -133,12 +133,20 @@ const buildCli = Effect.fn('cli build')(function* () {
     Effect.option,
   )
   const stamped = Option.filter(sourceCommit, commit => /^[0-9a-f]{40,64}$/u.test(commit))
+  // The commit's own time, so `system.version` can say when this build's source was released.
+  const sourceTime = Option.isSome(stamped)
+    ? yield* spawner.string(ChildProcess.make('git', ['log', '-1', '--format=%cI', stamped.value], { cwd: repo })).pipe(
+        Effect.map(text => text.trim()),
+        Effect.option,
+      )
+    : Option.none<string>()
 
   // The literals the bundle is built with: its slot id, and the commit a bug report needs. A checkout with no Git
   // metadata defines `undefined`, which is exactly what a source run reads, so `--version` falls back to the bare version.
   const define = {
     'globalThis.MAO_BUILD_ID': JSON.stringify(buildId),
     'globalThis.MAO_SOURCE_COMMIT': Option.isSome(stamped) ? JSON.stringify(stamped.value) : 'undefined',
+    'globalThis.MAO_SOURCE_TIME': Option.isSome(sourceTime) && sourceTime.value !== '' ? JSON.stringify(sourceTime.value) : 'undefined',
   }
 
   // Dynamic imports stay lazy only when they are real chunks; the entry is one file and each command keeps its own.

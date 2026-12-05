@@ -35,6 +35,7 @@ import {
   installationFetchUpdates,
   installationUpdate,
   installationUpdates,
+  installationVersion,
   pluginsInstall,
   pluginsIsolation,
   pluginsList,
@@ -252,6 +253,14 @@ const exposures = exposeTools({
         ],
       },
     },
+    {
+      _tag: 'Tool' as const,
+      operation: installationVersion.id,
+      render: {
+        _tag: 'Text' as const,
+        lines: ['maocode {version}[[ · {commit|head:12}]][[ · released {releasedAt}]]', { when: '{commitUrl|present:x}', lines: ['{commitUrl}'] }],
+      },
+    },
     ...[installationUpdates, installationFetchUpdates].map(operation => ({
       _tag: 'Tool' as const,
       operation: operation.id,
@@ -343,6 +352,7 @@ export const makePluginManagerPlugin = (options: {
         contribute(pluginsWhatsNew).impl({ name: 'manager', run: input => run(whatsNew.read(input)) }),
         contribute(pluginsWhatsNewAck).impl({ name: 'manager', run: input => run(whatsNew.ack(input)) }),
         contribute(installationUpdates).impl({ name: 'manager', run: () => run(checkoutUpdate.status()) }),
+        contribute(installationVersion).impl({ name: 'manager', run: () => checkoutUpdate.version() }),
         contribute(installationFetchUpdates).impl({ name: 'manager', run: () => run(checkoutUpdate.fetch()) }),
         contribute(installationUpdate).impl({ name: 'manager', run: () => run(checkoutUpdate.apply()) }),
         contribute(packsList).impl({ name: 'manager', run: () => run(manager.packsList) }),

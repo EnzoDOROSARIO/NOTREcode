@@ -15,7 +15,8 @@ import {
   SettingInfo,
 } from '@maocode/config/contracts'
 import { Effect, Option, Schema, Stream } from 'effect'
-import { type PluginDetail, pluginsConfigure, pluginsInfo } from '@maocode/plugin-manager/contracts'
+import { InstallationVersion, installationVersion, type PluginDetail, pluginsConfigure, pluginsInfo } from '@maocode/plugin-manager/contracts'
+import { PluginVersions } from '@maocode/plugin-manager/plugin-versions'
 import { iconMasks } from '@maocode/web-plugin/icons'
 import { SettingsFormProps } from '@maocode/web-plugin/settings-form'
 import { registryVersions } from '@maocode/web-plugin/slot-items'
@@ -47,7 +48,13 @@ const ThemeChoice = {
 }
 
 export const ConfigMessage = UiSchema.TaggedEnum({
-  Loaded: { plugins: Schema.Array(PluginSettings), settings: Schema.Array(EffectiveSetting), themes: Schema.Array(ThemeCard) },
+  Loaded: {
+    plugins: Schema.Array(PluginSettings),
+    settings: Schema.Array(EffectiveSetting),
+    themes: Schema.Array(ThemeCard),
+    /** Which maocode this is (`installation.version`), for General's About; absent when nothing answered. */
+    version: Schema.optionalKey(InstallationVersion),
+  },
   Failed: { message: Schema.String },
   /** A group's head was pressed: its rows are shown, or hidden again. */
   ToggledGroup: { plugin: Schema.String },
@@ -106,12 +113,18 @@ export class LoadConfig extends Command.Service<LoadConfig>()('config-island/Loa
             client.invoke(configGet, {}),
             // The themes plugins contribute, for Appearance's picker; a page whose layout lists none offers the built-in ones.
             client.invoke(uiContributions, {}).pipe(Effect.orElseSucceed(() => [])),
+            // Which maocode this is, for General's About: the same answer the CLI and agents get.
+            client.invoke(installationVersion, {}).pipe(Effect.option),
           ],
           { concurrency: 'unbounded' },
         ).pipe(
-          Effect.map(([schema, values, entries]) =>
-            ConfigMessage.Loaded({ plugins: schema.plugins, settings: values.settings, themes: ThemeCards.of(entries) }),
-          ),
+          Effect.map(([schema, values, entries, version]) => {
+            const loaded = { plugins: schema.plugins, settings: values.settings, themes: ThemeCards.of(entries) }
+            return Option.match(version, {
+              onNone: () => ConfigMessage.Loaded(loaded),
+              onSome: answer => ConfigMessage.Loaded({ ...loaded, version: answer }),
+            })
+          }),
           Effect.catch(error => Effect.succeed(ConfigMessage.Failed({ message: describeError(error) }))),
         )
     }),
@@ -281,6 +294,8 @@ const ConfigModel = Schema.Struct({
   plugins: Schema.Array(PluginSettings),
   /** Plugins the registry does not list, whose rows came from `plugins.info` and save through `plugins.configure`. */
   outside: Schema.Array(Schema.String),
+  /** Which maocode this is, for General's About; `null` until read. */
+  version: Schema.NullOr(InstallationVersion),
   settings: Schema.Array(EffectiveSetting),
   /** The themes Appearance offers: the built-in ones, then the contributed ones. */
   themes: Schema.Array(ThemeCard),
@@ -600,6 +615,19 @@ const styles = {
     '[aria-expanded="true"] > &': { transform: 'rotate(90deg)' },
   }),
   groupText: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, minWidth: 0 }),
+  // About's facts: a term column and its value, as the plugin sheet lists a plugin's (VS Code's About dialog in a row).
+  facts: css.class({
+    display: 'grid',
+    gridTemplateColumns: 'max-content minmax(0, 1fr)',
+    columnGap: 3,
+    rowGap: 0.75,
+    margin: 0,
+    paddingBlock: 1.5,
+    fontSize: 'md',
+    '& dt': { color: 'fg-muted' },
+    '& dd': { margin: 0, overflowWrap: 'anywhere', fontVariantNumeric: 'tabular-nums' },
+  }),
+  commit: css.class({ fontFamily: 'mono', fontSize: 'sm', color: 'accent', _hover: { textDecoration: 'underline' } }),
 }
 
 /**
@@ -682,10 +710,7 @@ const refusalSentence = (message: string): string => {
 
 const sourceText = (setting: EffectiveSetting) => `Set in ${setting.source}${setting.hasDefault ? ` · default ${show(setting.default)}` : ''}`
 
-const ConfigProps = SettingsFormProps
-type ConfigProps = SettingsFormProps
-
-const matches = (props: ConfigProps, setting: EffectiveSetting) => {
+const matches = (props: SettingsFormProps, setting: EffectiveSetting) => {
   if (props.plugin !== '' && setting.plugin !== props.plugin) return false
   if (props.modifiedOnly && !setting.modified) return false
   if (props.omit?.includes(setting.key) === true) return false
@@ -697,7 +722,7 @@ const matches = (props: ConfigProps, setting: EffectiveSetting) => {
     .every(word => haystack.includes(word))
 }
 
-const ConfigDef = Html.component({ name: 'Config', props: ConfigProps, model: ConfigModel, message: ConfigMessage, events: ConfigEvents })
+const ConfigDef = Html.component({ name: 'Config', props: SettingsFormProps, model: ConfigModel, message: ConfigMessage, events: ConfigEvents })
 
 /** A General row's extras: the name a person reads, a number's unit, and a sample of text the value sizes. */
 interface RowOptions {
@@ -982,6 +1007,44 @@ const appearanceView = ConfigDef.fragment((h, model: ConfigModel, info: SettingI
     )
 })
 
+/**
+ * General's About: which maocode this is, from `installation.version` (the CLI and agents ask the same operation). A
+ * commit links to its GitHub page; what nobody could tell reads as unknown, never as missing (golden rule 19).
+ */
+const aboutView = ConfigDef.fragment((h, version: InstallationVersion) =>
+  h.section
+    .key('general-about')
+    .class(styles.topic)
+    .attr('data-general-topic', 'About')
+    .attr('aria-labelledby', 'general-about')
+    .children(
+      h.h3.class(styles.topicTitle).attr('id', 'general-about').children('About'),
+      h.dl
+        .class(styles.facts)
+        .attr('id', 'config-version')
+        .children(
+          h.dt.children('Version'),
+          h.dd.attr('data-version', version.version).children(`maocode ${version.version}`),
+          h.dt.children('Commit'),
+          h.dd.children(
+            version.commit === null || version.commitUrl === null
+              ? h.span.class(styles.source).children('Unknown')
+              : h.a
+                  .attr('id', 'config-version-commit')
+                  .attr('href', version.commitUrl)
+                  .attr('target', '_blank')
+                  .attr('rel', 'noreferrer')
+                  .class(styles.commit)
+                  .children(version.commit.slice(0, 12)),
+          ),
+          h.dt.children('Released'),
+          h.dd
+            .attr('id', 'config-version-released')
+            .children(version.releasedAt === null ? 'Unknown' : PluginVersions.whenText(Date.parse(version.releasedAt))),
+        ),
+    ),
+)
+
 /** General's topics: the web UI's settings under DSH's headings, every row shown. */
 const generalView = ConfigDef.fragment((h, model: ConfigModel, byKey: ReadonlyMap<string, SettingInfo>) => {
   const settingOf = new Map(model.settings.map(setting => [setting.key, setting] as const))
@@ -1016,6 +1079,7 @@ export const ConfigNoDeps = ConfigDef.make({
     $.set({
       plugins: [],
       outside: [],
+      version: null,
       settings: [],
       themes: ThemeCards.of([]),
       expanded: [],
@@ -1030,7 +1094,7 @@ export const ConfigNoDeps = ConfigDef.make({
       registry: 0,
     }).run(LoadConfig.make()),
   update: {
-    Loaded: ($, { plugins, settings, themes }) => {
+    Loaded: ($, { plugins, settings, themes, version }) => {
       // A plugin the registry does not list keeps the rows `plugins.info` gave it; one asked for is read once.
       const listed = new Set(plugins.map(plugin => plugin.id))
       const outside = $.model.outside.filter(id => !listed.has(id))
@@ -1038,6 +1102,7 @@ export const ConfigNoDeps = ConfigDef.make({
       const next = $.evolve({
         plugins: [...plugins, ...$.model.plugins.filter(plugin => outside.includes(plugin.id))],
         outside,
+        version: version ?? $.model.version,
         settings: [...settings, ...$.model.settings.filter(setting => outside.includes(setting.plugin))],
         themes,
         error: '',
@@ -1151,6 +1216,7 @@ export const ConfigNoDeps = ConfigDef.make({
           // General names no count once read (DSH's General); the search results say how many matched.
           .attr('hidden', model.settings.length > 0 && !searching ? '' : undefined)
           .children(model.settings.length === 0 ? 'Reading settings…' : searching ? `${visible.length} of ${model.settings.length} settings` : ''),
+        searching || model.version === null ? [] : aboutView(h, model.version),
         searching ? [] : generalView(h, model, byKey),
         searching || grouped.length === 0 ? [] : h.h3.class(styles.topicTitle).attr('id', 'config-every').children('Plugins and runtime'),
         model.notice === ''

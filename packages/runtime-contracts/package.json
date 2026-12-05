@@ -24,6 +24,7 @@
     "./settings": "./src/settings.ts",
     "./settings-category": "./src/settings-category.ts",
     "./plugin-surface": "./src/plugin-surface.ts",
+    "./build-stamp": "./src/build-stamp.ts",
     "./shared-server": "./src/shared-server.ts",
     "./tokens": "./src/tokens.ts",
     "./slot-when": "./src/slot-when.ts",

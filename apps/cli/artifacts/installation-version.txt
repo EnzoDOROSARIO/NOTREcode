@@ -1,0 +1,12 @@
+$ mao installation version
+maocode 0.0.3 · 031cd4d38847 · released 2026-12-05T12:14:43+01:00
+https://github.com/astahmer/maocode/commit/031cd4d3884790295401a1e8e919b0da28aab36b
+
+$ mao installation version --json
+{
+  "version": "0.0.3",
+  "commit": "031cd4d3884790295401a1e8e919b0da28aab36b",
+  "commitUrl": "https://github.com/astahmer/maocode/commit/031cd4d3884790295401a1e8e919b0da28aab36b",
+  "releasedAt": "2026-12-05T12:14:43+01:00",
+  "source": "checkout"
+}

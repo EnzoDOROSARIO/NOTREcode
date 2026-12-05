@@ -1,6 +1,7 @@
 import { Duration, Effect, FileSystem, Option, Path, type PlatformError, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import type { IncomingRevision, UpdateApplied, UpdateCheckout, UpdateStatus } from './contracts.ts'
+import { maocodeVersion, sourceRepository } from '@maocode/runtime-contracts/build-stamp'
+import type { IncomingRevision, InstallationVersion, UpdateApplied, UpdateCheckout, UpdateStatus } from './contracts.ts'
 import { Store } from './store.ts'
 import { TextKit } from '@maocode/runtime-contracts/text'
 
@@ -252,7 +253,32 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
     return applied
   })
 
-  return { status, fetch, apply }
+  /**
+   * The build stamp when a release binary carries one, else the checkout's own HEAD; `unknown` when neither answers.
+   * Read on the first ask and kept: a checkout that moves later does not change the code this process already runs.
+   */
+  const readVersion = Effect.fn('maocode version read')(function* () {
+    const stamped = globalThis.MAO_SOURCE_COMMIT
+    if (stamped !== undefined) return versionOf(stamped, globalThis.MAO_SOURCE_TIME ?? null, 'build')
+    if (options.checkout === null || (yield* missingOf(options.checkout)) !== null) return versionOf(null, null, 'unknown')
+    const line = yield* git(options.checkout, ['log', '-1', `--format=%H${field}%cI`, 'HEAD']).pipe(Effect.option)
+    const [commit = '', time = ''] = Option.getOrElse(line, () => '')
+      .trim()
+      .split(field)
+    return /^[0-9a-f]{40,64}$/u.test(commit) ? versionOf(commit, time === '' ? null : time, 'checkout') : versionOf(null, null, 'unknown')
+  })
+
+  const version = yield* Effect.cached(readVersion())
+
+  return { status, fetch, apply, version: () => version }
+})
+
+const versionOf = (commit: string | null, releasedAt: string | null, source: InstallationVersion['source']): InstallationVersion => ({
+  version: maocodeVersion,
+  commit,
+  commitUrl: commit === null ? null : `${sourceRepository}/commit/${commit}`,
+  releasedAt,
+  source,
 })
 
 /** The checkout this code runs from: the nearest directory above this module that holds the CLI's build script. */
