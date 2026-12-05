@@ -1,7 +1,6 @@
-import { Effect, Result, Schema } from 'effect'
-import { Signature } from 'effect/crypto'
-import { Hex } from 'effect/encoding'
+import { Effect, Schema } from 'effect'
 import { HttpClient, HttpClientRequest, HttpServerResponse } from 'effect/http'
+import { verifyInteractionSignature } from './signature.ts'
 
 /**
  * `POST /chat/discord/interactions` for `mao serve`: Discord's HTTP interaction endpoint. Every request carries an
@@ -121,7 +120,6 @@ export interface InteractionReply {
 }
 
 const defaultApiBaseUrl = 'https://discord.com/api/v10'
-const utf8 = new TextEncoder()
 
 const json = (value: unknown, status = 200): InteractionReply => ({ status, contentType: 'application/json', body: JSON.stringify(value) })
 
@@ -169,22 +167,6 @@ const interaction = Schema.Struct({
 })
 
 type Interaction = typeof interaction.Type
-
-/**
- * Ed25519 over the timestamp header concatenated with the raw body, verified against the application's public key.
- * Anything unreadable — a hex string that is not hex, a key that is not a key, a signature of the wrong length — is
- * simply not verified.
- */
-const verified = (options: { readonly publicKey: string; readonly signature: string; readonly timestamp: string; readonly body: string }) =>
-  Effect.gen(function* () {
-    const key = Hex.decode(options.publicKey)
-    const signature = Hex.decode(options.signature)
-    if (Result.isFailure(key) || Result.isFailure(signature)) return false
-    const publicKey = yield* Signature.publicKey(Signature.ed25519, key.success).pipe(Effect.orElseSucceed(() => undefined))
-    if (publicKey === undefined) return false
-    const signatures = yield* Signature.Signature
-    return yield* signatures.verify(publicKey, signature.success, utf8.encode(`${options.timestamp}${options.body}`)).pipe(Effect.orElseSucceed(() => false))
-  })
 
 const placeOf = (options: DiscordInteractionsOptions, payload: Interaction): ChatPlace => ({
   installation: options.installation,
@@ -277,7 +259,9 @@ export const handleInteraction = Effect.fn('discord interaction handle')(functio
   const signature = request.signature
   const timestamp = request.timestamp
   const signed =
-    signature !== undefined && timestamp !== undefined && (yield* verified({ publicKey: options.publicKey, signature, timestamp, body: request.body }))
+    signature !== undefined &&
+    timestamp !== undefined &&
+    (yield* verifyInteractionSignature({ publicKey: options.publicKey, signature, timestamp, body: request.body }))
   if (!signed) return { status: 401, contentType: 'text/plain', body: 'invalid request signature' } satisfies InteractionReply
 
   const decoded = parse(request.body)

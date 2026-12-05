@@ -5,7 +5,9 @@
   "license": "MIT",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./message": "./src/message.ts",
+    "./signature": "./src/signature.ts"
   },
   "dependencies": {
     "@maocode/chat-bridge": "workspace:*",
