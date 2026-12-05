@@ -49,3 +49,7 @@ format or config migration, a budget moved, a plugin API break, an operation ren
 and paths out here too. Say "none this window" when there is nothing at this level.
 
 If a section has nothing confirmed, write one line saying so rather than dropping it.
+
+## Releases
+
+A changelog for a CLI release (`cli-vX.Y.Z`, cadence in plans/09-decisions.md: about a week of user-visible changes, CI green at the tagged commit) uses this same format as the release notes, windowed from the previous tag.
