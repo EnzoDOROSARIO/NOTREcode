@@ -596,6 +596,7 @@ export const HarnessesNoDeps = HarnessesDef.make({
             : null,
         )
     }
+    const refused = plan === null && model.error !== ''
     return h.section
       .attr('id', scope)
       .class(settingsPanel)
@@ -604,7 +605,7 @@ export const HarnessesNoDeps = HarnessesDef.make({
           h.p
             .attr('id', id('summary'))
             .class(styles.hint)
-            .children(plan === null ? 'Reading the CLI versions on this machine…' : summaryOf(plan)),
+            .children(plan !== null ? summaryOf(plan) : refused ? '' : 'Reading the CLI versions on this machine…'),
           h.div.class(styles.actions).children(
             Button(h, { props: { type: 'button', disabled: model.busy }, onPress: HarnessesMessage.ClickedCheck() })
               .attr('id', id('check'))
@@ -624,14 +625,15 @@ export const HarnessesNoDeps = HarnessesDef.make({
               .attr('id', id('rows'))
               .class(styles.rows)
               .children(...plan.targets.map(row)),
-        machinesBlock(h, model, scope),
+        // A first read the server refused has nothing on its way: the alert below says why, not a "Reading…" that never ends.
+        refused ? null : machinesBlock(h, model, scope),
         model.done === '' ? null : h.pre.attr('id', id('done')).class(styles.notice).children(model.done),
         model.error === ''
           ? h.p.attr('id', id('error'))
           : h.p
               .attrs({ id: id('error'), role: 'alert' })
               .class(inlineError)
-              .children(model.error),
+              .children(...codeSpans(h, model.error)),
       )
   },
 })

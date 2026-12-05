@@ -268,6 +268,29 @@ describe('Harnesses on Effect UI', () => {
     }),
   )
 
+  it.effect('scene: a refused first read stops saying "Reading…" and draws its command as code (dogfood 2026-12-05 evening)', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(HarnessesNoDeps, {})
+      s.resolve(
+        LoadHarnesses,
+        HarnessesMessage.Failed({
+          message:
+            'no grant on this machine covers web-dev (missing). — Its owner grants it here: `mao harness grant --recipient web-dev --yes` on this machine, then retry.',
+        }),
+      )
+        .expect(HtmlLocator.role('alert'))
+        .toHaveText(
+          'no grant on this machine covers web-dev (missing). — Its owner grants it here: mao harness grant --recipient web-dev --yes on this machine, then retry.',
+        )
+        .expect(Locator.text('mao harness grant --recipient web-dev --yes', { exact: true }))
+        .toExist()
+        .expect(Locator.text('Reading the CLI versions on this machine…'))
+        .toBeAbsent()
+        .expect(Locator.text('Reading the enrolled machines…'))
+        .toBeAbsent()
+    }),
+  )
+
   it.effect('scene: Check for updates reads the plan again with a registry lookup allowed', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(HarnessesNoDeps, {})
