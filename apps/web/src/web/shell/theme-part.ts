@@ -38,8 +38,13 @@ export type ThemeMessage = typeof ThemeMessage.Type
 
 const themeKey = 'web.theme'
 
-/** Whether a decoration is up, so a built-in theme loads the painter chunk only to take one down. */
+/**
+ * Whether a decoration is up or a paint that may draw one is in flight, so a built-in theme loads the painter chunk only
+ * to take one down.
+ */
 let decorated = false
+/** The newest paint: an older one still reading `ui.contributions` paints nothing once a newer one started. */
+let latestPaint = 0
 
 /**
  * A contributed theme's colours and decoration, painted by a lazy chunk (`theme-painter.ts`) so the entry carries none
@@ -47,9 +52,13 @@ let decorated = false
  */
 const paintContributed = (theme: WebTheme) =>
   Effect.gen(function* () {
+    const paint = ++latestPaint
     if (PageTheme.isBuiltIn(theme.name) && !decorated) return
+    decorated = true
+    const current = () => paint === latestPaint
     const painter = yield* loadChunk(() => import('../theme-painter.ts'))
-    decorated = yield* painter.paintTheme(theme)
+    const up = yield* painter.paintTheme({ theme, current })
+    if (current()) decorated = up
     // oxlint-disable-next-line effect-antislop/no-silent-error-swallow -- best effort: the rules painted last stay, and the next Loaded paints again.
   }).pipe(Effect.catch(() => Effect.void))
 
@@ -175,4 +184,6 @@ export class ThemePart {
   static readonly init = init
   static readonly update = update
   static readonly subscriptions = subscriptions
+  /** What `PaintTheme` runs past `PageTheme.apply`: the contributed colours and decoration. */
+  static readonly paint = paintContributed
 }

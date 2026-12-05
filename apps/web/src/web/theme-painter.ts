@@ -20,8 +20,6 @@ interface Shown {
 
 const hostId = 'mao-theme-decoration'
 let shown: Shown | undefined
-/** The newest request: an older one that resolves late draws nothing. */
-let latest = 0
 
 const host = () => {
   const found = document.getElementById(hostId)
@@ -40,13 +38,16 @@ const hide = () => {
   document.getElementById(hostId)?.remove()
 }
 
-/** Draws a theme's decoration, or takes the current one down for `undefined`; the same request again is a no-op. */
+/**
+ * Draws a theme's decoration, or takes the current one down for `undefined`; the same request again is a no-op, and one
+ * no longer `current` once its chunk arrives draws nothing.
+ */
 const showDecoration = async (request: {
   readonly decoration: { readonly module: string; readonly name: string } | undefined
   readonly scheme: 'light' | 'dark'
   readonly moving: boolean
+  readonly current: () => boolean
 }): Promise<void> => {
-  const ticket = ++latest
   const decoration = request.decoration
   if (decoration === undefined) return hide()
   const key = `${decoration.module}#${decoration.name}#${request.scheme}#${String(request.moving)}`
@@ -54,7 +55,7 @@ const showDecoration = async (request: {
   const { themeDecorations } = await import('./theme-decorations.gen.ts')
   const load = Object.entries(themeDecorations).find(([specifier]) => specifier === decoration.module)?.[1]
   const module = load === undefined ? undefined : await load()
-  if (ticket !== latest) return
+  if (!request.current()) return
   hide()
   if (module === undefined || !isThemeDecoration(module.default)) return
   const stop = module.default.decorate({ host: host(), name: decoration.name, scheme: request.scheme, moving: request.moving })
@@ -66,14 +67,17 @@ const reducedMotion = () => globalThis.matchMedia?.('(prefers-reduced-motion: re
 
 /**
  * Paints `theme`: a contributed one's rules and decoration for the scheme painted (moving only with motion on and no
- * reduced-motion request); a built-in one, or one no plugin contributes any more, takes the decoration down. Answers
- * whether a decoration is up.
+ * reduced-motion request); a built-in one, or one no plugin contributes any more, takes the decoration down. A paint
+ * no longer `current` (a newer one started while it read the contributions) paints nothing. Answers whether a
+ * decoration is up.
  */
-export const paintTheme = Effect.fn('theme paint')(function* (theme: WebTheme) {
+export const paintTheme = Effect.fn('theme paint')(function* (request: { readonly theme: WebTheme; readonly current: () => boolean }) {
+  const theme = request.theme
   const entries = PageTheme.isBuiltIn(theme.name) ? [] : yield* KernelClient.use(client => client.invoke(uiContributions, {}))
+  if (!request.current()) return shown !== undefined
   const entry = entries.find(found => found._tag === 'Theme' && found.id === theme.name)
   if (entry?._tag !== 'Theme') {
-    yield* Effect.promise(() => showDecoration({ decoration: undefined, scheme: 'light', moving: false }))
+    hide()
     return false
   }
   const css = ThemeColors.css({ id: entry.id, light: entry.light?.colors, dark: entry.dark?.colors })
@@ -83,6 +87,8 @@ export const paintTheme = Effect.fn('theme paint')(function* (theme: WebTheme) {
   PageTheme.apply(theme)
   const scheme = PageTheme.schemeOf(theme)
   const decoration = entry[scheme]?.decoration
-  yield* Effect.promise(() => showDecoration({ decoration, scheme, moving: decoration?.moves === true && theme.motion === true && !reducedMotion() }))
+  yield* Effect.promise(() =>
+    showDecoration({ decoration, scheme, moving: decoration?.moves === true && theme.motion === true && !reducedMotion(), current: request.current }),
+  )
   return decoration !== undefined
 })
