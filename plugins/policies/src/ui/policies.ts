@@ -1,22 +1,27 @@
 import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { Button } from '@effect/ui-kit'
+import { Button, Combobox } from '@effect/ui-kit'
 import { css } from '@maocode/design/css'
 import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { askPerson } from '@maocode/web-plugin/ask-person'
 import { KernelClient } from '@maocode/web-plugin/client'
 import { classes, phoneTargets } from '@maocode/web-plugin/design'
+import { iconMasks } from '@maocode/web-plugin/icons'
+import { operationForm } from '@maocode/web-plugin/operation-form'
 import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
 import { PageDialog } from '@maocode/web-plugin/dialog'
 import { describeError } from '@maocode/web-plugin/errors'
-import { Effect, Layer, Option, Schema } from 'effect'
+import { Effect, Layer, Schema } from 'effect'
+import { toolsList } from '@maocode/mcp/contracts'
 import { ListedRule, policiesCheck, policiesList, policiesRemove } from '../contracts.ts'
 
 /**
- * The Policies panel (`plans/work/plugin-ui.md` §7, row `policies`): the deny rules in force, read with `policies.list`,
- * with the scope each one comes from (`config` or `saved`) and its effect (`on`/`off`); a Check box that dry-runs one
- * operation id through `policies.check` and names the rule that would decide the call, and why; and Remove, which asks a
+ * The Policies panel (`plans/work/plugin-ui.md` §7, row `policies`; rebuilt after `docs/research/policies-workspaces-2026-12-05.md`):
+ * the deny rules in force, read with `policies.list`, drawn as Cloudflare's custom rules list draws its rules (the
+ * condition in words, the action, on or off, where it comes from); a tester after Tailscale's policy preview that picks
+ * the operation from every one the page can call and asks its input with the palette's own form (no id and no JSON
+ * typed by hand), dry-runs it through `policies.check` and marks the rule that would decide it; and Remove, which asks a
  * second time and then runs `policies.remove` with `confirm: true`.
  *
  * Read-mostly on purpose. Saving a rule stays a command (`mao policies save …`), and so does adding an installation rule
@@ -28,7 +33,7 @@ import { ListedRule, policiesCheck, policiesList, policiesRemove } from '../cont
  * gives it a palette row and a panel kind (`ui-metadata.ts`, loaded only when the panel is first opened).
  */
 
-/** What `policies.check` answers, with the operation id it was asked about: a decision belongs to that one question. */
+/** What `policies.check` answers, with the operation it was asked about: a decision belongs to that one question. */
 const Decision = Schema.Struct({
   tool: Schema.String,
   denied: Schema.Boolean,
@@ -36,18 +41,21 @@ const Decision = Schema.Struct({
   reason: Schema.NullOr(Schema.String),
 })
 
-/** The call's input as a person types it: JSON text, decoded once at the boundary, never passed on as a string. */
-const CallInput = Schema.fromJsonString(Schema.Json)
+/** One operation the tester offers: its id, sent to `policies.check`, and what a person reads for it. */
+const Operation = Schema.Struct({ operation: Schema.String, title: Schema.String })
+type Operation = typeof Operation.Type
 
 export const PoliciesMessage = UiSchema.TaggedEnum({
   Loaded: { rules: Schema.Array(ListedRule) },
   Failed: { message: Schema.String },
-  TypedTool: { value: Schema.String },
-  TypedCallInput: { value: Schema.String },
+  OperationsLoaded: { operations: Schema.Array(Operation) },
+  PickerToggled: { open: Schema.Boolean },
+  PickerTyped: { value: Schema.String },
+  PickedOperation: { operation: Schema.String },
+  /** The operation form's input after an edit, or why one of its fields cannot be read. */
+  InputChanged: { input: Schema.Json, error: Schema.String },
   ClickedCheck: {},
   Checked: { decision: Decision },
-  /** The typed input is not JSON, so no call was made and the answer says what to fix. */
-  BadInput: { message: Schema.String },
   ClickedRemove: { name: Schema.String },
   CancelledRemove: {},
   ClickedConfirmRemove: { name: Schema.String },
@@ -74,43 +82,74 @@ export class LoadPolicies extends Command.Service<LoadPolicies>()('policies-isla
   )
 }
 
+/** The operation id in words when its exposure names no title (`threads.rename` → Threads: Rename), as the palette reads it. */
+const titleOf = (operation: string) =>
+  operation
+    .split('.')
+    .map(part => {
+      const words = part.replace(/([a-z0-9])([A-Z])/gu, '$1 $2').replace(/[_-]+/gu, ' ')
+      return words.charAt(0).toUpperCase() + words.slice(1)
+    })
+    .join(': ')
+
+/** The registry rows the picker reads (`operations.list`): every operation, an agent tool such as `shell.run` included. */
+const RegistryRows = Schema.Struct({ operations: Schema.Array(Schema.Struct({ id: Schema.String })) })
+
 /**
- * `policies.check`: would a call of this operation or tool, with this input, be denied — by which rule. A dry run, so
- * neither a policy nor an approval fires; the typed JSON is decoded here, where a bad paste gets an answer.
+ * Every operation of the installation (`operations.list`), titled the way the palette titles them (`tools.list`'s
+ * exposure title where one exists), for the tester's picker: a person picks one, never types its id.
+ */
+export class LoadOperations extends Command.Service<LoadOperations>()('policies-island/LoadOperations', {
+  args: {},
+  success: PoliciesMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return () =>
+        Effect.all({
+          registry: client.invokeById('operations.list', {}).pipe(Effect.flatMap(Schema.decodeUnknownEffect(RegistryRows))),
+          titles: client.invoke(toolsList, {}).pipe(
+            Effect.map(
+              answer =>
+                new Map(answer.tools.flatMap((tool): ReadonlyArray<[string, string]> => (tool.title === undefined ? [] : [[tool.operation, tool.title]]))),
+            ),
+            Effect.orElseSucceed(() => new Map<string, string>()),
+          ),
+        }).pipe(
+          Effect.match({
+            onSuccess: ({ registry, titles }) =>
+              PoliciesMessage.OperationsLoaded({
+                operations: registry.operations
+                  .map(row => ({ operation: row.id, title: titles.get(row.id) ?? titleOf(row.id) }))
+                  .toSorted((left, right) => left.operation.localeCompare(right.operation)),
+              }),
+            onFailure: error => PoliciesMessage.Failed({ message: describeError(error) }),
+          }),
+        )
+    }),
+  )
+}
+
+/**
+ * `policies.check`: would a call of this operation, with this input, be denied — by which rule. A dry run, so neither a
+ * policy nor an approval fires; the input is what the operation form built, never text a person typed as JSON.
  */
 export class CheckPolicy extends Command.Service<CheckPolicy>()('policies-island/CheckPolicy', {
-  args: { tool: Schema.String, callInput: Schema.String },
+  args: { tool: Schema.String, input: Schema.Json },
   success: PoliciesMessage,
   mode: 'switch',
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
-      const check = (tool: string, text: string) => {
-        const trimmed = text.trim()
-        if (trimmed === '')
-          return client.invoke(policiesCheck, { tool }).pipe(
-            Effect.match({
-              onSuccess: answer => PoliciesMessage.Checked({ decision: { tool, ...answer } }),
-              onFailure: error => PoliciesMessage.Failed({ message: describeError(error) }),
-            }),
-          )
-        const parsed = Schema.decodeUnknownOption(CallInput)(trimmed)
-        if (Option.isNone(parsed))
-          return Effect.succeed(
-            PoliciesMessage.BadInput({
-              message: `The call input is not JSON: ${trimmed}. Write it as JSON (\`{"command":"git push --force"}\`) or leave it empty.`,
-            }),
-          )
-        const arguments_ = parsed.value
-        return client.invoke(policiesCheck, { tool, arguments: arguments_ }).pipe(
+      return ({ tool, input }: { readonly tool: string; readonly input: Schema.Json }) =>
+        client.invoke(policiesCheck, { tool, arguments: input }).pipe(
           Effect.match({
             onSuccess: answer => PoliciesMessage.Checked({ decision: { tool, ...answer } }),
             onFailure: error => PoliciesMessage.Failed({ message: describeError(error) }),
           }),
         )
-      }
-      return ({ tool, callInput }: { readonly tool: string; readonly callInput: string }) => check(tool, callInput)
     }),
   )
 }
@@ -164,50 +203,156 @@ export class RemovePolicy extends Command.Service<RemovePolicy>()('policies-isla
 }
 
 const styles = {
-  item: css.class({ paddingBlock: 1.25, paddingInline: 1.75, '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' } }),
-  head: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25 }),
-  name: css.class({ fontWeight: 'medium', overflowWrap: 'anywhere' }),
-  facts: css.class({ color: 'fg-muted', fontSize: 'xs', overflowWrap: 'anywhere' }),
-  reason: css.class({ margin: 0, color: 'fg', fontSize: 'sm', overflowWrap: 'anywhere' }),
-  actions: css.class({ display: 'flex', flexWrap: 'wrap', gap: 0.5, marginTop: 0.75 }),
-  check: css.class({ display: 'flex', flexDirection: 'column', gap: 1 }),
-  field: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, fontSize: 'sm', color: 'fg-muted' }),
-  input: css.class({
+  rule: css.class({ '&[data-policy-hit="true"]': { backgroundColor: 'danger-subtle' } }),
+  when: css.class({
+    margin: 0,
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'baseline',
+    gap: 0.5,
+    fontSize: 'sm',
+    color: 'fg-muted',
+    overflowWrap: 'anywhere',
+  }),
+  code: css.class({
+    fontFamily: 'mono',
+    fontSize: 'xs',
+    color: 'fg',
+    backgroundColor: 'bg-muted',
+    borderRadius: 'xs',
+    paddingInline: 0.5,
+    overflowWrap: 'anywhere',
+  }),
+  off: css.class({ opacity: 0.6 }),
+  tester: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 1.5,
+    padding: 1.75,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'md',
+  }),
+  trigger: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1,
     boxSizing: 'border-box',
     width: '100%',
-    minHeight: '28px',
-    paddingInline: 0.75,
+    minHeight: '32px',
+    paddingInline: 1,
     borderWidth: '1px',
     borderStyle: 'solid',
     borderColor: 'border-strong',
     borderRadius: 'md',
     backgroundColor: 'bg',
     color: 'fg',
-    fontFamily: 'sans',
+    font: 'inherit',
     fontSize: 'sm',
+    textAlign: 'start',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '1px' },
+    phone: { minHeight: '44px' },
   }),
+  triggerLabel: css.class({ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  placeholder: css.class({ color: 'fg-subtle' }),
+  positioner: css.class({ margin: 0, padding: 0, border: 0, backgroundColor: 'transparent', overflow: 'visible', outline: 'none', zIndex: 30 }),
+  popup: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 'px',
+    width: 'var(--anchor-width, 360px)',
+    // Anchored under its field on a phone too: a bottom sheet would open under the finger that tapped the field.
+    minWidth: 'min(320px, calc(100vw - 24px))',
+    maxHeight: 'min(420px, var(--available-height, 420px))',
+    padding: 0.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'lg',
+    backgroundColor: 'bg-raised',
+    color: 'fg',
+    boxShadow: 'popover',
+    outline: 'none',
+  }),
+  search: css.class({
+    boxSizing: 'border-box',
+    flex: 'none',
+    width: '100%',
+    height: '32px',
+    marginBottom: 0.5,
+    paddingInline: 1.25,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'md',
+    backgroundColor: 'bg',
+    color: 'fg',
+    font: 'inherit',
+    fontSize: 'md',
+    outline: 'none',
+    _focusVisible: { borderColor: 'focus' },
+    phone: { height: '44px', fontSize: 'lg' },
+  }),
+  options: css.class({ display: 'flex', flexDirection: 'column', gap: 'px', minHeight: 0, overflowY: 'auto' }),
+  group: css.class({ paddingInline: 1.25, paddingTop: 0.75, paddingBottom: 0.25, color: 'fg-subtle', fontSize: 'xs', fontWeight: 'medium' }),
+  option: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1.25,
+    minHeight: '32px',
+    paddingInline: 1.25,
+    borderRadius: 'md',
+    fontSize: 'sm',
+    cursor: 'pointer',
+    userSelect: 'none',
+    outline: 'none',
+    '&[data-highlighted]': { backgroundColor: 'bg-hover' },
+    phone: { minHeight: '44px' },
+  }),
+  optionTitle: css.class({ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  optionId: css.class({
+    flex: 'none',
+    maxWidth: '50%',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+    fontFamily: 'mono',
+    fontSize: 'xs',
+    color: 'fg-subtle',
+  }),
+  more: css.class({ margin: 0, paddingInline: 1.25, paddingBlock: 0.75, color: 'fg-subtle', fontSize: 'sm' }),
+  actions: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }),
   decision: css.class({
     display: 'flex',
     flexDirection: 'column',
     gap: 0.5,
     paddingBlock: 1,
     paddingInline: 1.25,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border-strong',
     borderRadius: 'md',
-    '&[data-policies-denied="true"]': { borderColor: 'danger' },
+    backgroundColor: 'success-subtle',
+    color: 'success-ink',
+    '&[data-policies-denied="true"]': { backgroundColor: 'danger-subtle', color: 'danger-ink' },
   }),
   verdict: css.class({ margin: 0, fontSize: 'sm', fontWeight: 'medium', overflowWrap: 'anywhere' }),
+  why: css.class({ margin: 0, fontSize: 'sm', color: 'fg', overflowWrap: 'anywhere' }),
 }
 
 const PoliciesModel = Schema.Struct({
   rules: Schema.Array(ListedRule),
-  /** The operation id or tool name in the Check box, as typed; `''` until someone types one. */
+  /** Every operation the tester's picker offers; empty until `tools.list` answered. */
+  operations: Schema.Array(Operation),
+  pickerOpen: Schema.Boolean,
+  /** The picker's search, as typed. */
+  query: Schema.String,
+  /** The operation picked to test; `''` until a person picks one. */
   tool: Schema.String,
-  /** The call's input in the Check box, as typed: JSON text, decoded when Check runs. */
-  callInput: Schema.String,
-  /** What `policies.check` answered for the last Check; null until one ran. */
+  /** The input the operation form stands for, and why a field of it cannot be read (`''` when it can). */
+  input: Schema.Json,
+  inputError: Schema.String,
+  /** What `policies.check` answered for the last Check; null until one ran, or once the question changed. */
   decision: Schema.NullOr(Decision),
   notice: Schema.String,
   error: Schema.String,
@@ -220,41 +365,85 @@ type Decision = typeof Decision.Type
 
 const PoliciesDef = Html.component({ name: 'Policies', model: PoliciesModel, message: PoliciesMessage, events: IslandEvents })
 
-/** What a row says under its name: what it covers, what it matches, where it comes from and whether it applies. */
-const facts = (rule: PolicyRow): string =>
-  [rule.tool, rule.match === '' ? 'every call' : `/${rule.match}/`, rule.source, rule.enabled ? 'on' : 'off'].join(' · ')
+/** A picker shows this many rows; typing narrows the rest (Raycast and VS Code's quick open draw what fits, not 900). */
+const pickerRows = 60
 
-/** One rule: its name, the facts a reader needs to predict it, its reason, and the one action a saved rule offers. */
+/** The operations a search keeps: every word in the id or the title. */
+const matching = (operations: ReadonlyArray<Operation>, query: string) => {
+  const words = query
+    .trim()
+    .toLowerCase()
+    .split(/\s+/u)
+    .filter(word => word !== '')
+  return words.length === 0
+    ? operations
+    : operations.filter(operation => words.every(word => operation.operation.toLowerCase().includes(word) || operation.title.toLowerCase().includes(word)))
+}
+
+/** What the picker says under its rows: still reading, nothing matches, or how many more a longer search would show. */
+const pickerNote = (counts: { readonly operations: number; readonly found: number; readonly shown: number }): string => {
+  if (counts.operations === 0) return 'Reading operations…'
+  if (counts.found === 0) return 'No operation matches.'
+  if (counts.found > counts.shown) return `${counts.found - counts.shown} more: type more of the name.`
+  return ''
+}
+
+const namespaceOf = (operation: string) => operation.split('.')[0] ?? operation
+
+/**
+ * One rule as Cloudflare's custom rules list draws one: its name and whether it is on, then the condition in words —
+ * when this operation runs, if its input matches this pattern — the action (Deny), where it comes from, its reason, and
+ * the one action a saved rule offers. The rule the last Check hit is marked, as Tailscale's preview marks the line.
+ */
 const rowView = PoliciesDef.fragment((h, model: PoliciesModel, rule: PolicyRow) =>
   h.li
     .key(rule.name)
     .attr('data-policy', rule.name)
     .attr('data-policy-source', rule.source)
     .attr('data-policy-effect', rule.enabled ? 'on' : 'off')
-    .class(styles.item)
+    .attr('data-policy-hit', String(model.decision?.denied === true && model.decision.rule === rule.name))
+    .class(classes(panelClasses.row, panelClasses.rowStack, styles.rule))
     .children(
-      h.div
-        .class(styles.head)
-        .children(h.span.class(styles.name).children(rule.name), h.span.attr('data-policy-facts', rule.name).class(styles.facts).children(facts(rule))),
-      rule.reason === '' ? [] : h.p.attr('data-policy-reason', rule.name).class(styles.reason).children(rule.reason),
+      h.div.class(panelClasses.rowHead).children(
+        h.div.class(classes(panelClasses.rowMain, rule.enabled ? '' : styles.off)).children(
+          h.p.class(panelClasses.rowTitle).children(rule.name),
+          h.p
+            .attr('data-policy-facts', rule.name)
+            .class(styles.when)
+            .children(
+              'When',
+              h.code.class(styles.code).children(rule.tool),
+              ...(rule.match === '' ? ['runs · every call'] : ['runs · input matches', h.code.class(styles.code).children(`/${rule.match}/`)]),
+            ),
+        ),
+        h.div.class(panelClasses.chips).children(
+          h.span
+            .attr('data-policy-action', rule.name)
+            .class(rule.enabled ? panelClasses.chipDanger : panelClasses.chip)
+            .children(rule.enabled ? 'Deny' : 'Off'),
+          h.span.class(panelClasses.chip).children(rule.source === 'config' ? 'Installation' : 'Saved'),
+        ),
+      ),
+      rule.reason === '' ? [] : h.p.attr('data-policy-reason', rule.name).class(panelClasses.note).children(rule.reason),
       // An installation rule is changed in the configuration: a button here could only pretend.
       rule.source === 'config'
-        ? h.p.attr('data-policy-locked', rule.name).class(panelClasses.note).children('Installation rule: change it in the configuration, not here.')
+        ? h.p.attr('data-policy-locked', rule.name).class(panelClasses.note).children('Installation rule: change it in Settings › Plugins › Policies.')
         : h.div.class(styles.actions).children(
             Button(h, { props: { type: 'button', disabled: model.busy }, onPress: PoliciesMessage.ClickedRemove({ name: rule.name }) })
               .attr('data-policy-remove', rule.name)
-              .class(buttonClasses.dangerGhost)
+              .class(classes(buttonClasses.dangerGhost, phoneTargets))
               .children('Remove'),
           ),
     ),
 )
 
 /** What the last Check decided and why: the rule that would refuse the call, or that nothing would. */
-const decisionView = PoliciesDef.fragment((h, decision: Decision) =>
+const decisionView = PoliciesDef.fragment((h, decision: Decision, title: string) =>
   h.div
     .attr('data-policies-decision', '')
     .attr('data-policies-denied', String(decision.denied))
     .attr('data-policies-rule', decision.rule ?? '')
+    .attr('role', 'status')
     .class(styles.decision)
     .children(
       decision.denied
@@ -262,27 +451,149 @@ const decisionView = PoliciesDef.fragment((h, decision: Decision) =>
             h.p
               .attr('data-policies-verdict', '')
               .class(styles.verdict)
-              .children(`Denied by policy “${decision.rule ?? ''}” for ${decision.tool}`),
+              .children(`Denied by “${decision.rule ?? ''}”`),
             h.p
               .attr('data-policies-why', '')
-              .class(panelClasses.note)
+              .class(styles.why)
               .children(decision.reason ?? ''),
           ]
-        : h.p.attr('data-policies-verdict', '').class(styles.verdict).children(`Allowed: no enabled policy denies ${decision.tool}.`),
+        : h.p.attr('data-policies-verdict', '').class(styles.verdict).children(`Allowed: no rule denies ${title}.`),
     ),
 )
 
+/** The operation picker: VS Code's quick open over every operation, grouped by namespace, its id beside its title. */
+const pickerView = PoliciesDef.fragment((h, model: PoliciesModel) => {
+  const found = matching(model.operations, model.query)
+  const shown = found.slice(0, pickerRows)
+  const items = shown.map(operation => ({ value: operation.operation, label: operation.title }))
+  const picked = model.operations.find(operation => operation.operation === model.tool)
+  const note = pickerNote({ operations: model.operations.length, found: found.length, shown: shown.length })
+  return Combobox(h, {
+    key: 'policies-operation',
+    props: {
+      open: model.pickerOpen,
+      inputValue: model.query,
+      items,
+      filteredItems: items,
+      value: model.tool === '' ? null : model.tool,
+      inputInPopup: true,
+      autoHighlight: true,
+      id: 'policies-operation',
+      side: 'bottom',
+      align: 'start',
+      sideOffset: 4,
+    },
+    onEmit: {
+      RequestedOpen: () => PoliciesMessage.PickerToggled({ open: true }),
+      RequestedClose: ({ reason }) => (reason === 'none' ? undefined : PoliciesMessage.PickerToggled({ open: false })),
+      Picked: ({ value }) => (typeof value === 'string' ? PoliciesMessage.PickedOperation({ operation: value }) : undefined),
+      RequestedInputValue: ({ inputValue, reason }) => (reason === 'input-change' ? PoliciesMessage.PickerTyped({ value: inputValue }) : undefined),
+      Highlighted: () => undefined,
+      Settled: () => undefined,
+    },
+    view: combobox =>
+      h.div.children(
+        combobox
+          .trigger(h.button)
+          .attr('type', 'button')
+          .attr('aria-label', picked === undefined ? 'Pick an operation to test' : `Operation: ${picked.title}`)
+          .attr('data-policies-operation', model.tool)
+          .class(styles.trigger)
+          .children(
+            h.span.class(iconMasks.search).attr('aria-hidden', 'true'),
+            picked === undefined
+              ? h.span.class(classes(styles.triggerLabel, styles.placeholder)).children('Pick an operation…')
+              : h.span.class(styles.triggerLabel).children(picked.title),
+            picked === undefined ? null : h.span.class(styles.optionId).children(picked.operation),
+            h.span.class(iconMasks.chevronDown).attr('aria-hidden', 'true'),
+          ),
+        combobox.positioner(h.div.class(styles.positioner)).children(
+          combobox
+            .popup(h.div.class(styles.popup))
+            .attr('id', 'policies-operation-popup')
+            .children(
+              combobox
+                .input(h.input)
+                .attr('aria-label', 'Search operations')
+                .attr('placeholder', 'Search operations…')
+                .attr('autocomplete', 'off')
+                .attr('spellcheck', 'false')
+                .class(styles.search),
+              combobox
+                .list(h.div.class(styles.options))
+                .children(
+                  ...shown.flatMap((operation, index) => [
+                    ...(index === 0 || namespaceOf(shown[index - 1]?.operation ?? '') !== namespaceOf(operation.operation)
+                      ? [h.div.class(styles.group).attr('aria-hidden', 'true').children(namespaceOf(operation.operation))]
+                      : []),
+                    combobox
+                      .item({ element: h.div, value: operation.operation })
+                      .attr('data-policies-operation-option', operation.operation)
+                      .class(styles.option)
+                      .children(h.span.class(styles.optionTitle).children(operation.title), h.span.class(styles.optionId).children(operation.operation)),
+                  ]),
+                ),
+              note === '' ? null : h.p.class(styles.more).children(note),
+            ),
+        ),
+      ),
+  })
+})
+
+/** Tailscale's "Preview rules": pick what would run, fill its input the way the palette asks it, see which rule decides. */
+const testerView = PoliciesDef.fragment((h, model: PoliciesModel) => {
+  const picked = model.operations.find(operation => operation.operation === model.tool)
+  return h.section
+    .attr('data-policies-check-box', '')
+    .attr('aria-label', 'Test a call')
+    .class(styles.tester)
+    .children(
+      h.div.class(panelClasses.sectionHead).children(h.h2.class(panelClasses.sectionTitle).children('Test a call')),
+      h.label.class(panelClasses.field).children('Operation', pickerView(h, model)),
+      model.tool === '' ? [] : operationForm(h, { operation: model.tool, key: 'policies-input', changed: changed => PoliciesMessage.InputChanged(changed) }),
+      model.inputError === '' ? [] : h.p.attr('data-policies-input-error', '').attr('role', 'alert').class(panelClasses.note).children(model.inputError),
+      h.div.class(styles.actions).children(
+        Button(h, {
+          props: { type: 'button', disabled: model.busy || model.tool === '' || model.inputError !== '' },
+          onPress: PoliciesMessage.ClickedCheck(),
+        })
+          .attr('data-policies-check', '')
+          .class(classes(buttonClasses.secondarySm, phoneTargets))
+          .children('Check'),
+      ),
+      model.decision === null ? [] : decisionView(h, model.decision, picked?.title ?? model.tool),
+    )
+})
+
 export const PoliciesNoDeps = PoliciesDef.make({
-  init: $ => $.set({ rules: [], tool: '', callInput: '', decision: null, notice: '', error: '', busy: false }).run(LoadPolicies.make()),
+  init: $ =>
+    $.set({
+      rules: [],
+      operations: [],
+      pickerOpen: false,
+      query: '',
+      tool: '',
+      input: {},
+      inputError: '',
+      decision: null,
+      notice: '',
+      error: '',
+      busy: false,
+    }).run(LoadPolicies.make(), LoadOperations.make()),
   update: {
     Loaded: ($, { rules }) => $.evolve({ rules, busy: false, error: '' }),
     Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
-    // A new question makes the old answer stale: the decision shown is always the one for the id in the box.
-    TypedTool: ($, { value }) => $.evolve({ tool: value, decision: null }),
-    TypedCallInput: ($, { value }) => $.evolve({ callInput: value, decision: null }),
-    ClickedCheck: $ => $.evolve({ busy: true, notice: '', error: '' }).run(CheckPolicy.make({ tool: $.model.tool.trim(), callInput: $.model.callInput })),
+    OperationsLoaded: ($, { operations }) => $.evolve({ operations }),
+    PickerToggled: ($, { open }) => $.evolve({ pickerOpen: open, query: open ? '' : $.model.query }),
+    PickerTyped: ($, { value }) => $.evolve({ query: value }),
+    // A new question makes the old answer stale: the decision shown is always the one for the operation and input shown.
+    PickedOperation: ($, { operation }) =>
+      operation === $.model.tool
+        ? $.evolve({ pickerOpen: false })
+        : $.evolve({ tool: operation, pickerOpen: false, query: '', input: {}, inputError: '', decision: null }),
+    InputChanged: ($, { input, error }) => $.evolve({ input, inputError: error, decision: null }),
+    ClickedCheck: $ => $.evolve({ busy: true, notice: '', error: '' }).run(CheckPolicy.make({ tool: $.model.tool, input: $.model.input })),
     Checked: ($, { decision }) => $.evolve({ decision, busy: false, error: '' }),
-    BadInput: ($, { message }) => $.evolve({ busy: false, decision: null, error: message }),
     ClickedRemove: ($, { name }) => $.evolve({ notice: '', error: '' }).run(AskRemovePolicy.make({ name })),
     CancelledRemove: $ => $.evolve({ error: '' }),
     ClickedConfirmRemove: ($, { name }) => $.evolve({ busy: true, notice: '', error: '' }).run(RemovePolicy.make({ name })),
@@ -303,13 +614,12 @@ export const PoliciesNoDeps = PoliciesDef.make({
         PanelParts.header(h, {
           title: 'Policies',
           count: model.error === '' ? model.rules.length : undefined,
-          subtitle: 'Rules that refuse a call outright, whatever its approval mode says.',
+          subtitle: 'Calls these rules deny never run, whatever the approval mode says. Add one with mao policies save.',
         }),
-        h.p.class(panelClasses.note).children('A person saves a rule from a terminal with mao policies save; an agent cannot add one here.'),
         model.error === '' ? h.p.attr('id', 'policies-error') : PanelParts.error(h, { message: model.error, id: 'policies-error' }),
         model.notice === ''
           ? []
-          : h.p.attr('id', 'policies-notice').attr('data-policies-notice', '').attr('role', 'status').class(panelClasses.note).children(model.notice),
+          : h.p.attr('id', 'policies-notice').attr('data-policies-notice', '').attr('role', 'status').class(panelClasses.notice).children(model.notice),
         model.rules.length === 0
           ? // A failed read knows nothing about the list: the alert says why, and no empty state claims there is none.
             model.error === ''
@@ -317,7 +627,7 @@ export const PoliciesNoDeps = PoliciesDef.make({
                 PanelParts.empty(h, {
                   icon: panelIcons.check,
                   title: 'No policy yet',
-                  text: 'Nothing is denied, and every call keeps the verdict its approval mode gives it. A rule saved from a terminal denies here.',
+                  text: 'Nothing is denied. Save a rule from a terminal: mao policies save',
                 }),
               )
             : []
@@ -325,49 +635,22 @@ export const PoliciesNoDeps = PoliciesDef.make({
               .attr('data-policies-list', '')
               .class(panelClasses.list)
               .children(...model.rules.map(rule => rowView(h, model, rule))),
-        h.div
-          .attr('data-policies-check-box', '')
-          .class(styles.check)
-          .children(
-            h.label.class(styles.field).children(
-              'Operation or agent tool',
-              h.input
-                .attr('data-policies-check-tool', '')
-                .attr('type', 'search')
-                .attr('aria-label', 'Operation or agent tool to check')
-                .attr('placeholder', 'shell.run or shell_run')
-                .class(styles.input)
-                .value(model.tool)
-                .on('input', ({ value }) => PoliciesMessage.TypedTool({ value })),
-            ),
-            h.label.class(styles.field).children(
-              'Call input, as JSON (optional)',
-              h.input
-                .attr('data-policies-check-input', '')
-                .attr('type', 'text')
-                .attr('aria-label', 'The call input as JSON, which the policy matches')
-                .attr('placeholder', '{"command":"git push origin main --force"}')
-                .class(styles.input)
-                .value(model.callInput)
-                .on('input', ({ value }) => PoliciesMessage.TypedCallInput({ value })),
-            ),
-            h.div.class(styles.actions).children(
-              Button(h, { props: { type: 'button', disabled: model.busy || model.tool.trim() === '' }, onPress: PoliciesMessage.ClickedCheck() })
-                .attr('data-policies-check', '')
-                .class(buttonClasses.secondarySm)
-                .children('Check'),
-            ),
-            model.decision === null ? [] : decisionView(h, model.decision),
-          ),
+        testerView(h, model),
       ),
 })
 
 /** What the panel tells the shell: the one upward event an island has (`effect-ui/island.ts`). */
 export const PoliciesEvents = IslandEvents
 
-/** Policies on Effect UI: its two reads and its one write go through the page's connection. */
+/** Policies on Effect UI: its reads and its one write go through the page's connection. */
 export const Policies = PoliciesNoDeps.pipe(
-  Component.provide([LoadPolicies.layer, CheckPolicy.layer, RemovePolicy.layer, AskRemovePolicy.layer.pipe(Layer.provide(PageDialog.layer))]),
+  Component.provide([
+    LoadPolicies.layer,
+    LoadOperations.layer,
+    CheckPolicy.layer,
+    RemovePolicy.layer,
+    AskRemovePolicy.layer.pipe(Layer.provide(PageDialog.layer)),
+  ]),
 )
 
 export default { component: Policies, events: PoliciesEvents } satisfies IslandModule
