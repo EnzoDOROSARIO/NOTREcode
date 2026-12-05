@@ -11,7 +11,7 @@ import { Rail } from '../layout/rail.ts'
 import { Rails } from '../layout/rail-ops.ts'
 import { type Branch, dockSplitBounds, dockWidthBounds, type DropTarget, type Group, type Panel, type RailFolder, type SplitNode } from '../layout/schema.ts'
 import { orderSlot } from '../order.ts'
-import { type Body, type Params, type Registry, slotItemKey } from './body.ts'
+import { type Body, Bodies, type Params, type Registry, slotItemKey } from './body.ts'
 import { type GroupAction, LayoutMessage, type LayoutModel } from './model.ts'
 import type { RailPopoverInputs } from './rail-popovers.ts'
 
@@ -643,7 +643,10 @@ const styles = {
   }),
 }
 
+const openCopy = { action: 'openCopy', title: 'Open another in a tab' } as const
+
 const groupActions: ReadonlyArray<{ readonly action: GroupAction; readonly title: string; readonly floating?: boolean }> = [
+  openCopy,
   { action: 'splitRight', title: 'Split right' },
   { action: 'splitDown', title: 'Split down' },
   { action: 'float', title: 'Float', floating: false },
@@ -656,16 +659,10 @@ const groupActions: ReadonlyArray<{ readonly action: GroupAction; readonly title
   { action: 'toBottom', title: 'Move to bottom panel' },
 ]
 
-/** A dock's own menu: its tab goes back to the main area or to the other side. */
+/** A dock's own menu: its tab opens again in the main area, goes back there, or to the other side. */
 const dockActions = {
-  left: [
-    { action: 'toMain', title: 'Move to main area' },
-    { action: 'toRight', title: 'Move to right sidebar' },
-  ],
-  right: [
-    { action: 'toMain', title: 'Move to main area' },
-    { action: 'toLeft', title: 'Move to left sidebar' },
-  ],
+  left: [openCopy, { action: 'toMain', title: 'Move to main area' }, { action: 'toRight', title: 'Move to right sidebar' }],
+  right: [openCopy, { action: 'toMain', title: 'Move to main area' }, { action: 'toLeft', title: 'Move to left sidebar' }],
 } satisfies Readonly<Record<'left' | 'right', ReadonlyArray<{ readonly action: GroupAction; readonly title: string }>>>
 
 const pathKey = (path: ReadonlyArray<number>) => path.join('.')
@@ -789,6 +786,10 @@ const menuGlyphs = {
   }),
   reset: css.class({
     maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8'/%3E%3Cpath d='M3 3v5h5'/%3E%3C/svg%3E")`,
+  }),
+  // The strip's `+`: another of the same view.
+  openCopy: css.class({
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 5v14'/%3E%3Cpath d='M5 12h14'/%3E%3C/svg%3E")`,
   }),
   // Lucide's `folder-plus` (ISC): New folder.
   folder: css.class({
@@ -943,6 +944,9 @@ export type LayoutH<M> = Html.H<M> & {
 const keptBodies = 8
 
 export const makeLayoutView = <R>(registry: Registry<R>) => {
+  /** A menu's group actions for its shown `panel`: Open another in a tab only for a view that may open twice. */
+  const offers = (panel: Panel | undefined) => (item: { readonly action: GroupAction }) =>
+    item.action !== 'openCopy' || (panel !== undefined && Bodies.copiable(registry.kind(panel.kind), panel.params))
   /**
    * One provided component per body code, instance and params: a new one each draw would mount the body again. Keyed by
    * the component, not the body: a plugin reload loads a new body around the same bundled island, which must stay mounted.
@@ -1361,6 +1365,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
           ? [
               ...groupActions
                 .filter(item => item.floating === undefined || item.floating === floating)
+                .filter(offers(model.layout.panels[group.active]))
                 .filter(item => item.action !== 'toBottom' || Layouts.bottomOf(model.layout).group !== group.id)
                 .map(item => {
                   const restores = item.action === 'maximize' && model.layout.maximized === group.id
@@ -2050,7 +2055,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
                     .attr('aria-label', 'Sidebar actions')
                     .children(
                       actionItems(panelActions.folded),
-                      dockActions[side].map(item =>
+                      dockActions[side].filter(offers(shown)).map(item =>
                         menuItem({
                           label: item.title,
                           message: LayoutMessage.ChoseGroupAction({ group: group.id, action: item.action }),

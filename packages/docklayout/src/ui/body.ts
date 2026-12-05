@@ -139,11 +139,19 @@ export interface Registry<R = never> {
   readonly subscribe: (listener: () => void) => () => void
 }
 
+/**
+ * A panel of `kind` on `params` may get a second instance with its own state (a ⌘-drag, Open another in a tab): its kind
+ * `copies`, and no key ties it to one thing (a thread keeps one tab).
+ */
+const copiable = <R>(kind: PanelKind<R> | undefined, params: Params): boolean =>
+  kind !== undefined && (kind.copies ?? (kind.body !== undefined || kind.multiple !== false)) && instanceKeyOf(kind, params) === undefined
+
 /** What a body's events and a kind's params mean to the layout: navigation, a title, an instance key. */
 export class Bodies {
   static readonly panelRequestOf = panelRequestOf
   static readonly panelChangeOf = panelChangeOf
   static readonly instanceKeyOf = instanceKeyOf
+  static readonly copiable = copiable
 }
 
 export const createRegistry = <R = never>(): Registry<R> => {

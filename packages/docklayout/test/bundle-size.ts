@@ -238,7 +238,13 @@ const pureCalls = [
  * Trimmed from 34 308 by keeping one key list instead of side maps; it runs on the first draw of a panel body, so it
  * cannot load later. ~100 B over the lander's estimate (this Mac + ~30 B).
  */
-export const layoutBudgets = { eagerGzipBytes: 34_330 } as const
+/*
+ * 34 330 → 34 460 on 2026-12-05 for Open another in a tab (owner round 32): the `openCopy` group action in the synchronous
+ * update and its entry in the group and sidebar ⋯ menus, which the layout draws itself. `node
+ * packages/docklayout/test/print-bundle-size.ts` measures 34 206 B on its parent and 34 367 B after (+161; trimmed from
+ * +241 by sharing the menu entry and the drop's copy rule, and reusing the strip's `+` glyph). ~95 B over this Mac for Linux.
+ */
+export const layoutBudgets = { eagerGzipBytes: 34_460 } as const
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(

@@ -566,7 +566,7 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
   const fallbackTarget = (into: string | undefined): DropTarget => (into === undefined ? { _tag: 'Root', edge: 'right' } : { _tag: 'Center', group: into })
 
   /** A group menu's action: closing, moving the shown tab, docking, or the key command of the same name on that group. */
-  const groupAction = (layout: Layout, group: string, action: Exclude<GroupAction, 'zen'>): Layout => {
+  const groupAction = (layout: Layout, group: string, action: Exclude<GroupAction, 'zen' | 'openCopy'>): Layout => {
     if (action === 'close') return Layouts.closeGroup(layout, { group })
     if (action === 'toLeft' || action === 'toRight' || action === 'toBottom' || action === 'toMain') return moveShown(layout, group, action)
     if (action === 'dock') return Layouts.dockGroup(layout, { group })
@@ -628,14 +628,25 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
   const placed = (model: LayoutModel, options: { readonly panel: string; readonly to: DropTarget; readonly copy: boolean }): LayoutStep => {
     const panel = model.layout.panels[options.panel]
     if (!options.copy || panel === undefined) return commit(model, Layouts.movePanel(model.layout, { panel: options.panel, to: options.to }))
-    const kind = registry.kind(panel.kind)
-    const copies = kind !== undefined && (kind.copies ?? (kind.body !== undefined || kind.multiple !== false))
-    if (!copies || Bodies.instanceKeyOf(kind, panel.params) !== undefined)
+    if (!Bodies.copiable(registry.kind(panel.kind), panel.params))
       return commit(model, Layouts.activatePanel(model.layout, { panel: panel.id }), [FocusSelector.make({ selector: tabSelector(panel.id, model.phone) })])
     const id = Layouts.nextPanelId(model.layout)
     return commit(model, Layouts.openPanel(model.layout, { kind: panel.kind, params: panel.params, to: options.to, copy: true }), [
       FocusSelector.make({ selector: tabSelector(id, model.phone) }),
     ])
+  }
+
+  /**
+   * Open another in a tab: the group's shown tab again (VS Code's split of one editor, a browser's Duplicate tab), beside
+   * the original in its strip; a sidebar's goes to the main area, where a new tab opens.
+   */
+  const openCopy = (model: LayoutModel, group: string): LayoutStep => {
+    const strip = model.layout.groups[group]
+    const panel = strip?.active
+    if (strip === undefined || panel === undefined) return step(model)
+    const to: DropTarget =
+      Layouts.dockOf(model.layout, group) === undefined ? { _tag: 'Tab', group, index: strip.panels.indexOf(panel) + 1 } : fallbackTarget(openTarget(model))
+    return placed(model, { panel, to, copy: true })
   }
 
   const pointerMoved = (model: LayoutModel, message: Moved): LayoutStep => {
@@ -912,6 +923,7 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
       case 'ChoseGroupAction': {
         const action = message.action
         if (action === 'zen') return toggleZen({ ...model, menu: null }, message.group)
+        if (action === 'openCopy') return openCopy({ ...model, menu: null }, message.group)
         const layout = groupAction(model.layout, message.group, action)
         return commit({ ...model, menu: null }, layout, focusActiveTab(model, layout))
       }

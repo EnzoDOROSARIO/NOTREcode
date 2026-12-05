@@ -26,8 +26,24 @@ export const KeyCommand = Schema.Literals([
 ])
 export type KeyCommand = typeof KeyCommand.Type
 
-/** `toLeft` / `toRight` move the group's active tab into a side dock, `toMain` moves a dock's tab into the split tree. */
-export const GroupAction = Schema.Literals(['splitRight', 'splitDown', 'float', 'dock', 'maximize', 'close', 'toLeft', 'toRight', 'toBottom', 'toMain', 'zen'])
+/**
+ * `toLeft` / `toRight` move the group's active tab into a side dock, `toMain` moves a dock's tab into the split tree,
+ * `openCopy` opens a second instance of the active tab's kind among the main area's tabs.
+ */
+export const GroupAction = Schema.Literals([
+  'splitRight',
+  'splitDown',
+  'float',
+  'dock',
+  'maximize',
+  'close',
+  'toLeft',
+  'toRight',
+  'toBottom',
+  'toMain',
+  'openCopy',
+  'zen',
+])
 export type GroupAction = typeof GroupAction.Type
 
 /**
