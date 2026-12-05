@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Effect } from 'effect'
+import { Config, Effect } from 'effect'
 import { processesInput, processesList, processesResize, processesStart, processesStop } from '../src/contracts.ts'
 import { installation, kernelWith, shutdown, waitForLog } from './harness.ts'
 
@@ -39,6 +39,34 @@ describe('a process on a terminal', () => {
             assert.strictEqual(stopped.status, 'stopped')
             const refused = yield* Effect.flip(kernel.invoke(processesInput, { name: 'shell', data: 'ls\r' }))
             assert.strictEqual(refused._tag, 'ProcessNotFound')
+          }),
+          shutdown(kernel),
+        )
+      }),
+    30_000,
+  )
+
+  it.live(
+    'gives the shell the supervisor’s environment, so HOME, USER and PATH are the person’s own',
+    () =>
+      Effect.gen(function* () {
+        const { home, path } = yield* installation
+        const userHome = yield* Config.String('HOME')
+        const kernel = yield* kernelWith(home)
+        yield* Effect.ensuring(
+          Effect.gen(function* () {
+            yield* kernel.invoke(processesStart, {
+              name: 'login',
+              command: 'PS1="$ " exec /bin/sh',
+              cwd: path.dirname(home),
+              env: { MAOCODE_TERMINAL_MARK: 'kept' },
+              terminal: { cols: 100, rows: 30 },
+            })
+            yield* kernel.invoke(processesInput, { name: 'login', data: 'echo "home=[$HOME] path=[${PATH:+set}] mark=[$MAOCODE_TERMINAL_MARK]"\r' })
+            assert.isTrue(
+              yield* waitForLog(kernel, 'login', `home=[${userHome}] path=[set] mark=[kept]`),
+              'the shell inherited HOME and PATH under the caller’s env',
+            )
           }),
           shutdown(kernel),
         )

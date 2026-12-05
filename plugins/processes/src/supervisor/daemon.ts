@@ -77,6 +77,9 @@ const decodeInput = <A>(schema: Schema.Codec<A, unknown, never, never>, input: s
 
 const encodeError = (error: DaemonError): string => JSON.stringify(Schema.encodeSync(ProcessesError)(error))
 
+const definedOnly = (env: Readonly<Record<string, string | undefined>>): Record<string, string> =>
+  Object.fromEntries(Object.entries(env).flatMap(([key, value]) => (value === undefined ? [] : [[key, value]])))
+
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
 const waitGone = (pid: number, deadline: number): Effect.Effect<boolean> =>
@@ -259,7 +262,9 @@ const supervisorProgram = (paths: ProcessPaths, registry: Registry, control: Ret
               : runTerminalSession({
                   command: request.command,
                   cwd: request.cwd,
-                  env: request.env,
+                  // A pty takes its environment whole, unlike a piped child: without the supervisor's own (HOME, USER,
+                  // SHELL, PATH) the login shell starts with no home.
+                  env: { ...definedOnly(yield* host.env), ...request.env },
                   log: logFile,
                   cols: size.cols,
                   rows: size.rows,
