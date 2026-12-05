@@ -43,6 +43,7 @@ import {
 import { ChatLinks } from './links.ts'
 import { ChatPauses } from './pause.ts'
 import { makeBridgeStore, migrations, type StoredChannel } from './store.ts'
+import { chatBridgeSettingsSection } from './ui-metadata.ts'
 
 export interface ChatBridgeOptions {
   /** The platform mirrors open on; `unconfiguredAdapter` when the installation named none. */
@@ -1087,6 +1088,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
             title: 'Discord bridge',
             source: { _tag: 'Island', module: '@maocode/chat-bridge/ui/thread-card' },
           },
+          chatBridgeSettingsSection,
         ],
       })
       return [

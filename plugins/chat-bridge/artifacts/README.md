@@ -19,3 +19,17 @@ owner and agent messages in order with mentions off, unbind preview and confirm 
 Not proven live: a person's Discord reply landing in the maocode thread. Bot messages are dropped by design, so it needs a
 human to type in the thread while a scratch server runs; the fake Gateway tests cover it
 (`plugins/chat-bridge/test/bridge.test.ts`, `plugins/chat-discord/test/adapter.test.ts`).
+
+## Settings › Chat bridge, 2026-12-05
+
+A scratch instance (`node verification/src/scratch/main.ts up`, scripted model) with `chat-bridge.discordApi` pointed at
+a loopback fake of Discord's REST (two servers, six channels, the bot allowed View Channel and Send Messages) and a fake
+token; no REST call reached Discord (the Gateway login with the fake token is refused by Discord, and the listener
+reports it in `chatBridge.status`). Light theme.
+
+| File                                     | What it shows                                                                                                                  |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `channels-2026-12-05-picker-desktop.png` | 1280×800: Add channels open, channels grouped by server, the configured #maobot checked and marked Added.                      |
+| `channels-2026-12-05-picker-phone.png`   | 390×844: the same picker as a bottom sheet.                                                                                    |
+| `channels-2026-12-05-list-desktop.png`   | 1280×800: after picking #links and #agents-lab and Add 2 channels, and Links on #links: three rows with profile, mode, Remove. |
+| `channels-2026-12-05-list-phone.png`     | 390×844: the same list stacked, 44 px controls.                                                                                |

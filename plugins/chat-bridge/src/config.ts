@@ -18,6 +18,11 @@ export const ChatBridgeConfig = Schema.Struct({
       default: 'secret:DISCORD_BOT_TOKEN',
     }),
   ),
+  discordApi: Schema.optionalKey(
+    Schema.String.check(Schema.isPattern(/^https?:\/\/\S+$/u, { message: 'a Discord REST root is an http(s) address' })).annotate({
+      description: 'The Discord REST root, for a REST proxy such as nirn-proxy or a local fixture; defaults to https://discord.com/api/v10.',
+    }),
+  ),
   discordGuild: Schema.optionalKey(DiscordId.annotate({ description: 'The Discord server (guild) id mirrors live in.' })),
   discordChannel: Schema.optionalKey(DiscordId.annotate({ description: 'The Discord text channel id each mirror opens its thread in.' })),
   lockChannel: Schema.optionalKey(

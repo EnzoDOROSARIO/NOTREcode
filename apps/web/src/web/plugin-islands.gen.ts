@@ -23,6 +23,7 @@ export const pluginIslands = {
   '@maocode/budgets/ui/budgets': () => import('@maocode/budgets/ui/budgets'),
   '@maocode/budgets/ui/chip': () => import('@maocode/budgets/ui/chip'),
   '@maocode/catch-up/ui/bar': () => import('@maocode/catch-up/ui/bar'),
+  '@maocode/chat-bridge/ui/channels': () => import('@maocode/chat-bridge/ui/channels'),
   '@maocode/chat-bridge/ui/thread-card': () => import('@maocode/chat-bridge/ui/thread-card'),
   '@maocode/checkpoints/ui/checkpoints': () => import('@maocode/checkpoints/ui/checkpoints'),
   '@maocode/code-intel/ui/problems': () => import('@maocode/code-intel/ui/problems'),

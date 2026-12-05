@@ -58,7 +58,14 @@ export const chatBridgeBuiltin = (): BuiltinPlugin =>
             // One server per installation home: host and home name it in the bot's single-listener lock.
             const instance = { host: (yield* host.hostname) ?? 'unknown host', home: (yield* PluginControl).home, id: String(host.pid) }
             const adapter = yield* discord
-              .discordAdapter({ token: token.value, guildId: guild, channelId: channel, lockChannelId: config.lockChannel, instance })
+              .discordAdapter({
+                token: token.value,
+                guildId: guild,
+                channelId: channel,
+                lockChannelId: config.lockChannel,
+                instance,
+                baseUrl: config.discordApi,
+              })
               .pipe(Effect.provide(FetchHttpClient.layer))
             return yield* chatBridgePlugin({
               adapter,

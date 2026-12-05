@@ -15,7 +15,7 @@ export interface DiscordAdapterOptions {
   /** Defaults to the Discord Gateway over the host's WebSocket; a test hands in its own. */
   readonly socket?: Socket.Socket
   /** Defaults to Discord's REST root. */
-  readonly baseUrl?: string
+  readonly baseUrl?: string | undefined
   /** The channel the single-listener lock lives in; defaults to `channelId`. */
   readonly lockChannelId?: string | undefined
   /** This maocode server, as the single-listener lock names it. */

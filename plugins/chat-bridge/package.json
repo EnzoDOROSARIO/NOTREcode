@@ -8,7 +8,8 @@
     ".": "./src/index.ts",
     "./contracts": "./src/contracts.ts",
     "./config": "./src/config.ts",
-    "./ui/thread-card": "./src/ui/thread-card.ts"
+    "./ui/thread-card": "./src/ui/thread-card.ts",
+    "./ui/channels": "./src/ui/channels.ts"
   },
   "dependencies": {
     "@effect/ui": "catalog:",
