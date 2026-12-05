@@ -93,6 +93,8 @@ describe('Settings > Plugins and the first-run screen', () => {
 
             // First run: the checklist on the empty page, its essentials first, one step open with its fix.
             yield* seeText(page, '#onboarding', 'Set up maocode')
+            // The card asks one question at a time; All steps is the checklist with every step.
+            yield* click(page, 'button', 'All steps')
             yield* seeAttached(page, '#onboarding [data-step="harness/trust"][data-status="done"]')
             yield* seeAttached(page, '#onboarding [data-step="harness/model-account"][data-status="todo"]')
             // Each pending step can be skipped (onboarding.skip); a folded one shows it once opened.

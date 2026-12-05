@@ -243,7 +243,7 @@
     {
       "id": "onboarding",
       "title": "A guided first run, step by step",
-      "summary": "onboarding.status lists the harness's first step, each enabled plugin's steps and the harness's tail (default model, approvals, network sandbox, an API key, a first thread), each done, todo, skipped or unavailable with a hint, the CLI command, the action that fulfils it and whether mao setup --yes can run it unattended. onboarding.skip stops offering a step, or offers it again.",
+      "summary": "onboarding.status lists the harness's first step, each enabled plugin's steps and the harness's tail (default model, approvals, network sandbox, an API key, a first thread), each done, todo, skipped or unavailable with a hint, the CLI command, the action that fulfils it and whether mao setup --yes can run it unattended. onboarding.skip stops offering a step, or offers it again. The web first-run card asks one question per screen (Linear's onboarding: Step 3 of 7, the question as a heading, its form, the button and Skip) and keeps the whole checklist under All steps.",
       "surfaces": ["web", "cli", "agent", "mcp"],
       "operations": ["onboarding.status", "onboarding.skip"],
       "proof": [
@@ -264,6 +264,16 @@
           "kind": "screenshot",
           "desktop": "apps/web/artifacts/plugins-desktop-01-onboarding.png",
           "phone": "apps/web/artifacts/plugins-phone-01-onboarding.png"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/onboarding.effect.test.ts",
+          "test": "scene: one question per screen, the next one after an answer, and All steps for the checklist"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/onboarding-recommended-desktop-00-question.png",
+          "phone": "apps/web/artifacts/onboarding-recommended-phone-00-question.png"
         }
       ]
     },

@@ -3,7 +3,7 @@ import { AccountView } from '@maocode/ai-accounts/contracts'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { openSession, platform, seeAttached, seeText, type Viewport } from './dev-session.ts'
+import { openSession, platform, seeAttached, seeGone, seeText, type Viewport } from './dev-session.ts'
 
 /**
  * The first screen (`plans/onboarding.md`, chunk F): a fresh installation home holding one CLI login, so the first-run
@@ -143,8 +143,13 @@ describe('the first screen', () => {
             const page = yield* open(viewport)
             yield* Effect.promise(() => page.locator('#onboarding [data-step]').first().waitFor({ timeout: 0 }))
 
-            // The essentials lead, the finished steps fold into one line, and the optionals wait behind theirs.
+            // One question per screen first (Linear's onboarding), then All steps: the essentials lead, the finished steps
+            // fold into one line, and the optionals wait behind theirs.
             yield* seeText(page, '#onboarding-title', 'Set up maocode')
+            yield* seeAttached(page, '#onboarding-question')
+            assert.strictEqual(yield* Effect.promise(() => page.locator('#onboarding-essentials [data-step]').count()), 1, 'one question on the screen')
+            yield* Effect.promise(() => page.locator('#onboarding-layout').click())
+            yield* seeAttached(page, '#onboarding-done-toggle')
             const essentials: ReadonlyArray<string> = yield* Effect.promise(() =>
               page.locator('#onboarding-essentials [data-step]').evaluateAll(elements => elements.map(element => element.getAttribute('data-step') ?? '')),
             )
@@ -259,7 +264,11 @@ describe('the first screen', () => {
                   path.join(loginHome, '.codex'),
                   `${viewport.name}: an adopted login keeps the CLI's own profile`,
                 )
-                // The card re-reads onboarding.status and the step folds into done.
+                // The card re-reads onboarding.status: one question per screen moves on to the next, and All steps lists
+                // the adopted one as done.
+                yield* seeGone(page, '#onboarding-essentials[data-layout="steps"] [data-step="ai-accounts/adopt-logins"]')
+                if ((yield* Effect.promise(() => page.locator('#onboarding-layout').count())) > 0)
+                  yield* Effect.promise(() => page.locator('#onboarding-layout', { hasText: 'All steps' }).click())
                 yield* reaches(page, '#onboarding [data-step="ai-accounts/adopt-logins"][data-status="done"]')
                 yield* Effect.promise(() => page.locator('#onboarding-done-toggle').click())
                 yield* reaches(page, '#onboarding-done [data-step="ai-accounts/adopt-logins"][data-status="done"]')

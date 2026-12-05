@@ -25,7 +25,10 @@ describe('web: the recommended plugins step', () => {
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             const shoot = (name: string) => paths.shoot(page, `onboarding-recommended-${viewport.name}-${name}.png`)
-            yield* Effect.promise(() => page.locator(step).waitFor({ state: 'attached', timeout: 20_000 }))
+            yield* Effect.promise(() => page.locator('#onboarding-question').waitFor({ state: 'attached', timeout: 20_000 }))
+            // One question per screen (Linear's onboarding): the first question left is on screen, the rest under All steps.
+            yield* shoot('00-question')
+            yield* Effect.promise(() => page.locator('#onboarding-layout').click())
             yield* Effect.promise(() => page.locator('#onboarding-toggle-harness-recommended-plugins').click())
             yield* seeAttached(page, `${step}[data-open="true"]`)
             const rows = yield* Effect.promise(() => page.locator(`${step} input[type="checkbox"]`).count())

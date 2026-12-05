@@ -74,6 +74,11 @@ const OnboardingModel = Schema.Struct({
   dismissed: Schema.Boolean,
   /** One line (title, progress, Continue): the card folds once a thread exists, as DSH's onboarding checklist does. */
   collapsed: Schema.Boolean,
+  /**
+   * `steps`: one question per screen, Linear's onboarding (the step to answer, its form, a big button and Skip);
+   * `list`: every step as a checklist with the done and optional ones folded.
+   */
+  layout: Schema.Literals(['steps', 'list']),
   error: Schema.String,
 })
 
@@ -96,6 +101,7 @@ export const OnboardingMessage = UiSchema.TaggedEnum({
   Done: {},
   Dismissed: {},
   Expanded: {},
+  LayoutPicked: { layout: Schema.Literals(['steps', 'list']) },
   Generation: {},
   AccountsChanged: {},
 })
@@ -291,6 +297,18 @@ const styles = {
     phone: { minHeight: '44px', flexBasis: '100%' },
   }),
   shortcut: css.class({ margin: 0, color: 'fg-subtle', fontSize: 'xs' }),
+  // Linear's one question per screen: the step count small, the question large, the button a size up.
+  screen: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 1,
+    paddingBlock: 1,
+    '& [id^="onboarding-run-"]': { minHeight: '36px', paddingInline: 2, fontSize: 'md' },
+  }),
+  screenCount: css.class({ margin: 0, color: 'fg-subtle', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
+  screenTitle: css.class({ margin: 0, fontSize: 'xl', fontWeight: 'semibold', color: 'fg', overflowWrap: 'anywhere' }),
+  screenBody: css.class({ display: 'flex', flexDirection: 'column', gap: 1 }),
+  screenSkip: css.class({ alignSelf: 'flex-start' }),
   many: css.class({
     display: 'flex',
     flexDirection: 'column',
@@ -615,6 +633,50 @@ const fold = (options: {
           .children(...options.steps.map(step => stepView(options.model, step, options.h))),
       )
 
+/**
+ * One question per screen (Linear's onboarding): which step of how many, the question as a heading, what it does, its
+ * form, the big button and Skip. The rest of the steps stay one click away under All steps.
+ */
+const screenView = (model: Model, step: Step, h: H, position: { readonly index: number; readonly count: number }) => {
+  const key = stepKey(step)
+  return h.ol
+    .attr('id', 'onboarding-essentials')
+    .attr('data-layout', 'steps')
+    .class(styles.steps)
+    .children(
+      h.li
+        .key(key)
+        .attr('data-step', key)
+        .attr('data-status', step.status)
+        .attr('data-open', 'true')
+        .attr('data-essential', 'true')
+        .class(styles.screen)
+        .children(
+          h.p.attr('id', 'onboarding-position').class(styles.screenCount).children(`Step ${position.index} of ${position.count}`),
+          h.h3.attr('id', 'onboarding-question').class(styles.screenTitle).children(step.title),
+          h.div.class(styles.screenBody).children(
+            ...stepDetails(model, step, h),
+            // An account step's form is the Accounts view: Skip stays on the screen as on every other one.
+            accountsSteps.has(key) && step.status === 'todo'
+              ? Button(h, {
+                  props: { type: 'button', disabled: model.running !== '' },
+                  onPress: OnboardingMessage.Skipped({ plugin: step.plugin, step: step.id, skipped: true }),
+                })
+                  .attr('id', `onboarding-skip-${step.plugin}-${step.id}`)
+                  .class(`${buttonClasses.ghostSm} ${styles.screenSkip}`)
+                  .children('Skip')
+              : null,
+          ),
+        ),
+    )
+}
+
+const layoutButton = (h: H, layout: Model['layout']) =>
+  Button(h, { props: { type: 'button' }, onPress: OnboardingMessage.LayoutPicked({ layout: layout === 'steps' ? 'list' : 'steps' }) })
+    .attr('id', 'onboarding-layout')
+    .class(buttonClasses.ghostSm)
+    .children(layout === 'steps' ? 'All steps' : 'One at a time')
+
 const skipButton = (h: H, label: string) =>
   Button(h, { props: { type: 'button' }, onPress: OnboardingMessage.Dismissed() })
     .attr('id', 'onboarding-skip')
@@ -629,6 +691,9 @@ const view = (h: H, model: Model) => {
   const pending = steps.filter(step => isEssential(step) && step.status !== 'done')
   const extras = steps.filter(step => !isEssential(step) && step.status !== 'done')
   const progress = `${done.length} of ${done.length + pending.length} done`
+  const essentials = steps.filter(step => isEssential(step) && step.status !== 'unavailable')
+  const nextTodo = essentials.find(step => step.status === 'todo')
+  const current = model.layout === 'steps' ? nextTodo : undefined
   if (model.collapsed)
     return h.section
       .attr('id', 'onboarding')
@@ -655,34 +720,42 @@ const view = (h: H, model: Model) => {
         h.div.class(styles.headActions).children(
           // The steps the card lists: the ones left to do and the done ones behind their line, not the optional extras the
           // person never saw (dogfood 2026-12-04 #8: `7 of 15 done` over two listed steps).
-          h.span.attr('id', 'onboarding-progress').class(settingsNote).children(progress),
+          // One question at a time counts its own steps (Step 3 of 7): the checklist's count would say it twice.
+          current === undefined ? h.span.attr('id', 'onboarding-progress').class(settingsNote).children(progress) : null,
+          nextTodo === undefined ? null : layoutButton(h, model.layout),
           skipButton(h, 'Skip for now'),
         ),
       ),
-      h.ol
-        .attr('id', 'onboarding-essentials')
-        .class(styles.steps)
-        .children(...pending.map(step => stepView(model, step, h))),
-      fold({
-        id: 'onboarding-done',
-        toggle: 'onboarding-done-toggle',
-        label: `✓ ${done.length} done`,
-        open: model.showDone,
-        onToggle: OnboardingMessage.ToggledDone(),
-        steps: done,
-        model,
-        h,
-      }) ?? null,
-      fold({
-        id: 'onboarding-optional',
-        toggle: 'onboarding-more-toggle',
-        label: 'More (optional)',
-        open: model.showExtras,
-        onToggle: OnboardingMessage.ToggledExtras(),
-        steps: extras,
-        model,
-        h,
-      }) ?? null,
+      current === undefined
+        ? h.ol
+            .attr('id', 'onboarding-essentials')
+            .class(styles.steps)
+            .children(...pending.map(step => stepView(model, step, h)))
+        : screenView(model, current, h, { index: essentials.indexOf(current) + 1, count: essentials.length }),
+      current !== undefined
+        ? null
+        : fold({
+            id: 'onboarding-done',
+            toggle: 'onboarding-done-toggle',
+            label: `✓ ${done.length} done`,
+            open: model.showDone,
+            onToggle: OnboardingMessage.ToggledDone(),
+            steps: done,
+            model,
+            h,
+          }),
+      current !== undefined
+        ? null
+        : (fold({
+            id: 'onboarding-optional',
+            toggle: 'onboarding-more-toggle',
+            label: 'More (optional)',
+            open: model.showExtras,
+            onToggle: OnboardingMessage.ToggledExtras(),
+            steps: extras,
+            model,
+            h,
+          }) ?? null),
       model.error === '' ? null : h.p.attr('id', 'onboarding-error').attr('role', 'alert').class(inlineError).children(model.error),
       // A build that serves no catalog is the developer's to fix (`node --run docs:build`), not a step for this person: the
       // steps read without it, so the card says nothing about it (dogfood 2026-12-04 #8).
@@ -702,6 +775,7 @@ export const OnboardingNoDeps = OnboardingDef.make({
       showExtras: false,
       dismissed: $.props.dismissed === true,
       collapsed: $.props.compact === true,
+      layout: 'steps',
       error: '',
     }).run(LoadOnboarding.make()),
   update: {
@@ -722,6 +796,7 @@ export const OnboardingNoDeps = OnboardingDef.make({
     Done: $ => $.run(LoadOnboarding.make()),
     Dismissed: $ => $.evolve({ dismissed: true }).emit(OnboardingEvents.Dismissed()),
     Expanded: $ => $.evolve({ collapsed: false }),
+    LayoutPicked: ($, { layout }) => $.evolve({ layout, expanded: '' }),
     Generation: $ => $.run(LoadOnboarding.make()),
     AccountsChanged: $ => $.run(LoadOnboarding.make()),
   },

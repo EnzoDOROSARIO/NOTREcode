@@ -44,6 +44,17 @@ const skippedOnCard = (page: Page) =>
 const byId = (id: string) => `[id="${id}"]`
 
 /**
+ * The card opens one question at a time, an essential one: this optional step sits in the checklist All steps opens. A
+ * fresh page starts on one question again, so every load passes through here.
+ */
+const allSteps = (page: Page) =>
+  Effect.gen(function* () {
+    yield* seeText(page, '#onboarding-layout', 'All steps')
+    yield* Effect.promise(() => page.locator('#onboarding-layout').click())
+    yield* seeText(page, '#onboarding-layout', 'One at a time')
+  })
+
+/**
  * Opens one step: its fold first (an optional step hides behind "More (optional)"), then the row, whose details — its
  * Skip button, or its "Offer again" — are drawn only while it is the open one.
  */
@@ -76,6 +87,7 @@ const reload = (page: Page) =>
   Effect.gen(function* () {
     yield* Effect.promise(() => page.reload())
     yield* seeAttached(page, '#connection[data-status="connected"]')
+    yield* allSteps(page)
     yield* seeAttached(page, `#onboarding [data-step="${step}"]`)
   })
 
@@ -87,6 +99,7 @@ describe('the first-run card', () => {
         Effect.gen(function* () {
           const { home, open, pageErrors } = yield* openSession('[]')
           const page = yield* open(desktop)
+          yield* allSteps(page)
           yield* expectStep(page, 'todo')
 
           // Skip: the step turns skipped on the card, and the installation home holds exactly that.

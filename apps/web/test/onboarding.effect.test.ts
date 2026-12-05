@@ -122,6 +122,8 @@ describe('the first-run card', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(OnboardingNoDeps, { report: JSON.stringify(given) })
       s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given }))
+        // The checklist: every step at once, past the one-question screen.
+        .click(button('All steps'))
         .expect(Locator.text('Set up maocode'))
         .toExist()
         // The essentials, in the report's order; the done one is not one of them.
@@ -157,6 +159,8 @@ describe('the first-run card', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(OnboardingNoDeps, { report: JSON.stringify(given) })
       s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given }))
+        // The checklist: every step at once, past the one-question screen.
+        .click(button('All steps'))
         .click(button(/✓ 1 done/u))
         .expect(Locator.attr('id', 'onboarding-done'))
         .toHaveAttribute('hidden', false)
@@ -239,6 +243,8 @@ describe('the first-run card', () => {
       const skipped = report([...pending.steps.slice(0, 3), { ...essentials[3], status: 'skipped' }, essentials[4], ...extras])
       const s = yield* HtmlScene.make(OnboardingNoDeps, { report: JSON.stringify(pending) })
       s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: pending }))
+        // The checklist: every step at once, past the one-question screen.
+        .click(button('All steps'))
         .click(inStep('harness/default-model', button('Skip')))
         .expectExact(SkipOnboardingStep.make({ plugin: 'harness', step: 'default-model', skipped: true }))
         .resolve(SkipOnboardingStep, OnboardingMessage.Done())
@@ -264,6 +270,8 @@ describe('the first-run card', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(OnboardingNoDeps, { report: JSON.stringify(given) })
       s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given }))
+        // The checklist: every step at once, past the one-question screen.
+        .click(button('All steps'))
         // The open step is the account one: the same Accounts view Settings draws, inside the card.
         .expect(Locator.attr('data-inline-accounts', 'ai-accounts/adopt-logins'))
         .toExist()
@@ -368,6 +376,8 @@ describe('the first-run card', () => {
       const features = catalog([catalogEntry('sessions', { description: 'Imports the sessions other harnesses left on this machine.' })])
       const s = yield* HtmlScene.make(OnboardingNoDeps, { report: JSON.stringify(given) })
       s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given, features }))
+        // The checklist: every step at once, past the one-question screen.
+        .click(button('All steps'))
         .click(button(/More \(optional\)/u))
         .click(button('Import your most recent sessions'))
         .expect(Locator.attr('data-features', 'sessions'))
@@ -376,6 +386,7 @@ describe('the first-run card', () => {
       const none = yield* HtmlScene.make(OnboardingNoDeps, { report: JSON.stringify(given) })
       none
         .resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given }))
+        .click(button('All steps'))
         .click(button(/More \(optional\)/u))
         .click(button('Import your most recent sessions'))
         .expect(Locator.attr('data-features', 'sessions'))
@@ -417,6 +428,8 @@ describe('the first-run card', () => {
       ])
       const s = yield* HtmlScene.make(OnboardingNoDeps, { report: JSON.stringify(pending) })
       s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: pending }))
+        // The checklist: every step at once, past the one-question screen.
+        .click(button('All steps'))
         // The form is the step: its select, its button, and no command line under them.
         .expect(inStep('harness/default-model', button('Use this model')))
         .toExist()
@@ -474,6 +487,43 @@ describe('the first-run card', () => {
         .expectHas(RunOnboardingAction.make({ operation: 'plugins.applyRecommended', input: { ids: 'backlog' } }))
         .resolve(RunOnboardingAction, OnboardingMessage.Done())
         .resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: report([{ ...recommended, status: 'done', action: null }]) }))
+    }),
+  )
+
+  /**
+   * Linear's onboarding: one question per screen, the step count, the question as a heading, a big button and Skip;
+   * answering moves to the next question, and All steps shows the checklist (with the way back to one at a time).
+   */
+  it.effect('scene: one question per screen, the next one after an answer, and All steps for the checklist', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(OnboardingNoDeps, { report: JSON.stringify(given) })
+      const answered = report(
+        [...essentials, ...extras].map(each => (each.plugin === 'ai-accounts' && each.id === 'adopt-logins' ? { ...each, status: 'skipped' as const } : each)),
+      )
+      s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given }))
+        .expect(Locator.attr('id', 'onboarding-question'))
+        .toHaveText('Use the CLI logins already on this machine')
+        .expect(Locator.attr('id', 'onboarding-position'))
+        .toHaveText('Step 2 of 5')
+        // One screen: the other questions and the folds wait.
+        .expect(Locator.attr('data-step', 'harness/default-model'))
+        .toBeAbsent()
+        .expect(button(/More \(optional\)/u))
+        .toBeAbsent()
+        // Skip answers this screen too: the next question follows.
+        .click(inStep('ai-accounts/adopt-logins', button('Skip')))
+        .resolve(SkipOnboardingStep, OnboardingMessage.Done())
+        .resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: answered }))
+        .expect(Locator.attr('id', 'onboarding-question'))
+        .toHaveText('Connect a model')
+        .expect(Locator.attr('id', 'onboarding-position'))
+        .toHaveText('Step 3 of 5')
+        .click(button('All steps'))
+        .expect(Locator.attr('data-step', 'harness/default-model'))
+        .toExist()
+        .click(button('One at a time'))
+        .expect(Locator.attr('id', 'onboarding-question'))
+        .toHaveText('Connect a model')
     }),
   )
 })
