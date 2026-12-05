@@ -220,34 +220,19 @@ describe('mao upgrade: the release signature', () => {
     }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, crypto))),
   )
 
-  /**
-   * The constant in this checkout is the placeholder, so no key shipped with this binary can verify anything. The flag is
-   * still the documented way past a refusal, so the placeholder branch has to honour it: the phrase "this mao carries no
-   * maocode release key" followed by "pass --allow-unsigned" is a dead end unless passing it works.
-   */
-  it.effect('--allow-unsigned gets past the placeholder release key', () =>
-    Effect.gen(function* () {
-      const key = yield* releaseKey()
-      const sums = `${yield* sha256(encode(stub('0.0.2')))}  mao-${hostAsset}\n`
-      const release = yield* releaseServer({ sums, signature: yield* sign({ seed: key.seed, text: sums }) })
-
-      // No publicKey: this is the constant the CLI ships, which is the placeholder until the owner pastes the real half.
-      const verdict = yield* verifyReleaseSums({ sums, sumsUrl: release.sumsUrl, allowUnsigned: true })
-
-      expect(verdict).toBe('unsigned')
-    }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, crypto))),
-  )
-
-  it.effect('the placeholder release key is refused without --allow-unsigned, and the hint names it', () =>
+  /** With no key passed, the check uses the shipped release key, which no fixture key can impersonate. */
+  it.effect('the shipped release key refuses a release another key signed, and --allow-unsigned gets past it', () =>
     Effect.gen(function* () {
       const key = yield* releaseKey()
       const sums = `${yield* sha256(encode(stub('0.0.2')))}  mao-${hostAsset}\n`
       const release = yield* releaseServer({ sums, signature: yield* sign({ seed: key.seed, text: sums }) })
 
       const refused = cliErrors.renderError(yield* Effect.flip(verifyReleaseSums({ sums, sumsUrl: release.sumsUrl, allowUnsigned: false })))
-
-      expect(refused.message).toContain('no maocode release key')
+      expect(refused.message).toContain('does not sign this SHA256SUMS')
       expect(refused.hint).toContain('--allow-unsigned')
+
+      const verdict = yield* verifyReleaseSums({ sums, sumsUrl: release.sumsUrl, allowUnsigned: true })
+      expect(verdict).toBe('unsigned')
     }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, crypto))),
   )
 })

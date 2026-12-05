@@ -35,15 +35,3 @@ behaviour until a checkout sync and a restart, which only the owner does.
 
 `home-manager switch` on the CachyOS box applies the nixfiles commit that keeps Baloo file indexing off (already
 disabled and purged by hand).
-
-### 5. Release signing key: give `mao upgrade` a key to trust (from `apps/cli/src/release-key.ts`)
-
-1. `node tooling/release-sign/main.ts keygen` prints a fresh Ed25519 key: keep the output off the screen recording, the
-   shell history and any issue — the seed is a secret.
-2. Store the seed as the `MAOCODE_RELEASE_SIGNING_KEY` repository secret (`.github/workflows/release-cli.yml`, the "Sign
-   SHA256SUMS with the release key" step reads it).
-3. Paste the public half into `apps/cli/src/release-key.ts`, replacing the `placeholderKey` constant, and commit it.
-
-Unblocks `release-cli` (its signing step has nothing to sign with until then) and `mao upgrade` on a released binary,
-which refuses every release while the constant is the placeholder — `--allow-unsigned` installs anyway and reports the
-release as unsigned.
