@@ -361,6 +361,12 @@
       "reason": "The Memory settings view moved in from apps/web (round 12, B1): it searches and edits the same notes the operations store; the view is not a separate concern."
     },
     {
+      "plugin": "plugins/themes",
+      "verdict": "keep",
+      "concerns": ["theme catalog", "theme decorations"],
+      "reason": "No operation and no runtime code beyond one UI contribution: the weight is the generated colour catalog (catalog.gen.ts) and the vendored Apache-2.0 scenes each decoration lazy-loads. A decoration is a chunk of the theme it paints, never a second backend."
+    },
+    {
       "plugin": "plugins/whiteboard",
       "verdict": "keep",
       "concerns": ["boards"],
