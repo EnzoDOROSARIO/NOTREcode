@@ -365,6 +365,10 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 107. ○ A terminal panel runs a real shell that survives page reloads and server restarts, docks at the bottom, and sends a selection to the composer. missing: all of it.
 108. ○ The page never sends the same read twice at once, groups the calls it makes together, and fetches what a hover or idle time predicts. missing: all of it.
 109. ○ Point at something on the page, say what to change, and an agent edits the code and the page shows the result. missing: everything past pairing the owner's tab on load.
+110. ○ A thread opens on its "Since you left" line, and a quiet row says what happened since; the row is the catch-up plugin, off by default. missing: one to-the-end control instead of two, J scoped to its panel through a page command, and a test with two panels on one thread.
+111. ○ A focused row offers a short list of actions its plugin chose, Mod+. lists them alone and ⌘K lists them first. missing: a palette focus trap after an action closes the row's tab, human titles for the main actions, and a second kind proven in the browser.
+112. ○ Alt+click any item, or long-press it on a phone, says which plugin and setting put it there, and hides it or turns its plugin off through the Plugins page with Undo; the plugin is off by default. missing: what an item reads, the shell's own items as data, and the terminal UI.
+113. ○ The composer quotes the next turn before Send, warns when the account's window would run out at this pace or a budget pass 80 %, and holds a thread's first Send once; the plugin is off by default. missing: a price on Best-of and workflow launches, and a calm warning instead of the error line.
 
 ## 11. Distribution: federation, fleet, relay and pools
 

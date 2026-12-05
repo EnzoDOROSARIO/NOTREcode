@@ -110,3 +110,14 @@ first unread message, not the end) and Slack Catch Up (one line of what happened
 **Iterate.** The landing and the row feel right and cost little (no table, no model). Before keeping: make the landing
 core behavior of the divider, resolve the duplicate to-the-end control, add the panel-scoped page command seam for J,
 and add the two-panel test.
+
+## Decisions (2026-12-05, maocode lead)
+
+1. DECIDED: landing on the "Since you left" line is the thread view's own behaviour, for every reader, plugin or not
+   (Discord, Zulip): the thread scroller lands once per thread after the reader's place is read and keeps the line in
+   place while later rows draw, until the reader scrolls, taps or presses a key
+   (`apps/web/test/since-line.system.test.ts`). The catch-up plugin keeps the recap row, New (J) and Jump to latest, and
+   no longer scrolls on open.
+2. DECIDED: the plugin stays off by default.
+3. Still open: the duplicate to-the-end control (the timeline's back-to-bottom button and Jump to latest), the
+   panel-scoped page command seam for J, and the two-panel test.

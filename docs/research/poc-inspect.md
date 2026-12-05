@@ -124,3 +124,12 @@ CLI recording: [apps/cli/artifacts/inspect-provenance.txt](../../apps/cli/artifa
 **Iterate (keep).** The core claim holds with no shell change and three small operations: any item can say which
 plugin, contribution and config layer put it there, and be hidden or switched off with Undo, on desktop and phone.
 Next: `SlotItem.reads`, core items as data, exact Undo, a TUI picker.
+
+## Decisions (2026-12-05, maocode lead)
+
+1. DECIDED: Disable plugin goes through the Plugins page: the card runs `page.plugins.disable { id }`, which opens
+   Settings on Plugins and starts the manager's own switch path (`plugins.impact`, the impact dialog when other plugins
+   need it, then the page's notice and Undo). The card's own `plugins.disable` call and toast are gone, so there is one
+   Undo (`apps/web/test/inspect.system.test.ts`).
+2. DECIDED: the plugin stays off by default.
+3. Still open: `SlotItem.reads`, core items as data and a TUI picker.

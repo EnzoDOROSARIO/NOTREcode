@@ -101,3 +101,16 @@ Desktop 1280 and phone 390, scratch home, scripted model (`apps/web/test/price-t
 **Iterate.** The quote and the ask-once seam are sound and cheap (seven reads, no tokens). Before keeping: launch-button
 slots in Best-of and workflows, a warning-coloured caution notice instead of the error line, and a decision on the window
 threshold. Keep it off by default until a week of real use shows the ranges are not too wide to be useful.
+
+## Decisions (2026-12-05, maocode lead)
+
+1. DECIDED: the warning is about running out, not one turn's size. `usage.quote` projects where the paying account's
+   window ends at the pace it was used so far (used percent over the share of the window gone by, floored at a tenth,
+   plus this turn's high end: `quota.projectedPercent`) and warns past 100 %, or when the turn would take a budget past
+   its 80 % mark. The "this turn takes over half the window" rule is gone (`plugins/price-tag/test/quote.test.ts`).
+2. DECIDED: every figure on the chip reads `~`: it is an estimate.
+3. DECIDED: Send holds once per thread: the first Send on a thread asks, and that thread is not held again on the page,
+   even when the caution lifts and comes back (`apps/web/test/thread-view-part.test.ts`).
+4. DECIDED: the plugin stays off by default.
+5. Still open: launch-button slots in Best-of and workflows, and a warning-coloured caution notice instead of the error
+   line.

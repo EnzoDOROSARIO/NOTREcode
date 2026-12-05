@@ -97,8 +97,8 @@ Phone 390, long press on a thread row:
    (809 B gz) importing nothing of the shell's. Cost that stays: entry +506 B gz, initial +~480 B gz on current main
    (59 025 → 59 531 / 316 862); budgets raised to 59 650 / 316 980 with the numbers next to them.
 10. **The shell's Escape skipping presses inside `#palette-body`** — dropped: the body redraws synchronously, so the
-   pressed control is already detached when the document listener runs. It now skips a press whose default the body
-   cancelled.
+    pressed control is already detached when the document listener runs. It now skips a press whose default the body
+    cancelled.
 11. **Command id `page.palette.forObject`** (the brief's name) — dropped: page command ids are lowercase
     (`UiCommandDefinitionError`); it is `page.palette.forobject`.
 12. **Keeping the row through the shell's normal row run** — the palette reset its state before running a row's
@@ -120,3 +120,14 @@ Phone 390, long press on a thread row:
 
 **Iterate.** Keep the `RowKind` contract, the matcher and Mod+. (cheap, generic, fully typed). Before shipping: curate
 the list per kind, add a palette focus trap, give the main exposures human titles, and browser-test one more kind (runs).
+
+## Decisions (2026-12-05, maocode lead)
+
+1. DECIDED: a row kind names its actions: `RowKind.rowActions`, at most eight operation ids in order, replaces matching
+   every exposed operation that takes the row's id (a thread row matched 45). `operations` and `primary` are gone; the
+   first two still answer Enter and Mod+Enter (`apps/web/test/row-actions.test.ts`).
+2. DECIDED: with a row focused, ⌘K lists all of the row's curated actions above Everything, replacing the
+   first-two-plus-All-actions row (`apps/web/test/row-actions.system.test.ts`).
+3. A form a row filled completely opens on its last step, so Enter runs it, and Escape goes back to the row's actions.
+4. Still open: a palette focus trap after an action closes the row's tab, human titles for the main exposures, and a
+   browser test on a second kind (runs).
