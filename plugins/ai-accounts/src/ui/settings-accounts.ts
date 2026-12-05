@@ -115,7 +115,7 @@ const styles = {
     color: 'fg-muted',
     fontSize: 'xs',
     cursor: 'pointer',
-    '&:hover': { backgroundColor: 'bg-hover', color: 'fg' },
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
     phone: { minHeight: '44px' },
   }),
   banner: css.class({
