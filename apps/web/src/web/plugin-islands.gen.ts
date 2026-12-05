@@ -105,6 +105,7 @@ export const pluginIslands = {
   '@maocode/whiteboard/ui/boards': () => import('@maocode/whiteboard/ui/boards'),
   '@maocode/workspace-jj/ui/pull-request': () => import('@maocode/workspace-jj/ui/pull-request'),
   '@maocode/workspace-jj/ui/revision-chip': () => import('@maocode/workspace-jj/ui/revision-chip'),
+  '@maocode/workspace-jj/ui/turn-land': () => import('@maocode/workspace-jj/ui/turn-land'),
   '@maocode/workspace-jj/ui/vcs-history': () => import('@maocode/workspace-jj/ui/vcs-history'),
   '@maocode/workspace-jj/ui/workspace-chip': () => import('@maocode/workspace-jj/ui/workspace-chip'),
   '@maocode/workspace-jj/ui/workspaces': () => import('@maocode/workspace-jj/ui/workspaces'),

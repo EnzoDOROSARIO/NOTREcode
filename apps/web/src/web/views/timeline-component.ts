@@ -1323,7 +1323,11 @@ export const Timeline = TimelineDef.make({
               ),
           ]
         case 'TurnEnd': {
-          const footer = slotItems(h, { slot: 'timeline.turn.footer', params: { threadId: facts.threadId, runId: item.runId }, key: `footer:${item.runId}` })
+          const footer = slotItems(h, {
+            slot: 'timeline.turn.footer',
+            params: { threadId: facts.threadId, runId: item.runId, latest: String(item.latest) },
+            key: `footer:${item.runId}`,
+          })
           return footer.length === 0
             ? []
             : [

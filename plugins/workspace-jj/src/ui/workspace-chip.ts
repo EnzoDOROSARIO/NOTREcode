@@ -9,7 +9,8 @@ import { headerChip } from '@maocode/web-plugin/header-chip'
 import { KernelClient } from '@maocode/web-plugin/client'
 import { describeError } from '@maocode/web-plugin/errors'
 import { messagesWatch } from '@maocode/threads/contracts'
-import { Effect, Layer, Schema, Stream } from 'effect'
+import { buttonClasses } from '@maocode/web-plugin/button-classes'
+import { Effect, Layer, Queue, Schema, Stream } from 'effect'
 import { workspacesIntegrate, workspacesStatus } from '../contracts.ts'
 
 /**
@@ -18,6 +19,10 @@ import { workspacesIntegrate, workspacesStatus } from '../contracts.ts'
  * `workspaces.integrate` behind its own confirmation — the same write, dialog and words the Workspaces panel uses (one
  * concern, one system). A thread with no workspace of its own (it works in the project) shows nothing: the meter line
  * under the composer says so.
+ *
+ * The same component, drawn as `TurnLand`, ends the newest finished turn (VISION 5.18, dshfiles' turn-end land offer):
+ * what is left to land and the same Land, one press from the answer just read. One state, one set of commands, one
+ * question for both, so there is one landing path.
  */
 
 const Where = Schema.Struct({
@@ -49,7 +54,31 @@ export const Message = UiSchema.TaggedEnum({
     note: Schema.NullOr(Schema.String),
   },
   Failed: { message: Schema.String },
+  /** The turn's offer opened or closed its list of the revisions it would land. */
+  ToggledList: {},
 })
+
+/**
+ * The page's word between the header's Land and the turn's: whichever lands, the other reads again. Both draw from this
+ * one module, so it lives once per page (the plugin manager's `UpdateSignal`).
+ */
+const landedListeners = new Set<(thread: string) => void>()
+const announceLanded = (thread: string) =>
+  Effect.sync(() => {
+    for (const listener of landedListeners) listener(thread)
+  })
+const landedThreads: Stream.Stream<string> = Stream.callback<string>(queue =>
+  Effect.acquireRelease(
+    Effect.sync(() => {
+      const listener = (thread: string) => {
+        Queue.offerUnsafe(queue, thread)
+      }
+      landedListeners.add(listener)
+      return listener
+    }),
+    listener => Effect.sync(() => landedListeners.delete(listener)),
+  ),
+)
 
 /** The thread's workspace, or `null` when it has none (`workspaces.status` refuses a thread without one). */
 export class Load extends Command.Service<Load>()('workspace-chip/Load', { args: {}, success: Message, mode: 'switch' }) {
@@ -110,6 +139,7 @@ export class Land extends Command.Service<Land>()('workspace-chip/Land', { args:
       const client = yield* KernelClient
       return ({ thread }: { readonly thread: string }) =>
         client.invoke(workspacesIntegrate, { thread }).pipe(
+          Effect.tap(() => announceLanded(thread)),
           Effect.match({
             onSuccess: integrated =>
               Message.Landed({
@@ -140,6 +170,55 @@ const landIcon = css.class({
 const styles = {
   /** The chip and its Land button: one quiet pair at the bar's end. */
   group: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.5 }),
+  /** dshfiles' turn-end offer: a quiet bordered card after the answer, its summary line and the Land on one row. */
+  offer: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 1,
+    marginBlock: 1,
+    paddingBlock: 1,
+    paddingInline: 1.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'md',
+    backgroundColor: 'bg-raised',
+    color: 'fg-muted',
+    fontSize: 'sm',
+  }),
+  offerRow: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }),
+  summary: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 0.5,
+    flex: '1',
+    minWidth: 0,
+    padding: 0,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    font: 'inherit',
+    textAlign: 'left',
+    cursor: 'pointer',
+    _hover: { color: 'fg' },
+    phone: { minHeight: '44px' },
+    touch: { minHeight: '44px' },
+  }),
+  revisions: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 0.5,
+    margin: 0,
+    paddingInlineStart: '24px',
+    listStyle: 'none',
+    maxHeight: '224px',
+    overflowY: 'auto',
+  }),
+  revision: css.class({ display: 'flex', gap: 1, minWidth: 0, fontSize: 'xs' }),
+  changeId: css.class({ flex: 'none', fontFamily: 'mono', color: 'fg-subtle' }),
+  title: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'fg' }),
+  error: css.class({ color: 'danger', fontSize: 'xs' }),
+  landed: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.5, color: 'fg-subtle', fontSize: 'xs' }),
 }
 
 const Model = Schema.Struct({
@@ -153,6 +232,8 @@ const Model = Schema.Struct({
   busy: Schema.Boolean,
   notice: Schema.String,
   error: Schema.String,
+  /** The turn's offer shows the revisions it would land. */
+  listed: Schema.Boolean,
 })
 
 const Def = Html.component({ name: 'WorkspaceChip', model: Model, message: Message, events: IslandEvents })
@@ -187,20 +268,29 @@ const landError = (landed: { readonly base: string; readonly conflicts: Readonly
     ? ''
     : `${landed.conflicts.length} conflicted revision${landed.conflicts.length === 1 ? '' : 's'} against ${landed.base}: resolve them, then Land again.`
 
-export const WorkspaceChipNoDeps = Def.make({
-  init: $ => $.set({ thread: '', where: null, loaded: false, open: false, pending: false, busy: false, notice: '', error: '' }).run(Load.make()),
-  // Lead decision (2026-12-03): re-read when an answer lands in the thread (a turn wrote it), never on a timer.
-  subscriptions: ({ model }) => [
+/** What the header and the turn share: the reads, the Land question, the write and what it answered. */
+const behavior = {
+  init: $ => $.set({ thread: '', where: null, loaded: false, open: false, pending: false, busy: false, notice: '', error: '', listed: false }).run(Load.make()),
+  // Lead decision (2026-12-03): re-read when an answer lands in the thread (a turn wrote it), never on a timer; and when
+  // the other Land on the page landed this thread.
+  subscriptions: ({ model }) =>
     model.thread === ''
-      ? false
-      : Subscription.make('answers', model.thread, (threadId: string) =>
-          Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(messagesWatch, { thread: threadId, tail: 1 })))).pipe(
-            Stream.filter(event => event._tag === 'Delta' && event.message.author.kind !== 'human'),
-            Stream.map(() => Message.Refreshed()),
-            Stream.catchCause(() => Stream.empty),
+      ? [false]
+      : [
+          Subscription.make('answers', model.thread, (threadId: string) =>
+            Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(messagesWatch, { thread: threadId, tail: 1 })))).pipe(
+              Stream.filter(event => event._tag === 'Delta' && event.message.author.kind !== 'human'),
+              Stream.map(() => Message.Refreshed()),
+              Stream.catchCause(() => Stream.empty),
+            ),
           ),
-        ),
-  ],
+          Subscription.make('landed', model.thread, (threadId: string) =>
+            landedThreads.pipe(
+              Stream.filter(thread => thread === threadId),
+              Stream.map(() => Message.Refreshed()),
+            ),
+          ),
+        ],
   update: {
     Refreshed: $ => $.run(Load.make()),
     Loaded: ($, { thread, where }) => $.evolve({ thread, where, loaded: true }),
@@ -223,7 +313,12 @@ export const WorkspaceChipNoDeps = Def.make({
     Confirmed: $ => ($.model.pending ? $.evolve({ pending: false, busy: true, error: '' }).run(Land.make({ thread: $.model.thread })) : $.evolve({})),
     Landed: ($, landed) => $.evolve({ busy: false, error: landError(landed), notice: landNotice(landed) }).run(Load.make()),
     Failed: ($, { message }) => $.evolve({ pending: false, busy: false, error: message }),
+    ToggledList: $ => $.evolve({ listed: !$.model.listed }),
   },
+} satisfies Omit<Parameters<typeof Def.make>[0], 'view'>
+
+export const WorkspaceChipNoDeps = Def.make({
+  ...behavior,
   view: (h, model) => {
     const where = model.where
     if (where === null) return h.span.attr('data-workspace-chip', model.loaded ? 'none' : 'loading')
@@ -302,9 +397,79 @@ export const WorkspaceChipNoDeps = Def.make({
   },
 })
 
+const plural = (count: number) => `${count} revision${count === 1 ? '' : 's'}`
+
+/**
+ * The newest finished turn's offer (dshfiles' `LandPreview`): "2 revisions to land into main ⌄", which opens the
+ * revisions in place, and Land, which asks the header's question. Once landed it says so, as dshfiles' integrated
+ * marker does; a conflict stays visible under it with its next step.
+ */
+export const TurnLandNoDeps = Def.make({
+  ...behavior,
+  view: (h, model) => {
+    const where = model.where
+    const error = model.error === '' ? [] : h.span.class(styles.error).attr('data-turn-land-error', '').attr('role', 'alert').children(model.error)
+    if (where === null || where.ahead === 0)
+      return model.notice === '' || where === null
+        ? h.span.attr('data-turn-land', model.loaded ? 'none' : 'loading')
+        : h.span
+            .class(styles.landed)
+            .attr('data-turn-land', 'landed')
+            .children(h.span.class(headerChip.icon, landIcon).attr('aria-hidden', 'true'), model.notice)
+    const label = `Land ${plural(where.ahead)} into ${where.base}`
+    return h.div
+      .class(styles.offer)
+      .attr('data-turn-land', 'offer')
+      .children(
+        h.div.class(styles.offerRow).children(
+          h.span.class(headerChip.icon, landIcon).attr('aria-hidden', 'true'),
+          h.button
+            .attr('type', 'button')
+            .class(styles.summary)
+            .attr('data-turn-land-summary', '')
+            .attr('aria-expanded', String(model.listed))
+            .attr('aria-controls', `turn-land-${model.thread}`)
+            .on('click', Message.ToggledList())
+            .children(`${plural(where.ahead)} to land into ${where.base}`, h.span.class(headerChip.chevron).attr('aria-hidden', 'true')),
+          h.button
+            .attr('type', 'button')
+            .class(buttonClasses.secondarySm)
+            .attr('data-turn-land-button', String(where.ahead))
+            .attr('aria-label', label)
+            .attr('aria-busy', String(model.busy))
+            .attr('disabled', model.busy ? '' : undefined)
+            .on('click', Message.ClickedLand())
+            .children(model.busy ? 'Landing…' : 'Land'),
+        ),
+        model.listed
+          ? h.ul
+              .class(styles.revisions)
+              .attr('id', `turn-land-${model.thread}`)
+              .attr('aria-label', `Revisions to land into ${where.base}`)
+              .children(
+                ...where.revisions.map(revision =>
+                  h.li
+                    .key(revision.changeId)
+                    .class(styles.revision)
+                    .attr('data-turn-land-revision', revision.changeId)
+                    .children(
+                      h.span.class(styles.changeId).children(revision.changeId.slice(0, 8)),
+                      h.span.class(styles.title).children(firstLine(revision.description) || '(no description)'),
+                    ),
+                ),
+              )
+          : [],
+        error,
+      )
+  },
+})
+
+const layers = [Load.layer, AskConfirm.layer.pipe(Layer.provide(PageDialog.layer)), Land.layer] as const
+
 /** The chip and its Land button on Effect UI: their reads take this instance's thread (`local`), never a sibling island's. */
-export const WorkspaceChip = WorkspaceChipNoDeps.pipe(
-  Component.provide([Load.layer, AskConfirm.layer.pipe(Layer.provide(PageDialog.layer)), Land.layer], { local: true }),
-)
+export const WorkspaceChip = WorkspaceChipNoDeps.pipe(Component.provide([...layers], { local: true }))
+
+/** The turn's Land on Effect UI, with the header's layers: its own instance, the same reads and write. */
+export const TurnLand = TurnLandNoDeps.pipe(Component.provide([...layers], { local: true }))
 
 export default { component: WorkspaceChip, events: IslandEvents } satisfies IslandModule

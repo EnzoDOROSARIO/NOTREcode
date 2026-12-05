@@ -82,8 +82,11 @@ export const TimelineItem = Schema.Union([
    */
   Schema.TaggedStruct('Part', { key: Schema.String, kind: Schema.String, messageId: Schema.String, data: Schema.Json, at: Schema.Number }),
   Schema.TaggedStruct('Notice', { key: Schema.String, text: Schema.String }),
-  /** After the last item of a finished agent turn: where plugins draw the turn's summary (`timeline.turn.footer`). */
-  Schema.TaggedStruct('TurnEnd', { key: Schema.String, runId: Schema.String }),
+  /**
+   * After the last item of a finished agent turn: where plugins draw the turn's summary (`timeline.turn.footer`).
+   * `latest`: nothing follows it, no message and no running turn, so it ends the thread (dshfiles' newest-turn offers).
+   */
+  Schema.TaggedStruct('TurnEnd', { key: Schema.String, runId: Schema.String, latest: Schema.Boolean }),
   /**
    * DSH's fold: a finished turn's tool calls under one "Worked for 1m 12s" row, closed unless the reader opened it.
    * Failed calls and calls waiting on a person stay outside it. `ms` is from the message that started the turn to its last.
@@ -229,7 +232,7 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
   // The call ids that turn already drew, so the live preview never draws one twice.
   const drawn = new Set<string>()
   const endTurn = () => {
-    if (turn !== '') items.push({ _tag: 'TurnEnd', key: `turn:${turn}`, runId: turn })
+    if (turn !== '') items.push({ _tag: 'TurnEnd', key: `turn:${turn}`, runId: turn, latest: false })
     turn = ''
     drawn.clear()
   }
@@ -355,7 +358,13 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
   if (input.busy && !TimelineRead.parked(input.toolStatus))
     shown.push({ _tag: 'Working', key: 'working', since: lastHumanAt, thought: lastLine(input.live.reasoning ?? '') })
   const pinned = input.pinned ?? (() => false)
-  return groupCalls({ items: foldWork({ items: shown, runOfItem, runSpan, running, expanded, pinned, foldsOpen: input.foldsOpen ?? false }), expanded, pinned })
+  const grouped = groupCalls({
+    items: foldWork({ items: shown, runOfItem, runSpan, running, expanded, pinned, foldsOpen: input.foldsOpen ?? false }),
+    expanded,
+    pinned,
+  })
+  const last = grouped.at(-1)
+  return last?._tag === 'TurnEnd' && !input.busy ? [...grouped.slice(0, -1), { ...last, latest: true }] : grouped
 }
 
 /**

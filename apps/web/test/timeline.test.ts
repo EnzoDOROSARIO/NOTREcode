@@ -58,6 +58,20 @@ describe('timeline', () => {
     assert.deepStrictEqual(tags(false), ['User', 'Fold', 'Prose', 'end:r1', 'User', 'Prose', 'end:r2'])
   })
 
+  it('marks the footer of the newest finished turn as latest, never one a message or a running turn follows', () => {
+    const messages = [
+      message(1, me, [{ _tag: 'Text', text: 'One' }]),
+      stamped(2, 'r1', 1, 'First'),
+      message(3, me, [{ _tag: 'Text', text: 'Two' }]),
+      stamped(4, 'r2', 1, 'Second'),
+    ]
+    const ends = (options: TimelineInput) => rows(options).flatMap(item => (item._tag === 'TurnEnd' ? [`${item.runId}:${item.latest}`] : []))
+    assert.deepStrictEqual(ends(input({ messages })), ['r1:false', 'r2:true'])
+    // A person just wrote again: the turn before it is no longer the end of the thread.
+    assert.deepStrictEqual(ends(input({ messages: [...messages, message(5, me, [{ _tag: 'Text', text: 'Three' }])] })), ['r1:false', 'r2:false'])
+    assert.deepStrictEqual(ends(input({ messages, busy: true, live: { runId: 'r3', step: 1, text: '', calls: [] } })), ['r1:false', 'r2:false'])
+  })
+
   it('a human message inside a run (a steer, a request for changes) leaves that run one footer, after its last step', () => {
     const messages = [
       message(1, me, [{ _tag: 'Text', text: 'One' }]),

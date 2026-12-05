@@ -42,6 +42,22 @@ export const workspaceChip = {
 } satisfies UiContribution
 
 /**
+ * VISION 5.18: the newest finished turn offers Land in its footer (dshfiles' turn-end land offer), drawn by the chip's
+ * own component with its command and question. `when` keeps it off every older turn before its code loads.
+ */
+export const turnLand = {
+  _tag: 'SlotItem',
+  plugin: 'workspace-jj',
+  slot: 'timeline.turn.footer',
+  id: 'workspace-jj.turn-land',
+  title: 'Land from the turn',
+  when: [{ param: 'latest', equals: 'true' }],
+  // What the turn did reads first, then what it left to land.
+  after: ['turn-summary.footer'],
+  source: { _tag: 'Island', module: '@maocode/workspace-jj/ui/turn-land' },
+} satisfies UiContribution
+
+/**
  * Land, typed (golden rule 12): `page.workspacejj.land` integrates the focused thread's workspace through
  * `workspaces.integrate`, the same write the panel's Integrate and the header's Land button run. `destructive`: the
  * palette asks before running it, since it moves the base.

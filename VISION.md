@@ -147,7 +147,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 15. ✓ Mark files as viewed: a checkbox per file marks the version shown, counts the progress and moves on to the next unviewed file.
 16. ○ Filter by turn. missing: all of it.
 17. ◐ Preview changed images. The Review panel draws an added, modified or renamed PNG, JPEG, WebP or GIF as the thread workspace holds it, with its size, instead of a binary placeholder. missing: the base version beside it (a before and after for a modified image, the picture of a deleted one).
-18. ○ Land the work from the end of the turn that finished it. missing: all of it.
+18. ✓ Land the work from the end of the turn that finished it.
 19. ✓ Permanently purge old threads after a preview: only an archived thread past the age threshold is purged, a thread unarchived since the preview is skipped, and the purge asks first.
 20. ○ A view of the repository's change graph and where each thread's workspace sits in it.
 21. ✓ A finished or rebased thread settles on its own after a day and archives after a week, so a long-running installation cleans itself up, and a thread with queued work, a live run or archiving turned off stays.
