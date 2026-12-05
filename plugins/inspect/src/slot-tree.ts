@@ -69,8 +69,22 @@ const moveSelection = (input: { readonly tree: SlotTree; readonly selected: numb
   }
 }
 
+/** The shell's own items (`core:*`) are no plugin's: no contribution to explain. */
+const isShell = (node: SlotNode) => node.itemId.startsWith('core:')
+
+/**
+ * The tree without the regions only the shell fills (its drawer, scrim and notices): a shell item stays when it holds a
+ * plugin's item somewhere below it, or is on the selected path, so the picked item and its breadcrumbs always show.
+ */
+const withoutShell = (input: { readonly tree: SlotTree; readonly selected: number }): SlotTree => {
+  const kept = new Set(ancestry({ tree: input.tree, id: input.selected }).map(node => node.id))
+  for (const node of input.tree) if (!isShell(node)) for (const above of ancestry({ tree: input.tree, id: node.id })) kept.add(above.id)
+  return input.tree.filter(node => kept.has(node.id))
+}
+
 /** The slot tree's reads, as the Inspect panel uses them. */
 export class SlotTrees {
+  static readonly withoutShell = withoutShell
   static readonly ancestry = ancestry
   static readonly rows = treeRows
   static readonly move = moveSelection

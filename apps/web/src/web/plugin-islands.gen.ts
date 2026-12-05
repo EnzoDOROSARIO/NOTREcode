@@ -40,6 +40,7 @@ export const pluginIslands = {
   '@maocode/inbox/ui/notifications': () => import('@maocode/inbox/ui/notifications'),
   '@maocode/inbox/ui/push': () => import('@maocode/inbox/ui/push'),
   '@maocode/inbox/ui/row-badge': () => import('@maocode/inbox/ui/row-badge'),
+  '@maocode/inspect/ui/inspect-panel': () => import('@maocode/inspect/ui/inspect-panel'),
   '@maocode/inspect/ui/inspector': () => import('@maocode/inspect/ui/inspector'),
   '@maocode/instructions/ui/instructions': () => import('@maocode/instructions/ui/instructions'),
   '@maocode/integration-queue/ui/queue': () => import('@maocode/integration-queue/ui/queue'),

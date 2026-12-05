@@ -2,7 +2,7 @@ import type { UiContribution } from '@maocode/runtime-contracts/ui'
 
 /**
  * The inspector in `shell.overlays`: it listens for Alt+click (and, in inspect mode, any click or tap) anywhere on the
- * page, outlines the hovered item, and docks the Inspect panel for the item picked. It loads only while the plugin is on.
+ * page, outlines the hovered item, and opens the Inspect panel on the item picked. It loads only while the plugin is on.
  */
 const inspector = {
   _tag: 'SlotItem',
@@ -12,6 +12,25 @@ const inspector = {
   title: 'Inspect',
   rank: 450,
   source: { _tag: 'Island', module: '@maocode/inspect/ui/inspector' },
+} satisfies UiContribution
+
+/**
+ * The Inspect panel: one tab of the right dock, so the page moves aside for it as it does for docked DevTools. The
+ * picker opens it on the item picked (`regionId`, `itemId`, `nth`); picking again retargets it.
+ */
+const panel = {
+  _tag: 'PanelKind',
+  plugin: 'inspect',
+  id: 'inspect',
+  title: 'Inspect',
+  icon: 'search',
+  multiple: false,
+  retargets: true,
+  params: ['regionId', 'itemId', 'nth'],
+  opensIn: 'right',
+  description: 'Which plugin, contribution and config layer put an item of the page there.',
+  keywords: 'inspect why devtools provenance slot plugin',
+  source: { _tag: 'Island', module: '@maocode/inspect/ui/inspect-panel' },
 } satisfies UiContribution
 
 /**
@@ -39,4 +58,4 @@ const modeCommand = {
   ],
 } satisfies UiContribution
 
-export const inspectEntries: ReadonlyArray<UiContribution> = [inspector, modeCommand]
+export const inspectEntries: ReadonlyArray<UiContribution> = [inspector, panel, modeCommand]

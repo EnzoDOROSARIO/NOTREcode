@@ -9,6 +9,7 @@
     "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
     "./ui/inspector": "./src/ui/inspector.ts",
+    "./ui/inspect-panel": "./src/ui/inspect-panel.ts",
     "./slot-tree": "./src/slot-tree.ts"
   },
   "dependencies": {

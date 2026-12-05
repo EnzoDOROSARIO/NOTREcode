@@ -5,10 +5,11 @@ import { fill, openSession, platform, pressKey, seeAttached, seeGone, type Viewp
 
 /**
  * Inspect (plugins/inspect) on the real page, shaped like the devtools' picker: with inspect mode on, hovering the
- * inbox's Notifications button outlines it with an `inbox · shell.rail-foot` infobar; a click pins it in the docked
- * Inspect panel (breadcrumbs, the page's slot tree, Plugin / Contribution / Data / Settings layer / Actions), arrow keys
- * move through the tree and Escape closes the panel and ends the mode. Alt+click pins with the mode off; Hide offers
- * Undo; Disable goes through the Plugins page and its Undo. A phone (same installation) gets a bottom sheet on a tap.
+ * inbox's Notifications button outlines it with an `inbox · shell.rail-foot` infobar; a click pins it in the Inspect
+ * panel, a tab of the right dock that pushes the page aside like docked DevTools (breadcrumbs, the page's slot tree
+ * without the shell-only regions until "Show shell regions", Plugin / Contribution / Data / Settings layer / Actions),
+ * arrow keys move through the tree and Escape ends the mode. Alt+click pins with the mode off and retargets the tab; Hide
+ * offers Undo; Disable goes through the Plugins page and its Undo. A phone (same installation) shows the tab on a tap.
  */
 
 const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
@@ -35,6 +36,18 @@ const pluginItemCenter = (page: Page) =>
       if (target === undefined) return null
       target.setAttribute('data-test-tap', '')
       return { itemId: target.closest('[data-ui-item]')?.getAttribute('data-ui-item') ?? null }
+    }),
+  )
+
+/** How far the other panel groups reach past the Inspect panel's left edge: 0 when the dock pushed it aside, as docked DevTools do. */
+const overlapWithPanel = (page: Page) =>
+  Effect.promise(() =>
+    page.evaluate(() => {
+      const inspect = document.querySelector('[data-part="inspect-panel"]')
+      if (inspect === null) return null
+      const docked = inspect.getBoundingClientRect()
+      const others = [...document.querySelectorAll('[id^="wb-panel-"]')].filter(group => !group.contains(inspect))
+      return Math.max(0, ...others.map(group => Math.round(group.getBoundingClientRect().right - docked.left)))
     }),
   )
 
@@ -74,7 +87,7 @@ describe('inspect', () => {
         assert.include(yield* Effect.promise(() => page.locator('[data-part="inspect-infobar"]').innerText()), 'shell.rail-foot')
         yield* shoot(page, 'after-desktop-01-hover')
 
-        // Click pins: the docked panel, nothing opened under it.
+        // Click pins: the Inspect tab of the right dock, nothing opened under it.
         yield* Effect.promise(() => page.click('#open-notifications'))
         yield* waitStep({ page, step: 'the panel names inbox', locator: page.locator(`${panel} [data-inspect-plugin="inbox"]`), state: 'visible' })
         assert.isFalse(yield* Effect.promise(() => page.locator('#inbox-panel').isVisible()), 'the pick opened nothing')
@@ -84,8 +97,18 @@ describe('inspect', () => {
         for (const name of ['plugin', 'contribution', 'data', 'settings-layer', 'actions'])
           assert.strictEqual(yield* Effect.promise(() => page.locator(`${panel} [data-inspect-section="${name}"]`).count()), 1, name)
         yield* seeAttached(page, '[data-part="inspect-selected"]')
+        assert.strictEqual(yield* overlapWithPanel(page), 0, 'the dock pushes the page aside instead of covering it')
+        const box = yield* Effect.promise(() => page.locator(panel).boundingBox())
+        assert.isTrue(box !== null && box.x > 640, 'the panel is a tab of the right dock')
         const focused = yield* Effect.promise(() => page.evaluate(() => document.activeElement?.getAttribute('role') ?? null))
         assert.strictEqual(focused, 'tree', 'the tree takes the focus when an item is pinned')
+        // The shell-only regions stay out of the tree until asked for.
+        const regions = () => Effect.promise(() => page.locator(`${panel} [data-inspect-region]`).count())
+        const fewer = yield* regions()
+        yield* Effect.promise(() => page.click(`${panel} [data-inspect-action="shell"]`))
+        assert.isAbove(yield* regions(), fewer, 'Show shell regions lists the regions only the shell fills')
+        yield* shoot(page, 'after-desktop-02b-shell-regions')
+        yield* Effect.promise(() => page.click(`${panel} [data-inspect-action="shell"]`))
         yield* Effect.promise(() => page.click(`${panel} [data-inspect-action="explain"]`))
         yield* waitStep({ page, step: 'the plan', locator: page.locator('[data-part="inspect-plan"] li', { hasText: 'inbox/ui-inbox' }), state: 'visible' })
         yield* shoot(page, 'after-desktop-02-panel')
@@ -109,10 +132,10 @@ describe('inspect', () => {
         yield* pressKey(page, 'ArrowUp')
         yield* waitStep({ page, step: 'back on the bell', locator: page.locator(`${selectedNode}[data-inspect-node="open-notifications"]`), state: 'attached' })
 
-        // Escape: the panel, then the mode.
+        // Escape ends the mode; the tab stays until it is closed like any tab.
         yield* pressKey(page, 'Escape')
-        yield* seeGone(page, panel)
         yield* seeAttached(page, '[data-inspect="off"]')
+        yield* seeAttached(page, panel)
 
         // Alt+click with the mode off; Hide → Undo.
         yield* Effect.promise(() => page.click('#open-notifications', { modifiers: ['Alt'] }))
@@ -139,7 +162,7 @@ describe('inspect', () => {
         yield* pressKey(page, 'Escape')
         yield* waitStep({ page, step: 'Settings closed', locator: page.locator('#plugin-manager-island'), state: 'detached' })
 
-        // Phone: a tap in inspect mode opens the bottom sheet.
+        // Phone: a tap in inspect mode shows the Inspect tab.
         yield* inspectUi(page, 'Inspect UI')
         yield* seeAttached(page, '[data-inspect-picking="mode"]')
         const small = yield* session.open(phone)
@@ -148,10 +171,10 @@ describe('inspect', () => {
         assert.isNotNull(target, 'the phone draws a plugin item to tap')
         if (target === null) return
         yield* Effect.promise(() => small.locator('[data-test-tap]').tap())
-        yield* waitStep({ page: small, step: `the sheet after a tap on ${JSON.stringify(target)}`, locator: small.locator(panel), state: 'visible' })
-        assert.strictEqual(yield* attribute(small, panel, 'data-inspect-item'), target.itemId)
-        const sheet = yield* Effect.promise(() => small.locator(panel).boundingBox())
-        assert.isTrue(sheet !== null && Math.round(sheet.y + sheet.height) === 844 && Math.round(sheet.width) === 390, 'a full-width bottom sheet')
+        const shown = `[data-part="inspect-panel"][data-inspect-item="${target.itemId ?? ''}"]`
+        yield* waitStep({ page: small, step: `the tab after a tap on ${JSON.stringify(target)}`, locator: small.locator(shown), state: 'visible' })
+        const sheet = yield* Effect.promise(() => small.locator(shown).boundingBox())
+        assert.isTrue(sheet !== null && Math.round(sheet.width) === 390, 'the tab fills the phone')
         yield* shoot(small, 'after-phone-01-sheet')
         assert.deepStrictEqual(session.pageErrors, [])
       }).pipe(Effect.scoped, Effect.provide(platform)),
