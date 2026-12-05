@@ -16,7 +16,9 @@ import {
   MarkThread,
   ReadClock,
   RemoveProject,
+  RenameThread,
   SearchThreads,
+  SelectRenameTitle,
   ThreadListMessage,
   ThreadListNoDeps,
   UnarchiveThread,
@@ -258,12 +260,31 @@ describe('the thread list rows', () => {
       s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
       pick(s, 'a', 'rename')
       s.expect(Locator.attr('id', 'rename-a')).toExist()
+      s.mounted(SelectRenameTitle)
       s.expect(Locator.attr('id', 'rename-a')).toHaveValue('a')
       s.type(Locator.attr('id', 'rename-a'), '   ')
       s.keydown(Locator.attr('id', 'rename-a'), 'Enter')
       s.expect(Locator.attr('id', 'rename-a')).toExist()
       s.expect(Locator.attr('id', 'rename-empty-a')).toExist()
       s.expect(HtmlLocator.role('alert')).toHaveText('A thread needs a title.')
+    }),
+  )
+
+  it.effect('scene: F2 renames in place, Finder and VS Code style: the glyph stays beside the field and Enter saves', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ThreadListNoDeps, {})
+      s.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('a', 2)], next: null, append: false, empty: [] }))
+      s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+      s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+      s.keydown(Locator.attr('id', 'select-a'), 'F2')
+      s.mounted(SelectRenameTitle)
+      s.expect(Locator.attr('id', 'rename-a')).toHaveValue('a')
+      s.expect(Locator.inside(Locator.attr('data-thread', 'a'), Locator.attr('data-part', 'row-glyph'))).toExist()
+      s.type(Locator.attr('id', 'rename-a'), 'Plan the launch')
+      s.keydown(Locator.attr('id', 'rename-a'), 'Enter')
+      s.resolve(RenameThread, ThreadListMessage.Renamed({ threadId: 'a', title: 'Plan the launch' }))
+      s.expect(Locator.attr('id', 'rename-a')).toBeAbsent()
+      s.expect(Locator.inside(Locator.attr('data-thread', 'a'), Locator.attr('data-part', 'row-title'))).toHaveText('Plan the launch')
     }),
   )
 

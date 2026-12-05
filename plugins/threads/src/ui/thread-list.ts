@@ -590,7 +590,7 @@ export class RemoveProject extends Command.Service<RemoveProject>()('thread-list
   )
 }
 
-class RenameThread extends Command.Service<RenameThread>()('thread-list-island/RenameThread', {
+export class RenameThread extends Command.Service<RenameThread>()('thread-list-island/RenameThread', {
   args: { threadId: Schema.String, title: Schema.String },
   success: ThreadListMessage,
 }) {
@@ -633,6 +633,17 @@ export class ReadClock extends Command.Service<ReadClock>()('thread-list-island/
 
 /** The sentinel after the last row: nearing it (`ReachEdge`'s shared read-ahead) loads the page after the cursor `threads.list` returned. */
 const reachEnd = ReachEdge({ edge: 'end' }).pipe(Mount.map(() => ThreadListMessage.ReachedEnd()))
+
+/** A rename field opens with the whole title selected, so typing replaces it (Finder, VS Code, Linear). */
+export const SelectRenameTitle = Mount.make('ThreadRenameSelectAll', { args: {} }, (element: Element) =>
+  Effect.sync(() => {
+    if (element instanceof HTMLInputElement) {
+      element.focus()
+      element.select()
+    }
+  }),
+)
+const selectAllMount = SelectRenameTitle({}).pipe(Mount.map(() => Component.noop))
 
 const withTitle = (threads: ReadonlyArray<Thread>, threadId: string, title: string): ReadonlyArray<Thread> =>
   threads.map(thread => (thread.id === threadId ? { ...thread, title } : thread))
@@ -1015,21 +1026,31 @@ const styles = {
     touch: { opacity: 1 },
     phone: { opacity: 1 },
   }),
+  /** The row while it is renamed: the same box, glyph and padding as the row, so nothing moves (Finder, VS Code). */
+  renaming: css.class(selectBase, { boxSizing: 'border-box', paddingBlock: 0.75, paddingRight: 0.5, cursor: 'text' }),
+  renameSlot: css.class({ position: 'relative', flex: 1, minWidth: 0 }),
+  renameGhost: css.class({ display: 'block', visibility: 'hidden', overflow: 'hidden', whiteSpace: 'nowrap' }),
+  /** Only the title becomes a field: its text stays where the title was, inside a thin accent outline. */
   rename: css.class({
-    flex: 1,
-    minWidth: 0,
-    height: '32px',
-    marginInline: 0.75,
-    paddingInline: 1,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'accent',
-    borderRadius: 'md',
+    position: 'absolute',
+    top: '-4px',
+    bottom: '-4px',
+    left: '-4px',
+    right: 0,
+    boxSizing: 'border-box',
+    width: 'calc(100% + 4px)',
+    // 3 px: the 4 px the field reaches left of the title, less its outline, keeps the text where the title was.
+    $raw: { paddingInline: '3px' },
+    border: 0,
+    borderRadius: 'sm',
+    outlineWidth: '1px',
+    outlineStyle: 'solid',
+    outlineColor: 'accent',
+    outlineOffset: 0,
     backgroundColor: 'bg',
     color: 'fg',
     font: 'inherit',
     fontSize: 'md',
-    phone: { height: '44px' },
   }),
   sentinel: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '24px', color: 'fg-subtle', fontSize: 'xs' }),
   /**
@@ -2173,24 +2194,37 @@ const makeThreadList = (compact: boolean) =>
       const rowBody = (thread: Thread) => {
         if (model.renaming?.threadId === thread.id)
           return [
-            h.input
-              .attr('id', `rename-${thread.id}`)
-              .class(styles.rename)
-              .attr('type', 'text')
-              .value(model.renaming.title)
-              .attr('aria-label', `Rename ${thread.title}`)
-              .attr('autofocus', '')
-              .on('input', ({ value }) => ThreadListMessage.TypedRename({ value }))
-              .on(
-                'keydown',
-                ({ key }) =>
-                  key === 'Enter'
-                    ? ThreadListMessage.CommittedRename({ threadId: thread.id })
-                    : key === 'Escape'
-                      ? ThreadListMessage.CancelledRename()
-                      : undefined,
-                { preventDefault: true },
+            h.div.class(styles.renaming).children(
+              h.span.class(styles.lines).children(
+                h.span.class(styles.line).children(
+                  ...glyphOf(thread),
+                  // The old title keeps the line's height, unseen; the field lies over it, a little larger (VS Code's
+                  // explorer rename): the row does not move by a pixel.
+                  h.span.class(styles.renameSlot).children(
+                    h.span.class(styles.renameGhost).attr('aria-hidden', 'true').children(thread.title),
+                    h.input
+                      .attr('id', `rename-${thread.id}`)
+                      .class(styles.rename)
+                      .attr('type', 'text')
+                      .value(model.renaming.title)
+                      .attr('aria-label', `Rename ${thread.title}`)
+                      .onMount(selectAllMount)
+                      .on('input', ({ value }) => ThreadListMessage.TypedRename({ value }))
+                      .on(
+                        'keydown',
+                        ({ key }) =>
+                          key === 'Enter'
+                            ? ThreadListMessage.CommittedRename({ threadId: thread.id })
+                            : key === 'Escape'
+                              ? ThreadListMessage.CancelledRename()
+                              : undefined,
+                        { preventDefault: true },
+                      ),
+                  ),
+                ),
+                metaLine(thread),
               ),
+            ),
             h.span.class(srOnly).children('Enter to save, Escape to cancel'),
             // The field is empty: the row says why Enter will not save it, and stays open.
             ...(model.renaming.title.trim() === ''
@@ -2222,6 +2256,7 @@ const makeThreadList = (compact: boolean) =>
               'keydown',
               ({ key, meta, ctrl, alt, shift }) =>
                 closesOnEscape(thread.id, key) ??
+                (key === 'F2' ? ThreadListMessage.BeganRename({ threadId: thread.id, title: thread.title }) : undefined) ??
                 (key === 'Enter' && (meta || ctrl) ? ThreadListMessage.Selected({ threadId: thread.id, title: thread.title, newTab: true }) : undefined) ??
                 (meta || ctrl || alt || shift ? undefined : (cursorMove(thread.id, key) ?? rowKey(thread, model.facts[thread.id], key))),
               { preventDefault: true },

@@ -347,6 +347,8 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
   // A thread row is a 44 px floor with the archive affordance inside it, so its text pad is asymmetric.
   { file: '../../plugins/threads/src/ui/thread-list.ts', recipe: 'styles.hitSelect', property: 'paddingBlock', value: '7px', count: 1 },
   { file: '../../plugins/threads/src/ui/thread-list.ts', recipe: 'styles.hitSelect', property: 'paddingRight', value: '44px', count: 1 },
+  // The inline rename field reaches 4 px left of the title, less its 1 px outline: 3 px keeps the text where the title was.
+  { file: '../../plugins/threads/src/ui/thread-list.ts', recipe: 'styles.rename', property: 'paddingInline', value: '3px', count: 1 },
   // The tool body's rail: 3 px of hairline offset beside the 8 px indent.
   { file: 'src/web/views/timeline-component.ts', recipe: 'styles.toolBody', property: 'marginLeft', value: '3px', count: 1 },
   // The wake menu is anchored under a 48 px header and hangs over the phone sheet's gutter.

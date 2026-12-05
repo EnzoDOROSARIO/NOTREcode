@@ -55,10 +55,27 @@ describe('thread row actions and the archive toast', () => {
           yield* seeAttached(page, '#threads [data-thread]')
 
           // Double-click the title: the row's own input opens, prefilled, and Enter renames. QA #6: no typed UUID.
+          const rowHeight = () =>
+            Effect.promise(() =>
+              page
+                .locator('#threads [data-thread]')
+                .first()
+                .evaluate(row => row.getBoundingClientRect().height),
+            )
+          const before = yield* rowHeight()
           yield* Effect.promise(() => rowOf(page, 'Sidebar one').locator('button[id^="select-"]').dblclick())
           const rename = page.locator('#threads input[aria-label^="Rename "]')
           yield* Effect.promise(() => rename.waitFor({ timeout: 0 }))
           assert.strictEqual(yield* Effect.promise(() => rename.inputValue()), 'Sidebar one', 'the input starts from the current title')
+          yield* paths.shoot(page, 'thread-actions-desktop-00-renaming.png')
+          // Finder's and VS Code's rename: the row keeps its height and its glyph, and the whole title is selected.
+          assert.strictEqual(yield* rowHeight(), before, 'the row does not grow while it is renamed')
+          assert.isTrue(
+            yield* Effect.promise(() =>
+              rename.evaluate(field => field instanceof HTMLInputElement && field.selectionStart === 0 && field.selectionEnd === field.value.length),
+            ),
+            'the title starts selected, so typing replaces it',
+          )
           yield* Effect.promise(() => rename.fill('Renamed from the row'))
           yield* Effect.promise(() => rename.press('Enter'))
           yield* seeText(page, '#threads', 'Renamed from the row')
@@ -137,6 +154,11 @@ describe('thread row actions and the archive toast', () => {
           const phoneRow = mobile.locator('#threads [data-thread]').filter({ hasText: 'Renamed from the row' }).first()
           const actions = phoneRow.locator('[data-row-actions]')
           assert.strictEqual(yield* Effect.promise(() => actions.isVisible()), true, 'the row actions show on a phone without hover')
+          yield* Effect.promise(() => actions.click())
+          yield* Effect.promise(() => mobile.getByRole('menuitem', { name: 'Rename', exact: true }).click())
+          yield* Effect.promise(() => mobile.locator('#threads input[aria-label^="Rename "]').waitFor({ timeout: 0 }))
+          yield* paths.shoot(mobile, 'thread-actions-phone-00-renaming.png')
+          yield* Effect.promise(() => mobile.locator('#threads input[aria-label^="Rename "]').press('Escape'))
           yield* Effect.promise(() => actions.click())
           yield* Effect.promise(() => mobile.getByRole('menuitem', { name: 'More', exact: true }).click())
           yield* Effect.promise(() => mobile.getByRole('menuitem', { name: 'Archive', exact: true }).waitFor({ timeout: 0 }))
