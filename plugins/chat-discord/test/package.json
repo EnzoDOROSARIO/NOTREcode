@@ -1,0 +1,13 @@
+{
+  "name": "@maocode/chat-discord-test",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@maocode/chat-discord": "workspace:*",
+    "effect": "catalog:"
+  }
+}

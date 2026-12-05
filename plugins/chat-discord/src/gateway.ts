@@ -1,0 +1,193 @@
+import { Duration, Effect, Fiber, Redacted, Ref, Schedule, Schema } from 'effect'
+import { Socket } from 'effect/socket'
+
+/** Discord's Gateway address, version 10 with JSON frames. */
+export const gatewayUrl = 'wss://gateway.discord.gg/?v=10&encoding=json'
+
+/**
+ * The intents a mirror asks for, and nothing more: guilds (to see threads), guild messages, and the privileged Message
+ * Content, without which every human reply in a mirrored thread would arrive empty.
+ */
+export const mirrorIntents = (1 << 0) | (1 << 9) | (1 << 15)
+
+const opDispatch = 0
+const opHeartbeat = 1
+const opIdentify = 2
+const opReconnect = 7
+const opInvalidSession = 9
+const opHello = 10
+
+/** Close codes that no reconnect repairs: a bad token, and intents the application was not granted. */
+const fatalCloses: Readonly<Record<number, { readonly message: string; readonly hint: string }>> = {
+  4004: {
+    message: 'Discord refused the bot token',
+    hint: 'Store the bot token again with `mao secrets set DISCORD_BOT_TOKEN`, then `mao chat status`.',
+  },
+  4013: {
+    message: 'Discord refused the Gateway intents',
+    hint: 'Update maocode: it asked Discord for intents Discord does not know.',
+  },
+  4014: {
+    message: 'Discord has not granted the Message Content intent',
+    hint: 'In the Discord developer portal, open the application → Bot and switch on Message Content Intent, then `mao chat status`.',
+  },
+}
+
+/** The Gateway closed for good: no reconnect will fix it, and `hint` says what will. */
+export class DiscordGatewayRefused extends Schema.TaggedError<DiscordGatewayRefused>()('DiscordGatewayRefused', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+/** The connection dropped or Discord asked for a new one: the caller reconnects. */
+export class DiscordGatewayDropped extends Schema.TaggedError<DiscordGatewayDropped>()('DiscordGatewayDropped', {
+  message: Schema.String,
+}) {}
+
+const Frame = Schema.Struct({
+  op: Schema.Int,
+  d: Schema.optionalKey(Schema.Unknown),
+  s: Schema.optionalKey(Schema.NullOr(Schema.Int)),
+  t: Schema.optionalKey(Schema.NullOr(Schema.String)),
+})
+const decodeFrame = Schema.decodeUnknownEffect(Schema.fromJsonString(Frame))
+const Hello = Schema.Struct({ heartbeat_interval: Schema.Number })
+const decodeHello = Schema.decodeUnknownEffect(Hello)
+const Ready = Schema.Struct({ user: Schema.Struct({ id: Schema.String, username: Schema.String }) })
+const decodeReady = Schema.decodeUnknownEffect(Ready)
+
+/** The fields of a `MESSAGE_CREATE` a mirror reads; everything else in the payload is ignored. */
+const MessageCreate = Schema.Struct({
+  id: Schema.String,
+  channel_id: Schema.String,
+  guild_id: Schema.optionalKey(Schema.String),
+  type: Schema.Int,
+  content: Schema.String,
+  webhook_id: Schema.optionalKey(Schema.String),
+  author: Schema.Struct({
+    id: Schema.String,
+    username: Schema.String,
+    global_name: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    bot: Schema.optionalKey(Schema.Boolean),
+  }),
+})
+const decodeMessageCreate = Schema.decodeUnknownEffect(MessageCreate)
+
+/** Discord's plain message and its inline reply: the two kinds a person types. Joins, pins and system notices are not. */
+const humanMessageTypes = new Set([0, 19])
+
+/** One message a person typed in a guild channel or thread: never a bot's, a webhook's or a system notice. */
+export interface DiscordMessage {
+  readonly id: string
+  readonly guildId: string
+  readonly channelId: string
+  readonly authorId: string
+  readonly authorName: string
+  readonly content: string
+}
+
+export interface GatewayOptions {
+  readonly socket: Socket.Socket
+  readonly token: Redacted.Redacted<string>
+  /** Only this guild's messages reach `onMessage`. */
+  readonly guildId: string
+  /** Every human message of the guild; the bridge decides which channel is a mirror. */
+  readonly onMessage: (message: DiscordMessage) => Effect.Effect<void>
+  /** The bot's own identity, once Discord accepted the token. */
+  readonly onReady?: (bot: { readonly id: string; readonly name: string }) => Effect.Effect<void>
+}
+
+const textOf = (chunk: string | Uint8Array) => (typeof chunk === 'string' ? chunk : new TextDecoder().decode(chunk))
+
+/**
+ * One Gateway session: identify, heartbeat at Discord's interval, hand each human guild message to `onMessage`. It ends
+ * with `DiscordGatewayDropped` when the socket closes or Discord asks for a reconnect, and with `DiscordGatewayRefused`
+ * when the close code says no reconnect can help (token, intents). The token travels only in the identify frame.
+ */
+export const runGatewaySession = (options: GatewayOptions) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const reader = yield* options.socket.reader
+      const writer = yield* options.socket.writer
+      const sequence = yield* Ref.make<number | null>(null)
+      const heartbeat = Effect.flatMap(Ref.get(sequence), s => writer.write(JSON.stringify({ op: opHeartbeat, d: s })))
+      let beating: Fiber.Fiber<unknown, unknown> | undefined
+
+      const handle = (raw: string) =>
+        Effect.gen(function* () {
+          const frame = yield* decodeFrame(raw).pipe(Effect.orElseSucceed(() => undefined))
+          if (frame === undefined) return
+          if (typeof frame.s === 'number') yield* Ref.set(sequence, frame.s)
+          if (frame.op === opHello) {
+            const hello = yield* decodeHello(frame.d).pipe(Effect.orElseSucceed(() => ({ heartbeat_interval: 41_250 })))
+            if (beating !== undefined) yield* Fiber.interrupt(beating)
+            beating = yield* heartbeat.pipe(
+              Effect.repeat(Schedule.spaced(Duration.millis(hello.heartbeat_interval))),
+              Effect.delay(Duration.millis(hello.heartbeat_interval)),
+              Effect.ignore,
+              Effect.forkScoped,
+            )
+            yield* writer.write(
+              JSON.stringify({
+                op: opIdentify,
+                d: { token: Redacted.value(options.token), intents: mirrorIntents, properties: { os: 'linux', browser: 'maocode', device: 'maocode' } },
+              }),
+            )
+            return
+          }
+          if (frame.op === opHeartbeat) return yield* heartbeat
+          if (frame.op === opReconnect) return yield* new DiscordGatewayDropped({ message: 'Discord asked for a reconnect' })
+          if (frame.op === opInvalidSession) return yield* new DiscordGatewayDropped({ message: 'Discord invalidated the session' })
+          if (frame.op !== opDispatch) return
+          if (frame.t === 'READY') {
+            const ready = yield* decodeReady(frame.d).pipe(Effect.orElseSucceed(() => undefined))
+            if (ready !== undefined && options.onReady !== undefined) yield* options.onReady({ id: ready.user.id, name: ready.user.username })
+            return
+          }
+          if (frame.t !== 'MESSAGE_CREATE') return
+          const message = yield* decodeMessageCreate(frame.d).pipe(Effect.orElseSucceed(() => undefined))
+          if (message === undefined || message.guild_id !== options.guildId) return
+          if (message.author.bot === true || message.webhook_id !== undefined || !humanMessageTypes.has(message.type)) return
+          yield* options.onMessage({
+            id: message.id,
+            guildId: message.guild_id,
+            channelId: message.channel_id,
+            authorId: message.author.id,
+            authorName: message.author.global_name ?? message.author.username,
+            content: message.content,
+          })
+        })
+
+      // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- Gateway frames are handled in arrival order
+      while (true) {
+        const chunks = yield* reader.pull.pipe(
+          Effect.catchTag('SocketError', error => {
+            const reason = error.reason
+            if (reason._tag === 'SocketCloseError') {
+              const fatal = fatalCloses[reason.code]
+              if (fatal !== undefined) return Effect.fail(new DiscordGatewayRefused(fatal))
+              return Effect.fail(new DiscordGatewayDropped({ message: `the Gateway closed (${reason.code})` }))
+            }
+            return Effect.fail(new DiscordGatewayDropped({ message: `the Gateway connection failed (${reason._tag})` }))
+          }),
+        )
+        // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- Gateway frames are handled in arrival order
+        for (const chunk of chunks) yield* handle(textOf(chunk))
+      }
+    }),
+  )
+
+/** The Gateway socket on this host's WebSocket (Node 22+, browsers, workerd all have a global one). */
+export const gatewaySocket = Socket.makeWebSocket(gatewayUrl).pipe(Effect.provide(Socket.layerWebSocketConstructorGlobal))
+
+/**
+ * A resident Gateway connection: each dropped session reconnects after a backoff (capped at a minute), a refused one
+ * ends the loop with its repair hint. Lives as long as the caller's scope.
+ */
+export const runGateway = (options: GatewayOptions) =>
+  runGatewaySession(options).pipe(
+    Effect.retry({
+      while: error => error._tag === 'DiscordGatewayDropped',
+      schedule: Schedule.exponential(Duration.seconds(1)).pipe(Schedule.either(Schedule.spaced(Duration.minutes(1)))),
+    }),
+  )
