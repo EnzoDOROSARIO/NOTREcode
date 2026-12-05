@@ -11,14 +11,14 @@ interface ShellPage {
   readonly status: string
   readonly threadPanelRequest: { readonly threadId: string; readonly title: string; readonly newTab: boolean; readonly panel: string } | null
   readonly settings: { readonly isOpen: boolean; readonly tab: string }
-  readonly pluginManager: { readonly installOpen: boolean; readonly query: string }
+  readonly pluginManager: { readonly installOpen: boolean; readonly disable: string; readonly query: string }
 }
 
 const page = (): ShellPage => ({
   status: 'connected',
   threadPanelRequest: null,
   settings: { isOpen: true, tab: 'usage' },
-  pluginManager: { installOpen: false, query: '' },
+  pluginManager: { installOpen: false, disable: '', query: '' },
 })
 
 describe('web: an empty view’s next action reaches the shell', () => {

@@ -1245,6 +1245,18 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     palette: () => themeRows.map(row => ({ ...row, page: 'Change theme…' })),
   }),
   action({
+    name: 'plugins.disable',
+    title: 'Turn a plugin off from Settings',
+    description:
+      'Opens Settings on Plugins and turns one plugin off the way its switch does: when other plugins need it, the impact dialog says what goes with it and asks first; the page then names what changed and offers Undo. Runs only when the user asked.',
+    input: Schema.Struct({ id: Schema.String.check(Schema.isNonEmpty()).annotate({ description: 'The plugin id, as `mao plugins list` prints it.' }) }),
+    run: call => [
+      call.m.OpenedSettings(),
+      call.m.GotSettingsSectionsMessage({ message: SettingsSectionsMessage.Opened({ value: 'plugins', push: call.model.panels.phone }) }),
+      call.m.GotPluginManagerMessage({ message: { _tag: 'AskedDisable', id: call.input.id } }),
+    ],
+  }),
+  action({
     name: 'settings.section',
     webmcpLocal: true,
     title: 'Open a Settings section',
@@ -1768,6 +1780,7 @@ export type PageActions = typeof pageActions
  * the thread rows' own action. `test/shell-actions.test.ts` fails when an action is neither listed nor named here.
  */
 export const paletteless = {
+  'plugins.disable': "it needs a plugin id: Settings › Plugins lists each plugin's switch, and Inspect's card names the plugin",
   'tab.new': "A strip's + names its group; the palette opens the launcher as Open New tab, and New thread as its own row.",
   'thread.open': 'the palette lists threads.search hits, each running page.thread.open',
   'composer.folder': "it needs a folder: the new-thread page's folder chip lists the projects and browses the server's folders",

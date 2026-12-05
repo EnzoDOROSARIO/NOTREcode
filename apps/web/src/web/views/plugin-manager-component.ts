@@ -874,7 +874,11 @@ const planMarks = { add: '+', change: '~', unchanged: '=', remove: '−', skip: 
 const pluginFieldId = (path: ReadonlyArray<string>) => `plugin-config-${path.join('--').replace(/[^A-Za-z0-9_-]/g, '-')}`
 
 /** The page's request, read at mount: the Plugins panel's empty list asks the install form to open (`plugin-manager.ts`). */
-const PluginManagerProps = Schema.Struct({ openInstall: Schema.optionalKey(Schema.Boolean) })
+const PluginManagerProps = Schema.Struct({
+  openInstall: Schema.optionalKey(Schema.Boolean),
+  /** A plugin to turn off as the manager opens (`page.plugins.disable`): the same impact dialog and Undo as its switch. */
+  disable: Schema.optionalKey(Schema.String),
+})
 type PluginManagerProps = typeof PluginManagerProps.Type
 
 const PluginManagerDef = Html.component({
@@ -1512,7 +1516,11 @@ export const PluginManagerNoDeps = PluginManagerDef.make({
       followUps: [],
       undo: [],
       error: '',
-    }).run(LoadPlugins.make(), ...(opened === '' ? [] : [LoadPluginDetail.make({ id: opened })]))
+    }).run(
+      LoadPlugins.make(),
+      ...(opened === '' ? [] : [LoadPluginDetail.make({ id: opened })]),
+      ...($.props.disable === undefined || $.props.disable === '' ? [] : [LoadImpact.make({ id: $.props.disable })]),
+    )
   },
   update: {
     Loaded: ($, { plugins, packs }) => $.evolve({ plugins, packs, busy: false }),

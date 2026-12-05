@@ -5,7 +5,8 @@ import { fill, openSession, platform, pressKey, seeAttached, seeGone, type Viewp
 
 /**
  * Inspect ("Why is this here?", plugins/inspect) on the real page: Alt+click the inbox's Notifications button and the card
- * names the inbox plugin; its Disable plugin takes the button away and the toast's Undo brings it back. The palette's
+ * names the inbox plugin; its Disable plugin goes through the Plugins page (the impact dialog when others need it, then
+ * the page's notice and Undo), which takes the button away, and that Undo brings it back. The palette's
  * "Inspect UI" turns the outlines on, and a phone (same installation) opens the card with a long press.
  */
 
@@ -63,12 +64,14 @@ describe('inspect', () => {
         yield* shoot(page, 'desktop-01-card')
 
         yield* Effect.promise(() => page.click(`${card} [data-inspect-action="disable"]`))
+        yield* waitStep({ page, step: "the Plugins page's Undo", locator: page.locator('#plugin-manager-island #plugin-undo'), state: 'visible' })
         yield* seeGone(page, '#open-notifications')
-        yield* waitStep({ page, step: 'the undo toast', locator: page.locator('[data-part="inspect-undo"]'), state: 'visible' })
+        assert.strictEqual(yield* Effect.promise(() => page.locator('[data-part="inspect-undo"]').count()), 0, 'one Undo: the Plugins page’s')
         yield* shoot(page, 'desktop-02-undo')
-        yield* Effect.promise(() => page.click('[data-inspect-action="undo"]'))
-        yield* waitStep({ page, step: 'the Notifications button again', locator: page.locator('#open-notifications'), state: 'visible' })
-        yield* seeGone(page, '[data-part="inspect-undo"]')
+        yield* Effect.promise(() => page.click('#plugin-undo'))
+        yield* waitStep({ page, step: 'the Notifications button again', locator: page.locator('#open-notifications'), state: 'attached' })
+        yield* pressKey(page, 'Escape')
+        yield* waitStep({ page, step: 'Settings closed', locator: page.locator('#plugin-manager-island'), state: 'detached' })
 
         yield* pressKey(page, process.platform === 'darwin' ? 'Meta+k' : 'Control+k')
         yield* fill(page, '#palette-input', 'Inspect UI')

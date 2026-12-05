@@ -318,8 +318,8 @@ export const makeShellView = (options: ShellViewOptions) => {
           .attr('id', 'plugin-manager-island')
           .children(
             PluginManagerChild(h, {
-              key: `plugin-manager:${model.pluginManager.installOpen}`,
-              props: { openInstall: model.pluginManager.installOpen },
+              key: `plugin-manager:${model.pluginManager.installOpen}:${model.pluginManager.asks}`,
+              props: { openInstall: model.pluginManager.installOpen, disable: model.pluginManager.disable },
               onEmit: event =>
                 event._tag === 'OpenPanel'
                   ? ShellMessage.GotIslandHostMessage({ message: IslandHostMessage.OpenPanel({ kind: event.kind, params: event.params }) })

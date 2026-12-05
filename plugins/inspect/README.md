@@ -20,7 +20,7 @@ Off by default (a proof of concept): `mao plugins enable inspect`.
 3. `inspect.mode` and the page command `page.inspect.mode { on }` (palette: "Inspect UI" / "Stop inspecting UI") — the
    mode is the setting `inspect.outlines`, so every open page follows it.
 
-Disable and Undo are the plugin manager's own `plugins.disable` / `plugins.enable`.
+Disable plugin runs the page command `page.plugins.disable`: Settings › Plugins opens and turns the plugin off the way its switch does (the impact dialog when other plugins need it, then the page's notice and Undo), so there is one way to turn a plugin off.
 
 ## Settings
 

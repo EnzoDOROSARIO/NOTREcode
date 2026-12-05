@@ -21,9 +21,9 @@ export interface OnboardingGate {
 /** What an empty view's one action does to the shell model. */
 export class EmptyActions {
   /** "Install a plugin": the plugin manager's Install form opens, which is what loads a plugin version in the first place. */
-  static readonly openPluginInstall = <Page extends { readonly pluginManager: { readonly installOpen: boolean } }>(model: Page) => ({
+  static readonly openPluginInstall = <Page extends { readonly pluginManager: { readonly installOpen: boolean; readonly disable: string } }>(model: Page) => ({
     ...model,
-    pluginManager: { ...model.pluginManager, installOpen: true },
+    pluginManager: { ...model.pluginManager, installOpen: true, disable: '' },
   })
 
   /**

@@ -16,8 +16,9 @@ import { inspectHide, inspectMode, ItemProvenance, uiProvenance } from '../contr
  * layer selection (the outline of every layer while picking) and VS Code's "Inspect Editor Tokens and Scopes" (a small
  * card of where a thing comes from, with the rule that set it).
  *
- * The card only reads `ui.provenance` and acts through operations: `inspect.hide` (web.regions), `plugins.disable` with
- * an Undo that runs `plugins.enable`, and the page command `settings.section` for the plugin's settings.
+ * The card only reads `ui.provenance` and acts through operations and page commands: `inspect.hide` (web.regions),
+ * `plugins.disable` (Settings › Plugins: its impact dialog, notice and Undo, one path for every way to turn a plugin off)
+ * and `settings.section` for the plugin's settings.
  */
 
 /** `operations.explain`'s answer, only the steps the card lists. */
@@ -40,12 +41,7 @@ const Card = Schema.Struct({
   busy: Schema.Boolean,
 })
 
-const Model = Schema.Struct({
-  outlines: Schema.Boolean,
-  card: Schema.NullOr(Card),
-  /** The plugin the card just disabled, until Undo or the next pick: the toast's subject. */
-  undo: Schema.NullOr(Schema.Struct({ plugin: Schema.String, busy: Schema.Boolean })),
-})
+const Model = Schema.Struct({ outlines: Schema.Boolean, card: Schema.NullOr(Card) })
 type Model = typeof Model.Type
 
 export const InspectMessage = UiSchema.TaggedEnum({
@@ -59,11 +55,7 @@ export const InspectMessage = UiSchema.TaggedEnum({
   PressedHide: {},
   Hid: {},
   PressedDisable: {},
-  Disabled: { plugin: Schema.String },
-  PressedUndo: {},
-  Restored: {},
   PressedSettings: {},
-  DismissedUndo: {},
 })
 type InspectMessage = typeof InspectMessage.Type
 
@@ -115,22 +107,6 @@ export class HideItem extends Command.Service<HideItem>()('inspect/Hide', {
       const client = yield* KernelClient
       return ({ regionId, itemId }) =>
         client.invoke(inspectHide, { regionId, itemId, hidden: true }).pipe(Effect.as(InspectMessage.Hid()), Effect.catch(failed))
-    }),
-  )
-}
-
-/** Turns the plugin off (`plugins.disable`) or back on (`plugins.enable`, the toast's Undo). */
-export class SwitchPlugin extends Command.Service<SwitchPlugin>()('inspect/Switch', {
-  args: { plugin: Schema.String, on: Schema.Boolean },
-  success: InspectMessage,
-}) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const client = yield* KernelClient
-      return ({ plugin, on }) =>
-        client
-          .invokeById(on ? 'plugins.enable' : 'plugins.disable', { id: plugin })
-          .pipe(Effect.as(on ? InspectMessage.Restored() : InspectMessage.Disabled({ plugin })), Effect.catch(failed))
     }),
   )
 }
@@ -340,28 +316,6 @@ const styles = {
     _hover: { textDecoration: 'underline' },
   }),
   error: css.class({ margin: 0, color: 'danger-ink', fontSize: 'xs' }),
-  toast: css.class({
-    position: 'fixed',
-    zIndex: 60,
-    left: '50%',
-    bottom: '16px',
-    transform: 'translateX(-50%)',
-    display: 'flex',
-    alignItems: 'center',
-    gap: 1.5,
-    paddingBlock: 1,
-    paddingLeft: 1.5,
-    paddingRight: 1,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
-    borderRadius: 'lg',
-    backgroundColor: 'bg-raised',
-    color: 'fg',
-    boxShadow: 'raised',
-    fontSize: 'sm',
-    whiteSpace: 'nowrap',
-  }),
 }
 
 const layerWord = (layer: string | null) => (layer === null ? 'unknown layer' : layer)
@@ -511,7 +465,7 @@ const cardView = (h: H, card: NonNullable<Model['card']>) => {
 const Def = Html.component({ name: 'Inspector', model: Model, message: InspectMessage, events: IslandEvents })
 
 export const InspectorNoDeps = Def.make({
-  init: $ => $.set({ outlines: false, card: null, undo: null }),
+  init: $ => $.set({ outlines: false, card: null }),
   subscriptions: ({ model }) => [
     Subscription.make('mode', mode),
     Subscription.make('picks', model.outlines, picks),
@@ -530,8 +484,7 @@ export const InspectorNoDeps = Def.make({
     },
     Failed: ($, { message }) => {
       const card = $.model.card
-      const undo = $.model.undo
-      if (card === null) return undo === null ? $ : $.evolve({ undo: { ...undo, busy: false } })
+      if (card === null) return $
       return $.evolve({ card: { ...card, loading: false, busy: false, error: message } })
     },
     PressedExplain: $ => ($.model.card === null ? $ : $.run(ExplainPlan.make())),
@@ -545,50 +498,17 @@ export const InspectorNoDeps = Def.make({
     PressedDisable: $ => {
       const card = $.model.card
       if (card === null || card.item === null || card.busy) return $
-      return $.evolve({ card: { ...card, busy: true, error: '' } }).run(SwitchPlugin.make({ plugin: card.item.plugin.id, on: false }))
+      return $.evolve({ card: null }).emit(IslandEvents.RunCommand({ command: 'plugins.disable', input: { id: card.item.plugin.id } }))
     },
-    Disabled: ($, { plugin }) => $.evolve({ card: null, undo: { plugin, busy: false } }),
-    PressedUndo: $ => {
-      const undo = $.model.undo
-      if (undo === null || undo.busy) return $
-      return $.evolve({ undo: { ...undo, busy: true } }).run(SwitchPlugin.make({ plugin: undo.plugin, on: true }))
-    },
-    Restored: $ => $.evolve({ undo: null }),
-    DismissedUndo: $ => $.evolve({ undo: null }),
     PressedSettings: $ => {
       const card = $.model.card
       if (card === null || card.item === null) return $
       return $.evolve({ card: null }).emit(IslandEvents.RunCommand({ command: 'settings.section', input: { section: `plugin:${card.item.plugin.id}` } }))
     },
   },
-  view: (h, model) =>
-    h.div.attr('data-inspect', model.outlines ? 'on' : 'off').children(
-      model.card === null ? null : cardView(h, model.card),
-      model.undo === null
-        ? null
-        : h.div
-            .class(classes(styles.toast, phoneTargets))
-            .attr('role', 'status')
-            .attr('data-part', 'inspect-undo')
-            .children(
-              h.span.children(`${model.undo.plugin} disabled`),
-              h.button
-                .attr('type', 'button')
-                .class(buttonClasses.ghostSm)
-                .attr('data-inspect-action', 'undo')
-                .attr('disabled', model.undo.busy ? '' : undefined)
-                .on('click', InspectMessage.PressedUndo())
-                .children('Undo'),
-              h.button
-                .attr('type', 'button')
-                .class(buttonClasses.iconSm)
-                .attr('aria-label', 'Dismiss')
-                .on('click', InspectMessage.DismissedUndo())
-                .children('✕'),
-            ),
-    ),
+  view: (h, model) => h.div.attr('data-inspect', model.outlines ? 'on' : 'off').children(model.card === null ? null : cardView(h, model.card)),
 })
 
-export const Inspector = InspectorNoDeps.pipe(Component.provide([LoadProvenance.layer, ExplainPlan.layer, HideItem.layer, SwitchPlugin.layer]))
+export const Inspector = InspectorNoDeps.pipe(Component.provide([LoadProvenance.layer, ExplainPlan.layer, HideItem.layer]))
 
 export default { component: Inspector, events: IslandEvents } satisfies IslandModule

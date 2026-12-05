@@ -1004,7 +1004,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       threads: {},
       threadList: {},
       config: {},
-      pluginManager: { installOpen: false },
+      pluginManager: { installOpen: false, disable: '', asks: 0 },
       settings: { id: 'settings', isOpen: false },
       plugins: {},
       onboarding: ChromeParts.onboardingInitial,

@@ -26,14 +26,21 @@ export type SettingsDialogModel = typeof SettingsDialogModel.Type
 export const SettingsDialogMessage = UiSchema.TaggedEnum({ RequestedOpen: {}, RequestedClose: {} })
 export type SettingsDialogMessage = typeof SettingsDialogMessage.Type
 
-/** The plugin manager's one flag: the Plugins panel's empty list asked for the install form. */
-export const PluginManagerModel = Schema.Struct({ installOpen: Schema.Boolean })
+/**
+ * What the shell asks of the plugin manager: its install form open (the Plugins panel's empty list), or one plugin
+ * turned off through its own impact dialog and Undo (`page.plugins.disable`, Inspect's Disable plugin). `asks` counts
+ * the disable requests, so each one mounts the manager afresh.
+ */
+export const PluginManagerModel = Schema.Struct({ installOpen: Schema.Boolean, disable: Schema.String, asks: Schema.Number })
 export type PluginManagerModel = typeof PluginManagerModel.Type
-export const PluginManagerMessage = UiSchema.TaggedEnum({ Load: {}, InstallClosed: {} })
+export const PluginManagerMessage = UiSchema.TaggedEnum({ Load: {}, InstallClosed: {}, AskedDisable: { id: Schema.String } })
 export type PluginManagerMessage = typeof PluginManagerMessage.Type
 
-const pluginManagerUpdate = (model: PluginManagerModel, message: PluginManagerMessage): PluginManagerModel =>
-  message._tag === 'InstallClosed' ? { installOpen: false } : model
+const pluginManagerUpdate = (model: PluginManagerModel, message: PluginManagerMessage): PluginManagerModel => {
+  if (message._tag === 'InstallClosed') return { ...model, installOpen: false }
+  if (message._tag === 'AskedDisable') return { installOpen: false, disable: message.id, asks: model.asks + 1 }
+  return model
+}
 
 /**
  * The `?` sheet: open or not, and the id of the control that had the focus when `?` opened it (`''` for a command), which

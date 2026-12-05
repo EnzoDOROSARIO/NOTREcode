@@ -92,6 +92,7 @@ const specs = {
   'webmcp.pair': { affects: [`items.${WebItems.webmcp}`] },
   'settings.tab': { affects: [Overlays, Tabs] },
   'settings.section': { affects: [Overlays] },
+  'plugins.disable': { affects: [Overlays] },
   // Settings' Expand button: the dialog must be open, and the frame says whether it already fills the window.
   'settings.expand': { affects: ['settings.expanded'], when: snapshot => snapshot.overlays.some(overlay => overlay.id === WebOverlays.settings) },
   'approval.approve': { affects: [`items.${WebItems.approvals}`], when: listed(WebItems.approvals) },
