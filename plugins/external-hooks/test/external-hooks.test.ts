@@ -62,6 +62,8 @@ const scripts = {
   ],
   // Stop: keep the turn going once; with stop_hook_active it lets it stop (Claude Code's loop guard).
   'stop.sh': ['input=$(/bin/cat)', 'case "$input" in', '  *\'"stop_hook_active":true\'*) exit 0;;', 'esac', 'echo "tests still fail: fix them" >&2', 'exit 2'],
+  // A check that crashes before it decides anything.
+  'crash.sh': ['/bin/cat > /dev/null', 'echo "jq: command not found" >&2', 'exit 127'],
   // PostToolUse: keep what the hook saw, to assert on.
   'post.sh': ['/bin/cat > "$CLAUDE_PROJECT_DIR/post-$$.json"', '/bin/mv "$CLAUDE_PROJECT_DIR/post-$$.json" "$CLAUDE_PROJECT_DIR/post.json"'],
 } as const
@@ -256,6 +258,72 @@ describe('external hooks: Claude Code hooks.json runs unmodified as typed contri
         const approved = yield* kernel.invoke(hooksApprove, { ids: [id], confirm: true })
         assert.isNumber(approved.generation)
         assert.strictEqual((yield* Effect.flip(kernel.invoke(shellRun, { command: 'rm -rf /' }).pipe(asAgent)))._tag, 'OperationDenied')
+      }).pipe(Effect.scoped, Effect.provide(services)),
+    spawning,
+  )
+
+  it.live(
+    'a hook that crashes fails open by default; onFailure: block refuses the call, naming the hook and how to fix or disable it',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const { kernel, project, home } = yield* setup()
+        const hooksFile = (onFailure: 'block' | undefined) => ({
+          hooks: {
+            PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: sh(project, 'crash.sh'), onFailure }] }],
+          },
+        })
+        yield* fs.writeFileString(path.join(home, 'hooks.json'), JSON.stringify(hooksFile(undefined)))
+        yield* kernel.refresh({ strict: true })
+        assert.deepStrictEqual(yield* kernel.invoke(shellRun, { command: 'ls' }).pipe(asAgent), { exitCode: 0, stdout: 'ran: ls' })
+        assert.strictEqual((yield* kernel.invoke(hooksList, {})).hooks[0]?.onFailure, 'continue')
+
+        yield* fs.writeFileString(path.join(home, 'hooks.json'), JSON.stringify(hooksFile('block')))
+        yield* kernel.refresh({ strict: true })
+        const listed = (yield* kernel.invoke(hooksList, {})).hooks[0]
+        assert.strictEqual(listed?.onFailure, 'block')
+        const refused = yield* Effect.flip(kernel.invoke(shellRun, { command: 'ls' }).pipe(asAgent))
+        assert.strictEqual(refused._tag, 'OperationDenied')
+        const reason = refused._tag === 'OperationDenied' ? refused.reason : ''
+        assert.include(reason, `hook ${listed?.id ?? ''}`)
+        assert.include(reason, 'jq: command not found')
+        assert.include(reason, 'onFailure')
+        assert.include(reason, `mao hooks revoke ${listed?.id ?? ''}`)
+        assert.deepStrictEqual(
+          (yield* kernel.invoke(hooksHistory, {})).runs.map(run => run.outcome),
+          ['deny', 'error'],
+        )
+      }).pipe(Effect.scoped, Effect.provide(services)),
+    spawning,
+  )
+
+  it.live(
+    'a command block with onFailure: block refuses the call when its command crashes',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'hooks-block-' })
+        yield* fs.writeFileString(path.join(home, 'crash.sh'), `${scripts['crash.sh'].join('\n')}\n`)
+        yield* fs.makeDirectory(path.join(home, 'compositions'))
+        const use = (name: string, onFailure: 'block' | undefined) => ({
+          block: 'external-hooks/command',
+          name,
+          operation: 'shell.run',
+          phase: 'admit',
+          with: { command: `/bin/sh ${home}/crash.sh`, onFailure },
+        })
+        yield* fs.writeFileString(
+          path.join(home, 'compositions', 'guard.json'),
+          JSON.stringify({ format: 'maocode.composition', version: 1, use: [use('open', undefined), use('closed', 'block')] }),
+        )
+        const compositions = compositionsPlugin({ home, project: null, blocks: [commandHookBlock({ cwd: home })] })
+        const kernel = yield* makeKernel([tools, compositions], { arrangers: ['compositions'] })
+        const denied = yield* Effect.flip(kernel.invoke(shellRun, { command: 'ls' }))
+        assert.deepStrictEqual([denied._tag, denied._tag === 'OperationDenied' ? denied.by : ''], ['OperationDenied', 'compositions/closed'])
+        yield* kernel.invoke(operationsConfigure, { changes: [{ contribution: 'compositions/closed', enabled: false, reason: 'hook broken' }] })
+        assert.deepStrictEqual(yield* kernel.invoke(shellRun, { command: 'ls' }), { exitCode: 0, stdout: 'ran: ls' })
       }).pipe(Effect.scoped, Effect.provide(services)),
     spawning,
   )

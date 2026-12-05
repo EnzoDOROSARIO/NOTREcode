@@ -42,6 +42,7 @@ interface Listed {
   readonly command: string
   readonly timeoutSeconds: number
   readonly async: boolean
+  readonly onFailure: 'continue' | 'block'
   readonly source: string
   readonly scope: 'installation' | 'project'
   readonly status: 'active' | 'pending' | 'unsupported' | 'untrusted'
@@ -66,6 +67,7 @@ const exposures = exposeTools({
             lines: [
               '{id}  {status|pad:11} {event} {matcher|default:*} → {operations|join:, |default:no loaded operation} ({phases|join:+|default:-})',
               '    {command}',
+              '    on failure: {onFailure}',
               '    from {source}',
               '[[    {why}]]',
             ],
@@ -202,6 +204,7 @@ export const externalHooksPlugin = (options: ExternalHooksPluginOptions) => {
                 command,
                 timeoutSeconds: handler.timeout ?? defaultTimeout,
                 async: handler.async === true,
+                onFailure: handler.onFailure ?? 'continue',
                 source: file.path,
                 scope: file.scope,
               }
@@ -252,6 +255,7 @@ export const externalHooksPlugin = (options: ExternalHooksPluginOptions) => {
                 command: each.command,
                 timeoutMs: each.timeoutSeconds * 1000,
                 async: each.async,
+                onFailure: each.onFailure,
                 source: each.source,
               },
             ]
@@ -321,6 +325,7 @@ export const externalHooksPlugin = (options: ExternalHooksPluginOptions) => {
                     matcher: each.matcher,
                     command: each.command,
                     timeoutSeconds: each.timeoutSeconds,
+                    onFailure: each.onFailure,
                     source: each.source,
                     scope: each.scope,
                     status: each.status,

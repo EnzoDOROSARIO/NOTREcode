@@ -10,6 +10,8 @@ const CommandParams = Schema.Struct({
   /** The Claude Code event whose stdin JSON and exit-code contract the command expects. Default by phase: admit/prepare → PreToolUse, finalize/observe → PostToolUse. */
   event: Schema.optionalKey(HookEventSchema),
   timeoutSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 600 }))),
+  /** `block`: a crash or timeout refuses the call; default `continue` lets it through. */
+  onFailure: Schema.optionalKey(Schema.Literals(['continue', 'block'])),
 })
 
 /**
@@ -34,6 +36,7 @@ export const commandHookBlock = (options: { readonly cwd: string }) =>
           command: input.params.command,
           timeoutMs: (input.params.timeoutSeconds ?? 60) * 1000,
           async: input.phase === 'observe',
+          onFailure: input.params.onFailure ?? 'continue',
           source: input.source,
         }
         const runtime = {

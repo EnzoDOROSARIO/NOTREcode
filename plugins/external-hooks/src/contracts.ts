@@ -39,6 +39,8 @@ const HookRow = Schema.Struct({
   matcher: Schema.String,
   command: Schema.String,
   timeoutSeconds: Schema.Number,
+  /** `block`: a crash or timeout refuses the call (fails closed); `continue` (default): it lets the call through. */
+  onFailure: Schema.Literals(['continue', 'block']),
   source: Schema.String,
   scope: Schema.Literals(['installation', 'project']),
   status: HookStatus,

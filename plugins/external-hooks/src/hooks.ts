@@ -22,6 +22,8 @@ export interface ActiveHook {
   readonly timeoutMs: number
   /** `PostToolUse` only: observe (fire and forget) instead of finalize. */
   readonly async: boolean
+  /** `block`: a crash or timeout refuses the call instead of letting it through (Codex `onFailure: block`). */
+  readonly onFailure: 'continue' | 'block'
   readonly source: string
 }
 
@@ -86,6 +88,12 @@ const basePayload = (invocation: Invocation, cwd: string, event: HookEvent) => (
 
 const reasonOf = (run: HookRun, fallback: string) => run.stderr.trim().slice(0, 2_000) || fallback
 
+const failureOf = (run: HookRun) => run.failure ?? (run.timedOut ? 'timed out' : `exit ${run.exitCode}: ${reasonOf(run, '')}`)
+
+/** The refusal of a fail-closed hook that crashed: which hook, why, and the three ways out. */
+const failedClosed = (hook: ActiveHook, run: HookRun) =>
+  `hook ${hook.id} (${hook.source}) failed (${failureOf(run)}) and has onFailure: block, so the call is refused. Fix the hook command, set its onFailure to "continue", or mao hooks revoke ${hook.id}.`
+
 /** What a `PreToolUse` hook decided, the history outcome it records, and why. */
 interface PreToolUseVerdict {
   readonly verdict: Verdict
@@ -99,8 +107,13 @@ const preToolUseVerdict = (hook: ActiveHook, run: HookRun): PreToolUseVerdict =>
     const reason = reasonOf(run, `blocked by hook ${hook.id}`)
     return { verdict: Verdict.deny(reason), outcome: 'deny', reason }
   }
-  if (run.exitCode !== 0)
-    return { verdict: Verdict.allow, outcome: 'error', reason: run.failure ?? (run.timedOut ? 'timed out' : `exit ${run.exitCode}: ${reasonOf(run, '')}`) }
+  if (run.exitCode !== 0) {
+    if (hook.onFailure === 'block') {
+      const reason = failedClosed(hook, run)
+      return { verdict: Verdict.deny(reason), outcome: 'deny', reason }
+    }
+    return { verdict: Verdict.allow, outcome: 'error', reason: failureOf(run) }
+  }
   if (Option.isNone(run.output)) return { verdict: Verdict.allow, outcome: 'allow' }
   const output = run.output.value
   const specific = output.hookSpecificOutput
@@ -253,8 +266,13 @@ const userPromptSubmit = (hook: ActiveHook, runtime: HookRuntime): ReadonlyArray
           const prompt = message.parts.flatMap(part => (part.text === undefined ? [] : [part.text])).join('\n')
           const run = yield* runtime.run(hook, { ...basePayload(invocation, runtime.cwd, 'UserPromptSubmit'), session_id: message.thread, prompt })
           const output = Option.getOrUndefined(run.output)
-          const blocked = run.exitCode === 2 || output?.decision === 'block' || output?.continue === false
-          const reason = blocked ? (output?.reason ?? output?.stopReason ?? reasonOf(run, `blocked by hook ${hook.id}`)) : undefined
+          const crashedClosed = run.exitCode !== 0 && run.exitCode !== 2 && hook.onFailure === 'block'
+          const blocked = crashedClosed || run.exitCode === 2 || output?.decision === 'block' || output?.continue === false
+          const reason = crashedClosed
+            ? failedClosed(hook, run)
+            : blocked
+              ? (output?.reason ?? output?.stopReason ?? reasonOf(run, `blocked by hook ${hook.id}`))
+              : undefined
           yield* runtime.record({
             at: yield* Clock.currentTimeMillis,
             hook: hook.id,

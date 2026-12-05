@@ -11,6 +11,8 @@ const HookHandler = Schema.Struct({
   timeout: Schema.optionalKey(Schema.Number),
   /** Claude Code's fire-and-forget flag: a `PostToolUse` hook with it runs as an observer instead of a finalizer. */
   async: Schema.optionalKey(Schema.Boolean),
+  /** What a crash or timeout of a blocking hook (`PreToolUse`, `UserPromptSubmit`) does: `continue` (default) lets the call through, `block` refuses it. */
+  onFailure: Schema.optionalKey(Schema.Literals(['continue', 'block'])),
 })
 type HookHandler = typeof HookHandler.Type
 
