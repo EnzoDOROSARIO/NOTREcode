@@ -64,6 +64,11 @@ export const Profile = Schema.Struct({
   avatar: Schema.NullOr(ProfileAvatar),
   initials: Schema.String,
   updatedAt: Schema.NullOr(Schema.Int),
+  /**
+   * The participant id behind a name that hides it (`Guest 2` for `guest:inv_…:2`), for the owner's tooltip; `null` for
+   * any other caller, and when the name already is the id.
+   */
+  handle: Schema.NullOr(Schema.String),
 })
 export type Profile = typeof Profile.Type
 

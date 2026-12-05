@@ -1168,7 +1168,14 @@ export const Timeline = TimelineDef.make({
               .attr('data-turn', 'user')
               .attr('data-message-id', item.messageId)
               .children(
-                ...(item.author === undefined ? [] : [h.p.class(styles.author).children(item.author)]),
+                ...(item.author === undefined
+                  ? []
+                  : [
+                      h.p
+                        .class(styles.author)
+                        .attr('data-tip', item.authorName?.handle ?? undefined)
+                        .children(item.author),
+                    ]),
                 // One bubble holds what the person sent (DSH's r12-img1): the passages they annotated, their words with
                 // the chips they picked, then the files. A message of only files keeps its row and no bubble.
                 ...(item.text === '' && item.quotes.length === 0
@@ -1220,7 +1227,14 @@ export const Timeline = TimelineDef.make({
               .attr('id', item.live ? id('thread-streaming') : undefined)
               .attr('aria-busy', item.live ? 'true' : undefined)
               .children(
-                ...(item.author === undefined ? [] : [h.p.class(styles.author).children(item.author)]),
+                ...(item.author === undefined
+                  ? []
+                  : [
+                      h.p
+                        .class(styles.author)
+                        .attr('data-tip', item.authorName?.handle ?? undefined)
+                        .children(item.author),
+                    ]),
                 h.div.class(classes(prose, item.live && styles.liveCaret)).children(...markdownNodes(h, item.text, refsOf(item.key, triggerOf))),
                 ...(item.live ? [] : [actionsView(item, 'agent')]),
               ),

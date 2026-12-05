@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, type Invocation, makeKernel, withInvocation } from '@maocode/kernel'
+import { CallerGrant, contribute, defineOperation, definePlugin, type Invocation, makeKernel, withInvocation } from '@maocode/kernel'
 import { toolsExposed } from '@maocode/mcp/contracts'
 import {
   makeParticipantsPlugin,
@@ -219,6 +219,56 @@ describe('participant device names', () => {
       yield* kernel.invoke(devicesConfirm, { id: 'd1' })
       const profile = yield* kernel.invoke(participantsGet, { participant: 'did:key:z6Mkabcdef' }).pipe(withInvocation(alice))
       assert.deepInclude(profile, { participant: 'did:key:z6Mkabcdef', kind: 'device', name: 'Pixel 9', source: 'default' })
+    }).pipe(Effect.provide(database)),
+  )
+})
+
+describe('invitation guest names', () => {
+  it.effect('a guest is Guest N in the order it joined the installation, and only the owner sees its id', () =>
+    Effect.gen(function* () {
+      const webRedeem = defineOperation({
+        id: 'web.redeem',
+        kind: 'mutation',
+        input: Schema.Struct({ code: Schema.String }),
+        output: Schema.Struct({ participant: Schema.Struct({ id: Schema.String, kind: Schema.String }) }),
+      })
+      const redeemFixture = definePlugin({
+        id: 'redeem-fixture',
+        version: '1.0.0',
+        operations: [webRedeem],
+        setup: Effect.succeed([
+          contribute(webRedeem).impl({ name: 'fixture', strength: 'default', run: ({ code }) => Effect.succeed({ participant: { id: code, kind: 'human' } }) }),
+        ]),
+      })
+      const kernel = yield* makeKernel([redeemFixture, makeParticipantsPlugin()])
+      const joined = ['guest:inv_bbbbbbbbbbbbbbbb:1', 'guest:inv_aaaaaaaaaaaaaaaa:1', 'guest:inv_bbbbbbbbbbbbbbbb:2']
+      for (const code of joined) yield* kernel.invoke(webRedeem, { code })
+      // A second sign-in of the first guest keeps its number.
+      yield* kernel.invoke(webRedeem, { code: 'guest:inv_bbbbbbbbbbbbbbbb:1' })
+      const ids = [...joined, 'guest:inv_cccccccccccccccc:1']
+      const asOwner = yield* kernel.invoke(participantsResolve, { ids }).pipe(withInvocation(alice))
+      assert.deepStrictEqual(
+        asOwner.profiles.map(profile => [profile.name, profile.source, profile.handle]),
+        [
+          ['Guest 1', 'default', 'guest:inv_bbbbbbbbbbbbbbbb:1'],
+          ['Guest 2', 'default', 'guest:inv_aaaaaaaaaaaaaaaa:1'],
+          ['Guest 3', 'default', 'guest:inv_bbbbbbbbbbbbbbbb:2'],
+          ['Guest', 'default', 'guest:inv_cccccccccccccccc:1'],
+        ],
+      )
+      assert.strictEqual(asOwner.profiles[0]?.initials, 'G1')
+      const asGuest = yield* kernel
+        .invoke(participantsResolve, { ids })
+        .pipe(withInvocation(as('guest:inv_aaaaaaaaaaaaaaaa:1')), Effect.provideService(CallerGrant, new Set([participantsResolve.id])))
+      assert.deepStrictEqual(
+        asGuest.profiles.map(profile => [profile.name, profile.handle]),
+        [
+          ['Guest 1', null],
+          ['Guest 2', null],
+          ['Guest 3', null],
+          ['Guest', null],
+        ],
+      )
     }).pipe(Effect.provide(database)),
   )
 })

@@ -30,14 +30,15 @@ export class ProfileDefaults {
 
   /**
    * The name a participant has before anyone edits it: an agent's preset, `agent run` for a run, the paired device's
-   * own name (or a short did) for a device, `id@<did tail>` for a peer, `$USER` for the local person, and the id
-   * otherwise. The host name is deliberately absent: it is `@admin` data on this installation, not something every
+   * own name (or a short did) for a device, `id@<did tail>` for a peer, `$USER` for the local person, `Guest <n>` for an
+   * invitation's guest (numbered in the order guests joined the installation), and the id otherwise. The host name is deliberately absent: it is `@admin` data on this installation, not something every
    * client should see.
    */
   static readonly defaultNameOf = (options: {
     readonly participant: ProfileIdentity
     readonly localUser?: string | undefined
     readonly deviceName?: string | undefined
+    readonly guestNumber?: number | undefined
   }): string => {
     const { participant } = options
     const kind = ProfileDefaults.kindOf(participant)
@@ -46,8 +47,12 @@ export class ProfileDefaults {
     if (participant.id.startsWith('agent:')) return participant.id.slice('agent:'.length)
     if (participant.id.startsWith('run:')) return 'agent run'
     if (participant.id === 'local' && options.localUser !== undefined && options.localUser !== '') return options.localUser
+    if (ProfileDefaults.isGuest(participant.id)) return options.guestNumber === undefined ? 'Guest' : `Guest ${String(options.guestNumber)}`
     return participant.id
   }
+
+  /** An invitation's browser guest (`guest:<inviteId>:<n>`, minted by `web.redeem`). */
+  static readonly isGuest = (id: string): boolean => id.startsWith('guest:')
 
   /** The two letters an avatar fallback shows: the first letter of the first two words, else the first two characters. */
   static readonly initialsOf = (name: string): string => {

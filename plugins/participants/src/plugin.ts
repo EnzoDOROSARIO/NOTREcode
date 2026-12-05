@@ -1,4 +1,4 @@
-import { contribute, contributeEach, CurrentInvocation, definePlugin, type Participant, whenLoaded } from '@maocode/kernel'
+import { callerRootedAtOwner, contribute, contributeEach, CurrentInvocation, definePlugin, type Participant, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { Clock, Config, Context, Effect, Layer, Option, Result, Schema } from 'effect'
 import { Digest } from 'effect/crypto'
@@ -58,7 +58,9 @@ const profileOf = (options: {
   readonly rows: ReadonlyArray<ProfileRow>
   readonly nicknames: ReadonlyMap<string, string>
   readonly deviceName: string | undefined
+  readonly guestNumber: number | undefined
   readonly localUser: string | undefined
+  readonly owner: boolean
 }): Profile => {
   const { target } = options
   const row = options.rows.find(each => each.participant === target.id && each.installation === target.installation)
@@ -67,6 +69,7 @@ const profileOf = (options: {
     participant: { id: target.id, kind: target.kind, installation: target.installation === '' ? undefined : target.installation },
     localUser: options.localUser,
     deviceName: options.deviceName,
+    guestNumber: options.guestNumber,
   })
   const name = nickname ?? row?.name ?? defaultName
   const source: ProfileSource =
@@ -83,6 +86,7 @@ const profileOf = (options: {
     avatar: row !== undefined && row.avatar_hash !== null && row.media_type !== null ? { hash: row.avatar_hash, mediaType: row.media_type } : null,
     initials: ProfileDefaults.initialsOf(name),
     updatedAt: row?.updated_at ?? null,
+    handle: options.owner && name !== target.id ? target.id : null,
   }
 }
 
@@ -113,36 +117,33 @@ const makeParticipants = (options: {
           { concurrency: 'unbounded' },
         ),
       )
-      return { rows, nicknames, devices }
+      const guests = yield* store.guestNumbers(request.ids.filter(ProfileDefaults.isGuest))
+      return { rows, nicknames, devices, guests }
     })
 
-  const profilesFor = (request: { readonly ids: ReadonlyArray<string>; readonly participant: Participant }) =>
-    Effect.map(load(request), loaded =>
-      request.ids.map(id =>
+  const profiles = (ids: ReadonlyArray<string>) =>
+    Effect.gen(function* () {
+      const caller = (yield* CurrentInvocation).participant
+      const owner = yield* callerRootedAtOwner
+      const loaded = yield* load({ ids, participant: caller })
+      return ids.map(id =>
         profileOf({
-          target: targetOf({ id, caller: request.participant, rows: loaded.rows }),
+          target: targetOf({ id, caller, rows: loaded.rows }),
           rows: loaded.rows,
           nicknames: loaded.nicknames,
           deviceName: loaded.devices.get(id),
+          guestNumber: loaded.guests.get(id),
           localUser,
+          owner,
         }),
-      ),
-    )
-
-  const profiles = (ids: ReadonlyArray<string>) => Effect.flatMap(CurrentInvocation, invocation => profilesFor({ ids, participant: invocation.participant }))
+      )
+    })
 
   const profileFor = (id: string) =>
-    Effect.flatMap(CurrentInvocation, invocation =>
-      Effect.map(load({ ids: [id], participant: invocation.participant }), loaded =>
-        profileOf({
-          target: targetOf({ id, caller: invocation.participant, rows: loaded.rows }),
-          rows: loaded.rows,
-          nicknames: loaded.nicknames,
-          deviceName: loaded.devices.get(id),
-          localUser,
-        }),
-      ),
-    )
+    Effect.flatMap(profiles([id]), found => {
+      const [profile] = found
+      return profile === undefined ? Effect.die('a profile read answered no profile for its one id') : Effect.succeed(profile)
+    })
 
   /** Decodes, sniffs and stores one avatar, answering the content hash the profile row points at. */
   const storeAvatar = (input: AvatarInput) =>
@@ -385,6 +386,36 @@ const keepDeviceNames = (store: ParticipantsStore) =>
     }),
   })
 
+const Redeemed = Schema.Struct({ participant: Schema.Struct({ id: Schema.String }) })
+
+/**
+ * Numbers an invitation's guest when its link is redeemed (`web.redeem`, web-auth's), so `Guest 3` is the third guest
+ * that joined this installation and keeps that number on every later read. A finalize like `keepDeviceNames`: a sign-in
+ * never fails because a number could not be kept, and the guest then reads as `Guest`.
+ */
+const numberGuests = (store: ParticipantsStore) =>
+  contributeEach({
+    select: operation => operation.id === 'web.redeem',
+    build: () => ({
+      phase: 'finalize',
+      name: 'guest-number',
+      map: output =>
+        Option.match(
+          Option.filter(Schema.decodeUnknownOption(Redeemed)(output), redeemed => ProfileDefaults.isGuest(redeemed.participant.id)),
+          {
+            onNone: () => Effect.succeed(output),
+            onSome: redeemed =>
+              store.numberGuest(redeemed.participant.id).pipe(
+                Effect.as(output),
+                Effect.catchTag('ParticipantsStorageFailure', error =>
+                  Effect.as(Effect.logWarning(`participants: the guest number was not kept: ${error.message} ${error.hint}`), output),
+                ),
+              ),
+          },
+        ),
+    }),
+  })
+
 /** Participant profiles: names, colors, avatars and nicknames, announced across installations by the caller itself. */
 export const makeParticipantsPlugin = (options: ParticipantsOptions = {}) =>
   definePlugin({
@@ -415,6 +446,7 @@ export const makeParticipantsPlugin = (options: ParticipantsOptions = {}) =>
         whenLoaded(exposures),
         ...participantsPeer,
         keepDeviceNames(store),
+        numberGuests(store),
       ]
     }),
   })

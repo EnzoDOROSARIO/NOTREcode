@@ -40,6 +40,12 @@ const migrations: ReadonlyArray<Migration> = [
       }),
     ),
   },
+  {
+    id: '002-guest-numbers',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(sql`CREATE TABLE participant_guests (participant TEXT PRIMARY KEY, number INTEGER NOT NULL UNIQUE)`),
+    ),
+  },
 ]
 
 const storageFailure = (cause: { readonly message: string }) =>
@@ -67,6 +73,8 @@ const AvatarRow = Schema.Struct({ media_type: AvatarMediaType, bytes: Schema.Uin
 const decodeAvatars = Schema.decodeUnknownEffect(Schema.Array(AvatarRow))
 const DeviceRow = Schema.Struct({ name: Schema.String })
 const decodeDevices = Schema.decodeUnknownEffect(Schema.Array(DeviceRow))
+const GuestRow = Schema.Struct({ participant: Schema.String, number: Schema.Int })
+const decodeGuests = Schema.decodeUnknownEffect(Schema.Array(GuestRow))
 
 const profileColumns = `p.participant, p.installation, p.name, p.color, p.avatar_hash, a.media_type, p.updated_at`
 
@@ -126,6 +134,27 @@ export const makeParticipantsStore = Effect.fn('participants store open')(functi
 
   const setDeviceName = (options: { readonly did: string; readonly name: string }) =>
     run(sql`INSERT INTO participant_devices (did, name) VALUES (${options.did}, ${options.name}) ON CONFLICT (did) DO UPDATE SET name = excluded.name`)
+
+  /**
+   * Gives a guest the next number the first time it joins; a guest that signs in again keeps its number. SQLite parses
+   * an upsert after `INSERT … SELECT` only when the SELECT has a WHERE clause, hence `WHERE true`.
+   */
+  const numberGuest = (participant: string) =>
+    run(
+      sql`INSERT INTO participant_guests (participant, number)
+        SELECT ${participant}, COALESCE(MAX(number), 0) + 1 FROM participant_guests WHERE true
+        ON CONFLICT (participant) DO NOTHING`,
+    )
+
+  const guestNumbers = (ids: ReadonlyArray<string>) =>
+    ids.length === 0
+      ? Effect.succeed(new Map<string, number>())
+      : run(
+          Effect.map(
+            Effect.flatMap(sql`SELECT participant, number FROM participant_guests WHERE ${sql.in('participant', ids)}`, decodeGuests),
+            rows => new Map(rows.map(row => [row.participant, row.number] as const)),
+          ),
+        )
 
   const write = (options: ProfileWrite) =>
     run(
@@ -191,7 +220,7 @@ export const makeParticipantsStore = Effect.fn('participants store open')(functi
       ).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
     )
 
-  return { rows, rowsAll, nicknames, deviceName, setDeviceName, write, nickname, putAvatar, avatar, evictPeers }
+  return { rows, rowsAll, nicknames, deviceName, setDeviceName, numberGuest, guestNumbers, write, nickname, putAvatar, avatar, evictPeers }
 })
 
 export type ParticipantsStore = Effect.Success<ReturnType<typeof makeParticipantsStore>>

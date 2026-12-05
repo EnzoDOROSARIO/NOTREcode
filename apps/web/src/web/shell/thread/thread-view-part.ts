@@ -92,17 +92,22 @@ const LiveStep = Schema.Struct({
 })
 type LiveStep = typeof LiveStep.Type
 
-/** The fields of a `participants.resolve` profile the timeline draws: the author's name, kind, initials and color. */
+/**
+ * The fields of a `participants.resolve` profile the timeline draws: the author's name, kind, initials and color, and
+ * the id behind a generated name (`Guest 2`) when the viewer is the owner.
+ */
 const AuthorProfile = Schema.Struct({
   name: Schema.String,
   kind: Schema.Literals(['human', 'agent', 'device', 'peer', 'service']),
   initials: Schema.String,
   color: Schema.Literals(['cobalt', 'green', 'ink']),
+  handle: Schema.optionalKey(Schema.NullOr(Schema.String)),
 })
 
 /**
  * The message authors on screen, by participant id (`participants.resolve`, at most 200 ids per call). A thread with
- * another person in it names them: an invitation guest is `guest:<invite>:<n>` in the transport and `Bea` here.
+ * another person in it names them: an invitation guest is `guest:<invite>:<n>` in the transport and `Bea` (or
+ * `Guest 2`) here.
  */
 const Names = Schema.Record(Schema.String, AuthorProfile)
 const ResolvedProfiles = Schema.Struct({ profiles: Schema.Array(Schema.Struct({ participant: Schema.String, ...AuthorProfile.fields })) })
@@ -1142,7 +1147,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
           ...Object.fromEntries(
             message.profiles.map(profile => [
               profile.participant,
-              { name: profile.name, kind: profile.kind, initials: profile.initials, color: profile.color },
+              { name: profile.name, kind: profile.kind, initials: profile.initials, color: profile.color, handle: profile.handle ?? null },
             ]),
           ),
         },

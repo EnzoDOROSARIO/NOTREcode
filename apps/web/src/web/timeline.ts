@@ -38,6 +38,8 @@ export const AuthorName = Schema.Struct({
   color: Schema.Literals(['cobalt', 'green', 'ink']),
   /** The avatar as a `data:` URL, read from `participants.avatar` and kept on the page; absent renders the initials. */
   avatar: Schema.optionalKey(Schema.UndefinedOr(Schema.String)),
+  /** The participant id behind a generated name, answered to the owner only: the author line's tooltip. */
+  handle: Schema.optionalKey(Schema.NullOr(Schema.String)),
 })
 export type AuthorName = typeof AuthorName.Type
 
