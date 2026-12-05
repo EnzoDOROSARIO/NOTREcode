@@ -168,10 +168,18 @@ const styles = {
     _hover: { backgroundColor: 'bg-hover', color: 'fg' },
     '&[data-popup-open]': { backgroundColor: 'bg-hover', color: 'fg' },
     '&:disabled': { cursor: 'default', opacity: 0.6 },
-    phone: { height: '44px' },
+    // A phone draws the wrench alone, a 44 px square: the row's words were cut to "Al" (dogfood 2026-12-05 d-phone #11).
+    phone: { height: '44px', minWidth: '44px', justifyContent: 'center' },
     touch: { height: '44px' },
   }),
-  label: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  // The name stays the button's label and tip on a phone, where the run state keeps its dot the same way.
+  label: css.class({
+    minWidth: 0,
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+    phone: { position: 'absolute', width: '1px', height: '1px', clipPath: 'inset(50%)' },
+  }),
   // The thread changed its tools: DSH's warm dot beside the name.
   dot: css.class({ flex: 'none', width: '7px', height: '7px', borderRadius: 'full', backgroundColor: 'warning-ink' }),
   positioner: css.class({ margin: 0, padding: 0, border: 0, backgroundColor: 'transparent', overflow: 'visible' }),
@@ -309,7 +317,7 @@ export const ThreadToolsNoDeps = ToolsDef.make({
             .class(styles.trigger)
             .children(
               h.span.class(icons.wrench).attr('aria-hidden', 'true'),
-              h.span.class(styles.label).children(label),
+              h.span.class(styles.label).attr('data-part', 'tools-label').children(label),
               ...(changed ? [h.span.class(styles.dot).attr('aria-hidden', 'true')] : []),
               ...(model.error === null ? [] : [h.span.attr('role', 'alert').class(styles.handle).children('!')]),
             ),
