@@ -1,0 +1,100 @@
+import { describe, expect, it } from '@effect/vitest'
+import { semanticColors } from '../src/tokens.ts'
+import { ThemeColors, type ThemeRoles } from '../src/theme.ts'
+
+/** dshfiles' warm stone, as its generator paints it: the roles maocode's own default came from. */
+const warmStone = {
+  light: {
+    bg: '#fefcfa',
+    panel: '#f4f2f0',
+    raised: '#ebe9e7',
+    selected: '#e4e2e0',
+    line: '#dedcda',
+    border: '#d6d4d2',
+    borderStrong: '#c3c1bf',
+    strong: '#9e9c9a',
+    faint: '#6a6967',
+    muted: '#646362',
+    text: '#1b1a19',
+    accent: '#3b5bd4',
+    onAccent: '#fefcfa',
+    success: '#00792f',
+    warning: '#805400',
+    danger: '#a83634',
+    info: '#0068a8',
+  },
+  dark: {
+    bg: '#15120f',
+    panel: '#1b1815',
+    raised: '#23201d',
+    selected: '#292623',
+    line: '#2f2c29',
+    border: '#393633',
+    borderStrong: '#4a4744',
+    strong: '#6c6966',
+    faint: '#94928f',
+    muted: '#a7a4a1',
+    text: '#eae7e4',
+    accent: '#839ffc',
+    onAccent: '#15120f',
+    success: '#65c67d',
+    warning: '#dca331',
+    danger: '#fa8880',
+    info: '#6ab6f0',
+  },
+} satisfies Record<'light' | 'dark', ThemeRoles>
+
+/** A theme whose text roles sit under AA on purpose (Alucard's red and yellow do): the fit has to lift them. */
+const faint: ThemeRoles = { ...warmStone.light, faint: '#a9a7a5', muted: '#999795', warning: '#c99a2e', danger: '#e0716d', accent: '#8ea2ee' }
+
+describe('@maocode/design theme', () => {
+  it('maps the dshfiles roles onto the semantic colors the preset paints for its default', () => {
+    for (const scheme of ['light', 'dark'] as const) {
+      const painted = ThemeColors.semantic({ scheme, roles: warmStone[scheme] })
+      for (const name of [
+        'bg',
+        'bg-sidebar',
+        'bg-code',
+        'border',
+        'border-strong',
+        'fg',
+        'fg-muted',
+        'fg-subtle',
+        'accent',
+        'success',
+        'warning',
+        'danger',
+      ] as const)
+        expect(`${scheme} ${name} ${painted[name]}`).toBe(
+          `${scheme} ${name} ${semanticColors[scheme][name === 'bg-sidebar' && scheme === 'dark' ? 'bg-code' : name]}`,
+        )
+    }
+  })
+
+  it('fits every text role to 4.5:1 on the surfaces it sits on, the focus ring and field edge to 3:1', () => {
+    const low = ThemeColors.contrastReport(ThemeColors.semantic({ scheme: 'light', roles: faint }))
+    expect(low).toEqual([])
+  })
+
+  it('reports a pair under its target', () => {
+    const painted = { ...ThemeColors.semantic({ scheme: 'light', roles: warmStone.light }), 'fg-muted': '#bbbbbb' }
+    expect(ThemeColors.contrastReport(painted)[0]).toBe('fg-muted on bg 1.88:1')
+  })
+
+  it("writes one rule per scheme, keyed on the theme's id, with every semantic variable", () => {
+    const css = ThemeColors.css({ id: 'koi-pond', light: warmStone.light, dark: warmStone.dark })
+    expect(css).toContain(':root[data-theme="koi-pond"][data-scheme="light"]{')
+    expect(css).toContain(':root[data-theme="koi-pond"][data-scheme="dark"]{')
+    expect(css).toContain('--mao-color-bg:#fefcfa;')
+    expect(css).toContain('--mao-color-bg-hover:rgb(27 26 25 / 0.06);')
+  })
+
+  it('a scheme the theme leaves out keeps the default palette there', () => {
+    const css = ThemeColors.css({ id: 'night-reef', dark: warmStone.dark })
+    expect(css).not.toContain('[data-scheme="light"]')
+  })
+
+  it('refuses an id that would break out of the selector', () => {
+    expect(() => ThemeColors.css({ id: 'x"]{}*{', dark: warmStone.dark })).toThrow()
+  })
+})

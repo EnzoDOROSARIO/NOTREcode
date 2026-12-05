@@ -9,6 +9,7 @@
     ".": "./src/index.ts",
     "./css": "./src/css.ts",
     "./preset": "./src/preset.ts",
+    "./theme": "./src/theme.ts",
     "./tokens": "./src/tokens.ts"
   },
   "dependencies": {
