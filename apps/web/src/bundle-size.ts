@@ -672,7 +672,12 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * inline flag on `markdownNodes` (−28 B, a muddier API); the separate `InlineMarkdown` view helper is kept. The budget
  * sits ~100 B above for the Linux lander.
  */
-export const webBudgets = { entryGzipBytes: 60_560, initialGzipBytes: 322_560 } as const
+/*
+ * Initial 322 560 → 322 760 on 2026-12-05: main@origin e73ae3a2 measured 322 641 B gz on this Mac (the theme frame-rate
+ * control and the multiplayer-free shell), the header line 322 643. The frame-rate row is drawn by Settings' first
+ * paint of Appearance and the header split button by the thread view, so neither loads lazily. ~100 B above.
+ */
+export const webBudgets = { entryGzipBytes: 60_560, initialGzipBytes: 322_760 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>
