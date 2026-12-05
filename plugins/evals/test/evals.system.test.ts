@@ -101,7 +101,7 @@ describe('evals', () => {
   )
 
   it.live(
-    'gives each run its own copy of an account’s credential file, signed in under the same id, and keeps a rotated one',
+    'gives each run its own copy of an account’s credential file, signed in under the same id, keeps a rotated one, and registers an API-key account by its reference',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -118,15 +118,36 @@ describe('evals', () => {
           title: 'Reads and rotates the account copy',
           prompt: 'Copy the credential file.',
           files: {},
-          expect: { 'seen.json': '{"original":true}\n' },
+          expect: { 'seen.json': '{"original":true}\n', 'api.txt': '1\n' },
           tokenGuess: { input: 1000, output: 100 },
           script: [
-            { toolCalls: [{ id: 'c1', name: 'shell_run', params: { command: `cat ${copy} > seen.json && printf '{"rotated":true}\\n' > ${copy}` } }] },
+            {
+              toolCalls: [
+                {
+                  id: 'c1',
+                  name: 'shell_run',
+                  params: {
+                    command: `cat ${copy} > seen.json && printf '{"rotated":true}\\n' > ${copy} && "${process.execPath}" --no-warnings ${mao} accounts list --json | grep -c '"id": "go-eval"' > api.txt`,
+                  },
+                },
+              ],
+            },
             { text: ['Done.'] },
           ],
         }
         yield* session(
-          { home: dirs.home, evals: { scratchRoot: dirs.runs, tasks: [rotates], accounts: [{ id: 'codex-eval', kind: 'codex', credentials }] } },
+          {
+            home: dirs.home,
+            evals: {
+              scratchRoot: dirs.runs,
+              tasks: [rotates],
+              accounts: [
+                { id: 'codex-eval', kind: 'codex', credentials },
+                // An API-key account is registered by its secret reference: the run resolves it, nothing is copied.
+                { id: 'go-eval', kind: 'api', provider: 'opencode-go', secret: 'secret:EVAL_GO_KEY' },
+              ],
+            },
+          },
           Effect.gen(function* () {
             const kernel = yield* Kernel
             const ran = yield* kernel.invoke(evalsRun, { configs: [{ label: 'plain' }], dry: true, budgetMicros: 1, acceptTotalMicros: 0 })

@@ -27,16 +27,28 @@ export type EvalTask = typeof EvalTask.Type
  * profile and removed with it. The copy is the CLI's file as is (never read for a token); when the CLI rotated it during
  * the run, it is written back, so a refreshed login does not leave the original holding a revoked token.
  */
-export const EvalAccount = Schema.Struct({
-  id: Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,47}$/)).annotate({
-    description: 'The account id inside each run, as routes name it (`codex-alex2`).',
-  }),
+const AccountId = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9_-]{0,63}$/)).annotate({
+  description: 'The account id inside each run, as routes name it (`codex-alex2`, `opencode-go_mathias`).',
+})
+
+const CliAccount = Schema.Struct({
+  id: AccountId,
   kind: Schema.Literals(['codex', 'opencode', 'claude']),
   credentials: Schema.NonEmptyString.check(Schema.isStartingWith('/')).annotate({
     description:
       'Absolute path of the CLI’s credential file: Codex `<CODEX_HOME>/auth.json`, OpenCode `<XDG_DATA_HOME>/opencode/auth.json`, Claude `<CLAUDE_CONFIG_DIR>/.credentials.json`.',
   }),
 })
+
+/** An API-key account, registered in each run by its secret reference: the run resolves the key itself, nothing is copied. */
+const ApiAccount = Schema.Struct({
+  id: AccountId,
+  kind: Schema.Literal('api'),
+  provider: Schema.NonEmptyString.annotate({ description: 'The models provider the key pays for (`opencode-go`, `deepseek`).' }),
+  secret: Schema.String.check(Schema.isStartingWith('secret:')).annotate({ description: 'The key as a reference (`secret:ALIAS`), never a value.' }),
+})
+
+export const EvalAccount = Schema.Union([CliAccount, ApiAccount])
 export type EvalAccount = typeof EvalAccount.Type
 
 /** The `evals.*` settings (`mao config search evals`). */

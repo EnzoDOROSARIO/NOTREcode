@@ -55,12 +55,12 @@ A run passes when its turn completed and every expected file has exactly the exp
 
 ## Settings (`mao config search evals`)
 
-| Key           | Default                   | Meaning                                                                                                                                               |
-| ------------- | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tasks`       | the three above           | Replaces the task set whole.                                                                                                                          |
-| `accounts`    | none                      | `{ id, kind, credentials }` per subscription account a run signs in with (`codex`, `opencode`, `claude`; `credentials` is the CLI's credential file). |
-| `cli`         | `{ command: "mao" }`      | How a run starts maocode in its scratch home.                                                                                                         |
-| `scratchRoot` | the system temp directory | Where runs make their scratch directories.                                                                                                            |
+| Key           | Default                   | Meaning                                                                                                                                                                                                                                                       |
+| ------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tasks`       | the three above           | Replaces the task set whole.                                                                                                                                                                                                                                  |
+| `accounts`    | none                      | `{ id, kind, credentials }` per subscription account a run signs in with (`codex`, `opencode`, `claude`; `credentials` is the CLI's credential file). An API-key account is `{ id, kind: "api", provider, secret: "secret:ALIAS" }`, registered by reference. |
+| `cli`         | `{ command: "mao" }`      | How a run starts maocode in its scratch home.                                                                                                                                                                                                                 |
+| `scratchRoot` | the system temp directory | Where runs make their scratch directories.                                                                                                                                                                                                                    |
 
 ## Reuse
 

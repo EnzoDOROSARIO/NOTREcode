@@ -32,7 +32,7 @@ const credentialPaths = {
   codex: 'auth.json',
   opencode: 'data/opencode/auth.json',
   claude: '.credentials.json',
-} satisfies Record<EvalAccount['kind'], string>
+} satisfies Record<Exclude<EvalAccount['kind'], 'api'>, string>
 
 const sameBytes = (left: Uint8Array, right: Uint8Array) => left.length === right.length && left.every((byte, index) => byte === right[index])
 
@@ -169,10 +169,16 @@ export const makeRunner = (services: RunnerServices) => {
   /**
    * Gives one run its own copy of an account: the CLI's credential file copied into a private profile, registered under
    * the same id. When the CLI rotated the copy during the run (a refreshed OAuth token), the copy is written back before
-   * the profile is removed, so the original never keeps a token its provider already revoked.
+   * the profile is removed, so the original never keeps a token its provider already revoked. An API-key account is
+   * registered by its secret reference alone.
    */
   const signIn = (account: EvalAccount, profile: string, place: Parameters<typeof mao>[1]) =>
     Effect.gen(function* () {
+      if (account.kind === 'api')
+        return yield* setup(
+          ['accounts', 'add', '--id', account.id, '--kind', 'api', '--provider', account.provider, '--secret', account.secret, '--json'],
+          place,
+        )
       const copy = path.join(profile, credentialPaths[account.kind])
       const original = yield* fs.readFile(account.credentials)
       yield* fs.makeDirectory(path.dirname(copy), { recursive: true, mode: 0o700 })
