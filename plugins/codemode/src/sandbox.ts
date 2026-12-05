@@ -78,11 +78,17 @@ const refuse = (operationId: string, tag: string, message: string): CallReply =>
 /** The sandbox runner, resolved next to this module: the parent only ever passes its path to `node`. */
 const runnerUrl = new URL('./sandbox-runner.ts', import.meta.url)
 
-/** What a psychoscript child may read, and the entry it imports. */
-interface PsychoscriptFiles {
-  readonly entry: string
+/** What an interpreter child may read, and the runner arguments that name it and its entries. */
+interface InterpreterFiles {
+  readonly args: ReadonlyArray<string>
   readonly reads: ReadonlyArray<string>
 }
+
+const notInstalled = (backend: string) => (error: { readonly message: string }) =>
+  new SandboxUnavailable({
+    message: `the ${backend} backend is not installed next to the codemode plugin: ${error.message}`,
+    hint: 'Run `pnpm install` in the maocode checkout, or set codemode.backend to process.',
+  })
 
 /**
  * psychoscript and its one dependency, acorn, as real paths: the permission model checks the link a resolution walks
@@ -95,16 +101,25 @@ const resolvePsychoscript = (options: { readonly fs: FileSystem.FileSystem; read
     const acornLink = options.path.join(options.path.dirname(root), 'acorn')
     const acorn = yield* options.fs.realPath(acornLink)
     const entry = yield* options.path.toFileUrl(options.path.join(root, 'dist', 'index.js'))
-    return { entry: entry.href, reads: [root, acornLink, acorn] } satisfies PsychoscriptFiles
-  }).pipe(
-    Effect.mapError(
-      error =>
-        new SandboxUnavailable({
-          message: `the psychoscript backend is not installed next to the codemode plugin: ${error.message}`,
-          hint: 'Run `pnpm install` in the maocode checkout, or set codemode.backend to process.',
-        }),
-    ),
-  )
+    return { args: ['psychoscript', entry.href], reads: [root, acornLink, acorn] } satisfies InterpreterFiles
+  }).pipe(Effect.mapError(notInstalled('psychoscript')))
+
+/**
+ * quickjs-emscripten's core and its WebAssembly variant, each with the link to the FFI types package it resolves
+ * through, as real paths: the child reads these packages (the `.wasm` file included) and nothing else of `node_modules`.
+ */
+const resolveQuickjs = (options: { readonly fs: FileSystem.FileSystem; readonly path: Path.Path; readonly runner: string }) =>
+  Effect.gen(function* () {
+    const modules = options.path.join(options.path.dirname(options.runner), '..', 'node_modules')
+    const core = yield* options.fs.realPath(options.path.join(modules, 'quickjs-emscripten-core'))
+    const variant = yield* options.fs.realPath(options.path.join(modules, '@jitl', 'quickjs-wasmfile-release-sync'))
+    const coreTypes = options.path.join(options.path.dirname(core), '@jitl', 'quickjs-ffi-types')
+    const variantTypes = options.path.join(options.path.dirname(variant), 'quickjs-ffi-types')
+    const types = yield* options.fs.realPath(coreTypes)
+    const coreEntry = yield* options.path.toFileUrl(options.path.join(core, 'dist', 'index.mjs'))
+    const variantEntry = yield* options.path.toFileUrl(options.path.join(variant, 'dist', 'index.mjs'))
+    return { args: ['quickjs', coreEntry.href, variantEntry.href], reads: [core, variant, coreTypes, variantTypes, types] } satisfies InterpreterFiles
+  }).pipe(Effect.mapError(notInstalled('quickjs')))
 
 const keepTail = (limit: number) => {
   let text = ''
@@ -125,7 +140,8 @@ export interface SandboxOptions {
   readonly prestart?: boolean
   /**
    * What runs the program inside the child: `process` a V8 context with TypeScript stripped (the default), `psychoscript`
-   * the psychoscript interpreter, plain JavaScript only. Both answer the same `ProgramRequest` with the same outcome.
+   * the psychoscript interpreter, plain JavaScript only, `quickjs` QuickJS in WebAssembly with TypeScript stripped. All
+   * answer the same `ProgramRequest` with the same outcome.
    */
   readonly backend?: CodemodeBackend
   /** Limits the pre-started child is spawned with: the command line (heap) is fixed there. `execute` still applies each request's own limits. */
@@ -145,9 +161,15 @@ export const makeSandbox = (options: SandboxOptions = {}) =>
     const node = options.nodePath ?? (yield* Host).execPath
     const wrapper = options.wrapper ?? []
     const backend = options.backend ?? 'process'
-    const psychoscript = backend === 'psychoscript' ? yield* Effect.cached(resolvePsychoscript({ fs: yield* FileSystem.FileSystem, path, runner })) : undefined
+    const fs = yield* FileSystem.FileSystem
+    const interpreterFiles =
+      backend === 'psychoscript'
+        ? yield* Effect.cached(resolvePsychoscript({ fs, path, runner }))
+        : backend === 'quickjs'
+          ? yield* Effect.cached(resolveQuickjs({ fs, path, runner }))
+          : undefined
 
-    const commandFor = (limits: ResolvedLimits, interpreter: PsychoscriptFiles | undefined) => {
+    const commandFor = (limits: ResolvedLimits, interpreter: InterpreterFiles | undefined) => {
       const reads = interpreter === undefined ? [runner] : [runner, ...interpreter.reads]
       const nodeArgs = [
         '--permission',
@@ -156,7 +178,7 @@ export const makeSandbox = (options: SandboxOptions = {}) =>
         '--no-warnings',
         `--max-old-space-size=${limits.maxMemoryMb}`,
         runner,
-        ...(interpreter === undefined ? [] : ['psychoscript', interpreter.entry]),
+        ...(interpreter === undefined ? [] : [...interpreter.args, String(limits.maxMemoryMb)]),
       ]
       const [program, ...prefix] = wrapper
       return program === undefined ? { command: node, args: nodeArgs } : { command: program, args: [...prefix, node, ...nodeArgs] }
@@ -165,7 +187,7 @@ export const makeSandbox = (options: SandboxOptions = {}) =>
     /** One sandbox child, started but not yet given a program: the same command `execute` would spawn. */
     const spawnChild = (limits: ResolvedLimits) =>
       Effect.gen(function* () {
-        const { command, args } = commandFor(limits, psychoscript === undefined ? undefined : yield* psychoscript)
+        const { command, args } = commandFor(limits, interpreterFiles === undefined ? undefined : yield* interpreterFiles)
         return yield* spawner.spawn(ChildProcess.make(command, args, { env: {}, extendEnv: false, forceKillAfter: '1 second' })).pipe(
           Effect.mapError(
             error =>

@@ -6,8 +6,8 @@ import { type CodemodeSettings, codeRun, type CodeRunOutput } from '../src/contr
 import { approvals, kernelLayer, type Ledger, makeLedger } from './harness.ts'
 
 /**
- * The same plain-JavaScript cases against both `code.run` backends: `process` (a `node --permission` child with a V8
- * context per program) and `psychoscript` (the interpreter, inside that same child). Both sit behind one
+ * The same plain-JavaScript cases against every `code.run` backend: `process` (a `node --permission` child with a V8
+ * context per program), `psychoscript` and `quickjs` (interpreters, inside that same child). All sit behind one
  * `ProgramRequest → ProgramOutcome` contract, so the outcome a program sees must not depend on the backend.
  */
 const processTimeout = 20_000
@@ -21,7 +21,7 @@ const valueOf = (output: CodeRunOutput) => {
   return output.value
 }
 
-describe.each<Backend>(['process', 'psychoscript'])('code.run on the %s backend', backend => {
+describe.each<Backend>(['process', 'psychoscript', 'quickjs'])('code.run on the %s backend', backend => {
   const withKernel = <A, E>(ledger: Ledger, effect: Effect.Effect<A, E, Kernel>, settings: CodemodeSettings = {}) =>
     Effect.provide(effect, kernelLayer({ ledger, settings: { ...settings, backend } }))
   const run = (code: string, timeoutMs?: number) =>
@@ -227,12 +227,13 @@ describe('code.run backends differ only in the language they take', () => {
   const run = (code: string) => Effect.flatMap(Effect.service(Kernel), kernel => kernel.invoke(codeRun, { code }))
 
   it.effect(
-    'process strips TypeScript types; psychoscript takes plain JavaScript and names the line of a type annotation',
+    'process and quickjs strip TypeScript types; psychoscript takes plain JavaScript and names the line of a type annotation',
     () =>
       Effect.gen(function* () {
         const ledger = yield* makeLedger
         const typed = `const a = 1\nconst b: number = 2\nreturn a + b`
         assert.strictEqual(valueOf(yield* withBackend(ledger, 'process', run(typed))), 3)
+        assert.strictEqual(valueOf(yield* withBackend(ledger, 'quickjs', run(typed))), 3)
         const output = yield* withBackend(ledger, 'psychoscript', run(typed))
         assert.isFalse(output.ok)
         assert.deepInclude(output.error, { name: 'SyntaxError', line: 2 })

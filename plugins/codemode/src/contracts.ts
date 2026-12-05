@@ -29,9 +29,10 @@ const CodemodeLimits = Schema.Struct({
 
 /**
  * What runs a program inside the sandbox child: `process` a V8 context per program with TypeScript types stripped (the
- * default), `psychoscript` the psychoscript interpreter (plain JavaScript only, no network by construction).
+ * default), `psychoscript` the psychoscript interpreter (plain JavaScript only, no network by construction), `quickjs`
+ * QuickJS compiled to WebAssembly (TypeScript types stripped, no network by construction).
  */
-export const CodemodeBackend = Schema.Literals(['process', 'psychoscript'])
+export const CodemodeBackend = Schema.Literals(['process', 'psychoscript', 'quickjs'])
 export type CodemodeBackend = typeof CodemodeBackend.Type
 
 export const CodemodeSettings = Schema.Struct({
@@ -61,7 +62,7 @@ export const CodemodeSettings = Schema.Struct({
   /** What runs a program inside the sandbox child. Default `process`. */
   backend: Schema.optionalKey(CodemodeBackend).annotate({
     description:
-      'What runs a program inside the sandbox process: `process` (a fresh V8 context, TypeScript types stripped) or `psychoscript` (the psychoscript interpreter, plain JavaScript only, nothing to reach but `api`). Default `process`.',
+      'What runs a program inside the sandbox process: `process` (a fresh V8 context, TypeScript types stripped), `psychoscript` (the psychoscript interpreter, plain JavaScript only, nothing to reach but `api`) or `quickjs` (QuickJS in WebAssembly, TypeScript types stripped, nothing to reach but `api`). Default `process`.',
   }),
   /** Paused programs older than this are dropped from the replay journal. Default 7 days. */
   journalRetentionMs: Schema.optionalKey(PositiveCount).annotate({

@@ -95,6 +95,12 @@
       // `node plugins/<id>/test/smoke.ts`: opt-in checks against a real provider CLI, spawned by verification/.
       "entry": ["smoke.ts"],
     },
+    "plugins/codemode": {
+      // Preserve the bench entry when the specific workspace config takes precedence over plugins/*.
+      "entry": ["bench/spawn.ts"],
+      // The permission-limited QuickJS child imports this variant by its resolved ESM file URL from sandbox.ts.
+      "ignoreDependencies": ["@jitl/quickjs-wasmfile-release-sync"],
+    },
     "plugins/compute-microvm": {
       // The relay process the micro-VM boots by path (options.ts `relayMain`).
       "entry": ["src/relay-main.ts"],

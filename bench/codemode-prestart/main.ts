@@ -10,7 +10,7 @@
 //   3. back-to-back  prestart on, no wait: what a burst gets while the refill is still booting
 //   4. idle memory   the waiting child, one sample per second (macOS `footprint`, RSS elsewhere)
 //
-// Run: node bench/codemode-prestart/main.ts [--backend process|psychoscript] [--workload trivial|agent] [--runs 20] [--warmup 2] [--gap-ms 500] [--memory-seconds 5] [--json]
+// Run: node bench/codemode-prestart/main.ts [--backend process|psychoscript|quickjs] [--workload trivial|agent] [--runs 20] [--warmup 2] [--gap-ms 500] [--memory-seconds 5] [--json]
 //
 // `--workload agent` swaps `return 1` for an agent-ish program: ten sequential operation calls (`files.read`, answered
 // by the host with a small file body) whose results the program folds into one value, so the rows include ten
@@ -34,7 +34,7 @@ interface Options {
   readonly memorySeconds: number
   readonly gapMs: number
   readonly json: boolean
-  readonly backend: 'process' | 'psychoscript'
+  readonly backend: 'process' | 'psychoscript' | 'quickjs'
   readonly workload: 'trivial' | 'agent'
 }
 
@@ -50,7 +50,7 @@ const parse = (args: ReadonlyArray<string>): Options => {
     memorySeconds: value('--memory-seconds', 5, 1),
     gapMs: value('--gap-ms', 500, 0),
     json: args.includes('--json'),
-    backend: args.includes('psychoscript') ? 'psychoscript' : 'process',
+    backend: args.includes('psychoscript') ? 'psychoscript' : args.includes('quickjs') ? 'quickjs' : 'process',
     workload: args.includes('agent') ? 'agent' : 'trivial',
   }
 }

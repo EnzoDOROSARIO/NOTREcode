@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
+    "@jitl/quickjs-wasmfile-release-sync": "0.32.0",
     "@maocode/agent-loop": "workspace:*",
     "@maocode/host": "workspace:*",
     "@maocode/kernel": "workspace:*",
@@ -18,7 +19,8 @@
     "@maocode/storage-sqlite": "workspace:*",
     "@maocode/tools-core": "workspace:*",
     "effect": "catalog:",
-    "psychoscript": "0.12.0"
+    "psychoscript": "0.12.0",
+    "quickjs-emscripten-core": "0.32.0"
   },
   "devDependencies": {
     "@maocode/kernel-test": "workspace:*",
