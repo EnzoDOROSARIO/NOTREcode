@@ -30,6 +30,8 @@ const RailRow = Schema.Struct({
   folder: Schema.String,
   /** Its place among the rail's items (hidden ones counted); a view in a folder has its folder's. */
   index: Schema.Int,
+  /** Why the view cannot open (its plugin is gone), `''` when it can: the row is greyed, switched off, and offers Remove. */
+  unavailable: Schema.String,
 })
 export type RailRow = typeof RailRow.Type
 
@@ -67,8 +69,12 @@ const styles = {
     outlineOffset: '-2px',
     _hover: { backgroundColor: 'bg-hover' },
     '&[data-hidden="true"]': { color: 'fg-subtle' },
+    '&[data-unavailable]': { color: 'fg-subtle' },
     phone: { minHeight: '44px' },
   }),
+  // A row that cannot open: its title over the reason, which wraps on a phone instead of being cut.
+  stack: css.class({ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0, paddingBlock: 0.5 }),
+  reason: css.class({ color: 'fg-subtle', fontSize: 'xs' }),
   member: css.class({ paddingLeft: 5, phone: { paddingLeft: 4 } }),
   // The shared grip, as Linear's and Notion's rows draw theirs. A finger reorders with the folder picker instead.
   handle: css.class({ color: 'fg-subtle', cursor: 'grab', _active: { cursor: 'grabbing' }, touch: { display: 'none' } }),
@@ -138,7 +144,8 @@ export const RailOrganizeView = RailOrganizeDef.make({
         .attr('type', 'button')
         .attr('role', 'switch')
         .class(settingStyles.switchTarget)
-        .attr('aria-checked', String(!row.hidden))
+        .attr('aria-checked', String(!row.hidden && row.unavailable === ''))
+        .disabled(row.unavailable !== '')
         .attr('aria-label', `Show ${row.title} on the rail`)
         .attr('data-rail-show', row.key)
         .on('click', run('rail.hide', { panel: row.key, hidden: !row.hidden }))
@@ -187,6 +194,7 @@ export const RailOrganizeView = RailOrganizeDef.make({
         .attr('data-rail-row', entry.key)
         .attr('data-rail-kind', entry.kind)
         .attr('data-hidden', String(entry.hidden))
+        .attr('data-unavailable', entry.unavailable === '' ? undefined : '')
         .attr('tabindex', '0')
         .attr('aria-label', entry.kind === 'folder' ? `Folder ${entry.title}, ${members} views` : entry.title)
         .draggable({ [dragType]: entry.key }, { effectAllowed: 'move' })
@@ -222,7 +230,18 @@ export const RailOrganizeView = RailOrganizeDef.make({
                   .on('click', run('rail.folder.delete', { folder: entry.key }))
                   .children('Ungroup'),
               ]
-            : [h.span.class(classes(styles.title, truncate)).children(entry.title), folders.length === 0 ? null : folderPicker(entry), switchFor(entry)],
+            : entry.unavailable !== ''
+              ? [
+                  h.span.class(styles.stack).children(h.span.class(truncate).children(entry.title), h.span.class(styles.reason).children(entry.unavailable)),
+                  h.button
+                    .attr('type', 'button')
+                    .class(buttonClasses.ghostSm)
+                    .attr('data-rail-remove', entry.key)
+                    .on('click', run('tab.close', { panel: entry.key }))
+                    .children('Remove'),
+                  switchFor(entry),
+                ]
+              : [h.span.class(classes(styles.title, truncate)).children(entry.title), folders.length === 0 ? null : folderPicker(entry), switchFor(entry)],
         )
     }
 

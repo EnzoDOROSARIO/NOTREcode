@@ -866,6 +866,11 @@ export interface LayoutViewInputs<M, RV = never> {
   readonly panelTitle?: (panel: Panel) => string | undefined
   /** How many things wait in a panel (its kind's `badge`), drawn as a pill on its rail item and its tab; none or 0 draws nothing. */
   readonly badge?: (panel: Panel) => BadgeCount | undefined
+  /**
+   * Why a panel cannot open (its plugin is gone), or `undefined` when it can: the rail stops drawing it, as VS Code drops
+   * the view of an uninstalled extension; the host lists it elsewhere with the reason (Organize rail).
+   */
+  readonly unavailable?: (panel: Panel) => string | undefined
   /** Whether a panel's work is running (a thread's turn): its tab draws a spinner in place of its icon. */
   readonly busy?: (panel: Panel) => boolean
   /** On a phone, a control drawn before the panel switcher for the shown panel; `null` draws nothing. */
@@ -1652,9 +1657,15 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         )
     }
 
+    /** A panel the rail draws: open, and not one the host says cannot open. */
+    const drawable = (id: string): Panel | undefined => {
+      const panel = model.layout.panels[id]
+      return panel === undefined || inputs.unavailable?.(panel) !== undefined ? undefined : panel
+    }
+
     const membersOf = (side: 'left' | 'right', folder: RailFolder): ReadonlyArray<Panel> => {
       const hidden = Layouts.docksOf(model.layout)[side].hidden ?? []
-      return folder.panels.flatMap(id => (hidden.includes(id) ? [] : (model.layout.panels[id] ?? [])))
+      return folder.panels.flatMap(id => (hidden.includes(id) ? [] : (drawable(id) ?? [])))
     }
 
     /** A folder's name: its own once renamed, else its first view's (iOS names a new folder after what it holds). */
@@ -1998,7 +2009,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
                 ? []
                 : Rail.entries(Layouts.docksOf(model.layout)[side], group.panels, { hidden: 'skip' }).flatMap(entry => {
                     if (entry._tag === 'Folder') return [folderTile(side, group, entry.folder)]
-                    const panel = model.layout.panels[entry.panel]
+                    const panel = drawable(entry.panel)
                     return panel === undefined ? [] : [railItem(side, group, panel)]
                   }),
             ),

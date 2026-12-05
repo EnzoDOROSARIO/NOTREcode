@@ -9,6 +9,13 @@ import type { RailRow } from './rail-organize-view.ts'
 /** The Organize rail panel's list and its edits load with the panel: the page's entry carries only this. */
 const RailOrganizeChild = Component.lazy('RailOrganize', () => import('./rail-organize-view.ts').then(module => module.RailOrganizeView))
 
+/**
+ * Why a panel cannot open: no plugin registers its kind any more (owner round 31, r31-img3). Only once the plugins' UI
+ * loaded, since a plugin's kinds arrive with it; `undefined` when it can open.
+ */
+const unavailable = (model: ShellModel, registry: ShellRegistry, panel: Panel): string | undefined =>
+  model.pluginsLoaded && registry.kind(panel.kind) === undefined ? `No plugin provides ${panel.kind} panels any more` : undefined
+
 /** The left rail as Organize rail lists it: each item in rail order, hidden ones included, a folder's views under it. */
 const rowsOf = (model: ShellModel, registry: ShellRegistry, title: (panel: Panel) => string): ReadonlyArray<RailRow> => {
   const layout = model.panels.layout
@@ -16,14 +23,26 @@ const rowsOf = (model: ShellModel, registry: ShellRegistry, title: (panel: Panel
   const view = (id: string, folder: string, index: number): ReadonlyArray<RailRow> => {
     const panel = layout.panels[id]
     if (panel === undefined) return []
-    return [{ key: id, kind: 'view', title: title(panel), icon: registry.kind(panel.kind)?.icon ?? '', hidden: hidden.includes(id), folder, index }]
+    const reason = unavailable(model, registry, panel) ?? ''
+    return [
+      {
+        key: id,
+        kind: 'view',
+        title: title(panel),
+        icon: registry.kind(panel.kind)?.icon ?? iconMasks.panel,
+        hidden: hidden.includes(id),
+        folder,
+        index,
+        unavailable: reason,
+      },
+    ]
   }
   return Rails.entries(layout, { side: 'left', hidden: 'keep' }).flatMap((entry, index): ReadonlyArray<RailRow> => {
     if (entry._tag === 'Panel') return view(entry.panel, '', index)
     const members = entry.folder.panels.flatMap(id => view(id, entry.folder.id, index))
     const first = members[0]
     const name = entry.folder.name !== '' ? entry.folder.name : (first?.title ?? 'Folder')
-    return [{ key: entry.folder.id, kind: 'folder', title: name, icon: iconMasks.panel, hidden: false, folder: '', index }, ...members]
+    return [{ key: entry.folder.id, kind: 'folder', title: name, icon: iconMasks.panel, hidden: false, folder: '', index, unavailable: '' }, ...members]
   })
 }
 
@@ -47,5 +66,6 @@ const view = (h: Html.H<ShellMessage>, model: ShellModel, options: { readonly re
 /** The Organize rail panel: its rows, read from the layout, and the lazily loaded list that edits them. */
 export class RailOrganize {
   static readonly propsOf = propsOf
+  static readonly unavailable = unavailable
   static readonly view = view
 }
