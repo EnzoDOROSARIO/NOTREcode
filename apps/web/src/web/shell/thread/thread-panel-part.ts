@@ -558,6 +558,9 @@ const styles = {
     '&:not(:has(:is(button, a, p, li, [role])))': { display: 'none' },
     overflowX: 'auto',
     scrollbarWidth: 'none',
+    // A phone's first row is the drawer and the title: the lead chips join the controls' row under it, where a failed
+    // Ports chip took the title's place (dogfood 2026-12-05 d-phone #7).
+    phone: { order: 1, marginRight: 0 },
   }),
   runState: css.class({ display: 'inline-flex', flex: 'none', alignItems: 'center', gap: 0.75, color: 'fg-muted', fontSize: 'xs', whiteSpace: 'nowrap' }),
   // A phone header has no room for the words: the dot carries the state, the words stay for screen readers.
