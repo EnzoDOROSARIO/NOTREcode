@@ -91,7 +91,14 @@ describe('Terminal panel', () => {
             yield* screenShows(page, 'hello 42 from maocode')
             yield* paths.shoot(page, `${viewport.name}-terminal-01-shell.png`)
 
-            // A reload reopens this panel's own shell, and its screen comes back.
+            // A reload reopens this panel's own shell, and its screen comes back. The layout saves the opened panel after
+            // a debounce: reloading before that save lands restores a layout without the terminal.
+            yield* waitStep({
+              page,
+              step: 'the layout with the terminal is saved',
+              locator: page.locator('[data-wb-root][data-wb-saved="true"]'),
+              state: 'attached',
+            })
             yield* Effect.promise(() => page.reload())
             yield* waitStep({ page, step: 'the page reconnects', locator: page.locator('#connection[data-status="connected"]'), state: 'attached' })
             yield* seeVisible(page, `${screen} .xterm-screen`, 60_000)
