@@ -40,9 +40,9 @@ is this installation's `mao serve` (`mine`). It also says whether a Funnel is on
 plugin never runs `funnel`.
 
 `mao tailscale serve start` publishes this `mao serve` port on the HTTPS port asked for (default
-`tailscale.serveHttpsPort`, 443) with `tailscale serve --bg --yes --https=<p> http://127.0.0.1:<server.port>`, and answers
+`tailscale.serveHttpsPort`, 8444, so a server already on 443 keeps it) with `tailscale serve --bg --yes --https=<p> http://127.0.0.1:<server.port>`, and answers
 the `https://…ts.net` URL. Two rules hold: a port that already proxies another target is refused, with the retry at
-`:8444` named, because this plugin never replaces somebody else's entry; and already serving ours is success, without a
+another port named, because this plugin never replaces somebody else's entry; and already serving ours is success, without a
 second command. `mao tailscale serve stop` removes only the entry whose `/` proxies this port — an entry proxying
 another target is refused with the command to remove it by hand, and no entry is not an error.
 
@@ -69,5 +69,5 @@ bounds and records the send; see its README. Proof: `test/taildrop.test.ts`.
 
 1. `tailscale.binary`: the program to run instead of `tailscale` from `PATH`.
 2. `tailscale.timeoutSeconds`: how long one call may take before it is killed. Default 10.
-3. `tailscale.serveHttpsPort`: the HTTPS port `mao tailscale serve start` asks for. Default 443.
+3. `tailscale.serveHttpsPort`: the HTTPS port `mao tailscale serve start` asks for. Default 8444.
 4. `tailscale.maoPort`: the port a maocode on another tailnet machine serves on, used when suggesting machines. Default 7340.

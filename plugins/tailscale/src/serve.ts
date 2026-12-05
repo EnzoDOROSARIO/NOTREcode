@@ -130,7 +130,7 @@ export const makeServe = (deps: ServeDeps) => {
             httpsPort,
             target: existing.target,
             message: `:${httpsPort} already serves ${existing.target || 'another handler'}`,
-            hint: `Retry with --https-port 8444, or remove that entry with \`tailscale serve --https=${httpsPort} off\` if it is yours.`,
+            hint: `Retry with --https-port ${httpsPort === 8444 ? 8445 : 8444}, or remove that entry with \`tailscale serve --https=${httpsPort} off\` if it is yours.`,
           }),
         )
       const output = yield* runCli(call('serve start', ['serve', '--bg', '--yes', `--https=${httpsPort}`, `http://127.0.0.1:${port}`], settings.timeoutSeconds))

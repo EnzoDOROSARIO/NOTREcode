@@ -13,9 +13,9 @@ export const TailscaleOptions = Schema.Struct({
   timeoutSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 120 }))).annotate({
     description: 'How long one tailscale call may take before it is killed, in seconds. Taildrop sends get 300. Default: 10.',
   }),
-  /** The HTTPS port `mao tailscale serve start` asks for. Default: 443, Tailscale serve’s own default. */
+  /** The HTTPS port `mao tailscale serve start` asks for. Default: 8444, because 443 is often another server's already. */
   serveHttpsPort: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65_535 }))).annotate({
-    description: 'The HTTPS port `mao tailscale serve start` serves this maocode on. Default: 443.',
+    description: 'The HTTPS port `mao tailscale serve start` serves this maocode on. Default: 8444.',
   }),
   /** The port a `mao serve` on a tailnet machine listens on, used by the Add a machine… suggestions. Default: 7340. */
   maoPort: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65_535 }))).annotate({
@@ -35,6 +35,6 @@ export interface TailscaleSettings {
 export const resolveTailscaleSettings = (options: TailscaleOptions = {}): TailscaleSettings => ({
   binary: options.binary ?? 'tailscale',
   timeoutSeconds: options.timeoutSeconds ?? 10,
-  serveHttpsPort: options.serveHttpsPort ?? 443,
+  serveHttpsPort: options.serveHttpsPort ?? 8444,
   maoPort: options.maoPort ?? 7340,
 })

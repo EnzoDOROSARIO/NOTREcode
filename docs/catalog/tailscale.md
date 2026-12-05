@@ -19,5 +19,5 @@ the owner's tailnet. It never runs `funnel`, `up`, `down`, `set` or an ACL call.
 
 1. `tailscale.binary`: the program to run instead of `tailscale` from `PATH`, for an installation in a non-standard place.
 2. `tailscale.timeoutSeconds`: how long one call may take before it is killed. Default 10; Taildrop sends get 300.
-3. `tailscale.serveHttpsPort`: the HTTPS port `mao tailscale serve start` asks for. Default 443, Tailscale's own.
+3. `tailscale.serveHttpsPort`: the HTTPS port `mao tailscale serve start` asks for. Default 8444, so a server already on 443 keeps it.
 4. `tailscale.maoPort`: the port another tailnet machine's maocode serves on, used when suggesting machines to pair. Default 7340.

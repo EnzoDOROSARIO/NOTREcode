@@ -124,6 +124,17 @@ describe('tailscale serve', () => {
     ).pipe(Effect.provide(NodeServices.layer)),
   )
 
+  it.live('start without a port serves on 8444, leaving 443 to whatever already holds it', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fake = yield* fakeTailscale({ status: yield* fixture('status.json') })
+        const kernel = yield* kernelOf({ binary: fake.binary, serverPort: 7340 })
+        assert.deepStrictEqual(yield* kernel.invoke(tailscaleServeStart, {}), { url: 'https://box-a.tail0000.ts.net:8444' })
+        assert.include(invoked(yield* fake.calls), 'serve --bg --yes --https=8444 http://127.0.0.1:7340')
+      }),
+    ).pipe(Effect.provide(NodeServices.layer)),
+  )
+
   it.live('stop removes only our entry, and refuses an entry that proxies another target', () =>
     Effect.scoped(
       Effect.gen(function* () {
