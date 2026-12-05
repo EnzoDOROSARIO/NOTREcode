@@ -33,7 +33,10 @@ export const migrations: ReadonlyArray<Migration> = [
           sql`ALTER TABLE chat_bindings ADD COLUMN route_effort TEXT`,
           Effect.andThen(
             sql`ALTER TABLE chat_bindings ADD COLUMN route_agent TEXT`,
-            sql`ALTER TABLE chat_bindings ADD COLUMN channel TEXT NOT NULL DEFAULT ''`,
+            Effect.andThen(
+              sql`ALTER TABLE chat_bindings ADD COLUMN channel TEXT NOT NULL DEFAULT ''`,
+              sql`ALTER TABLE chat_bindings ADD COLUMN guild TEXT NOT NULL DEFAULT ''`,
+            ),
           ),
         ),
       ),
@@ -53,6 +56,7 @@ const BindingRow = Schema.Struct({
   route_effort: Schema.NullOr(ChatEffort),
   route_agent: Schema.NullOr(Schema.String),
   channel: Schema.String,
+  guild: Schema.String,
 })
 const decodeBindings = Schema.decodeUnknownEffect(Schema.Array(BindingRow))
 const Claimed = Schema.Array(Schema.Struct({ key: Schema.String }))
@@ -63,6 +67,7 @@ const bindingOf = (row: typeof BindingRow.Type): ChatBinding => ({
   platform: row.platform,
   place: row.place,
   channel: row.channel,
+  guild: row.guild,
   url: row.url,
   name: row.name,
   createdBy: row.created_by,
@@ -80,7 +85,7 @@ export const makeBridgeStore = (sql: SqlClient.SqlClient) => {
       ? sql`SELECT * FROM chat_bindings WHERE thread = ${value}`
       : where === 'place'
         ? sql`SELECT * FROM chat_bindings WHERE place = ${value}`
-        : sql`SELECT * FROM chat_bindings ORDER BY created_at, thread`
+        : sql`SELECT * FROM chat_bindings ORDER BY created_at, rowid`
     ).pipe(
       Effect.flatMap(decodeBindings),
       Effect.map(rows => rows.map(bindingOf)),
@@ -91,8 +96,8 @@ export const makeBridgeStore = (sql: SqlClient.SqlClient) => {
     byThread: (thread: string) => Effect.map(select('thread', thread), rows => rows[0]),
     byPlace: (place: string) => Effect.map(select('place', place), rows => rows[0]),
     insert: (binding: ChatBinding) =>
-      sql`INSERT INTO chat_bindings (thread, platform, place, channel, url, name, created_by, created_at)
-          VALUES (${binding.thread}, ${binding.platform}, ${binding.place}, ${binding.channel}, ${binding.url}, ${binding.name}, ${binding.createdBy}, ${binding.createdAt})`.pipe(
+      sql`INSERT INTO chat_bindings (thread, platform, place, channel, guild, url, name, created_by, created_at)
+          VALUES (${binding.thread}, ${binding.platform}, ${binding.place}, ${binding.channel}, ${binding.guild}, ${binding.url}, ${binding.name}, ${binding.createdBy}, ${binding.createdAt})`.pipe(
         Effect.asVoid,
         Effect.mapError(failure('record the chat binding')),
       ),
@@ -100,6 +105,12 @@ export const makeBridgeStore = (sql: SqlClient.SqlClient) => {
       sql`UPDATE chat_bindings SET route_model = ${route.model}, route_effort = ${route.effort}, route_agent = ${route.agent} WHERE thread = ${thread}`.pipe(
         Effect.asVoid,
         Effect.mapError(failure('record the chat route')),
+      ),
+    /** Point a mirror at its new chat thread; the old one is no longer a place this bridge reads. */
+    move: (input: { readonly thread: string; readonly place: string; readonly channel: string; readonly guild: string; readonly url: string }) =>
+      sql`UPDATE chat_bindings SET place = ${input.place}, channel = ${input.channel}, guild = ${input.guild}, url = ${input.url} WHERE thread = ${input.thread}`.pipe(
+        Effect.asVoid,
+        Effect.mapError(failure('move the chat binding')),
       ),
     remove: (thread: string) =>
       sql`DELETE FROM chat_bindings WHERE thread = ${thread}`.pipe(Effect.asVoid, Effect.mapError(failure('remove the chat binding'))),

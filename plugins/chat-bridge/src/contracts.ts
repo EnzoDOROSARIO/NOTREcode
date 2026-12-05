@@ -66,6 +66,8 @@ export type ChatCommandAnswer = { readonly _tag: 'Reply'; readonly text: string 
 
 /** The handlers a listener feeds: people's messages, and their slash commands. */
 export interface ChatHandlers {
+  /** Every server a mirror lives in when the listener starts; the configured one is added by the adapter. */
+  readonly guilds: ReadonlyArray<string>
   readonly message: (message: ChatInbound) => Effect.Effect<void>
   readonly command: (command: ChatCommand) => Effect.Effect<ChatCommandAnswer>
 }
@@ -76,10 +78,12 @@ export interface ChatHandlers {
  */
 export interface ChatAdapter {
   readonly platform: string
-  /** A new public thread in the configured channel; `channel` is the channel it was opened in. */
+  /** A new public thread in `channel` of `guild` (the configured ones when omitted); the answer names where it opened. */
   readonly openThread: (input: {
     readonly name: string
-  }) => Effect.Effect<{ readonly place: string; readonly url: string; readonly channel: string }, ChatAdapterFailed>
+    readonly channel?: string | undefined
+    readonly guild?: string | undefined
+  }) => Effect.Effect<{ readonly place: string; readonly url: string; readonly channel: string; readonly guild: string }, ChatAdapterFailed>
   readonly post: (input: { readonly place: string; readonly text: string }) => Effect.Effect<{ readonly id: string }, ChatAdapterFailed>
   /** Runs until the scope closes, handing each person's message and slash command to `handlers`; reconnects on its own. */
   readonly listen: (handlers: ChatHandlers) => Effect.Effect<void, never, Scope.Scope>
@@ -120,8 +124,9 @@ export const ChatBinding = Schema.Struct({
   platform: Schema.String,
   /** The platform's id of the mirrored thread. */
   place: Schema.String,
-  /** The channel the mirrored thread lives in. */
+  /** The channel the mirrored thread lives in, and its server. */
   channel: Schema.String,
+  guild: Schema.String,
   /** A link that opens the chat thread. */
   url: Schema.String,
   name: Schema.String,
@@ -137,10 +142,12 @@ export const chatBridgeBind = defineOperation({
   id: 'chatBridge.bind',
   kind: 'mutation',
   description:
-    'Mirror a maocode thread into a new thread of the configured chat channel (Discord): its messages are posted there, and what people write there is added to the maocode thread as a message, without starting a turn. Idempotent: a thread already mirrored returns its binding. Runs only when the user asked.',
+    'Mirror a maocode thread into a new thread of a chat channel (Discord; the configured channel and server unless `channel`/`guild` name others): its messages are posted there, and what people write there is added to the maocode thread as a message; only the people chat-bridge.prompters allows start a turn from there. Idempotent: a thread already mirrored returns its binding. Runs only when the user asked.',
   input: Schema.Struct({
     thread: Schema.NonEmptyString.annotate({ description: 'The maocode thread to mirror.' }),
     name: Schema.optionalKey(Schema.NonEmptyString.annotate({ description: 'The chat thread’s name; defaults to the maocode thread’s title.' })),
+    channel: Schema.optionalKey(Schema.NonEmptyString.annotate({ description: 'The Discord channel id to open it in; defaults to chat-bridge.discordChannel.' })),
+    guild: Schema.optionalKey(Schema.NonEmptyString.annotate({ description: 'That channel’s Discord server id; defaults to chat-bridge.discordGuild.' })),
   }),
   output: Schema.Struct({ binding: ChatBinding, created: Schema.Boolean }),
   error: errors,
@@ -178,6 +185,21 @@ export const chatBridgeStatus = defineOperation({
   error: ChatBridgeStorageFailed,
 })
 
+export const chatBridgeMove = defineOperation({
+  id: 'chatBridge.move',
+  kind: 'mutation',
+  description:
+    'Move a mirror to another chat channel (or server): open a new thread there, leave a line in the old one pointing to it, and listen in the new one only; the old thread keeps its history. Without `confirm: true` it only previews. Runs only when the user asked.',
+  input: Schema.Struct({
+    thread: Schema.NonEmptyString.annotate({ description: 'The mirrored maocode thread.' }),
+    channel: Schema.NonEmptyString.annotate({ description: 'The Discord channel id to move it to.' }),
+    guild: Schema.optionalKey(Schema.NonEmptyString.annotate({ description: 'That channel’s server id; defaults to the mirror’s current server.' })),
+    confirm: Schema.optionalKey(Schema.Boolean.annotate({ description: 'True moves it; absent or false previews.' })),
+  }),
+  output: Schema.Struct({ binding: ChatBinding, moved: Schema.Boolean }),
+  error: errors,
+})
+
 export const chatBridgeRoute = defineOperation({
   id: 'chatBridge.route',
   kind: 'mutation',
@@ -206,7 +228,7 @@ export const chatBridgeServe = defineOperation({
   output: ChatConnection,
 })
 
-export const operations = [chatBridgeBind, chatBridgeBindings, chatBridgeUnbind, chatBridgeStatus, chatBridgeRoute, chatBridgeServe] as const
+export const operations = [chatBridgeBind, chatBridgeBindings, chatBridgeUnbind, chatBridgeStatus, chatBridgeRoute, chatBridgeMove, chatBridgeServe] as const
 
 /** The typed part an inbound chat message carries next to its text: who wrote it, where, under which platform id. */
 export const chatInboundExtension = 'chat-bridge.inbound'

@@ -132,8 +132,8 @@ export interface DiscordMessage {
 export interface GatewayOptions {
   readonly socket: Socket.Socket
   readonly token: Redacted.Redacted<string>
-  /** Only this guild's messages reach `onMessage`. */
-  readonly guildId: string
+  /** Whether a guild's messages and commands reach the handlers: the servers mirrors live in. */
+  readonly admitsGuild: (guildId: string) => Effect.Effect<boolean>
   /** Every human message of the guild; the bridge decides which channel is a mirror. */
   readonly onMessage: (message: DiscordMessage) => Effect.Effect<void>
   /** The bot's own identity and its application, once Discord accepted the token. */
@@ -192,7 +192,8 @@ export const runGatewaySession = (options: GatewayOptions) =>
           }
           if (frame.t === 'INTERACTION_CREATE') {
             const interaction = yield* decodeInteractionCreate(frame.d).pipe(Effect.orElseSucceed(() => undefined))
-            if (interaction === undefined || interaction.guild_id !== options.guildId || options.onInteraction === undefined) return
+            if (interaction === undefined || interaction.guild_id === undefined || options.onInteraction === undefined) return
+            if (!(yield* options.admitsGuild(interaction.guild_id))) return
             if (interaction.type !== applicationCommand && interaction.type !== autocomplete) return
             const option = interaction.data.options?.find(each => each.name === interaction.data.name) ?? interaction.data.options?.[0]
             const value = decodeOptionValue(option?.value)
@@ -209,7 +210,7 @@ export const runGatewaySession = (options: GatewayOptions) =>
           }
           if (frame.t !== 'MESSAGE_CREATE') return
           const message = yield* decodeMessageCreate(frame.d).pipe(Effect.orElseSucceed(() => undefined))
-          if (message === undefined || message.guild_id !== options.guildId) return
+          if (message === undefined || message.guild_id === undefined || !(yield* options.admitsGuild(message.guild_id))) return
           if (message.author.bot === true || message.webhook_id !== undefined || !humanMessageTypes.has(message.type)) return
           yield* options.onMessage({
             id: message.id,

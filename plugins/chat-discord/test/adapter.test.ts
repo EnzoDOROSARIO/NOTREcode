@@ -16,6 +16,7 @@ const adapterOn = Effect.gen(function* () {
   }).pipe(Effect.provide(FetchHttpClient.layer))
   const inbound = yield* Queue.unbounded<ChatInbound>()
   yield* adapter.listen({
+    guilds: [],
     message: message => Queue.offer(inbound, message).pipe(Effect.asVoid),
     command: () => Effect.succeed({ _tag: 'Reply', text: '' }),
   })

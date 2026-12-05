@@ -22,7 +22,8 @@ interface Post {
  * platform's listener would, and `command` resolves with the bridge's answer.
  */
 const recordingAdapter = Effect.gen(function* () {
-  const opened: Array<{ readonly name: string }> = []
+  const opened: Array<{ readonly name: string; readonly channel: string | undefined; readonly guild: string | undefined }> = []
+  let listenedGuilds: ReadonlyArray<string> = []
   const posts: Array<Post> = []
   const posted = yield* Queue.unbounded<Post>()
   const inbound = yield* Queue.unbounded<ChatInbound>()
@@ -32,8 +33,13 @@ const recordingAdapter = Effect.gen(function* () {
     platform: 'discord',
     openThread: input =>
       Effect.sync(() => {
-        opened.push({ name: input.name })
-        return { place: `place-${opened.length}`, channel: 'channel-1', url: `https://chat.test/place-${opened.length}` }
+        opened.push({ name: input.name, channel: input.channel, guild: input.guild })
+        return {
+          place: `place-${opened.length}`,
+          channel: input.channel ?? 'channel-1',
+          guild: input.guild ?? 'guild-1',
+          url: `https://chat.test/place-${opened.length}`,
+        }
       }),
     post: input =>
       Effect.gen(function* () {
@@ -44,6 +50,7 @@ const recordingAdapter = Effect.gen(function* () {
     listen: handlers =>
       Effect.gen(function* () {
         listeners++
+        listenedGuilds = handlers.guilds
         yield* Queue.take(inbound).pipe(Effect.flatMap(handlers.message), Effect.forever, Effect.forkScoped)
         yield* Queue.take(commands).pipe(
           Effect.flatMap(entry => Effect.flatMap(handlers.command(entry.command), answer => Deferred.succeed(entry.answer, answer))),
@@ -59,6 +66,7 @@ const recordingAdapter = Effect.gen(function* () {
     opened,
     posts,
     listeners: () => listeners,
+    listenedGuilds: () => listenedGuilds,
     nextPost: Queue.take(posted).pipe(Effect.timeout('6 seconds')),
     say: (message: ChatInbound) => Queue.offer(inbound, message),
     command: (command: ChatCommand) =>

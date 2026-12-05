@@ -2,7 +2,9 @@
 
 Mirror one maocode thread into one Discord thread, both ways. Off by default.
 
-1. `chatBridge.bind { thread, name? }` opens a public thread in the configured channel and posts a header. From then on,
+1. `chatBridge.bind { thread, name?, channel?, guild? }` opens a public thread in the configured channel (or the one
+   named, on any server the bot is in) and posts a header. One installation can mirror into several channels and servers;
+   `chatBridge.move { thread, channel, guild?, confirm }` moves a mirror, leaving a pointer line in the old thread. From then on,
    every text message of the maocode thread (the owner's, the agent's answers) is posted there with mentions disabled,
    cut at Discord's 2,000 characters. Tool calls, reasoning and attachments are not posted.
 2. What a person types in that Discord thread is added to the maocode thread as a `chat-bridge` bot message

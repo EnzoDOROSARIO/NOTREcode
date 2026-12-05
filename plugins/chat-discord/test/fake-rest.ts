@@ -17,6 +17,7 @@ export interface Call {
 export const fakeDiscord = (script: ReadonlyArray<{ readonly status: number; readonly body: object }>) =>
   Effect.gen(function* () {
     const calls: Array<Call> = []
+    const pending: Array<{ readonly status: number; readonly body: object }> = []
     const arrived = yield* Queue.unbounded<Call>()
     const context = yield* Layer.build(NodeHttpServer.layerTest)
     const baseUrl = yield* Effect.gen(function* () {
@@ -31,12 +32,19 @@ export const fakeDiscord = (script: ReadonlyArray<{ readonly status: number; rea
           }
           calls.push(call)
           yield* Queue.offer(arrived, call)
-          const answer = script[calls.length - 1] ?? { status: 200, body: { id: `id-${calls.length}` } }
+          const answer = pending.shift() ?? script[calls.length - 1] ?? { status: 200, body: { id: `id-${calls.length}` } }
           return HttpServerResponse.setHeader(HttpServerResponse.jsonUnsafe(answer.body, { status: answer.status }), 'connection', 'close')
         }),
       )
       return yield* HttpServer.addressFormattedWith(address => Effect.succeed(address))
     }).pipe(Effect.provideContext(context))
     const rest = yield* makeDiscordRest({ token: Redacted.make('test-bot-token'), baseUrl }).pipe(Effect.provide(FetchHttpClient.layer))
-    return { rest, calls, baseUrl, nextCall: Queue.take(arrived).pipe(Effect.timeout('4 seconds')) }
+    return {
+      rest,
+      calls,
+      baseUrl,
+      /** The answer to the next call, whatever the script says. */
+      respondNext: (answer: { readonly status: number; readonly body: object }) => pending.push(answer),
+      nextCall: Queue.take(arrived).pipe(Effect.timeout('4 seconds')),
+    }
   })

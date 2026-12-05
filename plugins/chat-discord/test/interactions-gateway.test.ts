@@ -30,6 +30,7 @@ const connected = Effect.gen(function* () {
   }).pipe(Effect.provide(FetchHttpClient.layer))
   const commands = yield* Queue.unbounded<ChatCommand>()
   yield* adapter.listen({
+    guilds: [],
     message: () => Effect.void,
     command: command =>
       Effect.as(

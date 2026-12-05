@@ -1,5 +1,5 @@
 import { type ChatAdapter, ChatAdapterFailed, chatCommandNames, type ChatConnection } from '@maocode/chat-bridge/contracts'
-import { Effect, type Redacted, type Stream, SubscriptionRef } from 'effect'
+import { Effect, type Redacted, Ref, type Stream, SubscriptionRef } from 'effect'
 import type { HttpClient } from 'effect/http'
 import type { Socket } from 'effect/socket'
 import { gatewaySocket, runGateway } from './gateway.ts'
@@ -60,55 +60,87 @@ export const discordAdapter = Effect.fn('discord adapter make')(function* (
       Effect.orElseSucceed(() => []),
     ),
   )
+  /** The servers mirrors live in: the configured one, the bound ones the listener is told, and every one a thread opens in. */
+  const guilds = yield* Ref.make<ReadonlySet<string>>(new Set([options.guildId]))
+  /** The application id READY reported; commands can be registered once it is known. */
+  const application = yield* Ref.make<string | undefined>(undefined)
+  const register = (guildId: string) =>
+    Effect.flatMap(Ref.get(application), applicationId =>
+      applicationId === undefined
+        ? Effect.void
+        : rest
+            .registerCommands({ applicationId, guildId, commands: slashCommands })
+            .pipe(
+              Effect.catchTag('DiscordRequestFailed', error =>
+                Effect.logWarning(
+                  `the slash commands were not registered on server ${guildId}: ${error.message}; reinvite the bot with the applications.commands scope, then restart mao serve`,
+                ),
+              ),
+            ),
+    )
+  /** Admit a server, registering the commands there when it is new and the bot is connected. */
+  const admit = (guildId: string) =>
+    Effect.flatMap(
+      Ref.modify(guilds, known => (known.has(guildId) ? [false, known] : [true, new Set([...known, guildId])])),
+      added => (added ? register(guildId) : Effect.void),
+    )
   const failed = (error: { readonly message: string; readonly hint: string }) => new ChatAdapterFailed({ message: error.message, hint: error.hint })
   return {
     platform: 'discord',
-    openThread: input =>
-      rest.startThread({ channelId: options.channelId, name: input.name }).pipe(
-        Effect.map(thread => ({ place: thread.id, channel: options.channelId, url: `https://discord.com/channels/${options.guildId}/${thread.id}` })),
+    openThread: input => {
+      const channel = input.channel ?? options.channelId
+      const guild = input.guild ?? options.guildId
+      return rest.startThread({ channelId: channel, name: input.name }).pipe(
         Effect.mapError(failed),
-      ),
+        Effect.tap(() => admit(guild)),
+        Effect.map(thread => ({ place: thread.id, channel, guild, url: `https://discord.com/channels/${guild}/${thread.id}` })),
+      )
+    },
     post: input => rest.send({ channelId: input.place, content: input.text }).pipe(Effect.mapError(failed)),
     listen: handlers =>
-      runGateway({
-        socket,
-        token: options.token,
-        guildId: options.guildId,
-        onReady: bot =>
-          Effect.andThen(
-            SubscriptionRef.update(connection, current => ({ ...current, state: 'ready' as const, bot: bot.name, problem: null, hint: null })),
-            rest
-              .registerCommands({ applicationId: bot.applicationId, guildId: options.guildId, commands: slashCommands })
-              .pipe(
-                Effect.catchTag('DiscordRequestFailed', error =>
-                  Effect.logWarning(
-                    `the slash commands were not registered: ${error.message}; reinvite the bot with the applications.commands scope, then restart mao serve`,
-                  ),
-                ),
+      Ref.update(guilds, known => new Set([...known, ...handlers.guilds])).pipe(
+        Effect.andThen(
+          runGateway({
+            socket,
+            token: options.token,
+            admitsGuild: guildId => Effect.map(Ref.get(guilds), known => known.has(guildId)),
+            onReady: bot =>
+              Effect.gen(function* () {
+                yield* SubscriptionRef.update(connection, current => ({ ...current, state: 'ready' as const, bot: bot.name, problem: null, hint: null }))
+                yield* Ref.set(application, bot.applicationId)
+                yield* Effect.forEach(yield* Ref.get(guilds), register, { discard: true, concurrency: 'unbounded' })
+              }),
+            onInteraction: interaction => {
+              // A command this bridge did not register (an older registration, another app's) is left unanswered.
+              const name = chatCommandNames.find(each => each === interaction.name)
+              if (name === undefined) return Effect.void
+              return handlers
+                .command({
+                  id: interaction.id,
+                  kind: interaction.kind,
+                  name,
+                  value: interaction.value,
+                  place: interaction.channelId,
+                  authorId: interaction.userId,
+                })
+                .pipe(
+                  Effect.flatMap(answer => rest.respond({ id: interaction.id, token: interaction.token, answer })),
+                  Effect.catchTag('DiscordRequestFailed', error => Effect.logWarning(`a slash command was not answered: ${error.message}`)),
+                )
+            },
+            onMessage: message =>
+              handlers.message({ id: message.id, place: message.channelId, authorId: message.authorId, authorName: message.authorName, text: message.content }),
+          }).pipe(
+            Effect.catchTag('DiscordGatewayRefused', error =>
+              Effect.andThen(
+                SubscriptionRef.update(connection, current => ({ ...current, state: 'refused' as const, problem: error.message, hint: error.hint })),
+                Effect.logWarning(`the Discord bridge stopped: ${error.message}; ${error.hint}`),
               ),
-          ),
-        onInteraction: interaction => {
-          // A command this bridge did not register (an older registration, another app's) is left unanswered.
-          const name = chatCommandNames.find(each => each === interaction.name)
-          if (name === undefined) return Effect.void
-          return handlers
-            .command({ id: interaction.id, kind: interaction.kind, name, value: interaction.value, place: interaction.channelId, authorId: interaction.userId })
-            .pipe(
-              Effect.flatMap(answer => rest.respond({ id: interaction.id, token: interaction.token, answer })),
-              Effect.catchTag('DiscordRequestFailed', error => Effect.logWarning(`a slash command was not answered: ${error.message}`)),
-            )
-        },
-        onMessage: message =>
-          handlers.message({ id: message.id, place: message.channelId, authorId: message.authorId, authorName: message.authorName, text: message.content }),
-      }).pipe(
-        Effect.catchTag('DiscordGatewayRefused', error =>
-          Effect.andThen(
-            SubscriptionRef.update(connection, current => ({ ...current, state: 'refused' as const, problem: error.message, hint: error.hint })),
-            Effect.logWarning(`the Discord bridge stopped: ${error.message}; ${error.hint}`),
+            ),
+            Effect.forkScoped,
+            Effect.asVoid,
           ),
         ),
-        Effect.forkScoped,
-        Effect.asVoid,
       ),
     owners,
     connection: SubscriptionRef.get(connection),

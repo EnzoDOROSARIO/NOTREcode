@@ -13,6 +13,7 @@ import {
   type ChatBinding,
   chatBridgeBind,
   chatBridgeBindings,
+  chatBridgeMove,
   chatBridgeRoute,
   type ChatCommand,
   chatBridgeServe,
@@ -227,6 +228,28 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           ),
         )
 
+      const move = contribute(chatBridgeMove).impl({
+        name: 'chat-bridge',
+        run: input =>
+          Effect.gen(function* () {
+            const binding = yield* store.byThread(input.thread)
+            if (binding === undefined)
+              return yield* new ChatBridgeRefused({
+                message: `thread ${input.thread} is not mirrored`,
+                hint: 'Mirror it with `mao chat-bridge bind --thread <id> --channel <id>`.',
+              })
+            const guild = input.guild ?? binding.guild
+            if (input.confirm !== true || (input.channel === binding.channel && guild === binding.guild)) return { binding, moved: false }
+            const opened = yield* adapter.openThread({ name: binding.name, channel: input.channel, guild })
+            yield* store.move({ thread: binding.thread, place: opened.place, channel: opened.channel, guild: opened.guild, url: opened.url })
+            yield* adapter
+              .post({ place: binding.place, text: `This mirror moved to ${opened.url}; this thread keeps its history.` })
+              .pipe(Effect.catchTag('ChatAdapterFailed', error => Effect.logWarning(`the move pointer was not posted: ${error.message}`)))
+            yield* adapter.post({ place: opened.place, text: `Mirroring the maocode thread “${binding.name}” here now (moved from ${binding.url}).` })
+            return { binding: { ...binding, place: opened.place, channel: opened.channel, guild: opened.guild, url: opened.url }, moved: true }
+          }),
+      })
+
       const route = contribute(chatBridgeRoute).impl({
         name: 'chat-bridge',
         run: input => Effect.map(changeRoute(input), binding => ({ binding })),
@@ -241,12 +264,13 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
             const kernel = yield* handle.ready
             const thread = yield* kernel.invoke(threadsGet, { thread: input.thread })
             const name = input.name ?? thread.title
-            const opened = yield* adapter.openThread({ name })
+            const opened = yield* adapter.openThread({ name, channel: input.channel, guild: input.guild })
             const binding: ChatBinding = {
               thread: thread.id,
               platform: adapter.platform,
               place: opened.place,
               channel: opened.channel,
+              guild: opened.guild,
               url: opened.url,
               name,
               createdBy: (yield* CurrentInvocation).participant.id,
@@ -316,7 +340,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           {
             _tag: 'Tool',
             operation: chatBridgeBindings.id,
-            render: { _tag: 'Text', lines: [{ each: 'bindings', empty: 'no thread is mirrored', lines: ['{thread} → {name} · {url}'] }] },
+            render: { _tag: 'Text', lines: [{ each: 'bindings', empty: 'no thread is mirrored', lines: ['{thread} → {name} · channel {channel} · {url}'] }] },
           },
           {
             _tag: 'Tool',
@@ -335,6 +359,11 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           },
           {
             _tag: 'Tool',
+            operation: chatBridgeMove.id,
+            render: { _tag: 'Text', lines: ['{moved|yes:moved}{moved|no:would move (pass --confirm)} {binding.thread} → {binding.url}'] },
+          },
+          {
+            _tag: 'Tool',
             operation: chatBridgeUnbind.id,
             render: {
               _tag: 'Text',
@@ -349,12 +378,13 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
         run: () =>
           Stream.unwrap(
             Effect.gen(function* () {
-              yield* adapter.listen({ message: relayIn, command: answerCommand })
+              const guilds = [...new Set((yield* store.all.pipe(Effect.orElseSucceed(() => []))).map(binding => binding.guild))]
+              yield* adapter.listen({ guilds, message: relayIn, command: answerCommand })
               return Stream.concat(Stream.fromEffect(adapter.connection), Stream.never)
             }),
           ),
       })
 
-      return [mirrorOut, bind, bindings, unbind, status, route, serve, whenLoaded(exposures)]
+      return [mirrorOut, bind, bindings, unbind, status, route, move, serve, whenLoaded(exposures)]
     }),
   })

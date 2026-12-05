@@ -12,7 +12,7 @@ const session = Effect.gen(function* () {
   const fiber = yield* runGatewaySession({
     socket: gateway.socket,
     token,
-    guildId: 'guild-1',
+    admitsGuild: guild => Effect.succeed(guild === 'guild-1'),
     onMessage: message => Queue.offer(received, message).pipe(Effect.asVoid),
     onReady: bot => Queue.offer(ready, bot.name).pipe(Effect.asVoid),
   }).pipe(Effect.forkScoped)
