@@ -1,88 +1,202 @@
 import type { ChatHandlers } from '@maocode/chat-bridge/contracts'
-import { Duration, Effect, Schedule, Schema } from 'effect'
+import { Clock, Duration, Effect, Queue, Redacted, Schedule, Schema } from 'effect'
+import { HttpClient, HttpClientRequest } from 'effect/http'
 import { Socket } from 'effect/socket'
-import { decodeRelayEvent, encodeRelayRequest, type RelayRequest } from './relay-wire.ts'
+import { decodeRelayEvents, decodeRelayFrame, encodeRelayRequest, type RelayEvent, type RelayRequest } from './relay-wire.ts'
 
-/** The relay socket closed or failed; the caller reconnects and the object replays everything not acked. */
-class RelayDropped extends Schema.TaggedError<RelayDropped>()('RelayDropped', { message: Schema.String }) {}
+/** The relay socket or HTTP pull broke after it worked; the next session reconnects and the object replays what was not acked. */
+export class RelayDropped extends Schema.TaggedError<RelayDropped>()('RelayDropped', { message: Schema.String }) {}
 
-interface RelayClientOptions {
+/** The socket never got through (no WebSocket on this network, a proxy refusing the upgrade): pull over HTTP instead. */
+class RelayUnreachable extends Schema.TaggedError<RelayUnreachable>()('RelayUnreachable', { message: Schema.String }) {}
+
+/** The object refused the relay token: no reconnect can help until the token matches. */
+class RelayRefused extends Schema.TaggedError<RelayRefused>()('RelayRefused', { message: Schema.String, hint: Schema.String }) {}
+
+const refusedToken = new RelayRefused({
+  message: 'the Cloudflare relay refused the relay token',
+  hint: 'Store the Worker’s RELAY_TOKEN value with `mao secrets set CHAT_BRIDGE_RELAY_TOKEN`, then restart `mao serve`.',
+})
+
+/** The object's close code for a socket whose first frame was not a `Hello` with the right token. */
+const closeRefused = 4401
+
+/** What the listener asks the live session to send besides acks and answers. */
+export type RelayOutgoing = { readonly _tag: 'Rewatch' } | { readonly _tag: 'Touch'; readonly place: string }
+
+interface RelayListenerOptions {
+  /** The Worker's address, e.g. `https://maocode-chat-bridge.<account>.workers.dev`. */
+  readonly url: string
+  /** The Worker's `RELAY_TOKEN`: the socket's first frame, the HTTP pull's bearer. */
+  readonly token: Redacted.Redacted<string>
+  /** The relay socket, dialed once per session. */
   readonly socket: Socket.Socket
-  /** The Worker's `RELAY_TOKEN`, sent as the first frame. */
-  readonly token: string
-  /** The bot's user id and the places to read: the server's bindings and listened channels. */
-  readonly watch: Extract<RelayRequest, { readonly _tag: 'Watch' }>
-  /** What each command's autocomplete offers (`models.list`, `agents.list`, efforts). */
-  readonly choices: ReadonlyArray<{ readonly name: string; readonly choices: ReadonlyArray<string> }>
+  /** The watch list, read again for each `Watch` (a session start, a new mirror, a new channel). */
+  readonly watch: Effect.Effect<Extract<RelayRequest, { readonly _tag: 'Watch' }>, RelayDropped>
+  /** What each command's autocomplete offers, published at each session start. */
+  readonly choices: Effect.Effect<ReadonlyArray<{ readonly name: string; readonly choices: ReadonlyArray<string> }>>
+  readonly outgoing: Queue.Dequeue<RelayOutgoing>
   readonly handlers: Pick<ChatHandlers, 'message' | 'command'>
-  /** A button press; unanswered presses get a private "not handled" line. */
-  readonly component?: (component: { readonly customId: string; readonly place: string; readonly authorId: string }) => Effect.Effect<string>
+  /** The session is accepted (socket welcomed, or the first HTTP request authorized) and watching. */
+  readonly connected: (via: 'socket' | 'pull') => Effect.Effect<void>
+  /** How long an empty HTTP pull waits before the next one. */
+  readonly pullIntervalMs: number
+  /** How long the HTTP pull runs before the socket is tried again. */
+  readonly socketRetryMs: number
 }
+
+/** Why a socket read failed: a refused token, a socket that never got through, or a drop after it worked. */
+const closed = (reason: Socket.SocketErrorReason, welcomed: boolean): RelayRefused | RelayUnreachable | RelayDropped => {
+  if (reason._tag === 'SocketCloseError' && reason.code === closeRefused) return refusedToken
+  if (!welcomed) return new RelayUnreachable({ message: `the relay socket closed before it was accepted (${reason._tag})` })
+  return new RelayDropped({ message: `the relay socket closed (${reason._tag})` })
+}
+
+const refusedOrDropped = (status: number): RelayRefused | RelayDropped =>
+  status === 401 ? refusedToken : new RelayDropped({ message: `the relay answered ${status}` })
 
 const textOf = (chunk: string | Uint8Array) => (typeof chunk === 'string' ? chunk : new TextDecoder().decode(chunk))
 
+/** One event to its handler, then its answer (commands, buttons) through `send`; the caller acks after. */
+const handleEvent = Effect.fn('chat-bridge relay event handle')(function* <E>(
+  options: RelayListenerOptions,
+  event: RelayEvent,
+  send: (request: RelayRequest) => Effect.Effect<void, E>,
+) {
+  switch (event._tag) {
+    case 'Message':
+      return yield* options.handlers.message(event.message)
+    case 'Command': {
+      const answer = yield* options.handlers.command(event.command)
+      if (answer._tag === 'Reply') yield* send({ _tag: 'Answer', id: event.command.id, text: answer.text })
+      return
+    }
+    case 'Component':
+      return yield* send({ _tag: 'Answer', id: event.component.id, text: 'This button is not handled by this maocode server.' })
+  }
+})
+
+/** Sends what the listener queued: a fresh watch list after a new mirror or channel, a touch after the bot posted. */
+const sendOutgoing = <E>(options: RelayListenerOptions, item: RelayOutgoing, send: (request: RelayRequest) => Effect.Effect<void, E>) =>
+  item._tag === 'Touch' ? send(item) : Effect.flatMap(options.watch, send)
+
+const publish = Effect.fn('chat-bridge relay watch publish')(function* <E>(
+  options: RelayListenerOptions,
+  send: (request: RelayRequest) => Effect.Effect<void, E>,
+) {
+  yield* send(yield* options.watch)
+  yield* Effect.forEach(yield* options.choices, choice => send({ _tag: 'Choices', name: choice.name, choices: choice.choices }), { discard: true })
+})
+
 /**
- * One relay session from the owner's maocode server to the Cloudflare object: say hello with the token, publish the
- * watch list and autocomplete choices, then hand each event to the same handlers the Gateway listener feeds, acking it
- * only after its handler returned. A message whose handler never ran is delivered again on the next session.
+ * One socket session: `Hello` with the token, and after the object's `Welcome` the watch list and autocomplete choices;
+ * then each event goes to the same handlers the Gateway listener feeds and is acked only after its handler returned,
+ * one at a time in seq order, so an ack never covers an event still running.
  */
-const runRelaySession = (options: RelayClientOptions) =>
+const socketSession = (options: RelayListenerOptions) =>
   Effect.scoped(
     Effect.gen(function* () {
-      // Acquiring the reader dials; the writer's frames wait for that connection.
+      let welcomed = false
       const reader = yield* options.socket.reader.pipe(
-        Effect.mapError(error => new RelayDropped({ message: `the relay socket failed (${error.reason._tag})` })),
+        Effect.mapError(error => new RelayUnreachable({ message: `the relay socket did not open (${error.reason._tag})` })),
       )
       const writer = yield* options.socket.writer
-      const send = (request: RelayRequest) => writer.write(encodeRelayRequest(request))
+      const send = (request: RelayRequest) =>
+        writer
+          .write(encodeRelayRequest(request))
+          .pipe(Effect.mapError(error => new RelayDropped({ message: `the relay socket failed (${error.reason._tag})` })))
+      yield* send({ _tag: 'Hello', token: Redacted.value(options.token) })
       const handle = (raw: string) =>
         Effect.gen(function* () {
-          const decoded = decodeRelayEvent(raw)
+          const decoded = decodeRelayFrame(raw)
           if (decoded._tag === 'None') return
-          const event = decoded.value
-          switch (event._tag) {
-            case 'Message':
-              yield* options.handlers.message(event.message)
-              break
-            case 'Command': {
-              const answer = yield* options.handlers.command(event.command)
-              if (answer._tag === 'Reply') yield* send({ _tag: 'Answer', id: event.command.id, text: answer.text })
-              break
-            }
-            case 'Component': {
-              const text = options.component === undefined ? 'This button is not handled by this maocode server.' : yield* options.component(event.component)
-              yield* send({ _tag: 'Answer', id: event.component.id, text })
-              break
-            }
+          const frame = decoded.value
+          if (frame._tag === 'Welcome') {
+            welcomed = true
+            yield* publish(options, send)
+            yield* Queue.take(options.outgoing).pipe(
+              Effect.flatMap(item => sendOutgoing(options, item, send)),
+              Effect.forever,
+              Effect.ignore,
+              Effect.forkScoped,
+            )
+            return yield* options.connected('socket')
           }
-          yield* send({ _tag: 'Ack', seq: event.seq })
+          yield* handleEvent(options, frame, send)
+          yield* send({ _tag: 'Ack', seq: frame.seq })
         })
-      yield* send({ _tag: 'Hello', token: options.token })
-      yield* send(options.watch)
-      yield* Effect.forEach(options.choices, choice => send({ _tag: 'Choices', name: choice.name, choices: choice.choices }), { discard: true })
-      // Events are handled one at a time in seq order, so an ack never covers an event that is still running.
       // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- relay events are handled in seq order
       while (true) {
-        const chunks = yield* reader.pull.pipe(Effect.mapError(error => new RelayDropped({ message: `the relay socket closed (${error.reason._tag})` })))
+        const chunks = yield* reader.pull.pipe(Effect.mapError(error => closed(error.reason, welcomed)))
         // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- relay events are handled in seq order
         for (const chunk of chunks) yield* handle(textOf(chunk))
       }
     }),
+  ).pipe(Effect.withSpan('chat-bridge relay socket session'))
+
+/**
+ * The HTTP pull, for a host whose network cannot hold the socket: `POST /relay` for the watch list, then
+ * `GET /relay/events` until it returns nothing, each event handled and acked in order, and a pause between empty pulls.
+ * It ends after `socketRetryMs` so the socket is tried again.
+ */
+const pullSession = Effect.fn('chat-bridge relay pull')(function* (options: RelayListenerOptions) {
+  const client = (yield* HttpClient.HttpClient).pipe(
+    HttpClient.mapRequest(HttpClientRequest.prependUrl(options.url.replace(/\/$/u, ''))),
+    HttpClient.mapRequest(HttpClientRequest.bearerToken(options.token)),
+  )
+  const call = (request: HttpClientRequest.HttpClientRequest) =>
+    client.execute(request).pipe(
+      Effect.mapError(error => new RelayDropped({ message: `the relay could not be reached (${error._tag})` })),
+      Effect.flatMap(response => (response.status >= 200 && response.status < 300 ? Effect.succeed(response) : Effect.fail(refusedOrDropped(response.status)))),
+    )
+  const send = (request: RelayRequest) =>
+    call(HttpClientRequest.post('/relay').pipe(HttpClientRequest.bodyText(encodeRelayRequest(request), 'application/json')))
+  const pull = call(HttpClientRequest.get('/relay/events').pipe(HttpClientRequest.setUrlParam('after', '0'))).pipe(
+    Effect.flatMap(response => response.json),
+    Effect.flatMap(decodeRelayEvents),
+    Effect.catchTags({
+      HttpClientError: () => Effect.fail(new RelayDropped({ message: 'the relay events could not be read' })),
+      SchemaError: () => Effect.fail(new RelayDropped({ message: 'the relay sent events this server cannot read' })),
+    }),
+  )
+  yield* publish(options, send)
+  yield* options.connected('pull')
+  const until = (yield* Clock.currentTimeMillis) + options.socketRetryMs
+  // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one pull at a time, events in seq order
+  while ((yield* Clock.currentTimeMillis) < until) {
+    yield* Effect.forEach(yield* Queue.clear(options.outgoing), item => sendOutgoing(options, item, send), { discard: true })
+    const page = yield* pull
+    // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- relay events are handled in seq order
+    for (const event of page.events) {
+      yield* handleEvent(options, event, send)
+      yield* send({ _tag: 'Ack', seq: event.seq })
+    }
+    if (page.events.length === 0) yield* Effect.sleep(Duration.millis(options.pullIntervalMs))
+  }
+  return yield* new RelayDropped({ message: 'trying the relay socket again' })
+})
+
+/**
+ * A resident relay listener: the socket, or the HTTP pull while the socket cannot get through; each dropped session
+ * reconnects after a backoff capped at a minute. It ends only with `RelayRefused`, whose hint names the repair.
+ */
+const runRelay = (options: RelayListenerOptions) =>
+  socketSession(options).pipe(
+    Effect.catchTag('RelayUnreachable', error =>
+      Effect.logWarning(`the chat-bridge relay socket did not get through (${error.message}); pulling over HTTP`).pipe(Effect.andThen(pullSession(options))),
+    ),
+    Effect.retry({
+      while: error => error._tag === 'RelayDropped',
+      schedule: Schedule.min([Schedule.exponential(Duration.seconds(1)), Schedule.spaced(Duration.minutes(1))]),
+    }),
   )
 
-/** The relay socket on this host's global WebSocket (Node 22+), dialed per session: `wss://<worker>/relay/socket`. */
-const relaySocket = (url: string) => Socket.makeWebSocket(url).pipe(Effect.provide(Socket.layerWebSocketConstructorGlobal))
+/** The relay socket on this host's global WebSocket (Node 22+): `wss://<worker>/relay/socket`. */
+const relaySocket = (url: string) =>
+  Socket.makeWebSocket(`${url.replace(/^http/u, 'ws').replace(/\/$/u, '')}/relay/socket`).pipe(Effect.provide(Socket.layerWebSocketConstructorGlobal))
 
-/** A resident relay connection: each dropped session reconnects after a backoff capped at a minute. */
-const runRelay = (options: Omit<RelayClientOptions, 'socket'> & { readonly url: string }) =>
-  Effect.gen(function* () {
-    const socket = yield* relaySocket(options.url)
-    return yield* runRelaySession({ ...options, socket })
-  }).pipe(Effect.retry({ schedule: Schedule.min([Schedule.exponential(Duration.seconds(1)), Schedule.spaced(Duration.minutes(1))]) }))
-
-/** The owner's server side of the relay: one session on a socket, the socket itself, and the resident reconnecting loop. */
+/** The owner's server side of the Cloudflare relay: the resident listener and the socket it dials. */
 export class RelayClient {
-  static readonly session = runRelaySession
-  static readonly socket = relaySocket
   static readonly run = runRelay
+  static readonly socket = relaySocket
 }

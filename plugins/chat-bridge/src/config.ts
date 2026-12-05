@@ -7,7 +7,7 @@ import { Schema } from 'effect'
  * channel ids are what Discord shows with Developer Mode on (right-click → Copy ID).
  */
 const SecretRef = Schema.String.check(
-  Schema.isPattern(/^secret:[\w.-]+$/u, { message: 'a bot token is a secret reference such as secret:DISCORD_BOT_TOKEN, never the token itself' }),
+  Schema.isPattern(/^secret:[\w.-]+$/u, { message: 'a token is a secret reference such as secret:DISCORD_BOT_TOKEN, never the token itself' }),
 )
 const DiscordId = Schema.String.check(Schema.isPattern(/^\d{5,25}$/u, { message: 'a Discord id is its digits, copied with Developer Mode on' }))
 
@@ -25,6 +25,24 @@ export const ChatBridgeConfig = Schema.Struct({
   ),
   discordGuild: Schema.optionalKey(DiscordId.annotate({ description: 'The Discord server (guild) id mirrors live in.' })),
   discordChannel: Schema.optionalKey(DiscordId.annotate({ description: 'The Discord text channel id each mirror opens its thread in.' })),
+  transport: Schema.optionalKey(
+    Schema.Literals(['gateway', 'relay']).annotate({
+      description:
+        'How this server hears Discord: `gateway` holds Discord’s Gateway connection itself; `relay` dials out to the Cloudflare chat-bridge Worker (chat-bridge.relayUrl), which reads Discord and receives slash commands, so the server needs no public address. Posting goes to Discord’s REST API either way.',
+      default: 'gateway',
+    }),
+  ),
+  relayUrl: Schema.optionalKey(
+    Schema.String.check(Schema.isPattern(/^https?:\/\/\S+$/u, { message: 'a relay address is the Worker’s http(s) address' })).annotate({
+      description: 'The Cloudflare chat-bridge Worker the relay transport dials, e.g. https://maocode-chat-bridge.<account>.workers.dev.',
+    }),
+  ),
+  relayToken: Schema.optionalKey(
+    SecretRef.annotate({
+      description: 'The Worker’s RELAY_TOKEN, as a secret reference: store the same value with `mao secrets set CHAT_BRIDGE_RELAY_TOKEN`.',
+      default: 'secret:CHAT_BRIDGE_RELAY_TOKEN',
+    }),
+  ),
   lockChannel: Schema.optionalKey(
     DiscordId.annotate({
       description:

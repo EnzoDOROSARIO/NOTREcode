@@ -11,7 +11,14 @@ import { answerInteraction, discordApi, pageSize, readPage } from './discord.ts'
 import { routeInteraction } from './interactions.ts'
 import { Cadence, defaultSchedule, type PlaceState, PollSchedule } from './schedule.ts'
 import { sameSecret } from './secret.ts'
-import { decodeRelayEvent, decodeRelayRequest, encodeRelayEvent, type RelayEvent, type RelayRequest } from '@maocode/chat-discord/relay-wire'
+import {
+  decodeRelayEvent,
+  decodeRelayRequest,
+  encodeRelayEvent,
+  encodeRelayWelcome,
+  type RelayEvent,
+  type RelayRequest,
+} from '@maocode/chat-discord/relay-wire'
 
 // workerd globals, typed by @cloudflare/workers-types; `declare` emits nothing, so the bundle imports nothing for them.
 declare const WebSocketPair: typeof WorkerWebSocketPair
@@ -378,7 +385,9 @@ export class ChatBridgeObject {
       const expected = this.#env.RELAY_TOKEN
       if (decoded._tag === 'Some' && decoded.value._tag === 'Hello' && expected !== undefined && (await sameSecret(decoded.value.token, expected))) {
         socket.serializeAttachment({ authed: true })
-        for (const event of this.#events(0)) quietly(() => socket.send(event))
+        const pending = this.#events(0)
+        quietly(() => socket.send(encodeRelayWelcome({ _tag: 'Welcome', pending: pending.length })))
+        for (const event of pending) quietly(() => socket.send(event))
         return
       }
       return quietly(() => socket.close(4401, 'send Hello with the relay token first'))

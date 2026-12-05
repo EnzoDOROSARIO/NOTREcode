@@ -1,18 +1,22 @@
 import * as NodeHttpServer from '@effect/platform-node/NodeHttpServer'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Clock, Effect, FileSystem, Layer, Option, Path, Queue, Schedule, Schema } from 'effect'
+import type { ChatConnection } from '@maocode/chat-bridge/contracts'
+import { discordAdapter } from '@maocode/chat-discord'
+import { RelayEvents, type RelayRequest } from '@maocode/chat-discord/relay-wire'
+import { Clock, Effect, FileSystem, Layer, Option, Path, Queue, Redacted, Schedule, Schema, Stream } from 'effect'
 import { SecureRandom, Signature } from 'effect/crypto'
 import { Hex } from 'effect/encoding'
-import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
+import { FetchHttpClient, HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
+import { Socket } from 'effect/socket'
 import { unstable_startWorker } from 'wrangler'
-import { RelayClient } from '@maocode/chat-discord/relay'
-import { RelayEvents, type RelayRequest } from '@maocode/chat-discord/relay-wire'
 
 /**
  * The deployable Worker (`src/worker.ts`, bundled by wrangler from the package's own config shape) in local workerd,
  * against Discord's REST API on a loopback socket: the alarm reads a watched thread's history, the outbox reaches the
  * server by HTTP pull and by the hibernatable socket, and a signed interaction is acknowledged, relayed and answered.
+ * The server side is chat-discord's own adapter with `relay` set, as `mao serve` runs it with
+ * `chat-bridge.transport: relay`, holding the same single-listener lock as the Gateway listener.
  */
 
 const relayToken = 'relay-test-token'
@@ -28,20 +32,48 @@ interface FakeMessage {
   readonly author: { readonly id: string; readonly username: string; readonly bot?: boolean }
 }
 
-/** Discord's history and webhook routes on a loopback socket, answered from `messages`; webhook calls are queued. */
+/**
+ * Discord's REST API on a loopback socket: channel history (what the object polls and where the server keeps its lock),
+ * posting, editing and deleting the bot's messages, the bot user and application, command registration and the
+ * interaction webhooks (queued). Only reads of `thread-1` are counted: those are the object's polls.
+ */
 const fakeDiscord = Effect.gen(function* () {
   const messages: Array<FakeMessage> = []
   const webhooks = yield* Queue.unbounded<{ readonly method: string; readonly path: string; readonly body: unknown }>()
   const reads = { count: 0, authorized: true }
+  const ids = { next: 900_000 }
   const context = yield* Layer.build(NodeHttpServer.layerTest)
   const baseUrl = yield* Effect.gen(function* () {
     yield* HttpServer.serveEffect(
       Effect.gen(function* () {
         const request = yield* HttpServerRequest.HttpServerRequest
         const url = new URL(request.url, 'http://fixture')
+        const body = Option.getOrUndefined(yield* Effect.option(request.json))
+        const content = typeof body === 'object' && body !== null && 'content' in body ? String(body.content) : ''
+        if (url.pathname === '/users/@me') return HttpServerResponse.jsonUnsafe({ id: 'bot-1', username: 'mao' })
+        if (url.pathname === '/oauth2/applications/@me') return HttpServerResponse.jsonUnsafe({ id: applicationId, owner: { id: 'person-1' }, team: null })
+        if (url.pathname.startsWith(`/applications/${applicationId}/guilds/`)) return HttpServerResponse.jsonUnsafe([])
+        const own = /^\/channels\/([^/]+)\/messages\/([^/]+)$/u.exec(url.pathname)
+        if (own !== null) {
+          const index = messages.findIndex(message => message.id === own[2])
+          const found = messages[index]
+          if (found === undefined) return HttpServerResponse.jsonUnsafe({ code: 10008, message: 'Unknown Message' }, { status: 404 })
+          if (request.method === 'DELETE') {
+            messages.splice(index, 1)
+            return HttpServerResponse.empty({ status: 204 })
+          }
+          messages[index] = { ...found, content }
+          return HttpServerResponse.jsonUnsafe(messages[index])
+        }
         const history = /^\/channels\/([^/]+)\/messages$/u.exec(url.pathname)
+        if (history !== null && request.method === 'POST') {
+          ids.next += 1
+          const message = { id: String(ids.next), channel_id: history[1] ?? '', type: 0, content, author: { id: 'bot-1', username: 'mao', bot: true } }
+          messages.push(message)
+          return HttpServerResponse.jsonUnsafe(message)
+        }
         if (history !== null && request.method === 'GET') {
-          reads.count += 1
+          if (history[1] === 'thread-1') reads.count += 1
           reads.authorized &&= request.headers.authorization === `Bot ${botToken}`
           const after = url.searchParams.get('after')
           const limit = Number(url.searchParams.get('limit') ?? '50')
@@ -50,7 +82,7 @@ const fakeDiscord = Effect.gen(function* () {
           return HttpServerResponse.jsonUnsafe(page, { headers: { 'x-ratelimit-remaining': '4', 'x-ratelimit-reset-after': '1.0' } })
         }
         if (url.pathname.startsWith('/webhooks/')) {
-          yield* Queue.offer(webhooks, { method: request.method, path: url.pathname, body: Option.getOrUndefined(yield* Effect.option(request.json)) })
+          yield* Queue.offer(webhooks, { method: request.method, path: url.pathname, body })
           return HttpServerResponse.jsonUnsafe({ id: 'followup-1' })
         }
         return HttpServerResponse.jsonUnsafe({ message: 'Unknown' }, { status: 404 })
@@ -126,6 +158,44 @@ const eventsUntil = (worker: DevWorker, until: (list: ReadonlyArray<(typeof Rela
   events(worker).pipe(Effect.repeat({ schedule: Schedule.spaced('100 millis'), until }), Effect.timeout('15 seconds'))
 
 const crypto = Signature.layerWebCrypto.pipe(Layer.provideMerge(SecureRandom.layerWebCrypto))
+
+const decodeStatus = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(Schema.Struct({ servers: Schema.Int, places: Schema.Array(Schema.Struct({ place: Schema.String })) })),
+)
+const status = (worker: DevWorker) =>
+  call(worker, 'GET', '/relay/status', { headers: { authorization: `Bearer ${relayToken}` } }).pipe(
+    Effect.flatMap(answer => decodeStatus(answer.text)),
+    Effect.orDie,
+  )
+
+/** One maocode server's Discord listener with `transport: relay`, its lock in `lock-1`, handing what it hears to `received`. */
+const relayServer = (input: { readonly api: string; readonly relay: string; readonly home: string; readonly socket?: Socket.Socket }) =>
+  Effect.gen(function* () {
+    const received = yield* Queue.unbounded<string>()
+    const adapter = yield* discordAdapter({
+      token: Redacted.make(botToken),
+      guildId: 'guild-1',
+      channelId: 'channel-1',
+      lockChannelId: 'lock-1',
+      baseUrl: input.api,
+      instance: { host: 'test-host', home: input.home, id: `${input.home}-pid` },
+      lease: { ttlMs: 10_000, renewMs: 200 },
+      relay: { url: input.relay, token: Redacted.make(relayToken), socket: input.socket, pullIntervalMs: 200 },
+    }).pipe(Effect.provide(FetchHttpClient.layer))
+    yield* adapter.listen({
+      guilds: [],
+      places: Effect.succeed([{ place: 'thread-1', guild: 'guild-1' }]),
+      ready: () => Effect.void,
+      message: message => Queue.offer(received, `message:${message.id}:${message.text}`).pipe(Effect.asVoid),
+      command: command =>
+        command.kind === 'suggest'
+          ? Effect.succeed({ _tag: 'Choices' as const, choices: ['opus', 'sol'] })
+          : Effect.as(Queue.offer(received, `command:${command.name}:${command.value}`), { _tag: 'Reply' as const, text: 'ok' }),
+    })
+    const reaches = (matches: (connection: ChatConnection) => boolean) =>
+      adapter.connectionChanges.pipe(Stream.filter(matches), Stream.runHead, Effect.timeout('10 seconds'), Effect.map(Option.getOrThrow))
+    return { received, reaches }
+  })
 
 describe('chat-bridge Worker in workerd', () => {
   it.live(
@@ -206,28 +276,55 @@ describe('chat-bridge Worker in workerd', () => {
           assert.strictEqual(answered.path, `/webhooks/${applicationId}/interaction-token/messages/@original`)
           assert.deepStrictEqual(answered.body, { content: 'Model set to opus for this thread.' })
 
-          // The server's socket: Hello, then the unacked command, then a message the next alarm reads, pushed live.
-          const received = yield* Queue.unbounded<string>()
-          const origin = (yield* Effect.promise(() => worker.url)).toString().replace(/^http/u, 'ws').replace(/\/$/u, '')
-          const socket = yield* RelayClient.socket(`${origin}/relay/socket`)
-          yield* RelayClient.session({
-            socket,
-            token: relayToken,
-            watch: { _tag: 'Watch', bot: 'bot-1', places: [{ place: 'thread-1', guild: 'guild-1' }] },
-            choices: [{ name: 'model', choices: ['opus', 'sol'] }],
-            handlers: {
-              message: message => Queue.offer(received, `message:${message.id}:${message.text}`).pipe(Effect.asVoid),
-              command: command => Effect.as(Queue.offer(received, `command:${command.name}:${command.value}`), { _tag: 'Reply' as const, text: 'ok' }),
-            },
-          }).pipe(Effect.ignore, Effect.forkScoped)
-          assert.strictEqual(yield* Queue.take(received).pipe(Effect.timeout('10 seconds')), 'command:model:opus')
+          // mao serve with `transport: relay`: it takes the lock, dials the socket, gets the unacked command, then a message
+          // the next alarm reads, pushed live, and acks both after handling them.
+          const origin = (yield* Effect.promise(() => worker.url)).toString().replace(/\/$/u, '')
+          const holder = yield* relayServer({ api: discord.baseUrl, relay: origin, home: '/scratch/a' })
+          assert.strictEqual(yield* Queue.take(holder.received).pipe(Effect.timeout('10 seconds')), 'command:model:opus')
           discord.post({ id: '103', content: 'live over the socket', author: { id: 'person-2', username: 'grace' } })
-          assert.strictEqual(yield* Queue.take(received).pipe(Effect.timeout('10 seconds')), 'message:103:live over the socket')
-          // Everything the session handled was acked: nothing waits in the outbox any more.
+          assert.strictEqual(yield* Queue.take(holder.received).pipe(Effect.timeout('10 seconds')), 'message:103:live over the socket')
           yield* eventsUntil(worker, list => list.length === 0)
+          assert.strictEqual((yield* status(worker)).servers, 1)
+
+          // A second server on the same bot waits in standby and never opens a second relay socket.
+          const second = yield* relayServer({ api: discord.baseUrl, relay: origin, home: '/scratch/b' })
+          const waiting = yield* second.reaches(connection => connection.state === 'standby')
+          assert.include(waiting.problem ?? '', '(/scratch/a)')
+          assert.strictEqual((yield* status(worker)).servers, 1)
         }).pipe(Effect.provide(Layer.mergeAll(crypto, NodeServices.layer))),
       ),
     // workerd boots through wrangler (a few seconds) and the alarm runs on real time at the 1 s active rate.
+    60_000,
+  )
+
+  it.live(
+    'falls back to HTTP pulls when the relay socket cannot get through, and still acks after handling',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const discord = yield* fakeDiscord
+          const worker = yield* startWorker({ api: discord.baseUrl, publicKey: '00'.repeat(32) })
+          const origin = (yield* Effect.promise(() => worker.url)).toString().replace(/\/$/u, '')
+          // Port 9 (discard) refuses the connection: the socket never opens, as behind a proxy that drops WebSockets.
+          const blocked = yield* Socket.makeWebSocket('ws://127.0.0.1:9/relay/socket').pipe(Effect.provide(Socket.layerWebSocketConstructorGlobal))
+          const server = yield* relayServer({ api: discord.baseUrl, relay: origin, home: '/scratch/a', socket: blocked })
+          const ready = yield* server.reaches(connection => connection.state === 'ready')
+          assert.strictEqual(ready.bot, 'mao')
+          assert.deepStrictEqual(
+            (yield* status(worker)).places.map(each => each.place).toSorted(),
+            ['channel-1', 'thread-1'],
+            'the watch list went by POST /relay',
+          )
+          yield* Effect.sync(() => discord.reads.count).pipe(
+            Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: count => count > 0 }),
+            Effect.timeout('10 seconds'),
+          )
+          discord.post({ id: '201', content: 'pulled over http', author: { id: 'person-1', username: 'ada' } })
+          assert.strictEqual(yield* Queue.take(server.received).pipe(Effect.timeout('10 seconds')), 'message:201:pulled over http')
+          yield* eventsUntil(worker, list => list.length === 0)
+          assert.strictEqual((yield* status(worker)).servers, 0)
+        }).pipe(Effect.provide(NodeServices.layer)),
+      ),
     60_000,
   )
 })

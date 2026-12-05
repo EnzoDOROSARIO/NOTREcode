@@ -66,11 +66,12 @@ export type ChannelMessage = typeof ChannelMessage.Type
 const decodeMessages = Schema.decodeUnknownEffect(Schema.Array(ChannelMessage))
 
 const Application = Schema.Struct({
+  id: Schema.String,
   owner: Schema.Struct({ id: Schema.String }),
   team: Schema.optionalKey(Schema.NullOr(Schema.Struct({ members: Schema.Array(Schema.Struct({ user: Schema.Struct({ id: Schema.String }) })) }))),
 })
 const decodeApplication = Schema.decodeUnknownEffect(Application)
-const decodeMe = Schema.decodeUnknownEffect(Schema.Struct({ id: Schema.String }))
+const decodeMe = Schema.decodeUnknownEffect(Schema.Struct({ id: Schema.String, username: Schema.optionalKey(Schema.String) }))
 const decodeGuilds = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String })))
 const decodeGuild = Schema.decodeUnknownEffect(
   Schema.Struct({ owner_id: Schema.String, roles: Schema.Array(Schema.Struct({ id: Schema.String, permissions: Schema.String })) }),
@@ -319,12 +320,13 @@ export const makeDiscordRest = Effect.fn('discord rest make')(function* (options
         ),
         'post to Discord',
       ).pipe(Effect.flatMap(value => decodeCreated(value).pipe(Effect.mapError(() => missingId('post to Discord'))))),
-    /** The Discord accounts that own this bot: its application's owner, or every member of the team that owns it. */
-    applicationOwners: call(HttpClientRequest.get('/oauth2/applications/@me'), 'read the bot owner').pipe(
+    /** The bot's application id, and the Discord accounts that own it: its owner, or every member of the team that owns it. */
+    application: call(HttpClientRequest.get('/oauth2/applications/@me'), 'read the bot owner').pipe(
       Effect.flatMap(value => decodeApplication(value).pipe(Effect.mapError(() => missingId('read the bot owner')))),
-      Effect.map(application =>
-        application.team === null || application.team === undefined ? [application.owner.id] : application.team.members.map(member => member.user.id),
-      ),
+      Effect.map(application => ({
+        id: application.id,
+        owners: application.team === null || application.team === undefined ? [application.owner.id] : application.team.members.map(member => member.user.id),
+      })),
     ),
     /** Replace this application's slash commands on one server: guild commands show at once, global ones take an hour. */
     registerCommands: (input: { readonly applicationId: string; readonly guildId: string; readonly commands: ReadonlyArray<SlashCommand> }) =>
@@ -347,10 +349,10 @@ export const makeDiscordRest = Effect.fn('discord rest make')(function* (options
         ),
         'answer the slash command',
       ).pipe(Effect.asVoid),
-    /** The bot's own user id. */
+    /** The bot's own user id and name. */
     me: call(HttpClientRequest.get('/users/@me'), 'read the bot user').pipe(
-      Effect.flatMap(value => decodeCreated(value).pipe(Effect.mapError(() => missingId('read the bot user')))),
-      Effect.map(user => user.id),
+      Effect.flatMap(value => decodeMe(value).pipe(Effect.mapError(() => missingId('read the bot user')))),
+      Effect.map(user => ({ id: user.id, name: user.username ?? user.id })),
     ),
     /** The newest messages of a channel, newest first (needs Read Message History). */
     recentMessages: (channelId: string) =>

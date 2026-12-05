@@ -20,6 +20,7 @@ const adapterOn = Effect.gen(function* () {
   const inbound = yield* Queue.unbounded<ChatInbound>()
   yield* adapter.listen({
     guilds: [],
+    places: Effect.succeed([]),
     ready: () => Effect.void,
     message: message => Queue.offer(inbound, message).pipe(Effect.asVoid),
     command: () => Effect.succeed({ _tag: 'Reply', text: '' }),

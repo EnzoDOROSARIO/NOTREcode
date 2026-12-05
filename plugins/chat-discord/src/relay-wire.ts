@@ -43,6 +43,12 @@ export const RelayEvent = Schema.Union([
 ])
 export type RelayEvent = typeof RelayEvent.Type
 
+/** Object → server, the first frame after an accepted `Hello` (never queued): the server is connected from here on. */
+const RelayWelcome = Schema.TaggedStruct('Welcome', { pending: Schema.Int })
+
+/** What a relay socket carries from the object: the welcome, then outbox events. */
+const RelayFrame = Schema.Union([RelayWelcome, RelayEvent])
+
 /** One place the object reads: a mirrored thread or a channel top-level posts open mirrors in. */
 const WatchedPlace = Schema.Struct({
   place: Schema.String,
@@ -70,8 +76,14 @@ export type RelayRequest = typeof RelayRequest.Type
 
 export const decodeRelayRequest = Schema.decodeUnknownOption(Schema.fromJsonString(RelayRequest))
 export const decodeRelayEvent = Schema.decodeUnknownOption(Schema.fromJsonString(RelayEvent))
+export const decodeRelayFrame = Schema.decodeUnknownOption(Schema.fromJsonString(RelayFrame))
 export const encodeRelayEvent = Schema.encodeSync(Schema.fromJsonString(RelayEvent))
+export const encodeRelayWelcome = Schema.encodeSync(Schema.fromJsonString(RelayWelcome))
 export const encodeRelayRequest = Schema.encodeSync(Schema.fromJsonString(RelayRequest))
 
 /** `GET /relay/events?after=<seq>`: the HTTP pull, for servers that cannot hold a socket. */
 export const RelayEvents = Schema.Struct({ events: Schema.Array(RelayEvent) })
+export const decodeRelayEvents = Schema.decodeUnknownEffect(RelayEvents)
+
+/** One place the server wants read, as `Watch` lists it. */
+export type WatchedPlace = typeof WatchedPlace.Type

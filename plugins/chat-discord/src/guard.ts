@@ -62,7 +62,7 @@ export interface GuardOptions {
 }
 
 export const makeGuard = Effect.fn('chat-bridge guard make')(function* (options: GuardOptions) {
-  const botId = yield* Effect.cached(options.rest.me)
+  const botId = yield* Effect.cached(Effect.map(options.rest.me, user => user.id))
   const locks = Effect.gen(function* () {
     const me = yield* botId
     const messages = yield* options.rest.recentMessages(options.channelId)

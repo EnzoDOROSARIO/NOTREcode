@@ -10,9 +10,31 @@ import { Secrets } from './secrets.ts'
 
 /**
  * The chat bridge (`chatBridge.*`): mirror a maocode thread into a Discord thread, both ways, with no turn started from chat.
- * Off by default: when on, it holds a resident Gateway connection under the installation's bot token. The token is the
- * `secret:` reference in `chat-bridge.discordToken`, resolved here, server-side; neither package loads until enabled.
+ * Off by default: when on, it holds a resident Gateway connection under the installation's bot token, or with
+ * `chat-bridge.transport: relay` dials out to the Cloudflare chat-bridge Worker instead. The tokens are the `secret:`
+ * references in `chat-bridge.discordToken` and `chat-bridge.relayToken`, resolved here, server-side; neither package
+ * loads until enabled.
  */
+/** The relay transport when `chat-bridge.transport` is `relay`: its Worker address and resolved token, or what is missing. */
+const relayOf = Effect.fn('chat-bridge relay resolve')(function* (config: ChatBridgeConfig) {
+  if (config.transport !== 'relay') return { _tag: 'Gateway' } as const
+  if (config.relayUrl === undefined)
+    return {
+      _tag: 'Unconfigured',
+      problem: 'chat-bridge.transport is relay but no relay address is set',
+      hint: 'Deploy the chat-bridge Worker (packages/chat-bridge-worker/README.md), then `mao config set chat-bridge.relayUrl https://<worker>.workers.dev` and restart `mao serve`.',
+    } as const
+  const reference = config.relayToken ?? 'secret:CHAT_BRIDGE_RELAY_TOKEN'
+  const token = yield* (yield* Secrets).resolve(reference).pipe(Effect.option)
+  if (token._tag === 'None')
+    return {
+      _tag: 'Unconfigured',
+      problem: `${reference} is not set`,
+      hint: 'Store the Worker’s RELAY_TOKEN with `mao secrets set CHAT_BRIDGE_RELAY_TOKEN`, then restart `mao serve`.',
+    } as const
+  return { _tag: 'Relay', transport: { url: config.relayUrl, token: token.value } } as const
+})
+
 export const chatBridgeBuiltin = (): BuiltinPlugin =>
   builtin({
     id: 'chat-bridge',
@@ -27,7 +49,7 @@ export const chatBridgeBuiltin = (): BuiltinPlugin =>
       capabilities: {
         operations: ['chatBridge.*'],
         permissions: ['net', 'secrets'],
-        access: { net: true, secrets: ['DISCORD_BOT_TOKEN'] },
+        access: { net: true, secrets: ['DISCORD_BOT_TOKEN', 'CHAT_BRIDGE_RELAY_TOKEN'] },
       },
     },
     load: async config => {
@@ -54,6 +76,8 @@ export const chatBridgeBuiltin = (): BuiltinPlugin =>
                   hint: 'Store the Discord bot token with `mao secrets set DISCORD_BOT_TOKEN`, then restart `mao serve`.',
                 }),
               }).setup
+            const relay = yield* relayOf(config)
+            if (relay._tag === 'Unconfigured') return yield* chatBridgePlugin({ adapter: unconfiguredAdapter(relay) }).setup
             const host = yield* Host
             // One server per installation home: host and home name it in the bot's single-listener lock.
             const instance = { host: (yield* host.hostname) ?? 'unknown host', home: (yield* PluginControl).home, id: String(host.pid) }
@@ -65,6 +89,7 @@ export const chatBridgeBuiltin = (): BuiltinPlugin =>
                 lockChannelId: config.lockChannel,
                 instance,
                 baseUrl: config.discordApi,
+                relay: relay._tag === 'Relay' ? relay.transport : undefined,
               })
               .pipe(Effect.provide(FetchHttpClient.layer))
             return yield* chatBridgePlugin({

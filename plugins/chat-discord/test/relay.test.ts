@@ -1,0 +1,132 @@
+import { assert, describe, it } from '@effect/vitest'
+import type { ChatConnection, ChatInbound } from '@maocode/chat-bridge/contracts'
+import { Deferred, Effect, Option, Queue, Redacted, Scope, Stream } from 'effect'
+import { FetchHttpClient } from 'effect/http'
+import { discordAdapter } from '../src/adapter.ts'
+import { fakeRelay } from './fake-relay.ts'
+import { type FakeChannel, fakeChannel, fakeDiscord, testInstance } from './fake-rest.ts'
+
+/**
+ * `chat-bridge.transport: relay`: the server reads Discord through the Cloudflare object instead of holding the Gateway.
+ * The relay socket is in memory and Discord's REST API is a loopback fixture; the single-listener lock is the same
+ * Discord message the Gateway listener uses.
+ */
+const lease = { ttlMs: 10_000, renewMs: 50 }
+
+const server = (options: { readonly channel: FakeChannel; readonly home: string; readonly scope: Scope.Scope }) =>
+  Effect.gen(function* () {
+    const relay = yield* fakeRelay
+    const discord = yield* fakeDiscord([], options.channel)
+    const adapter = yield* discordAdapter({
+      token: Redacted.make('test-bot-token'),
+      guildId: 'guild-1',
+      channelId: 'channel-1',
+      baseUrl: discord.baseUrl,
+      instance: testInstance(options.home),
+      lease,
+      relay: { url: 'http://relay.invalid', token: Redacted.make('relay-secret'), socket: relay.socket },
+    }).pipe(Effect.provide(FetchHttpClient.layer))
+    const inbound = yield* Queue.unbounded<ChatInbound>()
+    const release = yield* Deferred.make<void>()
+    yield* adapter
+      .listen({
+        guilds: [],
+        places: Effect.succeed([{ place: 'thread-1', guild: 'guild-1', after: '500' }]),
+        ready: () => Effect.void,
+        message: message => Queue.offer(inbound, message).pipe(Effect.andThen(Deferred.await(release))),
+        command: command =>
+          Effect.succeed(
+            command.kind === 'suggest'
+              ? { _tag: 'Choices', choices: [`${command.name}-a`, `${command.name}-b`] }
+              : { _tag: 'Reply', text: `set ${command.value}` },
+          ),
+      })
+      .pipe(Scope.provide(options.scope))
+    const reaches = (matches: (connection: ChatConnection) => boolean) =>
+      adapter.connectionChanges.pipe(Stream.filter(matches), Stream.runHead, Effect.timeout('4 seconds'), Effect.map(Option.getOrThrow))
+    return { adapter, relay, discord, reaches, release, nextInbound: Queue.take(inbound).pipe(Effect.timeout('4 seconds')) }
+  }).pipe(Effect.provideService(Scope.Scope, options.scope))
+
+describe('discord adapter over the Cloudflare relay', () => {
+  it.live('holds the lock, watches the bridge places, acks each event only after its handler, answers commands and touches after a post', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { adapter, relay, reaches, release, nextInbound } = yield* server({ channel: fakeChannel(), home: '/scratch/a', scope: yield* Effect.scope })
+        assert.deepStrictEqual(yield* relay.next, { _tag: 'Hello', token: 'relay-secret' })
+        yield* relay.welcome
+        assert.deepStrictEqual(yield* relay.next, {
+          _tag: 'Watch',
+          bot: 'bot-1',
+          places: [
+            { place: 'channel-1', guild: 'guild-1' },
+            { place: 'thread-1', guild: 'guild-1', after: '500' },
+          ],
+        })
+        assert.deepStrictEqual(
+          [yield* relay.next, yield* relay.next, yield* relay.next],
+          [
+            { _tag: 'Choices', name: 'model', choices: ['model-a', 'model-b'] },
+            { _tag: 'Choices', name: 'effort', choices: ['effort-a', 'effort-b'] },
+            { _tag: 'Choices', name: 'profile', choices: ['profile-a', 'profile-b'] },
+          ],
+        )
+        yield* reaches(connection => connection.state === 'ready')
+
+        const message = { id: '501', place: 'thread-1', guild: 'guild-1', authorId: 'person-1', authorName: 'ada', text: 'hello' }
+        yield* relay.event({ _tag: 'Message', seq: 1, message })
+        assert.deepStrictEqual(yield* nextInbound, message)
+        assert.strictEqual(yield* relay.unread, 0, 'no ack while the handler still runs')
+        yield* Deferred.succeed(release, undefined)
+        assert.deepStrictEqual(yield* relay.next, { _tag: 'Ack', seq: 1 })
+
+        yield* relay.event({
+          _tag: 'Command',
+          seq: 2,
+          command: { id: 'i-1', kind: 'run', name: 'model', value: 'opus', place: 'thread-1', authorId: 'person-1' },
+        })
+        assert.deepStrictEqual(yield* relay.next, { _tag: 'Answer', id: 'i-1', text: 'set opus' })
+        assert.deepStrictEqual(yield* relay.next, { _tag: 'Ack', seq: 2 })
+
+        yield* adapter.post({ place: 'thread-1', text: 'the agent answered' })
+        assert.deepStrictEqual(yield* relay.next, { _tag: 'Touch', place: 'thread-1' })
+
+        const opened = yield* adapter.openThread({ name: 'a new mirror' })
+        const rewatched = yield* relay.next
+        assert.strictEqual(rewatched._tag, 'Watch')
+        if (rewatched._tag !== 'Watch') return
+        assert.deepInclude(rewatched.places, { place: opened.place, guild: 'guild-1' })
+        assert.strictEqual(relay.dials.count, 1)
+      }),
+    ),
+  )
+
+  it.live('a second server on the same bot waits in standby and never dials the relay', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const channel = fakeChannel()
+        const first = yield* server({ channel, home: '/scratch/a', scope: yield* Effect.scope })
+        yield* first.relay.next
+        const second = yield* server({ channel, home: '/scratch/b', scope: yield* Effect.scope })
+        const waiting = yield* second.reaches(connection => connection.state === 'standby')
+        assert.include(waiting.problem ?? '', 'test-host (/scratch/a)')
+        assert.strictEqual(second.relay.dials.count, 0)
+        yield* second.adapter.takeover
+        assert.deepStrictEqual(yield* second.relay.next, { _tag: 'Hello', token: 'relay-secret' })
+        yield* first.reaches(connection => connection.state === 'standby')
+      }),
+    ),
+  )
+
+  it.live('a relay token the object refuses stops the listener with the repair', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { relay, reaches } = yield* server({ channel: fakeChannel(), home: '/scratch/a', scope: yield* Effect.scope })
+        yield* relay.next
+        yield* relay.close(4401)
+        const refused = yield* reaches(connection => connection.state === 'refused')
+        assert.include(refused.hint ?? '', 'mao secrets set CHAT_BRIDGE_RELAY_TOKEN')
+        assert.strictEqual(relay.dials.count, 1)
+      }),
+    ),
+  )
+})

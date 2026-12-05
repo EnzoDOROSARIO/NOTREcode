@@ -80,12 +80,12 @@ describe('discord rest', () => {
     Effect.scoped(
       Effect.gen(function* () {
         const solo = yield* fakeDiscord([{ status: 200, body: { id: 'app-1', owner: { id: 'owner-1' }, team: null } }])
-        assert.deepStrictEqual(yield* solo.rest.applicationOwners, ['owner-1'])
+        assert.deepStrictEqual((yield* solo.rest.application).owners, ['owner-1'])
         assert.strictEqual(solo.calls[0]?.path, '/oauth2/applications/@me')
         const team = yield* fakeDiscord([
           { status: 200, body: { id: 'app-1', owner: { id: 'team-user' }, team: { members: [{ user: { id: 'member-1' } }, { user: { id: 'member-2' } }] } } },
         ])
-        assert.deepStrictEqual(yield* team.rest.applicationOwners, ['member-1', 'member-2'])
+        assert.deepStrictEqual((yield* team.rest.application).owners, ['member-1', 'member-2'])
       }),
     ),
   )

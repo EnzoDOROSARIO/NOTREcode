@@ -27,7 +27,13 @@ const server = (options: { readonly channel: FakeChannel; readonly home: string;
       lease,
     }).pipe(Effect.provide(FetchHttpClient.layer))
     yield* adapter
-      .listen({ guilds: [], ready: () => Effect.void, message: () => Effect.void, command: () => Effect.succeed({ _tag: 'Reply', text: '' }) })
+      .listen({
+        guilds: [],
+        places: Effect.succeed([]),
+        ready: () => Effect.void,
+        message: () => Effect.void,
+        command: () => Effect.succeed({ _tag: 'Reply', text: '' }),
+      })
       .pipe(Scope.provide(options.scope))
     /** The first connection state that matches, bounded so a state that never comes fails instead of hanging. */
     const reaches = (matches: (connection: ChatConnection) => boolean) =>

@@ -80,6 +80,11 @@ export type ChatCommandAnswer = { readonly _tag: 'Reply'; readonly text: string 
 export interface ChatHandlers {
   /** Every server a mirror lives in when the listener starts; the configured one is added by the adapter. */
   readonly guilds: ReadonlyArray<string>
+  /**
+   * Where people's messages matter, read again whenever a listener that polls history (the Cloudflare relay) republishes
+   * its watch list: each mirror, after its last seen message, and each channel a top-level post opens a mirror in.
+   */
+  readonly places: Effect.Effect<ReadonlyArray<{ readonly place: string; readonly guild: string; readonly after?: string | undefined }>>
   /** Called on every connection before live messages are handed over. */
   readonly ready: () => Effect.Effect<void>
   readonly message: (message: ChatInbound) => Effect.Effect<void>
@@ -108,7 +113,7 @@ export interface ChatAdapter {
   readonly connection: Effect.Effect<ChatConnection>
   /** Every channel the bot can view and post in, across its servers, read from the platform each time. */
   readonly channels: Effect.Effect<ReadonlyArray<ChatChannelOption>, ChatAdapterFailed>
-  /** Listen in one more server from now on (a channel was added there); known servers change nothing. */
+  /** Listen in one more server from now on (a channel was added there); a polling listener also reads `places` again. */
   readonly admitGuild: (guild: string) => Effect.Effect<void>
   /** The platform accounts that own this bot (Discord: the application's owner or team): who `owner` means. */
   readonly owners: Effect.Effect<ReadonlyArray<string>>

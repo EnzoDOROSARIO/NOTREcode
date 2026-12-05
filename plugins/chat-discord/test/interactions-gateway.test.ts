@@ -32,6 +32,7 @@ const connected = Effect.gen(function* () {
   const commands = yield* Queue.unbounded<ChatCommand>()
   yield* adapter.listen({
     guilds: [],
+    places: Effect.succeed([]),
     ready: () => Effect.void,
     message: () => Effect.void,
     command: command =>

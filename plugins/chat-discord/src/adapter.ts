@@ -1,10 +1,26 @@
-import { type ChatAdapter, ChatAdapterFailed, chatCommandNames, type ChatConnection } from '@maocode/chat-bridge/contracts'
+import { type ChatAdapter, ChatAdapterFailed, chatCommandNames, type ChatConnection, type ChatHandlers } from '@maocode/chat-bridge/contracts'
 import { Duration, Effect, Queue, type Redacted, Ref, Stream, SubscriptionRef } from 'effect'
-import type { HttpClient } from 'effect/http'
+import { HttpClient } from 'effect/http'
 import type { Socket } from 'effect/socket'
 import { gatewaySocket, runGateway } from './gateway.ts'
 import { type BridgeInstance, describeHolder, type GuardVerdict, type LockHolder, makeGuard } from './guard.ts'
+import { RelayClient, RelayDropped, type RelayOutgoing } from './relay.ts'
+import type { WatchedPlace } from './relay-wire.ts'
 import { makeDiscordRest, type SlashCommand } from './rest.ts'
+
+/** `chat-bridge.transport: relay`: Discord reaches this server through the Cloudflare object instead of a Gateway socket. */
+export interface RelayTransport {
+  /** The Worker's address, e.g. `https://maocode-chat-bridge.<account>.workers.dev`. */
+  readonly url: string
+  /** The Worker's `RELAY_TOKEN`, resolved server-side from `secret:CHAT_BRIDGE_RELAY_TOKEN`. */
+  readonly token: Redacted.Redacted<string>
+  /** Defaults to `wss://<url>/relay/socket` on the host's WebSocket; a test hands in its own. */
+  readonly socket?: Socket.Socket | undefined
+  /** How long an empty HTTP pull waits (when the socket cannot get through); defaults to 2 s, the object's active read rate. */
+  readonly pullIntervalMs?: number
+  /** How long the HTTP pull runs before the socket is tried again; defaults to 5 minutes. */
+  readonly socketRetryMs?: number
+}
 
 export interface DiscordAdapterOptions {
   readonly token: Redacted.Redacted<string>
@@ -12,8 +28,10 @@ export interface DiscordAdapterOptions {
   readonly guildId: string
   /** The text channel each mirror opens its public thread in. */
   readonly channelId: string
-  /** Defaults to the Discord Gateway over the host's WebSocket; a test hands in its own. */
+  /** Defaults to the Discord Gateway over the host's WebSocket; a test hands in its own. Unused with `relay`. */
   readonly socket?: Socket.Socket
+  /** Listen through the Cloudflare relay instead of the Gateway; posting still goes to Discord's REST API from here. */
+  readonly relay?: RelayTransport | undefined
   /** Defaults to Discord's REST root. */
   readonly baseUrl?: string | undefined
   /** The channel the single-listener lock lives in; defaults to `channelId`. */
@@ -28,6 +46,8 @@ export interface DiscordAdapterOptions {
 const defaultLease = { ttlMs: 90_000, renewMs: 30_000 }
 
 const standbyHint = 'Stop that server, or run `mao chat-bridge takeover` on this one (a person runs it) to listen from here.'
+
+const relayDefaults = { pullIntervalMs: 2_000, socketRetryMs: 5 * 60_000 }
 
 /**
  * Discord as a chat-bridge platform: a mirror is a public thread in the configured channel, a post is one message with
@@ -55,6 +75,7 @@ export const discordAdapter = Effect.fn('discord adapter make')(function* (
   options: DiscordAdapterOptions,
 ): Effect.fn.Return<DiscordChatAdapter, never, HttpClient.HttpClient> {
   const socket = options.socket ?? (yield* gatewaySocket)
+  const http = yield* HttpClient.HttpClient
   const rest = yield* makeDiscordRest({ token: options.token, baseUrl: options.baseUrl })
   const connection = yield* SubscriptionRef.make<ChatConnection>({
     platform: 'discord',
@@ -66,18 +87,19 @@ export const discordAdapter = Effect.fn('discord adapter make')(function* (
     hint: null,
   })
   // Who `owner` means: the application's owner or team, read once from Discord and kept; a failed read means nobody.
-  const owners = yield* Effect.cached(
-    rest.applicationOwners.pipe(
-      Effect.tapError(error => Effect.logWarning(`the bot's owner could not be read: ${error.message}; ${error.hint}`)),
-      Effect.orElseSucceed(() => []),
-    ),
+  const application = yield* Effect.cached(
+    rest.application.pipe(Effect.tapError(error => Effect.logWarning(`the bot's application could not be read: ${error.message}; ${error.hint}`))),
+  )
+  const owners = application.pipe(
+    Effect.map(each => each.owners),
+    Effect.orElseSucceed(() => []),
   )
   /** The servers mirrors live in: the configured one, the bound ones the listener is told, and every one a thread opens in. */
   const guilds = yield* Ref.make<ReadonlySet<string>>(new Set([options.guildId]))
-  /** The application id READY reported; commands can be registered once it is known. */
-  const application = yield* Ref.make<string | undefined>(undefined)
+  /** The application id (from READY, or read over REST by the relay listener); commands can be registered once it is known. */
+  const applicationId = yield* Ref.make<string | undefined>(undefined)
   const register = (guildId: string) =>
-    Effect.flatMap(Ref.get(application), applicationId =>
+    Effect.flatMap(Ref.get(applicationId), applicationId =>
       applicationId === undefined
         ? Effect.void
         : rest
@@ -90,6 +112,11 @@ export const discordAdapter = Effect.fn('discord adapter make')(function* (
               ),
             ),
     )
+  /** What the relay listener sends besides acks: a fresh watch list, a touch after a post; the oldest goes when it overflows. */
+  const outgoing = yield* Queue.sliding<RelayOutgoing>(64)
+  const toRelay = (item: RelayOutgoing) => (options.relay === undefined ? Effect.void : Queue.offer(outgoing, item).pipe(Effect.asVoid))
+  /** Threads this server opened since it started: watched before the bridge has stored their binding. */
+  const opened = yield* Ref.make<ReadonlyArray<WatchedPlace>>([])
   /** Admit a server, registering the commands there when it is new and the bot is connected. */
   const admit = (guildId: string) =>
     Effect.flatMap(
@@ -159,7 +186,7 @@ export const discordAdapter = Effect.fn('discord adapter make')(function* (
         yield* SubscriptionRef.update(connection, current => ({ ...current, state: 'connecting' as const, problem: null, hint: null }))
         const held = yield* Ref.make(verdict.messageId)
         const listening = gateway.pipe(
-          Effect.catch(error => Effect.logWarning(`the Discord Gateway stopped: ${String(error)}`)),
+          Effect.catch(error => Effect.logWarning(`the Discord listener stopped: ${String(error)}`)),
           Effect.as(undefined),
         )
         const outcome = yield* Effect.raceFirst(listening, keepLease(held)).pipe(Effect.onInterrupt(() => Effect.flatMap(Ref.get(held), guard.release)))
@@ -168,6 +195,99 @@ export const discordAdapter = Effect.fn('discord adapter make')(function* (
         yield* standby(outcome)
       }
     })
+  const refused = (error: { readonly message: string; readonly hint: string }) =>
+    Effect.andThen(
+      SubscriptionRef.update(connection, current => ({ ...current, state: 'refused' as const, problem: error.message, hint: error.hint })),
+      Effect.logWarning(`the Discord bridge stopped: ${error.message}; ${error.hint}`),
+    )
+  const gatewayListener = (handlers: ChatHandlers) =>
+    runGateway({
+      socket,
+      token: options.token,
+      admitsGuild: guildId => Effect.map(Ref.get(guilds), known => known.has(guildId)),
+      onReady: bot =>
+        Effect.gen(function* () {
+          yield* SubscriptionRef.update(connection, current => ({ ...current, state: 'ready' as const, bot: bot.name, problem: null, hint: null }))
+          yield* Ref.set(applicationId, bot.applicationId)
+          yield* handlers.ready()
+          yield* Effect.forEach(yield* Ref.get(guilds), register, { discard: true, concurrency: 'unbounded' })
+        }),
+      onInteraction: interaction => {
+        // A command this bridge did not register (an older registration, another app's) is left unanswered.
+        const name = chatCommandNames.find(each => each === interaction.name)
+        if (name === undefined) return Effect.void
+        return handlers
+          .command({
+            id: interaction.id,
+            kind: interaction.kind,
+            name,
+            value: interaction.value,
+            place: interaction.channelId,
+            authorId: interaction.userId,
+          })
+          .pipe(
+            Effect.flatMap(answer => rest.respond({ id: interaction.id, token: interaction.token, answer })),
+            Effect.catchTag('DiscordRequestFailed', error => Effect.logWarning(`a slash command was not answered: ${error.message}`)),
+          )
+      },
+      onMessage: message =>
+        handlers.message({
+          id: message.id,
+          place: message.channelId,
+          guild: message.guildId,
+          authorId: message.authorId,
+          authorName: message.authorName,
+          text: message.content,
+        }),
+    }).pipe(Effect.catchTag('DiscordGatewayRefused', refused))
+  /**
+   * The relay listener: the Cloudflare object reads Discord and queues people's messages and interactions; this server
+   * dials out to it, so it needs no public address. The watch list is the configured channel, the bridge's places and
+   * every thread opened here since; slash commands are registered over REST, as the object answers their autocomplete.
+   */
+  const relayListener = (handlers: ChatHandlers, relay: RelayTransport) =>
+    Effect.gen(function* () {
+      const bot = yield* Effect.cached(rest.me)
+      const watch = Effect.gen(function* () {
+        const me = yield* bot
+        const wanted = [{ place: options.channelId, guild: options.guildId }, ...(yield* handlers.places), ...(yield* Ref.get(opened))]
+        const places = new Map<string, WatchedPlace>()
+        for (const each of wanted)
+          if (!places.has(each.place))
+            places.set(
+              each.place,
+              each.after === undefined ? { place: each.place, guild: each.guild } : { place: each.place, guild: each.guild, after: each.after },
+            )
+        return { _tag: 'Watch' as const, bot: me.id, places: [...places.values()] }
+      }).pipe(Effect.mapError(error => new RelayDropped({ message: `${error.message}; ${error.hint}` })))
+      const choices = Effect.forEach(chatCommandNames, name =>
+        handlers
+          .command({ id: `choices-${name}`, kind: 'suggest', name, value: '', place: options.channelId, authorId: '' })
+          .pipe(Effect.map(answer => ({ name, choices: answer._tag === 'Choices' ? answer.choices : [] }))),
+      )
+      const connected = () =>
+        Effect.gen(function* () {
+          const me = yield* bot.pipe(Effect.orElseSucceed(() => ({ id: '', name: 'Discord bot' })))
+          yield* SubscriptionRef.update(connection, current => ({ ...current, state: 'ready' as const, bot: me.name, problem: null, hint: null }))
+          const app = yield* application.pipe(Effect.option)
+          if (app._tag === 'Some') yield* Ref.set(applicationId, app.value.id)
+          yield* handlers.ready()
+          yield* Effect.forEach(yield* Ref.get(guilds), register, { discard: true, concurrency: 'unbounded' })
+        })
+      yield* Queue.clear(outgoing)
+      return yield* RelayClient.run({
+        url: relay.url,
+        token: relay.token,
+        socket: relay.socket ?? (yield* RelayClient.socket(relay.url)),
+        watch,
+        choices,
+        outgoing,
+        handlers,
+        connected,
+        pullIntervalMs: relay.pullIntervalMs ?? relayDefaults.pullIntervalMs,
+        socketRetryMs: relay.socketRetryMs ?? relayDefaults.socketRetryMs,
+      })
+    }).pipe(Effect.provideService(HttpClient.HttpClient, http), Effect.catchTag('RelayRefused', refused))
   return {
     platform: 'discord',
     openThread: input => {
@@ -176,67 +296,23 @@ export const discordAdapter = Effect.fn('discord adapter make')(function* (
       return rest.startThread({ channelId: channel, name: input.name, fromMessage: input.fromMessage }).pipe(
         Effect.mapError(failed),
         Effect.tap(() => admit(guild)),
+        Effect.tap(thread => Ref.update(opened, places => [...places, { place: thread.id, guild }]).pipe(Effect.andThen(toRelay({ _tag: 'Rewatch' })))),
         Effect.map(thread => ({ place: thread.id, channel, guild, url: `https://discord.com/channels/${guild}/${thread.id}` })),
       )
     },
     history: input => rest.history({ channelId: input.place, guildId: input.guild, after: input.after }).pipe(Stream.mapError(failed)),
-    post: input => rest.send({ channelId: input.place, content: input.text }).pipe(Effect.mapError(failed)),
-    listen: handlers =>
-      Ref.update(guilds, known => new Set([...known, ...handlers.guilds])).pipe(
-        Effect.andThen(
-          runGateway({
-            socket,
-            token: options.token,
-            admitsGuild: guildId => Effect.map(Ref.get(guilds), known => known.has(guildId)),
-            onReady: bot =>
-              Effect.gen(function* () {
-                yield* SubscriptionRef.update(connection, current => ({ ...current, state: 'ready' as const, bot: bot.name, problem: null, hint: null }))
-                yield* Ref.set(application, bot.applicationId)
-                yield* handlers.ready()
-                yield* Effect.forEach(yield* Ref.get(guilds), register, { discard: true, concurrency: 'unbounded' })
-              }),
-            onInteraction: interaction => {
-              // A command this bridge did not register (an older registration, another app's) is left unanswered.
-              const name = chatCommandNames.find(each => each === interaction.name)
-              if (name === undefined) return Effect.void
-              return handlers
-                .command({
-                  id: interaction.id,
-                  kind: interaction.kind,
-                  name,
-                  value: interaction.value,
-                  place: interaction.channelId,
-                  authorId: interaction.userId,
-                })
-                .pipe(
-                  Effect.flatMap(answer => rest.respond({ id: interaction.id, token: interaction.token, answer })),
-                  Effect.catchTag('DiscordRequestFailed', error => Effect.logWarning(`a slash command was not answered: ${error.message}`)),
-                )
-            },
-            onMessage: message =>
-              handlers.message({
-                id: message.id,
-                place: message.channelId,
-                guild: message.guildId,
-                authorId: message.authorId,
-                authorName: message.authorName,
-                text: message.content,
-              }),
-          }).pipe(
-            Effect.catchTag('DiscordGatewayRefused', error =>
-              Effect.andThen(
-                SubscriptionRef.update(connection, current => ({ ...current, state: 'refused' as const, problem: error.message, hint: error.hint })),
-                Effect.logWarning(`the Discord bridge stopped: ${error.message}; ${error.hint}`),
-              ),
-            ),
-            guarded,
-            Effect.forkScoped,
-            Effect.asVoid,
-          ),
-        ),
+    // The bot just spoke in this place: people usually answer, so the relay reads it at its active rate.
+    post: input =>
+      rest.send({ channelId: input.place, content: input.text }).pipe(
+        Effect.mapError(failed),
+        Effect.tap(() => toRelay({ _tag: 'Touch', place: input.place })),
       ),
+    listen: handlers => {
+      const listener: Effect.Effect<void, unknown> = options.relay === undefined ? gatewayListener(handlers) : relayListener(handlers, options.relay)
+      return Ref.update(guilds, known => new Set([...known, ...handlers.guilds])).pipe(Effect.andThen(listener.pipe(guarded, Effect.forkScoped, Effect.asVoid)))
+    },
     channels: rest.channels.pipe(Effect.mapError(failed)),
-    admitGuild: admit,
+    admitGuild: guild => admit(guild).pipe(Effect.andThen(toRelay({ _tag: 'Rewatch' }))),
     owners,
     takeover: guard.takeover.pipe(
       Effect.tap(() => Queue.offer(wake, undefined)),

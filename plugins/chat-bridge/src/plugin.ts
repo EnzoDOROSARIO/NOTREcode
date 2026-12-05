@@ -473,6 +473,17 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           Effect.catch(error => Effect.logWarning(error.message)),
         )
 
+      /** Each mirror after its last seen message, and each listened channel: what a polling listener reads. */
+      const watchedPlaces = Effect.gen(function* () {
+        const mirrors = (yield* store.all.pipe(Effect.orElseSucceed(() => []))).map(binding => ({
+          place: binding.place,
+          guild: binding.guild,
+          after: binding.lastSeen ?? binding.place,
+        }))
+        const channels = (yield* store.channels.pipe(Effect.orElseSucceed(() => []))).map(channel => ({ place: channel.channel, guild: channel.guild }))
+        return [...mirrors, ...channels]
+      })
+
       const relayIn = (inbound: ChatInbound) =>
         Effect.gen(function* () {
           const binding = yield* Effect.gen(function* () {
@@ -1070,7 +1081,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
               const mirrored = (yield* store.all.pipe(Effect.orElseSucceed(() => []))).map(binding => binding.guild)
               const listed = (yield* store.channels.pipe(Effect.orElseSucceed(() => []))).map(channel => channel.guild)
               const guilds = [...new Set([...mirrored, ...listed])]
-              yield* adapter.listen({ guilds, ready: recoverAll, message: relayIn, command: answerCommand })
+              yield* adapter.listen({ guilds, places: watchedPlaces, ready: recoverAll, message: relayIn, command: answerCommand })
               yield* Effect.forkScoped(pauseTimer)
               return Stream.concat(Stream.fromEffect(adapter.connection), Stream.never)
             }),
