@@ -106,3 +106,46 @@ over one island.
 Before: the 61 kinds above on cachyos (`apps/web/artifacts/panels/*`), `r28-img19`, `r28-img20`. After:
 `apps/web/artifacts/panels-r28/{operations,elsewhere,elsewhere-before-check,problems-unbound,problems-bound}-{desktop,phone}.png`,
 `apps/web/artifacts/{desktop,phone}-problems-0{1,2}-*.png`.
+
+## Round 29 re-score (part B)
+
+Owner round 29 rebuilt seven panels: Clients, Landing queue and Workspaces (part A, another helper) and Watchtower,
+Runs, Processes and Subscriptions (part B, `panels-r29b-2026-12-05.md`). Scores after part B, from that work's seeded
+scenes for the four it rebuilt and from this audit's evidence for the rest (re-read in source on 2026-12-05 for
+policies, portals and side-chat; not re-photographed, so a score that moved since without a picture is marked ⚠):
+
+| Kind                                                                                | Before | After | Note                                                                                      |
+| ----------------------------------------------------------------------------------- | ------ | ----- | ----------------------------------------------------------------------------------------- |
+| `watchtower`                                                                        | 1      | 4     | Feed first, attention strip, sources folded; gaps: release notes, seen cursor             |
+| `runs`                                                                              | 2      | 4     | Named by thread, error line, state filter, stuck flag; gap: ⋯ menu                        |
+| `processes`                                                                         | 3      | 4     | Named for people, owner thread, port link, finished folded; gap: phone menu               |
+| `subscriptions`                                                                     | 2      | 4     | Searchable picker, no empty boxes; gap: add a subscription (needs `threads.subscribe`)    |
+| `policies`                                                                          | 2      | 2     | RF2: "Operation or agent tool" and "Call input, as JSON" fields still (`policies.ts:333`) |
+| `portals`                                                                           | 2      | 2     | RF2: a process select and a raw port field                                                |
+| `agent-browser`                                                                     | 2      | 2     | RF1: `thread <id>`, `about:blank`, the controls under an empty frame                      |
+| `maocode-update`                                                                    | 2      | 2     | The raw `git rev-parse` failure leads the panel                                           |
+| `pull-request`                                                                      | 2      | 2     | One `mao config set …` line and nothing else                                              |
+| `side-chat`                                                                         | 2      | 3 ⚠   | No UUID subtitle found in source any more; not re-photographed                            |
+| `checkpoints`, `task-collab.tasks`, `agent-mail.messages`                           | 3      | 3     | Empty states without the kit's glyph and action                                           |
+| `review`, `draft`, `rail-organize`                                                  | 3      | 3     | No panel header                                                                           |
+| `inspect`, `approval-mode`, `activity`, `prompts`, `team`, `pair-phone`, `terminal` | 3      | 3     | Work, read as forms or prose more than tools                                              |
+
+### The next four
+
+Ranked by red flag first (a person cannot finish the task without knowing an id), then by how often the panel is
+opened:
+
+1. **`policies`** — RF2. Replicate VS Code's keybinding / settings search and Linear's filter builder: an operation
+   picker searched by name and description (the palette's own rows), then the operation's Schema as a form, never a
+   JSON box; the verdict as a row with the rule that decided it.
+2. **`portals`** — RF2. Replicate ngrok's and Tailscale Funnel's dashboards and VS Code's Ports view: the thread's
+   listening ports detected and listed (from `processes.list` ports), one Share per port, the public URL with Copy,
+   expiry as a chip; no free-text port.
+3. **`agent-browser`** — RF1. Replicate Playwright's trace viewer and Browserbase's session view: the thread's title,
+   the page's title and URL as a tab strip, the last screenshot filling the frame, the actions as a timeline beside
+   it; an empty session says which agent tool opens one.
+4. **`maocode-update`** — error-first. Replicate VS Code's and Raycast's update panes: the installed version and
+   channel first, "Up to date" or the update with its changelog lines and one Update button; a checkout the panel
+   cannot read is one line with the command that fixes it, under that.
+
+Quick win outside the four: `pull-request`'s one mono line becomes the kit's empty state with the command to copy.
