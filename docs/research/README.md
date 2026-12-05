@@ -15,6 +15,7 @@ not a decision: decisions go to a status-tagged row in `plans/*.md`, adopt / ada
 | [synthesis-2026-12-05.md](synthesis-2026-12-05.md)                 | What no harness has yet, what they all miss, which unwritten rules maocode already follows, and which PoCs to build                  |
 | [psychoscript-2026-12-05.md](psychoscript-2026-12-05.md)           | Whether psychoscript (a confined JS interpreter) should back code mode, with startup and 10-call numbers on this Mac                 |
 | [conformance-2026-12-05.md](conformance-2026-12-05.md)             | Which VISION ✓/◐ lines, PRINCIPLES rules, golden rules and `DECIDED` plan rows the code actually holds, and which side should change |
+| [dogfood-2026-12-05-d-phone.md](dogfood-2026-12-05-d-phone.md)     | What breaks on the live install at 390 px with touch: long press, sheets, focus, palette, composer, settings, rail                   |
 
 The distilled checklist agents apply while building UI is the `ux-patterns` skill
 ([.agents/skills/ux-patterns/SKILL.md](../../.agents/skills/ux-patterns/SKILL.md)); the multiplayer research feeds
