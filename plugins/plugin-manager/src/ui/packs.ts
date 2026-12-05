@@ -311,6 +311,7 @@ const exportView = PacksDef.fragment((h, model: PacksModel) =>
         h.input
           .attr('id', 'packs-export-name')
           .attr('type', 'text')
+          .class(panelClasses.input)
           .attr('aria-label', 'Pack name')
           .attr('placeholder', exportName)
           .value(model.exportName)

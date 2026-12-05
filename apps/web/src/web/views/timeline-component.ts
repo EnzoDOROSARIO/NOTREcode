@@ -506,7 +506,7 @@ const styles = {
     display: 'inline-flex',
     alignItems: 'center',
     gap: 0.5,
-    minHeight: '24px',
+    minHeight: '28px',
     paddingInline: 0.75,
     border: 0,
     borderRadius: 'sm',
