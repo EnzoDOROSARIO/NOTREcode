@@ -36,6 +36,19 @@ describe('sdk:gen', () => {
     assert.include(source, 'readonly output: ReadonlyArray<{ readonly by: By; readonly text: string }>')
   })
 
+  it('keeps the base type of a node whose allOf only adds checks', () => {
+    const scope = {
+      anyOf: [
+        { type: 'string', enum: ['personal'] },
+        { type: 'string', pattern: '^role:', allOf: [{ pattern: '^role:[a-z]+$' }] },
+      ],
+    }
+    const source = generateOperations({
+      tools: [{ operation: 'notes.scope', kind: 'query', inputSchema: object({ scope }, ['scope']), outputSchema: { type: 'string' } }],
+    })
+    assert.include(source, 'readonly input: { readonly scope: "personal" | string }')
+  })
+
   it('writes a declaration-merging file for a plugin author', () => {
     const source = generateOperations({ tools, mode: 'augment' })
     assert.include(source, "declare module '@maocode/sdk/registry' {")

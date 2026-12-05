@@ -177,7 +177,11 @@ const makeRenderer = () => {
       return { inline: union(rendered.map(member => member.inline)), text: union(rendered.map(member => member.text)) }
     }
     if (node.allOf !== undefined) {
-      const rendered = node.allOf.map(part => render(part, hint))
+      const { allOf, ...base } = node
+      // An allOf that only adds checks (a pattern) renders `unknown`; the node's own type carries the shape.
+      const parts = [...(base.type === undefined && base.properties === undefined ? [] : [base]), ...allOf]
+      const rendered = parts.map(part => render(part, hint)).filter(part => part.inline !== 'unknown')
+      if (rendered.length === 0) return { inline: 'unknown', text: 'unknown' }
       return { inline: rendered.map(part => part.inline).join(' & '), text: rendered.map(part => part.text).join(' & ') }
     }
     const types = node.type === undefined ? [] : Predicate.isString(node.type) ? [node.type] : node.type
