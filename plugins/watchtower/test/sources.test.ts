@@ -52,6 +52,16 @@ describe('watchtower sources', () => {
     assert.isUndefined(row.help, 'devlanes is never executed: no --help capture, no product run')
   })
 
+  it("reads DSH's changes from its GitHub releases feed, because its install is a package store, not a git checkout", () => {
+    const row = rowsOf('dsh')[0]
+    assert.isDefined(row)
+    assert.deepStrictEqual(row.feeds, ['https://github.com/deepseek-ai/deepseek-harness/releases.atom'])
+  })
+
+  it("reads pi's changes from its releases feed, because its checkout has no root changelog", () => {
+    assert.deepStrictEqual(rowsOf('pi')[0]?.feeds, ['https://github.com/badlogic/pi-mono/releases.atom'])
+  })
+
   it('leaves the narrow tools on the research list, out of the default catalog', () => {
     for (const id of researchOnly) {
       assert.deepStrictEqual(

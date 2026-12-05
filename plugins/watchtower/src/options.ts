@@ -45,6 +45,8 @@ export const defaultSources: ReadonlyArray<Source> = [
       '~/.local/share/pnpm/global/v11/f168-18e759269c376b78-0/node_modules/.pnpm/@deepseek-ai+dsh-harness-dev-context@0.2.2-rc.2_@deepseek-ai+cordis@4.1.0_@deepseek-ai+_b18c3472807daeb7b82fb5fb158c59fc/node_modules/@deepseek-ai',
     docs: ['cordis/README.md', 'dsh-agent/README.md', 'dsh-harness-dev-context/README.md', 'dsh-session/README.md', 'dsh-system-prompt/README.md'],
     packageDirs: ['.', '~/.dsh/plugins'],
+    // The install above is a package store with no git history or changelog; DSH's changes are its release notes.
+    feeds: ['https://github.com/deepseek-ai/deepseek-harness/releases.atom'],
   },
   {
     id: 'dshfiles',
@@ -64,6 +66,7 @@ export const defaultSources: ReadonlyArray<Source> = [
     localPath: '~/.references/pi',
     docs: ['README.md', 'packages/coding-agent/README.md', 'packages/coding-agent/docs'],
     packageDirs: ['packages'],
+    feeds: ['https://github.com/badlogic/pi-mono/releases.atom'],
     help: [{ command: 'pi', args: ['--help'] }],
   },
   {
