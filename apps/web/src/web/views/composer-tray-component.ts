@@ -82,19 +82,33 @@ const styles = {
     scrollbarWidth: 'none',
     '&::-webkit-scrollbar': { display: 'none' },
   }),
+  // A tile and, under an image, its caption: "Image 2" is what a message calls it (DSH's @Image 2, owner round 33).
+  item: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 0.25, flex: 'none', scrollSnapAlign: 'start' }),
+  caption: css.class({ color: 'fg-muted', fontSize: '2xs' }),
+  badge: css.class({
+    position: 'absolute',
+    top: '3px',
+    left: '3px',
+    paddingInline: 0.5,
+    borderRadius: 'sm',
+    backgroundColor: 'bg-inverse',
+    color: 'fg-inverse',
+    fontSize: '2xs',
+    opacity: 0,
+  }),
   tile: css.class({
     position: 'relative',
     flex: 'none',
     width: '64px',
     height: '64px',
-    scrollSnapAlign: 'start',
     overflow: 'hidden',
     borderWidth: '1px',
     borderStyle: 'solid',
     borderColor: 'border',
     borderRadius: 'lg',
     backgroundColor: 'bg-muted',
-    _hover: { '& > [data-part="tray-remove"]': { opacity: 1 } },
+    _hover: { '& > [data-part="tray-remove"], & [data-part="image-badge"]': { opacity: 1 } },
+    '&:focus-within [data-part="image-badge"]': { opacity: 1 },
     phone: { width: '72px', height: '72px' },
   }),
   open: css.class({ display: 'block', width: '100%', height: '100%', padding: 0, border: 0, backgroundColor: 'transparent', cursor: 'zoom-in' }),
@@ -137,7 +151,9 @@ const styles = {
   }),
   arrow: css.class({
     position: 'absolute',
-    top: 'calc(50% + 6px)',
+    // On the tile's middle, above the caption: the tray's top padding and half a tile.
+    top: '44px',
+    phone: { top: '48px' },
     transform: 'translateY(-50%)',
     display: 'grid',
     placeItems: 'center',
@@ -176,20 +192,24 @@ export const ComposerTray = TrayDef.make({
   view: (h, model) => {
     const facts = model.facts
     const id = (base: string) => (facts.scope === '' ? base : `${base}--${facts.scope}`)
-    const tile = (file: Pending, index: number) =>
-      h.li
-        .key(`${index}:${file.name}`)
+    // The model reads the images in this order, so "Image 2" is the second image, whatever files sit between them.
+    const tile = (file: Pending, index: number) => {
+      // The model reads the images in this order, so "Image 2" is the second image, whatever files sit between them.
+      const number = Attachments.isImage(file.mediaType) ? facts.pending.slice(0, index + 1).filter(each => Attachments.isImage(each.mediaType)).length : 0
+      const box = h.div
         .class(styles.tile)
-        .attr('data-part', 'pending-file')
         .attr('data-tip', `${file.name} · ${Attachments.sizeLabel(file.size)}`)
         .children(
-          Attachments.isImage(file.mediaType)
+          number > 0
             ? h.button
                 .attr('type', 'button')
                 .class(styles.open)
-                .attr('aria-label', `Open ${file.name}`)
+                .attr('aria-label', `Open Image ${number}, ${file.name}`)
                 .on('click', ComposerTrayMessage.OpenedPending({ index }))
-                .children(h.img.class(styles.image).attr('src', file.dataUrl).attr('alt', ''))
+                .children(
+                  h.img.class(styles.image).attr('src', file.dataUrl).attr('alt', ''),
+                  h.span.class(styles.badge).attr('data-part', 'image-badge').children(`#${number}`),
+                )
             : h.span
                 .class(styles.fileTile)
                 .children(
@@ -205,6 +225,16 @@ export const ComposerTray = TrayDef.make({
             .on('click', ComposerTrayMessage.RemovedFile({ index }))
             .children('×'),
         )
+      return h.li
+        .key(`${index}:${file.name}`)
+        .class(styles.item)
+        .attr('data-part', 'pending-file')
+        .attr('data-image-number', number > 0 ? String(number) : undefined)
+        .children(
+          box,
+          number > 0 ? h.span.class(styles.caption).attr('data-part', 'image-caption').attr('aria-hidden', 'true').children(`Image ${number}`) : null,
+        )
+    }
     if (facts.pending.length === 0) return h.div.attr('id', id('attachment-tray')).attr('hidden', '')
     return h.div
       .attr('id', id('attachment-tray'))

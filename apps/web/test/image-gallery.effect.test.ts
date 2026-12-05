@@ -12,9 +12,9 @@ import { ImageGallery } from '../src/web/views/image-gallery-component.ts'
  */
 
 const images = [
-  { uri: 'artifact:first', name: 'first.png', src: 'data:image/png;base64,AAAA' },
-  { uri: 'shots/second.png', name: 'second.png', src: 'data:image/png;base64,BBBB' },
-  { uri: 'shots/third.png', name: 'third.png', src: '' },
+  { uri: 'artifact:first', name: 'first.png', src: 'data:image/png;base64,AAAA', place: { number: 1, of: 1 } },
+  { uri: 'shots/second.png', name: 'second.png', src: 'data:image/png;base64,BBBB', place: null },
+  { uri: 'shots/third.png', name: 'third.png', src: '', place: null },
 ]
 
 const thumb = (uri: string) => Locator.attr('data-gallery-thumb', uri)
@@ -25,10 +25,30 @@ describe('the image gallery’s strip', () => {
       const s = yield* HtmlScene.make(ImageGallery, { images, index: 1, menu: null })
       s.expect(Locator.attr('data-gallery-thumb')).toHaveCount(3)
       s.expect(thumb('shots/second.png')).toHaveAttribute('aria-current', 'true')
-      s.expect(thumb('artifact:first')).toHaveAttribute('aria-label', 'first.png')
+      s.expect(thumb('artifact:first')).toHaveAttribute('aria-label', 'Image 1, first.png')
+      s.expect(thumb('shots/second.png')).toHaveAttribute('aria-label', 'second.png')
       s.expect(Locator.attr('data-part', 'gallery-count')).toHaveText('2 of 3 · second.png')
       s.click(thumb('artifact:first')).emitted({ _tag: 'Stepped', delta: -1 })
       s.click(thumb('shots/third.png')).emitted({ _tag: 'Stepped', delta: 1 })
+    }),
+  )
+
+  it.effect('numbers each image as its message or draft does: "Image n of N" and a number per strip thumbnail (owner round 33, item 13)', () =>
+    Effect.gen(function* () {
+      const numbered = [
+        { uri: 'artifact:a', name: 'a.png', src: 'data:image/png;base64,AAAA', place: { number: 1, of: 2 } },
+        { uri: 'artifact:b', name: 'b.png', src: 'data:image/png;base64,BBBB', place: { number: 2, of: 2 } },
+        { uri: 'pending:0', name: 'c.png', src: 'data:image/png;base64,CCCC', place: { number: 1, of: 1 } },
+      ]
+      const s = yield* HtmlScene.make(ImageGallery, { images: numbered, index: 1, menu: null })
+      s.expect(Locator.attr('data-part', 'gallery-count')).toHaveText('Image 2 of 2 · b.png')
+      s.expect(Locator.inside(thumb('artifact:b'), Locator.attr('data-part', 'thumb-number'))).toHaveText('2')
+      s.expect(Locator.inside(thumb('pending:0'), Locator.attr('data-part', 'thumb-number'))).toHaveText('1')
+      // A new message's (or the draft's) images start a new run in the strip, set apart from the previous one.
+      s.expect(thumb('pending:0')).toHaveAttribute('data-run-start', '')
+      s.expect(thumb('artifact:b')).toHaveAttribute('data-run-start', false)
+      const alone = yield* HtmlScene.make(ImageGallery, { images: numbered.slice(2), index: 0, menu: null })
+      alone.expect(Locator.attr('data-part', 'gallery-count')).toHaveText('Image 1 of 1 · c.png')
     }),
   )
 

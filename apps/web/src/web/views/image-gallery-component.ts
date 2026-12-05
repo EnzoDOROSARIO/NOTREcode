@@ -15,7 +15,15 @@ import { ImageAction, inlineImageMenu } from './image-menu-component.ts'
  * so this draws and reports: a jump is a step by the distance to it. An image still being read draws an empty frame.
  */
 
-const Image = Schema.Struct({ uri: Schema.String, name: Schema.String, src: Schema.String })
+/**
+ * An image's number among the images of its message or of the draft, as a message's "Image 2" names it (owner round
+ * 33); `null` for an image a message only names.
+ */
+const Place = Schema.Struct({ number: Schema.Number, of: Schema.Number })
+
+const Image = Schema.Struct({ uri: Schema.String, name: Schema.String, src: Schema.String, place: Schema.NullOr(Place) })
+
+const numbered = (image: typeof Image.Type) => (image.place === null ? image.name : `Image ${image.place.number}, ${image.name}`)
 
 /** An image's right-click menu while the gallery is open: drawn inside the dialog, which sits in the page's top layer. */
 const OpenMenu = Schema.Struct({ uri: Schema.String, x: Schema.Number, y: Schema.Number, revealable: Schema.Boolean })
@@ -113,7 +121,24 @@ const styles = {
     cursor: 'pointer',
     _hover: { borderColor: 'border-strong' },
     '&[aria-current="true"]': { borderColor: 'accent' },
+    // Each message's images (and the draft's) are one run, numbered from 1: a gap sets the next run apart.
+    '&[data-run-start]:not(:first-child)': { marginLeft: 1.5 },
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '1px' },
+  }),
+  thumbFrame: css.class({ position: 'relative', display: 'block' }),
+  thumbNumber: css.class({
+    position: 'absolute',
+    left: '2px',
+    bottom: '2px',
+    minWidth: '16px',
+    paddingInline: 0.5,
+    borderRadius: 'sm',
+    backgroundColor: 'bg-inverse',
+    color: 'fg-inverse',
+    fontSize: '2xs',
+    lineHeight: 'tight',
+    textAlign: 'center',
+    fontVariantNumeric: 'tabular-nums',
   }),
   thumbImage: css.class(thumbBox, { display: 'block', objectFit: 'cover', backgroundColor: 'bg-muted' }),
   thumbEmpty: css.class(thumbBox, { display: 'block', backgroundColor: 'bg-muted' }),
@@ -203,7 +228,15 @@ export const ImageGallery = GalleryDef.make({
                     .children(
                       h.span
                         .attr('data-part', 'gallery-count')
-                        .children(many ? `${h.props.index + 1} of ${images.length} · ${current?.name ?? ''}` : (current?.name ?? '')),
+                        .children(
+                          current === undefined
+                            ? ''
+                            : current.place === null
+                              ? many
+                                ? `${h.props.index + 1} of ${images.length} · ${current.name}`
+                                : current.name
+                              : `Image ${current.place.number} of ${current.place.of} · ${current.name}`,
+                        ),
                       dialog
                         .initialFocus(h.button)
                         .attr('type', 'button')
@@ -226,14 +259,26 @@ export const ImageGallery = GalleryDef.make({
                                 .attr('type', 'button')
                                 .class(styles.thumb)
                                 .attr('data-gallery-thumb', image.uri)
-                                .attr('aria-label', image.name)
+                                .attr('aria-label', numbered(image))
                                 .attr('aria-current', index === h.props.index ? 'true' : undefined)
+                                .attr('data-run-start', image.place?.number === 1 ? '' : undefined)
                                 .on('click', GalleryMessage.Stepped({ delta: index - h.props.index }))
                                 .on('contextmenu', ({ x, y }) => GalleryMessage.OpenedMenu({ uri: image.uri, x, y }), { preventDefault: true })
                                 .children(
-                                  image.src === ''
-                                    ? h.span.class(styles.thumbEmpty)
-                                    : h.img.class(styles.thumbImage).attr('src', image.src).attr('alt', '').attr('aria-hidden', 'true'),
+                                  h.span
+                                    .class(styles.thumbFrame)
+                                    .children(
+                                      image.src === ''
+                                        ? h.span.class(styles.thumbEmpty)
+                                        : h.img.class(styles.thumbImage).attr('src', image.src).attr('alt', '').attr('aria-hidden', 'true'),
+                                      image.place === null
+                                        ? null
+                                        : h.span
+                                            .class(styles.thumbNumber)
+                                            .attr('data-part', 'thumb-number')
+                                            .attr('aria-hidden', 'true')
+                                            .children(String(image.place.number)),
+                                    ),
                                 ),
                             ),
                           ),

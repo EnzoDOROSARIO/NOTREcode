@@ -1573,7 +1573,6 @@ const fromTimeline = (event: typeof TimelineEvents.Type): ThreadViewMessage => {
   }
 }
 
-/** The thread's images the page has loaded, in the order they were sent: what the gallery walks. */
 /** A file still in the composer, as the gallery names it: it has no artifact uri until it is sent. */
 const pendingUri = (index: number) => `pending:${index}`
 
@@ -1593,22 +1592,25 @@ const readNamed = (model: ThreadViewModel, uris: ReadonlyArray<string>): ThreadV
 
 /**
  * Every image the gallery steps through: the thread's attachments, then the images its messages name (DSH's strip, an
- * empty frame until read), then the ones attached to the draft.
+ * empty frame until read), then the ones attached to the draft. A sent or drafted image keeps its number among its
+ * message's images, the "Image 2" the message means, counted before the unread ones are left out.
  */
 const imagesOf = (model: ThreadViewModel) => {
-  const attached = model.messages.flatMap(message =>
-    message.parts.flatMap(part => {
-      const src = part._tag === 'AttachmentRef' && Attachments.isImage(part.mediaType) ? model.thumbs[part.uri] : undefined
-      return part._tag !== 'AttachmentRef' || src === undefined || src === '' ? [] : [{ uri: part.uri, name: part.name ?? part.uri, src }]
-    }),
-  )
+  const attached = model.messages.flatMap(message => {
+    const images = message.parts.flatMap(part => (part._tag === 'AttachmentRef' && Attachments.isImage(part.mediaType) ? [part] : []))
+    return images.flatMap((part, at) => {
+      const src = model.thumbs[part.uri]
+      return src === undefined || src === '' ? [] : [{ uri: part.uri, name: part.name ?? part.uri, src, place: { number: at + 1, of: images.length } }]
+    })
+  })
   const named = model.named
     .filter(image => !attached.some(sent => sent.uri === image.uri))
-    .map(image => ({ uri: image.uri, name: image.name, src: httpImage.test(image.uri) ? image.uri : (model.thumbs[image.uri] ?? '') }))
+    .map(image => ({ uri: image.uri, name: image.name, src: httpImage.test(image.uri) ? image.uri : (model.thumbs[image.uri] ?? ''), place: null }))
+  const drafted = model.pending.flatMap((file, index) => (Attachments.isImage(file.mediaType) ? [{ file, index }] : []))
   return [
     ...attached,
     ...named,
-    ...model.pending.flatMap((file, index) => (Attachments.isImage(file.mediaType) ? [{ uri: pendingUri(index), name: file.name, src: file.dataUrl }] : [])),
+    ...drafted.map(({ file, index }, at) => ({ uri: pendingUri(index), name: file.name, src: file.dataUrl, place: { number: at + 1, of: drafted.length } })),
   ]
 }
 

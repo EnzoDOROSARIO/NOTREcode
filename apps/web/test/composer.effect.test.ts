@@ -96,8 +96,34 @@ describe('the composer reports what the person does', () => {
       s.expect(Locator.attr('data-part', 'pending-file')).toHaveCount(2)
       s.expect(Locator.attr('data-part', 'file-name')).toHaveText('notes.txt')
       // An image's tile opens the gallery on it; a file's has none to open.
-      s.click(HtmlLocator.role('button', { name: 'Open chart.png' })).emitted(ComposerTrayEvents.OpenedPending({ index: 1 }))
+      s.click(HtmlLocator.role('button', { name: 'Open Image 1, chart.png' })).emitted(ComposerTrayEvents.OpenedPending({ index: 1 }))
       s.click(HtmlLocator.role('button', { name: 'Remove notes.txt' })).emitted(ComposerTrayEvents.RemovedFile({ index: 0 }))
+    }),
+  )
+
+  it.effect('each image tile carries its number, as a caption and a #n badge, counting images only (owner round 33, items 12/13)', () =>
+    Effect.gen(function* () {
+      composerChannels.of('p-numbers').publish(facts())
+      const s = yield* HtmlScene.make(ComposerTray, { panel: 'p-numbers' })
+      s.subscription(
+        'facts',
+        ComposerTrayMessage.Received({
+          facts: facts({
+            pending: [
+              { name: 'chart.png', mediaType: 'image/png', size: 4096, dataUrl: 'data:image/png;base64,AA==' },
+              { name: 'notes.txt', mediaType: 'text/plain', size: 2048, dataUrl: 'data:,' },
+              { name: 'diagram.webp', mediaType: 'image/webp', size: 4096, dataUrl: 'data:image/webp;base64,AA==' },
+            ],
+          }),
+        }),
+      )
+      s.expectMount(TrayScroll({}))
+      const second = Locator.attr('data-image-number', '2')
+      s.expect(Locator.attr('data-image-number')).toHaveCount(2)
+      s.expect(Locator.inside(second, Locator.attr('data-part', 'image-caption'))).toHaveText('Image 2')
+      s.expect(Locator.inside(second, Locator.attr('data-part', 'image-badge'))).toHaveText('#2')
+      s.expect(Locator.inside(Locator.attr('data-image-number', '1'), Locator.attr('data-part', 'image-caption'))).toHaveText('Image 1')
+      s.click(HtmlLocator.role('button', { name: 'Open Image 2, diagram.webp' })).emitted(ComposerTrayEvents.OpenedPending({ index: 2 }))
     }),
   )
 
