@@ -42,7 +42,8 @@ panels have header slots").
 
 Processes declares New terminal and Open preview (primary) and Show machine load (folded). Screenshots under
 `apps/web/artifacts/panel-header-actions/`: `before-*` without the declaration, `desktop-center` and `desktop-center-menu`
-(B), `desktop-sidebar` and `desktop-sidebar-menu` (A), `desktop-terminal-opened`, `phone-center` (B).
+(B), `desktop-sidebar` and `desktop-sidebar-menu` (A), `desktop-terminal-opened`, `phone-center` (B); `*-ready`,
+`*-runs`, `*-usage` (Usage opens in the left sidebar: A) and `*-ready-new-item` (the palette row's form).
 
 ## Gaps
 
@@ -52,4 +53,9 @@ Processes declares New terminal and Open preview (primary) and Show machine load
    wider than ~930 px ends its title ~50 px left of the buttons. The frame cannot tell a lane page from a 1200 px one.
 3. Moving a panel between a sidebar and the main area mounts its view again (Effect UI cannot move a keyed subtree to
    another parent): the panel, its params and its URL state stay, its unsaved in-memory state (a typed field) does not.
-4. No palette row or key per action yet (the lead's idea).
+4. No key per action yet (the lead's idea); each action is a palette row, `<View>: <Action>` (`page.panel.action`).
+5. A view that draws its own toolbar instead of the shared panel header (the Board, with its own New) declares no
+   actions: the title-row cluster would sit over that toolbar.
+6. Refresh (Runs) and Export (Usage) were the obvious picks but need a command into the view or a new operation; the
+   declarations use existing commands: Ready work's New item (the `backlog.create` form) and Open the board, Runs' Show
+   runs elsewhere, Usage's Show traces (dimmed while tracing is off).

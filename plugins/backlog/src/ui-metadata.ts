@@ -16,6 +16,12 @@ export const readyPanel = {
   description: 'Open backlog items, and what each one still waits on.',
   icon: 'listChecks',
   multiple: false,
+  // The view's own actions on its title row or sidebar bar (Linear's view header): a new item through the create form
+  // every channel shares, and the board. The board draws its own toolbar (with its own New), so it declares none.
+  actions: [
+    { id: 'new', title: 'New item', icon: 'plus', command: 'page.palette.tool', input: { operation: 'backlog.create' }, primary: true },
+    { id: 'board', title: 'Open the board', icon: 'kanban', command: 'page.panel.open', input: { kind: 'backlog.board' }, primary: true },
+  ],
   source: { _tag: 'Island', module: '@maocode/backlog/ui/ready' },
 } satisfies UiContribution
 

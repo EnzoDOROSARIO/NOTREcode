@@ -26,7 +26,8 @@ const see = (page: Page, selector: string, timeout = 15_000) => Effect.promise((
 /** Runs the palette row `query` names, opening the palette again until the plugin's row has arrived. */
 const openFromPalette = (page: Page, query: string) =>
   Effect.gen(function* () {
-    const row = page.locator('#palette-list [role="option"]', { hasText: query }).first()
+    // Anchored: the palette's "1 operation matches …" hint row holds the query too, and lists before the shell's rows load.
+    const row = page.locator('#palette-list [role="option"]', { hasText: new RegExp(`^\\s*${query}`, 'u') }).first()
     for (let attempt = 0; attempt < 12; attempt++) {
       yield* pressKey(page, `${modKey}+k`)
       yield* see(page, '#palette-input')
@@ -165,9 +166,46 @@ describe('web: panel header actions', () => {
                 (yield* reachable(page, { scope: `[data-wb-center] ${titleRow}`, menu: '[data-wb-menu="panel-actions"]' })).all,
                 center.all,
               )
+              // The phone pass opens it again from the palette, which offers no opener for an open single-instance view.
+              yield* Effect.promise(() => page.getByRole('button', { name: 'Close Processes' }).first().click())
             }
             // The last page leaves the installation clean: the supervisor stops with its processes.
             if (viewport === viewports.at(-1)) yield* invokeOperation({ server, token, operation: 'processes.shutdown', input: { confirm: true } })
+            yield* Effect.promise(() => page.close())
+          }
+          assert.deepStrictEqual(pageErrors, [])
+        }).pipe(Effect.scoped),
+      // Boots the dev server and Chromium, then two viewports.
+      180_000,
+    )
+
+    it.effect(
+      'Ready work, Runs and Usage draw their declared actions on their title row, and each action is a palette row',
+      () =>
+        Effect.gen(function* () {
+          // The backlog and tracing are off on a fresh installation; the session turns them on, so Usage's Show traces runs.
+          const { paths, open, pageErrors } = yield* openSession(script, { env: { MAOCODE_WEB_ENABLE: 'backlog,tracing' } })
+          for (const viewport of viewports) {
+            const page = yield* open(viewport)
+            const shoot = (name: string) => paths.shoot(page, `panel-header-actions/${viewport.name}-${name}.png`)
+            for (const [query, kind, view, ids] of [
+              ['Open Ready work', 'ready', '#backlog-ready', ['new', 'board']],
+              ['Open Runs', 'runs', '#runs-panel', ['elsewhere']],
+              ['Open Usage', 'usage', '#usage', ['traces']],
+            ] as const) {
+              yield* openFromPalette(page, query)
+              yield* see(page, view)
+              // Where it opened picks the bar: the title row in the main area and on a phone, the bar of a sidebar.
+              const bar = `[data-wb-body]:has(${view}) ${titleRow}, [data-wb-dock]:has(${view})`
+              yield* see(page, `:is(${bar}) [data-wb-panel-action="${ids[0]}"]`)
+              assert.deepStrictEqual(yield* attrsOf(page, `:is(${bar}) [data-wb-panel-action]`, 'data-wb-panel-action'), [...ids], kind)
+              yield* shoot(kind)
+            }
+            // The palette lists the view's action under its name; picking it runs what the button runs.
+            yield* openFromPalette(page, 'Ready work: New item')
+            yield* see(page, '[data-operation="backlog.create"]')
+            yield* shoot('ready-new-item')
+            yield* pressKey(page, 'Escape')
             yield* Effect.promise(() => page.close())
           }
           assert.deepStrictEqual(pageErrors, [])

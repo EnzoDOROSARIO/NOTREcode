@@ -18,6 +18,15 @@ export interface RunsPanelKind {
   readonly icon?: string
   /** `true`: two panels of this kind are useful side by side, and each keeps its own filter. */
   readonly multiple?: boolean
+  /** The view's own actions, drawn by the frame on its title row or sidebar bar (`PanelKind.actions`). */
+  readonly actions?: ReadonlyArray<{
+    readonly id: string
+    readonly title: string
+    readonly icon?: string
+    readonly command: string
+    readonly input?: { readonly [key: string]: string }
+    readonly primary?: boolean
+  }>
   readonly source: { readonly _tag: 'Island'; readonly module: string }
 }
 
@@ -45,6 +54,8 @@ export const runsPanel = {
   description: 'Every durable run: turns, jobs and workflows.',
   icon: 'clock',
   multiple: true,
+  // What runs on the other machines this installation knows, one press from the local list.
+  actions: [{ id: 'elsewhere', title: 'Show runs elsewhere', icon: 'monitor', command: 'page.panel.open', input: { kind: 'elsewhere' }, primary: true }],
   source: { _tag: 'Island', module: '@maocode/runs/ui/runs' },
 } satisfies RunsPanelKind
 

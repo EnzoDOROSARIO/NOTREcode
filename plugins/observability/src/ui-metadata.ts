@@ -10,6 +10,8 @@ export const usagePanel = {
   multiple: false,
   rail: true,
   description: 'Cost, tokens, requests and limits by model, account and project',
+  // From what a request cost to the spans that spent it; dimmed while tracing is off.
+  actions: [{ id: 'traces', title: 'Show traces', icon: 'gantt', command: 'page.panel.open', input: { kind: 'traces' }, primary: true }],
   source: { _tag: 'Island', module: '@maocode/observability/ui/usage' },
 } satisfies UiContribution
 
