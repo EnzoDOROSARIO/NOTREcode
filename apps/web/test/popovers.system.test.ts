@@ -95,7 +95,10 @@ describe('web: one popover contract', () => {
           const page = yield* open(desktop)
           // The chip and the card stay where they were (r17-img3, r17-img4); the page's own late loads may still move
           // the row down, so the check is across the row.
-          yield* seeVisible(page, '#onboarding', 15_000)
+          // A fresh page settles on its composer: the onboarding card shows only while no account can run a turn, and
+          // the scripted model this session runs is an account (since the offline demo model became test-only).
+          yield* seeVisible(page, '#model-chip', 15_000)
+          yield* seeVisible(page, '[data-part="composer-card"]')
           const chipBefore = yield* box(page, '#model-chip')
           const cardBefore = yield* box(page, '[data-part="composer-card"]')
           yield* clickAt(page, '#model-chip')
