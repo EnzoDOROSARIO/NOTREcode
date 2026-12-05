@@ -1,0 +1,154 @@
+import { contribute, Kernel, type GenerationInfo } from '@maocode/kernel'
+import { Effect, FileSystem, Option, Path } from 'effect'
+import { isBuiltinEnabled } from './builtin-enabled.ts'
+import { ConfigFile } from './config-file.ts'
+import { PluginControl, type PluginControlShape } from './plugin-control.ts'
+import {
+  type ConfigScope,
+  PluginNotFound,
+  pluginsDisable,
+  pluginsEnable,
+  pluginsList,
+  type PluginStatus,
+  type PluginSummary,
+} from './plugin-switch-contracts.ts'
+
+/**
+ * The core runtime's own `plugins.list` / `plugins.enable` / `plugins.disable` (golden rule 1, plans/work/any-plugin-off.md
+ * S3): the switches in the config files, read and written by the core itself, so turning every plugin off (the plugin
+ * manager included) still leaves the way back. Strength `default`: the plugin-manager built-in, when it is on, replaces
+ * all three with its full version (requirements, grants, dependents, onboarding, versions).
+ */
+
+const managerHint = 'the plugin manager is off: `mao plugins enable plugin-manager` adds requirements, versions and onboarding'
+
+interface Entry {
+  readonly id: string
+  readonly section: 'builtin' | 'installed'
+  readonly name: string
+  readonly description: string
+  readonly configured: boolean
+  readonly members: ReadonlyArray<string>
+  readonly version: string | null
+  readonly core: boolean
+}
+
+const entriesOf = (control: PluginControlShape) =>
+  Effect.gen(function* () {
+    const config = yield* control.read.pipe(Effect.mapError(error => ConfigFile.failed(error.message, error.hint)))
+    const active = yield* control.active
+    const builtins: ReadonlyArray<Entry> = control.catalog.map(entry => ({
+      id: entry.id,
+      section: 'builtin',
+      name: entry.manifest?.name ?? entry.id,
+      description: entry.description,
+      configured: isBuiltinEnabled(entry, config),
+      members: active.members[entry.id] ?? [],
+      version: entry.manifest?.version ?? null,
+      core: entry.manifest?.core === true,
+    }))
+    const installed: ReadonlyArray<Entry> = Object.entries(config.plugins.installed).map(([id, settings]) => ({
+      id,
+      section: 'installed',
+      name: id,
+      description: '',
+      configured: settings.enabled !== false,
+      members: [id],
+      version: null,
+      core: false,
+    }))
+    return [...builtins, ...installed]
+  })
+
+const statusOf = (entry: Entry, loaded: ReadonlySet<string>): PluginStatus => {
+  if (!entry.configured) return 'disabled'
+  if (entry.section === 'builtin' && entry.members.length === 0) return 'settings-only'
+  return entry.members.every(member => loaded.has(member)) ? 'enabled' : 'failed'
+}
+
+const summaryOf = (entry: Entry, loaded: ReadonlySet<string>): PluginSummary => ({
+  id: entry.id,
+  name: entry.name,
+  description: entry.description,
+  kind: entry.section,
+  status: statusOf(entry, loaded),
+  version: entry.version,
+  source: entry.section === 'builtin' ? 'builtin' : 'installed',
+  exposes: [],
+  calls: [],
+  permissions: [],
+  missing: [],
+  placement: 'local',
+  configurable: false,
+  area: null,
+  icon: null,
+  screenshots: 0,
+  core: entry.core,
+  onboarding: 0,
+  diagnostics: [managerHint],
+})
+
+const scopeFile = (control: PluginControlShape, scope: ConfigScope | undefined) =>
+  Effect.gen(function* () {
+    if (scope !== 'project') return control.files.installation
+    if (control.files.project === null)
+      return yield* ConfigFile.failed('this runtime has no project', 'Run the command from the project directory, or use the installation scope.')
+    if (!(yield* control.projectTrusted))
+      return yield* ConfigFile.failed('this project is not trusted, so its .maocode/config.json is not read', 'Trust it first: mao trust.')
+    return control.files.project
+  })
+
+const changeOf = (info: GenerationInfo) => ({ generation: info.id, ...info.changes })
+
+/** Writes one `enabled` switch and applies it as one generation; the file is put back when the generation is rejected. */
+const setEnabled = (control: PluginControlShape, input: { readonly id: string; readonly scope?: ConfigScope | undefined; readonly enabled: boolean }) =>
+  Effect.gen(function* () {
+    const entry = (yield* entriesOf(control)).find(each => each.id === input.id)
+    if (entry === undefined)
+      return yield* new PluginNotFound({ id: input.id, message: `no plugin named ${input.id}`, hint: '`mao plugins list` shows every plugin.' })
+    if (!input.enabled && entry.core)
+      return yield* ConfigFile.failed(
+        `${entry.id} is a core plugin: maocode cannot run without it`,
+        `Set plugins.builtin.${entry.id}.enabled to false in ${control.files.installation} by hand if you really want it off.`,
+      )
+    const file = yield* scopeFile(control, input.scope)
+    const previous = yield* ConfigFile.snapshot(file)
+    const current = Option.getOrElse(yield* ConfigFile.readJsonObject(file), () => ({}))
+    yield* ConfigFile.writeJson(
+      file,
+      ConfigFile.withPluginSetting({ config: current, section: entry.section, id: entry.id, key: 'enabled', value: input.enabled }),
+    )
+    const info = yield* control.apply.pipe(
+      Effect.mapError(error => ConfigFile.failed(error.message, error.hint)),
+      Effect.tapError(() => ConfigFile.restore(file, previous)),
+    )
+    return {
+      id: entry.id,
+      files: [ConfigFile.describeChange(file, `plugins.${entry.section}.${entry.id}.enabled = ${input.enabled}`)],
+      generation: changeOf(info),
+    }
+  }).pipe(Effect.mapError(error => (error._tag === 'PlatformError' ? ConfigFile.failed(error.message, 'Check that the config file is writable.') : error)))
+
+export const pluginSwitch = Effect.gen(function* () {
+  const control = yield* PluginControl
+  const platform = yield* Effect.context<FileSystem.FileSystem | Path.Path>()
+  const toggle = (input: { readonly id: string; readonly scope?: ConfigScope | undefined }, enabled: boolean) =>
+    setEnabled(control, { ...input, enabled }).pipe(Effect.provideContext(platform))
+  return [
+    contribute(pluginsList).impl({
+      name: 'core',
+      strength: 'default',
+      run: input =>
+        Effect.gen(function* () {
+          const generation = yield* (yield* Kernel).generation
+          const loaded = new Set(generation.plugins.map(plugin => plugin.id))
+          const query = input.query?.trim().toLowerCase() ?? ''
+          return (yield* entriesOf(control))
+            .filter(entry => query === '' || `${entry.id} ${entry.name} ${entry.description}`.toLowerCase().includes(query))
+            .map(entry => summaryOf(entry, loaded))
+        }),
+    }),
+    contribute(pluginsEnable).impl({ name: 'core', strength: 'default', run: input => toggle(input, true) }),
+    contribute(pluginsDisable).impl({ name: 'core', strength: 'default', run: input => toggle(input, false) }),
+  ]
+})

@@ -8,6 +8,8 @@ import { LiveConfig, PendingRestart } from './live-config.ts'
 import { TrustError, TrustInfo, trustGrant, trustRevoke, TrustStore, trustStatus } from './trust.ts'
 import { OwnerTokens } from './owner-token.ts'
 import { OwnerTokenFailure, serverOwnerToken } from './owner-token-operation.ts'
+import { pluginSwitch } from './plugin-switch.ts'
+import { pluginsDisable, pluginsEnable, pluginsList } from './plugin-switch-contracts.ts'
 
 export const Profile = Schema.Literals(['local', 'server', 'worker'])
 export type Profile = typeof Profile.Type
@@ -113,7 +115,20 @@ export const runtimePlugin = (info: Ref.Ref<RuntimeInfo>, project: string | null
   definePlugin({
     id: 'runtime',
     version: '0.1.0',
-    operations: [runtimeInfo, operationsExplain, operationsList, operationsContracts, trustStatus, trustGrant, trustRevoke, configResolve, serverOwnerToken],
+    operations: [
+      runtimeInfo,
+      operationsExplain,
+      operationsList,
+      operationsContracts,
+      trustStatus,
+      trustGrant,
+      trustRevoke,
+      configResolve,
+      serverOwnerToken,
+      pluginsList,
+      pluginsEnable,
+      pluginsDisable,
+    ],
     setup: Effect.gen(function* () {
       const trust = yield* TrustStore
       const live = yield* LiveConfig
@@ -132,6 +147,7 @@ export const runtimePlugin = (info: Ref.Ref<RuntimeInfo>, project: string | null
               )
             : Effect.succeed(project)
       return [
+        ...(yield* pluginSwitch),
         contribute(runtimeInfo).impl({ name: 'runtime', run: () => Ref.get(info) }),
         contribute(configResolve).impl({ name: 'live', run: input => live.resolve(input) }),
         contribute(operationsExplain).impl({

@@ -1,14 +1,15 @@
-import { Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { Effect, FileSystem, Path, Schema } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import type { IsolationGrant } from '@maocode/plugin-host'
-import { type FileChange, Lockfile, type LockEntry, PluginOperationFailed } from './contracts.ts'
+import { ConfigFile, type JsonObject } from '@maocode/runtime/config-file'
+import { Lockfile, type LockEntry, PluginOperationFailed } from './contracts.ts'
+
+const { failed, readJsonObject, writeText, writeJson, snapshot, restore, pluginSettings, withPluginSetting, describeChange } = ConfigFile
 
 const encoder = new TextEncoder()
 
 /** Never part of a plugin's content: VCS metadata and installed dependencies. */
 const skipped = new Set(['.git', 'node_modules', '.DS_Store'])
-
-const failed = (message: string, hint: string) => new PluginOperationFailed({ message, hint })
 
 /** Any platform or crypto failure becomes a `PluginOperationFailed` with the recovery path. */
 const orFail =
@@ -67,76 +68,7 @@ const copyTree = (options: { readonly from: string; readonly to: string }) =>
   })
 
 const JsonText = Schema.fromJsonString(Schema.Json)
-const JsonObject = Schema.Record(Schema.String, Schema.Json)
-export type JsonObject = typeof JsonObject.Type
-
-const isObject = Schema.is(JsonObject)
-
-/** A JSON file as an object; missing means `{}`. */
-const readJsonObject = (file: string) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    if (!(yield* fs.exists(file))) return Option.none<JsonObject>()
-    const value = yield* Schema.decodeUnknownEffect(JsonText)(yield* fs.readFileString(file)).pipe(
-      Effect.mapError(error => failed(`${file} is not valid JSON: ${error.message}`, 'Fix the JSON syntax, or move the file away to start from defaults.')),
-    )
-    if (!isObject(value)) return yield* failed(`${file} does not hold a JSON object`, 'Fix the file so it holds one JSON object.')
-    return Option.some(value)
-  })
-
-const writeText = (file: string, text: string) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    yield* fs.makeDirectory(path.dirname(file), { recursive: true })
-    const temporary = `${file}.${Date.now().toString(36)}.tmp`
-    yield* fs.writeFileString(temporary, text)
-    yield* fs.rename(temporary, file)
-  })
-
-const writeJson = (file: string, value: Schema.Json) => writeText(file, `${JSON.stringify(value, null, 2)}\n`)
-
-/** A file's text, or none when it is missing: what a rollback writes back. */
-const snapshot = (file: string) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    return (yield* fs.exists(file)) ? Option.some(yield* fs.readFileString(file)) : Option.none<string>()
-  })
-
-const restore = (file: string, previous: Option.Option<string>) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    if (Option.isSome(previous)) return yield* fs.writeFileString(file, previous.value)
-    if (yield* fs.exists(file)) yield* fs.remove(file)
-  })
-
-const objectAt = (value: Schema.Json | undefined): JsonObject => (isObject(value) ? value : {})
-
-/** `plugins.<section>.<id>` of a config file object. */
-const pluginSettings = (config: JsonObject, section: 'builtin' | 'installed', id: string) => objectAt(objectAt(objectAt(config['plugins'])[section])[id])
-
-/**
- * Sets (or with `undefined` removes) one key of `plugins.<section>.<id>` and returns the new file object; every
- * other key of the file stays as it was. Empty objects left behind are pruned.
- */
-const withPluginSetting = (options: {
-  readonly config: JsonObject
-  readonly section: 'builtin' | 'installed'
-  readonly id: string
-  readonly key: 'enabled' | 'config'
-  readonly value: Schema.Json | undefined
-}): JsonObject => {
-  const plugins = objectAt(options.config['plugins'])
-  const section = objectAt(plugins[options.section])
-  const { [options.key]: _previous, ...rest } = objectAt(section[options.id])
-  const entry = options.value === undefined ? rest : { ...rest, [options.key]: options.value }
-  const { [options.id]: _old, ...others } = section
-  const nextSection = Object.keys(entry).length === 0 ? others : { ...others, [options.id]: entry }
-  const { [options.section]: _section, ...otherPlugins } = plugins
-  const nextPlugins = Object.keys(nextSection).length === 0 ? otherPlugins : { ...otherPlugins, [options.section]: nextSection }
-  const { plugins: _plugins, ...file } = options.config
-  return Object.keys(nextPlugins).length === 0 ? file : { ...file, plugins: nextPlugins }
-}
+export type { JsonObject } from '@maocode/runtime/config-file'
 
 /** Removes `plugins.installed.<id>` entirely. */
 const withoutInstalled = (config: JsonObject, id: string): JsonObject =>
@@ -230,8 +162,6 @@ export default entry.default
 export const check = entry.check
 `
 }
-
-const describeChange = (file: string, change: string): FileChange => ({ file, change })
 
 /** Files the plugin manager owns: content trees and their hashes, the lockfile, config file edits and shims. */
 export class Store {

@@ -8,12 +8,14 @@
     ".": "./src/index.ts",
     "./backup-contracts": "./src/backup-contracts.ts",
     "./builtin-kit": "./src/builtin-kit.ts",
+    "./config-file": "./src/config-file.ts",
     "./config-resolve": "./src/config-resolve.ts",
     "./doctor-contracts": "./src/doctor-contracts.ts",
     "./hosted": "./src/hosted.ts",
     "./plugin-api": "./src/plugin-api.ts",
     "./plugin-api-registry": "./src/plugin-api-registry.ts",
     "./plugin-api-modules": "./src/plugin-api-modules.ts",
+    "./plugin-switch-contracts": "./src/plugin-switch-contracts.ts",
     "./schemas": "./src/schemas.ts"
   },
   "dependencies": {

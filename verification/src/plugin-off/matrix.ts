@@ -75,8 +75,7 @@ export const knownBroken = {
   'off:activity': [],
   'off:web-auth': [],
   'off:docklayout': [],
-  // S3: with plugin-manager off, `mao plugins enable` is not registered, so no command turns anything back on.
-  'all-off': ['recover'],
+  'all-off': [],
 } satisfies Record<(typeof fastRowIds)[number], ReadonlyArray<Surface>>
 
 /**

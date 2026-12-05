@@ -4,6 +4,7 @@ import { healthReport } from '@maocode/observability'
 import { messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import { DoctorReport, local, type ProfileOptions, Runtime } from '../src/index.ts'
+import { PluginOperationFailed, pluginsList } from '../src/plugin-switch-contracts.ts'
 import { environment, platform, scratch, toolchainOnPath } from './harness.ts'
 
 /** A broken accounts store: `accounts.list` fails with a real error, which the doctor check must report. */
@@ -46,23 +47,15 @@ const oneAccountPlugin = definePlugin({
   ]),
 })
 
-const pluginsListFixture = defineOperation({
-  id: 'plugins.list',
-  kind: 'query',
-  description: 'A fixture plugin manager whose list cannot be read. Read-only.',
-  input: Schema.Struct({}),
-  output: Schema.Array(Schema.Unknown),
-  error: FixtureAccountsFailure,
-})
-
+/** A plugin manager whose list cannot be read: it replaces the core runtime's own `plugins.list`. */
 const brokenPluginListPlugin = definePlugin({
   id: 'fixture-broken-plugin-list',
   version: '1.0.0',
-  operations: [pluginsListFixture],
+  operations: [pluginsList],
   setup: Effect.succeed([
-    contribute(pluginsListFixture).impl({
+    contribute(pluginsList).impl({
       name: 'broken',
-      run: () => Effect.fail(new FixtureAccountsFailure({ message: 'the plugin index is unreadable', hint: 'Repair the plugin index.' })),
+      run: () => Effect.fail(new PluginOperationFailed({ message: 'the plugin index is unreadable', hint: 'Repair the plugin index.' })),
     }),
   ]),
 })
