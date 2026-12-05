@@ -156,13 +156,13 @@ describe('the watching chip says where everyone is (M1)', () => {
       const shown = yield* chip.mount(watching, { threadId: 't1' })
       const button = yield* appeared(shown, '[data-presence="watching"] button')
       const title = button.getAttribute('aria-label') ?? ''
-      assert.include(title, 'bob · message 12')
+      assert.include(title, 'bob · an earlier message')
       assert.include(title, 'agent r1 · edit · foo.ts')
       press(button)
       yield* appeared(shown, '[aria-label="Watching this thread"] li')
       const rows = [...shown.querySelectorAll('[aria-label="Watching this thread"] li [data-follow]')]
       const rowOf = (text: string) => rows.find(element => (element.textContent ?? '').includes(text))
-      assert.include(rowOf('bob')?.textContent ?? '', 'bob · message 12')
+      assert.include(rowOf('bob')?.textContent ?? '', 'bob · an earlier message')
       assert.include(rowOf('agent r1')?.textContent ?? '', 'agent r1 · edit · foo.ts')
       assert.strictEqual(rowOf('bob')?.getAttribute('style')?.includes('opacity:0.6'), false, 'the live row is not faded')
       assert.strictEqual(rowOf('carol')?.getAttribute('style')?.includes('opacity:0.6'), true, 'a stale watcher is faded')
@@ -252,6 +252,29 @@ describe('the watching chip’s rows follow someone (M2)', () => {
         Effect.map(() => chip.events.at(-1)),
       )
       assert.deepStrictEqual(asked, { _tag: 'RunCommand', command: 'presence.follow', input: { participant: 'bob', name: 'Bob' } })
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+})
+
+describe('a place reads as words, not as an id', () => {
+  it.live('a message the page draws is named by its position in the thread; one it does not draw is an earlier message', () =>
+    Effect.gen(function* () {
+      const scroller = document.createElement('div')
+      scroller.id = 'thread-scroll'
+      for (const id of ['m-a', 'm-b', 'm-b', 'm-c']) {
+        const row = document.createElement('div')
+        row.setAttribute('data-message-id', id)
+        scroller.append(row)
+      }
+      document.body.append(scroller)
+      yield* Effect.addFinalizer(() => Effect.sync(() => scroller.remove()))
+      const placed = (participant: string, anchor: string) => ({ ...watcher(participant), focus: { panel: 'thread', anchor } })
+      const chip = yield* chipOf(() => Effect.succeed({ ...fakeView, watchers: [watcher('alice'), placed('bob', 'm-c'), placed('carol', 'm-gone')] }))
+      const shown = yield* chip.mount(watching, { threadId: 't1' })
+      const title = (yield* appeared(shown, '[data-presence="watching"] button')).getAttribute('aria-label') ?? ''
+      assert.include(title, 'bob · message 3', 'two rows of one message count once')
+      assert.include(title, 'carol · an earlier message')
+      assert.notInclude(title, 'm-c')
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
 })

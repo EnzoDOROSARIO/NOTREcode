@@ -246,11 +246,26 @@ const messageFields = (Schema, View) => ({
   PressedFollow: { participant: Schema.String, name: Schema.String },
 })
 
-/** Where a watcher is, as words: `message <id>` in the thread panel, `<panel> · <anchor>` anywhere else. */
+/**
+ * A message as a reader names it: its place among the messages this page draws (`message 3`), counted once however many
+ * rows it has. One the page does not draw (scrolled out of the loaded history) is `an earlier message`: an id is never
+ * words (Google Docs and Figma name a place, never a key).
+ */
+const messagePlace = anchor => {
+  const page = globalThis.document
+  const ids =
+    page === undefined
+      ? []
+      : [...new Set([...page.querySelectorAll('[id^="thread-scroll"] [data-message-id]')].map(row => row.getAttribute('data-message-id')))]
+  const index = ids.indexOf(anchor)
+  return index === -1 ? 'an earlier message' : `message ${index + 1}`
+}
+
+/** Where a watcher is, as words: `message 3` in the thread panel, `<panel> · <anchor>` anywhere else. */
 const whereOf = watcher => {
   const focus = watcher.focus
   if (focus === null || focus === undefined) return ''
-  if (focus.panel === 'thread') return focus.anchor === null ? '' : `message ${focus.anchor}`
+  if (focus.panel === 'thread') return focus.anchor === null ? '' : messagePlace(focus.anchor)
   return focus.anchor === null ? focus.panel : `${focus.panel} · ${focus.anchor}`
 }
 
