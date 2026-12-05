@@ -1,6 +1,7 @@
 import { CallerGrant, callerRootedAtOwner, CurrentInvocation, Kernel } from '@maocode/kernel'
 import { Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import type { Exposure } from '@maocode/mcp/contracts'
+import { dshRowAlias } from './dsh-credentials.ts'
 import { AccountsImportFailed, accountsImportFrom, type ImportResult, type ImportRow } from './import-contracts.ts'
 
 /** One DSH row, projected: identity and layout only. A keyed row keeps the variable *name* DSH reads, never its value. */
@@ -72,7 +73,7 @@ type HomeKind = 'claude' | 'codex' | 'opencode' | 'copilot' | 'vibe'
 /** Where a row goes: a home to attach, a secret to bind, or the reason it stays behind. */
 type Placement =
   | { readonly _tag: 'home'; readonly kind: HomeKind; readonly profileDir: string; readonly privateHome?: true }
-  | { readonly _tag: 'secret'; readonly secret: string; readonly provider: string }
+  | { readonly _tag: 'secret'; readonly kind: 'api' | 'copilot'; readonly secret: string; readonly provider: string | null }
   | { readonly _tag: 'stayed'; readonly reason: string; readonly hint: string; readonly conflict?: true }
 
 /** A row, the account id it becomes, and where it goes. */
@@ -122,7 +123,10 @@ const loginSteps = (account: string, kind: string) => `mao accounts add --id ${a
  */
 const keyedPlacement = (row: DshAccountRow, account: string, knownSecrets: ReadonlySet<string>): Placement => {
   if (row.keyVariable !== null && knownSecrets.has(row.keyVariable))
-    return { _tag: 'secret', secret: `secret:${row.keyVariable}`, provider: providerOf(row.kind) }
+    return { _tag: 'secret', kind: 'api', secret: `secret:${row.keyVariable}`, provider: providerOf(row.kind) }
+  // The key DSH itself uses for the row (its `refs` key, else the one Vibe or the Command Code CLI saved).
+  const rowKey = dshRowAlias(row.instanceId)
+  if (knownSecrets.has(rowKey)) return { _tag: 'secret', kind: 'api', secret: `secret:${rowKey}`, provider: providerOf(row.kind) }
   const subscription =
     row.kind === 'opencode-go'
       ? ` Or use the OpenCode Go subscription through its official CLI: mao accounts add --id ${account} --kind opencode, then mao accounts login ${account}.`
@@ -165,8 +169,11 @@ const placementFor = (row: DshAccountRow, account: string, knownSecrets: Readonl
           )
         : { _tag: 'home', kind: 'vibe', profileDir: home }
     case 'github-copilot':
+      // The GitHub token DSH's own Copilot sign-in holds: the official Copilot CLI starts with it in a private profile.
+      if (knownSecrets.has(dshRowAlias(row.instanceId)))
+        return { _tag: 'secret', kind: 'copilot', secret: `secret:${dshRowAlias(row.instanceId)}`, provider: null }
       return stayed(
-        'DSH signs this Copilot account in through its own plugin OAuth, which is not a Copilot CLI home to adopt',
+        'DSH holds no Copilot sign-in for this row, and it names no Copilot CLI home to adopt',
         `mao accounts add --id ${account} --kind copilot, then mao accounts login ${account} signs it in through the official CLI; or attach an existing COPILOT_HOME: --homes '{"${row.instanceId}":"/absolute/home"}'.`,
       )
     default:
@@ -206,7 +213,7 @@ const explicitFor = (options: {
     )
   const alias = bound.slice('secret:'.length)
   if (!options.knownSecrets.has(alias)) return stayed(`the secret alias ${alias} is not set on this installation`, `mao secrets set ${alias}, then re-run.`)
-  return { _tag: 'secret', secret: bound, provider: providerOf(options.row.kind) }
+  return { _tag: 'secret', kind: 'api', secret: bound, provider: providerOf(options.row.kind) }
 }
 
 /** What this run sends to `accounts.add`: the derived id, the row's layout, and nothing else. */
@@ -324,14 +331,14 @@ const importAccounts = Effect.fn('dsh accounts import')(function* (options: Impo
       if (placement._tag === 'stayed') continue
       const input: AddInput = {
         id: each.account,
-        kind: placement._tag === 'home' ? placement.kind : 'api',
+        kind: placement.kind,
         enabled: each.row.enabled,
         allowExtraUsage: each.row.extraUsage,
       }
       if (each.row.displayName !== null) input.displayName = each.row.displayName
       if (placement._tag === 'home') input.profileDir = placement.profileDir
       else {
-        input.provider = placement.provider
+        if (placement.provider !== null) input.provider = placement.provider
         input.secret = placement.secret
       }
       const added = yield* kernel
@@ -376,7 +383,7 @@ const importAccounts = Effect.fn('dsh accounts import')(function* (options: Impo
       }
     const imported = created.has(each.row.instanceId)
     if (placement._tag === 'secret')
-      return { ...common, action: 'secret' as const, kind: 'api' as const, target: placement.secret, imported, reason: null, hint: null }
+      return { ...common, action: 'secret' as const, kind: placement.kind, target: placement.secret, imported, reason: null, hint: null }
     return { ...common, action: 'home' as const, kind: placement.kind, target: placement.profileDir, imported, reason: null, hint: null }
   })
 

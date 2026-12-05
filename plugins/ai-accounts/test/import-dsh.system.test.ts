@@ -17,7 +17,7 @@ import { accountsKernel, withEnv } from './harness.ts'
 const planted = 'sk-planted-accounts-never-shown-8b21'
 
 /** The aliases this installation holds, as `secrets.list` reports them: a name and whether it resolves. */
-const heldAliases = ['MISTRAL_IMPORTED'] as const
+const heldAliases = ['MISTRAL_IMPORTED', 'DSH_GITHUB_COPILOT_WORK', 'DSH_MISTRAL_CLI', 'DSH_COMMANDCODE_CLI'] as const
 
 const secretsList = defineOperation({
   id: 'secrets.list',
@@ -422,6 +422,38 @@ describe('accounts.importFrom dsh: DSH account metadata, imported onto the offic
         const accounts = new Map((yield* listedAccounts(kernel)).map(each => [each.account.id, each.account]))
         assert.deepInclude(accounts.get('opencode-go_mathias'), { kind: 'api', provider: 'opencode-go', secret: 'secret:MISTRAL_IMPORTED', enabled: false })
         assert.deepInclude(accounts.get('mistral_work'), { kind: 'api', provider: 'mistral', enabled: true })
+      }),
+    )
+
+    it.effect('a Copilot, Mistral or Command Code row whose DSH key resolves here is imported on secret:DSH_<ROW>', () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-dsh-rowkeys-' }))
+        yield* fs.makeDirectory(`${root}/dsh/plugins/ai-accounts`, { recursive: true })
+        yield* fs.writeFileString(
+          `${root}/dsh/plugins/ai-accounts/accounts.json`,
+          `{"accounts":[${[
+            row({ instanceId: 'github-copilot_work', kind: 'github-copilot', displayName: 'GitHub Copilot 1', enabled: true }),
+            row({ instanceId: 'mistral_cli', kind: 'mistral', displayName: 'Mistral 1', enabled: true, apiKeyEnv: '', authSource: 'cli' }),
+            row({ instanceId: 'commandcode_cli', kind: 'commandcode', displayName: 'Command Code 1', enabled: false, apiKeyEnv: '' }),
+            row({ instanceId: 'github-copilot_other', kind: 'github-copilot', displayName: 'No grant', enabled: true }),
+          ].join(',')}]}`,
+        )
+        const { kernel, profilesRoot } = yield* accountsKernel({ plugins: [seams()] })
+        const applied = yield* kernel.invoke(accountsImportFrom, { source: 'dsh', from: `${root}/dsh`, apply: true })
+        const byId = byInstance(applied.rows)
+        assert.deepInclude(byId.get('github-copilot_work'), { action: 'secret', kind: 'copilot', target: 'secret:DSH_GITHUB_COPILOT_WORK', imported: true })
+        assert.deepInclude(byId.get('mistral_cli'), { action: 'secret', kind: 'api', target: 'secret:DSH_MISTRAL_CLI', imported: true })
+        assert.deepInclude(byId.get('commandcode_cli'), { action: 'secret', kind: 'api', target: 'secret:DSH_COMMANDCODE_CLI', imported: true })
+        assert.strictEqual(byId.get('github-copilot_other')?.action, 'skipped')
+        const accounts = new Map((yield* listedAccounts(kernel)).map(each => [each.account.id, each.account]))
+        assert.deepInclude(accounts.get('github-copilot_work'), {
+          kind: 'copilot',
+          secret: 'secret:DSH_GITHUB_COPILOT_WORK',
+          profileDir: `${profilesRoot}/copilot/github-copilot_work`,
+        })
+        assert.deepInclude(accounts.get('mistral_cli'), { kind: 'api', provider: 'mistral', secret: 'secret:DSH_MISTRAL_CLI' })
+        assert.deepInclude(accounts.get('commandcode_cli'), { kind: 'api', provider: 'commandcode', enabled: false })
       }),
     )
 
