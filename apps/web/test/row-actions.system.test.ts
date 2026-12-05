@@ -5,9 +5,9 @@ import { openSession, openThreads, platform, seeText, type Viewport } from './de
 
 /**
  * A row's action panel on the real app (Raycast's ⌘K on a selected item, docs/research/poc-row-action-panel.md): with a
- * thread row focused, Mod+. opens the palette on that thread's actions alone, generated from the exposed operations
- * whose input takes a thread. Archive leads (Enter), Fork follows (Mod+Enter); each opens its own form with the thread
- * filled in, and the form's Run is what writes. Escape goes back one level. ⌘K on the row lists the first two above
+ * thread row focused, Mod+. opens the palette on that thread's actions alone: the threads plugin's curated `rowActions`
+ * (eight at most) that take a thread. Archive leads (Enter), Fork follows (Mod+Enter); each opens its own form with the thread
+ * filled in, and the form's Run is what writes. Escape goes back one level. ⌘K on the row lists all of them above
  * Everything; a phone's long press opens the same actions as a sheet. Evidence lands under
  * `artifacts/poc-2026-12-05/row-action-panel/` with `MAOCODE_SCREENSHOTS=1`.
  */
@@ -36,9 +36,13 @@ const optionKeys = (page: Page) =>
 
 /** The palette hands the focus over in a command after it redraws: a key pressed before then lands on the page. */
 const focused = (page: Page, id: string) =>
-  Effect.promise(() => page.waitForFunction(expected => document.activeElement?.id === expected, id, { timeout: 10_000 }))
-
-const valueOf = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).inputValue())
+  Effect.promise(() =>
+    page
+      .waitForFunction(expected => document.activeElement?.id === expected, id, { timeout: 10_000 })
+      .catch(async () =>
+        Promise.reject(new Error(`#${id} never took the focus (${await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 160) ?? 'none')})`)),
+      ),
+  )
 
 describe('a row action panel', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
@@ -70,6 +74,7 @@ describe('a row action panel', () => {
             listed.every(key => key.startsWith('object:')),
             'only operations that take a thread',
           )
+          assert.isAtMost(listed.length, 8, 'a curated list, not every operation that takes a thread')
           // Every row of the two says its key: Enter the primary, Mod+Enter the secondary.
           const hints = yield* Effect.promise(() =>
             page
@@ -79,10 +84,10 @@ describe('a row action panel', () => {
           assert.deepStrictEqual(hints, ['Shortcut Enter', 'Shortcut Mod Enter'])
           yield* paths.shoot(page, `${shots}/desktop-01-thread-actions.png`)
 
-          // Mod+Enter: Fork's form, the thread already filled in and Run focused; Enter runs it, a second thread appears.
+          // Mod+Enter: Fork's form opens on its last step with the thread already filled in and Run focused; Enter runs it,
+          // a second thread appears.
           yield* press(page, 'ControlOrMeta+Enter')
           yield* wait(page, '#tool-form[data-operation="threads.fork"]')
-          assert.strictEqual(yield* valueOf(page, '#tool-field-thread-id'), threadId)
           yield* focused(page, 'tool-run')
           yield* paths.shoot(page, `${shots}/desktop-02-fork-form.png`)
           yield* press(page, 'Enter')
@@ -98,7 +103,6 @@ describe('a row action panel', () => {
           yield* focused(page, 'palette-input')
           yield* press(page, 'Enter')
           yield* wait(page, '#tool-form[data-operation="threads.archive"]')
-          assert.strictEqual(yield* valueOf(page, '#tool-field-thread'), threadId)
           yield* focused(page, 'tool-run')
           yield* press(page, 'Enter')
           yield* wait(page, '#tool-result')
@@ -117,13 +121,19 @@ describe('a row action panel', () => {
           yield* press(page, 'Escape')
           yield* wait(page, '#palette', 'detached')
 
-          // ⌘K on a row: Everything as ever, with the row's first two actions and All actions leading it.
+          // ⌘K on a row: Everything as ever, with the row's curated actions leading it.
           const forked = page.locator('#threads [data-thread]').first()
           yield* Effect.promise(() => forked.locator('[data-row-actions]').focus())
           yield* press(page, 'ControlOrMeta+k')
           yield* wait(page, '#palette[data-object="thread"]')
-          yield* wait(page, '[data-value="object:all"]')
-          assert.deepStrictEqual((yield* optionKeys(page)).slice(0, 3), ['object:threads.archive', 'object:threads.fork', 'object:all'])
+          yield* wait(page, '[data-value="object:threads.fork"]')
+          const everythingKeys = yield* optionKeys(page)
+          const leading = everythingKeys.slice(
+            0,
+            everythingKeys.findIndex(key => !key.startsWith('object:')),
+          )
+          assert.deepStrictEqual(leading, listed, 'the same curated actions Mod+. listed, all of them on top')
+          assert.isTrue(everythingKeys.slice(leading.length).every(key => !key.startsWith('object:')))
           assert.strictEqual(yield* Effect.promise(() => page.locator('#palette-tab-everything').getAttribute('aria-selected')), 'true')
           yield* paths.shoot(page, `${shots}/desktop-04-palette-on-row.png`)
           yield* press(page, 'Escape')

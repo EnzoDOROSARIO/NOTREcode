@@ -135,11 +135,8 @@ const prefixRows = (scopes: ReadonlyArray<PaletteScope>): ReadonlyArray<PaletteR
     fills: entry.prefix,
   }))
 
-/** The nested page of one row's actions (Mod+., or ⌘K's All actions row): a page, so the tabs, Backspace and Esc treat it as one. */
+/** The nested page of one row's actions (Mod+.): a page, so the tabs, Backspace and Esc treat it as one. */
 export const objectPage = 'page:object'
-
-/** How many of a row's actions lead Everything when ⌘K opens on the row. */
-const objectLeading = 2
 
 /** The keys a row's first two actions answer, Raycast's: Enter the primary, Mod+Enter the secondary. */
 const objectKeys: ReadonlyArray<ReadonlyArray<string>> = [['Enter'], ['Mod', 'Enter']]
@@ -223,27 +220,8 @@ export class PaletteRows {
     const object = input.object ?? []
     if (tab === objectPage) return fuzzyRank(object, query, row => `${row.label} ${row.keywords}`)
     if (tab.startsWith('page:')) return actionsOf(tab)
-    // ⌘K on a row: its first actions lead, then one row into all of them (Linear's nested page), as This thread leads.
-    const all = object[0]
-    const leading =
-      all === undefined || query !== ''
-        ? []
-        : [
-            ...object.slice(0, objectLeading),
-            ...(object.length > objectLeading
-              ? [
-                  {
-                    key: 'object:all',
-                    label: `All ${object.length} actions`,
-                    description: '',
-                    keywords: '',
-                    action: all.action,
-                    group: all.group,
-                    opens: objectPage,
-                  },
-                ]
-              : []),
-          ]
+    // ⌘K on a row: its curated actions (eight at most) lead Everything, as This thread leads, the query ranking them too.
+    const leading = query === '' ? object : fuzzyRank(object, query, row => `${row.label} ${row.keywords}`)
     const actions = actionsOf()
     // Linear's contextual commands first: what the focused thread can do now leads, whatever the query ranks.
     const ordered = [...actions.filter(row => row.group === groups.context), ...actions.filter(row => row.group !== groups.context)]
@@ -252,7 +230,7 @@ export class PaletteRows {
     const tools = query === '' ? [] : rankTools(toolRows(offered), query, input.context.threadId !== '')
     if (tab === commandsOnly) return [...ordered, ...tools]
     const scopes = scoped.scopes.flatMap(scope => listed(scope, everythingPerScope))
-    if (query !== '') return [...ordered, ...tools, ...scopes]
+    if (query !== '') return [...leading, ...ordered, ...tools, ...scopes]
     const context = ordered.filter(row => row.group === groups.context)
     return [...leading, ...context, ...scopes, ...ordered.filter(row => row.group !== groups.context)]
   }

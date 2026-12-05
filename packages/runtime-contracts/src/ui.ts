@@ -578,11 +578,9 @@ export const UiContribution = Schema.Union([
   PaletteScope,
   /**
    * One kind of object a list row stands for (a thread, a run, a backlog item), as Raycast's action panel knows the
-   * selected item: with such a row focused, Mod+. (or ⌘K's first group) lists the exposed operations whose input takes
+   * selected item: with such a row focused, Mod+. (or ⌘K's first group) lists the kind's `rowActions` whose input takes
    * one of `fields` as a required text, with the row's id filled in. The row carries its id in `attribute` (after
-   * `prefix`, when the attribute holds more), so no view writes code for it. `operations` keeps the matches to some
-   * operation ids (`plugins.*`) when a field name is generic (`id`); `primary` lists operations first, in that order: the
-   * first runs on Enter, the second on Mod+Enter.
+   * `prefix`, when the attribute holds more), so no view writes code for it.
    */
   Schema.TaggedStruct('RowKind', {
     plugin: Schema.NonEmptyString,
@@ -594,8 +592,11 @@ export const UiContribution = Schema.Union([
     /** The `data-part` inside the row that names it for the palette's heading (`row-title`); default: its first line. */
     labelPart: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]*$/))),
     fields: Schema.NonEmptyArray(Schema.String.check(Schema.isPattern(/^[a-z][a-zA-Z0-9]{0,39}$/))),
-    operations: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
-    primary: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
+    /**
+     * The operations a row of this kind offers, in order (the first two answer Enter and Mod+Enter): a curated list,
+     * at most eight, as Raycast's action panel and Linear's context menu keep to what one acts on every day.
+     */
+    rowActions: Schema.Array(Schema.NonEmptyString).check(Schema.isMaxLength(8)),
   }),
   Schema.TaggedStruct('PageCommand', {
     plugin: Schema.NonEmptyString,

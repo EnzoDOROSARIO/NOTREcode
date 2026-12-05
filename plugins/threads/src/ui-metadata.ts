@@ -30,7 +30,7 @@ export const threadRowKind = {
   attribute: 'data-thread',
   labelPart: 'row-title',
   fields: ['threadId', 'thread'],
-  primary: ['threads.archive', 'threads.fork'],
+  rowActions: ['threads.archive', 'threads.fork', 'threads.rename', 'threads.unarchive', 'threads.export', 'threads.setProject', 'threads.diff'],
 } satisfies UiContribution
 
 /** A phone's new-thread page opens on the threads to resume, above its composer (plans/09-decisions.md, Phone landing). */

@@ -94,8 +94,7 @@ export const backlogItemRowKind = {
   attribute: 'id',
   prefix: 'backlog-card-',
   fields: ['id'],
-  operations: ['backlog.*'],
-  primary: ['backlog.get', 'backlog.claim'],
+  rowActions: ['backlog.get', 'backlog.claim', 'backlog.start', 'backlog.done', 'backlog.move', 'backlog.comment', 'backlog.update', 'backlog.release'],
 } satisfies UiContribution
 
 /** The palette's Backlog tab (`b:`): board items by title, their column beside them; a pick opens the board on that item. */

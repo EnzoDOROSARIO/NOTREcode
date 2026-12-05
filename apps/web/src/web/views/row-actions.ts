@@ -3,11 +3,9 @@ import type { RowKind } from '@maocode/runtime-contracts/ui'
 import type { PaletteTool } from './palette-tools.ts'
 
 /**
- * Which exposed operations act on one kind of row (Raycast's action panel, generated): an operation whose input takes
- * one of the kind's `fields` as a required top-level text, among the ids its `operations` allows. The same field
- * derivation the CLI's flags and the palette's forms use (`fieldsOf`), so a form opened from here fills the field the
- * match named. Ordered: the kind's `primary` operations in their order, then those the id alone completes, then the
- * rest; ties by operation id.
+ * A row's actions (Raycast's action panel): the kind's curated `rowActions`, in their order, kept to the exposed
+ * operations whose input takes one of the kind's `fields` as a required top-level text. The same field derivation the
+ * CLI's flags and the palette's forms use (`fieldsOf`), so a form opened from here fills the field the match named.
  */
 
 export interface RowAction {
@@ -19,12 +17,7 @@ export interface RowAction {
   readonly readOnly: boolean
 }
 
-const allowed = (kind: RowKind, operation: string) =>
-  kind.operations === undefined ||
-  kind.operations.some(pattern => (pattern.endsWith('.*') ? operation.startsWith(pattern.slice(0, -1)) : operation === pattern))
-
 const actionOf = (kind: RowKind, tool: PaletteTool): RowAction | undefined => {
-  if (!allowed(kind, tool.operation)) return undefined
   const fields = fieldsOf(tool.inputSchema).filter(field => !field.confirm)
   const named = fields.find(field => field.key.length === 1 && kind.fields.includes(field.key[0] ?? '') && field.required && field.type === 'string')
   if (named === undefined) return undefined
@@ -36,16 +29,11 @@ const actionOf = (kind: RowKind, tool: PaletteTool): RowAction | undefined => {
   }
 }
 
-const rankOf = (kind: RowKind, action: RowAction) => {
-  const primary = (kind.primary ?? []).indexOf(action.operation)
-  if (primary !== -1) return primary
-  return (kind.primary ?? []).length + (action.complete ? 0 : 1)
+export const rowActions = (input: { readonly kind: RowKind; readonly tools: ReadonlyArray<PaletteTool> }): ReadonlyArray<RowAction> => {
+  const byOperation = new Map(input.tools.map(tool => [tool.operation, tool]))
+  return input.kind.rowActions.flatMap(operation => {
+    const tool = byOperation.get(operation)
+    const action = tool === undefined ? undefined : actionOf(input.kind, tool)
+    return action === undefined ? [] : [action]
+  })
 }
-
-export const rowActions = (input: { readonly kind: RowKind; readonly tools: ReadonlyArray<PaletteTool> }): ReadonlyArray<RowAction> =>
-  input.tools
-    .flatMap(tool => {
-      const action = actionOf(input.kind, tool)
-      return action === undefined ? [] : [action]
-    })
-    .toSorted((left, right) => rankOf(input.kind, left) - rankOf(input.kind, right) || left.operation.localeCompare(right.operation))

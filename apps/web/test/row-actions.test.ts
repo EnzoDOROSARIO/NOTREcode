@@ -3,6 +3,7 @@ import { backlogGet, backlogMove } from '@maocode/backlog/contracts'
 import { backlogItemRowKind } from '@maocode/backlog/ui-metadata'
 import { inboxGet } from '@maocode/inbox/contracts'
 import type { AnyOperation } from '@maocode/kernel'
+import { UiContribution } from '@maocode/runtime-contracts/ui'
 import { pluginsInfo, pluginsUpdate } from '@maocode/plugin-manager/contracts'
 import { pluginRowKind } from '@maocode/plugin-manager/ui-metadata'
 import { runsCancel, runsRetry } from '@maocode/runs/contracts'
@@ -14,8 +15,8 @@ import type { PaletteTool } from '../src/web/views/palette-tools.ts'
 import { rowActions } from '../src/web/views/row-actions.ts'
 
 /**
- * The op-to-kind matching behind a row's action panel (Mod+. on a focused row): the real operation contracts, described
- * as `tools.list` describes them, against the row kinds the owning plugins declare.
+ * A row's action panel (Mod+. on a focused row, ⌘K's first group): each kind's curated `rowActions`, kept to the real
+ * operation contracts as `tools.list` describes them, that take the row's id.
  */
 
 const toJson = Schema.decodeUnknownSync(Schema.Json)
@@ -38,24 +39,32 @@ const described = (operation: AnyOperation): PaletteTool => {
 const tools = [threadsRename, inboxGet, runsRetry, threadsFork, backlogMove, pluginsUpdate, runsCancel, backlogGet, threadsArchive, pluginsInfo].map(described)
 
 describe('row actions', () => {
-  it('a thread row lists Archive then Fork, each by the field its own input names the thread', () => {
+  it('a thread row lists the curated actions in their order, each by the field its own input names the thread', () => {
     expect(rowActions({ kind: threadRowKind, tools })).toEqual([
       { operation: 'threads.archive', field: 'thread', complete: true, readOnly: false },
       { operation: 'threads.fork', field: 'threadId', complete: true, readOnly: false },
-      // Rename needs a title too: listed after the operations the id alone completes.
+      // Rename needs a title too: the form opens with the thread filled and asks for the rest.
       { operation: 'threads.rename', field: 'thread', complete: false, readOnly: false },
     ])
   })
 
-  it('a run row lists the operations that take a runId, its primary ones first', () => {
+  it('a run row lists its curated actions in their order', () => {
     expect(rowActions({ kind: runRowKind, tools }).map(action => action.operation)).toEqual(['runs.cancel', 'runs.retry'])
   })
 
-  it('a generic id field matches only the operations the kind allows', () => {
-    // `inbox.get` takes a required `id` too: the backlog's kind keeps to `backlog.*`.
+  it('an operation that takes the id but is not on the curated list is not an action', () => {
+    // `inbox.get` takes a required `id` like `backlog.get`: only the backlog's own list names it.
     expect(rowActions({ kind: backlogItemRowKind, tools }).map(action => action.operation)).toEqual(['backlog.get', 'backlog.move'])
-    // `plugins.update` names a plugin only optionally (no id updates them all): not an action on one plugin.
+    // `plugins.update` is on the list but names a plugin only optionally (no id updates them all): not an action on one plugin.
     expect(rowActions({ kind: pluginRowKind, tools }).map(action => action.operation)).toEqual(['plugins.info'])
+    expect(rowActions({ kind: { ...threadRowKind, rowActions: ['threads.fork'] }, tools }).map(action => action.operation)).toEqual(['threads.fork'])
+  })
+
+  it('a kind lists at most eight actions, and every declared kind keeps to that', () => {
+    const decode = Schema.decodeUnknownExit(UiContribution)
+    for (const kind of [threadRowKind, runRowKind, backlogItemRowKind, pluginRowKind]) expect(decode(kind)._tag).toBe('Success')
+    const nine = Array.from({ length: 9 }, (_, index) => `threads.op${String(index)}`)
+    expect(decode({ ...threadRowKind, rowActions: nine })._tag).toBe('Failure')
   })
 
   it('a kind no exposed operation takes has no actions', () => {
