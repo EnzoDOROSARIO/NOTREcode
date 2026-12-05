@@ -27,14 +27,25 @@ const rowsOf = (model: ShellModel, registry: ShellRegistry, title: (panel: Panel
   })
 }
 
+/** The panel's props: its rows, and whether Reset to default has anything to undo (a rail at its default disables it). */
+const propsOf = (model: ShellModel, registry: ShellRegistry, title: (panel: Panel) => string) => {
+  const layout = model.panels.layout
+  return {
+    side: 'left' as const,
+    rows: rowsOf(model, registry, title),
+    resettable: Rails.apply(layout, { _tag: 'Reset', side: 'left' }) !== layout,
+  }
+}
+
 const view = (h: Html.H<ShellMessage>, model: ShellModel, options: { readonly registry: ShellRegistry; readonly title: (panel: Panel) => string }) =>
   RailOrganizeChild(h, {
     key: 'rail-organize',
-    props: { side: 'left', rows: rowsOf(model, options.registry, options.title) },
+    props: propsOf(model, options.registry, options.title),
     onEmit: event => ShellMessage.PressedCommand({ command: event.command }),
   })
 
 /** The Organize rail panel: its rows, read from the layout, and the lazily loaded list that edits them. */
 export class RailOrganize {
+  static readonly propsOf = propsOf
   static readonly view = view
 }

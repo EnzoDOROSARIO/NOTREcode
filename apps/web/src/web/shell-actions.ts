@@ -1605,7 +1605,11 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     description:
       "Removes every rail folder and shows every hidden view again, as Organize rail's Reset to default does; open views stay open. Run only when the user asked.",
     input: Schema.Struct({ side: Schema.optionalKey(DockSide) }),
-    run: call => railEdit(call, { _tag: 'Reset', side: call.input.side ?? 'left' }),
+    // A rail already at its default has nothing to reset: the press is a quiet no-op, never a refusal (owner round 31).
+    run: call => {
+      const edit: RailEdit = { _tag: 'Reset', side: call.input.side ?? 'left' }
+      return Rails.apply(call.model.panels.layout, edit) === call.model.panels.layout ? [] : railEdit(call, edit)
+    },
     palette: () => [{ label: 'Reset rail', keywords: 'rail folders hidden default reset sidebar', input: empty, onQuery: true }],
   }),
   action({

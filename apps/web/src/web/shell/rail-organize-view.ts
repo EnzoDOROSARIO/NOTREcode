@@ -33,7 +33,12 @@ const RailRow = Schema.Struct({
 })
 export type RailRow = typeof RailRow.Type
 
-const RailOrganizeProps = Schema.Struct({ side: Schema.Literals(['left', 'right']), rows: Schema.Array(RailRow) })
+const RailOrganizeProps = Schema.Struct({
+  side: Schema.Literals(['left', 'right']),
+  rows: Schema.Array(RailRow),
+  /** Folders or hidden views to undo; a rail at its default disables Reset to default (VS Code's greyed Reset Menu). */
+  resettable: Schema.Boolean,
+})
 
 const RailOrganizeEvents = UiSchema.TaggedEnum({ Ran: { command: PaletteCommand } })
 
@@ -237,6 +242,7 @@ export const RailOrganizeView = RailOrganizeDef.make({
             .attr('type', 'button')
             .class(buttonClasses.ghostSm)
             .attr('data-rail-reset', side)
+            .disabled(!h.props.resettable)
             .on('click', run('rail.reset', { side }))
             .children('Reset to default'),
         ),
