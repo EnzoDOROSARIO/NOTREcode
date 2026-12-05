@@ -71,9 +71,6 @@ const waitForExit = (pid: number) => {
   })
 }
 
-/** The projection `node --run docs:build` writes; gitignored, so a clean checkout has to generate it first. */
-const projectionRelative = 'docs/site/src/generated/catalog-projection.json'
-
 const SumsLine = Schema.String.check(
   Schema.isPattern(/^[0-9a-f]{64}  mao-(darwin-(arm64|x64)|linux-(x64|arm64))$/u, { message: 'a `shasum -a 256` line for one release asset' }),
 )
@@ -141,17 +138,6 @@ describe.skipIf(!hostIsReleaseTarget)('apps/cli/build.ts --targets: the release 
           const project = yield* path.fromFileUrl(root)
           const dist = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-release-assets-' }), 'dist')
           const asset = `mao-${hostTarget}`
-
-          // `--targets` refuses to build without the catalog projection it embeds, and the projection is gitignored
-          // output of the docs build: a clean checkout generates it first, as the release workflow does. The site goes to
-          // a scratch `--out-dir`, so this checkout's docs/site/dist stays as it was.
-          if (!(yield* fs.exists(path.join(project, projectionRelative)))) {
-            const generated = yield* run('node', [path.join(project, 'docs/src/main.ts'), 'build', '--out-dir', path.join(path.dirname(dist), 'docs-site')], {
-              cwd: project,
-              env: { ASTRO_TELEMETRY_DISABLED: '1' },
-            })
-            assert.strictEqual(generated.exitCode, 0, `the docs build generates the projection a release embeds:\n${generated.stderr.slice(-2000)}`)
-          }
 
           const built = yield* run('node', [path.join(project, 'apps/cli/build.ts'), '--out-dir', dist, '--targets', hostTarget], {
             cwd: project,
@@ -292,7 +278,7 @@ describe.skipIf(!hostIsReleaseTarget)('apps/cli/build.ts --targets: the release 
         }),
       ).pipe(Effect.provide(Digest.layerWebCrypto), Effect.provide(NodeServices.layer)),
     // A rolldown build plus one Bun cross-compile (~130 MiB, plus the runtime download on a cold cache): 36 s on two
-    // cores; a clean checkout adds the docs build for the projection, 75 s more there (111 s in all, 2026-12-01).
+    // cores (2026-12-01).
     300_000,
   )
 

@@ -1,26 +1,47 @@
-$ mao plugins discover (one session: every built-in, a query, one page, no match)
-$ mao plugins discover --catalog <catalog>   # reviews turned off in this installation
-○ reviews  off Review gates: a run ends in review with its diff, files, command…
-○ goals    off Keep a goal in view while you work.
-0 of 2 on; `mao plugins discover <id>` for its features, key settings and next command
+$ mao plugins discover (one session: every plugin, a query, a built-in turned off, an index plugin, no match)
+$ mao plugins discover   # head only; reviews turned off here, linear-sync from the public index
+● activity              on   What happened recently, as one timeline: runs, gua…
+○ advisor               off  Ask a second model for a review or an opinion on t…
+● agent-plan            on   An agent's step-by-step plan per thread, pinned in…
+● agent-presets         on   Named agent roles as data: a preset gives a thread…
+● agent-toolkit         on   See everything the agent of a thread can use: the…
+○ agent-browser         off  A browser per thread: one Chromium process this in…
+  …
+55 of 104 on, 1 in the public index; `mao plugins discover <id>` for its features and next command
 
-$ mao plugins discover review --catalog <catalog>
-○ reviews  off Review gates: a run ends in review with its diff, files, command…
-0 of 1 on; `mao plugins discover <id>` for its features, key settings and next command
+$ mao plugins discover linear two-way
++ linear-sync  get  Your Linear issues, mirrored into the backlog both ways.
+1 in the public index; `mao plugins discover <id>` for its features and next command
 
-$ mao plugins discover reviews --catalog <catalog>
-○ reviews 1.0.0 · off
-Review gates: a run ends in review with its diff, files, commands and tests, and waits for a person or a reviewer agent to decide.
-Review gates and approval envelopes.
-features (1)
-  review-gates  A run ends in review: its diff, files, commands and tests wait for a decision  [unknown: evidence]
-key settings
-  reviews.mode               who reviews a finished run: off, a human, an agent, or an agent then a human.
-  reviews.integrateOnAccept  integrate the thread workspace onto the base bookmark when a review is accepted.
-settings  2 (--json names them)
+$ mao plugins discover reviews
+○ reviews · off
+Review gates: a run ends in review with its diff, files, commands and tests, and waits for a person or a reviewer agent to accept, request changes or reject. Also approval envelopes.
+source    built in
+features (6)
+  review-gates        A finished run waits for review instead of completing: Wi…
+  changes             Accept, request changes or reject, with the diff in view:…
+  line-comments       Comment on a diff line and send it with your next message…
+  thread-diff         Review a thread's whole change set in one diff: reviews.t…
+  agent-reviewer      A reviewer agent goes first, and its quotes are checked:…
+  approval-envelopes  Approve a bounded scope once, not every call: An approval…
+use cases
+  Review agent changes like a pull request: comment on diff lines, request changes, and the text goes back to the agent as its next turn.
+  Let a reviewer agent go first: `reviews.mode: agent-then-human` has a second agent review before you see it.
+  Pre-approve a bounded action: an envelope approves one operation with fixed inputs for a while, so an agent can run it unattended.
+screens   10 (the web Discover page shows them)
 next      mao plugins enable reviews
-it is built in and this installation has it off
+this installation has it off
 
-$ mao plugins discover codegen --catalog <catalog>
+$ mao plugins discover linear-sync
++ Linear sync (linear-sync) 1.2.0 · get
+Your Linear issues, mirrored into the backlog both ways.
+source    npm:maocode-linear-sync@1.2.0
+signature unsigned
+features (1)
+  mirror  Mirror issues: Two-way sync of titles, states and comments.
+next      mao plugins add npm:maocode-linear-sync@1.2.0
+the public index lists it and this installation does not have it
+
+$ mao plugins discover codegen
 no plugin matches "codegen"
-every plugin: mao plugins discover; one of them: mao plugins discover <id>; a plugin that is not built in: mao plugins add <id>
+every plugin: mao plugins discover; a plugin by its source: mao plugins add <source>

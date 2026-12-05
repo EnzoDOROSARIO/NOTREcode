@@ -498,7 +498,7 @@
       "id": "public-index",
       "title": "Plugins from the public index",
       "summary": "Discover also lists the plugins the public index (a static index.json in a GitHub repo) names, with their features, screenshots and the source to install them from. A signed release shows Verified, an unsigned one Unsigned, a signature that does not hold Signature mismatch; none of them blocks an install. The index is cached for six hours, a host that stops answering leaves the last copy standing, and `index.enabled: false` turns it off.",
-      "surfaces": ["agent"],
+      "surfaces": ["cli", "agent"],
       "operations": ["plugins.catalog", "plugins.asset"],
       "settings": ["plugins.builtin.plugin-manager.config.index"],
       "proof": [
@@ -511,8 +511,24 @@
           "kind": "unit",
           "file": "plugins/plugin-manager/test/plugin-index.test.ts",
           "test": "reads no index when it is turned off"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/cli/test/discover.test.ts",
+          "test": "lists built-ins with this installation’s switch and the index’s plugins, filters by every word, and prints one plugin’s page"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/plugins-discover.txt"
         }
-      ]
+      ],
+      "evidence": {
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["apps/cli/artifacts/plugins-discover.txt"]
+        }
+      }
     }
   ]
 }

@@ -54,15 +54,14 @@
           "plugins",
           "discover"
         ],
-        "summary": "Every built-in the catalog knows with its pitch and whether this installation has it on; a query filters names, tasks and feature text, and an id shows its features, key settings and the command that comes next.",
+        "summary": "The marketplace: every plugin this installation has and every plugin the public index lists, with its pitch and state; a query filters by every word, and an id shows its features, source, signature and the command that comes next.",
         "module": "./cli/discover",
         "export": "discoverCommand",
-        "operations": [],
+        "operations": [
+          "plugins.catalog"
+        ],
         "capabilities": [],
-        "json": "{catalog, query, entries: DiscoverRow[]}, or {catalog, entry: DiscoverDetail} for one id",
-        "remote": {
-          "localOnly": "reads this checkout's catalog projection and this installation's own config switches"
-        }
+        "json": "{query, index, entries: DiscoverRow[]}, or {index, entry: DiscoverDetail} for one id"
       },
       {
         "path": [

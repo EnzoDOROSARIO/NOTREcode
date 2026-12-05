@@ -44,20 +44,6 @@ const parseTargets = (raw: string | undefined) =>
     return targets
   })
 
-/**
- * The one module `build.ts` fills with generated output instead of shipping a table: `plugins/plugin-manager/src/cli/
- * embedded-catalog.ts` exports the placeholder `null`, and this `load` hook answers it with the projection the docs
- * build wrote — `{ text: null }` when the checkout has none. Narrowed to the two fields it sets so a test reads the
- * module text without rolldown's hook union.
- */
-const embeddedCatalogPlugin = (text: string | null) => ({
-  name: 'mao-embedded-catalog',
-  load(id: string) {
-    if (!id.replaceAll('\\', '/').endsWith('/plugins/plugin-manager/src/cli/embedded-catalog.ts')) return null
-    return `export const embeddedCatalog = { text: ${JSON.stringify(text)} }\n`
-  },
-})
-
 const buildCli = Effect.fn('cli build')(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
@@ -80,23 +66,6 @@ const buildCli = Effect.fn('cli build')(function* () {
   const entry = path.join(root, 'src/main.ts')
   // `root` is `apps/cli`: the UI's script and dist are two levels up.
   const repo = path.join(root, '..', '..')
-
-  // The catalog projection `node --run docs:build` generates: `mao plugins discover` reads it, and an installed `mao`
-  // has no checkout beside it, so it rides in the bundle like the web UI and the setup app. It is generated output, so a
-  // checkout without a docs build has none — a release refuses here, and a partial build embeds the `null` text Discover
-  // answers with `--catalog` instead of a path under a checkout that is not there.
-  const catalogFile = path.join(repo, 'docs', 'site', 'src', 'generated', 'catalog-projection.json')
-  const projection = yield* fs.readFileString(catalogFile).pipe(Effect.option)
-  if (Option.isNone(projection) && targets !== undefined)
-    return yield* new BuildFailed({
-      message: `--targets needs the catalog projection, and ${path.relative(repo, catalogFile)} is missing`,
-      hint: 'Run node --run docs:build to generate docs/site/src/generated/catalog-projection.json, then rerun this build.',
-    })
-  yield* Console.log(
-    Option.isSome(projection)
-      ? `catalog projection\t${(new TextEncoder().encode(projection.value).length / 1024).toFixed(0)} KiB\tembedded in the bundle`
-      : 'catalog projection\tskipped: no docs build here (run node --run docs:build; Discover then reads --catalog)',
-  )
 
   // The shared server names its slot by build: `<builtAtMs base36>-<8 hex>`, injected here so a terminal and the server
   // it spawned compare numbers instead of guessing (plans/03 §2.2). Bun compiles this bundle, so the id is already in it.
@@ -162,7 +131,6 @@ const buildCli = Effect.fn('cli build')(function* () {
         ...(webAssets === undefined ? [] : [webAssetsPlugin(webAssets)]),
         ...(uiAssets.count === 0 ? [] : [uiAssetsPlugin(uiAssets)]),
         ...(Option.isSome(setupAssets) ? [setupAssetsPlugin(setupAssets.value)] : []),
-        embeddedCatalogPlugin(Option.getOrNull(projection)),
       ],
       logLevel: 'warn',
       output: { dir: dist, entryFileNames: 'mao.mjs', format: 'esm', minify: cliMinify, codeSplitting: true, chunkFileNames: 'chunks/[name]-[hash].mjs' },

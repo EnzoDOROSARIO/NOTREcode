@@ -2,32 +2,23 @@ $ mao plugins discover out of the bundle, from a home outside the checkout
 $ node <dist>/mao.mjs plugins discover reviews
 ● reviews 0.1.0 · on
 Review gates: a run ends in review with its diff, files, commands and tests, and waits for a person or a reviewer agent to accept, request changes or reject. Also approval envelopes.
-Review gates (a run ends in review until a human or a reviewer agent decides), diff line comments, and approval envelopes.
+source    built in
 features (6)
-  review-gates        A finished run waits for review instead of completing: With `reviews.mode` set, an agent run ends in review instead of completed and shows its diff, files, commands and tests; a forged wake or the agent itself cannot release it. `off` leaves every run as before, a thread setting wins over agent, project, trigger and delegated rules, and `reviews.mode` reports which rule applies. Run `mao review list` and `mao review show <review>`.
-  changes             Accept, request changes or reject, with the diff in view: The review card shows the thread workspace diff with line anchors, the files touched, the commands and tests and the agent's summary. Accept completes the run and, with `integrateOnAccept`, lands the workspace on the base bookmark; request changes posts the text and line comments to the agent and its turn continues into a new review; reject ends the turn and integrates nothing. A workspace that spans repositories shows all of them and accepts them in one action.
-  line-comments       Comment on a diff line and send it with your next message: reviews.comment anchors a comment at `path:line` and refuses a line the diff does not show, with a hint naming the form. A comment rides the next message a person sends to the thread, so a reviewer can queue notes while the agent is paused and send them in one turn.
-  thread-diff         Review a thread's whole change set in one diff: reviews.threadDiff reads the thread workspace's jj range against the base it branched from and groups it by file with hunks, added and removed lines, renames and binary markers, the totals and the line comments on it; a thread with no workspace says so instead of reporting an empty change. reviews.threadComment anchors a comment to file:line of that change set with no review open, refuses a line the diff does not show, and the comment rides the next message a person sends to the thread. `mao threads changes <thread>` prints the grouped list.
-  agent-reviewer      A reviewer agent goes first, and its quotes are checked: In the `agent` and `agent-then-human` modes a reviewer agent reads the change and submits a verdict before a person sees it. Every quote in its verdict must be an exact substring of the cited file: a hallucinated quote is refused with a hint and does not decide the review.
-  approval-envelopes  Approve a bounded scope once, not every call: An approval envelope grants one scope for a thread or a run: calls inside it that would ask are admitted and recorded with the envelope id, while calls outside still ask. The scope is operations with exclusions, path globs and command globs; `maxCalls`, the run binding and an expiry each refuse a call past them, and a plugin cannot forge an admission.
-key settings
-  reviews.mode               who reviews a finished run: off, a human, an agent, or an agent then a human.
-  reviews.integrateOnAccept  integrate the thread workspace onto the base bookmark when a review is accepted.
+  review-gates        A finished run waits for review instead of completing: Wi…
+  changes             Accept, request changes or reject, with the diff in view:…
+  line-comments       Comment on a diff line and send it with your next message…
+  thread-diff         Review a thread's whole change set in one diff: reviews.t…
+  agent-reviewer      A reviewer agent goes first, and its quotes are checked:…
+  approval-envelopes  Approve a bounded scope once, not every call: An approval…
 use cases
-  **Review agent changes like a pull request**: comment on diff lines, request changes, and the text goes back to the agent as its next turn.
-  **Let a reviewer agent go first**: `reviews.mode: agent-then-human` has a second agent review before you see it.
-  **Pre-approve a bounded action**: an envelope approves one operation with fixed inputs for a while, so an agent can run it unattended.
-settings  9 (--json names them)
+  Review agent changes like a pull request: comment on diff lines, request changes, and the text goes back to the agent as its next turn.
+  Let a reviewer agent go first: `reviews.mode: agent-then-human` has a second agent review before you see it.
+  Pre-approve a bounded action: an envelope approves one operation with fixed inputs for a while, so an agent can run it unattended.
+screens   10 (the web Discover page shows them)
 next      mao plugins info reviews
 
 $ node <dist>/mao.mjs plugins discover reviews --json   # head only
 {
-  "catalog": "embedded",
-  "entry": {
-  …
-
-$ node <dist>/mao.mjs plugins discover reviews --json --catalog <catalog>   # head only
-{
-  "catalog": "<catalog>",
-  "entry": {
+  "index": {
+    "url": null,
   …

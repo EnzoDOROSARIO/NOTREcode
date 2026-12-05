@@ -401,9 +401,6 @@ const workingDirectoryOf = (text: string): string | undefined => /<key>WorkingDi
 const unitArguments = (text: string, flavor: 'systemd' | 'launchd'): ReadonlyArray<string> =>
   flavor === 'systemd' ? systemdArguments(text) : launchdArguments(text)
 
-/** The projection `node --run docs:build` writes; gitignored, so a clean checkout has to generate it first. */
-const projectionRelative = 'docs/site/src/generated/catalog-projection.json'
-
 // `apps/cli/build.ts` compiles with Bun (`bun build --compile`), so the real binary this test installs and boots needs the
 // Bun toolchain: the unit job on a bare runner has none, and the skip says so instead of timing out in a compile.
 const bun = await Effect.runPromise(onPath('bun'))
@@ -423,17 +420,6 @@ describe.skipIf(withoutBun)(`the built release binary installs itself (bun: ${bu
           const home = path.join(root, 'home')
           const units = path.join(root, 'units')
           yield* fs.makeDirectory(home, { recursive: true })
-
-          // `--targets` refuses to build without the catalog projection it embeds, and the projection is gitignored
-          // output of the docs build: a clean checkout generates it first, as the release workflow does. The site goes to
-          // a scratch `--out-dir`, so this checkout's docs/site/dist stays as it was.
-          if (!(yield* fs.exists(path.join(project, projectionRelative)))) {
-            const generated = yield* run('node', [path.join(project, 'docs/src/main.ts'), 'build', '--out-dir', path.join(root, 'docs-site')], {
-              cwd: project,
-              env: { ASTRO_TELEMETRY_DISABLED: '1' },
-            })
-            assert.strictEqual(generated.exitCode, 0, `the docs build generates the projection a release embeds:\n${generated.stderr.slice(-2000)}`)
-          }
 
           const built = yield* run('node', [path.join(project, 'apps/cli/build.ts'), '--out-dir', dist, '--targets', hostTarget], { cwd: project })
           assert.strictEqual(built.exitCode, 0, built.stderr)

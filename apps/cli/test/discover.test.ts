@@ -1,301 +1,138 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { makeNodeHttpServer } from '@maocode/transport'
 import { Effect, FileSystem, Path, Schema, type Scope } from 'effect'
+import { HttpServer, HttpServerResponse } from 'effect/http'
 import { DiscoverAnswer, DiscoverListing } from '@maocode/plugin-manager/cli/discover'
 import { type CliResult, recordOutput, runCliIn, scratch, type Scratch } from './harness.ts'
 
 /**
- * `mao plugins discover`: the catalog projection the web Discover panel and the setup app read, joined with this
- * installation's own switch for each built-in (`plugins/plugin-manager/README.md`, chunk H). Every case drives the real
- * CLI on a scratch home, so what it prints is what a person reads; the catalog below is a fixture of that projection,
- * because a checkout only holds one after `node --run docs:build`.
+ * `mao plugins discover` reads `plugins.catalog` (marketplace-plan D2, chunk M5): the built-ins the build carries, this
+ * installation's own switches, and the plugins only the public index lists, each with the one command that comes next.
+ * Every case drives the real CLI on a scratch home whose index is a static `index.json` served on a local port, so what
+ * it prints is what a person reads and nothing reaches the network.
  */
 
-const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout = 60_000) =>
+const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout = 90_000) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
 
-/** One feature a `features.json` declares, as the projection carries it. */
-interface FixtureFeature {
-  readonly id: string
-  readonly title: string
-  readonly summary: string
-  readonly surfaces: ReadonlyArray<string>
-  readonly missing: ReadonlyArray<string>
-}
-
-/** The fields this command reads of one `catalog-projection.json` entry, plus the two a real page also carries. */
-interface FixturePage {
-  readonly id: string
-  readonly source: 'builtin'
-  readonly description: string
-  readonly pitch: string | null
-  readonly readme: string | null
-  readonly version: string | null
-  readonly enabledByDefault: boolean
-  readonly permissions: ReadonlyArray<string>
-  readonly operations: ReadonlyArray<string>
-  readonly settings: ReadonlyArray<string>
-  readonly keySettings: ReadonlyArray<{ readonly key: string; readonly text: string }>
-  readonly useCases: ReadonlyArray<string>
-  readonly screenshots: ReadonlyArray<unknown>
-  readonly recordings: ReadonlyArray<unknown>
-  readonly features: ReadonlyArray<FixtureFeature>
-  readonly featuresSource: 'declared' | 'page-only' | 'none'
-  readonly missing: ReadonlyArray<string>
-}
-
-/** One entry of `catalog-projection.json`, with the fields this command reads and the ones a real page also carries. */
-const entry = (id: string, fields: Partial<FixturePage>): FixturePage => ({
-  id,
-  source: 'builtin',
-  description: `${id} does a thing`,
-  pitch: null,
-  readme: null,
-  version: '1.0.0',
-  enabledByDefault: true,
-  permissions: [],
-  operations: [`${id}.list`],
-  settings: [],
-  keySettings: [],
-  useCases: [],
-  screenshots: [],
-  recordings: [],
-  features: [],
-  featuresSource: 'none',
-  missing: [],
-  ...fields,
-})
-
-/** Two built-ins: one with a feature and key settings, one whose page lists a task and nothing else. */
-const projection = {
+/** One release only the index lists, unsigned: the row a person installs from. */
+const index = {
   version: 1,
-  entries: [
-    entry('reviews', {
-      description: 'Review gates and approval envelopes.',
-      pitch: 'Review gates: a run ends in review with its diff, files, commands and tests, and waits for a person or a reviewer agent to decide.',
-      settings: ['reviews.mode', 'reviews.agents'],
-      keySettings: [
-        { key: 'reviews.mode', text: 'who reviews a finished run: off, a human, an agent, or an agent then a human.' },
-        { key: 'reviews.integrateOnAccept', text: 'integrate the thread workspace onto the base bookmark when a review is accepted.' },
-      ],
-      features: [
-        {
-          id: 'review-gates',
-          title: 'A run ends in review',
-          summary: 'its diff, files, commands and tests wait for a decision',
-          surfaces: ['cli', 'web'],
-          missing: ['evidence'],
-        },
-      ],
-    }),
-    entry('goals', {
-      description: 'One goal with rounds, kept in view.',
-      pitch: 'Keep a goal in view while you work.',
-      enabledByDefault: false,
-      useCases: ['a long refactor you want to finish in one go'],
-    }),
+  plugins: [
+    {
+      id: 'linear-sync',
+      name: 'Linear sync',
+      description: 'Mirror Linear issues into the backlog.',
+      pitch: 'Your Linear issues, mirrored into the backlog both ways.',
+      source: 'npm:maocode-linear-sync@1.2.0',
+      version: '1.2.0',
+      tags: ['integrations'],
+      features: [{ id: 'mirror', title: 'Mirror issues', summary: 'Two-way sync of titles, states and comments.', surfaces: ['web', 'cli'] }],
+    },
   ],
-  media: [],
 }
 
-/** The projection written where a run can read it, and the file its `--catalog` names. */
-const writeCatalog = (dirs: Scratch, data: typeof projection = projection) =>
+/** A home whose public index is `index.json` on a local port, with reviews switched off by this installation. */
+const installation = (dirs: Scratch) =>
   Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const file = path.join(dirs.root, 'catalog-projection.json')
-    yield* dirs.writeFile(file, JSON.stringify(data))
-    return file
+    const server = yield* makeNodeHttpServer({ port: 0, host: '127.0.0.1' })
+    yield* server.serve(Effect.succeed(HttpServerResponse.text(JSON.stringify(index), { contentType: 'application/json' })))
+    yield* fs.writeFileString(
+      path.join(dirs.home, 'config.json'),
+      `${JSON.stringify({
+        plugins: {
+          builtin: {
+            reviews: { enabled: false },
+            'plugin-manager': { config: { index: { url: `${HttpServer.formatAddress(server.address)}/index.json` } } },
+          },
+        },
+      })}\n`,
+    )
   })
 
 const run = (dirs: Scratch, args: ReadonlyArray<string>): Effect.Effect<CliResult> => runCliIn({ home: dirs.home, project: dirs.project, args })
 
-/** The installation home as bytes, so a command either changed it or it did not (the `help-no-boot` measure). */
-const snapshot = (directory: string): Effect.Effect<ReadonlyArray<string>, unknown, FileSystem.FileSystem | Path.Path> =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const walk = (current: string): Effect.Effect<ReadonlyArray<string>, unknown, FileSystem.FileSystem | Path.Path> =>
-      Effect.gen(function* () {
-        const entries = (yield* fs.readDirectory(current)).sort()
-        const parts = yield* Effect.forEach(
-          entries,
-          name => {
-            const file = path.join(current, name)
-            return Effect.flatMap(fs.stat(file), info =>
-              info.type === 'Directory'
-                ? walk(file)
-                : Effect.map(fs.readFile(file), bytes => [
-                    `${path.relative(directory, file)}:${Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')}`,
-                  ]),
-            )
-          },
-          { concurrency: 'unbounded' },
-        )
-        return parts.flat()
-      })
-    return yield* walk(directory)
-  })
-
 describe('mao plugins discover', () => {
-  live('a query lists the one built-in whose name, task or feature it matches, with its switch state', () =>
+  live('lists built-ins with this installation’s switch and the index’s plugins, filters by every word, and prints one plugin’s page', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
-      const catalog = yield* writeCatalog(dirs)
-      const listed = yield* run(dirs, ['plugins', 'discover', 'review', '--catalog', catalog])
-      assert.isTrue(listed.success, listed.output)
-      const rows = listed.stdout.trimEnd().split('\n')
-      assert.strictEqual(rows.length, 1, `one row for one match: ${listed.output}`)
-      assert.match(rows[0] ?? '', /^● reviews +on +Review gates: a run ends in review/u)
-      assert.isAtMost((rows[0] ?? '').length, 80, `one row fits a pipe's 80 columns: ${rows[0]}`)
-      assert.include(listed.stderr, '1 of 1 on')
+      yield* installation(dirs)
 
-      // The task a page lists, and the words of a feature, are matches too: neither is the plugin's name.
-      const byTask = yield* run(dirs, ['plugins', 'discover', 'refactor', '--catalog', catalog])
-      assert.isTrue(byTask.success, byTask.output)
-      assert.match(byTask.stdout, /^○ goals +off +Keep a goal in view while you work\.$/mu)
-      const byFeature = yield* run(dirs, ['plugins', 'discover', 'diff', '--catalog', catalog])
-      assert.isTrue(byFeature.success, byFeature.output)
-      assert.match(byFeature.stdout, /\breviews\b/u)
-      assert.notInclude(byFeature.stdout, 'goals', `a feature's words match its own plugin: ${byFeature.output}`)
-    }),
-  )
+      const every = yield* run(dirs, ['plugins', 'discover'])
+      assert.isTrue(every.success, every.output)
+      for (const line of every.stdout.trimEnd().split('\n')) assert.isAtMost(line.length, 80, `a row fits a pipe's 80 columns: ${line}`)
+      assert.match(every.stdout, /^○ reviews +off /mu, `the installation turned reviews off: ${every.stdout.slice(0, 400)}`)
+      assert.match(every.stdout, /^\+ linear-sync +get +Your Linear issues/mu)
+      assert.match(every.stderr, /\d+ of \d+ on, 1 in the public index/u)
 
-  live('this installation’s own switch decides on and off, and the next command follows it', () =>
-    Effect.gen(function* () {
-      const dirs = yield* scratch
-      const catalog = yield* writeCatalog(dirs)
-      const fs = yield* FileSystem.FileSystem
-      const path = yield* Path.Path
-      yield* fs.writeFileString(
-        path.join(dirs.home, 'config.json'),
-        `${JSON.stringify({ plugins: { builtin: { reviews: { enabled: false }, goals: { enabled: true } } } })}\n`,
-      )
-      const listed = yield* run(dirs, ['plugins', 'discover', '--catalog', catalog])
-      assert.isTrue(listed.success, listed.output)
-      for (const line of listed.stdout.trimEnd().split('\n')) assert.isAtMost(line.length, 80, `a list row fits 80 columns: ${line}`)
-      assert.match(listed.stdout, /^○ reviews +off /mu, `the installation turned reviews off: ${listed.output}`)
-      assert.match(listed.stdout, /^● goals +on /mu, `and turned goals on: ${listed.output}`)
+      const matched = yield* run(dirs, ['plugins', 'discover', 'linear two-way'])
+      assert.isTrue(matched.success, matched.output)
+      assert.strictEqual(matched.stdout.trimEnd().split('\n').length, 1, matched.output)
 
-      const detail = yield* run(dirs, ['plugins', 'discover', 'reviews', '--catalog', catalog])
-      assert.isTrue(detail.success, detail.output)
-      assert.include(detail.stdout, 'next      mao plugins enable reviews')
-      assert.include(detail.stderr, 'it is built in and this installation has it off')
-    }),
-  )
+      const off = yield* run(dirs, ['plugins', 'discover', 'reviews'])
+      assert.isTrue(off.success, off.output)
+      assert.include(off.stdout, 'next      mao plugins enable reviews')
+      assert.include(off.stdout, 'source    built in')
 
-  live('an id shows its features, key settings and the command that comes next', () =>
-    Effect.gen(function* () {
-      const dirs = yield* scratch
-      const catalog = yield* writeCatalog(dirs)
-      const detail = yield* run(dirs, ['plugins', 'discover', 'reviews', '--catalog', catalog])
-      assert.isTrue(detail.success, detail.output)
-      assert.include(detail.stdout, '● reviews 1.0.0 · on')
-      assert.include(detail.stdout, 'features (1)')
-      assert.include(detail.stdout, 'review-gates')
-      assert.include(detail.stdout, 'A run ends in review: its diff, files, commands and tests wait for a decision')
-      assert.include(detail.stdout, 'key settings')
-      assert.include(detail.stdout, 'who reviews a finished run')
-      assert.include(detail.stdout, 'next      mao plugins info reviews')
-    }),
-  )
+      const remote = yield* run(dirs, ['plugins', 'discover', 'linear-sync'])
+      assert.isTrue(remote.success, remote.output)
+      assert.include(remote.stdout, '+ Linear sync (linear-sync) 1.2.0 · get')
+      assert.include(remote.stdout, 'signature unsigned')
+      assert.include(remote.stdout, 'mirror  Mirror issues: Two-way sync')
+      assert.include(remote.stdout, 'next      mao plugins add npm:maocode-linear-sync@1.2.0')
 
-  live('an unknown query says so and names the bare command and the one that installs', () =>
-    Effect.gen(function* () {
-      const dirs = yield* scratch
-      const catalog = yield* writeCatalog(dirs)
-      const missing = yield* run(dirs, ['plugins', 'discover', 'codegen', '--catalog', catalog])
-      assert.isTrue(missing.success, missing.output)
-      assert.include(missing.stdout, 'no plugin matches "codegen"')
-      assert.include(missing.stderr, 'mao plugins discover;')
-      assert.include(missing.stderr, 'mao plugins add <id>')
+      const nothing = yield* run(dirs, ['plugins', 'discover', 'codegen'])
+      assert.isTrue(nothing.success, nothing.output)
+      assert.include(nothing.stdout, 'no plugin matches "codegen"')
+      assert.include(nothing.stderr, 'mao plugins add <source>')
+
+      const line = (command: string, result: CliResult) => [`$ ${command}`, ...(result.output.trimEnd() === '' ? [] : [result.output.trimEnd()])].join('\n')
+      const head = (result: CliResult, count: number) => {
+        const lines = result.stdout.trimEnd().split('\n')
+        return { ...result, output: `${lines.slice(0, count).join('\n')}\n  …\n${result.stderr}` }
+      }
+      yield* recordOutput({
+        name: 'plugins-discover',
+        command: 'mao plugins discover (one session: every plugin, a query, a built-in turned off, an index plugin, no match)',
+        text: [
+          line('mao plugins discover   # head only; reviews turned off here, linear-sync from the public index', head(every, 6)),
+          line('mao plugins discover linear two-way', matched),
+          line('mao plugins discover reviews', off),
+          line('mao plugins discover linear-sync', remote),
+          line('mao plugins discover codegen', nothing),
+        ].join('\n\n'),
+        replace: [
+          [dirs.home, '<home>'],
+          [dirs.project, '<project>'],
+        ],
+      })
     }),
   )
 
   live('--json is one stable shape for the list and one for a plugin', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
-      const catalog = yield* writeCatalog(dirs)
-      const listed = yield* run(dirs, ['plugins', 'discover', '--json', '--catalog', catalog])
+      yield* installation(dirs)
+      const listed = yield* run(dirs, ['plugins', 'discover', '--json'])
       assert.isTrue(listed.success, listed.output)
       const listing = Schema.decodeUnknownSync(Schema.fromJsonString(DiscoverListing))(listed.stdout)
-      assert.strictEqual(listing.catalog, catalog, 'the answer names the catalog it read')
-      assert.deepStrictEqual(
-        listing.entries.map(row => [row.id, row.state, row.chosen]),
-        [
-          ['reviews', 'on', false],
-          ['goals', 'off', false],
-        ],
+      assert.strictEqual(listing.index.state, 'fresh')
+      assert.strictEqual(listing.index.releases, 1)
+      assert.deepInclude(
+        listing.entries.find(row => row.id === 'linear-sync'),
+        { state: 'available', kind: 'index', signature: 'unsigned' },
       )
-      assert.deepStrictEqual(listing.entries[0]?.features, ['review-gates'])
+      assert.strictEqual(listing.entries.find(row => row.id === 'reviews')?.state, 'off')
 
-      const one = yield* run(dirs, ['plugins', 'discover', 'goals', '--json', '--catalog', catalog])
+      const one = yield* run(dirs, ['plugins', 'discover', 'linear-sync', '--json'])
       assert.isTrue(one.success, one.output)
       const answer = Schema.decodeUnknownSync(Schema.fromJsonString(DiscoverAnswer))(one.stdout)
-      assert.strictEqual(answer.catalog, catalog)
-      assert.strictEqual(answer.entry.id, 'goals')
-      assert.strictEqual(answer.entry.state, 'off')
-      assert.deepStrictEqual(answer.entry.useCases, ['a long refactor you want to finish in one go'])
-      assert.deepStrictEqual(answer.entry.next, { command: 'mao plugins enable goals', why: 'it is built in and this installation has it off' })
-    }),
-  )
-
-  live('it boots no runtime: a fresh home and project are byte-identical afterwards', () =>
-    Effect.gen(function* () {
-      const dirs = yield* scratch
-      const catalog = yield* writeCatalog(dirs)
-      const before = yield* snapshot(dirs.home)
-      const listed = yield* run(dirs, ['plugins', 'discover', '--catalog', catalog])
-      assert.isTrue(listed.success, listed.output)
-      assert.notInclude(listed.stderr, 'not loaded', 'a catalog read is not a boot: no plugin warning on stderr')
-      assert.deepStrictEqual(yield* snapshot(dirs.home), before, 'the home is byte-identical: no cache, no config, no database')
-    }),
-  )
-
-  live('a checkout with no catalog is a refusal that names the build that writes one', () =>
-    Effect.gen(function* () {
-      const dirs = yield* scratch
-      const path = yield* Path.Path
-      const missing = yield* run(dirs, ['plugins', 'discover', '--catalog', path.join(dirs.root, 'nope.json')])
-      assert.isFalse(missing.success)
-      assert.include(missing.failure?.message ?? '', 'no catalog at')
-      assert.include(missing.failure?.hint ?? '', 'node --run docs:build')
-      assert.strictEqual(missing.exitCode, 4, 'a missing catalog is a missing file')
-    }),
-  )
-
-  live('the recorded transcript of one session', () =>
-    Effect.gen(function* () {
-      const dirs = yield* scratch
-      const catalog = yield* writeCatalog(dirs)
-      const path = yield* Path.Path
-      const fs = yield* FileSystem.FileSystem
-      yield* fs.writeFileString(path.join(dirs.home, 'config.json'), `${JSON.stringify({ plugins: { builtin: { reviews: { enabled: false } } } })}\n`)
-      const line = (command: string, result: CliResult) =>
-        [
-          `$ ${command}`,
-          ...(result.output.trimEnd() === '' ? [] : [result.output.trimEnd()]),
-          ...(result.success || result.failure === undefined ? [] : [`error: ${result.failure.message}`, `hint: ${result.failure.hint}`]),
-        ].join('\n')
-      const every = yield* run(dirs, ['plugins', 'discover', '--catalog', catalog])
-      const matched = yield* run(dirs, ['plugins', 'discover', 'review', '--catalog', catalog])
-      const detail = yield* run(dirs, ['plugins', 'discover', 'reviews', '--catalog', catalog])
-      const nothing = yield* run(dirs, ['plugins', 'discover', 'codegen', '--catalog', catalog])
-      for (const result of [every, matched, detail, nothing]) assert.isTrue(result.success, result.output)
-      assert.include(nothing.stdout, 'no plugin matches "codegen"')
-      yield* recordOutput({
-        name: 'plugins-discover',
-        command: 'mao plugins discover (one session: every built-in, a query, one page, no match)',
-        text: [
-          line('mao plugins discover --catalog <catalog>   # reviews turned off in this installation', every),
-          line('mao plugins discover review --catalog <catalog>', matched),
-          line('mao plugins discover reviews --catalog <catalog>', detail),
-          line('mao plugins discover codegen --catalog <catalog>', nothing),
-        ].join('\n\n'),
-        replace: [
-          [dirs.home, '<home>'],
-          [dirs.project, '<project>'],
-          [catalog, '<catalog>'],
-        ],
+      assert.deepStrictEqual(answer.entry.next, {
+        command: 'mao plugins add npm:maocode-linear-sync@1.2.0',
+        why: 'the public index lists it and this installation does not have it',
       })
     }),
   )

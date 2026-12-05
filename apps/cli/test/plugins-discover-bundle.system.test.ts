@@ -6,17 +6,13 @@ import { DiscoverAnswer, DiscoverListing } from '@maocode/plugin-manager/cli/dis
 import { recordOutput, scratch } from './harness.ts'
 
 /**
- * `mao plugins discover` out of the shipped bundle (the 2026-12-01 CLI quality session, plugin #9): an installed
- * `mao` has no checkout beside it, so the catalog projection `node --run docs:build` generates must ride inside the
- * bundle — the same way the web UI and the setup app do. The bundle here is a real `apps/cli/build.ts` run into a
- * scratch directory, invoked from outside the repository, because a source run would otherwise hide the bug: it finds
- * the checkout's own projection and never reports a missing one.
+ * `mao plugins discover` out of the shipped bundle (the 2026-12-01 CLI quality session, plugin #9): an installed `mao`
+ * has no checkout beside it, so the marketplace it reads (`plugins.catalog`, fed by `marketplace.gen.json`, which the
+ * plugin manager imports) must ride inside the bundle. The bundle here is a real `apps/cli/build.ts` run into a scratch
+ * directory, invoked from outside the repository, because a source run would hide a missing file.
  */
 
 const root = new URL('../../../', import.meta.url)
-
-/** The projection `node --run docs:build` writes; gitignored, so a clean checkout has to generate it first. */
-const projectionRelative = 'docs/site/src/generated/catalog-projection.json'
 
 interface Run {
   readonly code: number
@@ -46,7 +42,7 @@ const recording = (command: string, result: Run) =>
 
 describe('mao plugins discover from the build', () => {
   it.live(
-    'reads the projection embedded in the bundle when the checkout is not beside it',
+    'reads the catalog the bundle carries when the checkout is not beside it',
     () =>
       Effect.scoped(
         Effect.gen(function* () {
@@ -54,20 +50,6 @@ describe('mao plugins discover from the build', () => {
           const path = yield* Path.Path
           const project = yield* path.fromFileUrl(root)
           const dirs = yield* scratch
-          const projection = path.join(project, projectionRelative)
-
-          // A clean checkout carries no projection: the docs build writes it before the Astro step, so an out-of-tree
-          // `--out-dir` leaves this checkout's site alone while the manifest the CLI build reads appears.
-          if (!(yield* fs.exists(projection))) {
-            const generated = yield* run({
-              command: ['node', path.join(project, 'docs/src/main.ts'), 'build', '--out-dir', path.join(dirs.root, 'docs-site')],
-              cwd: project,
-              env: { ASTRO_TELEMETRY_DISABLED: '1' },
-            })
-            assert.strictEqual(generated.code, 0, `the docs build generates the projection this test embeds:\n${generated.stderr.slice(-2000)}`)
-          }
-          assert.isTrue(yield* fs.exists(projection), `${projectionRelative} is what the CLI build embeds`)
-
           const dist = path.join(dirs.root, 'dist')
           const built = yield* run({
             command: ['node', path.join(project, 'apps/cli/build.ts'), '--no-binaries', '--no-web', '--out-dir', dist],
@@ -79,7 +61,13 @@ describe('mao plugins discover from the build', () => {
           const bundle = path.join(dist, 'mao.mjs')
           assert.isTrue(yield* fs.exists(bundle), `apps/cli/build.ts wrote ${bundle}`)
 
-          // A first-time install: a home and a working directory, neither of them the repository.
+          // A first-time install: a home and a working directory, neither of them the repository. The public index is off,
+          // so what this proves is the catalog inside the bundle, not the network.
+          yield* fs.makeDirectory(dirs.home, { recursive: true })
+          yield* fs.writeFileString(
+            path.join(dirs.home, 'config.json'),
+            JSON.stringify({ plugins: { builtin: { 'plugin-manager': { config: { index: { enabled: false } } } } } }),
+          )
           const env = { MAOCODE_HOME: dirs.home, HOME: dirs.home }
           const bundleCommand = (args: ReadonlyArray<string>) => ['node', bundle, ...args]
           const bundleRun = (args: ReadonlyArray<string>) => run({ command: bundleCommand(args), cwd: dirs.project, env })
@@ -87,32 +75,23 @@ describe('mao plugins discover from the build', () => {
           const one = yield* bundleRun(['plugins', 'discover', 'reviews', '--json'])
           assert.strictEqual(one.code, 0, `a bundle finds its own catalog: ${one.stderr}`)
           const answer = Schema.decodeUnknownSync(Schema.fromJsonString(DiscoverAnswer))(one.stdout)
-          assert.strictEqual(answer.catalog, 'embedded', 'the answer names the embedded projection, not a checkout path')
           assert.strictEqual(answer.entry.id, 'reviews')
+          assert.isAbove(answer.entry.declaredFeatures.length, 0, 'the bundle carries the features each plugin declares')
 
           const every = yield* bundleRun(['plugins', 'discover', '--json'])
           assert.strictEqual(every.code, 0, every.stderr)
           const listing = Schema.decodeUnknownSync(Schema.fromJsonString(DiscoverListing))(every.stdout)
-          assert.strictEqual(listing.catalog, 'embedded')
+          assert.strictEqual(listing.index.state, 'off')
           assert.include(
             listing.entries.map(row => row.id),
             'reviews',
-            `the embedded catalog lists the built-ins: ${every.stdout.slice(0, 400)}`,
+            `the bundle lists the built-ins: ${every.stdout.slice(0, 400)}`,
           )
-
-          // `--catalog` still wins: an explicit path is read as a path, never silently replaced by the embedded copy.
-          const explicit = yield* bundleRun(['plugins', 'discover', 'reviews', '--json', '--catalog', projection])
-          assert.strictEqual(explicit.code, 0, explicit.stderr)
-          assert.strictEqual(Schema.decodeUnknownSync(Schema.fromJsonString(DiscoverAnswer))(explicit.stdout).catalog, projection)
-
-          // A missing explicit path still fails as a missing file: the embedded copy must not paper over a typo.
-          const missing = yield* bundleRun(['plugins', 'discover', 'reviews', '--catalog', path.join(dirs.root, 'nope.json')])
-          assert.strictEqual(missing.code, 4, 'a missing --catalog is a missing file')
 
           const human = yield* bundleRun(['plugins', 'discover', 'reviews'])
           assert.strictEqual(human.code, 0, human.stderr)
-          assert.match(human.stdout, /^● reviews |^○ reviews /m, human.stdout)
-          assert.notInclude(human.stdout, 'docs/site/src/generated', 'a bundle never prints a path under the checkout')
+          assert.match(human.stdout, /^[●○] reviews /m, human.stdout)
+          assert.notInclude(human.stdout, project, 'a bundle never prints a path under the checkout')
 
           // The JSON answers are what the test reads; the recording keeps their head, so the transcript stays readable
           // (the `…` cut is the artifacts/README convention for a long enumeration).
@@ -127,21 +106,16 @@ describe('mao plugins discover from the build', () => {
             text: `${[
               recording(bundleCommand(['plugins', 'discover', 'reviews']).join(' '), human),
               recording(`${bundleCommand(['plugins', 'discover', 'reviews', '--json']).join(' ')}   # head only`, { ...one, stdout: head(one.stdout, 3) }),
-              recording(`${bundleCommand(['plugins', 'discover', 'reviews', '--json']).join(' ')} --catalog <catalog>   # head only`, {
-                ...explicit,
-                stdout: head(explicit.stdout, 3),
-              }),
             ].join('\n\n')}\n`,
             replace: [
               [dirs.home, '<home>'],
               [dirs.project, '<project>'],
               [dist, '<dist>'],
-              [projection, '<catalog>'],
             ],
           })
         }),
       ).pipe(Effect.provide(NodeServices.layer)),
-    // A docs build when the checkout has no projection yet, a rolldown bundle, and four bundle boots.
-    420_000,
+    // A rolldown bundle and three bundle boots.
+    300_000,
   )
 })
