@@ -1,0 +1,31 @@
+{
+  "name": "@maocode/host-open",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./builtin": "./src/builtin.ts",
+    "./contracts": "./src/contracts.ts",
+    "./editors": "./src/editors.ts",
+    "./settings": "./src/settings.ts",
+    "./exposures": "./src/exposures.ts",
+    "./ui-metadata": "./src/ui-metadata.ts",
+    "./ui/picker": "./src/ui/picker.ts"
+  },
+  "dependencies": {
+    "@effect/ui": "catalog:",
+    "@effect/ui-kit": "catalog:",
+    "@maocode/design": "workspace:*",
+    "@maocode/kernel": "workspace:*",
+    "@maocode/mcp": "workspace:*",
+    "@maocode/runtime-contracts": "workspace:*",
+    "@maocode/tools-core": "workspace:*",
+    "@maocode/web-plugin": "workspace:*",
+    "effect": "catalog:"
+  },
+  "maocode": {
+    "id": "host-open"
+  }
+}

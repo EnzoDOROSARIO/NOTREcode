@@ -145,6 +145,20 @@ const drawn = {
         yield* mountIsland({ component: module.Skills, events: module.SkillsEvents, props: {}, element, layer: kernelLayer(client), onEvent: () => {} })
       }),
   },
+  'host-open': {
+    draw: ({ element, client }: SceneDraw) =>
+      Effect.gen(function* () {
+        const module = yield* loading(() => import('@maocode/host-open/ui/picker'))
+        yield* mountIsland({
+          component: module.OpenInEditorPicker,
+          events: module.default.events,
+          props: {},
+          element,
+          layer: Layer.merge(kernelLayer(client), Layer.succeed(IslandParams, { threadId: sceneThread })),
+          onEvent: () => {},
+        })
+      }),
+  },
   reviews: {
     draw: ({ element, client }: SceneDraw) =>
       Effect.gen(function* () {

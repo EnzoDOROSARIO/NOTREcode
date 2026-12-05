@@ -1,0 +1,19 @@
+{
+  "name": "@maocode/host-open-test",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@effect/ui": "catalog:",
+    "@effect/ui-kit": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@maocode/host-open": "workspace:*",
+    "@maocode/kernel": "workspace:*",
+    "@maocode/tools-core": "workspace:*",
+    "@maocode/web-plugin": "workspace:*",
+    "effect": "catalog:",
+    "happy-dom": "catalog:"
+  }
+}

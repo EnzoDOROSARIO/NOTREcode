@@ -1,0 +1,61 @@
+import { defineOperation } from '@maocode/kernel'
+import { FsFailure, PathOutsideWorkspace } from '@maocode/tools-core/contracts'
+import { Schema } from 'effect'
+import { EditorId } from './editors.ts'
+
+/**
+ * `host.editors` and `host.open`: the thread header's Open split button (owner r19 item 3). Detection and launching both
+ * happen on the server, because the window opens on the server's screen; the page only says which editor and which
+ * thread. Ported from t3code's editor picker and `externalLauncher.ts` (MIT), on maocode's owner-only and
+ * workspace-confined rules.
+ */
+
+/** An editor this machine does not have: the answer names the ones it does, so the next try works. */
+export class EditorNotFound extends Schema.TaggedError<EditorNotFound>()('EditorNotFound', {
+  editor: EditorId,
+  /** The editors detection did find, in table order. */
+  detected: Schema.Array(EditorId),
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+/** Opening an editor cannot run: the caller is not this machine's own user, or the program did not start. */
+export class OpenRefused extends Schema.TaggedError<OpenRefused>()('OpenRefused', {
+  reason: Schema.Literals(['remote-caller', 'launch-failed']),
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+const FoundEditor = Schema.Struct({ id: EditorId, label: Schema.String })
+
+export const hostEditors = defineOperation({
+  id: 'host.editors',
+  kind: 'query',
+  description:
+    "The editors installed on the machine maocode runs on (VS Code, Cursor, Zed, JetBrains IDEs, Sublime and the platform's file manager), by their command-line tools on PATH and the macOS app bundles; cached for a minute. With the editor the last open used, so the page can label its button. Read-only: it starts nothing.",
+  input: Schema.Struct({}),
+  output: Schema.Struct({
+    editors: Schema.Array(FoundEditor),
+    /** The editor the last `host.open` used (or the configured one), when this machine still has it; null otherwise. */
+    preferred: Schema.NullOr(EditorId),
+  }),
+})
+
+export const hostOpen = defineOperation({
+  id: 'host.open',
+  kind: 'mutation',
+  description:
+    "Opens a thread's workspace folder in an editor installed on the machine maocode runs on, optionally on one file and line. The target is the thread's own workspace, resolved server-side; a path is confined to it, never taken from the browser as an absolute path. A window opens on the server's screen, so only the installation's own user may run it. Runs only when the user asked.",
+  input: Schema.Struct({
+    thread: Schema.String.annotate({ description: 'The thread whose workspace folder opens (its JJ workspace, else its project).' }),
+    editor: EditorId.annotate({ description: 'The editor to open it in, one `mao host editors` lists (vscode, cursor, zed, idea, file-manager…).' }),
+    path: Schema.optionalKey(Schema.String.annotate({ description: 'A file or folder inside the workspace, relative to its root; defaults to the root.' })),
+    line: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0)).annotate({ description: 'The line to put the cursor on, for a file.' })),
+  }),
+  output: Schema.Struct({
+    editor: EditorId,
+    /** The absolute path the editor was told to open. */
+    target: Schema.String,
+  }),
+  error: Schema.Union([OpenRefused, EditorNotFound, PathOutsideWorkspace, FsFailure]),
+})

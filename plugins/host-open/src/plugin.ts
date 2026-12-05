@@ -1,0 +1,166 @@
+import { callerRootedAtOwner, contribute, CurrentInvocation, definePlugin, withInvocation } from '@maocode/kernel'
+import { contributeUi } from '@maocode/runtime-contracts/ui'
+import { makeResolver } from '@maocode/tools-core/workspace'
+import { Config, Effect, FileSystem, Option, Path, Ref, Schema } from 'effect'
+import { ChildProcessSpawner } from 'effect/process'
+import { Host } from '@maocode/host'
+import { editorById, editorLabels, EditorId } from './editors.ts'
+import { detectEditors, type FoundEditor } from './detect.ts'
+import { EditorNotFound, hostEditors, hostOpen, OpenRefused } from './contracts.ts'
+import { launchEditor } from './open.ts'
+import { HostOpenOptions } from './settings.ts'
+import { openInEditorCommand, openInEditorPicker } from './ui-metadata.ts'
+
+/**
+ * `host-open`: the thread header's Open split button, server side. `host.editors` lists the editors this machine has
+ * (PATH, plus macOS app bundles a Finder-launched server misses) and `host.open` starts one on the thread's own workspace
+ * folder. A window opens on the server's screen, so `host.open` follows `fs.reveal`: only the installation's own user may
+ * run it, and the target comes from the thread, never from a path the browser names.
+ */
+
+/** What the plugin's config carries, plus the seams a test (or another entry point) sets instead of reading the machine. */
+export interface HostOpenPluginOptions extends HostOpenOptions {
+  /** The installation home the preferred editor is stored under. Default `$MAOCODE_HOME`, else `~/.maocode`. */
+  readonly home?: string | undefined
+}
+
+const defaultCacheMillis = 60_000
+const defaultLaunchTimeoutMillis = 3_000
+/** The preferred editor, remembered between calls and restarts: the last one opened, so the next press repeats it. */
+const State = Schema.Struct({ editor: Schema.optionalKey(EditorId) })
+type State = typeof State.Type
+
+interface DetectionCache {
+  readonly at: number
+  readonly found: ReadonlyArray<FoundEditor>
+}
+
+/** The state file of one installation: `<home>/host-open/state.json`, absent before the first open. */
+const statePath = (path: Path.Path, home: string) => path.join(home, 'host-open', 'state.json')
+
+const readPreferred = (deps: { readonly fs: FileSystem.FileSystem; readonly path: Path.Path; readonly home: string }) =>
+  deps.fs.readFileString(statePath(deps.path, deps.home)).pipe(
+    Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(State))),
+    Effect.map(state => state.editor),
+    // A missing, unreadable or hand-edited file is no preference: opening an editor still works.
+    Effect.orElseSucceed(() => undefined),
+  )
+
+const writePreferred = (deps: { readonly fs: FileSystem.FileSystem; readonly path: Path.Path; readonly home: string; readonly editor: EditorId }) =>
+  Effect.gen(function* () {
+    const file = statePath(deps.path, deps.home)
+    yield* deps.fs.makeDirectory(deps.path.dirname(file), { recursive: true })
+    yield* deps.fs.writeFileString(file, JSON.stringify({ editor: deps.editor } satisfies State))
+  }).pipe(
+    // A read-only home must not turn an editor that did open into an error: the preference is a convenience.
+    Effect.catch(error => Effect.logWarning('host-open: the preferred editor was not saved', { reason: error.message })),
+  )
+
+export const makeHostOpenPlugin = (options: HostOpenPluginOptions = {}) =>
+  definePlugin({
+    id: 'host-open',
+    version: '0.1.0',
+    operations: [hostEditors, hostOpen],
+    setup: Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      const platform = (yield* Host).platform
+      const configuredHome = yield* Config.option(Config.String('MAOCODE_HOME'))
+      const userHome = Option.getOrElse(yield* Config.option(Config.String('HOME')), () => path.sep)
+      const home = options.home ?? Option.getOrElse(configuredHome, () => path.join(userHome, '.maocode'))
+      const env = {
+        PATH: Option.getOrUndefined(yield* Config.option(Config.String('PATH'))),
+        HOME: Option.getOrUndefined(yield* Config.option(Config.String('HOME'))),
+      }
+      const cacheMillis = options.cacheMillis ?? defaultCacheMillis
+      const launchTimeoutMillis = options.launchTimeoutMillis ?? defaultLaunchTimeoutMillis
+      const cache = yield* Ref.make<DetectionCache | undefined>(undefined)
+      const deps = { fs, path, home }
+
+      /** `host.editors`' list: one detection per cache window, then the same array for every read or open. */
+      const detect = Effect.gen(function* () {
+        const cached = yield* Ref.get(cache)
+        if (cached !== undefined && cacheMillis > 0) {
+          const now = yield* Effect.sync(() => Date.now())
+          if (now - cached.at < cacheMillis) return cached.found
+        }
+        const found = yield* detectEditors({
+          platform,
+          env,
+          applicationsDirs: options.applicationsDirs,
+        }).pipe(Effect.provideService(FileSystem.FileSystem, fs), Effect.provideService(Path.Path, path))
+        yield* Ref.set(cache, { at: yield* Effect.sync(() => Date.now()), found })
+        return found
+      })
+
+      /** The preferred editor: the configured one wins, else the last opened, and only when this machine still has it. */
+      const preferredOf = (found: ReadonlyArray<FoundEditor>) =>
+        Effect.gen(function* () {
+          const chosen = options.editor ?? (yield* readPreferred(deps))
+          return chosen !== undefined && found.some(editor => editor.id === chosen) ? chosen : null
+        })
+
+      return [
+        contribute(hostEditors).impl({
+          name: 'host-editors',
+          strength: 'default',
+          run: () =>
+            Effect.gen(function* () {
+              const found = yield* detect
+              return { editors: found.map(editor => ({ id: editor.id, label: editor.label })), preferred: yield* preferredOf(found) }
+            }).pipe(Effect.withSpan('editors list')),
+        }),
+        contribute(hostOpen).impl({
+          name: 'host-open',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              // The owner at this machine, over the CLI or their own browser session, or what they started (an agent);
+              // never a paired device, a guest or a peer, whose screen is not this one.
+              const caller = (yield* CurrentInvocation).participant
+              if (!(yield* callerRootedAtOwner))
+                return yield* new OpenRefused({
+                  reason: 'remote-caller',
+                  message: `${caller.kind} caller ${caller.id} is not this machine's own user, so no editor opens for it`,
+                  hint: 'Open in editor works from the web page or the CLI of the machine maocode runs on.',
+                })
+              const found = yield* detect
+              const definition = editorById(input.editor)
+              const selected = found.find(editor => editor.id === input.editor)
+              if (definition === undefined || selected === undefined) {
+                const detected = found.filter(editor => editor.id !== 'file-manager').map(editor => editor.id)
+                return yield* new EditorNotFound({
+                  editor: input.editor,
+                  detected,
+                  message: `${definition?.label ?? input.editor} was not found on this machine`,
+                  hint:
+                    detected.length === 0
+                      ? `No editor command was found on this machine: install one of ${editorLabels(['vscode', 'cursor', 'zed', 'idea'])} (or start maocode from a shell whose PATH has it), then run \`mao host editors\` to check.`
+                      : `Use one of the editors maocode found: ${editorLabels(detected)}. \`mao host editors\` lists them.`,
+                })
+              }
+              const invocation = yield* CurrentInvocation
+              const resolve = yield* makeResolver.pipe(Effect.provideService(FileSystem.FileSystem, fs), Effect.provideService(Path.Path, path))
+              const target = yield* resolve(input.path ?? '.').pipe(withInvocation({ ...invocation, scope: { ...invocation.scope, thread: input.thread } }))
+              const directory = yield* fs.stat(target.absolute).pipe(
+                Effect.map(metadata => metadata.type === 'Directory'),
+                Effect.orElseSucceed(() => false),
+              )
+              yield* launchEditor({
+                spawner,
+                editor: definition,
+                found: selected,
+                target: target.absolute,
+                line: directory ? undefined : input.line,
+                timeoutMillis: launchTimeoutMillis,
+              })
+              yield* writePreferred({ ...deps, editor: input.editor })
+              yield* Effect.annotateCurrentSpan({ editor: input.editor })
+              return { editor: input.editor, target: target.absolute }
+            }).pipe(Effect.withSpan('editor open')),
+        }),
+        contributeUi({ plugin: 'host-open', entries: [openInEditorPicker, openInEditorCommand] }),
+      ]
+    }),
+  })

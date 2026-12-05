@@ -94,6 +94,8 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "handoff.list",
   "health.dismiss",
   "health.list",
+  "host.editors",
+  "host.open",
   "improve.apply",
   "improve.dismiss",
   "improve.patterns",
@@ -741,6 +743,8 @@ export interface ExposedOperations {
   readonly "handoff.list": { readonly kind: "query"; readonly input: { readonly threadId: string }; readonly output: { readonly owner: Owner | null; readonly handoffs: ReadonlyArray<HandoffsItem> } }
   readonly "health.dismiss": { readonly kind: "mutation"; readonly input: { readonly key: string }; readonly output: { readonly removed: boolean } }
   readonly "health.list": { readonly kind: "query"; readonly input: { readonly source?: string; readonly includeRecovered?: boolean; readonly limit?: number }; readonly output: { readonly entries: ReadonlyArray<{ readonly key: string; readonly source: string; readonly problem: string; readonly hint: string; readonly state: "failing" | "recovered"; readonly count: number; readonly firstAt: number; readonly lastAt: number; readonly lastError: string | null; readonly notifiedAt: number | null }> } }
+  readonly "host.editors": { readonly kind: "query"; readonly input: unknown; readonly output: { readonly editors: ReadonlyArray<{ readonly id: "vscode" | "vscode-insiders" | "cursor" | "windsurf" | "vscodium" | "zed" | "idea" | "webstorm" | "pycharm" | "goland" | "rustrover" | "clion" | "fleet" | "sublime" | "file-manager"; readonly label: string }>; readonly preferred: "vscode" | "vscode-insiders" | "cursor" | "windsurf" | "vscodium" | "zed" | "idea" | "webstorm" | "pycharm" | "goland" | "rustrover" | "clion" | "fleet" | "sublime" | "file-manager" | null } }
+  readonly "host.open": { readonly kind: "mutation"; readonly input: { readonly thread: string; readonly editor: "vscode" | "vscode-insiders" | "cursor" | "windsurf" | "vscodium" | "zed" | "idea" | "webstorm" | "pycharm" | "goland" | "rustrover" | "clion" | "fleet" | "sublime" | "file-manager"; readonly path?: string; readonly line?: number }; readonly output: { readonly editor: "vscode" | "vscode-insiders" | "cursor" | "windsurf" | "vscodium" | "zed" | "idea" | "webstorm" | "pycharm" | "goland" | "rustrover" | "clion" | "fleet" | "sublime" | "file-manager"; readonly target: string } }
   readonly "improve.apply": { readonly kind: "mutation"; readonly input: { readonly id: string; readonly confirm: true }; readonly output: ImproveApplyOutput }
   readonly "improve.dismiss": { readonly kind: "mutation"; readonly input: { readonly id: string; readonly reason: string }; readonly output: ImproveApplyOutput }
   readonly "improve.patterns": { readonly kind: "query"; readonly input: { readonly kind?: "short-answer" | "wrong-landing" | "git-head-move" | "budget-raise" | "stale-expectation" | "paused-goal" | "failed-gate" | "supervision" | "rework"; readonly since?: number; readonly limit?: number }; readonly output: { readonly patterns: ReadonlyArray<{ readonly key: string; readonly kind: "short-answer" | "wrong-landing" | "git-head-move" | "budget-raise" | "stale-expectation" | "paused-goal" | "failed-gate" | "supervision" | "rework"; readonly hits: number; readonly threads: number; readonly samples: ReadonlyArray<string> }> } }

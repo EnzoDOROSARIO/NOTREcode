@@ -60,11 +60,12 @@ export const shellSlots = {
 } as const
 
 /**
- * The slots that fold their items past a budget: the thread header keeps five actions on a wide page and three on a
- * phone (DSH's bar: account and model, presence, the diff, the workspace).
+ * The slots that fold their items past a budget: the thread header keeps five actions on a wide page and four on a
+ * phone (DSH's bar: account and model, presence, the diff, the workspace). The phone's fourth is the Open in editor
+ * split, which draws nothing there (a phone is never the server's screen), so the diff and the workspace stay unfolded.
  */
 const overflowing = {
-  [shellSlots.threadHeader]: { wide: 5, phone: 3, label: 'More thread actions' },
+  [shellSlots.threadHeader]: { wide: 5, phone: 4, label: 'More thread actions' },
 } as const
 
 /** The budget a slot declares, or none: every item draws. */

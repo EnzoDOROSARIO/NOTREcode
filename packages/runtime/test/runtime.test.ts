@@ -97,6 +97,7 @@ describe('local profile', () => {
               'decide',
               'plans',
               'handoff',
+              'host-open',
               'reviews',
               'workflows',
               'agent-mail',

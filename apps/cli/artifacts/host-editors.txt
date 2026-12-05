@@ -1,0 +1,31 @@
+$ mao host editors
+vscode          VS Code
+cursor          Cursor
+zed             Zed
+file-manager    File manager
+next: mao host open <thread> <editor> [--path <file>] [--line <n>]
+
+$ mao host editors --json
+{
+  "editors": [
+    {
+      "id": "vscode",
+      "label": "VS Code"
+    },
+    {
+      "id": "cursor",
+      "label": "Cursor"
+    },
+    {
+      "id": "zed",
+      "label": "Zed"
+    },
+    {
+      "id": "file-manager",
+      "label": "File manager"
+    }
+  ],
+  "preferred": null
+}
+
+# A scratch PATH holding stub `code` and `zed`; Cursor is the /Applications bundle this Mac has, found without PATH.

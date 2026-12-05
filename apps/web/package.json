@@ -44,6 +44,7 @@
     "@maocode/drop": "workspace:*",
     "@maocode/fork-sync": "workspace:*",
     "@maocode/goals": "workspace:*",
+    "@maocode/host-open": "workspace:*",
     "@maocode/inbox": "workspace:*",
     "@maocode/inspect": "workspace:*",
     "@maocode/instructions": "workspace:*",
