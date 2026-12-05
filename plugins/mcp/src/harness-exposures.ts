@@ -1811,6 +1811,12 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   },
   {
     _tag: 'Tool',
+    operation: 'backlog.reorder',
+    complete: { ids: { list: 'backlog.list', rows: 'items' }, after: { list: 'backlog.list', rows: 'items' } },
+    render: { _tag: 'Text', lines: [{ each: '', lines: ['b:{id}\t{status}\t{title}'], empty: 'already in that order' }] },
+  },
+  {
+    _tag: 'Tool',
     operation: 'backlog.sync',
     render: {
       _tag: 'Text',

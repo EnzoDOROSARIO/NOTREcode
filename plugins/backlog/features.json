@@ -121,6 +121,25 @@
       ]
     },
     {
+      "id": "item-properties",
+      "title": "Estimate, due day and manual order",
+      "summary": "An item carries Linear's estimate (points) and due day, and the board keeps one shared manual order: backlog.reorder moves items after another one, or to the top, without counting as an edit.",
+      "surfaces": ["agent", "server"],
+      "operations": ["backlog.reorder"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/backlog/test/properties.test.ts",
+          "test": "estimate and due day are set on create, changed and cleared on update; a bad day is refused"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/backlog/test/properties.test.ts",
+          "test": "reorder puts the moved items after the anchor, in their order, and the list reads them back in that order"
+        }
+      ]
+    },
+    {
       "id": "ready-panel",
       "title": "The Ready work panel",
       "summary": "A dockable panel, Ready work, that lists what an agent can start now and why every other item waits; it reads readiness through backlog.ready and nothing else.",

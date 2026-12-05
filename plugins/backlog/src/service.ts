@@ -30,6 +30,7 @@ import {
   type backlogDone,
   type backlogList,
   type backlogReady,
+  type backlogReorder,
   type backlogSplit,
   type backlogStart,
   type backlogUpdate,
@@ -391,6 +392,8 @@ export const makeBacklog = (options: BacklogOptions) =>
         readonly assignee?: Principal
         readonly parent?: string
         readonly budgetMicros?: number
+        readonly estimate?: number
+        readonly dueOn?: string
       },
       actor: Principal,
       at: number,
@@ -415,6 +418,9 @@ export const makeBacklog = (options: BacklogOptions) =>
           claim: null,
           external: null,
           budgetMicros: input.budgetMicros ?? null,
+          estimate: input.estimate ?? null,
+          dueOn: input.dueOn ?? null,
+          rank: 0,
           revision: 0,
           createdBy: actor,
           createdAt: at,
@@ -508,6 +514,8 @@ export const makeBacklog = (options: BacklogOptions) =>
             ...(input.attentionNote === undefined ? {} : { attentionNote: input.attentionNote }),
             ...(input.budgetMicros === undefined ? {} : { budgetMicros: input.budgetMicros }),
           }
+          if (input.estimate !== undefined) next = { ...next, estimate: input.estimate }
+          if (input.dueOn !== undefined) next = { ...next, dueOn: input.dueOn }
           for (const link of input.removeLinks ?? []) next = withoutLink(next, link.type, link.target)
           for (const link of added) next = withLink(next, { type: link.type, target: ItemRefs.parse(link.target) ?? link.target, relation: link.relation, at })
           if (input.body !== undefined) next = yield* refLinks(next, input.body, at)
@@ -524,6 +532,36 @@ export const makeBacklog = (options: BacklogOptions) =>
           }
           const fields = Object.keys(input).filter(key => key !== 'id' && key !== 'expectedRevision')
           return yield* commit(next, { actor, kind: 'updated', text: `updated ${fields.join(', ')}` })
+        }),
+      )
+
+    /**
+     * The shared manual order: the board as it reads now (rank, then priority and recency for equal ranks), the moved
+     * items cut out and put back after the anchor, then every rank renumbered and only the changed items written. A
+     * reorder records no activity and keeps `updatedAt`: it changes where a card sits, not the work, so neither the
+     * "updated" ordering nor a tracker sync reads it as an edit.
+     */
+    const reorder = (input: typeof backlogReorder.input.Type) =>
+      serialized(
+        Effect.gen(function* () {
+          const moved = yield* Effect.forEach(input.ids, raw => Effect.map(load(raw), item => item.id))
+          const after = input.after === null ? null : (yield* load(input.after)).id
+          if (after !== null && moved.includes(after))
+            return yield* new ItemInvalid({ message: `b:${after} cannot be placed after itself`, hint: 'anchor the move on an item that is not being moved' })
+          const all = (yield* store.all()).toSorted((left, right) => left.rank - right.rank || BoardRules.byPriority(left, right))
+          const byId = new Map(all.map(item => [item.id, item]))
+          const rest = all.filter(item => !moved.includes(item.id))
+          const at = after === null ? 0 : rest.findIndex(item => item.id === after) + 1
+          const ordered = [...rest.slice(0, at), ...moved.flatMap(id => byId.get(id) ?? []), ...rest.slice(at)]
+          const changed = ordered.flatMap((item, index) => (item.rank === (index + 1) * 1024 ? [] : [{ ...item, rank: (index + 1) * 1024 }]))
+          return yield* Effect.forEach(changed, item =>
+            Effect.gen(function* () {
+              const written: Item = { ...item, revision: item.revision + 1 }
+              yield* store.put(written)
+              yield* PubSub.publish(changes, { _tag: 'Changed', id: written.id, revision: written.revision, removed: false })
+              return written
+            }),
+          )
         }),
       )
 
@@ -1238,6 +1276,7 @@ export const makeBacklog = (options: BacklogOptions) =>
       split,
       create,
       update,
+      reorder,
       moveTo,
       doneOnBehalf,
       comment,

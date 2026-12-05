@@ -188,6 +188,7 @@ export const clientOperations: ReadonlyArray<string> = [
   'backlog.create',
   'backlog.update',
   'backlog.move',
+  'backlog.reorder',
   'backlog.comment',
   'backlog.claim',
   'backlog.release',

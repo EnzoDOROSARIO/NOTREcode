@@ -72,6 +72,10 @@ const Tag = Schema.String.check(
   Schema.isPattern(/^[\p{L}\p{N}][\p{L}\p{N}._/-]{0,39}$/u, { message: 'a tag is a word of letters, digits, ".", "_", "/" or "-"' }),
 )
 const Tags = Schema.Array(Tag).check(Schema.isMaxLength(20))
+/** Points, as Linear counts them (any of its scales: 1–5, 1/2/3/5/8, 1/2/4/8/16…); the board sums them per group. */
+const Estimate = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 100 }))
+/** A calendar day, never a timestamp: a due date has no time zone. */
+export const DueDay = Schema.String.check(Schema.isPattern(/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/u, { message: 'a due day is YYYY-MM-DD' }))
 
 export const Item = Schema.Struct({
   id: ItemId,
@@ -89,6 +93,10 @@ export const Item = Schema.Struct({
   external: Schema.NullOr(ExternalRef),
   /** Spend cap for a run started on this item, in micro-dollars; set as a thread budget when budgets is loaded. */
   budgetMicros: Schema.NullOr(Count),
+  estimate: Schema.NullOr(Estimate).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+  dueOn: Schema.NullOr(DueDay).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+  /** The shared manual order (Linear's "Manual" ordering): lower first; `backlog.reorder` writes it. */
+  rank: Schema.Finite.pipe(Schema.withDecodingDefaultKey(Effect.succeed(0))),
   /** +1 on every applied write; pass it back as `expectedRevision` to refuse a write over a change you did not see. */
   revision: Count,
   createdBy: Principal,
@@ -302,6 +310,8 @@ export const backlogCreate = defineOperation({
     assignee: Schema.optionalKey(Principal),
     parent: Schema.optionalKey(Schema.String),
     budgetMicros: Schema.optionalKey(Count),
+    estimate: Schema.optionalKey(Estimate),
+    dueOn: Schema.optionalKey(DueDay),
   }),
   output: Item,
   error: WriteError,
@@ -310,7 +320,7 @@ export const backlogCreate = defineOperation({
 export const backlogUpdate = defineOperation({
   id: 'backlog.update',
   kind: 'mutation',
-  description: `Edit an item's fields; omitted fields stay. ${userAsked} \`null\` clears assignee, parent, attention note or budget; \`addLinks\` / \`removeLinks\` edit links by type and target. With \`expectedRevision\` a write over a change you did not see is refused.`,
+  description: `Edit an item's fields; omitted fields stay. ${userAsked} \`null\` clears assignee, parent, attention note, budget, estimate or due day; \`addLinks\` / \`removeLinks\` edit links by type and target. With \`expectedRevision\` a write over a change you did not see is refused.`,
   input: Schema.Struct({
     id: Schema.String,
     title: Schema.optionalKey(Title),
@@ -322,6 +332,8 @@ export const backlogUpdate = defineOperation({
     attention: Schema.optionalKey(Attention),
     attentionNote: Schema.optionalKey(Schema.NullOr(Schema.String.check(Schema.isMaxLength(500)))),
     budgetMicros: Schema.optionalKey(Schema.NullOr(Count)),
+    estimate: Schema.optionalKey(Schema.NullOr(Estimate)).annotate({ description: 'Points; null clears.' }),
+    dueOn: Schema.optionalKey(Schema.NullOr(DueDay)).annotate({ description: 'Due day as YYYY-MM-DD; null clears.' }),
     addLinks: Schema.optionalKey(Schema.Array(Schema.Struct({ type: LinkType, target: Schema.NonEmptyString, relation: Schema.optionalKey(LinkRelation) }))),
     removeLinks: Schema.optionalKey(Schema.Array(Schema.Struct({ type: LinkType, target: Schema.NonEmptyString }))),
     expectedRevision: Schema.optionalKey(Count),
@@ -343,6 +355,18 @@ export const backlogMove = defineOperation({
     }),
   }),
   output: Item,
+  error: WriteError,
+})
+
+export const backlogReorder = defineOperation({
+  id: 'backlog.reorder',
+  kind: 'mutation',
+  description: `Change the board's shared manual order (Linear's "Manual" ordering): the items in \`ids\` move, in that order, right after \`after\` (null: to the top). ${userAsked} Status and every other field stay; returns every item whose rank changed.`,
+  input: Schema.Struct({
+    ids: Schema.Array(Schema.String).check(Schema.isMinLength(1), Schema.isMaxLength(200)),
+    after: Schema.NullOr(Schema.String).annotate({ description: 'The item the moved ones follow; null puts them first.' }),
+  }),
+  output: Schema.Array(Item),
   error: WriteError,
 })
 
@@ -684,6 +708,7 @@ export const operations = [
   backlogCreate,
   backlogUpdate,
   backlogMove,
+  backlogReorder,
   backlogDone,
   backlogComment,
   backlogRemove,
