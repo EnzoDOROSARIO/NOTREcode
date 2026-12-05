@@ -8,6 +8,7 @@
     ".": "./src/index.ts",
     "./contracts": "./src/contracts.ts",
     "./log": "./src/log.ts",
+    "./names": "./src/names.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
     "./ui/processes": "./src/ui/processes.ts",
     "./ui/ports": "./src/ui/ports.ts",

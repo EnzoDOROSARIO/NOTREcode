@@ -18,6 +18,7 @@
     "@maocode/host": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
+    "@maocode/processes": "workspace:*",
     "@maocode/runtime-contracts": "workspace:*",
     "@maocode/web-plugin": "workspace:*",
     "effect": "catalog:"

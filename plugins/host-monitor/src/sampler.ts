@@ -60,12 +60,13 @@ const platformHint = (platform: string, program: string) =>
     : `Check that \`${program}\` answers in a shell on this machine (it ships with macOS); until then this reading stays empty.`
 
 export const makeSampler = Effect.fn('host sampler make')(function* (options: SamplerOptions) {
-  const run = (probe: string, command: string, args: ReadonlyArray<string>): Effect.Effect<string, ProbeFailure> =>
+  const run = (started: Set<number>, probe: string, command: string, args: ReadonlyArray<string>): Effect.Effect<string, ProbeFailure> =>
     Effect.gen(function* () {
       const hint = platformHint(options.platform, command)
       const handle = yield* options.spawner
         .spawn(ChildProcess.make(command, [...args], { stdin: 'ignore', stdout: 'pipe', stderr: 'ignore', forceKillAfter: '1 second' }))
         .pipe(Effect.mapError(() => ({ probe, reason: `${command} could not be started`, hint })))
+      started.add(Number(handle.pid))
       const collected = yield* Effect.all(
         [
           handle.stdout.pipe(
@@ -105,15 +106,17 @@ export const makeSampler = Effect.fn('host sampler make')(function* (options: Sa
 
   const take = Effect.gen(function* () {
     const failures: Array<ProbeFailure> = []
+    // The probes this reading runs, so the server's own sampling counts as the server in the reading it takes.
+    const probes = new Set<number>()
     const linux = options.platform === 'linux'
     const [psText, dfText, machineText, memoryText, loadText, netText, nameText] = yield* Effect.all(
       [
-        attempt(failures, run('processes', 'ps', psArgs)),
-        attempt(failures, run('disk', 'df', ['-P', '-k', options.diskPath])),
-        attempt(failures, linux ? read('cpu', '/proc/stat') : run('cpu', 'sysctl', ['-n', 'hw.ncpu', 'hw.memsize', 'kern.hostname', 'vm.loadavg'])),
-        attempt(failures, linux ? read('memory', '/proc/meminfo') : run('memory', 'vm_stat', [])),
+        attempt(failures, run(probes, 'processes', 'ps', psArgs)),
+        attempt(failures, run(probes, 'disk', 'df', ['-P', '-k', options.diskPath])),
+        attempt(failures, linux ? read('cpu', '/proc/stat') : run(probes, 'cpu', 'sysctl', ['-n', 'hw.ncpu', 'hw.memsize', 'kern.hostname', 'vm.loadavg'])),
+        attempt(failures, linux ? read('memory', '/proc/meminfo') : run(probes, 'memory', 'vm_stat', [])),
         linux ? attempt(failures, read('load', '/proc/loadavg')) : Effect.succeed(undefined),
-        attempt(failures, linux ? read('network', '/proc/net/dev') : run('network', 'netstat', ['-ibn'])),
+        attempt(failures, linux ? read('network', '/proc/net/dev') : run(probes, 'network', 'netstat', ['-ibn'])),
         linux ? attempt(failures, read('name', '/proc/sys/kernel/hostname')) : Effect.succeed(undefined),
       ],
       { concurrency: 'unbounded' },
@@ -131,7 +134,7 @@ export const makeSampler = Effect.fn('host sampler make')(function* (options: Sa
       return { pid: row.pid, ppid: row.ppid, cpuPercent, memoryBytes: row.memoryBytes, cpuTimeMs: row.cpuTimeMs, command: row.command }
     })
     const supervised = yield* options.supervised
-    const owners = HostOwners.attribute({ rows, selfPid: options.selfPid, supervised })
+    const owners = HostOwners.attribute({ rows, selfPid: options.selfPid, supervised, probes })
 
     const darwinLines = linux ? [] : (machineText ?? '').split('\n')
     const cores = linux ? (machineText ?? '').split('\n').filter(line => /^cpu\d+\s/u.test(line)).length : Number(darwinLines[0])

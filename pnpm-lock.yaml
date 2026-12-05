@@ -4965,6 +4965,9 @@ importers:
       '@maocode/mcp':
         specifier: workspace:*
         version: link:../mcp
+      '@maocode/processes':
+        specifier: workspace:*
+        version: link:../processes
       '@maocode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts

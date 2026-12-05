@@ -1,3 +1,4 @@
+import { ProcessNames } from '@maocode/processes/names'
 import type { OwnerUsage, ThreadUsage } from './contracts.ts'
 import { HostParse, type PsRow } from './parse.ts'
 
@@ -56,6 +57,8 @@ const attributeOwners = (options: {
   readonly rows: ReadonlyArray<PsRow>
   readonly selfPid: number
   readonly supervised: ReadonlyArray<SupervisedProcess>
+  /** The pids of the probes this reading ran (`ps`, `df`…): the server's own sampling, so they count as the server. */
+  readonly probes: ReadonlySet<number>
 }): ReadonlyMap<number, ProcessOwner> => {
   const children = new Map<number, Array<PsRow>>()
   for (const row of options.rows) children.set(row.ppid, [...(children.get(row.ppid) ?? []), row])
@@ -63,9 +66,9 @@ const attributeOwners = (options: {
   const owners = new Map<number, ProcessOwner>()
 
   const ownerOf = (row: PsRow, parent: ProcessOwner | undefined): ProcessOwner | undefined => {
-    if (row.pid === options.selfPid) return { kind: 'server', label: 'maocode server', thread: null }
+    if (row.pid === options.selfPid || options.probes.has(row.pid)) return { kind: 'server', label: 'maocode server', thread: null }
     const record = supervised.get(row.pid)
-    if (record !== undefined) return { kind: 'supervised', label: record.name, thread: record.thread }
+    if (record !== undefined) return { kind: 'supervised', label: ProcessNames.displayName(record.name), thread: ProcessNames.threadOf(record) }
     // A harness CLI or a test run is named only under this installation's server or supervisor: the person's own
     // `claude` is theirs, and one under a worker or another `mao` process belongs to that process.
     const harnessOrTest = parent === undefined || parent.kind === 'worker' || parent.kind === 'mao' ? undefined : classify(row.command)

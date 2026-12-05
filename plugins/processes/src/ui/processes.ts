@@ -11,6 +11,7 @@ import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
 import { TextKit } from '@maocode/runtime-contracts/text'
 import { Effect, Schema, Stream } from 'effect'
 import { Process, processesList, processesLogs, processesRestart, processesStart, processesStop } from '../contracts.ts'
+import { ProcessNames } from '../names.ts'
 
 /**
  * The Processes panel (`plans/ui-parity.md` §4.3), rebuilt after VS Code's terminals and tasks (a terminal is named
@@ -79,7 +80,7 @@ export class LoadProcesses extends Command.Service<LoadProcesses>()('processes-i
       return () =>
         client.invoke(processesList, {}).pipe(
           Effect.flatMap(rows =>
-            rows.some(row => ownerOf(row) !== null)
+            rows.some(row => ProcessNames.threadOf(row) !== null)
               ? Effect.map(titles, found => ProcessesMessage.Loaded({ rows, focus, titles: found }))
               : Effect.succeed(ProcessesMessage.Loaded({ rows, focus, titles: [] })),
           ),
@@ -164,22 +165,6 @@ export class Restart extends Command.Service<Restart>()('processes-island/Restar
         )
     }),
   )
-}
-
-/** A terminal's record name is `terminal:<thread or here>:<key>` (the terminal plugin): its parts, or null for any other. */
-const terminalParts = (name: string): { readonly thread: string | null; readonly key: string } | null => {
-  const match = /^terminal:([^:]+):(.+)$/u.exec(name)
-  if (match === null) return null
-  return { thread: match[1] === 'here' ? null : (match[1] ?? null), key: match[2] ?? '' }
-}
-
-/** The thread that started a process: its record's, else the one a terminal's name carries. */
-const ownerOf = (row: ProcessRow): string | null => row.thread ?? terminalParts(row.name)?.thread ?? null
-
-/** What a person calls a process: `Terminal p228` for a terminal (VS Code's tab names), its own name otherwise. */
-const displayName = (row: ProcessRow): string => {
-  const terminal = terminalParts(row.name)
-  return terminal === null ? row.name : `Terminal ${terminal.key}`
 }
 
 const styles = {
@@ -350,7 +335,7 @@ const rowView = ProcessesDef.fragment((h, model: ProcessesModel, row: ProcessRow
       .disabled(disabled)
       .on('click', () => message)
       .children(label)
-  const owner = ownerOf(row)
+  const owner = ProcessNames.threadOf(row)
   const ownerTitle = owner === null ? undefined : model.titles.find(thread => thread.id === owner)?.title
   const running = !finishedStatuses.includes(row.status)
   const ports = Object.entries(row.ports)
@@ -361,7 +346,7 @@ const rowView = ProcessesDef.fragment((h, model: ProcessesModel, row: ProcessRow
     .children(
       h.div.class(styles.head).children(
         h.div.class(styles.main).children(
-          h.span.attr('data-process-title', '').attr('data-tip', row.name).class(styles.title).children(displayName(row)),
+          h.span.attr('data-process-title', '').attr('data-tip', row.name).class(styles.title).children(ProcessNames.displayName(row.name)),
           h.span.class(styles.meta).children(
             h.span
               .attr('data-process-owner', '')
