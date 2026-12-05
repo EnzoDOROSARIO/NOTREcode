@@ -3,7 +3,8 @@ import { Effect, FileSystem, Option, Path, Schema } from 'effect'
 /**
  * Every machine that ever joined this coordinator, and what a person decided about each: the dshfiles Hosts page's
  * "Auto weight" (×1, ×2, ×4), Buildkite's agent pause (a timeout, or until resumed) and a free note ("Windows, crashes
- * under load, at most one suite"). Placement reads `policyAt`, `fleet.hosts` reads `list`, `fleet.hostSet` writes `set`.
+ * under load, at most one suite"), plus Tailscale's machine rename and remove: a name people read, and `forget`.
+ * Placement reads `policyAt`, `fleet.hosts` reads `list`, `fleet.hostSet` writes `set`, `fleet.hostForget` calls `forget`.
  * Kept in `<stateDirectory>/fleet/hosts.json` when the coordinator has a state directory, in memory otherwise.
  */
 
@@ -22,6 +23,8 @@ type HostPause = typeof HostPause.Type
 
 const HostRecord = Schema.Struct({
   id: Schema.String,
+  /** What people call it; '' reads as the id. The id stays what the worker joins and rejoins as. */
+  name: Schema.String.pipe(Schema.withDecodingDefaultKey(Effect.succeed(''))),
   firstSeenAt: Schema.Number,
   /** The last time the host was connected; 0 for a host a person named before it ever joined. */
   lastSeenAt: Schema.Number,
@@ -47,6 +50,7 @@ interface HostPolicy {
 
 /** A change a person asked for; an absent field keeps what the host had. */
 interface HostChange {
+  readonly name: string | undefined
   readonly weight: HostWeight | undefined
   readonly note: string | undefined
   /** Minutes until the pause ends on its own; 0 holds it until resumed. */
@@ -65,6 +69,7 @@ interface HostSighting {
 
 const unseen = (id: string, now: number): HostRecord => ({
   id,
+  name: '',
   firstSeenAt: now,
   lastSeenAt: 0,
   platform: 'unknown',
@@ -130,6 +135,7 @@ const make = Effect.fn('fleet host roster load')(function* (options: { readonly 
         const current = records.get(id) ?? unseen(id, now)
         const next: HostRecord = {
           ...current,
+          name: change.name ?? current.name,
           weight: change.weight ?? current.weight,
           note: change.note ?? current.note,
           pause: pauseOf(current.pause, change, now),
@@ -137,6 +143,8 @@ const make = Effect.fn('fleet host roster load')(function* (options: { readonly 
         records.set(id, next)
         return Effect.as(keep, next)
       }),
+    /** Drops what the roster knows about a host; answers whether it knew it. */
+    forget: (id: string) => Effect.suspend(() => (records.delete(id) ? Effect.as(keep, true) : Effect.succeed(false))),
   }
 })
 

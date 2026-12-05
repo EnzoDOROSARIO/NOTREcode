@@ -1,8 +1,10 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, CurrentInvocation, defineOperation, definePlugin } from '@maocode/kernel'
+import { contribute, CurrentInvocation, defineOperation, definePlugin, makeKernel } from '@maocode/kernel'
 import { Effect, Fiber, FileSystem, Path, PubSub, Schema } from 'effect'
-import { type FleetHost, fleetHosts, fleetHostSet, fleetRun } from '../src/contracts.ts'
+import { type FleetHost, fleetEnroll, fleetHostForget, fleetHosts, fleetHostSet, fleetRun } from '../src/contracts.ts'
+import { makeCoordinator } from '../src/coordinator.ts'
 import { HostRoster } from '../src/host-roster.ts'
+import { fleetPlugin } from '../src/plugin.ts'
 import { live, startCluster } from './cluster.ts'
 
 /**
@@ -139,6 +141,72 @@ describe('fleet host roster', () => {
     20_000,
   )
 
+  // 20 s: one in-process worker on a real coordinator, and a host a person named before it ever joined.
+  it.live(
+    'a host takes a name people read, and forgetting it previews first, refuses a connected host and drops the record once confirmed',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const cluster = yield* startCluster({ workers: 1 })
+          yield* cluster.kernel.invoke(fleetHostSet, { host: 'emi', note: 'Windows', weight: 4 })
+          const named = yield* cluster.kernel.invoke(fleetHostSet, { host: 'emi', name: 'Emi’s Windows box' })
+          assert.deepInclude(named, { id: 'emi', name: 'Emi’s Windows box', note: 'Windows', weight: 4 })
+          assert.strictEqual(hostOf(yield* cluster.kernel.invoke(fleetHosts, {}), 'worker-1').name, '', 'an unnamed host reads as its id')
+
+          const preview = yield* cluster.kernel.invoke(fleetHostForget, { host: 'emi' })
+          assert.isFalse(preview.forgotten)
+          assert.include(preview.summary, 'Emi’s Windows box')
+          assert.include(preview.summary, 'fresh `mao fleet enroll`')
+          hostOf(yield* cluster.kernel.invoke(fleetHosts, {}), 'emi')
+
+          const connected = yield* Effect.flip(cluster.kernel.invoke(fleetHostForget, { host: 'worker-1', confirm: true }))
+          assert.strictEqual(connected._tag, 'FleetFailure')
+          assert.include(connected.hint, 'mao fleet drain worker-1 --confirm')
+          hostOf(yield* cluster.kernel.invoke(fleetHosts, {}), 'worker-1')
+
+          const done = yield* cluster.kernel.invoke(fleetHostForget, { host: 'emi', confirm: true })
+          assert.isTrue(done.forgotten)
+          assert.deepStrictEqual(
+            (yield* cluster.kernel.invoke(fleetHosts, {})).hosts.map(host => host.id),
+            ['worker-1'],
+          )
+          const unknown = yield* Effect.flip(cluster.kernel.invoke(fleetHostForget, { host: 'emi' }))
+          assert.strictEqual(unknown._tag, 'FleetFailure')
+          assert.include(unknown.hint, 'mao fleet hosts')
+        }),
+      ),
+    20_000,
+  )
+
+  // 10 s: a real coordinator writing its rejoin file; nothing joins.
+  it.live(
+    'forgetting a host revokes the join tokens bound to it, so it can only come back with a fresh enrollment',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const rejoinFile = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-fleet-forget-' }), 'fleet', 'rejoin-tokens.json')
+          const coordinator = yield* makeCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000, rejoinFile })
+          const kernel = yield* makeKernel([fleetPlugin({ coordinator })])
+          yield* kernel.invoke(fleetEnroll, { workerId: 'old-mac' })
+          yield* kernel.invoke(fleetEnroll, { workerId: 'studio' })
+          yield* kernel.invoke(fleetHostSet, { host: 'old-mac', note: 'retired' })
+          assert.include(yield* fs.readFileString(rejoinFile), '"workerId":"old-mac"')
+
+          const preview = yield* kernel.invoke(fleetHostForget, { host: 'old-mac' })
+          assert.strictEqual(preview.tokens, 1)
+          assert.include(yield* fs.readFileString(rejoinFile), '"workerId":"old-mac"', 'a preview revokes nothing')
+
+          yield* kernel.invoke(fleetHostForget, { host: 'old-mac', confirm: true })
+          const kept = yield* fs.readFileString(rejoinFile)
+          assert.notInclude(kept, '"workerId":"old-mac"')
+          assert.include(kept, '"workerId":"studio"', 'another host keeps its token')
+        }),
+      ),
+    10_000,
+  )
+
   // 10 s: file I/O only.
   it.live(
     'the roster outlives its process when it has a file',
@@ -149,7 +217,7 @@ describe('fleet host roster', () => {
           const path = yield* Path.Path
           const file = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-fleet-hosts-' }), 'fleet', 'hosts.json')
           const first = yield* HostRoster.make({ file })
-          yield* first.set('emi', { weight: 1, note: 'at most one suite; never lands', pauseMinutes: undefined, resume: undefined }, 5)
+          yield* first.set('emi', { name: undefined, weight: 1, note: 'at most one suite; never lands', pauseMinutes: undefined, resume: undefined }, 5)
           const second = yield* HostRoster.make({ file })
           const emi = (yield* second.list).find(host => host.id === 'emi')
           assert.deepInclude(emi, { id: 'emi', note: 'at most one suite; never lands', weight: 1 })

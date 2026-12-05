@@ -213,6 +213,8 @@ export const fleetEnroll = defineOperation({
  */
 export const FleetHost = Schema.Struct({
   id: Schema.String,
+  /** What people call it, set with fleet.hostSet; '' reads as the id. */
+  name: Schema.String,
   connected: Schema.Boolean,
   status: Schema.Literals(['online', 'busy', 'paused', 'draining', 'offline']),
   firstSeenAt: Schema.Number,
@@ -274,9 +276,14 @@ export const fleetHostSet = defineOperation({
   id: 'fleet.hostSet',
   kind: 'mutation',
   description:
-    'Changes one host of the fleet: its placement weight, a note people and agents read before using it, or a pause that keeps new work off it (work it holds finishes) for some minutes or until resumed. Naming a host that never joined adds it to the roster. Runs only when the user asked.',
+    'Changes one host of the fleet: the name people read (the id it joins as stays), its placement weight, a note people and agents read before using it, or a pause that keeps new work off it (work it holds finishes) for some minutes or until resumed. Naming a host that never joined adds it to the roster. Runs only when the user asked.',
   input: Schema.Struct({
     host: Schema.String.annotate({ description: 'The worker id, as fleet.hosts lists it.' }),
+    name: Schema.optionalKey(
+      Schema.String.check(Schema.isMaxLength(80)).annotate({
+        description: 'What people call the host, for example `Emi’s Windows box`. Empty shows its id again.',
+      }),
+    ),
     weight: Schema.optionalKey(HostWeight),
     note: Schema.optionalKey(
       Schema.String.check(Schema.isMaxLength(500)).annotate({
@@ -291,6 +298,26 @@ export const fleetHostSet = defineOperation({
     resume: Schema.optionalKey(Schema.Boolean.annotate({ description: 'End a pause now, so the host takes new work again.' })),
   }),
   output: FleetHost,
+})
+
+export const fleetHostForget = defineOperation({
+  id: 'fleet.hostForget',
+  kind: 'mutation',
+  description:
+    'Forgets one host that is not connected: its name, weight, pause and note leave the roster and the join tokens bound to its id are revoked, so the machine comes back only with a fresh `mao fleet enroll` token. Without `confirm: true` it changes nothing and answers what it would remove. A connected host is refused: drain it first. Runs only when the user asked.',
+  input: Schema.Struct({
+    host: Schema.String.annotate({ description: 'The worker id, as fleet.hosts lists it.' }),
+    confirm: Schema.optionalKey(Schema.Boolean.annotate({ description: 'True forgets it; absent or false previews what it would remove.' })),
+  }),
+  output: Schema.Struct({
+    host: FleetHost,
+    /** False for a preview: nothing changed. */
+    forgotten: Schema.Boolean,
+    /** Unexpired join tokens bound to the id: revoked once confirmed. */
+    tokens: Schema.Int,
+    summary: Schema.String,
+  }),
+  error: FleetFailure,
 })
 
 export const TestsInput = Schema.Struct({

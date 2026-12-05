@@ -109,8 +109,13 @@ describe('fleet web surface', () => {
           type(yield* see(one, '[data-fleet-note-input="emi"]'), 'Windows; at most one suite')
           click(yield* see(one, '[data-fleet-note-save="emi"]:not([disabled])'))
           yield* see(one, '[data-fleet-host="emi"] [data-fleet-note]', 'Windows; at most one suite')
+          // Tailscale's "Edit machine name": the row reads the name, the id it joins as stays beside it.
+          type(yield* see(one, '[data-fleet-name-input="emi"]'), 'Emi’s box')
+          click(yield* see(one, '[data-fleet-name-save="emi"]:not([disabled])'))
+          yield* see(one, '[data-fleet-host="emi"] [data-fleet-name]', 'Emi’s box')
+          yield* see(one, '[data-fleet-host="emi"] [data-fleet-id]', 'emi')
           const emi = (yield* cluster.kernel.invoke(fleetHosts, {})).hosts.find(host => host.id === 'emi')
-          assert.deepInclude(emi, { paused: true, pausedUntil: null, weight: 4, note: 'Windows; at most one suite' })
+          assert.deepInclude(emi, { name: 'Emi’s box', paused: true, pausedUntil: null, weight: 4, note: 'Windows; at most one suite' })
 
           // Repeated panels keep their own presentation state (Writing plugins rule 7).
           assert.isNull(two.querySelector('[data-fleet-controls]'), 'the other instance did not open a row')
@@ -145,6 +150,26 @@ describe('fleet web surface', () => {
             Effect.map(() => Schema.decodeUnknownSync(OpenedPanel)(surface.events[0])),
           )
           assert.strictEqual(opened.kind, 'fleet.hosts')
+
+          // Forget previews first (golden rule 17): what goes is shown, nothing changes until Forget is pressed again.
+          click(yield* see(one, '[data-fleet-forget="emi"]'))
+          yield* see(
+            one,
+            '[data-fleet-forget-preview="emi"]',
+            /Would forget Emi’s box \(emi\) with its note “Windows; at most one suite”, weight ×4, its pause/u,
+          )
+          assert.isDefined(
+            (yield* cluster.kernel.invoke(fleetHosts, {})).hosts.find(host => host.id === 'emi'),
+            'a preview forgets nothing',
+          )
+          click(yield* see(one, '[data-fleet-forget-confirm="emi"]'))
+          yield* see(one, '[data-fleet-count]', '1 host · 1 connected')
+          assert.isNull(one.querySelector('[data-fleet-host="emi"]'))
+
+          // A connected host is refused with the step that comes first.
+          click(yield* see(one, '[data-fleet-host="worker-1"] button[aria-expanded="false"]'))
+          click(yield* see(one, '[data-fleet-forget="worker-1"]'))
+          yield* see(one, '[data-fleet-state="error"]', /mao fleet drain worker-1 --confirm/u)
         }),
       ),
     20_000,

@@ -464,6 +464,14 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
       if (kept.delete(sha256)) yield* keepTokens
     })
 
+  /** The unexpired join tokens bound to a worker id: rejoin tokens and enrollment tokens issued for that id. */
+  const boundTokens = (workerId: string) => {
+    const now = Date.now()
+    // With a rejoin file every token this process issued is kept too, so `kept` alone counts each token once.
+    const store: Iterable<IssuedToken> = options.rejoinFile === undefined ? tokens.values() : kept.values()
+    return [...store].filter(token => token.workerId === workerId && token.expiresAt >= now).length
+  }
+
   /**
    * What the file this coordinator inherited says about a presented token, if it is not one this process issued: the hash
    * makes a token the previous process handed out usable again, and nothing else in the file matters.
@@ -1131,6 +1139,26 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
     record: publish,
     /** Every host that ever joined, with its weight, pause and note: `fleet.hosts` and `fleet.hostSet` read and write it. */
     hosts: roster,
+    /** How many unexpired join tokens are bound to `workerId`: what forgetting it would revoke. */
+    boundTokens,
+    /** Whether a session under `workerId` is connected now. */
+    isLive: (workerId: string) => sessions.get(workerId)?.status === 'live',
+    /**
+     * Forgets a host that is not connected: its roster record and every join token bound to its id, in memory and in the
+     * rejoin file, so the machine comes back only with a fresh enrollment. Answers whether the roster knew it.
+     */
+    forget: (workerId: string) =>
+      Effect.gen(function* () {
+        for (const [token, issued] of tokens) if (issued.workerId === workerId) tokens.delete(token)
+        let revoked = false
+        for (const [sha256, token] of kept)
+          if (token.workerId === workerId) {
+            kept.delete(sha256)
+            revoked = true
+          }
+        if (revoked) yield* keepTokens
+        return yield* roster.forget(workerId)
+      }),
     /**
      * A token is reusable until it expires; nothing revokes it earlier. With `workerId` it is bound to that id and spent
      * by the first join (what a provisioned machine gets). Expired ones are dropped as new ones are issued. Its hash goes

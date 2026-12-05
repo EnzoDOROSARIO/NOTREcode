@@ -4,7 +4,9 @@
 // for a while or until resumed, and a note. "Add a machine" issues an enrollment token and shows the one command to run
 // on the other machine, with a countdown to the lifetime the coordinator enforces (its own default, not one this panel
 // picks), and a fresh command once it runs out, the way GitHub's device-code page and Tailscale's auth-key dialog never
-// leave an expired code on screen. Every control is a fleet.hostSet or fleet.enroll call, so the CLI and agents do the same.
+// leave an expired code on screen. Tailscale's "Edit machine name" and "Remove" become Name and Forget: Forget asks
+// fleet.hostForget for its preview first and shows what goes before the person confirms, as Tailscale's remove dialog
+// does. Every control is a fleet.hostSet, fleet.hostForget or fleet.enroll call, so the CLI and agents do the same.
 export default api => effectUi(api)
 
 const pollMillis = 5_000
@@ -20,6 +22,7 @@ const hostsOf = api => {
   const { Schema, Effect } = api
   const Host = Schema.Struct({
     id: Schema.String,
+    name: Schema.String,
     connected: Schema.Boolean,
     status: Schema.Literals(['online', 'busy', 'paused', 'draining', 'offline']),
     firstSeenAt: Schema.Number,
@@ -47,6 +50,7 @@ const hostsOf = api => {
   const decodeCandidates = Schema.decodeUnknownOption(Candidates)
   const decodeHosts = Schema.decodeUnknownOption(Hosts)
   const decodeEnrollment = Schema.decodeUnknownOption(Enrollment)
+  const decodeForget = Schema.decodeUnknownOption(Schema.Struct({ forgotten: Schema.Boolean, summary: Schema.String }))
 
   const State = Schema.Struct({
     hosts: Schema.NullOr(Schema.Array(Host)),
@@ -55,6 +59,10 @@ const hostsOf = api => {
     open: Schema.NullOr(Schema.String),
     /** The note being edited for the open host. */
     draft: Schema.String,
+    /** The name being edited for the open host. */
+    nameDraft: Schema.String,
+    /** What forgetting the open host would remove, as fleet.hostForget previewed it; null until Forget is pressed. */
+    forget: Schema.NullOr(Schema.Struct({ host: Schema.String, summary: Schema.String })),
     join: Schema.NullOr(
       Schema.Struct({
         command: Schema.String,
@@ -88,6 +96,15 @@ const hostsOf = api => {
   const setHost = input =>
     Effect.match(api.invoke('fleet.hostSet', input), {
       onSuccess: () => ({ changed: true }),
+      onFailure: failed,
+    })
+  const forgetHost = input =>
+    Effect.match(api.invoke('fleet.hostForget', input), {
+      onSuccess: output => {
+        const decoded = decodeForget(output)
+        if (decoded._tag === 'None') return { failed: 'The fleet answered an unexpected shape; reload the page.' }
+        return decoded.value.forgotten ? { changed: true } : { preview: decoded.value.summary }
+      },
       onFailure: failed,
     })
   const enroll = () =>
@@ -139,7 +156,19 @@ const hostsOf = api => {
         )
   }
 
-  const started = () => ({ hosts: null, error: null, open: null, draft: '', join: null, candidates: null, titles: {}, now: Date.now(), renewing: false })
+  const started = () => ({
+    hosts: null,
+    error: null,
+    open: null,
+    draft: '',
+    nameDraft: '',
+    forget: null,
+    join: null,
+    candidates: null,
+    titles: {},
+    now: Date.now(),
+    renewing: false,
+  })
 
   const messageFields = {
     Seen: { hosts: Schema.Array(Host) },
@@ -147,6 +176,12 @@ const hostsOf = api => {
     Failed: { message: Schema.String },
     Toggled: { host: Schema.String },
     Drafted: { text: Schema.String },
+    NameDrafted: { text: Schema.String },
+    NameSaved: { host: Schema.String },
+    ForgetAsked: { host: Schema.String },
+    ForgetPreviewed: { host: Schema.String, summary: Schema.String },
+    ForgetConfirmed: { host: Schema.String },
+    ForgetCancelled: {},
     Weighted: { host: Schema.String, weight: Schema.Literals([1, 2, 4]) },
     Paused: { host: Schema.String, minutes: Schema.Number },
     Resumed: { host: Schema.String },
@@ -177,11 +212,23 @@ const hostsOf = api => {
         return { state: { ...state, error: message.message }, run: [] }
       case 'Toggled': {
         const open = state.open === message.host ? null : message.host
-        const note = state.hosts?.find(host => host.id === message.host)?.note ?? ''
-        return { state: { ...state, open, draft: note }, run: [] }
+        const host = state.hosts?.find(candidate => candidate.id === message.host)
+        return { state: { ...state, open, draft: host?.note ?? '', nameDraft: host?.name ?? '', forget: null }, run: [] }
       }
       case 'Drafted':
         return { state: { ...state, draft: message.text }, run: [] }
+      case 'NameDrafted':
+        return { state: { ...state, nameDraft: message.text }, run: [] }
+      case 'NameSaved':
+        return { state, run: [{ _tag: 'Set', input: { host: message.host, name: state.nameDraft.trim() } }] }
+      case 'ForgetAsked':
+        return { state: { ...state, forget: null }, run: [{ _tag: 'Forget', input: { host: message.host } }] }
+      case 'ForgetPreviewed':
+        return { state: { ...state, forget: { host: message.host, summary: message.summary }, error: null }, run: [] }
+      case 'ForgetConfirmed':
+        return { state: { ...state, forget: null, open: null }, run: [{ _tag: 'Forget', input: { host: message.host, confirm: true } }] }
+      case 'ForgetCancelled':
+        return { state: { ...state, forget: null }, run: [] }
       case 'Weighted':
         return { state, run: [{ _tag: 'Set', input: { host: message.host, weight: message.weight } }] }
       case 'Paused':
@@ -227,7 +274,7 @@ const hostsOf = api => {
     }
   }
 
-  return { State, askHosts, setHost, enroll, askTitles, askCandidates, copy, started, transition, messageFields }
+  return { State, askHosts, setHost, forgetHost, enroll, askTitles, askCandidates, copy, started, transition, messageFields }
 }
 
 /** The command for the machine being set up: the enrollment's, naming that machine so it joins under its own name. */
@@ -327,6 +374,24 @@ const buttonStyle = primary => ({
   fontWeight: '500',
   cursor: 'pointer',
 })
+const dangerButtonStyle = {
+  ...buttonStyle(false),
+  border: '1px solid transparent',
+  background: 'var(--mao-color-danger, #c92a2a)',
+  color: 'var(--mao-color-bg)',
+}
+const forgetStyle = {
+  display: 'flex',
+  flexWrap: 'wrap',
+  alignItems: 'center',
+  gap: '8px',
+  padding: '8px 10px',
+  border: '1px solid var(--mao-color-border)',
+  borderRadius: '6px',
+  background: 'var(--mao-color-bg)',
+  minWidth: '0',
+}
+const idStyle = { color: 'var(--mao-color-fg-subtle)', fontFamily: 'var(--mao-font-mono, ui-monospace, monospace)', fontSize: '12px' }
 const listStyle = {
   display: 'flex',
   flexDirection: 'column',
@@ -492,6 +557,10 @@ const effectUi = api => {
   class Load extends api.ui.Command.Service()('fleet/Load', { args: {}, success: Message }) {}
   class Poll extends api.ui.Command.Service()('fleet/Poll', { args: {}, success: Message }) {}
   class SetHost extends api.ui.Command.Service()('fleet/SetHost', { args: { input: Schema.Record(Schema.String, Schema.Json) }, success: Message }) {}
+  class ForgetHost extends api.ui.Command.Service()('fleet/ForgetHost', {
+    args: { host: Schema.String, confirm: Schema.Boolean },
+    success: Message,
+  }) {}
   class Enroll extends api.ui.Command.Service()('fleet/Enroll', { args: {}, success: Message }) {}
   class Titles extends api.ui.Command.Service()('fleet/Titles', { args: { ids: Schema.Array(Schema.String) }, success: Message }) {}
   class Tick extends api.ui.Command.Service()('fleet/Tick', { args: {}, success: Message }) {}
@@ -503,6 +572,15 @@ const effectUi = api => {
     SetHost.toLayer(
       Effect.succeed(({ input }) =>
         Effect.map(fleet.setHost(input), answer => ('changed' in answer ? Message.Changed() : Message.Failed({ message: answer.failed }))),
+      ),
+    ),
+    ForgetHost.toLayer(
+      Effect.succeed(({ host, confirm }) =>
+        Effect.map(fleet.forgetHost(confirm ? { host, confirm: true } : { host }), answer => {
+          if ('changed' in answer) return Message.Changed()
+          if ('preview' in answer) return Message.ForgetPreviewed({ host, summary: answer.preview })
+          return Message.Failed({ message: answer.failed })
+        }),
       ),
     ),
     Enroll.toLayer(
@@ -529,6 +607,7 @@ const effectUi = api => {
   const commandOf = run => {
     if (run._tag === 'Poll') return Poll.make()
     if (run._tag === 'Set') return SetHost.make({ input: run.input })
+    if (run._tag === 'Forget') return ForgetHost.make({ host: run.input.host, confirm: run.input.confirm === true })
     if (run._tag === 'Enroll') return Enroll.make()
     if (run._tag === 'Titles') return Titles.make({ ids: run.ids })
     if (run._tag === 'Tick') return Tick.make()
@@ -547,6 +626,25 @@ const effectUi = api => {
       .attr('id', `fleet-controls-${host.id}`)
       .style(controlsStyle)
       .children(
+        h.div.style(fieldStyle).children(
+          h.span.style(labelStyle).children('Name'),
+          h.input
+            .attr('type', 'text')
+            .attr('aria-label', `Name of ${host.id}`)
+            .attr('data-fleet-name-input', host.id)
+            .attr('placeholder', host.id)
+            .attr('maxlength', '80')
+            .value(state.nameDraft)
+            .on('input', ({ value }) => Message.NameDrafted({ text: value }))
+            .style(noteInputStyle),
+          h.button
+            .attr('type', 'button')
+            .attr('data-fleet-name-save', host.id)
+            .disabled(state.nameDraft.trim() === host.name)
+            .on('click', Message.NameSaved({ host: host.id }))
+            .style(buttonStyle(false))
+            .children('Rename'),
+        ),
         h.div.style(fieldStyle).children(
           h.span.style(labelStyle).children('Auto weight'),
           h.div
@@ -605,6 +703,30 @@ const effectUi = api => {
             .style(buttonStyle(false))
             .children('Save'),
         ),
+        state.forget?.host === host.id
+          ? h.div
+              .attr('role', 'alert')
+              .attr('data-fleet-forget-preview', host.id)
+              .style(forgetStyle)
+              .children(
+                h.span.style({ ...noteStyle, flex: '1 1 240px' }).children(`${state.forget.summary.charAt(0).toUpperCase()}${state.forget.summary.slice(1)}.`),
+                h.button
+                  .attr('type', 'button')
+                  .attr('data-fleet-forget-confirm', host.id)
+                  .on('click', Message.ForgetConfirmed({ host: host.id }))
+                  .style(dangerButtonStyle)
+                  .children('Forget'),
+                h.button.attr('type', 'button').on('click', Message.ForgetCancelled()).style(buttonStyle(false)).children('Cancel'),
+              )
+          : h.div.style(fieldStyle).children(
+              h.span.style(labelStyle).children('Remove'),
+              h.button
+                .attr('type', 'button')
+                .attr('data-fleet-forget', host.id)
+                .on('click', Message.ForgetAsked({ host: host.id }))
+                .style(buttonStyle(false))
+                .children('Forget host…'),
+            ),
       )
 
   const hostRow = (h, host, index, state) => {
@@ -627,13 +749,15 @@ const effectUi = api => {
           .children(
             h.span.attr('aria-hidden', 'true').style(dotStyle(status.tone)),
             h.span.style(mainStyle).children(
-              h.span
-                .style(nameRowStyle)
-                .children(
-                  h.span.style(nameStyle).children(host.id),
-                  h.span.attr('data-fleet-status', '').style(badgeStyle(status.tone)).children(status.label),
-                  ...(host.weight === 1 ? [] : [h.span.attr('data-fleet-weight-badge', '').style(badgeStyle('muted')).children(`×${host.weight}`)]),
-                ),
+              h.span.style(nameRowStyle).children(
+                h.span
+                  .attr('data-fleet-name', '')
+                  .style(nameStyle)
+                  .children(host.name === '' ? host.id : host.name),
+                ...(host.name === '' ? [] : [h.span.attr('data-fleet-id', '').style(idStyle).children(host.id)]),
+                h.span.attr('data-fleet-status', '').style(badgeStyle(status.tone)).children(status.label),
+                ...(host.weight === 1 ? [] : [h.span.attr('data-fleet-weight-badge', '').style(badgeStyle('muted')).children(`×${host.weight}`)]),
+              ),
               ...(resources === '' ? [] : [h.span.style(metaStyle).children(resources)]),
               ...(working.length === 0
                 ? []
@@ -709,6 +833,12 @@ const effectUi = api => {
       Failed: step,
       Toggled: step,
       Drafted: step,
+      NameDrafted: step,
+      NameSaved: step,
+      ForgetAsked: step,
+      ForgetPreviewed: step,
+      ForgetConfirmed: step,
+      ForgetCancelled: step,
       Weighted: step,
       Paused: step,
       Resumed: step,

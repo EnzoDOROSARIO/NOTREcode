@@ -32,6 +32,7 @@ import {
   type FleetExecEvent,
   type FleetHost,
   fleetCandidates,
+  fleetHostForget,
   fleetHosts,
   fleetHostSet,
   type FleetExecInput,
@@ -185,6 +186,7 @@ const hostOf = (record: HostRecord, worker: WorkerInfo | undefined, now: number)
   }
   return {
     id: record.id,
+    name: record.name,
     connected: worker !== undefined,
     status: status(),
     firstSeenAt: record.firstSeenAt,
@@ -372,7 +374,7 @@ const fleetExposures: ReadonlyArray<Exposure> = [
       lines: [
         {
           each: 'hosts',
-          lines: ['{id} · {status} · {platform} {arch} · {outstanding}/{slots} busy · ×{weight}[[ · {note}]]'],
+          lines: ['{id}[[ ({name})]] · {status} · {platform} {arch} · {outstanding}/{slots} busy · ×{weight}[[ · {note}]]'],
           empty: 'no hosts yet; `mao fleet enroll` prints the join command for another machine',
         },
       ],
@@ -382,7 +384,14 @@ const fleetExposures: ReadonlyArray<Exposure> = [
     _tag: 'Tool',
     operation: fleetHostSet.id,
     cli: { path: ['fleet', 'host-set'], positional: ['host'] },
-    render: { _tag: 'Text', lines: ['{id} · {status} · ×{weight}[[ · {note}]]'] },
+    render: { _tag: 'Text', lines: ['{id}[[ ({name})]] · {status} · ×{weight}[[ · {note}]]'] },
+  },
+  {
+    _tag: 'Tool',
+    operation: fleetHostForget.id,
+    destructive: true,
+    cli: { path: ['fleet', 'host-forget'], positional: ['host'] },
+    render: { _tag: 'Text', lines: ['{summary}'] },
   },
   {
     _tag: 'Tool',
@@ -464,6 +473,7 @@ export const fleetOperations = [
   fleetWorkers,
   fleetHosts,
   fleetHostSet,
+  fleetHostForget,
   fleetCandidates,
   testsPlan,
   testsRun,
@@ -480,6 +490,7 @@ export const fleetOperationIds: ReadonlyArray<string> = [
   fleetWorkers,
   fleetHosts,
   fleetHostSet,
+  fleetHostForget,
   fleetCandidates,
   testsPlan,
   testsRun,
@@ -998,7 +1009,7 @@ export const fleetPlugin = (options: FleetOptions) =>
               const now = Date.now()
               const record = yield* coordinator.hosts.set(
                 input.host,
-                { weight: input.weight, note: input.note, pauseMinutes: input.pauseMinutes, resume: input.resume },
+                { name: input.name?.trim(), weight: input.weight, note: input.note, pauseMinutes: input.pauseMinutes, resume: input.resume },
                 now,
               )
               const live = yield* coordinator.liveWorkers
@@ -1007,6 +1018,42 @@ export const fleetPlugin = (options: FleetOptions) =>
                 live.find(worker => worker.id === input.host),
                 now,
               )
+            }),
+        }),
+        contribute(fleetHostForget).impl({
+          name: 'coordinator',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const host = (yield* hostList).find(candidate => candidate.id === input.host)
+              if (host === undefined)
+                return yield* new FleetFailure({
+                  message: `the fleet knows no host ${input.host}`,
+                  hint: '`mao fleet hosts` lists the hosts it knows, by id.',
+                })
+              const label = host.name === '' ? host.id : `${host.name} (${host.id})`
+              if (coordinator.isLive(host.id))
+                return yield* new FleetFailure({
+                  message: `${label} is connected, so forgetting it would drop the record of a machine still serving work`,
+                  hint: `Drain it first: \`mao fleet drain ${host.id} --confirm\`, then forget it.`,
+                })
+              const tokens = coordinator.boundTokens(host.id)
+              const kept = [
+                host.note === '' ? '' : `note “${host.note}”`,
+                host.weight === 1 ? '' : `weight ×${host.weight}`,
+                host.paused ? 'its pause' : '',
+                tokens === 0 ? '' : `${tokens} join token${tokens === 1 ? '' : 's'}`,
+              ].filter(Boolean)
+              const what = `${label}${kept.length === 0 ? '' : ` with its ${kept.join(', ')}`}`
+              if (input.confirm !== true)
+                return {
+                  host,
+                  forgotten: false,
+                  tokens,
+                  summary: `would forget ${what}; it could rejoin only with a fresh \`mao fleet enroll\` token`,
+                }
+              yield* coordinator.forget(host.id)
+              return { host, forgotten: true, tokens, summary: `forgot ${what}` }
             }),
         }),
         contribute(fleetAwaitWorker).impl({

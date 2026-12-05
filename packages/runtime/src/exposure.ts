@@ -525,8 +525,10 @@ export const adminOperations: ReadonlyArray<string> = [
   // Enrolling a worker mints the token that machine joins with, and every workspace snapshot it is then handed: issuing
   // an identity is the same owner decision as `devices.pair`, below.
   'fleet.enroll',
-  // The Fleet panel's weight, pause and note: they decide where every run is placed, an owner decision like enrolling.
+  // The Fleet panel's name, weight, pause and note: they decide where every run is placed, an owner decision like
+  // enrolling. Forgetting a host revokes the tokens it would rejoin with.
   'fleet.hostSet',
+  'fleet.hostForget',
   // A stored trace holds the spans of a run: tool inputs, paths and payloads. Rule 11 keeps traces and run inspection
   // on @admin, and the Traces page asks as the owner.
   'traces.list',
