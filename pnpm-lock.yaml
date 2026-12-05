@@ -7331,15 +7331,24 @@ importers:
       '@maocode/drop':
         specifier: workspace:*
         version: link:../../drop
+      '@maocode/fleet':
+        specifier: workspace:*
+        version: link:../../fleet
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel
       '@maocode/runtime-contracts':
         specifier: workspace:*
         version: link:../../../packages/runtime-contracts
+      '@maocode/storage-sqlite':
+        specifier: workspace:*
+        version: link:../../storage-sqlite
       '@maocode/tailscale':
         specifier: workspace:*
         version: link:..
+      '@maocode/tools-core':
+        specifier: workspace:*
+        version: link:../../tools-core
       '@maocode/web-app':
         specifier: workspace:*
         version: link:../../web-app

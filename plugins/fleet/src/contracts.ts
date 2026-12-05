@@ -245,6 +245,31 @@ export const fleetHosts = defineOperation({
   output: Schema.Struct({ hosts: Schema.Array(FleetHost) }),
 })
 
+/** A machine that could join: a plugin found it (a tailnet device, a configured ssh host) and the fleet does not know it. */
+const FleetCandidate = Schema.Struct({
+  /** The name it would join as (`--id`): the machine's own short name. */
+  name: Schema.String,
+  /** Where it is reached: a MagicDNS name or an address. */
+  address: Schema.String,
+  /** What the machine reports: `macOS`, `linux`, `windows`; `''` when unknown. */
+  os: Schema.String,
+  online: Schema.Boolean,
+  /** The plugin that found it, e.g. `tailscale`. */
+  source: Schema.String,
+})
+
+export const fleetCandidates = defineOperation({
+  id: 'fleet.candidates',
+  kind: 'query',
+  description:
+    'Machines that could join this fleet, as plugins find them (the tailscale plugin adds the computers of this tailnet), with the machines the fleet already knows left out, plus one note per source that could not answer and how to fix it. Empty when no plugin contributes. Read-only.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({
+    candidates: Schema.Array(FleetCandidate),
+    notes: Schema.Array(Schema.Struct({ source: Schema.String, message: Schema.String })),
+  }),
+})
+
 export const fleetHostSet = defineOperation({
   id: 'fleet.hostSet',
   kind: 'mutation',

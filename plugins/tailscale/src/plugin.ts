@@ -7,6 +7,7 @@ import { type Machine, TailscaleUnavailable, tailscaleMachines, tailscaleServeSt
 import { resolveTailscaleSettings, TailscaleOptions } from './options.ts'
 import { makeServe } from './serve.ts'
 import { decodeTailnetStatus, type Tailnet } from './status.ts'
+import { fleetCandidatesFromTailnet } from './fleet-candidates.ts'
 import { suggestMachines } from './suggest.ts'
 import { taildropChannel } from './taildrop.ts'
 
@@ -109,6 +110,7 @@ export const makeTailscalePlugin = (options: TailscaleOptions = {}) =>
         contribute(tailscaleServeStop).impl({ name: 'tailscale-cli', run: input => serve.stop(input) }),
         doctorFinding,
         suggestMachines({ machines: Effect.map(tailnet, status => status.machines), maoPort: settings.maoPort }),
+        fleetCandidatesFromTailnet(Effect.map(tailnet, status => status.machines)),
         ...taildropChannel({ runCli, timeoutSeconds: settings.timeoutSeconds }),
       ]
     }),

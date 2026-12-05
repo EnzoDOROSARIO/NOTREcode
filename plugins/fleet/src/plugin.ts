@@ -30,6 +30,7 @@ import {
   fleetExec,
   type FleetExecEvent,
   type FleetHost,
+  fleetCandidates,
   fleetHosts,
   fleetHostSet,
   type FleetExecInput,
@@ -382,6 +383,22 @@ const fleetExposures: ReadonlyArray<Exposure> = [
     cli: { path: ['fleet', 'host-set'], positional: ['host'] },
     render: { _tag: 'Text', lines: ['{id} · {status} · ×{weight}[[ · {note}]]'] },
   },
+  {
+    _tag: 'Tool',
+    operation: fleetCandidates.id,
+    cli: { path: ['fleet', 'candidates'], positional: [] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        {
+          each: 'candidates',
+          lines: ['{name} · {os} · {address} · {source}'],
+          empty: 'no machine to suggest; enable the tailscale plugin to list this tailnet, or run `mao fleet enroll` and join one by hand',
+        },
+        { each: 'notes', lines: [{ status: '{source}: {message}' }] },
+      ],
+    },
+  },
   { _tag: 'Tool', operation: testsPlan.id },
   { _tag: 'Tool', operation: testsRun.id },
   { _tag: 'Internal', operation: fleetAwaitWorker.id, reason: 'seam for plugins that start workers (compute waits for its machine to join)' },
@@ -446,6 +463,7 @@ export const fleetOperations = [
   fleetWorkers,
   fleetHosts,
   fleetHostSet,
+  fleetCandidates,
   testsPlan,
   testsRun,
   fleetRun,
@@ -456,9 +474,17 @@ export const fleetOperations = [
 ] as const
 
 /** What a runtime serves to clients: the await/acquire seams stay in-process (they start and pay for workers), and `fleet.exec` is the in-process seam `agent-runtimes` streams a remote turn through. Draining disconnects a machine, so it is served — with its own confirm — to every client. */
-export const fleetOperationIds: ReadonlyArray<string> = [fleetEnroll, fleetWorkers, fleetHosts, fleetHostSet, testsPlan, testsRun, fleetRun, fleetDrain].map(
-  operation => operation.id,
-)
+export const fleetOperationIds: ReadonlyArray<string> = [
+  fleetEnroll,
+  fleetWorkers,
+  fleetHosts,
+  fleetHostSet,
+  fleetCandidates,
+  testsPlan,
+  testsRun,
+  fleetRun,
+  fleetDrain,
+].map(operation => operation.id)
 
 /**
  * Remote work: workers dial out and enroll with a short-lived token, advertise capabilities, receive content-addressed
@@ -941,6 +967,17 @@ export const fleetPlugin = (options: FleetOptions) =>
           run: () => Effect.map(coordinator.liveWorkers, workers => workers.map(summaryOf)),
         }),
         contribute(fleetHosts).impl({ name: 'coordinator', strength: 'default', run: () => Effect.map(hostList, hosts => ({ hosts })) }),
+        // Plugins add the machines they find around this; the fleet answers none of its own and leaves out every machine it
+        // already knows, whatever its contributors found, so a joined machine never reappears as one to add.
+        contribute(fleetCandidates).impl({ name: 'coordinator', strength: 'default', run: () => Effect.succeed({ candidates: [], notes: [] }) }),
+        contribute(fleetCandidates).finalize({
+          name: 'known-hosts',
+          map: found =>
+            Effect.map(hostList, hosts => {
+              const known = new Set(hosts.map(host => host.id.toLowerCase()))
+              return { ...found, candidates: found.candidates.filter(candidate => !known.has(candidate.name.toLowerCase())) }
+            }),
+        }),
         contribute(fleetHostSet).impl({
           name: 'coordinator',
           strength: 'default',
