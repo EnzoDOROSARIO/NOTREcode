@@ -2796,7 +2796,7 @@ const makeThreadList = (compact: boolean) =>
         .attr('id', 'thread-list-island')
         .attr('data-threads-panel', model.compact ? undefined : '')
         .class(classes(styles.host, phoneTargets))
-        .children(list, ...(pageSlots.ordered('sidebar.sections').length === 0 ? [] : sidebarSections()))
+        .children(list, ...(pageSlots.ordered('sidebar.sections', {}).length === 0 ? [] : sidebarSections()))
     },
   })
 

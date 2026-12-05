@@ -169,7 +169,7 @@ const control = <Msg>(
       )
     }
     case 'string':
-      if (shape.secret && pageSlots.ordered(settingControlSlot(secretReferenceFormat)).length > 0) return contributedControl(context, path, label, value)
+      if (shape.secret && pageSlots.ordered(settingControlSlot(secretReferenceFormat), {}).length > 0) return contributedControl(context, path, label, value)
       if (shape.secret) {
         const text = typeof value === 'string' ? value : ''
         return h.div.class(styles.secret).children(

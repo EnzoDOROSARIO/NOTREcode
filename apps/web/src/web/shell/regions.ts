@@ -1,5 +1,6 @@
 import type { View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
+import { slotWhenHolds } from '@maocode/runtime-contracts/slot-when'
 import type { UiContribution } from '@maocode/runtime-contracts/ui'
 import { resolveSlot } from '@maocode/docklayout/order'
 import type { Panel } from '@maocode/docklayout/tree'
@@ -153,7 +154,9 @@ export const makeRegion = (options: { readonly registry: ShellRegistry }) => {
   const itemView = makeLayoutView<ShellBodyRequirements>({ ...registry, slotItems: name => registry.slotItems(name).map(settled) })
   const region = (h: H, model: ShellModel, input: RegionOptions) => {
     const core = [...coreRegionItems, ...threadCoreItems].filter(item => item.slot === input.name)
-    const ordered = arranged(resolveSlot([...core, ...registry.slotItems(input.name)]).ordered, model.regionLayout[input.name])
+    // A plugin item whose `when` does not hold for this region's input takes no wrapper either.
+    const items = registry.slotItems(input.name).filter(item => slotWhenHolds({ when: item.when, params: input.input }))
+    const ordered = arranged(resolveSlot([...core, ...items]).ordered, model.regionLayout[input.name])
     return h.div
       .class(styles.contents)
       .attr('data-ui-region', input.name)

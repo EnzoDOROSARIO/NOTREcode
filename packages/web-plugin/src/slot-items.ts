@@ -78,7 +78,7 @@ export const slotItems = <Msg>(
 ) => {
   const onEmit = options.onEmit
   return slotSource()
-    .ordered(options.slot)
+    .ordered(options.slot, options.params)
     .map(item =>
       (options.inline === true ? h.span : h.div)
         .key(`${options.key}:${item.id}`)

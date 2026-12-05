@@ -1,6 +1,7 @@
 import { Component, Mount, type View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { css } from '@maocode/design'
+import { slotWhenHolds } from '@maocode/runtime-contracts/slot-when'
 import { IslandInstance, IslandParams } from '@maocode/web-plugin'
 import { CountBadge } from '@maocode/web-plugin/count-badge'
 import { grabHandle, gripGlyph } from '@maocode/web-plugin/grip'
@@ -2076,8 +2077,11 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         )
 
     const slotView = (slot: NonNullable<LayoutViewInputs<M, RV>['slot']>) => {
-      // A command item is the host's own control (`SlotItem.command`): only the host's regions draw it.
-      const ordered = orderSlot(registry.slotItems(slot.name)).filter(item => item.command === undefined)
+      // A command item is the host's own control (`SlotItem.command`): only the host's regions draw it. An item whose
+      // `when` does not hold for this input is left out before its body loads.
+      const ordered = orderSlot(registry.slotItems(slot.name)).filter(
+        item => item.command === undefined && slotWhenHolds({ when: item.when, params: slot.input }),
+      )
       const items = slot.item === undefined ? ordered : ordered.filter(item => item.id === slot.item)
       // A slot that declares a budget folds the rest by rank (`⋯`). One without draws all its items: a status item that
       // has nothing to say draws nothing, so a budget counted by item folded empty chips behind a `⋯` that opened on

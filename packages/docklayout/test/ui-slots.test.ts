@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
-import { describe, it } from '@effect/vitest'
+import { assert, describe, it } from '@effect/vitest'
 import type { IslandParams } from '@maocode/web-plugin'
 import { Effect } from 'effect'
 import { createRegistry, slotItemKey } from '../src/ui/body.ts'
@@ -44,6 +44,33 @@ const testSlot = (
 const item = (rank: number) => Locator.attr('data-wb-slot-item', `item-${rank}`)
 const overflow = Locator.attr('data-wb-slot-overflow')
 const menu = Locator.attr('data-wb-slot-menu')
+
+describe('slot item when', () => {
+  // plugin-ui-kit S7: the layout reads `when` from the slot's input, so an item that holds no answer for it never loads.
+  it.effect('leaves out an item whose when does not hold for the slot input, without loading its body', () =>
+    Effect.gen(function* () {
+      const registry = createRegistry<IslandParams>()
+      let hiddenLoads = 0
+      registry.registerSlotItem({ slot: 'plugin.row', id: 'item-1', when: [{ param: 'mode', equals: 'wide' }], body: () => Promise.resolve(labelBody('1')) })
+      registry.registerSlotItem({
+        slot: 'plugin.row',
+        id: 'item-2',
+        when: [{ param: 'threadId', not: '' }],
+        body: () => {
+          hiddenLoads += 1
+          return Promise.resolve(labelBody('2'))
+        },
+      })
+      const shownKey = slotItemKey({ slot: 'plugin.row', id: 'item-1' })
+      yield* Effect.promise(() => registry.load(shownKey))
+      const { part, Host } = layoutHost({ registry, defaultDocument: emptyDocument }, { slot: { name: 'plugin.row', input: { mode: 'wide' } } })
+      const s = yield* HtmlScene.make(Host, {})
+      s.given({ ...part.layoutInit().model, loaded: [shownKey] })
+      s.expect(item(1)).toExist().expect(item(2)).toBeAbsent()
+      assert.strictEqual(hiddenLoads, 0)
+    }),
+  )
+})
 
 describe('docked slot budgets', () => {
   // The thread header keeps three on a phone (five on a wide page, below).

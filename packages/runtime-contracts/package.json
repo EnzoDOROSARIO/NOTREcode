@@ -25,6 +25,7 @@
     "./settings-category": "./src/settings-category.ts",
     "./shared-server": "./src/shared-server.ts",
     "./tokens": "./src/tokens.ts",
+    "./slot-when": "./src/slot-when.ts",
     "./text": "./src/text.ts",
     "./tool-view": "./src/tool-view.ts",
     "./ui": "./src/ui.ts",

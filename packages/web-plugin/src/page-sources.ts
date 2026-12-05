@@ -10,8 +10,11 @@ import type { IslandModule, IslandParams } from './island.ts'
 
 /** The page registry as a view drawing slots reads it. */
 export interface SlotSource {
-  /** The items of one slot, settled in their declared order. */
-  readonly ordered: (slot: string) => ReadonlyArray<{ readonly id: string }>
+  /**
+   * The items of one slot that draw for `params`, settled in their declared order: the page leaves out an item whose
+   * `when` does not hold for them (`SlotItem.when`) before its code loads.
+   */
+  readonly ordered: (slot: string, params: Readonly<Record<string, string>>) => ReadonlyArray<{ readonly id: string }>
   readonly load: (slot: string, id: string) => Promise<IslandModule<unknown, KernelClient | IslandParams> | undefined>
   /** Increments on every registration change; `subscribe` calls back after each. */
   readonly version: () => number
@@ -21,7 +24,7 @@ export interface SlotSource {
 let slots: SlotSource = { ordered: () => [], load: () => Promise.resolve(undefined), version: () => 0, subscribe: () => () => undefined }
 
 export const pageSlots = {
-  ordered: (slot: string) => slots.ordered(slot),
+  ordered: (slot: string, params: Readonly<Record<string, string>>) => slots.ordered(slot, params),
   version: () => slots.version(),
   provide: (next: SlotSource): void => {
     slots = next

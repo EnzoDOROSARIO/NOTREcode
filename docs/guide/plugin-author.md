@@ -152,7 +152,9 @@ export default definePlugin({
    `IslandParams` and where it draws, is listed in `slotCatalog` (`packages/runtime-contracts/src/ui.ts`): the ones
    plugins fill most are `statusbar.items`, `thread.header.lead` / `thread.header.actions`, `thread.composer.dock`,
    `timeline.card:<tool>`, `timeline.tool.meta` and `shell.rail-foot`. Order items with `before` / `after` / `rank`;
-   `replace` stands in for another item of the slot.
+   `replace` stands in for another item of the slot. An item that draws nothing for some params says when it draws
+   instead of hiding itself: `when: [{ param: 'at', not: '0' }]` (every clause holds; `equals` or `not`, a missing param
+   reads as `''`). The shell checks it before it loads the item's code.
    **A tool view** says how the timeline draws your tools' rows, as data so the row draws with no chunk:
    `{ _tag: 'ToolView', plugin, id, tool: 'fs.read', label: 'Read', summary: ['{input.path}'], result: ['{output.total} matches'] }`.
    Each template line reads the call's `input` or `output` (`.length` counts a list); the first whose every field is

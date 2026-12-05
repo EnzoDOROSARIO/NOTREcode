@@ -38,7 +38,7 @@ describe('the page seams a plugin view reads', () => {
           return () => listeners.delete(listener)
         },
       })
-      assert.deepStrictEqual(pageSlots.ordered('thread.row.badges'), [{ id: 'inbox:unread' }])
+      assert.deepStrictEqual(pageSlots.ordered('thread.row.badges', {}), [{ id: 'inbox:unread' }])
       assert.strictEqual(pageSlots.version(), 4)
       const read = yield* registryVersions.pipe(Stream.take(1), Stream.runCollect, Effect.forkChild({ startImmediately: true }))
       version = 5

@@ -635,7 +635,16 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * in the comments above; the plugins' islands (recap row, inspect card, price chip, preview panel, theme painter) load
  * lazily.
  */
-export const webBudgets = { entryGzipBytes: 60_370, initialGzipBytes: 322_150 } as const
+/*
+ * Initial 322 150 → 322 250 on 2026-12-05 for `SlotItem.when` (plugin-ui-kit S7): measured on this Mac,
+ * main@origin 322 054 → 322 162 B gz (entry 60 257 → 60 300). The clauses must be read before an item's code loads, so
+ * the evaluator (`runtime-contracts/src/slot-when.ts`) and its three call sites (the page registry's slot source, the
+ * layout's slotView, the shell regions) cannot be lazy. Tried first, measured: a function instead of a static class
+ * (322 188), one inlined `every` without a text helper (322 168), params always passed (322 162). The budget sits
+ * ~100 B above for the Linux lander. Entry 60 370 → 60 490 the same day: the macOS lander measured 60 390 for this
+ * line (this Mac 60 300); the evaluator sits in the entry for the same reason.
+ */
+export const webBudgets = { entryGzipBytes: 60_490, initialGzipBytes: 322_250 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

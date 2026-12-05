@@ -63,6 +63,55 @@ describe('a thread row draws the badges plugins put in thread.row.badges', () =>
       }
     }).pipe(Effect.scoped),
   )
+
+  // plugin-ui-kit S7: a slot item's `when` is data the shell reads from the row's params, so an item that would draw
+  // nothing on a row is left out there and its code never loads for it.
+  it.effect('an item whose when does not hold on a row is not drawn there, and one that holds on no row never loads', () =>
+    Effect.gen(function* () {
+      const scene = yield* SceneKernel.make({
+        scene: 'thread-list-badges-when',
+        fixtures: [
+          { operation: 'threads.list', reply: { ok: true, output: { threads: [thread('t1', 'First'), thread('t2', 'Second')], next: null, empty: [] } } },
+        ],
+      })
+      const element = yield* Effect.acquireRelease(
+        Effect.sync(() => document.body.appendChild(document.createElement('div'))),
+        created => Effect.sync(() => created.remove()),
+      )
+      let neverLoads = 0
+      const unregister = [
+        pageRegistry.registerSlotItem({
+          slot: 'thread.row.badges',
+          id: 'fixture.first-only',
+          when: [{ param: 'threadId', equals: 't1' }],
+          body: () => Promise.resolve(badge),
+        }),
+        pageRegistry.registerSlotItem({
+          slot: 'thread.row.badges',
+          id: 'fixture.in-panel-only',
+          when: [{ param: 'inPanel', equals: 'true' }],
+          body: () => {
+            neverLoads += 1
+            return Promise.resolve(badge)
+          },
+        }),
+      ]
+      yield* Effect.addFinalizer(() => Effect.sync(() => unregister.forEach(dispose => dispose())))
+      yield* mountIsland({
+        component: ThreadList,
+        events: IslandEvents,
+        props: {},
+        element,
+        layer: Layer.succeed(KernelClient, KernelClient.of(scene.client)),
+        onEvent: () => undefined,
+      })
+      yield* appeared(element, '#threads li[data-thread="t1"] [data-slot-item="fixture.first-only"] [data-badge]')
+      assert.isNotNull(element.querySelector('#threads li[data-thread="t2"]'))
+      assert.isNull(element.querySelector('#threads li[data-thread="t2"] [data-slot-item="fixture.first-only"]'))
+      assert.isNull(element.querySelector('[data-slot-item="fixture.in-panel-only"]'))
+      assert.strictEqual(neverLoads, 0)
+    }).pipe(Effect.scoped),
+  )
 })
 
 /** The fixture plugin's badge: it shows the params its row handed it, as data a test reads. */

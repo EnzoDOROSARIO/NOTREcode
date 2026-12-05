@@ -147,6 +147,17 @@ export const PanelBadge = Schema.Struct({
 })
 export type PanelBadge = typeof PanelBadge.Type
 
+/** One `SlotItem.when` clause: the slot param `param` `equals` a text, or is `not` it (a missing param reads as ''). */
+const SlotWhen = Schema.Struct({
+  param: Schema.NonEmptyString,
+  equals: Schema.optionalKey(Schema.String),
+  not: Schema.optionalKey(Schema.String),
+}).check(
+  Schema.makeFilter(clause =>
+    (clause.equals === undefined) === (clause.not === undefined) ? `a when clause on ${clause.param} names exactly one of equals or not` : undefined,
+  ),
+)
+
 const isJsonObject = Schema.is(JsonObject)
 
 const fieldOf = (value: Schema.Json | undefined, key: string): Schema.Json | undefined =>
@@ -431,6 +442,12 @@ export const UiContribution = Schema.Union([
     title: Schema.optionalKey(Schema.String),
     icon: Schema.optionalKey(Schema.String),
     ...Ordering,
+    /**
+     * When the item draws, as data the shell reads from the slot's params before it loads the item's code
+     * (`slotWhenHolds`): every clause holds. Default: always. An item that has nothing to say for some params says so
+     * here instead of loading to draw nothing.
+     */
+    when: Schema.optionalKey(Schema.NonEmptyArray(SlotWhen)),
     source: Schema.Union([...sources, CommandSource]),
   }),
   /**

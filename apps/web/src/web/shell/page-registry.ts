@@ -1,5 +1,6 @@
 import { resolveSlot } from '@maocode/docklayout/order'
 import { createRegistry, slotItemKey } from '@maocode/docklayout/ui/body'
+import { slotWhenHolds } from '@maocode/runtime-contracts/slot-when'
 import { pagePanels } from '@maocode/web-plugin/page-panels'
 import { pageSlots, pageTurns } from '@maocode/web-plugin/page-sources'
 import { Effect, Stream, Struct } from 'effect'
@@ -36,7 +37,7 @@ pagePanels.provide(() =>
 
 // What a plugin's view draws inside itself (a list row's badges): the items this registry holds, in their declared order.
 pageSlots.provide({
-  ordered: slot => resolveSlot(pageRegistry.slotItems(slot)).ordered,
+  ordered: (slot, params) => resolveSlot(pageRegistry.slotItems(slot)).ordered.filter(item => slotWhenHolds({ when: item.when, params })),
   load: (slot, id) => pageRegistry.load(slotItemKey({ slot, id })),
   version: pageRegistry.version,
   subscribe: pageRegistry.subscribe,
