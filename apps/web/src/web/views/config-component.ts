@@ -26,6 +26,8 @@ import { SettingsGroups } from '../settings-groups.ts'
 import { descriptionNodes, fieldId, shapeControl } from './setting-controls.ts'
 import { type Shape, SettingShape } from './setting-shape.ts'
 import { TextKit } from '@maocode/runtime-contracts/text'
+import { uiContributions } from '@maocode/runtime-contracts/ui'
+import { ThemeCard, ThemeCards } from './theme-cards.ts'
 
 const { applyAt, invalidText, isWide, omitIn, parseText, problemOf, at: shapeAt, of: shapeOf } = SettingShape
 
@@ -36,8 +38,14 @@ const { applyAt, invalidText, isWide, omitIn, parseText, problemOf, at: shapeAt,
  * `config.import`. Settings' list owns the search and the Modified filter and hands them in; it reads and writes through
  * the page's connection (`plans/30-effect-ui.md`, phase 1).
  */
+const ThemeChoice = {
+  mode: Schema.optionalKey(Schema.Literals(['system', 'light', 'dark'])),
+  name: Schema.optionalKey(Schema.String),
+  motion: Schema.optionalKey(Schema.Boolean),
+}
+
 export const ConfigMessage = UiSchema.TaggedEnum({
-  Loaded: { plugins: Schema.Array(PluginSettings), settings: Schema.Array(EffectiveSetting) },
+  Loaded: { plugins: Schema.Array(PluginSettings), settings: Schema.Array(EffectiveSetting), themes: Schema.Array(ThemeCard) },
   Failed: { message: Schema.String },
   /** A group's head was pressed: its rows are shown, or hidden again. */
   ToggledGroup: { plugin: Schema.String },
@@ -64,8 +72,17 @@ export const ConfigMessage = UiSchema.TaggedEnum({
   Changed: {},
   /** Plugin UI registered or left: a field a plugin draws (`SettingControl`) draws with its control, or without it. */
   RegistryChanged: { version: Schema.Number },
+  /** An Appearance card or the Motion switch: the page's theme command paints and saves it. */
+  ChoseTheme: ThemeChoice,
 })
 export type ConfigMessage = typeof ConfigMessage.Type
+
+/**
+ * What the form asks of the page: Appearance's choice goes to the page's one theme command (`page.theme.choose`, the
+ * rail switch's and the palette's), which paints at once and saves `web.theme`; the form only shows it as chosen.
+ */
+export const ConfigEvents = UiSchema.TaggedEnum({ ThemeChose: ThemeChoice })
+type ConfigEvents = typeof ConfigEvents.Type
 
 const savedNotice = (result: { readonly key: string; readonly restartRequired: boolean; readonly note: string | null }) =>
   [`Saved ${result.key}.`, result.restartRequired ? 'Applies after a restart.' : '', result.note ?? ''].filter(part => part !== '').join(' ')
@@ -79,8 +96,18 @@ export class LoadConfig extends Command.Service<LoadConfig>()('config-island/Loa
     Effect.gen(function* () {
       const client = yield* KernelClient
       return () =>
-        Effect.all([client.invoke(configSchema, {}), client.invoke(configGet, {})], { concurrency: 'unbounded' }).pipe(
-          Effect.map(([schema, values]) => ConfigMessage.Loaded({ plugins: schema.plugins, settings: values.settings })),
+        Effect.all(
+          [
+            client.invoke(configSchema, {}),
+            client.invoke(configGet, {}),
+            // The themes plugins contribute, for Appearance's picker; a page whose layout lists none offers the built-in ones.
+            client.invoke(uiContributions, {}).pipe(Effect.orElseSucceed(() => [])),
+          ],
+          { concurrency: 'unbounded' },
+        ).pipe(
+          Effect.map(([schema, values, entries]) =>
+            ConfigMessage.Loaded({ plugins: schema.plugins, settings: values.settings, themes: ThemeCards.of(entries) }),
+          ),
           Effect.catch(error => Effect.succeed(ConfigMessage.Failed({ message: describeError(error) }))),
         )
     }),
@@ -164,6 +191,8 @@ export class ImportConfig extends Command.Service<ImportConfig>()('config-island
 const ConfigModel = Schema.Struct({
   plugins: Schema.Array(PluginSettings),
   settings: Schema.Array(EffectiveSetting),
+  /** The themes Appearance offers: the built-in ones, then the contributed ones. */
+  themes: Schema.Array(ThemeCard),
   /** The groups a person opened, by plugin id: presentation only, so it stays out of the address bar. */
   expanded: Schema.Array(Schema.String),
   /** Text a field holds while it is edited, by key; committed on change (Enter or leaving the field). */
@@ -193,10 +222,10 @@ interface ConfigStep {
 
 /** What an update handler changes: the step a decision becomes, with its Command when the decision writes. */
 interface ConfigSetter {
-  set(model: ConfigModel): Component.Step<ConfigModel, ConfigMessage, never, any, any>
+  set(model: ConfigModel): Component.Step<ConfigModel, ConfigMessage, ConfigEvents, any, any>
 }
 
-const step = (apply: ConfigSetter, next: ConfigStep): Component.Step<ConfigModel, ConfigMessage, never, any, any> =>
+const step = (apply: ConfigSetter, next: ConfigStep): Component.Step<ConfigModel, ConfigMessage, ConfigEvents, any, any> =>
   next.command === undefined ? apply.set(next.model) : apply.set(next.model).run(next.command)
 
 const infoOf = (model: ConfigModel, key: string): SettingInfo | undefined => model.plugins.flatMap(plugin => plugin.settings).find(info => info.key === key)
@@ -385,6 +414,52 @@ const styles = {
   }),
   modeIcon: css.class({ width: '20px', height: '20px', color: 'fg-muted' }),
   modeCheck: css.class({ position: 'absolute', top: '6px', right: '6px', width: '14px', height: '14px', color: 'fg' }),
+  // The theme picker: a card per theme, its preview split light | dark like GitHub's and VS Code's pickers, so a theme
+  // made for one scheme reads as such; the chosen one outlined as the mode cards are.
+  themes: css.class({
+    display: 'grid',
+    gridTemplateColumns: 'repeat(auto-fill, minmax(144px, 1fr))',
+    gap: 1.5,
+    margin: 0,
+    paddingBlock: 1.5,
+    phone: { gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' },
+  }),
+  theme: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 0.75,
+    minHeight: '44px',
+    padding: 0.75,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'md',
+    backgroundColor: 'bg-raised',
+    color: 'fg',
+    font: 'inherit',
+    fontSize: 'sm',
+    textAlign: 'left',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'accent' },
+    '&[aria-checked="true"]': { borderColor: 'fg', outlineWidth: '1px', outlineStyle: 'solid', outlineColor: 'fg' },
+  }),
+  themePreview: css.class({
+    display: 'flex',
+    height: '64px',
+    overflow: 'hidden',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'sm',
+  }),
+  themeHalf: css.class({ display: 'grid', gridTemplateColumns: '28% minmax(0, 1fr)', flex: '1 1 0px', minWidth: 0 }),
+  themeSide: css.class({ borderRightWidth: '1px', borderRightStyle: 'solid' }),
+  themeBody: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, padding: 0.75 }),
+  themeLine: css.class({ height: '4px', borderRadius: 'xs' }),
+  themeAccent: css.class({ width: '20px', height: '8px', marginTop: 'auto', borderRadius: 'xs' }),
+  themeName: css.class({ display: 'flex', alignItems: 'center', gap: 0.5, minWidth: 0, overflowWrap: 'anywhere' }),
+  themeGlyph: css.class({ flex: 'none', width: '12px', height: '12px', color: 'fg-muted' }),
   // A collapsible group: the whole head is the button, its chevron turning as it opens.
   groupButton: css.class({
     display: 'flex',
@@ -458,9 +533,20 @@ const themeModes = [
   { mode: 'system', label: 'System', icon: iconMasks.monitor },
 ] as const
 
-const ThemeValue = Schema.Struct({ mode: Schema.String })
+const themeKey = 'web.theme'
+const ThemeValue = Schema.Struct({ mode: Schema.String, name: Schema.optionalKey(Schema.String), motion: Schema.optionalKey(Schema.Boolean) })
 const themeModeOf = (value: Schema.Json): string =>
   Option.match(Schema.decodeUnknownOption(ThemeValue)(value), { onNone: () => 'system', onSome: theme => theme.mode })
+const themeNameOf = (value: Schema.Json): string =>
+  Option.match(Schema.decodeUnknownOption(ThemeValue)(value), { onNone: () => 'default', onSome: theme => theme.name ?? 'default' })
+
+/** `web.theme` as the form shows it once a choice lands on what it read: the value the page's theme command saves. */
+const themeAfter = (model: ConfigModel, asked: { readonly mode?: string; readonly name?: string; readonly motion?: boolean }): Schema.Json => {
+  const current = model.pending[themeKey] ?? model.settings.find(setting => setting.key === themeKey)?.value ?? null
+  const read = Option.getOrElse(Schema.decodeUnknownOption(ThemeValue)(current), (): typeof ThemeValue.Type => ({ mode: 'system' }))
+  const [mode, name, motion] = [asked.mode ?? read.mode, asked.name ?? read.name ?? 'default', asked.motion ?? read.motion]
+  return motion === undefined ? { mode, name } : { mode, name, motion }
+}
 
 const show = (value: Schema.Json) => (typeof value === 'string' ? value : JSON.stringify(value))
 
@@ -511,7 +597,7 @@ const deprecationText = (deprecation: { readonly since: string; readonly replace
     deprecation.replacement === undefined ? '' : ` Use ${deprecation.replacement} instead.`,
   ].join('')
 
-const ConfigDef = Html.component({ name: 'Config', props: ConfigProps, model: ConfigModel, message: ConfigMessage })
+const ConfigDef = Html.component({ name: 'Config', props: ConfigProps, model: ConfigModel, message: ConfigMessage, events: ConfigEvents })
 
 /** A General row's extras: the name a person reads, a number's unit, and a sample of text the value sizes. */
 interface RowOptions {
@@ -672,12 +758,62 @@ const portableView = ConfigDef.fragment((h, model: ConfigModel) =>
   ),
 )
 
-/** General's Appearance: Light, Dark and System as cards (a radio group), then the built-in theme as a row. */
+/** One half of a theme card's preview: the page, its sidebar, two lines of text and the accent, in one scheme's colours. */
+const themeHalfView = ConfigDef.fragment((h, swatch: ThemeCard['light'], scheme: 'light' | 'dark') =>
+  swatch === null
+    ? []
+    : h.span
+        .class(styles.themeHalf)
+        .attr('data-theme-preview', scheme)
+        .style({ backgroundColor: swatch.bg })
+        .children(
+          h.span.class(styles.themeSide).style({ backgroundColor: swatch.panel, borderRightColor: swatch.line }),
+          h.span
+            .class(styles.themeBody)
+            .children(
+              h.span.class(styles.themeLine).style({ backgroundColor: swatch.text, width: '80%' }),
+              h.span.class(styles.themeLine).style({ backgroundColor: swatch.muted, width: '55%' }),
+              h.span.class(styles.themeAccent).style({ backgroundColor: swatch.accent }),
+            ),
+        ),
+)
+
+/** A theme as a card of the picker: its preview, light | dark (or the one scheme it is made for), and its name. */
+const themeCardView = ConfigDef.fragment((h, card: ThemeCard, chosen: boolean) =>
+  h.button
+    .key(card.id)
+    .attr('type', 'button')
+    .attr('role', 'radio')
+    .attr('aria-checked', String(chosen))
+    .attr('data-theme-name', card.id)
+    .class(styles.theme)
+    .on('click', () => ConfigMessage.ChoseTheme({ name: card.id }))
+    .children(
+      h.span
+        .class(styles.themePreview)
+        .attr('aria-hidden', 'true')
+        .children(themeHalfView(h, card.light, 'light'), themeHalfView(h, card.dark, 'dark')),
+      h.span
+        .class(styles.themeName)
+        .children(
+          card.title,
+          card.picture
+            ? h.span
+                .class(classes(iconMasks.image, styles.themeGlyph))
+                .attr('data-tip', 'Draws a picture behind the conversation')
+                .attr('aria-label', 'Draws a picture behind the conversation')
+            : [],
+        ),
+    ),
+)
+
+/** General's Appearance: Light, Dark and System as cards (a radio group), then every theme as a card, then Motion. */
 const appearanceView = ConfigDef.fragment((h, model: ConfigModel, info: SettingInfo, setting: EffectiveSetting) => {
   const root = model.pending[info.key] ?? setting.value
   const chosen = themeModeOf(root)
   const shape = shapeFor(info)
-  const nameShape = shape.kind === 'object' ? shape.fields.find(field => field.name === 'name')?.shape : undefined
+  const motionShape = shape.kind === 'object' ? shape.fields.find(field => field.name === 'motion')?.shape : undefined
+  const chosenName = themeNameOf(root)
   return h.li
     .key(info.key)
     .class(styles.topic)
@@ -698,7 +834,7 @@ const appearanceView = ConfigDef.fragment((h, model: ConfigModel, info: SettingI
               .attr('aria-checked', String(chosen === entry.mode))
               .attr('data-theme-mode', entry.mode)
               .class(styles.mode)
-              .on('click', () => ConfigMessage.SetAt({ key: info.key, path: ['mode'], value: entry.mode }))
+              .on('click', () => ConfigMessage.ChoseTheme({ mode: entry.mode }))
               .children(
                 h.span.class(classes(entry.icon, styles.modeIcon)).attr('aria-hidden', 'true'),
                 entry.label,
@@ -706,31 +842,37 @@ const appearanceView = ConfigDef.fragment((h, model: ConfigModel, info: SettingI
               ),
           ),
         ),
-      nameShape === undefined
+      h.div
+        .class(styles.themes)
+        .attr('role', 'radiogroup')
+        .attr('aria-label', 'Theme')
+        .attr('id', fieldId(info.key, ['name']))
+        .children(model.themes.map(card => themeCardView(h, card, chosenName === card.id))),
+      motionShape === undefined
         ? []
         : h.div.class(styles.row).children(
             h.div.class(styles.text).children(
               h.label
                 .class(styles.label)
-                .attr('for', fieldId(info.key, ['name']))
-                .children('Theme'),
+                .attr('for', fieldId(info.key, ['motion']))
+                .children('Motion'),
             ),
             h.div.class(styles.control).children(
               shapeControl({
                 h,
-                shape: nameShape,
+                shape: motionShape,
                 root,
-                path: ['name'],
+                path: ['motion'],
                 key: info.key,
-                label: `${info.key} name`,
+                label: `${info.key} motion`,
                 invalid: model.errors[info.key] !== undefined,
                 idOf: path => fieldId(info.key, path),
                 draftOf: path => model.drafts[draftKey(info.key, path)],
                 events: {
                   edited: (path, text) => ConfigMessage.EditedAt({ key: info.key, path, text }),
                   committed: (path, text) => ConfigMessage.CommittedAt({ key: info.key, path, text }),
-                  set: (path, value) => ConfigMessage.SetAt({ key: info.key, path, value }),
-                  unset: path => ConfigMessage.UnsetAt({ key: info.key, path }),
+                  set: (_path, value) => ConfigMessage.ChoseTheme({ motion: value === true }),
+                  unset: () => ConfigMessage.ChoseTheme({ motion: false }),
                 },
               }),
             ),
@@ -777,6 +919,7 @@ export const ConfigNoDeps = ConfigDef.make({
     $.set({
       plugins: [],
       settings: [],
+      themes: ThemeCards.of([]),
       expanded: [],
       drafts: {},
       errors: {},
@@ -789,13 +932,21 @@ export const ConfigNoDeps = ConfigDef.make({
       registry: 0,
     }).run(LoadConfig.make()),
   update: {
-    Loaded: ($, { plugins, settings }) =>
+    Loaded: ($, { plugins, settings, themes }) =>
       // A refused edit stays on screen until it is fixed; every other key shows what was read.
       $.evolve({
         plugins,
         settings,
+        themes,
         error: '',
-        pending: Object.fromEntries(Object.entries($.model.pending).filter(([key]) => $.model.errors[key] !== undefined)),
+        // The theme the page painted stays shown until a read has it: a read that left before its save is not the answer.
+        pending: Object.fromEntries(
+          Object.entries($.model.pending).filter(
+            ([key, value]) =>
+              $.model.errors[key] !== undefined ||
+              (key === themeKey && JSON.stringify(value) !== JSON.stringify(settings.find(setting => setting.key === key)?.value ?? null)),
+          ),
+        ),
       }),
     ToggledGroup: ($, { plugin }) =>
       $.evolve({
@@ -826,6 +977,9 @@ export const ConfigNoDeps = ConfigDef.make({
     Apply: $ => $.run(ImportConfig.make({ text: $.model.importText, apply: true })),
     Changed: $ => $.run(LoadConfig.make()),
     RegistryChanged: ($, { version }) => $.evolve({ registry: version }),
+    // Shown as chosen at once; the page's theme command paints it and saves it, and the next read confirms it.
+    ChoseTheme: ($, { _tag, ...asked }) =>
+      $.evolve({ pending: { ...$.model.pending, [themeKey]: themeAfter($.model, asked) } }).emit(ConfigEvents.ThemeChose(asked)),
     Failed: ($, { message }) => $.evolve({ error: message }),
   },
   subscriptions: () => [

@@ -4,7 +4,7 @@
     {
       "id": "dshfiles-themes",
       "title": "Pick any dshfiles theme for the web UI",
-      "summary": "The dshfiles themes, ported: Neutral, Slate blue, Moss and Warm contrast, Dracula with Alucard, and the seventeen gallery themes (Koi Pond, Koi Mosaic, Night Reef, Aurora…). Each is a `Theme` UI contribution: dshfiles' colour roles per scheme fitted to WCAG AA, its provenance and licence, and a decoration behind the conversation that holds still unless motion is on. Turning the plugin off leaves the built-in themes.",
+      "summary": "The dshfiles themes, ported: Neutral, Slate blue, Moss and Warm contrast, Dracula with Alucard, and the seventeen gallery themes (Koi Pond, Koi Mosaic, Night Reef, Aurora\u2026). Each is a `Theme` UI contribution: dshfiles' colour roles per scheme fitted to WCAG AA, its provenance and licence, and a decoration behind the conversation that holds still unless motion is on. Settings \u203a Appearance offers each as a card with a light | dark preview; picking one paints it at once through the page's theme command (`page.theme.choose`, `web.theme.name`), and `web.theme.motion` lets a decoration move. Turning the plugin off leaves the built-in themes.",
       "surfaces": ["web"],
       "operations": [],
       "settings": [],
@@ -18,6 +18,26 @@
           "kind": "unit",
           "file": "plugins/themes/test/scenes.test.ts",
           "test": "every scene is one self-contained SVG with a resting picture under reduced motion"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/theme-part.test.ts",
+          "test": "picking a contributed theme paints it and saves it with the motion choice kept"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/themes.system.test.ts",
+          "test": "offers every theme with a preview, paints the picked one with its decoration at rest, and keeps it on reload"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/themes/themes-desktop-02-koi-pond-thread.png",
+          "phone": "apps/web/artifacts/themes/themes-phone-02-koi-pond-thread.png"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/themes/themes-desktop-01-koi-pond-light.png",
+          "phone": "apps/web/artifacts/themes/themes-phone-01-picker.png"
         }
       ]
     }

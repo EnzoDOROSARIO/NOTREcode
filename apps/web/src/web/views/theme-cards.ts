@@ -1,0 +1,70 @@
+import { semanticColors, themeNames } from '@maocode/design/tokens'
+import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import { Schema } from 'effect'
+
+/**
+ * The themes Settings › Appearance offers, as the cards its picker draws (DSH's Appearance presets, VS Code's and
+ * GitHub's theme pickers): the built-in ones first, then every `Theme` a plugin contributes, each with the six colours
+ * its preview paints per scheme it has (the page, the sidebar, two lines of text, a hairline and the accent).
+ */
+const Swatch = Schema.Struct({ bg: Schema.String, panel: Schema.String, text: Schema.String, muted: Schema.String, line: Schema.String, accent: Schema.String })
+type Swatch = typeof Swatch.Type
+
+export const ThemeCard = Schema.Struct({
+  id: Schema.String,
+  title: Schema.String,
+  light: Schema.NullOr(Swatch),
+  dark: Schema.NullOr(Swatch),
+  /** It draws a picture behind the conversation (a scene, the koi pond, a night sky). */
+  picture: Schema.Boolean,
+})
+export type ThemeCard = typeof ThemeCard.Type
+
+const builtInTitles = { default: 'Graphite', warm: 'Warm', contrast: 'High contrast' } satisfies Record<(typeof themeNames)[number], string>
+
+const builtIn = (name: (typeof themeNames)[number]): ThemeCard => {
+  const swatch = (scheme: 'light' | 'dark'): Swatch => {
+    const painted = semanticColors.themes[name][scheme]
+    return { bg: painted.bg, panel: painted['bg-sidebar'], text: painted.fg, muted: painted['fg-muted'], line: painted.border, accent: painted.accent }
+  }
+  return { id: name, title: builtInTitles[name], light: swatch('light'), dark: swatch('dark'), picture: false }
+}
+
+type ThemeEntry = Extract<UiContribution, { readonly _tag: 'Theme' }>
+
+const contributed = (entry: ThemeEntry): ThemeCard => {
+  const swatch = (scheme: ThemeEntry['light']): Swatch | null =>
+    scheme === undefined
+      ? null
+      : {
+          bg: scheme.colors.bg,
+          panel: scheme.colors.panel,
+          text: scheme.colors.text,
+          muted: scheme.colors.muted,
+          line: scheme.colors.line,
+          accent: scheme.colors.accent,
+        }
+  return {
+    id: entry.id,
+    title: entry.title,
+    light: swatch(entry.light),
+    dark: swatch(entry.dark),
+    picture: entry.light?.decoration !== undefined || entry.dark?.decoration !== undefined,
+  }
+}
+
+/** Every theme to offer: the built-in ones, then the contributed ones in `ui.contributions` order, one card per id. */
+const cards = (entries: ReadonlyArray<UiContribution>): ReadonlyArray<ThemeCard> => {
+  const builtIns = themeNames.map(builtIn)
+  const taken = new Set<string>(themeNames)
+  const added = entries.flatMap(entry => {
+    if (entry._tag !== 'Theme' || taken.has(entry.id)) return []
+    taken.add(entry.id)
+    return [contributed(entry)]
+  })
+  return [...builtIns, ...added]
+}
+
+export class ThemeCards {
+  static readonly of = cards
+}

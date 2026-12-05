@@ -45,7 +45,7 @@ const setting = (fields: Omit<Partial<EffectiveSetting>, 'key' | 'value'> & { re
 })
 
 const loaded = (given: { readonly infos: ReadonlyArray<SettingInfo>; readonly values: ReadonlyArray<EffectiveSetting> }) =>
-  ConfigMessage.Loaded({ plugins: [{ id: 'x', description: '', settings: given.infos }], settings: given.values })
+  ConfigMessage.Loaded({ plugins: [{ id: 'x', description: '', settings: given.infos }], settings: given.values, themes: [] })
 
 const preview: ImportResult = {
   applied: false,
@@ -182,7 +182,10 @@ describe('Settings › Config on Effect UI', () => {
         { id: 'trust', title: 'Trust', description: '', settings: [other] },
       ]
       const s = yield* HtmlScene.make(ConfigNoDeps, { ...every, plugin: 'trust' })
-      s.resolve(LoadConfig, ConfigMessage.Loaded({ plugins, settings: [pollValue, setting({ key: 'trust.reaskOnChange', plugin: 'trust', value: false })] }))
+      s.resolve(
+        LoadConfig,
+        ConfigMessage.Loaded({ plugins, settings: [pollValue, setting({ key: 'trust.reaskOnChange', plugin: 'trust', value: false })], themes: [] }),
+      )
         .expect(row('trust.reaskOnChange'))
         .toExist()
         .expect(row('runs.pollIntervalMillis'))
@@ -204,7 +207,7 @@ describe('Settings › Config on Effect UI', () => {
         setting({ key: 'sessions.batchSize', plugin: 'sessions', value: 20 }),
       ]
       const s = yield* HtmlScene.make(ConfigNoDeps, { ...every, plugin: 'sessions', omit: ['sessions.sources'] })
-      s.resolve(LoadConfig, ConfigMessage.Loaded({ plugins, settings: values }))
+      s.resolve(LoadConfig, ConfigMessage.Loaded({ plugins, settings: values, themes: [] }))
         .expect(row('sessions.sources'))
         .toBeAbsent()
         .expect(row('sessions.batchSize'))
@@ -218,7 +221,10 @@ describe('Settings › Config on Effect UI', () => {
       const plugins = [{ id: 'annotations', title: 'Annotations', description: '', settings: [raw] }]
       const disclosure = Locator.attr('data-json-disclosure', 'annotations.config')
       const s = yield* HtmlScene.make(ConfigNoDeps, { ...every, plugin: 'annotations' })
-      s.resolve(LoadConfig, ConfigMessage.Loaded({ plugins, settings: [setting({ key: 'annotations.config', plugin: 'annotations', value: null })] }))
+      s.resolve(
+        LoadConfig,
+        ConfigMessage.Loaded({ plugins, settings: [setting({ key: 'annotations.config', plugin: 'annotations', value: null })], themes: [] }),
+      )
         .expect(Locator.inside(disclosure, Locator.tag('summary')))
         .toHaveText('Edit as JSONNot set')
         // Closed by default: a person sees one quiet line, never an empty textarea (r17-img12).
@@ -246,7 +252,7 @@ describe('Settings › Config on Effect UI', () => {
       const values = plugins.flatMap(plugin => plugin.settings.map(entry => setting({ key: entry.key, plugin: plugin.id, value: 1 })))
       const rows = Locator.inside(Locator.attr('id', 'config'), Locator.tag('li'))
       const s = yield* HtmlScene.make(ConfigNoDeps, every)
-      s.resolve(LoadConfig, ConfigMessage.Loaded({ plugins, settings: values }))
+      s.resolve(LoadConfig, ConfigMessage.Loaded({ plugins, settings: values, themes: [] }))
         // Closed, a group is its head: no row, so no control, nothing to paint.
         .expect(rows)
         .toHaveCount(0)
@@ -262,7 +268,7 @@ describe('Settings › Config on Effect UI', () => {
       // A search draws what it matches in every group, opened or not.
       const searched = yield* HtmlScene.make(ConfigNoDeps, { ...every, query: '.s1' })
       searched
-        .resolve(LoadConfig, ConfigMessage.Loaded({ plugins, settings: values }))
+        .resolve(LoadConfig, ConfigMessage.Loaded({ plugins, settings: values, themes: [] }))
         .expect(rows)
         .toHaveCount(3)
         .expect(Locator.attr('id', 'config-count'))

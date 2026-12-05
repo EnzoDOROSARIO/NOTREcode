@@ -43,7 +43,7 @@ const panel = Effect.gen(function* () {
 })
 
 const loaded = (data: { readonly plugins: ReadonlyArray<PluginSettings>; readonly settings: ReadonlyArray<EffectiveSetting> }) =>
-  ConfigMessage.Loaded({ plugins: data.plugins, settings: data.settings })
+  ConfigMessage.Loaded({ plugins: data.plugins, settings: data.settings, themes: [] })
 
 describe('Settings › General: plugin titles and a refusal in the field', () => {
   it.effect('a value the runtime refuses says its reason in the field, without the tag or a command', () =>

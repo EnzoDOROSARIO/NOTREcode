@@ -46,6 +46,7 @@ import { ShellMessage, type ShellModel } from './shell-model.ts'
 import { modelShortName } from './model-short-name.ts'
 import { ShellRead } from './shell-read.ts'
 import { sidebarView } from './sidebar.ts'
+import { ThemeMessage } from './theme-part.ts'
 import { type ThreadPanelModel, ThreadPanelPart } from './thread/thread-panel-part.ts'
 import type { ThreadRegionName } from './thread/thread-regions.ts'
 
@@ -302,6 +303,7 @@ export const makeShellView = (options: ShellViewOptions) => {
         ConfigChild(h, {
           key: `config:${input.plugin}:${input.query !== '' || input.modified ? 'search' : 'all'}`,
           props: { plugin: input.plugin, query: input.query, modifiedOnly: input.modified, omit: [...(input.omit ?? [])] },
+          onEmit: ({ _tag, ...choice }) => ShellMessage.GotThemeMessage({ message: ThemeMessage.Chose(choice) }),
         }),
       )
 
