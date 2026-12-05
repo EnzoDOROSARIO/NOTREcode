@@ -115,6 +115,26 @@ export const secretsRemove = defineOperation({
 })
 
 /**
+ * `secrets.reveal`: Settings › Secrets' Reveal and Copy. Person-only and owner-only by guard, and in no exposure group,
+ * so no agent, token, peer or guest reaches it. In the server the value stays `Redacted`; only the encoded answer on its
+ * way to the owner's page carries it.
+ */
+export const secretsReveal = defineOperation({
+  id: 'secrets.reveal',
+  kind: 'mutation',
+  description:
+    "Shows one secret:ALIAS value to the installation's owner, at their explicit request (Settings › Secrets Reveal or Copy). Person-only and owner-only: an agent, an automation, a paired device or a guest is refused. No log, span or trace carries the value. Runs only when the user asked.",
+  input: Schema.Struct({ alias: SecretAlias }),
+  output: Schema.Struct({
+    alias: SecretAlias,
+    value: Schema.RedactedFromValue(Schema.String),
+    /** Where the value came from: `env`, or a backend id (`file`, `keychain`). */
+    store: Schema.NonEmptyString,
+  }),
+  error: SecretNotFound,
+})
+
+/**
  * `secrets.lookup`: the backend half of the resolution chain. Internal: the runtime's `Secrets` layer calls it, and no
  * exposure group lists it, so no client token or peer reaches it. The answer carries a value only for that layer.
  */

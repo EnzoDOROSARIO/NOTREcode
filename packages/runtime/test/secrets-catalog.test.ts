@@ -1,11 +1,11 @@
 import { assert, describe, it } from '@effect/vitest'
 import { uiContributions, uiModule } from '@maocode/runtime-contracts/ui'
-import { Kernel, contribute, defineOperation, definePlugin } from '@maocode/kernel'
+import { CallerGrant, Kernel, contribute, defineOperation, definePlugin, withInvocation } from '@maocode/kernel'
 import { toolsList } from '@maocode/mcp/contracts'
 import { renderOutput } from '@maocode/runtime-contracts/render'
-import { secretsSet } from '@maocode/runtime-contracts/secret-backends'
+import { secretsReveal, secretsSet } from '@maocode/runtime-contracts/secret-backends'
 import { Clock, Effect, Layer, Redacted, Schema } from 'effect'
-import { local, type ProfileOptions, Runtime, Secrets } from '../src/index.ts'
+import { exposureOf, local, ownerOnlyOperations, type ProfileOptions, Runtime, Secrets } from '../src/index.ts'
 import { environment, platform, scratch } from './harness.ts'
 
 /** The one value this installation has: it must never appear in `secrets.list`, in any form (not even its length). */
@@ -339,4 +339,49 @@ describe('secrets.list with the secret-stores plugin loaded', () => {
     // Boots the local runtime (SQLite, every built-in): ~0.4 s idle, over 2 s at load 30.
     15_000,
   )
+})
+
+describe('secrets.reveal', () => {
+  it.live(
+    'shows the value to the person at this installation, and refuses an agent and a paired device',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* dirs.writeJson(dirs.installationFile, installation)
+        yield* session({
+          home: dirs.home,
+          profile: { project: dirs.project, pluginLoad: 'off' },
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const person = { participant: { id: 'owner', kind: 'human' } as const, scope: {}, correlationId: 'reveal-test' }
+            const shown = yield* withInvocation(person)(kernel.invoke(secretsReveal, { alias: 'VAPID' }))
+            // In the server the value stays Redacted: a log, a span or an error prints `<redacted>`.
+            assert.strictEqual(Redacted.value(shown.value), value)
+            assert.notInclude(String(shown.value), value)
+            assert.strictEqual(shown.store, 'env')
+            // Only the encoded answer, on its way to the person's page, carries it.
+            const wire = yield* withInvocation(person)(kernel.invokeEncoded('secrets.reveal', { alias: 'VAPID' }))
+            assert.deepStrictEqual(wire, { alias: 'VAPID', value, store: 'env' })
+            const agent = { participant: { id: 'helper', kind: 'agent' } as const, scope: {}, correlationId: 'reveal-test' }
+            const refused = yield* Effect.flip(withInvocation(agent)(kernel.invoke(secretsReveal, { alias: 'VAPID' })))
+            assert.strictEqual(refused._tag, 'OperationDenied')
+            assert.notInclude(JSON.stringify(refused), value)
+            // A paired device or a guest holds a grant: even one naming the operation is not the owner.
+            const device = yield* Effect.flip(
+              withInvocation(person)(kernel.invoke(secretsReveal, { alias: 'VAPID' })).pipe(Effect.provideService(CallerGrant, new Set(['secrets.reveal']))),
+            )
+            assert.strictEqual(device._tag, 'OperationDenied')
+            const missing = yield* Effect.flip(withInvocation(person)(kernel.invoke(secretsReveal, { alias: 'UNUSED' })))
+            assert.strictEqual(missing._tag, 'SecretNotFound')
+          }),
+        })
+      }).pipe(Effect.provide(platform)),
+    // Boots the local runtime (SQLite, every built-in): ~0.4 s idle, over 2 s at load 30.
+    15_000,
+  )
+
+  it('is owner-only: no exposure group carries it, so no token, peer or guest reaches it', () => {
+    assert.include(ownerOnlyOperations, 'secrets.reveal')
+    assert.notInclude(exposureOf(['@default', '@ui', '@admin', '@guest']), 'secrets.reveal')
+  })
 })

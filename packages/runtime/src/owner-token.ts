@@ -114,12 +114,12 @@ export interface OwnerAuthorityConfig {
 
 /**
  * The operations the served owner page calls that no exposure group carries: the approval mode a thread's tools run
- * under, and saving a profile from Settings. None of the ids is in `@default`, `@ui`, `@admin` or `@guest` — setting an
+ * under, saving a profile from Settings, and revealing a secret's value (Settings › Secrets). None of the ids is in `@default`, `@ui`, `@admin` or `@guest` — setting an
  * approval mode widens what every agent may do unasked, and creating a profile writes a file the boot then layers — so
  * they stay out of the groups a guest or a paired device carries. Named here so the page guard
  * (`test/exposure-groups.test.ts`) can tell an owner-only id from one no caller may reach.
  */
-export const ownerOnlyOperations: ReadonlyArray<string> = ['approvals.getMode', 'approvals.setMode', 'profiles.create']
+export const ownerOnlyOperations: ReadonlyArray<string> = ['approvals.getMode', 'approvals.setMode', 'profiles.create', 'secrets.reveal']
 
 /**
  * Who the installation's owner credential is, or `undefined` when this installation has none.

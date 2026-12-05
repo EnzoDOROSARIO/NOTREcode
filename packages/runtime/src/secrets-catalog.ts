@@ -1,5 +1,5 @@
-import { contribute, definePlugin, Kernel, whenLoaded } from '@maocode/kernel'
-import { secretBackends, secretsBackendNames, secretsLookup, secretsRemove, secretsSet } from '@maocode/runtime-contracts/secret-backends'
+import { callerRootedAtOwner, contribute, CurrentInvocation, definePlugin, Kernel, type KernelShape, Verdict, whenLoaded } from '@maocode/kernel'
+import { secretBackends, secretsBackendNames, secretsLookup, secretsRemove, secretsReveal, secretsSet } from '@maocode/runtime-contracts/secret-backends'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { secretReferenceFormat } from '@maocode/runtime-contracts/secret-reference'
 import { Effect, Option, Path, Schema } from 'effect'
@@ -129,6 +129,37 @@ const accountUses = Effect.gen(function* () {
 const byPlace = (left: { source: string; where: string }, right: { source: string; where: string }) =>
   left.source.localeCompare(right.source) === 0 ? left.where.localeCompare(right.where) : left.source.localeCompare(right.source)
 
+/** The store that answers for an alias that resolves. Only the store's name is kept; the chain's value is dropped. */
+const storeOf = (kernel: KernelShape, alias: string) =>
+  kernel.invoke(secretsLookup, { alias }).pipe(
+    Effect.map(looked => looked.store ?? 'env'),
+    // No secret-stores plugin: the environment is the only source, so a set value came from there.
+    Effect.catchTag('ResolutionError', () => Effect.succeed('env')),
+    // A backend that read once but fails now: the row still says set; doctor names the store's problem.
+    Effect.catchTag('SecretBackendFailure', () => Effect.succeed(null)),
+  )
+
+/** Participant kinds that are not a person: none of them may see a value, whoever they act for. */
+const nonPersonKinds: ReadonlySet<string> = new Set(['agent', 'automation', 'bot', 'webhook', 'worker', 'service'])
+
+/** Reveal's guard: a person, and the installation's owner (their own credential, or the person at this machine). */
+const ownerPersonOnly = Effect.gen(function* () {
+  const participant = (yield* CurrentInvocation).participant
+  if (nonPersonKinds.has(participant.kind))
+    return Verdict.deny(`${participant.kind} ${participant.id} cannot reveal a secret; only the installation's owner can, from Settings › Secrets`)
+  if (!(yield* callerRootedAtOwner))
+    return Verdict.deny("only the installation's owner can reveal a secret; open Settings › Secrets on the owner's own page (`mao web`)")
+  return Verdict.allow
+})
+
+/** The value for the owner's page, still `Redacted` here: only its encoding on the way out carries it. */
+const revealSecret = Effect.fn('secret reveal')(function* (alias: string) {
+  const secrets = yield* Secrets
+  const kernel = yield* Kernel
+  const value = yield* secrets.resolve(`secret:${alias}`)
+  return { alias, value, store: (yield* storeOf(kernel, alias)) ?? 'env' }
+})
+
 /**
  * Every alias, sorted and deduplicated, with its variable, whether that variable resolves, every place it is used, and
  * when it was stored, replaced and last resolved.
@@ -171,17 +202,7 @@ const listSecrets = Effect.fn('secrets list')(function* (activity: Effect.Effect
           Effect.provideService(SecretCheckOnly, true),
         )
         const time = times.get(alias)
-        // Only the store's name is kept; the chain's value is dropped with the whole answer.
-        const store =
-          state === 'missing'
-            ? null
-            : yield* kernel.invoke(secretsLookup, { alias }).pipe(
-                Effect.map(looked => looked.store ?? 'env'),
-                // No secret-stores plugin: the environment is the only source, so a set value came from there.
-                Effect.catchTag('ResolutionError', () => Effect.succeed('env')),
-                // A backend that read once but fails now: the row still says set; doctor names the store's problem.
-                Effect.catchTag('SecretBackendFailure', () => Effect.succeed(null)),
-              )
+        const store = state === 'missing' ? null : yield* storeOf(kernel, alias)
         return {
           alias,
           variable: secretVariable(reference, mapping),
@@ -232,6 +253,11 @@ const exposures = exposeTools({
     },
     {
       _tag: 'Internal',
+      operation: secretsReveal.id,
+      reason: "person-only: revealing a value is the owner's explicit act on their own page, never an agent tool or a command",
+    },
+    {
+      _tag: 'Internal',
       operation: secretsUsed.id,
       reason: 'runtime seam: the server resolver records when an alias was last resolved',
     },
@@ -273,7 +299,7 @@ const settingControl = {
 export const secretsPlugin = definePlugin({
   id: 'secrets',
   version: '0.1.0',
-  operations: [secretsReferences, secretsList, secretsUsed],
+  operations: [secretsReferences, secretsList, secretsUsed, secretsReveal],
   setup: Effect.gen(function* () {
     const path = yield* Path.Path
     const control = yield* PluginControl
@@ -288,6 +314,8 @@ export const secretsPlugin = definePlugin({
       }),
       contribute(secretsList).impl({ name: 'env', run: () => listSecrets(activity.all).pipe(Effect.provideContext(services)) }),
       contribute(secretsUsed).impl({ name: 'activity', run: input => Effect.as(activity.used(input.alias), {}) }),
+      contribute(secretsReveal).admit({ name: 'owner-person', guard: () => ownerPersonOnly }),
+      contribute(secretsReveal).impl({ name: 'resolve', run: input => revealSecret(input.alias).pipe(Effect.provideContext(services)) }),
       // The stores belong to the secret-stores plugin: these apply only while it is loaded.
       whenLoaded(contribute(secretsSet).finalize({ name: 'activity', map: output => Effect.as(activity.stored(output.alias), output) })),
       whenLoaded(contribute(secretsRemove).finalize({ name: 'activity', map: output => Effect.as(activity.removed(output.alias), output) })),
