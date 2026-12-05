@@ -7,7 +7,7 @@ import { mintOwnerLink, servedBundle, startServe } from './served-app.ts'
 
 /**
  * The owner's own page, on a real `mao serve`, taking a thread workspace from nothing to queued: finding 7 of
- * `plans/work/quality-web-real-2026-12-02.md` recorded that the create, the snapshot and the enqueue were all done in a
+ * the 2026-12-02 web quality session recorded that the create, the snapshot and the enqueue were all done in a
  * terminal, because the page named the commands and offered no way to run them. This proves the general way in:
  * the typed palette (`page.palette.tool` and the generated tool forms) runs the same operations, with the same input
  * Schema, the same confirmation and the same server authorization as `mao` and the MCP tool — no bespoke button, form

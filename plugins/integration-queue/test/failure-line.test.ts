@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { failureLine } from '../src/failure-line.ts'
 
 /**
- * G21, step 25 (plans/work/dogfood-mao-fleet-2026-12-01.md, round 2): a refused landing's note and its
+ * G21, step 25 (the 2026-12-01 fleet dogfood, round 2): a refused landing's note and its
  * `integration.parked` line quoted `lint, fmt failed alone: oxlint: 0 errors, 556 warnings within caps.` — the
  * summary of a *passing* run — while the failure was `over cap: apps/tui files 1 > 0`. The line a person and an
  * automation read has to be the one that failed.

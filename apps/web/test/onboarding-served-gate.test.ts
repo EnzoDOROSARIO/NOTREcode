@@ -9,7 +9,7 @@ import { bootShell, until } from './fixtures/shell-root.ts'
 // @vitest-environment happy-dom
 
 /**
- * quality-k-setup.md #2: `mao serve` is the documented way into the web page — the installer prints its one link — yet
+ * The 2026-11-29 setup quality session, finding 2: `mao serve` is the documented way into the web page — the installer prints its one link — yet
  * the first-run card was gated on `served === false`, so a fresh installation's checklist was unreachable on every
  * page a first-time user can open. The gate narrows from "served" to "served *remotely*": the browser on the machine
  * that runs the installation keeps the card and the starter tasks behind it, and another machine's browser gets one

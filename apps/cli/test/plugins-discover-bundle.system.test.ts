@@ -6,7 +6,7 @@ import { DiscoverAnswer, DiscoverListing } from '@maocode/plugin-manager/cli/dis
 import { recordOutput, scratch } from './harness.ts'
 
 /**
- * `mao plugins discover` out of the shipped bundle (`plans/work/quality-cli-2026-12-01.md`, plugin #9): an installed
+ * `mao plugins discover` out of the shipped bundle (the 2026-12-01 CLI quality session, plugin #9): an installed
  * `mao` has no checkout beside it, so the catalog projection `node --run docs:build` generates must ride inside the
  * bundle — the same way the web UI and the setup app do. The bundle here is a real `apps/cli/build.ts` run into a
  * scratch directory, invoked from outside the repository, because a source run would otherwise hide the bug: it finds

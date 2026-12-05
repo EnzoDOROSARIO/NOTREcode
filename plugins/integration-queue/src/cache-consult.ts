@@ -3,8 +3,8 @@ import { Duration, Effect, FileSystem, Layer, Option, Path, Schema } from 'effec
 import { Digest, SecureRandom, Signature } from 'effect/crypto'
 
 /**
- * The gate's half of the shared result cache (chunk 4 of
- * [plans/work/remote-cache.v2026-11-29.md](plans/work/remote-cache.v2026-11-29.md)): before a batch runs the project checks
+ * The gate's half of the shared result cache (chunk 4 of the
+ * remote-cache plan): before a batch runs the project checks
  * on its stacked tree, it asks the cache whether some machine already earned a signed pass for that tree, and skips the
  * checks that did. Without this file an identical second batch reruns every check it already proved.
  *

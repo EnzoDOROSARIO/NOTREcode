@@ -5,7 +5,7 @@ import { fill, openSession, platform, press, pressKey, type Viewport, composerVa
 
 /**
  * A short viewport (Q88): a phone-shaped Chromium page at 390 × 480, half the 390 × 844 the phone sessions measured
- * (`plans/work/quality-k-mobile.md`, `quality-n-mobile.md`), still keeps the composer the person is typing in inside
+ * (the 2026-11-29 and 2026-11-30 mobile quality sessions), still keeps the composer the person is typing in inside
  * the window, keeps a timeline scroller of its own and adds no sideways pan, and a resize in either direction leaves
  * the field the person was typing in where it was.
  *
@@ -205,7 +205,7 @@ describe('a short viewport', () => {
     )
 
     /**
-     * `plans/work/quality-h3-short-viewport.md` finding 2: a resize that stays inside the phone widths (390 × 844 →
+     * The short-viewport quality session's finding 2: a resize that stays inside the phone widths (390 × 844 →
      * 390 × 480) drops the phone layout — `[data-wb-root][data-phone]` and `#sidebar` go away, `#open-sidebar` toggles
      * a `data-sidebar` nothing draws, and the page's own keys (Escape, ⌘K) stop answering, because the layout's
      * `resize` subscription re-emits the phone flag it closed over at boot (`packages/docklayout/src/ui/update.ts`, the

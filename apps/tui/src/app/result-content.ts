@@ -145,7 +145,7 @@ const parsed = new Map<string, ReadonlyArray<ResultRow> | null>()
 const decodeJsonText = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))
 
 /**
- * The rows of a tool result that is JSON (`plans/work/dogfood-x26.md`), or `null` when the text is not one: a log, a
+ * The rows of a tool result that is JSON, or `null` when the text is not one: a log, a
  * bare number and a sentence keep the rendering they had. A result is drawn again on every frame — after a scroll, a
  * poll, a resize — so the cache keeps its rows by payload and width, and one result is parsed once. A nested answer
  * reads at a glance: two levels draw in full and the third folds to its own size.

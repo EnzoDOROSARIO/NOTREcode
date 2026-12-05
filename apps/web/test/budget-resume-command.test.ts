@@ -11,7 +11,7 @@ import { Effect, Schema } from 'effect'
 import { loadShellActions } from '../src/web/views/palette.ts'
 
 /**
- * Resuming a held run is one action, said one way (`plans/work/night-review-2026-11-30.md` row 38). Budget resume used
+ * Resuming a held run is one action, said one way (night review 2026-11-30, row 38). Budget resume used
  * to exist twice: the palette invoked `budgets.resume` with no confirm and reported its own "N resumed", while Settings ›
  * Budgets asked first and said what came of every run it released or could not continue. Settings › Budgets now holds the
  * one note formatter both surfaces use. The commands are the budgets plugin's own `PageCommand`s (`page.budgets.resume`,

@@ -7,7 +7,7 @@ import { view } from '../src/app/view.ts'
 import { Canvas } from '../src/render/screen.ts'
 
 /**
- * Paging in a screen list (`plans/work/dogfood-x25.md`): PgUp/PgDn move a page, Home/End the ends, and a letter pressed
+ * Paging in a screen list: PgUp/PgDn move a page, Home/End the ends, and a letter pressed
  * while the list has focus jumps to the next row starting with it — never one a screen's own action claims. The frames
  * come from the real reducer and the real view at 80x24 over a 40-row list, so the window is narrower than the list and
  * a page means something: at this size the box shows 18 of the 40 rows.
@@ -80,7 +80,7 @@ describe('a screen list at 80x24 over 40 rows', () => {
 
   // Red on unchanged code: from the first row of 40, a page down lands on the first row of the next page with the window
   // moved with it. Today `pagedown` is not one of the moves the `Screen` branch reads.
-  it.fails(`pgdn moves a page, pgup back (plans/work/dogfood-x25.md)`, () => {
+  it.fails(`pgdn moves a page, pgup back`, () => {
     const down = Update.apply(start(), press('pagedown')).model
     assert.strictEqual(indexOf(down), page, `a page down from row 1 is row ${page + 1}`)
     assert.strictEqual(cursor(down), 'row 19', 'the drawn cursor is the first row of the next page')
@@ -90,7 +90,7 @@ describe('a screen list at 80x24 over 40 rows', () => {
     assert.strictEqual(indexOf(up), 0, 'a page up from row 19 is row 1')
   })
 
-  it.fails('home and end move to the ends (plans/work/dogfood-x25.md)', () => {
+  it.fails('home and end move to the ends', () => {
     const end = Update.apply(at(7), press('end')).model
     assert.strictEqual(indexOf(end), 39, 'end is the 40th row')
     assert.strictEqual(cursor(end), 'row 40', 'the cursor is drawn on the last row')
@@ -99,7 +99,7 @@ describe('a screen list at 80x24 over 40 rows', () => {
     assert.strictEqual(indexOf(home), 0, 'home is the first row')
   })
 
-  it.fails('a letter jumps to the next row starting with it (plans/work/dogfood-x25.md)', () => {
+  it.fails('a letter jumps to the next row starting with it', () => {
     // `a` is no action of the plugins screen, so it belongs to the list.
     const first = Update.apply(start(), type('a')).model
     assert.strictEqual(indexOf(first), 1, 'the next row starting with a')

@@ -7,7 +7,7 @@ import { Canvas } from '../src/render/screen.ts'
 import { Text } from '../src/render/text.ts'
 
 /**
- * A tool result that is JSON (`plans/work/dogfood-x26.md`): the inspector draws it pretty-printed so a nested answer
+ * A tool result that is JSON: the inspector draws it pretty-printed so a nested answer
  * reads at a glance, folds anything deeper than two levels into a one-line summary with its size, cuts a long string to
  * its head plus its length, and says how big the payload is. Anything that is not a JSON object or array keeps the
  * rendering it had, byte for byte.

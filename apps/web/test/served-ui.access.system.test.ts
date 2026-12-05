@@ -223,7 +223,7 @@ describe('web: requesting access from the sign-in page', () => {
             // QA remote #6: an approved request lands on the thread list, never back on the sign-in screen.
             yield* Effect.promise(() => page.locator('[data-thread-empty="true"]').first().waitFor({ state: 'attached', timeout: 0 }))
             // This server binds loopback, so the browser is on the serving machine and the first-run card is that
-            // owner's own shell work: it is drawn (plans/work/onboarding.md, DECIDED 2026-11-30). A browser on another
+            // owner's own shell work: it is drawn (DECIDED 2026-11-30). A browser on another
             // machine gets the one line naming `mao setup` on the host instead (QA remote #6), which this page never
             // shows — the card's steps stay this machine's, never a remote visitor's.
             yield* Effect.promise(() => page.locator('#onboarding').first().waitFor({ state: 'visible', timeout: 0 }))

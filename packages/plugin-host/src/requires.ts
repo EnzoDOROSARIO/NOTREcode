@@ -9,7 +9,7 @@ import { Effect, FileSystem, Path, PlatformError, Schema } from 'effect'
  * ```
  *
  * Nothing is ever downloaded on the fly: a requirement is checked, and an unmet one refuses the enable with the install
- * step in the hint (plans/work/plugin-requires.md). The `why` is mandatory because it is the only thing that tells a
+ * step in the hint. The `why` is mandatory because it is the only thing that tells a
  * user whether they want that install at all; `version` is optional and is shown in the install step rather than
  * interpreted here, so this module stays free of a version-range parser (the manager owns the one range check it needs).
  */
