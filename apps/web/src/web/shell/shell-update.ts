@@ -947,7 +947,10 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         ])
       }
       case 'SwitchThread':
-        return step(openThreadFrom(model, action.threadId, action.title), focusComposer(model))
+        return step(
+          openThreadFrom(model, action.threadId, action.title),
+          action.focus === true ? [MoveFocus.make({ selector: ShellRead.inCurrent(model, '#message-draft') })] : focusComposer(model),
+        )
       case 'ChangeModel':
         return step({ ...model, palette: paletteInitial, picker: pickerOpened(model.picker) }, [MoveFocus.make({ selector: '#picker-search' })])
     }

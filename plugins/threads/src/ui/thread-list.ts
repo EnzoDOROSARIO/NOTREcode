@@ -132,7 +132,8 @@ const searchWriter = UrlSearch.debouncedSearch()
 export const ThreadListMessage = UiSchema.TaggedEnum({
   /** The shell's facts, from its channel: which row is current, which threads another panel already shows. */
   ReceivedShell: { snapshot: ShellSnapshot },
-  Selected: { threadId: Schema.String, title: Schema.String, newTab: Schema.Boolean },
+  /** `focus`: opened by a key (Enter on the row), so the composer takes the caret, a phone included. */
+  Selected: { threadId: Schema.String, title: Schema.String, newTab: Schema.Boolean, focus: Schema.optionalKey(Schema.Boolean) },
   /** J/K, the arrows, Home or End on a row (or ArrowDown in the search): the list's one Tab stop moves to that row. */
   MovedCursor: { threadId: Schema.String },
   /** A row pressed with a mouse or pen: the layout drags it once it moves past the tab threshold, a click stays a click. */
@@ -226,10 +227,14 @@ export type ThreadListMessage = typeof ThreadListMessage.Type
  * A row picked: `page.thread.open` shows it in the focused thread tab, or in a new tab beside it with `newTab` (middle
  * click, Ctrl/⌘+Enter), as the palette's thread rows do.
  */
-const opened = (input: { readonly threadId: string; readonly title: string; readonly newTab: boolean }) =>
+const opened = (input: { readonly threadId: string; readonly title: string; readonly newTab: boolean; readonly focus?: boolean | undefined }) =>
   IslandEvents.RunCommand({
     command: 'thread.open',
-    input: input.newTab ? { threadId: input.threadId, title: input.title, newTab: true } : { threadId: input.threadId, title: input.title },
+    input: input.newTab
+      ? { threadId: input.threadId, title: input.title, newTab: true }
+      : input.focus === true
+        ? { threadId: input.threadId, title: input.title, focus: true }
+        : { threadId: input.threadId, title: input.title },
   })
 
 /** The activity list with one thread's state set, or dropped when the turn ended. */
@@ -1453,11 +1458,11 @@ const makeThreadList = (compact: boolean) =>
     ],
     update: {
       ReceivedShell: ($, { snapshot }) => $.evolve({ activeThreadId: snapshot.activeThreadId, openThreadIds: snapshot.openThreadIds }),
-      Selected: ($, { threadId, title, newTab }) => {
+      Selected: ($, { threadId, title, newTab, focus }) => {
         searchWriter.cancel()
         ListUrl.write({ q: null })
         return $.evolve({ query: '', hits: [], searching: false, opened: threadId, menu: '', renaming: null, cursor: threadId }).emit(
-          opened({ threadId, title, newTab }),
+          opened({ threadId, title, newTab, focus }),
         )
       },
       MovedCursor: ($, { threadId }) => $.evolve({ cursor: threadId }).run(focusRow(threadId)),
@@ -2191,7 +2196,14 @@ const makeThreadList = (compact: boolean) =>
             .class(styles.select)
             .attr('data-tip', 'Double-click to rename')
             .attr('aria-current', thread.id === model.activeThreadId ? 'page' : undefined)
-            .on('click', ThreadListMessage.Selected({ threadId: thread.id, title: thread.title, newTab: false }))
+            .on('click', ({ pointerType }) =>
+              // A click with no pointer is Enter or Space on the row: an explicit open, so the composer takes the caret.
+              ThreadListMessage.Selected(
+                pointerType === ''
+                  ? { threadId: thread.id, title: thread.title, newTab: false, focus: true }
+                  : { threadId: thread.id, title: thread.title, newTab: false },
+              ),
+            )
             .on('dblclick', ThreadListMessage.BeganRename({ threadId: thread.id, title: thread.title }))
             .on('pointerdown', pointer =>
               pointer.button === 1 ? ThreadListMessage.Selected({ threadId: thread.id, title: thread.title, newTab: true }) : pressedRow(thread, pointer),

@@ -1333,11 +1333,21 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       title: Schema.optionalKey(Schema.String),
       newTab: Schema.optionalKey(Schema.Boolean),
       to: Schema.optionalKey(DropTarget),
+      focus: Schema.optionalKey(Schema.Boolean).annotate({
+        description: "Put the caret in the opened thread's composer, as Enter on a thread row does; a phone otherwise keeps its keyboard closed.",
+      }),
     }),
     run: call =>
       call.input.newTab === true || call.input.to !== undefined
         ? [call.m.GotPanelsMessage({ message: threadTab(call.input) })]
-        : [call.m.PaletteRan({ action: { _tag: 'SwitchThread', threadId: call.input.threadId, title: call.input.title ?? '' } })],
+        : [
+            call.m.PaletteRan({
+              action:
+                call.input.focus === true
+                  ? { _tag: 'SwitchThread', threadId: call.input.threadId, title: call.input.title ?? '', focus: true }
+                  : { _tag: 'SwitchThread', threadId: call.input.threadId, title: call.input.title ?? '' },
+            }),
+          ],
     // The palette's thread rows are `threads.search` hits (views/palette.ts): each runs this action.
   }),
   action({

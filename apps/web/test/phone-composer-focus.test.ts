@@ -31,4 +31,9 @@ describe('web: the composer takes the caret on a wide screen only', () => {
     assert.isFalse(focusesComposer(switched(phone)), 'a picked thread opens no keyboard')
     assert.isFalse(focusesComposer(closedSheet(phone)), 'a closed sheet opens no keyboard')
   })
+
+  it('Enter on a thread row is an explicit open: the composer takes the caret on a phone too', () => {
+    const entered = shell.update(phone, ShellMessage.PaletteRan({ action: { _tag: 'SwitchThread', threadId: 't2', title: 'Other', focus: true } })).commands
+    assert.isTrue(focusesComposer(entered))
+  })
 })

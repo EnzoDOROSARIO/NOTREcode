@@ -24,7 +24,12 @@ export const loadedShellActions = (): ReadonlyArray<ShellAction> | undefined => 
 /** Every action a palette row or a page action runs: shell transitions, the picker, and the kernel writes the shell answers. */
 export const PaletteAction = Schema.Union([
   Schema.TaggedStruct('NewThread', {}),
-  Schema.TaggedStruct('SwitchThread', { threadId: Schema.String, title: Schema.String }),
+  Schema.TaggedStruct('SwitchThread', {
+    threadId: Schema.String,
+    title: Schema.String,
+    /** An explicit keyboard open (Enter on a row): the composer takes the caret, a phone included. */
+    focus: Schema.optionalKey(Schema.Boolean),
+  }),
   Schema.TaggedStruct('ChangeModel', {}),
   // `correlationId`: the WebMCP call that asked (`webmcp:page.<name>:<n>`), carried by the kernel call.
   Schema.TaggedStruct('Approve', { runId: Schema.String, approval: Schema.String, correlationId: Schema.optionalKey(Schema.String) }),
