@@ -45,6 +45,9 @@ describe('web: the command palette is an Effect UI body the shell opens', () => 
             yield* seeAttached(page, '#palette-tab-everything[aria-selected="true"]')
             yield* seeAttached(page, '#palette-tab-threads-threads')
             yield* seeAttached(page, '#palette-list [data-value^="scope:threads.threads:"]')
+            // Linear's 640 px at a laptop width (Raycast 750, VS Code 600), growing to 720 on a wide screen; a phone's full width.
+            const width = yield* Effect.promise(() => page.locator('#palette').evaluate(element => element.getBoundingClientRect().width))
+            assert.strictEqual(Math.round(width), viewport.name === 'desktop' ? 640 : 374, 'the palette is as wide as the references at this viewport')
             yield* shoot('01-open')
 
             // `t:` opens the Threads tab with what follows as its query; Backspace in the empty field goes back.

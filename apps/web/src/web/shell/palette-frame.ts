@@ -20,8 +20,10 @@ const styles = {
     left: '50%',
     display: 'flex',
     flexDirection: 'column',
-    width: 'min(560px, calc(100vw - 32px))',
-    maxHeight: 'min(440px, calc(100dvh - 120px))',
+    boxSizing: 'border-box',
+    // Linear's 640 at a laptop's 1280 (Raycast 750, VS Code 600), half the window up to 720 on a wide screen.
+    width: 'min(clamp(560px, 50vw, 720px), calc(100vw - 32px))',
+    maxHeight: 'min(480px, calc(100dvh - 120px))',
     overflow: 'hidden',
     borderWidth: '1px',
     borderStyle: 'solid',
