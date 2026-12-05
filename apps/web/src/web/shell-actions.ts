@@ -547,11 +547,12 @@ const queriedRows = (command: PageCommand, rows: NonNullable<PageCommand['rows']
   }
 }
 
-/** One row per result the `when` field keeps, labelled by its first template that fills; two that run the same input are one. */
+/** One row per result the `when` field keeps and the `unless` field does not drop, labelled by its first template that fills; two that run the same input are one. */
 const entriesOf = (rows: NonNullable<PageCommand['rows']>, answer: Schema.Json): ReadonlyArray<PaletteEntry<Schema.Json>> => {
   const seen = new Set<string>()
   return MentionTemplating.listAt(answer, rows.list).flatMap(row => {
     if (rows.when !== undefined && !holds(MentionTemplating.fieldOf(row, rows.when))) return []
+    if (rows.unless !== undefined && holds(MentionTemplating.fieldOf(row, rows.unless))) return []
     const label = MentionTemplating.filled(rows.label, { row, now: 0 })[0]
     const input = rowInput(rows.runWith, row)
     const key = JSON.stringify(input)

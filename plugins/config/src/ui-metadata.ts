@@ -14,3 +14,30 @@ export const profileSettingsSection = {
   description: 'The active profile, where it comes from, and the others to switch to.',
   source: { _tag: 'Island', module: '@maocode/config/ui/profiles' },
 } satisfies UiContribution
+
+/**
+ * Turn on Fleet from the palette while it is off (Tailscale's and Coder's admin pages start "add your first machine" from
+ * one switch): `fleet.enabled` is a runtime setting, not a plugin, so neither Discover nor Settings › Plugins can offer
+ * it. Once on, the fleet plugin adds its Fleet panel, whose empty state is the first step: Add a machine. A person's
+ * call: `config.set` refuses a caller that may not change this installation's settings.
+ */
+export const fleetSwitchCommand = {
+  _tag: 'PageCommand',
+  plugin: 'config',
+  id: 'page.config.fleeton',
+  title: 'Turn on Fleet',
+  description:
+    'Turns on the fleet coordinator (`fleet.enabled`): this server then hosts the machines that run threads, tests and commands, listed in the Fleet panel. Run only when the user asked.',
+  input: { type: 'object', properties: {} },
+  authority: 'human',
+  run: { _tag: 'Operation', operation: 'config.set', input: { key: 'fleet.enabled', value: true } },
+  rows: {
+    operation: 'config.get',
+    input: { key: 'fleet.enabled' },
+    list: 'settings',
+    unless: 'value',
+    keywords: 'fleet machines workers hosts coordinator',
+    label: ['Turn on Fleet'],
+    runWith: {},
+  },
+} satisfies UiContribution

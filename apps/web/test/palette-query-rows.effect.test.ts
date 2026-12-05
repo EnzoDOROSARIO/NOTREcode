@@ -4,6 +4,7 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { budgetPageCommands } from '@maocode/budgets/ui-metadata'
+import { fleetSwitchCommand } from '@maocode/config/ui-metadata'
 import { type PageCommand, UiContribution } from '@maocode/runtime-contracts/ui'
 import { Effect, Schema } from 'effect'
 import { pageRegistry } from '../src/web/shell/page-registry.ts'
@@ -206,4 +207,42 @@ describe("budgets' rows", () => {
       }),
     ),
   )
+})
+
+describe('the Fleet switch (dogfood 2026-12-05 evening #8)', () => {
+  const turnOn = pageCommandOf(fleetSwitchCommand)
+  const fleet = (enabled: boolean) => PaletteMessage.RowsRead({ name: 'config.fleeton', answer: { settings: [{ key: 'fleet.enabled', value: enabled }] } })
+
+  it.effect('"fleet" lists Turn on Fleet while the coordinator is off, which runs page.config.fleeton', () =>
+    withCommand(
+      turnOn,
+      Effect.gen(function* () {
+        const s = yield* opened()
+        s.type(Locator.attr('id', 'palette-input'), 'fleet')
+        s.expectHas(ReadRows.make({ name: 'config.fleeton', operation: 'config.get', input: { key: 'fleet.enabled' } }))
+        s.resolve(ReadRows, fleet(false))
+        s.expect(Locator.attr('data-value', 'action:config.fleeton:row:{}')).toHaveText('Turn on Fleet')
+        s.click(Locator.attr('data-value', 'action:config.fleeton:row:{}')).emitted(PaletteEvents.Ran({ command: { id: 'page.config.fleeton', input: {} } }))
+        s.resolve(ReadScopes, noHits(''))
+      }),
+    ),
+  )
+
+  it.effect('lists nothing once Fleet is on', () =>
+    withCommand(
+      turnOn,
+      Effect.gen(function* () {
+        const s = yield* opened()
+        s.type(Locator.attr('id', 'palette-input'), 'machines')
+        s.resolve(ReadRows, fleet(true))
+        s.expect(Locator.attr('data-value', 'action:config.fleeton:row:{}')).toBeAbsent()
+        s.resolve(ReadScopes, noHits(''))
+      }),
+    ),
+  )
+
+  it('turns it on through config.set, a write only a person runs', () => {
+    assert.deepStrictEqual(turnOn.run, { _tag: 'Operation', operation: 'config.set', input: { key: 'fleet.enabled', value: true } })
+    assert.strictEqual(turnOn.authority, 'human')
+  })
 })

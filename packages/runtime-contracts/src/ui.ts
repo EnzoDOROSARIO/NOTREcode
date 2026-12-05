@@ -288,7 +288,7 @@ const PageCommandRow = Schema.Struct({
  * account), as a `MentionSource` lists its rows. The palette calls `operation` with `input` (`{threadId}`: the focused
  * thread) only while it is open and a word typed starts one of `keywords`, once per open, never at rest. It reads the
  * rows at `list` (default: the answer itself), keeps those whose `when` field holds something (a non-empty list or text,
- * `true`, a number other than 0), labels each with the first `label` template that fills (`Resume runs held by {id}`)
+ * `true`, a number other than 0) and whose `unless` field holds nothing (a switch still off), labels each with the first `label` template that fills (`Resume runs held by {id}`)
  * and runs the command with `runWith`, whose string values `{field}` are that row's fields. A row is listed while every
  * word typed starts one of its label's or the keywords'.
  */
@@ -297,6 +297,7 @@ const PageCommandRows = Schema.Struct({
   input: JsonObject,
   list: Schema.optionalKey(FieldPath),
   when: Schema.optionalKey(FieldPath),
+  unless: Schema.optionalKey(FieldPath),
   keywords: Schema.NonEmptyString,
   label: Schema.NonEmptyArray(Schema.String),
   runWith: JsonObject,

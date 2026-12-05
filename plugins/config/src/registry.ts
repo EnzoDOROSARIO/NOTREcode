@@ -165,7 +165,11 @@ const coreSettings: ReadonlyArray<CoreSetting> = [
     description: 'Operations clients may call; @default stands for the built-in client list; @admin adds plugin install, enable, configure and revert.',
     default: ['@default'],
   },
-  { path: ['fleet', 'enabled'], description: 'Host the fleet coordinator in `mao serve`.', default: false },
+  {
+    path: ['fleet', 'enabled'],
+    description: 'Host the fleet coordinator in `mao serve`; then Fleet › Add a machine enrolls the first worker.',
+    default: false,
+  },
   { path: ['fleet', 'listen'], description: 'Where the fleet coordinator listens for workers.', default: { host: '127.0.0.1', port: 0 } },
   { path: ['fleet', 'leaseTtlMs'], description: 'A worker silent this long loses its lease and its shard is rescheduled.', default: 10_000 },
   { path: ['fleet', 'heartbeatMs'], description: 'How often workers heartbeat; keep it well under the lease.', default: 1_000 },
