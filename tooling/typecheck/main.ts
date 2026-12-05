@@ -129,9 +129,16 @@ const scopeNameOf = (include: ReadonlyArray<string>) =>
 /**
  * The tsconfig an `affected` run checks: the root compiler options, and the `include` directories of the affected
  * packages as absolute paths, because tsconfig patterns resolve against the config's own directory and tsrs matches an
- * absolute entry where a `../` entry selects nothing (measured).
+ * absolute entry where a `../` entry selects nothing (measured). Every ambient declaration file of the whole repository
+ * (every `.d.ts` under the root include directories) rides along: an affected package reaches another package's module through an import, but never
+ * that package's ambient `declare module` file, which the whole-repository check does see.
  */
-const writeScopedConfig = (options: { readonly root: string; readonly include: ReadonlyArray<string>; readonly name: string }) =>
+const writeScopedConfig = (options: {
+  readonly root: string
+  readonly include: ReadonlyArray<string>
+  readonly ambient: ReadonlyArray<string>
+  readonly name: string
+}) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
@@ -139,7 +146,10 @@ const writeScopedConfig = (options: { readonly root: string; readonly include: R
     const file = path.join(store, `tsconfig-${options.name}.json`)
     const body = {
       extends: path.join(options.root, 'tsconfig.base.json'),
-      include: options.include.map(directory => path.join(options.root, directory)),
+      include: [
+        ...options.include.map(directory => path.join(options.root, directory)),
+        ...options.ambient.filter(entry => !entry.endsWith('.ts')).map(directory => path.join(options.root, directory, '**', '*.d.ts')),
+      ],
     }
     yield* fs.makeDirectory(store, { recursive: true })
     yield* fs.writeFileString(file, `${JSON.stringify(body, undefined, 2)}\n`)
@@ -249,7 +259,7 @@ const program = Effect.gen(function* () {
 
   const store = yield* storeOf(root)
   const name = chosen.mode === 'affected' ? yield* scopeNameOf(chosen.include) : 'all'
-  const configPath = chosen.mode === 'affected' ? yield* writeScopedConfig({ root, include: chosen.include, name }) : 'tsconfig.json'
+  const configPath = chosen.mode === 'affected' ? yield* writeScopedConfig({ root, include: chosen.include, ambient: config.include, name }) : 'tsconfig.json'
   const buildInfo = path.join(store, `${name}.tsbuildinfo`)
   if (options.extra.length > 0) {
     yield* typecheck({ root, config: configPath, buildInfo, checkers, extra: options.extra })
