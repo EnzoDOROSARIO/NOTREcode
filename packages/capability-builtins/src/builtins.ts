@@ -99,15 +99,21 @@ const modelsEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
     enabledByDefault: options.enabled.has('models'),
     config: ModelsSettings,
     load: async config => {
-      const { modelsPlugins, offlineModels, scriptedModels } = await import('@maocode/models')
+      const { ModelsConfig, modelsPlugins, offlineModels, scriptedModels } = await import('@maocode/models')
       return [
         // The runtime decoded this config with ModelsSettings before calling us, so it is already validated.
         ...modelsPlugins(config, fetchClient),
         ...(options.scriptedTurns === undefined
           ? []
           : [
-              scriptedModels(
-                options.scriptedModelIds === undefined ? { turns: options.scriptedTurns } : { turns: options.scriptedTurns, models: options.scriptedModelIds },
+              // The same settings the real providers read, so `models.prices` prices a scripted model too.
+              withSetupServices(
+                scriptedModels(
+                  options.scriptedModelIds === undefined
+                    ? { turns: options.scriptedTurns }
+                    : { turns: options.scriptedTurns, models: options.scriptedModelIds },
+                ),
+                Layer.succeed(ModelsConfig, config),
               ),
             ]),
         ...(options.offlineModel === true ? [offlineModels()] : []),
