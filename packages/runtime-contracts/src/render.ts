@@ -9,7 +9,7 @@ import { Option, Schema } from 'effect'
  * - `{path}` reads a dotted path (`{note.id}`) from the current row, falling back to the enclosing rows and the output;
  *   `{@count}` is the length of the list being rendered, `{@index}` the row's position from 1.
  * - `{path|format|format:arg}` pipes the value through formats: `time` (ISO from epoch milliseconds), `fixed:N`,
- *   `dollars` (micro-dollars), `join[:sep]`, `count[:field]` (array length, or how many have `field` truthy), `json`,
+ *   `dollars` (micro-dollars), `bytes` (binary units: `1.5 KiB`, `17.5 GiB`), `join[:sep]`, `count[:field]` (array length, or how many have `field` truthy), `json`,
  *   `default:text` (when empty), `yes:text` / `no:text` (when truthy / falsy), `present:text` / `missing:text`,
  *   `unless:value` (empty when equal), `first` / `last` (an array's element), `pick:path` (a field of an object value),
  *   `pad:N` / `padStart:N` (to a width), `head:N` (the first N characters), `brief:N` (the first N characters at a word
@@ -139,6 +139,19 @@ const text = (value: unknown): string => {
 
 const truthy = (value: unknown) => !isEmpty(value) && value !== false && value !== 0
 
+const byteUnits = ['B', 'KiB', 'MiB', 'GiB', 'TiB'] as const
+
+/** `1.5 KiB`, `17.5 GiB`: one decimal past bytes, binary units as Activity Monitor and htop print memory. */
+const binaryBytes = (value: number): string => {
+  let scaled = value
+  let unit = 0
+  while (Math.abs(scaled) >= 1024 && unit < byteUnits.length - 1) {
+    scaled /= 1024
+    unit += 1
+  }
+  return unit === 0 ? `${scaled} B` : `${scaled.toFixed(1)} ${byteUnits[unit]}`
+}
+
 /** Applies one `|format[:arg]`; the result is still a value, so formats chain. */
 const format = (value: Json | undefined, spec: string): Json | undefined => {
   const colon = spec.indexOf(':')
@@ -151,6 +164,8 @@ const format = (value: Json | undefined, spec: string): Json | undefined => {
       return typeof value === 'number' ? value.toFixed(Number(arg ?? '0')) : value
     case 'dollars':
       return typeof value === 'number' ? `$${(value / 1_000_000).toFixed(2)}` : value
+    case 'bytes':
+      return typeof value === 'number' ? binaryBytes(value) : value
     case 'join':
       return (
         asArray(value)

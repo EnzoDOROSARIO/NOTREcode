@@ -21,6 +21,11 @@ describe('render specs', () => {
     ])
   })
 
+  it('bytes reads a byte count in binary units, as a system monitor does', () => {
+    const spec: RenderSpec = { _tag: 'Text', lines: ['{a|bytes} {b|bytes} {c|bytes} {d|bytes} {e|bytes}'] }
+    assert.deepStrictEqual(text(spec, { a: 512, b: 1536, c: 5 * 1024 ** 2, d: 17.5 * 1024 ** 3, e: 'n/a' }), ['512 B 1.5 KiB 5.0 MiB 17.5 GiB n/a'])
+  })
+
   it('an optional group prints only when every placeholder in it has a value; nested groups are independent', () => {
     const spec: RenderSpec = { _tag: 'Text', lines: ['{name}[[ ({pack}[[, {extra}]])]]!'] }
     assert.deepStrictEqual(text(spec, { name: 'n', pack: null }), ['n!'])
