@@ -46,6 +46,11 @@
           "kind": "screenshot",
           "desktop": "apps/web/artifacts/plugins-desktop-02-plugins.png",
           "phone": "apps/web/artifacts/plugins-phone-02-plugins.png"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/source-forms.test.ts",
+          "test": "a tarball URL is packed as it is, never cloned as git"
         }
       ]
     },
@@ -201,6 +206,30 @@
         {
           "kind": "cli",
           "recording": "apps/cli/artifacts/plugins-conformance.txt"
+        }
+      ]
+    },
+    {
+      "id": "publish-github",
+      "title": "Publish a plugin on GitHub",
+      "summary": "`mao plugins publish` checks a plugin is ready to share — a valid manifest, a GitHub remote, a clean tree, a version tag — and names the one line others install it with (`mao plugins add github:owner/repo#v1.2.0`). It changes nothing until `--push` tags the version and pushes the tag.",
+      "surfaces": ["cli", "agent"],
+      "operations": ["plugins.publish"],
+      "settings": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/publish.test.ts",
+          "test": "a clean, untagged plugin names its install line and the tag it still needs; nothing is pushed"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/publish.test.ts",
+          "test": "--push tags the version and pushes the tag"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/plugins-publish.txt"
         }
       ]
     },

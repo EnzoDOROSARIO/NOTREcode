@@ -107,7 +107,7 @@
           "plugins",
           "install"
         ],
-        "summary": "Install a plugin from a directory, a git URL (#ref, --path) or npm:<package>, lock it and load it now.",
+        "summary": "Install a plugin from a directory, a git URL (#ref, --path), a tarball URL or an npm package (name, @scope/name), lock it and load it now.",
         "module": "./cli/plugins",
         "export": "install",
         "operations": [

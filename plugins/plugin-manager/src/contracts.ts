@@ -167,7 +167,7 @@ export const pluginsInfo = defineOperation({
 })
 
 export const InstallInput = Schema.Struct({
-  /** A local directory, a git URL (`git+https://…`, `github:owner/repo`, a URL ending in `.git`; `#ref` selects a branch, tag or commit) or `npm:<spec>`. */
+  /** A local directory (`./plugin`), a git URL (`github:owner/repo#tag`, `git+https://…`, `….git`), a tarball URL (`https://…/plugin.tgz`) or an npm package (`name`, `@scope/name`, `npm:<spec>`); `#ref` selects a git branch, tag or commit. */
   source: Schema.NonEmptyString,
   /** A subdirectory of the source that holds the plugin. */
   path: Schema.optionalKey(Schema.String),
@@ -1091,6 +1091,46 @@ export const pluginsConformance = defineOperation({
   error: PluginManagerError,
 })
 
+/** One readiness check of a publish: what it looked at, whether it holds, and the command that makes it hold. */
+const PublishCheck = Schema.Struct({
+  /** `manifest`, `github`, `clean` or `tagged`. */
+  check: Schema.String,
+  ok: Schema.Boolean,
+  detail: Schema.String,
+  fix: Schema.NullOr(Schema.String),
+})
+
+export const PublishPlan = Schema.Struct({
+  id: Schema.String,
+  version: Schema.String,
+  directory: Schema.String,
+  /** `owner/repo` of the GitHub remote; `null` without one. */
+  repository: Schema.NullOr(Schema.String),
+  tag: Schema.String,
+  /** What others pass to `mao plugins add` (`github:owner/repo#v1.2.0`); `null` until the plugin has a GitHub remote. */
+  source: Schema.NullOr(Schema.String),
+  /** The whole line to share, with `--path` when the plugin is a subdirectory of its repository. */
+  install: Schema.NullOr(Schema.String),
+  checks: Schema.Array(PublishCheck),
+  /** True when this call created or pushed the tag. */
+  pushed: Schema.Boolean,
+  next: Schema.String,
+})
+export type PublishPlan = typeof PublishPlan.Type
+
+export const pluginsPublish = defineOperation({
+  id: 'plugins.publish',
+  kind: 'mutation',
+  description:
+    'Publish a plugin on GitHub, the source that needs no registry: checks its manifest, its GitHub remote, a clean tree and a `v<version>` tag, and answers the line others install it with (`mao plugins add github:owner/repo#v1.2.0`). Without `push: true` it changes nothing; with it, it tags the version and pushes the tag. Runs only when the user asked.',
+  input: Schema.Struct({
+    path: Schema.optionalKey(Schema.String.annotate({ description: 'The plugin directory; default: the current directory.' })),
+    push: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Tag the version and push the tag to the GitHub remote. Without it nothing changes.' })),
+  }),
+  output: PublishPlan,
+  error: PluginManagerError,
+})
+
 export const operations = [
   pluginsList,
   pluginsAnatomy,
@@ -1128,4 +1168,5 @@ export const operations = [
   pluginsAllowNetwork,
   pluginsCreate,
   pluginsConformance,
+  pluginsPublish,
 ] as const

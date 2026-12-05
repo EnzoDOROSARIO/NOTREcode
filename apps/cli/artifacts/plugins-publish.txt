@@ -1,0 +1,7 @@
+$ mao plugins publish
+greeter 1.2.0 → github:ada/greeter#v1.2.0
+  ok  manifest  greeter 1.2.0, entry src/greeter.ts
+  ok  github    git@github.com:ada/greeter.git
+  ok  clean     nothing uncommitted
+  --  tagged    no v1.2.0 tag yet → mao plugins publish --push
+Ready: `mao plugins publish --push` tags v1.2.0 and pushes it; then share `mao plugins add github:ada/greeter#v1.2.0`.

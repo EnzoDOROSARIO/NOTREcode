@@ -30,6 +30,7 @@ import {
   pluginsAllowNetwork,
   pluginsConformance,
   pluginsCreate,
+  pluginsPublish,
   pluginsWhatsNew,
   pluginsWhatsNewAck,
   installationFetchUpdates,
@@ -49,6 +50,7 @@ import {
 import { CheckoutUpdate } from './checkout-update.ts'
 import { makeManager, managerId } from './manager.ts'
 import { scaffold } from './create.ts'
+import { Publish } from './publish.ts'
 import { Grants } from './grants.ts'
 import { Sources } from './sources.ts'
 import { packsPanel, pluginPanel, pluginRowKind, updateChip, updatePanel, whatsNewPanel } from './ui-metadata.ts'
@@ -223,6 +225,19 @@ const exposures = exposeTools({
         ],
       },
     },
+    {
+      _tag: 'Tool' as const,
+      operation: pluginsPublish.id,
+      cli: { positional: ['path'] },
+      render: {
+        _tag: 'Text' as const,
+        lines: [
+          '{id} {version} → {source|default:no GitHub remote yet}',
+          { each: 'checks', lines: ['  {ok|map:true=ok,*=--|pad:3} {check|pad:9} {detail}[[ → {fix}]]'] },
+          '{next}',
+        ],
+      },
+    },
     { _tag: 'Tool' as const, operation: pluginsRemove.id, destructive: true },
     { _tag: 'Tool' as const, operation: packsInstall.id, destructive: true },
     {
@@ -371,6 +386,10 @@ export const makePluginManagerPlugin = (options: {
         contribute(pluginsIsolation).impl({ name: 'manager', run: () => run(manager.isolation) }),
         contribute(pluginsAllowNetwork).impl({ name: 'manager', run: input => run(manager.allowNetwork(input)) }),
         contribute(pluginsConformance).impl({ name: 'manager', run: input => run(manager.conformance(input)) }),
+        contribute(pluginsPublish).impl({
+          name: 'manager',
+          run: input => run(Publish.plan({ path: input.path, cwd: path.resolve('.'), push: input.push === true })),
+        }),
         contribute(pluginsCreate).impl({
           name: 'manager',
           run: input =>

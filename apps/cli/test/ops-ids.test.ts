@@ -246,6 +246,7 @@ plugins.install
 plugins.isolation
 plugins.list
 plugins.permissions
+plugins.publish
 plugins.remove
 plugins.sync
 plugins.update

@@ -354,8 +354,11 @@ your own project with `pnpm run sdk:gen --home ~/.maocode --only 'hello.*' --aug
 
 ## 9. Package and share
 
-`plugins.install` takes a directory, a git URL (`github:me/maocode-plugin-hello#v1`, any `….git`, with `path` for a
-subdirectory) or `npm:<spec>`. `plugins.lock.json` records what it resolved to and a `sha256` over every file, so
+`plugins.install` (`mao plugins add`) takes a directory (`./plugin`), a git URL (`github:me/maocode-plugin-hello#v1`,
+any `….git`, with `path` for a subdirectory), a tarball URL (`https://…/plugin.tgz`, e.g. a release asset or an R2
+object) or an npm package (`name`, `@scope/name`, `npm:<spec>`). The quickest way to share one is GitHub:
+`mao plugins publish` checks the manifest, the GitHub remote, a clean tree and the `v<version>` tag, `--push` pushes
+the tag, and it prints the line others run. `plugins.lock.json` records what it resolved to and a `sha256` over every file, so
 `mao plugins sync` reproduces the same plugins elsewhere and refuses changed content.
 
 A **pack** shares a whole setup in one step — plugins (with config and grant), agents, skills, triggers, MCP servers and
