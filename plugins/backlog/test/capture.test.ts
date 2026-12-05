@@ -32,4 +32,20 @@ describe('capture grammar', () => {
   it('titles that differ in case, spacing and punctuation read as the same work', () => {
     assert.strictEqual(Capture.titleKey('Fix  the Login!'), Capture.titleKey('fix the login'))
   })
+
+  it('cuts a draft into the tokens the grammar reads, keeping every character so the composer paints it in place', () => {
+    const draft = '- bug: login fails !1 #web\nsee b:k3f9 and Re: x'
+    const cut = Capture.tokens(draft)
+    assert.strictEqual(cut.map(token => token.text).join(''), draft)
+    assert.deepStrictEqual(
+      cut.filter(token => token.kind !== 'text').map(token => [token.kind, token.text]),
+      [
+        ['list', '- '],
+        ['kind', 'bug: '],
+        ['priority', '!1'],
+        ['tag', '#web'],
+        ['ref', 'b:k3f9'],
+      ],
+    )
+  })
 })

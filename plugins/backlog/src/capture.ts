@@ -77,7 +77,49 @@ const titleKey = (title: string) =>
     .replace(/\s+/gu, ' ')
     .trim()
 
+/** What a stretch of a draft means to the grammar: the composer paints each one, so a person sees what will be read. */
+type TokenKind = 'text' | 'list' | 'kind' | 'priority' | 'tag' | 'ref'
+
+interface CaptureToken {
+  readonly kind: TokenKind
+  readonly text: string
+}
+
+const itemRef = /^b:(?=[0-9a-z]*[a-z])[0-9a-hjkmnp-tv-z]{4,5}$/u
+
+/**
+ * The draft cut into the grammar's tokens, every character kept in order (joined, they are the draft again): a list
+ * marker, a kind prefix at the start of a line, `!1`–`!4`, `#tag` and `b:<id>` words. The same rules `parse` reads.
+ */
+const tokens = (text: string): ReadonlyArray<CaptureToken> => {
+  const out: Array<CaptureToken> = []
+  const push = (kind: TokenKind, value: string) => {
+    if (value === '') return
+    const last = out.at(-1)
+    if (kind === 'text' && last?.kind === 'text') out[out.length - 1] = { kind, text: last.text + value }
+    else out.push({ kind, text: value })
+  }
+  for (const [index, line] of text.split('\n').entries()) {
+    if (index > 0) push('text', '\n')
+    const marker = listEntry.exec(line)?.[0] ?? ''
+    push('list', marker)
+    const afterMarker = line.slice(marker.length)
+    const prefix = kindPrefix.exec(afterMarker)
+    const isKind = prefix !== null && kinds.has(prefix[1]?.toLowerCase() ?? '')
+    const kindText = isKind ? (prefix?.[0] ?? '') : ''
+    push('kind', kindText)
+    for (const part of afterMarker.slice(kindText.length).split(/(\s+)/u)) {
+      if (priorities.has(part)) push('priority', part)
+      else if (tagWord.test(part)) push('tag', part)
+      else if (itemRef.test(part)) push('ref', part)
+      else push('text', part)
+    }
+  }
+  return out
+}
+
 export class Capture {
   static readonly parse = parse
   static readonly titleKey = titleKey
+  static readonly tokens = tokens
 }

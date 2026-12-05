@@ -59,6 +59,7 @@ describe('board view', () => {
       attention: true,
       labels: ['web'],
       search: 'bug',
+      hidden: ['done', 'dropped'],
     }
     assert.deepStrictEqual(BoardViews.fromParams(BoardViews.toParams(view)), view)
     assert.deepStrictEqual(
@@ -150,7 +151,7 @@ describe('board view', () => {
     assert.strictEqual(BoardViews.anchorBefore(todo, 1, ['aaaa']), null, 'the dragged card is not its own anchor')
   })
 
-  it('the feed groups items by last activity like a chat history, newest first', () => {
+  it('the feed reads like a chat history: oldest first, newest beside the composer, one heading per day', () => {
     const noon = new Date(2026, 11, 5, 12).getTime()
     const day = 24 * 60 * 60 * 1000
     const feed = BoardViews.feed(
@@ -164,7 +165,19 @@ describe('board view', () => {
     )
     assert.deepStrictEqual(
       feed.map(section => `${section.title}:${section.items.map(each => each.id).join(',')}`),
-      ['Today:bbbb', 'Yesterday:cccc', 'This week:aaaa', 'Earlier:dddd'],
+      ['Thursday, Nov 5:dddd', 'Wednesday, Dec 2:aaaa', 'Yesterday:cccc', 'Today:bbbb'],
+    )
+  })
+
+  it('a collapsed group is marked and keeps its items for its count; the others are untouched', () => {
+    const groups = BoardViews.groups({ ...BoardViews.defaultView, hidden: ['doing'] }, columns, items)
+    assert.deepStrictEqual(
+      groups.map(group => [group.key, group.collapsed, group.items.length]),
+      [
+        ['todo', false, 2],
+        ['doing', true, 1],
+        ['done', false, 1],
+      ],
     )
   })
 })

@@ -38,6 +38,8 @@ export const BoardView = Schema.Struct({
   labels: Schema.Array(Schema.String),
   statuses: Schema.Array(Schema.String),
   search: Schema.String,
+  /** Collapsed groups (Linear's hidden columns): drawn as their header and count only. */
+  hidden: Schema.Array(Schema.String),
 })
 export type BoardView = typeof BoardView.Type
 
@@ -57,10 +59,26 @@ const defaultView: BoardView = {
   labels: [],
   statuses: [],
   search: '',
+  hidden: [],
 }
 
 /** The URL parameters a view is written as (`p.backlog.board.<name>`): every one optional, absent means the default. */
-const viewParamNames = ['layout', 'group', 'order', 'desc', 'props', 'empty', 'subs', 'filter', 'priority', 'assignee', 'label', 'status', 'q'] as const
+const viewParamNames = [
+  'layout',
+  'group',
+  'order',
+  'desc',
+  'props',
+  'empty',
+  'subs',
+  'filter',
+  'priority',
+  'assignee',
+  'label',
+  'status',
+  'q',
+  'hidden',
+] as const
 type ViewParams = Partial<Record<(typeof viewParamNames)[number], string>>
 
 const list = (text: string | undefined) =>
@@ -88,6 +106,7 @@ const viewFromParams = (params: ViewParams): BoardView => ({
   labels: list(params.label),
   statuses: list(params.status),
   search: params.q ?? '',
+  hidden: list(params.hidden),
 })
 
 /** The parameters a view writes; a default writes '' (the URL drops it), so a plain board keeps a clean address. */
@@ -106,6 +125,7 @@ const viewToParams = (view: BoardView) =>
     label: view.labels.join(','),
     status: view.statuses.join(','),
     q: view.search,
+    hidden: view.hidden.join(','),
   }) satisfies Required<ViewParams>
 
 const priorityOrder: ReadonlyArray<Priority> = ['urgent', 'high', 'medium', 'low', 'none']
@@ -146,6 +166,8 @@ export interface Group {
   readonly title: string
   readonly items: ReadonlyArray<Item>
   readonly estimate: number
+  /** Folded by the person: its header and count stay, its items are not drawn. */
+  readonly collapsed: boolean
 }
 
 const none = '__none'
@@ -190,7 +212,7 @@ const viewGroups = (view: BoardView, columns: ReadonlyArray<Column>, items: Read
   return groupKeys(view, columns, items).flatMap(({ key, title }) => {
     const inGroup = shown.filter(item => keysOf(view.group, item).includes(key))
     if (inGroup.length === 0 && !keepEmpty) return []
-    return [{ key, title, items: inGroup, estimate: inGroup.reduce((sum, item) => sum + (item.estimate ?? 0), 0) }]
+    return [{ key, title, items: inGroup, estimate: inGroup.reduce((sum, item) => sum + (item.estimate ?? 0), 0), collapsed: view.hidden.includes(key) }]
   })
 }
 
@@ -247,23 +269,32 @@ const subProgress = (columns: ReadonlyArray<Column>, items: ReadonlyArray<Item>,
   return { done: children.filter(child => done.has(child.status)).length, total: children.length }
 }
 
-/** dshfiles' feed: every item by its last activity, newest first, under chat-history headings. */
+const weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const
+const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const
+
+/**
+ * dshfiles' feed: the channel it replaced, oldest first so the newest item sits beside the composer, under one heading
+ * per day (Today, Yesterday, then `Monday, Dec 1`). A touched item moves down to today.
+ */
 const feedSections = (items: ReadonlyArray<Item>, now: number) => {
   const today = new Date(now)
   today.setHours(0, 0, 0, 0)
-  const startOfToday = today.getTime()
   const day = 24 * 60 * 60 * 1000
-  const sectionOf = (at: number) => {
-    if (at >= startOfToday) return 'Today'
-    if (at >= startOfToday - day) return 'Yesterday'
-    return at >= startOfToday - 6 * day ? 'This week' : 'Earlier'
+  const titleOf = (at: number) => {
+    const start = new Date(at)
+    start.setHours(0, 0, 0, 0)
+    if (start.getTime() === today.getTime()) return 'Today'
+    if (start.getTime() === today.getTime() - day) return 'Yesterday'
+    return `${weekdays[start.getDay()]}, ${months[start.getMonth()]} ${start.getDate()}`
   }
-  const titles = ['Today', 'Yesterday', 'This week', 'Earlier'] as const
-  const sorted = items.toSorted((left, right) => right.updatedAt - left.updatedAt)
-  return titles.flatMap(title => {
-    const inSection = sorted.filter(item => sectionOf(item.updatedAt) === title)
-    return inSection.length === 0 ? [] : [{ title, items: inSection }]
-  })
+  const sections: Array<{ title: string; items: Array<Item> }> = []
+  for (const item of items.toSorted((left, right) => left.updatedAt - right.updatedAt)) {
+    const title = titleOf(item.updatedAt)
+    const last = sections.at(-1)
+    if (last?.title === title) last.items.push(item)
+    else sections.push({ title, items: [item] })
+  }
+  return sections
 }
 
 /** Where a drop between cards puts the dropped items in the manual order: after the card above, or first. */
