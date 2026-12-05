@@ -217,7 +217,15 @@ const styles = {
   // `web.fontSize`, set on the thread panel: prose and code follow it, the meta lines keep their own fixed sizes.
   timeline: css.class({ display: 'flex', flexDirection: 'column', gap: 2, $raw: { fontSize: 'var(--mao-conversation-text, 14px)' } }),
   author: css.class({ margin: 0, marginBottom: 0.25, color: 'fg-muted', fontSize: 'xs', fontWeight: 'medium' }),
-  turnUser: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', alignSelf: 'flex-end', maxWidth: 'min(85%, 600px)' }),
+  // A sidebar-wide pane has no room to spare for the indent that marks a message as yours: the bubble's fill already does.
+  turnUser: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'flex-end',
+    alignSelf: 'flex-end',
+    maxWidth: 'min(85%, 600px)',
+    paneTight: { maxWidth: '100%' },
+  }),
   bubble: css.class({
     display: 'flex',
     flexDirection: 'column',
@@ -227,6 +235,7 @@ const styles = {
     paddingInline: 1.75,
     borderRadius: 'xl',
     backgroundColor: 'bg-muted',
+    paneTight: { paddingInline: 1.25 },
   }),
   bubbleText: css.class({ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }),
   /** A long message folded to its first lines (DSH's r10-img8): the last of them fade out above "Show all N lines". */
