@@ -54,8 +54,11 @@
 
 /*
  * A contributed theme's decoration (`theme-painter.ts`) sits fixed behind the page and shows only through the
- * conversation's pane, as dshfiles' backdrop does: the layout lets it through there, under the theme's own background as
- * a reading veil, and every other pane, the sidebar and the composer stay opaque.
+ * conversation's pane, as dshfiles' backdrop does: the layout lets it through there, and every other pane, the sidebar
+ * and the composer stay opaque. The reading veil is dshfiles' band (`plugin-ui` `readingVeilCss`): the theme's own
+ * background under the timeline column and 48 px either side, its sides fading over 32 px, so the scene shows bright
+ * beside the text and quiet under it, from the top of the timeline to the composer seat and the chips under it. The band
+ * follows the column, so a resized column keeps it.
  */
 #mao-theme-decoration {
   position: fixed;
@@ -70,5 +73,32 @@
 }
 :root[data-decorated] [data-wb-group]:has([data-thread-panel]),
 :root[data-decorated] [data-wb-body]:has([data-thread-panel]) {
+  background-color: transparent;
+}
+:root[data-decorated] [data-thread-panel] [id^='thread-scroll'] > :first-child {
+  min-height: 100%;
+}
+:root[data-decorated] [data-thread-panel] [id^='thread-scroll'] > :first-child,
+:root[data-decorated] [data-thread-panel] > :has(> [data-part='composer-dock']) {
+  position: relative;
+  isolation: isolate;
+}
+:root[data-decorated] [data-thread-panel] [id^='thread-scroll'] > :first-child::before,
+:root[data-decorated] [data-thread-panel] > :has(> [data-part='composer-dock'])::before {
+  content: '';
+  position: absolute;
+  inset: 0 -48px;
+  z-index: -1;
+  pointer-events: none;
   background-color: color-mix(in srgb, var(--mao-color-bg) 70%, transparent);
+  mask-image: linear-gradient(90deg, transparent 0, #000 32px, #000 calc(100% - 32px), transparent 100%);
+}
+/* A new thread is only a composer in the middle (dshfiles' hero fade): its band fades out above and below too. */
+:root[data-decorated] [data-thread-panel][data-thread-empty='true'] [id^='thread-scroll'] > :first-child::before,
+:root[data-decorated] [data-thread-panel][data-thread-empty='true'] > :has(> [data-part='composer-dock'])::before {
+  inset: -32px -48px;
+  mask-image:
+    linear-gradient(90deg, transparent 0, #000 32px, #000 calc(100% - 32px), transparent 100%),
+    linear-gradient(180deg, transparent 0, #000 32px, #000 calc(100% - 32px), transparent 100%);
+  mask-composite: intersect;
 }
