@@ -6,7 +6,7 @@ import { type CliResult, recordOutput, runCliIn, scratch, type Scratch } from '.
 
 /**
  * `mao plugins discover`: the catalog projection the web Discover panel and the setup app read, joined with this
- * installation's own switch for each built-in (`plans/work/discover.v2026-11-27.md`, chunk H). Every case drives the real
+ * installation's own switch for each built-in (`plugins/plugin-manager/README.md`, chunk H). Every case drives the real
  * CLI on a scratch home, so what it prints is what a person reads; the catalog below is a fixture of that projection,
  * because a checkout only holds one after `node --run docs:build`.
  */

@@ -10,7 +10,7 @@ import { messagesOf, scratch, session, sessionMarkers, textOf, threadWith } from
 
 /**
  * The recorded shapes of `codex app-server` (`plugins/ai-accounts/src/drivers.ts:328`,
- * `plans/work/cli-wrap-tools.v2026-11-27.md:28`). The fake server (`fixtures/codex-app-server/fake-app-server.mjs`)
+ * `plugins/agent-runtimes/README.md`). The fake server (`fixtures/codex-app-server/fake-app-server.mjs`)
  * answers them and reports what it received, so no real Codex process and no subscription is involved.
  */
 const fixtureOf = (path: Path.Path) => path.fromFileUrl(new URL('./fixtures/codex-app-server/fake-app-server.mjs', import.meta.url))

@@ -45,7 +45,7 @@ const Timeline = Component.lazy('Timeline', () => import('../../views/timeline-c
 const ImageMenu = Component.lazy('ImageMenu', () => import('../../views/image-menu-component.ts').then(module => module.ImageMenu))
 
 /**
- * The thread view as a part of the Effect UI shell (`plans/work/effect-ui-phase4.md` §6): the thread's messages, the
+ * The thread view as a part of the Effect UI shell (`plans/30-effect-ui.md` §6): the thread's messages, the
  * live step, the draft, the files, the run, the steering notes, the authors' names and the thumbnails, with
  * `messages.watch` (resumed by the transport) and live `agent.events`. The page's composer commands and the ui-control
  * snapshot read this Model; the timeline and the composer are `timeline-component.ts` and `composer-component.ts`.

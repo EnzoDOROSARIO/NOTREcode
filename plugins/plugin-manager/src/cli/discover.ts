@@ -7,7 +7,7 @@ import { embeddedCatalog } from './embedded-catalog.ts'
  * `mao plugins discover`: the catalog projection the web Discover panel and the setup app read
  * (`packages/discover-ui/src/catalog.ts`, `docs/src/catalog-projection.ts`), joined with this installation's own switch
  * for each built-in. Two reads and no runtime boot — the projection file and `<home>/config.json` — so a search costs
- * one file read and never loads a plugin (`plans/work/discover.v2026-11-27.md`, chunk H). The command declares
+ * one file read and never loads a plugin (`plugins/plugin-manager/README.md`, chunk H). The command declares
  * `boot: 'none'` for the same reason: nothing here calls an operation.
  *
  * The catalog is a build product, not a shipped table: `apps/cli/build.ts` embeds the projection

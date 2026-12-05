@@ -13,7 +13,7 @@ import { charInput, keyInput, makeRawDriver } from './harness.ts'
 /**
  * Find inside this thread: `/` in the transcript opens one literal, case-insensitive query over the rows the frame
  * draws, Enter and the arrows walk the matches, every match is highlighted without hiding a row, and Esc puts the
- * reading place, the focus and the draft back exactly where they were. (Chunk G of `plans/work/tui-ux.v2026-11-27.md`.)
+ * reading place, the focus and the draft back exactly where they were. (Chunk G of `plans/31-deferred.md`.)
  */
 
 const human = { id: 'local', kind: 'human' as const, installation: null }

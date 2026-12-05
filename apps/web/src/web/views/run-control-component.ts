@@ -8,7 +8,7 @@ import { cardTones } from '../ui/card-tones.ts'
 import { RunControlFacts, runControlChannels } from './run-control-facts.ts'
 
 /**
- * The run control's card as an Effect UI component (`plans/work/effect-ui-phase4.md`, 3b.4): the approval a run is
+ * The run control's card as an Effect UI component (`plans/30-effect-ui.md`, 3b.4): the approval a run is
  * parked on, with Reject and Approve, and the line a failed run leaves. The thread panel keeps the run's state and
  * publishes it on the tab's own channel (`run-control-facts.ts`); the card draws it and reports the answer chosen.
  */

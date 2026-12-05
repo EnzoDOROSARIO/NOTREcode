@@ -10,7 +10,7 @@ import { view } from '../src/app/view.ts'
 import { Canvas } from '../src/render/screen.ts'
 
 /**
- * What runs elsewhere (`plans/work/team-space.md`, batch T): `runs.elsewhere` reads, without one network call, every
+ * What runs elsewhere (`plans/04-federation-multiplayer.md`, batch T): `runs.elsewhere` reads, without one network call, every
  * source this installation already holds — its servers, the machines it paired, the fleet's workers, the shared threads
  * cached from a peer, the team feed cached from a teammate (`team.requests` aside) — and `p` probes them, which is the
  * only press that spends time on the network. The frames below come from the real transition and the real view, so a row

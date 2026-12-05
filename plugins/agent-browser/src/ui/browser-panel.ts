@@ -18,7 +18,7 @@ import { browserClose, browserScreenshot, browserSnapshot } from '../contracts.t
  *
  * One frame per read, never a timer: a screenshot is a browser round-trip, so the panel captures once when it is drawn,
  * once per Refresh, and once when a person gives the browser back. A CDP screencast is the honest always-live transport
- * and is recorded as the next step in `plans/work/agent-browser.md` (chunk 2); this panel does not pretend to it.
+ * and is recorded as the next step in `plugins/agent-browser/README.md` (chunk 2); this panel does not pretend to it.
  *
  * The hand-off is what a person does with a view-only panel: Take over stops the captures, names the URL to open and
  * lets them drive the page themselves; Give it back returns the input to the agent and captures the state it inherits.

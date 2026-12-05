@@ -5,7 +5,7 @@ import { KernelClient } from '../kernel-client.ts'
 import { editable } from './key-sequence.ts'
 
 /**
- * The shell's small children as parts of the Effect UI root (`plans/work/effect-ui-phase4.md` §6): the Foldkit wrappers
+ * The shell's small children as parts of the Effect UI root (`plans/30-effect-ui.md` §6): the Foldkit wrappers
  * whose view is already an Effect UI component keep their Model and Message here, with the same tags, because the
  * page's commands and the ui-control snapshot read and send them. A wrapper with no state keeps an empty Model.
  */

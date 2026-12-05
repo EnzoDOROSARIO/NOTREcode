@@ -77,7 +77,7 @@ preset's turn requests the role; preset schema test for the new field.
 ## 7. A Tailscale plugin
 
 **Today.** Nothing calls Tailscale. Related seams exist: `drop` (D1, D3, D4 landed) planned a `drop-taildrop` target
-kind that was never started ([share-drop.md §D2](share-drop.md)); `serve-web.md` accepts plain HTTP from tailnet origins
+kind that was never started ([plugins/drop/README.md §D2](../../plugins/drop/README.md)); `serve-web.md` accepts plain HTTP from tailnet origins
 (100.64.0.0/10, `*.ts.net`); `portals.md` and `plans/31-deferred.md` defer public links through `tailscale funnel`;
 `compute-ssh` and `fleet` reach machines over ssh (which on the owner's fleet already runs over the tailnet);
 `plans/15-inspiration.md` IN1 records tailcat. The owner rule from share-drop holds: no core feature may need Tailscale.
@@ -200,6 +200,6 @@ the history, and scrolling is the slider.
 
 1. Repo: `plugins/memory`, `plugins/agent-presets`, `plugins/agent-loop/src/memory.ts`, `plugins/reviews`,
    `plugins/workspace-jj`, `packages/runtime-contracts/src/ui.ts`, `plugins/codemode`, `bench/codemode-spawn`,
-   `apps/web/src/web/replay`, `plans/work/share-drop.md`, `serve-web.md`, `portals.md`, `replay.v2026-11-27.md`.
+   `apps/web/src/web/replay`, `plugins/drop/README.md`, `serve-web.md`, `portals.md`, `plans/31-deferred.md`.
 2. dshfiles: `plugins/@dshfiles/memory` (README, `src/agent-scope.ts`).
 3. References: `~/.references/t3code` chat header; the web pages linked above.

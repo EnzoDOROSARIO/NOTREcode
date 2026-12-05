@@ -2,7 +2,7 @@
  * Test worker (G3): `argv[2]` is a home, `argv[3]` a workspace. It boots the agent loop on that home, prints the thread
  * id, starts one `gatedTurn` and prints each progress delivery's `cursor` and tag as it arrives. The turn then parks on
  * `fixture.wait`, which never returns: it prints `paused` and holds. The system test SIGKILLs it there, and a fresh
- * process reads from the same home what this process published (`plans/work/turns-survive-cli.md`).
+ * process reads from the same home what this process published (`plans/05-execution-durability.md`).
  */
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'

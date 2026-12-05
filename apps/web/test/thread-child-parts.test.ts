@@ -4,7 +4,7 @@ import { ReviewCardPart } from '../src/web/shell/thread/review-card-part.ts'
 import { RunControlMessage, RunControlPart } from '../src/web/shell/thread/run-control-part.ts'
 
 /**
- * The thread panel's child parts (`plans/work/effect-ui-phase4.md` §6): the run control and the review card as plain
+ * The thread panel's child parts (`plans/30-effect-ui.md` §6): the run control and the review card as plain
  * functions over their Models, with the same Commands, guards and keys their Foldkit Bundles had.
  */
 

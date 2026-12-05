@@ -16,7 +16,7 @@ import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.
 import { frameMatching } from './screen-frames.ts'
 
 /**
- * The Team screen (`plans/team-space.md`, chunk F): `team.list` fills the roster section, `team.feed` the feed section,
+ * The Team screen (`plans/04-federation-multiplayer.md`, chunk F): `team.list` fills the roster section, `team.feed` the feed section,
  * Tab moves between them, and Enter on a feed row opens that thread. The `/team` name appears only while the connection
  * exposes `team.feed`. Answering a join request and asking to steer are the owner's operations (T7, T10) and TV11 is
  * decided, not built, so the screen carries no key for them and the feed's `requests` field is not read at all.

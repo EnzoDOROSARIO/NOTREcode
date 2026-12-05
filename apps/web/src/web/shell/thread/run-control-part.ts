@@ -13,7 +13,7 @@ import { runControlChannels } from '../../views/run-control-facts.ts'
 const RunControl = Component.lazy('RunControl', () => import('../../views/run-control-component.ts').then(module => module.RunControl))
 
 /**
- * The run control as a part of the Effect UI shell (`plans/work/effect-ui-phase4.md` §6): the run's state and the
+ * The run control as a part of the Effect UI shell (`plans/30-effect-ui.md` §6): the run's state and the
  * approval it waits on, from `runs.watch`, and the answer the card reports. The page's commands and the ui-control
  * snapshot read this Model, so it stays in the shell's composed Model; the card itself is `run-control-component.ts`.
  */

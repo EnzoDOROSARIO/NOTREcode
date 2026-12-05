@@ -15,7 +15,7 @@ import { PageDialog } from '@maocode/web-plugin/dialog'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 
 /**
- * The Invite panel (plans/invite-collab.md C6): the thread's invitations, and the sheet that makes one — one person or
+ * The Invite panel (plans/04-federation-multiplayer.md C6): the thread's invitations, and the sheet that makes one — one person or
  * anyone with the link, as a viewer or a member who may also approve. `invites.create` returns the browser link, shown
  * with Copy and a QR code; `invites.list` names who joined, and `invites.revoke` sits behind a confirmation. When no
  * browser-reachable URL exists the operation's hint names the three fixes, and the form stays: never a dead end.

@@ -13,7 +13,7 @@ selectors against single-file-verified ground truth. Vitest 5.1.1's `experimenta
 catchable bugs with **0 false-safe**, picked a **median of 116 files** against the static walk's 296, and answered in
 **0.9 s** (5.1 s for `vitest related`). `@astahmer/module-graph` and land's recorder, run as-is, added nothing over it,
 so the decision is to reuse Vitest and write no selector of our own
-([plans/work/test-select.md](../../plans/work/test-select.md), status 2026-11-30).
+(the retired test-select plan, status 2026-11-30).
 
 What that buys on one real commit, from the bench: 29 files instead of 297 on a plugin fix, 2 instead of 18 on a web fix,
 12 instead of 307 on the fleet fix — and where an import reaches everything (the kernel, `plugin-host`,

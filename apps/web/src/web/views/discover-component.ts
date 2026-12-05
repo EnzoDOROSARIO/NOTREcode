@@ -31,7 +31,7 @@ import { render } from './discover-render.ts'
  * wants, and the one switch that changes it. Three reads — `plugins.list`, `onboarding.status` and the shared catalog
  * projection the page serves (`catalog.json`, a docs build's output) — and one write per plugin, through the plugin
  * manager's own `plugins.enable`/`plugins.disable`, so the panel never holds a second mutation path
- * (`plans/work/discover.v2026-11-27.md` chunk F). The catalog prose, evidence and step list are the shared DOM-free trees
+ * (`plugins/plugin-manager/README.md` chunk F). The catalog prose, evidence and step list are the shared DOM-free trees
  * (`@maocode/discover-ui/view`), mapped onto Effect UI by `discover-render.ts`: the docs site, the setup app and this
  * panel show one catalog.
  */

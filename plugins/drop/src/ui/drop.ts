@@ -26,7 +26,7 @@ import {
 import { DropCryptoLayer, openEnvelope } from '../seal.ts'
 
 /**
- * The Drop panel (work order J2; `plans/work/share-drop.md` §3.11, D6 without the PWA share target): what arrived for
+ * The Drop panel (work order J2; `plugins/drop/README.md` §3.11, D6 without the PWA share target): what arrived for
  * this participant and what it sent, live from `drop.watch`; opening one shows a text, offers a file as a download and
  * keeps a sealed secret off the page until the person asks for it; Accept puts a secret in this installation's secret
  * store, and Decline or Revoke clears a row.

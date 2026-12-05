@@ -6,7 +6,7 @@ import { Effect, FileSystem, Option, Path, Ref, Schema } from 'effect'
 import { usageRecord as reexported } from '../src/index.ts'
 
 /**
- * The usage contract's home (plans/work/adapters.md §5 D). `usage.record` is how every producer reports what a model
+ * The usage contract's home (plans/31-deferred.md D). `usage.record` is how every producer reports what a model
  * call consumed, and a hosted profile has no observability plugin: a profile that supplies a recorder contribution must
  * be able to record usage, which means the contract cannot live in the plugin whose default recorder it also is.
  *

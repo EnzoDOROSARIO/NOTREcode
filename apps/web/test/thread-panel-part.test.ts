@@ -6,7 +6,7 @@ import { showThread, ThreadPanelMessage, type ThreadPanelModel, ThreadPanelOut, 
 import { ThreadViewMessage } from '../src/web/shell/thread/thread-view-part.ts'
 
 /**
- * The thread panel as a part of the Effect UI shell (`plans/work/effect-ui-phase4.md` §6): the cross-talk the Foldkit
+ * The thread panel as a part of the Effect UI shell (`plans/30-effect-ui.md` §6): the cross-talk the Foldkit
  * panel did between its children, the outbox the shell reads for one update, and two panels kept apart.
  */
 

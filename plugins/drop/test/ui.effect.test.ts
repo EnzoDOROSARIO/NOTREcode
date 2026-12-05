@@ -21,7 +21,7 @@ import Island from '../src/ui/drop.ts'
 import { dropKernel, dropServices, root } from './harness.ts'
 
 /**
- * The Drops panel (`plans/work/share-drop.md` D6, `ui-metadata.ts`): the drop plugin declares a panel kind, an Effect UI
+ * The Drops panel (`plugins/drop/README.md` D6, `ui-metadata.ts`): the drop plugin declares a panel kind, an Effect UI
  * island, so the palette opens it without the page paying for the panel's code until it is drawn. The scenes below drive
  * the component itself; `drop.test.ts` proves what the operations do behind it.
  *

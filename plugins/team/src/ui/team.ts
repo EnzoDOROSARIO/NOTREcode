@@ -33,7 +33,7 @@ import { copyText } from '@maocode/web-plugin/clipboard'
 import { PluginUrlState } from '@maocode/web-plugin/url-state'
 
 /**
- * The Team panel (`plans/team-space.md`, chunk E): the signed roster with its roles, the threads of every teammate this
+ * The Team panel (`plans/04-federation-multiplayer.md`, chunk E): the signed roster with its roles, the threads of every teammate this
  * installation may see (`team.feed`), their comments, the level that shows a thread or its project, and the one invite
  * link a teammate pastes. An installation may hold several teams, so the panel picks one (`p.team.picked`, its own
  * parameter, the choice a link carries); a row says when someone watches it now, and a pasted team link joins one

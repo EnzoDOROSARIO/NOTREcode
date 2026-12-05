@@ -15,7 +15,7 @@ import { PickerFacts, pickerChannel } from './picker-facts.ts'
 import { providerIcon } from '@maocode/web-plugin/provider-icon'
 
 /**
- * The model picker as an Effect UI component (`plans/work/effect-ui-phase4.md`, 3b.5), opening above the composer card
+ * The model picker as an Effect UI component (`plans/30-effect-ui.md`, 3b.5), opening above the composer card
  * from its model chip: DSH's two panes (owner round 3, r3-img11). The left one searches models and accounts and lists each
  * model with its maker's mark, the account that runs it and what is left of that account's tightest window; the right one
  * shows the model under the keys or the pointer: its accounts, the reasoning effort as a segmented control, and its

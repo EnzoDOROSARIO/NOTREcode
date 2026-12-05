@@ -4,7 +4,7 @@ import type { Page } from '@playwright/test'
 import { fill, openSession, openSettings, platform, press, seeAttached, seeText, settingsTab, type Viewport } from './dev-session.ts'
 
 /**
- * Settings › Usage as charts (owner ask O2, `plans/work/usage-charts.md`): the four breakdowns over real recorded calls,
+ * Settings › Usage as charts (owner ask O2, `plugins/observability/README.md`): the four breakdowns over real recorded calls,
  * in the real app. This test records turns through the production model path, opens the panel at both widths, and takes
  * the reference pictures (`MAOCODE_SCREENSHOTS=1` refreshes them).
  */

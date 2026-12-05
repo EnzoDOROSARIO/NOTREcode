@@ -5,7 +5,7 @@ thread, or another installation. Every target kind is authorized by an existing 
 on Tailscale: the same code serves a phone over the relay, a laptop on a LAN address, a federation peer and a browser on
 the served UI.
 
-This is chunk D1 of `.tmp/plans/share-drop.md` in the planning workspace, plus D5's peer delivery: the core, the outbox
+This is chunk D1 of the retired share-drop plan in the planning workspace, plus D5's peer delivery: the core, the outbox
 and the peer-facing hand-over. Runtime wiring and exposure groups are D3, the CLI is D4, the web island is D6. The plugin
 ships **off by default** until the two-installation proof (D8) passes.
 

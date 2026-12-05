@@ -10,7 +10,7 @@ import { adoptDrawn } from './echoes.ts'
 import { Decision, Draft, ReviewCardFacts, reviewCardChannels, Side } from './review-card-facts.ts'
 
 /**
- * The review card as an Effect UI component (`plans/work/effect-ui-phase4.md`, 3b.4): the thread's newest review (diff,
+ * The review card as an Effect UI component (`plans/30-effect-ui.md`, 3b.4): the thread's newest review (diff,
  * commands, summary), its line comments and the decision. The thread panel keeps the review, because the page's
  * review commands and the ui-control snapshot read it; it publishes it on the tab's own channel
  * (`review-card-facts.ts`), and the card draws it and reports what the person did. The two text fields keep the

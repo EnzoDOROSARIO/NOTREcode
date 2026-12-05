@@ -98,7 +98,7 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * component's own chunk untouched (it was already lazy).
  *
  * Entry lowered 66 000 → 48 700 and initial raised 320 000 → 333 400 on 2026-11-29 (the phase 4 cutover,
- * `plans/work/effect-ui-phase4.md`: the page boots the Effect UI shell root and Foldkit leaves it), measured with
+ * `plans/30-effect-ui.md`: the page boots the Effect UI shell root and Foldkit leaves it), measured with
  * `node apps/web/src/bundle-size.ts` on the same M-series Mac. Before, on main@origin `a3cadcb4`: entry 59 886, initial
  * 314 126 (vendor 242 433 with Foldkit and its mixins, 629 kB rendered). After: entry 47 952, initial 327 104; the
  * budgets are those plus ~2 %. The initial load grows because the dock layout now draws on the first frame instead of

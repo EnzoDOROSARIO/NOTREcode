@@ -9,7 +9,7 @@ import { Effect, Layer } from 'effect'
 import { LoadUsage, UsageEvents, UsageMessage, UsageNoDeps } from '../src/ui/usage.ts'
 
 /**
- * Settings › Usage (owner ask O2, `plans/work/usage-charts.md`): the breakdowns the owner asked for — provider, account,
+ * Settings › Usage (owner ask O2, `plugins/observability/README.md`): the breakdowns the owner asked for — provider, account,
  * model, project — drawn from the aggregation the store really answers, inside the window the island asked for.
  *
  * The store is real: `usage.record` writes rows through the usage plugin into SQLite on a temp file, and this test builds

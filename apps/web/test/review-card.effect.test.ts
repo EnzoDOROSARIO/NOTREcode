@@ -8,7 +8,7 @@ import { ReviewCard, ReviewCardEvents, ReviewCardMessage } from '../src/web/view
 import { type ReviewCardFacts, reviewCardChannels } from '../src/web/views/review-card-facts.ts'
 
 /**
- * The review card as an Effect UI component (`plans/work/effect-ui-phase4.md`, 3b.4): the review the thread panel
+ * The review card as an Effect UI component (`plans/30-effect-ui.md`, 3b.4): the review the thread panel
  * publishes on the tab's channel, drawn, and what the person did reported back. Each case uses a panel of its own.
  */
 

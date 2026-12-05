@@ -42,7 +42,7 @@ const urlState = () => {
 /**
  * Usage, the usage plugin's panel kind and Settings section (`ui-metadata.ts`). It reads its own data through kernel
  * operations — one `usage.report` for the breakdown on screen, `threads.list` for the titles a thread row names — so the
- * page hands it no props (`plans/work/usage-charts.md`).
+ * page hands it no props (`plugins/observability/README.md`).
  *
  * The charts are the report as bars: every row's cost is its share of the largest row, so the tallest bar is a fact
  * about the data, never a fixed axis. A report with nothing in it draws the first step and no chart.

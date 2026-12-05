@@ -13,7 +13,7 @@ import { jsonOf, short } from './protocol-lines.ts'
  * `account/rateLimits/read`) in `plugins/ai-accounts/src/drivers.ts:328-336`, the rest (`thread/start`, `turn/start`,
  * `item/started|completed`, `turn/completed`, `error`, with camelCase items: `agentMessage`, `reasoning`,
  * `commandExecution`, `fileChange`, `mcpToolCall`, `webSearch`) mapped from t3code's `packages/effect-codex-app-server`
- * in `plans/work/cli-wrap-tools.v2026-11-27.md:28`. `codex exec --json` stays the default protocol of the `codex`
+ * in `plugins/agent-runtimes/README.md`. `codex exec --json` stays the default protocol of the `codex`
  * runtime; a profile chooses this one by naming `codex-app-server`, which resolves it from `builtinProtocols`.
  *
  * A turn of this protocol runs through `codexAppServerThread`, which owns one process per thread (an app-server outlives

@@ -64,4 +64,4 @@ Two changes, both in `apps/tui/src/app/`:
 What is left at 5 000 messages (~16 ms) is the copy of the posted row array into the transcript the view slices
 (`[...posted.rows]`, 81 877 entries) and the geometry walk over 9 376 blocks. A window that never materializes the whole
 row list is the next chunk; it needs `Transcript` to hand the view a window instead of a full array, so it is a wider
-change than this one. `plans/work/perf-web-2026-11-29.md` carries it.
+change than this one. `plans/31-deferred.md` carries it.

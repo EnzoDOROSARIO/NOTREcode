@@ -36,7 +36,7 @@ const TurnRail = Component.lazy('TurnRail', () => import('../../views/turn-rail-
 const ThreadContext = Component.lazy('ThreadContext', () => import('../../views/thread-context-component.ts').then(module => module.ThreadContext))
 
 /**
- * One live thread as a part of the Effect UI shell (`plans/work/effect-ui-phase4.md` §6): its view, run, review and
+ * One live thread as a part of the Effect UI shell (`plans/30-effect-ui.md` §6): its view, run, review and
  * archive holds, composed in one Model the shell keeps per thread tab (keyed by the layout's panel id), so two tabs on two
  * threads stream, run and keep their drafts independently. The children's cross-talk (a started turn resets the run
  * control) stays inside this part; what the panel asks the shell for lands in `outbox` for one update.

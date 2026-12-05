@@ -21,7 +21,7 @@ import { bootShell, commandMessages, shellRegistry, until } from './fixtures/she
 // @vitest-environment happy-dom
 
 /**
- * The shell as one Effect UI root (`plans/work/effect-ui-phase4.md` §6), booted on a scene kernel that answers nothing
+ * The shell as one Effect UI root (`plans/30-effect-ui.md` §6), booted on a scene kernel that answers nothing
  * and a layout store that holds nothing yet: the default layout draws the sidebar's thread list and an empty new-thread
  * panel, the palette opens from its own control, and the page commands of `shell-actions.ts` reach their branches.
  */

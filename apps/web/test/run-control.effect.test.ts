@@ -10,7 +10,7 @@ import { RunControl, RunControlEvents, RunControlMessage } from '../src/web/view
 import { type RunControlFacts, runControlChannels } from '../src/web/views/run-control-facts.ts'
 
 /**
- * The run control's card as an Effect UI component (`plans/work/effect-ui-phase4.md`, 3b.4): the approval the thread
+ * The run control's card as an Effect UI component (`plans/30-effect-ui.md`, 3b.4): the approval the thread
  * panel publishes on the tab's channel, drawn, and the answer chosen reported back. Each case uses a panel of its own.
  */
 

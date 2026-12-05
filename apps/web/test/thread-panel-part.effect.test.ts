@@ -10,7 +10,7 @@ import { threadHeaderChannels } from '../src/web/views/thread-header-facts.ts'
 import { appeared } from './fixtures/appeared.ts'
 
 /**
- * The thread panel part drawn inside a tiny Effect UI host, as the shell root will draw it (`plans/work/effect-ui-phase4.md`
+ * The thread panel part drawn inside a tiny Effect UI host, as the shell root will draw it (`plans/30-effect-ui.md`
  * §6): the header's ids, the timeline and the composer mounted as child components, and another thread shown through
  * the host's own message. The connection is a scene kernel that answers nothing, so every read fails into a message.
  */

@@ -3,7 +3,7 @@ import { usageRecord, usageReport, UsageStoreError } from '@maocode/runtime-cont
 import { Schema } from 'effect'
 
 /**
- * The usage contract lives in `@maocode/runtime-contracts/usage` (plans/work/adapters.md §5 D): a hosted profile records
+ * The usage contract lives in `@maocode/runtime-contracts/usage` (plans/31-deferred.md D): a hosted profile records
  * usage with a recorder contribution and no observability plugin, so the producers' contract cannot sit in the plugin
  * that also ships its default recorder. Re-exported here so every import that predates the move keeps compiling, and
  * arriving by either path yields the same operation objects, not copies.

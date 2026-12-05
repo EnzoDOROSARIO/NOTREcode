@@ -3,7 +3,7 @@ import { Effect, Schema } from 'effect'
 
 /**
  * The usage contract: what a producer reports after a model call, and the two operations a recorder implements
- * (plans/work/adapters.md §5 D). It lives here, not in the observability plugin, because the recorder is a
+ * (plans/31-deferred.md D). It lives here, not in the observability plugin, because the recorder is a
  * contribution a profile supplies: a hosted profile records usage with one recorder and no observability plugin.
  * Observability's `store` implementation stays the default, and it re-exports this entry so existing imports keep
  * compiling — one operation id, one Schema, whichever path they arrive by.

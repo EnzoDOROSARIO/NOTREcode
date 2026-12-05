@@ -103,7 +103,7 @@ export interface ScreenSpec {
   readonly load: ScreenLoad
   /**
    * A second read whose rows join the first's, in the order its rows name their sections: `team.list` gives the roster
-   * and `team.feed` the threads of a teammate (`plans/team-space.md`, chunk F).
+   * and `team.feed` the threads of a teammate (`plans/04-federation-multiplayer.md`, chunk F).
    */
   readonly also?: ScreenLoad | undefined
   /**

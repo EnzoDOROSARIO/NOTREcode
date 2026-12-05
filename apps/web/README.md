@@ -74,7 +74,7 @@ MAOCODE_EFFECT_UI_DEVTOOLS=1 MAOCODE_SCRIPTED_MODEL=apps/web/.runtime/turns.json
 
 ### Views
 
-The shell root draws each view as a part or a child (`plans/work/effect-ui-phase4.md` §6):
+The shell root draws each view as a part or a child (`plans/30-effect-ui.md` §6):
 
 | View                           | Where                                                                                                                                                                                       |
 | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

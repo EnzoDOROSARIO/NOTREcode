@@ -107,7 +107,7 @@ not ours to narrow**: a `--cpu-prof` of `--help` spends 78 ms in `compileSourceT
 command reads anything, and the chunk-evaluation tail is `chunks/start-*.mjs` plus the Effect platform chunk; plugin
 resolution, plugin setup and registry build together are 25 ms of `threads list` and 46 ms of `config get`. The levers
 that could move a 1 MiB chunk graph — a V8 compile cache, per-package chunks — are measured and rejected in
-[plans/20-build.md](20-build.md) (no instruction win) and [plans/work/cli-fast.v2026-11-27.md](work/cli-fast.v2026-11-27.md)
+[plans/20-build.md](20-build.md) (no instruction win) and the retired cli-fast.v2026-11-27 plan
 (T2, no CPU win), so this session changed no boot code.
 
 Also measured in the same pass, and left alone:
@@ -163,7 +163,7 @@ what a remote connection exposes), so the daemon keeps asking the server what it
 `remote`, since a replay's place defaults to its channel.
 
 **Lazy boot: a one-shot query boots only its plan's built-ins** (recorded 2026-11-26 from the scratch plan
-`.tmp/plans/lazy-boot.md`, chunk F and lead decisions 2–3; code in
+`apps/cli/bench/lazy-boot/README.md`, chunk F and lead decisions 2–3; code in
 [`apps/cli/src/exposed/narrow.ts`](../apps/cli/src/exposed/narrow.ts), numbers in
 [`apps/cli/bench/lazy-boot`](../apps/cli/bench/lazy-boot/README.md)). This is not the rejected lazy plugin activation
 (plans/31): nothing loads on first invoke and no generation swaps; the set is chosen before generation 1.

@@ -13,7 +13,7 @@ import { type Body, type PanelKind, type Registry, type SlotItem, settingsSectio
 import { decodeFrameRequest, encodeFrameReply, type FrameReply, type FrameTheme } from './frame-protocol.ts'
 
 /**
- * How plugin UI reaches the layout (`plans/work/effect-ui-phase4.md` §6): a `Builtin`
+ * How plugin UI reaches the layout (`plans/30-effect-ui.md` §6): a `Builtin`
  * resolves from the page's own lazy imports, a `Module` is read with `ui.module` and imported, an `Island` comes from
  * the page's generated loader, and a `Frame` is a sandboxed iframe that reaches the kernel only through `postMessage`.
  * Every one becomes a `Body` the layout draws as a child component; a slot item's `Command` loads nothing and stays data.

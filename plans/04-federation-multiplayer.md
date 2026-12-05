@@ -46,7 +46,7 @@ applied through `threads.share` / `threads.unshare` (which issue and revoke the 
 is `members.request` decided by an admin with `members.decide {confirm}`; a join policy is `invite | request | open`.
 The signed roster is the only new piece: an owner-signed replica of `members.list(org)` plus the team's repositories and
 join policy, so a member can verify their own standing without asking the owner on every call. Steer rights carry an
-expiry; approving a run is never one of them. Decided with [work/team-space.md](work/team-space.md#teams-v2-2026-11-29-a-team-is-a-federated-organization)
+expiry; approving a run is never one of them. Decided with the retired team-space plan
 rows TV1–TV14.
 
 ## Consistency per resource (`PREFERRED`)

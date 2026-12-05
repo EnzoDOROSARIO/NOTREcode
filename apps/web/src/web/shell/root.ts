@@ -13,7 +13,7 @@ import { makeShellActions, makeShellUpdate, shellCommands } from './shell-update
 import { makeShellView } from './shell-view.ts'
 
 /**
- * The shell as one Effect UI root component (`plans/work/effect-ui-phase4.md` §6): its Model is the composed one the
+ * The shell as one Effect UI root component (`plans/30-effect-ui.md` §6): its Model is the composed one the
  * page's commands and the ui-control snapshot read, its parts are the thread panels, the layout and the small
  * children, and every view that was an island is a child. The entry mounts `ShellRoot` with the page's connection
  * (`KernelClient`) and layout store (`LayoutStore`); the root provides every Command it issues.

@@ -181,7 +181,7 @@ Anything a reader cannot honour fails with its own error and a next step, never 
 
 At boot these fold into one `InvalidConfig` (`config_invalid`) with the same message and hint, so `mao doctor` and a failed
 `mao` command name the same fix; `profiles.*` reports them in its own error family. The plan and its resolved order are in
-[plans/work/config-compose.md](../../plans/work/config-compose.md).
+[plans/09-decisions.md](../../plans/09-decisions.md).
 
 `config` takes what a project may set (plugin switches, plugin configs, plugin directories, `load`, the approval mode);
 installation-only keys (server, secrets, trust, fleet…) are refused. Accounts are references only (an account id and the

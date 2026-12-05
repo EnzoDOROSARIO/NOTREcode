@@ -3,14 +3,14 @@ import { TeamFeed, TeamView, teamFeed, teamList } from '../contracts.ts'
 import { Schema } from 'effect'
 
 /**
- * The team space in the TUI (`plans/team-space.md`, chunk F): `team.list` gives the roster of every team this
+ * The team space in the TUI (`plans/04-federation-multiplayer.md`, chunk F): `team.list` gives the roster of every team this
  * installation is in and `team.feed` the threads of every teammate it may see (never a private one, never a transcript).
  * Two readings, two sections (one pair per team when the installation is in several), and Enter on a feed row opens that
  * thread. The `/team` name is on a local install from the first frame (it runs the same plugins as `mao team`, so the
  * screen says how to turn the built-in on), and on a remote connection only while it exposes `team.feed`, so a remote
  * shows no dead screen.
  *
- * Answering a join request and asking a teammate for steering are the owner's operations (`plans/work/team-space.md`,
+ * Answering a join request and asking a teammate for steering are the owner's operations (`plans/04-federation-multiplayer.md`,
  * T7 and T10, neither built yet): the screen carried keys on `team.decide` and `team.steer.ask` before any plugin served
  * them, so they are gone until those operations exist, and the feed's `requests` field is not read either.
  */

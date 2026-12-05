@@ -2,7 +2,7 @@
 // recorded handshake (`initialize`, `initialized`), starts a thread (`thread/start`) or attaches the stored one
 // (`thread/resume`), then runs one `turn/start` at a time and reports it with `item/*` and `turn/completed`
 // notifications (the shapes `plugins/ai-accounts/src/drivers.ts:328` records for the first two requests and
-// `plans/work/cli-wrap-tools.v2026-11-27.md:28` maps for the rest). No real Codex call, so no subscription is spent.
+// `plugins/agent-runtimes/README.md` maps for the rest). No real Codex call, so no subscription is spent.
 //
 // Every answer carries what the server actually received: `threads` is how many `thread/start` requests it saw,
 // `resumes` the `thread/resume` ones, `turn` the turn number, `approval`/`sandbox` the policy the thread was opened

@@ -23,7 +23,7 @@ import { Decision, Draft, reviewCardChannels, Side } from '../../views/review-ca
 const ReviewCard = Component.lazy('ReviewCard', () => import('../../views/review-card-component.ts').then(module => module.ReviewCard))
 
 /**
- * The review card as a part of the Effect UI shell (`plans/work/effect-ui-phase4.md` §6): the thread's newest review,
+ * The review card as a part of the Effect UI shell (`plans/30-effect-ui.md` §6): the thread's newest review,
  * the line comment draft, the changes text and the decision. The page's review commands and the ui-control snapshot
  * read this Model; the card itself is `review-card-component.ts`.
  */

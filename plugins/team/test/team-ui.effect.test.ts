@@ -21,7 +21,7 @@ import {
 } from '../src/ui/team.ts'
 
 /**
- * The Team panel (`plans/team-space.md`, chunk E): the signed roster with its roles, the feed of teammates' visible
+ * The Team panel (`plans/04-federation-multiplayer.md`, chunk E): the signed roster with its roles, the feed of teammates' visible
  * threads, a comment box that never becomes a thread message, the level of a thread or its project, and the invite code.
  * Fixed data, no server: the scene mounts the real component and answers its Commands itself.
  */

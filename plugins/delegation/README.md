@@ -63,7 +63,7 @@ which delegation does not depend on) and only appends: no entry of another plugi
 
 **Off by default**, because it writes new bytes into every prompt where `delegation.report` already carries the same
 results; turn it on with `delegationPlugin({ injectSettled: true })`, and measure the prompt-cache effect before making it
-the default ([plans/work/kv-batch.v2026-11-27.md](../../plans/work/kv-batch.v2026-11-27.md)).
+the default ([plugins/agent-loop/README.md](../agent-loop/README.md)).
 
 ## Tests
 

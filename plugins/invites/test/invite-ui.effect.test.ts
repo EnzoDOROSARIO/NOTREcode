@@ -7,7 +7,7 @@ import { Effect } from 'effect'
 import { AskRevoke, CopyLink, CreateInvite, InviteMessage, InviteNoDeps, LoadInvites, RevokeInvite } from '../src/ui/invite.ts'
 
 /**
- * The Invite panel (plans/invite-collab.md C6): invite one person or anyone with the link, as a viewer or a member who
+ * The Invite panel (plans/04-federation-multiplayer.md C6): invite one person or anyone with the link, as a viewer or a member who
  * may also approve, and see the browser link with its QR code; below it, who joined through each invitation and a
  * Revoke behind a confirmation. When no browser-reachable URL is configured the sheet shows the operation's three
  * fixes and keeps the form, instead of ending on an error.

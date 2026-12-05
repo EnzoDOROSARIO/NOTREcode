@@ -12,7 +12,7 @@ import { type PickerFacts, pickerChannel } from '../src/web/views/picker-facts.t
 import { pickerInitial } from '../src/web/views/picker.ts'
 
 /**
- * The agent and model picker as an Effect UI component (`plans/work/effect-ui-phase4.md`, 3b.5): the shell's picker
+ * The agent and model picker as an Effect UI component (`plans/30-effect-ui.md`, 3b.5): the shell's picker
  * state published on the page's channel, drawn, and the keys, the query and the pick reported back.
  */
 

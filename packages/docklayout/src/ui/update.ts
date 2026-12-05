@@ -385,7 +385,7 @@ type Opened = Extract<LayoutMessage, { readonly _tag: 'OpenedPanel' }>
 type Moved = Extract<LayoutMessage, { readonly _tag: 'PointerMoved' }>
 
 /**
- * The layout part (`plans/work/effect-ui-phase4.md` §6): `layoutInit`, `layoutUpdate` and `layoutSubscriptions`, the
+ * The layout part (`plans/30-effect-ui.md` §6): `layoutInit`, `layoutUpdate` and `layoutSubscriptions`, the
  * Foldkit `update.ts` and the Commands and Subscriptions of `panels.ts` on Effect UI. The root holds the Model and
  * wraps the Commands (`Command.map`) and the Subscriptions (`wrap`) into its own messages.
  */

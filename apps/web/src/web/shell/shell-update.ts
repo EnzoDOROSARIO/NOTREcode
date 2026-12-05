@@ -28,7 +28,7 @@ import { ThemePart } from './theme-part.ts'
 import { showThread, type ThreadPanelMessage, type ThreadPanelOut, ThreadPanelPart } from './thread/thread-panel-part.ts'
 
 /**
- * The Effect UI shell root's update (`plans/work/effect-ui-phase4.md` §6), translated from `main.ts`: every message
+ * The Effect UI shell root's update (`plans/30-effect-ui.md` §6), translated from `main.ts`: every message
  * branch, the thread panels matched to the layout, the URL the page follows, Settings, the palette and the picker. Each
  * child's Commands are wrapped into the shell's own messages; the kernel Commands are services the root provides.
  */

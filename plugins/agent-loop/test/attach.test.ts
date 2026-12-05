@@ -7,7 +7,7 @@ import { type AgentDelivery, agentEvents, agentRun, isAgentProgress } from '../s
 import { fixtureTools, gatedTurn, scratch, session } from './harness.ts'
 
 /**
- * G3, the client half (`plans/work/turns-survive-cli.md`): a client that attaches to a turn already running starts from
+ * G3, the client half (`plans/05-execution-durability.md`): a client that attaches to a turn already running starts from
  * its own cursor — the last delivery it saw — and gets what it missed exactly once, then the turn live. Every delivery
  * carries the durable cursor it came from, so attaching is a resume, not a replay from scratch.
  */

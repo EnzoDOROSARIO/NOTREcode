@@ -9,7 +9,7 @@ import { Deferred, Effect, FileSystem, Path, Queue, Stream } from 'effect'
 import { scratch } from './harness.ts'
 
 /**
- * G3 on the CLI (`plans/work/turns-survive-cli.md`): a turn driven by `mao serve` keeps running while its clients come and
+ * G3 on the CLI (`plans/05-execution-durability.md`): a turn driven by `mao serve` keeps running while its clients come and
  * go, and `mao chat --follow` — a second `mao` process on the same home — attaches to it from a cursor, replays the line
  * it missed once, and streams the rest of the turn live, then names the cursor the next attach can use.
  *

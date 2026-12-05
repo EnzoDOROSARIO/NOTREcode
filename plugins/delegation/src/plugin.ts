@@ -47,7 +47,7 @@ export interface DelegationOptions {
    * Describe every child that settled to its coordinator as a `child-settled` entry on `agent.context.inject`, so the
    * coordinator's next model step reads that the child finished without polling `agent.children`. Default false: it adds
    * bytes to the prompt at the moment the coordinator wakes, and the cache measurement must pay for them first
-   * (plans/work/kv-batch.v2026-11-27.md). `delegation.report` already carries the same results, so this is a second copy.
+   * (plugins/agent-loop/README.md). `delegation.report` already carries the same results, so this is a second copy.
    */
   readonly injectSettled?: boolean
   /**

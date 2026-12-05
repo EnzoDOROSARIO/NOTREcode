@@ -42,7 +42,7 @@ const zero: Rect = { x: 0, y: 0, width: 0, height: 0 }
 
 const minimums: PaneSize = { width: 40, height: 10 }
 
-/** From this width a pair fits; below it one pane takes the width (`plans/work/tui-ux.v2026-11-27.md`, chunk C). */
+/** From this width a pair fits; below it one pane takes the width (`plans/31-deferred.md`, chunk C). */
 const splitWidth = 80
 
 const sidebarWidth = (width: number): number => (width >= 120 ? 32 : 24)

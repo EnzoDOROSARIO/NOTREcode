@@ -8,7 +8,7 @@ import { type AgentDelivery, agentEvents, isAgentProgress } from '../src/index.t
 import { fixtureTools, gatedTurn, scratch, session } from './harness.ts'
 
 /**
- * G3's process half (`plans/work/turns-survive-cli.md`): a turn's progress outlives the process that streamed it. One
+ * G3's process half (`plans/05-execution-durability.md`): a turn's progress outlives the process that streamed it. One
  * real OS process starts a turn and is SIGKILLed while its tool call is in flight; a fresh process on the same home
  * attaches from its own cursor and reads exactly what the dead process published — once each, in cursor order — and
  * gets the tail of that log when it resumes after a cursor it already had.

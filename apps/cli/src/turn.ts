@@ -414,7 +414,7 @@ const sequencedEmitter = <R>(handle: (emitted: Emitted, seq: number) => Effect.E
 /**
  * A turn this CLI did not start: follow the progress another process is streaming, from the last `cursor` this client
  * saw. `after` is the durable bus offset a delivery carried, so a client that reconnects gets what it missed once and
- * then the turn live, from any process on the home (`plans/work/turns-survive-cli.md`). Watching is read-only: the
+ * then the turn live, from any process on the home (`plans/05-execution-durability.md`). Watching is read-only: the
  * driver that holds the run's lease keeps it, and this client's exit cancels nothing.
  *
  * The run's journal is what ends the follow, not the event stream: the journal keeps its past, so a turn that finished

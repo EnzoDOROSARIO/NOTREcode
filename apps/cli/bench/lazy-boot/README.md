@@ -1,6 +1,6 @@
 # lazy-boot: what a one-shot command loads
 
-The numbers behind the lazy-boot chunks in `.tmp/plans/lazy-boot.md`. See also plans/03-harness.md "Performance budgets".
+The numbers behind the lazy-boot chunks in the retired lazy-boot plan. See also plans/03-harness.md "Performance budgets".
 
 ## Method
 

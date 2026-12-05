@@ -3,7 +3,7 @@ import { Option, Schema } from 'effect'
 import { type ScreenRow, type ScreenSpec, ScreenSpecs } from './spec.ts'
 
 /**
- * What runs elsewhere (`plans/work/team-space.md`, batch T): `runs.elsewhere` answers from what this installation already
+ * What runs elsewhere (`plans/04-federation-multiplayer.md`, batch T): `runs.elsewhere` answers from what this installation already
  * holds — the servers in its config, the machines it paired, the fleet's workers, the shared threads it cached, the team
  * feed it last read — so opening the screen costs no network call. `p` is the one press that probes: it asks those peers
  * for their occupied runs, and a peer that stays silent becomes a row that says so with the hint that unblocks it.

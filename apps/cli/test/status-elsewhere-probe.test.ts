@@ -7,7 +7,7 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, NodeService
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
 
 /**
- * A plugin that stands in for the peer probe while this test runs (`plans/work/team-space.md`, batch T): the runs plugin
+ * A plugin that stands in for the peer probe while this test runs (`plans/04-federation-multiplayer.md`, batch T): the runs plugin
  * ships the contract, but a scratch installation pairs no server and holds no share, so the only way to prove what
  * `mao status` renders for a live answer is to answer for it.
  *

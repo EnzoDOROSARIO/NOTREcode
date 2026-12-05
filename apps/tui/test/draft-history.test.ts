@@ -8,7 +8,7 @@ import { charInput, keyInput, makeRawDriver } from './harness.ts'
 
 /**
  * Unsent text belongs to the thread it was typed in: switching threads keeps each draft where it was, with its caret and
- * its pasted blocks, and a sent draft never comes back. (Chunk H1 of `plans/work/tui-ux.v2026-11-27.md`.)
+ * its pasted blocks, and a sent draft never comes back. (Chunk H1 of `plans/31-deferred.md`.)
  */
 
 const human = { id: 'local', kind: 'human' as const, installation: null }

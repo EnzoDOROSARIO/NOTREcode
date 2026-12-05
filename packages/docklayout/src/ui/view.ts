@@ -840,7 +840,7 @@ export interface LayoutViewInputs<M, RV = never> {
 }
 
 /**
- * The layout part's view (`plans/work/effect-ui-phase4.md` §6), translated from the Foldkit `view.ts`: every id, role,
+ * The layout part's view (`plans/30-effect-ui.md` §6), translated from the Foldkit `view.ts`: every id, role,
  * aria and `data-wb-*` attribute is kept. A kind's body is drawn as a child component with its params as
  * `IslandParams` and its panel id as `IslandInstance`, keyed by the panel, and its events come back as `BodyEmitted`.
  */

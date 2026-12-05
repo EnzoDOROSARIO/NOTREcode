@@ -31,7 +31,7 @@ export const GroupAction = Schema.Literals(['splitRight', 'splitDown', 'float', 
 export type GroupAction = typeof GroupAction.Type
 
 /**
- * The layout part's Model on Effect UI (`plans/work/effect-ui-phase4.md` §6): the Foldkit Model without `states` and
+ * The layout part's Model on Effect UI (`plans/30-effect-ui.md` §6): the Foldkit Model without `states` and
  * `stored`, because a body is a child component that keeps its own state.
  */
 export const LayoutModel = Schema.Struct({

@@ -418,7 +418,7 @@ turn that had opened a new session would have posted a second marker with anothe
 5. **Remote edits come back as a patch, not a merge.** The worker reports the files it changed (compared with the
    snapshot's manifest), and `fleet.exec` applies them three-way, with the manifest hash as the base: untouched paths are
    written, paths that changed here meanwhile are reported as conflicts and left alone. A merge is deliberately not
-   attempted — a conflict names the path and a person decides; [plans/work/remote-edits.md](../../plans/work/remote-edits.md)
+   attempted — a conflict names the path and a person decides; the retired remote-edits plan
    holds the contract. The test that proves it is the second case in
    `test/remote.system.test.ts`, and `plugins/fleet/test/apply-edits.test.ts` covers the conflict and the escape.
 6. **A remote turn's quota reads are still local.** `accounts.quota` reads through the CLI with its stdin open, which

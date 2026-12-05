@@ -30,7 +30,7 @@ import { ThreadPanelMessage, ThreadPanelModel } from './thread/thread-panel-part
 import { ThreadAct } from './thread-tab-act.ts'
 
 /**
- * The Effect UI shell root's Model (`plans/work/effect-ui-phase4.md` §6): the same composed Model as `main.ts`'s Foldkit
+ * The Effect UI shell root's Model (`plans/30-effect-ui.md` §6): the same composed Model as `main.ts`'s Foldkit
  * `Shell`, because the page's commands (`shell-actions.ts`), the ui-control snapshot and the WebMCP glue read thread,
  * run, review, picker and palette state from it. Every stateful child is a part whose Model sits under its field.
  */

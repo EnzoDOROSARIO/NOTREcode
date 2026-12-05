@@ -7,7 +7,7 @@ import { type Body, createRegistry } from '../src/ui/body.ts'
 import { appeared, labelBody, mounted } from './ui-host.ts'
 
 /**
- * Make-before-break (AGENTS.md architecture rule 6, plans/work/effect-ui-phase4.md "Make-before-break reload"): a
+ * Make-before-break (AGENTS.md architecture rule 6, plans/30-effect-ui.md "Make-before-break reload"): a
  * plugin reload registers its kind again with the next body, and the panel keeps the body it draws until the next one
  * has loaded; a next body that fails to load keeps the previous one on the page and says so.
  */

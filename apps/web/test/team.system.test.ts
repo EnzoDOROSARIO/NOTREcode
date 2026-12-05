@@ -5,7 +5,7 @@ import { invokeOperation, jj } from '@maocode/kernel-test/child'
 import { fill, openSession, platform, pressKey, seeAttached, seeText, type Viewport } from './dev-session.ts'
 
 /**
- * The Team panel on the real app (`plans/team-space.md`, chunk E): a scratch JJ repository with a github remote, a team
+ * The Team panel on the real app (`plans/04-federation-multiplayer.md`, chunk E): a scratch JJ repository with a github remote, a team
  * created on it, one thread shared at `team`, and one comment — then the panel's roster, its feed row, the invite code
  * and the comment box. At 1280 and 390 px, with the phone's buttons measured at the 44 px touch target.
  * Screenshots under `apps/web/artifacts/` (desktop 1280 and phone 390) with `MAOCODE_SCREENSHOTS=1`.
