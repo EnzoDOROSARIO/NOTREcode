@@ -70,6 +70,7 @@ export const contractRows: ReadonlyArray<ContractRow> = [
   { package: '@maocode/compute-microvm', operations: () => import('@maocode/compute-microvm/contracts').then(module => module.operations) },
   { package: '@maocode/watchtower', operations: () => import('@maocode/watchtower/contracts').then(module => module.watchtowerOperations) },
   { package: '@maocode/webmcp', operations: () => import('@maocode/webmcp/contracts').then(module => module.operations) },
+  { package: '@maocode/web-app', operations: () => import('@maocode/web-app/contracts').then(module => [module.serversCheck, module.serversAdd]) },
   { package: '@maocode/sessions', operations: () => import('@maocode/sessions/contracts').then(module => module.operations) },
   { package: '@maocode/sessions', operations: () => import('@maocode/sessions/settings-contracts').then(module => module.operations) },
   { package: '@maocode/triggers', operations: () => import('@maocode/triggers/contracts').then(module => module.operations) },

@@ -1,0 +1,5 @@
+$ mao servers check <url>
+<url> answers as a maocode server; pair it as local
+$ mao servers check http://127.0.0.1:9
+error: could not reach http://127.0.0.1:9: Transport error (GET http://127.0.0.1:9/health)
+hint: Check the address and that `mao serve` listens there; on another machine, `mao doctor --remote-url <url>` says what answers.

@@ -4,6 +4,8 @@ import { Context, Effect, FileSystem, Layer, Path } from 'effect'
 import { FetchHttpClient, HttpClient } from 'effect/http'
 import { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
+import { cloneOperations } from './clone-contracts.ts'
+import { cloneContributions } from './clone.ts'
 import { workspaceOperations } from './contracts.ts'
 import { vcsOperations } from './vcs-contracts.ts'
 import { makeGit } from './git.ts'
@@ -68,6 +70,8 @@ export interface WorkspaceJjOptions {
    * dependencies in a fresh workspace is the slow case, and a shorter default would abandon a working setup.
    */
   readonly setupTimeoutMs?: number
+  /** A `projects.clone` still running after this long is killed and its folder removed. Default 30 min: a large repository on a slow link. */
+  readonly cloneTimeoutMs?: number
   /**
    * `thread.pullRequest.open` and `thread.pullRequest.list`. Absent keeps publishing off: the operations refuse with the
    * one config command that turns them on. `secret` is a `secret:ALIAS` reference resolved server-side, never a token.
@@ -82,6 +86,22 @@ export interface WorkspaceJjOptions {
       }
     | undefined
 }
+
+/** What a clone runs with: the plugin's own `jj` and `git` executables and environment. */
+const cloneDependencies = (input: {
+  readonly spawner: ChildProcessSpawner.ChildProcessSpawner['Service']
+  readonly fs: FileSystem.FileSystem
+  readonly path: Path.Path
+  readonly options: Pick<WorkspaceJjOptions, 'command' | 'environment' | 'git' | 'cloneTimeoutMs'>
+}) => ({
+  spawner: input.spawner,
+  fs: input.fs,
+  path: input.path,
+  jjCommand: input.options.command ?? 'jj',
+  gitCommand: input.options.git?.command ?? 'git',
+  environment: Object.assign({}, input.options.environment, input.options.git?.environment),
+  timeoutMs: input.options.cloneTimeoutMs ?? 30 * 60_000,
+})
 
 /**
  * One JJ workspace per thread, beside the project, with integrate and remove as operations and a `workspace.root`
@@ -151,6 +171,8 @@ export const workspaceJjPlugin = (options: WorkspaceJjOptions = {}) =>
           setupTimeoutMs: options.setupTimeoutMs ?? 10 * 60_000,
           pullRequests,
         }),
+        // A project from a remote: the picker's Clone a repository….
+        ...cloneContributions(cloneDependencies({ spawner, fs, path, options })),
         // Where a new thread works: the start bar's options, the remembered choice per project, a thread with its workspace.
         ...startContributions({ sql, jj, git, fs, path, base: options.base ?? 'main' }),
         // A command an agent runs itself gets the environment that makes jj stamp its own commit trailer.
@@ -187,11 +209,11 @@ const vcsSlotEntries = (input: { readonly entries: ReadonlyArray<unknown>; reado
  * file tools, yet each thread's graph reads the repository of the folder the thread was started in. Same plugin id as
  * the full plugin, which replaces it once a project is set.
  */
-export const vcsGraphPlugin = (options: Pick<WorkspaceJjOptions, 'command' | 'environment' | 'git' | 'timeoutMs' | 'vcsJj'> = {}) =>
+export const vcsGraphPlugin = (options: Pick<WorkspaceJjOptions, 'command' | 'environment' | 'git' | 'timeoutMs' | 'vcsJj' | 'cloneTimeoutMs'> = {}) =>
   definePlugin({
     id: 'workspace-jj',
     version: '0.1.0',
-    operations: vcsOperations,
+    operations: [...vcsOperations, ...cloneOperations],
     setup: Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
@@ -201,8 +223,10 @@ export const vcsGraphPlugin = (options: Pick<WorkspaceJjOptions, 'command' | 'en
         environment: Object.assign({}, options.environment, options.git?.environment),
         timeoutMs: options.git?.timeoutMs ?? options.timeoutMs ?? 60_000,
       })
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
       return [
         ...vcsHistoryContributions({ jj, git, fs, path, jjBackend: options.vcsJj ?? true }),
+        ...cloneContributions(cloneDependencies({ spawner, fs, path, options })),
         contributeEach({
           select: operation => operation.id === 'ui.contributions',
           build: () => ({

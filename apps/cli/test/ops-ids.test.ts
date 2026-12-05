@@ -282,6 +282,8 @@ processes.scratchRestore
 processes.shutdown
 processes.start
 processes.stop
+projects.clone
+projects.cloneProgress
 prompts.list
 prompts.remove
 prompts.save
@@ -324,6 +326,8 @@ secrets.backends
 secrets.list
 secrets.remove
 secrets.set
+servers.add
+servers.check
 sessions.enable
 sessions.import
 sessions.importRecent

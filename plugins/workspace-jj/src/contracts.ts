@@ -4,6 +4,7 @@ import { Schema } from 'effect'
 import { GitCommandFailed, JjCommandFailed } from './command-errors.ts'
 import { threadPullRequestList, threadPullRequestOpen } from './pull-request-contracts.ts'
 import { Trailer } from './trailers.ts'
+import { cloneOperations } from './clone-contracts.ts'
 import { vcsOperations } from './vcs-contracts.ts'
 
 export { GitCommandFailed, JjCommandFailed } from './command-errors.ts'
@@ -800,5 +801,6 @@ export const workspaceOperations = [
   workspacesStartOptions,
   workspacesStartDefault,
   workspacesStartThread,
+  ...cloneOperations,
   ...vcsOperations,
 ] as const

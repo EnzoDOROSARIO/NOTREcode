@@ -429,6 +429,10 @@ export const adminOperations: ReadonlyArray<string> = [
   'capabilities.accept',
   'workspaces.create',
   'workspaces.startThread',
+  // Cloning a repository writes a new folder on the server and adds it as a project (the picker's Clone a repository…);
+  // where a clone stands is read with it.
+  'projects.clone',
+  'projects.cloneProgress',
   // Describing the workspace's change is the write that makes its work landable: the same repository write as the two
   // below, and the operation `mao workspaces snapshot` runs. It was in no group at all, so a served owner's palette row
   // for it was refused while its CLI knew it.
@@ -571,6 +575,9 @@ export const adminOperations: ReadonlyArray<string> = [
   // Calling a paired server with the token kept for it, and starting a thread there: the same reach as `web.open`.
   'web.serverInvoke',
   'web.serverStart',
+  // Pairing another machine (the Runs on menu's Add a machine…): a health read, then a code redeemed into a stored token.
+  'servers.check',
+  'servers.add',
   // The sign-in request family: listing asks who wants in (addresses and clients), approving signs a browser in as the
   // caller, denying refuses one. Never a client read (rule 11); `web.requestAccess`/`web.requestStatus` are pre-auth and
   // in no group at all.

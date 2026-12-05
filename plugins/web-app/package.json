@@ -32,6 +32,7 @@
         "module": "./cli/servers",
         "export": "addCommand",
         "operations": [
+          "servers.add",
           "config.get",
           "config.set",
           "secrets.set"
@@ -42,7 +43,10 @@
         "json": "{name, url, reference} (never the token)",
         "remote": {
           "localOnly": "edits this installation's server list"
-        }
+        },
+        "replaces": [
+          "servers.add"
+        ]
       },
       {
         "path": [

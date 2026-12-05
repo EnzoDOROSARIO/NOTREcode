@@ -44,6 +44,8 @@ const serverInvokeOperations = [
   'projects.list',
   'projects.browse',
   'projects.add',
+  'projects.clone',
+  'projects.cloneProgress',
   'workspaces.startOptions',
   'workspaces.startDefault',
 ] as const
@@ -84,4 +86,40 @@ export const webServerStart = defineOperation({
   error: WebServerFailure,
 })
 
-export const operations = [webServers, webOpen, webServerInvoke, webServerStart] as const
+const ServerAddress = Bounded(4096).annotate({
+  description: 'The address `mao serve` printed (http://box:7340), or the whole one-use link `mao web login` printed (…#login=<code>).',
+})
+
+export const serversCheck = defineOperation({
+  id: 'servers.check',
+  kind: 'query',
+  description:
+    'Test whether a `mao serve` answers at an address before pairing it: asks its `/health`, and says whether the pasted link carries its one-time code and which name the pairing would get. Sends no code and stores nothing. Read-only.',
+  input: Schema.Struct({ url: ServerAddress }),
+  output: Schema.Struct({
+    /** The server's origin, what the pairing records. */
+    url: Schema.String,
+    /** The pasted link carried its `#login=` code: `servers.add` needs no separate code. */
+    code: Schema.Boolean,
+    /** A name for the pairing, from the address's host (`box` for `box.tail1234.ts.net`). */
+    name: Schema.String,
+  }),
+  error: WebServerFailure,
+})
+
+export const serversAdd = defineOperation({
+  id: 'servers.add',
+  kind: 'mutation',
+  description:
+    'Pair a remote `mao serve`: redeem the one-time code its `mao web login` printed for a token, store the token through the secret store and record the server in `web-app.servers`, which `web.servers`, `--server <name>` and the Runs on menu read. The token is never returned. `mao servers remove` reverses it. Runs only when the user asked.',
+  input: Schema.Struct({
+    name: Bounded(80).annotate({ description: 'The name `--server <name>` and the Runs on menu use (letters, digits, dots, dashes, underscores).' }),
+    url: ServerAddress,
+    code: Schema.optionalKey(Bounded(512)).annotate({ description: 'The one-time code from `mao web login`; omit it when `url` is the link itself.' }),
+    replace: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Pair a name that is already configured again, replacing its token.' }),
+  }),
+  output: Schema.Struct({ name: Schema.String, url: Schema.String, reference: Schema.String }),
+  error: WebServerFailure,
+})
+
+export const operations = [webServers, webOpen, webServerInvoke, webServerStart, serversCheck, serversAdd] as const

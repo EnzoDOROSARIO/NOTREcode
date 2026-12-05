@@ -291,6 +291,8 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "secrets.set",
   "server.clients",
   "server.history",
+  "servers.add",
+  "servers.check",
   "skills.add",
   "skills.get",
   "skills.import",
@@ -921,6 +923,8 @@ export interface ExposedOperations {
   readonly "secrets.set": { readonly kind: "mutation"; readonly input: { readonly value: string; readonly alias?: string; readonly for?: string; readonly replace?: true }; readonly output: { readonly alias: string; readonly reference: string; readonly store: string; readonly location: string } }
   readonly "server.clients": { readonly kind: "query"; readonly input: unknown; readonly output: { readonly serving: boolean; readonly hint: string | null; readonly clients: ReadonlyArray<{ readonly id: string; readonly transport: "websocket" | "relay" | "http"; readonly participant: Participant3; readonly via: "token" | "device" | "peer"; readonly client: Client | null; readonly remoteAddress: string | null; readonly remote: boolean; readonly openedAt: number; readonly lastSeenAt: number; readonly closedAt: number | null; readonly calls: number; readonly inFlight: ReadonlyArray<{ readonly requestId: string; readonly operation: string; readonly kind: "invoke" | "stream"; readonly thread: string | null; readonly since: number }>; readonly self: boolean }>; readonly remote: number; readonly activeTurns: number } }
   readonly "server.history": { readonly kind: "query"; readonly input: { readonly limit?: number; readonly participant?: string }; readonly output: { readonly sessions: ReadonlyArray<{ readonly id: string; readonly transport: "websocket" | "relay" | "http"; readonly participant: Participant3; readonly via: "token" | "device" | "peer"; readonly client: Client | null; readonly remoteAddress: string | null; readonly remote: boolean; readonly openedAt: number; readonly lastSeenAt: number; readonly closedAt: number | null; readonly calls: number }> } }
+  readonly "servers.add": { readonly kind: "mutation"; readonly input: { readonly name: string; readonly url: string; readonly code?: string; readonly replace?: boolean }; readonly output: { readonly name: string; readonly url: string; readonly reference: string } }
+  readonly "servers.check": { readonly kind: "query"; readonly input: { readonly url: string }; readonly output: { readonly url: string; readonly code: boolean; readonly name: string } }
   readonly "skills.add": { readonly kind: "mutation"; readonly input: { readonly name: string; readonly files: { readonly [key: string]: string }; readonly pack?: string; readonly replace?: boolean }; readonly output: SkillsAddOutput }
   readonly "skills.get": { readonly kind: "query"; readonly input: { readonly name: string; readonly files?: boolean }; readonly output: { readonly name: string; readonly description: string; readonly origin: "installed" | "project"; readonly path: string; readonly files: ReadonlyArray<string>; readonly pack: string | null; readonly instructions: string; readonly contents: { readonly [key: string]: string } | null } }
   readonly "skills.import": { readonly kind: "mutation"; readonly input: { readonly source: "claude" | "codex" | "opencode" | "pi"; readonly names: ReadonlyArray<string>; readonly mode: "copy" | "link"; readonly replace?: boolean }; readonly output: ReadonlyArray<SkillsAddOutput> }

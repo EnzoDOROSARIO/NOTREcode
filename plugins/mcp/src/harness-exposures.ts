@@ -192,6 +192,18 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   },
   {
     _tag: 'Tool',
+    operation: 'projects.clone',
+    cli: { capabilities: ['tools', 'workspace'], positional: ['source', 'destination'] },
+    render: { _tag: 'Text', lines: ['cloned {url} into {project.path}; next: mao threads new --project {project.path}'] },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'projects.cloneProgress',
+    cli: { capabilities: ['tools', 'workspace'], positional: ['destination'] },
+    render: { _tag: 'Text', lines: ['{progress|missing:no clone runs there}{progress.stage}[[ {progress.percent}%]]'] },
+  },
+  {
+    _tag: 'Tool',
     operation: 'projects.remove',
     cli: { capabilities: [], positional: ['path'] },
     render: { _tag: 'Text', lines: ['{removed|yes:removed}{removed|no:not a project:} {path}'] },

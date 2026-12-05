@@ -4,7 +4,8 @@ import type { WebServer } from '@maocode/runtime-contracts/servers'
 import { contributeUi } from '@maocode/runtime-contracts/ui'
 import { Effect, Layer, Option, Schema } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from 'effect/http'
-import { WebServerFailure, webOpen, webServerInvoke, webServers, webServerStart } from './contracts.ts'
+import { serversAdd, serversCheck, WebServerFailure, webOpen, webServerInvoke, webServers, webServerStart } from './contracts.ts'
+import { addServer, checkServer } from './pairing.ts'
 import { WebAppOptions, type WebAppOptions as WebAppSettings } from './settings.ts'
 import { copyUrlCommand, copyUrlLauncher } from './ui-metadata.ts'
 
@@ -72,6 +73,14 @@ const exposures = exposeTools({
       render: { _tag: 'Text', lines: ['{thread}: open {link}'] },
     },
     {
+      _tag: 'Tool',
+      operation: serversCheck.id,
+      cli: { positional: ['url'], capabilities: [] },
+      render: { _tag: 'Text', lines: ['{url} answers as a maocode server; pair it as {name}'] },
+    },
+    // The hand-written `mao servers add` (package.json `replaces`) takes the generated command's place: it confirms and prints.
+    { _tag: 'Tool', operation: serversAdd.id, render: { _tag: 'Text', lines: ['paired {name} · {url}'] } },
+    {
       _tag: 'Internal',
       operation: webServerInvoke.id,
       reason: "the new-thread page's start bar reads a paired server's folders and start options through it; a tool caller asks that server directly",
@@ -88,7 +97,7 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
   definePlugin({
     id: 'web-app',
     version: '0.1.0',
-    operations: [webServers, webOpen, webServerInvoke, webServerStart],
+    operations: [webServers, webOpen, webServerInvoke, webServerStart, serversCheck, serversAdd],
     setup: Effect.gen(function* () {
       const settings = yield* Schema.decodeUnknownEffect(WebAppOptions)(options)
       const servers = settings.servers ?? []
@@ -238,6 +247,16 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
         contribute(webOpen).impl({ name: 'web', strength: 'default', run: openOnServer }),
         contribute(webServerInvoke).impl({ name: 'web', strength: 'default', run: invokeOnServer }),
         contribute(webServerStart).impl({ name: 'web', strength: 'default', run: startOnServer }),
+        contribute(serversCheck).impl({
+          name: 'web',
+          strength: 'default',
+          run: input => checkServer(input).pipe(Effect.provide(options.http ?? FetchHttpClient.layer)),
+        }),
+        contribute(serversAdd).impl({
+          name: 'web',
+          strength: 'default',
+          run: input => addServer(input).pipe(Effect.provide(options.http ?? FetchHttpClient.layer)),
+        }),
         whenLoaded(exposures),
         contributeUi({ plugin: 'web-app', entries: [copyUrlCommand, copyUrlLauncher] }),
       ]
