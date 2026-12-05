@@ -81,8 +81,8 @@
     },
     {
       "id": "tool-modes",
-      "title": "Tools, code mode or both, per agent",
-      "summary": "`codemode.toolMode` picks the default for every agent (`tools` hides code mode, `both` offers code_run next to the tools) and `codemode.agents` overrides it per agent id. An agent whose tools do not include code.run is untouched, so turning code mode on for one agent changes nothing for the others.",
+      "title": "Tools, code mode, both or hybrid, per agent",
+      "summary": "`codemode.toolMode` picks the default for every agent (`tools` hides code mode, `both` offers code_run and the typed api next to the tools, `hybrid` offers code_run next to the tools with a short note to batch more than 5 independent reads, without the typed api) and `codemode.agents` overrides it per agent id. An agent whose tools do not include code.run is untouched, so turning code mode on for one agent changes nothing for the others.",
       "surfaces": ["agent"],
       "operations": ["code.run"],
       "settings": ["codemode.toolMode", "codemode.agents"],
@@ -91,6 +91,11 @@
           "kind": "unit",
           "file": "plugins/codemode/test/tool-mode.test.ts",
           "test": "tools (the default) hides code mode, both adds code_run and the api next to the tools, an agent without code.run is untouched"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/codemode/test/tool-mode.test.ts",
+          "test": "hybrid keeps the tools, offers code_run for batches of reads and leaves the typed api out of the prompt"
         }
       ]
     },

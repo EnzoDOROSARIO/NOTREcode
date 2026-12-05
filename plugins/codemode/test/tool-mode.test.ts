@@ -78,6 +78,43 @@ describe('tool modes', () => {
   )
 
   it.live(
+    'hybrid keeps the tools, offers code_run for batches of reads and leaves the typed api out of the prompt',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        let request: ModelRequest | undefined
+        yield* session(
+          {
+            home: dirs.home,
+            workspace: dirs.workspace,
+            agentLoop: { agents: [{ id: 'coder', model, tools }] },
+            codemode: { toolMode: 'hybrid' },
+            turns: [
+              seen => {
+                request = seen
+                return { text: ['ok'] }
+              },
+            ],
+          },
+          Effect.asVoid(turn('coder')),
+        )
+        assert.deepStrictEqual(
+          request?.tools?.map(tool => tool.name),
+          ['fs_read', 'fs_grep', 'code_run'],
+        )
+        const system = request?.system ?? ''
+        assert.include(system, '# Code mode (hybrid)')
+        assert.include(system, 'more than 5 independent reads or queries')
+        assert.include(system, '`fs_read` → `api.fs.read`')
+        assert.notInclude(system, 'grep(input: GrepInput)', 'the typed api is what made code mode cost more; hybrid leaves it out')
+        const run = request?.tools?.find(tool => tool.name === 'code_run')
+        assert.include(run?.description ?? '', 'Use it instead of more than 5 independent reads or queries')
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // One turn on a fresh runtime with SQLite files.
+    10_000,
+  )
+
+  it.live(
     'the prompt asks for TypeScript on the process backend and for plain JavaScript on psychoscript',
     () =>
       Effect.gen(function* () {

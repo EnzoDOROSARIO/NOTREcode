@@ -33,10 +33,26 @@ const codemodePrompt = (declarations: string, options: { readonly deferred?: boo
   ].join('\n')
 
 /**
+ * `hybrid`: plain tools stay the default way to work, and `code_run` takes the batches. No declarations: the evals
+ * showed the typed API in every step's prompt is what made code mode cost more, and each tool's own schema is already
+ * the input of its `api` call.
+ */
+const hybridPrompt = (options: { readonly deferred: boolean; readonly backend: CodemodeBackend }) =>
+  [
+    `${marker} (hybrid)`,
+    '',
+    `Use your tools as usual. When you would make more than 5 independent reads or queries (read many files, total data across files, read every match of a search), make one \`${runTool}\` call instead: write the body of an async ${languageOf(options.backend)} that calls each tool as \`api.<namespace>.<name>(input)\` (\`fs_read\` → \`api.fs.read\`) with the same input as the tool and gets the same result object back. Run independent calls with \`Promise.all\`, aggregate in code and \`return\` only what you need (JSON). A failed call throws \`OperationError\` (\`tag\`, \`data\` with the hint). Edits and a few reads stay plain tool calls.`,
+    ...(options.deferred ? ['', deferredNote] : []),
+  ].join('\n')
+
+const hybridRunNote = ' Use it instead of more than 5 independent reads or queries: one program calls them all and returns only the aggregate.'
+
+/**
  * The agent-loop integration: an `around` on `models.invoke` for agent participants that applies the agent's tool
  * mode to the request the loop built. `tools` removes `code_run`/`code_api`; `codemode` keeps only `code_run` and adds
- * the typed API of the other offered tools to the system prompt; `both` keeps every tool and adds the API. An agent
- * whose allowlist lacks `code.run` is left unchanged in every mode.
+ * the typed API of the other offered tools to the system prompt; `both` keeps every tool and adds the API; `hybrid`
+ * keeps every tool and adds a short batching note instead of the API. An agent whose allowlist lacks `code.run` is left
+ * unchanged in every mode.
  */
 export const toolModeContribution = (settings: {
   readonly toolMode: ToolMode
@@ -67,11 +83,18 @@ export const toolModeContribution = (settings: {
       }
       if (mode === 'tools' || run === undefined) return others.length === tools.length ? request : { ...request, tools: others }
       if (request.system?.includes(marker) === true) return request
-      const kernel = yield* Kernel
       const names = new Set(others.map(tool => tool.name))
+      const deferred = names.has(toolNameOf('tools.search'))
+      if (mode === 'hybrid') {
+        const system = [request.system, hybridPrompt({ deferred, backend: settings.backend })]
+          .filter(part => part !== undefined && part.length > 0)
+          .join('\n\n---\n\n')
+        return { ...request, system, tools: [...others, { ...run, description: `${run.description ?? ''}${hybridRunNote}` }] }
+      }
+      const kernel = yield* Kernel
       const operations = (yield* kernel.operations).filter(operation => names.has(toolNameOf(operation.id)))
       const api = declarations((yield* kernel.generation).id, operations)
-      const system = [request.system, codemodePrompt(api.text, { deferred: names.has(toolNameOf('tools.search')), backend: settings.backend })]
+      const system = [request.system, codemodePrompt(api.text, { deferred, backend: settings.backend })]
         .filter(part => part !== undefined && part.length > 0)
         .join('\n\n---\n\n')
       const offered: ReadonlyArray<ToolSpec> = mode === 'codemode' ? [run] : [...others, run]

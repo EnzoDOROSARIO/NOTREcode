@@ -5,9 +5,11 @@ const PositiveCount = Schema.Int.check(Schema.isGreaterThan(0))
 
 /**
  * How an agent reaches operations: `tools` offers each allowed operation as a model tool (the default), `codemode`
- * offers only `code.run` plus the typed API in the system prompt, `both` offers the tools and `code.run`.
+ * offers only `code.run` plus the typed API in the system prompt, `both` offers the tools and `code.run` plus the typed
+ * API, `hybrid` offers the tools and `code.run` with a short note to batch more than 5 independent reads in one program,
+ * and no typed API (each tool's schema is the input of its `api` call).
  */
-export const ToolMode = Schema.Literals(['tools', 'codemode', 'both'])
+export const ToolMode = Schema.Literals(['tools', 'codemode', 'both', 'hybrid'])
 export type ToolMode = typeof ToolMode.Type
 
 const CodemodeLimits = Schema.Struct({
