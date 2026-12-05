@@ -125,7 +125,7 @@ describe('Enter on a typed `/name`', () => {
     expect(tui.model.overlay._tag).toBe('None')
     expect(tui.commands).toEqual([])
     expect(tui.model.notice).toContain('unknown command /traces')
-    expect(tui.model.notice).toContain('type / for the list')
+    expect(tui.model.notice).toContain('does not expose traces.list')
     expect(tui.model.composer.text).toBe('/traces')
   })
 
