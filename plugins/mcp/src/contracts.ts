@@ -387,7 +387,7 @@ export const mcpServersLogin = defineOperation({
   description:
     'Start the OAuth sign-in of a remote (HTTP) MCP server: discovers its authorization server, registers maocode as a client when it allows that, and answers the URL a person opens in a browser; the browser comes back to `redirectUri` with a code for mcp.servers.loginComplete. `mao mcp login <name>` runs both steps with a loopback redirect. Person-only; runs only when the user asked.',
   input: Schema.Struct({
-    name: Schema.String,
+    name: Schema.String.annotate({ description: 'The remote MCP server to sign in to, as `mao mcp list` names it.' }),
     redirectUri: Schema.String.annotate({ description: 'Where the browser returns with the code: a loopback URL the caller listens on.' }),
     clientId: Schema.optionalKey(
       Schema.String.annotate({ description: "A client id registered with the server's provider; omitted, maocode registers itself." }),
@@ -402,7 +402,10 @@ export const mcpServersLoginComplete = defineOperation({
   kind: 'mutation',
   description:
     "Finish an OAuth sign-in mcp.servers.login started: exchanges the browser's code for tokens, stores them as secret references (never answered, logged or traced), points the server's Authorization header at them and reconnects. The access token is refreshed on its own when the server refuses it. Person-only; runs only when the user asked.",
-  input: Schema.Struct({ state: Schema.String, code: Schema.String }),
+  input: Schema.Struct({
+    state: Schema.String.annotate({ description: 'The `state` mcp.servers.login answered, which the browser hands back unchanged.' }),
+    code: Schema.String.annotate({ description: 'The code the browser came back with to the redirect URI.' }),
+  }),
   output: ServerStatus,
   error: LoginError,
 })
@@ -412,7 +415,10 @@ export const mcpServersLogout = defineOperation({
   kind: 'mutation',
   description:
     'Sign out of a remote MCP server: deletes the tokens mcp.servers.loginComplete stored and drops the Authorization header that used them; mcp.servers.login signs in again. Needs an explicit `confirm: true`. Person-only; runs only when the user asked.',
-  input: Schema.Struct({ name: Schema.String, confirm: Schema.Literal(true) }),
+  input: Schema.Struct({
+    name: Schema.String.annotate({ description: 'The remote MCP server to sign out of, as `mao mcp list` names it.' }),
+    confirm: Schema.Literal(true),
+  }),
   output: Schema.Struct({ name: Schema.String, signedOut: Schema.Boolean }),
   error: LoginError,
 })
