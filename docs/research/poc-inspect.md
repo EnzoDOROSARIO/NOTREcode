@@ -28,13 +28,22 @@ Code: [plugins/inspect](../../plugins/inspect/README.md), a built-in **off by de
 
 ## Screenshots
 
-| Desktop 1280: the card, explain windowed on the item's step              | Desktop: disabled from the card, Undo toast                              |
-| ------------------------------------------------------------------------ | ------------------------------------------------------------------------ |
-| ![](../../apps/web/artifacts/poc-2026-12-05/inspect/desktop-01-card.png) | ![](../../apps/web/artifacts/poc-2026-12-05/inspect/desktop-02-undo.png) |
+The first version (the floating card the owner disliked, kept as "before"):
 
-| Desktop: inspect mode outlines + card                                        | Phone 390: long press in inspect mode                                        |
-| ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| ![](../../apps/web/artifacts/poc-2026-12-05/inspect/desktop-03-outlines.png) | ![](../../apps/web/artifacts/poc-2026-12-05/inspect/phone-01-long-press.png) |
+| Desktop 1280: the card                                                       | Desktop: every item outlined + card                                              | Phone 390: long press                                                            |
+| ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| ![](../../apps/web/artifacts/poc-2026-12-05/inspect/before-desktop-card.png) | ![](../../apps/web/artifacts/poc-2026-12-05/inspect/before-desktop-outlines.png) | ![](../../apps/web/artifacts/poc-2026-12-05/inspect/before-phone-long-press.png) |
+
+The redesign (2026-12-05, after [inspect-ux-2026-12-05.md](inspect-ux-2026-12-05.md)): hover outline + infobar, docked
+panel with breadcrumbs, slot tree and sections, bottom sheet on a phone:
+
+| Desktop: hover outline + `plugin · slot` infobar                                | Desktop: the docked Inspect panel                                               |
+| ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| ![](../../apps/web/artifacts/poc-2026-12-05/inspect/after-desktop-01-hover.png) | ![](../../apps/web/artifacts/poc-2026-12-05/inspect/after-desktop-02-panel.png) |
+
+| Desktop: Hide with Undo                                                               | Phone 390: bottom sheet after a tap                                           |
+| ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| ![](../../apps/web/artifacts/poc-2026-12-05/inspect/after-desktop-03-hidden-undo.png) | ![](../../apps/web/artifacts/poc-2026-12-05/inspect/after-phone-01-sheet.png) |
 
 CLI recording: [apps/cli/artifacts/inspect-provenance.txt](../../apps/cli/artifacts/inspect-provenance.txt).
 
@@ -133,3 +142,9 @@ Next: `SlotItem.reads`, core items as data, exact Undo, a TUI picker.
    Undo (`apps/web/test/inspect.system.test.ts`).
 2. DECIDED: the plugin stays off by default.
 3. Still open: `SlotItem.reads`, core items as data and a TUI picker.
+4. REDESIGNED (owner: idea good, card bad): the floating card is replaced by the devtools pattern
+   ([inspect-ux-2026-12-05.md](inspect-ux-2026-12-05.md)): hover outline + infobar, click pins into a docked panel
+   (bottom sheet on a phone) with breadcrumbs, a keyboard slot tree and Plugin / Contribution / Data / Settings layer /
+   Actions sections; Hide gets Undo; Escape closes the panel, then ends the mode. Dropped with it: dashed outlines on
+   every item (noisy; only the hovered and the pinned item are outlined), the long press (in the mode a tap pins), the
+   pointer-placed card. The tree is the page's DOM wrappers at pick time, not live: an item that leaves the page says so.

@@ -4,7 +4,7 @@ import { Schema } from 'effect'
 export const InspectOptions = Schema.Struct({
   outlines: Schema.optionalKey(Schema.Boolean).annotate({
     description:
-      "Inspect mode: a thin outline around every item of the page's regions, and a long press opens its card on a phone. Alt+click opens the card whether it is on or not. Default false.",
+      'Inspect mode: the page item under the pointer is outlined with its plugin and slot, and a click or tap pins it in the Inspect panel. Alt+click pins whether it is on or not. Default false.',
   }),
 })
 export type InspectOptions = typeof InspectOptions.Type

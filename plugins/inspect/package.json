@@ -8,7 +8,8 @@
     ".": "./src/index.ts",
     "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
-    "./ui/inspector": "./src/ui/inspector.ts"
+    "./ui/inspector": "./src/ui/inspector.ts",
+    "./slot-tree": "./src/slot-tree.ts"
   },
   "dependencies": {
     "@effect/ui": "catalog:",

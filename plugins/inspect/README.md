@@ -1,35 +1,47 @@
 # inspect
 
-"Why is this here?" for any item of the web UI. Alt+click a button, a chip, a row of the composer's dock (or, with
-inspect mode on, long-press it on a phone) and a small card says which plugin put it there, at which version and
-surface hash, whether the plugin is on and which config layer decided it, the contribution of `ui.contributions` that
-placed it (with the plan `operations.explain` shows), what code it loads and how `web.regions` arranges it. The card
-can hide the item (`web.regions`), disable the plugin (with Undo) or open its settings.
+"Why is this here?" for any item of the web UI, shaped like the browser devtools' picker
+([research](../../docs/research/inspect-ux-2026-12-05.md)). Turn inspect mode on (palette "Inspect UI"): the item
+under the pointer gets an outline and a small infobar naming its plugin and slot. Click it (or Alt+click with the mode
+off) and the docked **Inspect panel** opens at the right edge (a bottom sheet on a phone):
 
-Off by default (a proof of concept): `mao plugins enable inspect`.
+1. breadcrumbs up the slot tree (`core:thread › goals.row`), each one selectable;
+2. the page's slot tree, only the selected path expanded; ↑/↓ move, ← goes to the parent, → to the first child;
+3. sections **Plugin** (name, version and surface hash, on/off), **Contribution** (slot, the `ui.contributions`
+   contribution that placed it, with the plan `operations.explain` shows), **Data** (what code it loads),
+   **Settings layer** (which layer turned the plugin on and arranges the region) and **Actions** (Hide item with Undo,
+   Disable plugin… through the Plugins page, Plugin settings).
 
-| Desktop: the card on the inbox's bell                                    | Phone: long press in inspect mode                                            |
-| ------------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
-| ![](../../apps/web/artifacts/poc-2026-12-05/inspect/desktop-01-card.png) | ![](../../apps/web/artifacts/poc-2026-12-05/inspect/phone-01-long-press.png) |
+Escape closes the panel, then ends the mode. Off by default (a proof of concept): `mao plugins enable inspect`.
+
+| Desktop: hover outline and infobar                                              | Desktop: the docked panel                                                       |
+| ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| ![](../../apps/web/artifacts/poc-2026-12-05/inspect/after-desktop-01-hover.png) | ![](../../apps/web/artifacts/poc-2026-12-05/inspect/after-desktop-02-panel.png) |
+
+| Phone: the bottom sheet                                                       |
+| ----------------------------------------------------------------------------- |
+| ![](../../apps/web/artifacts/poc-2026-12-05/inspect/after-phone-01-sheet.png) |
 
 ## Every channel
 
-1. `ui.provenance { regionId, itemId? }` — the query behind the card: `mao ui provenance thread.composer.dock`, MCP,
+1. `ui.provenance { regionId, itemId? }` — the query behind the panel: `mao ui provenance thread.composer.dock`, MCP,
    an agent tool. The shell's own items (`core:*`) are not plugins and are not listed.
-2. `inspect.hide { regionId, itemId, hidden }` — hides or shows one item through `web.regions` (installation layer).
-3. `inspect.mode` and the page command `page.inspect.mode { on }` (palette: "Inspect UI" / "Stop inspecting UI") — the
-   mode is the setting `inspect.outlines`, so every open page follows it.
+2. `inspect.hide { regionId, itemId, hidden }` — hides or shows one item through `web.regions` (installation layer);
+   the panel's Undo calls it with `hidden: false`.
+3. `inspect.mode` and the page command `page.inspect.mode { on }` (palette: "Inspect UI" / "Stop inspecting UI", the
+   panel's picker button, Escape) — the mode is the setting `inspect.outlines`, so every open page follows it.
 
-Disable plugin runs the page command `page.plugins.disable`: Settings › Plugins opens and turns the plugin off the way its switch does (the impact dialog when other plugins need it, then the page's notice and Undo), so there is one way to turn a plugin off.
+Disable plugin runs the page command `page.plugins.disable`: Settings › Plugins opens and turns the plugin off the way
+its switch does (the impact dialog when other plugins need it, then the page's notice and Undo), so there is one way to
+turn a plugin off.
 
 ## Settings
 
-`inspect.outlines` (per installation; `mao config set inspect.outlines true`): a thin outline around every region item,
-and a long press opens the card on a touch screen. Alt+click works either way.
+`inspect.outlines` (per installation; `mao config set inspect.outlines true`): inspect mode. Alt+click pins either way.
 
 ## How it plugs in
 
-One island in `shell.overlays` listens for Alt+click (and the long press) on the whole page and reads the
-`data-ui-region` / `data-ui-item` wrappers the shell already draws around every slot item, so no view knows about it.
-Proof: `test/provenance.test.ts` (the goals plugin behind `thread.composer.dock`) and
-`apps/web/test/inspect.system.test.ts` (disable from the card and Undo, palette mode, phone long press).
+One island in `shell.overlays` listens on the whole page and reads the `data-ui-region` / `data-ui-item` wrappers the
+shell already draws around every slot item, so no view knows about it. Proof: `test/slot-tree.test.ts` (breadcrumbs,
+rows, keys), `test/provenance.test.ts` (the goals plugin behind `thread.composer.dock`) and
+`apps/web/test/inspect.system.test.ts` (hover, pin, keys, Escape, Hide/Undo, Disable/Undo, phone sheet).

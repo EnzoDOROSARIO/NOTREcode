@@ -4,40 +4,50 @@ import { Effect, FileSystem, Path } from 'effect'
 import { fill, openSession, platform, pressKey, seeAttached, seeGone, type Viewport, waitStep } from './dev-session.ts'
 
 /**
- * Inspect ("Why is this here?", plugins/inspect) on the real page: Alt+click the inbox's Notifications button and the card
- * names the inbox plugin; its Disable plugin goes through the Plugins page (the impact dialog when others need it, then
- * the page's notice and Undo), which takes the button away, and that Undo brings it back. The palette's
- * "Inspect UI" turns the outlines on, and a phone (same installation) opens the card with a long press.
+ * Inspect (plugins/inspect) on the real page, shaped like the devtools' picker: with inspect mode on, hovering the
+ * inbox's Notifications button outlines it with an `inbox · shell.rail-foot` infobar; a click pins it in the docked
+ * Inspect panel (breadcrumbs, the page's slot tree, Plugin / Contribution / Data / Settings layer / Actions), arrow keys
+ * move through the tree and Escape closes the panel and ends the mode. Alt+click pins with the mode off; Hide offers
+ * Undo; Disable goes through the Plugins page and its Undo. A phone (same installation) gets a bottom sheet on a tap.
  */
 
 const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
 const phone: Viewport = { name: 'phone', width: 390, height: 844, touch: true }
 const folder = 'poc-2026-12-05/inspect'
 
-const card = '[data-part="inspect-card"]'
+const panel = '[data-part="inspect-panel"]'
+const selectedNode = `${panel} [role="treeitem"][aria-selected="true"]`
 
-/** A finger held on the first plugin item the phone draws, past the long-press delay: the browser's own pointer events. */
-const longPress = (page: Page) =>
+const attribute = (page: Page, selector: string, name: string) => Effect.promise(() => page.locator(selector).getAttribute(name))
+
+/** Marks the first plugin item the phone draws in view (`data-test-tap`) for a finger to tap. */
+const pluginItemCenter = (page: Page) =>
   Effect.promise(() =>
     page.evaluate(() => {
       const target = [...document.querySelectorAll('[data-ui-item]')]
-        .filter(item => !(item.getAttribute('data-ui-item') ?? '').startsWith('core:') && item.getAttribute('data-ui-item') !== 'inspect.card')
-        .flatMap(item => [...item.children])
+        .filter(item => !(item.getAttribute('data-ui-item') ?? '').startsWith('core:') && item.getAttribute('data-ui-item') !== 'inspect.panel')
+        .flatMap(item => [...item.querySelectorAll('*')].filter(element => element.closest('[data-ui-item]') === item))
         .find(element => {
           const box = element.getBoundingClientRect()
-          return box.width > 0 && box.height > 0 && box.top >= 0 && box.bottom <= innerHeight
+          if (box.width === 0 || box.height === 0 || box.top < 0 || box.left < 0 || box.bottom > innerHeight || box.right > innerWidth) return false
+          return element.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2))
         })
       if (target === undefined) return null
-      const box = target.getBoundingClientRect()
-      const at = { clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 }
-      target.dispatchEvent(new PointerEvent('pointerdown', { ...at, pointerType: 'touch', bubbles: true, isPrimary: true }))
-      return target.parentElement?.getAttribute('data-ui-item') ?? null
+      target.setAttribute('data-test-tap', '')
+      return { itemId: target.closest('[data-ui-item]')?.getAttribute('data-ui-item') ?? null }
     }),
   )
 
+const inspectUi = (page: Page, label: string) =>
+  Effect.gen(function* () {
+    yield* pressKey(page, process.platform === 'darwin' ? 'Meta+k' : 'Control+k')
+    yield* fill(page, '#palette-input', label)
+    yield* pressKey(page, 'Enter')
+  })
+
 describe('inspect', () => {
   it.live(
-    'names the plugin behind an item, disables it from the card and undoes it, and opens the card with a long press on a phone',
+    'outlines the hovered item, pins it in the docked panel, walks the slot tree by key, acts with Undo, and opens a bottom sheet on a phone',
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
@@ -49,46 +59,100 @@ describe('inspect', () => {
         const page = yield* session.open(desktop)
         yield* seeAttached(page, '[data-inspect="off"]')
         yield* waitStep({ page, step: 'the Notifications button', locator: page.locator('#open-notifications'), state: 'visible' })
-        yield* Effect.promise(() => page.click('#open-notifications', { modifiers: ['Alt'] }))
-        yield* waitStep({ page, step: 'the card names inbox', locator: page.locator(`${card} [data-inspect-plugin="inbox"]`), state: 'visible' })
-        assert.strictEqual(yield* Effect.promise(() => page.locator(card).getAttribute('data-inspect-item')), 'open-notifications')
-        assert.strictEqual(yield* Effect.promise(() => page.locator('[data-inspect-state]').innerText()), 'on · default')
-        assert.isFalse(yield* Effect.promise(() => page.locator('#inbox-panel').isVisible()), 'Alt+click opened nothing')
-        yield* Effect.promise(() => page.click(`${card} [data-inspect-action="explain"]`))
+
+        // Hover: outline + infobar while the mode is on.
+        yield* inspectUi(page, 'Inspect UI')
+        yield* seeAttached(page, '[data-inspect-picking="mode"]')
+        yield* Effect.promise(() => page.hover('#open-notifications'))
+        yield* seeAttached(page, '[data-part="inspect-hover"]')
         yield* waitStep({
           page,
-          step: 'the plan of ui.contributions',
-          locator: page.locator('[data-part="inspect-plan"] li', { hasText: 'inbox/ui-inbox' }),
+          step: 'the infobar names inbox',
+          locator: page.locator('[data-part="inspect-infobar"]', { hasText: 'inbox' }),
           state: 'visible',
         })
-        yield* shoot(page, 'desktop-01-card')
+        assert.include(yield* Effect.promise(() => page.locator('[data-part="inspect-infobar"]').innerText()), 'shell.rail-foot')
+        yield* shoot(page, 'after-desktop-01-hover')
 
-        yield* Effect.promise(() => page.click(`${card} [data-inspect-action="disable"]`))
+        // Click pins: the docked panel, nothing opened under it.
+        yield* Effect.promise(() => page.click('#open-notifications'))
+        yield* waitStep({ page, step: 'the panel names inbox', locator: page.locator(`${panel} [data-inspect-plugin="inbox"]`), state: 'visible' })
+        assert.isFalse(yield* Effect.promise(() => page.locator('#inbox-panel').isVisible()), 'the pick opened nothing')
+        assert.strictEqual(yield* attribute(page, panel, 'data-inspect-item'), 'open-notifications')
+        assert.strictEqual(yield* attribute(page, selectedNode, 'data-inspect-node'), 'open-notifications')
+        assert.strictEqual(yield* Effect.promise(() => page.locator('[data-inspect-layer="enabled"]').innerText()), 'default')
+        for (const name of ['plugin', 'contribution', 'data', 'settings-layer', 'actions'])
+          assert.strictEqual(yield* Effect.promise(() => page.locator(`${panel} [data-inspect-section="${name}"]`).count()), 1, name)
+        yield* seeAttached(page, '[data-part="inspect-selected"]')
+        const focused = yield* Effect.promise(() => page.evaluate(() => document.activeElement?.getAttribute('role') ?? null))
+        assert.strictEqual(focused, 'tree', 'the tree takes the focus when an item is pinned')
+        yield* Effect.promise(() => page.click(`${panel} [data-inspect-action="explain"]`))
+        yield* waitStep({ page, step: 'the plan', locator: page.locator('[data-part="inspect-plan"] li', { hasText: 'inbox/ui-inbox' }), state: 'visible' })
+        yield* shoot(page, 'after-desktop-02-panel')
+
+        // Keys walk the tree; the breadcrumbs and details follow.
+        yield* Effect.promise(() => page.focus('[data-part="inspect-tree"]'))
+        yield* pressKey(page, 'ArrowDown')
+        yield* waitStep({
+          page,
+          step: 'the next node',
+          locator: page.locator(`${selectedNode}:not([data-inspect-node="open-notifications"])`),
+          state: 'attached',
+        })
+        const moved = yield* attribute(page, selectedNode, 'data-inspect-node')
+        yield* waitStep({
+          page,
+          step: 'its breadcrumb',
+          locator: page.locator('[data-part="inspect-crumbs"] [aria-current]', { hasText: moved ?? '' }),
+          state: 'visible',
+        })
+        yield* pressKey(page, 'ArrowUp')
+        yield* waitStep({ page, step: 'back on the bell', locator: page.locator(`${selectedNode}[data-inspect-node="open-notifications"]`), state: 'attached' })
+
+        // Escape: the panel, then the mode.
+        yield* pressKey(page, 'Escape')
+        yield* seeGone(page, panel)
+        yield* seeAttached(page, '[data-inspect="off"]')
+
+        // Alt+click with the mode off; Hide → Undo.
+        yield* Effect.promise(() => page.click('#open-notifications', { modifiers: ['Alt'] }))
+        yield* waitStep({ page, step: 'the panel again', locator: page.locator(`${panel} [data-inspect-plugin="inbox"]`), state: 'visible' })
+        yield* Effect.promise(() => page.click(`${panel} [data-inspect-action="hide"]`))
+        yield* waitStep({ page, step: 'the Undo of Hide', locator: page.locator('[data-part="inspect-hidden"]'), state: 'visible' })
+        yield* seeGone(page, '#open-notifications')
+        yield* waitStep({
+          page,
+          step: 'the settings layer reads hidden',
+          locator: page.locator(`${panel} [data-inspect-section="settings-layer"]`, { hasText: 'hidden' }),
+          state: 'visible',
+        })
+        yield* shoot(page, 'after-desktop-03-hidden-undo')
+        yield* Effect.promise(() => page.click(`${panel} [data-inspect-action="undo-hide"]`))
+        yield* waitStep({ page, step: 'the bell back', locator: page.locator('#open-notifications'), state: 'attached' })
+
+        // Disable goes through the Plugins page and its Undo.
+        yield* Effect.promise(() => page.click(`${panel} [data-inspect-action="disable"]`))
         yield* waitStep({ page, step: "the Plugins page's Undo", locator: page.locator('#plugin-manager-island #plugin-undo'), state: 'visible' })
         yield* seeGone(page, '#open-notifications')
-        assert.strictEqual(yield* Effect.promise(() => page.locator('[data-part="inspect-undo"]').count()), 0, 'one Undo: the Plugins page’s')
-        yield* shoot(page, 'desktop-02-undo')
         yield* Effect.promise(() => page.click('#plugin-undo'))
         yield* waitStep({ page, step: 'the Notifications button again', locator: page.locator('#open-notifications'), state: 'attached' })
         yield* pressKey(page, 'Escape')
         yield* waitStep({ page, step: 'Settings closed', locator: page.locator('#plugin-manager-island'), state: 'detached' })
 
-        yield* pressKey(page, process.platform === 'darwin' ? 'Meta+k' : 'Control+k')
-        yield* fill(page, '#palette-input', 'Inspect UI')
-        yield* pressKey(page, 'Enter')
-        yield* seeAttached(page, '[data-inspect="on"]')
-        yield* seeAttached(page, 'style[data-inspect-outlines]')
-        yield* Effect.promise(() => page.click('#open-notifications', { modifiers: ['Alt'] }))
-        yield* waitStep({ page, step: 'the card over the outlines', locator: page.locator(card), state: 'visible' })
-        yield* shoot(page, 'desktop-03-outlines')
-
+        // Phone: a tap in inspect mode opens the bottom sheet.
+        yield* inspectUi(page, 'Inspect UI')
+        yield* seeAttached(page, '[data-inspect-picking="mode"]')
         const small = yield* session.open(phone)
-        yield* seeAttached(small, '[data-inspect="on"]')
-        const pressed = yield* longPress(small)
-        assert.isNotNull(pressed, 'the phone draws a plugin item to press')
-        yield* waitStep({ page: small, step: 'the card after a long press', locator: small.locator(card), state: 'visible' })
-        assert.strictEqual(yield* Effect.promise(() => small.locator(card).getAttribute('data-inspect-item')), pressed)
-        yield* shoot(small, 'phone-01-long-press')
+        yield* seeAttached(small, '[data-inspect-picking="mode"]')
+        const target = yield* pluginItemCenter(small)
+        assert.isNotNull(target, 'the phone draws a plugin item to tap')
+        if (target === null) return
+        yield* Effect.promise(() => small.locator('[data-test-tap]').tap())
+        yield* waitStep({ page: small, step: `the sheet after a tap on ${JSON.stringify(target)}`, locator: small.locator(panel), state: 'visible' })
+        assert.strictEqual(yield* attribute(small, panel, 'data-inspect-item'), target.itemId)
+        const sheet = yield* Effect.promise(() => small.locator(panel).boundingBox())
+        assert.isTrue(sheet !== null && Math.round(sheet.y + sheet.height) === 844 && Math.round(sheet.width) === 390, 'a full-width bottom sheet')
+        yield* shoot(small, 'after-phone-01-sheet')
         assert.deepStrictEqual(session.pageErrors, [])
       }).pipe(Effect.scoped, Effect.provide(platform)),
     240_000,

@@ -1,14 +1,14 @@
 import type { UiContribution } from '@maocode/runtime-contracts/ui'
 
 /**
- * The inspector in `shell.overlays`: it listens for Alt+click (and, in inspect mode, a long press) anywhere on the page,
- * and draws the "Why is this here?" card for the item under it. It loads only while the plugin is on.
+ * The inspector in `shell.overlays`: it listens for Alt+click (and, in inspect mode, any click or tap) anywhere on the
+ * page, outlines the hovered item, and docks the Inspect panel for the item picked. It loads only while the plugin is on.
  */
 const inspector = {
   _tag: 'SlotItem',
   plugin: 'inspect',
   slot: 'shell.overlays',
-  id: 'inspect.card',
+  id: 'inspect.panel',
   title: 'Inspect',
   rank: 450,
   source: { _tag: 'Island', module: '@maocode/inspect/ui/inspector' },
@@ -24,7 +24,7 @@ const modeCommand = {
   id: 'page.inspect.mode',
   title: 'Inspect UI',
   description:
-    'Turns inspect mode on or off: a thin outline around every item of the page regions, Alt+click (or a long press on a phone) opens the card saying which plugin put it there. Run only when the user asked.',
+    'Turns inspect mode on or off: the item under the pointer is outlined with its plugin and slot, and a click or tap pins it in the Inspect panel (which plugin put it there, through which contribution and config layer). Alt+click pins with the mode off; Escape ends it. Run only when the user asked.',
   input: {
     type: 'object',
     properties: { on: { type: 'boolean', description: '`true` turns inspect mode on, `false` off.' } },
