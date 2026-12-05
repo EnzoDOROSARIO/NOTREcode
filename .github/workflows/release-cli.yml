@@ -40,7 +40,11 @@ jobs:
     # One runner builds all four assets because Bun downloads the target's runtime; no macOS runner is needed for the
     # darwin binaries. `macos-14` would only prove the arm64 asset on real hardware (see the README open item). Pinned to
     # the x64 image (`ubuntu-latest` is migrating to arm64, and the smoke step runs `mao-linux-x64`).
-    # RELEASE_RUNNER names the self-hosted cachyos runner (plans/09-decisions.md, CLI release cadence).
+    # RELEASE_RUNNER is `maocode-release`, the one label of the self-hosted cachyos runner that holds the signing step
+    # (plans/09-decisions.md, CLI release cadence). It runs as its own account with no sudo and no view of the owner's
+    # home; no other workflow may name the label or the variable (tooling/release-sign/test/release-runner.test.ts).
+    # A fork, or a copy of this file in another repository, never gets a job onto it.
+    if: github.event.repository.fork == false && github.repository == 'astahmer/maocode'
     runs-on: ${{ vars.RELEASE_RUNNER || vars.CI_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 30
     steps:
