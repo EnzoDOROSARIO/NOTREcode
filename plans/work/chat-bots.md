@@ -1,6 +1,6 @@
 # Chat bots plan
 
-Status: `MUST` (owner round 17, 2026-12-04; was `CANDIDATE` 2026-11-29), blocked until the owner has a test Discord account. Keep the unshipped `chat-bridge` / `chat-discord` fragments (removals R4 cancelled). **Resume here:** CB1 once a test Discord bot exists; no code landed. This is the versioned refinement of the teams draft §2c and T27–T30 (CB1–CB4 respectively); do not dispatch both sets of orders. T21–T26 and T31–T33 are not replaced. The [reference decision ledger](../15-inspiration.md#chat-platform-bots-2026-11-29) is the source for adopt/adapt/reject verdicts.
+Status: `MUST` (owner round 17, 2026-12-04; was `CANDIDATE` 2026-11-29). Owner bot and server provided 2026-12-05 (`secret:DISCORD_BOT_TOKEN`, #maobot); deployment target mao-live on cachyos. **Resume here:** the mirror slice (below) is built and proven live; next is guest turns from chat (CB2 policy, CB3 budgets) on the same `ChatAdapter`, then Slack. This is the versioned refinement of the teams draft §2c and T27–T30 (CB1–CB4 respectively); do not dispatch both sets of orders. T21–T26 and T31–T33 are not replaced. The [reference decision ledger](../15-inspiration.md#chat-platform-bots-2026-11-29) is the source for adopt/adapt/reject verdicts.
 
 ## Context
 
@@ -72,6 +72,7 @@ Fresh `main@origin` workspace per order; serial CB1 → CB2 → CB3 → CB4 for 
 
 | Order | Status | Queue entry after approval and proof |
 | --- | --- | --- |
+| Mirror slice | `DECIDED` 2026-12-05, built | One maocode thread ↔ one Discord public thread in the configured channel: `bridge.bind/bindings/unbind/status`, `bridge.serve` run by `mao serve` only. Outbound: every text message (owner, agent), mentions off. Inbound: a person's reply lands as a `chat-bridge` bot message, never starts a turn (owner-only actions stay in maocode). Own Gateway/REST on `effect/socket`/`effect/http`, no Chat SDK. Ops are `bridge.*` because `mao chat` is the turn command. Proof: `plugins/chat-bridge/test/bridge.test.ts`, `plugins/chat-discord/test/`, live run in `plugins/chat-bridge/artifacts/`. Approval buttons not decided: stay T31. |
 | CB1 | Not started | `imp-cb1-chat-core plugins/chat-bridge/test/bridge.test.ts` |
 | CB2 | Not started | `imp-cb2-chat-policy plugins/chat-bridge/test/policy.test.ts` |
 | CB3 | Not started | `imp-cb3-chat-budgets plugins/chat-bridge/test/budget.test.ts` |
