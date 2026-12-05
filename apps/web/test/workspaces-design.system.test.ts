@@ -62,9 +62,9 @@ const fixture = (options: { readonly page: Page; readonly project: string }) =>
     const changedThread = (yield* decode(Created, yield* call('threads.create', { title: 'Design: work above base', project: options.project }))).id
     const cleanThread = (yield* decode(Created, yield* call('threads.create', { title: 'Design: clean workspace', project: options.project }))).id
     const changed = yield* decode(CreatedWorkspace, yield* call('workspaces.create', { thread: changedThread, project: options.project }))
-    const clean = yield* decode(CreatedWorkspace, yield* call('workspaces.create', { thread: cleanThread, project: options.project }))
+    yield* decode(CreatedWorkspace, yield* call('workspaces.create', { thread: cleanThread, project: options.project }))
     yield* writeChange(path.join(changed.path, 'panel.txt'))
-    return { changedThread, cleanThread, changedPath: changed.path, cleanPath: clean.path }
+    return { changedThread, cleanThread }
   })
 
 /** Opens the palette by keyboard and runs the row `query` names, waiting for it to arrive. */
@@ -86,7 +86,7 @@ const matching = (page: Page, selector: string) => Effect.promise(() => page.loc
 
 /**
  * How far the row, and the page under it, pan sideways: the row is a wrapper (`minWidth: 0`) whose longest child
- * wraps, so both numbers are 0 at 390 px once the Details fold is open on a long path.
+ * wraps, so both numbers are 0 at 390 px with its changes listed.
  */
 const overflow = (page: Page, row: string) =>
   Effect.promise(() =>
@@ -111,12 +111,12 @@ const seeTouchTarget = (page: Page, selector: string) =>
 describe('the Workspaces row on the real app', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'fills one verb for the workspace holding work, keeps Remove under the menu, and wraps a long path inside the row at 390 px',
+      'fills one verb for the workspace holding work, keeps Remove under the menu, and lists its changes inside the row at 390 px',
       () =>
         Effect.gen(function* () {
           const project = yield* makeProject
           const { open, pageErrors } = yield* openSession(script, { devArgs: ['--project', project] })
-          const data = { changedThread: '', cleanThread: '', changedPath: '', cleanPath: '' }
+          const data = { changedThread: '', cleanThread: '' }
 
           for (const viewport of viewports) {
             const page = yield* open(viewport)
@@ -143,14 +143,14 @@ describe('the Workspaces row on the real app', () => {
             )
             assert.strictEqual(yield* matching(page, `${clean} [data-action="integrate"]`), 1, 'its Integrate is still there, quiet')
 
-            // Remove is not a row button: the one overflow holds it, alone and last.
+            // Remove is not a row button: the one overflow holds it, last, after Copy path (VS Code's Source Control menu).
             assert.strictEqual(yield* matching(page, `${changed} [data-action="remove"]`), 0, 'Remove is under the menu, not in the row')
             yield* clickSelector(page, `${changed} [data-action="menu"]`)
             yield* seeVisible(page, '[data-menu-items]')
             const items = yield* Effect.promise(() => page.locator('[data-menu-items] [role="menuitem"]').allInnerTexts())
-            assert.deepStrictEqual(items, ['Remove'], 'the overflow holds the one destructive action')
+            assert.deepStrictEqual(items, ['Copy path', 'Remove'], 'the overflow holds Copy path, then the one destructive action last')
             if (phone(viewport))
-              yield* Effect.forEach(['integrate', 'diff', 'details', 'menu'], action => seeTouchTarget(page, `${changed} [data-action="${action}"]`), {
+              yield* Effect.forEach(['integrate', 'diff', 'menu'], action => seeTouchTarget(page, `${changed} [data-action="${action}"]`), {
                 discard: true,
               })
 
@@ -161,13 +161,10 @@ describe('the Workspaces row on the real app', () => {
             yield* seeGone(page, '#page-dialog')
             yield* seeAttached(page, changed)
 
-            // The fold: the whole directory and the raw state, and the row still does not pan on a phone.
-            yield* clickSelector(page, `${changed} [data-action="details"]`)
-            yield* seeVisible(page, `${changed} [data-details="true"]`)
-            yield* seeText(page, `${changed} [data-details="true"]`, data.changedPath)
-            yield* seeText(page, `${changed} [data-details="true"]`, 'panel.txt')
+            // Its changes are listed in the row (VS Code's Source Control), and the row still does not pan on a phone.
+            yield* seeText(page, `${changed} [data-workspace-files]`, 'panel.txt')
             const before = yield* overflow(page, changed)
-            assert.isAtMost(before.row, 0, `the row wraps its own path (the row overflows by ${before.row} px)`)
+            assert.isAtMost(before.row, 0, `the row wraps its own lines (the row overflows by ${before.row} px)`)
             assert.isAtMost(before.page, 0, `the page does not pan sideways (the page overflows by ${before.page} px)`)
 
             yield* Effect.promise(() => page.close())
