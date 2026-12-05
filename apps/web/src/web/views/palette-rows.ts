@@ -237,6 +237,7 @@ export class PaletteRows {
         actionRows({ actions: input.actions ?? [], query: { ...input.context, query: input.query }, queried: input.queried ?? {}, page }),
         query,
         row => `${row.label} ${row.keywords}`,
+        row => row.label,
       )
     const object = input.object ?? []
     if (tab === objectPage) return fuzzyRank(object, query, row => `${row.label} ${row.keywords}`)

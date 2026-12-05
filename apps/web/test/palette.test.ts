@@ -107,6 +107,24 @@ describe('command palette rows', () => {
     }
   })
 
+  it('ranks the row whose label names the query above one whose keywords do (dogfood 2026-12-05 evening #6)', () => {
+    const removeKind = pageRegistry.registerKind({ id: 'fleet.hosts', title: 'Fleet', plugin: 'fleet' })
+    const removeSection = pageRegistry.registerSettingsSection({
+      plugin: 'ai-accounts',
+      id: 'ai-accounts.harnesses',
+      title: 'Harnesses',
+      group: 'harness',
+      keywords: 'cli update version fleet claude codex opencode',
+    })
+    try {
+      const labels = PaletteRows.rows({ query: 'fleet', context, actions: pageActions() }).map(row => row.label)
+      assert.deepStrictEqual(labels.slice(0, 2), ['Open Fleet', 'Settings: Harnesses'])
+    } finally {
+      removeSection()
+      removeKind()
+    }
+  })
+
   it('leaves out a plugin’s Settings section while plugins.list reports its plugin off, and lists it before plugins.list answers', () => {
     const labels = (query: string, over: Partial<PaletteContext>) => rowsOf({ query, context: { ...context, ...over } }).map(row => row.label)
     const remove = pageRegistry.registerSettingsSection({ plugin: 'memory', id: 'memory', title: 'Memory', group: 'harness' })

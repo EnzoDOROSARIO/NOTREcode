@@ -45,14 +45,26 @@ export const fuzzyMatches = (query: string, text: string): ReadonlyArray<number>
   return found
 }
 
-/** The items whose text fuzzy-matches `query`, best match first; the input order holds for an empty query. */
-export const fuzzyRank = <Item>(items: ReadonlyArray<Item>, query: string, textOf: (item: Item) => string): ReadonlyArray<Item> => {
-  if (query.trim() === '') return items
+/**
+ * The items whose text fuzzy-matches `query`, best match first; the input order holds for an empty query. Of two equal
+ * matches, the one whose `labelOf` text holds the query leads: "fleet" puts "Open Fleet" above a row whose keywords alone
+ * say fleet.
+ */
+export const fuzzyRank = <Item>(
+  items: ReadonlyArray<Item>,
+  query: string,
+  textOf: (item: Item) => string,
+  labelOf?: (item: Item) => string,
+): ReadonlyArray<Item> => {
+  const needle = query.trim()
+  if (needle === '') return items
   return items
     .flatMap((item, index) => {
-      const score = scoreOf(query.trim(), textOf(item))
-      return score === null ? [] : [{ item, index, score }]
+      const score = scoreOf(needle, textOf(item))
+      if (score === null) return []
+      const labelMiss = labelOf === undefined || scoreOf(needle, labelOf(item)) !== null ? 0 : 1
+      return [{ item, index, score, labelMiss }]
     })
-    .sort((left, right) => right.score - left.score || left.index - right.index)
+    .sort((left, right) => right.score - left.score || left.labelMiss - right.labelMiss || left.index - right.index)
     .map(entry => entry.item)
 }
