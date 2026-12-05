@@ -1,6 +1,9 @@
 import type { UiContribution } from '@maocode/runtime-contracts/ui'
 
-/** Usage as a panel: cost, tokens, requests and limits. `rail: true` gives it a tab in the left rail. */
+/**
+ * Usage as a panel: cost, tokens, requests and limits. `rail: true` gives it a tab in the left rail; a dashboard is
+ * unreadable 240 px wide, so the palette opens it in the main area (`opensIn: 'main'`).
+ */
 export const usagePanel = {
   _tag: 'PanelKind',
   plugin: 'usage',
@@ -9,6 +12,7 @@ export const usagePanel = {
   icon: 'chart',
   multiple: false,
   rail: true,
+  opensIn: 'main',
   description: 'Cost, tokens, requests and limits by model, account and project',
   // From what a request cost to the spans that spent it; dimmed while tracing is off.
   actions: [{ id: 'traces', title: 'Show traces', icon: 'gantt', command: 'page.panel.open', input: { kind: 'traces' }, primary: true }],
@@ -29,7 +33,7 @@ export const usageSettingsSection = {
   source: { _tag: 'Island', module: '@maocode/observability/ui/usage' },
 } satisfies UiContribution
 
-/** Traces as a panel: the stored spans and the run inspector. Exists while tracing is on, in the left rail. */
+/** Traces as a panel: the stored spans and the run inspector. Exists while tracing is on, in the left rail; opened, in the main area. */
 export const tracesPanel = {
   _tag: 'PanelKind',
   plugin: 'tracing',
@@ -38,6 +42,7 @@ export const tracesPanel = {
   icon: 'gantt',
   multiple: false,
   rail: true,
+  opensIn: 'main',
   description: 'Spans of turns, tool calls and operations, slowest first',
   source: { _tag: 'Island', module: '@maocode/observability/ui/traces' },
 } satisfies UiContribution

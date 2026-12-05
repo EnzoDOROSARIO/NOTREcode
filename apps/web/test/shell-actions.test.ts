@@ -158,6 +158,47 @@ describe('shell actions: one list for the palette and WebMCP', () => {
     }
   })
 
+  it('opens a view that declares the main area there, moving its tab out of a side area’s rail', async () => {
+    const actions = (await Effect.runPromise(loadShellActions))()
+    const remove = registry.registerKind({ id: 'test.dashboard', title: 'Dashboard', plugin: 'test', multiple: false, rail: true, opensIn: 'main' })
+    try {
+      const opener = actions.find(action => action.name === 'panel.open')
+      const open = (model: ReturnType<typeof withThread>) => opener?.run({ m: ShellMessage, model, input: { kind: 'test.dashboard' }, correlationId: '' })
+      const shell = withThread('')
+      const layout = shell.panels.layout
+      const left = Layouts.docksOf(layout).left.group ?? ''
+      const main = Layouts.mainGroups(layout)[0] ?? ''
+      const railPanels: readonly [string, ...string[]] = [...layout.groups[left]!.panels, 'p9']
+      const railed = {
+        ...shell,
+        panels: {
+          ...shell.panels,
+          layout: {
+            ...layout,
+            groups: { ...layout.groups, [left]: { ...layout.groups[left]!, panels: railPanels } },
+            panels: { ...layout.panels, p9: { id: 'p9', kind: 'test.dashboard', params: {} } },
+          },
+        },
+      }
+      assert.deepStrictEqual(
+        open(railed),
+        [
+          ShellMessage.GotPanelsMessage({
+            message: { _tag: 'OpenedPanel', kind: 'test.dashboard', params: {}, to: { _tag: 'Center', group: main }, move: true },
+          }),
+        ],
+        'the open tab in the sidebar moves to the main area instead of being shown 240 px wide',
+      )
+      assert.deepStrictEqual(
+        open(shell),
+        [ShellMessage.GotPanelsMessage({ message: { _tag: 'OpenedPanel', kind: 'test.dashboard', params: {}, to: { _tag: 'Center', group: main } } })],
+        'with no tab open it opens in the main area, even when a side area has the focus',
+      )
+    } finally {
+      remove()
+    }
+  })
+
   it('lists one opener per built-in: Processes once while its plugin owns the kind, Settings with its tab row', async () => {
     const actions = (await Effect.runPromise(loadShellActions))()
     const labels = (query: string) => PaletteRows.rows({ query, context: everything, actions }).map(row => row.label)

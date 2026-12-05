@@ -297,8 +297,16 @@ interface PanelOpening {
 /** A kind that shows one thread: it opens on the focused thread, so its palette row waits for one. */
 const showsThread = (kind: Pick<PanelOpening, 'params'>): boolean => kind.params?.includes('threadId') === true
 
-/** Where a kind opens (`PanelKind.opensIn`): the focused main group, a side area's first tab, the bottom area's last tab, or a split beside the focused thread. */
+/**
+ * Where a kind opens (`PanelKind.opensIn`): undeclared, the focused group; `main`, the main area's focused group even when
+ * a side area has the focus; a side area's first tab, the bottom area's last tab, or a split beside the focused thread.
+ */
 const placement = (opensIn: PanelPlacement | undefined, model: ShellModel): DropTarget | undefined => {
+  if (opensIn === 'main') {
+    const main = Layouts.mainGroups(model.panels.layout)
+    const group = model.panels.mainGroup !== null && main.includes(model.panels.mainGroup) ? model.panels.mainGroup : main[0]
+    return group === undefined ? undefined : { _tag: 'Center', group }
+  }
   if (opensIn === 'left' || opensIn === 'right') return { _tag: 'Dock', side: opensIn, index: 0 }
   if (opensIn === 'bottom') {
     const bottom = Layouts.bottomOf(model.panels.layout).group
@@ -307,6 +315,14 @@ const placement = (opensIn: PanelPlacement | undefined, model: ShellModel): Drop
   if (opensIn !== 'beside') return undefined
   const group = Object.values(model.panels.layout.groups).find(candidate => candidate.panels.includes(model.currentPanel))
   return group === undefined ? undefined : { _tag: 'Edge', group: group.id, edge: 'right' }
+}
+
+/** Whether a tab of this kind sits in a side area (the left or right sidebar). */
+const docked = (model: ShellModel, kind: string): boolean => {
+  const layout = model.panels.layout
+  return Object.values(layout.groups).some(
+    group => Layouts.dockOf(layout, group.id) !== undefined && group.panels.some(panel => layout.panels[panel]?.kind === kind),
+  )
 }
 
 /**
@@ -321,7 +337,10 @@ const openPanel = (call: ActionCall, kind: PanelOpening, given: JsonObject): Rea
   if (fill && threadId === '') return `${kind.title} shows one thread: focus a thread tab first (page.thread.open), or pass params.threadId.`
   const params = fill ? { ...given, threadId } : given
   const to = placement(kind.opensIn, call.model)
-  return [call.m.GotPanelsMessage({ message: LayoutMessage.OpenedPanel(to === undefined ? { kind: kind.id, params } : { kind: kind.id, params, to }) })]
+  if (to === undefined) return [call.m.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: kind.id, params }) })]
+  // A wide view (Usage) whose one tab sits in a sidebar's rail moves to the main area: shown 240 px wide it is unreadable.
+  const move = kind.opensIn === 'main' && docked(call.model, kind.id)
+  return [call.m.GotPanelsMessage({ message: LayoutMessage.OpenedPanel(move ? { kind: kind.id, params, to, move } : { kind: kind.id, params, to }) })]
 }
 
 const islandOpening = (entry: IslandEntry): PanelOpening => ({ id: entry.id, title: entry.label })

@@ -189,6 +189,7 @@ interface ListedKind {
   readonly instanceKey?: string
   readonly params?: ReadonlyArray<string>
   readonly opensIn?: string
+  readonly rail?: boolean
 }
 
 export interface RailPopoverInputs<M, R> {
@@ -359,8 +360,8 @@ const folderContents = <M, R>(inputs: RailPopoverInputs<M, R>, shown: FolderShow
 }
 
 /**
- * What the rail `+` lists: views that open without params, are not on this rail yet and do not ask for the main area,
- * the ones shown most recently first.
+ * What the rail `+` lists: views that open without params, are not on this rail yet and do not ask for the main area
+ * unless they also ask for the rail (Usage opens wide but keeps its rail tab), the ones shown most recently first.
  */
 const addableKinds = <M, R>(inputs: RailPopoverInputs<M, R>, onRail: ReadonlyArray<string>) => {
   const recent = inputs.model.recent.flatMap(id => inputs.model.layout.panels[id]?.kind ?? [])
@@ -371,7 +372,11 @@ const addableKinds = <M, R>(inputs: RailPopoverInputs<M, R>, onRail: ReadonlyArr
   return inputs.kinds
     .filter(
       kind =>
-        kind.newTab !== true && kind.opensIn !== 'main' && kind.instanceKey === undefined && (kind.params ?? []).length === 0 && !onRail.includes(kind.id),
+        kind.newTab !== true &&
+        (kind.opensIn !== 'main' || kind.rail === true) &&
+        kind.instanceKey === undefined &&
+        (kind.params ?? []).length === 0 &&
+        !onRail.includes(kind.id),
     )
     .toSorted((a, b) => rank(a.id) - rank(b.id) || a.title.localeCompare(b.title))
 }

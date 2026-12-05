@@ -21,8 +21,8 @@ import { emptyDocument, registerDemoKinds } from './ui-host.ts'
 const host = (counts: Readonly<Record<string, BadgeCount>>) => {
   const registry = createRegistry<IslandParams>()
   registerDemoKinds(registry)
-  // A view the shell draws itself (no body to load), as Usage is.
-  registry.registerKind({ id: 'usage', title: 'Usage', multiple: false, keywords: 'tokens cost' })
+  // A view the shell draws itself (no body to load), as Usage is; it opens wide (`opensIn: 'main'`) yet asks for a rail tab.
+  registry.registerKind({ id: 'usage', title: 'Usage', multiple: false, rail: true, opensIn: 'main', keywords: 'tokens cost' })
   const part = makeLayoutPart({ registry, defaultDocument: emptyDocument })
   const view = makeLayoutView(registry)
   return Html.component({ name: 'RailFolderHost', model: LayoutModel, message: LayoutMessage }).make({
