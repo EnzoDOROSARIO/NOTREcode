@@ -42,10 +42,15 @@ $S down --dry-run && $S down             # stops the process group, deletes the 
    (the `MAOCODE_SCRIPTED_MODEL` shape), instead of the default `Scratch reply N` lines: a `toolCalls` turn makes the
    agent issue a real tool call, so the thread draws a real tool row for the screenshot. A missing or non-array file
    exits non-zero naming `--turns` before anything starts.
-3. `shot` waits for the live connection and for `--expect` to be **visible** before shooting; on failure it saves
+3. `up --pass-env NAME[,NAME…]` also hands the server those variables from your shell, never printed (a missing one
+   is refused by name). `secret:ALIAS` reads `MAOCODE_SECRET_ALIAS`, the variable the server resolves that reference
+   from: a live proof the owner named runs as
+   `MAOCODE_SECRET_DISCORD_BOT_TOKEN="$(…)" $S up --pass-env secret:DISCORD_BOT_TOKEN`. The seal's own variables
+   (`HOME`, `MAOCODE_HOME`, the scripted model) cannot be passed.
+4. `shot` waits for the live connection and for `--expect` to be **visible** before shooting; on failure it saves
    `<name>-<viewport>-failed.png`: look at it first. `--click <text>` clicks that exact text first, which is how a
    screenshot opens a thread's timeline (click its sidebar row) rather than the new-thread page.
-4. `--click`, `--select <css>` and `--role <role>:<name>` form one ordered list, run in flag order on **every** viewport.
+5. `--click`, `--select <css>` and `--role <role>:<name>` form one ordered list, run in flag order on **every** viewport.
    `--select '#open-settings'` clicks the one visible element that selector matches; `--role 'tab:Usage'` clicks the one
    visible element with that ARIA role and exact accessible name. Both search the topmost open dialog first, so a tab
    inside Settings is never confused with the rail tab behind it, and both refuse, naming the selector or role, when
@@ -57,13 +62,13 @@ $S down --dry-run && $S down             # stops the process group, deletes the 
      --expect "No model calls recorded per thread yet."
    ```
 
-5. On a phone (390×844) the thread list is the `Threads` switcher item, not a sidebar: pass `--phone-tap Threads`.
-6. Page-level actions through WebMCP need a person: they click **Pair WebMCP** in the tab and give you the pairing id,
+6. On a phone (390×844) the thread list is the `Threads` switcher item, not a sidebar: pass `--phone-tap Threads`.
+7. Page-level actions through WebMCP need a person: they click **Pair WebMCP** in the tab and give you the pairing id,
    then `$S mao -- page tools --remote --pairing <id>` and `$S mao -- page call page.state --remote --pairing <id>`.
    There is no `--launch` and no unattended pairing; with nobody at the browser, drive the scratch page with `shot`
    (Playwright) instead. `mao guide page` has the whole flow.
-7. `--json` on any command prints the result as one JSON line.
-8. Never guess a command or a flag: `mao --help` prints the everyday commands and names the groups, `mao help <group>`
+8. `--json` on any command prints the result as one JSON line.
+9. Never guess a command or a flag: `mao --help` prints the everyday commands and names the groups, `mao help <group>`
    (or `mao <group> --help`) one group, `mao --help --all` every hand-written and generated command, and
    `mao ops list --json` the operation registry the generated commands come from.
 

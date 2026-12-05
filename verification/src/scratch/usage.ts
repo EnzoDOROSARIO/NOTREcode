@@ -58,6 +58,7 @@ One scripted scratch maocode instance: web + kernel on --port 0, its own MAOCODE
 
 --dir defaults to $MAOCODE_VERIFY_DIR. --json prints the result as JSON. Evidence defaults to verification/results/scratch/<time>/.
 --turns <file> replays that JSON array of turns instead of the default scripted replies, so a {"toolCalls": […]} turn draws a real tool row.
+--pass-env NAME[,NAME…] on up also hands the server those variables from this shell (secret:ALIAS reads MAOCODE_SECRET_ALIAS), e.g. a bot token for a live proof; values are never printed.
 --url only drives a remote installation: it is refused by up, down, doctor, mao, map and processes, which own a local scratch instance.`
 
 const valued = new Set([
@@ -77,6 +78,7 @@ const valued = new Set([
   '--registry-out',
   '--ready-timeout-ms',
   '--turns',
+  '--pass-env',
   '--url',
   '--token',
 ])

@@ -156,7 +156,12 @@ const smoke = (parsed: Parsed) => {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const state = yield* Effect.acquireRelease(
-      Scratch.up({ evidence: parsed.flags.get('--evidence'), readyTimeoutMs: readyTimeoutOf(parsed), turns: parsed.flags.get('--turns') }),
+      Scratch.up({
+        evidence: parsed.flags.get('--evidence'),
+        readyTimeoutMs: readyTimeoutOf(parsed),
+        turns: parsed.flags.get('--turns'),
+        passEnv: parsed.flags.get('--pass-env'),
+      }),
       started =>
         Scratch.down({ dir: started.dir, dryRun: false }).pipe(
           Effect.map(report => {
@@ -593,7 +598,12 @@ const program = Effect.gen(function* () {
     case 'up':
       return yield* printState(
         yield* Effect.scoped(
-          Scratch.up({ evidence: parsed.flags.get('--evidence'), readyTimeoutMs: readyTimeoutOf(parsed), turns: parsed.flags.get('--turns') }),
+          Scratch.up({
+            evidence: parsed.flags.get('--evidence'),
+            readyTimeoutMs: readyTimeoutOf(parsed),
+            turns: parsed.flags.get('--turns'),
+            passEnv: parsed.flags.get('--pass-env'),
+          }),
         ),
         json,
       )

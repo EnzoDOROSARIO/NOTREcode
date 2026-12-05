@@ -123,6 +123,50 @@ const sealedEnvironment = (state: Pick<ScratchState, 'home' | 'user' | 'scriptFi
     }
   })
 
+/** What the seal sets itself: a pass may not replace them, or an instance could read a real home or a real login. */
+const sealedNames: ReadonlySet<string> = new Set([
+  'PATH',
+  'TMPDIR',
+  'LANG',
+  'TERM',
+  'HOME',
+  'MAOCODE_HOME',
+  'MAOCODE_SCRIPTED_MODEL',
+  'MAOCODE_OPEN',
+  'NO_COLOR',
+  'CI',
+])
+
+/**
+ * `up --pass-env NAME[,NAME…]`: the caller's variables the server also gets, read from this shell. `secret:ALIAS` is
+ * `MAOCODE_SECRET_ALIAS`, the variable the server resolves that reference from. Values are never printed: a refusal
+ * names the variable only.
+ */
+const passedEnvironment = Effect.fn('scratch pass env')(function* (options: {
+  readonly names: string | undefined
+  readonly env: Readonly<Record<string, string | undefined>>
+}) {
+  const passed: Record<string, string> = {}
+  const names = (options.names ?? '')
+    .split(',')
+    .map(name => name.trim())
+    .filter(name => name !== '')
+  // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- the first refusal names its variable
+  for (const name of names) {
+    const variable = name.startsWith('secret:') ? `MAOCODE_SECRET_${name.slice('secret:'.length).toUpperCase()}` : name
+    if (sealedNames.has(variable))
+      return yield* fail(
+        `--pass-env ${variable}: the scratch seal sets it itself`,
+        'Drop it from --pass-env: the instance keeps its own home, HOME and scripted model.',
+      )
+    const value = options.env[variable]
+    if (value === undefined || value === '')
+      return yield* fail(`--pass-env ${variable} is not set in this shell`, `Run \`export ${variable}=…\` (or drop it from --pass-env), then retry \`up\`.`)
+    passed[variable] = value
+  }
+  return passed
+})
+
 const stateFile = (dir: string) => Effect.map(Path.Path, path => path.join(dir, 'state.json'))
 
 /** `owned:scratch/<dir>`: the leftover id an abandoned scratch home is listed under. */
@@ -216,6 +260,8 @@ const up = Effect.fn('scratch up')(function* (options: {
   readonly readyTimeoutMs: number
   /** A JSON array of turns to replay instead of the default replies, so a tool call can be scripted. */
   readonly turns: string | undefined
+  /** `--pass-env NAME[,NAME…]`: variables (or `secret:ALIAS`) from this shell the server also gets, never printed. */
+  readonly passEnv?: string | undefined
 }) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
@@ -261,7 +307,10 @@ const up = Effect.fn('scratch up')(function* (options: {
     Effect.forkScoped,
   )
 
-  const env = yield* sealedEnvironment(partial)
+  const passed = yield* passedEnvironment({ names: options.passEnv, env: yield* host.env }).pipe(
+    Effect.tapError(() => fs.remove(dir, { recursive: true }).pipe(Effect.ignore)),
+  )
+  const env = { ...(yield* sealedEnvironment(partial)), ...passed }
   // The start runs in its own scope: on success `unref` hands the instance over, so closing it kills nothing, and on any
   // failure closing it stops the group this attempt spawned instead of detaching a process nobody can name.
   return yield* Effect.scoped(
@@ -522,6 +571,7 @@ export class Scratch {
   static readonly scriptedTurns = scriptedTurns
   static readonly prepareScript = prepareScript
   static readonly sealedEnvironment = sealedEnvironment
+  static readonly passedEnvironment = passedEnvironment
   static readonly stateFile = stateFile
   static readonly readState = readState
   static readonly up = up
