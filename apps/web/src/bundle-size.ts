@@ -686,7 +686,15 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * shell model, which split five shared chunks out of the entry (initial 325 895) — it now hands the shell plain data.
  * The shell's own state and the run card draw with the first frame, so they cannot be lazy. ~100 B above for the lander.
  */
-export const webBudgets = { entryGzipBytes: 61_130, initialGzipBytes: 323_430 } as const
+/*
+ * Entry 61 130 → 61 150 and initial 323 430 → 323 630 on 2026-12-05 for the combined line (per-role memory, quota
+ * rules, tailscale slice 1, multiplayer M1–M3, the frame-rate Auto choice) on main@origin 78fa1b61, which measured
+ * entry 60 479, initial 322 635 B gz on this Mac. The line's tip: this Mac entry 61 020, initial 323 526; Linux
+ * (cachyos, as the lander builds) entry 61 051, initial 323 247. The run card's shared schemas were trimmed first
+ * (one `Decided`, −23 B initial); a `Schema.decodeUnknownEffect` name lookup measured larger and was dropped. ~100 B
+ * above the larger of the two.
+ */
+export const webBudgets = { entryGzipBytes: 61_150, initialGzipBytes: 323_630 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

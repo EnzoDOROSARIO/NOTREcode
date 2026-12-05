@@ -23,7 +23,10 @@ import { rolldown } from 'rolldown'
 // 75 132 → 75 223 B gz on this Mac.
 // 75 320 → 75 650 (2026-12-05): effect 4.1.5 → 4.1.7 grew the chunk 75 223 → 75 547 B gz on this Mac with no new module
 // in it: the growth is Effect's own Schema and runtime code, which the client cannot load later.
-const budgetGzipBytes = 75_650
+// 75 650 → 75 890 (2026-12-05): the memory, quota, tailscale and multiplayer line on main@origin 78fa1b61 (75 579 B gz on
+// this Mac): presence's focus and visibility contracts (+187) and the runs answer's winning decision (+22), contract fields
+// and descriptions with no new module in the chunk. The line measured 75 788 on this Mac, 75 708 on Linux (cachyos).
+const budgetGzipBytes = 75_890
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(
