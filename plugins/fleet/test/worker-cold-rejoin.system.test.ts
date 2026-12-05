@@ -227,7 +227,7 @@ describe('fleet worker cold rejoin', () => {
     deadline,
   )
 
-  // 30 s: two coordinators on one port (the restart), and two OS processes that present what the record holds.
+  // 30 s: two coordinators behind one listener (the restart), and two OS processes that present what the record holds.
   it.live(
     'a credential the coordinator no longer knows is dropped, not retried forever',
     () =>
@@ -238,9 +238,12 @@ describe('fleet worker cold rejoin', () => {
           const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-revoked-credential-' })
           const home = path.join(root, 'worker')
           const file = credentialPath(path, home)
+          // The credential is bound to the coordinator's origin, port included, so the restart must answer on the same port.
+          // Closing the listener and binding its port again races every outbound socket for that freed ephemeral port
+          // (EADDRINUSE on CircleCI #878): the listener outlives the first coordinator and serves the second one instead.
+          const listener = yield* NodeSocketServer.makeWebSocket({ port: 0, host: '127.0.0.1', maxPayload: 256 * 1024 * 1024 })
           const scope = yield* Scope.make()
-          const first = yield* makeCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 100 }).pipe(Scope.provide(scope))
-          const port = Number(first.url.slice(first.url.lastIndexOf(':') + 1))
+          const first = yield* makeCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 100, listen: () => Effect.succeed(listener) }).pipe(Scope.provide(scope))
           const kernel = yield* makeKernel([fleetPlugin({ coordinator: first })])
           const enrollment = yield* kernel.invoke(fleetEnroll, { workerId: 'cold-1' })
           const worker = yield* spawnWorker({ url: enrollment.url, id: 'cold-1', home, token: enrollment.token })
@@ -254,7 +257,8 @@ describe('fleet worker cold rejoin', () => {
 
           // The replacement coordinator keeps no rejoin tokens at all: the credential this machine holds is one it never
           // issued, so presenting it is a definitive revocation rather than a connection that went away.
-          const second = yield* makeCoordinator({ port, leaseTtlMs: 10_000, heartbeatMs: 100 })
+          const second = yield* makeCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 100, listen: () => Effect.succeed(listener) })
+          assert.strictEqual(second.url, first.url, 'the replacement answers at the origin the credential is bound to')
           const refused = yield* spawnWorker({ url: enrollment.url, id: 'cold-1', home })
           const ended = yield* refused.ended.pipe(Effect.timeout('20 seconds'))
           assert.notStrictEqual(exitCodeOf(ended), 0, 'a refused credential ends the daemon instead of retrying it forever')
