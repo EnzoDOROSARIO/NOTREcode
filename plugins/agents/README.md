@@ -39,6 +39,7 @@ route it refuses and names the account or slot to set up.
 | `reviewer`       | `reviewer`   | Claude Opus, then GPT-6.1 Terra                           |
 | `researcher`     | `researcher` | GPT-6.1 Terra, then DeepSeek 4.1 Flash                    |
 | `qa-tester`      | `qa-tester`  | DeepSeek 4.1 Flash on every account, then GPT-6.1 Terra   |
+| `drawer`         | `drawer`     | GPT-6.1 Terra, then DeepSeek 4.1 Flash                    |
 | `lead`           | host default | Claude Opus, then GPT-6.2 Sol                             |
 
 A route is `{ "model": "<provider>/<model>", "account": "<accountId>" }`, the model as `mao models list` names it and the

@@ -7,7 +7,7 @@ recommendation with its cost. The maocode lead decided on it the same night: the
 
 | Item | Ask                                   | Recommendation                                                                  | Cost        |
 | ---- | ------------------------------------- | ------------------------------------------------------------------------------- | ----------- |
-| 4    | Per-role memory                       | `CANDIDATE`: opt-in `memory: 'own'` on a preset, `role:<preset>` scope, one store | ~1 day      |
+| 4    | Per-role memory                       | `DECIDED` (landed 2026-12-05): opt-in `memory: 'own'` on a preset, `role:<preset>` scope, one store | done |
 | 7    | Tailscale plugin                      | `CANDIDATE`: `tailscale` plugin wrapping the CLI (status, serve, Taildrop); no ACL editor | 2–3 days    |
 | 8    | Top-right slot of a chat view         | No new slot: `thread.header.actions` already holds both chips of img3            | 0           |
 | 10   | monotykamary's post (pi-fabric)       | No plugin; port two ideas into `codemode`: warm sandbox, then read-only sPTC    | 1 + 2 days  |
@@ -18,7 +18,7 @@ recommendation with its cost. The maocode lead decided on it the same night: the
 
 | #   | Item                                   | Decision                                                                                                                                                                        | Status    |
 | --- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
-| 1   | Per-role memory (4)                    | A `role:<preset>` scope; a preset opts in with `memory: 'own'`; the default stays the shared store.                                                                            | `DECIDED` |
+| 1   | Per-role memory (4)                    | A `role:<preset>` scope; a preset opts in with `memory: 'own'`; the default stays the shared store. Landed 2026-12-05 ([plan](b-memory-plan.md)): role notes reach a digest only when it names that role and come first; subagents inherit through their own preset; the write stays explicit (`memory.note { scope: 'role:x' }`), prompted by the digest line, instead of a hidden default. The Memory page Role filter is deferred, not landed. | `DECIDED` |
 | 2   | Tailscale plugin (7)                   | Off by default. `mao fleet add --tailnet` is slice 2. `tailscale serve` only on an explicit request; never Funnel without a separate owner opt-in.                              | `DECIDED` |
 | 3   | Top-right of a chat view (8)           | No new slot. Two items in the existing header actions: Open in editor (the editors found on the host) and a land button (the existing landing command, behind a confirm).      | `DECIDED` |
 | 4   | pi-fabric ideas (10)                   | A pre-started codemode sandbox behind a setting, off until a bench shows the win; the bench records its idle memory.                                                           | `DECIDED` |

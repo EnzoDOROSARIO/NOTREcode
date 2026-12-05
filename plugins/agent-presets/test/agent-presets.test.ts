@@ -483,6 +483,7 @@ describe('agent presets', () => {
           trusted.presets.map(entry => [entry.id, entry.source]),
           [
             ['designer', 'builtin'],
+            ['drawer', 'builtin'],
             ['executor', 'builtin'],
             ['only-config', 'config'],
             ['only-project', 'project'],
@@ -494,6 +495,16 @@ describe('agent presets', () => {
           ],
         )
         assert.deepStrictEqual(source(trusted, 'shared')?.shadows, ['project', 'config'])
+        // The drawer role draws on a whiteboard and reads code; it never removes a board or writes a file.
+        const drawerTools = source(trusted, 'drawer')?.tools
+        const drawerAllow = drawerTools === undefined || drawerTools === 'inherit' ? [] : (drawerTools.allow ?? [])
+        assert.include(drawerAllow, 'whiteboard.draw')
+        assert.include(drawerAllow, 'whiteboard.create')
+        assert.include(drawerAllow, 'fs.read')
+        assert.notInclude(drawerAllow, 'whiteboard.remove')
+        assert.notInclude(drawerAllow, 'whiteboard.restore')
+        assert.notInclude(drawerAllow, 'fs.write')
+        assert.notInclude(drawerAllow, 'shell.run')
         assert.deepStrictEqual(source(trusted, 'reviewer')?.shadows, ['builtin'])
         assert.include(trusted.skipped.map(entry => entry.reason).join('\n'), 'invalid preset')
 

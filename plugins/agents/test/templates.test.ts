@@ -31,7 +31,7 @@ describe('agent templates', () => {
             const byId = new Map(listed.map(entry => [entry.id, entry]))
             assert.deepStrictEqual(
               listed.map(entry => entry.id),
-              ['designer', 'ui-reviewer', 'planner', 'executor', 'cheap-executor', 'reconciler', 'reviewer', 'researcher', 'qa-tester', 'lead'],
+              ['designer', 'ui-reviewer', 'planner', 'executor', 'cheap-executor', 'reconciler', 'reviewer', 'researcher', 'qa-tester', 'drawer', 'lead'],
             )
             const models = (id: string) => byId.get(id)?.routes.map(route => route.model) ?? []
             const routes = (id: string) => byId.get(id)?.routes.map(route => `${route.model ?? ''} @ ${route.account ?? 'default'}`) ?? []
@@ -54,6 +54,9 @@ describe('agent templates', () => {
             assert.strictEqual(routes('executor')[0], 'opencode-go/deepseek-v4.1-flash @ opencode-go-alex')
             assert.strictEqual(routes('reconciler')[0], 'openai/gpt-6.1-terra @ codex-emialex')
             assert.strictEqual(routes('designer')[0], 'anthropic/claude-opus-5-5 @ claude-work')
+            assert.strictEqual(byId.get('drawer')?.preset, 'drawer', 'the drawer template runs the drawer preset')
+            assert.strictEqual(byId.get('drawer')?.glyph, 'ruler')
+            assert.deepStrictEqual(routes('drawer')[0], 'openai/gpt-6.1-terra @ codex-emialex')
             // Luna is the last resort: Flash on every account that serves it comes first.
             assert.deepStrictEqual(routes('cheap-executor').at(-1), 'openai/gpt-6-luna @ codex-alex2')
             assert.isTrue(

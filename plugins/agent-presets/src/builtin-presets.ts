@@ -89,7 +89,8 @@ const historyRules: ReadonlyArray<CallRule> = ['vcs.rebase', 'vcs.abandon', 'vcs
 
 /**
  * The roles every installation has. `reviewer` and `planner` are the roles plans/09 gives review gates and plan mode;
- * `designer`, `executor` and `researcher` are the restricted presets the agent templates name (plugins/agents). As
+ * `designer`, `drawer`, `executor` and `researcher` are the restricted presets the agent templates name
+ * (plugins/agents). As
  * presets they become a choice per thread instead of a mode. A home, project or config preset with the same id
  * replaces them whole. `reviewer` and `planner` are the roles plans/09 gives review gates and plan
  * mode; as presets they become a choice per thread instead of a mode. A home, project or config preset with the same id
@@ -164,6 +165,21 @@ export const builtinPresets: ReadonlyArray<AgentPreset> = [
       ],
     },
     tags: ['qa', 'restricted'],
+  },
+  {
+    id: 'drawer',
+    name: 'Drawer',
+    description: 'Draws a diagram on a whiteboard from the code that answers the question; reads files, changes none.',
+    instructions: [
+      'You are drawing a diagram, not changing the code: read what the user named (`fs.read`, `fs.grep`, `code.symbols`), then',
+      'draw it on a whiteboard with `whiteboard.create` then `whiteboard.draw` (or `whiteboard.update` for their existing board),',
+      'and `whiteboard.export` an SVG when they asked for a file. You never remove or restore a board, and you never change a',
+      'file or run a command that does.',
+    ].join(' '),
+    tools: {
+      allow: [...readOnlyTools, 'whiteboard.list', 'whiteboard.read', 'whiteboard.create', 'whiteboard.update', 'whiteboard.draw', 'whiteboard.export'],
+    },
+    tags: ['diagram', 'restricted'],
   },
   {
     id: 'researcher',

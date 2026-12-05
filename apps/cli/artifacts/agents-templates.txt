@@ -33,6 +33,10 @@ qa-tester	qa-tester	medium	ready false
   missing	opencode-go/deepseek-v4.1-flash @ opencode-go-alex	no account serves this model: add one with `mao accounts add` (`mao models list` shows what is callable)
   missing	opencode-go/deepseek-v4.1-flash	no account serves this model: add one with `mao accounts add` (`mao models list` shows what is callable)
   missing	openai/gpt-6.1-terra @ codex-emialex	no account serves this model: add one with `mao accounts add` (`mao models list` shows what is callable)
+drawer	drawer	medium	ready false
+  missing	openai/gpt-6.1-terra @ codex-emialex	no account serves this model: add one with `mao accounts add` (`mao models list` shows what is callable)
+  missing	opencode-go/deepseek-v4.1-flash @ opencode-go-alex	no account serves this model: add one with `mao accounts add` (`mao models list` shows what is callable)
+  missing	opencode-go/deepseek-v4.1-flash	no account serves this model: add one with `mao accounts add` (`mao models list` shows what is callable)
 lead		high	ready false
   missing	anthropic/claude-opus-5-5 @ claude-work	no account serves this model: add one with `mao accounts add` (`mao models list` shows what is callable)
   missing	anthropic/claude-opus-5-5	no account serves this model: add one with `mao accounts add` (`mao models list` shows what is callable)
@@ -42,3 +46,7 @@ lead		high	ready false
 $ mao agents save --agent.handle builder --create --from executor
 error: none of the Executor template's routes can be called on this install
 hint: Set up one of opencode-go/deepseek-v4.1-flash @ opencode-go-alex, opencode-go/deepseek-v4.1-flash, openai/gpt-6.1-terra @ codex-emialex: no account serves this model: add one with `mao accounts add` (`mao models list` shows what is callable)
+
+$ mao agents save --agent.handle diagrammer --create --from drawer
+error: none of the Drawer template's routes can be called on this install
+hint: Set up one of openai/gpt-6.1-terra @ codex-emialex, opencode-go/deepseek-v4.1-flash @ opencode-go-alex, opencode-go/deepseek-v4.1-flash: no account serves this model: add one with `mao accounts add` (`mao models list` shows what is callable)

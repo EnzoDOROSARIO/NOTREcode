@@ -125,6 +125,17 @@ const builtinTemplates: ReadonlyArray<AgentTemplate> = [
     routes: [...flash, terra],
   },
   {
+    id: 'drawer',
+    name: 'Drawer',
+    glyph: 'ruler',
+    description: 'Draws the diagram you ask for on a whiteboard, reading the code first; changes no file.',
+    instructions:
+      'Draw the diagram the user asks for on a whiteboard: read the code it must reflect first, then draw it with the whiteboard tools and export an SVG when they want a file. Change no file and run no command that does.',
+    preset: 'drawer',
+    reasoningEffort: 'medium',
+    routes: [terra, ...flash],
+  },
+  {
     id: 'lead',
     name: 'Lead',
     glyph: 'compass',

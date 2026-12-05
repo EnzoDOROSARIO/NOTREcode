@@ -77,7 +77,7 @@
     {
       "id": "templates",
       "title": "Create an agent from a role template with a preferred route list",
-      "summary": "agents.templates lists the built-in roles (designer, UI reviewer, planner, executor, cheap executor, reconciler, reviewer, researcher), each with a restricted preset, an effort and routes in order, marking which this install can call; agents.save { from } creates the agent on the first callable route with the rest as fallbacks, and refuses with the account or slot to set up when none is callable.",
+      "summary": "agents.templates lists the built-in roles (designer, UI reviewer, planner, executor, cheap executor, reconciler, reviewer, researcher, drawer), each with a restricted preset, an effort and routes in order, marking which this install can call; agents.save { from } creates the agent on the first callable route with the rest as fallbacks, and refuses with the account or slot to set up when none is callable.",
       "surfaces": ["cli", "agent", "mcp"],
       "operations": ["agents.templates", "agents.save"],
       "settings": [],
