@@ -29,6 +29,8 @@ thread workspace, on the thread's branch: one turn edits them all, and every ope
 It also contributes an `impl` of `@maocode/tools-core`'s `workspace.root` (query), so `fs.*`, `shell.run` and any other
 tool that asks for the workspace root run inside the calling thread's workspace.
 
+The thread header's workspace chip has a Land button beside it ("↑ N to land", hidden at 0) and a "Land into <base>…" menu row: both run `workspaces.integrate` after a confirmation that lists the revisions about to move, then say what landed or which revisions conflict. The palette and agents reach the same write through the `page.workspacejj.land` command (human-only, destructive).
+
 Every error is a `Schema.TaggedError` with a recovery `hint`: `JjCommandFailed`, `WorkspaceNotFound`, `WorkspaceExists`,
 `WorkspaceMissingDirectory`, `WorkspaceProjectNotFound`, `WorkspaceHasChanges`,
 `WorkspaceStorageFailure`, `WorkspaceIoFailure`, `WorkspaceRecipeInvalid`, `WorkspaceSetupFailed`,

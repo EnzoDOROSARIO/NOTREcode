@@ -1,4 +1,6 @@
+import { PageCommands } from '@maocode/runtime-contracts/page-commands'
 import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import { Schema } from 'effect'
 
 /**
  * The Pull request panel as data, in the shape `ui.contributions` lists: the palette, the layout and the TUI reach it
@@ -37,6 +39,26 @@ export const workspaceChip = {
   id: 'workspace-jj.chip',
   title: 'Workspace',
   source: { _tag: 'Island', module: '@maocode/workspace-jj/ui/workspace-chip' },
+} satisfies UiContribution
+
+/**
+ * Land, typed (golden rule 12): `page.workspacejj.land` integrates the focused thread's workspace through
+ * `workspaces.integrate`, the same write the panel's Integrate and the header's Land button run. `destructive`: the
+ * palette asks before running it, since it moves the base.
+ */
+export const landCommand = {
+  _tag: 'PageCommand',
+  plugin: 'workspace-jj',
+  id: 'page.workspacejj.land',
+  title: 'Land into the base',
+  description:
+    "Land the focused thread's workspace: rebase its revisions onto its base, then move it (`workspaces.integrate`). Reports conflicts instead of forcing them, and never pushes. Runs only when the user asked.",
+  input: PageCommands.input(Schema.Struct({})),
+  authority: 'human',
+  destructive: true,
+  needsThread: true,
+  run: { _tag: 'Operation', operation: 'workspaces.integrate', input: { thread: '{threadId}' } },
+  palette: [{ label: 'Land this thread into its base', keywords: 'land integrate workspace merge ship', input: {} }],
 } satisfies UiContribution
 
 /**
