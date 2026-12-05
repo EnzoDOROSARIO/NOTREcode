@@ -40,6 +40,7 @@ export const Landing = Mount.makeStream('CatchUpLanding', { args: { jump: Schema
         Queue.offerUnsafe(queue, message)
       }
       let landed = false
+      let quiet = false
       let jumped = initial.jump?.at ?? 0
       let counted = 0
       let last = ''
@@ -72,11 +73,24 @@ export const Landing = Mount.makeStream('CatchUpLanding', { args: { jump: Schema
         landed = true
         counted = messageCount()
         const line = divider()
+        quiet = line === null
         if (line === null) return report({ _tag: 'NothingNew' })
         report({ _tag: 'Landed', seq: Number(line.getAttribute('data-seq') ?? '0') })
         where()
       }
-      const onMutation = () => (landed ? grow() : land())
+      // A thread that opened with nothing new gets its line later when replies came while the page was hidden.
+      const lateLine = () => {
+        const line = divider()
+        if (!quiet || line === null) return false
+        quiet = false
+        report({ _tag: 'Landed', seq: Number(line.getAttribute('data-seq') ?? '0') })
+        where()
+        return true
+      }
+      const onMutation = () => {
+        if (!landed) return land()
+        if (!lateLine()) grow()
+      }
       const onKey = (event: KeyboardEvent) => {
         if (event.key !== 'j' || event.metaKey || event.ctrlKey || event.altKey || editable(event.target)) return
         const active = element.ownerDocument.activeElement

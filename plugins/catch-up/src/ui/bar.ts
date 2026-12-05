@@ -19,13 +19,34 @@ import { Jump, Landing, LandingReport } from './landing.ts'
 
 export const BarMessage = UiSchema.TaggedEnum({
   Reported: { report: LandingReport },
-  GotRecap: { recap: Recap },
+  /** `dismissed`: × was pressed for this place before (another mount, a reload). */
+  GotRecap: { recap: Recap, dismissed: Schema.Boolean },
   RecapFailed: { message: Schema.String },
   PressedNew: {},
   PressedLatest: {},
   Dismissed: {},
+  Remembered: {},
 })
 type BarMessage = typeof BarMessage.Type
+
+/** × is remembered per thread for the place it hid, on this device: a newer place shows the row again. */
+const dismissedKey = (threadId: string) => `maocode.catch-up.dismissed.${threadId}`
+
+export class RememberDismissed extends Command.Service<RememberDismissed>()('catch-up/RememberDismissed', {
+  args: { after: Schema.Number },
+  success: BarMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const threadId = (yield* IslandParams)['threadId'] ?? ''
+      return ({ after }) =>
+        Effect.sync(() => {
+          globalThis.localStorage?.setItem(dismissedKey(threadId), String(after))
+          return BarMessage.Remembered()
+        })
+    }),
+  )
+}
 
 /** The recap from the reader's place; a server without the plugin's operation leaves the row away. */
 export class ReadRecap extends Command.Service<ReadRecap>()('catch-up/ReadRecap', { args: { after: Schema.Number }, success: BarMessage }) {
@@ -38,7 +59,7 @@ export class ReadRecap extends Command.Service<ReadRecap>()('catch-up/ReadRecap'
           ? Effect.succeed(BarMessage.RecapFailed({ message: 'no thread' }))
           : client.invoke(catchUpRecap, { threadId, after }).pipe(
               Effect.match({
-                onSuccess: recap => BarMessage.GotRecap({ recap }),
+                onSuccess: recap => BarMessage.GotRecap({ recap, dismissed: globalThis.localStorage?.getItem(dismissedKey(threadId)) === String(recap.after) }),
                 onFailure: error => BarMessage.RecapFailed({ message: describeError(error) }),
               }),
             )
@@ -142,12 +163,13 @@ export const CatchUpBarNoDeps = BarDef.make({
           return $.model.phase === 'landed' ? $.evolve({ jump: jumpTo($.model, 'divider'), dismissed: false }) : $.evolve({})
       }
     },
-    GotRecap: ($, { recap }) => $.evolve({ recap }),
-    // The row is a convenience: a recap that cannot be read leaves the line and the landing as they are.
-    RecapFailed: $ => $.evolve({ recap: null }),
+    GotRecap: ($, { recap, dismissed }) => $.evolve({ recap, dismissed }),
+    // A recap that cannot be read (the server restarting) keeps the one drawn; with none, the row stays away.
+    RecapFailed: $ => $.evolve({}),
+    Remembered: $ => $.evolve({}),
     PressedNew: $ => $.evolve({ jump: jumpTo($.model, 'divider') }),
     PressedLatest: $ => $.evolve({ jump: jumpTo($.model, 'latest') }),
-    Dismissed: $ => $.evolve({ dismissed: true }),
+    Dismissed: $ => $.evolve({ dismissed: true }).run(RememberDismissed.make({ after: $.model.after })),
   },
   view: (h, model) => {
     const recap = model.recap
@@ -214,6 +236,6 @@ export const CatchUpBarNoDeps = BarDef.make({
   },
 })
 
-export const CatchUpBar = CatchUpBarNoDeps.pipe(Component.provide([ReadRecap.layer]))
+export const CatchUpBar = CatchUpBarNoDeps.pipe(Component.provide([ReadRecap.layer, RememberDismissed.layer]))
 
 export default { component: CatchUpBar, events: IslandEvents } satisfies IslandModule
