@@ -205,7 +205,8 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   Refresh: {},
   Failed: { message: Schema.String },
   ToggledRowMenu: { threadId: Schema.String },
-  ClosedRowMenu: {},
+  /** `focusBack`: closed by Escape, so the focus goes back to the row's ⋯. */
+  ClosedRowMenu: { focusBack: Schema.Boolean },
   /** The row menu's Snooze › or More › submenu opened, or closed. */
   OpenedSubmenu: { submenu: Schema.Literals(['snooze', 'more']) },
   ClosedSubmenu: {},
@@ -1696,8 +1697,12 @@ const makeThreadList = (compact: boolean) =>
       },
       Failed: ($, { message }) => $.evolve({ searching: false, loadingMore: false, menu: '', renaming: null, error: message }),
       ToggledRowMenu: ($, { threadId }) => $.evolve({ menu: $.model.menu === threadId ? '' : threadId, submenu: '', renaming: null }),
-      // The menu hands focus back to the row's `⋯` itself (its trigger), so closing it only forgets which row it was for.
-      ClosedRowMenu: $ => $.evolve({ menu: '', submenu: '' }),
+      // The kit gives the focus back to an active trigger as it closes, but the row's ⋯ stops being one in the render that
+      // closes the menu: Escape puts the caret back on that ⋯ here. A press elsewhere leaves the focus where it went.
+      ClosedRowMenu: ($, { focusBack }) => {
+        const closed = $.evolve({ menu: '', submenu: '' })
+        return focusBack && $.model.menu !== '' ? closed.run(returnFocus($.model.menu)) : closed
+      },
       OpenedSubmenu: ($, { submenu }) => $.evolve({ submenu }),
       ClosedSubmenu: $ => $.evolve({ submenu: '' }),
       BeganRename: ($, { threadId, title }) => $.evolve({ menu: '', renaming: { threadId, title } }),
@@ -1826,7 +1831,8 @@ const makeThreadList = (compact: boolean) =>
        * element that handles it, so the row's own control, its items and the row itself each answer Escape themselves;
        * a handler on the row alone would only see a key pressed on the row's own background.
        */
-      const closesOnEscape = (threadId: string, key: string) => (key === 'Escape' && model.menu === threadId ? ThreadListMessage.ClosedRowMenu() : undefined)
+      const closesOnEscape = (threadId: string, key: string) =>
+        key === 'Escape' && model.menu === threadId ? ThreadListMessage.ClosedRowMenu({ focusBack: true }) : undefined
 
       /**
        * What plugins put beside a row's title (`thread.row.badges`, the inbox's unread pill): each item gets the row's
@@ -2131,7 +2137,11 @@ const makeThreadList = (compact: boolean) =>
             side: 'bottom',
             align: 'end',
           },
-          onEmit: { ...events, RequestedOpen: () => undefined, RequestedClose: () => ThreadListMessage.ClosedRowMenu() },
+          onEmit: {
+            ...events,
+            RequestedOpen: () => undefined,
+            RequestedClose: ({ reason }) => ThreadListMessage.ClosedRowMenu({ focusBack: reason === 'escape-key' }),
+          },
           view: (menu: RowMenuParts) =>
             menu.positioner(h.div.class(styles.menuPositioner)).children(
               menu
@@ -2263,7 +2273,7 @@ const makeThreadList = (compact: boolean) =>
           .attr('data-active', thread.id === model.activeThreadId ? 'true' : 'false')
           .attr('data-open', model.menu === thread.id ? 'true' : 'false')
           .attr('data-thread', thread.id)
-          .on('keydown', ({ key }) => (key === 'Escape' && model.menu === thread.id ? ThreadListMessage.ClosedRowMenu() : undefined), { preventDefault: true })
+          .on('keydown', ({ key }) => closesOnEscape(thread.id, key), { preventDefault: true })
           // A right click opens the same menu, against the row's `⋯` (DSH's context menu). Archived rows in a batch keep
           // the browser's own menu: the row has nothing more to offer there.
           .on('contextmenu', () => (model.renaming?.threadId === thread.id ? undefined : ThreadListMessage.ToggledRowMenu({ threadId: thread.id })), {
