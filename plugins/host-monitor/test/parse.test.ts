@@ -4,9 +4,14 @@ import { HostParse } from '../src/parse.ts'
 describe('host-monitor parsers', () => {
   it('reads ps rows: pid, parent, cpu, resident memory, cpu time and the command line with its spaces', () => {
     const text = [
-      '    1     0   0.3  12345     0:12.34 /sbin/launchd',
-      '  812     1  12.5 204800    1:02:03 mao serve :7340',
-      '  900   812  99.9   1024 2-01:00:00 /usr/local/bin/claude --print --output-format stream-json',
+      '    1     0   0.3  12345     0:12.34 Ss   /sbin/launchd',
+      '  812     1  12.5 204800    1:02:03 S+   mao serve :7340',
+      '  900   812  99.9   1024 2-01:00:00 R    /usr/local/bin/claude --print --output-format stream-json',
+      // An ended child its parent has not reaped yet (macOS `(node)` or `<defunct>`, Linux `[node] <defunct>`): no
+      // memory, nothing running, so no row.
+      '  913   812   0.0      0    0:00.00 Z    (node)',
+      '  914   812   0.0      0    0:00.00 Z    [node] <defunct>',
+      '  915   812   0.0      0    0:00.00 E    (node)',
       'garbage line',
     ].join('\n')
     const rows = HostParse.ps(text)

@@ -81,7 +81,7 @@ describe('attributeOwners', () => {
   })
 
   it('counts the probes the sampler runs as the server itself, not as a server child', () => {
-    const rows = [...machine, row(970, 812, 'ps -Aww -o pid=,ppid=,pcpu=,rss=,time=,args='), row(971, 812, 'df -P -k /Users/me')]
+    const rows = [...machine, row(970, 812, 'ps -Aww -o pid=,ppid=,pcpu=,rss=,time=,stat=,args='), row(971, 812, 'df -P -k /Users/me')]
     const sampled = HostOwners.attribute({ rows, selfPid: 812, supervised: [], probes: new Set([970, 971]) })
     assert.deepStrictEqual(sampled.get(970), { kind: 'server', label: 'maocode server', thread: null })
     assert.deepStrictEqual(sampled.get(971), { kind: 'server', label: 'maocode server', thread: null })

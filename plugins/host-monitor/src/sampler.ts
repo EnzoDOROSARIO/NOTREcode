@@ -52,7 +52,7 @@ export interface SamplerOptions {
   readonly supervised: Effect.Effect<ReadonlyArray<SupervisedProcess>, never, Kernel>
 }
 
-const psArgs = ['-Aww', '-o', 'pid=,ppid=,pcpu=,rss=,time=,args=']
+const psArgs = ['-Aww', '-o', 'pid=,ppid=,pcpu=,rss=,time=,stat=,args=']
 
 const platformHint = (platform: string, program: string) =>
   platform === 'linux'

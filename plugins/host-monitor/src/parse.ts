@@ -4,7 +4,7 @@
  * line this build cannot read is skipped instead of guessed.
  */
 
-/** One process as `ps -axww -o pid=,ppid=,pcpu=,rss=,time=,args=` prints it. */
+/** One process as `ps -axww -o pid=,ppid=,pcpu=,rss=,time=,stat=,args=` prints it. */
 export interface PsRow {
   readonly pid: number
   readonly ppid: number
@@ -39,13 +39,16 @@ const cpuTime = (text: string): number | undefined => {
   return finite(Math.round(((Number(days) * 24 + Number(hours)) * 3600 + Number(minutes) * 60 + Number(seconds)) * 1000))
 }
 
-const psLine = /^\s*(\d+)\s+(\d+)\s+([\d.]+)\s+(\d+)\s+(\S+)\s+(.+)$/u
+const psLine = /^\s*(\d+)\s+(\d+)\s+([\d.]+)\s+(\d+)\s+(\S+)\s+(\S+)\s+(.+)$/u
 
 const ps = (text: string): ReadonlyArray<PsRow> =>
   text.split('\n').flatMap(line => {
     const match = psLine.exec(line)
     if (match === null) return []
-    const [, pid = '', ppid = '', cpu = '', rss = '', time = '', command = ''] = match
+    const [, pid = '', ppid = '', cpu = '', rss = '', time = '', state = '', command = ''] = match
+    // A zombie (Z) or, on macOS, a process exiting (E) has ended: it holds no memory and runs nothing, only a pid its
+    // parent has not reaped yet, which `ps` prints as `(node)` or `<defunct>`.
+    if (/^[ZE]/u.test(state)) return []
     const cpuTimeMs = cpuTime(time)
     if (cpuTimeMs === undefined) return []
     return [{ pid: Number(pid), ppid: Number(ppid), cpuPercent: Number(cpu), memoryBytes: Number(rss) * kib, cpuTimeMs, command: command.trim() }]
