@@ -3,12 +3,13 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
 import { SelectField, SelectFieldEvents } from '@maocode/web-plugin/select-field'
+import { IslandEvents } from '@maocode/web-plugin'
 import { Effect } from 'effect'
 import { type AccountView, noLocalProfile } from '../src/contracts.ts'
 import type { AccountModelRow, AccountModelSettings } from '../src/panel-contracts.ts'
 import { AddAccountEvents } from '../src/ui/add-account.ts'
 import { AddAccountChild, AiAccountsPanelNoDeps } from '../src/ui/panel.ts'
-import { ChangeSettings, LoadAccounts, LoadSettings, PanelMessage, WriteAccount } from '../src/ui/panel-state.ts'
+import { ChangeSettings, LoadAccounts, LoadRules, LoadSettings, PanelMessage, WriteAccount } from '../src/ui/panel-state.ts'
 
 /**
  * DSH's AI accounts panel on Effect UI (owner round 7, r7-img3): the list of accounts (only real ones), the
@@ -316,6 +317,7 @@ describe('AI accounts panel', () => {
         .expectExact(LoadSettings.make({ account: 'home' }))
         .resolve(LoadSettings, PanelMessage.LoadedSettings({ settings: settingsOf('home') }))
         .click(Locator.attr('data-tab', 'usage'))
+        .resolve(LoadRules, PanelMessage.LoadedRules({ rules: [] }))
         .type(Locator.attr('data-account-search', ''), 'home')
       one.expect(Locator.attr('data-account-card', 'home')).toHaveAttribute('aria-current', 'true')
       one.expect(Locator.attr('data-tab-panel', 'usage')).toExist()
@@ -323,6 +325,44 @@ describe('AI accounts panel', () => {
       two.expect(Locator.attr('data-account-card', 'work')).toHaveAttribute('aria-current', 'true')
       two.expect(Locator.attr('data-tab-panel', 'models')).toExist()
       two.expect(Locator.attr('data-account-card', 'home')).toExist()
+    }),
+  )
+
+  it.effect('scene: the Usage tab reads the rules on the account as sentences, and Budgets opens their settings', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      s.click(Locator.attr('data-tab', 'usage'))
+        .expectExact(LoadRules.make())
+        .resolve(
+          LoadRules,
+          PanelMessage.LoadedRules({
+            rules: [
+              { account: 'work', words: '20% of Weekly until Sat, Dec 13, 23:00 · 6% used', exhausted: false },
+              { account: 'work', words: 'Uses all of Session for 2 windows · 1 of 2 · until 15:00', exhausted: true },
+              { account: 'home', words: 'Keeps 10% of Weekly', exhausted: false },
+            ],
+          }),
+        )
+        .expect(Locator.attr('data-part', 'account-rules'))
+        .toHaveText(/20% of Weekly until Sat, Dec 13, 23:00 · 6% used.*Uses all of Session for 2 windows · 1 of 2 · until 15:00/)
+        .expect(Locator.text('Keeps 10% of Weekly'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-rule', 'exhausted'))
+        .toHaveText('Uses all of Session for 2 windows · 1 of 2 · until 15:00')
+        .click(Locator.attr('data-usage-budgets', ''))
+        .emitted(IslandEvents.RunCommand({ command: 'settings.section', input: { section: 'plugin:budgets' } }))
+    }),
+  )
+
+  it.effect('scene: with no rule (budgets off), the Usage tab draws no Rules section', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      s.click(Locator.attr('data-tab', 'usage'))
+        .resolve(LoadRules, PanelMessage.LoadedRules({ rules: [] }))
+        .expect(Locator.attr('data-part', 'account-rules'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-usage-budgets', ''))
+        .toBeAbsent()
     }),
   )
 })

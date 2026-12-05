@@ -119,6 +119,8 @@ export const panelStyles = {
   sectionHead: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25 }),
   sectionTitle: css.class({ margin: 0, fontSize: 'sm', fontWeight: 'semibold' }),
   note: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs' }),
+  rules: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, margin: 0, paddingLeft: 0, listStyle: 'none', fontSize: 'sm' }),
+  ruleSpent: css.class({ color: 'danger-ink', fontWeight: 'medium' }),
   row: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1.5, flexWrap: 'wrap' }),
   facts: css.class({ display: 'grid', gridTemplateColumns: 'max-content minmax(0, 1fr)', columnGap: 3, rowGap: 1, margin: 0, fontSize: 'sm' }),
   factName: css.class({ color: 'fg-muted' }),

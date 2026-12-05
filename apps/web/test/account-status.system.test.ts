@@ -39,6 +39,29 @@ describe('web: the account chips in the status bar', () => {
           )
           const inTwoHours = Date.UTC(2100, 0, 1)
           yield* maoCli(home, ['ops', 'run', 'accounts.add', JSON.stringify({ id: 'claude-alex', kind: 'claude', displayName: 'Claude Alex' })])
+          // A share of the weekly window from now on, and the whole session window for the next two windows; set before
+          // the first reading so the card still reads "Updated just now".
+          const quotaRule = (id: string, metric: string, quotaWindow: string, limit: string, extra: ReadonlyArray<string>) =>
+            maoCli(home, [
+              'budgets',
+              'set',
+              id,
+              '--scope',
+              'installation',
+              '--metric',
+              metric,
+              '--window',
+              'total',
+              '--account',
+              'claude-alex',
+              '--quota-window',
+              quotaWindow,
+              '--limit',
+              limit,
+              ...extra,
+            ])
+          yield* quotaRule('claude-share', 'quotaShare', 'weekly', '20', [])
+          yield* quotaRule('claude-next-two', 'quotaPercent', 'session', '100', ['--windows', '2'])
           yield* maoCli(home, [
             'ops',
             'run',
@@ -154,6 +177,8 @@ describe('web: the account chips in the status bar', () => {
           yield* seeText(page, '[data-account-card="codex-team"]', '0% left · limit reached')
           // The rule that holds it, as one sentence, and the way to configure it (owner round 18).
           yield* seeText(page, '[data-account-card="claude-alex"] [data-part="account-rules"]', 'Keeps 10% of Weekly until')
+          yield* seeText(page, '[data-account-card="claude-alex"] [data-part="account-rules"]', '20% of Weekly · 0% used')
+          yield* seeText(page, '[data-account-card="claude-alex"] [data-part="account-rules"]', 'Uses all of Session for 2 windows · 0 of 2')
           assert.strictEqual(yield* Effect.promise(() => page.locator('[data-account-card="claude-alex"] [data-part="account-budgets"]').count()), 1)
           yield* paths.shoot(page, 'thread-list/account-cards-desktop.png')
 
@@ -268,6 +293,25 @@ describe('web: the account chips in the status bar', () => {
           )
           assert.isAtLeast(menuHeight, 44, 'the card menu is a 44 px target on a phone')
           yield* paths.shoot(small, 'thread-list/account-cards-phone.png')
+
+          // The AI accounts panel's Usage tab reads the same sentences under the bars, with its Budgets button.
+          const usageTab = (on: Page, shot: string) =>
+            Effect.gen(function* () {
+              yield* Effect.promise(async () => {
+                await on.locator('[data-account-card-menu="claude-alex"]').click()
+                await on.locator('[data-account-card="claude-alex"] [data-card-action="panel"]').click()
+                await on.locator('[data-tab="usage"]').click()
+              })
+              yield* seeText(on, '[data-tab-panel="usage"] [data-part="account-rules"]', '20% of Weekly · 0% used')
+              yield* seeText(on, '[data-tab-panel="usage"] [data-part="account-rules"]', 'Uses all of Session for 2 windows · 0 of 2')
+              yield* Effect.promise(() => on.locator('[data-usage-budgets]').scrollIntoViewIfNeeded())
+              yield* paths.shoot(on, shot)
+            })
+          yield* usageTab(small, 'thread-list/account-panel-rules-phone.png')
+          const budgetsTarget = yield* Effect.promise(() => small.locator('[data-usage-budgets]').evaluate(element => element.getBoundingClientRect().height))
+          assert.isAtLeast(budgetsTarget, 44, `Budgets is a 44 px target on a phone (${budgetsTarget} px)`)
+          yield* Effect.promise(() => page.locator('[data-account-chip="claude-alex"]').click())
+          yield* usageTab(page, 'thread-list/account-panel-rules-desktop.png')
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
       // Justified: one dev process, three CLI runs and Chromium at two viewports.

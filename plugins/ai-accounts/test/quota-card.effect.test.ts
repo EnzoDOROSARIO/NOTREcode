@@ -35,7 +35,7 @@ const chip = (over: Partial<QuotaChip> = {}): QuotaChip => ({
   checkedAt: now - 60_000,
   inUse: false,
   chosen: false,
-  rules: ['Keeps 10% of Weekly until Mon, Dec 8, 09:00'],
+  rules: [{ words: 'Keeps 10% of Weekly until Mon, Dec 8, 09:00', exhausted: false }],
   ...over,
 })
 
@@ -95,6 +95,20 @@ describe('the account card', () => {
         .click(Locator.attr('data-part', 'account-budgets'))
         .expect(Locator.attr('data-budgets-for', 'claude-work'))
         .toExist()
+    }),
+  )
+
+  it.effect('scene: a share rule reads what it used, and a spent one is marked for the danger ink', () =>
+    Effect.gen(function* () {
+      const rules = [
+        { words: '20% of Weekly until Sat, Dec 13, 23:00 · 6% used', exhausted: false },
+        { words: '20% of Session over 2 windows · 21% used', exhausted: true },
+      ]
+      const s = yield* HtmlScene.make(host(chip({ rules })), {})
+      s.expect(Locator.attr('data-part', 'account-rules'))
+        .toHaveText(/20% of Weekly until Sat, Dec 13, 23:00 · 6% used/)
+        .expect(Locator.attr('data-rule', 'exhausted'))
+        .toHaveText('20% of Session over 2 windows · 21% used')
     }),
   )
 })

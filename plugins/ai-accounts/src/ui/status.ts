@@ -21,6 +21,7 @@ import {
 import { QuotaSummary } from '../quota-summary.ts'
 import { panelGlyphs } from './panel-styles.ts'
 import { TextKit } from '@maocode/runtime-contracts/text'
+import { AccountRule, RuleWords } from './rule-words.ts'
 
 /**
  * DSH's account chips in the status bar (`statusbar.items`), ported from `@dshfiles/ai-accounts`' `QuotaStatusLine`: one
@@ -60,46 +61,8 @@ const Chip = Schema.Struct({
   /** The subscription plan its CLI names (`team`, `max`, `pro`), for the card's badge; `null` when none does. */
   plan: Schema.NullOr(Schema.String),
   /** The budget rules that hold its windows, each one sentence (`Keeps 10% of Weekly until Mon 09:00`). */
-  rules: Schema.Array(Schema.String),
+  rules: Schema.Array(Schema.Struct({ words: Schema.String, exhausted: Schema.Boolean })),
 })
-
-/**
- * The budget rules this card reads (`budgets.list`, by id: budgets depends on this plugin, never the reverse). Only the
- * fields a sentence needs; a server without budgets answers nothing and the card shows no rule.
- */
-const BudgetRule = Schema.Struct({
-  id: Schema.String,
-  metric: Schema.String,
-  limit: Schema.Number,
-  account: Schema.optionalKey(Schema.String),
-  quotaWindow: Schema.optionalKey(Schema.String),
-  from: Schema.optionalKey(Schema.Number),
-  until: Schema.optionalKey(Schema.Number),
-  enabled: Schema.optionalKey(Schema.Boolean),
-})
-const BudgetEntries = Schema.Array(Schema.Struct({ budget: BudgetRule }))
-type BudgetRule = typeof BudgetRule.Type
-
-const windowNames = new Map([
-  ['five_hour', 'Session'],
-  ['session', 'Session'],
-  ['seven_day', 'Weekly'],
-  ['weekly', 'Weekly'],
-  ['monthly', 'Monthly'],
-])
-
-const ruleMoment = (millis: number) =>
-  new Date(millis).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
-
-/** One rule as the card says it: what it keeps, of which window, over which period. */
-const ruleWords = (rule: BudgetRule) => {
-  const window = rule.quotaWindow === undefined ? 'the fullest window' : (windowNames.get(rule.quotaWindow) ?? rule.quotaWindow)
-  const kept = Math.max(0, 100 - rule.limit)
-  const period = [rule.from === undefined ? null : `from ${ruleMoment(rule.from)}`, rule.until === undefined ? null : `until ${ruleMoment(rule.until)}`]
-    .filter(part => part !== null)
-    .join(' ')
-  return `${kept === 0 ? 'Uses all' : `Keeps ${kept}%`} of ${window}${period === '' ? '' : ` ${period}`}${rule.enabled === false ? ' (off)' : ''}`
-}
 
 /**
  * The status bar's chip preferences (`web.statusChips`), read and written by id: this plugin cannot depend on the
@@ -122,7 +85,7 @@ const Message = UiSchema.TaggedEnum({
   Failed: {},
   Refreshed: {},
   /** The budget rules on accounts, as sentences: read apart from the chips (budgets may be off). */
-  LoadedRules: { rules: Schema.Array(Schema.Struct({ account: Schema.String, words: Schema.String })) },
+  LoadedRules: { rules: Schema.Array(AccountRule) },
   /** A press on a chip: the cards open against the bar, or close when they are open for that chip. */
   Clicked: { account: Schema.String },
   /** The cards asked to close: Escape, a press outside, focus leaving. */
@@ -212,16 +175,9 @@ class LoadRules extends Command.Service<LoadRules>()('ai-accounts-status/LoadRul
     Effect.gen(function* () {
       const client = yield* KernelClient
       return () =>
-        client.invokeById('budgets.list', {}).pipe(
-          Effect.flatMap(Schema.decodeUnknownEffect(BudgetEntries)),
-          Effect.map(entries =>
-            Message.LoadedRules({
-              rules: entries
-                .map(entry => entry.budget)
-                .flatMap(rule => (rule.metric === 'quotaPercent' && rule.account !== undefined ? [{ account: rule.account, words: ruleWords(rule) }] : [])),
-            }),
-          ),
-          Effect.orElseSucceed(() => Message.LoadedRules({ rules: [] })),
+        RuleWords.read().pipe(
+          Effect.provideService(KernelClient, client),
+          Effect.map(rules => Message.LoadedRules({ rules })),
         )
     }),
   )
@@ -633,7 +589,7 @@ const Model = Schema.Struct({
   /** The card whose ⋯ actions are unfolded, `''` for none. */
   cardMenu: Schema.String,
   /** The budget rules on accounts, as sentences (`LoadRules`). */
-  rules: Schema.Array(Schema.Struct({ account: Schema.String, words: Schema.String })),
+  rules: Schema.Array(AccountRule),
 })
 
 /** The add-account dialog the AI accounts panel opens too, loaded with the first press of +. */
@@ -740,7 +696,15 @@ const quotaCard = <M>(
                 h.ul
                   .class(styles.rules)
                   .attr('data-part', 'account-rules')
-                  .children(...each.rules.map(rule => h.li.key(rule).children(rule))),
+                  .children(
+                    ...each.rules.map(rule =>
+                      h.li
+                        .key(rule.words)
+                        .class(rule.exhausted ? toneText.critical : '')
+                        .attr('data-rule', rule.exhausted ? 'exhausted' : 'ok')
+                        .children(rule.words),
+                    ),
+                  ),
               ]),
           ...(each.inUse ? [h.p.class(styles.note).children('In use by this thread')] : []),
           ...(each.working === 0 ? [] : [h.p.class(styles.note).children(workingWords(each.working))]),
@@ -1062,7 +1026,10 @@ export const AccountStatusNoDeps = StatusDef.make({
                           ),
                         ...model.chips.map(each =>
                           quotaCard(h, {
-                            chip: { ...each, rules: model.rules.filter(rule => rule.account === each.id).map(rule => rule.words) },
+                            chip: {
+                              ...each,
+                              rules: model.rules.filter(rule => rule.account === each.id).map(rule => ({ words: rule.words, exhausted: rule.exhausted })),
+                            },
                             now: model.now,
                             menuOpen: model.cardMenu === each.id,
                             onMenu: () => Message.ToggledCardMenu({ account: each.id }),

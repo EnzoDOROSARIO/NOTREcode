@@ -264,6 +264,37 @@ const windowBar = (h: H, window: QuotaWindow) =>
       ),
     )
 
+/** The budget rules that hold this account, one sentence each; nothing when none does (or budgets is off). */
+const rulesSection = (h: H, model: PanelModel, account: string) => {
+  const rules = model.rules.filter(rule => rule.account === account)
+  if (rules.length === 0) return null
+  return section(
+    h,
+    'Budget rules',
+    'Limits budgets set on this account’s windows.',
+    h.ul
+      .class(styles.rules)
+      .attr('data-part', 'account-rules')
+      .children(
+        ...rules.map(rule =>
+          h.li
+            .key(rule.words)
+            .class(rule.exhausted ? styles.ruleSpent : '')
+            .attr('data-rule', rule.exhausted ? 'exhausted' : 'ok')
+            .children(rule.words),
+        ),
+      ),
+    h.div.children(
+      h.button
+        .attr('type', 'button')
+        .attr('data-usage-budgets', '')
+        .class(buttonClasses.secondarySm)
+        .on('click', PanelMessage.PressedBudgets())
+        .children('Budgets'),
+    ),
+  )
+}
+
 const usageTab = (h: H, model: PanelModel, view: AccountView) => {
   const quota = view.quota
   const extra = quota?.extraUsage ?? null
@@ -295,6 +326,7 @@ const usageTab = (h: H, model: PanelModel, view: AccountView) => {
             ),
       h.div.children(checkButton(h, model, view.account.id, 'data-usage-check')),
     ),
+    rulesSection(h, model, view.account.id),
   )
 }
 

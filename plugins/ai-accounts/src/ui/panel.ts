@@ -10,7 +10,18 @@ import type { AccountView } from '../contracts.ts'
 import type { AccountModelSettingsChange } from '../panel-contracts.ts'
 import { AccountDetail } from './panel-detail.ts'
 import { modelsTab } from './panel-models.ts'
-import { ChangeSettings, LoadAccounts, LoadSettings, PanelDef, PanelMessage, type PanelModel, panelLayers, RemoveAccount, WriteAccount } from './panel-state.ts'
+import {
+  ChangeSettings,
+  LoadAccounts,
+  LoadRules,
+  LoadSettings,
+  PanelDef,
+  PanelMessage,
+  type PanelModel,
+  panelLayers,
+  RemoveAccount,
+  WriteAccount,
+} from './panel-state.ts'
 import { panelGlyphs, panelStyles as styles } from './panel-styles.ts'
 import { AccountParts } from './parts.ts'
 
@@ -45,6 +56,7 @@ const initial: PanelModel = {
   nameDraft: '',
   recoveryOpen: false,
   menu: null,
+  rules: [],
   busy: false,
   checking: '',
   notice: '',
@@ -122,7 +134,12 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
       return next.evolve(selection('', false))
     },
     LoadedSettings: ($, { settings }) => $.evolve({ settings, busy: false, error: '' }),
-    Changed: ($, { notice }) => $.evolve({ busy: false, notice, error: '' }).run(LoadAccounts.make()),
+    LoadedRules: ($, { rules }) => $.evolve({ rules }),
+    PressedBudgets: $ => $.emit(IslandEvents.RunCommand({ command: 'settings.section', input: { section: 'plugin:budgets' } })),
+    Changed: ($, { notice }) => {
+      const next = $.evolve({ busy: false, notice, error: '' })
+      return $.model.tab === 'usage' ? next.run(LoadAccounts.make(), LoadRules.make()) : next.run(LoadAccounts.make())
+    },
     Failed: ($, { message }) => $.evolve({ busy: false, checking: '', error: message }),
     Selected: ($, { target }) => {
       const next = $.evolve({ ...selection(target, true), menu: null })
@@ -132,7 +149,7 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
     PressedBack: $ => $.evolve({ showDetail: false }),
     TypedQuery: ($, { value }) => $.evolve({ query: value }),
     TypedModelQuery: ($, { value }) => $.evolve({ modelQuery: value }),
-    PickedTab: ($, { tab }) => $.evolve({ tab }),
+    PickedTab: ($, { tab }) => (tab === 'usage' ? $.evolve({ tab }).run(LoadRules.make()) : $.evolve({ tab })),
     OpenedMenu: ($, { target, x, y }) => $.evolve({ menu: { target, x, y } }),
     ClosedMenu: $ => $.evolve({ menu: null }),
     PickedMenu: ($, { value }) => {

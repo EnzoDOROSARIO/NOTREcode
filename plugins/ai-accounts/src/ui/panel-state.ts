@@ -18,6 +18,7 @@ import {
   accountsUpdate,
   RecoveryEntry,
 } from '../panel-contracts.ts'
+import { AccountRule, RuleWords } from './rule-words.ts'
 
 /**
  * The AI accounts panel's state and Commands: every press is one of the `accounts.*` operations, so the panel shows what
@@ -52,6 +53,8 @@ export const PanelModel = Schema.Struct({
   nameDraft: Schema.String,
   recoveryOpen: Schema.Boolean,
   menu: Schema.NullOr(OpenMenu),
+  /** The budget rules on accounts, as sentences (`budgets.list` and `budgets.status`), read when Usage shows. */
+  rules: Schema.Array(AccountRule),
   busy: Schema.Boolean,
   /** The account a Check again runs for, or empty: its status reads `Checking…` until the answer lands. */
   checking: Schema.String,
@@ -66,6 +69,9 @@ const CliKind = Schema.Literals(['claude', 'codex', 'opencode', 'copilot', 'vibe
 export const PanelMessage = UiSchema.TaggedEnum({
   Loaded: { accounts: Schema.Array(AccountView), recovery: Schema.Array(RecoveryEntry), focus: Schema.String },
   LoadedSettings: { settings: AccountModelSettings },
+  LoadedRules: { rules: Schema.Array(AccountRule) },
+  /** Usage's Budgets: Settings › Budgets, where the account's rules are configured. */
+  PressedBudgets: {},
   Changed: { notice: Schema.String },
   Failed: { message: Schema.String },
   Selected: { target: Schema.String },
@@ -142,6 +148,20 @@ export class LoadSettings extends Command.Service<LoadSettings>()('ai-accounts-p
         client.invoke(accountsModelSettings, { account }).pipe(
           Effect.map(settings => PanelMessage.LoadedSettings({ settings })),
           Effect.catch(failed),
+        )
+    }),
+  )
+}
+
+/** The budget rules on accounts (by id: budgets depends on this plugin); nothing when budgets is off. */
+export class LoadRules extends Command.Service<LoadRules>()('ai-accounts-panel/LoadRules', { args: {}, success: PanelMessage, mode: 'switch' }) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return () =>
+        RuleWords.read().pipe(
+          Effect.provideService(KernelClient, client),
+          Effect.map(rules => PanelMessage.LoadedRules({ rules })),
         )
     }),
   )
@@ -259,4 +279,4 @@ export class RemoveAccount extends Command.Service<RemoveAccount>()('ai-accounts
   )
 }
 
-export const panelLayers = [LoadAccounts.layer, LoadSettings.layer, ChangeSettings.layer, WriteAccount.layer] as const
+export const panelLayers = [LoadAccounts.layer, LoadSettings.layer, LoadRules.layer, ChangeSettings.layer, WriteAccount.layer] as const
