@@ -1,13 +1,13 @@
 ┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
 │/┌─ Plugins · enabled · ## ─────────────────────────────────────────────────┐ │
-│ │   ● Agent toolkit        builtin · 0.1.0 · 1 op                          │ │
-│ │   ● Timestamps           builtin · 0.1.0 · 0 ops                         │ │
 │ │   ● Annotations          builtin · 0.1.0 · 6 ops                         │ │
 │ │   ● keep-awake           builtin · 0.1.0 · 1 op                          │ │
 │ │   ● starters             builtin · 0.1.0 · 1 op                          │ │
 │ │   ● side-chat            builtin · 0.1.0 · 3 ops                         │ │
 │ │   ● leftovers            builtin · 0.1.0 · 4 ops                         │ │
 │ │   ● activity             builtin · 0.1.0 · 1 op                          │ │
+│ │   ○ Catch-up             builtin · no version · 1 op                     │ │
+│ │   ○ Price tag            builtin · no version · 1 op                     │ │
 │ │   ● Themes               builtin · 0.1.0 · 0 ops                         │ │
 │ │   ● Plugin manager       builtin · 0.1.0 · 35 ops                        │ │
 │ │   ● models               builtin · 1.0.0 · 6 ops                         │ │
