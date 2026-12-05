@@ -7,7 +7,7 @@ import { scopedId } from '../../id-scope.ts'
 import { KernelClient } from '../../kernel-client.ts'
 import { makeKeptStreams } from '../../kept-streams.ts'
 import type { RunControlEvents } from '../../views/run-control-component.ts'
-import { runControlChannels } from '../../views/run-control-facts.ts'
+import { Decided, runControlChannels } from '../../views/run-control-facts.ts'
 
 /** Loaded with the first panel that draws it, as the islands were: the page's entry carries none of them. */
 const RunControl = Component.lazy('RunControl', () => import('../../views/run-control-component.ts').then(module => module.RunControl))
@@ -25,7 +25,7 @@ export const RunControlModel = Schema.Struct({
   /** An answer is on its way: both buttons wait for it. */
   answering: Schema.Boolean,
   /** The approval a lost race answered: the winning kind and the name it resolved to, until the run says something new. */
-  decided: Schema.NullOr(Schema.Struct({ kind: Schema.Literals(['approve', 'reject']), name: Schema.String })),
+  decided: Decided,
   /** What a failed answer said, in the page's words (`explainError`). */
   error: Schema.String,
   /** The wire tag behind `error`, drawn as `data-error-tag`; empty when nothing failed. */
@@ -39,7 +39,7 @@ export const RunControlMessage = UiSchema.TaggedEnum({
   Reject: {},
   /** Retry on the failed run's line, or `page.run.retry`: `runs.retry` runs the turn again from its journal. */
   Retry: {},
-  Answered: { state: Schema.String, decided: Schema.NullOr(Schema.Struct({ kind: Schema.Literals(['approve', 'reject']), name: Schema.String })) },
+  Answered: { state: Schema.String, decided: Decided },
   /** `runs.retry` answered: the run is live again, so the failure line goes and the thread works. */
   Retried: { runId: Schema.String, state: Schema.String },
   Failed: { message: Schema.String, tag: Schema.String },

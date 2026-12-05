@@ -7,14 +7,16 @@ import { makePanelChannels } from '../effect-ui/panel-channel.ts'
  * state, because the page's commands (`page.run.approve`, `page.run.reject`) and the ui-control snapshot read it; the
  * card draws it and reports which answer the person chose.
  */
+/** The answer a lost race recorded: its kind and the name it resolved to, drawn where the buttons were. */
+export const Decided = Schema.NullOr(Schema.Struct({ kind: Schema.Literals(['approve', 'reject']), name: Schema.String }))
+
 export const RunControlFacts = Schema.Struct({
   /** The panel's id scope (`id-scope.ts`): empty for the focused thread tab, the panel id for every other. */
   scope: Schema.String,
   state: Schema.String,
   reason: Schema.String,
   pendingApproval: Schema.NullOr(PendingApproval),
-  /** The answer a lost race recorded: its kind and the name it resolved to, drawn where the buttons were. */
-  decided: Schema.NullOr(Schema.Struct({ kind: Schema.Literals(['approve', 'reject']), name: Schema.String })),
+  decided: Decided,
   /** The call the run is parked on, read from the thread view; absent until its event arrives. */
   call: Schema.NullOr(Schema.Struct({ tool: Schema.String, summary: Schema.String })),
   answering: Schema.Boolean,
