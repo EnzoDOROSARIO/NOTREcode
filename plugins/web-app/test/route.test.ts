@@ -209,15 +209,4 @@ describe('web app route', () => {
       assert.strictEqual(page.headers['cache-control'], 'no-store')
     }),
   )
-
-  scenario('a build without catalog.json answers it with 204 and no body, never a 404', {}, ({ client, url }) =>
-    Effect.gen(function* () {
-      const catalog = yield* answer(client, HttpClientRequest.get(`${url}/catalog.json`))
-      assert.strictEqual(catalog.status, 204, 'a docs build without a catalog says "none here", never a failed request')
-      assert.strictEqual(catalog.body, '')
-      assert.strictEqual(catalog.headers['cache-control'], 'no-store')
-      const typo = yield* answer(client, HttpClientRequest.get(`${url}/nope`))
-      assert.strictEqual(typo.status, 404, 'a path nobody built is still a typo')
-    }),
-  )
 })

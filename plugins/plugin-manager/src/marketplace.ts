@@ -50,7 +50,7 @@ const catalog = (options: { readonly plugins: ReadonlyArray<PluginSummary>; read
   options.plugins
     .map(plugin => entryOf(plugin, options.lines.get(plugin.id)))
     .filter(entry => matchesMarketQuery(entry, options.query))
-    .sort((left, right) => left.name.localeCompare(right.name))
+    .sort((left, right) => left.name.localeCompare(right.name, undefined, { sensitivity: 'base' }))
 
 /** The checkout a source run sits in: built-in screenshots are repository files (`apps/web/artifacts/…`). */
 const checkoutRoot = Effect.fn('marketplace checkout root')(function* () {

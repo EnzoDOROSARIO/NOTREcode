@@ -1093,6 +1093,7 @@ export const pluginsConformance = defineOperation({
 
 /** One feature line of a plugin, as its `features.json` declares it. */
 export const MarketFeature = Schema.Struct({ id: Schema.String, title: Schema.String, summary: Schema.String, surfaces: Schema.Array(Schema.String) })
+export type MarketFeature = typeof MarketFeature.Type
 
 /** A desktop screenshot and its phone sibling (`null`: no phone shot); `plugins.asset` serves each file. */
 export const MarketScreenshot = Schema.Struct({ desktop: Schema.String, phone: Schema.NullOr(Schema.String) })

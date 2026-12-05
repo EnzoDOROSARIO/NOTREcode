@@ -230,9 +230,6 @@ const serve = (
     if (Option.isNone(assets)) return missingBuild()
     const found = assets.value.get(path === '/' ? '/index.html' : path)
     if (found !== undefined) return yield* path === '/' || path === '/index.html' ? serveIndex(request, found) : serveAsset(request, path, found)
-    // The catalog is a docs build's output: a build without one says "none here" without a failed request (the first-run
-    // card and Discover both read it).
-    if (path === '/catalog.json') return HttpServerResponse.empty({ status: 204, headers: noStore })
     // The page is `/` alone: the app keeps its state in the fragment and the query, so it has no client-routed paths to
     // fall back for. A path that names no built file is a typo, and saying so (404) is the only answer that helps.
     return notFound()

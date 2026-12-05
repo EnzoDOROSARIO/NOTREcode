@@ -1,0 +1,13 @@
+$ mao plugins catalog agent
+○ advisor                  Ask a second model for a review or an opinion on a thread: it reads a bounded excerpt and… · 2 features
+● Agent plan               Agent plans: todos.write records a thread's steps, todos.get and the thread header show step N… · 2 features
+● Agent presets            Agent presets: named roles (prompt, model, tool policy, stricter approvals) chosen per thread… · 2 features
+○ Agent runtimes           Claude Code, Codex, OpenCode, Copilot, Vibe, pi and Command Code as agents: turns run through… · 6 features
+● Agent toolkit            The Agent toolkit: the tools, plugins, MCP servers, skills, memory and instruction files the… · 2 features
+○ agent-browser            A browser per thread: agents open a page, read it as roles, names and refs, click and fill it,… · 4 features
+● agent-loop               The native agent loop (agent.run and the agent.turn run kind). · 9 features
+● agent-mail               Agents message each other: agents.send to an agent, thread, run, person or a peer’s shared… · 4 features
+● Agents                   The agent directory: saved @handles with a name, glyph, colour, brief, model and tool preset,… · 3 features
+● AI accounts              AI accounts: Claude Code, Codex, OpenCode and Copilot logins (one CLI profile each) and API… · 12 features
+● Annotations              Select a passage of a thread, comment on it, and send the quote with your next message. · 3 features
+● Artifacts                Files and images as content-addressed artifacts: message attachments, tool screenshots, size… · 4 features

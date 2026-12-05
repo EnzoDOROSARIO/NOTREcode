@@ -231,7 +231,14 @@
           "kind": "cli",
           "recording": "apps/cli/artifacts/plugins-publish.txt"
         }
-      ]
+      ],
+      "evidence": {
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["apps/cli/artifacts/plugins-publish.txt"]
+        }
+      }
     },
     {
       "id": "onboarding",
@@ -436,6 +443,56 @@
           "phone": "apps/web/artifacts/plugins-phone-10-turn-off-dialog.png"
         }
       ]
+    },
+    {
+      "id": "marketplace",
+      "title": "Discover: the marketplace",
+      "summary": "Discover lists every plugin with its pitch, feature count, category and a one-click switch, filters by search, category and on/off, and opens a plugin's page with its screenshots, what it adds (panels, commands, CLI, agent tools, settings), its features, use cases and setup steps; turning an enabled plugin off first says what goes with it. The build carries the catalog (`plugins.catalog`), so it never waits on a docs build.",
+      "surfaces": ["web", "cli", "agent"],
+      "operations": ["plugins.catalog", "plugins.asset", "plugins.anatomy", "plugins.impact"],
+      "settings": [],
+      "reach": {
+        "at": "/",
+        "expect": "Discover"
+      },
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/catalog.test.ts",
+          "test": "lists every plugin with its features and screenshots, filters by every word of a query, and serves a named screenshot"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/discover.test.ts",
+          "test": "a card turns a plugin on in one click, says it is working, then reports what the operation wrote"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/discover.test.ts",
+          "test": "a plugin page shows its screenshots, what it adds, its features and use cases"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/discover-desktop-01-marketplace.png",
+          "phone": "apps/web/artifacts/discover-phone-01-marketplace.png"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/discover-desktop-02-plugin.png",
+          "phone": "apps/web/artifacts/discover-phone-02-plugin.png"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/plugins-catalog.txt"
+        }
+      ],
+      "evidence": {
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["apps/cli/artifacts/plugins-catalog.txt"]
+        }
+      }
     }
   ]
 }

@@ -8,7 +8,6 @@ import { Effect } from 'effect'
 import { LoadThreadsPage, ReadClock, SearchThreads, ThreadListMessage, ThreadListNoDeps } from '@maocode/threads/ui/thread-list'
 import { LoadUsage, UsageMessage, UsageNoDeps, usageUrl } from '@maocode/observability/ui/usage'
 import { DiscoverMessage, DiscoverNoDeps, LoadCatalog, LoadSteps } from '../src/web/views/discover-component.ts'
-import { LoadPlugins as DiscoverLoadPlugins } from '../src/web/views/discover-component.ts'
 import { LoadPluginDetail, LoadPlugins, PluginManagerMessage, PluginManagerNoDeps } from '../src/web/views/plugin-manager-component.ts'
 import { PageUrl } from '../src/web/url-state.ts'
 import { LoadTraces, OpenTrace, TracesMessage, TracesNoDeps, tracesUrl } from '@maocode/observability/ui/traces'
@@ -94,10 +93,7 @@ describe('a view writes the choice it owns to the URL', () => {
   it.effect('the plugin page Discover has open, and Back closing it again', () =>
     Effect.gen(function* () {
       const panel = yield* Story.make(DiscoverNoDeps, {})
-      panel
-        .resolve(DiscoverLoadPlugins, DiscoverMessage.LoadedPlugins({ plugins: [] }))
-        .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
-        .resolve(LoadCatalog, DiscoverMessage.CatalogUnreachable({ hint: 'Serve /catalog.json beside the app.' }))
+      panel.resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: [] })).resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
       panel.send(DiscoverMessage.Selected({ id: 'goals' }))
       assert.include(search(), 'discover=goals')
 
@@ -109,10 +105,7 @@ describe('a view writes the choice it owns to the URL', () => {
       // A reload boots on the URL: the plugin page it names is open without a click.
       globalThis.history.replaceState(null, '', '/?discover=backlog')
       const reloaded = yield* Story.make(DiscoverNoDeps, {})
-      reloaded
-        .resolve(DiscoverLoadPlugins, DiscoverMessage.LoadedPlugins({ plugins: [] }))
-        .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
-        .resolve(LoadCatalog, DiscoverMessage.CatalogUnreachable({ hint: 'Serve /catalog.json beside the app.' }))
+      reloaded.resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: [] })).resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
       assert.strictEqual(reloaded.model.selected, 'backlog')
     }),
   )

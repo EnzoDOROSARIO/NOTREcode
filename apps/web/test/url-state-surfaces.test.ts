@@ -9,7 +9,7 @@ import { BacklogMessage, BacklogNoDeps, boardUrl, LoadBoard, viewFromUrl } from 
 import { LoadUsage, UsageMessage, UsageNoDeps, usageUrl } from '@maocode/observability/ui/usage'
 import { SettingsSectionsMessage, type SettingsSectionsModel, SettingsSectionsPart } from '../src/web/shell/settings-sections-part.ts'
 import { LoadPlugins, PluginManagerMessage, PluginManagerNoDeps } from '../src/web/views/plugin-manager-component.ts'
-import { DiscoverMessage, DiscoverNoDeps, LoadCatalog, LoadSteps, LoadPlugins as DiscoverLoadPlugins } from '../src/web/views/discover-component.ts'
+import { DiscoverMessage, DiscoverNoDeps, LoadCatalog, LoadSteps } from '../src/web/views/discover-component.ts'
 import { LoadTraces, OpenTrace, TracesMessage, TracesNoDeps, tracesUrl } from '@maocode/observability/ui/traces'
 import { LoadTeam, TeamMessage, TeamNoDeps, teamUrl } from '@maocode/team/ui/team'
 import { LoadNotes, MemoryMessage, MemoryNoDeps, memoryUrl, Search as SearchNotes } from '@maocode/memory/ui/memory'
@@ -250,10 +250,7 @@ const discover = (): Surface => {
     open: () =>
       Effect.gen(function* () {
         let panel = yield* Story.make(DiscoverNoDeps, {})
-        panel = panel
-          .resolve(DiscoverLoadPlugins, DiscoverMessage.LoadedPlugins({ plugins: [] }))
-          .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
-          .resolve(LoadCatalog, DiscoverMessage.CatalogUnreachable({ hint: 'Serve /catalog.json beside the app.' }))
+        panel = panel.resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: [] })).resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
         choose = () => {
           panel = panel.send(DiscoverMessage.Selected({ id: 'goals' }))
         }

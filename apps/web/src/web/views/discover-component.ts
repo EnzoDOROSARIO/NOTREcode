@@ -1,75 +1,87 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { Button } from '@effect/ui-kit'
-import { DiscoverEntry } from '@maocode/discover-ui/catalog'
 import { CatalogView } from '@maocode/discover-ui/view'
 import {
   ChangeResult,
+  MarketEntry,
   OnboardingStepStatus,
-  PluginSummary,
+  PluginAnatomy,
+  PluginImpact,
   onboardingStatus,
+  pluginsAnatomy,
+  pluginsAsset,
+  pluginsCatalog,
   pluginsDisable,
   pluginsEnable,
-  pluginsList,
+  pluginsImpact,
 } from '@maocode/plugin-manager/contracts'
-import { Effect, Layer, Schema, Stream } from 'effect'
-import { FetchHttpClient, HttpClient } from 'effect/http'
-import { catalogUrl, readCatalog } from '../catalog-read.ts'
+import { matchesMarketQuery } from '@maocode/plugin-manager/market-match'
+import { type PluginTag, pluginTagTitles } from '@maocode/runtime-contracts/plugin-tag'
 import { panelClasses, PanelParts } from '@maocode/web-plugin/panel'
-import { settingsNote } from '../design/common.ts'
+import { Effect, Schema, Stream } from 'effect'
+import { srOnly } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { IslandEvents } from '../effect-ui/island.ts'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { PageUrl } from '../url-state.ts'
 import { buttonClasses } from '../ui/button-classes.ts'
-import { DiscoverRows, type DiscoverRow } from './discover-panel.ts'
+import { DiscoverSteps } from './discover-panel.ts'
 import { render } from './discover-render.ts'
 
 /**
- * Discover, in the app: what this installation loads, what the catalog says about each plugin, the setup steps it still
- * wants, and the one switch that changes it. Three reads — `plugins.list`, `onboarding.status` and the shared catalog
- * projection the page serves (`catalog.json`, a docs build's output) — and one write per plugin, through the plugin
- * manager's own `plugins.enable`/`plugins.disable`, so the panel never holds a second mutation path
- * (`plugins/plugin-manager/README.md` chunk F). The catalog prose, evidence and step list are the shared DOM-free trees
- * (`@maocode/discover-ui/view`), mapped onto Effect UI by `discover-render.ts`: the docs site, the setup app and this
- * panel show one catalog.
+ * Discover, the marketplace (owner round 28 item 5; docs/research/marketplace-2026-12-05.md): search first and the
+ * categories under it (Raycast Store), a card per plugin with its pitch and a one-click switch (VS Code's Install on
+ * the row), and a page per plugin with its screenshots, what it adds (VS Code's Feature Contributions, from
+ * `plugins.anatomy`), its features, use cases and setup steps. Every read is an operation — `plugins.catalog`, which the
+ * build carries, so the page never waits on a docs build — and every switch is the plugin manager's own
+ * `plugins.enable`/`plugins.disable`; turning one off first says what goes with it (`plugins.impact`).
  */
 
-/** What the panel tells the shell: nothing. It changes the installation through operations, never through the page. */
 /** What the section tells the shell: the one upward event an island has (`effect-ui/island.ts`). */
 export const events = IslandEvents
 
+/** How many screenshot pairs a plugin's page reads: the strip shows these, the rest stay on the docs page. */
+const shownPairs = 4
+
 export const DiscoverMessage = UiSchema.TaggedEnum({
-  LoadedPlugins: { plugins: Schema.Array(PluginSummary) },
+  CatalogLoaded: { entries: Schema.Array(MarketEntry) },
+  CatalogFailed: { message: Schema.String },
+  Retried: {},
   LoadedSteps: { steps: Schema.Array(OnboardingStepStatus) },
-  /** `onboarding.status` refused: the steps' own failure, which leaves the plugin list standing. */
+  /** `onboarding.status` refused: the steps' own failure, which leaves the catalog standing. */
   StepsFailed: { message: Schema.String },
-  /** The page's `catalog.json`: the projection its read decoded at the boundary (`catalog-read.ts`). */
-  CatalogAnswered: { entries: Schema.Array(DiscoverEntry) },
-  /** The page serves no catalog: why, and the one thing to do about it. */
-  CatalogUnreachable: { hint: Schema.String },
+  Searched: { query: Schema.String },
+  TagPicked: { tag: Schema.String },
+  StatePicked: { state: Schema.String },
   Selected: { id: Schema.String },
+  /** Back to the list from a plugin's page. */
+  Closed: {},
   /** The address bar moved (Back or Forward): show the plugin's page it names now, or the list when it names none. */
   OpenedByUrl: { id: Schema.String },
-  /** The write to run: the row's own switch, off to on or on to off. */
+  AnatomyLoaded: { id: Schema.String, anatomy: PluginAnatomy },
+  ImpactLoaded: { id: Schema.String, impact: PluginImpact },
+  /** A detail read refused: the page still stands, the section says why. */
+  DetailFailed: { id: Schema.String, message: Schema.String },
+  ShotLoaded: { file: Schema.String, src: Schema.String },
+  ShotFailed: { file: Schema.String, message: Schema.String },
+  /** The write to run: the switch on a card or a page, off to on or on to off. */
   Toggle: { id: Schema.String, enable: Schema.Boolean },
   Toggled: { id: Schema.String, result: ChangeResult },
   FailedWrite: { message: Schema.String },
-  Failed: { message: Schema.String },
 })
 export type DiscoverMessage = typeof DiscoverMessage.Type
 
-/** The read that fills the list: the installation's own plugins, never a catalog guess. */
-export class LoadPlugins extends Command.Service<LoadPlugins>()('discover/LoadPlugins', { args: {}, success: DiscoverMessage, mode: 'switch' }) {
+/** The marketplace read: every plugin with what the build's catalog says about it. */
+export class LoadCatalog extends Command.Service<LoadCatalog>()('discover/LoadCatalog', { args: {}, success: DiscoverMessage, mode: 'switch' }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
       return () =>
-        client.invoke(pluginsList, {}).pipe(
+        client.invoke(pluginsCatalog, {}).pipe(
           Effect.match({
-            onSuccess: plugins => DiscoverMessage.LoadedPlugins({ plugins }),
-            onFailure: error => DiscoverMessage.Failed({ message: describeError(error) }),
+            onSuccess: catalog => DiscoverMessage.CatalogLoaded({ entries: catalog.entries }),
+            onFailure: error => DiscoverMessage.CatalogFailed({ message: describeError(error) }),
           }),
         )
     }),
@@ -92,20 +104,60 @@ export class LoadSteps extends Command.Service<LoadSteps>()('discover/LoadSteps'
   )
 }
 
-/**
- * The catalog the page serves, read once (`catalog-read.ts`): the projection decoded at the boundary, or the one step
- * that writes it. A page that serves none — a dev session, a build without the docs output — answers with the recovery
- * the panel shows: the catalog is a docs build's output, never something the app invents.
- */
-export class LoadCatalog extends Command.Service<LoadCatalog>()('discover/LoadCatalog', { args: {}, success: DiscoverMessage, mode: 'switch' }) {
+/** What one plugin adds: its panels, commands, CLI and settings, generated from the live registry. */
+export class LoadAnatomy extends Command.Service<LoadAnatomy>()('discover/LoadAnatomy', {
+  args: { id: Schema.String },
+  success: DiscoverMessage,
+  mode: 'switch',
+}) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
-      const http = yield* HttpClient.HttpClient
-      return () =>
-        readCatalog(catalogUrl()).pipe(
-          Effect.provideService(HttpClient.HttpClient, http),
-          Effect.map(catalog => DiscoverMessage.CatalogAnswered({ entries: catalog.entries })),
-          Effect.catchTag('CatalogUnreachable', error => Effect.succeed(DiscoverMessage.CatalogUnreachable({ hint: error.hint }))),
+      const client = yield* KernelClient
+      return ({ id }: { readonly id: string }) =>
+        client.invoke(pluginsAnatomy, { id }).pipe(
+          Effect.match({
+            onSuccess: anatomy => DiscoverMessage.AnatomyLoaded({ id, anatomy }),
+            onFailure: error => DiscoverMessage.DetailFailed({ id, message: describeError(error) }),
+          }),
+        )
+    }),
+  )
+}
+
+/** What turning one plugin off would take with it, read before the switch is offered. */
+export class LoadImpact extends Command.Service<LoadImpact>()('discover/LoadImpact', {
+  args: { id: Schema.String },
+  success: DiscoverMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ id }: { readonly id: string }) =>
+        client.invoke(pluginsImpact, { id }).pipe(
+          Effect.match({
+            onSuccess: impact => DiscoverMessage.ImpactLoaded({ id, impact }),
+            onFailure: error => DiscoverMessage.DetailFailed({ id, message: describeError(error) }),
+          }),
+        )
+    }),
+  )
+}
+
+/** One screenshot, as `plugins.asset` serves it: only a file the catalog names. */
+export class LoadShot extends Command.Service<LoadShot>()('discover/LoadShot', {
+  args: { id: Schema.String, file: Schema.String },
+  success: DiscoverMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ id, file }: { readonly id: string; readonly file: string }) =>
+        client.invoke(pluginsAsset, { id, file }).pipe(
+          Effect.match({
+            onSuccess: asset => DiscoverMessage.ShotLoaded({ file, src: `data:${asset.mediaType};base64,${asset.base64}` }),
+            onFailure: error => DiscoverMessage.ShotFailed({ file, message: describeError(error) }),
+          }),
         )
     }),
   )
@@ -130,38 +182,81 @@ export class Toggle extends Command.Service<Toggle>()('discover/Toggle', {
   )
 }
 
-const CatalogNote = Schema.Struct({ message: Schema.String, hint: Schema.String })
+const Shot = Schema.Struct({ src: Schema.NullOr(Schema.String), error: Schema.String })
 
 const DiscoverModel = Schema.Struct({
-  plugins: Schema.Array(PluginSummary),
-  steps: Schema.Array(OnboardingStepStatus),
-  /** The plugin whose page the reader opened; `null` shows the list alone. */
-  selected: Schema.NullOr(Schema.String),
-  /** The catalog page this page carries: `null` when it carries none. */
-  entries: Schema.NullOr(Schema.Array(DiscoverEntry)),
-  /** Why no catalog, as one line and one thing to do. */
-  catalogNote: Schema.NullOr(CatalogNote),
-  /** False until the page's own catalog answered, so the panel never claims "none" while it is still reading. */
-  catalogRead: Schema.Boolean,
-  /** False until `plugins.list` answered. */
+  entries: Schema.Array(MarketEntry),
+  /** False until `plugins.catalog` answered, so the page never claims "nothing matches" while it is still reading. */
   loaded: Schema.Boolean,
-  /** False until `onboarding.status` answered, so a plugin's page says it is reading instead of claiming no step. */
+  error: Schema.String,
+  steps: Schema.Array(OnboardingStepStatus),
   stepsLoaded: Schema.Boolean,
-  /** Why `onboarding.status` refused, in its own words: the steps' failure, never the whole panel's. */
   stepsError: Schema.String,
+  /** This panel's search and filters: two Discover panels keep their own. */
+  query: Schema.String,
+  tag: Schema.String,
+  state: Schema.Literals(['all', 'on', 'off']),
+  /** The plugin whose page is open; `null` shows the list. */
+  selected: Schema.NullOr(Schema.String),
+  anatomy: Schema.NullOr(PluginAnatomy),
+  impact: Schema.NullOr(PluginImpact),
+  detailError: Schema.String,
+  shots: Schema.Record(Schema.String, Shot),
+  /** The plugin a switch is in flight for: its button says so and does not take a second press. */
+  pending: Schema.NullOr(Schema.String),
   /** What the last write did, in the operation's own words. */
   notice: Schema.NullOr(Schema.Struct({ tone: Schema.Literals(['info', 'error']), message: Schema.String })),
-  error: Schema.String,
 })
+type DiscoverModel = typeof DiscoverModel.Type
 
 /** The write's own answer: the files it wrote and the generation it produced. */
 const wroteText = (result: Schema.Schema.Type<typeof ChangeResult>): string =>
   `${result.id}: ${result.files.length === 0 ? 'no file written' : result.files.map(file => file.file).join(', ')} · generation ${result.generation.generation}`
 
+const isOn = (entry: MarketEntry) => entry.status === 'enabled'
+
 const styles = {
-  list: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, margin: 0, padding: 0, listStyle: 'none' }),
-  // A phone is 390 px wide: a long plugin name wraps inside the row instead of pushing the row past the panel.
-  rowButton: css.class({
+  grid: css.class({
+    display: 'grid',
+    gridTemplateColumns: 'repeat(auto-fill, minmax(min(300px, 100%), 1fr))',
+    gap: 1.5,
+    margin: 0,
+    padding: 0,
+    listStyle: 'none',
+  }),
+  card: css.class({
+    boxSizing: 'border-box',
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 1,
+    minWidth: 0,
+    padding: 1.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'lg',
+    backgroundColor: 'bg-raised',
+    transitionProperty: 'border-color',
+    transitionDuration: 'fast',
+    transitionTimingFunction: 'hover',
+    _hover: { borderColor: 'border-strong' },
+  }),
+  cardHead: css.class({ display: 'flex', alignItems: 'center', gap: 1.25, minWidth: 0 }),
+  glyph: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '32px',
+    height: '32px',
+    borderRadius: 'md',
+    backgroundColor: 'bg-muted',
+    color: 'fg-muted',
+    fontSize: 'md',
+    fontWeight: 'semibold',
+    textTransform: 'uppercase',
+  }),
+  cardMain: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0 }),
+  open: css.class({
     flex: '1 1 auto',
     minWidth: 0,
     minHeight: '28px',
@@ -173,173 +268,518 @@ const styles = {
     fontSize: 'md',
     fontWeight: 'medium',
     textAlign: 'start',
-    overflowWrap: 'anywhere',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
     cursor: 'pointer',
     _hover: { textDecoration: 'underline' },
-    '&[aria-current="true"]': { color: 'accent-ink' },
+    // The whole card opens the page: the title's hit area covers it, the switch sits above it.
+    _after: { content: '""', position: 'absolute', inset: 0 },
     phone: { minHeight: '44px' },
   }),
-  detail: css.class({ display: 'flex', flexDirection: 'column', gap: 1.5 }),
-  actions: css.class({ display: 'flex', gap: 1.5, alignItems: 'center', flexWrap: 'wrap' }),
+  relative: css.class({ position: 'relative' }),
+  pitch: css.class({
+    margin: 0,
+    color: 'fg-muted',
+    fontSize: 'sm',
+    lineHeight: 'snug',
+    // Two lines of pitch, so every card in a row has the same height.
+    maxHeight: '2.8em',
+    overflow: 'hidden',
+  }),
+  meta: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.75, color: 'fg-subtle', fontSize: 'xs' }),
+  cardSwitch: css.class({ position: 'relative', zIndex: 1, phone: { minHeight: '44px' } }),
+  // One scrolling row on a phone (Linear's and Raycast's filter bars), wrapped rows on a desktop.
+  tags: css.class({
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 0.5,
+    minWidth: 0,
+    phone: { flexWrap: 'nowrap', overflowX: 'auto', scrollbarWidth: 'none', marginInline: -1.5, paddingInline: 1.5 },
+  }),
+  tag: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 0.5,
+    minHeight: '26px',
+    paddingInline: 1,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'md',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    font: 'inherit',
+    fontSize: 'sm',
+    cursor: 'pointer',
+    whiteSpace: 'nowrap',
+    flex: 'none',
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+    '&[aria-pressed="true"]': { backgroundColor: 'accent-subtle', borderColor: 'accent', color: 'accent-ink' },
+    phone: { minHeight: '44px' },
+  }),
+  tagCount: css.class({ color: 'fg-subtle', fontVariantNumeric: 'tabular-nums' }),
+  detail: css.class({ display: 'flex', flexDirection: 'column', gap: 2.5, minWidth: 0 }),
+  back: css.class({ alignSelf: 'flex-start' }),
+  hero: css.class({
+    display: 'grid',
+    gridTemplateColumns: '48px minmax(0, 1fr) auto',
+    alignItems: 'start',
+    gap: 1.5,
+    phone: { gridTemplateColumns: '48px minmax(0, 1fr)' },
+  }),
+  heroGlyph: css.class({ width: '48px', height: '48px', fontSize: 'xl' }),
+  heroTitle: css.class({ margin: 0, fontSize: 'xl', fontWeight: 'semibold', color: 'fg', overflowWrap: 'anywhere' }),
+  heroActions: css.class({ display: 'flex', alignItems: 'center', gap: 1, phone: { gridColumn: '1 / -1' } }),
+  strip: css.class({
+    display: 'flex',
+    gap: 1.5,
+    margin: 0,
+    padding: 0,
+    listStyle: 'none',
+    overflowX: 'auto',
+    scrollSnapType: 'x proximity',
+    paddingBottom: 0.5,
+  }),
+  shot: css.class({ flex: '0 0 min(560px, 88%)', scrollSnapAlign: 'start', display: 'flex', flexDirection: 'column', gap: 0.5 }),
+  shotFrame: css.class({
+    boxSizing: 'border-box',
+    aspectRatio: '16 / 10',
+    width: '100%',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'md',
+    backgroundColor: 'bg-muted',
+    objectFit: 'cover',
+    objectPosition: 'top left',
+  }),
+  // A phone capture is tall: shown whole, narrower, instead of cropped to the desktop frame.
+  // The same height as a desktop frame beside it (min(560px, 88%) wide at 16:10): 350 × 390 / 844 ≈ 162 px wide.
+  shotPhone: css.class({ flexBasis: 'min(162px, 40%)', '& img, & div': { aspectRatio: '390 / 844', objectFit: 'contain' } }),
+  shotNote: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 2, color: 'fg-subtle', fontSize: 'sm', textAlign: 'center' }),
+  adds: css.class({
+    display: 'grid',
+    gridTemplateColumns: 'repeat(auto-fill, minmax(min(220px, 100%), 1fr))',
+    gap: 1,
+    margin: 0,
+    padding: 0,
+    listStyle: 'none',
+  }),
+  addsItem: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0 }),
+  addsLabel: css.class({ color: 'fg-subtle', fontSize: 'xs', textTransform: 'uppercase' }),
+  features: css.class({ margin: 0, padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 1.5 }),
+  feature: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0 }),
+  featureTitle: css.class({ margin: 0, fontSize: 'md', fontWeight: 'medium', color: 'fg' }),
+  impact: css.class({ margin: 0, color: 'warning-ink', fontSize: 'sm' }),
 }
 
-/** One row: the plugin's name, the state it is in, and the way to its page. */
-const rowView = (h: Html.H<DiscoverMessage>, row: DiscoverRow, selected: boolean) =>
+/** The first letter of a plugin's name, in its tile: the catalog has no icons of its own yet. */
+const glyphOf = (entry: MarketEntry) => (entry.name.trim()[0] ?? entry.id[0] ?? '?').toUpperCase()
+
+const stateWord = (entry: MarketEntry): string => {
+  switch (entry.status) {
+    case 'enabled':
+      return 'On'
+    case 'failed':
+      return 'Failed'
+    case 'pending':
+      return 'Loading'
+    case 'settings-only':
+    case 'disabled':
+      return 'Off'
+  }
+}
+
+/** The switch on a card or a page: nothing for a core plugin, which cannot be turned off. */
+const switchButton = (h: Html.H<DiscoverMessage>, entry: MarketEntry, options: { readonly pending: boolean; readonly page: boolean }) => {
+  if (entry.core) return h.span.class(panelClasses.chip).attr('data-state', 'core').children('Core')
+  const enable = !isOn(entry)
+  const label = options.pending ? (enable ? 'Turning on…' : 'Turning off…') : enable ? 'Turn on' : 'Turn off'
+  return h.button
+    .attr('type', 'button')
+    .attr('id', options.page ? 'discover-toggle' : undefined)
+    .attr('data-toggle', entry.id)
+    .attr('data-state', entry.status)
+    .attr('aria-label', `${label} ${entry.name}`)
+    .attr('aria-disabled', options.pending ? 'true' : 'false')
+    .class(`${buttonClasses.secondarySm} ${styles.cardSwitch}`)
+    .on('click', DiscoverMessage.Toggle({ id: entry.id, enable }))
+    .children(label)
+}
+
+const cardView = (h: Html.H<DiscoverMessage>, entry: MarketEntry, pending: boolean) =>
   h.li
-    .key(row.id)
-    .class(panelClasses.row)
-    .attr('data-plugin', row.id)
+    .key(entry.id)
+    .class(`${styles.card} ${styles.relative}`)
+    .attr('data-plugin', entry.id)
+    .attr('data-state', entry.status)
     .children(
-      Button(h, { props: { type: 'button' }, onPress: DiscoverMessage.Selected({ id: row.id }) })
-        .attr('id', `discover-open-${row.id}`)
-        .attr('aria-current', selected ? 'true' : 'false')
-        .class(styles.rowButton)
-        .children(row.title),
-      h.span
-        .class(row.state === 'enabled' ? panelClasses.chipSuccess : panelClasses.chip)
-        .attr('data-state', row.state)
-        .children(DiscoverRows.label(row)),
+      h.div.class(styles.cardHead).children(
+        h.span.attr('aria-hidden', 'true').class(styles.glyph).children(glyphOf(entry)),
+        h.button
+          .attr('type', 'button')
+          .attr('id', `discover-open-${entry.id}`)
+          .class(styles.open)
+          .on('click', DiscoverMessage.Selected({ id: entry.id }))
+          .children(entry.name),
+        switchButton(h, entry, { pending, page: false }),
+      ),
+      h.p.class(styles.pitch).children(entry.pitch ?? entry.description),
+      h.div
+        .class(styles.meta)
+        .children(
+          h.span.class(isOn(entry) ? panelClasses.chipSuccess : panelClasses.chip).children(stateWord(entry)),
+          entry.features.length === 0 ? null : h.span.children(`${entry.features.length} ${entry.features.length === 1 ? 'feature' : 'features'}`),
+          entry.tags[0] === undefined ? null : h.span.children(pluginTagTitles[entry.tags[0]]),
+        ),
     )
 
-/** The catalog's sections for one plugin, as the shared detail tree draws them: prose, evidence, what it needs. */
-const entryView = (h: Html.H<DiscoverMessage>, entry: DiscoverEntry) =>
-  // The panel draws this page above its list, on the same document: the shared page's back link points at it.
-  render(h, CatalogView.detail(entry, { backHref: '#discover-plugins' }))
+/** The categories bar: every tag with how many plugins carry it, one picked at a time (Raycast's store categories). */
+const tagBar = (h: Html.H<DiscoverMessage>, entries: ReadonlyArray<MarketEntry>, picked: string) => {
+  const counts = new Map<PluginTag, number>()
+  for (const entry of entries) for (const tag of entry.tags) counts.set(tag, (counts.get(tag) ?? 0) + 1)
+  const tags = [...counts.entries()].sort((left, right) => right[1] - left[1])
+  return h.div
+    .attr('role', 'group')
+    .attr('aria-label', 'Category')
+    .attr('id', 'discover-tags')
+    .class(styles.tags)
+    .children(
+      h.button
+        .key('(all)')
+        .attr('type', 'button')
+        .attr('data-tag', '')
+        .attr('aria-pressed', String(picked === ''))
+        .class(styles.tag)
+        .on('click', DiscoverMessage.TagPicked({ tag: '' }))
+        .children('All', h.span.class(styles.tagCount).children(String(entries.length))),
+      ...tags.map(([tag, count]) =>
+        h.button
+          .key(tag)
+          .attr('type', 'button')
+          .attr('data-tag', tag)
+          .attr('aria-pressed', String(picked === tag))
+          .class(styles.tag)
+          .on('click', DiscoverMessage.TagPicked({ tag: picked === tag ? '' : tag }))
+          .children(pluginTagTitles[tag], h.span.class(styles.tagCount).children(String(count))),
+      ),
+    )
+}
 
-/** What the steps read has to say so far: still out, its own refusal, or the answer the plugin's steps come from. */
-interface StepsState {
-  readonly loaded: boolean
-  readonly error: string
+const visibleOf = (model: DiscoverModel) =>
+  model.entries.filter(
+    entry =>
+      (model.tag === '' || entry.tags.some(tag => tag === model.tag)) &&
+      (model.state === 'all' || (model.state === 'on') === isOn(entry)) &&
+      matchesMarketQuery(entry, model.query),
+  )
+
+const listView = (h: Html.H<DiscoverMessage>, model: DiscoverModel) => {
+  const visible = visibleOf(model)
+  return [
+    h.div.class(panelClasses.toolbar).children(
+      h.label.class(srOnly).attr('for', 'discover-search').children('Search plugins'),
+      h.input
+        .class(panelClasses.search)
+        .attr('id', 'discover-search')
+        .attr('type', 'search')
+        .attr('autocomplete', 'off')
+        .attr('placeholder', 'Search plugins and features')
+        .value(model.query)
+        .on('input', ({ value }) => DiscoverMessage.Searched({ query: value })),
+      PanelParts.segmented(h, {
+        label: 'State',
+        value: model.state,
+        marker: 'data-discover-state',
+        options: [
+          { value: 'all', label: 'All' },
+          { value: 'on', label: 'On' },
+          { value: 'off', label: 'Off' },
+        ],
+        onPick: state => DiscoverMessage.StatePicked({ state }),
+      }),
+    ),
+    tagBar(h, model.entries, model.tag),
+    visible.length === 0
+      ? PanelParts.empty(h, {
+          title: model.query === '' ? 'No plugin in this category' : `No plugin matches “${model.query}”`,
+          action: { label: 'Clear filters', onPress: DiscoverMessage.TagPicked({ tag: '' }) },
+          marker: 'data-discover-empty',
+        })
+      : h.ul
+          .attr('id', 'discover-plugins')
+          .class(styles.grid)
+          .children(...visible.map(entry => cardView(h, entry, model.pending === entry.id))),
+  ]
+}
+
+const shotView = (h: Html.H<DiscoverMessage>, entry: MarketEntry, file: string, shot: typeof Shot.Type | undefined) =>
+  h.li
+    .key(file)
+    .class(/phone/iu.test(file) ? `${styles.shot} ${styles.shotPhone}` : styles.shot)
+    .children(
+      shot?.src === null || shot?.src === undefined
+        ? h.div
+            .class(`${styles.shotFrame} ${styles.shotNote}`)
+            .attr('data-shot', file)
+            .attr('role', shot === undefined ? 'status' : undefined)
+            .children(shot === undefined ? 'Loading screenshot…' : shot.error)
+        : h.img
+            .class(styles.shotFrame)
+            .attr('data-shot', file)
+            .attr('alt', `${entry.name}: ${file.split('/').at(-1) ?? file}`)
+            .attr('src', shot.src),
+    )
+
+/** VS Code's Feature Contributions, from `plugins.anatomy`: what turning it on puts on screen and on the command line. */
+const addsView = (h: Html.H<DiscoverMessage>, anatomy: PluginAnatomy) => {
+  const groups = [
+    { label: 'Panels and views', items: anatomy.ui.filter(each => each.kind === 'panel' || each.kind === 'settings').map(each => each.title) },
+    { label: 'Commands', items: anatomy.ui.filter(each => each.kind === 'page-command' || each.kind === 'composer-command').map(each => each.title) },
+    { label: 'CLI', items: anatomy.cli.map(each => `mao ${each.command}`) },
+    {
+      label: 'Agent tools',
+      items: anatomy.operations.length === 0 ? [] : [`${anatomy.operations.length} ${anatomy.operations.length === 1 ? 'operation' : 'operations'}`],
+    },
+    { label: 'Settings', items: anatomy.settings.length === 0 ? [] : [`${anatomy.settings.length} ${anatomy.settings.length === 1 ? 'setting' : 'settings'}`] },
+  ].filter(group => group.items.length > 0)
+  if (groups.length === 0) return null
+  return h.section
+    .attr('id', 'discover-adds')
+    .class(panelClasses.section)
+    .children(
+      h.h3.class(panelClasses.sectionTitle).children('Adds'),
+      h.ul.class(styles.adds).children(
+        ...groups.map(group =>
+          h.li
+            .key(group.label)
+            .class(styles.addsItem)
+            .children(
+              h.span.class(styles.addsLabel).children(group.label),
+              h.div.class(panelClasses.chips).children(...group.items.slice(0, 8).map(item => h.span.key(item).class(panelClasses.chip).children(item))),
+            ),
+        ),
+      ),
+    )
+}
+
+/** The steps' answer: still being read, the read's own refusal, or this plugin's steps. */
+const stepsView = (h: Html.H<DiscoverMessage>, steps: ReadonlyArray<OnboardingStepStatus>, model: DiscoverModel) => {
+  if (model.stepsError !== '') return h.p.attrs({ id: 'discover-steps', role: 'alert' }).class(panelClasses.note).children(model.stepsError)
+  if (!model.stepsLoaded) return h.p.attrs({ id: 'discover-steps', role: 'status' }).class(panelClasses.note).children('Reading setup steps…')
+  if (steps.length === 0) return null
+  return h.section
+    .attr('id', 'discover-steps')
+    .class(panelClasses.section)
+    .children(h.h3.class(panelClasses.sectionTitle).children('Setup'), render(h, CatalogView.guidedSteps(DiscoverSteps.guided(steps))))
+}
+
+const detailView = (h: Html.H<DiscoverMessage>, entry: MarketEntry, model: DiscoverModel) => {
+  const anatomy = model.anatomy?.id === entry.id ? model.anatomy : null
+  const impact = model.impact?.id === entry.id ? model.impact : null
+  const goesWith = impact === null ? [] : [...impact.turnsOff, ...impact.degrades]
+  const files = entry.screenshots.slice(0, shownPairs).flatMap(pair => [pair.desktop])
+  return h.section
+    .attr('id', 'discover-detail')
+    .attr('data-view', 'detail')
+    .attr('data-plugin', entry.id)
+    .class(styles.detail)
+    .children(
+      h.button
+        .attr('type', 'button')
+        .attr('id', 'discover-back')
+        .class(`${buttonClasses.ghostSm} ${styles.back}`)
+        .on('click', DiscoverMessage.Closed())
+        .children('← All plugins'),
+      h.div.class(styles.hero).children(
+        h.span.attr('aria-hidden', 'true').class(`${styles.glyph} ${styles.heroGlyph}`).children(glyphOf(entry)),
+        h.div.class(styles.cardMain).children(
+          h.h2.class(styles.heroTitle).children(entry.name),
+          h.div.class(styles.meta).children(
+            h.span
+              .class(isOn(entry) ? panelClasses.chipSuccess : panelClasses.chip)
+              .attr('data-state', entry.status)
+              .children(stateWord(entry)),
+            entry.version === null ? null : h.span.children(`v${entry.version}`),
+            h.span.children(entry.kind === 'builtin' ? 'Built in' : entry.source),
+            ...entry.tags.map(tag => h.span.key(tag).children(pluginTagTitles[tag])),
+          ),
+        ),
+        h.div.class(styles.heroActions).children(switchButton(h, entry, { pending: model.pending === entry.id, page: true })),
+      ),
+      h.p.class(panelClasses.sectionNote).children(entry.pitch ?? entry.description),
+      goesWith.length === 0
+        ? null
+        : h.p
+            .attr('id', 'discover-impact')
+            .class(styles.impact)
+            .children(
+              impact === null || impact.turnsOff.length === 0 ? '' : `Turning it off also turns off ${impact.turnsOff.join(', ')}. `,
+              impact === null || impact.degrades.length === 0 ? '' : `${impact.degrades.join(', ')} lose${impact.degrades.length === 1 ? 's' : ''} a feature.`,
+            ),
+      files.length === 0
+        ? null
+        : h.ul
+            .attr('id', 'discover-shots')
+            .attr('aria-label', 'Screenshots')
+            .class(styles.strip)
+            .children(...files.map(file => shotView(h, entry, file, model.shots[file]))),
+      anatomy === null ? null : addsView(h, anatomy),
+      entry.features.length === 0
+        ? null
+        : h.section
+            .attr('id', 'discover-features')
+            .class(panelClasses.section)
+            .children(
+              h.h3.class(panelClasses.sectionTitle).children('Features'),
+              h.ul.class(styles.features).children(
+                ...entry.features.map(feature =>
+                  h.li
+                    .key(feature.id)
+                    .class(styles.feature)
+                    .attr('data-feature', feature.id)
+                    .children(
+                      h.p.class(styles.featureTitle).children(feature.title),
+                      h.p.class(panelClasses.note).children(feature.summary),
+                      h.div
+                        .class(panelClasses.chips)
+                        .children(...feature.surfaces.map(surface => h.span.key(surface).class(panelClasses.chip).children(surface))),
+                    ),
+                ),
+              ),
+            ),
+      entry.useCases.length === 0
+        ? null
+        : h.section
+            .attr('id', 'discover-use-cases')
+            .class(panelClasses.section)
+            .children(
+              h.h3.class(panelClasses.sectionTitle).children('Use cases'),
+              h.ol.class(panelClasses.note).children(...entry.useCases.map(text => h.li.key(text).children(text.replaceAll('**', '')))),
+            ),
+      stepsView(h, DiscoverSteps.of(model.steps, entry.id), model),
+      model.detailError === '' ? null : h.p.attrs({ id: 'discover-detail-error', role: 'alert' }).class(panelClasses.note).children(model.detailError),
+    )
+}
+
+/** Opening a plugin's page reads what it adds, what turning it off would take, and its first screenshots. */
+const openReads = (entry: MarketEntry | undefined) =>
+  entry === undefined
+    ? []
+    : [
+        LoadAnatomy.make({ id: entry.id }),
+        ...(isOn(entry) ? [LoadImpact.make({ id: entry.id })] : []),
+        ...entry.screenshots.slice(0, shownPairs).map(pair => LoadShot.make({ id: entry.id, file: pair.desktop })),
+      ]
+
+/** Under the header: the read's refusal, the read still running, a plugin's page, or the grid. */
+const bodyView = (h: Html.H<DiscoverMessage>, model: DiscoverModel) => {
+  if (model.error !== '')
+    return PanelParts.error(h, {
+      id: 'discover-error',
+      message: model.error,
+      recovery: 'Check that the plugin manager is on: mao plugins list',
+      action: { label: 'Retry', onPress: DiscoverMessage.Retried() },
+    })
+  if (!model.loaded) return PanelParts.loading(h, { label: 'Reading the plugins', marker: 'data-discover-loading' })
+  const selected = model.selected === null ? undefined : model.entries.find(entry => entry.id === model.selected)
+  return selected === undefined ? listView(h, model) : detailView(h, selected, model)
 }
 
 /**
- * The steps' answer, told apart from the two reads around it: still being read, the read's own refusal, or what it
- * answered (this plugin's steps, or none left). A refusal is the steps read's, not a failure of the whole panel.
+ * A page opened from a card starts at its top, like a pushed screen (Raycast, the App Store): the panel's scroller still
+ * holds the grid's position otherwise, and a phone would open a plugin halfway down its page.
  */
-const stepsView = (h: Html.H<DiscoverMessage>, steps: ReadonlyArray<OnboardingStepStatus>, state: StepsState) => {
-  if (state.error !== '') return h.p.attrs({ id: 'discover-steps', role: 'alert' }).class(settingsNote).children(state.error)
-  if (state.loaded === false) return h.p.attrs({ id: 'discover-steps', role: 'status' }).class(settingsNote).children('Reading setup steps…')
-  if (steps.length === 0) return h.p.attr('id', 'discover-steps').class(settingsNote).children('no setup step left for this plugin')
-  return h.div.attr('id', 'discover-steps').children(render(h, CatalogView.guidedSteps(DiscoverRows.guidedSteps(steps))))
-}
-
-/** The plugin's page: its switch, what its requirements are missing, the catalog's sections and its setup steps. */
-const detailView = (h: Html.H<DiscoverMessage>, row: DiscoverRow, steps: ReadonlyArray<OnboardingStepStatus>, stepsState: StepsState) =>
-  h.section
-    .attr('id', 'discover-detail')
-    .attr('data-view', 'detail')
-    .class(styles.detail)
-    .children(
-      h.div.class(styles.actions).children(
-        row.summary === undefined
-          ? h.p
-              .attr('id', 'discover-uninstalled')
-              .attr('data-plugin', row.id)
-              .attr('data-state', row.state)
-              .class(settingsNote)
-              .children('not in this installation')
-          : Button(h, { props: { type: 'button' }, onPress: DiscoverMessage.Toggle({ id: row.id, enable: row.state !== 'enabled' }) })
-              .attr('id', 'discover-toggle')
-              .attr('data-plugin', row.id)
-              .attr('data-state', row.state)
-              .class(buttonClasses.secondarySm)
-              .children(row.state === 'enabled' ? 'Disable' : 'Enable'),
-        row.summary !== undefined && row.summary.missing.length > 0
-          ? h.ul
-              .attr('id', 'discover-missing')
-              .class(styles.list)
-              .children(...row.summary.missing.map(requirement => h.li.children(`${requirement.id}: ${requirement.wanted ?? 'missing'} — ${requirement.fix}`)))
-          : [],
-      ),
-      // A plugin the catalog has no page for still says what the installation knows: its own words, its version, its source.
-      row.entry !== undefined || row.summary === undefined
-        ? []
-        : h.section
-            .attr('id', 'discover-facts')
-            .attr('aria-label', `what this installation says about ${row.id}`)
-            .class(styles.detail)
-            .children(
-              h.p.class(settingsNote).children(row.summary.description),
-              h.p
-                .class(settingsNote)
-                .children(
-                  `${row.summary.version === null ? 'no version recorded' : `version ${row.summary.version}`} · ${row.summary.kind} · ${row.summary.source}`,
-                ),
-            ),
-      row.entry === undefined ? [] : entryView(h, row.entry),
-      stepsView(h, steps, stepsState),
-    )
+const toTop = () => globalThis.document?.getElementById('discover')?.scrollIntoView?.({ block: 'start' })
 
 const DiscoverDef = Html.component({ name: 'Discover', model: DiscoverModel, message: DiscoverMessage, events })
+
+const stateOf = (value: string): DiscoverModel['state'] => (value === 'on' || value === 'off' ? value : 'all')
 
 export const DiscoverNoDeps = DiscoverDef.make({
   init: $ =>
     $.set({
-      plugins: [],
-      steps: [],
-      selected: PageUrl.read().discover === '' ? null : PageUrl.read().discover,
-      entries: null,
-      catalogNote: null,
-      catalogRead: false,
+      entries: [],
       loaded: false,
+      error: '',
+      steps: [],
       stepsLoaded: false,
       stepsError: '',
+      query: '',
+      tag: '',
+      state: 'all',
+      selected: PageUrl.read().discover === '' ? null : PageUrl.read().discover,
+      anatomy: null,
+      impact: null,
+      detailError: '',
+      shots: {},
+      pending: null,
       notice: null,
-      error: '',
-    }).run(LoadPlugins.make(), LoadSteps.make(), LoadCatalog.make()),
+    }).run(LoadCatalog.make(), LoadSteps.make()),
   update: {
-    LoadedPlugins: ($, { plugins }) => $.evolve({ plugins, loaded: true, error: '' }),
+    CatalogLoaded: ($, { entries }) => {
+      const first = !$.model.loaded
+      const next = $.evolve({ entries, loaded: true, error: '' })
+      return first && $.model.selected !== null ? next.run(...openReads(entries.find(entry => entry.id === $.model.selected))) : next
+    },
+    CatalogFailed: ($, { message }) => $.evolve({ loaded: true, error: message }),
+    Retried: $ => $.evolve({ loaded: false, error: '' }).run(LoadCatalog.make()),
     LoadedSteps: ($, { steps }) => $.evolve({ steps, stepsLoaded: true, stepsError: '' }),
     StepsFailed: ($, { message }) => $.evolve({ stepsLoaded: true, stepsError: message }),
-    CatalogAnswered: ($, { entries }) => $.evolve({ entries, catalogNote: null, catalogRead: true }),
-    CatalogUnreachable: ($, { hint }) => $.evolve({ entries: null, catalogNote: { message: 'no catalog in this build', hint }, catalogRead: true }),
+    Searched: ($, { query }) => $.evolve({ query }),
+    // "All" (or Clear filters) starts over: no category, no state, no words.
+    TagPicked: ($, { tag }) => (tag === '' ? $.evolve({ tag, query: '', state: 'all' }) : $.evolve({ tag })),
+    StatePicked: ($, { state }) => $.evolve({ state: stateOf(state) }),
     Selected: ($, { id }) => {
-      PageUrl.write({ discover: id === '' ? null : id }, 'push')
-      return $.evolve({ selected: id, notice: null })
+      PageUrl.write({ discover: id }, 'push')
+      toTop()
+      return $.evolve({ selected: id, notice: null, anatomy: null, impact: null, detailError: '' }).run(
+        ...openReads($.model.entries.find(entry => entry.id === id)),
+      )
     },
-    OpenedByUrl: ($, { id }) => $.evolve({ selected: id === '' ? null : id, notice: null }),
-    Toggle: ($, { id, enable }) => $.run(Toggle.make({ id, enable })),
-    Toggled: ($, { result }) => $.evolve({ notice: { tone: 'info', message: wroteText(result) } }).run(LoadPlugins.make()),
-    FailedWrite: ($, { message }) => $.evolve({ notice: { tone: 'error', message } }),
-    Failed: ($, { message }) => $.evolve({ loaded: true, error: message }),
+    Closed: $ => {
+      PageUrl.write({ discover: null }, 'push')
+      toTop()
+      return $.evolve({ selected: null, notice: null })
+    },
+    OpenedByUrl: ($, { id }) => {
+      if (id === ($.model.selected ?? '')) return $
+      const next = $.evolve({ selected: id === '' ? null : id, notice: null, anatomy: null, impact: null, detailError: '' })
+      return id === '' ? next : next.run(...openReads($.model.entries.find(entry => entry.id === id)))
+    },
+    AnatomyLoaded: ($, { id, anatomy }) => (id === $.model.selected ? $.evolve({ anatomy }) : $),
+    ImpactLoaded: ($, { id, impact }) => (id === $.model.selected ? $.evolve({ impact }) : $),
+    DetailFailed: ($, { id, message }) => (id === $.model.selected ? $.evolve({ detailError: message }) : $),
+    ShotLoaded: ($, { file, src }) => $.evolve({ shots: { ...$.model.shots, [file]: { src, error: '' } } }),
+    ShotFailed: ($, { file, message }) => $.evolve({ shots: { ...$.model.shots, [file]: { src: null, error: message } } }),
+    Toggle: ($, { id, enable }) => ($.model.pending === null ? $.evolve({ pending: id, notice: null }).run(Toggle.make({ id, enable })) : $),
+    Toggled: ($, { id, result }) => {
+      const next = $.evolve({ pending: null, notice: { tone: 'info', message: wroteText(result) } }).run(LoadCatalog.make(), LoadSteps.make())
+      return id === $.model.selected ? next.run(LoadImpact.make({ id })) : next
+    },
+    FailedWrite: ($, { message }) => $.evolve({ pending: null, notice: { tone: 'error', message } }),
   },
   subscriptions: () => [
     // The open plugin's page is a place a link can name, so Back and Forward are that choice again.
     Subscription.make('discoverUrl', PageUrl.changes.pipe(Stream.map(() => DiscoverMessage.OpenedByUrl({ id: PageUrl.read().discover })))),
   ],
-  view: (h, model) => {
-    const listed = DiscoverRows.of({ entries: model.entries ?? [], plugins: model.plugins, cataloged: model.entries !== null })
-    const selected = model.selected === null ? undefined : listed.find(row => row.id === model.selected)
-    return h.section
+  view: (h, model) =>
+    h.section
       .attr('id', 'discover')
       .attr('data-panel-page', '')
       .class(panelClasses.page)
       .children(
-        PanelParts.header(h, {
-          title: 'Discover',
-          count: model.loaded ? listed.length : undefined,
-          subtitle: 'Every plugin this installation can run: its catalog page, its switch and its setup steps.',
-        }),
-        model.catalogRead ? [] : h.p.attr('id', 'discover-catalog-loading').class(settingsNote).attr('role', 'status').children('Reading the catalog…'),
-        model.catalogNote === null ? [] : render(h, CatalogView.notice({ tone: 'info', message: model.catalogNote.message, hint: model.catalogNote.hint })),
-        model.loaded ? [] : h.p.attr('id', 'discover-loading').class(settingsNote).attr('role', 'status').children('Reading the plugins…'),
-        selected === undefined
-          ? h.p.attr('id', 'discover-empty').class(settingsNote).children('Choose a plugin to see its catalog page and setup steps.')
-          : detailView(h, selected, DiscoverRows.stepsOf(model.steps, selected.id), { loaded: model.stepsLoaded, error: model.stepsError }),
-        h.ul
-          .attr('id', 'discover-plugins')
-          .class(panelClasses.list)
-          .children(...listed.map(row => rowView(h, row, row.id === model.selected))),
+        PanelParts.header(h, { title: 'Discover', count: model.loaded ? model.entries.length : undefined }),
         model.notice === null
-          ? []
+          ? null
           : h.div.attr('id', 'discover-notice').children(render(h, CatalogView.notice({ tone: model.notice.tone, message: model.notice.message }))),
-        model.error === '' ? [] : h.p.attrs({ id: 'discover-error', role: 'alert' }).class(settingsNote).children(model.error),
-      )
-  },
+        bodyView(h, model),
+      ),
 })
 
-/** Discover: its Commands read and write through the page's connection, provided by the island. */
-/** The catalog on Effect UI: its Commands read and toggle through the page's connection. */
+/** Discover on Effect UI: its Commands read and switch through the page's connection, provided by the island. */
 export const component = DiscoverNoDeps.pipe(
-  Component.provide([LoadPlugins.layer, LoadSteps.layer, LoadCatalog.layer.pipe(Layer.provide(FetchHttpClient.layer)), Toggle.layer]),
+  Component.provide([LoadCatalog.layer, LoadSteps.layer, LoadAnatomy.layer, LoadImpact.layer, LoadShot.layer, Toggle.layer]),
 )

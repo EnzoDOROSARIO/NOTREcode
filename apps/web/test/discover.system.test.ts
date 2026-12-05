@@ -48,9 +48,9 @@ const seeWithin = (page: Page, selector: string, text: string) =>
   Effect.promise(() => page.locator(selector, { hasText: text }).first().waitFor({ timeout: 5_000 }))
 
 const click = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).first().click())
-/** The row's state, waited for: a write answers before the list it re-reads does, so the switch is bounded, not slept on. */
+/** The plugin's switch state, waited for: a write answers before the catalog it re-reads does, so it is bounded, not slept on. */
 const seeState = (page: Page, plugin: string, state: 'enabled' | 'disabled') =>
-  Effect.promise(() => page.locator(`#discover-plugins li[data-plugin="${plugin}"] [data-state="${state}"]`).first().waitFor({ timeout: 5_000 }))
+  Effect.promise(() => page.locator(`#discover [data-toggle="${plugin}"][data-state="${state}"]`).first().waitFor({ timeout: 5_000 }))
 
 describe('web: Discover', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
@@ -92,9 +92,8 @@ describe('web: Discover', () => {
 
             yield* openDiscover(page)
             yield* seeVisible(page, '#discover')
-            // No catalog is carried: the panel says so and names the build that writes one.
-            yield* seeWithin(page, '#discover [data-tone="info"]', 'no catalog')
-            yield* seeWithin(page, '#discover [data-tone="info"]', 'docs:build')
+            // The build carries the marketplace catalog (plugins.catalog): the list draws with no docs build first.
+            yield* seeVisible(page, '#discover-plugins')
             yield* seeVisible(page, `#discover-plugins li[data-plugin="${switched.id}"]`)
             // Nothing sticks out of a 390 px window, and the page's own scroll is vertical only.
             const overflow = yield* Effect.promise(() => page.evaluate(() => document.documentElement.scrollWidth - globalThis.innerWidth))
@@ -102,7 +101,7 @@ describe('web: Discover', () => {
             yield* shoot('01-list')
 
             // The switch writes through plugins.disable, and the panel reports the file and generation it wrote.
-            yield* click(page, `#discover-plugins li[data-plugin="${switched.id}"] button`)
+            yield* click(page, `#discover-open-${switched.id}`)
             yield* seeVisible(page, '#discover-detail')
             yield* shoot('02-detail')
             yield* click(page, '#discover-toggle')
@@ -113,11 +112,13 @@ describe('web: Discover', () => {
             // Back on: the same operation, the other direction, and the row says so again. The switch's own label is the
             // signal — the notice keeps its text, so it cannot say a second write landed.
             yield* click(page, '#discover-toggle')
-            yield* seeWithin(page, '#discover-toggle', 'Disable')
+            yield* seeWithin(page, '#discover-toggle', 'Turn off')
             yield* seeState(page, switched.id, 'enabled')
 
-            // A real refusal: switching off a plugin other loaded plugins require, where the operation names them.
-            yield* click(page, `#discover-plugins li[data-plugin="${depended.id}"] button`)
+            // A real refusal: switching off a plugin other loaded plugins require, where the operation names them. A plugin's
+            // page replaces the list, so Back returns to it first.
+            yield* click(page, '#discover-back')
+            yield* click(page, `#discover-open-${depended.id}`)
             yield* click(page, '#discover-toggle')
             yield* seeWithin(page, '#discover-notice [data-tone="error"]', `require ${depended.id}`)
             yield* shoot('04-refused')

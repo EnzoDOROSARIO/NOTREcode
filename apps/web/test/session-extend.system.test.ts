@@ -176,8 +176,8 @@ describe('web: Settings › Session', () => {
             yield* paths.shoot(page, `session-${viewport.name}-02-extended.png`)
             yield* Effect.promise(() => page.close())
           }
-          // The first-run card asks for `catalog.json`, which only a docs build writes beside the page: a checkout without
-          // one answers 404, a resource the browser logs and the card already handles. Anything else is a real page error.
+          // A resource the browser could not load is logged, not thrown (a favicon, an image a view drops): anything else
+          // is a real page error.
           assert.deepStrictEqual(
             pageErrors.filter(message => !message.startsWith('Failed to load resource')),
             [],

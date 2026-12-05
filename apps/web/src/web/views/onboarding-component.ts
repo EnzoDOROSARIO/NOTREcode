@@ -1,12 +1,9 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
-import { DiscoverEntry } from '@maocode/discover-ui/catalog'
 import { SelectField } from '@maocode/web-plugin/select-field'
-import { OnboardingReport, type OnboardingStepStatus, onboardingSkip, onboardingStatus } from '@maocode/plugin-manager/contracts'
-import { Context, Effect, Layer, Option, Schema, Stream } from 'effect'
-import { FetchHttpClient, HttpClient } from 'effect/http'
-import { type CatalogUnreachable, catalogUrl, readCatalog } from '../catalog-read.ts'
+import { MarketEntry, OnboardingReport, type OnboardingStepStatus, onboardingSkip, onboardingStatus, pluginsCatalog } from '@maocode/plugin-manager/contracts'
+import { Context, Effect, Option, Schema, Stream } from 'effect'
 import { classes, inlineError, phoneTargets, settingsNote } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
@@ -58,10 +55,10 @@ const fill = (value: Schema.Json, answers: Readonly<Record<string, string>>): Sc
 const OnboardingModel = Schema.Struct({
   report: Schema.NullOr(OnboardingReport),
   /**
-   * The shared catalog projection's entries by plugin id: a plugin step shows its plugin's own feature lines from here,
-   * the same projection Discover reads. Empty until the page's `catalog.json` answered, and on a build that serves none.
+   * The marketplace entries by plugin id (`plugins.catalog`): a plugin step shows its plugin's own feature lines from
+   * here, the catalog Discover reads. Empty until it answered.
    */
-  features: Schema.Record(Schema.String, DiscoverEntry),
+  features: Schema.Record(Schema.String, MarketEntry),
   /** Prompt answers by `<plugin>/<step>/<key>`. */
   answers: Schema.Record(Schema.String, Schema.String),
   /** The step whose action runs now (`<plugin>/<step>`). */
@@ -82,10 +79,10 @@ export const OnboardingEvents = UiSchema.TaggedEnum({ Dismissed: {} })
 type OnboardingEvents = typeof OnboardingEvents.Type
 
 export const OnboardingMessage = UiSchema.TaggedEnum({
-  /** The checklist, and the shared catalog projection's entries by plugin id (empty on a build that serves none). */
+  /** The checklist, and the marketplace entries by plugin id (absent when `plugins.catalog` refused). */
   Loaded: {
     report: OnboardingReport,
-    features: Schema.optionalKey(Schema.Record(Schema.String, DiscoverEntry)),
+    features: Schema.optionalKey(Schema.Record(Schema.String, MarketEntry)),
   },
   Failed: { message: Schema.String },
   Answered: { key: Schema.String, value: Schema.String },
@@ -107,25 +104,21 @@ const failed = (error: unknown) => Effect.succeed(OnboardingMessage.Failed({ mes
 type Kernel = Context.Service.Shape<typeof KernelClient>
 
 /**
- * The shared catalog projection, read with the card (`catalog-read.ts`): a plugin step then says what its plugin does
- * for you, where it lives and how to try it, in the lines Discover shows (`VISION.md` §2.12) — one catalog, never a
- * second list written for the card. It loads with the card's chunk, never with the entry chunk
- * (`bundle-budget.test.ts`), and it reads through the `HttpClient` the card's mount provides.
- */
-const readFeatures = (): Effect.Effect<Readonly<Record<string, DiscoverEntry>>, CatalogUnreachable, HttpClient.HttpClient> =>
-  readCatalog(catalogUrl()).pipe(Effect.map(catalog => Object.fromEntries(catalog.entries.map(entry => [entry.id, entry]))))
-
-/**
- * The whole checklist, and the catalog its steps read: a generation change means a plugin was enabled or configured,
- * which may complete a step. Both reads answer once, so the card never draws a step's details without its plugin's own
- * lines. A build that serves no catalog (a checkout without `node --run docs:build`) keeps the checklist, without the
- * plugins' lines: Discover says how to build it, the first-run card does not.
+ * The whole checklist, and the catalog its steps read (`plugins.catalog`, the marketplace Discover shows): a plugin step
+ * then says what its plugin does for you, in the lines Discover shows (`VISION.md` §2.12) — one catalog, never a second
+ * list written for the card. A generation change means a plugin was enabled or configured, which may complete a step.
+ * A catalog refusal keeps the checklist, without the plugins' lines.
  */
 const readReport = (client: Kernel) =>
-  Effect.all({ report: client.invoke(onboardingStatus, {}), catalog: readFeatures().pipe(Effect.result) }, { concurrency: 'unbounded' }).pipe(
+  Effect.all(
+    { report: client.invoke(onboardingStatus, {}), catalog: client.invoke(pluginsCatalog, {}).pipe(Effect.result) },
+    { concurrency: 'unbounded' },
+  ).pipe(
     Effect.match({
       onSuccess: ({ report, catalog }) =>
-        catalog._tag === 'Success' ? OnboardingMessage.Loaded({ report, features: catalog.success }) : OnboardingMessage.Loaded({ report }),
+        catalog._tag === 'Success'
+          ? OnboardingMessage.Loaded({ report, features: Object.fromEntries(catalog.success.entries.map(entry => [entry.id, entry])) })
+          : OnboardingMessage.Loaded({ report }),
       onFailure: error => OnboardingMessage.Failed({ message: describeError(error) }),
     }),
   )
@@ -138,8 +131,7 @@ export class LoadOnboarding extends Command.Service<LoadOnboarding>()('onboardin
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
-      const http = yield* HttpClient.HttpClient
-      return () => readReport(client).pipe(Effect.provideService(HttpClient.HttpClient, http))
+      return () => readReport(client)
     }),
   )
 }
@@ -400,14 +392,14 @@ const surfaceReads = new Map([
 /**
  * What the step's plugin does for you, from its own feature list: one line per feature, what it does and where it
  * lives, then the one place its summaries — how to try each — are written in full. A plugin whose folder ships no
- * `features.json` falls back to its manifest summary, and a build that serves no catalog adds nothing, so the step's own
+ * `features.json` falls back to its manifest summary, and a catalog that did not answer adds nothing, so the step's own
  * hint always stands alone.
  */
 const featureLines = (model: Model, step: Step, h: H) => {
   const entry = model.features[step.plugin]
   if (entry === undefined) return []
   if (entry.features.length === 0)
-    return entry.description === null ? [] : [h.p.attr('data-features', step.plugin).class(styles.featureSummary).children(entry.description)]
+    return entry.description === '' ? [] : [h.p.attr('data-features', step.plugin).class(styles.featureSummary).children(entry.description)]
   const shown = entry.features.slice(0, shownFeatures)
   const rest = entry.features.length - shown.length
   return [
@@ -674,6 +666,4 @@ export const OnboardingNoDeps = OnboardingDef.make({
 })
 
 /** The card on Effect UI: its Commands read and write through the page's connection, provided by the island. */
-export const Onboarding = OnboardingNoDeps.pipe(
-  Component.provide([LoadOnboarding.layer.pipe(Layer.provide(FetchHttpClient.layer)), RunOnboardingAction.layer, SkipOnboardingStep.layer]),
-)
+export const Onboarding = OnboardingNoDeps.pipe(Component.provide([LoadOnboarding.layer, RunOnboardingAction.layer, SkipOnboardingStep.layer]))

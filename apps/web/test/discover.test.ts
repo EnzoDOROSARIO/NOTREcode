@@ -2,180 +2,150 @@
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import type { DiscoverProjection } from '@maocode/discover-ui/catalog'
-import type { PluginSummary } from '@maocode/plugin-manager/contracts'
+import type { MarketEntry, PluginAnatomy } from '@maocode/plugin-manager/contracts'
 import { Effect } from 'effect'
-import { DiscoverMessage, DiscoverNoDeps, LoadCatalog, LoadPlugins, LoadSteps, Toggle } from '../src/web/views/discover-component.ts'
+import { DiscoverMessage, DiscoverNoDeps, LoadAnatomy, LoadCatalog, LoadImpact, LoadShot, LoadSteps, Toggle } from '../src/web/views/discover-component.ts'
 
 /**
- * The in-app Discover panel while it reads: installed plugins come from `plugins.list`, the catalog prose and evidence
- * from the shared projection (A/D), and a switch goes through the plugin manager's own `plugins.enable`/`plugins.disable`
- * — never a second mutation path. Each read is settled with the answer the operation gives, so the panel is tested as
- * the shell mounts it, and two panels are two mounts, so each keeps its own selected plugin.
+ * Discover as the marketplace (owner round 28 item 5; docs/research/marketplace-2026-12-05.md): every plugin
+ * `plugins.catalog` answers is a card with its pitch, its features and a one-click switch; search and categories narrow
+ * the grid; a plugin's page shows its screenshots, what it adds (`plugins.anatomy`) and what turning it off takes
+ * (`plugins.impact`). Each read is settled with the answer its operation gives, so the panel is tested as the shell
+ * mounts it, and two panels are two mounts.
  */
 
-/** One plugin as `plugins.list` answers it, with the fields this panel reads spelled out. */
-const plugin = (id: string, extra: Partial<PluginSummary> = {}): PluginSummary => ({
+const entry = (id: string, extra: Partial<MarketEntry> = {}): MarketEntry => ({
   id,
-  name: id,
+  name: id[0]?.toUpperCase() + id.slice(1),
   description: `${id} does a thing`,
   kind: 'builtin',
   status: 'enabled',
   version: '1.0.0',
   source: 'builtin',
-  exposes: [`${id}.list`],
-  calls: [],
-  permissions: [],
-  missing: [],
-  placement: 'local',
-  configurable: true,
-  area: null,
-  icon: null,
-  screenshots: 0,
-  core: false,
-  hosts: [],
+  area: 'general',
   tags: [],
+  icon: null,
+  core: false,
   onboarding: 0,
-  diagnostics: [],
+  pitch: null,
+  useCases: [],
+  features: [],
+  screenshots: [],
   ...extra,
 })
 
-/** A projection holding one documented plugin and one this installation does not load. */
-const projection: DiscoverProjection = {
-  version: 1,
-  entries: [
-    {
-      id: 'goals',
-      source: 'builtin',
-      description: 'goals does a thing',
-      pitch: 'keep a goal in view while you work',
-      readme: null,
-      version: '1.0.0',
-      enabledByDefault: true,
-      permissions: [],
-      operations: ['goals.list'],
-      settings: [],
-      keySettings: [{ key: 'goals.maxRounds', text: 'how many rounds a goal may take' }],
-      useCases: ['a long refactor you want to finish'],
-      screenshots: [],
-      recordings: [],
-      features: [],
-      featuresSource: 'none',
-      missing: ['features', 'evidence'],
-    },
-    {
-      id: 'backlog',
-      source: 'builtin',
-      description: 'backlog does a thing',
-      pitch: 'track what is left to do',
-      readme: null,
-      version: null,
-      enabledByDefault: false,
-      permissions: [],
-      operations: [],
-      settings: [],
-      keySettings: [],
-      useCases: [],
-      screenshots: [],
-      recordings: [],
-      features: [],
-      featuresSource: 'none',
-      missing: ['version'],
-    },
+const backlog = entry('backlog', {
+  status: 'disabled',
+  tags: ['collaboration', 'agents'],
+  pitch: 'A kanban board shared by people and agents.',
+  useCases: ['**Let agents pick up the next ticket**: an agent claims an item.'],
+  features: [
+    { id: 'board', title: 'The board', summary: 'Columns of items you move with the keyboard.', surfaces: ['web', 'cli'] },
+    { id: 'review-gate', title: 'A review gate before done', summary: 'A finished run lands in review.', surfaces: ['web'] },
   ],
-  media: [],
+  screenshots: [{ desktop: 'apps/web/artifacts/backlog-desktop-01-board.png', phone: 'apps/web/artifacts/backlog-phone-01-board.png' }],
+})
+const goals = entry('goals', { tags: ['agents'], pitch: 'Keep a goal in view while you work.' })
+const threads = entry('threads', { core: true, tags: ['collaboration'] })
+const catalog = [backlog, goals, threads]
+
+const anatomy: PluginAnatomy = {
+  id: 'backlog',
+  name: 'Backlog',
+  area: 'general',
+  status: 'disabled',
+  operations: ['backlog.list', 'backlog.create'],
+  contributions: [],
+  ui: [{ plugin: 'backlog', kind: 'panel', id: 'board', title: 'Board', slot: null }],
+  cli: [{ command: 'backlog', summary: 'The board in a terminal.' }],
+  tui: [],
+  settings: ['backlog.columns'],
+  requires: [],
+  calls: [],
+  dependents: { turnsOff: [], degrades: [] },
 }
 
-/** The change a write reports: the file it wrote and the generation it produced. */
 const changed = (id: string) => ({
   id,
   files: [{ file: 'installation/config.json', change: 'wrote' }],
   generation: { generation: 7, added: [], removed: [], changed: [id] },
 })
 
-/** One mounted panel; the catalog read is settled by each case with the page's own answer. */
 const scene = () => HtmlScene.make(DiscoverNoDeps, {})
+const card = (id: string) => Locator.attr('data-plugin', id)
 
-/** The button inside one row: the panel's list is buttons, so a row is reached by its plugin id and clicked. */
-const rowButton = (id: string) => Locator.inside(Locator.attr('data-plugin', id), Locator.tag('button'))
-
-describe('Discover panel', () => {
-  it.effect('lists the installation from plugins.list and says the catalog is missing instead of inventing prose', () =>
+describe('Discover marketplace', () => {
+  it.effect('shows every plugin the build catalogs as a card with its pitch and features, never "no catalog"', () =>
     Effect.gen(function* () {
       const s = yield* scene()
-      s.resolve(LoadCatalog, DiscoverMessage.CatalogUnreachable({ hint: 'Serve /catalog.json beside the app: `node --run docs:build` writes it.' }))
-        .resolve(LoadPlugins, DiscoverMessage.LoadedPlugins({ plugins: [plugin('goals'), plugin('backlog', { status: 'disabled' })] }))
+      s.expect(Locator.attr('data-discover-loading', ''))
+        .toExist()
+        .resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: catalog }))
         .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
-        .expect(Locator.attr('data-plugin', 'goals'))
+        .expect(Locator.attr('data-panel-count', '3'))
         .toExist()
-        .expect(Locator.attr('data-plugin', 'backlog'))
+        .expect(Locator.inside(card('backlog'), Locator.text('A kanban board shared by people and agents.')))
         .toExist()
-        .expect(Locator.inside(Locator.attr('data-plugin', 'backlog'), Locator.attr('data-state', 'disabled')))
+        .expect(Locator.inside(card('backlog'), Locator.text('2 features')))
         .toExist()
-        // Nothing claims a description: the catalog is where prose comes from, and this mount was handed none.
-        .expect(Locator.text('no catalog'))
+        .expect(Locator.inside(card('goals'), Locator.text('Keep a goal in view while you work.')))
         .toExist()
-        .expect(Locator.text('node --run docs:build'))
-        .toExist()
-    }),
-  )
-
-  it.effect('shows installed, available and unknown states, with the catalog prose of a documented plugin', () =>
-    Effect.gen(function* () {
-      const s = yield* scene()
-      s.resolve(LoadCatalog, DiscoverMessage.CatalogAnswered({ entries: projection.entries }))
-        .resolve(
-          LoadPlugins,
-          DiscoverMessage.LoadedPlugins({
-            plugins: [
-              plugin('goals'),
-              plugin('harnesses', { status: 'failed', missing: [{ id: 'harnesses.key', kind: 'runtime', fix: 'store the key with mao setup' }] }),
-            ],
-          }),
-        )
-        .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
-        // goals is installed and documented; backlog is documented and not in this installation; harnesses is loaded here
-        // and unknown to this catalog.
-        .expect(Locator.inside(Locator.attr('data-plugin', 'goals'), Locator.attr('data-state', 'enabled')))
-        .toExist()
-        .expect(Locator.inside(Locator.attr('data-plugin', 'backlog'), Locator.attr('data-state', 'available')))
-        .toExist()
-        .expect(Locator.inside(Locator.attr('data-plugin', 'harnesses'), Locator.attr('data-state', 'unknown')))
+        // A core plugin has no switch: it cannot be turned off.
+        .expect(Locator.inside(card('threads'), Locator.attr('data-state', 'core')))
         .toExist()
         .expect(Locator.text('no catalog'))
         .toBeAbsent()
-        .click(rowButton('backlog'))
-        .expect(Locator.attr('data-view', 'detail'))
+    }),
+  )
+
+  it.effect('search reads feature text, a category and the state narrow the grid, and an empty result offers to clear', () =>
+    Effect.gen(function* () {
+      const s = yield* scene()
+      s.resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: catalog }))
+        .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
+        .type(Locator.attr('id', 'discover-search'), 'review gate')
+        .expect(card('backlog'))
         .toExist()
-        .expect(Locator.text('track what is left to do'))
+        .expect(card('goals'))
+        .toBeAbsent()
+        .type(Locator.attr('id', 'discover-search'), '')
+        .click(Locator.attr('data-tag', 'agents'))
+        .expect(card('goals'))
         .toExist()
-        .expect(Locator.text('not in this installation'))
+        .expect(card('threads'))
+        .toBeAbsent()
+        .click(Locator.attr('data-discover-state', 'off'))
+        .expect(card('backlog'))
+        .toExist()
+        .expect(card('goals'))
+        .toBeAbsent()
+        .type(Locator.attr('id', 'discover-search'), 'zzz')
+        .expect(Locator.attr('data-discover-empty', ''))
+        .toExist()
+        .click(HtmlLocator.role('button', { name: 'Clear filters' }))
+        .expect(card('threads'))
         .toExist()
     }),
   )
 
-  it.effect('switches a plugin through plugins.disable and reports the file and generation the operation wrote', () =>
+  it.effect('a card turns a plugin on in one click, says it is working, then reports what the operation wrote', () =>
     Effect.gen(function* () {
       const s = yield* scene()
-      s.resolve(LoadCatalog, DiscoverMessage.CatalogUnreachable({ hint: 'Serve /catalog.json beside the app: `node --run docs:build` writes it.' }))
-        .resolve(LoadPlugins, DiscoverMessage.LoadedPlugins({ plugins: [plugin('goals')] }))
+      s.resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: catalog }))
         .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
-        .click(rowButton('goals'))
-        .expect(HtmlLocator.role('button', { name: 'Disable' }))
-        .toExist()
-        .click(HtmlLocator.role('button', { name: 'Disable' }))
+        .click(HtmlLocator.role('button', { name: 'Turn on Backlog' }))
         .expectHas(Toggle)
-        .resolve(Toggle, DiscoverMessage.Toggled({ id: 'goals', result: changed('goals') }))
-        .expect(Locator.inside(Locator.attr('id', 'discover-notice'), Locator.attr('data-tone', 'info')))
+        .expect(HtmlLocator.role('button', { name: 'Turning on… Backlog' }))
         .toExist()
-        .expect(Locator.text('installation/config.json'))
+        .resolve(Toggle, DiscoverMessage.Toggled({ id: 'backlog', result: changed('backlog') }))
+        .expect(Locator.inside(Locator.attr('id', 'discover-notice'), Locator.attr('data-tone', 'info')))
         .toExist()
         .expect(Locator.text('generation 7'))
         .toExist()
-        // The write reloaded the installation: the list is read again, and the row now says the plugin is off.
-        .expectHas(LoadPlugins)
-        .resolve(LoadPlugins, DiscoverMessage.LoadedPlugins({ plugins: [plugin('goals', { status: 'disabled' })] }))
-        .expect(Locator.inside(Locator.attr('data-plugin', 'goals'), Locator.attr('data-state', 'disabled')))
+        // The write reloaded the installation: the catalog is read again, and the card now says the plugin is on.
+        .resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: [{ ...backlog, status: 'enabled' }, goals, threads] }))
+        .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
+        .expect(HtmlLocator.role('button', { name: 'Turn off Backlog' }))
         .toExist()
     }),
   )
@@ -183,94 +153,91 @@ describe('Discover panel', () => {
   it.effect('shows the refusal a switch answers with, not a success', () =>
     Effect.gen(function* () {
       const s = yield* scene()
-      s.resolve(LoadCatalog, DiscoverMessage.CatalogUnreachable({ hint: 'Serve /catalog.json beside the app: `node --run docs:build` writes it.' }))
-        .resolve(LoadPlugins, DiscoverMessage.LoadedPlugins({ plugins: [plugin('goals', { status: 'disabled' })] }))
+      s.resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: catalog }))
         .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
-        .click(rowButton('goals'))
-        .click(HtmlLocator.role('button', { name: 'Enable' }))
-        .resolve(Toggle, DiscoverMessage.FailedWrite({ message: 'goals needs the key goals.token: mao plugins configure goals' }))
+        .click(HtmlLocator.role('button', { name: 'Turn on Backlog' }))
+        .resolve(Toggle, DiscoverMessage.FailedWrite({ message: 'backlog needs the key backlog.token: mao plugins configure backlog' }))
         .expect(Locator.inside(Locator.attr('id', 'discover-notice'), Locator.attr('data-tone', 'error')))
         .toExist()
-        .expect(Locator.text('goals needs the key goals.token'))
+        .expect(Locator.text('backlog needs the key backlog.token'))
         .toExist()
-        .expect(Locator.inside(Locator.attr('id', 'discover-notice'), Locator.attr('data-tone', 'info')))
-        .toBeAbsent()
+        .expect(HtmlLocator.role('button', { name: 'Turn on Backlog' }))
+        .toExist()
     }),
   )
 
-  it.effect('two panels keep their own selected plugin', () =>
+  it.effect('a plugin page shows its screenshots, what it adds, its features and use cases', () =>
     Effect.gen(function* () {
-      const list = [plugin('goals'), plugin('backlog', { status: 'disabled' })]
+      const s = yield* scene()
+      s.resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: catalog }))
+        .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
+        .click(Locator.attr('id', 'discover-open-backlog'))
+        .expect(Locator.attr('data-view', 'detail'))
+        .toExist()
+        .expect(Locator.attr('data-shot', 'apps/web/artifacts/backlog-desktop-01-board.png'))
+        .toHaveText('Loading screenshot…')
+        .resolve(LoadAnatomy, DiscoverMessage.AnatomyLoaded({ id: 'backlog', anatomy }))
+        .resolve(LoadShot, DiscoverMessage.ShotLoaded({ file: 'apps/web/artifacts/backlog-desktop-01-board.png', src: 'data:image/png;base64,iVBORw0KGgo=' }))
+        .expect(Locator.inside(Locator.attr('id', 'discover-shots'), Locator.tag('img')))
+        .toExist()
+        .expect(Locator.inside(Locator.attr('id', 'discover-adds'), Locator.text('Board')))
+        .toExist()
+        .expect(Locator.inside(Locator.attr('id', 'discover-adds'), Locator.text('mao backlog')))
+        .toExist()
+        .expect(Locator.inside(Locator.attr('id', 'discover-features'), Locator.attr('data-feature', 'review-gate')))
+        .toExist()
+        .expect(Locator.inside(Locator.attr('id', 'discover-use-cases'), Locator.text('Let agents pick up the next ticket: an agent claims an item.')))
+        .toExist()
+        .click(Locator.attr('id', 'discover-back'))
+        .expect(Locator.attr('id', 'discover-plugins'))
+        .toExist()
+    }),
+  )
+
+  it.effect('an enabled plugin page says what turning it off takes with it', () =>
+    Effect.gen(function* () {
+      const s = yield* scene()
+      s.resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: catalog }))
+        .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
+        .click(Locator.attr('id', 'discover-open-goals'))
+        .expectHas(LoadImpact)
+        .resolve(LoadAnatomy, DiscoverMessage.AnatomyLoaded({ id: 'goals', anatomy: { ...anatomy, id: 'goals', ui: [], cli: [] } }))
+        .resolve(
+          LoadImpact,
+          DiscoverMessage.ImpactLoaded({ id: 'goals', impact: { id: 'goals', core: false, turnsOff: ['plans'], degrades: ['backlog'], ui: [] } }),
+        )
+        .expect(Locator.attr('id', 'discover-impact'))
+        .toHaveText('Turning it off also turns off plans. backlog loses a feature.')
+    }),
+  )
+
+  it.effect('two panels keep their own search and their own open plugin', () =>
+    Effect.gen(function* () {
       const first = yield* scene()
       const second = yield* scene()
-      const catalog = DiscoverMessage.CatalogUnreachable({ hint: 'Serve /catalog.json beside the app: `node --run docs:build` writes it.' })
-      first
-        .resolve(LoadCatalog, catalog)
-        .resolve(LoadPlugins, DiscoverMessage.LoadedPlugins({ plugins: list }))
-        .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
+      for (const panel of [first, second])
+        panel.resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: catalog })).resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
+      first.type(Locator.attr('id', 'discover-search'), 'kanban')
       second
-        .resolve(LoadCatalog, catalog)
-        .resolve(LoadPlugins, DiscoverMessage.LoadedPlugins({ plugins: list }))
-        .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
-      first.click(rowButton('goals'))
-      second.click(rowButton('backlog'))
-      first.expect(Locator.inside(Locator.attr('id', 'discover-detail'), Locator.attr('data-plugin', 'goals'))).toExist()
-      second.expect(Locator.inside(Locator.attr('id', 'discover-detail'), Locator.attr('data-plugin', 'backlog'))).toExist()
-      second.expect(Locator.inside(Locator.attr('id', 'discover-detail'), Locator.attr('data-plugin', 'goals'))).toBeAbsent()
+        .click(Locator.attr('id', 'discover-open-goals'))
+        .resolve(LoadAnatomy, DiscoverMessage.AnatomyLoaded({ id: 'goals', anatomy: { ...anatomy, id: 'goals' } }))
+        .resolve(LoadImpact, DiscoverMessage.ImpactLoaded({ id: 'goals', impact: { id: 'goals', core: false, turnsOff: [], degrades: [], ui: [] } }))
+      first.expect(card('goals')).toBeAbsent()
+      first.expect(Locator.attr('data-view', 'detail')).toBeAbsent()
+      second.expect(Locator.inside(Locator.attr('id', 'discover-detail'), Locator.text('Keep a goal in view while you work.'))).toExist()
       assert.notStrictEqual(first, second)
     }),
   )
 
-  it.effect('says the setup steps are still being read, then shows the refusal onboarding.status answers with', () =>
+  it.effect('a plugin page says its steps are being read, then shows the steps onboarding.status answers', () =>
     Effect.gen(function* () {
       const s = yield* scene()
-      s.resolve(LoadCatalog, DiscoverMessage.CatalogUnreachable({ hint: 'Serve /catalog.json beside the app: `node --run docs:build` writes it.' }))
-        .resolve(LoadPlugins, DiscoverMessage.LoadedPlugins({ plugins: [plugin('goals')] }))
-        .click(rowButton('goals'))
-        // `onboarding.status` has not answered: the detail's steps say they are being read, and claim no absence yet.
-        .expect(Locator.inside(Locator.attr('id', 'discover-detail'), HtmlLocator.role('status')))
-        .toHaveText('Reading setup steps…')
+      s.resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: catalog }))
+        .click(Locator.attr('id', 'discover-open-goals'))
+        .resolve(LoadAnatomy, DiscoverMessage.AnatomyLoaded({ id: 'goals', anatomy: { ...anatomy, id: 'goals' } }))
+        .resolve(LoadImpact, DiscoverMessage.ImpactLoaded({ id: 'goals', impact: { id: 'goals', core: false, turnsOff: [], degrades: [], ui: [] } }))
         .expect(Locator.attr('id', 'discover-steps'))
         .toHaveText('Reading setup steps…')
-        .expect(Locator.text('no setup step left for this plugin'))
-        .toBeAbsent()
-        // A refusal is the steps read's own: the list it shares the page with still stands.
-        .resolve(LoadSteps, DiscoverMessage.StepsFailed({ message: 'onboarding.status answered no report: run `mao doctor`' }))
-        .expect(Locator.inside(Locator.attr('id', 'discover-detail'), HtmlLocator.role('alert')))
-        .toHaveText('onboarding.status answered no report: run `mao doctor`')
-        .expect(Locator.attr('id', 'discover-steps'))
-        .toHaveText('onboarding.status answered no report: run `mao doctor`')
-        .expect(Locator.text('no setup step left for this plugin'))
-        .toBeAbsent()
-        .expect(Locator.attr('data-plugin', 'goals'))
-        .toExist()
-        // The plugins read answered: a steps refusal is not a plugin-list failure.
-        .expect(Locator.attr('id', 'discover-loading'))
-        .toBeAbsent()
-        .expect(Locator.attr('id', 'discover-error'))
-        .toBeAbsent()
-    }),
-  )
-
-  it.effect('says a selected plugin has no setup step left only once onboarding.status answered an empty list', () =>
-    Effect.gen(function* () {
-      const s = yield* scene()
-      s.resolve(LoadCatalog, DiscoverMessage.CatalogUnreachable({ hint: 'Serve /catalog.json beside the app: `node --run docs:build` writes it.' }))
-        .resolve(LoadPlugins, DiscoverMessage.LoadedPlugins({ plugins: [plugin('goals')] }))
-        .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
-        .click(rowButton('goals'))
-        .expect(Locator.text('no setup step left for this plugin'))
-        .toExist()
-        .expect(Locator.text('Reading setup steps…'))
-        .toBeAbsent()
-    }),
-  )
-
-  it.effect('the setup steps of the selected plugin come from onboarding.status', () =>
-    Effect.gen(function* () {
-      const s = yield* scene()
-      s.resolve(LoadCatalog, DiscoverMessage.CatalogUnreachable({ hint: 'Serve /catalog.json beside the app: `node --run docs:build` writes it.' }))
-        .resolve(LoadPlugins, DiscoverMessage.LoadedPlugins({ plugins: [plugin('goals')] }))
         .resolve(
           LoadSteps,
           DiscoverMessage.LoadedSteps({
@@ -289,14 +256,24 @@ describe('Discover panel', () => {
             ],
           }),
         )
-        .click(rowButton('goals'))
         .expect(Locator.inside(Locator.attr('id', 'discover-steps'), Locator.attr('data-step', 'key')))
-        .toExist()
-        .expect(Locator.inside(Locator.attr('id', 'discover-steps'), Locator.attr('data-state', 'current')))
         .toExist()
         .expect(Locator.text('Store a model key'))
         .toExist()
-        .expect(Locator.text('mao setup'))
+    }),
+  )
+
+  it.effect('a failed catalog read says what to do and retries', () =>
+    Effect.gen(function* () {
+      const s = yield* scene()
+      s.resolve(LoadCatalog, DiscoverMessage.CatalogFailed({ message: 'plugins.catalog is not served' }))
+        .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
+        .expect(Locator.attr('id', 'discover-error'))
+        .toExist()
+        .click(HtmlLocator.role('button', { name: 'Retry' }))
+        .expectHas(LoadCatalog)
+        .resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: catalog }))
+        .expect(card('goals'))
         .toExist()
     }),
   )

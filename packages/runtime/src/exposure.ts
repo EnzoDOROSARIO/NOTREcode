@@ -96,6 +96,8 @@ export const clientOperations: ReadonlyArray<string> = [
   'plugins.outcomes',
   // The plugin manager's reads: what the Plugins page and the first-run screen show.
   'plugins.list',
+  // The marketplace Discover and the first-run card draw: pitches, features and on/off, no config or secret.
+  'plugins.catalog',
   'plugins.info',
   'plugins.anatomy',
   'plugins.impact',

@@ -2,8 +2,7 @@
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import type { DiscoverEntry, DiscoverFeature } from '@maocode/discover-ui/catalog'
-import type { OnboardingReport, OnboardingStepStatus } from '@maocode/plugin-manager/contracts'
+import type { MarketEntry, MarketFeature, OnboardingReport, OnboardingStepStatus } from '@maocode/plugin-manager/contracts'
 import { Effect } from 'effect'
 import {
   LoadOnboarding,
@@ -87,42 +86,31 @@ const given = report([...essentials, ...extras])
 const inStep = (key: string, locator: Locator.Locator) => Locator.inside(Locator.attr('data-step', key), locator)
 const button = (name: string | RegExp) => HtmlLocator.role('button', { name })
 
-/** One feature of a plugin's `features.json`, as the shared projection serves it: the user-facing line and its proof. */
-const catalogFeature = (id: string, title: string, summary: string, surfaces: ReadonlyArray<string>): DiscoverFeature => ({
-  id,
-  title,
-  summary,
-  surfaces,
-  operations: [],
-  settings: [],
-  requirements: { permissions: [], programs: [], accounts: [], keys: [] },
-  proof: [],
-  missing: [],
-})
+/** One feature of a plugin's `features.json`, as `plugins.catalog` serves it: the user-facing line and where it lives. */
+const catalogFeature = (id: string, title: string, summary: string, surfaces: ReadonlyArray<string>): MarketFeature => ({ id, title, summary, surfaces })
 
-/** One catalog entry: the plugin's manifest summary and, when it has one, its feature list. */
-const catalogEntry = (id: string, over: Partial<DiscoverEntry> & Pick<DiscoverEntry, 'description'>): DiscoverEntry => ({
+/** One marketplace entry: the plugin's manifest summary and, when it has one, its feature list. */
+const catalogEntry = (id: string, over: Partial<MarketEntry> & Pick<MarketEntry, 'description'>): MarketEntry => ({
   id,
-  source: 'builtin',
-  pitch: null,
-  readme: null,
+  name: id,
+  kind: 'builtin',
+  status: 'enabled',
   version: '0.0.0',
-  enabledByDefault: true,
-  permissions: [],
-  operations: [],
-  settings: [],
-  keySettings: [],
+  source: 'builtin',
+  area: null,
+  tags: [],
+  icon: null,
+  core: false,
+  onboarding: 0,
+  pitch: null,
   useCases: [],
-  screenshots: [],
-  recordings: [],
   features: [],
-  featuresSource: 'none',
-  missing: [],
+  screenshots: [],
   ...over,
 })
 
-/** The projection keyed as the card reads it: one entry per plugin id, never a second copy of the catalog. */
-const catalog = (entries: ReadonlyArray<DiscoverEntry>) => Object.fromEntries(entries.map(entry => [entry.id, entry]))
+/** The catalog keyed as the card reads it: one entry per plugin id, never a second copy of the catalog. */
+const catalog = (entries: ReadonlyArray<MarketEntry>) => Object.fromEntries(entries.map(entry => [entry.id, entry]))
 
 describe('the first-run card', () => {
   /** The card as the page mounts it: the checklist the page read, no step open yet. */
@@ -317,7 +305,6 @@ describe('the first-run card', () => {
       const entries = catalog([
         catalogEntry('ai-accounts', {
           description: 'The model accounts this installation may use.',
-          featuresSource: 'declared',
           features: [
             catalogFeature(
               'adopt-logins',
@@ -355,7 +342,6 @@ describe('the first-run card', () => {
       const features = catalog([
         catalogEntry('ai-accounts', {
           description: 'The model accounts this installation may use.',
-          featuresSource: 'declared',
           features: [1, 2, 3, 4].map(index =>
             catalogFeature(`feature-${index}`, `Feature number ${index}`, `What feature ${index} does, and how to try it.`, ['agent']),
           ),
