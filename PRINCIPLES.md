@@ -76,7 +76,7 @@ How we think when building maocode. [plans/00-charter.md](plans/00-charter.md) s
 8. **Simple to use, powerful to extend.** The simplest installation is trivial; advanced compositions need no change to the foundation.
 9. **Obvious by default, guided otherwise.** The first thing a person or agent tries works; where setup is needed, the surface says the next step in the user's words, not the config schema's.
 10. **One concern, one system.** When two parts of maocode do the same job (a formatter, a runner, a renderer, a registry), across plugins, clients or the server, they share one implementation; a second one needs a written reason. Two copies drift: one channel gets the fix, the other keeps the bug.
-11. **Automation never touches live data.** Tests, checks and experiments run on a scratch home unless a person names the live installation.
+11. **Tests and experiments never touch live data.** Tests, checks and experiments run on a scratch home unless a person names the live installation.
 12. **Unknown is not absent.** What nobody checked is reported as unknown, never as missing or as working.
 
 ## Shared vocabulary

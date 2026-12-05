@@ -66,7 +66,7 @@ Read [PRINCIPLES.md](PRINCIPLES.md): the five axioms, their corollaries and the 
 15. **One concern, one system.** When two parts of maocode do the same job (a formatter, a runner, a renderer, a registry), they share one implementation; a second one needs a written reason.
 16. **Declared as data, generic when undeclared.** A plugin declares what it adds (panel kinds, slot items, tool rows, mention chips, status items, command renderings) as data next to its operations; anything nobody declares gets a generic rendering, never a hard-wired special case in the shell, the CLI or the TUI.
 17. **History is kept, not rewritten.** Editing forks, deleting is an explicit opt-in, retention is opt-in, and a destructive call made without its opt-in returns a preview of what it would do and changes nothing.
-18. **Automation never touches live data.** Tests, checks, conformance runs, QA sessions and agents' experiments run on a scratch home and an ephemeral port, unless the user named the live installation.
+18. **Tests and experiments never touch live data.** Tests, checks, conformance runs, QA sessions and agents' experiments run on a scratch home and an ephemeral port, unless the user named the live installation.
 19. **Unknown is not absent.** A claim nobody checked is marked unknown (`?`, `⚠`, _unverified_), never reported as missing or as working.
 
 ## Pre-release: break freely, delete dead code

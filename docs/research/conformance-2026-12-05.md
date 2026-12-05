@@ -538,7 +538,7 @@ proof; a hand probe names file:line.
 | 15  | One concern, one system                     | DRIFT         | two “ago” formatters (`packages/runtime-contracts/src/text.ts:17`, `plugins/timestamps/src/clock.ts:21`); VISION 1.32 ○ lists eight more duplicate families                           |
 | 16  | Declared as data                            | UNVERIFIED    | no plugin-id special case found by grep in `apps/web/src/web/shell`; S7 slot `when` as data is unbuilt (`packages/runtime-contracts/src/ui.ts:427` has no `when`)                     |
 | 17  | History kept; destructive previews          | UNVERIFIED    | `confirm: true` with no default (`packages/runtime-contracts/src/schema-fields.ts:21`); no test proves every destructive op previews without its opt-in                               |
-| 18  | Automation never touches live data          | UNVERIFIED    | `tooling/test-leaks/leaks.ts:266` skips live homes; verify-maocode uses a scratch home; no gate refuses a test that reads `~/.maocode`                                                |
+| 18  | Tests and experiments never touch live data | UNVERIFIED    | `tooling/test-leaks/leaks.ts:266` skips live homes; verify-maocode uses a scratch home; no gate refuses a test that reads `~/.maocode`                                                |
 | 19  | Unknown is not absent                       | UNVERIFIED    | `TextKit.age` answers `unknown` (`packages/runtime-contracts/src/text.ts:17`); no general check                                                                                       |
 
 Architecture and Effect rules checked mechanically: no `node:*` import outside the five listed adapters and the test
@@ -603,7 +603,7 @@ fixture (`tooling/antislop/maocode/fixtures/bad/no-effect-unstable-import.ts`); 
 | Eng 8 Simple to use, powerful to extend                     | UNVERIFIED | —                                                                                            |
 | Eng 9 Obvious by default                                    | CONFORMS   | `node --run obvious:check` green after this batch                                            |
 | Eng 10 One concern, one system                              | DRIFT      | golden rule 15 row                                                                           |
-| Eng 11 Automation never touches live data                   | UNVERIFIED | golden rule 18 row                                                                           |
+| Eng 11 Tests and experiments never touch live data          | UNVERIFIED | golden rule 18 row                                                                           |
 | Eng 12 Unknown is not absent                                | MISSING    | no check enforces it; this report follows it by hand                                         |
 
 ## `DECIDED` rows in plans/work
