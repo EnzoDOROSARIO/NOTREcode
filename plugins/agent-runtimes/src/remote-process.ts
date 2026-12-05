@@ -273,7 +273,7 @@ export const runRemoteExternalProcess = <E>(
       )
 
       const fiber = yield* Effect.forkScoped(collect)
-      request.register(Effect.ignore(Fiber.interrupt(fiber)))
+      request.register({ kill: Effect.ignore(Fiber.interrupt(fiber)), pid: null })
       yield* Effect.addFinalizer(() => Effect.sync(request.unregister))
       const exit = yield* Effect.exit(Fiber.join(fiber))
       const outcome = yield* Ref.get(stopped)

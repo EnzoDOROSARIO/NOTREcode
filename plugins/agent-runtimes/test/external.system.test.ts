@@ -6,6 +6,7 @@ import { usageReport } from '@maocode/observability'
 import { JournalError, runsGet, runsList, runsStart, runsWatch } from '@maocode/runs'
 import { messagesSend, messagesWatch, type Message, threadsModel } from '@maocode/threads/contracts'
 import { Deferred, Effect, Fiber, FileSystem, Stream } from 'effect'
+import { harnessProcesses } from '../src/index.ts'
 import { agentOscKind } from '../src/notification.ts'
 import { findPart, live, messagesOf, sessionMarkers, spawns, textOf, threadWith, withSession } from './harness.ts'
 
@@ -304,6 +305,13 @@ describe.concurrent('external agent runtimes', () => {
           )
           yield* Deferred.await(working)
           yield* Fiber.interrupt(watch)
+          const running = yield* kernel.invoke(harnessProcesses, {})
+          assert.deepStrictEqual(
+            running.map(entry => ({ agent: entry.agent, thread: entry.thread, runId: entry.runId })),
+            [{ agent: 'claude-code', thread: threadId, runId: started.runId }],
+            'the host dashboard can name the thread of the CLI this turn started',
+          )
+          assert.isTrue(running.every(entry => entry.pid > 0))
           yield* kernel.invoke(agentInterrupt, { runId: started.runId })
           const cancelled = yield* kernel.stream(runsWatch, { runId: started.runId }).pipe(
             Stream.filter(event => event.event._tag === 'Lifecycle' && event.event.state === 'cancelled'),
@@ -312,6 +320,7 @@ describe.concurrent('external agent runtimes', () => {
             Effect.timeout('5 seconds'),
           )
           assert.isTrue(cancelled._tag === 'Some', 'the interrupted run reached cancelled')
+          assert.deepStrictEqual(yield* kernel.invoke(harnessProcesses, {}), [], 'an ended CLI leaves the list')
         }),
       ),
     spawns(1) + 5_000,

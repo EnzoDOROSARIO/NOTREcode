@@ -28,7 +28,13 @@ const machine: ReadonlyArray<PsRow> = [
 ]
 
 describe('attributeOwners', () => {
-  const owners = HostOwners.attribute({ rows: machine, selfPid: 812, supervised: [{ pid: 701, name: 'dev', thread: 'thread-a' }], probes: new Set() })
+  const owners = HostOwners.attribute({
+    rows: machine,
+    selfPid: 812,
+    supervised: [{ pid: 701, name: 'dev', thread: 'thread-a' }],
+    probes: new Set(),
+    harnesses: [],
+  })
 
   it('names the server itself and leaves the owner’s own processes unowned', () => {
     assert.deepStrictEqual(owners.get(812), { kind: 'server', label: 'maocode server', thread: null })
@@ -43,6 +49,22 @@ describe('attributeOwners', () => {
     assert.deepStrictEqual(owners.get(950), { kind: 'test', label: 'vitest', thread: null })
     assert.deepStrictEqual(owners.get(951), { kind: 'test', label: 'vitest', thread: null })
     assert.deepStrictEqual(owners.get(960), { kind: 'child', label: 'mao plugin codemode', thread: null })
+  })
+
+  it('names the thread of a harness CLI its runtime recorded, down its tree', () => {
+    const recorded = HostOwners.attribute({
+      rows: machine,
+      selfPid: 812,
+      supervised: [],
+      probes: new Set(),
+      harnesses: [
+        { pid: 900, agent: 'claude-code', thread: 'thread-b' },
+        { pid: 600, agent: 'claude-code', thread: 'thread-c' },
+      ],
+    })
+    assert.deepStrictEqual(recorded.get(900), { kind: 'harness', label: 'claude-code', thread: 'thread-b' })
+    assert.deepStrictEqual(recorded.get(901), { kind: 'harness', label: 'claude-code', thread: 'thread-b' })
+    assert.deepStrictEqual(recorded.get(600), { kind: 'harness', label: 'claude-code', thread: 'thread-c' })
   })
 
   it('names the supervisor and each supervised process with the thread that started it, down its tree', () => {
@@ -76,20 +98,21 @@ describe('attributeOwners', () => {
       selfPid: 812,
       supervised: [{ pid: 710, name: 'terminal:0c8cd44f-c9f8:p247', thread: null }],
       probes: new Set(),
+      harnesses: [],
     })
     assert.deepStrictEqual(named.get(710), { kind: 'supervised', label: 'Terminal p247', thread: '0c8cd44f-c9f8' })
   })
 
   it('counts the probes the sampler runs as the server itself, not as a server child', () => {
     const rows = [...machine, row(970, 812, 'ps -Aww -o pid=,ppid=,pcpu=,rss=,time=,stat=,args='), row(971, 812, 'df -P -k /Users/me')]
-    const sampled = HostOwners.attribute({ rows, selfPid: 812, supervised: [], probes: new Set([970, 971]) })
+    const sampled = HostOwners.attribute({ rows, selfPid: 812, supervised: [], probes: new Set([970, 971]), harnesses: [] })
     assert.deepStrictEqual(sampled.get(970), { kind: 'server', label: 'maocode server', thread: null })
     assert.deepStrictEqual(sampled.get(971), { kind: 'server', label: 'maocode server', thread: null })
     assert.isFalse(HostOwners.killable(sampled.get(970)))
   })
 
   it('survives a parent cycle a racing ps can print', () => {
-    const cyclic = HostOwners.attribute({ rows: [row(10, 11, 'a'), row(11, 10, 'b')], selfPid: 999, supervised: [], probes: new Set() })
+    const cyclic = HostOwners.attribute({ rows: [row(10, 11, 'a'), row(11, 10, 'b')], selfPid: 999, supervised: [], probes: new Set(), harnesses: [] })
     assert.strictEqual(cyclic.size, 0)
   })
 })
@@ -110,6 +133,7 @@ describe('threadUsage', () => {
         { pid: 703, name: 'tests', thread: 'thread-b' },
       ],
       probes: new Set(),
+      harnesses: [],
     })
     assert.deepStrictEqual(owners.get(704), { kind: 'harness', label: 'codex', thread: 'thread-b' }, 'a CLI a thread’s process started is that thread’s')
     assert.deepStrictEqual(HostOwners.threads({ rows, owners }), [
@@ -126,7 +150,7 @@ describe('ownerUsage', () => {
       cpuPercent: 1,
       memoryBytes: 10,
     }))
-    const usage = HostOwners.usage({ rows, owners: HostOwners.attribute({ rows, selfPid: 812, supervised: [], probes: new Set() }) })
+    const usage = HostOwners.usage({ rows, owners: HostOwners.attribute({ rows, selfPid: 812, supervised: [], probes: new Set(), harnesses: [] }) })
     const others = usage.filter(entry => entry.owner.kind === 'mao')
     assert.deepStrictEqual(others, [
       { owner: { kind: 'mao', label: 'Other maocode installations', thread: null }, processes: 3, cpuPercent: 3, memoryBytes: 30 },

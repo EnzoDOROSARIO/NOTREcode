@@ -12,6 +12,12 @@ const stderrLines = 20
 
 const tail = (lines: ReadonlyArray<string>) => lines.slice(-stderrLines).join('\n')
 
+/** A CLI this runtime started: how to stop it, and its process id on this machine. */
+export interface StartedCli {
+  readonly kill: Effect.Effect<void>
+  readonly pid: number | null
+}
+
 export interface ProcessRequest<E> {
   readonly binary: string
   /** Extra arguments from the runtime settings, before the protocol's own flags. */
@@ -30,8 +36,8 @@ export interface ProcessRequest<E> {
   readonly fullAccess: boolean
   /** maocode's MCP server for this CLI (`ExternalProtocolArgs.mcpGateway`); only a turn on this machine is handed one. */
   readonly mcpGateway?: McpGatewayServer | undefined
-  /** Registers the way to stop the CLI, before it can produce output. */
-  readonly register: (kill: Effect.Effect<void>) => void
+  /** Registers the way to stop the CLI and its process id (null when it runs on another machine), before it can produce output. */
+  readonly register: (started: StartedCli) => void
   /** Drops the registration when the process scope closes, however it ended. */
   readonly unregister: () => void
   readonly onEvents: (events: ReadonlyArray<ExternalEvent>) => Effect.Effect<void, E>
@@ -134,7 +140,7 @@ export const runExternalProcess = <E>(
               }),
           ),
         )
-      request.register(Effect.ignore(handle.kill()))
+      request.register({ kill: Effect.ignore(handle.kill()), pid: handle.pid })
       yield* Effect.addFinalizer(() => Effect.sync(request.unregister))
       if (stdin !== null) {
         yield* Stream.run(Stream.make(new TextEncoder().encode(stdin)), handle.stdin).pipe(

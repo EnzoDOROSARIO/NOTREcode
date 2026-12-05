@@ -1,3 +1,4 @@
+import { harnessProcesses } from '@maocode/agent-runtime-contracts'
 import { Host } from '@maocode/host'
 import { contribute, contributeEach, CurrentInvocation, definePlugin, Kernel, type OperationDef, type UnaryKind } from '@maocode/kernel'
 import { contributeUi } from '@maocode/runtime-contracts/ui'
@@ -79,7 +80,7 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
   definePlugin({
     id: 'host-monitor',
     version: '0.1.0',
-    operations: [hostMetrics, hostProcesses, hostKill, peersHostMetrics, peersHostProcesses],
+    operations: [hostMetrics, hostProcesses, hostKill, peersHostMetrics, peersHostProcesses, harnessProcesses],
     setup: Effect.gen(function* () {
       const host = yield* Host
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
@@ -102,6 +103,12 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
         )
       })
 
+      // The harness CLIs each agent runtime runs, with their threads: every runtime adds its own to this empty base.
+      const harnesses = Effect.gen(function* () {
+        const kernel = yield* Kernel
+        return yield* kernel.invoke(harnessProcesses, {}).pipe(Effect.orElseSucceed(() => []))
+      })
+
       const sampler = yield* makeSampler({
         spawner,
         fs,
@@ -111,6 +118,7 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
         intervalMs: options.intervalMs ?? 1000,
         historySize: options.historySize ?? 120,
         supervised,
+        harnesses,
       })
 
       /** One reading produced by a paired installation: `peers.call` signs it, the peer half answers it there. */
@@ -166,6 +174,7 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
         })
 
       return [
+        contribute(harnessProcesses).impl({ name: 'recorded', strength: 'default', run: () => Effect.succeed([]) }),
         contribute(hostMetrics).impl({
           name: 'sample',
           run: input =>

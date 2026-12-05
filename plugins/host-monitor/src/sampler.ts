@@ -1,7 +1,7 @@
 import type { Kernel } from '@maocode/kernel'
 import { Clock, Duration, Effect, FileSystem, Ref, Semaphore, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { HostOwners, type ProcessOwner, type SupervisedProcess } from './attribute.ts'
+import { HostOwners, type ProcessOwner, type RecordedHarness, type SupervisedProcess } from './attribute.ts'
 import type { HostMetrics, HostProcess, HostSample } from './contracts.ts'
 import { HostParse, type PsRow, type Traffic } from './parse.ts'
 
@@ -50,6 +50,8 @@ export interface SamplerOptions {
   readonly historySize: number
   /** The processes the supervisor runs, with the thread that started each; empty when the processes plugin is off. */
   readonly supervised: Effect.Effect<ReadonlyArray<SupervisedProcess>, never, Kernel>
+  /** The harness CLIs the agent runtimes run, with their threads; empty when no runtime is loaded. */
+  readonly harnesses: Effect.Effect<ReadonlyArray<RecordedHarness>, never, Kernel>
 }
 
 const psArgs = ['-Aww', '-o', 'pid=,ppid=,pcpu=,rss=,time=,stat=,args=']
@@ -134,7 +136,8 @@ export const makeSampler = Effect.fn('host sampler make')(function* (options: Sa
       return { pid: row.pid, ppid: row.ppid, cpuPercent, memoryBytes: row.memoryBytes, cpuTimeMs: row.cpuTimeMs, command: row.command }
     })
     const supervised = yield* options.supervised
-    const owners = HostOwners.attribute({ rows, selfPid: options.selfPid, supervised, probes })
+    const harnesses = yield* options.harnesses
+    const owners = HostOwners.attribute({ rows, selfPid: options.selfPid, supervised, probes, harnesses })
 
     const darwinLines = linux ? [] : (machineText ?? '').split('\n')
     const cores = linux ? (machineText ?? '').split('\n').filter(line => /^cpu\d+\s/u.test(line)).length : Number(darwinLines[0])

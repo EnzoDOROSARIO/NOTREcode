@@ -14,6 +14,7 @@
   },
   "dependencies": {
     "@effect/ui": "catalog:",
+    "@maocode/agent-runtime-contracts": "workspace:*",
     "@maocode/design": "workspace:*",
     "@maocode/host": "workspace:*",
     "@maocode/kernel": "workspace:*",

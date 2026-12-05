@@ -27,7 +27,7 @@ import {
 import { externalStep, ExternalReceipt, ExternalTurnReceipt, type ExternalTurnIntent, intentStep } from './external-receipt.ts'
 import { ExternalThreadHistory } from './history.ts'
 import { publishAgentOsc } from './notification.ts'
-import { runExternalProcess } from './process.ts'
+import { runExternalProcess, type StartedCli } from './process.ts'
 import { cliModel } from './protocols.ts'
 import { runCodexAppServerTurn } from './protocol-codex-app-server.ts'
 import { vibeSubscriptionEnvironment } from './protocol-vibe.ts'
@@ -148,7 +148,7 @@ export interface TurnDeps {
   /** maocode's MCP server, handed to each CLI turn that runs on this machine; absent when the gateway is off. */
   readonly mcpGateway: McpGatewayServer | undefined
   readonly publish: (event: AgentEvent) => Effect.Effect<void>
-  readonly register: (runId: string, kill: Effect.Effect<void>) => void
+  readonly register: (run: { readonly runId: string; readonly thread: string; readonly started: StartedCli }) => void
   readonly unregister: (runId: string) => void
 }
 
@@ -565,7 +565,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               mcpGateway: deps.mcpGateway,
               model: runModel,
               exportDir,
-              register: (kill: Effect.Effect<void>) => deps.register(runId, kill),
+              register: (started: StartedCli) => deps.register({ runId, thread: input.threadId, started }),
               unregister: () => deps.unregister(runId),
               onEvents,
               onNotifications,

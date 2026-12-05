@@ -28,6 +28,7 @@ import {
   type ExternalModelCatalog,
   ExternalTurnInput,
   ExternalTurnOutput,
+  harnessProcesses,
   harnessVersionTargets,
   protocolRegistry,
   UnknownProtocol,
@@ -188,6 +189,8 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
       const args = definition.args ?? []
       /** How to stop each CLI this process started, by run. */
       const kills = new Map<string, Effect.Effect<void>>()
+      /** Each CLI this process runs on this machine, by run: `harness.processes` names its thread to the host dashboard. */
+      const cliProcesses = new Map<string, (typeof harnessProcesses.output.Type)[number]>()
       const locks = new Map<string, Semaphore.Semaphore>()
       const lockFor = (threadId: string) => {
         const lock = locks.get(threadId) ?? Semaphore.makeUnsafe(1)
@@ -221,11 +224,13 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         spawner,
         fileSystem,
         path,
-        register: (runId, kill) => {
-          kills.set(runId, kill)
+        register: run => {
+          kills.set(run.runId, run.started.kill)
+          if (run.started.pid !== null) cliProcesses.set(run.runId, { pid: run.started.pid, agent: definition.id, thread: run.thread, runId: run.runId })
         },
         unregister: runId => {
           kills.delete(runId)
+          cliProcesses.delete(runId)
         },
       })
 
@@ -339,6 +344,12 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         })
 
       return [
+        whenLoaded(
+          contribute(harnessProcesses).finalize({
+            name: definition.id,
+            map: recorded => Effect.sync(() => [...recorded, ...cliProcesses.values()]),
+          }),
+        ),
         whenLoaded(
           contribute(harnessVersionTargets).finalize({
             name: definition.id,

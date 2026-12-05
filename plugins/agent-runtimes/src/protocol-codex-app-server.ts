@@ -1,7 +1,7 @@
 import { codexProtocolId, ExternalAgentFailure, type ExternalEvent, type ExternalProtocol } from '@maocode/agent-runtime-contracts'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Cause, Effect, Option, Queue, Ref, Schema, type Scope, Stream } from 'effect'
-import type { ProcessRequest } from './process.ts'
+import type { ProcessRequest, StartedCli } from './process.ts'
 import { codexFailureMessage } from './codex-failure.ts'
 import { jsonOf, short } from './protocol-lines.ts'
 
@@ -266,7 +266,7 @@ export interface CodexAppServerOptions {
    */
   readonly fullAccess?: boolean
   /** Registers the way to stop the server (an interrupt); the release below drops it. */
-  readonly register?: (kill: Effect.Effect<void>) => void
+  readonly register?: (started: StartedCli) => void
   readonly unregister?: () => void
 }
 
@@ -465,7 +465,7 @@ export const codexAppServerThread = (options: CodexAppServerOptions): Effect.Eff
         Effect.sync(() => options.unregister?.()),
         Effect.ignore(handle.kill()),
       )
-      options.register?.(Effect.ignore(handle.kill()))
+      options.register?.({ kill: Effect.ignore(handle.kill()), pid: handle.pid })
       return { threadId, turn, stop } satisfies CodexAppServerSession
     }),
     session => session.stop,
@@ -497,7 +497,7 @@ export const runCodexAppServerTurn = <E>(
           model: request.model,
           threadId: request.sessionId,
           fullAccess: request.fullAccess,
-          register: kill => request.register(Effect.andThen(Ref.set(killed, true), kill)),
+          register: started => request.register({ kill: Effect.andThen(Ref.set(killed, true), started.kill), pid: started.pid }),
           unregister: request.unregister,
         })
         yield* Stream.runForEach(server.turn(request.prompt), event =>

@@ -25,6 +25,13 @@ export interface SupervisedProcess {
   readonly thread: string | null
 }
 
+/** One harness CLI an agent runtime started for a thread, as `harness.processes` records it. */
+export interface RecordedHarness {
+  readonly pid: number
+  readonly agent: string
+  readonly thread: string
+}
+
 const harnesses = ['claude', 'codex', 'opencode'] as const
 const testRunners = ['vitest', 'playwright', 'jest'] as const
 
@@ -59,16 +66,20 @@ const attributeOwners = (options: {
   readonly supervised: ReadonlyArray<SupervisedProcess>
   /** The pids of the probes this reading ran (`ps`, `df`…): the server's own sampling, so they count as the server. */
   readonly probes: ReadonlySet<number>
+  readonly harnesses: ReadonlyArray<RecordedHarness>
 }): ReadonlyMap<number, ProcessOwner> => {
   const children = new Map<number, Array<PsRow>>()
   for (const row of options.rows) children.set(row.ppid, [...(children.get(row.ppid) ?? []), row])
   const supervised = new Map(options.supervised.map(entry => [entry.pid, entry]))
+  const recorded = new Map(options.harnesses.map(entry => [entry.pid, entry]))
   const owners = new Map<number, ProcessOwner>()
 
   const ownerOf = (row: PsRow, parent: ProcessOwner | undefined): ProcessOwner | undefined => {
     if (row.pid === options.selfPid || options.probes.has(row.pid)) return { kind: 'server', label: 'maocode server', thread: null }
     const record = supervised.get(row.pid)
     if (record !== undefined) return { kind: 'supervised', label: ProcessNames.displayName(record.name), thread: ProcessNames.threadOf(record) }
+    const harness = recorded.get(row.pid)
+    if (harness !== undefined) return { kind: 'harness', label: harness.agent, thread: harness.thread }
     // A harness CLI or a test run is named only under this installation's server or supervisor: the person's own
     // `claude` is theirs, and one under a worker or another `mao` process belongs to that process.
     const harnessOrTest = parent === undefined || parent.kind === 'worker' || parent.kind === 'mao' ? undefined : classify(row.command)
