@@ -981,6 +981,9 @@ const styles = {
     paddingTop: 1.25,
     paddingBottom: 1,
     paddingInline: 1.5,
+  }),
+  /** The card around it, where the composer stands alone (the feed, a comment); the create dialog is its own card. */
+  composerCard: css.class({
     borderWidth: '1px',
     borderStyle: 'solid',
     borderColor: 'border-strong',
@@ -1003,6 +1006,8 @@ const styles = {
   }),
   /** Over the board, the composer is a create dialog: three lines before it grows. */
   composerFieldTall: css.class({ minHeight: '72px' }),
+  captureHead: css.class({ display: 'flex', alignItems: 'center', gap: 1, paddingInline: 0.5, fontSize: 'xs' }),
+  captureName: css.class({ color: 'fg' }),
   menuForm: css.class({ display: 'flex', alignItems: 'flex-end', gap: 1 }),
   composerDock: css.class({
     width: '100%',
@@ -1063,7 +1068,14 @@ const styles = {
     position: 'relative',
     display: 'flex',
     flexDirection: 'column',
-    gap: 1,
+    gap: 0.5,
+    padding: 1,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'lg',
+    backgroundColor: 'bg-raised',
+    boxShadow: 'popover',
     width: '640px',
     maxWidth: '100%',
     animationName: 'enter',
@@ -2102,6 +2114,8 @@ const lentComposer = (
     readonly placeholder: string
     readonly value: string
     readonly tall: boolean
+    /** Inside a card of its own (the create dialog): no second edge. */
+    readonly bare: boolean
     readonly drafted: (value: string) => BacklogMessage
     readonly send: BacklogMessage
     readonly escape: BacklogMessage | undefined
@@ -2119,7 +2133,7 @@ const lentComposer = (
     h.form
       .attr('id', `${options.id}-form`)
       .attr('data-part', 'composer-card')
-      .class(styles.composer)
+      .class(options.bare ? styles.composer : classes(styles.composer, styles.composerCard))
       .on('submit', () => options.send)
       .children(
         PluginComposer.Editor(h)
@@ -2180,6 +2194,7 @@ const composer = ({ h, model }: Board, place: 'feed' | 'popover') => {
         placeholder: place === 'feed' ? 'Capture an item, or paste a list' : 'Title, then a description',
         value: text,
         tall: place === 'popover',
+        bare: place === 'popover',
         drafted: value => BacklogMessage.DumpDrafted({ value }),
         send: BacklogMessage.Dumped(),
         escape: place === 'popover' ? BacklogMessage.CaptureClosed() : undefined,
@@ -2690,6 +2705,7 @@ const sheet = ({ h, model }: Board) => {
               placeholder: 'Leave a comment…',
               value: model.comment,
               tall: false,
+              bare: false,
               drafted: value => BacklogMessage.CommentDrafted({ value }),
               send: BacklogMessage.Commented(),
               // The open `@` list takes Escape first; with none open, Escape gives the board back, from the field as anywhere.
@@ -2844,7 +2860,28 @@ const captureLayer = (context: Board) => {
         .attr('aria-label', 'Close')
         .attr('tabindex', '-1')
         .on('click', () => BacklogMessage.CaptureClosed()),
-      h.div.class(styles.captureCard).attr('role', 'dialog').attr('aria-label', 'New item').children(composer(context, 'popover')),
+      h.div
+        .class(styles.captureCard)
+        .attr('role', 'dialog')
+        .attr('aria-label', 'New item')
+        .children(
+          // Linear's create dialog: where the issue goes, and its own ×.
+          h.div.class(styles.captureHead).children(
+            h.span
+              .attr('id', 'backlog-capture-title')
+              .class(styles.crumb)
+              .children('Backlog', h.span.attr('aria-hidden', 'true').children('›'), h.span.class(styles.captureName).children('New item')),
+            h.span.class(styles.spacer).children(),
+            h.button
+              .attr('type', 'button')
+              .attr('id', 'backlog-capture-close')
+              .class(styles.iconButton)
+              .attr('aria-label', 'Close')
+              .on('click', () => BacklogMessage.CaptureClosed())
+              .children(h.span.class(iconMasks.close).children()),
+          ),
+          composer(context, 'popover'),
+        ),
     )
 }
 

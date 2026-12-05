@@ -212,6 +212,23 @@ describe('the backlog board on Effect UI', () => {
     }),
   )
 
+  // Linear's create dialog names where the issue lands and closes from its own ×, not only from Escape.
+  it.effect('the create dialog says where the item lands and closes from its ×', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(BacklogNoDeps, {})
+      s.resolve(LoadBoard, loadedOf('backlog-empty'))
+        .click(Locator.attr('id', 'backlog-new'))
+        .resolve(HtmlCommand.Focus, { found: true })
+        .expectMount(PluginComposer.Completion({}))
+        .expect(Locator.attr('id', 'backlog-capture-title'))
+        .toHaveText('Backlog›New item')
+        .click(Locator.attr('id', 'backlog-capture-close'))
+        .resolve(HtmlCommand.Focus, { found: true })
+        .expect(Locator.attr('id', 'backlog-capture-layer'))
+        .toBeAbsent()
+    }),
+  )
+
   it.effect('scene: Shift+→ moves the focused card one column, and a move to done while its review waits asks first', () =>
     Effect.gen(function* () {
       const held = item({ id: 'x2ct', title: 'Fix login', status: 'todo', attention: 'review' })
