@@ -136,6 +136,7 @@ Load the matching project skill from `.agents/skills/` before the work it covers
 13. `chat-ux` — designing how a thread reads, how a message is sent, quoted, edited or reacted to, how unread work is triaged and who gets notified; patterns from messaging apps translated to agent threads.
 14. `poc-proposal` — exploring ideas as off-by-default proofs of concept: pick, build with screenshots and a dropped list, judge, harden, promote.
 15. `fleet-machine-change` — changing a tool or service on the fleet hosts through nixfiles, one host at a time, with the land queue idle and a rollback.
+16. `replicate-best` — before building or redesigning any panel, page, dashboard or flow: study the best existing software for that exact need, replicate it, compare side by side.
 
 Shared skills in `~/.agents/skills/` cover the harness-neutral work: `focused-validation`, `bug-investigation`, `antislop`, `verification-skill`, `complete-plan`, `jj-recover`.
 
