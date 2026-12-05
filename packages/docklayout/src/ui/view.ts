@@ -424,6 +424,8 @@ const styles = {
     scrollbarWidth: 'none',
     '&[data-side="left"]': { borderRightWidth: '1px', borderRightStyle: 'solid', borderRightColor: 'border' },
     '&[data-side="right"]': { borderLeftWidth: '1px', borderLeftStyle: 'solid', borderLeftColor: 'border' },
+    // A drag over any of it: the whole rail takes the drop (its insertion line says where), as VS Code's activity bar.
+    '&[data-target="true"]': { backgroundColor: 'accent-subtle' },
   }),
   railItems: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25 }),
   railItem: css.class({
@@ -615,16 +617,21 @@ const styles = {
   dockSplitter: css.class(dockSplitterBase, { backgroundColor: 'border' }),
   // The left sidebar's edge is its fill, as DSH's (owner round 11): the grip shows only under the pointer or the keyboard.
   dockSplitterLeft: css.class(dockSplitterBase, { backgroundColor: 'bg-sidebar' }),
+  // An empty side's rail while something is dragged: as wide as a rail, so it is as easy to hit as the other side's.
   dockDrop: css.class({
     position: 'absolute',
     top: 0,
     bottom: 0,
     zIndex: 25,
-    width: '16px',
-    backgroundColor: 'accent-subtle',
-    '&[data-side="left"]': { left: 0 },
-    '&[data-side="right"]': { right: 0 },
-    '&[data-target="true"]': { backgroundColor: 'accent', opacity: 0.5 },
+    boxSizing: 'border-box',
+    width: '60px',
+    backgroundColor: 'bg-sidebar',
+    borderWidth: 0,
+    borderStyle: 'dashed',
+    borderColor: 'accent',
+    '&[data-side="left"]': { left: 0, borderRightWidth: '1px' },
+    '&[data-side="right"]': { right: 0, borderLeftWidth: '1px' },
+    '&[data-target="true"]': { backgroundColor: 'accent-subtle' },
   }),
 }
 
@@ -1859,6 +1866,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         .attr('data-side', side)
         .attr('data-wb-dock-side', side)
         .attr('data-wb-rail', side)
+        .attr('data-target', String((target?._tag === 'Dock' || target?._tag === 'Folder') && target.side === side))
         .children(
           ...(dock.stack?.edge === 'top' ? stackedItems.toReversed() : []),
           h.div

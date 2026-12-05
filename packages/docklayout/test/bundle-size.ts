@@ -160,6 +160,14 @@ const pureCalls = [
  * strip, edge and toggle the stage draws at boot whenever a saved layout has a bottom group; none of it can load later
  * without the first paint jumping.
  */
+/*
+ * Raised 30 540 → 30 640 on 2026-12-05 (owner round 21, items 3 and 8): the sidebar header's grip handle (the shared
+ * `@maocode/web-plugin/grip` glyph and grab cursor, split out of the icon set so the layout does not take every icon)
+ * and the rail that tints as a drop target with a rail-wide drop column on an empty side: 30 492 → 30 579 B on this Mac
+ * (`node packages/docklayout/test/print-bundle-size.ts`), about 30 627 B on Linux by the +48 B above. Both draw in the
+ * first frame or answer the first drag, so they cannot load lazily; a shorter grip SVG and dropping a dock-only class
+ * were tried first.
+ */
 export const layoutBudgets = { eagerGzipBytes: 31_400 } as const
 
 const gzipBytes = (text: string) =>
