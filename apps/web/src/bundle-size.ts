@@ -642,9 +642,11 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * layout's slotView, the shell regions) cannot be lazy. Tried first, measured: a function instead of a static class
  * (322 188), one inlined `every` without a text helper (322 168), params always passed (322 162). The budget sits
  * ~100 B above for the Linux lander. Entry 60 370 → 60 490 the same day: the macOS lander measured 60 390 for this
- * line (this Mac 60 300); the evaluator sits in the entry for the same reason.
+ * line (this Mac 60 300); the evaluator sits in the entry for the same reason. Lowered 2026-12-05 when the price tag was
+ deleted (its Send caution and draft parameter left the shell): this Mac entry 60 343 → 60 291, initial 322 238 → 321 963
+ B gz, so entry 60 490 → 60 440 and initial 322 250 → 321 975.
  */
-export const webBudgets = { entryGzipBytes: 60_490, initialGzipBytes: 322_250 } as const
+export const webBudgets = { entryGzipBytes: 60_440, initialGzipBytes: 321_975 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

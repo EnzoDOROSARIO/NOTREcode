@@ -828,8 +828,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
   const toThreadView = (message: ThreadViewMessage) => inputs.wrap(fromThreadView(message))
   /**
    * What a composer item asks of the panel: an attachment-row item holds something a message carries without words (Send
-   * reads it); a new thread's item drafts a setting (its tools) that `CreateThread` writes before the first turn; a
-   * control-row or meter item cautions the next Send (a turn's price), which then asks once.
+   * reads it); a new thread's item drafts a setting (its tools) that `CreateThread` writes before the first turn.
    */
   const itemEvent = (item: string, event: Schema.Json) =>
     Option.match(decodeIslandEvent(event), {
@@ -840,8 +839,6 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
             return toThreadView(ThreadViewMessage.ChangedSendable({ threadId: model.threadView.threadId, item, count: decoded.count }))
           case 'ThreadSettingDrafted':
             return toThreadView(ThreadViewMessage.DraftedSetting({ key: decoded.key, value: decoded.value }))
-          case 'SendCautioned':
-            return toThreadView(ThreadViewMessage.CautionedSend({ threadId: model.threadView.threadId, reason: decoded.reason }))
           default:
             return undefined
         }

@@ -7,7 +7,6 @@
   "exports": {
     ".": "./src/index.ts",
     "./contracts": "./src/contracts.ts",
-    "./image-size": "./src/image-size.ts",
     "./local-source": "./src/local-source.ts",
     "./options": "./src/options.ts",
     "./ui-metadata": "./src/ui-metadata.ts",

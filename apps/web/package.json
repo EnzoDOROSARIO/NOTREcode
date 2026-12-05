@@ -62,7 +62,6 @@
     "@maocode/policies": "workspace:*",
     "@maocode/pools": "workspace:*",
     "@maocode/portals": "workspace:*",
-    "@maocode/price-tag": "workspace:*",
     "@maocode/processes": "workspace:*",
     "@maocode/project-checks": "workspace:*",
     "@maocode/prompt-stash": "workspace:*",

@@ -59,9 +59,6 @@ import type { ThreadRegionName } from './thread/thread-regions.ts'
 type H = Html.H<ShellMessage>
 type Content = View.Content<ShellMessage, KernelClient>
 
-/** The draft size `thread.composer.end` and `.meter` items read (`draftChars`) moves in these steps: about 250 tokens. */
-const draftStep = 1_000
-
 /** The WebMCP strip (`webmcp-strip.ts`): its own chunk, loaded with the pairing that draws it. */
 const WebMcpStripChild = Component.lazy('WebMcpStrip', () => import('./webmcp-strip.ts').then(module => module.WebMcpStrip))
 
@@ -263,13 +260,7 @@ export const makeShellView = (options: ShellViewOptions) => {
         region(h, model, {
           name,
           // A new thread has no record yet: its items read the agent its first message runs (its tools follow it).
-          input:
-            threadId === ''
-              ? { threadId, agent: threadView.agent.id }
-              : name === 'thread.composer.end' || name === 'thread.composer.meter'
-                ? // The control row's and the meter's items price what Send would start: the draft's size, in steps of 1,000 characters so a keystroke redraws nothing.
-                  { threadId, draftChars: String(Math.floor(threadView.draft.trim().length / draftStep) * draftStep) }
-                : { threadId },
+          input: threadId === '' ? { threadId, agent: threadView.agent.id } : { threadId },
           key: `${panel}:${threadId}`,
           core,
           onItemEvent,

@@ -72,7 +72,6 @@
     "@maocode/portals",
     "@maocode/pr-steward",
     "@maocode/presence",
-    "@maocode/price-tag",
     "@maocode/processes",
     "@maocode/project-checks",
     "@maocode/prompt-stash",
@@ -217,7 +216,6 @@
           "leftovers": {},
           "activity": {},
           "catch-up": {},
-          "price-tag": {},
           "themes": {}
         }
       }

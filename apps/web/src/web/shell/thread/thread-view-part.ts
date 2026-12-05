@@ -183,11 +183,6 @@ export const ThreadViewModel = Schema.Struct({
    */
   sendable: Schema.Array(Schema.Struct({ threadId: Schema.String, item: Schema.String, count: Schema.Number })),
   /**
-   * Why the next Send deserves a second look, by thread (`IslandEvents.SendCautioned`, a turn's price): `asked` once the
-   * first Send showed it and held; the next Send sends, and the thread is never held again on this page.
-   */
-  caution: Schema.Array(Schema.Struct({ threadId: Schema.String, reason: Schema.String, asked: Schema.Boolean })),
-  /**
    * Thread settings the new thread's composer items drafted (`IslandEvents.ThreadSettingDrafted`, the tools a new thread
    * starts with), by key: written on the thread when its first message creates it, before that message's turn.
    */
@@ -338,8 +333,6 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   OpenedPanel: { kind: Schema.String, params: Schema.Record(Schema.String, Schema.String) },
   /** An item of the composer's attachment row now holds `count` things a message carries without words. */
   ChangedSendable: { threadId: Schema.String, item: Schema.String, count: Schema.Number },
-  /** A composer item says the next Send deserves a second look; `''` lifts it. */
-  CautionedSend: { threadId: Schema.String, reason: Schema.String },
   /** A composer item of the new thread drafted a thread setting; `null` drops it. A thread that exists ignores it. */
   DraftedSetting: { key: Schema.String, value: Schema.NullOr(Schema.String) },
   /** `/` on an empty draft: the command list, the same one the Commands chip and ⌘K open. */
@@ -853,13 +846,6 @@ const submitted = (model: ThreadViewModel, correlationId: string): ThreadViewSte
         }),
       ],
     }
-  const caution = model.caution.find(entry => entry.threadId === model.threadId && entry.reason !== '')
-  if (caution !== undefined && !caution.asked)
-    return only({
-      ...model,
-      error: `${caution.reason} Send again to start it.`,
-      caution: model.caution.map(entry => (entry === caution ? { ...entry, asked: true } : entry)),
-    })
   return {
     model: { ...model, draft: '', busy: true, error: '', pending: [] },
     commands: [
@@ -1016,14 +1002,6 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       })
     case 'RemovedFile':
       return only({ ...model, pending: model.pending.filter((_, at) => at !== message.index) })
-    // The figures move as the draft grows and a caution lifts and comes back: a thread asked once stays asked.
-    case 'CautionedSend': {
-      const before = model.caution.find(entry => entry.threadId === message.threadId)
-      const others = model.caution.filter(entry => entry.threadId !== message.threadId)
-      const asked = before?.asked === true
-      if (message.reason === '' && !asked) return only({ ...model, caution: others })
-      return only({ ...model, caution: [...others, { threadId: message.threadId, reason: message.reason, asked }] })
-    }
     case 'DraftedSetting': {
       if (model.threadId !== '') return only(model)
       const { [message.key]: _replaced, ...others } = model.drafted
@@ -1368,7 +1346,6 @@ const emptyModel: ThreadViewModel = {
   askedNames: [],
   pending: [],
   sendable: [],
-  caution: [],
   drafted: {},
   thumbs: {},
   unreadable: {},
@@ -1414,7 +1391,6 @@ export const openThread = (
     pending: kept?.pending ?? [],
     // By thread: a reopened thread whose row items stay mounted says nothing again.
     sendable: current.sendable,
-    caution: current.caution,
     messages: shown?.messages ?? [],
     thumbs: shown?.thumbs ?? {},
     recent,
