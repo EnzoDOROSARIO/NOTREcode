@@ -49,7 +49,7 @@ const hostsOf = api => {
     open: Schema.NullOr(Schema.String),
     /** The note being edited for the open host. */
     draft: Schema.String,
-    join: Schema.NullOr(Schema.Struct({ command: Schema.String, expiresAt: Schema.Number })),
+    join: Schema.NullOr(Schema.Struct({ command: Schema.String, expiresAt: Schema.Number, copied: Schema.Boolean })),
     titles: Schema.Record(Schema.String, Schema.String),
     /** The clock the countdown reads, advanced once a second while a join command is shown. */
     now: Schema.Number,
@@ -102,6 +102,17 @@ const hostsOf = api => {
       Object.fromEntries,
     )
 
+  /** Best effort, as the portals chip copies: a page without a clipboard (plain HTTP on a LAN) leaves the command selectable. */
+  const copy = text => {
+    const clipboard = globalThis.navigator?.clipboard
+    return clipboard === undefined
+      ? Effect.succeed(false)
+      : Effect.match(
+          Effect.tryPromise(() => clipboard.writeText(text)),
+          { onSuccess: () => true, onFailure: () => false },
+        )
+  }
+
   const started = () => ({ hosts: null, error: null, open: null, draft: '', join: null, titles: {}, now: Date.now(), renewing: false })
 
   const messageFields = {
@@ -119,6 +130,8 @@ const hostsOf = api => {
     JoinShown: { command: Schema.String, expiresAt: Schema.Number, now: Schema.Number },
     JoinClosed: {},
     Ticked: { now: Schema.Number },
+    JoinCopyAsked: {},
+    JoinCopied: { copied: Schema.Boolean },
   }
 
   const transition = (state, message) => {
@@ -155,12 +168,16 @@ const hostsOf = api => {
         return { state, run: [{ _tag: 'Enroll' }] }
       case 'JoinShown':
         return {
-          state: { ...state, join: { command: message.command, expiresAt: message.expiresAt }, now: message.now, renewing: false, error: null },
+          state: { ...state, join: { command: message.command, expiresAt: message.expiresAt, copied: false }, now: message.now, renewing: false, error: null },
           // One clock per shown command: a renewal replaces the command while the clock that asked for it keeps running.
           run: state.join === null ? [{ _tag: 'Tick' }] : [],
         }
       case 'JoinClosed':
         return { state: { ...state, join: null, renewing: false }, run: [] }
+      case 'JoinCopyAsked':
+        return { state, run: state.join === null ? [] : [{ _tag: 'Copy', text: state.join.command }] }
+      case 'JoinCopied':
+        return { state: state.join === null ? state : { ...state, join: { ...state.join, copied: message.copied } }, run: [] }
       case 'Ticked': {
         if (state.join === null) return { state: { ...state, now: message.now }, run: [] }
         const expired = message.now >= state.join.expiresAt
@@ -172,7 +189,7 @@ const hostsOf = api => {
     }
   }
 
-  return { State, askHosts, setHost, enroll, askTitles, started, transition, messageFields }
+  return { State, askHosts, setHost, enroll, askTitles, copy, started, transition, messageFields }
 }
 
 const ago = millis => {
@@ -349,9 +366,10 @@ const joinStyle = {
   borderRadius: '8px',
   background: 'var(--mao-color-bg-raised)',
 }
+const codeBoxStyle = { position: 'relative', minWidth: '0' }
 const codeStyle = {
   margin: '0',
-  padding: '8px 10px',
+  padding: '8px 40px 8px 10px',
   borderRadius: '6px',
   background: 'var(--mao-color-bg-muted)',
   fontFamily: 'var(--mao-font-mono, ui-monospace, monospace)',
@@ -360,6 +378,36 @@ const codeStyle = {
   wordBreak: 'break-all',
   userSelect: 'all',
 }
+// Lucide's copy and check, drawn in the text colour: GitHub's and Tailscale's icon in the command's corner.
+const copyIcon =
+  "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect width='14' height='14' x='8' y='8' rx='2'/%3E%3Cpath d='M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2'/%3E%3C/svg%3E\")"
+const checkIcon =
+  "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E\")"
+const copyButtonStyle = {
+  position: 'absolute',
+  top: '4px',
+  right: '4px',
+  display: 'inline-flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  width: touchHeight(28),
+  height: touchHeight(28),
+  padding: '0',
+  border: '0',
+  borderRadius: '4px',
+  background: 'transparent',
+  color: 'var(--mao-color-fg-muted)',
+  cursor: 'pointer',
+}
+const glyphStyle = icon => ({
+  width: '14px',
+  height: '14px',
+  background: 'currentColor',
+  maskImage: icon,
+  maskRepeat: 'no-repeat',
+  maskSize: 'contain',
+  WebkitMaskImage: icon,
+})
 const noticeStyle = {
   margin: '0',
   padding: '32px 24px',
@@ -390,6 +438,7 @@ const effectUi = api => {
   class Enroll extends api.ui.Command.Service()('fleet/Enroll', { args: {}, success: Message }) {}
   class Titles extends api.ui.Command.Service()('fleet/Titles', { args: { ids: Schema.Array(Schema.String) }, success: Message }) {}
   class Tick extends api.ui.Command.Service()('fleet/Tick', { args: {}, success: Message }) {}
+  class Copy extends api.ui.Command.Service()('fleet/Copy', { args: { text: Schema.String }, success: Message }) {}
   const services = [
     Load.toLayer(Effect.succeed(() => Effect.map(fleet.askHosts(), seenOrFailed))),
     Poll.toLayer(Effect.succeed(() => Effect.andThen(Effect.sleep(pollMillis), Effect.map(fleet.askHosts(), seenOrFailed)))),
@@ -408,6 +457,7 @@ const effectUi = api => {
       ),
     ),
     Titles.toLayer(Effect.succeed(({ ids }) => Effect.map(fleet.askTitles(ids), titles => Message.Titled({ titles })))),
+    Copy.toLayer(Effect.succeed(({ text }) => Effect.map(fleet.copy(text), copied => Message.JoinCopied({ copied })))),
     Tick.toLayer(
       Effect.succeed(() =>
         Effect.andThen(
@@ -423,6 +473,7 @@ const effectUi = api => {
     if (run._tag === 'Enroll') return Enroll.make()
     if (run._tag === 'Titles') return Titles.make({ ids: run.ids })
     if (run._tag === 'Tick') return Tick.make()
+    if (run._tag === 'Copy') return Copy.make({ text: run.text })
     return Load.make()
   }
   const step = ($, message) => {
@@ -557,6 +608,8 @@ const effectUi = api => {
       JoinShown: step,
       JoinClosed: step,
       Ticked: step,
+      JoinCopyAsked: step,
+      JoinCopied: step,
     },
     view: (h, state) => {
       const hosts = state.hosts ?? []
@@ -585,7 +638,17 @@ const effectUi = api => {
             .style(joinStyle)
             .children(
               h.span.style(metaStyle).children('On the other machine, run:'),
-              h.pre.style(codeStyle).children(state.join.command),
+              h.div.style(codeBoxStyle).children(
+                h.pre.style(codeStyle).children(state.join.command),
+                h.button
+                  .attr('type', 'button')
+                  .attr('data-fleet-join-copy', '')
+                  .attr('aria-label', state.join.copied ? 'Copied' : 'Copy the command')
+                  .attr('data-tip', state.join.copied ? 'Copied' : 'Copy')
+                  .on('click', Message.JoinCopyAsked())
+                  .style(copyButtonStyle)
+                  .children(h.span.attr('aria-hidden', 'true').style(glyphStyle(state.join.copied ? checkIcon : copyIcon))),
+              ),
               h.div.style(fieldStyle).children(
                 h.span
                   .attr('data-fleet-join-expiry', '')

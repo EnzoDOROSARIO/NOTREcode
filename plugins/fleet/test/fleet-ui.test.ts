@@ -99,7 +99,11 @@ describe('fleet web surface', () => {
             assert.include(control.getAttribute('style'), '44px)', `${control.textContent} is a 44 px target on a phone`)
 
           click(yield* see(one, '[data-fleet-add]'))
-          yield* see(one, '[data-fleet-join] pre', /^mao worker join ws:\/\/\S+ --token [0-9a-f]+$/u)
+          const command = (yield* see(one, '[data-fleet-join] pre', /^mao worker join ws:\/\/\S+ --token [0-9a-f]+$/u)).textContent
+          // GitHub's and Tailscale's discrete copy icon in the command's corner: it copies the command and says so.
+          click(yield* see(one, '[data-fleet-join-copy][aria-label="Copy the command"]'))
+          yield* see(one, '[data-fleet-join-copy][aria-label="Copied"]')
+          assert.strictEqual(yield* Effect.promise(() => navigator.clipboard.readText()), command)
 
           const counted = yield* surface.mount(chip, {})
           click(yield* see(counted, '[data-fleet-chip="shown"]', '1/2 hosts · 1 paused'))
