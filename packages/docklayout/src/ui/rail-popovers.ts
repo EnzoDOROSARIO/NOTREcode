@@ -441,6 +441,9 @@ const popover = <M, R>(inputs: RailPopoverInputs<M, R>, shown: RailPopoverShown<
       align: 'start',
       sideOffset: 4,
       collisionPadding: 8,
+      // A phone opens its sheet by a tap: the kit then focuses the sheet, not its search field, so the software keyboard
+      // waits for the person to choose to search (dogfood 2026-12-05 d-phone #4). A desktop's search takes the caret.
+      openMethod: inputs.model.phone ? 'touch' : null,
     },
     onEmit: {
       RequestedOpen: () => undefined,
