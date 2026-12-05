@@ -711,7 +711,16 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * rail offer recorded with the saved layout, the one-line phone header, the row menu's focus, Tab in the ⋯), and the macOS lander
  * measured ~30 B more entry than this Mac on the previous base, so the budgets sit ~100 B above the tip.
  */
-export const webBudgets = { entryGzipBytes: 61_300, initialGzipBytes: 324_010 } as const
+/*
+ * Entry 61 150 → 61 950 and initial 323 630 → 325 110 on 2026-12-05 for owner round 28's chrome (the URL-state
+ * layer's view scope and stash, the palette's on-screen thread, panel names: the registry rename, `web.panelNames`
+ * followed live and the Rename field, seventeen Lucide glyphs). Measured with `node apps/web/src/bundle-size.ts` and
+ * this test on this Mac at the line's tip: entry 61 846, initial 325 007 B gz. Tried first, measured: the plugin-only
+ * glyphs as a chunk fetched with the plugins' UI gave entry 61 865, initial 325 202 (YumCSS folds every `css.class`
+ * into the entry's one stylesheet, so a lazy module moves no bytes), and was dropped. ~100 B above. Rebased onto main's
+ * d-web/d-phone raise (+150 entry, +380 initial), both raises add up until the integrated line is measured.
+ */
+export const webBudgets = { entryGzipBytes: 62_100, initialGzipBytes: 325_490 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

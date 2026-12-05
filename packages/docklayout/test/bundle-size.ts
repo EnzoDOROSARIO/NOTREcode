@@ -192,7 +192,13 @@ const pureCalls = [
  * and cannot load lazily. Measured at main cf65a58c: 31 430 B on this Mac, 31 489 B on Linux (cachyos, the larger);
  * the budget is the Linux number plus ~100 B.
  */
-export const layoutBudgets = { eagerGzipBytes: 31_590 } as const
+/*
+ * 31 590 → 31 760 on 2026-12-05 for panel names (owner round 28 #4): the registry's `rename` and `declaredTitle`,
+ * which every kind read goes through, and the sidebar header drawing the host's title field. Both run on the first
+ * render, so neither can load lazily. Measured on this Mac at the line's tip: 31 636 B (the last line measured Linux
+ * ~59 B above this Mac); the budget is that estimate plus ~65 B.
+ */
+export const layoutBudgets = { eagerGzipBytes: 31_760 } as const
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(
