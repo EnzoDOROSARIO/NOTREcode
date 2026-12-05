@@ -12,6 +12,7 @@ not a decision: decisions go to a status-tagged row in `plans/*.md`, adopt / ada
 | [chat-patterns-2026-12-05.md](chat-patterns-2026-12-05.md)         | Which messaging and chat UX (Slack, Zulip, Telegram, Linear, Discord…) translates to threads                                         |
 | [beyond-watchtower-2026-12-05.md](beyond-watchtower-2026-12-05.md) | Which software outside the watchtower list and the usual UX darlings has ideas worth taking                                          |
 | [linear-board.md](linear-board.md)                                 | Which of Linear's board and list views, display options, keyboard, selection, peek, sub-issues and triage the backlog board takes    |
+| [backlog-open-and-compose-2026-12-05.md](backlog-open-and-compose-2026-12-05.md) | How Linear opens an issue (page, peek) without moving the board, and which composer the backlog writes with (DSH's) |
 | [synthesis-2026-12-05.md](synthesis-2026-12-05.md)                 | What no harness has yet, what they all miss, which unwritten rules maocode already follows, and which PoCs to build                  |
 | [psychoscript-2026-12-05.md](psychoscript-2026-12-05.md)           | Whether psychoscript (a confined JS interpreter) should back code mode, with startup and 10-call numbers on this Mac                 |
 | [conformance-2026-12-05.md](conformance-2026-12-05.md)             | Which VISION ✓/◐ lines, PRINCIPLES rules, golden rules and `DECIDED` plan rows the code actually holds, and which side should change |
