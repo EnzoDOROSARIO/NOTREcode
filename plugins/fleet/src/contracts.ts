@@ -1,5 +1,6 @@
 import { defineOperation } from '@maocode/kernel'
 import { Schema } from 'effect'
+import { HostWeight } from './host-roster.ts'
 
 /**
  * The cost of moving work between this process and a worker. Everything is in milliseconds or bytes per millisecond,
@@ -203,6 +204,68 @@ export const fleetEnroll = defineOperation({
     ),
   }),
   output: Schema.Struct({ url: Schema.String, token: Schema.String, expiresInMs: Schema.Number }),
+})
+
+/**
+ * One host of the roster: what it is, whether it is connected, what it holds, and what a person decided about it.
+ * `status` is the one word a list shows first: `online` (connected, idle), `busy` (holding work), `paused`, `draining`,
+ * `offline` (known, not connected).
+ */
+export const FleetHost = Schema.Struct({
+  id: Schema.String,
+  connected: Schema.Boolean,
+  status: Schema.Literals(['online', 'busy', 'paused', 'draining', 'offline']),
+  firstSeenAt: Schema.Number,
+  /** The last time it was connected (now while it is); 0 for a host named before it ever joined. */
+  lastSeenAt: Schema.Number,
+  platform: Schema.String,
+  arch: Schema.String,
+  cpus: Schema.Number,
+  slots: Schema.Number,
+  /** Requests and streams it holds now; 0 when offline. */
+  outstanding: Schema.Number,
+  /** The threads whose work it holds now, once each. */
+  threads: Schema.Array(Schema.String),
+  freeDiskBytes: Schema.NullOr(Schema.Number),
+  freeMemoryBytes: Schema.NullOr(Schema.Number),
+  weight: HostWeight,
+  paused: Schema.Boolean,
+  /** When a pause ends on its own; null while it holds until resumed, or when not paused. */
+  pausedUntil: Schema.NullOr(Schema.Number),
+  note: Schema.String,
+})
+export type FleetHost = typeof FleetHost.Type
+
+export const fleetHosts = defineOperation({
+  id: 'fleet.hosts',
+  kind: 'query',
+  description:
+    'Every machine this coordinator knows: the connected workers and every host that joined before or was named by fleet.hostSet, with its status (online, busy, paused, draining, offline), last seen time, cpus, slots, free disk and memory, the threads whose work it holds, its placement weight, pause and note.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({ hosts: Schema.Array(FleetHost) }),
+})
+
+export const fleetHostSet = defineOperation({
+  id: 'fleet.hostSet',
+  kind: 'mutation',
+  description:
+    'Changes one host of the fleet: its placement weight, a note people and agents read before using it, or a pause that keeps new work off it (work it holds finishes) for some minutes or until resumed. Naming a host that never joined adds it to the roster. Runs only when the user asked.',
+  input: Schema.Struct({
+    host: Schema.String.annotate({ description: 'The worker id, as fleet.hosts lists it.' }),
+    weight: Schema.optionalKey(HostWeight),
+    note: Schema.optionalKey(
+      Schema.String.check(Schema.isMaxLength(500)).annotate({
+        description: 'Free text shown with the host, for example `Windows; at most one suite`. Empty clears it.',
+      }),
+    ),
+    pauseMinutes: Schema.optionalKey(
+      Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 7 * 24 * 60 })).annotate({
+        description: 'Pause new work on this host for this many minutes (at most 7 days); 0 pauses it until resumed.',
+      }),
+    ),
+    resume: Schema.optionalKey(Schema.Boolean.annotate({ description: 'End a pause now, so the host takes new work again.' })),
+  }),
+  output: FleetHost,
 })
 
 export const TestsInput = Schema.Struct({

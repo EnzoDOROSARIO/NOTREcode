@@ -13,6 +13,7 @@ import {
   workerDrainedCloseCode,
 } from './protocol.ts'
 import type { HostReading } from './host-reading.ts'
+import { HostRoster } from './host-roster.ts'
 import { PlacementCapabilities } from './placement-capabilities.ts'
 import type { Snapshot } from './snapshot.ts'
 import { type WorkspaceOperationResult, WorkspaceRefusal, WorkspaceTransfer } from './workspace-transport.ts'
@@ -89,6 +90,7 @@ export interface Admission {
 export type AdmissionRefusal =
   | { readonly _tag: 'not-connected'; readonly workerId: string }
   | { readonly _tag: 'draining'; readonly worker: WorkerInfo }
+  | { readonly _tag: 'paused'; readonly worker: WorkerInfo }
   | { readonly _tag: 'full'; readonly worker: WorkerInfo }
   | { readonly _tag: 'disk'; readonly worker: WorkerInfo }
   | { readonly _tag: 'tool'; readonly worker: WorkerInfo; readonly tool: string }
@@ -103,7 +105,7 @@ export type AdmissionRefusal =
       readonly arch: string | undefined
       /** Every live worker that advertises the tool and labels, and why none of them could take the work. */
       readonly blocked: ReadonlyArray<WorkerInfo>
-      readonly reason: 'none' | 'full' | 'disk' | 'draining' | 'arch'
+      readonly reason: 'none' | 'full' | 'disk' | 'draining' | 'paused' | 'arch'
     }
 
 /** A live worker as callers see it, read at one instant. */
@@ -114,6 +116,8 @@ export interface WorkerInfo {
   /** Requests sent and not answered yet. */
   readonly outstanding: number
   readonly draining: boolean
+  /** The threads whose admitted work this worker holds, once each; work started outside a thread is counted, not named. */
+  readonly threads: ReadonlyArray<string>
   /** The latest free disk and memory this worker reported; `undefined` when it reported none (an older build, a platform it cannot measure). */
   readonly reading: HostReading | undefined
   /** Snapshot directories the worker last reported it holds, newest first; empty until its first cache report. */
@@ -157,7 +161,7 @@ interface WorkerSession {
    * the work sends while it holds the ticket are counted by it: `covered` names those request ids, so a sync's own
    * `Prepare`/`Blobs` exchange never reads as a second slot on the same work.
    */
-  readonly tickets: Set<string>
+  readonly tickets: Map<string, string | undefined>
   readonly covered: Set<string>
   /** One more than the last epoch: a rejoin under this worker id is a new session, and old admissions do not follow it. */
   readonly epoch: number
@@ -248,6 +252,8 @@ export interface CoordinatorOptions {
    * in memory.
    */
   readonly rejoinFile?: string | undefined
+  /** Where the host roster (weights, pauses, notes, last seen) is kept. Unset keeps it in memory. */
+  readonly hostsFile?: string | undefined
 }
 
 /** The default `blobBatchBytes`: eight times under the frame a cold 130 MB sync would otherwise encode in one go. */
@@ -292,6 +298,7 @@ const infoOf = (session: WorkerSession): WorkerInfo => ({
   cachedBlobs: session.cachedBlobs,
   outstanding: inFlight(session),
   draining: session.draining,
+  threads: [...new Set([...session.tickets.values()].flatMap(thread => (thread === undefined ? [] : [thread])))],
   reading: session.reading,
   runs: session.runs,
 })
@@ -379,6 +386,26 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
   /** The rejoin tokens earlier processes handed out, by hash: what a restart would otherwise have to refuse. */
   const kept = new Map<string, KeptToken>()
   const publish = (event: CoordinatorEvent) => PubSub.publishUnsafe(events, event)
+  const roster = yield* HostRoster.make({ file: options.hostsFile })
+  const sighted = (session: WorkerSession) =>
+    roster.seen(
+      {
+        id: session.id,
+        platform: session.capabilities.platform,
+        arch: session.capabilities.arch ?? 'unknown',
+        cpus: session.capabilities.cpus,
+        slots: session.capabilities.slots,
+      },
+      Date.now(),
+    )
+  const paused = (id: string) => roster.policy(id, Date.now()).paused
+  const weightOf = (id: string) => roster.policy(id, Date.now()).weight
+  /** Least load for its weight first (dshfiles' Auto weight), then the heavier host, then most slots, then lowest id. */
+  const byLoad = (left: WorkerInfo, right: WorkerInfo) =>
+    left.outstanding / weightOf(left.id) - right.outstanding / weightOf(right.id) ||
+    weightOf(right.id) - weightOf(left.id) ||
+    right.capabilities.slots - left.capabilities.slots ||
+    left.id.localeCompare(right.id)
 
   /**
    * Rewrites the rejoin file: hashes only, through a temporary file and a rename so a reader never sees half a document,
@@ -477,10 +504,10 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
       for (const stream of session.streams.values()) Queue.failCauseUnsafe(stream, Cause.fail(new WorkerUnavailable({ workerId: session.id, message: reason })))
       session.streams.clear()
       session.covered.clear()
-      for (const ticket of session.tickets) admissions.delete(ticket)
+      for (const ticket of session.tickets.keys()) admissions.delete(ticket)
       session.tickets.clear()
       publish({ _tag: 'WorkerLost', workerId: session.id, reason })
-      return session.connection.close(closeCode, reason)
+      return Effect.andThen(sighted(session), session.connection.close(closeCode, reason))
     })
 
   /** Refuses an enrollment: the observers see why, the worker reads the same reason, and the connection closes. */
@@ -517,7 +544,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
         cachedBlobs: new Set(message.cachedBlobs),
         pending: new Map(),
         streams: new Map(),
-        tickets: new Set(),
+        tickets: new Map(),
         covered: new Set(),
         epoch: ++sessionEpoch,
         runs: [],
@@ -552,7 +579,10 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
         Effect.andThen(
           replaced,
           Effect.andThen(
-            Effect.sync(() => sessions.set(session.id, session)),
+            Effect.andThen(
+              Effect.sync(() => sessions.set(session.id, session)),
+              sighted(session),
+            ),
             Effect.flatMap(rejoinToken, current =>
               Effect.andThen(
                 connection.send({ _tag: 'Welcome', heartbeatMs: options.heartbeatMs, wireVersion, rejoinToken: current }),
@@ -1087,6 +1117,8 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
     minFreeDiskBytes,
     events,
     record: publish,
+    /** Every host that ever joined, with its weight, pause and note: `fleet.hosts` and `fleet.hostSet` read and write it. */
+    hosts: roster,
     /**
      * A token is reusable until it expires; nothing revokes it earlier. With `workerId` it is bound to that id and spent
      * by the first join (what a provisioned machine gets). Expired ones are dropped as new ones are issued.
@@ -1175,11 +1207,13 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
       readonly arch?: string | undefined
       /** A soft checkout preference: it only sorts a worker that holds it ahead of one that does not. */
       readonly preferRepository?: string | undefined
+      /** The thread the work belongs to, so the host roster can say whose work a machine holds. */
+      readonly thread?: string | undefined
     }): Effect.Effect<Admission, AdmissionRefusal> =>
       Effect.suspend((): Effect.Effect<Admission, AdmissionRefusal> => {
         const hold = (session: WorkerSession): Admission => {
           const ticket = `slot-${++nextTicket}`
-          session.tickets.add(ticket)
+          session.tickets.set(ticket, input.thread)
           admissions.set(ticket, { session, epoch: session.epoch })
           publish({ _tag: 'SlotReserved', workerId: session.id, ticket })
           return { workerId: session.id, ticket, epoch: session.epoch, capabilities: session.capabilities }
@@ -1187,6 +1221,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
         const labels = input.labels ?? []
         const refusalOf = (session: WorkerSession, info: WorkerInfo): AdmissionRefusal | undefined => {
           if (session.draining) return { _tag: 'draining', worker: info }
+          if (paused(session.id)) return { _tag: 'paused', worker: info }
           if (!session.capabilities.tools.includes(input.tool)) return { _tag: 'tool', worker: info, tool: input.tool }
           if (!hasLabels(session.capabilities.labels, labels)) return { _tag: 'labels', worker: info, labels }
           if (!PlacementCapabilities.attests(session.capabilities, input)) return { _tag: 'arch', worker: info, arch: input.arch ?? '' }
@@ -1206,29 +1241,28 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
           .map(infoOf)
         // The architecture is a requirement, so the machines that cannot attest it are not candidates at all.
         const eligible = advertising.filter(worker => PlacementCapabilities.attests(worker.capabilities, input))
-        // The same order `pickWorker` uses — fewest requests in flight, then most slots, then lowest id — with the checkout
-        // preference in front of it: a hint only decides between choices the rest of the ranking already called equal.
+        // The same order `pickWorker` uses — least load for its weight, then the heavier host, then most slots, then lowest
+        // id — with the checkout preference in front of it: a hint only decides between choices the rest called equal.
         const ranked = [...eligible].sort(
           (left, right) =>
             PlacementCapabilities.repositoryRank(left.capabilities, input.preferRepository) -
-              PlacementCapabilities.repositoryRank(right.capabilities, input.preferRepository) ||
-            left.outstanding - right.outstanding ||
-            right.capabilities.slots - left.capabilities.slots ||
-            left.id.localeCompare(right.id),
+              PlacementCapabilities.repositoryRank(right.capabilities, input.preferRepository) || byLoad(left, right),
         )
         const available = ranked.find(
-          worker => !worker.draining && worker.outstanding < worker.capabilities.slots && DiskFloor.clears(worker, minFreeDiskBytes),
+          worker => !worker.draining && !paused(worker.id) && worker.outstanding < worker.capabilities.slots && DiskFloor.clears(worker, minFreeDiskBytes),
         )
         const chosen = available === undefined ? undefined : sessions.get(available.id)
         if (chosen !== undefined) return Effect.succeed(hold(chosen))
         const full = eligible.find(worker => !worker.draining && worker.outstanding >= worker.capabilities.slots)
         const short = eligible.find(worker => !worker.draining && worker.outstanding < worker.capabilities.slots && !DiskFloor.clears(worker, minFreeDiskBytes))
         const draining = eligible.find(worker => worker.draining)
-        const reason = (): 'none' | 'full' | 'disk' | 'draining' | 'arch' => {
+        const pausedOne = eligible.find(worker => paused(worker.id))
+        const reason = (): 'none' | 'full' | 'disk' | 'draining' | 'paused' | 'arch' => {
           if (advertising.length > 0 && eligible.length === 0) return 'arch'
           if (full !== undefined) return 'full'
           if (short !== undefined) return 'disk'
           if (draining !== undefined) return 'draining'
+          if (pausedOne !== undefined) return 'paused'
           return 'none'
         }
         return Effect.fail({ _tag: 'no-worker', tool: input.tool, labels, arch: input.arch, blocked: advertising, reason: reason() })
@@ -1256,13 +1290,14 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
             .filter(
               session =>
                 !session.draining &&
+                !paused(session.id) &&
                 session.capabilities.tools.includes(input.tool) &&
                 inFlight(session) < session.capabilities.slots &&
                 hasLabels(session.capabilities.labels, input.labels ?? []) &&
                 DiskFloor.clears(session, minFreeDiskBytes),
             )
-            .sort((left, right) => inFlight(left) - inFlight(right) || right.capabilities.slots - left.capabilities.slots || left.id.localeCompare(right.id))
-            .map(infoOf)[0],
+            .map(infoOf)
+            .sort(byLoad)[0],
         ),
       ),
     awaitWorkers: (count: number) =>

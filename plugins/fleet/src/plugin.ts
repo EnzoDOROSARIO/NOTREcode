@@ -1,4 +1,14 @@
-import { contribute, definePlugin, invoke, type InvokeError, Kernel, KernelHandle, type KernelHandleShape, whenLoaded } from '@maocode/kernel'
+import {
+  contribute,
+  CurrentInvocation,
+  definePlugin,
+  invoke,
+  type InvokeError,
+  Kernel,
+  KernelHandle,
+  type KernelHandleShape,
+  whenLoaded,
+} from '@maocode/kernel'
 import { type Exposure, exposeTools } from '@maocode/mcp/contracts'
 import { activity, type RunScope, runKind } from '@maocode/runs/authoring'
 import { runsGet, runsStart } from '@maocode/runs/contracts'
@@ -17,6 +27,9 @@ import {
   fleetEnroll,
   fleetExec,
   type FleetExecEvent,
+  type FleetHost,
+  fleetHosts,
+  fleetHostSet,
   type FleetExecInput,
   FleetFailure,
   fleetRun,
@@ -45,6 +58,7 @@ import {
   type WorkerUnavailable,
 } from './coordinator.ts'
 import { type AppliedEdits, applyEdits } from './apply-edits.ts'
+import type { HostRecord } from './host-roster.ts'
 import { workerRunLeftovers } from './leftovers.ts'
 import { PlacementCapabilities } from './placement-capabilities.ts'
 import { PlacementPlanner } from './planner.ts'
@@ -151,6 +165,37 @@ const summaryOf = (worker: WorkerInfo) => {
   return repositories === undefined ? summary : { ...summary, repositories: [...new Set(repositories)] }
 }
 
+/** One roster record joined with the live session holding its id, if any. */
+const hostOf = (record: HostRecord, worker: WorkerInfo | undefined, now: number): FleetHost => {
+  const pausedUntil = record.pause?.until ?? null
+  const paused = record.pause !== null && (pausedUntil === null || now < pausedUntil)
+  const status = (): FleetHost['status'] => {
+    if (worker === undefined) return 'offline'
+    if (worker.draining) return 'draining'
+    if (paused) return 'paused'
+    return worker.outstanding > 0 ? 'busy' : 'online'
+  }
+  return {
+    id: record.id,
+    connected: worker !== undefined,
+    status: status(),
+    firstSeenAt: record.firstSeenAt,
+    lastSeenAt: worker === undefined ? record.lastSeenAt : now,
+    platform: worker?.capabilities.platform ?? record.platform,
+    arch: worker?.capabilities.arch ?? record.arch,
+    cpus: worker?.capabilities.cpus ?? record.cpus,
+    slots: worker?.capabilities.slots ?? record.slots,
+    outstanding: worker?.outstanding ?? 0,
+    threads: worker?.threads ?? [],
+    freeDiskBytes: worker?.reading?.freeDiskBytes ?? null,
+    freeMemoryBytes: worker?.reading?.freeMemoryBytes ?? null,
+    weight: record.weight,
+    paused,
+    pausedUntil: paused ? pausedUntil : null,
+    note: record.note,
+  }
+}
+
 /** A byte count as a placement refusal reads it: whole GB with one decimal, which is what a person compares to a floor. */
 const gigabytes = (bytes: number) => (bytes / 1024 ** 3).toFixed(1)
 
@@ -200,6 +245,11 @@ const admissionError = (
       message: `worker ${refusal.worker.id} is draining, so it takes no new work${suffix}`,
       hint: 'Pick a worker that is not draining (`fleet.drainPlan` lists who is eligible), wait for the drain to finish, or omit workerId to pick another.',
     })
+  if (refusal._tag === 'paused')
+    return new PlacementFailed({
+      message: `worker ${refusal.worker.id} is paused, so it takes no new work${suffix}`,
+      hint: `Omit workerId to pick another, or resume it: \`mao fleet host-set ${refusal.worker.id} --resume\` (the Fleet panel's Resume does the same).`,
+    })
   if (refusal._tag === 'full')
     return new PlacementFailed({
       message: `worker ${refusal.worker.id} is at its slot cap (${refusal.worker.outstanding}/${refusal.worker.capabilities.slots} in flight)${suffix}`,
@@ -240,6 +290,11 @@ const admissionError = (
       hint: 'Wait for one to finish (`mao fleet workers` shows busy), join another worker, or start this worker with more --slots.',
     })
   }
+  if (refusal.reason === 'paused')
+    return new PlacementFailed({
+      message: `every worker advertising ${input.wanted} is paused${suffix}`,
+      hint: 'Resume one (`mao fleet hosts` lists them, `mao fleet host-set <host> --resume`) or join another worker.',
+    })
   if (refusal.reason === 'draining')
     return new PlacementFailed({
       message: `every worker advertising ${input.wanted} is draining${suffix}`,
@@ -300,6 +355,27 @@ const fleetExposures: ReadonlyArray<Exposure> = [
       ],
     },
   },
+  {
+    _tag: 'Tool',
+    operation: fleetHosts.id,
+    cli: { path: ['fleet', 'hosts'], positional: [] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        {
+          each: 'hosts',
+          lines: ['{id} · {status} · {platform} {arch} · {outstanding}/{slots} busy · ×{weight}[[ · {note}]]'],
+          empty: 'no hosts yet; `mao fleet enroll` prints the join command for another machine',
+        },
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: fleetHostSet.id,
+    cli: { path: ['fleet', 'host-set'], positional: ['host'] },
+    render: { _tag: 'Text', lines: ['{id} · {status} · ×{weight}[[ · {note}]]'] },
+  },
   { _tag: 'Tool', operation: testsPlan.id },
   { _tag: 'Tool', operation: testsRun.id },
   { _tag: 'Internal', operation: fleetAwaitWorker.id, reason: 'seam for plugins that start workers (compute waits for its machine to join)' },
@@ -322,10 +398,24 @@ const normalizeCwd = (cwd: string) => {
 }
 
 /** The operations this plugin provides; a runtime exposes these ids when it hosts the coordinator. */
-export const fleetOperations = [fleetEnroll, fleetWorkers, testsPlan, testsRun, fleetRun, fleetAwaitWorker, fleetDrain, fleetAcquire, fleetExec] as const
+export const fleetOperations = [
+  fleetEnroll,
+  fleetWorkers,
+  fleetHosts,
+  fleetHostSet,
+  testsPlan,
+  testsRun,
+  fleetRun,
+  fleetAwaitWorker,
+  fleetDrain,
+  fleetAcquire,
+  fleetExec,
+] as const
 
 /** What a runtime serves to clients: the await/acquire seams stay in-process (they start and pay for workers), and `fleet.exec` is the in-process seam `agent-runtimes` streams a remote turn through. Draining disconnects a machine, so it is served — with its own confirm — to every client. */
-export const fleetOperationIds: ReadonlyArray<string> = [fleetEnroll, fleetWorkers, testsPlan, testsRun, fleetRun, fleetDrain].map(operation => operation.id)
+export const fleetOperationIds: ReadonlyArray<string> = [fleetEnroll, fleetWorkers, fleetHosts, fleetHostSet, testsPlan, testsRun, fleetRun, fleetDrain].map(
+  operation => operation.id,
+)
 
 /**
  * Remote work: workers dial out and enroll with a short-lived token, advertise capabilities, receive content-addressed
@@ -382,6 +472,7 @@ export const fleetPlugin = (options: FleetOptions) =>
             worker =>
               worker.capabilities.tools.includes(requiredTool) &&
               worker.capabilities.slots > 0 &&
+              !coordinator.hosts.policy(worker.id, Date.now()).paused &&
               DiskFloor.clears(worker, coordinator.minFreeDiskBytes) &&
               PlacementCapabilities.attests(worker.capabilities, { arch }),
           ),
@@ -595,10 +686,11 @@ export const fleetPlugin = (options: FleetOptions) =>
           })
         // Placement and the slot it needs are decided together, synchronously on the coordinator before this call hashes
         // any workspace: two calls cannot both take the last free slot while neither has dispatched a frame yet.
+        const thread = (yield* CurrentInvocation).scope.thread
         const decided: CommandDecision = yield* Effect.gen(function* () {
           if (mode === 'local') return localDecision('forced', 'caller asked for local placement')
           if (input.workerId !== undefined) {
-            const admitted = yield* Effect.result(coordinator.admit({ workerId: input.workerId, tool: requiredTool, labels, arch, preferRepository }))
+            const admitted = yield* Effect.result(coordinator.admit({ workerId: input.workerId, tool: requiredTool, labels, arch, preferRepository, thread }))
             if (admitted._tag === 'Success') return remoteDecision(admitted.success, 'chosen-worker', `caller asked for worker ${input.workerId}`)
             const live = yield* coordinator.liveWorkers
             return yield* admissionError(admitted.failure, {
@@ -607,7 +699,7 @@ export const fleetPlugin = (options: FleetOptions) =>
               live: live.map(worker => worker.id),
             })
           }
-          const admitted = yield* Effect.result(coordinator.admit({ tool: requiredTool, labels, arch, preferRepository }))
+          const admitted = yield* Effect.result(coordinator.admit({ tool: requiredTool, labels, arch, preferRepository, thread }))
           if (admitted._tag === 'Success') {
             const live = yield* coordinator.liveWorkers
             return remoteDecision(
@@ -620,7 +712,9 @@ export const fleetPlugin = (options: FleetOptions) =>
           if (mode === 'remote' || labels.length > 0 || arch !== undefined) {
             const acquired = yield* kernel.invoke(fleetAcquire, { labels, tool: requiredTool, reason: input.command })
             if (acquired.workerId !== null) {
-              const provisioned = yield* Effect.result(coordinator.admit({ workerId: acquired.workerId, tool: requiredTool, labels, arch, preferRepository }))
+              const provisioned = yield* Effect.result(
+                coordinator.admit({ workerId: acquired.workerId, tool: requiredTool, labels, arch, preferRepository, thread }),
+              )
               if (provisioned._tag === 'Success')
                 return remoteDecision(provisioned.success, 'provisioned-worker', `no connected worker advertised ${wanted}; ${acquired.summary}`)
               return yield* admissionError(provisioned.failure, {
@@ -688,7 +782,8 @@ export const fleetPlugin = (options: FleetOptions) =>
                 message: `cwd ${String(input.cwd)} must be a relative path inside the workspace`,
                 hint: 'Pass a path like `packages/app`, or omit `cwd` to run at the workspace root.',
               })
-            const admitted = yield* Effect.result(coordinator.admit({ workerId: input.workerId, tool: requiredTool }))
+            const thread = (yield* CurrentInvocation).scope.thread
+            const admitted = yield* Effect.result(coordinator.admit({ workerId: input.workerId, tool: requiredTool, thread }))
             if (admitted._tag === 'Failure') {
               const live = yield* coordinator.liveWorkers
               return yield* admissionError(admitted.failure, {
@@ -770,6 +865,22 @@ export const fleetPlugin = (options: FleetOptions) =>
           }),
         )
 
+      /** Every known host, connected first, then most recently seen: what `fleet.hosts` answers. */
+      const hostList = Effect.gen(function* () {
+        const now = Date.now()
+        const live = yield* coordinator.liveWorkers
+        const records = yield* coordinator.hosts.list
+        return records
+          .map(record =>
+            hostOf(
+              record,
+              live.find(worker => worker.id === record.id),
+              now,
+            ),
+          )
+          .sort((left, right) => Number(right.connected) - Number(left.connected) || right.lastSeenAt - left.lastSeenAt || left.id.localeCompare(right.id))
+      })
+
       return [
         contribute(fleetEnroll).impl({
           name: 'coordinator',
@@ -785,6 +896,26 @@ export const fleetPlugin = (options: FleetOptions) =>
           name: 'coordinator',
           strength: 'default',
           run: () => Effect.map(coordinator.liveWorkers, workers => workers.map(summaryOf)),
+        }),
+        contribute(fleetHosts).impl({ name: 'coordinator', strength: 'default', run: () => Effect.map(hostList, hosts => ({ hosts })) }),
+        contribute(fleetHostSet).impl({
+          name: 'coordinator',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const now = Date.now()
+              const record = yield* coordinator.hosts.set(
+                input.host,
+                { weight: input.weight, note: input.note, pauseMinutes: input.pauseMinutes, resume: input.resume },
+                now,
+              )
+              const live = yield* coordinator.liveWorkers
+              return hostOf(
+                record,
+                live.find(worker => worker.id === input.host),
+                now,
+              )
+            }),
         }),
         contribute(fleetAwaitWorker).impl({
           name: 'coordinator',
@@ -937,6 +1068,7 @@ const buildHosted = (shape: HostedShape) =>
           blobBatchBytes: shape.blobBatchBytes,
           ...(shape.minFreeDiskBytes === undefined ? {} : { minFreeDiskBytes: shape.minFreeDiskBytes }),
           rejoinFile: shape.stateDirectory === undefined ? undefined : path.join(shape.stateDirectory, 'fleet', 'rejoin-tokens.json'),
+          hostsFile: shape.stateDirectory === undefined ? undefined : path.join(shape.stateDirectory, 'fleet', 'hosts.json'),
         }),
         crypto,
       ).pipe(Scope.provide(scope))

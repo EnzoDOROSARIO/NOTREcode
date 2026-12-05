@@ -1,0 +1,125 @@
+import { assert, describe, it } from '@effect/vitest'
+import { CurrentInvocation } from '@maocode/kernel'
+import { Effect, Fiber, FileSystem, Path, PubSub } from 'effect'
+import { type FleetHost, fleetHosts, fleetHostSet, fleetRun } from '../src/contracts.ts'
+import { HostRoster } from '../src/host-roster.ts'
+import { live, startCluster } from './cluster.ts'
+
+/**
+ * The fleet's host roster: every machine that ever joined stays listed with when it was last seen, and a person sets
+ * per host what dshfiles' Hosts page and Buildkite's agent pause set — a placement weight, a pause with a timeout or
+ * until resumed, and a note. Placement reads the same policy, so a paused host gets no new work on any channel.
+ */
+
+const hostOf = (hosts: { readonly hosts: ReadonlyArray<FleetHost> }, id: string): FleetHost => {
+  const found = hosts.hosts.find(host => host.id === id)
+  assert.isDefined(found, `${id} is not in fleet.hosts`)
+  return found
+}
+
+describe('fleet host roster', () => {
+  it('a pause holds until its end or until resumed, and a weight of 4 is never below 1', () => {
+    const now = 1_000_000
+    const paused = HostRoster.policyAt({ weight: 2, pause: { at: now, until: now + 60_000 } }, now + 59_999)
+    assert.deepStrictEqual(paused, { weight: 2, paused: true })
+    assert.deepStrictEqual(HostRoster.policyAt({ weight: 2, pause: { at: now, until: now + 60_000 } }, now + 60_000), { weight: 2, paused: false })
+    assert.deepStrictEqual(HostRoster.policyAt({ weight: 4, pause: { at: now, until: null } }, now + 10 ** 12), { weight: 4, paused: true })
+    assert.deepStrictEqual(HostRoster.policyAt({ weight: 1, pause: null }, now), { weight: 1, paused: false })
+  })
+
+  // 20 s: two in-process workers on a real coordinator; each placement runs `true` in a real shell.
+  it.live(
+    'a paused host takes no new work, names the way back when asked by name, and takes work again once resumed',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const cluster = yield* startCluster({ workers: 2 })
+          const set = yield* cluster.kernel.invoke(fleetHostSet, { host: 'worker-1', pauseMinutes: 0, note: 'Windows; crashes under load' })
+          assert.isTrue(set.paused)
+          assert.isNull(set.pausedUntil)
+
+          const auto = yield* cluster.kernel.invoke(fleetRun, { command: 'true', placement: 'remote' })
+          assert.strictEqual(auto.placement.workerId, 'worker-2', 'auto placement skips a paused host even when it would win the tie')
+
+          const named = yield* Effect.flip(cluster.kernel.invoke(fleetRun, { command: 'true', workerId: 'worker-1' }))
+          assert.strictEqual(named._tag, 'PlacementFailed')
+          if (named._tag !== 'PlacementFailed') return
+          assert.include(named.message, 'paused')
+          assert.include(named.hint, 'resume')
+
+          const listed = hostOf(yield* cluster.kernel.invoke(fleetHosts, {}), 'worker-1')
+          assert.deepInclude(listed, { connected: true, status: 'paused', note: 'Windows; crashes under load' })
+
+          yield* cluster.kernel.invoke(fleetHostSet, { host: 'worker-1', resume: true })
+          const back = yield* cluster.kernel.invoke(fleetRun, { command: 'true', workerId: 'worker-1' })
+          assert.strictEqual(back.placement.workerId, 'worker-1')
+          assert.strictEqual(hostOf(yield* cluster.kernel.invoke(fleetHosts, {}), 'worker-1').status, 'online')
+        }),
+      ),
+    20_000,
+  )
+
+  // 20 s: two equal in-process workers; only the weight can decide between them.
+  it.live(
+    'a heavier host wins a tie the id would otherwise break',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const cluster = yield* startCluster({ workers: 2 })
+          const before = yield* cluster.kernel.invoke(fleetRun, { command: 'true', placement: 'remote' })
+          assert.strictEqual(before.placement.workerId, 'worker-1', 'equal machines fall back to the lowest id')
+          yield* cluster.kernel.invoke(fleetHostSet, { host: 'worker-2', weight: 4 })
+          const after = yield* cluster.kernel.invoke(fleetRun, { command: 'true', placement: 'remote' })
+          assert.strictEqual(after.placement.workerId, 'worker-2')
+          assert.strictEqual(hostOf(yield* cluster.kernel.invoke(fleetHosts, {}), 'worker-2').weight, 4)
+        }),
+      ),
+    20_000,
+  )
+
+  // 20 s: one in-process worker running a real `sleep`, so its slot is held while the roster is read.
+  it.live(
+    'a host lists the thread whose work it holds, and a host that left stays known with when it was last seen',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const cluster = yield* startCluster({ workers: 1 })
+          const reserved = yield* PubSub.subscribe(cluster.coordinator.events)
+          const running = yield* cluster.kernel
+            .invoke(fleetRun, { command: 'sleep 1', placement: 'remote' })
+            .pipe(
+              Effect.provideService(CurrentInvocation, { participant: { id: 'local', kind: 'human' }, scope: { thread: 'thread-a' }, correlationId: 'c' }),
+              Effect.forkScoped,
+            )
+          while ((yield* PubSub.take(reserved))._tag !== 'SlotReserved') yield* Effect.void
+          assert.deepStrictEqual(hostOf(yield* cluster.kernel.invoke(fleetHosts, {}), 'worker-1').threads, ['thread-a'])
+          yield* Fiber.join(running)
+
+          yield* cluster.coordinator.drain('worker-1', 5_000)
+          const gone = hostOf(yield* cluster.kernel.invoke(fleetHosts, {}), 'worker-1')
+          assert.deepInclude(gone, { connected: false, status: 'offline', threads: [] })
+          assert.isAbove(gone.lastSeenAt, 0)
+        }),
+      ),
+    20_000,
+  )
+
+  // 10 s: file I/O only.
+  it.live(
+    'the roster outlives its process when it has a file',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const file = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-fleet-hosts-' }), 'fleet', 'hosts.json')
+          const first = yield* HostRoster.make({ file })
+          yield* first.set('emi', { weight: 1, note: 'at most one suite; never lands', pauseMinutes: undefined, resume: undefined }, 5)
+          const second = yield* HostRoster.make({ file })
+          const emi = (yield* second.list).find(host => host.id === 'emi')
+          assert.deepInclude(emi, { id: 'emi', note: 'at most one suite; never lands', weight: 1 })
+        }),
+      ),
+    10_000,
+  )
+})
