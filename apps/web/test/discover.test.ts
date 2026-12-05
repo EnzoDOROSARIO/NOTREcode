@@ -349,7 +349,7 @@ describe('Discover marketplace', () => {
         LoadCatalog,
         DiscoverMessage.CatalogLoaded({
           entries: catalog,
-          index: {
+          catalog: {
             url: 'https://example.test/maocode.catalog.json',
             state: 'stale',
             fetchedAt: 1,
@@ -378,7 +378,7 @@ describe('Discover marketplace', () => {
         LoadCatalog,
         DiscoverMessage.CatalogLoaded({
           entries: catalog,
-          index: {
+          catalog: {
             url: 'https://example.test/maocode.catalog.json',
             state: 'unreachable',
             fetchedAt: null,

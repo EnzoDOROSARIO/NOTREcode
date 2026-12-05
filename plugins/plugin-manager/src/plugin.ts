@@ -429,7 +429,7 @@ export const makePluginManagerPlugin = (options: {
           const recommended = options.recommended
           return {
             entries: recommended === undefined ? entries : entries.map(entry => ({ ...entry, recommended: recommended.includes(entry.id) })),
-            index: indexed.status,
+            catalog: indexed.status,
           }
         })
       const recommended = Recommended.make({ catalog: catalogOf(false), manager })
@@ -491,7 +491,7 @@ export const makePluginManagerPlugin = (options: {
             run(
               Effect.gen(function* () {
                 const whole = yield* catalogOf(input.refresh === true)
-                return { entries: whole.entries.filter(entry => matchesMarketQuery(entry, input.query ?? '')), index: whole.index }
+                return { entries: whole.entries.filter(entry => matchesMarketQuery(entry, input.query ?? '')), catalog: whole.catalog }
               }),
             ),
         }),

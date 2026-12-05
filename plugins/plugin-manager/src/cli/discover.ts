@@ -45,10 +45,10 @@ const DiscoverDetail = Schema.Struct({
 type DiscoverDetail = typeof DiscoverDetail.Type
 
 /** `--json`, list form: the query it answered, every row it kept, and where the public catalog stands. */
-export const DiscoverListing = Schema.Struct({ query: Schema.String, index: IndexLine, entries: Schema.Array(DiscoverRow) })
+export const DiscoverListing = Schema.Struct({ query: Schema.String, catalog: IndexLine, entries: Schema.Array(DiscoverRow) })
 
 /** `--json`, one-plugin form. */
-export const DiscoverAnswer = Schema.Struct({ index: IndexLine, entry: DiscoverDetail })
+export const DiscoverAnswer = Schema.Struct({ catalog: IndexLine, entry: DiscoverDetail })
 
 const stateOf = (entry: MarketEntry): State => (entry.status === 'available' ? 'available' : entry.status === 'enabled' ? 'on' : 'off')
 
@@ -111,13 +111,13 @@ const indexNote = (index: MarketIndexStatus) => {
   return index.detail ?? `the public catalog is ${index.state}`
 }
 
-const listing = (options: { readonly query: string; readonly index: MarketIndexStatus; readonly entries: ReadonlyArray<DiscoverRow> }) =>
+const listing = (options: { readonly query: string; readonly catalog: MarketIndexStatus; readonly entries: ReadonlyArray<DiscoverRow> }) =>
   Effect.gen(function* () {
     const out = yield* Output
     yield* render(
-      { query: options.query, index: indexLineOf(options.index), entries: options.entries },
+      { query: options.query, catalog: indexLineOf(options.catalog), entries: options.entries },
       Effect.gen(function* () {
-        const note = indexNote(options.index)
+        const note = indexNote(options.catalog)
         if (options.entries.length === 0) {
           yield* out.line(options.query.trim() === '' ? 'the catalog lists no plugin' : `no plugin matches ${JSON.stringify(options.query)}`)
           if (note !== null) yield* out.line(note)
@@ -136,11 +136,11 @@ const listing = (options: { readonly query: string; readonly index: MarketIndexS
     )
   })
 
-const detail = (options: { readonly index: MarketIndexStatus; readonly entry: DiscoverDetail }) =>
+const detail = (options: { readonly catalog: MarketIndexStatus; readonly entry: DiscoverDetail }) =>
   Effect.gen(function* () {
     const out = yield* Output
     yield* render(
-      { index: indexLineOf(options.index), entry: options.entry },
+      { catalog: indexLineOf(options.catalog), entry: options.entry },
       Effect.gen(function* () {
         const entry = options.entry
         const width = yield* frame
@@ -188,8 +188,8 @@ export const discoverCommand = defineCliCommand({
       const refresh = flags.refresh === true ? { refresh: true } : {}
       const whole = yield* caller.invoke(pluginsCatalog, refresh)
       const entry = query === '' ? undefined : whole.entries.find(each => each.id === query)
-      if (entry !== undefined) return yield* detail({ index: whole.index, entry: detailOf(entry) })
+      if (entry !== undefined) return yield* detail({ catalog: whole.catalog, entry: detailOf(entry) })
       const matched = whole.entries.filter(each => matchesMarketQuery(each, query))
-      return yield* listing({ query, index: whole.index, entries: matched.map(rowOf) })
+      return yield* listing({ query, catalog: whole.catalog, entries: matched.map(rowOf) })
     }),
 })

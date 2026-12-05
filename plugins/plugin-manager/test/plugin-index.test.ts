@@ -98,15 +98,15 @@ describe('plugins.catalog with the public catalog', () => {
             const kernel = yield* Kernel
 
             const down = yield* kernel.invoke(pluginsCatalog, {})
-            assert.strictEqual(down.index.state, 'unreachable')
-            assert.include(down.index.detail ?? '', 'catalog.url')
+            assert.strictEqual(down.catalog.state, 'unreachable')
+            assert.include(down.catalog.detail ?? '', 'catalog.url')
             assert.isFalse(down.entries.some(entry => entry.kind === 'index'))
 
             yield* Ref.set(host.up, true)
             const fresh = yield* kernel.invoke(pluginsCatalog, { refresh: true })
-            assert.strictEqual(fresh.index.state, 'fresh')
-            assert.strictEqual(fresh.index.releases, 3)
-            assert.include(fresh.index.detail ?? '', '1 entry')
+            assert.strictEqual(fresh.catalog.state, 'fresh')
+            assert.strictEqual(fresh.catalog.releases, 3)
+            assert.include(fresh.catalog.detail ?? '', '1 entry')
             const byId = new Map(fresh.entries.map(entry => [entry.id, entry] as const))
             const linear = byId.get('linear-sync')
             assert.deepInclude(linear, {
@@ -143,8 +143,8 @@ describe('plugins.catalog with the public catalog', () => {
 
             yield* Ref.set(host.up, false)
             const stale = yield* kernel.invoke(pluginsCatalog, { refresh: true })
-            assert.strictEqual(stale.index.state, 'stale')
-            assert.strictEqual(stale.index.fetchedAt, fresh.index.fetchedAt)
+            assert.strictEqual(stale.catalog.state, 'stale')
+            assert.strictEqual(stale.catalog.fetchedAt, fresh.catalog.fetchedAt)
             assert.isTrue(stale.entries.some(entry => entry.id === 'linear-sync'))
           }),
         })
@@ -178,7 +178,7 @@ describe('plugins.catalog with the public catalog', () => {
           home: dirs.home,
           use: Effect.gen(function* () {
             const answer = yield* (yield* Kernel).invoke(pluginsCatalog, {})
-            assert.deepStrictEqual(answer.index, { url: null, state: 'off', fetchedAt: null, releases: 0, detail: null })
+            assert.deepStrictEqual(answer.catalog, { url: null, state: 'off', fetchedAt: null, releases: 0, detail: null })
           }),
         })
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

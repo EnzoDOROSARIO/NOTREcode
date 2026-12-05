@@ -119,8 +119,8 @@ describe('mao plugins discover', () => {
       const listed = yield* run(dirs, ['plugins', 'discover', '--json'])
       assert.isTrue(listed.success, listed.output)
       const listing = Schema.decodeUnknownSync(Schema.fromJsonString(DiscoverListing))(listed.stdout)
-      assert.strictEqual(listing.index.state, 'fresh')
-      assert.strictEqual(listing.index.releases, 1)
+      assert.strictEqual(listing.catalog.state, 'fresh')
+      assert.strictEqual(listing.catalog.releases, 1)
       assert.deepInclude(
         listing.entries.find(row => row.id === 'linear-sync'),
         { state: 'available', kind: 'index', signature: 'unsigned' },

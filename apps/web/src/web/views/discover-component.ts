@@ -47,8 +47,8 @@ export const events = IslandEvents
 const shownPairs = 4
 
 export const DiscoverMessage = UiSchema.TaggedEnum({
-  /** `index`: where the public catalog stands; absent when the answer carries none. */
-  CatalogLoaded: { entries: Schema.Array(MarketEntry), index: Schema.optionalKey(MarketIndexStatus) },
+  /** `catalog`: where the public catalog stands; absent when the answer carries none. */
+  CatalogLoaded: { entries: Schema.Array(MarketEntry), catalog: Schema.optionalKey(MarketIndexStatus) },
   CatalogFailed: { message: Schema.String },
   Retried: {},
   /** Fetch the public catalog again now, instead of the copy cached for hours. */
@@ -94,7 +94,7 @@ export class LoadCatalog extends Command.Service<LoadCatalog>()('discover/LoadCa
       return ({ refresh }: { readonly refresh: boolean }) =>
         client.invoke(pluginsCatalog, refresh ? { refresh } : {}).pipe(
           Effect.match({
-            onSuccess: catalog => DiscoverMessage.CatalogLoaded({ entries: catalog.entries, index: catalog.index }),
+            onSuccess: catalog => DiscoverMessage.CatalogLoaded({ entries: catalog.entries, catalog: catalog.catalog }),
             onFailure: error => DiscoverMessage.CatalogFailed({ message: describeError(error) }),
           }),
         )
@@ -862,9 +862,9 @@ export const DiscoverNoDeps = DiscoverDef.make({
       notice: null,
     }).run(LoadCatalog.make({ refresh: false }), LoadSteps.make()),
   update: {
-    CatalogLoaded: ($, { entries, index }) => {
+    CatalogLoaded: ($, { entries, catalog }) => {
       const first = !$.model.loaded
-      const next = $.evolve({ entries, loaded: true, error: '', index: index ?? null })
+      const next = $.evolve({ entries, loaded: true, error: '', index: catalog ?? null })
       return first && $.model.selected !== null ? next.run(...openReads(entries.find(entry => entry.id === $.model.selected))) : next
     },
     CatalogFailed: ($, { message }) => $.evolve({ loaded: true, error: message }),

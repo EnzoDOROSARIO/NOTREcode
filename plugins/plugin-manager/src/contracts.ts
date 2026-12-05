@@ -1161,12 +1161,12 @@ export const pluginsCatalog = defineOperation({
   id: 'plugins.catalog',
   kind: 'query',
   description:
-    'The marketplace: every plugin this installation can run and every plugin the public catalog (`maocode.catalog.json`, cached for hours) lists, with its pitch, use cases, feature lines, screenshots, area, tags, whether it is on, the source to install it from and its signature verdict. Built-ins come from the build itself (no docs build needed). An unreachable catalog is reported in `index`, never an error. `query` keeps the plugins whose name, pitch, features or tags mention every word of it.',
+    'The marketplace: every plugin this installation can run and every plugin the public catalog (`maocode.catalog.json`, cached for hours) lists, with its pitch, use cases, feature lines, screenshots, area, tags, whether it is on, the source to install it from and its signature verdict. Built-ins come from the build itself (no docs build needed). An unreachable catalog is reported in `catalog`, never an error. `query` keeps the plugins whose name, pitch, features or tags mention every word of it.',
   input: Schema.Struct({
     query: Schema.optionalKey(Schema.String.annotate({ description: 'Words to look for in the name, pitch, features and tags; empty: every plugin.' })),
     refresh: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Fetch the public catalog now instead of using a copy younger than its age.' })),
   }),
-  output: Schema.Struct({ entries: Schema.Array(MarketEntry), index: MarketIndexStatus }),
+  output: Schema.Struct({ entries: Schema.Array(MarketEntry), catalog: MarketIndexStatus }),
   error: PluginManagerError,
 })
 
