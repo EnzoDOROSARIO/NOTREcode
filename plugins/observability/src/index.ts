@@ -16,6 +16,9 @@ export {
   UsageRequests,
   UsageRequestsQuery,
   usageRequests,
+  UsageDashboard,
+  UsageDashboardQuery,
+  usageDashboard,
 } from './contracts.ts'
 export { type AllowedPolicy, DecisionRing, decisionRing, type DecisionRingShape } from './decisions.ts'
 export { type DecisionsOptions, makeDecisionsPlugin } from './decisions-plugin.ts'

@@ -120,7 +120,7 @@
       "title": "What the agents cost, and who spent it",
       "summary": "usage.record stores every model call's tokens, cache reads and micro-dollars against the participant, thread, account and project from the caller's scope (the thread's own project when the caller names none), with measured false when a provider only estimated; usage.report groups by participant, thread, model, provider, account or project, over a time range (from inclusive, to exclusive), filters on any of those, counts the estimated calls and refuses negative or fractional counts at the boundary. Settings \u203a Usage and `mao usage` draw the same records as charts across all four owner-asked breakdowns. Budgets read the same records.",
       "surfaces": ["web", "cli", "agent", "mcp"],
-      "operations": ["usage.record", "usage.report", "usage.requests"],
+      "operations": ["usage.record", "usage.report", "usage.requests", "usage.dashboard"],
       "settings": ["usage.config"],
       "proof": [
         {
@@ -137,6 +137,11 @@
           "kind": "unit",
           "file": "plugins/observability/test/usage.test.ts",
           "test": "requests lists calls newest first with their outcome and timing, filters by purpose and text, and counts every outcome"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/observability/test/usage-dashboard.test.ts",
+          "test": "totals the window against the one before it, and splits it by day, model and purpose"
         },
         {
           "kind": "unit",

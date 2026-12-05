@@ -691,6 +691,32 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
       after: [{ status: '[[{@count|unless:0} group(s)]]' }],
     },
   },
+  // The Usage overview's figures (`mao usage dashboard --from … --to …`): the window against the one before, by group.
+  {
+    _tag: 'Tool',
+    operation: 'usage.dashboard',
+    render: {
+      _tag: 'Table',
+      rows: 'rows',
+      columns: [
+        { label: 'GROUP', value: '{key|default:(none)}' },
+        { label: 'REQUESTS', value: '{requests}' },
+        { label: 'FAILED', value: '{failures|unless:0}' },
+        { label: 'THREADS', value: '{threads}' },
+        { label: 'IN', value: '{inputTokens}' },
+        { label: 'CACHED', value: '{cachedTokens}' },
+        { label: 'OUT', value: '{outputTokens}' },
+        { label: 'COST', value: '{costMicros|dollars}' },
+      ],
+      empty: 'no model call in this window; a model call records one (for example `mao chat new "hi"`).',
+      after: [
+        {
+          status:
+            '{totals.requests} request(s) · {totals.costMicros|dollars}; the previous window: {previous.requests} request(s) · {previous.costMicros|dollars}',
+        },
+      ],
+    },
+  },
   // The model-call log (`mao usage requests`): newest first, what each call cost, how long it took and how it ended.
   {
     _tag: 'Tool',

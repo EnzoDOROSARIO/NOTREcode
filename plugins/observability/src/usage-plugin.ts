@@ -2,7 +2,8 @@ import { contribute, CurrentInvocation, definePlugin, Kernel } from '@maocode/ke
 import { contributeUi } from '@maocode/runtime-contracts/ui'
 import { type UsageEntry, type UsageGroup, usageRecord, usageReport } from '@maocode/runtime-contracts/usage'
 import { Clock, Effect, Schema } from 'effect'
-import { type ThreadRoute, type ThreadUsage, usageRequests, usageThread, usageThreadRoutes } from './contracts.ts'
+import { type ThreadRoute, type ThreadUsage, usageDashboard, usageRequests, usageThread, usageThreadRoutes } from './contracts.ts'
+import { foldDashboard } from './usage-dashboard.ts'
 import { usagePanel, usageSettingsSection } from './ui-metadata.ts'
 import { type UsageCall, UsageStore } from './usage-store.ts'
 
@@ -95,7 +96,7 @@ const threadUsage = (options: { readonly turns: number | null; readonly usage: U
 export const usagePlugin = definePlugin({
   id: 'usage',
   version: '1.0.0',
-  operations: [usageRecord, usageReport, usageRequests, usageThread, usageThreadRoutes],
+  operations: [usageRecord, usageReport, usageDashboard, usageRequests, usageThread, usageThreadRoutes],
   setup: Effect.gen(function* () {
     const store = yield* UsageStore
     return [
@@ -131,6 +132,16 @@ export const usagePlugin = definePlugin({
       }),
       contribute(usageReport).impl({ name: 'store', run: query => store.report(query) }),
       contribute(usageRequests).impl({ name: 'store', run: query => store.requests(query) }),
+      contribute(usageDashboard).impl({
+        name: 'store',
+        run: Effect.fn('usage dashboard')(function* (query) {
+          // The window and the one before it, in one read: the deltas compare against the previous window of the same length.
+          const span = Math.max(0, query.to - query.from)
+          const entries = yield* store.entries({ from: Math.max(0, query.from - span), to: query.to, purpose: query.purpose })
+          yield* Effect.annotateCurrentSpan({ 'usage.calls': entries.length })
+          return foldDashboard(query, entries)
+        }),
+      }),
       contribute(usageThread).impl({
         name: 'store',
         run: Effect.fn('usage thread')(function* (input) {

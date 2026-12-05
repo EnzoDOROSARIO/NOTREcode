@@ -430,6 +430,7 @@ triggers.webhook
 trust.grant
 trust.revoke
 trust.status
+usage.dashboard
 usage.record
 usage.report
 usage.requests

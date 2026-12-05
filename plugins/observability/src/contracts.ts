@@ -141,5 +141,108 @@ export const usageRequests = defineOperation({
   error: UsageStoreError,
 })
 
+/** How wide one bar of the charts is. A window with more than `maxBuckets` of them is drawn one grain coarser. */
+export const UsageGrain = Schema.Literals(['hour', 'day', 'week', 'month'])
+export type UsageGrain = typeof UsageGrain.Type
+
+/** What the charts split by: the series of usage over time and the rows of the distribution table. */
+export const UsageDimension = Schema.Literals(['model', 'provider', 'account', 'project', 'purpose'])
+export type UsageDimension = typeof UsageDimension.Type
+
+export const UsageDashboardQuery = Schema.Struct({
+  from: Count.annotate({ description: 'Start of the window, epoch milliseconds, inclusive.' }),
+  to: Count.annotate({ description: 'End of the window, epoch milliseconds, exclusive.' }),
+  grain: Schema.optionalKey(UsageGrain.annotate({ description: 'Bar width: hour, day (the default), week or month.' })),
+  group: Schema.optionalKey(
+    UsageDimension.annotate({ description: 'What the series and table split by: model (the default), provider, account, project or purpose.' }),
+  ),
+  purpose: Schema.optionalKey(UsagePurpose.annotate({ description: 'Only calls made for this: agent, compaction, summary or other.' })),
+  utcOffsetMinutes: Schema.optionalKey(
+    Schema.Int.check(Schema.isBetween({ minimum: -840, maximum: 840 })).annotate({
+      description: 'Minutes the reader’s clock is ahead of UTC, so a day bar starts at their midnight. Default 0 (UTC).',
+    }),
+  ),
+})
+export type UsageDashboardQuery = typeof UsageDashboardQuery.Type
+
+/** What a set of calls added up to. `tokens` everywhere below is input (cache reads and writes included) plus output. */
+export const UsageTotals = Schema.Struct({
+  requests: Count,
+  failures: Count,
+  /** Distinct threads the calls ran in. */
+  threads: Count,
+  inputTokens: Count,
+  cachedTokens: Count,
+  cacheWriteTokens: Count,
+  outputTokens: Count,
+  costMicros: Count,
+  estimatedCalls: Count,
+})
+export type UsageTotals = typeof UsageTotals.Type
+
+const UsageAmount = Schema.Struct({ requests: Count, tokens: Count, costMicros: Count })
+
+/** One key's share of the window: a row of the "where it went" map. `null` is calls recorded without one. */
+export const UsageShare = Schema.Struct({ key: Schema.NullOr(Schema.String), ...UsageAmount.fields })
+export type UsageShare = typeof UsageShare.Type
+
+/** One bar of the charts. Percentiles are milliseconds over the bar's answered calls; `null` when none was timed. */
+export const UsageBucket = Schema.Struct({
+  start: Count,
+  /** One amount per `series` key, in that order, then the `Other` amount when `other` is true. */
+  series: Schema.Array(UsageAmount),
+  uncachedTokens: Count,
+  cachedTokens: Count,
+  cacheWriteTokens: Count,
+  outputTokens: Count,
+  requests: Count,
+  failures: Count,
+  ttftP50: Schema.NullOr(Count),
+  ttftP90: Schema.NullOr(Count),
+  durationP50: Schema.NullOr(Count),
+  durationP90: Schema.NullOr(Count),
+})
+export type UsageBucket = typeof UsageBucket.Type
+
+export const UsageDashboard = Schema.Struct({
+  from: Count,
+  to: Count,
+  /** The previous window of the same length, which the deltas compare against: `[previousFrom, from)`. */
+  previousFrom: Count,
+  /** The grain drawn: the one asked for, or a coarser one when it would have drawn more than `maxBuckets` bars. */
+  grain: UsageGrain,
+  group: UsageDimension,
+  totals: UsageTotals,
+  previous: UsageTotals,
+  /** The keys the charts draw a series for, costliest first; the rest add up under `Other`. */
+  series: Schema.Array(Schema.NullOr(Schema.String)),
+  other: Schema.Boolean,
+  buckets: Schema.Array(UsageBucket),
+  /** The distribution table: every key of `group`, costliest first. */
+  rows: Schema.Array(Schema.Struct({ key: Schema.NullOr(Schema.String), ...UsageTotals.fields })),
+  /** The "where it went" map, for each of the four ways it can split the window. */
+  shares: Schema.Struct({
+    model: Schema.Array(UsageShare),
+    account: Schema.Array(UsageShare),
+    project: Schema.Array(UsageShare),
+    purpose: Schema.Array(UsageShare),
+  }),
+  /** One cell per day of the window (the last 366 at most), for the calendar. */
+  days: Schema.Array(Schema.Struct({ start: Count, ...UsageAmount.fields })),
+  /** The ten costliest threads of the window, with the project of their latest call. */
+  topThreads: Schema.Array(Schema.Struct({ thread: Schema.String, project: Schema.NullOr(Schema.String), ...UsageAmount.fields })),
+})
+export type UsageDashboard = typeof UsageDashboard.Type
+
+export const usageDashboard = defineOperation({
+  id: 'usage.dashboard',
+  kind: 'query',
+  description:
+    'Everything the Usage overview draws for one window, in one read: totals against the previous window of the same length, usage over time split by model, provider, account, project or purpose, the distribution table, where the cost went, a daily calendar, the token split with cache reads and writes, requests and failures, time-to-first-token and duration percentiles, and the costliest threads. Read-only.',
+  input: UsageDashboardQuery,
+  output: UsageDashboard,
+  error: UsageStoreError,
+})
+
 /** The observability operations a CLI may call, in one list: what `mao ops list` shows for this plugin. */
-export const operations = [usageRecord, usageReport, usageRequests, usageThread, usageThreadRoutes, decisionsRecent] as const
+export const operations = [usageRecord, usageReport, usageDashboard, usageRequests, usageThread, usageThreadRoutes, decisionsRecent] as const

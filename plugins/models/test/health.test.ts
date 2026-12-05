@@ -16,6 +16,7 @@ const lockedStore = Layer.succeed(UsageStore, {
   report: () => Effect.succeed({ groups: [] }),
   calls: () => Effect.succeed([]),
   requests: () => Effect.succeed({ requests: [], total: 0, outcomes: { succeeded: 0, failed: 0, aborted: 0 } }),
+  entries: () => Effect.succeed([]),
 })
 
 describe('a failed usage.record (gap P-3)', () => {

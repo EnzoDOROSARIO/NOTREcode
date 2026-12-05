@@ -204,6 +204,13 @@ export const sqlUsageStore: Layer.Layer<UsageStore, SqlError, SqlClient.SqlClien
     const countOutcomes = (query: UsageRequestsQuery) =>
       sql`SELECT outcome, COUNT(*) AS "count" FROM usage_entries WHERE ${requestFilter(query)} GROUP BY outcome`.pipe(Effect.flatMap(decodeCounts))
     return {
+      entries: query =>
+        sql`SELECT ${sql.literal(entryColumns)} FROM usage_entries
+          WHERE at >= ${query.from} AND at < ${query.to} AND (${query.purpose ?? null} IS NULL OR COALESCE(purpose, 'other') = ${query.purpose ?? null})`.pipe(
+          Effect.flatMap(decodeRows),
+          Effect.map(rows => rows.map(entryOf)),
+          Effect.mapError(toStoreError),
+        ),
       requests: query =>
         Effect.all([findRequests(query), countOutcomes(query)], { concurrency: 1 }).pipe(
           Effect.map(([rows, counts]) => {

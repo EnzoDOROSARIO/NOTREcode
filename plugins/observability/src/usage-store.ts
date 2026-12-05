@@ -1,5 +1,5 @@
 import { Context, Effect, Layer } from 'effect'
-import type { UsageEntry, UsageGroup, UsageQuery, UsageReport, UsageRequests, UsageRequestsQuery, UsageStoreError } from './contracts.ts'
+import type { UsageEntry, UsageGroup, UsagePurpose, UsageQuery, UsageReport, UsageRequests, UsageRequestsQuery, UsageStoreError } from './contracts.ts'
 
 /** One recorded call as a thread's route list reads it: who paid, which model, when. */
 export interface UsageCall {
@@ -16,6 +16,15 @@ export interface UsageStoreShape {
   readonly calls: (query: { readonly thread: string; readonly limit: number }) => Effect.Effect<ReadonlyArray<UsageCall>, UsageStoreError>
   /** The request log: one page newest first, and the per-outcome counts the filters match. */
   readonly requests: (query: UsageRequestsQuery) => Effect.Effect<UsageRequests, UsageStoreError>
+  /** Every call of `[from, to)`, in no particular order: what `usage.dashboard` folds. */
+  readonly entries: (query: UsageEntriesQuery) => Effect.Effect<ReadonlyArray<UsageEntry>, UsageStoreError>
+}
+
+/** A window of calls; `purpose: 'other'` also matches calls recorded before purposes were. */
+interface UsageEntriesQuery {
+  readonly from: number
+  readonly to: number
+  readonly purpose?: UsagePurpose | undefined
 }
 
 /** A request-log page when the query names none: what fits on one screen. */
@@ -131,6 +140,10 @@ export const memoryUsageStore: Layer.Layer<UsageStore> = Layer.sync(UsageStore, 
     append: entry => Effect.sync(() => void entries.push(entry)),
     report: query => Effect.sync(() => aggregate(entries, query)),
     requests: query => Effect.sync(() => requestsOf(entries, query)),
+    entries: query =>
+      Effect.sync(() =>
+        entries.filter(entry => entry.at >= query.from && entry.at < query.to && (query.purpose === undefined || (entry.purpose ?? 'other') === query.purpose)),
+      ),
     calls: query =>
       Effect.sync(() =>
         entries
