@@ -171,6 +171,51 @@ describe('Processes on Effect UI', () => {
     }),
   )
 
+  it.effect('scene: a terminal is named Terminal and by the thread that opened it, never by its terminal:<uuid> key', () =>
+    Effect.gen(function* () {
+      const name = 'terminal:0c8cd44f-c9f8-46d7-a17b-6a8fa95cd830:p228'
+      const s = yield* HtmlScene.make(ProcessesNoDeps, {})
+      s.resolve(
+        LoadProcesses,
+        ProcessesMessage.Loaded({
+          rows: [process(name, { terminal: true, thread: '0c8cd44f-c9f8-46d7-a17b-6a8fa95cd830', command: '/bin/zsh -l' }), process('dev', { thread: null })],
+          titles: [{ id: '0c8cd44f-c9f8-46d7-a17b-6a8fa95cd830', title: 'Fix the flaky login test' }],
+        }),
+      )
+        .expect(inProcess(name, Locator.attr('data-process-title')))
+        .toHaveText('Terminal p228')
+        .expect(inProcess(name, Locator.attr('data-process-owner')))
+        .toHaveText('Fix the flaky login test')
+        .expect(inProcess('dev', Locator.attr('data-process-title')))
+        .toHaveText('dev')
+    }),
+  )
+
+  it.effect('scene: finished processes fold into one closed group under the running ones, each with why it ended', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ProcessesNoDeps, {})
+      s.resolve(
+        LoadProcesses,
+        loaded([
+          process('dev', { ports: { http: 5173 }, restarts: 2 }),
+          process('lint', { status: 'failed', pid: null, exitCode: 1, note: 'Exited with code 1.' }),
+          process('build', { status: 'exited', pid: null, exitCode: 0, note: 'Exited with code 0.' }),
+        ]),
+      )
+        .expect(Locator.attr('data-processes-finished'))
+        .toHaveText(/^2 finished/u)
+        .expect(Locator.attr('data-processes-finished'))
+        .toHaveAttribute('open', false)
+        .expect(inProcess('lint', Locator.attr('data-process-note')))
+        .toHaveText('Exited with code 1.')
+        // A running process carries its port as a link and says how often it was restarted.
+        .expect(inProcess('dev', Locator.attr('data-process-port', '5173')))
+        .toHaveAttribute('href', 'http://localhost:5173')
+        .expect(inProcess('dev', Locator.attr('data-process-restarts')))
+        .toHaveText('2 restarts')
+    }),
+  )
+
   it.effect('story: Logs on a failed process is the recovery, and reading its output changes nothing about it', () =>
     Effect.gen(function* () {
       const s = yield* Story.make(ProcessesNoDeps, {})

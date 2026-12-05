@@ -182,6 +182,21 @@ const drawn = {
         })
       }),
   },
+  processes: {
+    draw: ({ element, client }: SceneDraw) =>
+      Effect.gen(function* () {
+        const module = yield* loading(() => import('@maocode/processes/ui/processes'))
+        yield* mountIsland({
+          component: module.Processes,
+          events: module.ProcessesEvents,
+          props: {},
+          element,
+          // The panel reads the process it was opened on from `IslandParams`; a scene opens on none.
+          layer: Layer.merge(kernelLayer(client), Layer.succeed(IslandParams, {})),
+          onEvent: () => {},
+        })
+      }),
+  },
   runs: {
     draw: ({ element, client }: SceneDraw) =>
       Effect.gen(function* () {

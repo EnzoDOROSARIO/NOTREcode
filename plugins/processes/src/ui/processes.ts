@@ -8,11 +8,16 @@ import { KernelClient } from '@maocode/web-plugin/client'
 import { classes, phoneTargets } from '@maocode/web-plugin/design'
 import { describeError } from '@maocode/web-plugin/errors'
 import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
+import { TextKit } from '@maocode/runtime-contracts/text'
 import { Effect, Schema, Stream } from 'effect'
 import { Process, processesList, processesLogs, processesRestart, processesStart, processesStop } from '../contracts.ts'
 
 /**
- * The Processes panel (`plans/ui-parity.md` §4.3): every process `processes.list` records, with Start
+ * The Processes panel (`plans/ui-parity.md` §4.3), rebuilt after VS Code's terminals and tasks (a terminal is named
+ * Terminal, its owner beside it), Docker Desktop's containers (a state dot, the port as a link) and PM2 (the restart
+ * count): running processes first, each named for a person and by the thread that started it, the finished ones folded
+ * into one closed group whose rows say why they ended (docs/research/panels-r29b-2026-12-05.md). Every process
+ * `processes.list` records, with Start
  * (`processes.start`), Stop (`processes.stop`) and Restart (`processes.restart`), and the output `processes.logs`
  * returns in a pane that refreshes while it is open. An Effect UI island (`effect-ui/island.ts`): it reads through the
  * page's connection and the shell gives it a palette row and a panel kind (`effect-ui/islands.ts`).
@@ -30,9 +35,16 @@ import { Process, processesList, processesLogs, processesRestart, processesStart
 /** Lines one poll reads from the end: what a terminal shows of a long-running dev server. */
 const logTail = 200
 
+/** The titles the rows name their owner threads by, read once with the list through `threads.list`, an optional peer. */
+const ThreadTitle = Schema.Struct({ id: Schema.String, title: Schema.String })
+const ThreadTitles = Schema.Struct({ threads: Schema.Array(ThreadTitle) })
+
+/** The states nothing runs in any more: they fold into the Finished group. */
+const finishedStatuses: ReadonlyArray<ProcessRow['status']> = ['exited', 'failed', 'stopped']
+
 export const ProcessesMessage = UiSchema.TaggedEnum({
   /** `focus`: the process the panel was opened on (its `process` param, Open in Processes from a thread's stack). */
-  Loaded: { rows: Schema.Array(Process), focus: Schema.optionalKey(Schema.String) },
+  Loaded: { rows: Schema.Array(Process), focus: Schema.optionalKey(Schema.String), titles: Schema.optionalKey(Schema.Array(ThreadTitle)) },
   LoadedLogs: { name: Schema.String, text: Schema.String, cursor: Schema.Int, truncated: Schema.Boolean },
   /** One log read that failed, named by its process: its own outcome, never the panel's `Failed`. */
   LogsRefused: { name: Schema.String, message: Schema.String },
@@ -59,12 +71,19 @@ export class LoadProcesses extends Command.Service<LoadProcesses>()('processes-i
     Effect.gen(function* () {
       const client = yield* KernelClient
       const focus = (yield* IslandParams).process ?? ''
+      const titles = client.invokeById('threads.list', { limit: 200, includeArchived: true }).pipe(
+        Effect.flatMap(value => Schema.decodeUnknownEffect(ThreadTitles)(value)),
+        Effect.map(page => page.threads.map(thread => ({ id: thread.id, title: thread.title }))),
+        Effect.orElseSucceed(() => []),
+      )
       return () =>
         client.invoke(processesList, {}).pipe(
-          Effect.match({
-            onSuccess: rows => ProcessesMessage.Loaded({ rows, focus }),
-            onFailure: error => ProcessesMessage.Failed({ message: describeError(error) }),
-          }),
+          Effect.flatMap(rows =>
+            rows.some(row => ownerOf(row) !== null)
+              ? Effect.map(titles, found => ProcessesMessage.Loaded({ rows, focus, titles: found }))
+              : Effect.succeed(ProcessesMessage.Loaded({ rows, focus, titles: [] })),
+          ),
+          Effect.catch(error => Effect.succeed(ProcessesMessage.Failed({ message: describeError(error) }))),
         )
     }),
   )
@@ -147,6 +166,22 @@ export class Restart extends Command.Service<Restart>()('processes-island/Restar
   )
 }
 
+/** A terminal's record name is `terminal:<thread or here>:<key>` (the terminal plugin): its parts, or null for any other. */
+const terminalParts = (name: string): { readonly thread: string | null; readonly key: string } | null => {
+  const match = /^terminal:([^:]+):(.+)$/u.exec(name)
+  if (match === null) return null
+  return { thread: match[1] === 'here' ? null : (match[1] ?? null), key: match[2] ?? '' }
+}
+
+/** The thread that started a process: its record's, else the one a terminal's name carries. */
+const ownerOf = (row: ProcessRow): string | null => row.thread ?? terminalParts(row.name)?.thread ?? null
+
+/** What a person calls a process: `Terminal p228` for a terminal (VS Code's tab names), its own name otherwise. */
+const displayName = (row: ProcessRow): string => {
+  const terminal = terminalParts(row.name)
+  return terminal === null ? row.name : `Terminal ${terminal.key}`
+}
+
 const styles = {
   row: css.class({
     display: 'flex',
@@ -160,6 +195,28 @@ const styles = {
   }),
   head: css.class({ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 1.5, minWidth: 0, flexWrap: 'wrap' }),
   title: css.class({ fontWeight: 'medium', fontSize: 'md', minWidth: 0, overflowWrap: 'anywhere' }),
+  main: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, minWidth: 0, flex: '1 1 0' }),
+  meta: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.75, minWidth: 0, color: 'fg-muted', fontSize: 'sm' }),
+  command: css.class({
+    minWidth: 0,
+    fontFamily: 'mono',
+    fontSize: 'xs',
+    color: 'fg-subtle',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  }),
+  port: css.class({ color: 'accent-ink', fontFamily: 'mono', fontSize: 'xs', textDecoration: 'none', _hover: { textDecoration: 'underline' } }),
+  group: css.class({ display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0 }),
+  groupSummary: css.class({
+    cursor: 'pointer',
+    fontSize: 'md',
+    fontWeight: 'medium',
+    color: 'fg',
+    width: 'fit-content',
+    minHeight: '28px',
+    phone: { minHeight: '44px' },
+  }),
   status: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.75, color: 'fg-muted', fontSize: 'sm', whiteSpace: 'nowrap' }),
   mark: css.class({ width: '8px', height: '8px', borderRadius: 'full', flexShrink: 0 }),
   note: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm', overflowWrap: 'anywhere' }),
@@ -230,6 +287,8 @@ const ProcessesModel = Schema.Struct({
   busy: Schema.Boolean,
   /** Whether the process the panel was opened on had its output opened: a later read never opens it again. */
   focused: Schema.Boolean,
+  /** The titles of the threads that started the processes, by id. */
+  titles: Schema.Array(ThreadTitle),
 })
 
 type ProcessesModel = typeof ProcessesModel.Type
@@ -291,28 +350,56 @@ const rowView = ProcessesDef.fragment((h, model: ProcessesModel, row: ProcessRow
       .disabled(disabled)
       .on('click', () => message)
       .children(label)
+  const owner = ownerOf(row)
+  const ownerTitle = owner === null ? undefined : model.titles.find(thread => thread.id === owner)?.title
+  const running = !finishedStatuses.includes(row.status)
+  const ports = Object.entries(row.ports)
   return h.li
     .key(row.name)
     .class(styles.row)
     .attr('data-process', row.name)
     .children(
-      h.div
-        .class(styles.head)
-        .children(
-          h.span.class(styles.title).children(row.name),
-          h.span
-            .attr('data-status', row.status)
-            .class(styles.status)
-            .children(h.span.attr('aria-hidden', 'true').class(styles.mark, marks[row.status]), row.status),
+      h.div.class(styles.head).children(
+        h.div.class(styles.main).children(
+          h.span.attr('data-process-title', '').attr('data-tip', row.name).class(styles.title).children(displayName(row)),
+          h.span.class(styles.meta).children(
+            h.span
+              .attr('data-process-owner', '')
+              .children(ownerTitle === undefined || ownerTitle === '' ? (owner === null ? 'This installation' : `Thread ${owner.slice(0, 8)}`) : ownerTitle),
+            ...ports.map(([label, port]) =>
+              h.a
+                .key(label)
+                .attr('data-process-port', String(port))
+                .attr('href', `http://localhost:${port}`)
+                .attr('target', '_blank')
+                .attr('rel', 'noreferrer')
+                .attr('data-tip', label)
+                .class(styles.port)
+                .children(`:${port}`),
+            ),
+            row.restarts === 0
+              ? []
+              : h.span
+                  .attr('data-process-restarts', '')
+                  .class(panelClasses.chipWarning)
+                  .children(TextKit.plural({ count: row.restarts, one: 'restart' })),
+          ),
+          h.span.class(styles.command).attr('data-tip', row.command).attr('data-tip-when', 'cut').children(row.command),
         ),
-      row.note === null ? [] : h.p.class(styles.note).children(row.note),
+        h.span
+          .attr('data-status', row.status)
+          .class(styles.status)
+          .children(h.span.attr('aria-hidden', 'true').class(styles.mark, marks[row.status]), row.status),
+      ),
+      row.note === null ? [] : h.p.attr('data-process-note', '').class(styles.note).children(row.note),
       h.div.class(styles.actions).children(
         h.div
           .attr('data-process-control', '')
           .class(styles.control)
           .children(
-            action('Stop', 'stop', buttonClasses.danger, model.busy, ProcessesMessage.ClickedStop({ name: row.name })),
-            action('Restart', 'restart', buttonClasses.primarySm, model.busy || row.command === '', ProcessesMessage.ClickedRestart({ name: row.name })),
+            // A finished process has nothing to stop: Restart is its one control.
+            running ? action('Stop', 'stop', buttonClasses.danger, model.busy, ProcessesMessage.ClickedStop({ name: row.name })) : [],
+            action('Restart', 'restart', buttonClasses.secondarySm, model.busy || row.command === '', ProcessesMessage.ClickedRestart({ name: row.name })),
           ),
         // The recovery a failed process needs, and it only reads: never disabled, so its press always reaches the island.
         Button(h, { props: { type: 'button' }, onPress: ProcessesMessage.ClickedLogs({ name: row.name }) })
@@ -393,6 +480,10 @@ const skeleton = ProcessesDef.fragment((h, _model: ProcessesModel) =>
     .children(h.div.class(styles.skeletonRow), h.div.class(styles.skeletonRow), h.div.class(styles.skeletonRow)),
 )
 
+/** Running first, newest first; a finished process's record waits in the closed group, the last to end on top. */
+const running = (model: ProcessesModel) => model.rows.filter(row => !finishedStatuses.includes(row.status)).toSorted((a, b) => b.startedAt - a.startedAt)
+const finished = (model: ProcessesModel) => model.rows.filter(row => finishedStatuses.includes(row.status)).toSorted((a, b) => b.updatedAt - a.updatedAt)
+
 export const ProcessesNoDeps = ProcessesDef.make({
   init: $ =>
     $.set({
@@ -409,14 +500,16 @@ export const ProcessesNoDeps = ProcessesDef.make({
       error: '',
       busy: false,
       focused: false,
+      titles: [],
     }).run(LoadProcesses.make()),
   update: {
-    Loaded: ($, { rows, focus }) =>
+    Loaded: ($, { rows, focus, titles = $.model.titles }) =>
       // Opened on one process: its output opens once, as its Logs button would.
       $.model.focused || focus === undefined || !rows.some(row => row.name === focus)
-        ? $.evolve({ rows, loaded: true, busy: false, error: '' })
+        ? $.evolve({ rows, titles, loaded: true, busy: false, error: '' })
         : $.evolve({
             rows,
+            titles,
             loaded: true,
             busy: false,
             error: '',
@@ -482,8 +575,7 @@ export const ProcessesNoDeps = ProcessesDef.make({
       .children(
         PanelParts.header(h, {
           title: 'Processes',
-          count: model.loaded && model.error === '' ? model.rows.length : undefined,
-          subtitle: 'Dev servers and watchers this installation supervises, with their output.',
+          count: model.loaded && model.error === '' ? running(model).length : undefined,
         }),
         model.error === '' ? h.p.attr('id', 'processes-error') : PanelParts.error(h, { message: model.error, id: 'processes-error' }),
         model.notice === '' ? [] : h.p.attr('id', 'processes-notice').attr('role', 'status').class(panelClasses.notice).children(model.notice),
@@ -496,10 +588,27 @@ export const ProcessesNoDeps = ProcessesDef.make({
                   .attr('id', 'processes-empty')
                   .children(PanelParts.empty(h, { icon: panelIcons.bolt, title: 'No process started from here yet', text: 'Start one below.' }))
               : []
-            : h.ul
-                .attr('id', 'processes-list')
-                .class(panelClasses.list)
-                .children(...model.rows.map(row => rowView(h, model, row))),
+            : [
+                running(model).length === 0
+                  ? null
+                  : h.ul
+                      .attr('id', 'processes-list')
+                      .class(panelClasses.list)
+                      .children(...running(model).map(row => rowView(h, model, row))),
+                finished(model).length === 0
+                  ? null
+                  : // Open when nothing runs, or when a finished row's output is open: a closed group would hide what a person reads.
+                    (running(model).length === 0 || finished(model).some(row => row.name === model.logsOf) ? h.details.attr('open', '') : h.details)
+                      .attr('data-processes-finished', '')
+                      .class(styles.group)
+                      .children(
+                        h.summary.class(styles.groupSummary).children(`${finished(model).length} finished`),
+                        h.ul
+                          .attr('id', 'processes-finished')
+                          .class(panelClasses.list)
+                          .children(...finished(model).map(row => rowView(h, model, row))),
+                      ),
+              ],
         startForm(h, model),
       ),
 })
