@@ -1143,6 +1143,9 @@ importers:
       '@maocode/events-bus':
         specifier: workspace:*
         version: link:../../plugins/events-bus
+      '@maocode/federation':
+        specifier: workspace:*
+        version: link:../../plugins/federation
       '@maocode/host':
         specifier: workspace:*
         version: link:../../packages/host

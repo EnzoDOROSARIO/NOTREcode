@@ -255,7 +255,14 @@ const discover = (): Surface => {
           panel = panel.send(DiscoverMessage.Selected({ id: 'goals' }))
         }
         readUrl = () => {
-          panel = panel.send(DiscoverMessage.OpenedByUrl({ id: PageUrl.read().discover }))
+          panel = panel.send(
+            DiscoverMessage.OpenedByUrl({
+              id: PageUrl.read().discover,
+              query: PageUrl.read().discoverQ,
+              tag: PageUrl.read().discoverTag,
+              state: PageUrl.read().discoverState,
+            }),
+          )
         }
         chosen = () => panel.model.selected ?? ''
       }),

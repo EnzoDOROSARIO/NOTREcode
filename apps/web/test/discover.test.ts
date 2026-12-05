@@ -4,7 +4,17 @@ import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import type { MarketEntry, PluginAnatomy } from '@maocode/plugin-manager/contracts'
 import { Effect } from 'effect'
-import { DiscoverMessage, DiscoverNoDeps, LoadAnatomy, LoadCatalog, LoadImpact, LoadShot, LoadSteps, Toggle } from '../src/web/views/discover-component.ts'
+import {
+  DiscoverMessage,
+  DiscoverNoDeps,
+  InstallFromIndex,
+  LoadAnatomy,
+  LoadCatalog,
+  LoadImpact,
+  LoadShot,
+  LoadSteps,
+  Toggle,
+} from '../src/web/views/discover-component.ts'
 
 /**
  * Discover as the marketplace (owner round 28 item 5; docs/research/marketplace-2026-12-05.md): every plugin
@@ -279,6 +289,85 @@ describe('Discover marketplace', () => {
         .resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: catalog }))
         .expect(card('goals'))
         .toExist()
+    }),
+  )
+
+  it.effect('a plugin from the public index shows its signature verdict and installs from its source, asking for what it needs', () =>
+    Effect.gen(function* () {
+      const linear = entry('linear-sync', {
+        name: 'Linear sync',
+        kind: 'index',
+        status: 'available',
+        source: 'npm:maocode-linear-sync@1.2.0',
+        install: 'npm:maocode-linear-sync@1.2.0',
+        signature: 'verified',
+        signer: 'did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH',
+        pitch: 'Your Linear issues, in the backlog.',
+      })
+      const forged = entry('forged', { name: 'Forged', kind: 'index', status: 'available', install: 'npm:forged@2.0.0', signature: 'mismatch' })
+      const s = yield* scene()
+      s.resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: [...catalog, linear, forged] }))
+        .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
+        .expect(Locator.inside(card('linear-sync'), Locator.attr('data-signature', 'verified')))
+        .toHaveText('Verified')
+        .expect(Locator.inside(card('forged'), Locator.attr('data-signature', 'mismatch')))
+        .toHaveText('Signature mismatch')
+        // A built-in ships with this installation: no verdict to show.
+        .expect(Locator.inside(card('goals'), Locator.attr('data-signature', 'verified')))
+        .toBeAbsent()
+        .click(Locator.attr('data-discover-state', 'available'))
+        .expect(card('goals'))
+        .toBeAbsent()
+        .expect(card('linear-sync'))
+        .toExist()
+        // A mismatch never blocks: its Install is there like any other.
+        .expect(HtmlLocator.role('button', { name: 'Install Forged' }))
+        .toExist()
+        .click(HtmlLocator.role('button', { name: 'Install Linear sync' }))
+        .expectHas(InstallFromIndex)
+        .resolve(InstallFromIndex, DiscoverMessage.AskedGrant({ id: 'linear-sync', source: 'npm:maocode-linear-sync@1.2.0', missing: ['net'] }))
+        .expect(Locator.attr('id', 'discover-grant'))
+        .toExist()
+        .expect(Locator.inside(Locator.attr('id', 'discover-grant'), Locator.text('net')))
+        .toExist()
+        .click(HtmlLocator.role('button', { name: 'Allow and install' }))
+        .expectHas(InstallFromIndex)
+        .resolve(InstallFromIndex, DiscoverMessage.Toggled({ id: 'linear-sync', result: changed('linear-sync') }))
+        .expect(Locator.attr('id', 'discover-grant'))
+        .toBeAbsent()
+        .expect(Locator.text('generation 7'))
+        .toExist()
+        .resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: catalog }))
+        .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
+    }),
+  )
+
+  it.effect('an index that did not answer says so above the grid and fetches again on Refresh', () =>
+    Effect.gen(function* () {
+      const s = yield* scene()
+      s.resolve(
+        LoadCatalog,
+        DiscoverMessage.CatalogLoaded({
+          entries: catalog,
+          index: {
+            url: 'https://example.test/index.json',
+            state: 'stale',
+            fetchedAt: 1,
+            releases: 4,
+            detail: 'https://example.test/index.json did not answer.',
+          },
+        }),
+      )
+        .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
+        .expect(Locator.attr('id', 'discover-index'))
+        .toExist()
+        .expect(Locator.inside(Locator.attr('id', 'discover-index'), Locator.text('https://example.test/index.json did not answer.')))
+        .toExist()
+        .click(HtmlLocator.role('button', { name: 'Refresh' }))
+        .expectHas(LoadCatalog)
+        .resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: catalog }))
+        .expect(Locator.attr('id', 'discover-index'))
+        .toBeAbsent()
     }),
   )
 })

@@ -36,6 +36,10 @@ export type PluginOrigin = typeof PluginOrigin.Type
 export const PluginStatusFilter = Schema.Literals(['all', 'on', 'off', 'attention'])
 export type PluginStatusFilter = typeof PluginStatusFilter.Type
 
+/** Discover's state segment: every plugin, the ones on, off, or only in the public index (not installed). */
+export const DiscoverStateFilter = Schema.Literals(['all', 'on', 'off', 'available'])
+export type DiscoverStateFilter = typeof DiscoverStateFilter.Type
+
 /** The page's URL state with every default filled in: what a view reads, and what a link is written from. */
 export interface PageUrlState {
   readonly thread: string
@@ -46,6 +50,10 @@ export interface PageUrlState {
   /** Settings' origin filter: All, maocode or Plugins. */
   readonly settingsIn: SettingsOrigin
   readonly discover: string
+  /** Discover's search, category chip (`''`: every plugin) and state segment. */
+  readonly discoverQ: string
+  readonly discoverTag: string
+  readonly discoverState: DiscoverStateFilter
   readonly pluginsQ: string
   /** Settings › Plugins' origin segment: every plugin, the built-in ones or the installed ones. */
   readonly pluginsFrom: PluginOrigin
@@ -68,6 +76,9 @@ const initial: PageUrlState = {
   settings: '',
   settingsIn: 'all',
   discover: '',
+  discoverQ: '',
+  discoverTag: '',
+  discoverState: 'all',
   pluginsQ: '',
   pluginsFrom: 'all',
   pluginsStatus: 'all',
@@ -98,6 +109,9 @@ const pageOwned = new Map([
   ['configQ', 'settings'],
   ['configOnly', 'settings'],
   ['discover', 'discover'],
+  ['discoverQ', 'discover'],
+  ['discoverTag', 'discover'],
+  ['discoverState', 'discover'],
 ])
 
 /** The view a parameter belongs to: a page one from the table above, a plugin's `p.<kind>.<name>` to `<kind>`. */
@@ -130,6 +144,9 @@ export class PageUrl {
       settings: decoded(SettingsSection, raw(params, 'settings'), ''),
       settingsIn: decoded(SettingsOrigin, raw(params, 'settingsIn'), initial.settingsIn),
       discover: raw(params, 'discover'),
+      discoverQ: raw(params, 'discoverQ'),
+      discoverTag: raw(params, 'discoverTag'),
+      discoverState: decoded(DiscoverStateFilter, raw(params, 'discoverState'), initial.discoverState),
       pluginsQ: raw(params, 'pluginsQ'),
       pluginsFrom: decoded(PluginOrigin, raw(params, 'pluginsFrom'), initial.pluginsFrom),
       pluginsStatus: decoded(PluginStatusFilter, raw(params, 'pluginsStatus'), initial.pluginsStatus),

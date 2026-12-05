@@ -105,7 +105,7 @@ describe('a view writes the choice it owns to the URL', () => {
 
       // Back: the address bar names the list again, and the panel follows it without another click.
       globalThis.history.replaceState(null, '', '/')
-      panel.send(DiscoverMessage.OpenedByUrl({ id: '' }))
+      panel.send(DiscoverMessage.OpenedByUrl({ id: '', query: '', tag: '', state: 'all' }))
       assert.isNull(panel.model.selected)
 
       // A reload boots on the URL: the plugin page it names is open without a click.
@@ -113,6 +113,30 @@ describe('a view writes the choice it owns to the URL', () => {
       const reloaded = yield* Story.make(DiscoverNoDeps, {})
       reloaded.resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: [] })).resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
       assert.strictEqual(reloaded.model.selected, 'backlog')
+    }),
+  )
+
+  it.effect("Discover's search, category and state ride the URL, and a reload or Back puts them back", () =>
+    Effect.gen(function* () {
+      const panel = yield* Story.make(DiscoverNoDeps, {})
+      panel.resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: [] })).resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
+      panel.send(DiscoverMessage.Searched({ query: 'linear' }))
+      panel.send(DiscoverMessage.TagPicked({ tag: 'integrations' }))
+      panel.send(DiscoverMessage.StatePicked({ state: 'available' }))
+      assert.include(search(), 'discoverQ=linear')
+      assert.include(search(), 'discoverTag=integrations')
+      assert.include(search(), 'discoverState=available')
+
+      // Back: the address bar names an earlier search, and the panel follows it without another keystroke.
+      globalThis.history.replaceState(null, '', '/?discoverQ=git')
+      panel.send(DiscoverMessage.OpenedByUrl({ id: '', query: 'git', tag: '', state: 'all' }))
+      assert.deepInclude(panel.model, { query: 'git', tag: '', state: 'all' })
+
+      // A reload boots on the URL.
+      globalThis.history.replaceState(null, '', '/?discoverQ=review&discoverTag=agents&discoverState=off')
+      const reloaded = yield* Story.make(DiscoverNoDeps, {})
+      reloaded.resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: [] })).resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
+      assert.deepInclude(reloaded.model, { query: 'review', tag: 'agents', state: 'off' })
     }),
   )
 

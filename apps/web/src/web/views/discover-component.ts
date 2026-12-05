@@ -4,6 +4,7 @@ import { CatalogView } from '@maocode/discover-ui/view'
 import {
   ChangeResult,
   MarketEntry,
+  MarketIndexStatus,
   OnboardingStepStatus,
   PluginAnatomy,
   PluginImpact,
@@ -14,6 +15,7 @@ import {
   pluginsDisable,
   pluginsEnable,
   pluginsImpact,
+  pluginsInstall,
 } from '@maocode/plugin-manager/contracts'
 import { matchesMarketQuery } from '@maocode/plugin-manager/market-match'
 import { type PluginTag, pluginTagTitles } from '@maocode/runtime-contracts/plugin-tag'
@@ -24,7 +26,7 @@ import { css } from '../design/css.ts'
 import { IslandEvents } from '../effect-ui/island.ts'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
-import { PageUrl } from '../url-state.ts'
+import { DiscoverStateFilter, PageUrl } from '../url-state.ts'
 import { buttonClasses } from '../ui/button-classes.ts'
 import { DiscoverSteps } from './discover-panel.ts'
 import { render } from './discover-render.ts'
@@ -45,9 +47,12 @@ export const events = IslandEvents
 const shownPairs = 4
 
 export const DiscoverMessage = UiSchema.TaggedEnum({
-  CatalogLoaded: { entries: Schema.Array(MarketEntry) },
+  /** `index`: where the public index stands; absent when the answer carries none. */
+  CatalogLoaded: { entries: Schema.Array(MarketEntry), index: Schema.optionalKey(MarketIndexStatus) },
   CatalogFailed: { message: Schema.String },
   Retried: {},
+  /** Fetch the public index again now, instead of the copy cached for hours. */
+  Refreshed: {},
   LoadedSteps: { steps: Schema.Array(OnboardingStepStatus) },
   /** `onboarding.status` refused: the steps' own failure, which leaves the catalog standing. */
   StepsFailed: { message: Schema.String },
@@ -57,8 +62,8 @@ export const DiscoverMessage = UiSchema.TaggedEnum({
   Selected: { id: Schema.String },
   /** Back to the list from a plugin's page. */
   Closed: {},
-  /** The address bar moved (Back or Forward): show the plugin's page it names now, or the list when it names none. */
-  OpenedByUrl: { id: Schema.String },
+  /** The address bar moved (Back or Forward): the plugin page, search, category and state it names now. */
+  OpenedByUrl: { id: Schema.String, query: Schema.String, tag: Schema.String, state: Schema.String },
   AnatomyLoaded: { id: Schema.String, anatomy: PluginAnatomy },
   ImpactLoaded: { id: Schema.String, impact: PluginImpact },
   /** A detail read refused: the page still stands, the section says why. */
@@ -69,18 +74,27 @@ export const DiscoverMessage = UiSchema.TaggedEnum({
   Toggle: { id: Schema.String, enable: Schema.Boolean },
   Toggled: { id: Schema.String, result: ChangeResult },
   FailedWrite: { message: Schema.String },
+  /** Install a plugin only the public index lists, from the source it names, with the permissions granted so far. */
+  Install: { id: Schema.String, source: Schema.String, grant: Schema.Array(Schema.String) },
+  /** The plugin asks for permissions: the person allows them, or cancels. */
+  AskedGrant: { id: Schema.String, source: Schema.String, missing: Schema.Array(Schema.String) },
+  GrantCancelled: {},
 })
 export type DiscoverMessage = typeof DiscoverMessage.Type
 
 /** The marketplace read: every plugin with what the build's catalog says about it. */
-export class LoadCatalog extends Command.Service<LoadCatalog>()('discover/LoadCatalog', { args: {}, success: DiscoverMessage, mode: 'switch' }) {
+export class LoadCatalog extends Command.Service<LoadCatalog>()('discover/LoadCatalog', {
+  args: { refresh: Schema.Boolean },
+  success: DiscoverMessage,
+  mode: 'switch',
+}) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
-      return () =>
-        client.invoke(pluginsCatalog, {}).pipe(
+      return ({ refresh }: { readonly refresh: boolean }) =>
+        client.invoke(pluginsCatalog, refresh ? { refresh } : {}).pipe(
           Effect.match({
-            onSuccess: catalog => DiscoverMessage.CatalogLoaded({ entries: catalog.entries }),
+            onSuccess: catalog => DiscoverMessage.CatalogLoaded({ entries: catalog.entries, index: catalog.index }),
             onFailure: error => DiscoverMessage.CatalogFailed({ message: describeError(error) }),
           }),
         )
@@ -182,6 +196,29 @@ export class Toggle extends Command.Service<Toggle>()('discover/Toggle', {
   )
 }
 
+/**
+ * `plugins.install` from the source the index names. A plugin that asks for permissions answers with them, and the
+ * person allows them before anything is installed (the Settings › Plugins install dialog does the same).
+ */
+export class InstallFromIndex extends Command.Service<InstallFromIndex>()('discover/InstallFromIndex', {
+  args: { id: Schema.String, source: Schema.String, grant: Schema.Array(Schema.String) },
+  success: DiscoverMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return (args: { readonly id: string; readonly source: string; readonly grant: ReadonlyArray<string> }) =>
+        client.invoke(pluginsInstall, args.grant.length === 0 ? { source: args.source } : { source: args.source, grant: args.grant }).pipe(
+          Effect.map(result => DiscoverMessage.Toggled({ id: args.id, result: { id: result.id, files: result.files, generation: result.generation } })),
+          Effect.catchTag('PluginPermissionsMissing', error =>
+            Effect.succeed(DiscoverMessage.AskedGrant({ id: args.id, source: args.source, missing: [...args.grant, ...error.missing] })),
+          ),
+          Effect.catch(error => Effect.succeed(DiscoverMessage.FailedWrite({ message: describeError(error) }))),
+        )
+    }),
+  )
+}
+
 const Shot = Schema.Struct({ src: Schema.NullOr(Schema.String), error: Schema.String })
 
 const DiscoverModel = Schema.Struct({
@@ -195,7 +232,11 @@ const DiscoverModel = Schema.Struct({
   /** This panel's search and filters: two Discover panels keep their own. */
   query: Schema.String,
   tag: Schema.String,
-  state: Schema.Literals(['all', 'on', 'off']),
+  state: DiscoverStateFilter,
+  /** Where the public index stands; `null` until the catalog answered. */
+  index: Schema.NullOr(MarketIndexStatus),
+  /** The permissions a plugin being installed asks for, waiting for the person to allow them. */
+  grant: Schema.NullOr(Schema.Struct({ id: Schema.String, source: Schema.String, missing: Schema.Array(Schema.String) })),
   /** The plugin whose page is open; `null` shows the list. */
   selected: Schema.NullOr(Schema.String),
   anatomy: Schema.NullOr(PluginAnatomy),
@@ -373,6 +414,20 @@ const styles = {
   feature: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0 }),
   featureTitle: css.class({ margin: 0, fontSize: 'md', fontWeight: 'medium', color: 'fg' }),
   impact: css.class({ margin: 0, color: 'warning-ink', fontSize: 'sm' }),
+  indexNote: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1, color: 'fg-muted', fontSize: 'sm' }),
+  grant: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 1,
+    padding: 1.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'warning',
+    borderRadius: 'md',
+    backgroundColor: 'warning-subtle',
+  }),
+  grantText: css.class({ margin: 0, color: 'fg', fontSize: 'sm', fontWeight: 'medium' }),
+  grantActions: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1, '& > button': { phone: { minHeight: '44px' } } }),
 }
 
 /** The first letter of a plugin's name, in its tile: the catalog has no icons of its own yet. */
@@ -397,6 +452,18 @@ const stateWord = (entry: MarketEntry): string => {
 /** The switch on a card or a page: nothing for a core plugin, which cannot be turned off. */
 const switchButton = (h: Html.H<DiscoverMessage>, entry: MarketEntry, options: { readonly pending: boolean; readonly page: boolean }) => {
   if (entry.core) return h.span.class(panelClasses.chip).attr('data-state', 'core').children('Core')
+  if (entry.install !== null) {
+    const label = options.pending ? 'Installing…' : 'Install'
+    return h.button
+      .attr('type', 'button')
+      .attr('id', options.page ? 'discover-toggle' : undefined)
+      .attr('data-install', entry.id)
+      .attr('aria-label', `${label} ${entry.name}`)
+      .attr('aria-disabled', options.pending ? 'true' : 'false')
+      .class(`${buttonClasses.secondarySm} ${styles.cardSwitch}`)
+      .on('click', DiscoverMessage.Install({ id: entry.id, source: entry.install, grant: [] }))
+      .children(label)
+  }
   const enable = !isOn(entry)
   const label = options.pending ? (enable ? 'Turning on…' : 'Turning off…') : enable ? 'Turn on' : 'Turn off'
   return h.button
@@ -409,6 +476,25 @@ const switchButton = (h: Html.H<DiscoverMessage>, entry: MarketEntry, options: {
     .class(`${buttonClasses.secondarySm} ${styles.cardSwitch}`)
     .on('click', DiscoverMessage.Toggle({ id: entry.id, enable }))
     .children(label)
+}
+
+const signatureWords = { verified: 'Verified', unsigned: 'Unsigned', mismatch: 'Signature mismatch' } satisfies Record<
+  NonNullable<MarketEntry['signature']>,
+  string
+>
+
+/**
+ * The public index's verdict on a release (marketplace-plan D12), like npm's provenance badge: shown, never blocking.
+ * Nothing for a built-in or a plugin file, which ship with this installation.
+ */
+const signatureBadge = (h: Html.H<DiscoverMessage>, entry: MarketEntry) => {
+  if (entry.signature === null) return null
+  const tone = entry.signature === 'verified' ? panelClasses.chipSuccess : entry.signature === 'mismatch' ? panelClasses.chipWarning : panelClasses.chip
+  return h.span
+    .class(tone)
+    .attr('data-signature', entry.signature)
+    .attr('title', entry.signer === null ? undefined : `Signed by ${entry.signer}`)
+    .children(signatureWords[entry.signature])
 }
 
 const cardView = (h: Html.H<DiscoverMessage>, entry: MarketEntry, pending: boolean) =>
@@ -433,6 +519,7 @@ const cardView = (h: Html.H<DiscoverMessage>, entry: MarketEntry, pending: boole
         .class(styles.meta)
         .children(
           h.span.class(isOn(entry) ? panelClasses.chipSuccess : panelClasses.chip).children(stateWord(entry)),
+          signatureBadge(h, entry),
           entry.features.length === 0 ? null : h.span.children(`${entry.features.length} ${entry.features.length === 1 ? 'feature' : 'features'}`),
           entry.tags[0] === undefined ? null : h.span.children(pluginTagTitles[entry.tags[0]]),
         ),
@@ -470,12 +557,53 @@ const tagBar = (h: Html.H<DiscoverMessage>, entries: ReadonlyArray<MarketEntry>,
     )
 }
 
+const stateMatches = (state: DiscoverModel['state'], entry: MarketEntry) => {
+  if (state === 'all') return true
+  if (state === 'available') return entry.status === 'available'
+  if (state === 'on') return isOn(entry)
+  return !isOn(entry) && entry.status !== 'available'
+}
+
+/** The index's line above the grid: said only when it did not answer, with the fetch again. */
+const indexNote = (h: Html.H<DiscoverMessage>, index: MarketIndexStatus | null) => {
+  if (index === null || (index.state !== 'stale' && index.state !== 'unreachable')) return null
+  return h.div
+    .attr('id', 'discover-index')
+    .attr('role', 'status')
+    .class(styles.indexNote)
+    .children(
+      h.span.children(index.detail ?? `The public plugin index is ${index.state}.`),
+      h.button.attr('type', 'button').class(buttonClasses.ghostSm).on('click', DiscoverMessage.Refreshed()).children('Refresh'),
+    )
+}
+
+/** A plugin being installed asks for permissions: the person allows them here, or cancels. */
+const grantView = (h: Html.H<DiscoverMessage>, model: DiscoverModel) => {
+  const grant = model.grant
+  if (grant === null) return null
+  const name = model.entries.find(entry => entry.id === grant.id)?.name ?? grant.id
+  return h.div
+    .attr('id', 'discover-grant')
+    .attr('role', 'alertdialog')
+    .attr('aria-label', `${name} asks for permissions`)
+    .class(styles.grant)
+    .children(
+      h.p.class(styles.grantText).children(`${name} asks for`),
+      h.div.class(panelClasses.chips).children(...grant.missing.map(token => h.span.key(token).class(panelClasses.chip).children(token))),
+      h.div.class(styles.grantActions).children(
+        h.button
+          .attr('type', 'button')
+          .class(buttonClasses.primarySm)
+          .on('click', DiscoverMessage.Install({ id: grant.id, source: grant.source, grant: grant.missing }))
+          .children('Allow and install'),
+        h.button.attr('type', 'button').class(buttonClasses.ghostSm).on('click', DiscoverMessage.GrantCancelled()).children('Cancel'),
+      ),
+    )
+}
+
 const visibleOf = (model: DiscoverModel) =>
   model.entries.filter(
-    entry =>
-      (model.tag === '' || entry.tags.some(tag => tag === model.tag)) &&
-      (model.state === 'all' || (model.state === 'on') === isOn(entry)) &&
-      matchesMarketQuery(entry, model.query),
+    entry => (model.tag === '' || entry.tags.some(tag => tag === model.tag)) && stateMatches(model.state, entry) && matchesMarketQuery(entry, model.query),
   )
 
 const listView = (h: Html.H<DiscoverMessage>, model: DiscoverModel) => {
@@ -499,10 +627,12 @@ const listView = (h: Html.H<DiscoverMessage>, model: DiscoverModel) => {
           { value: 'all', label: 'All' },
           { value: 'on', label: 'On' },
           { value: 'off', label: 'Off' },
+          ...(model.state === 'available' || model.entries.some(entry => entry.status === 'available') ? [{ value: 'available', label: 'Not installed' }] : []),
         ],
         onPick: state => DiscoverMessage.StatePicked({ state }),
       }),
     ),
+    indexNote(h, model.index),
     tagBar(h, model.entries, model.tag),
     visible.length === 0
       ? PanelParts.empty(h, {
@@ -604,6 +734,7 @@ const detailView = (h: Html.H<DiscoverMessage>, entry: MarketEntry, model: Disco
               .class(isOn(entry) ? panelClasses.chipSuccess : panelClasses.chip)
               .attr('data-state', entry.status)
               .children(stateWord(entry)),
+            signatureBadge(h, entry),
             entry.version === null ? null : h.span.children(`v${entry.version}`),
             h.span.children(entry.kind === 'builtin' ? 'Built in' : entry.source),
             ...entry.tags.map(tag => h.span.key(tag).children(pluginTagTitles[tag])),
@@ -671,7 +802,7 @@ const openReads = (entry: MarketEntry | undefined) =>
   entry === undefined
     ? []
     : [
-        LoadAnatomy.make({ id: entry.id }),
+        ...(entry.kind === 'index' ? [] : [LoadAnatomy.make({ id: entry.id })]),
         ...(isOn(entry) ? [LoadImpact.make({ id: entry.id })] : []),
         ...entry.screenshots.slice(0, shownPairs).map(pair => LoadShot.make({ id: entry.id, file: pair.desktop })),
       ]
@@ -698,7 +829,7 @@ const toTop = () => globalThis.document?.getElementById('discover')?.scrollIntoV
 
 const DiscoverDef = Html.component({ name: 'Discover', model: DiscoverModel, message: DiscoverMessage, events })
 
-const stateOf = (value: string): DiscoverModel['state'] => (value === 'on' || value === 'off' ? value : 'all')
+const stateOf = (value: string): DiscoverModel['state'] => (value === 'on' || value === 'off' || value === 'available' ? value : 'all')
 
 export const DiscoverNoDeps = DiscoverDef.make({
   init: $ =>
@@ -709,9 +840,11 @@ export const DiscoverNoDeps = DiscoverDef.make({
       steps: [],
       stepsLoaded: false,
       stepsError: '',
-      query: '',
-      tag: '',
-      state: 'all',
+      query: PageUrl.read().discoverQ,
+      tag: PageUrl.read().discoverTag,
+      state: PageUrl.read().discoverState,
+      index: null,
+      grant: null,
       selected: PageUrl.read().discover === '' ? null : PageUrl.read().discover,
       anatomy: null,
       impact: null,
@@ -719,21 +852,37 @@ export const DiscoverNoDeps = DiscoverDef.make({
       shots: {},
       pending: null,
       notice: null,
-    }).run(LoadCatalog.make(), LoadSteps.make()),
+    }).run(LoadCatalog.make({ refresh: false }), LoadSteps.make()),
   update: {
-    CatalogLoaded: ($, { entries }) => {
+    CatalogLoaded: ($, { entries, index }) => {
       const first = !$.model.loaded
-      const next = $.evolve({ entries, loaded: true, error: '' })
+      const next = $.evolve({ entries, loaded: true, error: '', index: index ?? null })
       return first && $.model.selected !== null ? next.run(...openReads(entries.find(entry => entry.id === $.model.selected))) : next
     },
     CatalogFailed: ($, { message }) => $.evolve({ loaded: true, error: message }),
-    Retried: $ => $.evolve({ loaded: false, error: '' }).run(LoadCatalog.make()),
+    Retried: $ => $.evolve({ loaded: false, error: '' }).run(LoadCatalog.make({ refresh: false })),
+    Refreshed: $ => $.run(LoadCatalog.make({ refresh: true })),
     LoadedSteps: ($, { steps }) => $.evolve({ steps, stepsLoaded: true, stepsError: '' }),
     StepsFailed: ($, { message }) => $.evolve({ stepsLoaded: true, stepsError: message }),
-    Searched: ($, { query }) => $.evolve({ query }),
+    // The search, the category and the state are a link's to share: each keystroke refines the entry it is on.
+    Searched: ($, { query }) => {
+      PageUrl.write({ discoverQ: query === '' ? null : query })
+      return $.evolve({ query })
+    },
     // "All" (or Clear filters) starts over: no category, no state, no words.
-    TagPicked: ($, { tag }) => (tag === '' ? $.evolve({ tag, query: '', state: 'all' }) : $.evolve({ tag })),
-    StatePicked: ($, { state }) => $.evolve({ state: stateOf(state) }),
+    TagPicked: ($, { tag }) => {
+      if (tag !== '') {
+        PageUrl.write({ discoverTag: tag })
+        return $.evolve({ tag })
+      }
+      PageUrl.write({ discoverTag: null, discoverQ: null, discoverState: null })
+      return $.evolve({ tag, query: '', state: 'all' })
+    },
+    StatePicked: ($, { state }) => {
+      const picked = stateOf(state)
+      PageUrl.write({ discoverState: picked === 'all' ? null : picked })
+      return $.evolve({ state: picked })
+    },
     Selected: ($, { id }) => {
       PageUrl.write({ discover: id }, 'push')
       toTop()
@@ -746,9 +895,10 @@ export const DiscoverNoDeps = DiscoverDef.make({
       toTop()
       return $.evolve({ selected: null, notice: null })
     },
-    OpenedByUrl: ($, { id }) => {
-      if (id === ($.model.selected ?? '')) return $
-      const next = $.evolve({ selected: id === '' ? null : id, notice: null, anatomy: null, impact: null, detailError: '' })
+    OpenedByUrl: ($, { id, query, tag, state }) => {
+      const filtered = $.evolve({ query, tag, state: stateOf(state) })
+      if (id === ($.model.selected ?? '')) return filtered
+      const next = filtered.evolve({ selected: id === '' ? null : id, notice: null, anatomy: null, impact: null, detailError: '' })
       return id === '' ? next : next.run(...openReads($.model.entries.find(entry => entry.id === id)))
     },
     AnatomyLoaded: ($, { id, anatomy }) => (id === $.model.selected ? $.evolve({ anatomy }) : $),
@@ -758,14 +908,28 @@ export const DiscoverNoDeps = DiscoverDef.make({
     ShotFailed: ($, { file, message }) => $.evolve({ shots: { ...$.model.shots, [file]: { src: null, error: message } } }),
     Toggle: ($, { id, enable }) => ($.model.pending === null ? $.evolve({ pending: id, notice: null }).run(Toggle.make({ id, enable })) : $),
     Toggled: ($, { id, result }) => {
-      const next = $.evolve({ pending: null, notice: { tone: 'info', message: wroteText(result) } }).run(LoadCatalog.make(), LoadSteps.make())
+      const next = $.evolve({ pending: null, grant: null, notice: { tone: 'info', message: wroteText(result) } }).run(
+        LoadCatalog.make({ refresh: false }),
+        LoadSteps.make(),
+      )
       return id === $.model.selected ? next.run(LoadImpact.make({ id })) : next
     },
-    FailedWrite: ($, { message }) => $.evolve({ pending: null, notice: { tone: 'error', message } }),
+    FailedWrite: ($, { message }) => $.evolve({ pending: null, grant: null, notice: { tone: 'error', message } }),
+    Install: ($, args) => ($.model.pending === null ? $.evolve({ pending: args.id, grant: null, notice: null }).run(InstallFromIndex.make(args)) : $),
+    AskedGrant: ($, grant) => $.evolve({ pending: null, grant }),
+    GrantCancelled: $ => $.evolve({ grant: null }),
   },
   subscriptions: () => [
     // The open plugin's page is a place a link can name, so Back and Forward are that choice again.
-    Subscription.make('discoverUrl', PageUrl.changes.pipe(Stream.map(() => DiscoverMessage.OpenedByUrl({ id: PageUrl.read().discover })))),
+    Subscription.make(
+      'discoverUrl',
+      PageUrl.changes.pipe(
+        Stream.map(() => {
+          const url = PageUrl.read()
+          return DiscoverMessage.OpenedByUrl({ id: url.discover, query: url.discoverQ, tag: url.discoverTag, state: url.discoverState })
+        }),
+      ),
+    ),
   ],
   view: (h, model) =>
     h.section
@@ -777,11 +941,12 @@ export const DiscoverNoDeps = DiscoverDef.make({
         model.notice === null
           ? null
           : h.div.attr('id', 'discover-notice').children(render(h, CatalogView.notice({ tone: model.notice.tone, message: model.notice.message }))),
+        grantView(h, model),
         bodyView(h, model),
       ),
 })
 
 /** Discover on Effect UI: its Commands read and switch through the page's connection, provided by the island. */
 export const component = DiscoverNoDeps.pipe(
-  Component.provide([LoadCatalog.layer, LoadSteps.layer, LoadAnatomy.layer, LoadImpact.layer, LoadShot.layer, Toggle.layer]),
+  Component.provide([LoadCatalog.layer, LoadSteps.layer, LoadAnatomy.layer, LoadImpact.layer, LoadShot.layer, Toggle.layer, InstallFromIndex.layer]),
 )

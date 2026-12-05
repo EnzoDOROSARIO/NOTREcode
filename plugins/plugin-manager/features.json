@@ -447,7 +447,7 @@
     {
       "id": "marketplace",
       "title": "Discover: the marketplace",
-      "summary": "Discover lists every plugin with its pitch, feature count, category and a one-click switch, filters by search, category and on/off, and opens a plugin's page with its screenshots, what it adds (panels, commands, CLI, agent tools, settings), its features, use cases and setup steps; turning an enabled plugin off first says what goes with it. The build carries the catalog (`plugins.catalog`), so it never waits on a docs build.",
+      "summary": "Discover lists every plugin with its pitch, feature count, category and a one-click switch, filters by search, category and state (on, off, not installed) kept in the URL, and opens a plugin's page with its screenshots, what it adds (panels, commands, CLI, agent tools, settings), its features, use cases and setup steps; turning an enabled plugin off first says what goes with it. The build carries the catalog (`plugins.catalog`), so it never waits on a docs build.",
       "surfaces": ["web", "cli", "agent"],
       "operations": ["plugins.catalog", "plugins.asset", "plugins.anatomy", "plugins.impact"],
       "settings": [],
@@ -484,6 +484,11 @@
         {
           "kind": "cli",
           "recording": "apps/cli/artifacts/plugins-catalog.txt"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/url-state-views.test.ts",
+          "test": "Discover's search, category and state ride the URL, and a reload or Back puts them back"
         }
       ],
       "evidence": {
@@ -514,12 +519,32 @@
         },
         {
           "kind": "unit",
+          "file": "apps/web/test/discover.test.ts",
+          "test": "a plugin from the public index shows its signature verdict and installs from its source, asking for what it needs"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/discover.test.ts",
+          "test": "an index that did not answer says so above the grid and fetches again on Refresh"
+        },
+        {
+          "kind": "unit",
           "file": "apps/cli/test/discover.test.ts",
           "test": "lists built-ins with this installation’s switch and the index’s plugins, filters by every word, and prints one plugin’s page"
         },
         {
           "kind": "cli",
           "recording": "apps/cli/artifacts/plugins-discover.txt"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/discover-index-desktop-01-available.png",
+          "phone": "apps/web/artifacts/discover-index-phone-01-available.png"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/discover-index-desktop-02-release.png",
+          "phone": "apps/web/artifacts/discover-index-phone-02-release.png"
         }
       ],
       "evidence": {
