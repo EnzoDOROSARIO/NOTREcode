@@ -75,6 +75,7 @@ describe.concurrent('W1 wiring', () => {
           'side-chat',
           'leftovers',
           'activity',
+          'catch-up',
           'themes',
           'plugin-manager',
           'models',

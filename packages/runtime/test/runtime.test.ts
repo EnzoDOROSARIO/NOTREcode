@@ -134,6 +134,7 @@ describe('local profile', () => {
               'side-chat',
               'leftovers',
               'activity',
+              'catch-up',
               'themes',
             ],
           })

@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation } from '@maocode/kernel-test/child'
 import { Effect, Path, Schedule, Schema } from 'effect'
-import { fill, openSession, platform, press, seeText, type Viewport } from './dev-session.ts'
+import { fill, maoCli, openSession, platform, press, seeText, type Viewport } from './dev-session.ts'
 
 /**
  * The "Since you left" line is the thread view's own (Discord's new-messages line, Zulip's "where you land"): with the
@@ -25,7 +25,8 @@ describe('web: the "Since you left" line', () => {
         Effect.gen(function* () {
           const path = yield* Path.Path
           const project = path.resolve(import.meta.dirname, '..')
-          const { open, openAt, pageErrors } = yield* openSession(script, { devArgs: ['--project', project] })
+          const { open, openAt, pageErrors, home } = yield* openSession(script, { devArgs: ['--project', project] })
+          yield* maoCli(home, ['plugins', 'disable', 'catch-up'])
           const first = yield* open(desktop)
           yield* fill(first, '#message-draft', 'First question')
           yield* press(first, '#message-draft', 'Enter')

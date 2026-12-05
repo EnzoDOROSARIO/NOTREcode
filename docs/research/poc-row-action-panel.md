@@ -131,3 +131,15 @@ the list per kind, add a palette focus trap, give the main exposures human title
 3. A form a row filled completely opens on its last step, so Enter runs it, and Escape goes back to the row's actions.
 4. Still open: a palette focus trap after an action closes the row's tab, human titles for the main exposures, and a
    browser test on a second kind (runs).
+
+## Landed (2026-12-05)
+
+1. On by default: a row kind needs no switch; it is on whenever the plugin owning the row is (threads, runs and the
+   plugin manager on a fresh install; backlog once that plugin is on).
+2. The curated lists, checked against the real contracts (`apps/web/test/row-actions.test.ts`): Thread — Archive,
+   Fork, Rename, Unarchive, Export, Set Project, Diff; Run — Cancel, Retry, Pause, Resume, Get, Timeline, Fork; Backlog
+   item — Get, Claim, Start, Done, Move, Comment, Update, Release; Plugin — Info, Disable, Enable, Configure, Remove.
+   `plugins.update` and `plugins.permissions` were listed but take the id only optionally, so they never showed: dropped.
+3. Under the row's heading (`Thread: Fix login`) an action reads as its verb (`Archive`, `Set Project`), not
+   `Threads: Archive`; the operation id stays in its search words.
+4. Still open: the palette focus trap after an action closes the row's tab, and a browser test on a second kind.

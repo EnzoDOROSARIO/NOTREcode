@@ -4,7 +4,7 @@
     {
       "id": "land-on-new",
       "title": "Open a thread at its first unread message, with a recap of what happened",
-      "summary": "Off by default. When a thread opens with a \"Since you left\" line, its pane scrolls to the line instead of the end; a row stuck to the pane's foot counts the turns, tool calls and edited files since, says how the newest turn ended and quotes the last answer's first line. New (J) goes back to the line, Jump to latest to the end. catchUp.recap answers the same counts on every channel.",
+      "summary": "On by default (spends nothing). When a thread opens with a \"Since you left\" line, its pane scrolls to the line instead of the end; a row stuck to the pane's foot counts the turns, tool calls and edited files since, says how the newest turn ended and quotes the last answer's first line. New (J) goes back to the line, Jump to latest to the end. catchUp.recap answers the same counts on every channel.",
       "surfaces": ["web"],
       "operations": ["catchUp.recap"],
       "settings": [],
@@ -15,9 +15,24 @@
           "test": "counts only what others posted after the place, and the newest turn says how it ended"
         },
         {
+          "kind": "unit",
+          "file": "plugins/catch-up/test/recap.test.ts",
+          "test": "a reader away for 520 messages gets every turn counted and the newest answer, not the 500th"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/catch-up/test/bar.effect.test.ts",
+          "test": "a recap that cannot be read again (the server restarting) keeps the row it drew"
+        },
+        {
           "kind": "system",
           "file": "apps/web/test/catch-up.system.test.ts",
           "test": "opens a thread with three unseen turns on the \"Since you left\" line, with the recap row, Jump to latest and J"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/catch-up-cases.system.test.ts",
+          "test": "nothing new, a reply read live, replies missed while hidden, 50 turns away and a phone with a long answer"
         },
         {
           "kind": "screenshot",

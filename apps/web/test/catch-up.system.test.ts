@@ -2,10 +2,10 @@ import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation } from '@maocode/kernel-test/child'
 import { Effect, FileSystem, Path, Schedule, Schema } from 'effect'
 import type { Page } from '@playwright/test'
-import { fill, maoCli, openSession, platform, press, seeAttached, seeText, type Viewport } from './dev-session.ts'
+import { fill, openSession, platform, press, seeAttached, seeText, type Viewport } from './dev-session.ts'
 
 /**
- * The catch-up plugin (PoC, off by default): a thread with turns that ran while no page showed it opens on the "Since
+ * The catch-up plugin (on by default): a thread with turns that ran while no page showed it opens on the "Since
  * you left" line, not at its end; a row pinned to the pane's foot says what happened (turns, tool calls, how it ended,
  * the last answer's first line); Jump to latest goes to the end and J comes back to the line.
  */
@@ -46,12 +46,11 @@ describe('web: catch-up', () => {
         Effect.gen(function* () {
           const path = yield* Path.Path
           const project = path.resolve(import.meta.dirname, '..')
-          const { open, openAt, pageErrors, paths, home } = yield* openSession(script, { devArgs: ['--project', project, '--core-tools'] })
+          const { open, openAt, pageErrors, paths } = yield* openSession(script, { devArgs: ['--project', project, '--core-tools'] })
           if (globalThis.process?.env.MAOCODE_SCREENSHOTS === '1') {
             const fs = yield* FileSystem.FileSystem
             yield* fs.makeDirectory(path.join(paths.artifacts, 'poc-2026-12-05', 'catch-up'), { recursive: true })
           }
-          yield* maoCli(home, ['plugins', 'enable', 'catch-up'])
           const first = yield* open(desktop)
           yield* fill(first, '#message-draft', 'First question')
           yield* press(first, '#message-draft', 'Enter')

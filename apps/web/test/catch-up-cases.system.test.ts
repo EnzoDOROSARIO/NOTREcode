@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation } from '@maocode/kernel-test/child'
 import { Effect, FileSystem, Path, Schedule, Schema } from 'effect'
 import type { Page } from '@playwright/test'
-import { fill, maoCli, openSession, platform, press, seeAttached, seeText, type Viewport } from './dev-session.ts'
+import { fill, openSession, platform, press, seeAttached, seeText, type Viewport } from './dev-session.ts'
 
 /**
  * The catch-up row and the "Since you left" line in the cases a reader meets: a thread with nothing new opens at its end
@@ -59,12 +59,11 @@ describe('web: catch-up in real-world cases', () => {
         Effect.gen(function* () {
           const path = yield* Path.Path
           const project = path.resolve(import.meta.dirname, '..')
-          const { open, openAt, pageErrors, paths, home } = yield* openSession(script, { devArgs: ['--project', project] })
+          const { open, openAt, pageErrors, paths } = yield* openSession(script, { devArgs: ['--project', project] })
           if (globalThis.process?.env.MAOCODE_SCREENSHOTS === '1') {
             const fs = yield* FileSystem.FileSystem
             yield* fs.makeDirectory(path.join(paths.artifacts, 'poc-2026-12-05', 'catch-up'), { recursive: true })
           }
-          yield* maoCli(home, ['plugins', 'enable', 'catch-up'])
           const first = yield* open(desktop)
           yield* fill(first, '#message-draft', 'First question')
           yield* press(first, '#message-draft', 'Enter')
