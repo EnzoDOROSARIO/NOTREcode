@@ -135,6 +135,32 @@ describe('tailscale serve', () => {
     ).pipe(Effect.provide(NodeServices.layer)),
   )
 
+  it.live('an entry this process started is removed when its kernel stops; one it found already serving is left', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const ours = JSON.stringify({ Web: { 'box-a.tail0000.ts.net:8444': { Handlers: { '/': { Proxy: 'http://127.0.0.1:7340' } } } } })
+        const started = yield* fakeTailscale({ status: yield* fixture('status.json') })
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const kernel = yield* kernelOf({ binary: started.binary, serverPort: 7340 })
+            yield* kernel.invoke(tailscaleServeStart, {})
+            yield* started.setServeStatus(ours)
+          }),
+        )
+        assert.include(invoked(yield* started.calls), 'serve --https=8444 off', 'the entry did not outlive the kernel that started it')
+
+        const found = yield* fakeTailscale({ status: yield* fixture('status.json'), serveStatus: ours })
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const kernel = yield* kernelOf({ binary: found.binary, serverPort: 7340 })
+            yield* kernel.invoke(tailscaleServeStart, {})
+          }),
+        )
+        assert.deepStrictEqual(invoked(yield* found.calls), ['serve status --json'], 'an entry this process did not add is not removed')
+      }),
+    ).pipe(Effect.provide(NodeServices.layer)),
+  )
+
   it.live('stop removes only our entry, and refuses an entry that proxies another target', () =>
     Effect.scoped(
       Effect.gen(function* () {

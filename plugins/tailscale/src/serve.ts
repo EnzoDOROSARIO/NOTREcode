@@ -8,8 +8,8 @@ import type { TailscaleSettings } from './options.ts'
 /**
  * `tailscale serve` for this installation's `mao serve` only. Three rules hold in every branch: the plugin never runs
  * `funnel`, it never replaces an entry whose `/` proxies another target, and `stop` removes only an entry that proxies
- * this port. A started entry then persists in tailscaled like `mao servers add` persists a server: it is the user's, and
- * `serve.status` and the doctor keep showing it.
+ * this port. An entry this process added is removed again when the process stops (golden rule 13: nothing outlives its
+ * owner); one it found already serving belongs to whoever added it and is left.
  */
 
 /** `tailscale serve status --json`, with the fields this plugin reads. Unknown fields are ignored. */
@@ -91,12 +91,19 @@ const call = (label: string, args: ReadonlyArray<string>, timeoutSeconds: number
 
 export const makeServe = (deps: ServeDeps) => {
   const { runCli, settings } = deps
+  /** HTTPS port → the target this process's own `serve --bg` added there. */
+  const started = new Map<number, string>()
 
-  const readStatus = () =>
+  const readEntries = () =>
     Effect.gen(function* () {
       const output = yield* runCli(call('serve status', ['serve', 'status', '--json'], settings.timeoutSeconds))
       if (output.exitCode !== 0) return yield* Effect.fail(failed(output, 'status'))
-      const status = yield* decodeServeStatus(output.stdout)
+      return yield* decodeServeStatus(output.stdout)
+    })
+
+  const readStatus = () =>
+    Effect.gen(function* () {
+      const status = yield* readEntries()
       const port = yield* deps.serverPort
       const mine = `http://127.0.0.1:${port ?? 0}`
       return {
@@ -133,8 +140,10 @@ export const makeServe = (deps: ServeDeps) => {
             hint: `Retry with --https-port ${httpsPort === 8444 ? 8445 : 8444}, or remove that entry with \`tailscale serve --https=${httpsPort} off\` if it is yours.`,
           }),
         )
-      const output = yield* runCli(call('serve start', ['serve', '--bg', '--yes', `--https=${httpsPort}`, `http://127.0.0.1:${port}`], settings.timeoutSeconds))
+      const target = `http://127.0.0.1:${port}`
+      const output = yield* runCli(call('serve start', ['serve', '--bg', '--yes', `--https=${httpsPort}`, target], settings.timeoutSeconds))
       if (output.exitCode !== 0) return yield* Effect.fail(failed(output, 'start'))
+      started.set(httpsPort, target)
       const self = yield* deps.self
       return { url: urlOf(self.dnsName, httpsPort) }
     }).pipe(Effect.withSpan('tailscale serve start', { attributes: { httpsPort: input.httpsPort ?? settings.serveHttpsPort } }))
@@ -156,8 +165,20 @@ export const makeServe = (deps: ServeDeps) => {
         )
       const output = yield* runCli(call('serve stop', ['serve', `--https=${httpsPort}`, 'off'], settings.timeoutSeconds))
       if (output.exitCode !== 0) return yield* Effect.fail(failed(output, 'stop'))
+      started.delete(httpsPort)
       return { stopped: true }
     }).pipe(Effect.withSpan('tailscale serve stop', { attributes: { httpsPort: input.httpsPort ?? settings.serveHttpsPort } }))
 
-  return { status, start, stop }
+  /** Remove every entry this process added that still proxies the target it added; a failure leaves the entry. */
+  const stopStarted = Effect.gen(function* () {
+    if (started.size === 0) return
+    const current = yield* readEntries()
+    for (const entry of current.entries) {
+      if (started.get(entry.httpsPort) !== entry.target) continue
+      yield* runCli(call('serve stop', ['serve', `--https=${entry.httpsPort}`, 'off'], settings.timeoutSeconds))
+      started.delete(entry.httpsPort)
+    }
+  }).pipe(Effect.ignore, Effect.withSpan('tailscale serve cleanup'))
+
+  return { status, start, stop, stopStarted }
 }

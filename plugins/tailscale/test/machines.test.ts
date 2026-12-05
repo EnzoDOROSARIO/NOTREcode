@@ -89,7 +89,12 @@ describe('tailscale.machines', () => {
     Effect.scoped(
       Effect.gen(function* () {
         // A path no machine has: the spawn fails NotFound, never a raw platform error on the caller's terminal.
-        const kernel = yield* kernelOf({ binary: '/nonexistent/maocode-tailscale-not-installed', calls: Effect.succeed([]), stdin: Effect.succeed('') })
+        const kernel = yield* kernelOf({
+          binary: '/nonexistent/maocode-tailscale-not-installed',
+          calls: Effect.succeed([]),
+          stdin: Effect.succeed(''),
+          setServeStatus: () => Effect.void,
+        })
         const failure = yield* refusalOf(kernel.invoke(tailscaleMachines, {}))
         assert.strictEqual(failure._tag, 'TailscaleUnavailable')
         assert.strictEqual(failure.reason, 'not-installed')

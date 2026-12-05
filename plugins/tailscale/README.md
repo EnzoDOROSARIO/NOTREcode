@@ -46,8 +46,9 @@ another port named, because this plugin never replaces somebody else's entry; an
 second command. `mao tailscale serve stop` removes only the entry whose `/` proxies this port — an entry proxying
 another target is refused with the command to remove it by hand, and no entry is not an error.
 
-A started entry persists in tailscaled like `mao servers add` persists a server: it belongs to the person, and
-`serve.status` keeps showing it. `server.port` is read per call, so restarting `mao serve` on another port is seen
+An entry this process started is removed when the process stops (`mao serve` exits or the plugin is turned off), as
+long as it still proxies the target it added: nothing outlives its owner. An entry it found already serving belongs to
+whoever added it and is left. `server.port` is read per call, so restarting `mao serve` on another port is seen
 without reloading the plugin.
 
 ## Add a machine… suggestions (wraps `servers.suggest`)

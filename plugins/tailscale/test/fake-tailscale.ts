@@ -28,6 +28,8 @@ export interface FakeTailscale {
   readonly calls: Effect.Effect<ReadonlyArray<ReadonlyArray<string>>>
   /** The bytes the last stdin-carrying call received. */
   readonly stdin: Effect.Effect<string>
+  /** Replace what `serve status --json` prints from now on: the entry a started serve left in tailscaled. */
+  readonly setServeStatus: (json: string) => Effect.Effect<void>
 }
 
 const quote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`
@@ -78,5 +80,6 @@ export const fakeTailscale = (options: FakeTailscaleOptions = {}) =>
           .map(line => line.split(' ')),
       ),
       stdin: fs.readFileString(stdin).pipe(Effect.orElseSucceed(() => '')),
+      setServeStatus: json => fs.writeFileString(path.join(root, 'serve-status.json'), json).pipe(Effect.orDie),
     } satisfies FakeTailscale
   }).pipe(Effect.provide(NodeServices.layer))

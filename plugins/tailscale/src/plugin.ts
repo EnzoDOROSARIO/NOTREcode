@@ -100,6 +100,7 @@ export const makeTailscalePlugin = (options: TailscaleOptions = {}) =>
         serverPort,
         self: Effect.flatMap(tailnet, status => Effect.succeed(status.self)),
       })
+      yield* Effect.addFinalizer(() => serve.stopStarted)
 
       return [
         contribute(tailscaleMachines).impl({ name: 'tailscale-cli', run: () => machines }),
