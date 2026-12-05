@@ -43,6 +43,12 @@ export const IslandEvents = UiSchema.TaggedEnum({
    */
   ThreadSettingDrafted: { key: Schema.NonEmptyString, value: Schema.NullOr(Schema.String) },
   /**
+   * An item of the composer's control row says the next Send deserves a second look (a turn's price, `reason` in the
+   * person's words); `''` lifts it. The first Send while it stands shows the reason and holds; the next Send sends, and
+   * the thread does not ask again until the reason changes. Send stays the person's decision.
+   */
+  SendCautioned: { reason: Schema.String },
+  /**
    * Runs one of the page's commands (`page.<command>`, as the palette and WebMCP do) with `input`, decoded by that
    * command's own Schema: an empty table's "Start a thread" is `{ command: 'thread.new', input: {} }`.
    */

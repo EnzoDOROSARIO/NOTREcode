@@ -762,17 +762,24 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
   const toThreadView = (message: ThreadViewMessage) => inputs.wrap(fromThreadView(message))
   /**
    * What a composer item asks of the panel: an attachment-row item holds something a message carries without words (Send
-   * reads it); a new thread's item drafts a setting (its tools) that `CreateThread` writes before the first turn.
+   * reads it); a new thread's item drafts a setting (its tools) that `CreateThread` writes before the first turn; a
+   * control-row or meter item cautions the next Send (a turn's price), which then asks once.
    */
   const itemEvent = (item: string, event: Schema.Json) =>
     Option.match(decodeIslandEvent(event), {
       onNone: () => undefined,
-      onSome: decoded =>
-        decoded._tag === 'SendableChanged'
-          ? toThreadView(ThreadViewMessage.ChangedSendable({ threadId: model.threadView.threadId, item, count: decoded.count }))
-          : decoded._tag === 'ThreadSettingDrafted'
-            ? toThreadView(ThreadViewMessage.DraftedSetting({ key: decoded.key, value: decoded.value }))
-            : undefined,
+      onSome: decoded => {
+        switch (decoded._tag) {
+          case 'SendableChanged':
+            return toThreadView(ThreadViewMessage.ChangedSendable({ threadId: model.threadView.threadId, item, count: decoded.count }))
+          case 'ThreadSettingDrafted':
+            return toThreadView(ThreadViewMessage.DraftedSetting({ key: decoded.key, value: decoded.value }))
+          case 'SendCautioned':
+            return toThreadView(ThreadViewMessage.CautionedSend({ threadId: model.threadView.threadId, reason: decoded.reason }))
+          default:
+            return undefined
+        }
+      },
     })
   // The new-thread page puts the composer first, so Tab reaches the draft before the first-run card (R13-N item 4); a
   // thread puts it after the timeline it answers, as Slack's and Linear's do, behind a skip link. Both are keyed, so the
@@ -895,18 +902,22 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                           ),
                         ),
                         h.div.class(classes(styles.barEnd, phoneTargets)).children(
-                          inputs.region(ThreadRegions.composerEnd, {
-                            // DSH's more actions beside the model: the thread's plugins' entries and the page's own.
-                            'core:more': () =>
-                              ComposerMore(h, {
-                                key: `more:${inputs.panel}`,
-                                props: { id: scopedId('composer-more'), threadId: model.threadView.threadId, folderId: scopedId('thread-folder') },
-                              }),
-                            'core:model': () => inputs.model(),
-                            'core:running': () => runningView(h, model),
-                            'core:context': () => contextView(h, { panel: inputs.panel, part: 'meter', wrap: inputs.wrap }),
-                            'core:send': () => h.span.class(styles.host).children(...ComposerBar.send(h, model.threadView, toThreadView)),
-                          }),
+                          inputs.region(
+                            ThreadRegions.composerEnd,
+                            {
+                              // DSH's more actions beside the model: the thread's plugins' entries and the page's own.
+                              'core:more': () =>
+                                ComposerMore(h, {
+                                  key: `more:${inputs.panel}`,
+                                  props: { id: scopedId('composer-more'), threadId: model.threadView.threadId, folderId: scopedId('thread-folder') },
+                                }),
+                              'core:model': () => inputs.model(),
+                              'core:running': () => runningView(h, model),
+                              'core:context': () => contextView(h, { panel: inputs.panel, part: 'meter', wrap: inputs.wrap }),
+                              'core:send': () => h.span.class(styles.host).children(...ComposerBar.send(h, model.threadView, toThreadView)),
+                            },
+                            itemEvent,
+                          ),
                         ),
                       ),
                   ),
@@ -923,15 +934,19 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                     }),
                   )
               : null,
-            inputs.region(ThreadRegions.composerMeter, {
-              'core:meter': () =>
-                model.threadView.threadId === ''
-                  ? null
-                  : h.div
-                      .key(`meter:${inputs.panel}:${model.threadView.threadId}`)
-                      .class(styles.meterHost)
-                      .children(MeterLine(h, { key: `meter:${inputs.panel}:${model.threadView.threadId}`, props: { threadId: model.threadView.threadId } })),
-            }),
+            inputs.region(
+              ThreadRegions.composerMeter,
+              {
+                'core:meter': () =>
+                  model.threadView.threadId === ''
+                    ? null
+                    : h.div
+                        .key(`meter:${inputs.panel}:${model.threadView.threadId}`)
+                        .class(styles.meterHost)
+                        .children(MeterLine(h, { key: `meter:${inputs.panel}:${model.threadView.threadId}`, props: { threadId: model.threadView.threadId } })),
+              },
+              itemEvent,
+            ),
           ),
         h.div
           .key('thread-scroll')
