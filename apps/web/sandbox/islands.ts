@@ -204,6 +204,21 @@ const drawn = {
         yield* mountIsland({ component: module.Runs, events: module.RunsEvents, props: {}, element, layer: kernelLayer(client), onEvent: () => {} })
       }),
   },
+  'thread-notify': {
+    draw: ({ element, client }: SceneDraw) =>
+      Effect.gen(function* () {
+        const module = yield* loading(() => import('@maocode/thread-notify/ui/subscriptions'))
+        yield* mountIsland({
+          component: module.Subscriptions,
+          events: module.SubscriptionsEvents,
+          props: {},
+          element,
+          // Opened on no thread: the panel reads the newest one, as the rail opens it.
+          layer: Layer.merge(kernelLayer(client), Layer.succeed(IslandParams, {})),
+          onEvent: () => {},
+        })
+      }),
+  },
   watchtower: {
     draw: ({ element, client }: SceneDraw) =>
       Effect.gen(function* () {

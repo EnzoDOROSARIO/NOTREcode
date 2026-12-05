@@ -6,7 +6,6 @@ import { uiContributions } from '@maocode/runtime-contracts/ui'
 import { Kernel } from '@maocode/kernel'
 import type { ScriptedTurn } from '@maocode/models'
 import type { ModelRequest } from '@maocode/models/contracts'
-import { SelectField, SelectFieldEvents } from '@maocode/web-plugin/select-field'
 import { Effect } from 'effect'
 import type { SubscriptionEntry } from '../src/contracts.ts'
 import { LoadSubscriptions, LoadThreads, SetMuted, StopWatch, SubscriptionsMessage, SubscriptionsNoDeps } from '../src/ui/subscriptions.ts'
@@ -52,7 +51,11 @@ const entry = (thread: string, over: Partial<SubscriptionEntry> = {}): Subscript
 })
 
 /** The threads the picker offers, newest first. */
-const threadsLoaded = (threads: ReadonlyArray<{ id: string; title: string }>) => SubscriptionsMessage.ThreadsLoaded({ threads: [...threads] })
+const threadsLoaded = (threads: ReadonlyArray<{ id: string; title: string }>, bound = '') =>
+  SubscriptionsMessage.ThreadsLoaded({ threads: [...threads], bound })
+
+/** The picker's way to another thread: open it, then press that thread's row. */
+const pick = (id: string) => [Locator.attr('data-subscriptions-pick'), Locator.attr('data-subscriptions-choice', id)] as const
 
 const loaded = (thread: string, watching: ReadonlyArray<SubscriptionEntry>, watchers: ReadonlyArray<SubscriptionEntry>) =>
   SubscriptionsMessage.Loaded({ thread, watching: [...watching], watchers: [...watchers] })
@@ -98,13 +101,13 @@ describe('Subscriptions on Effect UI', () => {
         .expect(inPair('t1:t2', Locator.attr('data-action', 'mute')))
         .toHaveText('Unmute')
         // A pick of another thread reads that thread instead, and an empty pair list says so.
-        .childEmit(SelectField, 'thread', SelectFieldEvents.Changed({ value: 't2' }))
+        .click(pick('t2')[0])
+        .click(pick('t2')[1])
         .resolve(LoadSubscriptions, loaded('t2', [], []))
-        .expect(inList('subscriptions-hears', Locator.text('Hears no thread.')))
-        .toExist()
-        .expect(inList('subscriptions-heard-by', Locator.text('No thread hears this one.')))
-        .toExist()
-        .childEmit(SelectField, 'thread', SelectFieldEvents.Changed({ value: 't1' }))
+        .expect(Locator.attr('data-subscriptions-empty'))
+        .toHaveText(/Listens to no thread, and no thread listens to it/)
+        .click(pick('t1')[0])
+        .click(pick('t1')[1])
         .resolve(LoadSubscriptions, loaded('t1', [hears], [heardBy]))
         // Stop is a person's second press: the first arms the row and issues nothing.
         .click(inPair('t1:t2', Locator.attr('data-action', 'stop')))
@@ -138,8 +141,11 @@ describe('Subscriptions on Effect UI', () => {
       two.expect(inPair('t1:t2', Locator.attr('data-action', 'stop'))).toHaveText('Press again to stop')
       one.expect(inPair('t1:t2', Locator.attr('data-action', 'stop'))).toHaveText('Stop')
       // The first panel moves to another thread; the second keeps the one it opened on.
-      one.childEmit(SelectField, 'thread', SelectFieldEvents.Changed({ value: 't2' })).resolve(LoadSubscriptions, loaded('t2', [], []))
-      one.expect(inList('subscriptions-hears', Locator.text('Hears no thread.'))).toExist()
+      one
+        .click(pick('t2')[0])
+        .click(pick('t2')[1])
+        .resolve(LoadSubscriptions, loaded('t2', [], []))
+      one.expect(Locator.attr('data-subscriptions-empty')).toExist()
       two.expectNone()
       two.expect(inList('subscriptions-hears', Locator.text('Release notes'))).toExist()
     }),
@@ -155,9 +161,48 @@ describe('Subscriptions on Effect UI', () => {
         .toHaveText(failure)
         .expect(Locator.attr('role', 'alert'))
         .toExist()
-        .expect(Locator.text('Hears no thread.'))
+        .expect(Locator.attr('data-subscriptions-empty'))
         .toBeAbsent()
-        .expect(Locator.text('No thread hears this one.'))
+        .expect(Locator.text('Listens to no thread.'))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: a panel opened on a thread reads that thread, not the newest', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(SubscriptionsNoDeps, {})
+      s.resolve(LoadThreads, threadsLoaded(threads, 't2'))
+        .expectExact(LoadSubscriptions.make({ thread: 't2' }))
+        .resolve(LoadSubscriptions, loaded('t2', [], [entry('t1', { title: 'Billing exporter' })]))
+        .expect(Locator.attr('data-subscriptions-pick'))
+        .toHaveText(/Release notes/)
+    }),
+  )
+
+  it.effect('scene: the thread is picked from a searchable list, never a native select', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(SubscriptionsNoDeps, {})
+      s.resolve(LoadThreads, threadsLoaded(threads))
+        .resolve(LoadSubscriptions, loaded('t1', [hears], []))
+        .expect(Locator.tag('select'))
+        .toBeAbsent()
+        .click(Locator.attr('data-subscriptions-pick'))
+        .type(Locator.attr('data-subscriptions-search'), 'billing')
+        .expect(Locator.attr('data-subscriptions-choice', 't2'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-subscriptions-choice', 't1'))
+        .toExist()
+    }),
+  )
+
+  it.effect('scene: one empty direction is one quiet line, never an empty bordered box', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(SubscriptionsNoDeps, {})
+      s.resolve(LoadThreads, threadsLoaded(threads))
+        .resolve(LoadSubscriptions, loaded('t1', [hears], []))
+        .expect(Locator.attr('data-subscriptions-none', 'heard-by'))
+        .toHaveText('No thread listens to this one.')
+        .expect(Locator.attr('id', 'subscriptions-heard-by'))
         .toBeAbsent()
     }),
   )
