@@ -147,9 +147,9 @@ const branchExtent = (path: ReadonlyArray<number>): number => {
   return branch.getAttribute('data-orientation') === 'column' ? rect.height : rect.width
 }
 
-/** The split tree's area (floating rects are fractions of it), the whole layout when no dock is drawn. */
+/** The whole layout, sidebars included: floating rects are fractions of it. */
 const rootSize = () => {
-  const rect = (document.querySelector('[data-wb-center]') ?? document.querySelector('[data-wb-root]'))?.getBoundingClientRect()
+  const rect = document.querySelector('[data-wb-root]')?.getBoundingClientRect()
   return { width: rect?.width ?? 0, height: rect?.height ?? 0 }
 }
 

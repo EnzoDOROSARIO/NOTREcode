@@ -2488,12 +2488,13 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
                       : node(layout.root, []),
                 ),
               maximized === undefined ? bottomView() : null,
-              layout.floating.flatMap(entry => {
-                const group = layout.groups[entry.group]
-                return group === undefined ? [] : [groupView(group, { floating: entry.rect })]
-              }),
             ),
           dockView('right'),
+          // Floating groups are windows over the whole layout, sidebars included (owner round 33): placed in the root.
+          layout.floating.flatMap(entry => {
+            const group = layout.groups[entry.group]
+            return group === undefined ? [] : [groupView(group, { floating: entry.rect })]
+          }),
           ghost(),
           notice(),
         )
