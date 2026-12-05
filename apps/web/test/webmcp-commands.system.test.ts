@@ -7,7 +7,7 @@ const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
 
 /**
  * An agent drives one of the page's typed commands and reads the frame it produced (golden rule 12; chunk 5 of
- * [ui-control](../../../plans/work/ui-control-commands.md)): `page.<name>` is a WebMCP tool whose call runs through the
+ * [ui-control](../../../packages/ui-control/README.md)): `page.<name>` is a WebMCP tool whose call runs through the
  * page's `UiController`, and the answer carries the resulting `UiSnapshot` -- place, overlays, focus, rows,
  * `composerLength` and the revision it moved to -- as data, never a scan of the DOM and never the draft.
  *

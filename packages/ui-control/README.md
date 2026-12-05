@@ -120,8 +120,24 @@ From there each driver only needs its own thin bridge, all of them over one `UiC
 - **Replay** writes `records()` and drives a fresh controller with it, comparing the frame it reaches and the revision on
   both sides of every call.
 
-## Status
+## The web and TUI adapters
 
-Chunk 1: the contract, the kit and the reference controller, with no existing code changed. The file-backed replay
-driver landed on top of it (`src/replay-driver.ts`). The web adapter, the TUI adapter and the MCP bridges are later
-chunks and each lands with its own green kit.
+Both surfaces run every action through their own `UiController`, and each passes the nine kit checks:
+
+1. **Web.** `apps/web/src/web/ui-control/snapshot.ts` builds the frame (place, overlays, focus, items,
+   `composerLength`, revision, never the draft), `commands.ts` declares the catalogue and the binding table, and
+   `controller.ts` is the controller (`apps/web/test/ui-control-{snapshot,commands,controller}.test.ts`). A command's id is
+   `page.<action name>`, which is also its WebMCP tool name, so a log, a tool call and a test share one vocabulary. Its
+   authority follows `webmcpLocal`: an action registered as a page tool is one an agent may run, every other is `human`.
+   Keys, palette rows and buttons are bindings that dispatch through `run`; a generated island row is a binding to
+   `page.panel.open { kind }`, so a plugin that registers a panel kind needs no command id. A `page.<name>` tool call runs
+   through the same controller, and `page.state` and every page action's answer carry the resulting frame as `frame`.
+2. **TUI.** `apps/tui/src/app/ui-control.ts` is the terminal's frame, catalogue and controller
+   (`apps/tui/test/ui-control.test.ts`); every key binding and `tui.call` go through it.
+
+Decisions a person makes stay human and are refused to agents with `authority`: approving or rejecting a parked call, a
+review verdict, sending in the composer, the file chooser, interrupting a run, resuming past a budget, choosing a theme,
+filling a palette tool form; in the TUI, `approve`, `reject`, `steer-now`, `interrupt`, `quit` and `pairing`.
+
+Not in the frame: island state (`UiSnapshot.islands` is `{}` on the web until each island has an id-addressed state; a
+driver reads the layout through the layout actions, `page.layout.*`), and budgets, which `budgets.status` already lists.
