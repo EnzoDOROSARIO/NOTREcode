@@ -6,6 +6,7 @@ import { classes, inlineError, phoneTargets, srOnly } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
 import { iconMasks } from '@maocode/web-plugin/icons'
+import { gripGlyph } from '@maocode/web-plugin/grip'
 import { KernelClient } from '../kernel-client.ts'
 import { QueueChange } from './queue-change.ts'
 import { stackCard, stackIcons, stackReadable, stackText } from '@maocode/web-plugin/stack-card'
@@ -304,7 +305,7 @@ export const Queue = QueueDef.make({
             .attr('data-queue-grip', '')
             .attr('data-tip', 'Drag to reorder')
             .attr('aria-hidden', 'true')
-            .children(h.span.class(stackIcons.grip)),
+            .children(h.span.class(gripGlyph)),
           h.span.class(classes(styles.text, stackText)).attrs(stackReadable(queued.text)).children(queued.text),
           h.span.class(classes(styles.actions, phoneTargets)).children(
             iconButton(h, {

@@ -3,6 +3,7 @@ import type { Html } from '@effect/ui/html'
 import { css } from '@maocode/design'
 import { IslandInstance, IslandParams } from '@maocode/web-plugin'
 import { CountBadge } from '@maocode/web-plugin/count-badge'
+import { grabHandle, gripGlyph } from '@maocode/web-plugin/grip'
 import { Effect, Layer, Option, Schema } from 'effect'
 import { Layouts } from '../layout/ops.ts'
 import { Rail } from '../layout/rail.ts'
@@ -61,6 +62,8 @@ const styles = {
     '&[data-gesture="dragging"]': { cursor: 'grabbing', userSelect: 'none' },
     // A ⌘- or Ctrl-drag copies (Finder's, Explorer's): the system's copy cursor says so before the drop.
     '&[data-gesture="dragging"][data-copy]': { cursor: 'copy' },
+    // The drag's hand stays closed over whatever it crosses: a tab's or a row's own pointer cursor would flicker under it.
+    '&[data-gesture="dragging"] *': { cursor: 'inherit !important' },
     '&[data-gesture="resizing"]': { userSelect: 'none' },
   }),
   branch: css.class({
@@ -250,6 +253,8 @@ const styles = {
   }),
   contents: css.class({ display: 'contents' }),
   grow: css.class({ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  /** A sidebar header's handle: the grip and the title, one press target for the tab drag. */
+  dockHandle: css.class({ display: 'flex', alignItems: 'center', gap: 0.75, flex: 1, minWidth: 0 }),
   count: css.class({ color: 'fg-subtle', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
   menuHeading: css.class({ margin: 0, paddingInline: 1, paddingTop: 1, paddingBottom: 0.5, color: 'fg-subtle', fontSize: 'xs', fontWeight: 'medium' }),
   presetForm: css.class({ display: 'flex', gap: 0.5, padding: 0.5 }),
@@ -1739,12 +1744,13 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         .children(
           h.div.class(styles.dockHeader).children(
             h.span
-              .class(styles.grow)
+              .class(styles.dockHandle, grabHandle)
+              .attr('data-wb-dock-handle', '')
               .attr('aria-hidden', 'true')
               .on('pointerdown', pointer =>
                 pointer.button === 0 ? wrap(LayoutMessage.PressedTab({ panel: shown.id, x: pointer.x, y: pointer.y, button: 0 })) : undefined,
               )
-              .children('⋮⋮ ', title),
+              .children(h.span.class(gripGlyph).attr('data-grip-glyph', ''), h.span.class(styles.grow).children(title)),
             h.div.class(styles.actions).children(
               h.button
                 .attr('type', 'button')

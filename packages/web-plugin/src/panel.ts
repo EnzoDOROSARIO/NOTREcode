@@ -1,6 +1,7 @@
 import type { View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { css } from '@maocode/design/css'
+import { gripGlyph } from './grip.ts'
 
 /**
  * One look for every panel (owner round 9, after DSH's AI accounts, Agent toolkit and Settings): a page inset from the
@@ -146,7 +147,7 @@ export const panelClasses = {
     _hover: { '& [data-grip]': { opacity: 1 } },
     '&:focus-within [data-grip]': { opacity: 1 },
   }),
-  // The panel's drag handle (owner round 14, PP1): a 6-dot grip in the header's inset, out of the row's flow so the
+  // The panel's drag handle (owner round 14, PP1; the shared icon since round 21): a 6-dot grip in the header's inset, out of the row's flow so the
   // title never moves. A pointer press on it starts the layout's tab drag; there is no drag-only action (the tab menu and
   // the page commands stay the keyboard path), so it is decoration and not focusable.
   grip: css.class({
@@ -159,10 +160,8 @@ export const panelClasses = {
     width: '16px',
     height: '16px',
     color: 'fg-subtle',
-    fontSize: 'sm',
-    lineHeight: 'none',
-    letterSpacing: 'normal',
     cursor: 'grab',
+    _active: { cursor: 'grabbing' },
     userSelect: 'none',
     touchAction: 'none',
     opacity: 0,
@@ -465,7 +464,7 @@ export class PanelParts {
       .attr('data-panel-header', '')
       .class(panelClasses.header)
       .children(
-        h.span.class(panelClasses.grip).attr('data-grip', 'tab').attr('aria-hidden', 'true').children('⋮⋮'),
+        h.span.class(panelClasses.grip).attr('data-grip', 'tab').attr('aria-hidden', 'true').children(h.span.class(gripGlyph).attr('data-grip-glyph', '')),
         h.div
           .class(panelClasses.heading)
           .children(

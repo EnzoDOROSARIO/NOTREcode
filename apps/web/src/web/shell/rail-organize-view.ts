@@ -5,7 +5,7 @@ import { Schema } from 'effect'
 import { buttonClasses } from '../ui/button-classes.ts'
 import { classes, truncate } from '../design/common.ts'
 import { css } from '../design/css.ts'
-import { iconMasks } from '@maocode/web-plugin/icons'
+import { gripGlyph } from '@maocode/web-plugin/grip'
 import { PaletteCommand, pageCommandId } from '../ui-control/palette-command.ts'
 import { styles as settingStyles } from '../views/setting-styles.ts'
 
@@ -65,8 +65,8 @@ const styles = {
     phone: { minHeight: '44px' },
   }),
   member: css.class({ paddingLeft: 5, phone: { paddingLeft: 4 } }),
-  // The ⋯ stood on end: a grip, as Linear's and Notion's rows draw theirs. A finger reorders with the folder picker instead.
-  handle: css.class({ display: 'inline-flex', color: 'fg-subtle', cursor: 'grab', transform: 'rotate(90deg)', touch: { display: 'none' } }),
+  // The shared grip, as Linear's and Notion's rows draw theirs. A finger reorders with the folder picker instead.
+  handle: css.class({ color: 'fg-subtle', cursor: 'grab', _active: { cursor: 'grabbing' }, touch: { display: 'none' } }),
   icon: css.class({ display: 'inline-flex', flex: 'none', color: 'fg-subtle' }),
   title: css.class({ flex: 1, minWidth: 0 }),
   name: css.class({
@@ -204,7 +204,7 @@ export const RailOrganizeView = RailOrganizeDef.make({
           { preventDefault: false },
         )
         .children(
-          h.span.class(classes(styles.handle, iconMasks.dots)).attr('aria-hidden', 'true'),
+          h.span.class(classes(styles.handle, gripGlyph)).attr('aria-hidden', 'true'),
           h.span.class(classes(styles.icon, entry.icon)).attr('aria-hidden', 'true'),
           entry.kind === 'folder'
             ? [

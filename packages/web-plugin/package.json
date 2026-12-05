@@ -38,7 +38,8 @@
     "./slot-items": "./src/slot-items.ts",
     "./folder-picker": "./src/folder-picker.ts",
     "./page-sources": "./src/page-sources.ts",
-    "./reach-edge": "./src/reach-edge.ts"
+    "./reach-edge": "./src/reach-edge.ts",
+    "./grip": "./src/grip.ts"
   },
   "dependencies": {
     "@effect/ui": "catalog:",

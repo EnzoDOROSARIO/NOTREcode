@@ -7,6 +7,7 @@ import { KernelClient } from '@maocode/web-plugin/client'
 import { CountBadge } from '@maocode/web-plugin/count-badge'
 import { type OpenableView, PagePanels } from '@maocode/web-plugin/page-panels'
 import { panelIcons } from '@maocode/web-plugin/panel'
+import { grabHandle } from '@maocode/web-plugin/grip'
 import { Effect, Layer, Option, Schema } from 'effect'
 
 /**
@@ -156,7 +157,6 @@ const styles = {
     color: 'fg',
     font: 'inherit',
     textAlign: 'left',
-    cursor: 'pointer',
     transitionProperty: 'background-color',
     transitionDuration: 'fast',
     transitionTimingFunction: 'hover',
@@ -237,7 +237,7 @@ const section = Def.fragment((h, options: { readonly key: string; readonly title
                   // The layout reads a press on it as a panel source and drags it over its drop targets (PP1); a click
                   // still opens the view in this tab's place.
                   .attr('data-grip', view.kind)
-                  .class(styles.entry)
+                  .class(styles.entry, grabHandle)
                   .on('click', () => LauncherMessage.Picked({ kind: view.kind }))
                   .children(
                     h.span

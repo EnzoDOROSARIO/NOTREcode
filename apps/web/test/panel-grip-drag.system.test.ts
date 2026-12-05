@@ -88,7 +88,7 @@ describe('a panel header grip starts the tab drag', () => {
           yield* shoot('desktop-docked-grip.png')
 
           // And back by the docked panel's own header grip.
-          yield* drag(page, page.locator('[data-wb-dock="left"] span', { hasText: '⋮⋮' }).first(), yield* centerOf(page, '[data-wb-center]'))
+          yield* drag(page, page.locator('[data-wb-dock="left"] [data-wb-dock-handle]').first(), yield* centerOf(page, '[data-wb-center]'))
           yield* wait(page.locator('[data-wb-center] #discover'))
 
           // ⌘-drag from the grip copies, as it does from a tab.
