@@ -9,7 +9,7 @@ import { explainError } from '@maocode/web-plugin/errors'
 import { Effect, FileSystem, Layer, Path } from 'effect'
 import { runsList, type RunSummary, runsPlugin } from '../src/index.ts'
 import { runsPanel } from '../src/ui-metadata.ts'
-import runsIsland, { LoadRunTrace, LoadRuns, Runs, RunsEvents, RunsMessage, RunsNoDeps } from '../src/ui/runs.ts'
+import runsIsland, { LoadRunTrace, LoadRuns, Runs, RunsEvents, RunsMessage, RunsNoDeps, runsUrl } from '../src/ui/runs.ts'
 
 /**
  * The Runs panel (`plans/work/plugin-ui.md` chunk G): the runs `runs.list` holds, newest first, each with its state,
@@ -40,6 +40,10 @@ const run = (runId: string, over: Partial<RunSummary> = {}): RunSummary => ({
 })
 
 const loaded = (rows: ReadonlyArray<RunSummary>) => RunsMessage.Loaded({ rows: [...rows] })
+
+/** A panel opened on a URL that names none of its state: the read of its URL state answers the defaults. */
+const opened = (url: Partial<typeof runsUrl.defaults> = {}) =>
+  Effect.map(HtmlScene.make(RunsNoDeps, {}), s => s.resolve(runsUrl.reading, { ...runsUrl.defaults, ...url }))
 
 describe('Runs on Effect UI', () => {
   it.effect('the entry it contributes is a PanelKind whose code is its own island module', () =>
@@ -73,7 +77,7 @@ describe('Runs on Effect UI', () => {
 
   it.effect('scene: three runs draw as three rows in the order the list returned them', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(RunsNoDeps, {})
+      const s = yield* opened()
       s.resolve(LoadRuns, loaded([run('run_cccccccc'), run('run_aaaaaaaa'), run('run_bbbbbbbb', { state: 'failed', reason: 'the model failed' })]))
         .expect(Locator.attr('data-run'))
         .toHaveCount(3)
@@ -88,7 +92,7 @@ describe('Runs on Effect UI', () => {
 
   it.effect('scene: Enter on a row opens that run’s trace in Settings › Traces', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(RunsNoDeps, {})
+      const s = yield* opened()
       s.resolve(LoadRuns, loaded([run('run_aaaaaaaa'), run('run_bbbbbbbb')]))
         .keydown(Locator.attr('data-run-open', 'run_bbbbbbbb'), 'Enter')
         .expectExact(LoadRunTrace.make({ runId: 'run_bbbbbbbb' }))
@@ -99,7 +103,7 @@ describe('Runs on Effect UI', () => {
 
   it.effect('scene: a run whose trace was never recorded says so, and navigates nowhere', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(RunsNoDeps, {})
+      const s = yield* opened()
       s.resolve(LoadRuns, loaded([run('run_aaaaaaaa')]))
         .keydown(Locator.attr('data-run-open', 'run_aaaaaaaa'), 'Enter')
         .expectExact(LoadRunTrace.make({ runId: 'run_aaaaaaaa' }))
@@ -111,7 +115,7 @@ describe('Runs on Effect UI', () => {
 
   it.effect('scene: denied trace access shows the tracing notice', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(RunsNoDeps, {})
+      const s = yield* opened()
       s.resolve(LoadRuns, loaded([run('run_aaaaaaaa')]))
         .keydown(Locator.attr('data-run-open', 'run_aaaaaaaa'), 'Enter')
         .resolve(
@@ -125,7 +129,7 @@ describe('Runs on Effect UI', () => {
 
   it.effect('scene: a list that failed keeps its reason and names the one step that turns the runs plugin back on', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(RunsNoDeps, {})
+      const s = yield* opened()
       s.resolve(LoadRuns, RunsMessage.Failed({ message: explainError({ _tag: 'ResolutionError', reason: 'runs.list' }).text, tag: 'ResolutionError' }))
         .expect(Locator.attr('data-runs-error'))
         .toHaveText(/^(?![\s\S]*⌘K › Traces to see why)[\s\S]*mao plugins enable runs/)
@@ -134,7 +138,7 @@ describe('Runs on Effect UI', () => {
 
   it.effect('scene: any other failed list keeps its reason and says Refresh tries again, never a dead end', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(RunsNoDeps, {})
+      const s = yield* opened()
       s.resolve(LoadRuns, RunsMessage.Failed({ message: 'OperationFailed: the store is locked', tag: 'OperationFailed' }))
         .expect(Locator.attr('data-runs-error'))
         .toHaveText(/OperationFailed: the store is locked[\s\S]*Refresh to try again/)
@@ -145,7 +149,7 @@ describe('Runs on Effect UI', () => {
 
   it.effect('scene: a trace that failed to open keeps its reason and names the run it failed for', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(RunsNoDeps, {})
+      const s = yield* opened()
       s.resolve(LoadRuns, loaded([run('run_aaaaaaaa')]))
         .keydown(Locator.attr('data-run-open', 'run_aaaaaaaa'), 'Enter')
         .expectExact(LoadRunTrace.make({ runId: 'run_aaaaaaaa' }))
@@ -160,13 +164,14 @@ describe('Runs on Effect UI', () => {
   it.effect('scene: two panels keep their own filter, so one narrows without the other moving', () =>
     Effect.gen(function* () {
       const rows = [run('run_aaaaaaaa'), run('run_bbbbbbbb', { state: 'failed' })]
-      const first = yield* HtmlScene.make(RunsNoDeps, {})
-      const second = yield* HtmlScene.make(RunsNoDeps, {})
+      const first = yield* opened()
+      const second = yield* opened()
       first
         .resolve(LoadRuns, loaded(rows))
         .expect(Locator.attr('data-run'))
         .toHaveCount(2)
         .type(Locator.attr('data-runs-filter'), 'failed')
+        .resolve(runsUrl.writing, undefined)
         .expect(Locator.attr('data-run'))
         .toHaveCount(1)
         .expect(Locator.attr('data-run', 'run_aaaaaaaa'))
@@ -174,6 +179,7 @@ describe('Runs on Effect UI', () => {
       second
         .resolve(LoadRuns, loaded(rows))
         .type(Locator.attr('data-runs-filter'), 'run_aaaaaaaa')
+        .resolve(runsUrl.writing, undefined)
         .expect(Locator.attr('data-run'))
         .toHaveCount(1)
         .expect(Locator.attr('data-run', 'run_bbbbbbbb'))
@@ -186,13 +192,14 @@ describe('Runs on Effect UI', () => {
   it.effect('scene: Live reads only the running and parked runs, in that panel alone', () =>
     Effect.gen(function* () {
       const rows = [run('run_aaaaaaaa', { state: 'running' })]
-      const live = yield* HtmlScene.make(RunsNoDeps, {})
-      const all = yield* HtmlScene.make(RunsNoDeps, {})
+      const live = yield* opened()
+      const all = yield* opened()
       live
         .expectExact(LoadRuns.make({ live: false }))
         .resolve(LoadRuns, loaded([...rows, run('run_bbbbbbbb')]))
         .click(Locator.attr('data-runs-show', 'live'))
-        .expectExact(LoadRuns.make({ live: true }))
+        .expectExact(LoadRuns.make({ live: true }), runsUrl.save({ show: 'live' }, 'push'))
+        .resolve(runsUrl.writing, undefined)
         .resolve(LoadRuns, loaded(rows))
         .expect(Locator.attr('data-runs-show', 'live'))
         .toHaveAttribute('aria-pressed', 'true')
@@ -204,6 +211,23 @@ describe('Runs on Effect UI', () => {
         .toHaveAttribute('aria-pressed', 'true')
         .expect(Locator.attr('data-run'))
         .toHaveCount(2)
+    }),
+  )
+
+  it.effect('scene: a link opens the panel on its filter and Live, and typing writes the filter to this panel’s URL', () =>
+    Effect.gen(function* () {
+      const rows = [run('run_aaaaaaaa', { state: 'running' }), run('run_bbbbbbbb', { state: 'failed' })]
+      const s = yield* HtmlScene.make(RunsNoDeps, {})
+      s.resolve(runsUrl.reading, { q: 'failed', show: 'live' })
+        .expectExact(LoadRuns.make({ live: true }))
+        .resolve(LoadRuns, loaded(rows))
+        .expect(Locator.attr('data-runs-filter'))
+        .toHaveValue('failed')
+        .expect(Locator.attr('data-runs-show', 'live'))
+        .toHaveAttribute('aria-pressed', 'true')
+        .type(Locator.attr('data-runs-filter'), 'running')
+        .expectExact(runsUrl.save({ q: 'running' }))
+        .resolve(runsUrl.writing, undefined)
     }),
   )
 })

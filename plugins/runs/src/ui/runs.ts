@@ -1,4 +1,4 @@
-import { Command, Component, UiSchema } from '@effect/ui'
+import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { css } from '@maocode/design/css'
@@ -8,7 +8,8 @@ import { KernelClient } from '@maocode/web-plugin/client'
 import { classes, phoneTargets, srOnly } from '@maocode/web-plugin/design'
 import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
 import { explainError } from '@maocode/web-plugin/errors'
-import { Effect, Schema } from 'effect'
+import { PanelUrl } from '@maocode/web-plugin/url-state'
+import { Effect, Schema, Stream } from 'effect'
 import { RunSummary, runsList } from '../contracts.ts'
 import { TextKit } from '@maocode/runtime-contracts/text'
 
@@ -31,6 +32,8 @@ import { TextKit } from '@maocode/runtime-contracts/text'
  *
  * Live narrows the read to the runs nothing has finished yet (`running`, `parked`): what other agents are doing right
  * now. Like Linear's view filter chips, it is one instance's own state, so a Live panel beside an All one stays apart.
+ * The filter and the Live choice are this panel's URL state (`p.runs.<panel>.q`, `.show`): a link, a reload and Back
+ * land on the same list.
  */
 
 /** The run's newest stored trace, if the tracing plugin kept one: the `trace` URL key the traces view opens. */
@@ -46,6 +49,11 @@ const shows = [
   { value: 'all', label: 'All' },
   { value: 'live', label: 'Live' },
 ]
+
+const Show = Schema.Literals(['all', 'live'])
+
+/** This panel's shareable state: the filter and the All or Live choice. */
+export const runsUrl = PanelUrl.make({ plugin: 'runs', fields: { q: Schema.String, show: Show }, defaults: { q: '', show: 'all' } })
 
 /** The server answers an operation no loaded plugin serves like an unexposed one, so the tracing plugin is simply off. */
 const tracingOff = ({ tag, message }: { tag: string; message: string }) =>
@@ -76,6 +84,8 @@ export const RunsMessage = UiSchema.TaggedEnum({
   TraceFailed: { message: Schema.String, tag: Schema.String },
   Refreshed: {},
   PickedShow: { live: Schema.Boolean },
+  /** This panel's URL state, as it opened or as Back and Forward left it. */
+  ReadUrl: { q: Schema.String, show: Show },
 })
 
 /** `runs.list`: every run this installation holds, most recently updated first; only the live ones with `live`. */
@@ -212,14 +222,23 @@ const rowView = RunsDef.fragment((h, model: RunsModel, row: RunRow) =>
 )
 
 export const RunsNoDeps = RunsDef.make({
-  init: $ => $.set({ rows: [], query: '', live: false, notice: '', error: '', step: '', opening: '', busy: false }).run(LoadRuns.make({ live: false })),
+  init: $ =>
+    $.set({ rows: [], query: '', live: false, notice: '', error: '', step: '', opening: '', busy: false }).run(
+      LoadRuns.make({ live: false }),
+      runsUrl.load(values => RunsMessage.ReadUrl(values)),
+    ),
   update: {
     Loaded: ($, { rows }) => $.evolve({ rows, busy: false, error: '', step: '' }),
     Failed: ($, { message, tag }) => {
       const step = listStep({ message, tag })
       return $.evolve({ busy: false, error: step === runsOff ? (message.split(' — ')[0] ?? message) : message, step })
     },
-    TypedQuery: ($, { value }) => $.evolve({ query: value }),
+    TypedQuery: ($, { value }) => $.evolve({ query: value }).run(runsUrl.save({ q: value })),
+    ReadUrl: ($, { q, show }) => {
+      const live = show === 'live'
+      const next = $.evolve({ query: q, live })
+      return live === $.model.live ? next : next.evolve({ busy: true, error: '', step: '' }).run(LoadRuns.make({ live }))
+    },
     ClickedOpen: ($, { runId }) => $.evolve({ busy: true, notice: '', error: '', step: '', opening: runId }).run(LoadRunTrace.make({ runId })),
     OpenedTrace: ($, { traceId }) => $.evolve({ busy: false, notice: '' }).emit(IslandEvents.OpenPanel({ kind: 'traces', params: { trace: traceId } })),
     TraceAbsent: ($, { runId }) =>
@@ -235,8 +254,10 @@ export const RunsNoDeps = RunsDef.make({
           })
         : $.evolve({ busy: false, error: message, step: traceStep($.model.opening) }),
     Refreshed: $ => $.evolve({ busy: true, error: '', step: '' }).run(LoadRuns.make({ live: $.model.live })),
-    PickedShow: ($, { live }) => $.evolve({ live, busy: true, error: '', step: '' }).run(LoadRuns.make({ live })),
+    PickedShow: ($, { live }) =>
+      $.evolve({ live, busy: true, error: '', step: '' }).run(LoadRuns.make({ live }), runsUrl.save({ show: live ? 'live' : 'all' }, 'push')),
   },
+  subscriptions: () => [Subscription.make('runsUrl', runsUrl.changes.pipe(Stream.map(values => RunsMessage.ReadUrl(values))))],
   view: (h, model) => {
     const rows = visible(model)
     const filtered = model.query.trim() !== ''

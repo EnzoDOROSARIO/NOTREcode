@@ -12,6 +12,7 @@ import elsewhereIsland, {
   ElsewhereMessage,
   ElsewhereNoDeps,
   type ElsewhereRow,
+  elsewhereUrl,
   LoadElsewhere,
   answerOf,
   unmet,
@@ -42,7 +43,7 @@ const loaded = (rows: ReadonlyArray<ElsewhereRow>, probed = false) => ElsewhereM
 const scene = (rows: ReadonlyArray<ElsewhereRow>, probed = false) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(ElsewhereNoDeps, {})
-    s.resolve(LoadElsewhere, loaded(rows, probed))
+    s.resolve(elsewhereUrl.reading, elsewhereUrl.defaults).resolve(LoadElsewhere, loaded(rows, probed))
     return s
   })
 
@@ -363,18 +364,34 @@ describe('Running elsewhere on Effect UI', () => {
         .expect(Locator.attr('data-elsewhere'))
         .toHaveCount(2)
         .type(Locator.attr('data-elsewhere-filter'), 'peer')
+        .expectExact(elsewhereUrl.save({ q: 'peer' }))
+        .resolve(elsewhereUrl.writing, undefined)
         .expect(Locator.attr('data-elsewhere'))
         .toHaveCount(1)
         .expect(Locator.attr('data-elsewhere', 'server:linux'))
         .toBeAbsent()
       second
         .type(Locator.attr('data-elsewhere-filter'), 'linux')
+        .resolve(elsewhereUrl.writing, undefined)
         .expect(Locator.attr('data-elsewhere'))
         .toHaveCount(1)
         .expect(Locator.attr('data-elsewhere', 'peer:mac-mini'))
         .toBeAbsent()
       // The first panel still holds its own filter: a second instance changes nothing of it.
       first.expect(Locator.attr('data-elsewhere')).toHaveCount(1).expect(Locator.attr('data-elsewhere', 'peer:mac-mini')).toExist()
+    }),
+  )
+
+  it.effect('scene: a link opens the panel on its filter', () =>
+    Effect.gen(function* () {
+      const rows = [row('server:linux', { title: 'linux' }), row('peer:mac-mini', { title: 'mac-mini', kind: 'peer' })]
+      const s = yield* HtmlScene.make(ElsewhereNoDeps, {})
+      s.resolve(elsewhereUrl.reading, { q: 'mac' })
+        .resolve(LoadElsewhere, loaded(rows, true))
+        .expect(Locator.attr('data-elsewhere-filter'))
+        .toHaveValue('mac')
+        .expect(Locator.attr('data-elsewhere'))
+        .toHaveCount(1)
     }),
   )
 

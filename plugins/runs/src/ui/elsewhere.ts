@@ -1,4 +1,4 @@
-import { Command, Component, UiSchema } from '@effect/ui'
+import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { css } from '@maocode/design/css'
@@ -8,7 +8,8 @@ import { KernelClient } from '@maocode/web-plugin/client'
 import { srOnly } from '@maocode/web-plugin/design'
 import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
 import { type DescribedError, explainError } from '@maocode/web-plugin/errors'
-import { Effect, Schema } from 'effect'
+import { PanelUrl } from '@maocode/web-plugin/url-state'
+import { Effect, Schema, Stream } from 'effect'
 import { type ElsewherePlace, ElsewhereReport, elsewherePlaces, elsewhereProbed } from '../contracts.ts'
 import { TextKit } from '@maocode/runtime-contracts/text'
 
@@ -64,7 +65,12 @@ export const ElsewhereAnswer = Schema.Struct({
 })
 export type ElsewhereAnswer = typeof ElsewhereAnswer.Type
 
+/** This panel's shareable state: its filter (`p.elsewhere.<panel>.q`). */
+export const elsewhereUrl = PanelUrl.make({ plugin: 'elsewhere', fields: { q: Schema.String }, defaults: { q: '' } })
+
 export const ElsewhereMessage = UiSchema.TaggedEnum({
+  /** This panel's URL state, as it opened or as Back and Forward left it. */
+  ReadUrl: { q: Schema.String },
   Loaded: { answer: ElsewhereAnswer },
   Failed: { message: Schema.String },
   TypedQuery: { value: Schema.String },
@@ -227,16 +233,22 @@ const rowView = ElsewhereDef.fragment((h, model: ElsewhereModel, row: ElsewhereR
 
 export const ElsewhereNoDeps = ElsewhereDef.make({
   // One local read at mount, no network: the probe is the only thing that dials a peer, and only a person asks for it.
-  init: $ => $.set({ rows: [], probed: false, answered: false, checked: false, query: '', error: '', busy: true }).run(LoadElsewhere.make({ probe: false })),
+  init: $ =>
+    $.set({ rows: [], probed: false, answered: false, checked: false, query: '', error: '', busy: true }).run(
+      LoadElsewhere.make({ probe: false }),
+      elsewhereUrl.load(values => ElsewhereMessage.ReadUrl(values)),
+    ),
   update: {
     Loaded: ($, { answer }) => $.evolve({ rows: answer.rows, probed: answer.probed, answered: true, busy: false, error: '' }),
     // A refresh that fails keeps the last good read: the rows a person already sees are still the last thing known.
     Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
-    TypedQuery: ($, { value }) => $.evolve({ query: value }),
+    ReadUrl: ($, { q }) => $.evolve({ query: q }),
+    TypedQuery: ($, { value }) => $.evolve({ query: value }).run(elsewhereUrl.save({ q: value })),
     ClickedCheck: $ => $.evolve({ busy: true, error: '', checked: true }).run(LoadElsewhere.make({ probe: true })),
     // One upward event, never a navigation: the shell owns the address bar and the panel that opens.
     ClickedOpen: ($, { thread }) => $.emit(IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: thread } })),
   },
+  subscriptions: () => [Subscription.make('elsewhereUrl', elsewhereUrl.changes.pipe(Stream.map(values => ElsewhereMessage.ReadUrl(values))))],
   view: (h, model) => {
     const rows = visible(model)
     const filtered = model.query.trim() !== ''
