@@ -307,6 +307,18 @@ const secretFields = new Set(['models.accounts'])
 const plainString = (value: Schema.Json | undefined) => (typeof value === 'string' ? value : undefined)
 
 /**
+ * A field's own description. A refined Schema whose check carries annotations (a `format`) emits the field's
+ * `.annotate({ description })` inside that check's `allOf` entry instead of beside `type`.
+ */
+const describedBy = (fieldSchema: JsonSchema): string | undefined => {
+  const own = plainString(fieldSchema['description'])
+  if (own !== undefined) return own
+  const checks = fieldSchema['allOf']
+  if (!Array.isArray(checks)) return undefined
+  return checks.map(check => (isObject(check) ? plainString(check['description']) : undefined)).find(text => text !== undefined)
+}
+
+/**
  * The `maocode/deprecated` annotation on each top-level field of a built-in's config Schema, by field name. Read from
  * the AST: `Schema.toJsonSchemaDocument` emits only the annotations it knows, so a generated JSON Schema never carries
  * it. A Schema that is not an object has no named fields to deprecate, so it contributes nothing.
@@ -380,7 +392,7 @@ const builtinDefinitions = (entry: BuiltinPlugin): ReadonlyArray<SettingDefiniti
           {
             key,
             plugin: entry.id,
-            description: plainString(fieldSchema['description']) ?? note?.description ?? `${entry.id} ${field}.`,
+            description: describedBy(fieldSchema) ?? note?.description ?? `${entry.id} ${field}.`,
             path: ['plugins', 'builtin', entry.id, 'config', field],
             scopes: (entry.threadSettings ?? []).includes(field) ? [...both, 'thread'] : both,
             // The runtime rebuilds the built-in with its new config in the next generation.
