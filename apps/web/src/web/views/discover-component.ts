@@ -493,7 +493,7 @@ const signatureBadge = (h: Html.H<DiscoverMessage>, entry: MarketEntry) => {
   return h.span
     .class(tone)
     .attr('data-signature', entry.signature)
-    .attr('title', entry.signer === null ? undefined : `Signed by ${entry.signer}`)
+    .attr('data-tip', entry.signer === null ? undefined : `Signed by ${entry.signer}`)
     .children(signatureWords[entry.signature])
 }
 
