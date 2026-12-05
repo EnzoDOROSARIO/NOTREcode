@@ -76,7 +76,15 @@ const drawn = {
     draw: ({ element, client }: SceneDraw) =>
       Effect.gen(function* () {
         const module = yield* loading(() => import('@maocode/backlog/ui/board'))
-        yield* mountIsland({ component: module.Backlog, events: module.default.events, props: {}, element, layer: kernelLayer(client), onEvent: () => {} })
+        yield* mountIsland({
+          component: module.Backlog,
+          events: module.default.events,
+          props: {},
+          element,
+          // The board reads the item its panel was opened on from `IslandParams`; a scene opens on none.
+          layer: Layer.merge(kernelLayer(client), Layer.succeed(IslandParams, {})),
+          onEvent: () => {},
+        })
       }),
   },
   inbox: {
