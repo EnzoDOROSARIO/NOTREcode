@@ -381,6 +381,8 @@ const exposures = exposeTools({
 export const makePluginManagerPlugin = (options: {
   readonly updates: { readonly checkout?: string | undefined; readonly remote?: string | undefined; readonly branch?: string | undefined }
   readonly catalog: { readonly enabled?: boolean | undefined; readonly url?: string | undefined; readonly maxAgeHours?: number | undefined }
+  /** The ids the first run offers and Discover marks recommended; absent, the catalog pages decide. */
+  readonly recommended?: ReadonlyArray<string> | undefined
 }) =>
   definePlugin({
     id: managerId,
@@ -423,7 +425,12 @@ export const makePluginManagerPlugin = (options: {
       const catalogOf = (refresh: boolean) =>
         Effect.gen(function* () {
           const [plugins, lines, indexed] = yield* Effect.all([manager.list({}), Marketplace.data, index.read({ refresh })], { concurrency: 'unbounded' })
-          return { entries: Marketplace.catalog({ plugins, lines, releases: indexed.releases, query: '' }), index: indexed.status }
+          const entries = Marketplace.catalog({ plugins, lines, releases: indexed.releases, query: '' })
+          const recommended = options.recommended
+          return {
+            entries: recommended === undefined ? entries : entries.map(entry => ({ ...entry, recommended: recommended.includes(entry.id) })),
+            index: indexed.status,
+          }
         })
       const recommended = Recommended.make({ catalog: catalogOf(false), manager })
       const contributions: ReadonlyArray<Contribution> = [

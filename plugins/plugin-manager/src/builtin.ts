@@ -34,6 +34,10 @@ export const pluginManagerBuiltin: BuiltinPlugin = builtin({
         }),
       }),
     ).annotate({ description: 'Discover: the public plugin catalog listed next to the plugins this installation has.' }),
+    recommended: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)).annotate({
+      description:
+        'The plugins the first run offers to turn on and Discover marks recommended, by id. Default: the ones their catalog pages and the public catalog mark recommended.',
+    }),
   }),
   manifest: {
     tags: ['ui'],
@@ -42,5 +46,7 @@ export const pluginManagerBuiltin: BuiltinPlugin = builtin({
     name: 'Plugin manager',
     capabilities: { operations: ['plugins.*', 'packs.*', 'onboarding.status'], permissions: ['fs', 'net', 'process'] },
   },
-  load: async config => [(await import('./plugin.ts')).makePluginManagerPlugin({ updates: config.updates ?? {}, catalog: config.catalog ?? {} })],
+  load: async config => [
+    (await import('./plugin.ts')).makePluginManagerPlugin({ updates: config.updates ?? {}, catalog: config.catalog ?? {}, recommended: config.recommended }),
+  ],
 })

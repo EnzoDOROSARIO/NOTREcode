@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Kernel } from '@maocode/kernel'
 import { Effect, FileSystem, Path } from 'effect'
-import { onboardingStatus, pluginsApplyRecommended, pluginsList, pluginsRecommended } from '../src/contracts.ts'
+import { onboardingStatus, pluginsApplyRecommended, pluginsCatalog, pluginsList, pluginsRecommended } from '../src/contracts.ts'
 import { scratch, session } from './harness.ts'
 
 // Each test boots a runtime: seconds, not milliseconds.
@@ -72,6 +72,32 @@ describe('the recommended plugins step', () => {
             )
             const done = (yield* kernel.invoke(onboardingStatus, {})).steps.find(each => each.plugin === 'harness' && each.id === 'recommended-plugins')
             assert.strictEqual(done?.status, 'done')
+          }),
+        })
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    boots,
+  )
+
+  it.live(
+    'offers what the recommended setting names instead of the catalog pages, and Discover marks the same ones',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const dirs = yield* scratch
+        yield* fs.makeDirectory(dirs.home, { recursive: true })
+        yield* fs.writeFileString(
+          path.join(dirs.home, 'config.json'),
+          JSON.stringify({ plugins: { builtin: { 'plugin-manager': { config: { catalog: { enabled: false }, recommended: ['whiteboard'] } } } } }),
+        )
+        yield* session({
+          home: dirs.home,
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const offered = (yield* kernel.invoke(pluginsRecommended, {})).choices.map(choice => choice.id)
+            assert.deepStrictEqual(offered, ['whiteboard'])
+            const marked = (yield* kernel.invoke(pluginsCatalog, {})).entries.filter(entry => entry.recommended).map(entry => entry.id)
+            assert.deepStrictEqual(marked, ['whiteboard'])
           }),
         })
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

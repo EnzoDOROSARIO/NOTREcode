@@ -283,12 +283,17 @@
       "summary": "The first run offers the plugins worth having that are off by default (a catalog page says `recommended: yes`, or the public catalog marks them), one row each with its name and pitch, ticked by default. `mao setup` asks it as a multiple choice and the web first-run card as a checklist; answering turns the ticked ones on, installs the index ones from their source, and the step stays answered even when nothing was ticked. `mao plugins recommended` lists them and `mao plugins apply-recommended <ids>` answers from a terminal.",
       "surfaces": ["agent"],
       "operations": ["plugins.recommended", "plugins.applyRecommended"],
-      "settings": [],
+      "settings": ["plugins.builtin.plugin-manager.config.recommended"],
       "proof": [
         {
           "kind": "unit",
           "file": "plugins/plugin-manager/test/recommended.test.ts",
           "test": "offers the off recommended built-ins as one multiple choice, turns the picked ones on, and is done once answered"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/recommended.test.ts",
+          "test": "offers what the recommended setting names instead of the catalog pages, and Discover marks the same ones"
         },
         {
           "kind": "unit",
