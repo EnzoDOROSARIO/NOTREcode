@@ -98,7 +98,7 @@ interface DevBuiltinSettings {
   readonly config?: typeof Schema.Json.Type
 }
 
-const devConfig = (options: {
+export const devConfig = (options: {
   readonly serverPort: number
   readonly reviewMode: string | undefined
   readonly enable: ReadonlyArray<string>
@@ -127,6 +127,8 @@ const devConfig = (options: {
   if (options.webmcpReads === true) builtin.webmcp = { config: { reads: true } }
   if (options.defaultModel !== undefined) builtin['agent-loop'] = { config: { defaultModel: options.defaultModel } }
   if (options.settingsOpensIn !== undefined) builtin.web = { config: { settingsOpensIn: options.settingsOpensIn } }
+  // A dev or test home is scratch (golden rule 18): the owner's DSH keys stay unread, and their names off its screenshots.
+  builtin['ai-accounts'] = { ...builtin['ai-accounts'], config: { dshCredentials: false } }
   const plugins =
     options.allowUnenforcedNetwork === true
       ? { load: 'watch' as const, builtin, isolationNetwork: { allowUnenforced: true } }
