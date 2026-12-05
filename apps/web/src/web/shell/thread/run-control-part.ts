@@ -1,7 +1,7 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { PendingApproval, RunEvent, runsApprove, runsReject, runsRetry, runsWatch } from '@maocode/runs/contracts'
-import { Effect, Layer, Schema, Stream } from 'effect'
+import { Effect, Layer, Option, Schema, Stream } from 'effect'
 import { explainError } from '../../errors.ts'
 import { scopedId } from '../../id-scope.ts'
 import { KernelClient } from '../../kernel-client.ts'
@@ -24,6 +24,8 @@ export const RunControlModel = Schema.Struct({
   pendingApproval: Schema.NullOr(PendingApproval),
   /** An answer is on its way: both buttons wait for it. */
   answering: Schema.Boolean,
+  /** The approval a lost race answered: the winning kind and the name it resolved to, until the run says something new. */
+  decided: Schema.NullOr(Schema.Struct({ kind: Schema.Literals(['approve', 'reject']), name: Schema.String })),
   /** What a failed answer said, in the page's words (`explainError`). */
   error: Schema.String,
   /** The wire tag behind `error`, drawn as `data-error-tag`; empty when nothing failed. */
@@ -37,7 +39,7 @@ export const RunControlMessage = UiSchema.TaggedEnum({
   Reject: {},
   /** Retry on the failed run's line, or `page.run.retry`: `runs.retry` runs the turn again from its journal. */
   Retry: {},
-  Answered: { state: Schema.String },
+  Answered: { state: Schema.String, decided: Schema.NullOr(Schema.Struct({ kind: Schema.Literals(['approve', 'reject']), name: Schema.String })) },
   /** `runs.retry` answered: the run is live again, so the failure line goes and the thread works. */
   Retried: { runId: Schema.String, state: Schema.String },
   Failed: { message: Schema.String, tag: Schema.String },
@@ -50,6 +52,9 @@ const failed = (error: unknown): RunControlMessage => {
   return RunControlMessage.Failed({ message: said.text, tag: said.tag })
 }
 
+/** The fields of a `participants.resolve` answer this line needs: the id and its display name. */
+const ResolvedNames = Schema.Struct({ profiles: Schema.Array(Schema.Struct({ participant: Schema.String, name: Schema.String })) })
+
 class AnswerApproval extends Command.Service<AnswerApproval>()('AnswerApproval', {
   args: { runId: Schema.String, approval: Schema.String, approve: Schema.Boolean },
   success: RunControlMessage,
@@ -57,9 +62,25 @@ class AnswerApproval extends Command.Service<AnswerApproval>()('AnswerApproval',
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+      // The name a lost answer names: `participants.resolve`, falling back to the id when the plugin is off or refuses.
+      const nameOf = (participant: string) =>
+        client.invokeById('participants.resolve', { ids: [participant] }).pipe(
+          Effect.map(answer =>
+            Option.match(Schema.decodeUnknownOption(ResolvedNames)(answer), {
+              onNone: () => participant,
+              onSome: ({ profiles }) => profiles.find(profile => profile.participant === participant)?.name ?? participant,
+            }),
+          ),
+          Effect.match({ onFailure: () => participant, onSuccess: name => name }),
+        )
       return ({ runId, approval, approve }) =>
         (approve ? client.invoke(runsApprove, { runId, approval }) : client.invoke(runsReject, { runId, approval, reason: 'rejected in the web UI' })).pipe(
-          Effect.map(result => RunControlMessage.Answered({ state: result.run.state })),
+          Effect.flatMap(result => {
+            const decision = result.decision
+            return result.recorded || decision === null
+              ? Effect.succeed(RunControlMessage.Answered({ state: result.run.state, decided: null }))
+              : nameOf(decision.by).pipe(Effect.map(name => RunControlMessage.Answered({ state: result.run.state, decided: { kind: decision.kind, name } })))
+          }),
           Effect.catch(error => Effect.succeed(failed(error))),
         )
     }),
@@ -91,6 +112,7 @@ const init = (runId: string): RunControlModel => ({
   reason: '',
   pendingApproval: null,
   answering: false,
+  decided: null,
   error: '',
   errorTag: '',
 })
@@ -110,6 +132,7 @@ const update = (model: RunControlModel, message: RunControlMessage): RunControlS
               state: message.event.event.state,
               reason: message.event.event.reason ?? '',
               pendingApproval: message.event.event.pendingApproval,
+              decided: null,
             },
             commands: [],
           }
@@ -123,9 +146,12 @@ const update = (model: RunControlModel, message: RunControlMessage): RunControlS
         ? { model, commands: [] }
         : { model: { ...model, answering: true, error: '', errorTag: '' }, commands: [RetryRun.make({ runId: model.runId })] }
     case 'Answered':
-      return { model: { ...model, state: message.state, pendingApproval: null, answering: false, error: '', errorTag: '' }, commands: [] }
+      return {
+        model: { ...model, state: message.state, pendingApproval: null, answering: false, decided: message.decided, error: '', errorTag: '' },
+        commands: [],
+      }
     case 'Retried':
-      return { model: { ...model, state: message.state, reason: '', answering: false, error: '', errorTag: '' }, commands: [] }
+      return { model: { ...model, state: message.state, reason: '', answering: false, decided: null, error: '', errorTag: '' }, commands: [] }
     case 'Failed':
       return { model: { ...model, answering: false, error: message.message, errorTag: message.tag }, commands: [] }
   }
@@ -177,6 +203,7 @@ const view = <M>(h: Html.H<M>, model: RunControlModel, inputs: RunControlInputs<
     state: model.state,
     reason: model.reason,
     pendingApproval: model.pendingApproval,
+    decided: model.decided,
     call: inputs.call,
     answering: model.answering,
     error: model.error,

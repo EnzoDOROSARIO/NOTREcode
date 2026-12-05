@@ -54,7 +54,7 @@ describe('run control part', () => {
       [['AnswerApproval', { runId: 'run-1', approval: 'approval-1', approve: true }]],
     )
     assert.deepStrictEqual(RunControlPart.update(approved.model, RunControlMessage.Reject()).commands, [])
-    const answered = RunControlPart.update(approved.model, RunControlMessage.Answered({ state: 'running' })).model
+    const answered = RunControlPart.update(approved.model, RunControlMessage.Answered({ state: 'running', decided: null })).model
     assert.deepInclude(answered, { state: 'running', pendingApproval: null, answering: false })
   })
 

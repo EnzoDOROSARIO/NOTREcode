@@ -19,6 +19,7 @@ const parked: RunControlFacts = {
   state: 'waitingApproval',
   reason: '',
   pendingApproval: { key: 'approval-1', reason: 'fs.write is not in the allow list' },
+  decided: null,
   call: { tool: 'fs.write', summary: 'notes.txt' },
   answering: false,
   error: '',
@@ -118,4 +119,41 @@ describe('one working signal while a call waits for approval (dogfood 2026-12-04
     const fresh = { ...parkedPanel, runControl: { ...parkedPanel.runControl, state: 'running' } }
     assert.deepStrictEqual(ThreadPanelPart.update(fresh, lifecycle('running')).model.threadView.toolStatus, { c1: 'approval' }, 'only the answer moves it')
   })
+})
+
+describe('a lost approval race names the answer that won (M3 D6)', () => {
+  it('Answered carries the winner, and the next lifecycle event clears the line', () => {
+    const model = { ...RunControlPart.init('run-1'), state: 'waitingApproval', answering: true }
+    const lost = RunControlPart.update(model, PartMessage.Answered({ state: 'completed', decided: { kind: 'approve', name: 'Alice' } }))
+    assert.deepInclude(lost.model, { decided: { kind: 'approve', name: 'Alice' }, pendingApproval: null, answering: false })
+    const next = RunControlPart.update(
+      lost.model,
+      PartMessage.ReceivedRunEvent({
+        event: { cursor: 2, runId: 'run-1', at: 2, event: { _tag: 'Lifecycle', state: 'running', reason: null, pendingApproval: null } },
+      }),
+    )
+    assert.strictEqual(next.model.decided, null, 'the line lives until the run says something new')
+  })
+
+  it.effect('the card shows Already approved by Alice as a status line, with no answer buttons', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('rc-lost', {
+        ...parked,
+        state: 'completed',
+        pendingApproval: null,
+        decided: { kind: 'approve', name: 'Alice' },
+      })
+      s.expect(Locator.attr('id', 'run-decided')).toHaveAttribute('role', 'status')
+      s.expect(Locator.attr('id', 'run-decided')).toHaveText('Already approved by Alice')
+      s.expect(Locator.attr('id', 'approve')).toBeAbsent()
+      s.expect(Locator.attr('id', 'reject')).toBeAbsent()
+    }),
+  )
+
+  it.effect('a rejected winner reads Already rejected by its name', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('rc-lost-reject', { ...parked, state: 'failed', pendingApproval: null, decided: { kind: 'reject', name: 'Bea' } })
+      s.expect(Locator.attr('id', 'run-decided')).toHaveText('Already rejected by Bea')
+    }),
+  )
 })

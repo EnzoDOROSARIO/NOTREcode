@@ -84,6 +84,17 @@ const styles = {
   failureText: css.class({ flex: '1', minWidth: 0 }),
   actions: css.class(answersRow),
   answer: css.class(answerSeat),
+  // The answer a lost race leaves where the buttons were (Slack replaces approval buttons with "Approved by @x"): the
+  // action row's height and alignment, the muted tone, no new colour.
+  decided: css.class({
+    display: 'flex',
+    justifyContent: 'flex-end',
+    alignItems: 'center',
+    minHeight: '2rem',
+    marginTop: 0.5,
+    color: 'fg-muted',
+    fontSize: 'sm',
+  }),
 }
 
 const RunControlDef = Html.component({
@@ -127,12 +138,22 @@ export const RunControl = RunControlDef.make({
           ]
         : []
     const error = facts.error === '' ? [] : [h.p.attr('id', id('run-error')).class(inlineError).attr('role', 'alert').children(facts.error)]
+    const decided =
+      facts.decided === null
+        ? []
+        : [
+            h.p
+              .attr('id', id('run-decided'))
+              .class(styles.decided)
+              .attr('role', 'status')
+              .children(facts.decided.kind === 'approve' ? `Already approved by ${facts.decided.name}` : `Already rejected by ${facts.decided.name}`),
+          ]
     const pending = facts.pendingApproval
     if (pending === null)
       return h.div
         .attr('id', id('run-control'))
         .class(styles.runControl)
-        .children(...failure, ...error)
+        .children(...decided, ...failure, ...error)
     // The tool's arguments, folded: three lines are enough to recognise the call, and a long one (a script, a diff)
     // keeps the rest behind one disclosure instead of pushing the two answers off the card.
     const lines = facts.call === null ? [] : facts.call.summary.split('\n')

@@ -81,6 +81,7 @@ const parked = (summary: string): RunControlFacts => ({
   state: 'waitingApproval',
   reason: '',
   pendingApproval: { key: 'approval-1', reason: 'fs.write is not in the allow list' },
+  decided: null,
   call: { tool: 'fs.write', summary },
   answering: false,
   error: '',

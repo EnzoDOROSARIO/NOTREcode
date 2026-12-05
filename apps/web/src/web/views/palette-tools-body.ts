@@ -258,6 +258,16 @@ type PaletteAnswer =
 const answered = (state: string): PaletteAnswer => ({ _tag: 'State', state })
 const failed = (message: string): PaletteAnswer => ({ _tag: 'Failed', message })
 
+/** A lost answer names the winner instead of the run's state: the same line the card leaves (`run-control-part.ts`). */
+const answerState = (result: {
+  readonly recorded: boolean
+  readonly run: { readonly state: string }
+  readonly decision: { readonly kind: 'approve' | 'reject'; readonly by: string } | null
+}): string =>
+  result.recorded || result.decision === null
+    ? result.run.state
+    : `Already ${result.decision.kind === 'approve' ? 'approved' : 'rejected'} by ${result.decision.by}`
+
 /** A `Copy` page command's answer: its text onto the clipboard, or why nothing was copied. */
 const copied = (options: { readonly answer: Schema.Json; readonly field: string; readonly operation: string }) => {
   const text = PageCommandRuns.copiedTextOf(options.answer, options.field)
@@ -275,7 +285,7 @@ const answer = (client: TransportClient, request: PaletteAction) =>
     switch (request._tag) {
       case 'Approve': {
         const result = yield* client.invoke(runsApprove, { runId: request.runId, approval: request.approval }, correlated(request))
-        return answered(result.run.state)
+        return answered(answerState(result))
       }
       case 'Reject': {
         const result = yield* client.invoke(
@@ -283,7 +293,7 @@ const answer = (client: TransportClient, request: PaletteAction) =>
           { runId: request.runId, approval: request.approval, reason: 'rejected in the command palette' },
           correlated(request),
         )
-        return answered(result.run.state)
+        return answered(answerState(result))
       }
       case 'Interrupt': {
         const result = yield* client.invoke(agentInterrupt, { runId: request.runId }, correlated(request))

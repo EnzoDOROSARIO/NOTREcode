@@ -13,6 +13,8 @@ export const RunControlFacts = Schema.Struct({
   state: Schema.String,
   reason: Schema.String,
   pendingApproval: Schema.NullOr(PendingApproval),
+  /** The answer a lost race recorded: its kind and the name it resolved to, drawn where the buttons were. */
+  decided: Schema.NullOr(Schema.Struct({ kind: Schema.Literals(['approve', 'reject']), name: Schema.String })),
   /** The call the run is parked on, read from the thread view; absent until its event arrives. */
   call: Schema.NullOr(Schema.Struct({ tool: Schema.String, summary: Schema.String })),
   answering: Schema.Boolean,
@@ -20,7 +22,7 @@ export const RunControlFacts = Schema.Struct({
 })
 export type RunControlFacts = typeof RunControlFacts.Type
 
-const emptyFacts: RunControlFacts = { scope: '', state: '', reason: '', pendingApproval: null, call: null, answering: false, error: '' }
+const emptyFacts: RunControlFacts = { scope: '', state: '', reason: '', pendingApproval: null, decided: null, call: null, answering: false, error: '' }
 
 const sameCall = (left: RunControlFacts['call'], right: RunControlFacts['call']): boolean =>
   left === right || (left !== null && right !== null && left.tool === right.tool && left.summary === right.summary)
@@ -30,6 +32,7 @@ const sameFacts = (left: RunControlFacts, right: RunControlFacts): boolean =>
   left.state === right.state &&
   left.reason === right.reason &&
   left.pendingApproval === right.pendingApproval &&
+  left.decided === right.decided &&
   sameCall(left.call, right.call) &&
   left.answering === right.answering &&
   left.error === right.error
