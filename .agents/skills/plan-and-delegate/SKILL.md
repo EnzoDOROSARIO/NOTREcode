@@ -108,3 +108,30 @@ A read-only audit by the strongest model over the landed range (`<base>::main@or
 4. Model tiers are interchangeable for plan chunks; quality of the plan decides the result.
 5. Before calling a subagent provider unavailable, check DSH's `subagent-model-selection-settings.allowedModels` and add
    the route there: "not allowed for this Session" is that gate, not an outage.
+
+## 8. Lander refusals (2026-12-04/05: 13 landings, 9 refusals)
+
+1. Read the refusal's own assertion on the lander (`/tmp/land-git-gates/tests.log`) before guessing. Then run that
+   one file on this Mac twice. Passes 2/2 → load flake, requeue once. Fails → real, fix it.
+2. The lander is macOS; the test hosts are Linux. Font widths, `tar`, `pnpm` on `PATH` and bundle sizes differ: a
+   narrow-layout check or a budget that passes on cachyos can fail on the lander. Set size budgets ~100 B above the
+   measurement and say which machine measured it.
+3. A test that reloads the page waits for the layout save first (`[data-wb-saved="true"]`); a test that needs a
+   fresh install starts with no scripted model.
+4. Stale generated output (transcripts, indexes, `plans/work/README.md` rows) is the commonest refusal: regenerate
+   and re-run the doc tests before queueing.
+5. Fix a stack-caused failure in the revision that caused it, unless another workspace builds on that revision:
+   then a tip revision.
+
+## 9. Long autonomous runs
+
+1. Save each owner round as a brief file with its images before dispatching; a helper reads the brief, not the chat.
+2. Rewriting a goal: keep every standing clause. Dropping "when the queue is empty, keep going" ended one night
+   3.5 h early. A goal that should never end at an empty queue says so and completes only when the owner says stop.
+3. The session caps live children at 12 (a running workflow's children count) and refuses spawns while this Mac's
+   load exceeds 3 per core: kill a helper's local batch run on sight and point it at `remote-test.sh`.
+   `node --run check` runs `vitest related`, which can spill into hundreds of files: helpers use single files.
+4. Decide the small things yourself (signing-key storage, a self-hosted runner when hosted CI is blocked) and
+   report them; ask only what inspection cannot answer.
+5. Concurrent ref writers (a branch cleanup) can hold git's `packed-refs.lock`: check every `jj` exit before
+   forgetting a workspace, or its unsaved description is lost.
