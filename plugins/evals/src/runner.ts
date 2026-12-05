@@ -1,6 +1,6 @@
 import { Kernel } from '@maocode/kernel'
 import { modelsList } from '@maocode/models/contracts'
-import { Clock, Data, Duration, Effect, FileSystem, Option, Path, Random, Schema, Stream } from 'effect'
+import { Clock, Data, type Duration, Effect, Fiber, FileSystem, Option, Path, Random, Schema, Stream } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { type EvalConfig, EvalFailure, EvalRefused, type EvalResult, type evalsEstimate, type evalsNew, type evalsRun } from './contracts.ts'
@@ -10,15 +10,26 @@ import { type Judge, makeScorers } from './scorers.ts'
 import type { makeStore } from './store.ts'
 import { loadTaskFiles, scaffoldOf } from './task-files.ts'
 import { builtinTasks } from './tasks.ts'
+import { promptMicros, type TurnPrice, type TurnStop, watchTurn } from './turn-guard.ts'
 
 type Plan = typeof evalsEstimate.input.Type
 
-/** What a run reads of `mao chat --json` and `usage.report`: the settled state, its thread, and the thread's spend. */
-const RunSummary = Schema.Struct({ threadId: Schema.String, state: Schema.String, reason: Schema.NullOr(Schema.String) })
+/** What a run reads of `mao -p`'s result line and `usage.report`: the settled state, its thread, and the thread's spend. */
+const RunSummary = Schema.Struct({ type: Schema.Literal('result'), threadId: Schema.String, state: Schema.String, reason: Schema.NullOr(Schema.String) })
 const UsageGroups = Schema.Struct({
   groups: Schema.Array(Schema.Struct({ costMicros: Schema.Number, inputTokens: Schema.Number, outputTokens: Schema.Number })),
 })
-const decodeSummary = Schema.decodeUnknownEffect(Schema.fromJsonString(RunSummary))
+const decodeSummary = Schema.decodeUnknownOption(Schema.fromJsonString(RunSummary))
+
+/** The turn's settled state: the `result` line `mao -p` prints last, which a stopped turn never reached. */
+const summaryOf = (lines: ReadonlyArray<string>) => {
+  for (const line of lines.toReversed()) {
+    const summary = decodeSummary(line)
+    if (Option.isSome(summary)) return summary
+  }
+  return Option.none<typeof RunSummary.Type>()
+}
+
 const decodeUsage = Schema.decodeUnknownEffect(Schema.fromJsonString(UsageGroups))
 /** What a judge reads of `threads.export`: the agent's messages, whose last text is its final reply. */
 const ThreadExport = Schema.Struct({
@@ -55,6 +66,29 @@ const sameBytes = (left: Uint8Array, right: Uint8Array) => left.length === right
 
 class SetupRefused extends Data.TaggedError('SetupRefused')<{ readonly message: string }> {}
 
+/** What missed in one run: why the turn stopped or did not run, else its end state and each scorer under 1. */
+const detailOf = (options: {
+  readonly turn: { readonly stopped: TurnStop | null; readonly outputMicros: number; readonly stderr: string }
+  readonly state: string | undefined
+  readonly missed: ReadonlyArray<string>
+  readonly budgetMicros: number
+  readonly timeoutSeconds: number
+}) => {
+  if (options.turn.stopped === 'budget')
+    return `the turn was stopped: its streamed output (${options.turn.outputMicros} µ$ at the configuration's price) would pass the run's budget of ${options.budgetMicros} µ$`
+  if (options.turn.stopped === 'timeout') return `the turn was stopped: it timed out after ${options.timeoutSeconds} s`
+  if (options.state === undefined) return `the turn did not run: ${failureLine(options.turn.stderr)}`
+  if (options.state === 'completed') return options.missed.join('; ')
+  return [`the turn ended ${options.state}`, ...options.missed].join('; ')
+}
+
+/** Where one run's `mao` runs: its workspace, its home, and the scripted model's script on a dry run. */
+interface Place {
+  readonly cwd: string
+  readonly home: string
+  readonly script: string | undefined
+}
+
 interface RunCell {
   readonly task: EvalTask
   readonly taskHash: string
@@ -71,6 +105,8 @@ interface RunCell {
   /** The configuration's preset, else its template's. */
   readonly preset: string | undefined
   readonly estimateMicros: number | null
+  /** The configuration's API-equivalent price, which prices the turn's streamed output against the run's budget. */
+  readonly price: TurnPrice | null
 }
 
 /** What evals reads of `runtime.info`: where the installation and the open project are, and whether it is trusted. */
@@ -227,10 +263,10 @@ export const makeRunner = (services: RunnerServices) => {
                 skill: skill?.instructions ?? null,
                 skillHash: skill?.hash ?? null,
                 preset: config.preset ?? role?.preset ?? undefined,
+                price: config.price ?? listed.find(model => model.id === config.model)?.price ?? null,
               }
               if (dry) return { ...shape, estimateMicros: 0 }
-              const price = config.price ?? listed.find(model => model.id === config.model)?.price ?? null
-              return { ...shape, estimateMicros: price === null ? null : priced(task.tokenGuess, price) }
+              return { ...shape, estimateMicros: shape.price === null ? null : priced(task.tokenGuess, shape.price) }
             }),
           ),
     )
@@ -275,36 +311,67 @@ export const makeRunner = (services: RunnerServices) => {
       refusals: planned.refusals,
     }))
 
+  /** `mao <args>` in one scratch home, alive until the caller's scope closes (a termination signal, then a kill). */
+  const spawnMao = (args: ReadonlyArray<string>, place: Place, forceKillAfter: Duration.Input) =>
+    services.spawner.spawn(
+      ChildProcess.make(cli.command, [...cli.args, ...args], {
+        cwd: place.cwd,
+        env: { MAOCODE_HOME: place.home, MAOCODE_SCRIPTED_MODEL: place.script, NO_COLOR: '1' },
+        extendEnv: true,
+        stdout: 'pipe',
+        stderr: 'pipe',
+        forceKillAfter,
+      }),
+    )
+
+  const startFailure = (error: { readonly message: string }) =>
+    new EvalFailure({
+      message: `could not start ${cli.command}: ${error.message}`,
+      hint: 'Install maocode so `mao` is on PATH, or point the plugin at it: `mao config set evals.cli \'{"command":"/path/to/mao","args":[]}\'`.',
+    })
+
   /** `mao <args>` on one scratch home, its two streams and exit code collected. */
-  const mao = (args: ReadonlyArray<string>, place: { readonly cwd: string; readonly home: string; readonly script: string | undefined }) =>
+  const mao = (args: ReadonlyArray<string>, place: Place) =>
     Effect.scoped(
       Effect.gen(function* () {
-        const handle = yield* services.spawner.spawn(
-          ChildProcess.make(cli.command, [...cli.args, ...args], {
-            cwd: place.cwd,
-            env: { MAOCODE_HOME: place.home, MAOCODE_SCRIPTED_MODEL: place.script, NO_COLOR: '1' },
-            extendEnv: true,
-            stdout: 'pipe',
-            stderr: 'pipe',
-            forceKillAfter: '1 second',
-          }),
-        )
+        const handle = yield* spawnMao(args, place, '1 second')
         const [stdout, stderr, exitCode] = yield* Effect.all(
           [Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr)), handle.exitCode],
           { concurrency: 'unbounded' },
         )
         return { stdout, stderr, exitCode }
       }),
-    ).pipe(
-      Effect.mapError(
-        error =>
-          new EvalFailure({
-            message: `could not start ${cli.command}: ${error.message}`,
-            hint: 'Install maocode so `mao` is on PATH, or point the plugin at it: `mao config set evals.cli \'{"command":"/path/to/mao","args":[]}\'`.',
-          }),
-      ),
-      Effect.withSpan('eval mao run', { attributes: { command: args[0] ?? '' } }),
-    )
+    ).pipe(Effect.mapError(startFailure), Effect.withSpan('eval mao run', { attributes: { command: args[0] ?? '' } }))
+
+  /**
+   * One turn as `mao -p --output-format stream-json`, read line by line: past the run's budget (its streamed output at
+   * the configuration's price, plus the prompt) or its time limit, the read stops and the scope closing stops the
+   * process, which gets a few seconds to cancel its own CLI agent before it is killed.
+   */
+  const guardedTurn = (options: {
+    readonly args: ReadonlyArray<string>
+    readonly place: Place
+    readonly prompt: string
+    readonly price: TurnPrice | null
+    readonly budgetMicros: number
+    readonly timeoutSeconds: number
+  }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const handle = yield* spawnMao(options.args, options.place, '5 seconds')
+        const stderr = yield* Effect.forkScoped(Stream.mkString(Stream.decodeText(handle.stderr)))
+        const watched = yield* watchTurn({
+          lines: handle.stdout.pipe(Stream.decodeText, Stream.splitLines),
+          price: options.price,
+          spentMicros: options.price === null ? 0 : promptMicros(options.prompt, options.price),
+          budgetMicros: options.budgetMicros,
+          timeoutSeconds: options.timeoutSeconds,
+        })
+        if (watched.stopped !== null) return { lines: watched.lines, stderr: '', exitCode: 1, stopped: watched.stopped, outputMicros: watched.outputMicros }
+        const exitCode = yield* handle.exitCode
+        return { lines: watched.lines, stderr: yield* Fiber.join(stderr), exitCode, stopped: null, outputMicros: watched.outputMicros }
+      }),
+    ).pipe(Effect.mapError(startFailure), Effect.withSpan('eval turn run'))
 
   /**
    * Gives one run its own copy of an account: the CLI's credential file copied into a private profile, registered under
@@ -312,7 +379,7 @@ export const makeRunner = (services: RunnerServices) => {
    * the profile is removed, so the original never keeps a token its provider already revoked. An API-key account is
    * registered by its secret reference alone.
    */
-  const signIn = (account: EvalAccount, profile: string, place: Parameters<typeof mao>[1]) =>
+  const signIn = (account: EvalAccount, profile: string, place: Place) =>
     Effect.gen(function* () {
       if (account.kind === 'api')
         return yield* setup(
@@ -334,7 +401,7 @@ export const makeRunner = (services: RunnerServices) => {
     })
 
   /** One setup command of a run: a refusal stops the run with the command's own message rather than scoring a turn. */
-  const setup = (args: ReadonlyArray<string>, place: Parameters<typeof mao>[1]) =>
+  const setup = (args: ReadonlyArray<string>, place: Place) =>
     Effect.flatMap(mao(args, place), result =>
       result.exitCode === 0
         ? Effect.void
@@ -344,7 +411,7 @@ export const makeRunner = (services: RunnerServices) => {
   const scorers = makeScorers({ fs, path, spawner: services.spawner })
 
   /** The agent's final reply on a run's thread: the text of its last message that has any. */
-  const replyOf = (threadId: string, place: Parameters<typeof mao>[1]) =>
+  const replyOf = (threadId: string, place: Place) =>
     mao(['ops', 'run', 'threads.export', '--input', JSON.stringify({ threadId }), '--json'], place).pipe(
       Effect.flatMap(read => decodeExport(read.stdout)),
       Effect.map(
@@ -415,16 +482,18 @@ export const makeRunner = (services: RunnerServices) => {
         const agent = input.dry || cell.config.agent === undefined ? [] : ['--agent', cell.config.agent]
         const skill = cell.skill === null ? '' : `Follow this skill:\n\n${cell.skill}`
         const prompt = [cell.brief ?? '', skill, cell.task.prompt].filter(part => part !== '').join('\n\n')
-        // Past its time limit the turn's process is stopped with its scope, so a stuck turn cannot hold the eval.
-        const timedOut = { stdout: '', stderr: `the turn timed out after ${input.timeoutSeconds} s`, exitCode: 1 }
         const turn =
           refused === null
-            ? Option.getOrElse(
-                yield* mao(['chat', prompt, '--yes', '--json', ...agent, ...model], place).pipe(Effect.timeoutOption(Duration.seconds(input.timeoutSeconds))),
-                () => timedOut,
-              )
-            : { stdout: '', stderr: refused, exitCode: 1 }
-        const summary = yield* decodeSummary(turn.stdout).pipe(Effect.option)
+            ? yield* guardedTurn({
+                args: ['-p', '--output-format', 'stream-json', '--yes', ...agent, ...model, prompt],
+                place,
+                prompt,
+                price: cell.price,
+                budgetMicros: input.budgetMicros,
+                timeoutSeconds: input.timeoutSeconds,
+              })
+            : { lines: [], stderr: refused, exitCode: 1, stopped: null, outputMicros: 0 }
+        const summary = turn.stopped === null ? summaryOf(turn.lines) : Option.none()
         // The home is this run's alone, so its whole usage is the run's, a turn stopped at its time limit included.
         const usage =
           refused !== null
@@ -448,12 +517,7 @@ export const makeRunner = (services: RunnerServices) => {
         const judgeCostMicros = (yield* input.judge.spent) - judgedBefore
         const missed = scored.lines.filter(line => line.score < 1).map(line => `${line.label}: ${line.reason}`)
         const state = Option.match(summary, { onNone: () => undefined, onSome: value => value.state })
-        const detail =
-          state === undefined
-            ? `the turn did not run: ${failureLine(turn.stderr)}`
-            : state === 'completed'
-              ? missed.join('; ')
-              : [`the turn ended ${state}`, ...missed].join('; ')
+        const detail = detailOf({ turn, state, missed, budgetMicros: input.budgetMicros, timeoutSeconds: input.timeoutSeconds })
         const ended = yield* Clock.currentTimeMillis
         const result: EvalResult = {
           evalId: input.evalId,
@@ -478,6 +542,7 @@ export const makeRunner = (services: RunnerServices) => {
           judgeCostMicros,
           millis: ended - started,
           budgetMicros: input.budgetMicros,
+          stopped: turn.stopped,
         }
         return result
       }),

@@ -403,8 +403,43 @@ describe('evals', () => {
             const kernel = yield* Kernel
             const ran = yield* kernel.invoke(evalsRun, { configs: [{ label: 'plain' }], dry: true, budgetMicros: 1, acceptTotalMicros: 0, timeoutSeconds: 20 })
             assert.deepInclude(ran.results[0], { task: 'asks', pass: true }, `no question can park the turn: ${ran.results[0]?.detail}`)
-            assert.deepInclude(ran.results[1], { task: 'slow', pass: false, score: 0 })
+            assert.deepInclude(ran.results[1], { task: 'slow', pass: false, score: 0, stopped: 'timeout' })
             assert.include(ran.results[1]?.detail ?? '', 'timed out after 20 s')
+            assert.deepStrictEqual(yield* dirs.left, [], 'a stopped turn leaves no scratch home behind')
+          }),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    timeout,
+  )
+
+  it.live(
+    'stops a turn whose streamed output, at the configuration’s price, would pass the run’s budget, and records it',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        // 4 000 characters of prose, then a call that would hold the turn for a minute: the guard stops it at the prose.
+        const chatty: EvalTask = {
+          id: 'chatty',
+          title: 'A turn that writes far past its budget',
+          prompt: 'Write a lot.',
+          files: {},
+          scorers: [{ type: 'command', run: 'true' }],
+          tokenGuess: { input: 10, output: 10 },
+          script: [{ text: ['x'.repeat(4_000)] }, { toolCalls: [{ id: 'c1', name: 'shell_run', params: { command: 'sleep 60' } }] }, { text: ['Done.'] }],
+        }
+        yield* session(
+          { home: dirs.home, evals: { scratchRoot: dirs.runs, tasks: [chatty] } },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            // 1 000 µ$ an output token at the API rate, and a 100 000 µ$ budget: 100 tokens of output pass it.
+            const priced = { label: 'priced', price: { inputPerMillion: 0, outputPerMillion: 1_000_000_000 } }
+            const ran = yield* kernel.invoke(evalsRun, { configs: [priced], dry: true, budgetMicros: 100_000, acceptTotalMicros: 0, timeoutSeconds: 50 })
+            assert.deepInclude(ran.results[0], { task: 'chatty', pass: false, score: 0, stopped: 'budget' }, ran.results[0]?.detail)
+            assert.include(ran.results[0]?.detail ?? '', "would pass the run's budget of 100000 µ$")
+            assert.deepStrictEqual(
+              (yield* kernel.invoke(evalsResults, {})).results.map(row => row.stopped),
+              ['budget'],
+            )
             assert.deepStrictEqual(yield* dirs.left, [], 'a stopped turn leaves no scratch home behind')
           }),
         )

@@ -61,6 +61,10 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    id: '004-evals-stopped',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.asVoid(sql`ALTER TABLE evals_results ADD COLUMN stopped TEXT`)),
+  },
 ]
 
 const Row = Schema.Struct({
@@ -88,6 +92,7 @@ const Row = Schema.Struct({
   task_hash: Schema.String,
   role_hash: Schema.NullOr(Schema.String),
   skill_hash: Schema.NullOr(Schema.String),
+  stopped: Schema.NullOr(Schema.String),
 })
 const encodeScores = Schema.encodeSync(Schema.fromJsonString(Schema.Array(ScoreLine)))
 const decodeRows = Schema.decodeUnknownEffect(Schema.Array(Row))
@@ -125,11 +130,11 @@ const storageFailure = (cause: { readonly message: string }) =>
 export const makeStore = (sql: SqlClient.SqlClient) => {
   const record = (result: EvalResult, seq: number) =>
     sql`INSERT INTO evals_results (eval_id, seq, at, task, config, model, preset, attempt, dry, pass, detail, cost_micros, input_tokens, output_tokens, millis, budget_micros,
-                                   score, threshold, scores, judge_model, judge_cost_micros, role, task_hash, role_hash, skill_hash)
+                                   score, threshold, scores, judge_model, judge_cost_micros, role, task_hash, role_hash, skill_hash, stopped)
         VALUES (${result.evalId}, ${seq}, ${result.at}, ${result.task}, ${result.config}, ${result.model}, ${result.preset}, ${result.attempt},
                 ${result.dry ? 1 : 0}, ${result.pass ? 1 : 0}, ${result.detail}, ${result.costMicros}, ${result.inputTokens}, ${result.outputTokens},
                 ${result.millis}, ${result.budgetMicros}, ${result.score}, ${result.threshold}, ${encodeScores(result.scores)}, ${result.judgeModel},
-                ${result.judgeCostMicros}, ${result.role}, ${result.taskHash}, ${result.roleHash}, ${result.skillHash})`.pipe(
+                ${result.judgeCostMicros}, ${result.role}, ${result.taskHash}, ${result.roleHash}, ${result.skillHash}, ${result.stopped})`.pipe(
       Effect.asVoid,
       Effect.mapError(storageFailure),
     )
@@ -170,6 +175,7 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
             scores: row.scores,
             judgeModel: row.judge_model,
             judgeCostMicros: row.judge_cost_micros,
+            stopped: row.stopped,
           }),
         ),
       ),

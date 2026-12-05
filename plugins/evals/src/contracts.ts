@@ -119,6 +119,12 @@ export const EvalResult = Schema.Struct({
   outputTokens: Count,
   millis: Count,
   budgetMicros: Count,
+  /**
+   * Why the runner stopped the turn: `budget` when its streamed output, priced at the configuration's API-equivalent
+   * rate, would pass the run's budget (a CLI agent's turn is one call the budgets plugin cannot cut), `timeout` past
+   * `timeoutSeconds`; `null` when the turn ended on its own.
+   */
+  stopped: Schema.NullOr(Schema.Literals(['budget', 'timeout'])),
 })
 export type EvalResult = typeof EvalResult.Type
 

@@ -21,7 +21,10 @@ passes as often as Terra at a fifth of the cost" is a row in a table with a comm
 1. **One scratch home and workspace per run**, made under the system temporary directory (or `scratchRoot`) and removed
    when the run ends, whatever happened: no memory, agents, presets or threads leak between runs or from your own home.
 2. **Hard per-run budget** (`budgetMicros`, required): a run estimated above it is refused before anything starts, and the
-   run's own home holds a `budgets` limit at that amount, so the budgets plugin refuses a model call past it.
+   run's own home holds a `budgets` limit at that amount, so the budgets plugin refuses a model call past it. A CLI
+   agent's turn (Codex, Claude Code) is one call the budgets plugin cannot cut, so the runner also prices the turn's
+   streamed output (text and tool-call inputs, at the configuration's API-equivalent `price`) plus its prompt as it
+   arrives, and stops the turn once that would pass the budget: the result says `stopped: budget`.
 3. **Accepted total** (`acceptTotalMicros`, required): `evals.estimate` shows the total first; a plan estimated above
    what you accepted is refused. A model with no known price cannot be gated, so its real runs are refused.
 4. **Accounts by copy** (`accounts`): a real run signs in to a subscription with a copy of the official CLI's own
@@ -32,12 +35,12 @@ passes as often as Terra at a fifth of the cost" is a row in a table with a comm
    `~/.claude/CLAUDE.md`) never reach an eval. Claude Code on macOS keeps its login in the Keychain, not a file: its runs
    cannot sign in this way.
 5. **No person answers**: each run's home turns `questions.ask` off (an agent's question would park the turn), and a
-   turn past `timeoutSeconds` (default 900) is stopped and scored 0; its usage still counts.
+   turn past `timeoutSeconds` (default 900) is stopped (`stopped: timeout`) and scored 0; its usage still counts.
 6. **Dry runs** (`dry: true`) replay each task's scripted transcript instead of a model: the whole pipeline (scratch home,
    budget, preset, turn, file check, usage, table) at zero tokens.
 
 A run starts `mao` in its scratch home three or four times: `budgets set`, `presets set` when the configuration names a
-preset, `chat <prompt> --yes --json`, and `usage.report` for the turn's thread.
+preset, `-p <prompt> --output-format stream-json --yes`, and `usage.report` for the turn's thread.
 
 ## Configurations
 
