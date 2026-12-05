@@ -492,4 +492,18 @@ describe('features:check', () => {
       expect(Features.exitWorthy(report)).toBe(true)
     }).pipe(Effect.provide(NodeServices.layer)),
   )
+
+  it.effect('a numbered VISION.md line with no status glyph is broken, so its state is never left unsaid', () =>
+    Effect.gen(function* () {
+      const root = yield* repository({
+        features: JSON.stringify(feature()),
+        files: { 'VISION.md': `${vision}3. Filter by turn.\n` },
+      })
+      const report = yield* Features.run({ repoRoot: root })
+      const glyphless = report.findings.filter(finding => finding.message.includes('status glyph'))
+      expect(glyphless.map(finding => [finding.kind, finding.message])).toEqual([['broken', 'VISION.md line 1.3 has no status glyph']])
+      expect(glyphless[0]?.fix).toContain('✓')
+      expect(Features.exitWorthy(report)).toBe(true)
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
 })

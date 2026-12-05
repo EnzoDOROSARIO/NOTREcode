@@ -340,6 +340,9 @@ const run = Effect.fn('features check')(function* (options: { readonly repoRoot:
   const visionText = yield* Effect.result(fs.readFileString(path.join(options.repoRoot, ...visionPath)))
   if (visionText._tag === 'Failure') broken('*', '', 'VISION.md is missing', 'Restore VISION.md at the repository root.')
   const vision = visionLines(visionText._tag === 'Success' ? visionText.success : '')
+  for (const [line, entry] of vision)
+    if (entry.status === '')
+      broken('*', '', `VISION.md line ${line} has no status glyph`, 'Start the line with ✓, ◐, ○ or ✗, and give a ◐ or ○ line its missing: clause.')
 
   const contents = new Map<string, string | undefined>()
 
