@@ -20,7 +20,19 @@ const whenStopped = Effect.gen(function* () {
   yield* Stream.merge(host.onSignal('SIGINT'), host.onSignal('SIGTERM')).pipe(Stream.runHead)
 })
 
-const defaultId = () => `worker-${crypto.randomUUID().slice(0, 8)}`
+/**
+ * The id a worker joins under when none is passed: the machine's own name, first label only (`m1-perso.local` is
+ * `m1-perso`), so `fleet workers`, the Fleet panel and every recovery hint name a machine a person recognises. A host
+ * whose name has no usable character falls back to a random id.
+ */
+export const defaultWorkerId = (hostname: string | undefined) => {
+  const name = (hostname ?? '')
+    .split('.')[0]
+    ?.toLowerCase()
+    .replaceAll(/[^a-z0-9-]+/gu, '-')
+    .replaceAll(/^-+|-+$/gu, '')
+  return name === undefined || name === '' ? `worker-${crypto.randomUUID().slice(0, 8)}` : name
+}
 
 export interface JoinOptions {
   readonly url: string
@@ -46,7 +58,7 @@ const JoinFlags = Schema.Struct({
         'Enrollment token from `mao fleet enroll`; falls back to MAOCODE_ENROLLMENT_TOKEN, then to the credential this home kept for this coordinator and id.',
     }),
   ),
-  id: Schema.optionalKey(Schema.String.annotate({ description: 'Worker id, unique per coordinator (default: a random one).' })),
+  id: Schema.optionalKey(Schema.String.annotate({ description: "Worker id, unique per coordinator (default: this machine's hostname)." })),
   slots: Schema.optionalKey(Schema.Int.annotate({ description: 'Concurrent test processes this worker runs (default 1).' })),
   home: Schema.optionalKey(Schema.String.annotate({ description: 'Blob cache and materialized snapshots (default: <maocode home>/workers/<id>).' })),
   tools: Schema.optionalKey(Schema.String.annotate({ description: 'Comma-separated advertised tools (default: node).' })),
@@ -79,7 +91,7 @@ export const joinOptionsOf = (input: { readonly url: string; readonly token: str
 const join = (options: JoinOptions) =>
   Effect.gen(function* () {
     const out = yield* Output
-    const workerId = options.id ?? defaultId()
+    const workerId = options.id ?? defaultWorkerId(yield* (yield* Host).hostname)
     // The coordinator's name for this worker is what an operator matches against `fleet workers`.
     titleProcess(`mao worker ${workerId}`)
     const worker = joinWorker(

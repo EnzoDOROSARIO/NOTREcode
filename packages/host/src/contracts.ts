@@ -49,6 +49,8 @@ export interface HostShape {
    * at each of them; a page a browser opens from one of them is served by this machine. Empty off Node.
    */
   readonly networkAddresses: Effect.Effect<ReadonlyArray<HostAddress>>
+  /** The machine's name as the OS reports it (`m1-perso.local`, `cachyos-x8664-alex`); `undefined` off Node or when empty. */
+  readonly hostname: Effect.Effect<string | undefined>
   /** `true` when the pid exists and this user may signal it. */
   readonly isAlive: (pid: number) => Effect.Effect<boolean>
   /** `true` while any member of the process group `pid` exists. */

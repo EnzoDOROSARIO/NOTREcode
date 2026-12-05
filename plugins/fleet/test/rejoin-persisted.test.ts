@@ -85,4 +85,39 @@ describe('fleet rejoin tokens survive a coordinator restart', () => {
       ),
     deadline,
   )
+
+  /*
+   * The Fleet panel on mao-live showed a join command, the server restarted on a new build before the owner pasted it,
+   * and the new process answered `enrollment token unknown or expired`: enrollment tokens lived only in memory.
+   */
+  it.live(
+    'an enrollment token issued before a restart still admits a new machine after it',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-enroll-persisted-' })
+          const rejoinFile = path.join(root, 'data', 'fleet', 'rejoin-tokens.json')
+          const scope = yield* Scope.make()
+          const first = yield* makeCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000, rejoinFile }).pipe(Scope.provide(scope))
+          const port = Number(first.url.slice(first.url.lastIndexOf(':') + 1))
+          const kernel = yield* makeKernel([fleetPlugin({ coordinator: first })])
+          const enrollment = yield* kernel.invoke(fleetEnroll, {})
+          assert.notInclude(yield* fs.readFileString(rejoinFile), enrollment.token, 'the file never holds a token in clear')
+          yield* Scope.close(scope, Exit.void)
+
+          yield* makeCoordinator({ port, leaseTtlMs: 10_000, heartbeatMs: 1_000, rejoinFile })
+          const joined = yield* Deferred.make<void>()
+          yield* Effect.forkScoped(
+            joinWorker(
+              { url: enrollment.url, token: enrollment.token, workerId: 'mac', home: path.join(root, 'worker') },
+              { onJoined: Deferred.succeed(joined, undefined).pipe(Effect.asVoid), reconnect: Schedule.spaced('10 millis') },
+            ),
+          )
+          yield* Deferred.await(joined).pipe(Effect.timeout('10 seconds'))
+        }),
+      ),
+    deadline,
+  )
 })

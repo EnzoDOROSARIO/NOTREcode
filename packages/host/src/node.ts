@@ -1,8 +1,8 @@
 import { Effect, Queue, Stream } from 'effect'
 // The host is the one place that reads what the machine is: no Effect service lists its network interfaces or its
 // physical memory.
-// oxlint-disable-next-line no-restricted-imports -- listNetworkAddresses and totalMemory have no Effect equivalent; Bun and Node both expose node:os
-import { networkInterfaces, totalmem } from 'node:os'
+// oxlint-disable-next-line no-restricted-imports -- listNetworkAddresses, totalMemory and hostname have no Effect equivalent; Bun and Node both expose node:os
+import { hostname, networkInterfaces, totalmem } from 'node:os'
 import { type HostAddress, type HostShape, type HostSignal, HostSignalFailed } from './contracts.ts'
 
 /**
@@ -70,6 +70,13 @@ export const nodeHost: HostShape = {
     }
   }),
   networkAddresses: Effect.sync(addresses),
+  hostname: Effect.sync(() => {
+    try {
+      return hostname() || undefined
+    } catch {
+      return undefined
+    }
+  }),
   isAlive: pid => Effect.sync(() => probe(pid)),
   // A negative pid addresses the group, which is what reaches the grandchildren of `pnpm dev`.
   isGroupAlive: pid => Effect.sync(() => probe(-pid)),

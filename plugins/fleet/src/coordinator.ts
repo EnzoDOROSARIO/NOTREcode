@@ -187,21 +187,22 @@ interface IssuedToken {
 }
 
 /**
- * The rejoin tokens a coordinator has handed out, as they are kept between processes: the hash of each token, never the
- * token, so the file admits the worker that holds one and gives nobody who reads it a way in. `version` is what lets a
- * later build recognise a shape it cannot read instead of admitting what it happens to parse.
+ * The tokens a coordinator has handed out, as they are kept between processes: enrollment tokens (`workerId` absent when
+ * any id may use one) and rejoin tokens. The hash of each token, never the token, so the file admits the worker that holds
+ * one and gives nobody who reads it a way in. `version` is what lets a later build recognise a shape it cannot read
+ * instead of admitting what it happens to parse.
  */
 const RejoinTokensFile = Schema.Struct({
   version: Schema.Literal(1),
-  tokens: Schema.Array(Schema.Struct({ sha256: Schema.String, workerId: Schema.String, expiresAt: Schema.Number })),
+  tokens: Schema.Array(Schema.Struct({ sha256: Schema.String, workerId: Schema.optionalKey(Schema.String), expiresAt: Schema.Number })),
 })
 const RejoinTokensFileJson = Schema.fromJsonString(RejoinTokensFile)
 const encodeRejoinTokens = Schema.encodeSync(RejoinTokensFileJson)
 const decodeRejoinTokens = Schema.decodeUnknownOption(RejoinTokensFileJson)
 
-/** One kept rejoin token: whose it is, and when it stops being admitted. Keyed by the SHA-256 of the token. */
+/** One kept token: whose it is (any worker's when unbound), and when it stops being admitted. Keyed by the SHA-256 of the token. */
 interface KeptToken {
-  readonly workerId: string
+  readonly workerId: string | undefined
   readonly expiresAt: number
 }
 
@@ -420,7 +421,16 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
     const temporary = `${file}.tmp`
     return fs.makeDirectory(path.dirname(file), { recursive: true }).pipe(
       Effect.andThen(
-        fs.writeFileString(temporary, encodeRejoinTokens({ version: 1, tokens: [...kept].map(([sha256, token]) => ({ sha256, ...token })) }), { mode: 0o600 }),
+        fs.writeFileString(
+          temporary,
+          encodeRejoinTokens({
+            version: 1,
+            tokens: [...kept].map(([sha256, token]) =>
+              token.workerId === undefined ? { sha256, expiresAt: token.expiresAt } : { sha256, workerId: token.workerId, expiresAt: token.expiresAt },
+            ),
+          }),
+          { mode: 0o600 },
+        ),
       ),
       Effect.andThen(fs.rename(temporary, file)),
       Effect.catch(error =>
@@ -431,13 +441,18 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
     )
   })
 
-  /** Keeps a rejoin token under its hash, and on disk with it; with no rejoin file, `tokens` is the only store there is. */
-  const keepToken = (sha256: string, token: KeptToken) =>
+  /**
+   * Keeps a token under its hash, and on disk with it; with no rejoin file, `tokens` is the only store there is. Both
+   * kinds are kept: an enrollment token a person copied from the Fleet panel still admits the machine after the server
+   * restarted or the plugin generation that issued it was replaced.
+   */
+  const keepToken = (token: string, entry: KeptToken) =>
     options.rejoinFile === undefined
       ? Effect.void
-      : Effect.suspend(() => {
-          kept.set(sha256, token)
-          return keepTokens
+      : Effect.gen(function* () {
+          const sha256 = yield* digest.digestHex(Digest.sha256, tokenEncoder.encode(token))
+          kept.set(sha256, entry)
+          yield* keepTokens
         })
 
   /** Forgets a rejoin token everywhere it is kept, so a drain stays final even across a restart. */
@@ -533,10 +548,8 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
       // presents the same enrollment after it is upgraded, instead of needing a fresh token.
       const wireVersion = negotiateFleetWireVersion(message.wireVersions)
       if (wireVersion === undefined) return yield* deny(connection, message.workerId, noCommonWireVersion)
-      if (inherited !== undefined) {
-        kept.delete(inherited.sha256)
-        yield* keepTokens
-      } else if (issued?.workerId !== undefined) tokens.delete(message.token)
+      // A bound token is spent by its join, wherever it is kept; an unbound one stays usable until it expires.
+      if (issued?.workerId !== undefined) yield* revokeToken(message.token)
       const session: WorkerSession = {
         id: message.workerId,
         capabilities: message.capabilities,
@@ -570,8 +583,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
         const token = toHex(yield* random.randomBytes(24))
         tokens.set(token, { expiresAt: now + rejoinTokenTtlMs, workerId: session.id })
         session.rejoinToken = token
-        const sha256 = yield* digest.digestHex(Digest.sha256, tokenEncoder.encode(token))
-        yield* keepToken(sha256, { expiresAt: now + rejoinTokenTtlMs, workerId: session.id })
+        yield* keepToken(token, { expiresAt: now + rejoinTokenTtlMs, workerId: session.id })
         return token
       })
       // Welcome before WorkerJoined: a caller that syncs on the join event must never send a frame before the handshake.
@@ -1121,14 +1133,17 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
     hosts: roster,
     /**
      * A token is reusable until it expires; nothing revokes it earlier. With `workerId` it is bound to that id and spent
-     * by the first join (what a provisioned machine gets). Expired ones are dropped as new ones are issued.
+     * by the first join (what a provisioned machine gets). Expired ones are dropped as new ones are issued. Its hash goes
+     * to the rejoin file too, so a restart between issuing and pasting it does not turn it into an unknown token.
      */
-    issueEnrollmentToken: (ttlMs: number, options: { readonly workerId?: string | undefined } = {}) =>
-      Effect.map(random.randomBytes(24), bytes => {
+    issueEnrollmentToken: (ttlMs: number, issue: { readonly workerId?: string | undefined } = {}) =>
+      Effect.gen(function* () {
+        const bytes = yield* random.randomBytes(24)
         const now = Date.now()
         for (const [token, issued] of tokens) if (issued.expiresAt < now) tokens.delete(token)
         const token = toHex(bytes)
-        tokens.set(token, { expiresAt: now + ttlMs, workerId: options.workerId })
+        tokens.set(token, { expiresAt: now + ttlMs, workerId: issue.workerId })
+        yield* keepToken(token, { expiresAt: now + ttlMs, workerId: issue.workerId })
         return token
       }),
     liveWorkers: Effect.sync((): ReadonlyArray<WorkerInfo> => liveSessions().map(infoOf)),

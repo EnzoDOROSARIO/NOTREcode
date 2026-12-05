@@ -113,4 +113,37 @@ describe('fleet web surface', () => {
       ),
     20_000,
   )
+
+  // The owner pasted a command whose token had already run out while the panel still read "Valid 2m": the panel kept its
+  // own ten-minute guess and a stale command on screen. It now counts down to the coordinator's own TTL and replaces the
+  // command when it runs out. 10 s: a 1.5 s token, one renewal through the real coordinator.
+  it.live(
+    'the join command counts down to the TTL the coordinator enforces and is re-issued when it expires',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const coordinator = yield* makeCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 })
+          const services = yield* Layer.build(Layer.merge(Workspace.layer('/fleet-installation'), ShellJobs.layer))
+          const kernel = yield* makeKernel([toolsCorePlugin(), fleetPlugin({ coordinator, tokenTtlMs: 1_500 })]).pipe(Effect.provide(services))
+          const surface = yield* pluginSlots({
+            plugin: 'fleet',
+            folder: 'plugins/fleet',
+            modules: [panel],
+            fixtures: [],
+            invokeById: (operation, input) => kernel.invokeEncoded(operation, input),
+          })
+          const view = yield* surface.mount(panel, {})
+          click(yield* see(view, '[data-fleet-add]'))
+          const first = (yield* see(view, '[data-fleet-join] pre')).textContent ?? ''
+          yield* see(view, '[data-fleet-join-expiry]', /^Expires in 0:0[12] /u)
+          const renewed = yield* Effect.sync(() => view.querySelector('[data-fleet-join] pre')?.textContent ?? '').pipe(
+            Effect.repeat({ until: command => command !== '' && command !== first, schedule: Schedule.spaced(Duration.millis(20)) }),
+            Effect.timeout(Duration.seconds(5)),
+          )
+          assert.match(renewed, /^mao worker join ws:\/\/\S+ --token [0-9a-f]+$/u)
+          yield* see(view, '[data-fleet-join-expiry]', /^Expires in 0:0[12] /u)
+        }).pipe(Effect.provide(SqlitePlatform.node({ filename: ':memory:' }))),
+      ),
+    10_000,
+  )
 })

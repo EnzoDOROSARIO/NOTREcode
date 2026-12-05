@@ -2,12 +2,13 @@
 // Machines list show them — one row per host with a status dot, its name, what it is, what it holds and when it was last
 // seen — and, pressed open, the controls Buildkite's agent page and dshfiles' Edit host carry: the Auto weight, a pause
 // for a while or until resumed, and a note. "Add a machine" issues an enrollment token and shows the one command to run
-// on the other machine. Every control is a fleet.hostSet or fleet.enroll call, so the CLI and agents do the same.
+// on the other machine, with a countdown to the lifetime the coordinator enforces (its own default, not one this panel
+// picks), and a fresh command once it runs out, the way GitHub's device-code page and Tailscale's auth-key dialog never
+// leave an expired code on screen. Every control is a fleet.hostSet or fleet.enroll call, so the CLI and agents do the same.
 export default api => effectUi(api)
 
 const pollMillis = 5_000
-/** The join command stays valid ten minutes: long enough to open a terminal on the other machine and paste it. */
-const enrollTtlMs = 10 * 60_000
+const tickMillis = 1_000
 const pauses = [
   { label: '1 hour', minutes: 60 },
   { label: '8 hours', minutes: 480 },
@@ -50,6 +51,10 @@ const hostsOf = api => {
     draft: Schema.String,
     join: Schema.NullOr(Schema.Struct({ command: Schema.String, expiresAt: Schema.Number })),
     titles: Schema.Record(Schema.String, Schema.String),
+    /** The clock the countdown reads, advanced once a second while a join command is shown. */
+    now: Schema.Number,
+    /** A fresh token was asked for because the shown one ran out; the answer replaces the command. */
+    renewing: Schema.Boolean,
   })
 
   const messageOf = error => (typeof error === 'object' && error !== null && 'message' in error ? String(error.message) : String(error))
@@ -70,11 +75,15 @@ const hostsOf = api => {
       onFailure: failed,
     })
   const enroll = () =>
-    Effect.match(api.invoke('fleet.enroll', { ttlMs: enrollTtlMs }), {
+    Effect.match(api.invoke('fleet.enroll', {}), {
       onSuccess: output => {
         const decoded = decodeEnrollment(output)
         return decoded._tag === 'Some'
-          ? { command: `mao worker join ${decoded.value.url} --token ${decoded.value.token}`, expiresAt: Date.now() + decoded.value.expiresInMs }
+          ? {
+              command: `mao worker join ${decoded.value.url} --token ${decoded.value.token}`,
+              expiresAt: Date.now() + decoded.value.expiresInMs,
+              now: Date.now(),
+            }
           : { failed: 'The coordinator answered an unexpected enrollment; reload the page.' }
       },
       onFailure: failed,
@@ -93,7 +102,7 @@ const hostsOf = api => {
       Object.fromEntries,
     )
 
-  const started = () => ({ hosts: null, error: null, open: null, draft: '', join: null, titles: {} })
+  const started = () => ({ hosts: null, error: null, open: null, draft: '', join: null, titles: {}, now: Date.now(), renewing: false })
 
   const messageFields = {
     Seen: { hosts: Schema.Array(Host) },
@@ -107,8 +116,9 @@ const hostsOf = api => {
     NoteSaved: { host: Schema.String },
     Changed: {},
     JoinAsked: {},
-    JoinShown: { command: Schema.String, expiresAt: Schema.Number },
+    JoinShown: { command: Schema.String, expiresAt: Schema.Number, now: Schema.Number },
     JoinClosed: {},
+    Ticked: { now: Schema.Number },
   }
 
   const transition = (state, message) => {
@@ -144,9 +154,21 @@ const hostsOf = api => {
       case 'JoinAsked':
         return { state, run: [{ _tag: 'Enroll' }] }
       case 'JoinShown':
-        return { state: { ...state, join: { command: message.command, expiresAt: message.expiresAt }, error: null }, run: [] }
+        return {
+          state: { ...state, join: { command: message.command, expiresAt: message.expiresAt }, now: message.now, renewing: false, error: null },
+          // One clock per shown command: a renewal replaces the command while the clock that asked for it keeps running.
+          run: state.join === null ? [{ _tag: 'Tick' }] : [],
+        }
       case 'JoinClosed':
-        return { state: { ...state, join: null }, run: [] }
+        return { state: { ...state, join: null, renewing: false }, run: [] }
+      case 'Ticked': {
+        if (state.join === null) return { state: { ...state, now: message.now }, run: [] }
+        const expired = message.now >= state.join.expiresAt
+        return {
+          state: { ...state, now: message.now, renewing: state.renewing || expired },
+          run: [...(expired && !state.renewing ? [{ _tag: 'Enroll' }] : []), { _tag: 'Tick' }],
+        }
+      }
     }
   }
 
@@ -163,6 +185,11 @@ const ago = millis => {
 const left = until => {
   const minutes = Math.max(1, Math.round((until - Date.now()) / 60_000))
   return minutes < 60 ? `${minutes}m left` : minutes < 1_440 ? `${Math.round(minutes / 60)}h left` : `${Math.round(minutes / 1_440)}d left`
+}
+/** What is left of a join command, as a clock reads it: `9:58`, `0:07`. */
+const countdown = (until, now) => {
+  const seconds = Math.max(0, Math.ceil((until - now) / 1000))
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
 }
 const gb = bytes => `${(bytes / 1024 ** 3).toFixed(bytes < 10 * 1024 ** 3 ? 1 : 0)} GB`
 const plural = (count, one) => `${count} ${one}${count === 1 ? '' : 's'}`
@@ -362,6 +389,7 @@ const effectUi = api => {
   class SetHost extends api.ui.Command.Service()('fleet/SetHost', { args: { input: Schema.Record(Schema.String, Schema.Json) }, success: Message }) {}
   class Enroll extends api.ui.Command.Service()('fleet/Enroll', { args: {}, success: Message }) {}
   class Titles extends api.ui.Command.Service()('fleet/Titles', { args: { ids: Schema.Array(Schema.String) }, success: Message }) {}
+  class Tick extends api.ui.Command.Service()('fleet/Tick', { args: {}, success: Message }) {}
   const services = [
     Load.toLayer(Effect.succeed(() => Effect.map(fleet.askHosts(), seenOrFailed))),
     Poll.toLayer(Effect.succeed(() => Effect.andThen(Effect.sleep(pollMillis), Effect.map(fleet.askHosts(), seenOrFailed)))),
@@ -373,17 +401,28 @@ const effectUi = api => {
     Enroll.toLayer(
       Effect.succeed(() =>
         Effect.map(fleet.enroll(), answer =>
-          'command' in answer ? Message.JoinShown({ command: answer.command, expiresAt: answer.expiresAt }) : Message.Failed({ message: answer.failed }),
+          'command' in answer
+            ? Message.JoinShown({ command: answer.command, expiresAt: answer.expiresAt, now: answer.now })
+            : Message.Failed({ message: answer.failed }),
         ),
       ),
     ),
     Titles.toLayer(Effect.succeed(({ ids }) => Effect.map(fleet.askTitles(ids), titles => Message.Titled({ titles })))),
+    Tick.toLayer(
+      Effect.succeed(() =>
+        Effect.andThen(
+          Effect.sleep(tickMillis),
+          Effect.sync(() => Message.Ticked({ now: Date.now() })),
+        ),
+      ),
+    ),
   ]
   const commandOf = run => {
     if (run._tag === 'Poll') return Poll.make()
     if (run._tag === 'Set') return SetHost.make({ input: run.input })
     if (run._tag === 'Enroll') return Enroll.make()
     if (run._tag === 'Titles') return Titles.make({ ids: run.ids })
+    if (run._tag === 'Tick') return Tick.make()
     return Load.make()
   }
   const step = ($, message) => {
@@ -517,6 +556,7 @@ const effectUi = api => {
       JoinAsked: step,
       JoinShown: step,
       JoinClosed: step,
+      Ticked: step,
     },
     view: (h, state) => {
       const hosts = state.hosts ?? []
@@ -546,12 +586,18 @@ const effectUi = api => {
             .children(
               h.span.style(metaStyle).children('On the other machine, run:'),
               h.pre.style(codeStyle).children(state.join.command),
-              h.div
-                .style(fieldStyle)
-                .children(
-                  h.span.style(metaStyle).children(`Valid ${left(state.join.expiresAt).replace(' left', '')} · add --id <name> to name the machine`),
-                  h.button.attr('type', 'button').on('click', Message.JoinClosed()).style(buttonStyle(false)).children('Done'),
-                ),
+              h.div.style(fieldStyle).children(
+                h.span
+                  .attr('data-fleet-join-expiry', '')
+                  .attr('role', 'timer')
+                  .style(metaStyle)
+                  .children(
+                    state.renewing
+                      ? 'Expired · issuing a new command…'
+                      : `Expires in ${countdown(state.join.expiresAt, state.now)} · joins under its hostname; --id <name> picks another`,
+                  ),
+                h.button.attr('type', 'button').on('click', Message.JoinClosed()).style(buttonStyle(false)).children('Done'),
+              ),
             ),
         )
       if (state.error !== null) children.push(h.p.attr('role', 'status').attr('data-fleet-state', 'error').style(errorStyle).children(state.error))

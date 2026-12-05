@@ -79,7 +79,11 @@ export interface FleetOptions {
   readonly costModel?: CostModel | undefined
   /** Tool a worker must advertise to receive shards and commands. Default `node`. */
   readonly requiredTool?: string | undefined
-  /** Default lifetime of a `fleet.enroll` token. Default one minute. */
+  /**
+   * Default lifetime of a `fleet.enroll` token: long enough to open a terminal on the other machine and paste the command.
+   * The Fleet panel asks for this default too, so the countdown it shows is the lifetime the coordinator enforces. Default
+   * ten minutes.
+   */
   readonly tokenTtlMs?: number | undefined
   /** Default timeout of a `fleet.run` command. Default two minutes. */
   readonly commandTimeoutMs?: number | undefined
@@ -474,7 +478,7 @@ export const fleetPlugin = (options: FleetOptions) =>
       const coordinator = options.coordinator
       const model = options.costModel ?? defaultCostModel
       const requiredTool = options.requiredTool ?? 'node'
-      const tokenTtlMs = options.tokenTtlMs ?? 60_000
+      const tokenTtlMs = options.tokenTtlMs ?? 10 * 60_000
       const commandTimeoutMs = options.commandTimeoutMs ?? 120_000
       const megabytes = 1024 * 1024
       // Transfer caps: unset means no cap, so a workspace that ships today keeps shipping.
