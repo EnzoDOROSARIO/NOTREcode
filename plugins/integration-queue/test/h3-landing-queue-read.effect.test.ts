@@ -50,7 +50,7 @@ describe('Landing queue: the first read', () => {
         .expect(Locator.attr('id', 'queue-panel'))
         .toHaveAttribute('aria-busy', 'true')
         // The read answers empty: now the empty state is a fact, and the reading line goes.
-        .resolve(LoadQueue, QueueMessage.Loaded({ entries: [] }))
+        .resolve(LoadQueue, QueueMessage.Loaded({ entries: [], titles: {} }))
         .expect(Locator.attr('id', 'queue-empty'))
         .toExist()
         .expect(Locator.attr('id', 'queue-reading'))
@@ -61,7 +61,7 @@ describe('Landing queue: the first read', () => {
   it.effect('scene: a refused refresh after a populated read keeps the rows and alerts', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(QueueNoDeps, {})
-      s.resolve(LoadQueue, QueueMessage.Loaded({ entries: [waiting('int_a', 'aa11bb22-cc33-4d44-8e55-ff66aa77bb88', queuedAt)] }))
+      s.resolve(LoadQueue, QueueMessage.Loaded({ entries: [waiting('int_a', 'aa11bb22-cc33-4d44-8e55-ff66aa77bb88', queuedAt)], titles: {} }))
       const after = s
         .click(Locator.attr('data-queue-refresh', ''))
         .resolve(LoadQueue, QueueMessage.Failed({ message: 'integrations.list failed: the store is locked' }))
@@ -74,7 +74,7 @@ describe('Landing queue: the first read', () => {
   it.effect('the intro paragraph is gone; the empty state carries the one recovery', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(QueueNoDeps, {})
-      s.resolve(LoadQueue, QueueMessage.Loaded({ entries: [] }))
+      s.resolve(LoadQueue, QueueMessage.Loaded({ entries: [], titles: {} }))
       s.expect(Locator.text('Landing, one entry at a time per target', { exact: false })).toBeAbsent()
     }),
   )

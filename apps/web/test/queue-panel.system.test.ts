@@ -9,10 +9,11 @@ import { fill, openSession, platform, pressKey, seeVisible, type Viewport } from
  * The Landing queue panel on the real dev app, at 1280 and 390 px: the queue was a set of generated commands with no
  * surface, so this proves the panel a person opens from the palette, over a real installation and a real jj project.
  *
- * The entry is made the way a person makes one, through the app's own door: a thread, its workspace branched from the
- * project, one change snapshotted, then `integrations.enqueue`. The queue rebases it, finds no declared checks (nothing
- * to gate it on) and lands it, so the row a browser reads is the record of a landing that really happened — the parked
- * and bisected states are `plugins/integration-queue/test/ui.effect.test.ts`'s scenes and `batch.system.test.ts`'s batch.
+ * The entries are made the way a person makes one, through the app's own door: a thread, its workspace branched from the
+ * project, one change snapshotted, then `integrations.enqueue`. Three threads: two land (no declared checks gate them),
+ * and the third adds the same file as the first with other content, so its rebase conflicts and it parks under "Needs
+ * attention" — every row a browser reads is the record of a landing that really happened. The gated, batched and
+ * bisected states are `plugins/integration-queue/test/ui.effect.test.ts`'s scenes and `batch.system.test.ts`'s batch.
  *
  * ⌘K opens the panel: a plugin-contributed kind is opened through the generic panel opener, and its island code is
  * fetched only then (nothing of it is in the page's entry chunk).
@@ -69,15 +70,15 @@ const initRepo = Effect.gen(function* () {
   return root
 })
 
-/** A thread with a workspace on `project`, one change snapshotted: what `integrations.enqueue` lands. */
-const queuedEntry = (call: DoorCall, project: string) =>
+/** A thread with a workspace on `project`, one file written and snapshotted: what `integrations.enqueue` lands. */
+const queuedEntry = (call: DoorCall, options: { readonly project: string; readonly title: string; readonly file: string; readonly text: string }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const thread = (yield* decode(Created, yield* call('threads.create', { title: 'Queue proof' }))).id
-    const workspace = yield* decode(Workspace, yield* call('workspaces.create', { thread, project }))
-    yield* fs.writeFileString(path.join(workspace.path, 'proof.txt'), 'proof\n')
-    yield* call('workspaces.snapshot', { thread, message: 'adds proof.txt' })
+    const thread = (yield* decode(Created, yield* call('threads.create', { title: options.title }))).id
+    const workspace = yield* decode(Workspace, yield* call('workspaces.create', { thread, project: options.project }))
+    yield* fs.writeFileString(path.join(workspace.path, options.file), options.text)
+    yield* call('workspaces.snapshot', { thread, message: `adds ${options.file}` })
     return yield* decode(Enqueued, yield* call('integrations.enqueue', { thread }))
   })
 
@@ -131,7 +132,7 @@ const seeTouchTarget = (page: Page, selector: string) =>
 describe('Landing queue panel', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'a real enqueue lists under its target and lands, and the queue panel opens from the palette at desktop and phone width',
+      'real enqueues land or park, the panel reads them as Needs attention and a folded Done, opened from the palette at desktop and phone width',
       () =>
         Effect.gen(function* () {
           const repo = yield* initRepo
@@ -141,34 +142,44 @@ describe('Landing queue panel', () => {
             env: { MAOCODE_WEB_ENABLE: 'integration-queue', ...jjIdentity },
           })
 
-          const entry = yield* Effect.gen(function* () {
+          const entries = yield* Effect.gen(function* () {
             const first = yield* open(viewports[0]!)
             const call = yield* door(first)
-            const enqueued = yield* queuedEntry(call, repo)
+            const dark = yield* queuedEntry(call, { project: repo, title: 'Add a dark mode toggle', file: 'theme.txt', text: 'dark\n' })
+            const login = yield* queuedEntry(call, { project: repo, title: 'Fix the login redirect', file: 'login.txt', text: 'redirect\n' })
+            // The same new file as the first entry, other content: its rebase onto the landed base conflicts.
+            const rename = yield* queuedEntry(call, { project: repo, title: 'Rename the theme setting', file: 'theme.txt', text: 'light\n' })
             yield* Effect.promise(() => first.close())
-            return enqueued
+            return { dark, login, rename }
           })
 
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             yield* openQueue(page)
-            // The row is grouped under the target it lands on, and its state is the queue's own.
-            const row = `[data-queue-target="${entry.target}"] [data-queue-entry="${entry.id}"]`
-            yield* seeVisible(page, row, 60_000)
-            yield* seeVisible(page, `[data-queue-target="${entry.target}"]`, 60_000)
-            // The landing is a real run on a real repository: the row moves to `landed` without a reload, through the watch.
-            yield* seeVisible(page, `${row}[data-queue-state="landed"]`, 120_000)
-            const state = yield* Effect.promise(() => page.locator(`${row} [data-queue-status]`).innerText())
-            assert.strictEqual(state, 'landed', 'the queue landed the entry the door enqueued')
+            // The conflicted entry parks under Needs attention, named by its thread's title, with why.
+            const parked = `[data-queue-section="attention"] [data-queue-entry="${entries.rename.id}"][data-queue-state="conflicted"]`
+            yield* seeVisible(page, parked, 180_000)
+            assert.include(yield* Effect.promise(() => page.locator(parked).innerText()), 'Rename the theme setting')
+            // The two landings are history: folded behind "Done · 2" until asked, by keyboard.
+            yield* seeVisible(page, '[data-queue-done-toggle]', 60_000)
+            assert.strictEqual(yield* Effect.promise(() => page.locator('[data-queue-done-toggle]').innerText()), 'Done · 2')
+            assert.strictEqual(yield* Effect.promise(() => page.locator(`[data-queue-entry="${entries.dark.id}"]`).count()), 0, 'Done starts folded')
+            yield* Effect.promise(async () => {
+              await page.locator('[data-queue-done-toggle]').focus()
+              await page.keyboard.press('Enter')
+            })
+            for (const entry of [entries.dark, entries.login]) {
+              const row = `[data-queue-section="done"] [data-queue-entry="${entry.id}"][data-queue-state="landed"]`
+              yield* seeVisible(page, row, 60_000)
+              assert.strictEqual(yield* Effect.promise(() => page.locator(`${row} [data-queue-status]`).innerText()), 'landed')
+              // A settled entry is a record: it offers no Cancel, which only a queued or running entry has.
+              assert.strictEqual(yield* Effect.promise(() => page.locator(`${row} [data-queue-action="cancel"]`).count()), 0)
+            }
             yield* paths.shoot(page, `${viewport.name}-queue-01-landed.png`)
-
-            // A settled entry is a record: it offers no Cancel, which only a queued or running entry has.
-            assert.strictEqual(
-              yield* Effect.promise(() => page.locator(`${row} [data-queue-action="cancel"]`).count()),
-              0,
-              'a landed entry cannot be cancelled from the panel',
-            )
-            if (viewport.touch === true) yield* seeTouchTarget(page, '[data-queue-refresh]')
+            if (viewport.touch === true) {
+              yield* seeTouchTarget(page, '[data-queue-refresh]')
+              yield* seeTouchTarget(page, '[data-queue-done-toggle]')
+            }
 
             yield* Effect.promise(() => page.close())
           }

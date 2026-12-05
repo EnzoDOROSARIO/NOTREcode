@@ -11,7 +11,7 @@ import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Effect, FileSystem, Path } from 'effect'
 import type { IntegrationEntry } from '../src/contracts.ts'
 import { integrationQueuePlugin } from '../src/index.ts'
-import { AskCancel, CancelIntegration, LoadQueue, QueueMessage, QueueNoDeps } from '../src/ui/queue.ts'
+import { AskCancel, CancelIntegration, LoadQueue, LoadTitle, QueueMessage, QueueNoDeps } from '../src/ui/queue.ts'
 import Island from '../src/ui/queue.ts'
 
 /**
@@ -100,15 +100,15 @@ const paired: IntegrationEntry = {
   startedAt: queuedAt + 60_000,
 }
 
-const textOf = (entries: ReadonlyArray<IntegrationEntry>) => QueueMessage.Loaded({ entries: [...entries] })
+const textOf = (entries: ReadonlyArray<IntegrationEntry>, titles: Record<string, string> = {}) => QueueMessage.Loaded({ entries: [...entries], titles })
 
 const inEntry = (id: string, locator: Parameters<typeof Locator.inside>[1]) => Locator.inside(Locator.attr('data-queue-entry', id), locator)
 
 /** The panel as it opens, with the answer its `init` read gets: one `integrations.list`, settled before a scene drives. */
-const opened = (entries: ReadonlyArray<IntegrationEntry> = []) =>
+const opened = (entries: ReadonlyArray<IntegrationEntry> = [], titles: Record<string, string> = {}) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(QueueNoDeps, {})
-    return s.resolve(LoadQueue, textOf(entries))
+    return s.resolve(LoadQueue, textOf(entries, titles))
   })
 
 /** A queued thread, a landed entry and a bisected culprit: two targets, three rows, in queue order. */
@@ -145,37 +145,59 @@ describe('Landing queue panel', () => {
 })
 
 describe('Landing queue on Effect UI', () => {
-  it.effect('scene: three entries in two targets group by target, and the parked one names the gate a bisection blamed', () =>
+  // Owner round 29 (r29-img7): one box per target with "thread 6d23cd3a · landed" said nothing a person acts on. GitHub's
+  // merge queue and Mergify's dashboard read as sections (what lands now, what waits and on what, what failed and why),
+  // Graphite shows each step of the one landing; a done entry is history, folded away.
+  it.effect('scene: the queue reads as sections: landing now with its steps, waiting in line behind it, needs attention with why, done folded', () =>
     Effect.gen(function* () {
-      const s = yield* opened(three)
-      s.expect(Locator.attr('data-queue-target', 'acme#main'))
+      const first = waiting('int_w1aaaaaaaaaaaaaa', '11111111-aaaa-4bbb-8ccc-dddddddddddd', queuedAt + 120_000)
+      const second = waiting('int_w2bbbbbbbbbbbbbb', '22222222-aaaa-4bbb-8ccc-dddddddddddd', queuedAt + 180_000)
+      const gating: IntegrationEntry = { ...testing, phases: { queued: 60_000, rebase: 12_000 } }
+      const titles = { [gating.thread]: 'Fix the login redirect', [first.thread]: 'Add dark mode' }
+      const s = yield* opened([landed, gating, first, second, blamed], titles)
+      s.expect(Locator.inside(Locator.attr('data-queue-section', 'running'), Locator.attr('data-queue-entry', gating.id)))
         .toExist()
-        .expect(Locator.attr('data-queue-target', 'acme#main'))
-        .toHaveText(/^acme#main · 2 entries/)
-        .expect(Locator.attr('data-queue-target', 'beta#main'))
+        .expect(inEntry(gating.id, Locator.attr('data-queue-title', '')))
+        .toHaveText('Fix the login redirect')
+        .expect(inEntry(gating.id, Locator.attr('data-queue-target-chip', '')))
+        .toHaveText('acme › main')
+        .expect(inEntry(gating.id, Locator.attr('data-queue-step', 'rebase')))
+        .toHaveAttribute('data-step-state', 'done')
+        .expect(inEntry(gating.id, Locator.attr('data-queue-step', 'rebase')))
+        .toHaveText('Rebase 12s')
+        .expect(inEntry(gating.id, Locator.attr('data-queue-step', 'gates')))
+        .toHaveAttribute('data-step-state', 'current')
+        .expect(inEntry(gating.id, Locator.attr('data-queue-step', 'push')))
+        .toHaveAttribute('data-step-state', 'pending')
+        // Waiting: a position in its target's line, and what it waits on (Mergify), by title.
+        .expect(Locator.inside(Locator.attr('data-queue-section', 'waiting'), Locator.attr('data-queue-entry', first.id)))
         .toExist()
-        .expect(Locator.attr('data-queue-target', 'beta#main'))
-        .toHaveText(/^beta#main · 1 entry/)
-        // The landed entry is a record: its state, the run that landed it, and no way to cancel what is done.
-        .expect(Locator.attr('data-queue-entry', landed.id))
-        .toHaveAttribute('data-queue-state', 'landed')
-        .expect(inEntry(landed.id, Locator.attr('data-queue-status', 'landed')))
-        .toHaveText('landed')
-        .expect(inEntry(landed.id, Locator.attr('data-queue-thread', landed.thread)))
-        .toHaveText(`thread ${landed.thread.slice(0, 8)}`)
-        .expect(inEntry(landed.id, Locator.attr('data-queue-action', 'cancel')))
-        .toBeAbsent()
-        // The queued one says how long it has waited, and offers the one write the panel has.
-        .expect(inEntry(three[1]!.id, Locator.attr('data-queue-status', 'queued')))
-        .toHaveText('queued')
-        .expect(inEntry(three[1]!.id, Locator.attr('data-queue-action', 'cancel')))
+        .expect(inEntry(first.id, Locator.attr('data-queue-position', '')))
+        .toHaveText('#1')
+        .expect(inEntry(first.id, Locator.attr('data-queue-waits', '')))
+        .toHaveText('behind Fix the login redirect')
+        .expect(inEntry(second.id, Locator.attr('data-queue-position', '')))
+        .toHaveText('#2')
+        .expect(inEntry(second.id, Locator.attr('data-queue-waits', '')))
+        .toHaveText('behind Add dark mode')
+        .expect(inEntry(second.id, Locator.attr('data-queue-title', '')))
+        .toHaveText('thread 22222222')
+        // Needs attention: the gate that failed and its first line.
+        .expect(Locator.inside(Locator.attr('data-queue-section', 'attention'), Locator.attr('data-queue-entry', blamed.id)))
         .toExist()
-        // The parked one carries the contract's own status, the gate's name in the phrase, and the gate's first line.
         .expect(inEntry(blamed.id, Locator.attr('data-queue-status', 'refused')))
         .toHaveText('parked: no-bad failed · blamed by bisection')
         .expect(inEntry(blamed.id, Locator.attr('data-queue-reason', 'true')))
         .toHaveText('no-bad failed in a batch of 3: bad.txt is in the stacked tree')
-        .expect(inEntry(blamed.id, Locator.attr('data-queue-action', 'cancel')))
+        // Done is history: folded behind its count until asked.
+        .expect(Locator.attr('data-queue-done-toggle', ''))
+        .toHaveText('Done · 1')
+        .expect(Locator.attr('data-queue-entry', landed.id))
+        .toBeAbsent()
+        .click(Locator.attr('data-queue-done-toggle', ''))
+        .expect(inEntry(landed.id, Locator.attr('data-queue-status', 'landed')))
+        .toHaveText('landed')
+        .expect(inEntry(landed.id, Locator.attr('data-queue-action', 'cancel')))
         .toBeAbsent()
         .expect(Locator.attr('id', 'queue-empty'))
         .toBeAbsent()
@@ -210,7 +232,9 @@ describe('Landing queue on Effect UI', () => {
         .expectExact(CancelIntegration.make({ id: queued.id }))
         .resolve(CancelIntegration, QueueMessage.Cancelled({ entry: { ...queued, status: 'cancelled', settledAt: queuedAt + 3_600_000 } }))
         .expect(Locator.attr('id', 'queue-notice'))
-        .toHaveText(/^Cancelled: aa11bb22 settles cancelled and nothing was landed/)
+        .toHaveText(/^Cancelled: thread aa11bb22 settles cancelled and nothing was landed/)
+        // A cancelled entry is done: it folds into Done with the landed one.
+        .click(Locator.attr('data-queue-done-toggle', ''))
         .expect(inEntry(queued.id, Locator.attr('data-queue-status', 'cancelled')))
         .toHaveText('cancelled')
         .expect(inEntry(queued.id, Locator.attr('data-queue-action', 'cancel')))
@@ -224,11 +248,13 @@ describe('Landing queue on Effect UI', () => {
       const arriving = waiting('int_5e6f7g8h9a2b3c4d', 'cc33dd44-ee55-4f66-8077-8899aabbccdd', queuedAt)
       const s = yield* opened([landed])
       s.subscription('queue-watch', QueueMessage.Watched({ entry: arriving }))
-        .expect(Locator.attr('data-queue-entry', arriving.id))
-        .toExist()
-        .expect(Locator.attr('data-queue-target', 'acme#main'))
-        .toHaveText(/^acme#main · 2 entries/)
+        // A thread the panel has not named yet is read once, by title.
+        .expectExact(LoadTitle.make({ thread: arriving.thread }))
+        .resolve(LoadTitle, QueueMessage.TitlesSeen({ titles: { [arriving.thread]: 'Ship the queue panel' } }))
+        .expect(inEntry(arriving.id, Locator.attr('data-queue-title', '')))
+        .toHaveText('Ship the queue panel')
         .subscription('queue-watch', QueueMessage.Watched({ entry: { ...arriving, status: 'landed', settledAt: queuedAt + 3_600_000 } }))
+        .click(Locator.attr('data-queue-done-toggle', ''))
         .expect(inEntry(arriving.id, Locator.attr('data-queue-status', 'landed')))
         .toHaveText('landed')
         // A status move replaces the row it was, so the same entry is never listed twice.
@@ -260,6 +286,9 @@ describe('Landing queue on Effect UI', () => {
       two.expectNone()
       two.expect(inEntry(queued.id, Locator.attr('data-queue-action', 'cancel'))).toExist()
       one.resolve(AskCancel, QueueMessage.ClickedKeep())
+      // Unfolding Done in one leaves the other folded.
+      one.click(Locator.attr('data-queue-done-toggle', '')).expect(Locator.attr('data-queue-entry', landed.id)).toExist()
+      two.expect(Locator.attr('data-queue-entry', landed.id)).toBeAbsent()
     }),
   )
 })
