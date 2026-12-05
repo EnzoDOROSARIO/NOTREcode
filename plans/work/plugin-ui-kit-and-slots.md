@@ -188,7 +188,9 @@ export, a hand-written 20 px chip class, and the eight-field `SlotItem` literal 
    when that plugin is off; a part that is generic, or used by three or more plugins, moves into `@maocode/web-plugin`.
 2. S7 `DECIDED`: a slot item's `when` is data the shell evaluates (no chunk loads for an item whose `when` is false);
    items stop hiding themselves.
-3. S9 `DECIDED`: one "ago" helper app-wide (`@maocode/web-plugin/relative-time`), DSH's `5m ago` / `just now`.
+3. S9 `DECIDED`: one "ago" helper app-wide, DSH's `5m ago` / `just now`. Built as `TextKit.age`
+   (`@maocode/runtime-contracts/text`, browser-safe, shared by CLI, TUI and web) rather than a web-only module; the
+   timestamps plugin's own `Stamp.relative` was the last second helper and is gone (2026-12-05).
 
 ## 6. Do not touch
 

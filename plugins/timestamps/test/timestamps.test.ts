@@ -40,10 +40,6 @@ describe('timestamps', () => {
     assert.match(today, /^\d{1,2}:\d{2}/u)
     assert.match(Stamp.absolute(at, at + 86_400_000), /^Yesterday \d{1,2}:\d{2}/u)
     assert.match(Stamp.absolute(new Date(2025, 0, 2, 9, 5).getTime(), at), /2025/u)
-    assert.strictEqual(Stamp.relative(at, at + 20_000), 'now')
-    assert.strictEqual(Stamp.relative(at, at + minutes(5)), '5m ago')
-    assert.strictEqual(Stamp.relative(at, at + minutes(185)), '3h ago')
-    assert.strictEqual(Stamp.relative(at, at + 86_400_000 + minutes(60)), 'Yesterday')
   })
 
   it.effect('is on by default, absolute, in the three meta slots, the tool row after its duration', () =>
@@ -107,6 +103,16 @@ describe('timestamps', () => {
       s.expect(Locator.attr('data-part', 'timestamp')).toHaveText('5m ago')
       s.subscription('clock', StampMessage.Ticked({ now: at + minutes(7) }))
       s.expect(Locator.attr('data-part', 'timestamp')).toHaveText('7m ago')
+    }),
+  )
+
+  it.effect('the relative style reads ages in the one app-wide vocabulary (TextKit.age)', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(stampComponent('relative'), {})
+      s.resolve(Configure, StampMessage.Configured({ at, now: at + 20_000 }))
+      s.expect(Locator.attr('data-part', 'timestamp')).toHaveText('just now')
+      s.subscription('clock', StampMessage.Ticked({ now: at + 86_400_000 + minutes(60) }))
+      s.expect(Locator.attr('data-part', 'timestamp')).toHaveText('1d ago')
     }),
   )
 })
