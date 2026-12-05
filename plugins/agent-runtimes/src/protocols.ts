@@ -17,6 +17,7 @@ import { copilotProtocol } from './protocol-copilot.ts'
 import { opencodeProtocol } from './protocol-opencode.ts'
 import { piProtocol } from './protocol-pi.ts'
 import { vibeProtocol } from './protocol-vibe.ts'
+import { codexFailureMessage } from './codex-failure.ts'
 import { jsonOf, short } from './protocol-lines.ts'
 
 export { copilotProtocol, opencodeProtocol, piProtocol, vibeProtocol }
@@ -227,8 +228,8 @@ const codexEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent>> 
   if (Option.isNone(decoded)) return Option.none()
   const value = decoded.value
   if (value.type === 'thread.started') return Option.some([{ _tag: 'Session', sessionId: value.thread_id }])
-  if (value.type === 'turn.failed') return Option.some([{ _tag: 'Failure', message: short(value.error.message, 2_000) }])
-  if (value.type === 'error') return Option.some([{ _tag: 'Failure', message: short(value.message, 2_000) }])
+  if (value.type === 'turn.failed') return Option.some([{ _tag: 'Failure', message: short(codexFailureMessage(value.error.message), 2_000) }])
+  if (value.type === 'error') return Option.some([{ _tag: 'Failure', message: short(codexFailureMessage(value.message), 2_000) }])
   if (value.type === 'turn.completed')
     return Option.some([
       {

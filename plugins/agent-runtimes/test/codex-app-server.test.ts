@@ -209,6 +209,8 @@ describe('codex app-server protocol', () => {
     assert.deepStrictEqual(eventsOf({ method: 'error', params: { threadId: 'thr_1', error: { message: 'sandbox refused the command' } } }), [
       { _tag: 'Failure', message: 'sandbox refused the command' },
     ])
+    const [refused] = eventsOf({ method: 'error', params: { threadId: 'thr_1', error: { message: 'model_not_in_accessible_catalog' } } }) ?? []
+    assert.match(refused?._tag === 'Failure' ? refused.message : '', /codex --version.*update Codex/)
   })
 
   it('leaves a reply, an unknown method and a plain line unhandled', () => {

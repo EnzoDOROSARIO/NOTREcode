@@ -2,6 +2,7 @@ import { codexProtocolId, ExternalAgentFailure, type ExternalEvent, type Externa
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Cause, Effect, Option, Queue, Ref, Schema, type Scope, Stream } from 'effect'
 import type { ProcessRequest } from './process.ts'
+import { codexFailureMessage } from './codex-failure.ts'
 import { jsonOf, short } from './protocol-lines.ts'
 
 /**
@@ -213,7 +214,7 @@ const notificationEvents = (message: ServerMessage): ReadonlyArray<ExternalEvent
   }
   if (message.method === 'error') {
     const decoded = decodeTurnError(message.params)
-    return Option.isSome(decoded) ? [{ _tag: 'Failure', message: short(decoded.value.error.message, 2_000) }] : null
+    return Option.isSome(decoded) ? [{ _tag: 'Failure', message: short(codexFailureMessage(decoded.value.error.message), 2_000) }] : null
   }
   return null
 }

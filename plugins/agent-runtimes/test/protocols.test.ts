@@ -164,6 +164,13 @@ describe('codex exec --json', () => {
     assert.deepStrictEqual(eventsOf(codexProtocol, { type: 'turn.failed', error: { message: 'quota' } }), [{ _tag: 'Failure', message: 'quota' }])
   })
 
+  it('names the CLI version as the next step when the server refuses a model it does not list', () => {
+    // The server filters each CLI's catalog by its version: codex 0.159.2 is refused gpt-6.2-sol that 0.174.0 lists.
+    const [event] = eventsOf(codexProtocol, { type: 'error', message: 'model_not_in_accessible_catalog: gpt-6.2-sol' })
+    assert.strictEqual(event?._tag, 'Failure')
+    assert.match(event?._tag === 'Failure' ? event.message : '', /^model_not_in_accessible_catalog: gpt-6\.2-sol\. .*codex --version.*update Codex/)
+  })
+
   it('recommends its protocol arguments', () => {
     // Read-only: this CLI cannot park a guarded write, so only a full-access thread gets a writable sandbox.
     assert.deepStrictEqual(codexProtocol.args({ prompt: 'hi', sessionId: null, fullAccess: false }), [
