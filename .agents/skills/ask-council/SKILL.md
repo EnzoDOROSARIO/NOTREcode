@@ -1,0 +1,62 @@
+---
+name: ask-council
+description: Convene a council of models from different providers as parallel read-only subagents to review, validate or debate anything — code, a design, a plan, a product decision — and merge their findings over rounds until the core seats are satisfied. Default seats Claude Opus 5.5 (medium), GPT 6.2 Sol (high) and DeepSeek 4.1 Flash (high). Use when the owner says "council", asks for several opinions, or a decision is costly to get wrong. Adapted from tbrowang's council skill (gist e412dc9f17766c135706e2d19f3cc797).
+---
+
+# Ask the council
+
+## Before convening
+
+1. Fix what you already know is wrong and run the relevant checks: the council reviews the current state.
+2. For a design or product question, write the neutral description first (`ask-rephrased`): the council judges the
+   need and the options, not our existing version, unless the task is to review that version.
+
+## Seats
+
+| Seat           | Route (find it at run time)                           | Effort |
+| -------------- | ----------------------------------------------------- | ------ |
+| Claude Opus    | the Claude account with quota, latest `claude-opus-*` | medium |
+| GPT Sol        | a Codex account, latest `gpt-*-sol`                   | high   |
+| DeepSeek Flash | an OpenCode Go account, latest `deepseek-*-flash`     | high   |
+
+The owner may name other seats or efforts; his choice wins.
+
+1. Never hard-code ids: `list_subagent_models` with no arguments for providers, then with `provider` for the newest
+   matching model, then with `provider` and `model` to confirm the effort. If an effort is missing, take the
+   nearest one below and say so.
+2. A seat that is unavailable is reported, not substituted. With fewer than three seats, ask the owner before
+   continuing (unless he already said to go on).
+
+## Running a round
+
+1. Start all seats in one message, one `subagent` call each with `provider`, `model` and `reasoning_effort`. Each
+   prompt is self-contained: the question, the material (paths, diff, revision, or the neutral description), the
+   checks already run.
+2. Read-only: no file edits, no formatters or generators, no VCS changes.
+3. Ask for: findings ranked by severity (with `file:line` for code), the options they prefer and why, references
+   to software that solved it, and a score out of 10.
+4. Don't wait idle. Check each finding against the material as it arrives; decide what to act on while the rest
+   are still answering. Don't edit what a seat is still reviewing.
+
+## Rounds
+
+1. One full pass is one round. Act on the findings you agree with, then start a fresh round.
+2. Continue until every seat is satisfied or the disagreement is understood and recorded.
+3. Keep scope: decline out-of-scope requests, record them as follow-ups.
+
+## Report
+
+```markdown
+## Council
+
+Rounds: 2
+
+| Seat           | Round 1 | Round 2 |
+| -------------- | ------- | ------- |
+| Claude Opus    | 7/10    | 9/10    |
+| GPT Sol        | 6/10    | 9/10    |
+| DeepSeek Flash | 8/10    | 9/10    |
+```
+
+Then the useful findings, the disagreements between seats, what was changed and the next steps. A seat that gave no
+score reads `no score`; never invent one. Record the decision in the plan or research doc it belongs to.

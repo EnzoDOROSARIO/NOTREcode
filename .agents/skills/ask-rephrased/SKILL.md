@@ -1,0 +1,41 @@
+---
+name: ask-rephrased
+description: Get outside ideas on something of ours that is weak — a screen, a flow, a command, an API, a workflow, a plan — without anchoring the helpers on our version. Rewrite it as a neutral product description of the need and the constraints, ask one or more agents (and the other lead, if there is one) how good software usually solves it and which products to replicate or adapt, then fold the answers in. Use with replicate-best before a redesign, when a choice is open, or when the owner says "validate", "debate", "ask for ideas" or "get an opinion".
+---
+
+# Ask, rephrased
+
+A reviewer shown "our X" improves X a little. A reviewer shown the need proposes what the best software does.
+So never show our version; describe the need.
+
+## 1. Write the neutral description
+
+A short product description, as if for a product that does not exist yet:
+
+1. Who the person is and what they are trying to get done, in their words.
+2. What data or capabilities exist, and the constraints that matter (phone and desktop, keyboard, offline, what
+   must stay a person's decision, performance, cost).
+3. What goes wrong today, stated as user pain ("they can't tell which of eight copies has unfinished work"),
+   never as our screen's flaws.
+4. Never include our names, labels, screenshots, code, file paths or "our/the current" anything.
+
+## 2. Ask
+
+1. Questions, numbered:
+   1. Which 2–4 products solve this, or something close enough to adapt, with the best UX? Why those?
+   2. What exactly to copy from each, and what to skip.
+   3. The usual way to make this kind of thing good, step by step.
+   4. One idea we would not think of.
+2. State your current default so the answer can disagree with it.
+3. Send it to:
+   1. one or more fresh agents with no repository context (different models give different references);
+   2. the other lead, if there is one (`dshx_comm_send`, `intent: request`, one correlation id per topic), to
+      validate or debate.
+4. Keep working on whatever the answers do not block. For a structured multi-model debate use `ask-council`.
+
+## 3. Use the answers
+
+1. Merge them with your own research table (element → best product → copy, adapt or skip).
+2. Record the decision, who agreed and who disagreed, in the research doc or the plan.
+3. The owner's word wins over any lead's or agent's. If answers conflict and he is reachable, ask him with both
+   options and their references.
