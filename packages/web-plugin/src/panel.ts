@@ -336,6 +336,8 @@ export const panelClasses = {
     borderColor: 'border-strong',
     borderRadius: 'lg',
     textAlign: 'center',
+    // In a sidebar-wide pane the side gutter goes to the line, which would otherwise wrap into a 20 ch column.
+    paneNarrow: { paddingBlock: 4, paddingInline: 1.5 },
     phone: { paddingBlock: 4, paddingInline: 2 },
   }),
   emptyIcon: css.class({

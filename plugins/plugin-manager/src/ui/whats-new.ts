@@ -83,7 +83,17 @@ const styles = {
   head: css.class({ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 1.5, flexWrap: 'wrap' }),
   title: css.class({ margin: 0, fontWeight: 'medium', fontSize: 'md', overflowWrap: 'anywhere' }),
   facts: css.class({ color: 'fg-muted', fontSize: 'sm', fontVariantNumeric: 'tabular-nums' }),
-  lines: css.class({ margin: 0, display: 'flex', flexDirection: 'column', gap: 0.5, fontSize: 'sm', overflowWrap: 'anywhere' }),
+  // A sidebar-wide pane gives the text the bullets' indent: a change line kept at 18 ch reads as a column of words.
+  lines: css.class({
+    margin: 0,
+    paddingLeft: 2,
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 0.5,
+    fontSize: 'sm',
+    overflowWrap: 'anywhere',
+    paneNarrow: { paddingLeft: 0, listStyle: 'none', gap: 1 },
+  }),
   actions: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1 }),
   block: css.class({ display: 'flex', flexDirection: 'column', gap: 1.5 }),
 }
