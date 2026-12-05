@@ -12,15 +12,15 @@ import VcsHistoryIsland, {
   ReadPatch,
   RunRewrite,
   ReadOpening,
-  RememberPick,
   RunWrite,
   ShowRevision,
   VcsHistoryEvents,
   VcsHistoryMessage,
   VcsHistoryNoDeps,
-  VcsPicks,
+  vcsUrl,
   VcsRowMenu,
 } from '../src/ui/vcs-history.ts'
+import { PanelUrl } from '@maocode/web-plugin/url-state'
 import { dragTypes } from '../src/ui/revision-rows.ts'
 import { RewriteConfirm } from '../src/ui/rewrite-confirm.ts'
 import type { VcsKind, VcsLandmark, VcsRevision } from '../src/vcs-contracts.ts'
@@ -130,8 +130,8 @@ const thread = 'thread-1'
 const follows = { root: '', thread }
 
 /** What a panel opens with: no thread of its own, no pick in the address bar, `thread-1` focused. */
-const opening = (fields: Partial<{ revision: string; thread: string; pick: string; focused: string }> = {}) =>
-  VcsHistoryMessage.Opened({ revision: '', thread: '', pick: '', focused: thread, ...fields })
+const opening = (fields: Partial<{ revision: string; thread: string; pick: string; query: string; focused: string }> = {}) =>
+  VcsHistoryMessage.Opened({ revision: '', thread: '', pick: '', query: '', focused: thread, ...fields })
 
 /** The panel as it opens: its reads resolved, so each scene drives only the interaction it is about. */
 const opened = (vcs: VcsKind = 'jj') =>
@@ -156,7 +156,7 @@ describe('VCS graph', () => {
     )
     assert.isDefined(VcsHistoryIsland.component)
     assert.strictEqual(VcsHistoryIsland.events, VcsHistoryEvents)
-    assert.deepStrictEqual(Object.keys(VcsHistoryIsland.urlParams?.fields ?? {}), ['threadId', 'revision', 'root'])
+    assert.deepStrictEqual(Object.keys(VcsHistoryIsland.urlParams?.fields ?? {}), ['threadId', 'revision'])
   })
 
   it('the inline confirm: Abandon asks in the danger tone, a new bookmark or a history-neutral write runs at once, a no-op refuses', () => {
@@ -594,6 +594,9 @@ describe('VCS graph on Effect UI', () => {
       s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
       s.click(Locator.attr('data-vcs-action', 'search'))
       s.type(Locator.attr('id', 'vcs-history-search'), 'feat-a')
+      // The search is this panel's URL state: a link, a reload and Back keep it.
+      s.expectExact(vcsUrl.save({ q: '' }), vcsUrl.save({ q: 'feat-a' }))
+      s.resolve(vcsUrl.writing, undefined).resolve(vcsUrl.writing, undefined)
       s.expect(Locator.attr('data-vcs-revision')).toHaveCount(1)
       s.expect(row('aaaaaaaa')).toExist()
     }),
@@ -607,6 +610,7 @@ describe('VCS graph on Effect UI', () => {
       one.resolve(ShowRevision, VcsHistoryMessage.ShowFailed({ changeId: 'wwwwwwww', problem: { message: 'gone', hint: '' } }))
       one.click(Locator.attr('data-vcs-action', 'search'))
       one.type(Locator.attr('id', 'vcs-history-search'), 'fix')
+      one.resolve(vcsUrl.writing, undefined).resolve(vcsUrl.writing, undefined)
       one.expect(Locator.attr('data-vcs-revision')).toHaveCount(1)
       two.expect(Locator.attr('data-vcs-revision')).toHaveCount(6)
       two.expect(Locator.attr('id', 'vcs-history-search')).toBeAbsent()
@@ -730,16 +734,16 @@ describe('which repository the VCS graph reads', () => {
     Effect.gen(function* () {
       const s = yield* story({}, LoadLog.make({ ...follows, revset: '', hideEmpty: true, limit: 200 }))
       s.send(VcsHistoryMessage.PickedRoot({ root: other }))
-      s.expectExact(LoadLog.make({ root: other, thread: '', revset: '', hideEmpty: true, limit: 200 }), RememberPick.make({ root: other }))
-      s.resolve(RememberPick, VcsHistoryMessage.Remembered())
+      s.expectExact(LoadLog.make({ root: other, thread: '', revset: '', hideEmpty: true, limit: 200 }), vcsUrl.save({ root: other }, 'push'))
+      s.resolve(vcsUrl.writing, undefined)
       s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: { ...logOf('jj'), root: other }, now }))
       s.send(VcsHistoryMessage.FollowedThread({ threadId: 'thread-2' }))
       s.expectNone()
       assert.strictEqual(s.model.root, other)
       s.send(VcsHistoryMessage.PickedRoot({ root: 'follow' }))
-      s.expectExact(LoadLog.make({ root: '', thread: 'thread-2', revset: '', hideEmpty: true, limit: 200 }), RememberPick.make({ root: '' }))
+      s.expectExact(LoadLog.make({ root: '', thread: 'thread-2', revset: '', hideEmpty: true, limit: 200 }), vcsUrl.save({ root: '' }, 'push'))
       assert.isNull(s.model.root)
-      s.resolve(RememberPick, VcsHistoryMessage.Remembered()).resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
+      s.resolve(vcsUrl.writing, undefined).resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
     }),
   )
 
@@ -747,9 +751,9 @@ describe('which repository the VCS graph reads', () => {
     Effect.gen(function* () {
       const s = yield* story({ pick: other }, LoadLog.make({ root: other, thread: '', revset: '', hideEmpty: true, limit: 200 }))
       assert.strictEqual(s.model.root, other)
-      s.send(VcsHistoryMessage.PickedByUrl({ root: other }))
+      s.send(VcsHistoryMessage.PickedByUrl({ root: other, q: '' }))
       s.expectNone()
-      s.send(VcsHistoryMessage.PickedByUrl({ root: '' })).expectExact(LoadLog.make({ ...follows, revset: '', hideEmpty: true, limit: 200 }))
+      s.send(VcsHistoryMessage.PickedByUrl({ root: '', q: '' })).expectExact(LoadLog.make({ ...follows, revset: '', hideEmpty: true, limit: 200 }))
       assert.isNull(s.model.root)
       s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
     }),
@@ -763,17 +767,23 @@ describe('which repository the VCS graph reads', () => {
     }),
   )
 
-  it('two panels keep their own pick in the one address-bar parameter, and clearing one keeps the other', () => {
-    const one = VcsPicks.put({ text: '', instance: 'p0', root: other })
-    const both = VcsPicks.put({ text: one, instance: 'p4', root: 'C:/work/win' })
-    assert.deepStrictEqual(
-      [...VcsPicks.parse(both)],
-      [
-        ['p0', other],
-        ['p4', 'C:/work/win'],
-      ],
-    )
-    assert.deepStrictEqual([...VcsPicks.parse(VcsPicks.put({ text: both, instance: 'p0', root: '' }))], [['p4', 'C:/work/win']])
-    assert.strictEqual(VcsPicks.parse('garbage\n:x\np1:').size, 0)
+  it('two panels keep their own pick and search, each under its own panel id', () => {
+    const one = PanelUrl.apply({ search: '', patch: vcsUrl.patch({ instance: 'p0', values: { root: other } }) })
+    const both = PanelUrl.apply({ search: one, patch: vcsUrl.patch({ instance: 'p4', values: { root: 'C:/work/win', q: 'fix' } }) })
+    assert.deepStrictEqual(vcsUrl.decode({ instance: 'p0', search: both }), { root: other, q: '' })
+    assert.deepStrictEqual(vcsUrl.decode({ instance: 'p4', search: both }), { root: 'C:/work/win', q: 'fix' })
+    const cleared = PanelUrl.apply({ search: both, patch: vcsUrl.patch({ instance: 'p0', values: { root: '' } }) })
+    assert.deepStrictEqual(vcsUrl.decode({ instance: 'p0', search: cleared }), { root: '', q: '' })
+    assert.deepStrictEqual(vcsUrl.decode({ instance: 'p4', search: cleared }), { root: 'C:/work/win', q: 'fix' })
   })
+
+  it.effect('scene: a link opens the panel on its search', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(VcsHistoryNoDeps, {})
+      s.resolve(LoadRoots, VcsHistoryMessage.RootsLoaded({ roots: [], serverProject: null })).resolve(ReadOpening, opening({ query: 'feat-a' }))
+      s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now })).emitted(IslandEvents.TitleChanged({ title: '' }))
+      s.expect(Locator.attr('id', 'vcs-history-search')).toHaveValue('feat-a')
+      s.expect(Locator.attr('data-vcs-revision')).toHaveCount(1)
+    }),
+  )
 })

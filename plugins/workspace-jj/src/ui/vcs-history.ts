@@ -5,7 +5,7 @@ import { css } from '@maocode/design/css'
 import { IslandEvents, IslandInstance, type IslandModule, IslandParams, PluginUrl } from '@maocode/web-plugin'
 import { FocusedThread } from '@maocode/web-plugin/focused-thread'
 import { ReachEdge } from '@maocode/web-plugin/reach-edge'
-import { PluginUrlState } from '@maocode/web-plugin/url-state'
+import { PanelUrl } from '@maocode/web-plugin/url-state'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { KernelClient } from '@maocode/web-plugin/client'
 import { inlineError, phoneTargets, settingsNote, srOnly, truncate } from '@maocode/web-plugin/design'
@@ -56,37 +56,18 @@ import { TextKit } from '@maocode/runtime-contracts/text'
  * Which repository (owner 2026-12-04): the one picked in the picker, which sticks until "Follow focused thread" clears
  * it; else the panel's own thread (`threadId`); else the page's focused thread (`FocusedThread`), followed as it
  * changes; else the project the server was started with (`runtime.info`'s `project`, set only by an explicit
- * `--project`), labelled "Server project"; with none, nothing, never a guess. The pick is the panel's URL parameter (`p.vcs-history.root`, one
- * `<panel>:<root>` line per panel), so a reload, a phone redraw and Back keep it and two panels keep their own.
+ * `--project`), labelled "Server project"; with none, nothing, never a guess. The pick and the search are the panel's URL
+ * state (`p.vcs-history.<panel>.root`, `.q`), so a reload, a phone redraw and Back keep them and two panels keep their own.
  */
 
-/** The panel's URL parameters: the thread and the revision a link opens it on, and each panel's picked repository. */
-const urlParams = PluginUrl.declare({ threadId: Schema.String, revision: Schema.String, root: Schema.String })
+/** The panel's link parameters: the thread and the revision a link opens it on. */
+const urlParams = PluginUrl.declare({ threadId: Schema.String, revision: Schema.String })
+
+/** This panel's shareable state: its picked repository (`''`: none) and its search over the revisions. */
+export const vcsUrl = PanelUrl.make({ plugin: 'vcs-history', fields: { root: Schema.String, q: Schema.String }, defaults: { root: '', q: '' } })
 
 /** The picker's value that clears a pick: roots are absolute paths, so it names none. */
 const followValue = 'follow'
-
-/** `p.vcs-history.root` as text: one `<panel>:<root>` line per panel that picked a repository. */
-export class VcsPicks {
-  static readonly parse = (text: string): ReadonlyMap<string, string> =>
-    new Map(
-      text.split('\n').flatMap(line => {
-        const at = line.indexOf(':')
-        return at <= 0 || at === line.length - 1 ? [] : [[line.slice(0, at), line.slice(at + 1)] as const]
-      }),
-    )
-
-  /** The text with `instance`'s pick set to `root`, or dropped for `''`; every other panel's kept. */
-  static readonly put = (options: { readonly text: string; readonly instance: string; readonly root: string }): string => {
-    const picks = new Map(VcsPicks.parse(options.text))
-    if (options.root === '') picks.delete(options.instance)
-    else picks.set(options.instance, options.root)
-    return [...picks].map(([panel, picked]) => `${panel}:${picked}`).join('\n')
-  }
-}
-
-const picksText = () => PluginUrlState.current({ plugin: 'vcs-history', params: urlParams })['root'] ?? ''
-const currentPicks = () => VcsPicks.parse(picksText())
 
 /** The panel this island is drawn as; `''` outside a layout. */
 const instanceId = Effect.map(Effect.serviceOption(IslandInstance), Option.match({ onNone: () => '', onSome: instance => instance.id }))
@@ -129,11 +110,10 @@ export const VcsHistoryMessage = UiSchema.TaggedEnum({
   ClickedRefresh: {},
   /** A pick in the repository picker: a root, or `follow` to follow the thread again. */
   PickedRoot: { root: Schema.String },
-  /** Back or Forward changed the address bar: this panel's pick there (`''` for none). */
-  PickedByUrl: { root: Schema.String },
+  /** Back or Forward changed the address bar: this panel's pick there (`''` for none) and its search. */
+  PickedByUrl: { root: Schema.String, q: Schema.String },
   /** The page's focused thread now (`''` for none). */
   FollowedThread: { threadId: Schema.String },
-  Remembered: {},
   /** The target picker: its menu opened or closed, and the landmark picked from it. */
   ToggledTarget: { open: Schema.Boolean },
   PickedLandmark: { id: Schema.String },
@@ -152,9 +132,10 @@ export const VcsHistoryMessage = UiSchema.TaggedEnum({
   AppliedRevset: {},
   /**
    * What the panel opened with: the revision a revision chip's click asked for (`''` for none), its own thread
-   * (`IslandParams['threadId']`), its pick in the address bar and the page's focused thread, each `''` for none.
+   * (`IslandParams['threadId']`), its pick and its search in the address bar and the page's focused thread, each `''`
+   * for none.
    */
-  Opened: { revision: Schema.String, thread: Schema.String, pick: Schema.String, focused: Schema.String },
+  Opened: { revision: Schema.String, thread: Schema.String, pick: Schema.String, query: Schema.String, focused: Schema.String },
   /** Hide or show the revisions that change nothing (owner round 8: hidden by default, the current one kept). */
   ToggledEmpty: {},
   /** The list's end came into view: read more revisions when the view was cut short. */
@@ -224,38 +205,25 @@ export class LoadLog extends Command.Service<LoadLog>()('vcs-history/LoadLog', {
   )
 }
 
-/** What the panel opens on: its revision and thread params, this panel's pick in the address bar, the focused thread. */
+/** What the panel opens on: its revision and thread params, this panel's pick and search in the address bar, the focused thread. */
 export class ReadOpening extends Command.Service<ReadOpening>()('vcs-history/ReadOpening', { args: {}, success: VcsHistoryMessage }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const params = yield* IslandParams
       const focused = yield* FocusedThread
       const instance = yield* instanceId
+      const opened = vcsUrl.read.pipe(Effect.provideService(IslandInstance, IslandInstance.of({ id: instance })))
       return () =>
-        Effect.sync(() =>
+        Effect.map(opened, url =>
           VcsHistoryMessage.Opened({
             revision: params['revision'] ?? '',
             thread: params['threadId'] ?? '',
-            pick: currentPicks().get(instance) ?? '',
+            pick: url.root,
+            query: url.q,
             focused: focused.current(),
           }),
         )
     }),
-  )
-}
-
-/** Writes this panel's pick into the address bar (`''` drops it) as a history entry, so Back returns to the last one. */
-export class RememberPick extends Command.Service<RememberPick>()('vcs-history/RememberPick', { args: { root: Schema.String }, success: VcsHistoryMessage }) {
-  static readonly layer = this.toLayer(
-    Effect.map(
-      instanceId,
-      instance =>
-        ({ root }: { readonly root: string }) =>
-          Effect.sync(() => {
-            PluginUrlState.write({ plugin: 'vcs-history', values: { root: VcsPicks.put({ text: picksText(), instance, root }) }, mode: 'push' })
-            return VcsHistoryMessage.Remembered()
-          }),
-    ),
   )
 }
 
@@ -1518,6 +1486,7 @@ const focusOn = (step: Step, focus: string): Step => {
   if (found !== undefined)
     return step.evolve({ focus: '', selected: found.changeId, detail: null, detailProblem: null, query: '' }).run(
       ShowRevision.make({ root: log.root, changeId: found.changeId }),
+      ...(model.query === '' ? [] : [vcsUrl.save({ q: '' })]),
       HtmlCommand.scrollIntoView(rowRef(found.changeId), () => VcsHistoryMessage.Scrolled(), { block: 'center' }),
     )
   const around = aroundRevset(log.vcs, focus)
@@ -1571,8 +1540,10 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
       const next = $.model.log === null ? evolved.emit(IslandEvents.TitleChanged({ title: '' })) : evolved
       return $.model.focus === '' ? next : focusOn(next, $.model.focus)
     },
-    Opened: ($, { revision, thread, pick, focused }) =>
-      reading($.evolve({ opened: true, focus: revision, ownThread: thread, root: pick === '' ? null : pick, followed: focused })),
+    Opened: ($, { revision, thread, pick, query, focused }) =>
+      reading(
+        $.evolve({ opened: true, focus: revision, ownThread: thread, root: pick === '' ? null : pick, followed: focused, query, searching: query !== '' }),
+      ),
     FollowedThread: ($, { threadId }) => {
       if (threadId === $.model.followed) return $.evolve({})
       const next = $.evolve({ followed: threadId })
@@ -1590,14 +1561,15 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
     PickedRoot: ($, { root }) => {
       const picked = root === followValue ? null : root
       if (picked === $.model.root) return $.evolve({})
-      return reading($.evolve({ ...moved, root: picked })).run(RememberPick.make({ root: picked ?? '' }))
+      // A history entry, so Back returns to the last pick.
+      return reading($.evolve({ ...moved, root: picked })).run(vcsUrl.save({ root: picked ?? '' }, 'push'))
     },
-    PickedByUrl: ($, { root }) => {
+    PickedByUrl: ($, { root, q }) => {
       const picked = root === '' ? null : root
-      if (!$.model.opened || picked === $.model.root) return $.evolve({})
-      return reading($.evolve({ ...moved, root: picked }))
+      const searched = $.evolve({ query: q, searching: q !== '' || $.model.searching })
+      if (!$.model.opened || picked === $.model.root) return searched
+      return reading(searched.evolve({ ...moved, root: picked }))
     },
-    Remembered: $ => $.evolve({}),
     ClickedRow: ($, { changeId }) => {
       const root = $.model.log?.root
       const picking = $.model.picking
@@ -1615,6 +1587,7 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
       if (root === undefined || changeId === null) return $.evolve({ targetOpen: false })
       return $.evolve({ targetOpen: false, target: id, selected: changeId, detail: null, detailProblem: null, query: '' }).run(
         ShowRevision.make({ root, changeId }),
+        ...($.model.query === '' ? [] : [vcsUrl.save({ q: '' })]),
         HtmlCommand.scrollIntoView(rowRef(changeId), () => VcsHistoryMessage.Scrolled(), { block: 'nearest' }),
       )
     },
@@ -1631,8 +1604,8 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
     CancelledPush: $ => $.evolve({ confirmingPush: false }),
     Wrote: ($, { write, output }) => reading($.evolve({ writing: null, notice: output === '' ? `${writeLabel[write]} done` : output })),
     WriteFailed: ($, { problem }) => $.evolve({ writing: null, problem }),
-    ToggledSearch: $ => $.evolve({ searching: !$.model.searching, query: '' }),
-    TypedSearch: ($, { query }) => $.evolve({ query }),
+    ToggledSearch: $ => $.evolve({ searching: !$.model.searching, query: '' }).run(vcsUrl.save({ q: '' })),
+    TypedSearch: ($, { query }) => $.evolve({ query }).run(vcsUrl.save({ q: query })),
     ToggledFilter: $ => $.evolve({ filtering: !$.model.filtering }),
     TypedRevset: ($, { revset }) => $.evolve({ revset }),
     ToggledPatch: ($, { path }) => {
@@ -1805,13 +1778,8 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
       'vcsFocusedThread',
       Stream.unwrap(FocusedThread.use(focused => Effect.succeed(focused.changes))).pipe(Stream.map(threadId => VcsHistoryMessage.FollowedThread({ threadId }))),
     ),
-    // Back and Forward: this panel's pick is what the address bar names now.
-    Subscription.make(
-      'vcsPickUrl',
-      PluginUrlState.changes.pipe(
-        Stream.mapEffect(() => Effect.map(instanceId, instance => VcsHistoryMessage.PickedByUrl({ root: currentPicks().get(instance) ?? '' }))),
-      ),
-    ),
+    // Back and Forward: this panel's pick and search are what the address bar names now.
+    Subscription.make('vcsPickUrl', vcsUrl.changes.pipe(Stream.map(values => VcsHistoryMessage.PickedByUrl(values)))),
   ],
 })
 
@@ -1824,7 +1792,6 @@ export const VcsHistory = VcsHistoryNoDeps.pipe(
       LoadLog.layer,
       LoadRoots.layer,
       ReadOpening.layer.pipe(Layer.provide(FocusedThread.layer)),
-      RememberPick.layer,
       ShowRevision.layer,
       ReadPatch.layer,
       RunWrite.layer,
@@ -1842,6 +1809,6 @@ export default {
   component: VcsHistory,
   events: VcsHistoryEvents,
   // The thread as this plugin's URL parameter (`p.vcs-history.threadId`): a link opens on that thread's workspace.
-  // `revision`: the revision a link opens the panel on, selected once the log holds it. `root`: each panel's pick.
+  // `revision`: the revision a link opens the panel on, selected once the log holds it.
   urlParams,
 } satisfies IslandModule

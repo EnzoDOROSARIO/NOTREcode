@@ -7,7 +7,7 @@ import { fill, maoCli, openSession, platform, pressKey, seeAttached, seeText, se
 /**
  * R13-H (owner 2026-12-04): "if user selected something explicitly then stay on the selected one; otherwise default
  * either to none or to the focused thread". The VCS graph follows the thread the chrome acts on; a repository picked in
- * its picker sticks while other threads are focused, lives in the address bar (`p.vcs-history.root`), and survives a
+ * its picker sticks while other threads are focused, lives in the address bar (`p.vcs-history.<panel>.root`), and survives a
  * reload and the phone layout's redraw.
  *
  * Screenshots under `apps/web/artifacts/vcs-r13/` (desktop and phone) with `MAOCODE_SCREENSHOTS=1`.
@@ -155,8 +155,12 @@ describe('the VCS graph follows the focused thread unless a repository is picked
           yield* seeRoot(page, gamma)
           yield* focusThenGraph(page, 'Thread B')
           yield* seeRoot(page, gamma)
-          const carried = yield* Effect.promise(() => page.evaluate(() => new URL(location.href).searchParams.get('p.vcs-history.root') ?? ''))
-          assert.match(carried, new RegExp(`^p\\d+:${gamma.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}$`, 'u'))
+          const carried = yield* Effect.promise(() =>
+            page.evaluate(() =>
+              [...new URL(location.href).searchParams].filter(([name]) => /^p\.vcs-history\.p\d+\.root$/u.test(name)).map(([, value]) => value),
+            ),
+          )
+          assert.deepStrictEqual(carried, [gamma], 'the pick is this panel’s own parameter (`p.vcs-history.<panel>.root`)')
           yield* session.paths.shoot(page, 'vcs-r13/desktop-06-picked-sticks.png')
 
           // A reload keeps it, once the layout holding the graph's tab is stored (a reload before that boots the stored one).
