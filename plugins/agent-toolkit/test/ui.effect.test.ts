@@ -4,7 +4,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import type { ToolkitReport, ToolkitTool } from '../src/contracts.ts'
 import { ToolkitFilter } from '../src/filter.ts'
-import ToolkitIsland, { Describe, LoadThreads, Toolkit, ToolkitMessage, ToolkitNoDeps } from '../src/ui/toolkit.ts'
+import ToolkitIsland, { Describe, LoadThreads, Toolkit, ToolkitMessage, ToolkitNoDeps, toolkitUrl } from '../src/ui/toolkit.ts'
 import { toolkitPanel } from '../src/ui-metadata.ts'
 
 /**
@@ -73,9 +73,13 @@ const threads = [
 
 type ToolkitScene = Effect.Success<ReturnType<typeof HtmlScene.make<typeof ToolkitNoDeps>>>
 
+/** Settles the URL writes a run of tab picks and keystrokes queued, in order. */
+const written = (s: ToolkitScene, count: number): ToolkitScene => (count === 0 ? s : written(s.resolve(toolkitUrl.writing, undefined), count - 1))
+
 /** The panel past its two reads: the threads (the first is picked), then that thread's toolkit. */
 const opened = (s: ToolkitScene) =>
   s
+    .resolve(toolkitUrl.reading, toolkitUrl.defaults)
     .resolve(LoadThreads, ToolkitMessage.LoadedThreads({ threads, pick: 't1' }))
     .expectExact(Describe.make({ threadId: 't1' }))
     .resolve(Describe, ToolkitMessage.Loaded({ threadId: 't1', report }))
@@ -142,15 +146,17 @@ describe('Agent toolkit panel', () => {
         .type(Locator.attr('data-toolkit-search'), 'nothing like this')
         .expect(Locator.attr('data-toolkit-heading', 'tools'))
         .toHaveText('Tools (0)')
-        // Narrowing is the panel's own: no keystroke or tab asked for a second read.
-        .expectNone()
+      // Narrowing is the panel's own: no keystroke or tab asked for a second read, only this panel's URL writes.
+      written(s, 6).expectNone()
     }),
   )
 
   it.effect('story: picking another thread reads its toolkit and drops a late answer for the thread it left', () =>
     Effect.gen(function* () {
       const s = yield* Story.make(ToolkitNoDeps, {})
-      s.resolve(LoadThreads, ToolkitMessage.LoadedThreads({ threads, pick: 't1' })).resolve(Describe, ToolkitMessage.Loaded({ threadId: 't1', report }))
+      s.resolve(toolkitUrl.reading, toolkitUrl.defaults)
+        .resolve(LoadThreads, ToolkitMessage.LoadedThreads({ threads, pick: 't1' }))
+        .resolve(Describe, ToolkitMessage.Loaded({ threadId: 't1', report }))
       s.send(ToolkitMessage.PickedThread({ threadId: 't2' })).expectExact(Describe.make({ threadId: 't2' }))
       assert.isNull(s.model.report, 'the rows of the thread it left are gone')
       s.send(ToolkitMessage.Loaded({ threadId: 't1', report }))
@@ -167,7 +173,8 @@ describe('Agent toolkit panel', () => {
   it.effect('scene: a failed read says what failed and Retry reads again', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ToolkitNoDeps, {})
-      s.resolve(LoadThreads, ToolkitMessage.LoadedThreads({ threads, pick: 't1' }))
+      s.resolve(toolkitUrl.reading, toolkitUrl.defaults)
+        .resolve(LoadThreads, ToolkitMessage.LoadedThreads({ threads, pick: 't1' }))
         .resolve(Describe, ToolkitMessage.Failed({ message: 'The agent-loop plugin is off. Turn it on with `mao plugins enable agent-loop`.' }))
         .expect(Locator.attr('data-toolkit-error'))
         .toHaveText(/mao plugins enable agent-loop/u)
@@ -185,7 +192,7 @@ describe('Agent toolkit panel', () => {
     Effect.gen(function* () {
       const first = yield* HtmlScene.make(ToolkitNoDeps, {})
       const second = yield* HtmlScene.make(ToolkitNoDeps, {})
-      opened(first).click(Locator.attr('data-toolkit-tab', 'native')).type(Locator.attr('data-toolkit-search'), 'write')
+      written(opened(first).click(Locator.attr('data-toolkit-tab', 'native')).type(Locator.attr('data-toolkit-search'), 'write'), 2)
       opened(second)
         .expect(Locator.attr('data-toolkit-tab', 'all'))
         .toHaveAttribute('aria-pressed', 'true')
@@ -200,6 +207,19 @@ describe('Agent toolkit panel', () => {
         .toHaveValue('write')
         .expect(Locator.attr('data-toolkit-tool'))
         .toHaveCount(1)
+    }),
+  )
+
+  it.effect('scene: a link opens the panel on its tab and its filter', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ToolkitNoDeps, {})
+      s.resolve(toolkitUrl.reading, { tab: 'native', q: 'write' })
+        .resolve(LoadThreads, ToolkitMessage.LoadedThreads({ threads, pick: 't1' }))
+        .resolve(Describe, ToolkitMessage.Loaded({ threadId: 't1', report }))
+        .expect(Locator.attr('data-toolkit-tab', 'native'))
+        .toHaveAttribute('aria-pressed', 'true')
+        .expect(Locator.attr('data-toolkit-search'))
+        .toHaveValue('write')
     }),
   )
 

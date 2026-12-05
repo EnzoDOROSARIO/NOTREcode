@@ -1,4 +1,4 @@
-import { Command, Component, UiSchema } from '@effect/ui'
+import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { css } from '@maocode/design/css'
@@ -10,7 +10,8 @@ import { srOnly } from '@maocode/web-plugin/design'
 import { describeError } from '@maocode/web-plugin/errors'
 import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
 import { SelectField } from '@maocode/web-plugin/select-field'
-import { Effect, Schema } from 'effect'
+import { PanelUrl } from '@maocode/web-plugin/url-state'
+import { Effect, Schema, Stream } from 'effect'
 import { toolkitDescribe, ToolkitReport, type ToolkitTool, type ToolSource } from '../contracts.ts'
 import { ToolkitFilter, type ToolkitTab } from '../filter.ts'
 
@@ -29,7 +30,12 @@ const Thread = Schema.Struct({ id: Schema.String, title: Schema.String })
 
 const Tab = Schema.Literals(ToolkitFilter.tabs)
 
+/** This panel's shareable state: its tab and its search (`p.agent-toolkit.<panel>.tab`, `.q`). */
+export const toolkitUrl = PanelUrl.make({ plugin: 'agent-toolkit', fields: { tab: Tab, q: Schema.String }, defaults: { tab: 'all', q: '' } })
+
 export const ToolkitMessage = UiSchema.TaggedEnum({
+  /** This panel's URL state, as it opened or as Back and Forward left it. */
+  ReadUrl: { tab: Tab, q: Schema.String },
   LoadedThreads: { threads: Schema.Array(Thread), pick: Schema.String },
   Loaded: { threadId: Schema.String, report: ToolkitReport },
   Failed: { message: Schema.String },
@@ -565,7 +571,11 @@ const body = ToolkitDef.fragment((h, model: ToolkitModel) => {
 })
 
 export const ToolkitNoDeps = ToolkitDef.make({
-  init: $ => $.set({ threads: [], threadsLoaded: false, threadId: '', report: null, tab: 'all', query: '', busy: true, error: '' }).run(LoadThreads.make({})),
+  init: $ =>
+    $.set({ threads: [], threadsLoaded: false, threadId: '', report: null, tab: 'all', query: '', busy: true, error: '' }).run(
+      LoadThreads.make({}),
+      toolkitUrl.load(values => ToolkitMessage.ReadUrl(values)),
+    ),
   update: {
     LoadedThreads: ($, { threads, pick }) =>
       $.evolve({ threads: [...threads], threadsLoaded: true, threadId: pick, busy: true }).run(Describe.make({ threadId: pick })),
@@ -574,10 +584,12 @@ export const ToolkitNoDeps = ToolkitDef.make({
     Failed: ($, { message }) => $.evolve({ busy: false, error: message, threadsLoaded: true }),
     PickedThread: ($, { threadId }) =>
       threadId === $.model.threadId ? $ : $.evolve({ threadId, report: null, busy: true, error: '' }).run(Describe.make({ threadId })),
-    PickedTab: ($, { tab }) => $.evolve({ tab }),
-    TypedQuery: ($, { value }) => $.evolve({ query: value }),
+    ReadUrl: ($, { tab, q }) => $.evolve({ tab, query: q }),
+    PickedTab: ($, { tab }) => $.evolve({ tab }).run(toolkitUrl.save({ tab }, 'push')),
+    TypedQuery: ($, { value }) => $.evolve({ query: value }).run(toolkitUrl.save({ q: value })),
     ClickedRefresh: $ => $.evolve({ busy: true, error: '' }).run(Describe.make({ threadId: $.model.threadId })),
   },
+  subscriptions: () => [Subscription.make('toolkitUrl', toolkitUrl.changes.pipe(Stream.map(values => ToolkitMessage.ReadUrl(values))))],
   view: (h, model) =>
     h.section
       .attr('id', 'agent-toolkit')
