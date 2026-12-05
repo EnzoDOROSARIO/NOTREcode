@@ -14,7 +14,7 @@ The chat bridge's Discord side without a Gateway socket ([decision and cost tabl
    `Hello` with the relay token) pushes each event as the alarm queues it; `GET /relay/events` + `POST /relay` is the
    HTTP pull for hosts that cannot hold a socket. Events are acked after the server handled them and replayed otherwise.
 
-The events are the chat-bridge contracts' own shapes (`ChatInbound`, `ChatCommand`), so `runRelay` (`./client`) feeds
+The events are the chat-bridge contracts' own shapes (`ChatInbound`, `ChatCommand`), so `RelayClient.run` (`@maocode/chat-discord/relay`) feeds
 the same handlers the Gateway listener feeds.
 
 ## Layout
@@ -25,10 +25,12 @@ src/object.ts        ChatBridgeObject: SQLite places/outbox/interactions, alarm 
 src/schedule.ts      adaptive cadence, cursor and ordering (pure)
 src/interactions.ts  signature + replay window, interaction routing (pure)
 src/discord.ts       history read with rate-limit headers, interaction answers
-src/wire.ts          relay protocol (Effect Schema), exported as ./wire
-src/client.ts        the server side: runRelaySession / runRelay, exported as ./client
 wrangler.jsonc       the deployable config (no secrets)
 ```
+
+The relay protocol (`@maocode/chat-discord/relay-wire`) and the server side that dials the object
+(`@maocode/chat-discord/relay`) live in chat-discord: the Worker already depends on it, and the server's listener is
+chat-discord's.
 
 ## Deploy (the owner)
 

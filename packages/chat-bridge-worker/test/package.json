@@ -7,7 +7,9 @@
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
+    "@maocode/chat-bridge": "workspace:*",
     "@maocode/chat-bridge-worker": "workspace:*",
+    "@maocode/chat-discord": "workspace:*",
     "effect": "catalog:",
     "wrangler": "catalog:"
   }

@@ -1,6 +1,6 @@
 import { verifyInteractionSignature } from '@maocode/chat-discord/signature'
 import { Effect, Schema } from 'effect'
-import { RelayCommand, type RelayComponent } from './wire.ts'
+import { RelayCommand, type RelayComponent } from '@maocode/chat-discord/relay-wire'
 
 /** Discord's interaction types this endpoint answers. */
 const ping = 1

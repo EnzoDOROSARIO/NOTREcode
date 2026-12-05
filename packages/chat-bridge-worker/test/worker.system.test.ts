@@ -6,8 +6,8 @@ import { SecureRandom, Signature } from 'effect/crypto'
 import { Hex } from 'effect/encoding'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { unstable_startWorker } from 'wrangler'
-import { RelayClient } from '../src/client.ts'
-import { RelayEvents, type RelayRequest } from '../src/wire.ts'
+import { RelayClient } from '@maocode/chat-discord/relay'
+import { RelayEvents, type RelayRequest } from '@maocode/chat-discord/relay-wire'
 
 /**
  * The deployable Worker (`src/worker.ts`, bundled by wrangler from the package's own config shape) in local workerd,

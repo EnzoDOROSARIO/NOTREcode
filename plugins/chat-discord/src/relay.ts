@@ -1,7 +1,7 @@
 import type { ChatHandlers } from '@maocode/chat-bridge/contracts'
 import { Duration, Effect, Schedule, Schema } from 'effect'
 import { Socket } from 'effect/socket'
-import { decodeRelayEvent, encodeRelayRequest, type RelayRequest } from './wire.ts'
+import { decodeRelayEvent, encodeRelayRequest, type RelayRequest } from './relay-wire.ts'
 
 /** The relay socket closed or failed; the caller reconnects and the object replays everything not acked. */
 class RelayDropped extends Schema.TaggedError<RelayDropped>()('RelayDropped', { message: Schema.String }) {}

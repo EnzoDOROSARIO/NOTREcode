@@ -11,7 +11,7 @@ import { answerInteraction, discordApi, pageSize, readPage } from './discord.ts'
 import { routeInteraction } from './interactions.ts'
 import { Cadence, defaultSchedule, type PlaceState, PollSchedule } from './schedule.ts'
 import { sameSecret } from './secret.ts'
-import { decodeRelayEvent, decodeRelayRequest, encodeRelayEvent, type RelayEvent, type RelayRequest } from './wire.ts'
+import { decodeRelayEvent, decodeRelayRequest, encodeRelayEvent, type RelayEvent, type RelayRequest } from '@maocode/chat-discord/relay-wire'
 
 // workerd globals, typed by @cloudflare/workers-types; `declare` emits nothing, so the bundle imports nothing for them.
 declare const WebSocketPair: typeof WorkerWebSocketPair

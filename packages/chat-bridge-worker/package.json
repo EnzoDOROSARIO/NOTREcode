@@ -4,16 +4,11 @@
   "private": true,
   "license": "MIT",
   "type": "module",
-  "exports": {
-    "./client": "./src/client.ts",
-    "./wire": "./src/wire.ts"
-  },
   "scripts": {
     "deploy": "wrangler deploy",
     "dev": "wrangler dev --port 0"
   },
   "dependencies": {
-    "@maocode/chat-bridge": "workspace:*",
     "@maocode/chat-discord": "workspace:*",
     "effect": "catalog:"
   },
