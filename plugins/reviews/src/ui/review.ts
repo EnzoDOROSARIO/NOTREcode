@@ -2,7 +2,7 @@ import { Command, Component, Mount, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { type DiffFile, type DiffLine } from '../contracts.ts'
-import { ThreadDiff, reviewsThreadComment, reviewsThreadDiff } from '../thread-diff.ts'
+import { ThreadDiff, reviewsMarkViewed, reviewsThreadComment, reviewsThreadDiff } from '../thread-diff.ts'
 import { Effect, Schema, Stream } from 'effect'
 import { classes, inlineError, settingsNote, settingsPanel, truncate } from '@maocode/web-plugin/design'
 import { css } from '@maocode/design/css'
@@ -49,6 +49,11 @@ export const ReviewMessage = UiSchema.TaggedEnum({
   SubmittedComment: {},
   Commented: {},
   Failed: { message: Schema.String },
+  /** The Viewed checkbox (or `v`) flipped one file's mark: drawn at once, written by `MarkViewed`. */
+  ToggledViewed: { path: Schema.String },
+  MarkedViewed: {},
+  /** The mark was not written: the files go back to what they were, and the reason shows. */
+  ViewedFailed: { message: Schema.String, paths: Schema.Array(Schema.String), viewed: Schema.Boolean },
 })
 
 /** The parameters this panel reads: the thread whose change set it shows. */
@@ -100,6 +105,28 @@ class Comment extends Command.Service<Comment>()('review-island/Comment', {
         client
           .invoke(reviewsThreadComment, { threadId: input.threadId, file: input.file, line: input.line, side: input.side, body: input.body })
           .pipe(Effect.match({ onSuccess: () => ReviewMessage.Commented(), onFailure: error => ReviewMessage.Failed({ message: describeError(error) }) }))
+    }),
+  )
+}
+
+/** A file to mark: its path and the version of its change the reviewer saw. */
+const ViewedTarget = Schema.Struct({ path: Schema.String, fingerprint: Schema.String })
+
+/** `reviews.markViewed`: the Viewed mark of files at the version shown; the panel drew the flip already. */
+export class MarkViewed extends Command.Service<MarkViewed>()('review-island/MarkViewed', {
+  args: { threadId: Schema.String, files: Schema.Array(ViewedTarget), viewed: Schema.Boolean },
+  success: ReviewMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return (input: { readonly threadId: string; readonly files: ReadonlyArray<typeof ViewedTarget.Type>; readonly viewed: boolean }) =>
+        client.invoke(reviewsMarkViewed, { threadId: input.threadId, files: input.files, viewed: input.viewed }).pipe(
+          Effect.match({
+            onSuccess: () => ReviewMessage.MarkedViewed(),
+            onFailure: error => ReviewMessage.ViewedFailed({ message: describeError(error), paths: input.files.map(file => file.path), viewed: !input.viewed }),
+          }),
+        )
     }),
   )
 }
@@ -190,6 +217,7 @@ const styles = {
   added: css.class({ color: 'success-ink' }),
   removed: css.class({ color: 'danger-ink' }),
   base: css.class({ color: 'fg-subtle' }),
+  progress: css.class({ color: 'fg', fontVariantNumeric: 'tabular-nums' }),
   columns: css.class({
     display: 'grid',
     gridTemplateColumns: '1fr',
@@ -236,6 +264,53 @@ const styles = {
     '@container review-pane (max-width: 520px)': { overflow: 'visible', whiteSpace: 'normal', overflowWrap: 'anywhere' },
   }),
   /** The path a rename came from: no room for it in a 240 px tree, so a narrow pane is where it is read. */
+  /** A viewed file steps back in the tree, so what is left to read stands out (GitHub, VS Code's PR tree). */
+  pathViewed: css.class({
+    flex: '1 1 auto',
+    minWidth: 0,
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+    color: 'fg-subtle',
+    '@container review-pane (max-width: 520px)': { overflow: 'visible', whiteSpace: 'normal', overflowWrap: 'anywhere' },
+  }),
+  viewedMark: css.class({ flex: 'none', color: 'success-ink' }),
+  /** GitHub's Viewed checkbox at the file's head: a bordered control the size of the small buttons beside it. */
+  viewed: css.class({
+    display: 'inline-flex',
+    flex: 'none',
+    alignItems: 'center',
+    gap: 0.75,
+    minHeight: '28px',
+    paddingInline: 0.75,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'sm',
+    color: 'fg-muted',
+    fontSize: 'xs',
+    cursor: 'pointer',
+    phone: { minHeight: '44px' },
+    _hover: { backgroundColor: 'bg-hover' },
+  }),
+  viewedOn: css.class({
+    display: 'inline-flex',
+    flex: 'none',
+    alignItems: 'center',
+    gap: 0.75,
+    minHeight: '28px',
+    paddingInline: 0.75,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'sm',
+    backgroundColor: 'bg-muted',
+    color: 'fg',
+    fontSize: 'xs',
+    cursor: 'pointer',
+    phone: { minHeight: '44px' },
+    _hover: { backgroundColor: 'bg-hover' },
+  }),
   oldPath: css.class({ display: 'none', color: 'fg-muted', '@container review-pane (max-width: 520px)': { display: 'inline' } }),
   counts: css.class({ flex: 'none', color: 'fg-subtle', fontVariantNumeric: 'tabular-nums' }),
   binary: css.class({ flex: 'none', color: 'fg-subtle' }),
@@ -379,7 +454,7 @@ const ReviewModel = Schema.Struct({
 })
 
 type ReviewModel = typeof ReviewModel.Type
-type FileRow = typeof DiffFile.Type
+type FileRow = ThreadDiff['files'][number]
 type LineRow = typeof DiffLine.Type
 type CommentRow = ThreadDiff['comments'][number]
 
@@ -413,6 +488,26 @@ const folderOf = (files: ReadonlyArray<FileRow>): Folder => {
   }
   return root
 }
+
+/** The files in the order the tree draws them: each folder's folders first, by name, then its files. */
+const treeOrder = (folder: Folder): ReadonlyArray<FileRow> => [
+  ...[...folder.folders.entries()].sort(([left], [right]) => left.localeCompare(right)).flatMap(([, child]) => treeOrder(child)),
+  ...[...folder.files].sort((left, right) => left.path.localeCompare(right.path)),
+]
+
+/** The first unviewed file after `path` in tree order, wrapping; `path` itself when every other file is viewed. */
+const nextUnviewed = (files: ReadonlyArray<FileRow>, path: string): string => {
+  const ordered = treeOrder(folderOf(files))
+  const at = ordered.findIndex(file => file.path === path)
+  const after = [...ordered.slice(at + 1), ...ordered.slice(0, Math.max(at, 0))]
+  return after.find(file => !file.viewed)?.path ?? path
+}
+
+/** The change set with the marks of `paths` set to `viewed`. */
+const withViewed = (diff: ThreadDiff, paths: ReadonlyArray<string>, viewed: boolean): ThreadDiff => ({
+  ...diff,
+  files: diff.files.map(file => (paths.includes(file.path) ? { ...file, viewed } : file)),
+})
 
 /** The line a comment on this row anchors on, and the side it names: a deleted line is `old`, anything else `new`. */
 const sideOf = (line: LineRow): Side => (line.kind === 'delete' ? 'old' : 'new')
@@ -560,6 +655,7 @@ const fileRow = ReviewDef.fragment((h, model: ReviewModel, file: FileRow) =>
       .attr('data-file', file.path)
       .attr('data-selected', String(model.file === file.path))
       .attr('data-binary', String(file.binary))
+      .attr('data-viewed', String(file.viewed))
       // The whole path, both revisions of a rename, stays reachable where the row is too narrow to draw it.
       .attr('data-tip', pathText(file))
       .attr('aria-current', model.file === file.path ? 'true' : 'false')
@@ -568,7 +664,7 @@ const fileRow = ReviewDef.fragment((h, model: ReviewModel, file: FileRow) =>
       .children(
         h.span.attr('data-file-status', letter[file.status]).class(classes(styles.letter, letterStyle[file.status])).children(letter[file.status]),
         h.span
-          .class(styles.path)
+          .class(file.viewed ? styles.pathViewed : styles.path)
           .children(
             ...(file.status === 'renamed' && file.oldPath !== null
               ? [h.span.attr('data-file-old', '').class(styles.oldPath).children(`${file.oldPath} → `)]
@@ -577,6 +673,7 @@ const fileRow = ReviewDef.fragment((h, model: ReviewModel, file: FileRow) =>
           ),
         ...countText(file).map(counts => h.span.class(styles.counts).children(counts)),
         ...(file.binary ? [h.span.class(styles.binary).children('bin')] : []),
+        ...(file.viewed ? [h.span.attr('aria-label', 'viewed').class(styles.viewedMark).children('✓')] : []),
       ),
   ),
 )
@@ -642,7 +739,7 @@ const revealHunk = (element: Element, hunk: number): void => {
  * a key, so loading the change set, switching files or a comment that reloads it never jumps the reviewer's place. The
  * focus stays where the keydown landed: this reads the layout, it never focuses anything.
  */
-const RevealHunk = Mount.make('ReviewRevealHunk', { args: { hunk: Schema.Int, reveal: Schema.Int } }, (element: Element, args, changes) =>
+export const RevealHunk = Mount.make('ReviewRevealHunk', { args: { hunk: Schema.Int, reveal: Schema.Int } }, (element: Element, args, changes) =>
   Effect.gen(function* () {
     let moved = args.reveal
     yield* Stream.runForEach(changes, next =>
@@ -666,6 +763,15 @@ const diffView = ReviewDef.fragment((h, model: ReviewModel, diff: ThreadDiff, fi
         h.span.class(styles.fileTitle).children(pathText(file)),
         ...countText(file).map(counts => h.span.class(styles.counts).children(counts)),
         ...(file.binary ? [h.span.class(styles.binary).children('bin')] : []),
+        h.label.class(file.viewed ? styles.viewedOn : styles.viewed).children(
+          h.input
+            .attr('type', 'checkbox')
+            .attr('data-review-viewed', file.path)
+            .attr('aria-keyshortcuts', 'v')
+            .checked(file.viewed)
+            .on('click', () => ReviewMessage.ToggledViewed({ path: file.path })),
+          'Viewed',
+        ),
         // A phone draws the toggle's absence: one column is the only reading of a diff at 390 px.
         h.div
           .attr('data-review-layout-toggle', '')
@@ -701,21 +807,30 @@ const diffView = ReviewDef.fragment((h, model: ReviewModel, diff: ThreadDiff, fi
 )
 
 /** The totals of the whole change set, and the base revision the workspace is read against. */
-const headerView = ReviewDef.fragment((h, diff: ThreadDiff) =>
-  h.div
+const headerView = ReviewDef.fragment((h, diff: ThreadDiff) => {
+  const viewed = diff.files.filter(file => file.viewed).length
+  return h.div
     .attr('id', 'review-header')
     .attr('data-review-stats', '')
     .class(styles.header)
     .children(
       h.span.class(styles.totals).children(TextKit.plural({ count: diff.stats.files, one: 'file' })),
+      ...(diff.files.length === 0 ? [] : [h.span.attr('data-review-progress', '').class(styles.progress).children(`${viewed}/${diff.files.length} viewed`)]),
       h.span.class(styles.added).children(`+${diff.stats.additions}`),
       h.span.class(styles.removed).children(`-${diff.stats.deletions}`),
       ...(diff.stats.binary === 0 ? [] : [h.span.class(styles.binary).children(`${diff.stats.binary} binary`)]),
       h.span.class(styles.base).children(diff.base === '' ? 'no base' : `base ${diff.base.slice(0, 12)}`),
       ...(diff.truncated ? [h.span.class(styles.binary).children('truncated')] : []),
       ...(diff.repos.length === 0 ? [] : [h.span.class(styles.base).children(`${diff.repos.length} repositories`)]),
-    ),
-)
+    )
+})
+
+/** The panel's own keys: `n`/`N` walk the hunks, `v` flips the shown file's Viewed mark. */
+const panelKey = (input: { readonly key: string; readonly shift: boolean; readonly shown: string | undefined }) => {
+  if (input.key === 'v' && input.shown !== undefined) return ReviewMessage.ToggledViewed({ path: input.shown })
+  if (input.key === 'n' || input.key === 'N') return ReviewMessage.MovedHunk({ delta: input.key === 'N' || input.shift ? -1 : 1 })
+  return undefined
+}
 
 /** The panel's one line for a state without a diff: no thread, or a workspace the change set cannot be read from. */
 const noteView = ReviewDef.fragment((h, id: string, text: string) => h.p.attr('data-review-note', id).class(settingsNote).children(text))
@@ -750,6 +865,25 @@ export const ReviewNoDeps = ReviewDef.make({
     },
     Commented: $ => $.evolve({ busy: false, editing: null, draft: '' }).run(LoadThreadDiff.make()),
     Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
+    ToggledViewed: ($, { path }) => {
+      const diff = $.model.diff
+      const file = diff?.files.find(known => known.path === path)
+      if (diff === null || file === undefined) return $.evolve({})
+      const viewed = !file.viewed
+      const next = withViewed(diff, [path], viewed)
+      const mark = MarkViewed.make({ threadId: $.model.threadId, files: [{ path, fingerprint: file.fingerprint }], viewed })
+      if (!viewed || path !== $.model.file) return $.evolve({ diff: next, error: '' }).run(mark)
+      // Marking the file shown viewed moves on to the next one left to read, as GitHub collapses it and scrolls on.
+      const shown = nextUnviewed(next.files, path)
+      if (shown === path) return $.evolve({ diff: next, error: '' }).run(mark)
+      return $.evolve({ diff: next, error: '', file: shown, hunk: 0, editing: null, draft: '' }).run(mark)
+    },
+    MarkedViewed: $ => $.evolve({}),
+    ViewedFailed: ($, { message, paths, viewed }) => {
+      const diff = $.model.diff
+      if (diff === null) return $.evolve({ error: message })
+      return $.evolve({ error: message, diff: withViewed(diff, paths, viewed) })
+    },
   },
   view: (h, model) => {
     const key = { 'data-review-panel': '' }
@@ -777,12 +911,7 @@ export const ReviewNoDeps = ReviewDef.make({
         .attrs(key)
         .attr('aria-busy', String(model.busy))
         // `n` and `N` are the panel's, never the page's: the section takes the keydown of anything focused inside it.
-        .on(
-          'keydown',
-          ({ key, shift, editable }) =>
-            editable || (key !== 'n' && key !== 'N') ? undefined : ReviewMessage.MovedHunk({ delta: key === 'N' || shift ? -1 : 1 }),
-          { preventDefault: true },
-        )
+        .on('keydown', ({ key, shift, editable }) => (editable ? undefined : panelKey({ key, shift, shown: shown?.path })), { preventDefault: true })
         .class(classes(settingsPanel, styles.panel))
         .children(
           model.error === ''
@@ -809,6 +938,6 @@ export const ReviewNoDeps = ReviewDef.make({
 export const ReviewEvents = IslandEvents
 
 /** Review on Effect UI: its Commands read and write through the page's connection, provided by the island. */
-export const Review = ReviewNoDeps.pipe(Component.provide([LoadThreadDiff.layer, Comment.layer], { local: true }))
+export const Review = ReviewNoDeps.pipe(Component.provide([LoadThreadDiff.layer, Comment.layer, MarkViewed.layer], { local: true }))
 
 export default { component: Review, events: ReviewEvents } satisfies IslandModule

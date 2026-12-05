@@ -293,6 +293,21 @@ describe('web: review island', () => {
               assert.isAtMost(overflow, 0, `the panel never scrolls the page sideways (overflows by ${overflow} px)`)
             }
 
+            // Viewed (GitHub's checkbox): the mark is stored for the version shown, counted, and the next file opens.
+            yield* seeText(page, '[data-review-progress]', `0/${after.files.length} viewed`)
+            yield* clickSelector(page, `[data-review-viewed="${hunkFile.path}"]`)
+            yield* seeText(page, '[data-review-progress]', `1/${after.files.length} viewed`)
+            yield* seeAttached(page, `[data-file="${hunkFile.path}"][data-viewed="true"]`)
+            yield* seeAttached(page, `[data-review-diff]:not([data-review-diff="${hunkFile.path}"])`)
+            const marked = yield* readThreadDiff(page, thread)
+            assert.deepStrictEqual(
+              marked.files.filter(file => file.viewed).map(file => file.path),
+              [hunkFile.path],
+              'the mark is on reviews.threadDiff, for that file only',
+            )
+            yield* shoot('03-viewed')
+            if (phone(viewport)) yield* seeTouchTarget(page, '[data-review-diff] label')
+
             yield* Effect.promise(() => page.close())
           }
 

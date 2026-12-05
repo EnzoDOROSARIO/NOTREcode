@@ -105,7 +105,12 @@
       "evidence": {
         "web": {
           "scenes": ["reviews-thread-diff", "reviews-thread-diff-phone"],
-          "screenshots": ["apps/web/artifacts/desktop-review-panel-01-tree.png", "apps/web/artifacts/phone-review-panel-01-tree.png"],
+          "screenshots": [
+            "apps/web/artifacts/desktop-review-panel-01-tree.png",
+            "apps/web/artifacts/phone-review-panel-01-tree.png",
+            "apps/web/artifacts/desktop-review-panel-03-viewed.png",
+            "apps/web/artifacts/phone-review-panel-03-viewed.png"
+          ],
           "recordings": []
         },
         "cli": {

@@ -74,7 +74,7 @@ const changeSet = {
       deletions: 0,
       binary: false,
       fingerprint: 'v2',
-      viewed: false,
+      viewed: true,
       hunks: [],
     },
     {

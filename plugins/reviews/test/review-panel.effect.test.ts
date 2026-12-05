@@ -1,7 +1,9 @@
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
+import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import Island, { Review, ReviewNoDeps, ReviewMessage, LoadThreadDiff } from '../src/ui/review.ts'
+import type { ThreadDiff } from '../src/thread-diff.ts'
+import Island, { Review, ReviewNoDeps, ReviewMessage, LoadThreadDiff, MarkViewed, RevealHunk } from '../src/ui/review.ts'
 import { reviewPanel } from '../src/ui-metadata.ts'
 
 /**
@@ -41,6 +43,89 @@ describe('Review is the reviews plugin’s panel', () => {
       )
       first.expect(HtmlLocator.role('alert')).toExist()
       second.expect(HtmlLocator.role('alert')).toBeAbsent()
+    }),
+  )
+})
+
+const fileOf = (path: string, fingerprint: string, viewed: boolean): ThreadDiff['files'][number] => ({
+  path,
+  oldPath: null,
+  status: 'modified',
+  additions: 1,
+  deletions: 0,
+  binary: false,
+  fingerprint,
+  viewed,
+  hunks: [
+    {
+      header: '@@ -1 +1,2 @@',
+      oldStart: 1,
+      oldLines: 1,
+      newStart: 1,
+      newLines: 2,
+      lines: [
+        { kind: 'context', text: 'base', oldLine: 1, newLine: 1 },
+        { kind: 'add', text: 'more', oldLine: null, newLine: 2 },
+      ],
+    },
+  ],
+})
+
+const twoFiles = (viewed: { readonly a: boolean; readonly b: boolean }): ThreadDiff => ({
+  threadId: 't1',
+  base: 'abc',
+  source: 'jj',
+  files: [fileOf('a.ts', 'fa', viewed.a), fileOf('b.ts', 'fb', viewed.b)],
+  stats: { files: 2, additions: 2, deletions: 0, binary: 0 },
+  repos: [],
+  comments: [],
+  truncated: false,
+  note: null,
+})
+
+// GitHub's Viewed checkbox and dshfiles' `2/9 viewed` count: the mark names the version read, and the next file opens.
+describe('Viewed files in the Review panel', () => {
+  it.effect('the checkbox marks the version shown, counts the progress and moves on to the next unviewed file', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ReviewNoDeps, {})
+      s.resolve(LoadThreadDiff, ReviewMessage.Loaded({ diff: twoFiles({ a: false, b: false }) }))
+        .expectMount(RevealHunk({ hunk: 0, reveal: 0 }))
+        .expect(Locator.attr('data-review-progress'))
+        .toHaveText('0/2 viewed')
+        .click(Locator.attr('data-review-viewed'))
+        .expectExact(MarkViewed.make({ threadId: 't1', files: [{ path: 'a.ts', fingerprint: 'fa' }], viewed: true }))
+        .expect(Locator.attr('data-review-progress'))
+        .toHaveText('1/2 viewed')
+        .expect(Locator.attr('data-file', 'a.ts'))
+        .toHaveAttribute('data-viewed', 'true')
+        .expect(Locator.attr('data-review-diff'))
+        .toHaveAttribute('data-review-diff', 'b.ts')
+        .resolve(MarkViewed, ReviewMessage.MarkedViewed())
+        // `v` is the panel's key for the same toggle, on the file shown.
+        .keydown(Locator.attr('data-review-hunks'), 'v')
+        .expectExact(MarkViewed.make({ threadId: 't1', files: [{ path: 'b.ts', fingerprint: 'fb' }], viewed: true }))
+        .expect(Locator.attr('data-review-progress'))
+        .toHaveText('2/2 viewed')
+        .resolve(MarkViewed, ReviewMessage.MarkedViewed())
+    }),
+  )
+
+  it.effect('unchecking clears the mark, and a failed write puts the mark back and says why', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ReviewNoDeps, {})
+      s.resolve(LoadThreadDiff, ReviewMessage.Loaded({ diff: twoFiles({ a: true, b: false }) }))
+        .expectMount(RevealHunk({ hunk: 0, reveal: 0 }))
+        .expect(Locator.attr('data-review-progress'))
+        .toHaveText('1/2 viewed')
+        .click(Locator.attr('data-review-viewed'))
+        .expectExact(MarkViewed.make({ threadId: 't1', files: [{ path: 'a.ts', fingerprint: 'fa' }], viewed: false }))
+        .expect(Locator.attr('data-review-progress'))
+        .toHaveText('0/2 viewed')
+        .resolve(MarkViewed, ReviewMessage.ViewedFailed({ message: 'boom', paths: ['a.ts'], viewed: true }))
+        .expect(HtmlLocator.role('alert'))
+        .toHaveText('boom')
+        .expect(Locator.attr('data-review-progress'))
+        .toHaveText('1/2 viewed')
     }),
   )
 })
