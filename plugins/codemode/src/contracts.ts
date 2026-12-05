@@ -44,6 +44,11 @@ export const CodemodeSettings = Schema.Struct({
     description:
       "A command prefix the sandbox process runs under, for OS-level isolation the Node permission model lacks (network): `['sandbox-exec', '-p', '(version 1)(allow default)(deny network*)']` on macOS, `['unshare', '-rn']` on Linux.",
   }),
+  /** Keep one sandbox process started and idle, so the next program skips the process start (about 90 ms). Default off. */
+  prestart: Schema.optionalKey(Schema.Boolean).annotate({
+    description:
+      'Keep one sandbox process started and idle, so the next program skips the process start (about 90 ms). Costs one idle Node process while code mode is loaded. Default off.',
+  }),
   /** Paused programs older than this are dropped from the replay journal. Default 7 days. */
   journalRetentionMs: Schema.optionalKey(PositiveCount).annotate({
     description: 'Paused programs older than this are dropped from the replay journal. Default 7 days.',

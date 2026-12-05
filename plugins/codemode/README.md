@@ -17,7 +17,7 @@ Code mode: instead of N separate tool calls, the model writes one short TypeScri
 | ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `codemodePlugin(settings?, { nodePath? })`       | Plugin `codemode@0.1.0`: defines and implements `code.run` and `code.api`. Setup needs `SqlClient` (replay journal), `ChildProcessSpawner` and `Path`.                 |
 | `codemodeToolModePlugin(settings?)`              | Plugin `codemode-tool-mode`: the agent-loop integration, an `around` on `models.invoke` (band `outermost`, agent participants). Load it next to models and agent-loop. |
-| `CodemodeSettings`, `ToolMode`, `CodemodeLimits` | Config Schemas: `{ toolMode?, agents?: { [agentId]: 'tools' \| 'codemode' \| 'both' }, limits?, wrapper?, journalRetentionMs? }`.                                      |
+| `CodemodeSettings`, `ToolMode`, `CodemodeLimits` | Config Schemas: `{ toolMode?, agents?: { [agentId]: 'tools' \| 'codemode' \| 'both' }, limits?, wrapper?, prestart?, journalRetentionMs? }`.                           |
 | `codeRun`, `codeApi`, `codemodeOperations`       | Operation contracts (also `@maocode/codemode/contracts`), with `CodeRunInput/Output`, `ProgramError`, `ProgramCall`, `CodeApiInput/Output`, `SandboxUnavailable`.      |
 | `declarationsFor(operations)`                    | The TypeScript declarations of `api` for a set of operations (used by both operations and the prompt).                                                                 |
 | `codemodePrompt(declarations)`                   | The system-prompt section the tool mode appends.                                                                                                                       |
@@ -77,6 +77,7 @@ return reads.length
 6. **Results are data.** Program errors, timeouts and limits are `ok: false` results with a name, message and program line, so the model can fix its program; uncaught operation errors carry the operation's own tag and hint (`FileNotFound: … Use …`).
 7. **Tool modes are a contribution, not an agent-loop change.** `codemodeToolModePlugin` rewrites the `models.invoke` request of agent participants: `tools` drops `code_run`/`code_api`, `codemode` keeps only `code_run` and appends the declarations of the other offered tools, `both` keeps everything and appends them. It is idempotent (a fallback re-entering `models.invoke` is not rewritten twice) and caches declarations per operation set and kernel generation. An agent without `code.run` in its allowlist is never changed.
 8. **Off by default.** `toolMode` defaults to `tools`. Code mode spends a process per program and changes what the model sees; turn it on per agent after the evals (`evals/`) show it pays off for that model.
+9. **A pre-started child, still one program per process.** `codemode.prestart` keeps one sandbox child started and idle, so the next program skips the process start: cold launches are all Node's boot ([bench/codemode-spawn](../../bench/codemode-spawn/README.md)). The warm child is claimed by exactly one program and never reused; a replacement starts in the background, so programs stay as isolated as with a cold spawn (this is what Open 4 below objected to, and what this does not do). The slot lives in the plugin's setup scope: unloading, reloading or disposing the plugin kills an unclaimed child, and a SIGKILL of the parent closes the child's stdin, which exits it (the runner's `spawn-ready` row relies on that). A dead idle child is skipped and the program spawns cold, with no retry loop. The setting is off by default because it costs one idle Node process; `bench/codemode-prestart/README.md` owns the idle memory and the before/after numbers, not a test. The `sandbox run` span carries `codemode.prestarted`, and each refill is a `sandbox prestart` span (pid only), so `mao traces` shows what a program used. A pool larger than one, or speculative pre-starting, is deferred ([plans/31](../../plans/31-deferred.md)).
 
 ## Threat model
 
@@ -132,6 +133,7 @@ the program's own run is the launch minus that.
 4. `tool-mode.test.ts`: `tools` hides code mode, `both` offers the tools plus `code_run` with the API, an agent without `code.run` is untouched.
 5. `declarations.test.ts`: namespaces, unions, nulls, tuples, records, quoted keys, recursive `$ref`, reserved words, comment escaping; `code.api` filtering; the runner is never imported.
 6. `wrapper.system.test.ts`: a `wrapper` prefix receives the real `node --permission … sandbox-runner` command line and the program still runs; a wrapper that cannot start fails with `SandboxUnavailable` and its recovery hint. Whether the OS sandbox denies the network is `pnpm run verify:periodic --only codemode/network-isolation` (macOS `sandbox-exec`).
+7. `prestart.system.test.ts`: with `prestart` on, an idle child waits before the first program and a new one replaces it after a claim; off by default it starts nothing; pre-started programs share no state; a killed idle child is skipped and the program still runs; closing the owner scope (a sandbox scope, and the kernel setup scope through `makePrestart`) kills the idle child; an idle child exits when its parent's pipe closes (pins the runner behaviour the SIGKILL case relies on).
 
 ## Open
 
@@ -140,9 +142,10 @@ the program's own run is the launch minus that.
 3. **One approval per program run in agent-loop**: agent-loop asks once per tool call and reports "still not allowed after approval" if the re-run asks again. A program with two approval-needing calls gets the first approved, then the model sees that error and can run the program again (the journal replays both completed calls). A loop that re-asks within one tool call would need an agent-loop change. Proven by `test/agent-loop.system.test.ts` (plans/17 E4).
 4. **Process per program.** A program starts in ≈90 ms median on an M1 Pro (spawn → first output, 40 launches, every
    sample in 88–93 ms: [`bench/codemode-spawn/README.md`](../../bench/codemode-spawn/README.md)) and in 132–186 ms on the
-   Linux box in Measured, with the program's own run inside that. A warm pool would cut the latency; it is not done because
-   reusing a process weakens isolation between programs. `bench/spawn.ts` splits the same cost (spawn-ready against an
-   empty program) and is what a pool would have to beat (plans/17 E2).
+   Linux box in Measured, with the program's own run inside that. `codemode.prestart` keeps one child warm so a program
+   skips that start; the child is still used by exactly one program and never reused, so isolation between programs is
+   unchanged. `bench/codemode-prestart` has the before/after medians and the idle child's memory (plans/17 E2). A pool larger than one is deferred until a bench shows concurrent programs
+   waiting on it ([plans/31](../../plans/31-deferred.md)).
 5. **Network isolation** needs an OS sandbox on Node 24 (see the threat model); on Node 25+ the runner should add `--permission` network denial when available.
 6. **Progressive disclosure**: the whole API goes into the prompt. For large registries a `search`/`describe` pair (Cloudflare) or per-namespace loading (Anthropic) would keep the prompt small.
 7. **Code mode as MCP/CLI channel**: `code.run` is an ordinary operation, so whichever channel exposes operations exposes it; no per-channel work was done here.

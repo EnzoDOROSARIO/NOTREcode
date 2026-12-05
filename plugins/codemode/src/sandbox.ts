@@ -1,9 +1,10 @@
 import { Host } from '@maocode/host'
 import type { ApprovalRequired } from '@maocode/kernel'
-import { Deferred, Duration, Effect, Option, Path, Queue, Schema, type Scope, Semaphore, Stream } from 'effect'
+import { Deferred, Duration, Effect, Exit, Option, Path, Queue, Schema, Scope, Semaphore, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import type { ChildProcessHandle } from 'effect/process/ChildProcessSpawner'
 import { ProgramError, SandboxUnavailable } from './contracts.ts'
+import { type IdleChild, makePrestart } from './prestart.ts'
 
 export interface ResolvedLimits {
   readonly timeoutMs: number
@@ -92,6 +93,10 @@ export interface SandboxOptions {
   readonly nodePath?: string
   /** Command prefix for OS-level isolation (`sandbox-exec -p …`, `unshare -rn`). */
   readonly wrapper?: ReadonlyArray<string>
+  /** Keep one child started and idle, so the next program skips the process start. Off by default. */
+  readonly prestart?: boolean
+  /** Limits the pre-started child is spawned with: the command line (heap) is fixed there. `execute` still applies each request's own limits. */
+  readonly limits?: ResolvedLimits
 }
 
 /**
@@ -134,6 +139,8 @@ export const makeSandbox = (options: SandboxOptions = {}) =>
           ),
         )
       })
+
+    const prestart = options.prestart === true ? yield* makePrestart({ spawn: spawnChild(options.limits ?? defaultLimits) }) : undefined
 
     /** Runs one program on a child that is already running: start line, calls, logs, output cap, wall-time limit. */
     const runOn = (handle: ChildProcessHandle, request: ProgramRequest) =>
@@ -241,12 +248,24 @@ export const makeSandbox = (options: SandboxOptions = {}) =>
     const execute = (request: ProgramRequest) =>
       Effect.scoped(
         Effect.gen(function* () {
-          const handle = yield* spawnChild(request.limits)
+          const idle = prestart === undefined ? Option.none<IdleChild>() : yield* prestart.claim
+          const handle = yield* Option.match(idle, {
+            onNone: () => spawnChild(request.limits),
+            onSome: child => Effect.succeed(child.handle),
+          })
+          // A claimed child belongs to this program now: its scope is closed (and the child killed) when the program ends.
+          if (Option.isSome(idle)) {
+            const scope = idle.value.scope
+            yield* Effect.addFinalizer(() => Scope.close(scope, Exit.void))
+          }
+          yield* Effect.annotateCurrentSpan({ 'codemode.prestarted': Option.isSome(idle) })
           return yield* runOn(handle, request)
         }),
       ).pipe(Effect.withSpan('sandbox run'))
 
-    return { execute }
+    const prestarted = prestart === undefined ? Effect.succeed(Option.none<number>()) : prestart.pid
+
+    return { execute, prestarted }
   })
 
 export type Sandbox = Effect.Success<ReturnType<typeof makeSandbox>>

@@ -108,6 +108,41 @@
           "test": "a wrapper prefix is applied to the sandbox command line, and a missing wrapper fails with a recovery hint"
         }
       ]
+    },
+    {
+      "id": "prestart",
+      "title": "A program can skip the sandbox process start",
+      "summary": "`codemode.prestart` keeps one sandbox child started and idle, so the next program skips the ~90 ms process start. The child is used by exactly one program and replaced in the background, so programs stay isolated; it costs one idle Node process while code mode is loaded. Default off.",
+      "surfaces": ["agent"],
+      "operations": ["code.run"],
+      "settings": ["codemode.prestart"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/codemode/test/prestart.system.test.ts",
+          "test": "with prestart on, an idle child is waiting before the first program and a new one replaces it after a claim"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/codemode/test/prestart.system.test.ts",
+          "test": "with prestart off (the default), no child exists until a program runs"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/codemode/test/prestart.system.test.ts",
+          "test": "programs on pre-started children do not share state"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/codemode/test/prestart.system.test.ts",
+          "test": "an idle child that died is skipped and the program still runs"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/codemode/test/prestart.system.test.ts",
+          "test": "closing the owner scope kills the idle child"
+        }
+      ]
     }
   ]
 }
