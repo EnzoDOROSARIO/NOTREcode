@@ -764,7 +764,16 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * paint; the palette row itself lives in the lazy actions chunk. Measured on this Mac with `node apps/web/src/bundle-size.ts`:
  * entry 63 566 → 63 669 (+103), initial 321 852 → 321 954 (+102) B gz. ~100 B above the measurement.
  */
-export const webBudgets = { entryGzipBytes: 63_770, initialGzipBytes: 322_060 } as const
+/*
+ * Entry 63 770 → 65 230 and initial 322 060 → 324 130 on 2026-12-05 for owner round 31's rail line: a folder's mixed
+ * badge and picked icon, the rail leaving out a view whose plugin is gone, the reorder inside an open folder, and the
+ * rail's top and foot sections (foot views, lifted launchers), all drawn or handled on the first paint by the layout's
+ * view and its synchronous update. Measured on this Mac with `node apps/web/src/bundle-size.ts`: entry 63 705 → 65 143
+ * (+1 438), initial 321 989 → 324 042 (+2 053) B gz on main@origin rzurpvxy. Tried first: the rail edits behind a lazy
+ * import, which turns every rail edit and its tests asynchronous; a shared style instead of the top section's own.
+ * ~90 B above the measurement.
+ */
+export const webBudgets = { entryGzipBytes: 65_230, initialGzipBytes: 324_130 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

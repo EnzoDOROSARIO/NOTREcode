@@ -214,7 +214,14 @@ const pureCalls = [
  * drawn on the first render. The phone row's copy it replaces is gone. Measured on this Mac with
  * `node packages/docklayout/test/print-bundle-size.ts`: 32 036 → 32 235 B gz (+199); the budget is that plus ~65 B.
  */
-export const layoutBudgets = { eagerGzipBytes: 32_300 } as const
+/*
+ * 32 300 → 33 990 on 2026-12-05 for owner round 31's rail line, measured per revision on this Mac with
+ * `node packages/docklayout/test/print-bundle-size.ts` from 32 235 B: the folder's mixed badge +208, the rail leaving out
+ * a view that cannot open +43, the reorder inside an open folder +235, the folder's picked icon +187 and the rail's top
+ * and foot sections +984 (33 887 B at the tip). Each draws on the first render or runs in the synchronous update (a
+ * drop, a rail edit), so none loads lazily; the budget is the tip plus Linux's ~59 B and ~45 B.
+ */
+export const layoutBudgets = { eagerGzipBytes: 33_990 } as const
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(
