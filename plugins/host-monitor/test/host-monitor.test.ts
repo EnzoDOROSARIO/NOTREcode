@@ -1,0 +1,125 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe, it } from '@effect/vitest'
+import { contribute, CurrentInvocation, defineOperation, definePlugin, Kernel, makeKernel } from '@maocode/kernel'
+import { Effect, Exit, Ref, Schema } from 'effect'
+import { ChildProcess } from 'effect/process'
+import { KillRefused } from '../src/contracts.ts'
+import { hostKill, hostMetrics, hostProcesses, makeHostMonitorPlugin } from '../src/index.ts'
+
+/** The pid of this test's process: the "server" the plugin attributes to, since it runs the kernel here. */
+const selfPid = globalThis.process.pid
+
+const boot = (plugins: ReadonlyArray<ReturnType<typeof federationStandIn>> = []) =>
+  makeKernel([makeHostMonitorPlugin({ intervalMs: 0, historySize: 5 }), ...plugins], {})
+
+/** The refusal's reason, or the tag of any other failure, so a wrong failure shows in the assertion. */
+const refusalOf = (error: { readonly _tag: string }) => (error instanceof KillRefused ? error.reason : error._tag)
+
+const asAgent = Effect.provideService(CurrentInvocation, {
+  participant: { id: 'agent-1', kind: 'agent' },
+  scope: {},
+  correlationId: 'test',
+})
+
+/** A peers.call stand-in that answers the forwarded operation on this same kernel and remembers what it was asked. */
+const peersCall = defineOperation({
+  id: 'peers.call',
+  kind: 'mutation',
+  description: 'test: answers the forwarded operation locally',
+  input: Schema.Struct({ resource: Schema.String, operation: Schema.String, input: Schema.Json }),
+  output: Schema.Json,
+})
+const peersOperations = defineOperation({
+  id: 'peers.operations',
+  kind: 'query',
+  description: 'test: the peer allowlist',
+  input: Schema.Struct({}),
+  output: Schema.Array(
+    Schema.Struct({ operation: Schema.String, resourceKind: Schema.optionalKey(Schema.String), resourceField: Schema.optionalKey(Schema.String) }),
+  ),
+})
+const federationStandIn = (calls: Ref.Ref<ReadonlyArray<string>>) =>
+  definePlugin({
+    id: 'federation-stand-in',
+    version: '1.0.0',
+    operations: [peersCall, peersOperations],
+    setup: Effect.succeed([
+      contribute(peersOperations).impl({ name: 'none', run: () => Effect.succeed([]) }),
+      contribute(peersCall).impl({
+        name: 'local',
+        run: input =>
+          Effect.gen(function* () {
+            yield* Ref.update(calls, all => [...all, `${input.operation} ${input.resource}`])
+            const kernel = yield* Kernel
+            return yield* kernel.invokeEncoded(input.operation, input.input).pipe(Effect.orDie)
+          }),
+      }),
+    ]),
+  })
+
+describe('host-monitor', () => {
+  it.live('reads this machine and names the process running the kernel as the maocode server', () =>
+    Effect.gen(function* () {
+      const kernel = yield* boot()
+      const first = yield* kernel.invoke(hostMetrics, {})
+      const second = yield* kernel.invoke(hostMetrics, {})
+      assert.isAbove(first.host.cores, 0)
+      assert.isNotNull(first.memory)
+      assert.isNotNull(first.load)
+      assert.strictEqual(second.history.length, 2)
+      assert.isTrue(second.maocode.some(usage => usage.owner.kind === 'server'))
+      const listed = yield* kernel.invoke(hostProcesses, { scope: 'maocode' })
+      const self = listed.processes.find(row => row.pid === selfPid)
+      assert.deepStrictEqual(self?.owner, { kind: 'server', label: 'maocode server', thread: null })
+      assert.isFalse(self?.killable)
+      assert.isTrue(listed.processes.every(row => row.owner !== null))
+      const all = yield* kernel.invoke(hostProcesses, { sort: 'memory', limit: 3 })
+      assert.strictEqual(all.processes.length, 3)
+      assert.isAtLeast(all.processes[0]?.memoryBytes ?? 0, all.processes[1]?.memoryBytes ?? 0)
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('ends a process the server started, after a person confirmed, and refuses everything else', () =>
+    Effect.gen(function* () {
+      const kernel = yield* boot()
+      const child = yield* ChildProcess.make('sleep', ['30'], { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' })
+      const pid = Number(child.pid)
+
+      const agent = yield* kernel.invoke(hostKill, { pid, confirm: true }).pipe(asAgent, Effect.flip, Effect.map(refusalOf))
+      assert.strictEqual(agent, 'not-a-person')
+      const server = yield* kernel.invoke(hostKill, { pid: selfPid, confirm: true }).pipe(Effect.flip, Effect.map(refusalOf))
+      assert.strictEqual(server, 'protected')
+      const launchd = yield* kernel.invoke(hostKill, { pid: 1, confirm: true }).pipe(Effect.flip, Effect.map(refusalOf))
+      assert.strictEqual(launchd, 'not-owned')
+      const missing = yield* kernel.invoke(hostMetrics, { host: 'not a resource' }).pipe(Effect.exit)
+      assert.isTrue(Exit.isFailure(missing))
+
+      const killed = yield* kernel.invoke(hostKill, { pid, confirm: true })
+      assert.strictEqual(killed.owner.kind, 'child')
+      assert.strictEqual(killed.name, 'sleep')
+      const exit = yield* child.exitCode.pipe(Effect.exit)
+      // Ended by SIGTERM: the handle reports the signal as a failure or a non-zero code, never a clean 0.
+      assert.isTrue(Exit.isFailure(exit) || Number(Exit.isSuccess(exit) ? exit.value : 0) !== 0)
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('reads a paired host through peers.call and offers its two readings to peers', () =>
+    Effect.gen(function* () {
+      const calls = yield* Ref.make<ReadonlyArray<string>>([])
+      const kernel = yield* boot([federationStandIn(calls)])
+      const host = 'mao://z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK/host/emi'
+      const metrics = yield* kernel.invoke(hostMetrics, { host })
+      const processes = yield* kernel.invoke(hostProcesses, { host, scope: 'maocode' })
+      assert.isAbove(metrics.host.cores, 0)
+      assert.isTrue(processes.processes.length > 0)
+      assert.deepStrictEqual(yield* Ref.get(calls), [`peers.host.metrics ${host}`, `peers.host.processes ${host}`])
+      const remoteKill = yield* kernel.invoke(hostKill, { pid: 1, confirm: true, host }).pipe(Effect.flip, Effect.map(refusalOf))
+      assert.strictEqual(remoteKill, 'remote')
+      const allowed = yield* kernel.invoke(peersOperations, {})
+      assert.deepStrictEqual(
+        allowed.map(entry => entry.operation),
+        ['peers.host.metrics', 'peers.host.processes'],
+      )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+})

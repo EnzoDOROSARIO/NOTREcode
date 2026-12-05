@@ -1,0 +1,35 @@
+$ mao host metrics, host processes, host kill (one scratch home, this Mac)
+$ mao host metrics
+mac-1.home · darwin · 10 cores
+cpu     75.6%
+load    26.11 27.11 24.05
+memory  13.7 GiB of 24.0 GiB
+disk    32.8 GiB free of 460.4 GiB (/tmp/mao-host2-rCxw)
+server      139.7   392.2 MiB maocode server
+mao         109.9   198.6 MiB mao fleet
+supervisor  1.3     70.9 MiB  mao supervisor home
+mao         0.1     352.1 MiB mao serve :50427
+child       0.0     1.6 MiB   ps
+child       0.0     672.0 KiB (coreutils)
+child       0.0     0 B       (node)
+next: mao host processes --scope maocode
+
+$ mao host processes --scope maocode --limit 6
+80319   38.5    326.9 MiB mao host  (server: maocode server)
+80269   1.9     113.2 MiB mao supervisor mao-host2-rCxw  (supervisor: mao supervisor mao-host2-rCxw)
+58511   1.2     70.9 MiB  mao supervisor home  (supervisor: mao supervisor home)
+74628   0.1     352.2 MiB mao serve :50427  (mao: mao serve :50427)
+80525   0.1     1.5 MiB   ps  (child: ps)
+80531   0.0     0 B       (node)  (child: (node))
+7 matched
+
+$ mao host processes --query zsh --limit 3
+19788   0.0     5.4 MiB   login
+19793   0.0     5.4 MiB   login
+19792   0.0     864.0 KiB zsh
+11 matched
+
+$ mao host kill 1 --yes
+error: launchd (1) was not started by maocode
+hint: Only processes maocode started can be ended here; use your system monitor for the others.
+

@@ -1,0 +1,48 @@
+import { definePlugin, whenLoaded } from '@maocode/kernel'
+import { exposeTools } from '@maocode/mcp/contracts'
+import { Effect, Schema } from 'effect'
+
+const HostMonitorConfig = Schema.Struct({
+  intervalMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 250, maximum: 60_000 }))).annotate({
+    description: 'Two reads closer than this share one reading of the machine. Default 1000.',
+  }),
+  historySize: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 2, maximum: 3600 }))).annotate({
+    description: 'Readings the charts keep, one per read while somebody watches. Default 120.',
+  }),
+  diskPath: Schema.optionalKey(Schema.NonEmptyString).annotate({
+    description: 'The folder whose volume the Disk tile shows. Default the installation home.',
+  }),
+})
+type HostMonitorConfig = typeof HostMonitorConfig.Type
+
+/**
+ * The `host-monitor` built-in entry, as data (the runtime builds it with its own `builtin()`). On by default: setup
+ * starts nothing, and the machine is read only while the Host panel, `mao host metrics` or an agent asks.
+ */
+export const hostMonitorBuiltin = {
+  id: 'host-monitor',
+  description:
+    "The Host panel: this machine's CPU, memory, load, disk and network with their history, what maocode runs on it (server, supervised processes, harness CLIs, test runs, workers) and ending a process maocode owns. Also reads a paired host.",
+  enabledByDefault: true,
+  config: HostMonitorConfig,
+  manifest: {
+    tags: ['ui', 'integrations'] as const,
+    area: 'general' as const,
+    name: 'Host monitor',
+    capabilities: { operations: ['host.metrics', 'host.processes', 'host.kill'] },
+    permissions: ['process'] as const,
+  },
+  load: async (config: HostMonitorConfig) => {
+    const [{ makeHostMonitorPlugin }, exposures] = await Promise.all([import('./plugin.ts'), import('./exposures.ts')])
+    const plugin = makeHostMonitorPlugin(config)
+    const exposure = whenLoaded(exposeTools({ name: 'host-monitor', entries: exposures.hostMonitorExposureEntries }))
+    return [
+      definePlugin({
+        id: plugin.id,
+        version: plugin.version,
+        operations: plugin.operations ?? [],
+        setup: Effect.map(plugin.setup, contributions => [...contributions, exposure]),
+      }),
+    ]
+  },
+}

@@ -1,0 +1,742 @@
+import { Command, Component, Subscription, UiSchema, type View } from '@effect/ui'
+import { Html } from '@effect/ui/html'
+import { css } from '@maocode/design/css'
+import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
+import { buttonClasses } from '@maocode/web-plugin/button-classes'
+import { KernelClient } from '@maocode/web-plugin/client'
+import { classes, phoneTargets, truncate } from '@maocode/web-plugin/design'
+import { describeError } from '@maocode/web-plugin/errors'
+import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
+import { Effect, Schema, Stream } from 'effect'
+import {
+  HostMetrics,
+  type HostOwner,
+  HostProcess,
+  type HostSample,
+  hostKill,
+  hostMetrics,
+  hostProcesses,
+  type OwnerKind,
+  ProcessScope,
+  ProcessSort,
+} from '../contracts.ts'
+
+/**
+ * The Host panel (owner round 28 item 6; `docs/research/host-performance-2026-12-05.md`). Stats' and btop's summary on
+ * top — CPU, Memory, Load, Disk and Network, each a current value over its history — then what maocode causes on the
+ * machine, one row per owner, then htop's and Activity Monitor's process table: sortable columns, one filter field, a
+ * maocode / All scope, and End on the rows maocode owns, asked once on the row as btop does. It polls every two
+ * seconds while open and not paused; the history is the server's, so a reopened panel keeps its charts.
+ */
+
+const pollEvery = '2 seconds'
+const rowLimit = 200
+/** Owners listed under "maocode on this machine"; the table's filter reaches the rest. */
+const ownerRows = 20
+
+export const HostMessage = UiSchema.TaggedEnum({
+  Loaded: { metrics: HostMetrics, processes: Schema.Array(HostProcess), matched: Schema.Int },
+  Failed: { message: Schema.String },
+  PickedScope: { value: Schema.String },
+  PickedSort: { value: ProcessSort },
+  Typed: { value: Schema.String },
+  ClickedOwner: { label: Schema.String },
+  ClickedPause: {},
+  ClickedEnd: { pid: Schema.Int },
+  CancelledEnd: {},
+  ConfirmedEnd: { pid: Schema.Int },
+  Ended: { pid: Schema.Int, name: Schema.String },
+  EndRefused: { message: Schema.String },
+})
+type HostMessage = typeof HostMessage.Type
+
+const ViewInput = Schema.Struct({ scope: ProcessScope, sort: ProcessSort, query: Schema.String })
+type ViewInput = typeof ViewInput.Type
+
+/** One reading: the machine and the processes, read together so the table and the tiles never disagree on the moment. */
+const read = (client: KernelClient['Service'], input: ViewInput) =>
+  Effect.all([client.invoke(hostMetrics, {}), client.invoke(hostProcesses, { scope: input.scope, sort: input.sort, query: input.query, limit: rowLimit })], {
+    concurrency: 'unbounded',
+  }).pipe(
+    Effect.match({
+      onSuccess: ([metrics, listed]) => HostMessage.Loaded({ metrics, processes: listed.processes, matched: listed.matched }),
+      onFailure: error => HostMessage.Failed({ message: describeError(error) }),
+    }),
+  )
+
+export class LoadHost extends Command.Service<LoadHost>()('host-monitor/LoadHost', {
+  args: ViewInput.fields,
+  success: HostMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return (input: ViewInput) => read(client, input)
+    }),
+  )
+}
+
+/** `host.kill`: the server checks the owner again and refuses anything maocode did not start. */
+export class EndProcess extends Command.Service<EndProcess>()('host-monitor/EndProcess', {
+  args: { pid: Schema.Int },
+  success: HostMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ pid }: { readonly pid: number }) =>
+        client.invoke(hostKill, { pid, confirm: true }).pipe(
+          Effect.match({
+            onSuccess: ended => HostMessage.Ended({ pid: ended.pid, name: ended.name }),
+            onFailure: error => HostMessage.EndRefused({ message: describeError(error) }),
+          }),
+        )
+    }),
+  )
+}
+
+const HostModel = Schema.Struct({
+  metrics: Schema.NullOr(HostMetrics),
+  processes: Schema.Array(HostProcess),
+  matched: Schema.Int,
+  error: Schema.String,
+  notice: Schema.String,
+  scope: ProcessScope,
+  sort: ProcessSort,
+  query: Schema.String,
+  paused: Schema.Boolean,
+  /** The pid whose End is being asked about on its row; 0 when none. */
+  confirming: Schema.Int,
+  busy: Schema.Boolean,
+})
+type HostModel = typeof HostModel.Type
+
+const HostDef = Html.component({ name: 'Host', model: HostModel, message: HostMessage, events: IslandEvents })
+
+const byteUnits = ['B', 'KB', 'MB', 'GB', 'TB'] as const
+
+/** `1.4 GB`, `512 MB`: binary steps, one decimal under ten, as Activity Monitor prints memory. */
+const bytes = (value: number): string => {
+  let scaled = value
+  let unit = 0
+  while (scaled >= 1024 && unit < byteUnits.length - 1) {
+    scaled /= 1024
+    unit += 1
+  }
+  return `${unit === 0 || scaled >= 10 ? Math.round(scaled) : scaled.toFixed(1)} ${byteUnits[unit]}`
+}
+
+const percent = (value: number): string => `${value >= 10 ? Math.round(value) : value.toFixed(1)}%`
+
+/** htop's TIME+: `1:02:03` past an hour, `2:03.4` under it. */
+const cpuTime = (ms: number): string => {
+  const seconds = ms / 1000
+  const hours = Math.floor(seconds / 3600)
+  const minutes = Math.floor((seconds % 3600) / 60)
+  const rest = seconds % 60
+  return hours > 0
+    ? `${hours}:${String(minutes).padStart(2, '0')}:${String(Math.floor(rest)).padStart(2, '0')}`
+    : `${minutes}:${rest.toFixed(1).padStart(4, '0')}`
+}
+
+const ownerWords = {
+  server: 'Server',
+  supervisor: 'Supervisor',
+  supervised: 'Process',
+  harness: 'Agent CLI',
+  test: 'Tests',
+  worker: 'Worker',
+  mao: 'maocode',
+  child: 'Server child',
+} satisfies Record<OwnerKind, string>
+
+/** maocode itself in the accent, an agent CLI as success, a test run as a warning, the rest quiet. */
+const ownerTones = {
+  server: panelClasses.chipAccent,
+  supervisor: panelClasses.chipAccent,
+  mao: panelClasses.chipAccent,
+  harness: panelClasses.chipSuccess,
+  test: panelClasses.chipWarning,
+  supervised: panelClasses.chip,
+  worker: panelClasses.chip,
+  child: panelClasses.chip,
+} satisfies Record<OwnerKind, string>
+
+const styles = {
+  tiles: css.class({
+    display: 'grid',
+    gridTemplateColumns: 'repeat(auto-fit, minmax(min(168px, 100%), 1fr))',
+    gap: 1.5,
+    margin: 0,
+    padding: 0,
+    listStyle: 'none',
+    phone: { gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 1 },
+  }),
+  tile: css.class({
+    boxSizing: 'border-box',
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 0.75,
+    minWidth: 0,
+    padding: 1.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'lg',
+    backgroundColor: 'bg-raised',
+    phone: { padding: 1.25 },
+  }),
+  // On a phone the label sits over the value, as Stats' cards stack them, so a rate never wraps inside its tile.
+  tileHead: css.class({
+    display: 'flex',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+    gap: 1,
+    minWidth: 0,
+    phone: { flexDirection: 'column', alignItems: 'flex-start', gap: 0.25 },
+  }),
+  tileLabel: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs', fontWeight: 'medium', textTransform: 'uppercase', letterSpacing: 'open' }),
+  tileValue: css.class({
+    margin: 0,
+    fontSize: 'xl',
+    fontWeight: 'semibold',
+    fontVariantNumeric: 'tabular-nums',
+    lineHeight: 'snug',
+    color: 'fg',
+    whiteSpace: 'nowrap',
+    phone: { fontSize: 'lg' },
+  }),
+  // Five tiles on a two-column phone grid: the last one, Network, takes the whole row.
+  tileWide: css.class({ phone: { gridColumn: '1 / -1' } }),
+  tileDetail: css.class({
+    margin: 0,
+    color: 'fg-subtle',
+    fontSize: 'xs',
+    fontVariantNumeric: 'tabular-nums',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  }),
+  chart: css.class({
+    display: 'flex',
+    alignItems: 'flex-end',
+    gap: 'px',
+    height: '40px',
+    minWidth: 0,
+    overflow: 'hidden',
+    borderBottomWidth: '1px',
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'border',
+  }),
+  // The download half grows up from the middle line and the upload half down from it, as Stats draws its network.
+  chartMirror: css.class({ display: 'flex', flexDirection: 'column', height: '40px', minWidth: 0 }),
+  chartHalf: css.class({ display: 'flex', gap: 'px', flex: '1 1 0', minWidth: 0, overflow: 'hidden' }),
+  chartUp: css.class({ alignItems: 'flex-end', borderBottomWidth: '1px', borderBottomStyle: 'solid', borderBottomColor: 'border' }),
+  chartDown: css.class({ alignItems: 'flex-start' }),
+  bar: css.class({ flex: '1 1 0', minWidth: 0, borderTopLeftRadius: 'px', borderTopRightRadius: 'px', backgroundColor: 'accent' }),
+  barMaocode: css.class({ backgroundColor: 'success' }),
+  barSent: css.class({
+    backgroundColor: 'warning',
+    borderTopLeftRadius: 0,
+    borderTopRightRadius: 0,
+    borderBottomLeftRadius: 'px',
+    borderBottomRightRadius: 'px',
+  }),
+  meter: css.class({ display: 'flex', height: '6px', borderRadius: 'xs', backgroundColor: 'bg-muted', overflow: 'hidden' }),
+  meterFill: css.class({ height: '100%', backgroundColor: 'accent' }),
+  meterMaocode: css.class({ height: '100%', backgroundColor: 'success' }),
+  legend: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1.5, color: 'fg-subtle', fontSize: 'xs' }),
+  swatch: css.class({ display: 'inline-block', width: '8px', height: '8px', marginRight: 0.5, borderRadius: 'px' }),
+  swatchMachine: css.class({ backgroundColor: 'accent' }),
+  swatchMaocode: css.class({ backgroundColor: 'success' }),
+  swatchSent: css.class({ backgroundColor: 'warning' }),
+  table: css.class({
+    margin: 0,
+    padding: 0,
+    listStyle: 'none',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'lg',
+    backgroundColor: 'bg-raised',
+    overflow: 'hidden',
+  }),
+  // Name, owner, CPU, memory, CPU time, PID, End: htop's order, the owner where htop puts USER.
+  grid: css.class({
+    display: 'grid',
+    gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 168px) 64px 80px 80px 64px 64px',
+    alignItems: 'center',
+    columnGap: 1.5,
+    minHeight: '36px',
+    paddingInline: 1.5,
+    paneNarrow: { gridTemplateColumns: 'minmax(0, 1fr) 56px 72px 56px' },
+    phone: { gridTemplateColumns: 'minmax(0, 1fr) 56px 72px 56px', paddingInline: 1.25, minHeight: '52px' },
+  }),
+  head: css.class({ backgroundColor: 'bg-muted', color: 'fg-muted', fontSize: 'xs', fontWeight: 'medium', minHeight: '32px' }),
+  sortButton: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 0.5,
+    padding: 0,
+    border: 0,
+    backgroundColor: 'transparent',
+    color: 'inherit',
+    font: 'inherit',
+    cursor: 'pointer',
+    _hover: { color: 'fg' },
+    '&[aria-pressed="true"]': { color: 'fg' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '2px', borderRadius: 'xs' },
+  }),
+  number: css.class({ justifySelf: 'end', textAlign: 'right', fontVariantNumeric: 'tabular-nums', fontSize: 'sm', color: 'fg-muted' }),
+  row: css.class({
+    borderTopWidth: '1px',
+    borderTopStyle: 'solid',
+    borderTopColor: 'border',
+    fontSize: 'sm',
+    _hover: { backgroundColor: 'bg-hover' },
+  }),
+  name: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, minWidth: 0, paddingBlock: 0.75 }),
+  nameText: css.class({ color: 'fg', fontWeight: 'medium' }),
+  command: css.class({ color: 'fg-subtle', fontSize: 'xs', fontFamily: 'mono' }),
+  // The owner, CPU time and PID columns move under the name on a narrow pane and a phone.
+  wide: css.class({ paneNarrow: { display: 'none' }, phone: { display: 'none' } }),
+  narrowOnly: css.class({ display: 'none', paneNarrow: { display: 'flex' }, phone: { display: 'flex' } }),
+  narrowMeta: css.class({ flexWrap: 'wrap', alignItems: 'center', gap: 0.75, color: 'fg-subtle', fontSize: 'xs' }),
+  confirm: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    flexWrap: 'wrap',
+    gap: 1,
+    paddingBlock: 1,
+    paddingInline: 1.5,
+    borderTopWidth: '1px',
+    borderTopStyle: 'solid',
+    borderTopColor: 'border',
+    backgroundColor: 'danger-subtle',
+    color: 'danger-ink',
+    fontSize: 'sm',
+  }),
+  confirmText: css.class({ marginRight: 'auto', minWidth: 0, overflowWrap: 'anywhere' }),
+  ownerRow: css.class({
+    display: 'grid',
+    gridTemplateColumns: '112px minmax(0, 1fr) 64px 80px 40px',
+    alignItems: 'center',
+    columnGap: 1.5,
+    width: '100%',
+    minHeight: '36px',
+    paddingInline: 1.5,
+    border: 0,
+    borderTopWidth: '1px',
+    borderTopStyle: 'solid',
+    borderTopColor: 'border',
+    backgroundColor: 'transparent',
+    color: 'fg',
+    font: 'inherit',
+    fontSize: 'sm',
+    textAlign: 'left',
+    cursor: 'pointer',
+    '&:first-child': { borderTopWidth: 0 },
+    _hover: { backgroundColor: 'bg-hover' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
+    phone: { gridTemplateColumns: '96px minmax(0, 1fr) 56px 72px', minHeight: '44px', paddingInline: 1.25 },
+  }),
+  ownerCount: css.class({ phone: { display: 'none' } }),
+  summary: css.class({ display: 'flex', flexDirection: 'column', gap: 0.75 }),
+}
+
+/** At most this many history points: one bar each, two seconds apart. */
+const chartPoints = 60
+
+/** Bars for one series, scaled to `max`; a missing point is an empty slot, never a zero claim. */
+const bars = (h: Html.H<HostMessage>, options: { readonly values: ReadonlyArray<number | null>; readonly max: number; readonly tone?: string }) => {
+  // A fixed window, newest at the right edge, as btop and Stats scroll their graphs: a young history fills from the right.
+  const recent = options.values.slice(-chartPoints)
+  const window: ReadonlyArray<number | null> = [...Array.from({ length: chartPoints - recent.length }, () => null), ...recent]
+  return window.map((value, index) =>
+    h.span
+      .key(String(index))
+      .class(classes(styles.bar, options.tone ?? false))
+      .style({ height: `${value === null || options.max <= 0 ? 0 : Math.max(2, Math.min(100, (value / options.max) * 100))}%` }),
+  )
+}
+
+const series = (history: ReadonlyArray<HostSample>, pick: (sample: HostSample) => number | null) => history.map(pick)
+
+const tile = (
+  h: Html.H<HostMessage>,
+  options: { readonly id: string; readonly label: string; readonly value: string; readonly detail: string; readonly chart: View.Children<HostMessage>[number] },
+) =>
+  h.li
+    .attr('data-host-tile', options.id)
+    .class(classes(styles.tile, options.id === 'network' && styles.tileWide))
+    .children(
+      h.div.class(styles.tileHead).children(h.p.class(styles.tileLabel).children(options.label), h.p.class(styles.tileValue).children(options.value)),
+      options.chart,
+      h.p.class(styles.tileDetail).children(options.detail),
+    )
+
+const tilesView = HostDef.fragment((h, metrics: HostMetrics) => {
+  const history = metrics.history
+  const cores = metrics.host.cores
+  const loadMax = Math.max(cores, ...history.map(sample => sample.load1 ?? 0))
+  const netMax = Math.max(1, ...history.flatMap(sample => [sample.receivedPerSecond ?? 0, sample.sentPerSecond ?? 0]))
+  const maocodeCpu = history.at(-1)?.maocodeCpuPercent ?? 0
+  return h.ul
+    .attr('data-host-tiles', '')
+    .class(styles.tiles)
+    .children(
+      tile(h, {
+        id: 'cpu',
+        label: 'CPU',
+        value: metrics.cpuPercent === null ? '—' : percent(metrics.cpuPercent),
+        detail: `maocode ${percent(maocodeCpu)} · ${cores} cores`,
+        chart: h.div.class(styles.chart).children(...bars(h, { values: series(history, sample => sample.cpuPercent), max: 100 })),
+      }),
+      tile(h, {
+        id: 'memory',
+        label: 'Memory',
+        value: metrics.memory === null ? '—' : bytes(metrics.memory.usedBytes),
+        detail:
+          metrics.memory === null ? 'not readable here' : `of ${bytes(metrics.memory.totalBytes)} · maocode ${bytes(history.at(-1)?.maocodeMemoryBytes ?? 0)}`,
+        chart: h.div
+          .class(styles.chart)
+          .children(...bars(h, { values: series(history, sample => sample.memoryUsedBytes), max: metrics.memory?.totalBytes ?? 0 })),
+      }),
+      tile(h, {
+        id: 'load',
+        label: 'Load',
+        value: metrics.load === null ? '—' : metrics.load.one.toFixed(2),
+        detail: metrics.load === null ? 'not readable here' : `${metrics.load.five.toFixed(2)} · ${metrics.load.fifteen.toFixed(2)} over ${cores} cores`,
+        chart: h.div.class(styles.chart).children(...bars(h, { values: series(history, sample => sample.load1), max: loadMax })),
+      }),
+      tile(h, {
+        id: 'disk',
+        label: 'Disk',
+        value: metrics.disk === null ? '—' : `${bytes(metrics.disk.availableBytes)} free`,
+        detail:
+          metrics.disk === null ? 'not readable here' : `of ${bytes(metrics.disk.totalBytes)} · ${metrics.disk.path.split('/').filter(Boolean).at(-1) ?? '/'}`,
+        chart:
+          metrics.disk === null
+            ? h.div.class(styles.meter)
+            : h.div
+                .class(styles.meter)
+                .attr('role', 'meter')
+                .attr('aria-label', 'Disk used')
+                .children(
+                  h.span
+                    .class(styles.meterFill)
+                    .style({ width: `${Math.round(((metrics.disk.totalBytes - metrics.disk.availableBytes) / Math.max(1, metrics.disk.totalBytes)) * 100)}%` }),
+                ),
+      }),
+      tile(h, {
+        id: 'network',
+        label: 'Network',
+        value: metrics.network === null ? '—' : `↓ ${bytes(metrics.network.receivedPerSecond)}/s`,
+        detail: metrics.network === null ? 'rates appear after the second reading' : `↑ ${bytes(metrics.network.sentPerSecond)}/s`,
+        chart: h.div
+          .class(styles.chartMirror)
+          .children(
+            h.div
+              .class(classes(styles.chartHalf, styles.chartUp))
+              .children(...bars(h, { values: series(history, sample => sample.receivedPerSecond), max: netMax })),
+            h.div
+              .class(classes(styles.chartHalf, styles.chartDown))
+              .children(...bars(h, { values: series(history, sample => sample.sentPerSecond), max: netMax, tone: styles.barSent })),
+          ),
+      }),
+    )
+})
+
+const ownerChip = (h: Html.H<HostMessage>, owner: HostOwner) =>
+  h.span.attr('data-owner-kind', owner.kind).class(ownerTones[owner.kind]).children(ownerWords[owner.kind])
+
+/** What maocode causes: its share of the machine over time, then one row per owner; a row filters the table to it. */
+const maocodeView = HostDef.fragment((h, metrics: HostMetrics) => {
+  const totalCpu = metrics.maocode.reduce((sum, usage) => sum + usage.cpuPercent, 0)
+  const totalMemory = metrics.maocode.reduce((sum, usage) => sum + usage.memoryBytes, 0)
+  const processes = metrics.maocode.reduce((sum, usage) => sum + usage.processes, 0)
+  const machineShare = Math.min(100, totalCpu / Math.max(1, metrics.host.cores))
+  return h.section
+    .attr('data-host-maocode', '')
+    .class(panelClasses.section)
+    .children(
+      h.div
+        .class(panelClasses.sectionHead)
+        .children(
+          h.h2.class(panelClasses.sectionTitle).children('maocode on this machine'),
+          h.span
+            .class(panelClasses.mono)
+            .children(`${percent(machineShare)} CPU · ${bytes(totalMemory)} · ${processes} ${processes === 1 ? 'process' : 'processes'}`),
+        ),
+      h.div
+        .class(styles.summary)
+        .children(
+          h.div
+            .class(styles.chart)
+            .children(...bars(h, { values: series(metrics.history, sample => sample.maocodeCpuPercent), max: 100, tone: styles.barMaocode })),
+          h.div
+            .class(styles.legend)
+            .children(
+              h.span.children(h.span.attr('aria-hidden', 'true').class(classes(styles.swatch, styles.swatchMaocode)), 'maocode CPU, share of every core'),
+            ),
+        ),
+      metrics.maocode.length === 0
+        ? h.p.class(panelClasses.note).children('maocode runs nothing besides this page’s server here.')
+        : h.div.class(styles.table).children(
+            ...metrics.maocode.slice(0, ownerRows).map(usage =>
+              h.button
+                .key(`${usage.owner.kind}:${usage.owner.label}:${usage.owner.thread ?? ''}`)
+                .attr('type', 'button')
+                .attr('data-owner-row', usage.owner.label)
+                .attr('aria-label', `Show the processes of ${usage.owner.label}`)
+                .class(styles.ownerRow)
+                .on('click', () => HostMessage.ClickedOwner({ label: usage.owner.label }))
+                .children(
+                  h.span.children(ownerChip(h, usage.owner)),
+                  h.span.class(truncate).children(usage.owner.thread === null ? usage.owner.label : `${usage.owner.label} · ${usage.owner.thread}`),
+                  h.span.class(styles.number).children(percent(usage.cpuPercent)),
+                  h.span.class(styles.number).children(bytes(usage.memoryBytes)),
+                  h.span.class(classes(styles.number, styles.ownerCount)).children(String(usage.processes)),
+                ),
+            ),
+          ),
+    )
+})
+
+const columns: ReadonlyArray<{
+  readonly sort: typeof ProcessSort.Type | undefined
+  readonly label: string
+  readonly numeric: boolean
+  readonly wide: boolean
+}> = [
+  { sort: 'name', label: 'Name', numeric: false, wide: false },
+  { sort: undefined, label: 'Owner', numeric: false, wide: true },
+  { sort: 'cpu', label: 'CPU', numeric: true, wide: false },
+  { sort: 'memory', label: 'Memory', numeric: true, wide: false },
+  { sort: 'time', label: 'CPU time', numeric: true, wide: true },
+  { sort: 'pid', label: 'PID', numeric: true, wide: true },
+]
+
+const processRow = HostDef.fragment((h, model: HostModel, row: HostProcess) => {
+  const end = row.killable
+    ? h.button
+        .attr('type', 'button')
+        .attr('data-process-end', String(row.pid))
+        .attr('aria-label', `End ${row.name}`)
+        .class(buttonClasses.dangerGhost)
+        .disabled(model.busy)
+        .on('click', () => HostMessage.ClickedEnd({ pid: row.pid }))
+        .children('End')
+    : h.span
+  return h.li
+    .key(String(row.pid))
+    .attr('data-host-process', String(row.pid))
+    .children(
+      h.div
+        .class(classes(styles.grid, styles.row))
+        .children(
+          h.div
+            .class(styles.name)
+            .children(
+              h.span.class(classes(styles.nameText, truncate)).attr('data-tip', row.command).children(row.name),
+              h.span.class(classes(styles.command, truncate, styles.wide)).children(row.command),
+              h.span
+                .class(classes(styles.narrowOnly, styles.narrowMeta))
+                .children(row.owner === null ? [] : ownerChip(h, row.owner), `${row.pid}`, row.owner === null ? '' : row.owner.label),
+            ),
+          h.span
+            .class(classes(styles.wide, panelClasses.chips))
+            .children(row.owner === null ? [] : [ownerChip(h, row.owner), h.span.class(classes(styles.command, truncate)).children(row.owner.thread ?? '')]),
+          h.span.class(styles.number).children(percent(row.cpuPercent)),
+          h.span.class(styles.number).children(bytes(row.memoryBytes)),
+          h.span.class(classes(styles.number, styles.wide)).children(cpuTime(row.cpuTimeMs)),
+          h.span.class(classes(styles.number, styles.wide)).children(String(row.pid)),
+          h.span.class(styles.number).children(end),
+        ),
+      model.confirming === row.pid
+        ? h.div
+            .attr('data-end-confirm', String(row.pid))
+            .attr('role', 'alertdialog')
+            .attr('aria-label', `End ${row.name}?`)
+            .class(styles.confirm)
+            .children(
+              h.span.class(styles.confirmText).children(`End ${row.name} (${row.pid})? It gets SIGTERM; unsaved work in it is lost.`),
+              h.button
+                .attr('type', 'button')
+                .attr('data-end-cancel', '')
+                .class(buttonClasses.secondarySm)
+                .on('click', () => HostMessage.CancelledEnd())
+                .children('Cancel'),
+              h.button
+                .attr('type', 'button')
+                .attr('data-end-confirm-button', '')
+                .class(buttonClasses.danger)
+                .disabled(model.busy)
+                .on('click', () => HostMessage.ConfirmedEnd({ pid: row.pid }))
+                .children('End process'),
+            )
+        : [],
+    )
+})
+
+const processesView = HostDef.fragment((h, model: HostModel) =>
+  h.section
+    .attr('data-host-processes', '')
+    .class(panelClasses.section)
+    .children(
+      h.div.class(panelClasses.toolbar).children(
+        h.input
+          .attr('type', 'search')
+          .attr('id', 'host-filter')
+          .attr('aria-label', 'Filter processes')
+          .attr('placeholder', 'Filter by name, command or owner')
+          .class(panelClasses.search)
+          .value(model.query)
+          .on('input', ({ value }) => HostMessage.Typed({ value })),
+        PanelParts.segmented(h, {
+          label: 'Which processes',
+          value: model.scope,
+          options: [
+            { value: 'maocode', label: 'maocode' },
+            { value: 'all', label: 'All' },
+          ],
+          onPick: value => HostMessage.PickedScope({ value }),
+          marker: 'data-host-scope',
+        }),
+        h.span
+          .attr('data-host-matched', String(model.matched))
+          .class(panelClasses.count)
+          .children(model.matched > model.processes.length ? `${model.processes.length} of ${model.matched}` : `${model.matched}`),
+      ),
+      h.ul
+        .attr('id', 'host-process-list')
+        .class(styles.table)
+        .children(
+          h.li.key('head').children(
+            h.div
+              .attr('role', 'row')
+              .class(classes(styles.grid, styles.head))
+              .children(
+                ...columns.map(column => {
+                  const cell =
+                    column.sort === undefined
+                      ? h.span.children(column.label)
+                      : h.button
+                          .attr('type', 'button')
+                          .attr('data-host-sort', column.sort)
+                          .attr('aria-pressed', String(model.sort === column.sort))
+                          .class(styles.sortButton)
+                          .on('click', HostMessage.PickedSort({ value: column.sort }))
+                          .children(column.label, model.sort === column.sort ? (column.numeric ? ' ↓' : ' ↑') : '')
+                  return h.span
+                    .key(column.label)
+                    .class(classes(column.numeric && styles.number, column.wide && styles.wide))
+                    .children(cell)
+                }),
+                h.span,
+              ),
+          ),
+          ...model.processes.map(row => processRow(h, model, row)),
+        ),
+      model.processes.length === 0
+        ? PanelParts.empty(h, {
+            icon: panelIcons.search,
+            title: model.query === '' ? 'No process to show' : `No process matches “${model.query}”`,
+            marker: 'data-host-empty',
+          })
+        : [],
+    ),
+)
+
+export const HostNoDeps = HostDef.make({
+  init: $ =>
+    $.set({
+      metrics: null,
+      processes: [],
+      matched: 0,
+      error: '',
+      notice: '',
+      scope: 'all',
+      sort: 'cpu',
+      query: '',
+      paused: false,
+      confirming: 0,
+      busy: false,
+    }).run(LoadHost.make({ scope: 'all', sort: 'cpu', query: '' })),
+  update: {
+    Loaded: ($, { metrics, processes, matched }) => $.evolve({ metrics, processes, matched, error: '' }),
+    Failed: ($, { message }) => $.evolve({ error: message }),
+    PickedScope: ($, { value }) => {
+      const scope = value === 'maocode' ? 'maocode' : 'all'
+      return $.evolve({ scope }).run(LoadHost.make({ scope, sort: $.model.sort, query: $.model.query }))
+    },
+    PickedSort: ($, { value }) => $.evolve({ sort: value }).run(LoadHost.make({ scope: $.model.scope, sort: value, query: $.model.query })),
+    Typed: ($, { value }) => $.evolve({ query: value }).run(LoadHost.make({ scope: $.model.scope, sort: $.model.sort, query: value })),
+    ClickedOwner: ($, { label }) => $.evolve({ query: label, scope: 'maocode' }).run(LoadHost.make({ scope: 'maocode', sort: $.model.sort, query: label })),
+    ClickedPause: $ => $.evolve({ paused: !$.model.paused }),
+    ClickedEnd: ($, { pid }) => $.evolve({ confirming: pid, notice: '' }),
+    CancelledEnd: $ => $.evolve({ confirming: 0 }),
+    ConfirmedEnd: ($, { pid }) => ($.model.busy ? $ : $.evolve({ busy: true }).run(EndProcess.make({ pid }))),
+    Ended: ($, { pid, name }) =>
+      $.evolve({ busy: false, confirming: 0, notice: `Ended ${name} (${pid}).` }).run(
+        LoadHost.make({ scope: $.model.scope, sort: $.model.sort, query: $.model.query }),
+      ),
+    EndRefused: ($, { message }) => $.evolve({ busy: false, confirming: 0, notice: message }),
+  },
+  subscriptions: ({ model }) => [
+    model.paused
+      ? false
+      : Subscription.make('poll', `${model.scope}|${model.sort}|${model.query}`, () =>
+          Stream.tick(pollEvery).pipe(
+            Stream.drop(1),
+            Stream.mapEffect(() => KernelClient.use(client => read(client, { scope: model.scope, sort: model.sort, query: model.query }))),
+          ),
+        ),
+  ],
+  view: (h, model) =>
+    h.section
+      .attr('id', 'host-panel')
+      .attr('data-panel-page', '')
+      .attr('aria-busy', String(model.metrics === null && model.error === ''))
+      .class(classes(panelClasses.page, phoneTargets))
+      .children(
+        PanelParts.header(h, {
+          title: 'Host',
+          subtitle: model.metrics === null ? undefined : `${model.metrics.host.name} · ${model.metrics.host.platform} · ${model.metrics.host.cores} cores`,
+          actions: [
+            h.button
+              .attr('type', 'button')
+              .attr('data-host-pause', String(model.paused))
+              .attr('aria-pressed', String(model.paused))
+              .class(buttonClasses.secondarySm)
+              .on('click', () => HostMessage.ClickedPause())
+              .children(model.paused ? 'Resume' : 'Pause'),
+          ],
+        }),
+        model.error === ''
+          ? []
+          : PanelParts.error(h, { message: model.error, id: 'host-error', recovery: 'Check that the server is running, then reopen the panel.' }),
+        model.notice === '' ? [] : h.p.attr('id', 'host-notice').attr('role', 'status').class(panelClasses.notice).children(model.notice),
+        model.metrics === null
+          ? model.error === ''
+            ? PanelParts.loading(h, { label: 'Reading this machine', rows: 4, marker: 'data-host-loading' })
+            : []
+          : [
+              tilesView(h, model.metrics),
+              model.metrics.unavailable.length === 0
+                ? null
+                : h.p
+                    .attr('data-host-unavailable', '')
+                    .class(panelClasses.note)
+                    .children(model.metrics.unavailable.map(entry => `${entry.probe}: ${entry.reason}. ${entry.hint}`).join(' ')),
+              maocodeView(h, model.metrics),
+              processesView(h, model),
+            ],
+      ),
+})
+
+export const Host = HostNoDeps.pipe(Component.provide([LoadHost.layer, EndProcess.layer], { local: true }))
+
+export default { component: Host, events: IslandEvents } satisfies IslandModule

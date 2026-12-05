@@ -1,0 +1,114 @@
+{
+  "plugin": "host-monitor",
+  "features": [
+    {
+      "id": "metrics",
+      "title": "Read the machine",
+      "summary": "CPU, memory, load, disk and network with their history, and what maocode causes, per owner.",
+      "surfaces": ["cli", "agent", "server"],
+      "operations": ["host.metrics", "peers.host.metrics"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/host-monitor/test/host-monitor.test.ts",
+          "test": "reads this machine and names the process running the kernel as the maocode server"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/host-monitor/test/parse.test.ts",
+          "test": "reads memory used as active + wired + compressed pages on macOS, as Activity Monitor does"
+        }
+      ],
+      "evidence": {
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["apps/cli/artifacts/host-monitor.txt"]
+        }
+      }
+    },
+    {
+      "id": "processes",
+      "title": "Processes with their maocode owner",
+      "summary": "Every process with CPU, memory and CPU time, naming the server, supervisor, supervised process and thread, harness CLI, test run or worker that owns it.",
+      "surfaces": ["cli", "agent", "server"],
+      "operations": ["host.processes", "peers.host.processes"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/host-monitor/test/attribute.test.ts",
+          "test": "names harness CLIs and test runs under the server, and their children with them"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/host-monitor/test/host-monitor.test.ts",
+          "test": "reads a paired host through peers.call and offers its two readings to peers"
+        }
+      ],
+      "evidence": {
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["apps/cli/artifacts/host-monitor.txt"]
+        }
+      }
+    },
+    {
+      "id": "kill",
+      "title": "End a process maocode owns",
+      "summary": "A person ends one process maocode started, after a confirm; the server, the supervisor and the person's own processes are refused.",
+      "surfaces": ["cli", "server", "web"],
+      "operations": ["host.kill"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/host-monitor/test/host-monitor.test.ts",
+          "test": "ends a process the server started, after a person confirmed, and refuses everything else"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/host-monitor/test/ui.effect.test.ts",
+          "test": "scene: End asks on the row, Cancel leaves it, the confirm ends that one pid and reads again"
+        }
+      ],
+      "evidence": {
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["apps/cli/artifacts/host-monitor.txt"]
+        },
+        "web": {
+          "scenes": ["host-monitor-populated", "host-monitor-phone"],
+          "screenshots": ["apps/web/artifacts/host-desktop-02-end-confirm.png", "apps/web/artifacts/host-phone-01-panel.png"],
+          "recordings": []
+        }
+      }
+    },
+    {
+      "id": "panel",
+      "title": "Host panel",
+      "summary": "Tiles with live history for CPU, memory, load, disk and network, maocode's usage per owner, and a sortable, filterable process table, on desktop and phone.",
+      "surfaces": ["web"],
+      "operations": ["host.metrics", "host.processes", "host.kill"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/host-monitor/test/ui.effect.test.ts",
+          "test": "scene: five tiles over their history, what maocode causes, and the processes with their owners"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/host-desktop-01-panel.png",
+          "phone": "apps/web/artifacts/host-phone-01-panel.png"
+        }
+      ],
+      "evidence": {
+        "web": {
+          "scenes": ["host-monitor-populated", "host-monitor-phone"],
+          "screenshots": ["apps/web/artifacts/host-desktop-01-panel.png", "apps/web/artifacts/host-phone-01-panel.png"],
+          "recordings": []
+        }
+      }
+    }
+  ]
+}

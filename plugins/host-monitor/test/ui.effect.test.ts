@@ -1,0 +1,131 @@
+import { HtmlScene } from '@effect/ui/html/testing'
+import { Locator } from '@effect/ui/testing'
+import { assert, describe, it } from '@effect/vitest'
+import { Effect } from 'effect'
+import type { HostMetrics, HostProcess } from '../src/contracts.ts'
+import { hostPanel } from '../src/ui-metadata.ts'
+import HostIsland, { EndProcess, Host, HostMessage, HostNoDeps, LoadHost } from '../src/ui/host.ts'
+
+const gib = 1024 ** 3
+
+const metrics: HostMetrics = {
+  host: { name: 'm1-perso', platform: 'darwin', cores: 10 },
+  at: 1_700_000_004_000,
+  cpuPercent: 34.5,
+  load: { one: 3.2, five: 2.8, fifteen: 2.1 },
+  memory: { totalBytes: 32 * gib, usedBytes: 21.4 * gib },
+  disk: { path: '/Users/me/.maocode', totalBytes: 994 * gib, availableBytes: 296 * gib },
+  network: { receivedPerSecond: 2.1 * 1024 ** 2, sentPerSecond: 340 * 1024 },
+  history: [0, 1, 2].map(index => ({
+    at: 1_700_000_000_000 + index * 2000,
+    cpuPercent: 20 + index * 7,
+    memoryUsedBytes: (21 + index * 0.2) * gib,
+    load1: 3,
+    receivedPerSecond: index === 0 ? null : 1024 ** 2,
+    sentPerSecond: index === 0 ? null : 200 * 1024,
+    maocodeCpuPercent: 9,
+    maocodeMemoryBytes: 1.6 * gib,
+  })),
+  maocode: [
+    { owner: { kind: 'harness', label: 'claude', thread: null }, processes: 3, cpuPercent: 61.2, memoryBytes: 0.9 * gib },
+    { owner: { kind: 'server', label: 'maocode server', thread: null }, processes: 1, cpuPercent: 12.4, memoryBytes: 0.4 * gib },
+    { owner: { kind: 'supervised', label: 'dev', thread: 'th_web' }, processes: 2, cpuPercent: 3.1, memoryBytes: 0.3 * gib },
+  ],
+  unavailable: [],
+}
+
+const process = (over: Partial<HostProcess> & Pick<HostProcess, 'pid' | 'name'>): HostProcess => ({
+  ppid: 1,
+  command: `/usr/bin/${over.name}`,
+  cpuPercent: 1,
+  memoryBytes: 64 * 1024 ** 2,
+  cpuTimeMs: 61_500,
+  owner: null,
+  killable: false,
+  ...over,
+})
+
+const claude = process({ pid: 900, name: 'claude', cpuPercent: 58.3, owner: { kind: 'harness', label: 'claude', thread: null }, killable: true })
+const server = process({ pid: 812, name: 'mao serve :7340', command: 'mao serve :7340', owner: { kind: 'server', label: 'maocode server', thread: null } })
+const zed = process({ pid: 501, name: 'zed', cpuPercent: 4.2 })
+
+const loaded = HostMessage.Loaded({ metrics, processes: [claude, server, zed], matched: 3 })
+
+const opened = Effect.gen(function* () {
+  const s = yield* HtmlScene.make(HostNoDeps, {})
+  return s.resolve(LoadHost, loaded)
+})
+
+const inProcess = (pid: number, inner: Parameters<typeof Locator.inside>[1]) => Locator.inside(Locator.attr('data-host-process', String(pid)), inner)
+
+describe('Host panel', () => {
+  it('is an installation-wide panel kind loaded as its own island', () => {
+    assert.strictEqual(hostPanel.source.module, '@maocode/host-monitor/ui/host')
+    assert.strictEqual(hostPanel.icon, 'activity')
+    assert.isFalse('params' in hostPanel)
+    assert.strictEqual(HostIsland.component, Host)
+  })
+
+  it.effect('scene: five tiles over their history, what maocode causes, and the processes with their owners', () =>
+    Effect.gen(function* () {
+      const s = yield* opened
+      s.expect(Locator.attr('data-host-tile', 'cpu'))
+        .toHaveText('CPU35%maocode 9.0% · 10 cores')
+        .expect(Locator.attr('data-host-tile', 'memory'))
+        .toHaveText('Memory21 GBof 32 GB · maocode 1.6 GB')
+        .expect(Locator.attr('data-host-tile', 'load'))
+        .toHaveText('Load3.202.80 · 2.10 over 10 cores')
+        .expect(Locator.attr('data-host-tile', 'network'))
+        .toHaveText('Network↓ 2.1 MB/s↑ 340 KB/s')
+        .expect(Locator.attr('data-owner-row', 'claude'))
+        .toExist()
+        .expect(inProcess(900, Locator.attr('data-owner-kind', 'harness')))
+        .toExist()
+        // Only what maocode owns, and never the server itself, can be ended.
+        .expect(inProcess(900, Locator.attr('data-process-end', '900')))
+        .toExist()
+        .expect(inProcess(812, Locator.attr('data-process-end', '812')))
+        .toBeAbsent()
+        .expect(inProcess(501, Locator.attr('data-process-end', '501')))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: a header sorts, the filter and an owner row narrow the table, each with one read', () =>
+    Effect.gen(function* () {
+      const s = yield* opened
+      s.click(Locator.attr('data-host-sort', 'memory'))
+        .expectExact(LoadHost.make({ scope: 'all', sort: 'memory', query: '' }))
+        .resolve(LoadHost, loaded)
+        .click(Locator.attr('data-host-scope', 'maocode'))
+        .expectExact(LoadHost.make({ scope: 'maocode', sort: 'memory', query: '' }))
+        .resolve(LoadHost, loaded)
+        .click(Locator.attr('data-owner-row', 'dev'))
+        .expectExact(LoadHost.make({ scope: 'maocode', sort: 'memory', query: 'dev' }))
+        .resolve(LoadHost, HostMessage.Loaded({ metrics, processes: [], matched: 0 }))
+        .expect(Locator.attr('data-host-empty', ''))
+        .toHaveText('No process matches “dev”')
+    }),
+  )
+
+  it.effect('scene: End asks on the row, Cancel leaves it, the confirm ends that one pid and reads again', () =>
+    Effect.gen(function* () {
+      const s = yield* opened
+      s.click(inProcess(900, Locator.attr('data-process-end', '900')))
+        .expectNone()
+        .expect(Locator.attr('data-end-confirm', '900'))
+        .toExist()
+        .click(Locator.attr('data-end-cancel', ''))
+        .expect(Locator.attr('data-end-confirm', '900'))
+        .toBeAbsent()
+        .click(inProcess(900, Locator.attr('data-process-end', '900')))
+        .click(Locator.attr('data-end-confirm-button', ''))
+        .expectExact(EndProcess.make({ pid: 900 }))
+        .resolve(EndProcess, HostMessage.Ended({ pid: 900, name: 'claude' }))
+        .expectExact(LoadHost.make({ scope: 'all', sort: 'cpu', query: '' }))
+        .expect(Locator.attr('id', 'host-notice'))
+        .toHaveText('Ended claude (900).')
+        .resolve(LoadHost, loaded)
+    }),
+  )
+})

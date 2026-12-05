@@ -1,0 +1,76 @@
+import { assert, describe, it } from '@effect/vitest'
+import { attributeOwners, killable } from '../src/attribute.ts'
+import type { PsRow } from '../src/parse.ts'
+
+const row = (pid: number, ppid: number, command: string): PsRow => ({ pid, ppid, cpuPercent: 0, memoryBytes: 0, cpuTimeMs: 0, command })
+
+/**
+ * A machine: launchd, the owner's shell and editor, the maocode server (812) with a claude turn and a vitest run under
+ * it, the processes supervisor (700) with one supervised dev server (701) and its child, and a fleet worker.
+ */
+const machine: ReadonlyArray<PsRow> = [
+  row(1, 0, '/sbin/launchd'),
+  row(500, 1, '/bin/zsh -l'),
+  row(501, 500, '/Applications/Zed.app/Contents/MacOS/zed'),
+  row(812, 500, 'mao serve :7340'),
+  row(900, 812, '/Users/me/.local/bin/claude --print --output-format stream-json'),
+  row(901, 900, '/bin/zsh -c pnpm test'),
+  row(950, 812, 'node /repo/node_modules/vitest/vitest.mjs run plugins/x'),
+  row(951, 950, 'node /repo/node_modules/tinypool/dist/process.js'),
+  row(960, 812, 'mao plugin codemode'),
+  row(700, 1, 'mao supervisor .maocode'),
+  row(701, 700, '/bin/sh -c pnpm run dev'),
+  row(702, 701, 'node vite --port 5173'),
+  row(800, 1, 'mao worker emi-1'),
+  row(801, 800, '/usr/bin/codex exec'),
+  row(600, 500, '/Users/me/.local/bin/claude'),
+  row(610, 500, 'node /other/repo/node_modules/vitest/vitest.mjs run'),
+]
+
+describe('attributeOwners', () => {
+  const owners = attributeOwners({ rows: machine, selfPid: 812, supervised: [{ pid: 701, name: 'dev', thread: 'thread-a' }] })
+
+  it('names the server itself and leaves the owner’s own processes unowned', () => {
+    assert.deepStrictEqual(owners.get(812), { kind: 'server', label: 'maocode server', thread: null })
+    assert.strictEqual(owners.get(500), undefined)
+    assert.strictEqual(owners.get(501), undefined)
+    assert.strictEqual(owners.get(1), undefined)
+  })
+
+  it('names harness CLIs and test runs under the server, and their children with them', () => {
+    assert.deepStrictEqual(owners.get(900), { kind: 'harness', label: 'claude', thread: null })
+    assert.deepStrictEqual(owners.get(901), { kind: 'harness', label: 'claude', thread: null })
+    assert.deepStrictEqual(owners.get(950), { kind: 'test', label: 'vitest', thread: null })
+    assert.deepStrictEqual(owners.get(951), { kind: 'test', label: 'vitest', thread: null })
+    assert.deepStrictEqual(owners.get(960), { kind: 'child', label: 'mao plugin codemode', thread: null })
+  })
+
+  it('names the supervisor and each supervised process with the thread that started it, down its tree', () => {
+    assert.deepStrictEqual(owners.get(700), { kind: 'supervisor', label: 'mao supervisor .maocode', thread: null })
+    assert.deepStrictEqual(owners.get(701), { kind: 'supervised', label: 'dev', thread: 'thread-a' })
+    assert.deepStrictEqual(owners.get(702), { kind: 'supervised', label: 'dev', thread: 'thread-a' })
+  })
+
+  it('names a fleet worker, with what it runs under it', () => {
+    assert.deepStrictEqual(owners.get(800), { kind: 'worker', label: 'mao worker emi-1', thread: null })
+    assert.deepStrictEqual(owners.get(801), { kind: 'worker', label: 'mao worker emi-1', thread: null })
+  })
+
+  it('leaves a harness CLI or a test run the person started themselves unowned', () => {
+    assert.strictEqual(owners.get(600), undefined)
+    assert.strictEqual(owners.get(610), undefined)
+  })
+
+  it('offers End only for what this server or its supervisor started', () => {
+    const endable = [...owners].filter(([, owner]) => killable(owner)).map(([pid]) => pid)
+    assert.deepStrictEqual(
+      endable.toSorted((left, right) => left - right),
+      [701, 702, 900, 901, 950, 951, 960],
+    )
+  })
+
+  it('survives a parent cycle a racing ps can print', () => {
+    const cyclic = attributeOwners({ rows: [row(10, 11, 'a'), row(11, 10, 'b')], selfPid: 999, supervised: [] })
+    assert.strictEqual(cyclic.size, 0)
+  })
+})

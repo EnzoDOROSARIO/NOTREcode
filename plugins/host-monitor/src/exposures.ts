@@ -1,0 +1,78 @@
+/**
+ * What the host dashboard's operations offer each channel, as data: the exposure entries the runtime built-in turns into
+ * a contribution when the mcp built-in is active, so this package never imports mcp or the CLI.
+ */
+
+/** One exposure entry: a tool every channel gets, or an internal seam no agent is offered. */
+export type HostMonitorExposureEntry =
+  | {
+      readonly _tag: 'Tool'
+      readonly operation: string
+      readonly title: string
+      readonly readOnly: boolean
+      readonly destructive?: boolean
+      readonly cli: { readonly path: ReadonlyArray<string>; readonly positional?: ReadonlyArray<string> }
+      readonly render: { readonly _tag: 'Text'; readonly lines: ReadonlyArray<unknown> }
+    }
+  | { readonly _tag: 'Internal'; readonly operation: string; readonly reason: string }
+
+/**
+ * `mao host metrics`: the machine in five lines, then what maocode causes, one line per owner. `mao host processes`: a
+ * top-like table. `mao host kill <pid> --confirm`: one process maocode owns.
+ */
+export const hostMonitorExposureEntries = [
+  {
+    _tag: 'Tool',
+    operation: 'host.metrics',
+    title: 'Host metrics',
+    readOnly: true,
+    cli: { path: ['host', 'metrics'] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        '{host.name} · {host.platform} · {host.cores} cores',
+        '[[cpu     {cpuPercent|fixed:1}%]]',
+        '[[load    {load.one} {load.five} {load.fifteen}]]',
+        '[[memory  {memory.usedBytes|bytes} of {memory.totalBytes|bytes}]]',
+        '[[disk    {disk.availableBytes|bytes} free of {disk.totalBytes|bytes} ({disk.path})]]',
+        '[[network ↓ {network.receivedPerSecond|bytes}/s ↑ {network.sentPerSecond|bytes}/s]]',
+        {
+          each: 'maocode',
+          lines: ['{owner.kind|pad:12}{cpuPercent|fixed:1|pad:8}{memoryBytes|bytes|pad:10}{owner.label}[[ · {owner.thread}]]'],
+          empty: 'maocode runs nothing else here',
+        },
+        { each: 'unavailable', lines: ['{probe}: {reason} — {hint}'] },
+        'next: mao host processes --scope maocode',
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'host.processes',
+    title: 'Host processes',
+    readOnly: true,
+    cli: { path: ['host', 'processes'] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        {
+          each: 'processes',
+          lines: ['{pid|pad:8}{cpuPercent|fixed:1|pad:8}{memoryBytes|bytes|pad:10}{name}[[  ({owner.kind}: {owner.label})]]'],
+          empty: 'no process matched',
+        },
+        '{matched} matched',
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'host.kill',
+    title: 'End a maocode process',
+    readOnly: false,
+    destructive: true,
+    cli: { path: ['host', 'kill'], positional: ['pid'] },
+    render: { _tag: 'Text', lines: ['ended {name} ({pid}), started by {owner.label}'] },
+  },
+  { _tag: 'Internal', operation: 'peers.host.metrics', reason: 'peer seam: a paired installation answers host.metrics for its own machine' },
+  { _tag: 'Internal', operation: 'peers.host.processes', reason: 'peer seam: a paired installation answers host.processes for its own machine' },
+] as const satisfies ReadonlyArray<HostMonitorExposureEntry>

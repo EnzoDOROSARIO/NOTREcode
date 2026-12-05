@@ -1726,6 +1726,8 @@
                   "windowStart": 1765913600000,
                   "windowEnd": 1766086400000,
                   "forecast": 51000,
+                  "until": null,
+                  "windows": null,
                   "overrides": 0,
                   "held": []
                 },
@@ -1743,6 +1745,8 @@
                   "windowStart": 1765913600000,
                   "windowEnd": null,
                   "forecast": null,
+                  "until": null,
+                  "windows": null,
                   "overrides": 0,
                   "held": []
                 },
@@ -1760,6 +1764,8 @@
                   "windowStart": 1765913600000,
                   "windowEnd": 1766086400000,
                   "forecast": null,
+                  "until": null,
+                  "windows": null,
                   "overrides": 0,
                   "held": [
                     {
@@ -1839,6 +1845,8 @@
                   "windowStart": 1765913600000,
                   "windowEnd": 1766086400000,
                   "forecast": 51000,
+                  "until": null,
+                  "windows": null,
                   "overrides": 0,
                   "held": []
                 },
@@ -1856,6 +1864,8 @@
                   "windowStart": 1765913600000,
                   "windowEnd": null,
                   "forecast": null,
+                  "until": null,
+                  "windows": null,
                   "overrides": 0,
                   "held": []
                 },
@@ -1873,6 +1883,8 @@
                   "windowStart": 1765913600000,
                   "windowEnd": 1766086400000,
                   "forecast": null,
+                  "until": null,
+                  "windows": null,
                   "overrides": 0,
                   "held": [
                     {
@@ -3289,6 +3301,608 @@
                 "pairing": "11111111-2222-3333-4444-555555555555",
                 "expiresAt": 1766000300000,
                 "participant": "owner"
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "plugin": "host-monitor",
+    "file": "plugins/host-monitor/ui/scenes.ts",
+    "scenes": [
+      {
+        "id": "host-monitor-empty",
+        "label": "maocode runs nothing else here and no process is listed",
+        "state": "empty",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "host.metrics",
+            "reply": {
+              "ok": true,
+              "output": {
+                "host": {
+                  "name": "m1-perso",
+                  "platform": "darwin",
+                  "cores": 10
+                },
+                "at": 1765999910000,
+                "cpuPercent": 42.5,
+                "load": {
+                  "one": 3.1,
+                  "five": 2.8,
+                  "fifteen": 2.2
+                },
+                "memory": {
+                  "totalBytes": 34359738368,
+                  "usedBytes": 23085449216
+                },
+                "disk": {
+                  "path": "/Users/me/.maocode",
+                  "totalBytes": 1067299373056,
+                  "availableBytes": 317827579904
+                },
+                "network": {
+                  "receivedPerSecond": 6291456,
+                  "sentPerSecond": 307200
+                },
+                "history": [
+                  {
+                    "at": 1765999900000,
+                    "cpuPercent": 20,
+                    "memoryUsedBytes": 21474836480,
+                    "load1": 2.5,
+                    "receivedPerSecond": null,
+                    "sentPerSecond": null,
+                    "maocodeCpuPercent": 6,
+                    "maocodeMemoryBytes": 1717986918.4
+                  },
+                  {
+                    "at": 1765999902000,
+                    "cpuPercent": 33,
+                    "memoryUsedBytes": 21796959027.2,
+                    "load1": 2.6,
+                    "receivedPerSecond": 2097152,
+                    "sentPerSecond": 143360,
+                    "maocodeCpuPercent": 7,
+                    "maocodeMemoryBytes": 1717986918.4
+                  },
+                  {
+                    "at": 1765999904000,
+                    "cpuPercent": 46,
+                    "memoryUsedBytes": 22119081574.4,
+                    "load1": 2.7,
+                    "receivedPerSecond": 3145728,
+                    "sentPerSecond": 184320,
+                    "maocodeCpuPercent": 8,
+                    "maocodeMemoryBytes": 1717986918.4
+                  },
+                  {
+                    "at": 1765999906000,
+                    "cpuPercent": 59,
+                    "memoryUsedBytes": 22441204121.6,
+                    "load1": 2.8,
+                    "receivedPerSecond": 4194304,
+                    "sentPerSecond": 225280,
+                    "maocodeCpuPercent": 9,
+                    "maocodeMemoryBytes": 1717986918.4
+                  },
+                  {
+                    "at": 1765999908000,
+                    "cpuPercent": 32,
+                    "memoryUsedBytes": 22763326668.8,
+                    "load1": 2.9,
+                    "receivedPerSecond": 5242880,
+                    "sentPerSecond": 266240,
+                    "maocodeCpuPercent": 10,
+                    "maocodeMemoryBytes": 1717986918.4
+                  },
+                  {
+                    "at": 1765999910000,
+                    "cpuPercent": 45,
+                    "memoryUsedBytes": 23085449216,
+                    "load1": 3,
+                    "receivedPerSecond": 6291456,
+                    "sentPerSecond": 307200,
+                    "maocodeCpuPercent": 11,
+                    "maocodeMemoryBytes": 1717986918.4
+                  }
+                ],
+                "maocode": [],
+                "unavailable": []
+              }
+            }
+          },
+          {
+            "operation": "host.processes",
+            "reply": {
+              "ok": true,
+              "output": {
+                "at": 1765999910000,
+                "matched": 0,
+                "processes": []
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "host-monitor-loading",
+        "label": "Reading this machine",
+        "state": "loading",
+        "viewport": "desktop",
+        "fixtures": []
+      },
+      {
+        "id": "host-monitor-error",
+        "label": "The machine could not be read",
+        "state": "error",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "host.metrics",
+            "reply": {
+              "ok": false,
+              "error": "HostMonitorFailure: ps could not be started"
+            }
+          }
+        ]
+      },
+      {
+        "id": "host-monitor-populated",
+        "label": "A busy Mac: a claude turn, the server, a test run and a supervised dev server",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "host.metrics",
+            "reply": {
+              "ok": true,
+              "output": {
+                "host": {
+                  "name": "m1-perso",
+                  "platform": "darwin",
+                  "cores": 10
+                },
+                "at": 1765999910000,
+                "cpuPercent": 42.5,
+                "load": {
+                  "one": 3.1,
+                  "five": 2.8,
+                  "fifteen": 2.2
+                },
+                "memory": {
+                  "totalBytes": 34359738368,
+                  "usedBytes": 23085449216
+                },
+                "disk": {
+                  "path": "/Users/me/.maocode",
+                  "totalBytes": 1067299373056,
+                  "availableBytes": 317827579904
+                },
+                "network": {
+                  "receivedPerSecond": 6291456,
+                  "sentPerSecond": 307200
+                },
+                "history": [
+                  {
+                    "at": 1765999900000,
+                    "cpuPercent": 20,
+                    "memoryUsedBytes": 21474836480,
+                    "load1": 2.5,
+                    "receivedPerSecond": null,
+                    "sentPerSecond": null,
+                    "maocodeCpuPercent": 6,
+                    "maocodeMemoryBytes": 1717986918.4
+                  },
+                  {
+                    "at": 1765999902000,
+                    "cpuPercent": 33,
+                    "memoryUsedBytes": 21796959027.2,
+                    "load1": 2.6,
+                    "receivedPerSecond": 2097152,
+                    "sentPerSecond": 143360,
+                    "maocodeCpuPercent": 7,
+                    "maocodeMemoryBytes": 1717986918.4
+                  },
+                  {
+                    "at": 1765999904000,
+                    "cpuPercent": 46,
+                    "memoryUsedBytes": 22119081574.4,
+                    "load1": 2.7,
+                    "receivedPerSecond": 3145728,
+                    "sentPerSecond": 184320,
+                    "maocodeCpuPercent": 8,
+                    "maocodeMemoryBytes": 1717986918.4
+                  },
+                  {
+                    "at": 1765999906000,
+                    "cpuPercent": 59,
+                    "memoryUsedBytes": 22441204121.6,
+                    "load1": 2.8,
+                    "receivedPerSecond": 4194304,
+                    "sentPerSecond": 225280,
+                    "maocodeCpuPercent": 9,
+                    "maocodeMemoryBytes": 1717986918.4
+                  },
+                  {
+                    "at": 1765999908000,
+                    "cpuPercent": 32,
+                    "memoryUsedBytes": 22763326668.8,
+                    "load1": 2.9,
+                    "receivedPerSecond": 5242880,
+                    "sentPerSecond": 266240,
+                    "maocodeCpuPercent": 10,
+                    "maocodeMemoryBytes": 1717986918.4
+                  },
+                  {
+                    "at": 1765999910000,
+                    "cpuPercent": 45,
+                    "memoryUsedBytes": 23085449216,
+                    "load1": 3,
+                    "receivedPerSecond": 6291456,
+                    "sentPerSecond": 307200,
+                    "maocodeCpuPercent": 11,
+                    "maocodeMemoryBytes": 1717986918.4
+                  }
+                ],
+                "maocode": [
+                  {
+                    "owner": {
+                      "kind": "harness",
+                      "label": "claude",
+                      "thread": null
+                    },
+                    "processes": 3,
+                    "cpuPercent": 61.2,
+                    "memoryBytes": 966367641.6
+                  },
+                  {
+                    "owner": {
+                      "kind": "server",
+                      "label": "maocode server",
+                      "thread": null
+                    },
+                    "processes": 1,
+                    "cpuPercent": 12.4,
+                    "memoryBytes": 429496729.6
+                  },
+                  {
+                    "owner": {
+                      "kind": "test",
+                      "label": "vitest",
+                      "thread": null
+                    },
+                    "processes": 4,
+                    "cpuPercent": 8.2,
+                    "memoryBytes": 644245094.4
+                  },
+                  {
+                    "owner": {
+                      "kind": "supervised",
+                      "label": "web-dev",
+                      "thread": "th_web"
+                    },
+                    "processes": 2,
+                    "cpuPercent": 3.1,
+                    "memoryBytes": 322122547.2
+                  }
+                ],
+                "unavailable": []
+              }
+            }
+          },
+          {
+            "operation": "host.processes",
+            "reply": {
+              "ok": true,
+              "output": {
+                "at": 1765999910000,
+                "matched": 5,
+                "processes": [
+                  {
+                    "pid": 900,
+                    "ppid": 1,
+                    "name": "claude",
+                    "command": "/usr/local/bin/claude --long-flag value",
+                    "cpuPercent": 58.3,
+                    "memoryBytes": 536870912,
+                    "cpuTimeMs": 125400,
+                    "owner": {
+                      "kind": "harness",
+                      "label": "claude",
+                      "thread": null
+                    },
+                    "killable": true
+                  },
+                  {
+                    "pid": 812,
+                    "ppid": 1,
+                    "name": "mao serve :7340",
+                    "command": "/usr/local/bin/mao serve :7340 --long-flag value",
+                    "cpuPercent": 12.4,
+                    "memoryBytes": 429496729.6,
+                    "cpuTimeMs": 125400,
+                    "owner": {
+                      "kind": "server",
+                      "label": "maocode server",
+                      "thread": null
+                    },
+                    "killable": false
+                  },
+                  {
+                    "pid": 950,
+                    "ppid": 1,
+                    "name": "node",
+                    "command": "/usr/local/bin/node --long-flag value",
+                    "cpuPercent": 8.2,
+                    "memoryBytes": 322122547.2,
+                    "cpuTimeMs": 125400,
+                    "owner": {
+                      "kind": "test",
+                      "label": "vitest",
+                      "thread": null
+                    },
+                    "killable": true
+                  },
+                  {
+                    "pid": 501,
+                    "ppid": 1,
+                    "name": "zed",
+                    "command": "/usr/local/bin/zed --long-flag value",
+                    "cpuPercent": 4.2,
+                    "memoryBytes": 858993459.2,
+                    "cpuTimeMs": 125400,
+                    "owner": null,
+                    "killable": false
+                  },
+                  {
+                    "pid": 702,
+                    "ppid": 1,
+                    "name": "node",
+                    "command": "/usr/local/bin/node --long-flag value",
+                    "cpuPercent": 3.1,
+                    "memoryBytes": 214748364.8,
+                    "cpuTimeMs": 125400,
+                    "owner": {
+                      "kind": "supervised",
+                      "label": "web-dev",
+                      "thread": "th_web"
+                    },
+                    "killable": true
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "host-monitor-phone",
+        "label": "The machine on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "host.metrics",
+            "reply": {
+              "ok": true,
+              "output": {
+                "host": {
+                  "name": "m1-perso",
+                  "platform": "darwin",
+                  "cores": 10
+                },
+                "at": 1765999910000,
+                "cpuPercent": 42.5,
+                "load": {
+                  "one": 3.1,
+                  "five": 2.8,
+                  "fifteen": 2.2
+                },
+                "memory": {
+                  "totalBytes": 34359738368,
+                  "usedBytes": 23085449216
+                },
+                "disk": {
+                  "path": "/Users/me/.maocode",
+                  "totalBytes": 1067299373056,
+                  "availableBytes": 317827579904
+                },
+                "network": {
+                  "receivedPerSecond": 6291456,
+                  "sentPerSecond": 307200
+                },
+                "history": [
+                  {
+                    "at": 1765999900000,
+                    "cpuPercent": 20,
+                    "memoryUsedBytes": 21474836480,
+                    "load1": 2.5,
+                    "receivedPerSecond": null,
+                    "sentPerSecond": null,
+                    "maocodeCpuPercent": 6,
+                    "maocodeMemoryBytes": 1717986918.4
+                  },
+                  {
+                    "at": 1765999902000,
+                    "cpuPercent": 33,
+                    "memoryUsedBytes": 21796959027.2,
+                    "load1": 2.6,
+                    "receivedPerSecond": 2097152,
+                    "sentPerSecond": 143360,
+                    "maocodeCpuPercent": 7,
+                    "maocodeMemoryBytes": 1717986918.4
+                  },
+                  {
+                    "at": 1765999904000,
+                    "cpuPercent": 46,
+                    "memoryUsedBytes": 22119081574.4,
+                    "load1": 2.7,
+                    "receivedPerSecond": 3145728,
+                    "sentPerSecond": 184320,
+                    "maocodeCpuPercent": 8,
+                    "maocodeMemoryBytes": 1717986918.4
+                  },
+                  {
+                    "at": 1765999906000,
+                    "cpuPercent": 59,
+                    "memoryUsedBytes": 22441204121.6,
+                    "load1": 2.8,
+                    "receivedPerSecond": 4194304,
+                    "sentPerSecond": 225280,
+                    "maocodeCpuPercent": 9,
+                    "maocodeMemoryBytes": 1717986918.4
+                  },
+                  {
+                    "at": 1765999908000,
+                    "cpuPercent": 32,
+                    "memoryUsedBytes": 22763326668.8,
+                    "load1": 2.9,
+                    "receivedPerSecond": 5242880,
+                    "sentPerSecond": 266240,
+                    "maocodeCpuPercent": 10,
+                    "maocodeMemoryBytes": 1717986918.4
+                  },
+                  {
+                    "at": 1765999910000,
+                    "cpuPercent": 45,
+                    "memoryUsedBytes": 23085449216,
+                    "load1": 3,
+                    "receivedPerSecond": 6291456,
+                    "sentPerSecond": 307200,
+                    "maocodeCpuPercent": 11,
+                    "maocodeMemoryBytes": 1717986918.4
+                  }
+                ],
+                "maocode": [
+                  {
+                    "owner": {
+                      "kind": "harness",
+                      "label": "claude",
+                      "thread": null
+                    },
+                    "processes": 3,
+                    "cpuPercent": 61.2,
+                    "memoryBytes": 966367641.6
+                  },
+                  {
+                    "owner": {
+                      "kind": "server",
+                      "label": "maocode server",
+                      "thread": null
+                    },
+                    "processes": 1,
+                    "cpuPercent": 12.4,
+                    "memoryBytes": 429496729.6
+                  },
+                  {
+                    "owner": {
+                      "kind": "test",
+                      "label": "vitest",
+                      "thread": null
+                    },
+                    "processes": 4,
+                    "cpuPercent": 8.2,
+                    "memoryBytes": 644245094.4
+                  },
+                  {
+                    "owner": {
+                      "kind": "supervised",
+                      "label": "web-dev",
+                      "thread": "th_web"
+                    },
+                    "processes": 2,
+                    "cpuPercent": 3.1,
+                    "memoryBytes": 322122547.2
+                  }
+                ],
+                "unavailable": []
+              }
+            }
+          },
+          {
+            "operation": "host.processes",
+            "reply": {
+              "ok": true,
+              "output": {
+                "at": 1765999910000,
+                "matched": 5,
+                "processes": [
+                  {
+                    "pid": 900,
+                    "ppid": 1,
+                    "name": "claude",
+                    "command": "/usr/local/bin/claude --long-flag value",
+                    "cpuPercent": 58.3,
+                    "memoryBytes": 536870912,
+                    "cpuTimeMs": 125400,
+                    "owner": {
+                      "kind": "harness",
+                      "label": "claude",
+                      "thread": null
+                    },
+                    "killable": true
+                  },
+                  {
+                    "pid": 812,
+                    "ppid": 1,
+                    "name": "mao serve :7340",
+                    "command": "/usr/local/bin/mao serve :7340 --long-flag value",
+                    "cpuPercent": 12.4,
+                    "memoryBytes": 429496729.6,
+                    "cpuTimeMs": 125400,
+                    "owner": {
+                      "kind": "server",
+                      "label": "maocode server",
+                      "thread": null
+                    },
+                    "killable": false
+                  },
+                  {
+                    "pid": 950,
+                    "ppid": 1,
+                    "name": "node",
+                    "command": "/usr/local/bin/node --long-flag value",
+                    "cpuPercent": 8.2,
+                    "memoryBytes": 322122547.2,
+                    "cpuTimeMs": 125400,
+                    "owner": {
+                      "kind": "test",
+                      "label": "vitest",
+                      "thread": null
+                    },
+                    "killable": true
+                  },
+                  {
+                    "pid": 501,
+                    "ppid": 1,
+                    "name": "zed",
+                    "command": "/usr/local/bin/zed --long-flag value",
+                    "cpuPercent": 4.2,
+                    "memoryBytes": 858993459.2,
+                    "cpuTimeMs": 125400,
+                    "owner": null,
+                    "killable": false
+                  },
+                  {
+                    "pid": 702,
+                    "ppid": 1,
+                    "name": "node",
+                    "command": "/usr/local/bin/node --long-flag value",
+                    "cpuPercent": 3.1,
+                    "memoryBytes": 214748364.8,
+                    "cpuTimeMs": 125400,
+                    "owner": {
+                      "kind": "supervised",
+                      "label": "web-dev",
+                      "thread": "th_web"
+                    },
+                    "killable": true
+                  }
+                ]
               }
             }
           }

@@ -101,6 +101,7 @@ describe('built-in plugins', () => {
               'plans',
               'handoff',
               'host-open',
+              'host-monitor',
               'reviews',
               'workflows',
               'agent-mail',

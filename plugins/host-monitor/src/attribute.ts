@@ -1,0 +1,104 @@
+import { HostParse, type PsRow } from './parse.ts'
+
+/**
+ * Who in maocode a process belongs to (golden rule 13): the server itself, the processes supervisor, a process the
+ * supervisor runs for a thread, a harness CLI (claude, codex, opencode), a test run, a fleet worker, another `mao`
+ * process (a TUI, a REPL, a plugin child), or a plain child the server started. A process none of them started has no
+ * owner: it is the person's own.
+ */
+type OwnerKind = 'server' | 'supervisor' | 'supervised' | 'harness' | 'test' | 'worker' | 'mao' | 'child'
+
+export interface ProcessOwner {
+  readonly kind: OwnerKind
+  /** In the person's words: `maocode server`, the supervised process's name, `claude`, `vitest`, a `mao` title. */
+  readonly label: string
+  /** The thread whose call started it, when its starter recorded one; null when nobody did (unknown, not "no thread"). */
+  readonly thread: string | null
+}
+
+/** One process the supervisor runs, as `processes.list` records it. */
+export interface SupervisedProcess {
+  readonly pid: number
+  readonly name: string
+  readonly thread: string | null
+}
+
+const harnesses = ['claude', 'codex', 'opencode'] as const
+const testRunners = ['vitest', 'playwright', 'jest'] as const
+
+/** A harness CLI or a test runner by the program it runs, or the script node runs; anything else is undefined. */
+const classify = (command: string): ProcessOwner | undefined => {
+  const words = command.split(/\s+/u).slice(0, 3)
+  const names = words.map(word => (word.split('/').at(-1) ?? word).replace(/\.(m?js|cjs)$/u, ''))
+  const harness = harnesses.find(name => names.includes(name))
+  if (harness !== undefined) return { kind: 'harness', label: harness, thread: null }
+  const runner = testRunners.find(name => names.includes(name) || command.includes(`/node_modules/${name}/`))
+  if (runner !== undefined) return { kind: 'test', label: runner, thread: null }
+  return undefined
+}
+
+/** A process maocode titled itself (`titleProcess`): the supervisor, a worker, or another `mao` command. */
+const titled = (command: string): ProcessOwner | undefined => {
+  if (!/^mao\s/u.test(command)) return undefined
+  if (/^mao supervisor\b/u.test(command)) return { kind: 'supervisor', label: command, thread: null }
+  if (/^mao worker\b/u.test(command)) return { kind: 'worker', label: command, thread: null }
+  return { kind: 'mao', label: command, thread: null }
+}
+
+/**
+ * Each process's owner, by walking the process tree from the roots maocode is known to start: this server (`selfPid`),
+ * the supervisor and the processes it records, workers and other `mao` titles. A child inherits its parent's owner
+ * unless it is a harness CLI or a test runner itself; a server's plain child is `child` under its own title or program.
+ * A harness CLI or a test runner outside those trees is the person's own, like any other process.
+ */
+export const attributeOwners = (options: {
+  readonly rows: ReadonlyArray<PsRow>
+  readonly selfPid: number
+  readonly supervised: ReadonlyArray<SupervisedProcess>
+}): ReadonlyMap<number, ProcessOwner> => {
+  const children = new Map<number, Array<PsRow>>()
+  for (const row of options.rows) children.set(row.ppid, [...(children.get(row.ppid) ?? []), row])
+  const supervised = new Map(options.supervised.map(entry => [entry.pid, entry]))
+  const owners = new Map<number, ProcessOwner>()
+
+  const ownerOf = (row: PsRow, parent: ProcessOwner | undefined): ProcessOwner | undefined => {
+    if (row.pid === options.selfPid) return { kind: 'server', label: 'maocode server', thread: null }
+    const record = supervised.get(row.pid)
+    if (record !== undefined) return { kind: 'supervised', label: record.name, thread: record.thread }
+    // A harness CLI or a test run is named only under this installation's server or supervisor: the person's own
+    // `claude` is theirs, and one under a worker or another `mao` process belongs to that process.
+    const harnessOrTest = parent === undefined || parent.kind === 'worker' || parent.kind === 'mao' ? undefined : classify(row.command)
+    if (harnessOrTest !== undefined) return harnessOrTest
+    const title = titled(row.command)
+    // A `mao` child of something maocode owns (a plugin child of the server) belongs to that owner, not to itself.
+    if (title !== undefined && (title.kind !== 'mao' || parent === undefined)) return title
+    if (parent === undefined) return undefined
+    if (parent.kind === 'server') return { kind: 'child', label: HostParse.programName(row.command), thread: null }
+    if (parent.kind === 'supervisor') return { kind: 'supervised', label: HostParse.programName(row.command), thread: null }
+    return parent
+  }
+
+  // Depth-first from every root (a process whose parent is not listed, or itself), so a cycle a racing `ps` prints is
+  // never entered: a process in a cycle has a listed parent and is reached from no root.
+  const listed = new Set(options.rows.map(row => row.pid))
+  const roots = options.rows.filter(row => !listed.has(row.ppid) || row.ppid === row.pid)
+  const stack: Array<{ readonly row: PsRow; readonly parent: ProcessOwner | undefined }> = roots.map(row => ({ row, parent: undefined }))
+  const seen = new Set<number>()
+  for (let next = stack.pop(); next !== undefined; next = stack.pop()) {
+    if (seen.has(next.row.pid)) continue
+    seen.add(next.row.pid)
+    const owner = ownerOf(next.row, next.parent)
+    if (owner !== undefined) owners.set(next.row.pid, owner)
+    for (const child of children.get(next.row.pid) ?? []) if (child.pid !== next.row.pid) stack.push({ row: child, parent: owner })
+  }
+  return owners
+}
+
+/**
+ * What a person may end from the dashboard: what this server started (its children, harness CLIs, test runs) and what
+ * the supervisor runs for a thread. Never the server or a supervisor, and never a worker or another `mao` process: their
+ * title says maocode, not which installation, so ending one could stop somebody else's work.
+ */
+const endable: ReadonlySet<OwnerKind> = new Set(['supervised', 'harness', 'test', 'child'])
+
+export const killable = (owner: ProcessOwner | undefined): boolean => owner !== undefined && endable.has(owner.kind)

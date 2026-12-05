@@ -7,6 +7,7 @@ import { catchUpBuiltin } from '@maocode/catch-up/builtin'
 import { dropBuiltin } from '@maocode/drop/builtin'
 import { evalsBuiltin } from '@maocode/evals/builtin'
 import { forkSyncBuiltin } from '@maocode/fork-sync/builtin'
+import { hostMonitorBuiltin } from '@maocode/host-monitor/builtin'
 import { hostOpenBuiltin } from '@maocode/host-open/builtin'
 import { inspectBuiltin } from '@maocode/inspect/builtin'
 import { tailscaleBuiltin } from '@maocode/tailscale/builtin'
@@ -35,6 +36,7 @@ export type CarriedPackages = {
   readonly '@maocode/drop': typeof import('@maocode/drop')
   readonly '@maocode/evals': typeof import('@maocode/evals')
   readonly '@maocode/fork-sync': typeof import('@maocode/fork-sync')
+  readonly '@maocode/host-monitor': typeof import('@maocode/host-monitor')
   readonly '@maocode/host-open': typeof import('@maocode/host-open')
   readonly '@maocode/inspect': typeof import('@maocode/inspect')
   readonly '@maocode/tailscale': typeof import('@maocode/tailscale')
@@ -56,6 +58,7 @@ export const pluginBuiltinEntries = {
   '@maocode/drop': () => builtin(dropBuiltin),
   '@maocode/evals': () => builtin(evalsBuiltin),
   '@maocode/fork-sync': () => builtin(forkSyncBuiltin),
+  '@maocode/host-monitor': () => builtin(hostMonitorBuiltin),
   '@maocode/host-open': () => builtin(hostOpenBuiltin),
   '@maocode/inspect': () => builtin(inspectBuiltin),
   '@maocode/tailscale': () => builtin(tailscaleBuiltin),

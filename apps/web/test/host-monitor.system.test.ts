@@ -1,0 +1,81 @@
+import { assert, describe, it } from '@effect/vitest'
+import type { Page } from '@playwright/test'
+import { Effect } from 'effect'
+import { fill, maoCli, openSession, platform, pressKey, seeAttached, seeText, type Viewport } from './dev-session.ts'
+
+/**
+ * The Host panel on the real app (owner round 28 item 6): opened from the palette, it reads this machine through
+ * `host.metrics` and `host.processes`, draws the five tiles over their history, what maocode runs (the dev server and a
+ * supervised process started through the CLI), and the process table with End on what maocode owns. Screenshots under
+ * `apps/web/artifacts/` (desktop 1280, phone 390) with `MAOCODE_SCREENSHOTS=1`.
+ */
+
+const viewports: ReadonlyArray<Viewport> = [
+  { name: 'desktop', width: 1280, height: 800 },
+  { name: 'phone', width: 390, height: 844, touch: true },
+]
+
+const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
+
+/** Runs the palette row named `query`; a plugin's row arrives after the first paint, so the palette opens again until it is there. */
+const openFromPalette = (page: Page, query: string) =>
+  Effect.gen(function* () {
+    // The panel's own row, not the `host.*` operations the palette also offers.
+    const row = page
+      .locator('#palette-list [role="option"]', { hasText: query })
+      .filter({ hasNotText: /metrics|processes|End a/u })
+      .first()
+    for (let attempt = 0; attempt < 12; attempt++) {
+      yield* pressKey(page, `${modKey}+k`)
+      yield* seeAttached(page, '#palette-input')
+      yield* fill(page, '#palette-input', query)
+      const offered = yield* Effect.promise(() =>
+        row.waitFor({ timeout: 1_500 }).then(
+          () => true,
+          () => false,
+        ),
+      )
+      if (offered) return yield* Effect.promise(() => row.click())
+      yield* pressKey(page, 'Escape')
+    }
+    return yield* Effect.die(new Error(`the palette never offered a row for ${query}`))
+  })
+
+describe('web: Host panel', () => {
+  it.layer(platform, { excludeTestServices: true })(it => {
+    it.effect(
+      'opens from the palette, draws the machine and what maocode runs on it, and asks before ending a process',
+      () =>
+        Effect.gen(function* () {
+          const { paths, open, pageErrors, home } = yield* openSession(JSON.stringify([]))
+          // A supervised process the panel names by its owner: what a thread's `pnpm dev` is.
+          yield* maoCli(home, ['processes', 'start', '--name', 'web-dev', '--command', 'sleep 600'])
+
+          for (const viewport of viewports) {
+            const page = yield* open(viewport)
+            const shoot = (name: string) => paths.shoot(page, `host-${viewport.name}-${name}.png`)
+            yield* openFromPalette(page, 'Host')
+            yield* seeAttached(page, '#host-panel [data-host-tile="cpu"]')
+            // The network rate needs two readings: its tile says so until the second one, two seconds later.
+            yield* seeText(page, '#host-panel [data-host-tile="network"]', '/s')
+            yield* seeAttached(page, '#host-panel [data-owner-row="web-dev"]')
+            yield* seeAttached(page, '#host-panel [data-owner-row="maocode server"]')
+            yield* shoot('01-panel')
+            if (viewport.name === 'desktop') {
+              yield* Effect.promise(() => page.locator('#host-panel [data-owner-row="web-dev"]').click())
+              // Linux runs the command under `sh -c`: web-dev may own two processes, each with its End.
+              yield* seeAttached(page, '#host-panel [data-host-process] [data-process-end] >> nth=0')
+              yield* Effect.promise(() => page.locator('#host-panel [data-host-process] [data-process-end]').first().click())
+              yield* seeAttached(page, '#host-panel [data-end-confirm]')
+              yield* shoot('02-end-confirm')
+              yield* Effect.promise(() => page.locator('#host-panel [data-end-cancel]').click())
+            }
+            yield* Effect.promise(() => page.close())
+          }
+          assert.deepStrictEqual(pageErrors, [])
+        }).pipe(Effect.scoped),
+      // Boots the dev server (Vite + runtime) and Chromium, starts one supervised process, then two viewports.
+      120_000,
+    )
+  })
+})

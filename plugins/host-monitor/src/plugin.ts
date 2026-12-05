@@ -1,0 +1,233 @@
+import { Host } from '@maocode/host'
+import { contribute, contributeEach, CurrentInvocation, definePlugin, Kernel, type OperationDef, type UnaryKind } from '@maocode/kernel'
+import { contributeUi } from '@maocode/runtime-contracts/ui'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { Config, Effect, FileSystem, Option, Schema } from 'effect'
+import {
+  HostMonitorFailure,
+  type HostProcess,
+  type HostProcesses,
+  type HostProcessesInput,
+  hostKill,
+  hostMetrics,
+  hostProcesses,
+  KillRefused,
+  peersHostMetrics,
+  peersHostProcesses,
+} from './contracts.ts'
+import { processRows, makeSampler, type Reading } from './sampler.ts'
+import { hostMonitorUi } from './ui-metadata.ts'
+
+/**
+ * `host-monitor`: the host dashboard's server half. `host.metrics` and `host.processes` read this machine through one
+ * shared sampler (a reading per interval, history only while somebody reads); `host.kill` ends one process maocode owns.
+ * With `host`, both readings are produced by a paired installation and come back through federation's `peers.call`, so
+ * the fleet view reads every machine with the same two operations. Nothing here samples in the background.
+ */
+export interface HostMonitorOptions {
+  /** Two reads closer than this share one reading. Default 1000. */
+  readonly intervalMs?: number | undefined
+  /** Points of history kept (one per reading). Default 120: four minutes at the dashboard's two seconds. */
+  readonly historySize?: number | undefined
+  /** The volume the Disk tile shows. Default the installation home (`MAOCODE_HOME`, else `HOME`). */
+  readonly diskPath?: string | undefined
+}
+
+/** `mao://<key>/host/<name>`: a paired installation's host resource, the one a grant covers. */
+const hostResource = /^mao:\/\/z[1-9A-HJ-NP-Za-km-z]+\/host\/[A-Za-z0-9._-]+$/u
+
+const ProcessRecord = Schema.Struct({ name: Schema.String, pid: Schema.NullOr(Schema.Int), thread: Schema.NullOr(Schema.String), status: Schema.String })
+const decodeRecords = Schema.decodeUnknownOption(Schema.Array(ProcessRecord))
+
+const sorters = {
+  cpu: (left, right) => right.cpuPercent - left.cpuPercent || right.memoryBytes - left.memoryBytes,
+  memory: (left, right) => right.memoryBytes - left.memoryBytes,
+  time: (left, right) => right.cpuTimeMs - left.cpuTimeMs,
+  name: (left, right) => left.name.localeCompare(right.name),
+  pid: (left, right) => left.pid - right.pid,
+} satisfies Record<NonNullable<HostProcessesInput['sort']>, (left: HostProcess, right: HostProcess) => number>
+
+const matches = (row: HostProcess, query: string): boolean => {
+  const needle = query.trim().toLowerCase()
+  if (needle === '') return true
+  const owner = row.owner === null ? '' : `${row.owner.kind} ${row.owner.label} ${row.owner.thread ?? ''}`
+  return `${row.name} ${row.command} ${owner} ${row.pid}`.toLowerCase().includes(needle)
+}
+
+/** The `host.processes` answer a reading gives: filtered, sorted, cut to `limit`. */
+const listProcesses = (reading: Reading, input: HostProcessesInput): HostProcesses => {
+  const rows = processRows(reading).filter(row => (input.scope !== 'maocode' || row.owner !== null) && matches(row, input.query ?? ''))
+  const sorted = rows.toSorted(sorters[input.sort ?? 'cpu'])
+  return { at: reading.at, matched: rows.length, processes: sorted.slice(0, input.limit ?? 200) }
+}
+
+const invalidHost = (host: string) =>
+  new HostMonitorFailure({
+    message: `${host} is not a paired host`,
+    hint: 'Name a paired installation as `mao://<its key>/host/<name>`; `mao peers list` shows the ones this installation knows.',
+  })
+
+export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
+  definePlugin({
+    id: 'host-monitor',
+    version: '0.1.0',
+    operations: [hostMetrics, hostProcesses, hostKill, peersHostMetrics, peersHostProcesses],
+    setup: Effect.gen(function* () {
+      const host = yield* Host
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      const fs = yield* FileSystem.FileSystem
+      const configuredHome = yield* Config.option(Config.String('MAOCODE_HOME'))
+      const userHome = yield* Config.option(Config.String('HOME'))
+      const home = Option.getOrElse(
+        Option.orElse(configuredHome, () => userHome),
+        () => '/',
+      )
+
+      // The processes the supervisor runs, with their threads: read through the processes plugin when it is loaded, and
+      // nothing (never a failure) when it is not.
+      const supervised = Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const raw = yield* kernel.invokeEncoded('processes.list', {}).pipe(Effect.option)
+        const records = Option.getOrElse(Option.flatMap(raw, decodeRecords), () => [])
+        return records.flatMap(record =>
+          record.pid === null || record.status !== 'running' ? [] : [{ pid: record.pid, name: record.name, thread: record.thread }],
+        )
+      })
+
+      const sampler = yield* makeSampler({
+        spawner,
+        fs,
+        platform: host.platform,
+        selfPid: host.pid,
+        diskPath: options.diskPath ?? home,
+        intervalMs: options.intervalMs ?? 1000,
+        historySize: options.historySize ?? 120,
+        supervised,
+      })
+
+      /** One reading produced by a paired installation: `peers.call` signs it, the peer half answers it there. */
+      const remote = <I, O, E>(target: string, operation: OperationDef<I, O, E, UnaryKind>, input: I) =>
+        Effect.gen(function* () {
+          if (!hostResource.test(target)) return yield* invalidHost(target)
+          const kernel = yield* Kernel
+          const encoded = yield* Schema.encodeEffect(operation.input)(input).pipe(
+            Effect.mapError(
+              () => new HostMonitorFailure({ message: `could not encode ${operation.id}`, hint: 'Report this: the input passed its own Schema.' }),
+            ),
+          )
+          const raw = yield* kernel.invokeEncoded('peers.call', { resource: target, operation: operation.id, input: encoded }).pipe(
+            Effect.mapError(
+              error =>
+                new HostMonitorFailure({
+                  message: `${target} did not answer: ${error._tag}`,
+                  hint: 'Check that the host is paired and online (`mao peers list`) and that it shares its host readings with this installation.',
+                }),
+            ),
+          )
+          return yield* Schema.decodeUnknownEffect(operation.output)(raw).pipe(
+            Effect.mapError(
+              () =>
+                new HostMonitorFailure({
+                  message: `${target} answered ${operation.id} in a shape this version cannot read`,
+                  hint: 'Update maocode on both machines to the same version.',
+                }),
+            ),
+          )
+        })
+
+      const refuse = (pid: number, reason: KillRefused['reason'], message: string, hint: string) => new KillRefused({ pid, reason, message, hint })
+
+      return [
+        contribute(hostMetrics).impl({
+          name: 'sample',
+          run: input =>
+            input.host === undefined ? Effect.map(sampler.current, reading => reading.metrics) : remote(input.host, peersHostMetrics, { host: input.host }),
+        }),
+        contribute(hostProcesses).impl({
+          name: 'sample',
+          run: input =>
+            input.host === undefined
+              ? Effect.map(sampler.current, reading => listProcesses(reading, input))
+              : remote(input.host, peersHostProcesses, { ...input, host: input.host }),
+        }),
+        contribute(peersHostMetrics).impl({ name: 'sample', run: () => Effect.map(sampler.current, reading => reading.metrics) }),
+        contribute(peersHostProcesses).impl({ name: 'sample', run: input => Effect.map(sampler.current, reading => listProcesses(reading, input)) }),
+        contribute(hostKill).impl({
+          name: 'terminate',
+          run: input =>
+            Effect.gen(function* () {
+              const caller = (yield* CurrentInvocation).participant
+              if (caller.kind !== 'human')
+                return yield* refuse(
+                  input.pid,
+                  'not-a-person',
+                  `${caller.kind} ${caller.id} may not end processes`,
+                  'Ask the person at this machine to end it from the Host panel or `mao host kill`.',
+                )
+              if (input.host !== undefined)
+                return yield* refuse(
+                  input.pid,
+                  'remote',
+                  'ending a process on a paired host is not offered',
+                  'End it on that machine, from its own Host panel or `mao host kill`.',
+                )
+              const reading = yield* sampler.fresh
+              const row = processRows(reading).find(candidate => candidate.pid === input.pid)
+              if (row === undefined)
+                return yield* refuse(
+                  input.pid,
+                  'not-found',
+                  `no process ${input.pid} runs on this machine`,
+                  'It may have ended already; `mao host processes` lists the ones that run.',
+                )
+              if (row.owner === null)
+                return yield* refuse(
+                  input.pid,
+                  'not-owned',
+                  `${row.name} (${input.pid}) was not started by maocode`,
+                  'Only processes maocode started can be ended here; use your system monitor for the others.',
+                )
+              if (!row.killable)
+                return yield* refuse(
+                  input.pid,
+                  'protected',
+                  `${row.owner.label} (${input.pid}) runs maocode itself`,
+                  'Stop maocode with `mao server stop`, or the supervisor with `mao processes shutdown --confirm`.',
+                )
+              const owner = row.owner
+              yield* spawner.spawn(ChildProcess.make('kill', ['-s', 'TERM', String(input.pid)], { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' })).pipe(
+                Effect.flatMap(handle => handle.exitCode),
+                Effect.scoped,
+                Effect.filterOrFail(
+                  code => Number(code) === 0,
+                  () =>
+                    refuse(input.pid, 'failed', `${row.name} (${input.pid}) could not be signalled`, 'It may have ended already, or it runs as another user.'),
+                ),
+                Effect.mapError(error =>
+                  error instanceof KillRefused
+                    ? error
+                    : refuse(input.pid, 'failed', `kill could not run: ${error.message}`, 'Check that `kill` answers in a shell here.'),
+                ),
+              )
+              return { pid: input.pid, name: row.name, owner }
+            }).pipe(Effect.withSpan('host kill', { attributes: { pid: input.pid } })),
+        }),
+        // A paired installation may read this machine through `peers.call`: the two readings, covered by a `host` grant.
+        // Federation is another plugin, selected by id, so this one loads without it.
+        contributeEach({
+          select: operation => operation.id === 'peers.operations',
+          build: () => ({
+            phase: 'finalize',
+            name: 'host-readings',
+            map: (known: ReadonlyArray<unknown>) =>
+              Effect.succeed([
+                ...known,
+                { operation: peersHostMetrics.id, resourceKind: 'host', resourceField: 'host' },
+                { operation: peersHostProcesses.id, resourceKind: 'host', resourceField: 'host' },
+              ]),
+          }),
+        }),
+        contributeUi({ plugin: 'host-monitor', entries: hostMonitorUi }),
+      ]
+    }),
+  })

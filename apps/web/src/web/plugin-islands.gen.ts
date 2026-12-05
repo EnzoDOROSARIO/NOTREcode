@@ -37,6 +37,7 @@ export const pluginIslands = {
   '@maocode/fork-sync/ui/fork-chip': () => import('@maocode/fork-sync/ui/fork-chip'),
   '@maocode/goals/ui/goal-row': () => import('@maocode/goals/ui/goal-row'),
   '@maocode/goals/ui/goals': () => import('@maocode/goals/ui/goals'),
+  '@maocode/host-monitor/ui/host': () => import('@maocode/host-monitor/ui/host'),
   '@maocode/host-open/ui/picker': () => import('@maocode/host-open/ui/picker'),
   '@maocode/inbox/ui/bell': () => import('@maocode/inbox/ui/bell'),
   '@maocode/inbox/ui/notifications': () => import('@maocode/inbox/ui/notifications'),

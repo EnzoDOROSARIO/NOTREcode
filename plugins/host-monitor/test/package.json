@@ -1,0 +1,15 @@
+{
+  "name": "@maocode/host-monitor-test",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@effect/ui": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@maocode/host-monitor": "workspace:*",
+    "@maocode/kernel": "workspace:*",
+    "effect": "catalog:"
+  }
+}
