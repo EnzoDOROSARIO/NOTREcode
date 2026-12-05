@@ -117,6 +117,15 @@ export const generated: ReadonlyArray<Generated> = [
     verify: root => ['node', 'tooling/composition/builtins.ts', root, '--check'],
   },
   {
+    // The marketplace data `plugins.catalog` serves: pitch, use cases, features and screenshots per plugin, so a build
+    // carries its own catalog (plans/work/marketplace-plan.md D1).
+    name: 'marketplace',
+    paths: ['plugins/plugin-manager/src/marketplace.gen.json'],
+    inputs: ['plugins/*/features.json', 'docs/catalog/*.md', 'docs/src/catalog.ts', 'docs/src/catalog-projection.ts', 'docs/src/marketplace-data.ts'],
+    regenerate: root => ['node', 'docs/src/marketplace-data.ts', root],
+    verify: root => ['node', 'docs/src/marketplace-data.ts', root, '--check'],
+  },
+  {
     // The copy of `ci.yml` CircleCI validates and runs: literal `runs-on`, no GitHub-only job (tooling/ci-circleci).
     name: 'ci-circleci',
     paths: ['.circleci/github-actions-ci.yml'],

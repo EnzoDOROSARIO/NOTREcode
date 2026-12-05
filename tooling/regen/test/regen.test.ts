@@ -53,7 +53,7 @@ describe('isConflicted', () => {
 })
 
 describe('the generated list', () => {
-  it('owns the lockfile, SDK registry, alias levels, plugin island, command surface, exposed snapshot and TUI screen tables and reference pages', () => {
+  it('owns the lockfile, SDK registry, alias levels, plugin island, command surface, exposed snapshot and TUI screen tables, reference pages and marketplace data', () => {
     assert.deepStrictEqual([...generatedPaths].sort(), [
       '.circleci/github-actions-ci.yml',
       'apps/cli/src/command-aliases.gen.ts',
@@ -72,6 +72,7 @@ describe('the generated list', () => {
       'packages/runtime/src/builtin-entries.gen.ts',
       'packages/runtime/src/plugin-loaders.gen.ts',
       'packages/sdk/src/generated/operations.ts',
+      'plugins/plugin-manager/src/marketplace.gen.json',
       'pnpm-lock.yaml',
     ])
   })
@@ -89,6 +90,7 @@ describe('the generated list', () => {
         'distribution-loaders',
         'plugin-contracts',
         'builtin-entries',
+        'marketplace',
         'ci-circleci',
       ],
     )

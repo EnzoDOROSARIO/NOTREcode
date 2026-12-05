@@ -31,6 +31,7 @@ import {
   pluginsConformance,
   pluginsCreate,
   pluginsPublish,
+  pluginsCatalog,
   pluginsWhatsNew,
   pluginsWhatsNewAck,
   installationFetchUpdates,
@@ -50,6 +51,7 @@ import {
 import { CheckoutUpdate } from './checkout-update.ts'
 import { makeManager, managerId } from './manager.ts'
 import { scaffold } from './create.ts'
+import { Marketplace } from './marketplace.ts'
 import { Publish } from './publish.ts'
 import { Grants } from './grants.ts'
 import { Sources } from './sources.ts'
@@ -227,6 +229,21 @@ const exposures = exposeTools({
     },
     {
       _tag: 'Tool' as const,
+      operation: pluginsCatalog.id,
+      cli: { positional: ['query'] },
+      render: {
+        _tag: 'Text' as const,
+        lines: [
+          {
+            each: 'entries',
+            empty: 'No plugin matches; try fewer words.',
+            lines: ['{status|map:enabled=●,*=○} {name|pad:24} {description|brief:96}[[ · {features|count} features]]'],
+          },
+        ],
+      },
+    },
+    {
+      _tag: 'Tool' as const,
       operation: pluginsPublish.id,
       cli: { positional: ['path'] },
       render: {
@@ -386,6 +403,16 @@ export const makePluginManagerPlugin = (options: {
         contribute(pluginsIsolation).impl({ name: 'manager', run: () => run(manager.isolation) }),
         contribute(pluginsAllowNetwork).impl({ name: 'manager', run: input => run(manager.allowNetwork(input)) }),
         contribute(pluginsConformance).impl({ name: 'manager', run: input => run(manager.conformance(input)) }),
+        contribute(pluginsCatalog).impl({
+          name: 'manager',
+          run: input =>
+            run(
+              Effect.gen(function* () {
+                const [plugins, lines] = yield* Effect.all([manager.list({}), Marketplace.data], { concurrency: 'unbounded' })
+                return { entries: Marketplace.catalog({ plugins, lines, query: input.query ?? '' }) }
+              }),
+            ),
+        }),
         contribute(pluginsPublish).impl({
           name: 'manager',
           run: input => run(Publish.plan({ path: input.path, cwd: path.resolve('.'), push: input.push === true })),

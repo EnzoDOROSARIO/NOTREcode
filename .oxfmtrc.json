@@ -12,6 +12,7 @@
     ".maocode/evals/fixtures/**",
     "apps/cli/src/exposed/builtin-operations.gen.ts",
     "verification/features/generated.json",
+    "plugins/plugin-manager/src/marketplace.gen.json",
     "packages/sdk/src/generated/**",
     "plans/work/[a-z]*.md"
   ]

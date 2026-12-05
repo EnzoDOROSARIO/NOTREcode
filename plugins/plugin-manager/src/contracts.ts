@@ -20,7 +20,7 @@ import {
 } from '@maocode/runtime/plugin-switch-contracts'
 import { PluginPlacement, PluginScreenshot } from '@maocode/runtime/schemas'
 import { SettingsCategory } from '@maocode/runtime-contracts/settings-category'
-import { Schema } from 'effect'
+import { Schema, Struct } from 'effect'
 
 // The plugin manager replaces these three with its full version; the core runtime serves a minimal one (golden rule 1).
 export {
@@ -1091,6 +1091,35 @@ export const pluginsConformance = defineOperation({
   error: PluginManagerError,
 })
 
+/** One feature line of a plugin, as its `features.json` declares it. */
+export const MarketFeature = Schema.Struct({ id: Schema.String, title: Schema.String, summary: Schema.String, surfaces: Schema.Array(Schema.String) })
+
+/** A desktop screenshot and its phone sibling (`null`: no phone shot); `plugins.asset` serves each file. */
+export const MarketScreenshot = Schema.Struct({ desktop: Schema.String, phone: Schema.NullOr(Schema.String) })
+
+/** One plugin as the marketplace shows it: what the installation knows about it and what its catalog page says. */
+export const MarketEntry = Schema.Struct({
+  ...Struct.pick(PluginSummary.fields, ['id', 'name', 'description', 'kind', 'status', 'version', 'source', 'area', 'tags', 'icon', 'core', 'onboarding']),
+  /** The catalog page's first paragraph; `null` when the plugin has no page. */
+  pitch: Schema.NullOr(Schema.String),
+  useCases: Schema.Array(Schema.String),
+  features: Schema.Array(MarketFeature),
+  screenshots: Schema.Array(MarketScreenshot),
+})
+export type MarketEntry = typeof MarketEntry.Type
+
+export const pluginsCatalog = defineOperation({
+  id: 'plugins.catalog',
+  kind: 'query',
+  description:
+    'The marketplace: every plugin this installation can run with its pitch, use cases, feature lines, screenshots, area, tags and whether it is on, carried by the build itself (no docs build needed). `query` keeps the plugins whose name, pitch, features or tags mention every word of it.',
+  input: Schema.Struct({
+    query: Schema.optionalKey(Schema.String.annotate({ description: 'Words to look for in the name, pitch, features and tags; empty: every plugin.' })),
+  }),
+  output: Schema.Struct({ entries: Schema.Array(MarketEntry) }),
+  error: PluginManagerError,
+})
+
 /** One readiness check of a publish: what it looked at, whether it holds, and the command that makes it hold. */
 const PublishCheck = Schema.Struct({
   /** `manifest`, `github`, `clean` or `tagged`. */
@@ -1169,4 +1198,5 @@ export const operations = [
   pluginsCreate,
   pluginsConformance,
   pluginsPublish,
+  pluginsCatalog,
 ] as const

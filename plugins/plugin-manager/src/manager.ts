@@ -42,6 +42,7 @@ import {
 } from './contracts.ts'
 import { Anatomy } from './anatomy.ts'
 import { Grants } from './grants.ts'
+import { Marketplace } from './marketplace.ts'
 import { CheckingOnboarding, harnessSteps, Onboarding } from './onboarding.ts'
 import { makePacks, withRollback } from './pack-engine.ts'
 import { makePresets } from './preset-engine.ts'
@@ -608,30 +609,38 @@ export const makeManager = (options: ManagerOptions) =>
 
     /**
      * One declared screenshot of an installed plugin: the file must be listed in its manifest exactly as asked, and its
-     * real path, links followed, must stay inside the plugin's content directory.
+     * real path, links followed, must stay inside the plugin's content directory. A built-in's screenshots are the ones
+     * its catalog line names, read from the checkout (`marketplace.ts`).
      */
-    const asset = (input: { readonly id: string; readonly file: string }) =>
+    const assetPath = (known: Known, file: string) =>
       Effect.gen(function* () {
-        const collected = yield* collect
-        const known = yield* find(collected, input.id)
-        const declared = (known.manifest.screenshots ?? []).some(each => each.file === input.file)
+        if (known.kind === 'builtin') return yield* Marketplace.builtinScreenshot({ id: known.id, file })
+        const declared = (known.manifest.screenshots ?? []).some(each => each.file === file)
         if (!declared)
           return yield* Store.failed(
-            `${input.file} is not a screenshot ${known.id} declares`,
+            `${file} is not a screenshot ${known.id} declares`,
             `Ask for one of the files \`mao plugins info ${known.id} --json\` lists under its manifest's screenshots.`,
           )
         if (known.lock === undefined)
           return yield* Store.failed(
-            `${known.id} is ${known.kind === 'builtin' ? 'a built-in' : 'a plugin file'}: only an installed plugin's screenshots are served`,
+            `${known.id} is a plugin file: only an installed plugin's screenshots are served`,
             `Its Overview draws its generated anatomy instead: mao plugins anatomy ${known.id}.`,
           )
         const root = yield* fs.realPath(contentRoot(known.id, known.lock))
-        const real = yield* fs.realPath(path.join(root, input.file))
+        const real = yield* fs.realPath(path.join(root, file))
         if (!real.startsWith(`${root}${path.sep}`))
           return yield* Store.failed(
-            `${input.file} of ${known.id} leads outside its package`,
+            `${file} of ${known.id} leads outside its package`,
             `Reinstall the plugin from its source (mao plugins update ${known.id}); a screenshot must be a file inside the package.`,
           )
+        return real
+      })
+
+    const asset = (input: { readonly id: string; readonly file: string }) =>
+      Effect.gen(function* () {
+        const collected = yield* collect
+        const known = yield* find(collected, input.id)
+        const real = yield* assetPath(known, input.file)
         const extension = real.slice(real.lastIndexOf('.') + 1).toLowerCase()
         const mediaType = extension === 'png' || extension === 'webp' || extension === 'jpg' || extension === 'jpeg' ? mediaTypes[extension] : undefined
         if (mediaType === undefined) return yield* Store.failed(`${input.file} of ${known.id} is not a PNG, WebP or JPEG image`, 'Declare an image file.')

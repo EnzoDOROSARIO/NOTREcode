@@ -19,7 +19,8 @@
     "./ui/plugin": "./src/ui/plugin.ts",
     "./ui/update": "./src/ui/update.ts",
     "./ui/update-chip": "./src/ui/update-chip.ts",
-    "./ui/whats-new": "./src/ui/whats-new.ts"
+    "./ui/whats-new": "./src/ui/whats-new.ts",
+    "./market-match": "./src/market-match.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",

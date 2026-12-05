@@ -120,8 +120,9 @@
       "entry": ["alchemy.*.ts", "src/worker.ts", "src/cache-worker.ts"],
     },
     "docs": {
-      // The Starlight site runs with `astro dev --root site`; the hello-panel guide plugin registers ui/*.js by path.
-      "entry": ["site/astro.config.mjs", "site/src/content.config.mjs", "site/src/pages/**/*.astro", "guide/*/ui/*.js"],
+      // The Starlight site runs with `astro dev --root site`; the hello-panel guide plugin registers ui/*.js by path;
+      // `node --run regen` runs src/marketplace-data.ts by path.
+      "entry": ["site/astro.config.mjs", "site/src/content.config.mjs", "site/src/pages/**/*.astro", "guide/*/ui/*.js", "src/marketplace-data.ts"],
     },
     "poc/*": {
       // `node poc/<spike>/bench.ts` measures, and a spike may hold a second script run by path: the agent-browser spike

@@ -216,6 +216,9 @@ const mergeScreenshots = (groups: ReadonlyArray<{ readonly files: ReadonlyArray<
   return [...merged.values()].sort((left, right) => byString(left.desktop, right.desktop))
 }
 
+/** What a catalog page and a feature declaration say, read the one way every catalog output reads them (`marketplace-data.ts`). */
+export const PagePieces = { pitchOf, useCasesOf, mergeScreenshots }
+
 /** The sources of a projection, and how it reaches the disk. Unknown ids, paths and citations are findings, never a throw. */
 interface ProjectionSources {
   readonly catalog: CatalogData

@@ -235,6 +235,7 @@ pairing.watch
 plugins.allowNetwork
 plugins.anatomy
 plugins.asset
+plugins.catalog
 plugins.configure
 plugins.conformance
 plugins.create

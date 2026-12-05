@@ -1,0 +1,57 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe, it } from '@effect/vitest'
+import { Kernel } from '@maocode/kernel'
+import { Effect } from 'effect'
+import { pluginsAsset, pluginsCatalog, pluginsList } from '../src/contracts.ts'
+import { scratch, session } from './harness.ts'
+
+// Each test boots a runtime: seconds, not milliseconds.
+const boots = 30_000
+
+/**
+ * The build carries its own marketplace (plans/work/marketplace-plan.md D1): `plugins.catalog` answers every plugin
+ * the installation lists with its catalog page and `features.json`, with no docs build, and `plugins.asset` serves a
+ * built-in's screenshot the catalog names — never another file of the checkout.
+ */
+describe('plugins.catalog', () => {
+  it.live(
+    'lists every plugin with its features and screenshots, filters by every word of a query, and serves a named screenshot',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session({
+          home: dirs.home,
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const listed = yield* kernel.invoke(pluginsList, {})
+            const { entries } = yield* kernel.invoke(pluginsCatalog, {})
+            assert.deepStrictEqual(entries.map(entry => entry.id).sort(), listed.map(plugin => plugin.id).sort())
+
+            const manager = entries.find(entry => entry.id === 'plugin-manager')
+            assert.include(manager?.features.map(feature => feature.id) ?? [], 'publish-github')
+            assert.isNotNull(manager?.pitch)
+
+            const narrowed = yield* kernel.invoke(pluginsCatalog, { query: 'publish GITHUB' })
+            assert.include(
+              narrowed.entries.map(entry => entry.id),
+              'plugin-manager',
+            )
+            assert.isBelow(narrowed.entries.length, entries.length)
+            assert.deepStrictEqual((yield* kernel.invoke(pluginsCatalog, { query: 'zzz-no-such-word' })).entries, [])
+
+            const shown = entries.find(entry => entry.kind === 'builtin' && entry.screenshots.length > 0)
+            const pair = shown?.screenshots[0]
+            assert.isDefined(shown)
+            assert.isDefined(pair)
+            const served = yield* kernel.invoke(pluginsAsset, { id: shown?.id ?? '', file: pair?.desktop ?? '' })
+            assert.strictEqual(served.mediaType, 'image/png')
+            assert.isAbove(served.size, 0)
+
+            const refused = yield* Effect.flip(kernel.invoke(pluginsAsset, { id: shown?.id ?? '', file: 'package.json' }))
+            assert.include(refused.message, 'not a screenshot the catalog names')
+          }),
+        })
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    boots,
+  )
+})
