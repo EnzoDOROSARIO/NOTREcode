@@ -201,10 +201,76 @@ const RememberColumn = Command.make('RememberColumn', { args: { width: Schema.Nu
   }),
 )
 
+/** Room left above the "Since you left" line as a thread opens on it, so the last read message peeks in. */
+const sincePeek = 48
+/** The scroller's attribute that says whether the reader's place was read yet. */
+const seenAttribute = 'data-seen'
+
+/**
+ * Discord's new-messages line, Zulip's "where you land": once the reader's place is read (`data-seen="read"`), the pane
+ * scrolls its "Since you left" line to the top as soon as the timeline draws it, once per thread it shows, and keeps it
+ * there while later rows draw or grow (older pages, a plugin's row at the foot). The reader scrolling, tapping or
+ * pressing a key ends both the wait and the hold; no line by then, the pane stays at its newest message.
+ */
+const landOnSince = (scroller: Element) =>
+  Effect.acquireRelease(
+    Effect.sync(() => {
+      const document = scroller.ownerDocument
+      let landed = false
+      let held = false
+      const toLine = () => {
+        const line = scroller.querySelector('[data-part="since"]')
+        if (line === null) return false
+        scroller.scrollBy({ top: line.getBoundingClientRect().top - scroller.getBoundingClientRect().top - sincePeek })
+        return true
+      }
+      const land = () => {
+        // A thread switch in this pane reads the next place first: the pane lands again on that thread's line.
+        if (scroller.getAttribute(seenAttribute) !== 'read') {
+          landed = false
+          held = false
+          return
+        }
+        if (landed) {
+          if (held) toLine()
+          return
+        }
+        // The timeline may draw the line a frame after the place is read: wait for it rather than settle on its absence.
+        if (!toLine()) return
+        landed = true
+        held = true
+      }
+      const release = () => {
+        held = false
+        if (scroller.getAttribute(seenAttribute) === 'read') landed = true
+      }
+      const observer = new MutationObserver(land)
+      observer.observe(scroller, { childList: true, subtree: true, attributes: true, attributeFilter: [seenAttribute] })
+      // Rows that grow without a DOM change (a font, an image, a code block's highlight) move the line too.
+      const resized = new ResizeObserver(land)
+      if (scroller.firstElementChild !== null) resized.observe(scroller.firstElementChild)
+      const acts = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const
+      for (const act of acts) document.addEventListener(act, release, { passive: true, capture: true })
+      land()
+      return () => {
+        observer.disconnect()
+        resized.disconnect()
+        for (const act of acts) document.removeEventListener(act, release, { capture: true })
+      }
+    }),
+    stop => Effect.sync(stop),
+  )
+
 const FollowTail = Mount.makeStream('FollowTail', { args: {} }, (element: Element) =>
-  Stream.fromEventListener<Event>(element, 'scroll', { passive: true }).pipe(
-    Stream.map(() => element.scrollTop > -40),
-    Stream.changes,
+  Stream.unwrap(
+    landOnSince(element).pipe(
+      Effect.as(
+        Stream.fromEventListener<Event>(element, 'scroll', { passive: true }).pipe(
+          Stream.map(() => element.scrollTop > -40),
+          Stream.changes,
+        ),
+      ),
+    ),
   ),
 )
 

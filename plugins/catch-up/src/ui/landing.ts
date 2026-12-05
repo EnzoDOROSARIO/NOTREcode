@@ -3,7 +3,7 @@ import { Effect, Queue, Schema, Stream } from 'effect'
 
 /**
  * The timeline's side of the catch-up bar: it waits until the thread view read the reader's place (`data-seen="read"`)
- * and drew its messages, then scrolls this panel's own pane to the "Since you left" line once, and reports where the
+ * and drew its messages (the thread view itself opens the pane on the "Since you left" line), and reports where the
  * reader is. The bar's Model keeps only these reports; a jump the bar asks for comes back as an arg (`jump`).
  */
 
@@ -73,7 +73,6 @@ export const Landing = Mount.makeStream('CatchUpLanding', { args: { jump: Schema
         counted = messageCount()
         const line = divider()
         if (line === null) return report({ _tag: 'NothingNew' })
-        toDivider()
         report({ _tag: 'Landed', seq: Number(line.getAttribute('data-seq') ?? '0') })
         where()
       }
