@@ -17,11 +17,15 @@ const RailOrganizeChild = Component.lazy('RailOrganize', () => import('./rail-or
 const unavailable = (model: ShellModel, registry: ShellRegistry, panel: Panel): string | undefined =>
   model.pluginsLoaded && registry.kind(panel.kind) === undefined ? `No plugin provides ${panel.kind} panels any more` : undefined
 
-/** The left rail as Organize rail lists it: each item in rail order, hidden ones included, a folder's views under it. */
+/**
+ * The left rail as Organize rail lists it: each item in rail order, hidden ones included, a folder's views under it, then
+ * the views kept in the rail's foot (its Bottom group, VS Code's Accounts and Manage) in their foot order.
+ */
 const rowsOf = (model: ShellModel, registry: ShellRegistry, title: (panel: Panel) => string): ReadonlyArray<RailRow> => {
   const layout = model.panels.layout
   const hidden = layout.docks?.left.hidden ?? []
-  const view = (id: string, folder: string, index: number): ReadonlyArray<RailRow> => {
+  const foot = layout.docks?.left.foot ?? []
+  const view = (id: string, folder: string, index: number, section: RailRow['section'] = 'top'): ReadonlyArray<RailRow> => {
     const panel = layout.panels[id]
     if (panel === undefined) return []
     const reason = unavailable(model, registry, panel) ?? ''
@@ -35,17 +39,19 @@ const rowsOf = (model: ShellModel, registry: ShellRegistry, title: (panel: Panel
         folder,
         index,
         unavailable: reason,
+        section,
       },
     ]
   }
-  return Rails.entries(layout, { side: 'left', hidden: 'keep' }).flatMap((entry, index): ReadonlyArray<RailRow> => {
-    if (entry._tag === 'Panel') return view(entry.panel, '', index)
+  const top = Rails.entries(layout, { side: 'left', hidden: 'keep' }).flatMap((entry, index): ReadonlyArray<RailRow> => {
+    if (entry._tag === 'Panel') return foot.includes(entry.panel) ? [] : view(entry.panel, '', index)
     const members = entry.folder.panels.flatMap(id => view(id, entry.folder.id, index))
     const first = members[0]
     const name = entry.folder.name !== '' ? entry.folder.name : (first?.title ?? 'Folder')
     const icon = RailFolderIcons.all.find(each => each.name === entry.folder.icon)?.icon ?? iconMasks.panel
-    return [{ key: entry.folder.id, kind: 'folder', title: name, icon, hidden: false, folder: '', index, unavailable: '' }, ...members]
+    return [{ key: entry.folder.id, kind: 'folder', title: name, icon, hidden: false, folder: '', index, unavailable: '', section: 'top' }, ...members]
   })
+  return [...top, ...foot.flatMap((id, index) => view(id, '', index, 'foot'))]
 }
 
 /** The panel's props: its rows, and whether Reset to default has anything to undo (a rail at its default disables it). */

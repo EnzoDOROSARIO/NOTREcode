@@ -158,6 +158,22 @@ describe('rail round 31', () => {
           yield* Effect.promise(() => page.getByRole('button', { name: 'Menu', exact: true }).first().click())
           yield* seeVisible(page, '[data-ui-region="shell.rail-foot"] [data-ui-item="core:theme"]', 10_000)
           yield* paths.shoot(page, 'rail-r31/phone-03-menu-keeps-launchers.png')
+
+          // Organize rail lists the foot's views last, under their own Bottom group (VS Code's Accounts and Manage).
+          yield* pressKey(page, 'Escape')
+          yield* Effect.promise(() => page.setViewportSize({ width: 1280, height: 800 }))
+          yield* organize(page)
+          const bottom = '[data-rail-organize="left"] [data-rail-section="foot"]'
+          yield* seeVisible(page, `${bottom} [data-rail-row]`, 30_000)
+          assert.deepStrictEqual(
+            yield* Effect.promise(() => page.locator(`${bottom} [data-rail-row]`).evaluateAll(rows => rows.map(row => row.getAttribute('aria-label')))),
+            ['Threads'],
+          )
+          yield* paths.shoot(page, 'rail-r31/desktop-07-organize-bottom.png')
+          yield* Effect.promise(() => page.setViewportSize({ width: 390, height: 844 }))
+          yield* seeVisible(page, `${bottom} [data-rail-row]`, 30_000)
+          yield* Effect.promise(() => page.evaluate(selector => document.querySelector(selector)?.scrollIntoView({ block: 'center' }), bottom))
+          yield* paths.shoot(page, 'rail-r31/phone-04-organize-bottom.png')
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
       // Justified: one dev process and Chromium.

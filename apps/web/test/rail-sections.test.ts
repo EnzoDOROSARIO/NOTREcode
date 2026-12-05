@@ -42,4 +42,17 @@ describe('page.rail.section', () => {
     assert.notProperty(Layouts.docksOf(after.panels.layout).left, 'foot')
     assert.notProperty(Layouts.docksOf(after.panels.layout).left, 'lifted')
   })
+
+  it('Organize rail lists the views in the foot last, under its Bottom group', () => {
+    const model = booted()
+    const panel = Object.values(model.panels.layout.panels).find(candidate => candidate.kind === 'settings')?.id ?? ''
+    const before = RailOrganize.propsOf(model, shellRegistry(), each => each.kind).rows
+    assert.strictEqual(before.find(row => row.key === panel)?.section, 'top')
+    const rows = RailOrganize.propsOf(apply(model, { item: panel, section: 'foot' }), shellRegistry(), each => each.kind).rows
+    assert.deepStrictEqual(
+      rows.filter(row => row.section === 'foot').map(row => row.key),
+      [panel],
+    )
+    assert.strictEqual(rows.at(-1)?.key, panel)
+  })
 })

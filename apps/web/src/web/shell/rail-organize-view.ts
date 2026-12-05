@@ -32,6 +32,8 @@ const RailRow = Schema.Struct({
   index: Schema.Int,
   /** Why the view cannot open (its plugin is gone), `''` when it can: the row is greyed, switched off, and offers Remove. */
   unavailable: Schema.String,
+  /** The rail section it sits in: `foot` lists it under Bottom, with `index` its place in the foot. */
+  section: Schema.Literals(['top', 'foot']),
 })
 export type RailRow = typeof RailRow.Type
 
@@ -57,6 +59,7 @@ const styles = {
   bar: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }),
   grow: css.class({ flex: 1 }),
   list: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, margin: 0, padding: 0, listStyle: 'none' }),
+  heading: css.class({ margin: 0, paddingInline: 1, paddingTop: 1, color: 'fg-subtle', fontSize: 'xs', fontWeight: 'semibold' }),
   row: css.class({
     display: 'flex',
     alignItems: 'center',
@@ -116,6 +119,11 @@ const dropCommand = (rows: ReadonlyArray<RailRow>, drop: { readonly key: string;
   const moved = rows.find(row => row.key === drop.key)
   const onto = rows.find(row => row.key === drop.onto)
   if (moved === undefined || onto === undefined || moved.key === onto.key) return undefined
+  if (moved.kind === 'view' && onto.section === 'foot') {
+    const index = onto.index + (drop.half === 'after' ? 1 : 0) - (moved.section === 'foot' && moved.index < onto.index ? 1 : 0)
+    return command('rail.section', { item: moved.key, section: 'foot', index: Math.max(index, 0) })
+  }
+  if (moved.section === 'foot') return command('rail.section', { item: moved.key, section: 'top' })
   if (moved.kind === 'view' && onto.kind === 'folder' && drop.half === 'middle') return command('rail.folder.add', { panel: moved.key, onto: onto.key })
   if (moved.kind === 'view' && onto.folder !== '') return command('rail.folder.add', { panel: moved.key, onto: onto.folder })
   // A view leaving its folder lands beside the row it fell on; the remove puts it after its folder first.
@@ -137,6 +145,7 @@ export const RailOrganizeView = RailOrganizeDef.make({
     const rows = h.props.rows
     const side = h.props.side
     const folders = rows.filter(row => row.kind === 'folder')
+    const foot = rows.filter(row => row.section === 'foot')
     const run = (name: string, input: Schema.Json) => RailOrganizeMessage.Ran({ command: command(name, input) })
 
     const switchFor = (row: RailRow) =>
@@ -187,7 +196,10 @@ export const RailOrganizeView = RailOrganizeDef.make({
 
     const row = (entry: RailRow) => {
       const members = rows.filter(each => each.folder === entry.key).length
-      const move = (step: 1 | -1) => run('rail.reorder', { item: entry.folder === '' ? entry.key : entry.folder, index: Math.max(entry.index + step, 0) })
+      const move = (step: 1 | -1) =>
+        entry.section === 'foot'
+          ? run('rail.section', { item: entry.key, section: 'foot', index: Math.max(entry.index + step, 0) })
+          : run('rail.reorder', { item: entry.folder === '' ? entry.key : entry.folder, index: Math.max(entry.index + step, 0) })
       return h.li
         .key(entry.key)
         .class(entry.folder === '' ? styles.row : classes(styles.row, styles.member))
@@ -241,7 +253,11 @@ export const RailOrganizeView = RailOrganizeDef.make({
                     .children('Remove'),
                   switchFor(entry),
                 ]
-              : [h.span.class(classes(styles.title, truncate)).children(entry.title), folders.length === 0 ? null : folderPicker(entry), switchFor(entry)],
+              : [
+                  h.span.class(classes(styles.title, truncate)).children(entry.title),
+                  folders.length === 0 || entry.section === 'foot' ? null : folderPicker(entry),
+                  switchFor(entry),
+                ],
         )
     }
 
@@ -268,7 +284,13 @@ export const RailOrganizeView = RailOrganizeDef.make({
         h.ul
           .class(styles.list)
           .attr('aria-label', side === 'left' ? 'Left rail' : 'Right rail')
-          .children(rows.map(row)),
+          .children(rows.filter(entry => entry.section === 'top').map(row)),
+        foot.length === 0
+          ? null
+          : [
+              h.h3.class(styles.heading).attr('id', `rail-bottom-${side}`).children('Bottom'),
+              h.ul.class(styles.list).attr('aria-labelledby', `rail-bottom-${side}`).attr('data-rail-section', 'foot').children(foot.map(row)),
+            ],
       )
   },
 })
