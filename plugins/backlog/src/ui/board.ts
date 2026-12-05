@@ -1,9 +1,10 @@
-import { Command, Component, Subscription, UiSchema, type View } from '@effect/ui'
+import { Command, Component, Mount, Subscription, UiSchema, type View } from '@effect/ui'
 import { Html, HtmlCommand } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { css } from '@maocode/design/css'
 import { IslandEvents, type IslandModule, IslandParams, PluginUrl } from '@maocode/web-plugin'
 import { askPerson } from '@maocode/web-plugin/ask-person'
+import { composerDrafted, PluginComposer } from '@maocode/web-plugin/composer'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { KernelClient } from '@maocode/web-plugin/client'
 import { classes, inlineError, phoneTargets, srOnly, truncate } from '@maocode/web-plugin/design'
@@ -81,6 +82,12 @@ export const BacklogMessage = UiSchema.TaggedEnum({
   Loaded: { columns: Schema.Array(Column), items: Schema.Array(Item), item: Schema.optionalKey(Schema.String), at: Schema.optionalKey(Schema.Number) },
   Failed: { message: Schema.String },
   Selected: { id: Schema.String },
+  /** The open item's page: the item before (-1) or after (1) it in the view. */
+  Stepped: { by: Schema.Literals([-1, 1]) },
+  /** An open peek becomes the item's page (its expand button, Enter). */
+  Expanded: {},
+  /** The `+` of a composer: its list of every command and skill opens (`menuId`, the list's host). */
+  Browsed: { menuId: Schema.String },
   ClosedSheet: {},
   LoadedDetail: { detail: ItemDetail },
   Moved: { id: Schema.String, status: Schema.String },
@@ -115,7 +122,7 @@ export const BacklogMessage = UiSchema.TaggedEnum({
   FiltersCleared: {},
   /** A key on the board, its modifiers, whether it was typed into a field, and the card it was pressed on ('' elsewhere). */
   Keyed: { key: Schema.String, shift: Schema.Boolean, mod: Schema.Boolean, alt: Schema.Boolean, editable: Schema.Boolean, at: Schema.String },
-  /** A click on a card: Shift extends the pick to it, Cmd/Ctrl toggles it, a plain click peeks it. */
+  /** A click on a card: Shift extends the pick to it, Cmd/Ctrl toggles it, a plain click opens its page. */
   Clicked: { id: Schema.String, shift: Schema.Boolean, mod: Schema.Boolean },
   Picked: { id: Schema.String },
   ClearedPicks: {},
@@ -344,6 +351,14 @@ export class AnswerTriage extends Command.Service<AnswerTriage>()('backlog-islan
     }),
   )
 }
+
+/** A composer's `+`: the page's composer opens that composer's list on every command and skill. */
+const BrowseComposer = Command.make('backlog-island/BrowseComposer', { args: { menuId: Schema.String } }, ({ menuId }) =>
+  Effect.sync(() => {
+    PluginComposer.browse(menuId)
+    return BacklogMessage.Focused()
+  }),
+)
 
 type BacklogService =
   | LoadBoard
@@ -953,7 +968,9 @@ const styles = {
     fontSize: 'sm',
   }),
   suggestionText: css.class({ flex: '1 1 12rem', minWidth: 0, phone: { flexBasis: '100%' } }),
-  /** The composer card (dshfiles' capture box): the draft with its grammar painted in place, the parse, the toolbar. */
+  /** Holds the composer's `@` list host and its card: the list hangs off the card. */
+  composerHost: css.class({ display: 'flex', flexDirection: 'column', minWidth: 0 }),
+  /** The composer card (DSH's and dshfiles'): the lent field, what the draft parses to, the toolbar. */
   composer: css.class({
     display: 'flex',
     flexDirection: 'column',
@@ -970,6 +987,21 @@ const styles = {
     boxShadow: 'raised',
     '&:focus-within': { borderColor: 'accent' },
   }),
+  /** The lent field: one line at rest, as tall as the draft up to 40 % of the window, then it scrolls. */
+  composerField: css.class({
+    position: 'relative',
+    display: 'block',
+    minWidth: 0,
+    minHeight: '24px',
+    maxHeight: '40dvh',
+    overflowY: 'auto',
+    fontSize: 'base',
+    lineHeight: 'base',
+    '&::selection, & *::selection': { backgroundColor: 'accent-subtle', color: 'fg' },
+  }),
+  /** Over the board, the composer is a create dialog: three lines before it grows. */
+  composerFieldTall: css.class({ minHeight: '72px' }),
+  menuForm: css.class({ display: 'flex', alignItems: 'flex-end', gap: 1 }),
   composerDock: css.class({
     width: '100%',
     maxWidth: '880px',
@@ -979,37 +1011,10 @@ const styles = {
     paddingBottom: 2,
     phone: { paddingInline: 1, paddingBottom: 1 },
   }),
-  editor: css.class({ display: 'grid', minWidth: 0 }),
-  /** The textarea and the painted copy share one box and one metric, so every token sits under its own letters. */
-  editorText: css.class({
-    gridArea: '1 / 1',
-    boxSizing: 'border-box',
-    margin: 0,
-    padding: 0,
-    borderWidth: 0,
-    font: 'inherit',
-    fontSize: 'base',
-    lineHeight: 'base',
-    whiteSpace: 'pre-wrap',
-    overflowWrap: 'anywhere',
-    phone: { fontSize: 'base' },
-  }),
-  mirror: css.class({ color: 'fg', pointerEvents: 'none', userSelect: 'none' }),
-  draft: css.class({
-    resize: 'none',
-    overflow: 'hidden',
-    backgroundColor: 'transparent',
-    color: 'transparent',
-    caretColor: 'fg',
-    outlineStyle: 'none',
-    '&::placeholder': { color: 'fg-subtle' },
-    '&::selection': { color: 'transparent', backgroundColor: 'accent-subtle' },
-  }),
   tokenKind: css.class({ borderRadius: 'xs', backgroundColor: 'bg-muted', color: 'fg', fontWeight: 'medium' }),
   tokenTag: css.class({ color: 'accent-ink' }),
   tokenRef: css.class({ color: 'accent-ink', textDecorationLine: 'underline', textDecorationColor: 'border-strong' }),
   tokenPriority: css.class({ borderRadius: 'xs', backgroundColor: 'warning-subtle', color: 'warning-ink' }),
-  tokenList: css.class({ color: 'fg-subtle' }),
   parsed: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.5, color: 'fg-subtle', fontSize: 'xs' }),
   composerBar: css.class({
     display: 'flex',
@@ -1101,20 +1106,83 @@ const styles = {
     textAlign: 'center',
   }),
   emptyTitle: css.class({ margin: 0, color: 'fg', fontSize: 'md', fontWeight: 'medium' }),
-  /** The peek (Linear's Space): the item beside the list, which keeps its scroll; a bottom sheet on a phone. */
-  sheet: css.class({
+  /**
+   * Linear's peek (Space): the item floats over the right of the board, raised, and the board under it does not move. A
+   * narrow pane or a phone has no room beside the board: the peek takes the whole body there.
+   */
+  peek: css.class({
+    position: 'absolute',
+    top: '8px',
+    right: '8px',
+    bottom: '8px',
+    zIndex: 4,
     display: 'flex',
     flexDirection: 'column',
-    flex: '0 0 440px',
+    width: 'min(640px, max(400px, 50%))',
+    maxWidth: 'calc(100% - 16px)',
     minWidth: 0,
     overflowY: 'auto',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'lg',
+    backgroundColor: 'bg-raised',
+    boxShadow: 'popover',
+    paneCompact: { inset: 0, width: 'auto', maxWidth: 'none', borderWidth: 0, borderRadius: 0, boxShadow: 'none' },
+    phone: { inset: 0, width: 'auto', maxWidth: 'none', borderWidth: 0, borderRadius: 0, boxShadow: 'none' },
+  }),
+  /** Linear's issue page (a click, Enter): it covers the whole board, header included; the board waits underneath. */
+  page: css.class({
+    position: 'absolute',
+    inset: 0,
+    zIndex: 6,
+    display: 'flex',
+    flexDirection: 'column',
+    minWidth: 0,
+    overflowY: 'auto',
+    backgroundColor: 'bg',
+  }),
+  /** The page's text and its properties sidebar (Linear: ~280 px, a hairline between); one column in a narrow pane. */
+  pageGrid: css.class({
+    display: 'grid',
+    gridTemplateColumns: 'minmax(0, 1fr) 280px',
+    gridTemplateRows: 'auto 1fr',
+    gridTemplateAreas: '"title aside" "body aside"',
+    alignItems: 'start',
+    flex: '1 0 auto',
+    paneCompact: { gridTemplateColumns: 'minmax(0, 1fr)', gridTemplateRows: 'auto', gridTemplateAreas: '"title" "aside" "body"' },
+    phone: { gridTemplateColumns: 'minmax(0, 1fr)', gridTemplateRows: 'auto', gridTemplateAreas: '"title" "aside" "body"' },
+  }),
+  titleArea: css.class({ gridArea: 'title', paddingBottom: 0 }),
+  bodyArea: css.class({ gridArea: 'body' }),
+  pageAside: css.class({
+    gridArea: 'aside',
+    alignSelf: 'stretch',
+    paddingBlock: 2,
+    paddingInline: 2,
     borderLeftWidth: '1px',
     borderLeftStyle: 'solid',
     borderLeftColor: 'border',
-    backgroundColor: 'bg-raised',
-    paneCompact: { position: 'absolute', inset: 0, zIndex: 4, flexBasis: 'auto', borderLeftWidth: 0 },
-    phone: { position: 'absolute', inset: 0, zIndex: 4, flexBasis: 'auto', borderLeftWidth: 0 },
+    paneCompact: { paddingInline: 3, paddingBlock: 1, borderLeftWidth: 0 },
+    phone: { paddingInline: 1.5, paddingBlock: 1, borderLeftWidth: 0 },
   }),
+  sheetMain: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 2.5,
+    width: '100%',
+    maxWidth: '760px',
+    minWidth: 0,
+    boxSizing: 'border-box',
+    marginInline: 'auto',
+    paddingBlock: 2,
+    paddingInline: 3,
+    paneCompact: { paddingInline: 2 },
+    phone: { paddingInline: 1.5 },
+  }),
+  crumb: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.75, minWidth: 0, color: 'fg-muted', whiteSpace: 'nowrap' }),
+  position: css.class({ marginLeft: 1, color: 'fg-subtle', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }),
+  flipped: css.class({ transform: 'rotate(180deg)' }),
   sheetHead: css.class({
     position: 'sticky',
     top: 0,
@@ -1124,7 +1192,7 @@ const styles = {
     gap: 1,
     minHeight: '44px',
     paddingInline: 2,
-    backgroundColor: 'bg-raised',
+    backgroundColor: 'inherit',
     borderBottomWidth: '1px',
     borderBottomStyle: 'solid',
     borderBottomColor: 'border',
@@ -1132,7 +1200,7 @@ const styles = {
     fontSize: 'xs',
     phone: { paddingInline: 1.5 },
   }),
-  sheetBody: css.class({ display: 'flex', flexDirection: 'column', gap: 2.5, paddingBlock: 2, paddingInline: 2.5, phone: { paddingInline: 1.5 } }),
+  sheetBody: css.class({ display: 'flex', flexDirection: 'column' }),
   /** The item's own title, wrapped rather than clipped: a long name never pans the board sideways. */
   sheetTitle: css.class({ margin: 0, minWidth: 0, fontSize: 'lg', fontWeight: 'semibold', lineHeight: 'snug', overflowWrap: 'anywhere' }),
   attention: css.class({
@@ -1217,8 +1285,6 @@ const styles = {
     fontSize: 'sm',
   }),
   commentHead: css.class({ display: 'flex', alignItems: 'center', gap: 0.75, color: 'fg-muted', fontSize: 'xs' }),
-  commentForm: css.class({ display: 'flex', alignItems: 'flex-end', gap: 1 }),
-  commentField: css.class(field, { flex: '1 1 auto', minWidth: 0 }),
   muted: css.class({ margin: 0, color: 'fg-subtle', overflowWrap: 'anywhere', fontSize: 'xs' }),
   actions: css.class({ display: 'flex', gap: 1, flexWrap: 'wrap', marginLeft: 'auto' }),
 }
@@ -1235,8 +1301,13 @@ const BacklogModel = Schema.Struct({
   caret: Schema.String,
   /** The items a property menu or a drag acts on, in the order they were picked. */
   picked: Schema.Array(Schema.String),
-  /** The item the peek shows; '' when closed. */
+  /** The open item; '' when none is. */
   selected: Schema.String,
+  /**
+   * How it is open, as in Linear: `page` covers the board (a click, Enter), `peek` floats over its right (Space). Neither
+   * moves the board, which stays drawn underneath with its scroll and its caret.
+   */
+  open: Schema.Literals(['peek', 'page']),
   /** The panel's `item` param was shown: it opens the sheet once per mount, not on every read after. */
   opened: Schema.Boolean,
   detail: Schema.NullOr(ItemDetail),
@@ -1324,7 +1395,8 @@ const targets = (board: BacklogModel) => (board.picked.length > 0 ? board.picked
 const cardRef = (id: string) => Html.ref(`BacklogCard-${id}`, 'button')
 
 /** The composer's draft: `c`, New and a group's `+` put the caret there. */
-const ComposerField = Html.ref('BacklogComposerField', 'textarea')
+// The lent field is a custom element, a plain HTMLElement: `section` is a tag name whose element type is exactly that.
+const ComposerField = Html.ref('BacklogComposerField', 'section')
 /** New: the composer over the board gives the focus back to it when it closes, so a keyboard walk goes on from there. */
 const NewButton = Html.ref('BacklogNewButton', 'button')
 const focusNew = HtmlCommand.focus(NewButton, () => BacklogMessage.Focused())
@@ -1337,7 +1409,11 @@ const caretTo = (board: BacklogModel, id: string | undefined, extend: boolean): 
   if (id === undefined) return stay(board)
   const from = board.caret
   const picked = extend ? [...new Set([...board.picked, ...(from === '' ? [] : [from]), id])] : board.picked
-  return { model: { ...board, caret: id, picked }, commands: [focusCard(id)] }
+  const moved = { ...board, caret: id, picked }
+  // An open item follows the caret (Linear's peek and issue page under j/k): the next item opens in its place.
+  if (board.selected === '' || extend) return { model: moved, commands: [focusCard(id)] }
+  const opened = openItem(moved, id, board.open)
+  return { model: opened.model, commands: [focusCard(id), ...opened.commands] }
 }
 
 const toggled = (list: ReadonlyArray<string>, id: string) => (list.includes(id) ? list.filter(each => each !== id) : [...list, id])
@@ -1468,8 +1544,9 @@ const onKey = (current: BacklogModel, key: { key: string; shift: boolean; mod: b
   if (key.mod && key.key.toLowerCase() === 'b') return writeView(board, { ...board.view, layout: board.view.layout === 'board' ? 'list' : 'board' })
   if (key.mod || key.alt) return stay(board)
   if (key.key.toLowerCase() === 'x') return board.caret === '' ? stay(board) : stay({ ...board, picked: toggled(board.picked, board.caret) })
-  if (key.key === ' ') return board.caret === '' ? stay(board) : peek(board, board.selected === board.caret ? '' : board.caret)
-  if (key.key === 'Enter') return board.caret === '' ? stay(board) : peek(board, board.caret)
+  if (key.key === ' ')
+    return board.caret === '' ? stay(board) : openItem(board, board.selected === board.caret && board.open === 'peek' ? '' : board.caret, 'peek')
+  if (key.key === 'Enter') return board.caret === '' ? stay(board) : openItem(board, board.caret, 'page')
   if (key.key === 'V') return stay({ ...board, display: !board.display })
   const menu = menuKeys.get(key.key)
   if (menu !== undefined) return openMenu(board, menu)
@@ -1504,10 +1581,12 @@ const openCapture = (board: BacklogModel, status: string): BoardStep => ({
   commands: [HtmlCommand.focus(ComposerField, () => BacklogMessage.Focused())],
 })
 
-const peek = (board: BacklogModel, id: string): BoardStep =>
-  id === ''
-    ? stay({ ...board, selected: '', detail: null })
-    : { model: { ...board, selected: id, detail: null, comment: '' }, commands: [LoadItem.make({ id })] }
+/** Opens `id` as a page or a peek ('' closes it); the same item already open only changes how it shows. */
+const openItem = (board: BacklogModel, id: string, open: BacklogModel['open']): BoardStep => {
+  if (id === '') return stay({ ...board, selected: '', detail: null })
+  if (id === board.selected) return stay({ ...board, open })
+  return { model: { ...board, selected: id, open, detail: null, comment: '' }, commands: [LoadItem.make({ id })] }
+}
 
 /** A property menu opens on the targets; one that takes text focuses its field. */
 const openMenu = (board: BacklogModel, menu: MenuKind): BoardStep => {
@@ -1525,7 +1604,7 @@ const openMenu = (board: BacklogModel, menu: MenuKind): BoardStep => {
   return menu === 'status' || menu === 'priority' ? stay(opened) : { model: opened, commands: [HtmlCommand.focus(MenuField, () => BacklogMessage.Focused())] }
 }
 
-/** A click: Shift picks the range from the caret, Cmd/Ctrl toggles one, a plain click moves the caret and peeks. */
+/** A click: Shift picks the range from the caret, Cmd/Ctrl toggles one, a plain click opens the item's page (Linear). */
 const onClick = (board: BacklogModel, click: { id: string; shift: boolean; mod: boolean }): BoardStep => {
   if (click.mod) return stay({ ...board, caret: click.id, picked: toggled(board.picked, click.id) })
   if (click.shift && board.caret !== '') {
@@ -1533,7 +1612,14 @@ const onClick = (board: BacklogModel, click: { id: string; shift: boolean; mod: 
     const [from, to] = [ids.indexOf(board.caret), ids.indexOf(click.id)].toSorted((left, right) => left - right)
     return stay({ ...board, caret: click.id, picked: [...new Set([...board.picked, ...ids.slice(from, (to ?? from ?? 0) + 1)])] })
   }
-  return peek({ ...board, caret: click.id, picked: [] }, click.id)
+  return openItem({ ...board, caret: click.id, picked: [] }, click.id, 'page')
+}
+
+/** The page's ↑ and ↓ (Linear's issue page): the item before or after the open one, in the order the view draws them. */
+const stepItem = (board: BacklogModel, by: -1 | 1): BoardStep => {
+  const ids = shownIds(board)
+  const next = ids[ids.indexOf(board.selected) + by]
+  return next === undefined ? stay(board) : caretTo({ ...board, caret: board.selected }, next, false)
 }
 
 /** What the board's view helpers draw with: the panel's element vocabulary, and the Model they read. */
@@ -1982,15 +2068,6 @@ const feedEntry = (board: Board, item: Item, timeShown: boolean) => {
     )
 }
 
-const tokenClass = {
-  text: '',
-  list: styles.tokenList,
-  kind: styles.tokenKind,
-  priority: styles.tokenPriority,
-  tag: styles.tokenTag,
-  ref: styles.tokenRef,
-} satisfies Readonly<Record<ReturnType<typeof Capture.tokens>[number]['kind'], string>>
-
 /** What the draft will make, before it is sent: dshfiles' live triage chips, read by the capture's own grammar. */
 const parsedChips = (h: Html.H<BacklogMessage>, text: string) => {
   const items = Capture.parse(text)
@@ -2011,83 +2088,124 @@ const parsedChips = (h: Html.H<BacklogMessage>, text: string) => {
 }
 
 /**
- * dshfiles' composer: the draft and a painted copy under it, so `bug:`, `!1`, `#tag` and `b:<id>` show what the grammar
- * reads as they are typed; the parse as chips; Enter sends, Shift+Enter breaks the line, Escape closes the popover.
+ * The page's thread composer, lent to the board (`@maocode/web-plugin/composer`, owner round 28 item 12): the same
+ * field, references drawn as chips, its `@` list (threads, files, skills, projects, items) and its `/` and `+` commands.
+ * Enter sends, Shift+Enter breaks the line, Escape is `escape` (the popover closes); a key the list owns never reaches
+ * here, so a pick in the list never sends.
  */
-const composer = ({ h, model }: Board, place: 'feed' | 'popover') => {
-  const text = model.dump
-  const lines = Math.min(10, Math.max(place === 'popover' ? 3 : 1, text.split('\n').length))
-  const target = model.capture ?? ''
-  return h.form
-    .key(`composer-${place}`)
-    .attr('id', place === 'feed' ? 'backlog-capture' : 'backlog-capture-popover')
-    .class(styles.composer)
-    .on('submit', () => BacklogMessage.Dumped())
-    .children(
-      h.div.class(styles.editor).children(
-        h.div
-          .class(classes(styles.editorText, styles.mirror))
-          .attr('aria-hidden', 'true')
-          // A trailing line break needs a character after it, or the painted copy is one line shorter than the draft.
-          .children(
-            ...Capture.tokens(text).map(token => (token.kind === 'text' ? token.text : h.span.class(tokenClass[token.kind]).children(token.text))),
-            '\u200b',
-          ),
-        h.textarea
-          .attr('id', 'backlog-dump')
-          .class(classes(styles.editorText, styles.draft))
+const lentComposer = (
+  h: Html.H<BacklogMessage>,
+  options: {
+    readonly id: string
+    readonly placeholder: string
+    readonly value: string
+    readonly tall: boolean
+    readonly drafted: (value: string) => BacklogMessage
+    readonly send: BacklogMessage
+    readonly escape: BacklogMessage | undefined
+    readonly above: View.Children<BacklogMessage>
+    readonly bar: View.Children<BacklogMessage>
+  },
+) => {
+  const menuId = `${options.id}-mentions`
+  return h.div.class(styles.composerHost).children(
+    h.div
+      .attr('data-part', 'mentions')
+      .attr('data-thread', '')
+      .attr('data-menu-id', menuId)
+      .onMount(PluginComposer.Completion({}).pipe(Mount.map(() => Component.noop))),
+    h.form
+      .attr('id', `${options.id}-form`)
+      .attr('data-part', 'composer-card')
+      .class(styles.composer)
+      .on('submit', () => options.send)
+      .children(
+        PluginComposer.Editor(h)
+          .attr('id', options.id)
+          .attr('data-part', 'composer-editor')
           .ref(ComposerField)
-          .attr('rows', String(lines))
-          .attr('placeholder', place === 'feed' ? 'Capture an item, or paste a list' : 'Title, then a description')
-          .attr('aria-label', 'Capture items')
-          .attr('spellcheck', 'false')
-          .value(text)
-          .on('input', ({ value }) => BacklogMessage.DumpDrafted({ value }))
+          .class(classes(styles.composerField, options.tall ? styles.composerFieldTall : '', PluginComposer.field))
+          .attr('placeholder', options.placeholder)
+          .attr('aria-label', options.placeholder)
+          .value(options.value)
+          .on(composerDrafted, ({ value }) => options.drafted(value))
           .on(
             'keydown',
-            ({ key, shift }) => {
-              if (key === 'Enter' && !shift) return BacklogMessage.Dumped()
-              if (key === 'Escape' && place === 'popover') return BacklogMessage.CaptureClosed()
+            ({ key, shift, alt, composing }) => {
+              if (composing) return undefined
+              if (key === 'Enter' && !shift && !alt) return options.send
+              if (key === 'Escape') return options.escape
               return undefined
             },
             { preventDefault: true },
           ),
+        ...options.above,
+        h.div.class(styles.composerBar).children(
+          h.button
+            .attr('type', 'button')
+            .attr('id', `${options.id}-more`)
+            .class(styles.iconButton)
+            .attr('aria-label', 'Mention or run a command')
+            .on('click', () => BacklogMessage.Browsed({ menuId }))
+            .children(h.span.class(iconMasks.plus).children()),
+          ...options.bar,
+          h.button
+            .attr('type', 'submit')
+            .attr('id', `${options.id}-send`)
+            .class(styles.send)
+            .attr('aria-label', 'Send')
+            .attr('disabled', options.value.trim() === '' ? '' : undefined)
+            .children(h.span.class(iconMasks.send).children()),
+        ),
       ),
-      ...(text.trim() === ''
-        ? []
-        : [
-            h.div
-              .attr('id', 'backlog-parsed')
-              .class(styles.parsed)
-              .children(...parsedChips(h, text)),
-          ]),
-      h.div.class(styles.composerBar).children(
-        h.span
-          .class(styles.chip)
-          .children(
-            statusGlyph(h, model, target === '' ? (model.columns[0]?.id ?? '') : target),
-            columnName(model, target === '' ? (model.columns[0]?.id ?? '') : target),
-          ),
-        h.span
-          .class(styles.hints)
-          .children(
-            h.span.class(styles.kbd).children('↵'),
-            'add',
-            h.span.class(styles.kbd).children('⇧↵'),
-            'new line ·',
-            h.span.class(styles.tokenKind).children('bug:'),
-            h.span.class(styles.tokenPriority).children('!1'),
-            h.span.class(styles.tokenTag).children('#tag'),
-            h.span.class(styles.tokenRef).children('b:id'),
-          ),
-        h.button
-          .attr('type', 'submit')
-          .attr('id', 'backlog-capture-send')
-          .class(styles.send)
-          .attr('aria-label', 'Add')
-          .attr('disabled', text.trim() === '' ? '' : undefined)
-          .children(h.span.class(iconMasks.send).children()),
-      ),
+  )
+}
+
+/**
+ * dshfiles' capture box on the lent composer: what the draft makes (kind, priority, tags, refs) as chips under the field,
+ * the column its items land in, and the grammar's hints.
+ */
+const composer = ({ h, model }: Board, place: 'feed' | 'popover') => {
+  const text = model.dump
+  const target = model.capture ?? ''
+  const landing = target === '' ? (model.columns[0]?.id ?? '') : target
+  return h.div
+    .key(`composer-${place}`)
+    .attr('id', place === 'feed' ? 'backlog-capture' : 'backlog-capture-popover')
+    .children(
+      lentComposer(h, {
+        id: 'backlog-dump',
+        placeholder: place === 'feed' ? 'Capture an item, or paste a list' : 'Title, then a description',
+        value: text,
+        tall: place === 'popover',
+        drafted: value => BacklogMessage.DumpDrafted({ value }),
+        send: BacklogMessage.Dumped(),
+        escape: place === 'popover' ? BacklogMessage.CaptureClosed() : undefined,
+        above:
+          text.trim() === ''
+            ? []
+            : [
+                h.div
+                  .attr('id', 'backlog-parsed')
+                  .class(styles.parsed)
+                  .children(...parsedChips(h, text)),
+              ],
+        bar: [
+          h.span.class(styles.chip).children(statusGlyph(h, model, landing), columnName(model, landing)),
+          h.span
+            .class(styles.hints)
+            .children(
+              h.span.class(styles.kbd).children('↵'),
+              'add',
+              h.span.class(styles.kbd).children('⇧↵'),
+              'new line ·',
+              h.span.class(styles.tokenKind).children('bug:'),
+              h.span.class(styles.tokenPriority).children('!1'),
+              h.span.class(styles.tokenTag).children('#tag'),
+              h.span.class(styles.tokenRef).children('@'),
+            ),
+        ],
+      }),
     )
 }
 
@@ -2278,7 +2396,7 @@ const pickBar = ({ h, model }: Board) => {
       return BoardViews.priorityKeys.map((priority, index) => option(priority, [priorityGlyph(h, priority), priorityNames[priority]], index))
     return [
       h.form
-        .class(styles.commentForm)
+        .class(styles.menuForm)
         .on('submit', () => BacklogMessage.MenuChose({ value: '' }))
         .children(
           h.input
@@ -2343,14 +2461,90 @@ const sheet = ({ h, model }: Board) => {
   ]
     .toSorted((left, right) => left.at - right.at)
     .slice(-40)
+  const page = model.open === 'page'
+  const order = shownIds(model)
+  const index = order.indexOf(item.id)
+  const stepButton = (by: -1 | 1) =>
+    h.button
+      .attr('type', 'button')
+      .attr('id', by === -1 ? 'backlog-sheet-previous' : 'backlog-sheet-next')
+      .class(styles.iconButton)
+      .attr('aria-label', by === -1 ? 'Previous item' : 'Next item')
+      .attr('aria-keyshortcuts', by === -1 ? 'K' : 'J')
+      .attr('disabled', order[index + by] === undefined ? '' : undefined)
+      .on('click', () => BacklogMessage.Stepped({ by }))
+      .children(h.span.class(by === -1 ? classes(iconMasks.chevronDown, styles.flipped) : iconMasks.chevronDown).children())
+  const properties = h.div
+    .attr('id', 'backlog-properties')
+    .class(styles.props)
+    .children(
+      h.div.class(styles.prop).children(
+        h.span.class(styles.propName).children('Status'),
+        SelectField(h, {
+          key: 'backlog-status',
+          props: {
+            id: 'backlog-status',
+            label: 'Status',
+            value: item.status,
+            options: model.columns.map(shown => ({ value: shown.id, label: shown.name })),
+          },
+          onEmit: { Changed: ({ value }) => BacklogMessage.Moved({ id: item.id, status: value }) },
+        }),
+      ),
+      propertyRow(h, {
+        name: 'Priority',
+        kind: 'priority',
+        unset: item.priority === 'none',
+        value: [priorityGlyph(h, item.priority), priorityNames[item.priority]],
+      }),
+      propertyRow(h, {
+        name: 'Assignee',
+        kind: 'assignee',
+        unset: item.assignee === null,
+        value: item.assignee === null ? ['Unassigned'] : [avatar(h, item.assignee), item.assignee.id],
+      }),
+      propertyRow(h, {
+        name: 'Labels',
+        kind: 'labels',
+        unset: item.tags.length === 0,
+        value: item.tags.length === 0 ? ['Add label'] : item.tags.map(tag => h.span.class(styles.chip).children(h.span.class(styles.labelDot).children(), tag)),
+      }),
+      propertyRow(h, {
+        name: 'Estimate',
+        kind: 'estimate',
+        unset: item.estimate === null,
+        value: [h.span.class(Glyphs.mark.estimate).children(), item.estimate === null ? 'No estimate' : `${item.estimate} pt`],
+      }),
+      propertyRow(h, {
+        name: 'Due date',
+        kind: 'due',
+        unset: item.dueOn === null,
+        value: [h.span.class(Glyphs.mark.calendar).children(), item.dueOn ?? 'No due date'],
+      }),
+      ...(parent === undefined
+        ? []
+        : [
+            h.div.class(styles.prop).children(
+              h.span.class(styles.propName).children('Parent'),
+              h.button
+                .attr('type', 'button')
+                .class(styles.propValue)
+                .on('click', () => BacklogMessage.Selected({ id: parent.id }))
+                .children(statusGlyph(h, model, parent.status), h.span.class(truncate).children(parent.title)),
+            ),
+          ]),
+    )
   return h.aside
     .attr('id', 'backlog-sheet')
-    .class(classes(styles.sheet, phoneTargets))
+    .attr('data-open', model.open)
+    .class(classes(page ? styles.page : styles.peek, phoneTargets))
     .attr('aria-label', `Item b:${item.id}`)
     .children(
       h.div.class(styles.sheetHead).children(
-        h.span.class(styles.cardId).children(`b:${item.id}`),
+        // Linear's breadcrumb and its ↑ ↓ through the view's issues (`k` and `j` do the same from the keyboard).
+        h.span.class(styles.crumb).children('Backlog', h.span.attr('aria-hidden', 'true').children('›'), h.span.class(styles.cardId).children(`b:${item.id}`)),
         ...(item.external === null ? [] : [h.span.class(styles.cardId).children(`· ${item.external.key}`)]),
+        ...(index === -1 ? [] : [h.span.class(styles.position).children(`${index + 1} / ${order.length}`), stepButton(-1), stepButton(1)]),
         h.span.class(styles.spacer).children(),
         ...(startable
           ? [
@@ -2360,6 +2554,18 @@ const sheet = ({ h, model }: Board) => {
                 .children('Start agent'),
             ]
           : []),
+        ...(page
+          ? []
+          : [
+              h.button
+                .attr('type', 'button')
+                .attr('id', 'backlog-sheet-expand')
+                .class(styles.iconButton)
+                .attr('aria-label', 'Open the item page')
+                .attr('aria-keyshortcuts', 'Enter')
+                .on('click', () => BacklogMessage.Expanded())
+                .children(h.span.class(iconMasks.expand).children()),
+            ]),
         h.button
           .attr('type', 'button')
           .attr('id', 'backlog-sheet-close')
@@ -2368,193 +2574,131 @@ const sheet = ({ h, model }: Board) => {
           .on('click', () => BacklogMessage.ClosedSheet())
           .children(h.span.class(iconMasks.close).children()),
       ),
-      h.div.class(styles.sheetBody).children(
-        h.h3.class(styles.sheetTitle).children(item.title),
-        ...(item.attention === 'none'
-          ? []
-          : [
-              h.p
-                .attr('id', 'backlog-attention')
-                .class(styles.attention)
-                .attr('role', 'status')
-                .children(
-                  h.span.class(Glyphs.mark.diamond).children(),
-                  `Needs ${item.attention}${item.attentionNote === null ? '' : `: ${item.attentionNote}`}`,
-                ),
-            ]),
-        h.div
-          .attr('id', 'backlog-properties')
-          .class(styles.props)
-          .children(
-            h.div.class(styles.prop).children(
-              h.span.class(styles.propName).children('Status'),
-              SelectField(h, {
-                key: 'backlog-status',
-                props: {
-                  id: 'backlog-status',
-                  label: 'Status',
-                  value: item.status,
-                  options: model.columns.map(shown => ({ value: shown.id, label: shown.name })),
-                },
-                onEmit: { Changed: ({ value }) => BacklogMessage.Moved({ id: item.id, status: value }) },
-              }),
-            ),
-            propertyRow(h, {
-              name: 'Priority',
-              kind: 'priority',
-              unset: item.priority === 'none',
-              value: [priorityGlyph(h, item.priority), priorityNames[item.priority]],
-            }),
-            propertyRow(h, {
-              name: 'Assignee',
-              kind: 'assignee',
-              unset: item.assignee === null,
-              value: item.assignee === null ? ['Unassigned'] : [avatar(h, item.assignee), item.assignee.id],
-            }),
-            propertyRow(h, {
-              name: 'Labels',
-              kind: 'labels',
-              unset: item.tags.length === 0,
-              value:
-                item.tags.length === 0
-                  ? ['Add label']
-                  : item.tags.map(tag => h.span.class(styles.chip).children(h.span.class(styles.labelDot).children(), tag)),
-            }),
-            propertyRow(h, {
-              name: 'Estimate',
-              kind: 'estimate',
-              unset: item.estimate === null,
-              value: [h.span.class(Glyphs.mark.estimate).children(), item.estimate === null ? 'No estimate' : `${item.estimate} pt`],
-            }),
-            propertyRow(h, {
-              name: 'Due date',
-              kind: 'due',
-              unset: item.dueOn === null,
-              value: [h.span.class(Glyphs.mark.calendar).children(), item.dueOn ?? 'No due date'],
-            }),
-            ...(parent === undefined
-              ? []
-              : [
-                  h.div.class(styles.prop).children(
-                    h.span.class(styles.propName).children('Parent'),
-                    h.button
-                      .attr('type', 'button')
-                      .class(styles.propValue)
-                      .on('click', () => BacklogMessage.Selected({ id: parent.id }))
-                      .children(statusGlyph(h, model, parent.status), h.span.class(truncate).children(parent.title)),
+      h.div.class(page ? styles.pageGrid : styles.sheetBody).children(
+        // The title first everywhere, then the properties (beside the text on a wide page, under the title elsewhere).
+        h.div.class(classes(styles.sheetMain, styles.titleArea)).children(
+          h.h3.class(styles.sheetTitle).children(item.title),
+          ...(item.attention === 'none'
+            ? []
+            : [
+                h.p
+                  .attr('id', 'backlog-attention')
+                  .class(styles.attention)
+                  .attr('role', 'status')
+                  .children(
+                    h.span.class(Glyphs.mark.diamond).children(),
+                    `Needs ${item.attention}${item.attentionNote === null ? '' : `: ${item.attentionNote}`}`,
                   ),
-                ]),
-          ),
-        ...(item.body === ''
-          ? []
-          : [
-              h.div
-                .attr('id', 'backlog-description')
-                .class(markdownProse)
-                .children(...markdownNodes(h, item.body)),
-            ]),
-        ...(detail.children.length === 0
-          ? []
-          : [
-              h.section.class(styles.sheetSection).children(
-                h.h4.class(styles.subhead).children(
-                  'Sub-items',
-                  h.span.class(styles.count).children(`${progress.done}/${progress.total}`),
-                  h.span
-                    .class(styles.progressBar)
-                    .attr('role', 'progressbar')
-                    .attr('aria-valuenow', String(progress.done))
-                    .attr('aria-valuemax', String(progress.total))
-                    .children(
-                      h.span
-                        .class(styles.progressFill)
-                        .attr('style', `display:block;width:${progress.total === 0 ? 0 : Math.round((progress.done / progress.total) * 100)}%`)
-                        .children(),
-                    ),
-                ),
-                h.ul.class(styles.plain).children(
-                  ...detail.children.map(child => {
-                    const shown = model.items.find(each => each.id === child)
-                    return h.li.key(child).children(
-                      h.button
-                        .attr('type', 'button')
-                        .class(styles.subRow)
-                        .on('click', () => BacklogMessage.Selected({ id: child }))
-                        .children(
-                          shown === undefined ? h.span.children() : statusGlyph(h, model, shown.status),
-                          h.span.class(styles.cardId).children(`b:${child}`),
-                          h.span.class(truncate).children(shown?.title ?? ''),
-                        ),
-                    )
-                  }),
-                ),
-              ),
-            ]),
-        ...(item.links.length === 0
-          ? []
-          : [
-              h.section
-                .class(styles.sheetSection)
-                .children(
-                  h.h4.class(styles.subhead).children('Links'),
-                  h.ul
-                    .class(styles.plain)
-                    .children(
-                      ...item.links.map(link => h.li.class(classes(truncate, styles.muted)).children(`${link.relation} · ${link.type} ${link.target}`)),
-                    ),
-                ),
-            ]),
-        h.p
-          .attr('id', 'backlog-spent')
-          .class(styles.muted)
-          .children(
-            `${detail.spent.calls} calls · ${detail.spent.tokens.toLocaleString('en-US')} tokens · ${cost(detail.spent.costMicros)} · ${detail.receipts.length} attempts`,
-          ),
-        h.section.class(styles.sheetSection).children(
-          h.h4.class(styles.subhead).children('Activity'),
-          h.ul.class(styles.timeline).children(
-            ...timeline.map(entry =>
-              'comment' in entry && entry.comment !== undefined
-                ? h.li
-                    .key(entry.key)
-                    .class(styles.comment)
-                    .children(
-                      h.span.class(styles.commentHead).children(avatar(h, entry.comment.author), entry.comment.author.id, `· ${ago(entry.at, model.readAt)}`),
-                      h.div.class(markdownProse).children(...markdownNodes(h, entry.comment.body)),
-                    )
-                : h.li
-                    .key(entry.key)
-                    .class(styles.event)
-                    .children(
-                      h.span.class(styles.eventDot).children(),
-                      // Kind, actor and the writer's own words in one line: an attributed write names who did it and for whom.
-                      h.span.children(
-                        'entry' in entry && entry.entry !== undefined ? `${entry.entry.kind} · ${entry.entry.actor.id} · ${entry.entry.text}` : '',
-                      ),
-                      h.span.children(`· ${ago(entry.at, model.readAt)}`),
-                    ),
-            ),
-          ),
-          h.form
-            .class(styles.commentForm)
-            .on('submit', () => BacklogMessage.Commented())
-            .children(
-              h.textarea
-                .attr('id', 'backlog-comment')
-                .class(styles.commentField)
-                .attr('rows', '2')
-                .value(model.comment)
-                .attr('placeholder', 'Leave a comment')
-                .attr('aria-label', 'Comment')
-                .on('input', ({ value }) => BacklogMessage.CommentDrafted({ value }))
-                // Enter sends and Shift+Enter breaks the line, as in the feed's composer.
-                .on('keydown', ({ key, shift }) => (key === 'Enter' && !shift ? BacklogMessage.Commented() : undefined), { preventDefault: true }),
-              Button(h, { props: { type: 'submit' }, onPress: BacklogMessage.Commented() })
-                .attr('id', 'backlog-comment-send')
-                .class(buttonClasses.secondarySm)
-                .children('Comment'),
-            ),
+              ]),
+          ...(page ? [] : [properties]),
         ),
+        h.div.class(classes(styles.sheetMain, styles.bodyArea)).children(
+          ...(item.body === ''
+            ? []
+            : [
+                h.div
+                  .attr('id', 'backlog-description')
+                  .class(markdownProse)
+                  .children(...markdownNodes(h, item.body)),
+              ]),
+          ...(detail.children.length === 0
+            ? []
+            : [
+                h.section.class(styles.sheetSection).children(
+                  h.h4.class(styles.subhead).children(
+                    'Sub-items',
+                    h.span.class(styles.count).children(`${progress.done}/${progress.total}`),
+                    h.span
+                      .class(styles.progressBar)
+                      .attr('role', 'progressbar')
+                      .attr('aria-valuenow', String(progress.done))
+                      .attr('aria-valuemax', String(progress.total))
+                      .children(
+                        h.span
+                          .class(styles.progressFill)
+                          .attr('style', `display:block;width:${progress.total === 0 ? 0 : Math.round((progress.done / progress.total) * 100)}%`)
+                          .children(),
+                      ),
+                  ),
+                  h.ul.class(styles.plain).children(
+                    ...detail.children.map(child => {
+                      const shown = model.items.find(each => each.id === child)
+                      return h.li.key(child).children(
+                        h.button
+                          .attr('type', 'button')
+                          .class(styles.subRow)
+                          .on('click', () => BacklogMessage.Selected({ id: child }))
+                          .children(
+                            shown === undefined ? h.span.children() : statusGlyph(h, model, shown.status),
+                            h.span.class(styles.cardId).children(`b:${child}`),
+                            h.span.class(truncate).children(shown?.title ?? ''),
+                          ),
+                      )
+                    }),
+                  ),
+                ),
+              ]),
+          ...(item.links.length === 0
+            ? []
+            : [
+                h.section
+                  .class(styles.sheetSection)
+                  .children(
+                    h.h4.class(styles.subhead).children('Links'),
+                    h.ul
+                      .class(styles.plain)
+                      .children(
+                        ...item.links.map(link => h.li.class(classes(truncate, styles.muted)).children(`${link.relation} · ${link.type} ${link.target}`)),
+                      ),
+                  ),
+              ]),
+          h.p
+            .attr('id', 'backlog-spent')
+            .class(styles.muted)
+            .children(
+              `${detail.spent.calls} calls · ${detail.spent.tokens.toLocaleString('en-US')} tokens · ${cost(detail.spent.costMicros)} · ${detail.receipts.length} attempts`,
+            ),
+          h.section.class(styles.sheetSection).children(
+            h.h4.class(styles.subhead).children('Activity'),
+            h.ul.class(styles.timeline).children(
+              ...timeline.map(entry =>
+                'comment' in entry && entry.comment !== undefined
+                  ? h.li
+                      .key(entry.key)
+                      .class(styles.comment)
+                      .children(
+                        h.span.class(styles.commentHead).children(avatar(h, entry.comment.author), entry.comment.author.id, `· ${ago(entry.at, model.readAt)}`),
+                        h.div.class(markdownProse).children(...markdownNodes(h, entry.comment.body)),
+                      )
+                  : h.li
+                      .key(entry.key)
+                      .class(styles.event)
+                      .children(
+                        h.span.class(styles.eventDot).children(),
+                        // Kind, actor and the writer's own words in one line: an attributed write names who did it and for whom.
+                        h.span.children(
+                          'entry' in entry && entry.entry !== undefined ? `${entry.entry.kind} · ${entry.entry.actor.id} · ${entry.entry.text}` : '',
+                        ),
+                        h.span.children(`· ${ago(entry.at, model.readAt)}`),
+                      ),
+              ),
+            ),
+            lentComposer(h, {
+              id: 'backlog-comment',
+              placeholder: 'Leave a comment…',
+              value: model.comment,
+              tall: false,
+              drafted: value => BacklogMessage.CommentDrafted({ value }),
+              send: BacklogMessage.Commented(),
+              // The open `@` list takes Escape first; with none open, Escape gives the board back, from the field as anywhere.
+              escape: BacklogMessage.ClosedSheet(),
+              above: [],
+              bar: [h.span.class(styles.spacer).children()],
+            }),
+          ),
+        ),
+        // Linear's issue page: the properties in a sidebar beside the text, above it in a narrow pane.
+        ...(page ? [h.div.class(styles.pageAside).children(properties)] : []),
       ),
     )
 }
@@ -2744,8 +2888,11 @@ const board = (context: Board) => {
                   : h.div
                       .class(styles.lane)
                       .children(...(nothing && model.items.length > 0 ? emptyView(context) : groups.map(group => column(context, group)))),
-              sheet(context),
+              // The peek floats over the board's right and the page covers the whole board: neither is in its flow, so
+              // opening an item never moves a column (owner round 28, item 13).
+              h.div.key('peek-slot').children(...(model.open === 'peek' ? [sheet(context)] : [])),
             ),
+      h.div.key('page-slot').children(...(model.open === 'page' ? [sheet(context)] : [])),
       h.div.key('picks-slot').children(...(model.picked.length > 0 || model.menu !== null ? [pickBar(context)] : [])),
       h.div.key('capture-slot').children(...(model.capture !== null && layout !== 'feed' ? [captureLayer(context)] : [])),
     )
@@ -2769,6 +2916,7 @@ export const BacklogNoDeps = BacklogDef.make({
       caret: '',
       picked: [],
       selected: '',
+      open: 'peek',
       opened: false,
       detail: null,
       dragging: [],
@@ -2802,6 +2950,8 @@ export const BacklogNoDeps = BacklogDef.make({
         error: '',
         picked: $.model.picked.filter(id => ids.has(id)),
         selected: asked,
+        // The panel opened on an item (a link, the palette's row) shows its page, as a link to a Linear issue does.
+        open: asked === $.model.selected ? $.model.open : ('page' as const),
         opened: true,
       }
       // The feed draws triage's suggestions: they are read again with the board, since any write may change them.
@@ -2814,7 +2964,8 @@ export const BacklogNoDeps = BacklogDef.make({
         AnswerTriage.make({ id, mode: accept ? 'apply' : 'dismiss' }),
       ),
     Failed: ($, { message }) => $.evolve({ busy: false, error: message, available: $.model.available === 'loading' ? 'failed' : $.model.available }),
-    Selected: ($, { id }) => step($, peek({ ...$.model, caret: id }, id)),
+    Selected: ($, { id }) => step($, openItem({ ...$.model, caret: id }, id, $.model.open)),
+    Stepped: ($, { by }) => step($, stepItem($.model, by)),
     Viewed: ($, { view }) => {
       const next = writeView($.model, view)
       return view.layout === 'feed' && $.model.view.layout !== 'feed' ? step($, { ...next, commands: [SuggestTriage.make()] }) : step($, next)
@@ -2828,6 +2979,8 @@ export const BacklogNoDeps = BacklogDef.make({
     OverflowToggled: $ => $.evolve({ overflow: !$.model.overflow, display: false }),
     UrlViewChanged: ($, { view }) => $.evolve({ view }),
     ClosedSheet: $ => $.evolve({ selected: '', detail: null }),
+    Expanded: $ => $.evolve({ open: 'page' }),
+    Browsed: ($, { menuId }) => $.run(BrowseComposer.make({ menuId })),
     LoadedDetail: ($, { detail }) => (detail.item.id === $.model.selected ? $.evolve({ detail }) : $),
     Moved: ($, { id, status }) => step($, moveOrConfirm($.model, id, status)),
     // A picked card carries the whole pick (dshfiles); an unpicked one carries itself.

@@ -147,7 +147,23 @@
           "desktop": "apps/web/artifacts/backlog-desktop-08-list-by-priority.png",
           "phone": "apps/web/artifacts/backlog-phone-08-list.png"
         },
-        { "kind": "screenshot", "desktop": "apps/web/artifacts/backlog-desktop-07-keyboard-menu.png", "phone": "apps/web/artifacts/backlog-phone-07-picks.png" }
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/backlog-desktop-07-keyboard-menu.png",
+          "phone": "apps/web/artifacts/backlog-phone-07-picks.png"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/backlog/test/board-ui.effect.test.ts",
+          "test": "a click opens the item page over the board, Space peeks it over the right, and Escape gives the board back"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/backlog-open.system.test.ts",
+          "test": "a click opens the page over the board, Space peeks over its right, the columns never move, and the boxes are the thread composer"
+        },
+        { "kind": "screenshot", "desktop": "apps/web/artifacts/backlog-desktop-11-peek.png", "phone": "apps/web/artifacts/backlog-phone-12-page.png" },
+        { "kind": "screenshot", "desktop": "apps/web/artifacts/backlog-desktop-12-page.png" }
       ]
     },
     {
@@ -177,7 +193,13 @@
           "kind": "screenshot",
           "desktop": "apps/web/artifacts/backlog-desktop-10-feed-capture.png",
           "phone": "apps/web/artifacts/backlog-phone-10-feed-capture.png"
-        }
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/backlog/test/board-ui.effect.test.ts",
+          "test": "the feed's composer sends a brain dump on Enter, keeps Shift+Enter for new lines, and a blank dump sends nothing"
+        },
+        { "kind": "screenshot", "desktop": "apps/web/artifacts/backlog-desktop-13-feed-composer.png" }
       ]
     },
     {

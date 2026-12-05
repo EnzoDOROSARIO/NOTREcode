@@ -1,6 +1,7 @@
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
+import { PluginComposer } from '@maocode/web-plugin/composer'
 import type { Activity, Column, Item, ItemDetail } from '../src/contracts.ts'
 import { Effect } from 'effect'
 import { BacklogMessage, BacklogNoDeps, LoadBoard, LoadItem } from '../src/ui/board.ts'
@@ -68,6 +69,7 @@ const sheet = Effect.gen(function* () {
     .resolve(LoadBoard, BacklogMessage.Loaded({ columns: [todo, done], items: [shown] }))
     .click(Locator.attr('id', 'backlog-card-k3f9'))
     .resolve(LoadItem, BacklogMessage.LoadedDetail({ detail }))
+    .expectMount(PluginComposer.Completion({}))
 })
 
 describe('the backlog sheet’s activity', () => {

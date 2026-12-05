@@ -58,6 +58,12 @@ has the sources and the adopt/adapt/defer table.
    `backlog.triage` flags a suspected duplicate (never closes it), accepts a prioritised bug or task into todo, and with
    `triage: 'decide'` asks the judge whether a kept capture is work. `triage: 'rules'` or `'decide'` triages every
    capture as it lands; the default `off` spends nothing.
+6. **Opening an item, Linear's way**: a click or `Enter` opens the item page over the whole board (its properties in a
+   sidebar, `j`/`k` or its ↑ ↓ to the next item); `Space` peeks it over the board's right. Neither moves a column: the
+   board stays laid out underneath, and `Esc` gives it back.
+7. **Writing**: the capture box, the feed's box and the comment box are the page's thread composer (lent through
+   `@maocode/web-plugin/composer`): `@` threads, files, skills, projects and items, `/` and `+` commands, references
+   drawn as chips.
 
 ## Lifecycle
 

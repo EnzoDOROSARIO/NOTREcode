@@ -2,6 +2,7 @@ import { HtmlCommand } from '@effect/ui/html'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
+import { PluginComposer } from '@maocode/web-plugin/composer'
 import { SelectField, SelectFieldEvents } from '@maocode/web-plugin/select-field'
 import { Effect, Schema } from 'effect'
 import { Column, Item, type ItemDetail } from '../src/contracts.ts'
@@ -127,7 +128,9 @@ describe('the backlog board on Effect UI', () => {
       s.expect(cardAt('k3f9')).toHaveAttribute('data-selected', 'true')
       const shown = found.items.find(each => each.id === 'k3f9')
       assert.isDefined(shown)
-      s.resolve(LoadItem, BacklogMessage.LoadedDetail({ detail: detail(shown) })).keydown(board, 'Escape')
+      s.resolve(LoadItem, BacklogMessage.LoadedDetail({ detail: detail(shown) }))
+        .expectMount(PluginComposer.Completion({}))
+        .keydown(board, 'Escape')
       s.expect(cardAt('k3f9')).toHaveAttribute('data-selected', 'false')
       // The watch reads the board again: the param already showed its card, so the closed sheet stays closed.
       s.subscription('boardChanges', BacklogMessage.Refresh()).resolve(
@@ -149,6 +152,7 @@ describe('the backlog board on Effect UI', () => {
         .toHaveText('No items')
         .click(Locator.attr('id', 'backlog-empty-done'))
         .resolve(HtmlCommand.Focus, { found: true })
+        .expectMount(PluginComposer.Completion({}))
         .expect(Locator.attr('id', 'backlog-capture-layer'))
         .toExist()
     }),
@@ -179,7 +183,8 @@ describe('the backlog board on Effect UI', () => {
       s.resolve(LoadBoard, loadedOf('backlog-empty'))
         .keydown(board, 'c')
         .resolve(HtmlCommand.Focus, { found: true })
-        .type(Locator.attr('id', 'backlog-dump'), '  Ship it  ')
+        .expectMount(PluginComposer.Completion({}))
+        .fireElement(PluginComposer.Editor, Locator.attr('id', 'backlog-dump'), 'draft-input', { value: '  Ship it  ' })
         .keydown(Locator.attr('id', 'backlog-dump'), 'Enter')
         // The composer closes as it sends, and the focus goes back to New.
         .resolve(HtmlCommand.Focus, { found: true })
@@ -195,7 +200,8 @@ describe('the backlog board on Effect UI', () => {
         .resolve(LoadBoard, loadedOf('backlog-empty'))
         .click(Locator.attr('id', 'backlog-new'))
         .resolve(HtmlCommand.Focus, { found: true })
-        .type(Locator.attr('id', 'backlog-dump'), '   ')
+        .expectMount(PluginComposer.Completion({}))
+        .fireElement(PluginComposer.Editor, Locator.attr('id', 'backlog-dump'), 'draft-input', { value: '   ' })
         .keydown(Locator.attr('id', 'backlog-dump'), 'Enter')
         .expectNone()
         // Escape closes the composer, and nothing was sent.
@@ -274,6 +280,7 @@ describe('the backlog board on Effect UI', () => {
         .click(Locator.attr('id', 'backlog-card-x2ct'))
         .expectExact(LoadItem.make({ id: 'x2ct' }))
         .resolve(LoadItem, BacklogMessage.LoadedDetail({ detail: detail(shown) }))
+        .expectMount(PluginComposer.Completion({}))
         .expect(Locator.attr('id', 'backlog-sheet'))
         .toExist()
         .expect(Locator.attr('id', 'backlog-spent'))
@@ -286,6 +293,7 @@ describe('the backlog board on Effect UI', () => {
         .resolve(LoadBoard, loaded({ items: [shown] }))
         .click(Locator.attr('id', 'backlog-card-x2ct'))
         .resolve(LoadItem, BacklogMessage.LoadedDetail({ detail: detail(shown) }))
+        .expectMount(PluginComposer.Completion({}))
         .keydown(board, 'Escape')
         .expectNone()
         .expect(Locator.attr('id', 'backlog-sheet'))
@@ -294,6 +302,36 @@ describe('the backlog board on Effect UI', () => {
         .expectIgnored()
         .expect(board)
         .toExist()
+    }),
+  )
+
+  // Owner round 28, item 13 (Linear: a click opens the issue page, Space peeks): neither moves the board.
+  it.effect('a click opens the item page over the board, Space peeks it over the right, and Escape gives the board back', () =>
+    Effect.gen(function* () {
+      const shown = item({ id: 'x2ct', title: 'Fix login', status: 'todo' })
+      const s = yield* HtmlScene.make(BacklogNoDeps, {})
+      s.resolve(LoadBoard, loaded({ items: [shown] }))
+        .click(cardAt('x2ct'))
+        .resolve(LoadItem, BacklogMessage.LoadedDetail({ detail: detail(shown) }))
+        .expectMount(PluginComposer.Completion({}))
+        .expect(Locator.attr('id', 'backlog-sheet'))
+        .toHaveAttribute('data-open', 'page')
+        // The board stays drawn under the page, so its scroll and its caret are there when the page closes.
+        .expect(Locator.attr('id', 'backlog-column-todo'))
+        .toExist()
+        .keydown(board, 'Escape')
+        .expect(Locator.attr('id', 'backlog-sheet'))
+        .toBeAbsent()
+        .keydown(cardAt('x2ct'), ' ')
+        .resolve(LoadItem, BacklogMessage.LoadedDetail({ detail: detail(shown) }))
+        .expectMount(PluginComposer.Completion({}))
+        .expect(Locator.attr('id', 'backlog-sheet'))
+        .toHaveAttribute('data-open', 'peek')
+        // Enter on the peeked card opens its page, as Linear's does.
+        .keydown(cardAt('x2ct'), 'Enter')
+        .expectMount(PluginComposer.Completion({}))
+        .expect(Locator.attr('id', 'backlog-sheet'))
+        .toHaveAttribute('data-open', 'page')
     }),
   )
 
@@ -308,6 +346,7 @@ describe('the backlog board on Effect UI', () => {
       first
         .click(Locator.attr('id', 'backlog-card-x2ct'))
         .resolve(LoadItem, BacklogMessage.LoadedDetail({ detail: detail(shown) }))
+        .expectMount(PluginComposer.Completion({}))
         .expect(Locator.attr('id', 'backlog-sheet'))
         .toExist()
       second.expectNone().expect(Locator.attr('id', 'backlog-sheet')).toBeAbsent()
@@ -402,6 +441,7 @@ describe('the board as Linear does it', () => {
         .keydown(cardAt('b2'), ' ')
         .expectExact(LoadItem.make({ id: 'b2' }))
         .resolve(LoadItem, BacklogMessage.LoadedDetail({ detail: detail(shown) }))
+        .expectMount(PluginComposer.Completion({}))
         .expect(Locator.text('3 pt'))
         .toExist()
         .expect(Locator.text('2026-12-24'))
@@ -420,7 +460,11 @@ describe('the board as Linear does it', () => {
         .click(Locator.attr('id', 'backlog-layout-feed'))
         .expectExact(SuggestTriage.make())
         .resolve(SuggestTriage, BacklogMessage.Suggested({ entries: [] }))
-        .type(Locator.attr('id', 'backlog-dump'), dump)
+        // The feed's box is the thread composer (owner round 28, item 12): its @ and / list mount beside the field.
+        .expectMount(PluginComposer.Completion({}))
+        .expect(Locator.attr('id', 'backlog-dump'))
+        .toHaveAttribute('data-part', 'composer-editor')
+        .fireElement(PluginComposer.Editor, Locator.attr('id', 'backlog-dump'), 'draft-input', { value: dump })
         // What the draft makes, before it is sent: two items, read by the capture's own grammar.
         .expect(Locator.attr('id', 'backlog-parsed'))
         .toHaveText(/2 items/u)
@@ -471,7 +515,8 @@ describe('the board as Linear draws it, and the feed as dshfiles does', () => {
         .toExist()
         .click(Locator.attr('id', 'backlog-add-doing'))
         .resolve(HtmlCommand.Focus, { found: true })
-        .type(Locator.attr('id', 'backlog-dump'), 'bug: retry flakes !2')
+        .expectMount(PluginComposer.Completion({}))
+        .fireElement(PluginComposer.Editor, Locator.attr('id', 'backlog-dump'), 'draft-input', { value: 'bug: retry flakes !2' })
         .keydown(Locator.attr('id', 'backlog-dump'), 'Enter')
         // The composer closes as it sends, and the focus goes back to New.
         .resolve(HtmlCommand.Focus, { found: true })
@@ -512,6 +557,7 @@ describe('the board as Linear draws it, and the feed as dshfiles does', () => {
         .click(Locator.attr('id', 'backlog-layout-feed'))
         .expectExact(SuggestTriage.make())
         .resolve(SuggestTriage, BacklogMessage.Suggested({ entries: [{ id: 'b9', outcome: 'accepted', reason: 'a high bug' }] }))
+        .expectMount(PluginComposer.Completion({}))
         .expect(Locator.attr('id', 'backlog-suggestion-b9'))
         .toHaveText(/Move to Todo · a high bug/u)
         // The title and its preview are Markdown: emphasis and code are elements, not asterisks and backticks.
@@ -531,6 +577,7 @@ describe('the board as Linear draws it, and the feed as dshfiles does', () => {
         .resolve(LoadBoard, loaded({ columns: [inbox, todo, done], items: [bug] }))
         .click(Locator.attr('id', 'backlog-layout-feed'))
         .resolve(SuggestTriage, BacklogMessage.Suggested({ entries: [{ id: 'b9', outcome: 'duplicate', reason: 'possible duplicate of b:k3f9' }] }))
+        .expectMount(PluginComposer.Completion({}))
         .expect(Locator.attr('id', 'backlog-suggestion-b9'))
         .toHaveText(/Flag as a possible duplicate of b:k3f9/u)
         .click(Locator.attr('id', 'backlog-dismiss-b9'))
@@ -566,7 +613,11 @@ describe('the board as Linear draws it, and the feed as dshfiles does', () => {
         .expectDefaultPrevented(false)
         .click(Locator.attr('id', 'backlog-card-x2ct'))
         .resolve(LoadItem, BacklogMessage.LoadedDetail({ detail: detail(shown) }))
-        .type(Locator.attr('id', 'backlog-comment'), 'Repro on Safari only')
+        // The comment box is the thread composer too, with its own list.
+        .expectMount(PluginComposer.Completion({}))
+        .expect(Locator.attr('id', 'backlog-comment'))
+        .toHaveAttribute('data-part', 'composer-editor')
+        .fireElement(PluginComposer.Editor, Locator.attr('id', 'backlog-comment'), 'draft-input', { value: 'Repro on Safari only' })
         .keydown(Locator.attr('id', 'backlog-comment'), 'Enter', { shift: true })
         .expectIgnored()
         .keydown(Locator.attr('id', 'backlog-comment'), 'Enter')
