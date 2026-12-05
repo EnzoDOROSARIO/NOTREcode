@@ -283,7 +283,7 @@ export const UpdateChipNoDeps = UpdateChipDef.make({
                     .class(styles.row)
                     .children(
                       h.span.class(styles.id).children(revision.short),
-                      h.span.class(`${styles.subject} ${truncate}`).attr('data-tip', revision.subject).children(revision.subject),
+                      h.span.class(`${styles.subject} ${truncate}`).attr('data-tip', revision.subject).attr('data-tip-when', 'cut').children(revision.subject),
                     ),
                 ),
               ),

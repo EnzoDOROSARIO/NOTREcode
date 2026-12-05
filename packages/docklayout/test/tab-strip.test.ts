@@ -121,6 +121,13 @@ describe('strip controls', () => {
       s.resolve(LoadLayout, LayoutMessage.Restored({ document: { version: documentVersion, layout, states: {} }, notice: '' }))
         .expect(tabsIn('g3'))
         .toHaveCount(1)
+        // A tab's tip is a hovercard under it, from its left edge, only while its title is cut (owner round 26).
+        .expect(tabsIn('g3'))
+        .toHaveAttribute('data-tip-when', 'cut')
+        .expect(tabsIn('g3'))
+        .toHaveAttribute('data-tip-side', 'bottom')
+        .expect(tabsIn('g3'))
+        .toHaveAttribute('data-tip-align', 'start')
         // Every strip ends with one, named for a tooltip; the sidebar's rail ends with its own list of views instead.
         .expect(Locator.attr('data-wb-new-tab', 'g1'))
         .toHaveAttribute('data-tip', 'New tab')

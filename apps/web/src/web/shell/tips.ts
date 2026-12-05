@@ -4,11 +4,13 @@ import { css } from '../design/css.ts'
 
 /**
  * DSH's tooltip on an icon button (owner round 4, r4-img4): a small dark bubble beside the control, after a short hover
- * (`tipDelay`) or on keyboard focus. One for the whole page: any element with `data-tip="<words>"` gets it, beside it on the side
- * `data-tip-side` names (`right`, `left`, `top`, `bottom`; `top` by default). The bubble is a manual popover, so it sits
- * in the top layer above every pane and is never clipped by a scroll box. The control keeps its own `aria-label`; the
- * bubble only shows it to a pointer. A long text wraps, so a cut line's tip reads whole; `data-tip-when="cut"` shows it
- * only while its element's text is cut (`stackText`, `@maocode/web-plugin/stack-card`). A tip that changes under the
+ * (`TipRules.delay`) or on keyboard focus. One for the whole page: any element with `data-tip="<words>"` gets it, beside it on the side
+ * `data-tip-side` names (`right`, `left`, `top`, `bottom`; `top` by default), flipped to the other side when its own has
+ * no room and clamped to the window; `data-tip-align="start"` hangs it from the control's leading edge (VS Code's and
+ * Chrome's tab hovercards). The bubble is a manual popover, so it sits in the top layer above every pane and is never
+ * clipped by a scroll box. The control keeps its own `aria-label`; the bubble only shows it to a pointer. A long text
+ * wraps, so a cut line's tip reads whole; `data-tip-when="cut"` shows it only while the element's text, or text inside
+ * it, is cut (`scrollWidth > clientWidth`), else the tip of the nearest tipped element around it. A tip that changes under the
  * pointer or the focus shows its new words at once (GitHub's and DSH's copy buttons): a press on Copy reads "Copied".
  */
 
@@ -18,7 +20,7 @@ import { css } from '../design/css.ts'
  */
 const tipTiming = { first: 300, skipWindow: 400 }
 
-export const tipDelay = (input: { readonly now: number; readonly lastHiddenAt: number | null }) =>
+const tipDelay = (input: { readonly now: number; readonly lastHiddenAt: number | null }) =>
   input.lastHiddenAt !== null && input.now - input.lastHiddenAt <= tipTiming.skipWindow ? 0 : tipTiming.first
 
 /** The gap between the control and the bubble, and to the window's edge. */
@@ -42,26 +44,52 @@ const bubble = css.class({
   overflowWrap: 'anywhere',
 })
 
-/** A `data-tip-when="cut"` element whose text fits: its tip would repeat what it already shows. */
-const fits = (target: HTMLElement) => target.dataset['tipWhen'] === 'cut' && target.scrollWidth <= target.clientWidth
+type Overflow = { readonly scrollWidth: number; readonly clientWidth: number }
+
+/** Some box draws less than its content: a cut label. */
+const anyCut = (boxes: ReadonlyArray<Overflow>) => boxes.some(box => box.scrollWidth > box.clientWidth)
+
+/** A `data-tip-when="cut"` element whose text fits, its own and its children's: its tip would repeat what it shows. */
+const fits = (target: HTMLElement) => target.dataset['tipWhen'] === 'cut' && !anyCut([target, ...target.querySelectorAll<HTMLElement>('*')])
 
 type Side = 'right' | 'left' | 'top' | 'bottom'
+type Align = 'center' | 'start'
+type Box = { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number; readonly width: number; readonly height: number }
+type Size = { readonly width: number; readonly height: number }
 const sideOf = (value: string | undefined): Side => (value === 'right' || value === 'left' || value === 'bottom' ? value : 'top')
+const opposite = { top: 'bottom', bottom: 'top', left: 'right', right: 'left' } satisfies Readonly<Record<Side, Side>>
 
-/** Where the bubble goes beside `anchor`, kept inside the window. */
-const place = (input: { readonly anchor: DOMRect; readonly tip: DOMRect; readonly side: Side }) => {
-  const { anchor, tip } = input
-  const byside = {
-    right: { left: anchor.right + gap, top: anchor.top + anchor.height / 2 - tip.height / 2 },
-    left: { left: anchor.left - gap - tip.width, top: anchor.top + anchor.height / 2 - tip.height / 2 },
-    top: { left: anchor.left + anchor.width / 2 - tip.width / 2, top: anchor.top - gap - tip.height },
-    bottom: { left: anchor.left + anchor.width / 2 - tip.width / 2, top: anchor.bottom + gap },
+const clamp = (input: { readonly at: number; readonly size: number; readonly room: number }) => Math.min(Math.max(gap, input.at), input.room - input.size - gap)
+
+/** Where the bubble goes beside `anchor`: on its side, or the other one when its own has no room, kept inside the window. */
+const tipPlacement = (input: { readonly anchor: Box; readonly tip: Size; readonly side: Side; readonly align: Align; readonly viewport: Size }) => {
+  const { anchor, tip, viewport } = input
+  const room = {
+    top: anchor.top - gap - tip.height >= gap,
+    bottom: anchor.bottom + gap + tip.height <= viewport.height - gap,
+    left: anchor.left - gap - tip.width >= gap,
+    right: anchor.right + gap + tip.width <= viewport.width - gap,
+  } satisfies Readonly<Record<Side, boolean>>
+  const side = room[input.side] || !room[opposite[input.side]] ? input.side : opposite[input.side]
+  const across = input.align === 'start' ? anchor.left : anchor.left + anchor.width / 2 - tip.width / 2
+  const down = input.align === 'start' ? anchor.top : anchor.top + anchor.height / 2 - tip.height / 2
+  const at = {
+    right: { left: anchor.right + gap, top: down },
+    left: { left: anchor.left - gap - tip.width, top: down },
+    top: { left: across, top: anchor.top - gap - tip.height },
+    bottom: { left: across, top: anchor.bottom + gap },
   } satisfies Readonly<Record<Side, { readonly left: number; readonly top: number }>>
-  const at = byside[input.side]
   return {
-    left: Math.min(Math.max(gap, at.left), globalThis.innerWidth - tip.width - gap),
-    top: Math.min(Math.max(gap, at.top), globalThis.innerHeight - tip.height - gap),
+    left: clamp({ at: at[side].left, size: tip.width, room: viewport.width }),
+    top: clamp({ at: at[side].top, size: tip.height, room: viewport.height }),
   }
+}
+
+/** The tip's rules as plain functions: its timing, whether a label is cut, and where the bubble goes. */
+export class TipRules {
+  static readonly delay = tipDelay
+  static readonly anyCut = anyCut
+  static readonly placement = tipPlacement
 }
 
 export const Tips = Mount.makeStream('ShellTips', { args: {} }, (host: Element) =>
@@ -86,13 +114,22 @@ export const Tips = Mount.makeStream('ShellTips', { args: {} }, (host: Element) 
           shownFor = null
           if (tip.matches(':popover-open')) tip.hidePopover()
         }
-        const show = (target: HTMLElement) => {
-          const words = target.dataset['tip'] ?? ''
-          if (words === '' || !target.isConnected || fits(target)) return
-          shownFor = target
+        const show = (asked: HTMLElement) => {
+          // A cut label that fits says nothing, and the tipped element around it (a row's own hint) speaks instead.
+          let target: HTMLElement | null = asked
+          while (target !== null && fits(target)) target = target.parentElement?.closest<HTMLElement>('[data-tip]') ?? null
+          const words = target?.dataset['tip'] ?? ''
+          if (target === null || words === '' || !target.isConnected) return
+          shownFor = asked
           tip.textContent = words
           if (!tip.matches(':popover-open')) tip.showPopover()
-          const at = place({ anchor: target.getBoundingClientRect(), tip: tip.getBoundingClientRect(), side: sideOf(target.dataset['tipSide']) })
+          const at = tipPlacement({
+            anchor: target.getBoundingClientRect(),
+            tip: tip.getBoundingClientRect(),
+            side: sideOf(target.dataset['tipSide']),
+            align: target.dataset['tipAlign'] === 'start' ? 'start' : 'center',
+            viewport: { width: globalThis.innerWidth, height: globalThis.innerHeight },
+          })
           tip.style.left = `${at.left}px`
           tip.style.top = `${at.top}px`
         }

@@ -310,7 +310,7 @@ const effectUi = api => {
                           .attr('data-tip', `Connected ${clients.sinceOf(session)}`)
                           .children(row.age),
                       ),
-                      h.span.style(metaStyle).attr('data-tip', row.where).children(row.where),
+                      h.span.style(metaStyle).attr('data-tip', row.where).attr('data-tip-when', 'cut').children(row.where),
                       ...(row.threads.length === 0
                         ? []
                         : [

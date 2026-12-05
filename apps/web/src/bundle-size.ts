@@ -652,9 +652,13 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * this Mac with `node apps/web/src/bundle-size.ts`: main@origin 321 966 → 322 110 (the place following) → 322 282 B gz
  * (the read-back), entry unchanged at 60 290. Both live in the thread view's update, an initial chunk the open runs.
  * Tried first, measured: drawing every row read once the line is loaded instead of counting the rows after it (−48).
- * The budget sits ~100 B above for the Linux lander.
+ * The budget sits ~100 B above for the Linux lander. Initial 322 380 → 322 430 the same day for tab hovercards (owner
+ * round 26, item 2): this Mac main@origin 322 361 → 322 393 B gz, 322 396 with the fork-sync islands. A tab says where
+ * its tip hangs and that it shows only while its title is cut (`data-tip-when`, `-side`, `-align`: 26 B gz measured); the
+ * strip draws with the first frame, so none of it can be lazy. Tried first: one `bottom-start` value instead of two
+ * attributes (9 B gz more).
  */
-export const webBudgets = { entryGzipBytes: 60_440, initialGzipBytes: 322_380 } as const
+export const webBudgets = { entryGzipBytes: 60_440, initialGzipBytes: 322_430 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

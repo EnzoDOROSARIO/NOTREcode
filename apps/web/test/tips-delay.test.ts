@@ -1,5 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
-import { tipDelay } from '../src/web/shell/tips.ts'
+import { TipRules } from '../src/web/shell/tips.ts'
+
+const tipDelay = TipRules.delay
 
 /**
  * Owner round 17 (item 2): tooltips came too late. DSH's (Radix's TooltipProvider) and Linear's timing: a first tip

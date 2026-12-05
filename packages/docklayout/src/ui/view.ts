@@ -999,7 +999,11 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
           .attr('data-insert', insert)
           .attr('aria-controls', `wb-panel-${group.id}`)
           .attr('tabindex', selected ? '0' : '-1')
+          // VS Code's and Chrome's tab hovercard: under the tab from its left edge, and only while the title is cut.
           .attr('data-tip', title)
+          .attr('data-tip-when', 'cut')
+          .attr('data-tip-side', 'bottom')
+          .attr('data-tip-align', 'start')
           .attr('data-wb-pinned', panel.pinned === true ? '' : undefined)
           .attr('aria-haspopup', 'menu')
           .attr('aria-expanded', String(tabMenuOpen(panel)))

@@ -2211,6 +2211,8 @@ const makeThreadList = (compact: boolean) =>
                   h.span
                     .class(classes(styles.title, truncate, model.facts[thread.id]?.done === true ? styles.titleDone : false))
                     .attr('data-part', 'row-title')
+                    .attr('data-tip', thread.title)
+                    .attr('data-tip-when', 'cut')
                     .children(thread.title),
                   ...Option.match(creator, {
                     onNone: () => [],

@@ -30,6 +30,7 @@ const drawerThreads = (h: Html.H<ShellMessage>, model: ShellModel) => {
               .attr('data-drawer-row', thread.threadId)
               .attr('data-active', String(thread.threadId === active))
               .attr('data-tip', thread.title)
+              .attr('data-tip-when', 'cut')
               .on(
                 'click',
                 ShellMessage.PressedCommand({ command: { id: pageCommandId('thread.open'), input: { threadId: thread.threadId, title: thread.title } } }),
