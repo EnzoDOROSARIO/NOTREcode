@@ -24,6 +24,7 @@ import { editable, sequenceIdle, sequenceStep } from './key-sequence.ts'
 import { RegionLayout, ShellMessage, type ShellMessages, type ShellModel } from './shell-model.ts'
 import { type Place, ShellRead } from './shell-read.ts'
 import type { ShellActions, ShellUpdate } from './shell-update.ts'
+import { TabMenu } from './tab-menu.ts'
 import { ThemeMessage, ThemePart } from './theme-part.ts'
 import { ThreadPanelPart } from './thread/thread-panel-part.ts'
 
@@ -114,12 +115,22 @@ let rowPress: typeof import('./row-press.ts') | undefined
 
 const rowLookup = (registry: ShellRegistry) => ({ kinds: registry.rowKinds, editable })
 
-/** A phone's long press on such a row is Mod+. on it: the same command, opened as a sheet. */
+/**
+ * A phone's long press on such a row is Mod+. on it: the same command, opened as a sheet. On a switcher tab it opens the
+ * tab's menu, hung from that item (`wb-switch-<panel>`, docklayout's `switchId`), as iOS's and Android's tab switchers do.
+ */
 const longPress = (registry: ShellRegistry): Stream.Stream<ShellMessage> =>
   Stream.unwrap(
     Effect.promise(() => import('./row-press.ts')).pipe(
       Effect.tap(chunk => Effect.sync(() => (rowPress = chunk))),
-      Effect.map(chunk => chunk.longPress(rowLookup(registry)).pipe(Stream.map(pressed => ShellMessage.PressedShortcut({ keys: 'Mod+.', ...pressed })))),
+      Effect.map(chunk =>
+        Stream.merge(
+          chunk.longPress(rowLookup(registry)).pipe(Stream.map(pressed => ShellMessage.PressedShortcut({ keys: 'Mod+.', ...pressed }))),
+          chunk.tabLongPress.pipe(
+            Stream.map(panel => ShellMessage.GotPanelsMessage({ message: LayoutMessage.ToggledMenu({ menu: TabMenu.keyFor(panel, `wb-switch-${panel}`) }) })),
+          ),
+        ),
+      ),
     ),
   )
 

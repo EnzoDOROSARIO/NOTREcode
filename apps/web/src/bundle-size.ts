@@ -780,6 +780,15 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * initial 320 465 B gz, with the change 320 932 (+467); entry 62 220 → 62 223. Not lazy: the notice is a timeline row
  * drawn with the messages around it, like the model-change notice. ~100 B above.
  */
+/*
+ * Entry 62 310 → 62 480 and initial 320 540 → 320 750 on 2026-12-05 for the palette's operation form drawable by a
+ * plugin's view (the Policies tester) and the phone switcher's long-press tab menu, measured on this Mac with
+ * `node apps/web/src/bundle-size.ts`: main@origin ykluumzp entry 62 220 B gz; on the previous base the form seam cost
+ * +86 (`pageOperationForm` in `page-sources.ts`; the form itself is a lazy chunk) and the tab menu +88 (the switcher
+ * item's menu attributes and keys in the layout view); the tip measures entry 62 381, initial 320 646. Tried first: the
+ * tab long press rides the row long press's lazy chunk and subscription instead of its own (−3 B); the operation form,
+ * its pickers and the policies picker all load lazily. ~100 B above the tip.
+ */
 export const webBudgets = { entryGzipBytes: 65_230, initialGzipBytes: 324_130 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */

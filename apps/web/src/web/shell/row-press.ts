@@ -78,13 +78,19 @@ const pointerEvents = Stream.callback<PointerEvent>(queue =>
   ),
 )
 
+/** The phone switcher item around `target` (`data-wb-switch`, the docklayout's), as its panel id. */
+const switcherAt = (target: EventTarget | null): string | undefined => {
+  if (!(target instanceof Element)) return undefined
+  const item = target.closest('[data-wb-switch]')
+  return item?.getAttribute('data-wb-switch') ?? undefined
+}
+
 /**
- * A finger resting on a row a plugin's `RowKind` names opens its actions as a sheet (Mod+. has no key on a phone): the
- * phone's long press, as iOS opens a list row's menu. A lift, a cancel or a drag past the slop before then is a tap or
- * a scroll, left to the row. The release listeners exist before the press: a lift in the same moment as the touch
- * still ends it.
+ * A finger resting on what `at` names, past the hold and within the slop: a lift, a cancel or a drag past the slop before
+ * then is a tap or a scroll, left to the element. The release listeners exist before the press: a lift in the same
+ * moment as the touch still ends it.
  */
-export const longPress = (lookup: RowLookup): Stream.Stream<RowPressed> =>
+const heldOn = <A>(at: (target: EventTarget | null) => A | undefined): Stream.Stream<{ readonly target: A; readonly from: string }> =>
   Stream.suspend(() => {
     let start: PointerEvent | undefined
     const ends = (event: PointerEvent) => {
@@ -100,13 +106,20 @@ export const longPress = (lookup: RowLookup): Stream.Stream<RowPressed> =>
     return pointerEvents.pipe(
       Stream.filter(ends),
       Stream.switchMap(event => {
-        const row = event.type === 'pointerdown' && event.pointerType === 'touch' ? rowAt(lookup, event.target) : undefined
-        if (row === undefined) return Stream.empty
+        const target = event.type === 'pointerdown' && event.pointerType === 'touch' ? at(event.target) : undefined
+        if (target === undefined) return Stream.empty
         const from = event.target instanceof HTMLElement ? event.target.id : ''
         return Stream.fromEffect(Effect.sleep(Duration.millis(longPressMs))).pipe(
-          Stream.map(() => ({ row, from })),
+          Stream.map(() => ({ target, from })),
           Stream.tap(() => Effect.sync(swallowRelease)),
         )
       }),
     )
   })
+
+/** A finger resting on a row a plugin's `RowKind` names opens its actions as a sheet (Mod+. has no key on a phone), as iOS opens a list row's menu. */
+export const longPress = (lookup: RowLookup): Stream.Stream<RowPressed> =>
+  heldOn(target => rowAt(lookup, target)).pipe(Stream.map(pressed => ({ row: pressed.target, from: pressed.from })))
+
+/** A finger resting on a phone switcher tab opens that tab's menu (Rename, Pin, Close…), as iOS's and Android's tab switchers do. */
+export const tabLongPress: Stream.Stream<string> = heldOn(switcherAt).pipe(Stream.map(pressed => pressed.target))

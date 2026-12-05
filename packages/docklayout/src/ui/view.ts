@@ -686,6 +686,9 @@ const insertionAt = (options: { readonly target: DropTarget | null; readonly gro
 const overlayInsets = { left: '0 50% 0 0', right: '0 0 0 50%', top: '0 0 50% 0', bottom: '50% 0 0 0' } as const
 
 /** The tab a key on a tab moves to, from the strip and the tab's index. */
+/** A phone switcher item's element id: what its tab menu hangs from and gives the focus back to. */
+const switchId = (panel: Pick<Panel, 'id'>) => `wb-switch-${panel.id}`
+
 const tabNeighbour = (key: string, panels: ReadonlyArray<string>, index: number): string | undefined => {
   if (key === 'ArrowRight') return panels[index + 1]
   if (key === 'ArrowLeft') return panels[index - 1]
@@ -1053,6 +1056,9 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
     /** Whether the tab's own menu is open (`tab:<panel>`, or `tab:<panel>|<anchor>` when the host anchors it elsewhere). */
     const tabMenuOpen = (panel: Panel) => model.menu === `tab:${panel.id}` || (model.menu?.startsWith(`tab:${panel.id}|`) ?? false)
     /** Shift+F10 or the Menu key: the keyboard's right click. */
+    /** A phone switcher item's tab menu, hung from the item itself (`tab:<panel>|<anchor>`, as the thread's ⋯ hangs it). */
+    const switchMenu = (panel: Panel) => wrap(LayoutMessage.ToggledMenu({ menu: `tab:${panel.id}|${switchId(panel)}` }))
+
     const keyedMenu = (panel: Panel, key: { readonly key: string; readonly shift: boolean }) =>
       (key.shift && key.key === 'F10') || key.key === 'ContextMenu' ? tabMenu(panel) : undefined
 
@@ -2236,16 +2242,23 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
                                 h.button
                                   .attr('type', 'button')
                                   .attr('role', 'tab')
+                                  .attr('id', switchId(panel))
                                   .class(styles.switch)
                                   .attr('data-wb-switch', panel.id)
                                   .attr('aria-selected', String(shown))
                                   .attr('aria-label', shown ? undefined : title)
+                                  // iOS's and Android's tab switchers: a long press (the page's, `row-press.ts`), a right
+                                  // click or the menu keys open the tab's own menu against this item — Rename, Pin, Close.
+                                  .attr('aria-haspopup', 'menu')
+                                  .attr('aria-expanded', String(tabMenuOpen(panel)))
                                   // One tab stop for the whole switcher: the shown panel's item, reached with the arrows.
                                   .attr('tabindex', shown ? '0' : '-1')
                                   .on('click', wrap(LayoutMessage.ActivatedTab({ panel: panel.id })))
+                                  .on('contextmenu', () => switchMenu(panel), { preventDefault: true })
                                   .on(
                                     'keydown',
                                     key => {
+                                      if ((key.shift && key.key === 'F10') || key.key === 'ContextMenu') return switchMenu(panel)
                                       if (key.ctrl || key.alt || key.meta) return undefined
                                       const neighbour = tabNeighbour(key.key, panelIds, position)
                                       if (neighbour !== undefined) return wrap(LayoutMessage.ActivatedTab({ panel: neighbour }))
