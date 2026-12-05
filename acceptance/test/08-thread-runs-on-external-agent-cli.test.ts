@@ -64,10 +64,9 @@ describe('criterion 8: a thread runs on an external agent CLI through agent.run'
         assert.strictEqual(runs.split('\n').filter(line => / completed +agent\.external\.claude-code /u.test(line)).length, 2, runs)
 
         // Run control: a running external turn is interrupted like a native one (the CLI's process group is killed).
-        yield* where.writeConfig({
-          server: { tokens: [{ token: 'secret:ALICE', participant: { id: 'alice', kind: 'human' } }], expose: ['@default', 'agent.run', 'agent.interrupt'] },
-        })
-        const served = yield* serve(cli, where, { MAOCODE_SECRET_ALICE: 'alice-token' })
+        // The CLI runs on the owner's subscription login, so the caller is the owner's own credential: a grant is refused.
+        yield* where.writeConfig({ server: { tokens: [{ token: 'secret:SERVER_OWNER', participant: { id: 'alice', kind: 'human' } }] } })
+        const served = yield* serve(cli, where, { MAOCODE_SECRET_SERVER_OWNER: 'alice-token' })
         const alice = yield* client(served.wsUrl, 'alice-token')
         const thread = yield* alice.invoke(threadsCreate, { title: 'long task' })
         const working = yield* Effect.forkScoped(
