@@ -6,7 +6,7 @@ import { type KernelShape, makeKernel } from '@maocode/kernel'
 import { sqlUsageStore, usagePlugin, usageRecord, usageReport, type UsageRecordInput } from '@maocode/observability'
 import { SqliteClient } from '@effect/sql-sqlite-node'
 import { Effect, Layer } from 'effect'
-import { LoadUsage, UsageEvents, UsageMessage, UsageNoDeps } from '../src/ui/usage.ts'
+import { LoadUsage, UsageEvents, UsageMessage, UsageNoDeps, usageUrl } from '../src/ui/usage.ts'
 
 /**
  * Settings › Usage (owner ask O2, `plugins/observability/README.md`): the breakdowns the owner asked for — provider, account,
@@ -68,7 +68,8 @@ describe('Usage charts over the real aggregation', () => {
       const kernel = yield* realKernel
       yield* seed(kernel)
       const s = yield* HtmlScene.make(UsageNoDeps, {})
-      s.resolve(LoadUsage, yield* screenOf(kernel, 'provider'))
+      s.resolve(usageUrl.reading, usageUrl.defaults)
+        .resolve(LoadUsage, yield* screenOf(kernel, 'provider'))
         .expect(Locator.attr('id', 'usage-chart'))
         .toExist()
         .expect(Locator.text('anthropic'))
@@ -87,7 +88,8 @@ describe('Usage charts over the real aggregation', () => {
       const kernel = yield* realKernel
       yield* seed(kernel)
       const s = yield* HtmlScene.make(UsageNoDeps, {})
-      s.resolve(LoadUsage, yield* screenOf(kernel, 'account'))
+      s.resolve(usageUrl.reading, usageUrl.defaults)
+        .resolve(LoadUsage, yield* screenOf(kernel, 'account'))
         .expect(Locator.text('claude-work'))
         .toExist()
         .expect(Locator.text('openai-api'))
@@ -103,7 +105,8 @@ describe('Usage charts over the real aggregation', () => {
       yield* seed(kernel)
       yield* kernel.invoke(usageRecord, call({ provider: 'scripted', model: 'scripted/default', costMicros: 7 }))
       const s = yield* HtmlScene.make(UsageNoDeps, {})
-      s.resolve(LoadUsage, yield* screenOf(kernel, 'project'))
+      s.resolve(usageUrl.reading, usageUrl.defaults)
+        .resolve(LoadUsage, yield* screenOf(kernel, 'project'))
         .expect(Locator.text('/src/maocode'))
         .toExist()
         .expect(Locator.text('/src/web'))
@@ -118,7 +121,8 @@ describe('Usage charts over the real aggregation', () => {
       const kernel = yield* realKernel
       yield* seed(kernel)
       const s = yield* HtmlScene.make(UsageNoDeps, {})
-      s.resolve(LoadUsage, yield* screenOf(kernel, 'model'))
+      s.resolve(usageUrl.reading, usageUrl.defaults)
+        .resolve(LoadUsage, yield* screenOf(kernel, 'model'))
         .expect(Locator.text('anthropic/opus'))
         .toExist()
         .expect(Locator.text('anthropic/haiku'))
@@ -132,7 +136,8 @@ describe('Usage charts over the real aggregation', () => {
     Effect.gen(function* () {
       const kernel = yield* realKernel
       const s = yield* HtmlScene.make(UsageNoDeps, {})
-      s.resolve(LoadUsage, yield* screenOf(kernel, 'provider'))
+      s.resolve(usageUrl.reading, usageUrl.defaults)
+        .resolve(LoadUsage, yield* screenOf(kernel, 'provider'))
         .expect(Locator.attr('id', 'usage-chart'))
         .toBeAbsent()
         .expect(Locator.text('No model call recorded per provider in this window yet. A model call records it.'))
@@ -149,6 +154,9 @@ describe('Usage charts over the real aggregation', () => {
       // The init already ran the read; nothing has resolved it, so the chart is neither empty nor drawn.
       s.expect(Locator.attr('id', 'usage-loading'))
         .toExist()
+        .resolve(usageUrl.reading, usageUrl.defaults)
+        .expect(Locator.attr('id', 'usage-loading'))
+        .toExist()
         .expect(Locator.attr('id', 'usage-chart'))
         .toBeAbsent()
         .expect(Locator.attr('id', 'usage-empty'))
@@ -161,36 +169,34 @@ describe('Usage charts over the real aggregation', () => {
 
   it.effect('choosing a breakdown writes it to the URL and reads that dimension', () =>
     Effect.gen(function* () {
-      globalThis.history.replaceState(null, '', '/')
       const kernel = yield* realKernel
       yield* seed(kernel)
       const s = yield* HtmlScene.make(UsageNoDeps, {})
       // The URL names nothing, so the island opens on the default breakdown and chain its click behind it.
-      s.expectExact(LoadUsage.make({ by: 'provider', range: '7d' }))
+      s.resolve(usageUrl.reading, usageUrl.defaults)
+        .expectExact(LoadUsage.make({ by: 'provider', range: '7d' }))
         .resolve(LoadUsage, yield* screenOf(kernel, 'provider'))
         .click(Locator.attr('id', 'usage-by-project'))
-        // The click reads the other dimension: settle that read, which is the proof the breakdown really changed.
-        .expectExact(LoadUsage.make({ by: 'project', range: '7d' }))
+        // The click reads the other dimension and writes it to this chart's URL state, as a history entry.
+        .expectExact(LoadUsage.make({ by: 'project', range: '7d' }), usageUrl.save({ by: 'project' }, 'push'))
+        .resolve(usageUrl.writing, undefined)
         .resolve(LoadUsage, yield* screenOf(kernel, 'project'))
         .expect(Locator.text('/src/maocode'))
         .toExist()
-      assert.include(globalThis.location.search, 'p.usage.by=project')
-      globalThis.history.replaceState(null, '', '/')
     }).pipe(Effect.provide(store)),
   )
 
   it.effect('the breakdown and the window a link names are the ones it opens on', () =>
     Effect.gen(function* () {
-      globalThis.history.replaceState(null, '', '/?p.usage.by=account&p.usage.range=all')
       const kernel = yield* realKernel
       const s = yield* HtmlScene.make(UsageNoDeps, {})
-      s.expect(Locator.attr('id', 'usage-by-account'))
+      s.resolve(usageUrl.reading, { by: 'account', range: 'all' })
+        .expect(Locator.attr('id', 'usage-by-account'))
         .toHaveAttribute('aria-pressed', 'true')
         .expect(Locator.attr('id', 'usage-range-all'))
         .toHaveAttribute('aria-pressed', 'true')
         .expectExact(LoadUsage.make({ by: 'account', range: 'all' }))
         .resolve(LoadUsage, yield* screenOf(kernel, 'account'))
-      globalThis.history.replaceState(null, '', '/')
     }).pipe(Effect.provide(store)),
   )
 
@@ -201,7 +207,7 @@ describe('Usage charts over the real aggregation', () => {
       // The chart also watches the address bar, so Back and Forward are the same two choices again.
       assert.deepStrictEqual(s.subscriptions, ['usageUrl', 'turns'])
       // The init's own read comes first; a turn finishing while it is in flight is one switched read, not a queue.
-      s.resolve(LoadUsage, yield* screenOf(kernel, 'provider'))
+      s.resolve(usageUrl.reading, usageUrl.defaults).resolve(LoadUsage, yield* screenOf(kernel, 'provider'))
       s.send(UsageMessage.TurnFinished()).expectExact(LoadUsage.make({ by: 'provider', range: '7d' }))
       // Settled: the turn's read is the last work this story leaves open.
       s.resolve(LoadUsage, yield* screenOf(kernel, 'provider'))

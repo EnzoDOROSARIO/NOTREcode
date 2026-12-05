@@ -6,7 +6,7 @@ import { bootModel } from './fixtures/shell-root.ts'
 import { Story } from '@effect/ui/testing'
 import { Effect } from 'effect'
 import { LoadThreadsPage, ReadClock, SearchThreads, ThreadListMessage, ThreadListNoDeps } from '@maocode/threads/ui/thread-list'
-import { LoadUsage, UsageMessage, UsageNoDeps } from '@maocode/observability/ui/usage'
+import { LoadUsage, UsageMessage, UsageNoDeps, usageUrl } from '@maocode/observability/ui/usage'
 import { DiscoverMessage, DiscoverNoDeps, LoadCatalog, LoadSteps } from '../src/web/views/discover-component.ts'
 import { LoadPlugins as DiscoverLoadPlugins } from '../src/web/views/discover-component.ts'
 import { LoadPluginDetail, LoadPlugins, PluginManagerMessage, PluginManagerNoDeps } from '../src/web/views/plugin-manager-component.ts'
@@ -72,12 +72,14 @@ describe('a view writes the choice it owns to the URL', () => {
     Effect.gen(function* () {
       const chart = yield* Story.make(UsageNoDeps, {})
       const loaded = (by: 'provider' | 'account', range: '7d' | '30d') => UsageMessage.SucceededLoadUsage({ by, range, groups: [], titles: {}, now: 0 })
-      chart.resolve(LoadUsage, loaded('provider', '7d'))
-      chart.send(UsageMessage.ChoseRange({ range: '30d' }))
-      chart.resolve(LoadUsage, loaded('provider', '30d'))
+      chart.resolve(usageUrl.reading, usageUrl.defaults).resolve(LoadUsage, loaded('provider', '7d'))
+      chart.send(UsageMessage.ChoseRange({ range: '30d' })).expectHas(usageUrl.save({ range: '30d' }, 'push'))
+      Effect.runSync(usageUrl.write({ range: '30d' }, 'push'))
+      chart.resolve(usageUrl.writing, undefined).resolve(LoadUsage, loaded('provider', '30d'))
       assert.include(search(), 'p.usage.range=30d')
-      chart.send(UsageMessage.ChoseBreakdown({ by: 'account' }))
-      chart.resolve(LoadUsage, loaded('account', '30d'))
+      chart.send(UsageMessage.ChoseBreakdown({ by: 'account' })).expectHas(usageUrl.save({ by: 'account' }, 'push'))
+      Effect.runSync(usageUrl.write({ by: 'account' }, 'push'))
+      chart.resolve(usageUrl.writing, undefined).resolve(LoadUsage, loaded('account', '30d'))
       assert.include(search(), 'p.usage.by=account')
 
       // Back: the address bar names the last window again, and the chart follows it without another choice.
@@ -191,8 +193,8 @@ describe('a view writes the choice it owns to the URL', () => {
     Effect.gen(function* () {
       const feed = yield* Story.make(TeamNoDeps, {})
       feed.resolve(teamUrl.reading, teamUrl.defaults).resolve(LoadTeam, TeamMessage.Loaded({ teams: [], rows: [], problems: [] }))
-      feed.send(TeamMessage.ClickedFilter({ owner: 'agent:reviewer' }))
-      runUrlWrites(feed.pending)
+      feed.send(TeamMessage.ClickedFilter({ owner: 'agent:reviewer' })).expectHas(teamUrl.save({ owner: 'agent:reviewer' }))
+      Effect.runSync(teamUrl.write({ owner: 'agent:reviewer' }))
       feed.resolve(teamUrl.writing, undefined)
       // The island owns the parameters it keeps (`PanelUrl`, `p.team.owner` outside a panel), so they are not the
       // page's own, and each panel of the kind writes its own (`p.team.<panel>.owner`).

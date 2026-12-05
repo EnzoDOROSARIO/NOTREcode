@@ -6,7 +6,7 @@ import { bootModel } from './fixtures/shell-root.ts'
 import { PageUrl } from '../src/web/url-state.ts'
 import { ListUrl, LoadThreadsPage, ReadClock, ThreadListMessage, ThreadListNoDeps } from '@maocode/threads/ui/thread-list'
 import { BacklogMessage, BacklogNoDeps, LoadBoard, urlView } from '@maocode/backlog/ui/board'
-import { LoadUsage, UsageMessage, UsageNoDeps } from '@maocode/observability/ui/usage'
+import { LoadUsage, UsageMessage, UsageNoDeps, usageUrl } from '@maocode/observability/ui/usage'
 import { SettingsSectionsMessage, type SettingsSectionsModel, SettingsSectionsPart } from '../src/web/shell/settings-sections-part.ts'
 import { LoadPlugins, PluginManagerMessage, PluginManagerNoDeps } from '../src/web/views/plugin-manager-component.ts'
 import { DiscoverMessage, DiscoverNoDeps, LoadCatalog, LoadSteps, LoadPlugins as DiscoverLoadPlugins } from '../src/web/views/discover-component.ts'
@@ -148,13 +148,13 @@ const usage = (): Surface => {
     open: () =>
       Effect.gen(function* () {
         let chart = yield* Story.make(UsageNoDeps, {})
-        chart = chart.resolve(
-          LoadUsage,
-          loaded(parameter('p.usage.by') === 'account' ? 'account' : 'provider', parameter('p.usage.range') === '30d' ? '30d' : '7d'),
-        )
+        chart = chart
+          .resolve(usageUrl.reading, Effect.runSync(usageUrl.read))
+          .resolve(LoadUsage, loaded(parameter('p.usage.by') === 'account' ? 'account' : 'provider', parameter('p.usage.range') === '30d' ? '30d' : '7d'))
         choose = () => {
           chart = chart.send(UsageMessage.ChoseRange({ range: '30d' }))
-          chart = chart.resolve(LoadUsage, loaded('provider', '30d'))
+          Effect.runSync(usageUrl.write({ range: '30d' }, 'push'))
+          chart = chart.resolve(usageUrl.writing, undefined).resolve(LoadUsage, loaded('provider', '30d'))
         }
         // The chart asks again only when the address bar names a different window or breakdown.
         readUrl = () => {

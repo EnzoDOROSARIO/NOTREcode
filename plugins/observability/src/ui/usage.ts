@@ -3,14 +3,14 @@ import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { runsWatch } from '@maocode/runs/contracts'
 import { threadsList } from '@maocode/threads/contracts'
-import { Clock, Effect, Option, Schema, Stream } from 'effect'
+import { Clock, Effect, Schema, Stream } from 'effect'
 import { css } from '@maocode/design/css'
-import { IslandEvents, type IslandModule, PluginUrl } from '@maocode/web-plugin'
+import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { KernelClient } from '@maocode/web-plugin/client'
 import { describeError } from '@maocode/web-plugin/errors'
 import { panelClasses, PanelParts } from '@maocode/web-plugin/panel'
-import { PluginUrlState } from '@maocode/web-plugin/url-state'
+import { PanelUrl } from '@maocode/web-plugin/url-state'
 import { UsageGroup, usageReport } from '../contracts.ts'
 import { TextKit } from '@maocode/runtime-contracts/text'
 
@@ -24,20 +24,8 @@ export type UsageRange = typeof UsageRange.Type
 
 const defaults = { by: 'provider', range: '7d' } as const satisfies { readonly by: UsageChartBy; readonly range: UsageRange }
 
-/** The chart's own URL parameters (`p.usage.by`, `p.usage.range`): a link carries the breakdown and the window. */
-export const urlParams = PluginUrl.declare({ by: Schema.optionalKey(UsageChartBy), range: Schema.optionalKey(UsageRange) })
-
-const decodeBy = Schema.decodeUnknownOption(UsageChartBy)
-const decodeRange = Schema.decodeUnknownOption(UsageRange)
-
-/** The breakdown and window the address bar names now; an absent or unknown value is the default. */
-const urlState = () => {
-  const carried = PluginUrlState.current({ plugin: 'usage', params: urlParams })
-  return {
-    by: Option.getOrElse(decodeBy(carried['by']), () => defaults.by),
-    range: Option.getOrElse(decodeRange(carried['range']), () => defaults.range),
-  }
-}
+/** The chart's own URL state (`p.usage.by`, `p.usage.range`): a link carries the breakdown and the window. */
+export const usageUrl = PanelUrl.make({ plugin: 'usage', fields: { by: UsageChartBy, range: UsageRange }, defaults })
 
 /**
  * Usage, the usage plugin's panel kind and Settings section (`ui-metadata.ts`). It reads its own data through kernel
@@ -68,6 +56,8 @@ export const UsageMessage = UiSchema.TaggedEnum({
   ToggledChart: {},
   /** The address bar moved (Back or Forward): the chart follows the window and breakdown it names now. */
   UrlState: { by: UsageChartBy, range: UsageRange },
+  /** The chart opened on the breakdown and the window its URL names. */
+  Opened: { by: UsageChartBy, range: UsageRange },
   ClickedStartThread: {},
 })
 
@@ -384,22 +374,19 @@ const table = UsageDef.fragment((h, model: UsageModel) => {
 })
 
 export const UsageNoDeps = UsageDef.make({
-  init: $ => {
-    const url = urlState()
-    return $.set({ by: url.by, range: url.range, groups: [], titles: {}, now: 0, loading: true, error: '', chartShown: false }).run(LoadUsage.make(url))
-  },
+  // A link names the breakdown and the window: the chart reads exactly those, then asks.
+  init: $ =>
+    $.set({ by: defaults.by, range: defaults.range, groups: [], titles: {}, now: 0, loading: true, error: '', chartShown: false }).run(
+      usageUrl.load(values => UsageMessage.Opened(values)),
+    ),
   update: {
     TurnFinished: $ => $.run(LoadUsage.make({ by: $.model.by, range: $.model.range })),
     SucceededLoadUsage: ($, { by, range, groups, titles, now }) => $.evolve({ by, range, groups, titles, now, loading: false, error: '' }),
     FailedLoadUsage: ($, { by, range, message }) => $.evolve({ by, range, loading: false, error: message }),
-    ChoseBreakdown: ($, { by }) => {
-      PluginUrlState.write({ plugin: 'usage', values: { by: by === defaults.by ? '' : by }, mode: 'push' })
-      return $.evolve({ by, loading: true, error: '' }).run(LoadUsage.make({ by, range: $.model.range }))
-    },
-    ChoseRange: ($, { range }) => {
-      PluginUrlState.write({ plugin: 'usage', values: { range: range === defaults.range ? '' : range }, mode: 'push' })
-      return $.evolve({ range, loading: true, error: '' }).run(LoadUsage.make({ by: $.model.by, range }))
-    },
+    ChoseBreakdown: ($, { by }) => $.evolve({ by, loading: true, error: '' }).run(LoadUsage.make({ by, range: $.model.range }), usageUrl.save({ by }, 'push')),
+    ChoseRange: ($, { range }) =>
+      $.evolve({ range, loading: true, error: '' }).run(LoadUsage.make({ by: $.model.by, range }), usageUrl.save({ range }, 'push')),
+    Opened: ($, { by, range }) => $.evolve({ by, range }).run(LoadUsage.make({ by, range })),
     UrlState: ($, { by, range }) =>
       by === $.model.by && range === $.model.range ? $ : $.evolve({ by, range, loading: true, error: '' }).run(LoadUsage.make({ by, range })),
     ToggledChart: $ => $.evolve({ chartShown: !$.model.chartShown }),
@@ -407,14 +394,14 @@ export const UsageNoDeps = UsageDef.make({
   },
   subscriptions: () => [
     // The chart writes its window and breakdown to the URL, so Back and Forward are the same two choices again.
-    Subscription.make('usageUrl', PluginUrlState.changes.pipe(Stream.map(() => UsageMessage.UrlState(urlState())))),
+    Subscription.make('usageUrl', usageUrl.changes.pipe(Stream.map(values => UsageMessage.UrlState(values)))),
     Subscription.make(
       'turns',
       // A run that changed state (a turn finished) is what records usage: the chart reads it again.
       Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(runsWatch, { fromNow: true })))).pipe(
         Stream.filter(watched => watched.event._tag === 'Lifecycle'),
         Stream.map(() => UsageMessage.TurnFinished()),
-        Stream.catch(error => Stream.make(UsageMessage.FailedLoadUsage({ ...urlState(), message: describeError(error) }))),
+        Stream.catch(error => Stream.fromEffect(Effect.map(usageUrl.read, url => UsageMessage.FailedLoadUsage({ ...url, message: describeError(error) })))),
       ),
     ),
   ],
@@ -490,4 +477,4 @@ export const UsageNoDeps = UsageDef.make({
 /** Usage on Effect UI: its Commands read through the page's connection, provided by the island at mount. */
 export const Usage = UsageNoDeps.pipe(Component.provide(LoadUsage.layer))
 
-export default { component: Usage, events: UsageEvents, urlParams } satisfies IslandModule
+export default { component: Usage, events: UsageEvents } satisfies IslandModule
