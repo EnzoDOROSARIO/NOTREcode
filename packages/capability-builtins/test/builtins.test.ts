@@ -42,7 +42,7 @@ const declarationOrder = [
 const optIn = new Set(['codemode', 'agent-runtimes'])
 
 /** Entries that read or write the project's tree: without a project they stay off, whatever a config says. */
-// `workspace` stays on without a project: it then loads the VCS graph alone, which reads each thread's own folder.
+// `workspace` stays on without a project: each thread's workspace then comes from its own folder.
 const needingProject = new Set(['tools', 'instructions', 'checkpoints', 'code-intel'])
 
 describe('the shared capability built-ins', () => {
@@ -99,6 +99,21 @@ describe('the shared capability built-ins', () => {
         plugins.map(plugin => plugin.id).sort(),
         ['claude-code', 'codex', 'commandcode', 'copilot', 'opencode', 'pi', 'vibe'].map(id => `agent-runtimes-${id}`).sort(),
       )
+    }),
+  )
+
+  /**
+   * A server started without a project still keeps thread workspaces: each thread names its own folder, and the
+   * Workspaces panel the page offers reads `workspaces.list`, which only the full plugin serves.
+   */
+  it.live('serves the thread workspaces without a project, with no automatic workspace', () =>
+    Effect.gen(function* () {
+      const entry = entriesOf({ project: null, enabled: capabilities }).find(item => item.id === 'workspace')
+      assert.isDefined(entry)
+      if (entry === undefined) return
+      const plugins = yield* entry.resolve({})
+      const operations = plugins.flatMap(plugin => (plugin.operations ?? []).map(operation => operation.id))
+      assert.includeMembers(operations, ['workspaces.list', 'workspaces.integrate', 'workspaces.remove', 'vcs.log'])
     }),
   )
 

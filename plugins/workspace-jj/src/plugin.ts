@@ -36,7 +36,7 @@ export interface WorkspaceJjOptions {
    * Provision a workspace when `threads.create` creates the thread, instead of waiting for `workspaces.create`.
    * Off by default: an installation that wants per-thread isolation passes the project root here.
    */
-  readonly autoWorkspace?: AutoWorkspace
+  readonly autoWorkspace?: AutoWorkspace | undefined
   /** Parent directory for `thread-<id>` workspace folders. Default `<project>/../<project name>-threads`. */
   readonly workspacesDirectory?: string
   /**
@@ -205,9 +205,8 @@ const vcsSlotEntries = (input: { readonly entries: ReadonlyArray<unknown>; reado
 }
 
 /**
- * The VCS graph alone (`vcs.*` and its panel), for a server started without a project: no thread workspaces and no
- * file tools, yet each thread's graph reads the repository of the folder the thread was started in. Same plugin id as
- * the full plugin, which replaces it once a project is set.
+ * The VCS graph alone (`vcs.*` and its panel), for a kernel that needs no thread workspace records (no `SqlClient`):
+ * each thread's graph reads the repository of the folder the thread was started in. Same plugin id as the full plugin.
  */
 export const vcsGraphPlugin = (options: Pick<WorkspaceJjOptions, 'command' | 'environment' | 'git' | 'timeoutMs' | 'vcsJj' | 'cloneTimeoutMs'> = {}) =>
   definePlugin({

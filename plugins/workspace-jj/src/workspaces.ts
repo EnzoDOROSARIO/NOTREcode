@@ -1567,27 +1567,30 @@ export const workspaceContributions = ({
         }),
     }),
 
-    contribute(workspaceRoot).impl({
-      name: 'thread-workspace',
-      strength: 'normal',
-      run: (input, previous) =>
-        Effect.gen(function* () {
-          const thread = (yield* CurrentInvocation).scope.thread
-          if (thread !== undefined) {
-            // Storage failures are defects here: `workspace.root` has no error channel, and silently falling back to the
-            // installation root would write this thread's files into the project checkout. For the same reason a
-            // recorded workspace whose folder is gone stays the root: the file and shell tools then refuse with a
-            // recovery hint instead of editing the project.
-            const workspace = yield* store.find(thread).pipe(Effect.orDie)
-            if (Option.isSome(workspace)) return { root: workspace.value.path }
-          }
-          if (Option.isNone(previous))
-            return yield* Effect.die(
-              new WorkspaceRootMissing({ message: 'workspace.root: no workspace for this thread and no installation default is registered' }),
-            )
-          return yield* previous.value(input)
-        }),
-    }),
+    // A server without a project runs no file tools: `workspace.root` is then nobody's to scope.
+    whenLoaded(
+      contribute(workspaceRoot).impl({
+        name: 'thread-workspace',
+        strength: 'normal',
+        run: (input, previous) =>
+          Effect.gen(function* () {
+            const thread = (yield* CurrentInvocation).scope.thread
+            if (thread !== undefined) {
+              // Storage failures are defects here: `workspace.root` has no error channel, and silently falling back to the
+              // installation root would write this thread's files into the project checkout. For the same reason a
+              // recorded workspace whose folder is gone stays the root: the file and shell tools then refuse with a
+              // recovery hint instead of editing the project.
+              const workspace = yield* store.find(thread).pipe(Effect.orDie)
+              if (Option.isSome(workspace)) return { root: workspace.value.path }
+            }
+            if (Option.isNone(previous))
+              return yield* Effect.die(
+                new WorkspaceRootMissing({ message: 'workspace.root: no workspace for this thread and no installation default is registered' }),
+              )
+            return yield* previous.value(input)
+          }),
+      }),
+    ),
     // Always registered, so an installation that never configured a token still gets a refusal naming the command that
     // turns publishing on instead of a missing implementation.
     ...pullRequestContributions({ load, requireDirectory, jj, git, secret: pullRequests?.secret, http: pullRequests?.http, apiBase: pullRequests?.apiBase }),

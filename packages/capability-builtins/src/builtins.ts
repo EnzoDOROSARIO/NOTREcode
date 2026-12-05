@@ -236,35 +236,34 @@ const workspaceEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
     id: 'workspace',
     description: 'One JJ workspace per thread; file and shell tools resolve inside it. The VCS graph of each thread’s folder.',
     manifest: { requires: { plugins: ['threads', 'tools'] } },
-    // Without a project the VCS graph still reads each thread's own folder: only the workspaces need the project.
+    // Without a project each thread's workspace comes from its own folder: only the automatic workspace needs the project.
     enabledByDefault: options.enabled.has('workspace'),
     config: WorkspaceConfig,
     threadSettings: ['autoWorkspace'],
     load: async config => {
       const project = options.project
-      if (project === null) {
-        const { vcsGraphPlugin } = await import('@maocode/workspace-jj')
-        return [withSetupServices<never, PlatformServices>(vcsGraphPlugin(), options.platform)]
-      }
       const { workspaceJjPlugin } = await import('@maocode/workspace-jj')
       const { workspaceOperations } = await import('@maocode/workspace-jj/contracts')
       const workspacePlugin = (trailerDirectory: string) =>
         workspaceJjPlugin({
           pullRequests: config.pullRequests,
           trailerDirectory,
-          autoWorkspace: {
-            projectRoot: project,
-            // `--workspace` forces it for this command; otherwise the config decides, per thread when it has its own value.
-            when: scope =>
-              options.autoWorkspace === true
-                ? Effect.succeed(true)
-                : scope.thread === undefined
-                  ? Effect.succeed(config.autoWorkspace ?? false)
-                  : Effect.map(
-                      resolveSetting({ key: 'workspace.autoWorkspace', threadId: scope.thread, schema: Schema.Boolean, threadOnly: true }),
-                      Option.getOrElse(() => false),
-                    ),
-          },
+          autoWorkspace:
+            project === null
+              ? undefined
+              : {
+                  projectRoot: project,
+                  // `--workspace` forces it for this command; otherwise the config decides, per thread when it has its own value.
+                  when: scope =>
+                    options.autoWorkspace === true
+                      ? Effect.succeed(true)
+                      : scope.thread === undefined
+                        ? Effect.succeed(config.autoWorkspace ?? false)
+                        : Effect.map(
+                            resolveSetting({ key: 'workspace.autoWorkspace', threadId: scope.thread, schema: Schema.Boolean, threadOnly: true }),
+                            Option.getOrElse(() => false),
+                          ),
+                },
         })
       // The shell trailer configs live under the installation home the runtime resolved: a server killed before its
       // finalizers run leaves them where removing the home removes them, not in the host's temporary directory.
