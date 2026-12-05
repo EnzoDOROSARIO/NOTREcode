@@ -19,6 +19,7 @@ export const membersBuiltin = (): BuiltinPlugin =>
     enabledByDefault: true,
     config: MembersOptions,
     manifest: {
+      tags: ['collaboration', 'security'],
       area: 'general',
       name: 'Members',
       requires: { plugins: ['threads'] },

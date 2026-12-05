@@ -17,6 +17,7 @@ export const invitesBuiltin = (): BuiltinPlugin =>
     enabledByDefault: true,
     config: InvitesOptions,
     manifest: {
+      tags: ['collaboration', 'security'],
       area: 'general',
       name: 'Invites',
       // The grant, the browser link, the guest's name and the rule that holds a guest to one thread.

@@ -16,7 +16,7 @@ export const dropBuiltin = {
   description: 'Send one text, file or sealed secret to a paired device or a participant in a thread.',
   enabledByDefault: false,
   config: DropOptions,
-  manifest: { area: 'general' as const, name: 'Drop', requires: { plugins: ['members'] }, capabilities: { operations: ['drop.*'] } },
+  manifest: { tags: ['remote'] as const, area: 'general' as const, name: 'Drop', requires: { plugins: ['members'] }, capabilities: { operations: ['drop.*'] } },
   // The plugin stays lazily imported: a boot never evaluates it until the entry is enabled.
   load: async (config: DropOptions) => {
     const { makeDropPlugin } = await import('./plugin.ts')

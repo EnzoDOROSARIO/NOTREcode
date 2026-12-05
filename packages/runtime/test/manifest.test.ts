@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Cause, Exit, Schema } from 'effect'
+import { PluginTag } from '@maocode/runtime-contracts/plugin-tag'
 import { SettingsCategory } from '@maocode/runtime-contracts/settings-category'
 import { builtinPlugins } from '../src/builtins.ts'
 import { PluginManifest, requiredPlugins } from '../src/manifest.ts'
@@ -169,5 +170,16 @@ describe('built-in areas', () => {
   it('every built-in declares the Settings heading it sits under (dshfiles bundle-categories)', () => {
     const missing = builtinPlugins.filter(entry => entry.manifest?.area === undefined).map(entry => entry.id)
     assert.deepStrictEqual(missing, [], `give each of these a manifest area (${SettingsCategory.literals.join(', ')})`)
+  })
+})
+
+describe('built-in tags', () => {
+  it('every built-in declares what it is about beyond its area, so the Plugins page can filter by it (owner r26 #1)', () => {
+    const missing = builtinPlugins.filter(entry => (entry.manifest?.tags ?? []).length === 0).map(entry => entry.id)
+    assert.deepStrictEqual(missing, [], `give each of these manifest tags (${PluginTag.literals.join(', ')})`)
+  })
+
+  it('rejects a tag outside the closed list', () => {
+    assert.include(failureMessage({ id: 'g', tags: ['shiny'] }), 'agents')
   })
 })

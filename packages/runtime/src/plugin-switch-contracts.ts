@@ -1,5 +1,6 @@
 import { defineOperation } from '@maocode/kernel'
 import { PluginSurface } from '@maocode/runtime-contracts/plugin-surface'
+import { PluginTag } from '@maocode/runtime-contracts/plugin-tag'
 import { SettingsCategory } from '@maocode/runtime-contracts/settings-category'
 import { Schema } from 'effect'
 import { PluginPlacement } from './schemas.ts'
@@ -70,6 +71,8 @@ export const PluginSummary = Schema.Struct({
   configurable: Schema.Boolean,
   /** The Settings heading the Plugins page lists it under (`null`: an installed plugin that declares none). */
   area: Schema.NullOr(SettingsCategory),
+  /** What it is about, beyond its area (manifest `tags`); empty when it declares none. */
+  tags: Schema.Array(PluginTag),
   /** A design-system icon name; `null`: its area's glyph. */
   icon: Schema.NullOr(Schema.String),
   /** How many screenshots its manifest declares. */

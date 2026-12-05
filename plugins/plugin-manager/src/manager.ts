@@ -498,6 +498,7 @@ export const makeManager = (options: ManagerOptions) =>
               ? known.manifest.config !== undefined
               : known.builtin.configSchema !== undefined && !isEmptyStruct(known.builtin.configSchema),
           area: known.manifest.area ?? null,
+          tags: known.manifest.tags ?? [],
           icon: known.manifest.icon ?? null,
           screenshots: known.manifest.screenshots?.length ?? 0,
           core: known.manifest.core === true,

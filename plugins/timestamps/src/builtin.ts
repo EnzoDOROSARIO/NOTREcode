@@ -10,7 +10,7 @@ export const timestampsBuiltin = {
   description: 'The time of every message, tool call and turn in the thread timeline: absolute, relative or off.',
   enabledByDefault: true,
   config: TimestampsOptions,
-  manifest: { area: 'general' as const, name: 'Timestamps' },
+  manifest: { tags: ['ui'] as const, area: 'general' as const, name: 'Timestamps' },
   // The plugin stays lazily imported: a boot never evaluates it until the entry is enabled.
   load: async (config: TimestampsOptions) => {
     const { timestampsPlugin } = await import('./index.ts')

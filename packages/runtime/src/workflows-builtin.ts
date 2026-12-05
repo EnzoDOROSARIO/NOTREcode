@@ -21,6 +21,7 @@ export const workflowsBuiltin = (): BuiltinPlugin =>
     enabledByDefault: true,
     config: WorkflowsConfig,
     manifest: {
+      tags: ['agents'],
       area: 'models',
       requires: { plugins: ['threads', 'runs', 'delegation', 'triggers'], operations: ['agent.run'] },
       capabilities: { operations: ['workflows.run'] },

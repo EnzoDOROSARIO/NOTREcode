@@ -222,7 +222,9 @@ const plugins = (): Surface => {
           panel = panel.send(PluginManagerMessage.Typed({ value: 'git' }))
         }
         readUrl = () => {
-          panel = panel.send(PluginManagerMessage.OpenedByUrl({ query: PageUrl.read().pluginsQ, id: PageUrl.read().plugin, origin: 'all', status: 'all' }))
+          panel = panel.send(
+            PluginManagerMessage.OpenedByUrl({ query: PageUrl.read().pluginsQ, id: PageUrl.read().plugin, origin: 'all', status: 'all', tag: 'all' }),
+          )
         }
         chosen = () => panel.model.query
       }),

@@ -16,6 +16,7 @@ export const secretStoresBuiltin = (): BuiltinPlugin =>
     enabledByDefault: true,
     config: SecretStoresOptions,
     manifest: {
+      tags: ['security'],
       area: 'data',
       name: 'Secret stores',
       capabilities: {

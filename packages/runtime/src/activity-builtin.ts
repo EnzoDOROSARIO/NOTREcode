@@ -98,7 +98,7 @@ export const activityBuiltin = (): BuiltinPlugin =>
       'What happened recently in this installation: runs, guard decisions, traces, background failures, trigger fires, plugin generations and server sessions as one newest-first timeline, with the kinds that could not be read and the ones the caller may not read.',
     enabledByDefault: true,
     config: ActivityConfig,
-    manifest: { area: 'data', capabilities: { operations: ['activity.list', 'activity.scan'], permissions: ['fs'] } },
+    manifest: { tags: ['observability'], area: 'data', capabilities: { operations: ['activity.list', 'activity.scan'], permissions: ['fs'] } },
     // Imported with the config Schema only; the plugin module loads when the entry is enabled.
     load: async config => {
       const [activity, exposures] = await Promise.all([loadPlugin('@maocode/activity'), import('@maocode/activity/exposures')])

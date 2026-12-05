@@ -33,8 +33,9 @@ import { askPerson } from '@maocode/web-plugin/ask-person'
 import { PageDialog } from '@maocode/web-plugin/dialog'
 import { buttonClasses } from '../ui/button-classes.ts'
 import { segmented } from '../design/segmented.ts'
-import { PluginGroups } from '../plugin-groups.ts'
+import { PluginGroups, PluginTagFilter } from '../plugin-groups.ts'
 import { PageUrl, PluginOrigin, PluginStatusFilter } from '../url-state.ts'
+import { pluginTagTitles } from '@maocode/runtime-contracts/plugin-tag'
 import { PluginVersions } from '@maocode/plugin-manager/plugin-versions'
 import { pluginSettings } from '@maocode/web-plugin/settings-form'
 import { disableCommand } from '@maocode/runtime-contracts/plugin-surface'
@@ -55,11 +56,13 @@ export const PluginManagerMessage = UiSchema.TaggedEnum({
   Toggled: { id: Schema.String, enabled: Schema.Boolean },
   Opened: { id: Schema.String },
   /** The address bar moved (Back or Forward): this search and this open sheet are the ones it names now. */
-  OpenedByUrl: { query: Schema.String, id: Schema.String, origin: PluginOrigin, status: PluginStatusFilter },
+  OpenedByUrl: { query: Schema.String, id: Schema.String, origin: PluginOrigin, status: PluginStatusFilter, tag: PluginTagFilter },
   /** The origin segment: every plugin, the built-in ones or the installed ones. */
   ChoseOrigin: { origin: PluginOrigin },
   /** The status segment: every plugin, the ones on, off, or needing attention. */
   ChoseStatus: { status: PluginStatusFilter },
+  /** A tag chip: every plugin, or the ones tagged with it; pressing the chosen one again shows every plugin. */
+  ChoseTag: { tag: PluginTagFilter },
   ReceivedDetail: { detail: PluginDetail },
   /** Every plugin version this installation tried; the open sheet shows the ones of its plugin file. */
   LoadedVersions: { entries: Schema.Array(HistoryEntry) },
@@ -540,6 +543,7 @@ const PluginManagerModel = Schema.Struct({
   query: Schema.String,
   origin: PluginOrigin,
   status: PluginStatusFilter,
+  tag: PluginTagFilter,
   /** The plugin whose info sheet is open; `''` shows the list. */
   selected: Schema.String,
   detail: Schema.NullOr(PluginDetail),
@@ -674,6 +678,28 @@ const styles = {
   // The phone's 44 px thumb target around the 32 px square (DESIGN.md, Phone 2).
   rowAction: css.class({ flex: 'none', phone: { minWidth: '44px', minHeight: '44px' } }),
   filters: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1, '& > *': { flex: '1 1 240px' } }),
+  // One quiet chip per tag (GitHub's topics at DSH's scale): 4 px corners, the chosen one outlined, never colour alone.
+  tags: css.class({ display: 'flex', flexWrap: 'wrap', gap: 0.75, '&&': { flex: '1 1 100%' } }),
+  tag: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 0.75,
+    minHeight: '28px',
+    paddingInline: 1,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    font: 'inherit',
+    fontSize: 'sm',
+    cursor: 'pointer',
+    _hover: { color: 'fg', backgroundColor: 'bg-hover' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
+    '&[aria-pressed="true"]': { borderColor: 'fg', color: 'fg', backgroundColor: 'bg-muted' },
+    phone: { minHeight: '44px' },
+  }),
   groups: css.class({ display: 'flex', flexDirection: 'column', gap: 2 }),
   group: css.class({ display: 'flex', flexDirection: 'column', gap: 0.75, margin: 0 }),
   groupTitle: css.class({ display: 'flex', alignItems: 'baseline', gap: 0.75, margin: 0, color: 'fg-muted', fontSize: 'xs', fontWeight: 'medium' }),
@@ -1086,7 +1112,32 @@ const filtersView = PluginManagerDef.fragment((h, model: PluginManagerModel) => 
           PluginManagerMessage.ChoseStatus({ status: 'attention' }),
         ),
       ),
+    tagsView(h, model),
   )
+})
+
+/** VS Code's `@category:` and GitHub's topic chips: one chip per tag some plugin carries, with how many it keeps; one at a time. */
+const tagsView = PluginManagerDef.fragment((h, model: PluginManagerModel) => {
+  const tags = PluginGroups.tagCounts(model.plugins, model)
+  return tags.length === 0
+    ? h.div.attr('hidden', '')
+    : h.div
+        .class(styles.tags)
+        .attr('role', 'group')
+        .attr('aria-label', 'Plugin tags')
+        .attr('id', 'plugin-tags')
+        .children(
+          tags.map(entry =>
+            h.button
+              .key(entry.tag)
+              .attr('type', 'button')
+              .attr('id', `plugin-tag-${entry.tag}`)
+              .attr('aria-pressed', String(model.tag === entry.tag))
+              .class(styles.tag)
+              .on('click', () => PluginManagerMessage.ChoseTag({ tag: model.tag === entry.tag ? 'all' : entry.tag }))
+              .children(pluginTagTitles[entry.tag], h.span.class(segmented.count).children(String(entry.count))),
+          ),
+        )
 })
 
 /**
@@ -1327,6 +1378,7 @@ export const PluginManagerNoDeps = PluginManagerDef.make({
       query: PageUrl.read().pluginsQ,
       origin: PageUrl.read().pluginsFrom,
       status: PageUrl.read().pluginsStatus,
+      tag: PluginGroups.tagOf(PageUrl.read().pluginsTag),
       selected: opened,
       detail: null,
       versions: [],
@@ -1355,13 +1407,17 @@ export const PluginManagerNoDeps = PluginManagerDef.make({
       return $.evolve({ query: value })
     },
     /** The address bar moved (Back or Forward): the search and the open sheet are the ones it names now. */
-    OpenedByUrl: ($, { query, id, origin, status }) => {
-      const next = $.evolve({ query, origin, status, selected: id, detail: null, error: '' })
+    OpenedByUrl: ($, { query, id, origin, status, tag }) => {
+      const next = $.evolve({ query, origin, status, tag, selected: id, detail: null, error: '' })
       return id === '' ? next : next.run(LoadPluginDetail.make({ id }))
     },
     ChoseOrigin: ($, { origin }) => {
       PageUrl.write({ pluginsFrom: origin === 'all' ? null : origin })
       return $.evolve({ origin })
+    },
+    ChoseTag: ($, { tag }) => {
+      PageUrl.write({ pluginsTag: tag === 'all' ? null : tag })
+      return $.evolve({ tag })
     },
     ChoseStatus: ($, { status }) => {
       PageUrl.write({ pluginsStatus: status === 'all' ? null : status })
@@ -1474,7 +1530,13 @@ export const PluginManagerNoDeps = PluginManagerDef.make({
       PageUrl.changes.pipe(
         Stream.map(() => {
           const url = PageUrl.read()
-          return PluginManagerMessage.OpenedByUrl({ query: url.pluginsQ, id: url.plugin, origin: url.pluginsFrom, status: url.pluginsStatus })
+          return PluginManagerMessage.OpenedByUrl({
+            query: url.pluginsQ,
+            id: url.plugin,
+            origin: url.pluginsFrom,
+            status: url.pluginsStatus,
+            tag: PluginGroups.tagOf(url.pluginsTag),
+          })
         }),
       ),
     ),

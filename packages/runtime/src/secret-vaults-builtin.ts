@@ -17,6 +17,7 @@ export const secretVaultsBuiltin = (): BuiltinPlugin =>
     enabledByDefault: false,
     config: SecretVaultsOptions,
     manifest: {
+      tags: ['security', 'integrations'],
       area: 'data',
       name: 'Secret vaults',
       // The backend seams (`secrets.backends`, `secrets.backend.*`) come from secret-stores; without it this plugin's

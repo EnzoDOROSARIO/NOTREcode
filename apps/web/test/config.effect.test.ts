@@ -254,6 +254,7 @@ describe('Settings › Config on Effect UI', () => {
         screenshots: 0,
         core: false,
         hosts: [],
+        tags: [],
         onboarding: 0,
         diagnostics: [],
         config: { greeting: 'hi' },

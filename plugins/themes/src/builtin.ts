@@ -14,7 +14,7 @@ export const themesBuiltin = {
     "The dshfiles themes for the web UI: Neutral, Slate blue, Moss, Warm contrast, Dracula and the gallery's pictures (Koi Pond, Night Reef, Aurora…).",
   enabledByDefault: true,
   config: ThemesOptions,
-  manifest: { area: 'general' as const, name: 'Themes' },
+  manifest: { tags: ['ui'] as const, area: 'general' as const, name: 'Themes' },
   // The plugin stays lazily imported: a boot never evaluates it until the entry is enabled.
   load: async () => {
     const { themesPlugin } = await import('./index.ts')

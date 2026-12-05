@@ -22,6 +22,7 @@ export const pluginManagerBuiltin: BuiltinPlugin = builtin({
     ).annotate({ description: "Update maocode: the checkout, remote and branch the status bar's Update chip and its panel follow." }),
   }),
   manifest: {
+    tags: ['ui'],
     area: 'plugins',
     core: true,
     name: 'Plugin manager',

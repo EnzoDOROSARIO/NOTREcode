@@ -14,6 +14,7 @@ export const agentsBuiltin = {
   enabledByDefault: true,
   config: AgentsOptions,
   manifest: {
+    tags: ['agents'] as const,
     area: 'models' as const,
     name: 'Agents',
     requires: { plugins: ['agent-loop', 'runs', 'config'] },

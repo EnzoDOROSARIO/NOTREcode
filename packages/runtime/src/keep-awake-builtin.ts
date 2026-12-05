@@ -49,7 +49,7 @@ export const keepAwakeBuiltin = (): BuiltinPlugin =>
       'Keep this machine from sleeping while maocode works on it: one OS sleep inhibitor held while a run, a fleet command or a test run is in flight, released when the last one ends, on process exit or when the plugin unloads. keepAwake.status says who holds it and why.',
     enabledByDefault: true,
     config: KeepAwakeConfig,
-    manifest: { area: 'general', capabilities: { operations: ['keepAwake.status'], permissions: ['process'] } },
+    manifest: { tags: ['integrations'], area: 'general', capabilities: { operations: ['keepAwake.status'], permissions: ['process'] } },
     load: async config => {
       const [keepAwake, exposures] = await Promise.all([loadPlugin('@maocode/keep-awake'), import('@maocode/keep-awake/exposures')])
       const plugin = keepAwake.systemKeepAwakePlugin(

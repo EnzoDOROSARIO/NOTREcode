@@ -22,7 +22,7 @@ const dshPortBuiltins = (): ReadonlyArray<BuiltinPlugin> => [
     description: 'Deny policies: a call matching a rule is refused whatever the approval mode (policies.list, check, save, remove).',
     enabledByDefault: false,
     config: PoliciesOptions,
-    manifest: { area: 'advanced', name: 'Policies', capabilities: { operations: ['policies.*'] } },
+    manifest: { tags: ['security'], area: 'advanced', name: 'Policies', capabilities: { operations: ['policies.*'] } },
     load: async config => [(await loadPlugin('@maocode/policies')).policiesPlugin(config)],
   }),
   builtin({
@@ -30,7 +30,7 @@ const dshPortBuiltins = (): ReadonlyArray<BuiltinPlugin> => [
     description: 'References: named outside directories and git clones attached to a thread as read-only material in its instructions.',
     enabledByDefault: false,
     config: ReferencesOptions,
-    manifest: { area: 'models', name: 'References', capabilities: { operations: ['references.*'], permissions: ['fs', 'process'] } },
+    manifest: { tags: ['agents', 'vcs'], area: 'models', name: 'References', capabilities: { operations: ['references.*'], permissions: ['fs', 'process'] } },
     load: async config => {
       const { referencesPlugin, operations } = await loadPlugin('@maocode/references')
       return [
@@ -52,7 +52,7 @@ const dshPortBuiltins = (): ReadonlyArray<BuiltinPlugin> => [
     description: "Agent plans: todos.write records a thread's steps, todos.get and the thread header show step N of M with timing.",
     enabledByDefault: true,
     config: AgentPlanOptions,
-    manifest: { area: 'models', name: 'Agent plan', capabilities: { operations: ['todos.*'] } },
+    manifest: { tags: ['agents'], area: 'models', name: 'Agent plan', capabilities: { operations: ['todos.*'] } },
     load: async config => [(await loadPlugin('@maocode/agent-plan')).agentPlanPlugin(config)],
   }),
   builtin({
@@ -60,7 +60,7 @@ const dshPortBuiltins = (): ReadonlyArray<BuiltinPlugin> => [
     description: 'Project checks: declared typecheck/lint/test commands run on demand or after a turn, with receipts ("done means checks passed").',
     enabledByDefault: false,
     config: ProjectChecksOptions,
-    manifest: { area: 'models', name: 'Project checks', capabilities: { operations: ['checks.*'], permissions: ['process'] } },
+    manifest: { tags: ['vcs', 'agents'], area: 'models', name: 'Project checks', capabilities: { operations: ['checks.*'], permissions: ['process'] } },
     load: async config => [(await loadPlugin('@maocode/project-checks')).projectChecksPlugin(config)],
   }),
 ]

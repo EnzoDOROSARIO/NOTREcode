@@ -12,7 +12,7 @@ export const agentToolkitBuiltin = {
   description: 'The Agent toolkit: the tools, plugins, MCP servers, skills, memory and instruction files the agent of a thread can use.',
   enabledByDefault: true,
   config: Schema.Struct({}),
-  manifest: { area: 'models' as const, name: 'Agent toolkit', capabilities: { operations: ['toolkit.*'] } },
+  manifest: { tags: ['agents', 'ui'] as const, area: 'models' as const, name: 'Agent toolkit', capabilities: { operations: ['toolkit.*'] } },
   load: async () => {
     const { agentToolkitPlugin } = await import('./plugin.ts')
     const { toolkitDescribe } = await import('./contracts.ts')

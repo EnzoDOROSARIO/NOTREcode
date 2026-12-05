@@ -89,6 +89,7 @@ const summaryOf = (entry: Entry, loaded: ReadonlySet<string>): PluginSummary => 
   placement: 'local',
   configurable: false,
   area: null,
+  tags: [],
   icon: null,
   screenshots: 0,
   core: entry.core,

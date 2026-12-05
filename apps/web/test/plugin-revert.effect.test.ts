@@ -35,6 +35,7 @@ const summary = (fields: Partial<PluginSummary> & { readonly id: string }): Plug
   screenshots: 0,
   core: false,
   hosts: [],
+  tags: [],
   onboarding: 0,
   diagnostics: [],
   ...fields,

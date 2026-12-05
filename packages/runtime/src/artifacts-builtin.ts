@@ -23,6 +23,7 @@ export const artifactsBuiltin = (): BuiltinPlugin =>
     // Imported with the config Schema only; the plugin module loads when the entry is enabled.
     config: ArtifactsConfig,
     manifest: {
+      tags: ['storage'],
       area: 'data',
       name: 'Artifacts',
       requires: { plugins: ['threads'] },

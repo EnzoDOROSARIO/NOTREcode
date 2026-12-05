@@ -24,7 +24,13 @@ export const teamBuiltin = (): BuiltinPlugin =>
     config: TeamOptions,
     // A thread may switch its own commit trailer off: Settings writes it, config.resolve reads it.
     threadSettings: ['commitTrailers'],
-    manifest: { area: 'general', name: 'Team', requires: { plugins: ['threads', 'members', 'federation'] }, capabilities: { operations: ['team.*'] } },
+    manifest: {
+      tags: ['collaboration', 'vcs'],
+      area: 'general',
+      name: 'Team',
+      requires: { plugins: ['threads', 'members', 'federation'] },
+      capabilities: { operations: ['team.*'] },
+    },
     // Imported only when the entry is enabled, so a boot that leaves it off never evaluates the plugin.
     load: async () => {
       const [{ teamPlugin }, node] = await Promise.all([loadPlugin('@maocode/team'), import('@maocode/federation/node')])

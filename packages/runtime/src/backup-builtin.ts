@@ -11,6 +11,6 @@ export const backupBuiltin = (): BuiltinPlugin =>
     description: 'Back up the installation (database, config, plugins, lockfile, trust, optionally artifacts) to one archive, and restore it.',
     enabledByDefault: true,
     config: Schema.Struct({}),
-    manifest: { area: 'data', capabilities: { operations: ['installation.backup', 'installation.restore*'], permissions: ['fs'] } },
+    manifest: { tags: ['storage'], area: 'data', capabilities: { operations: ['installation.backup', 'installation.restore*'], permissions: ['fs'] } },
     load: async () => [(await import('./backup-plugin.ts')).backupPlugin],
   })

@@ -27,6 +27,7 @@ const detail = (id: string, extra: Partial<PluginDetail> = {}): PluginDetail => 
   screenshots: 0,
   core: false,
   hosts: [],
+  tags: [],
   onboarding: 0,
   diagnostics: [],
   config: null,

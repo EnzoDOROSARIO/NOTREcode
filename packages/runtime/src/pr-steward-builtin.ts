@@ -20,6 +20,7 @@ export const prStewardBuiltin = (): BuiltinPlugin =>
     enabledByDefault: false,
     config: PrStewardConfig,
     manifest: {
+      tags: ['vcs', 'integrations', 'agents'],
       area: 'models',
       name: 'PR steward',
       requires: { plugins: ['threads', 'triggers'] },

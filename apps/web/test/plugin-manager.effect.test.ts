@@ -55,6 +55,7 @@ const summary = (fields: Partial<PluginSummary> & { readonly id: string }): Plug
   screenshots: 0,
   core: false,
   hosts: [],
+  tags: [],
   onboarding: 0,
   diagnostics: [],
   ...fields,
@@ -121,6 +122,26 @@ describe('Settings › Plugins on Effect UI', () => {
         .toHaveAttribute('data-tip', 'Web app serves this page: turn it off from a terminal with mao plugins disable web-app')
         .expect(Locator.attr('id', 'plugin-toggle-inbox'))
         .toBeDisabled(false)
+    }),
+  )
+
+  /** Owner r26 #1: a tag chip filters the list and lands in the URL; pressing it again shows every plugin. */
+  it.effect('scene: a tag chip filters the list by tag and keeps it in the URL', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(PluginManagerNoDeps, {})
+      s.resolve(LoadPlugins, loaded([summary({ id: 'inbox', tags: ['collaboration'] }), summary({ id: 'tracing', tags: ['observability'] })]))
+        .expect(Locator.attr('id', 'plugin-tag-observability'))
+        .toHaveText('Observability1')
+        .click(Locator.attr('id', 'plugin-tag-observability'))
+        .expect(Locator.attr('id', 'plugin-tag-observability'))
+        .toHaveAttribute('aria-pressed', 'true')
+        .expect(Locator.attr('data-plugin', 'inbox'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-plugin', 'tracing'))
+        .toExist()
+      assert.include(globalThis.location.search, 'pluginsTag=observability')
+      s.click(Locator.attr('id', 'plugin-tag-observability')).expect(Locator.attr('data-plugin', 'inbox')).toExist()
+      assert.notInclude(globalThis.location.search, 'pluginsTag')
     }),
   )
 

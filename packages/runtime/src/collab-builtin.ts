@@ -63,6 +63,7 @@ export const collabBuiltins = (): ReadonlyArray<BuiltinPlugin> => [
     enabledByDefault: true,
     config: AgentMailConfig,
     manifest: {
+      tags: ['agents'],
       area: 'models',
       requires: { plugins: ['threads', 'runs'] },
       capabilities: { operations: ['agents.send', 'agents.read', 'agents.mail', 'agents.mail.watch'] },
@@ -74,7 +75,12 @@ export const collabBuiltins = (): ReadonlyArray<BuiltinPlugin> => [
     description: 'A thread an agent creates or asks to watch reports each finished turn back to the creating thread: status and a bounded answer.',
     enabledByDefault: true,
     config: ThreadNotifyConfig,
-    manifest: { area: 'models', requires: { plugins: ['threads', 'runs', 'agent-loop'] }, capabilities: { operations: ['threads.unsubscribe'] } },
+    manifest: {
+      tags: ['agents'],
+      area: 'models',
+      requires: { plugins: ['threads', 'runs', 'agent-loop'] },
+      capabilities: { operations: ['threads.unsubscribe'] },
+    },
     load: async config => [(await loadPlugin('@maocode/thread-notify')).threadNotifyPlugin(config)],
   }),
   builtin({
@@ -83,7 +89,13 @@ export const collabBuiltins = (): ReadonlyArray<BuiltinPlugin> => [
       'Task collaboration on the backlog: publish an item to a pool of agents, several claims and contributions, a verification before completion, signed receipts.',
     enabledByDefault: false,
     config: TaskCollabConfig,
-    manifest: { area: 'general', name: 'Tasks', requires: { plugins: ['threads', 'runs', 'backlog'] }, capabilities: { operations: ['tasks.*'] } },
+    manifest: {
+      tags: ['collaboration', 'agents'],
+      area: 'general',
+      name: 'Tasks',
+      requires: { plugins: ['threads', 'runs', 'backlog'] },
+      capabilities: { operations: ['tasks.*'] },
+    },
     load: async config => [(await loadPlugin('@maocode/task-collab')).taskCollabPlugin(config)],
   }),
 ]

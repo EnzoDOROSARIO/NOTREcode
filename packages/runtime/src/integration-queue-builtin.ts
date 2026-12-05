@@ -19,6 +19,6 @@ export const integrationQueueBuiltin = (host: QueueHost = {}): BuiltinPlugin =>
     description: 'Serialize thread landings per target: rebase, run the project checks, land, or park the entry with the recovery in the thread.',
     enabledByDefault: false,
     config: IntegrationQueueConfig,
-    manifest: { area: 'models', requires: { plugins: ['runs', 'workspace'] }, capabilities: { operations: ['integrations.*'] } },
+    manifest: { tags: ['vcs', 'agents'], area: 'models', requires: { plugins: ['runs', 'workspace'] }, capabilities: { operations: ['integrations.*'] } },
     load: async config => [(await loadPlugin('@maocode/integration-queue')).integrationQueuePlugin(config, host)],
   })

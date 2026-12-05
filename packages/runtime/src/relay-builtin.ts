@@ -18,7 +18,7 @@ export const relayBuiltin = (): BuiltinPlugin =>
     description: 'Reach this installation from a phone or a helper through an end-to-end encrypted relay: QR and code pairing, devices, revocation.',
     enabledByDefault: false,
     config: RelayOptions,
-    manifest: { area: 'advanced', name: 'Relay', capabilities: { operations: ['devices.*', 'relay.*', 'pairing.*'], permissions: ['net'] } },
+    manifest: { tags: ['remote'], area: 'advanced', name: 'Relay', capabilities: { operations: ['devices.*', 'relay.*', 'pairing.*'], permissions: ['net'] } },
     load: async config => [
       (await loadPlugin('@maocode/relay')).relayPlugin({ ...config, expandExposure: exposureOf, adminExposure: adminOperations }),
       (await loadPlugin('@maocode/pairing')).pairingPlugin(),

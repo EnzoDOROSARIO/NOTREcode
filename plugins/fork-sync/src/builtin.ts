@@ -10,7 +10,7 @@ export const forkSyncBuiltin = {
   description: 'Run maocode from a fork: see how far it is from upstream, what upstream changed, when to sync, and sync it.',
   enabledByDefault: true,
   config: ForkSyncOptions,
-  manifest: { area: 'general' as const, name: 'Fork sync', capabilities: { operations: ['fork.*'] } },
+  manifest: { tags: ['vcs'] as const, area: 'general' as const, name: 'Fork sync', capabilities: { operations: ['fork.*'] } },
   // The plugin stays lazily imported: a boot never evaluates it until the entry is enabled.
   load: async (config: ForkSyncOptions) => {
     const { forkSyncPlugin } = await import('./index.ts')

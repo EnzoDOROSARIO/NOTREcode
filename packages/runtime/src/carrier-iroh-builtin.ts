@@ -15,6 +15,6 @@ export const carrierIrohBuiltin = (): BuiltinPlugin =>
     description: 'Direct peer-to-peer paths for relay pairing and help sessions over iroh (QUIC hole punching), raced against the relay.',
     enabledByDefault: false,
     config: IrohOptions,
-    manifest: { area: 'advanced', name: 'iroh carrier', capabilities: { operations: [], permissions: ['net'] } },
+    manifest: { tags: ['remote', 'experimental'], area: 'advanced', name: 'iroh carrier', capabilities: { operations: [], permissions: ['net'] } },
     load: async config => [(await loadPlugin('@maocode/carrier-iroh')).carrierIrohPlugin(config)],
   })

@@ -18,7 +18,7 @@ export const externalHooksBuiltin = (): BuiltinPlugin =>
     enabledByDefault: false,
     enabledWhen: config => typeof config === 'object' && config !== null && ('sources' in config || 'hooks' in config),
     config: ExternalHooksSettings,
-    manifest: { area: 'plugins', name: 'External hooks', capabilities: { operations: ['hooks.*'], permissions: ['fs', 'process'] } },
+    manifest: { tags: ['integrations'], area: 'plugins', name: 'External hooks', capabilities: { operations: ['hooks.*'], permissions: ['fs', 'process'] } },
     load: async settings => {
       const { externalHooksPlugin, operations } = await loadPlugin('@maocode/external-hooks')
       // One plugin object for the process: its run history and rewrite cache outlive generation refreshes.

@@ -477,7 +477,7 @@ export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
     id: 'threads',
     description: 'Threads, messages and presence.',
     enabledByDefault: true,
-    manifest: { area: 'general' },
+    manifest: { tags: ['collaboration'], area: 'general' },
     config: ThreadsConfig,
     threadSettings: ['autoArchive'],
     // Imported lazily: presence's XState machine stays out of the CLI's shared chunk.
@@ -504,7 +504,7 @@ export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
     id: 'runs',
     description: 'Durable runs: journal, approvals, pins, recovery at boot.',
     enabledByDefault: true,
-    manifest: { area: 'models' },
+    manifest: { tags: ['agents'], area: 'models' },
     config: RunsConfig,
     // Imported lazily: the run engine and its XState machine stay out of the CLI's shared chunk.
     load: async config => {
@@ -540,7 +540,12 @@ export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
     description: 'Attention inbox: approvals, failures, finished runs, mentions and notifications per participant.',
     enabledByDefault: true,
     config: InboxConfig,
-    manifest: { area: 'general', requires: { plugins: ['threads', 'runs'] }, capabilities: { operations: ['inbox.*', 'notifications.*', 'push.*'] } },
+    manifest: {
+      tags: ['collaboration'],
+      area: 'general',
+      requires: { plugins: ['threads', 'runs'] },
+      capabilities: { operations: ['inbox.*', 'notifications.*', 'push.*'] },
+    },
     load: async config => {
       const inbox = await loadPlugin('@maocode/inbox')
       const web = await import('@maocode/web-auth/notification')
@@ -630,6 +635,7 @@ export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
     enabledByDefault: true,
     config: NotificationRoutingConfig,
     manifest: {
+      tags: ['collaboration'],
       area: 'general',
       requires: { plugins: ['threads'] },
       capabilities: {
@@ -652,7 +658,7 @@ export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
     id: 'mcp',
     description: 'Tool exposure (tools.list), MCP servers as mcp.<server>.<tool> operations (mcp.servers.*), events.watch, and the MCP endpoint.',
     enabledByDefault: true,
-    manifest: { area: 'models', hosts: ['mcp'] },
+    manifest: { tags: ['integrations', 'agents'], area: 'models', hosts: ['mcp'] },
     config: McpConfig,
     load: async config => {
       const mcp = await import('@maocode/mcp/plugin')
@@ -671,7 +677,7 @@ export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
     id: 'usage',
     description: 'usage.record and usage.report over SQLite.',
     enabledByDefault: true,
-    manifest: { area: 'data' },
+    manifest: { tags: ['observability'], area: 'data' },
     config: NoConfig,
     // Imported lazily: a boot never evaluates the observability store's module.
     load: async () => {
@@ -684,7 +690,7 @@ export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
     description: 'decisions.recent: the last guard refusals, and sampled admissions when `allowed` is set.',
     enabledByDefault: true,
     // Settings names it apart from the judge's section (Decisions, the decide plugin): this one is the guard log.
-    manifest: { name: 'Decision log', area: 'data', capabilities: { operations: ['decisions.recent'] } },
+    manifest: { tags: ['observability', 'security'], name: 'Decision log', area: 'data', capabilities: { operations: ['decisions.recent'] } },
     config: DecisionsConfig,
     load: async config => {
       const { makeDecisionsPlugin } = await loadPlugin('@maocode/observability')
@@ -702,7 +708,7 @@ export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
     // Defining a budget is the opt-in: no separate `plugins enable budgets` step.
     enabledWhen: config => Schema.is(Schema.Struct({ budgets: Schema.NonEmptyArray(Schema.Json) }))(config),
     config: BudgetsConfig,
-    manifest: { area: 'advanced', requires: { plugins: ['usage'] } },
+    manifest: { tags: ['agents', 'observability'], area: 'advanced', requires: { plugins: ['usage'] } },
     // Imported lazily: a boot with budgets off never evaluates the plugin.
     load: async config => {
       const { budgetsPlugin } = await loadPlugin('@maocode/budgets')
@@ -791,7 +797,12 @@ export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
     description: 'Who is watching a thread: heartbeat leases, an "N watching" chip in the thread header, live join and leave.',
     enabledByDefault: true,
     config: PresenceOptions,
-    manifest: { area: 'general', name: 'Presence', capabilities: { operations: ['presence.watch', 'presence.list', 'presence.leave', 'presence.changed'] } },
+    manifest: {
+      tags: ['collaboration'],
+      area: 'general',
+      name: 'Presence',
+      capabilities: { operations: ['presence.watch', 'presence.list', 'presence.leave', 'presence.changed'] },
+    },
     load: async config => [(await loadPlugin('@maocode/presence')).makePresencePlugin(config)],
   }),
   // On by default: setup does no I/O and scans nothing; `$USER` is read once and the tables appear with the first
@@ -802,6 +813,7 @@ export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
     enabledByDefault: true,
     config: ParticipantsOptions,
     manifest: {
+      tags: ['collaboration'],
       area: 'general',
       name: 'Participants',
       capabilities: {
@@ -826,7 +838,12 @@ export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
     description: 'Who is connected to this installation’s server, what each client is running now and the session history.',
     enabledByDefault: true,
     config: ServerClientsOptions,
-    manifest: { area: 'advanced', name: 'Server clients', capabilities: { operations: ['server.clients', 'server.activity', 'server.history'] } },
+    manifest: {
+      tags: ['remote', 'observability'],
+      area: 'advanced',
+      name: 'Server clients',
+      capabilities: { operations: ['server.clients', 'server.activity', 'server.history'] },
+    },
     load: async config => [(await loadPlugin('@maocode/server-clients')).makeServerClientsPlugin(config)],
   }),
   layoutBuiltin(),

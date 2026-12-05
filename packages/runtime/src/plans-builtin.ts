@@ -25,6 +25,6 @@ export const plansBuiltin = (): BuiltinPlugin =>
     description: 'Plans: ordered steps with a condition each (checks, a judge, a person, an event), a durable run, rounds and a budget.',
     enabledByDefault: true,
     config: PlansConfig,
-    manifest: { area: 'models', requires: { plugins: ['threads', 'runs', 'decide'] }, capabilities: { operations: ['plans.*'] } },
+    manifest: { tags: ['agents'], area: 'models', requires: { plugins: ['threads', 'runs', 'decide'] }, capabilities: { operations: ['plans.*'] } },
     load: async () => [(await loadPlugin('@maocode/plans')).plansPlugin()],
   })

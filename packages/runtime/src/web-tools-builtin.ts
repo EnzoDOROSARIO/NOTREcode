@@ -19,6 +19,7 @@ export const webToolsBuiltin = (): BuiltinPlugin =>
     enabledByDefault: true,
     config: WebToolsConfig,
     manifest: {
+      tags: ['agents', 'integrations'],
       area: 'models',
       name: 'Web search and fetch',
       capabilities: { operations: ['web.*'], permissions: ['net', 'secrets'], access: { net: true, secrets: ['BRAVE', 'TAVILY', 'EXA'] } },

@@ -19,7 +19,7 @@ export const webmcpBuiltin = {
     'WebMCP: agents in the browser call the exposed operations and the page actions (panels, threads, settings, palette) as tools of the web UI; `mao page tools` drives an open page from outside the browser.',
   enabledByDefault: true,
   config: WebMcpOptions,
-  manifest: { area: 'general' as const, name: 'WebMCP', capabilities: { operations: ['webmcp.*', 'page.*'] } },
+  manifest: { tags: ['ui', 'agents'] as const, area: 'general' as const, name: 'WebMCP', capabilities: { operations: ['webmcp.*', 'page.*'] } },
   // The plugin is imported only when the entry is enabled: a deployment that turns WebMCP off never evaluates it.
   load: async (config: typeof WebMcpOptions.Type) => [(await import('./index.ts')).makeWebMcpPlugin(config)],
 }

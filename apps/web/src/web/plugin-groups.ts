@@ -1,17 +1,28 @@
 import type { PluginSummary } from '@maocode/plugin-manager/contracts'
+import { PluginTag } from '@maocode/runtime-contracts/plugin-tag'
 import { SettingsCategory, settingsCategoryTitles } from '@maocode/runtime-contracts/settings-category'
+import { Option, Schema } from 'effect'
 import type { PluginOrigin, PluginStatusFilter } from './url-state.ts'
 
 /**
  * Settings › Plugins' list as data a unit test pins without a page: the plugins under the Settings headings they declare
  * as their area (dshfiles' plugins page groups by category with `on/total`), filtered by where they come from and by
- * status (dshfiles' two segments, VS Code's `@installed` / `@disabled`), and by the search words.
+ * status (dshfiles' two segments, VS Code's `@installed` / `@disabled`), by tag (VS Code's `@category:`, GitHub's topic
+ * chips) and by the search words.
  */
+
+/** Settings › Plugins' tag filter: every plugin (`all`), or the ones a manifest tags with it. */
+export const PluginTagFilter = Schema.Union([Schema.Literal('all'), PluginTag])
+export type PluginTagFilter = typeof PluginTagFilter.Type
+
+/** The tag the address bar names (`pluginsTag`); a missing or unknown one reads as every plugin. */
+const tagOf = (text: string): PluginTagFilter => Option.getOrElse(Schema.decodeUnknownOption(PluginTagFilter)(text), (): PluginTagFilter => 'all')
 
 interface PluginFilter {
   readonly query: string
   readonly origin: PluginOrigin
   readonly status: PluginStatusFilter
+  readonly tag: PluginTagFilter
 }
 
 interface PluginGroup {
@@ -31,8 +42,10 @@ const inStatus = (plugin: PluginSummary, status: PluginStatusFilter) =>
 
 const inOrigin = (plugin: PluginSummary, origin: PluginOrigin) => origin === 'all' || (origin === 'builtin') === (plugin.kind === 'builtin')
 
+const inTag = (plugin: PluginSummary, tag: PluginTagFilter) => tag === 'all' || plugin.tags.includes(tag)
+
 const matchesQuery = (plugin: PluginSummary, query: string) => {
-  const haystack = `${plugin.id} ${plugin.name} ${plugin.description} ${plugin.kind}`.toLowerCase()
+  const haystack = `${plugin.id} ${plugin.name} ${plugin.description} ${plugin.kind} ${plugin.tags.join(' ')}`.toLowerCase()
   return query
     .toLowerCase()
     .split(/\s+/u)
@@ -42,17 +55,28 @@ const matchesQuery = (plugin: PluginSummary, query: string) => {
 
 /** The plugins the filters keep, in list order. */
 const visible = (plugins: ReadonlyArray<PluginSummary>, filter: PluginFilter): ReadonlyArray<PluginSummary> =>
-  plugins.filter(plugin => inOrigin(plugin, filter.origin) && inStatus(plugin, filter.status) && matchesQuery(plugin, filter.query))
+  plugins.filter(
+    plugin => inOrigin(plugin, filter.origin) && inStatus(plugin, filter.status) && inTag(plugin, filter.tag) && matchesQuery(plugin, filter.query),
+  )
 
-/** How many each status segment would show under the origin and the search. */
+/** How many each status segment would show under the origin, the tag and the search. */
 const counts = (plugins: ReadonlyArray<PluginSummary>, filter: PluginFilter) => {
-  const kept = plugins.filter(plugin => inOrigin(plugin, filter.origin) && matchesQuery(plugin, filter.query))
+  const kept = plugins.filter(plugin => inOrigin(plugin, filter.origin) && inTag(plugin, filter.tag) && matchesQuery(plugin, filter.query))
   return {
     all: kept.length,
     on: kept.filter(isOn).length,
     off: kept.filter(plugin => !isOn(plugin)).length,
     attention: kept.filter(needsAttention).length,
   } satisfies Record<PluginStatusFilter, number>
+}
+
+/** The tags some plugin carries, in the list's order, each with how many the other filters would keep with it. */
+const tagCounts = (plugins: ReadonlyArray<PluginSummary>, filter: PluginFilter): ReadonlyArray<{ readonly tag: PluginTag; readonly count: number }> => {
+  const kept = plugins.filter(plugin => inOrigin(plugin, filter.origin) && inStatus(plugin, filter.status) && matchesQuery(plugin, filter.query))
+  return PluginTag.literals.flatMap(tag => {
+    const count = kept.filter(plugin => plugin.tags.includes(tag)).length
+    return count === 0 && filter.tag !== tag ? [] : [{ tag, count }]
+  })
 }
 
 /** A plugin that declares no area (an installed one) sits under Plugins. */
@@ -68,6 +92,8 @@ const group = (plugins: ReadonlyArray<PluginSummary>): ReadonlyArray<PluginGroup
 export class PluginGroups {
   static readonly visible = visible
   static readonly counts = counts
+  static readonly tagCounts = tagCounts
+  static readonly tagOf = tagOf
   static readonly group = group
   static readonly isOn = isOn
   static readonly needsAttention = needsAttention

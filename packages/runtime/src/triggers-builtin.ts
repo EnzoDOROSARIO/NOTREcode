@@ -102,6 +102,7 @@ const triggersBuiltins = (): ReadonlyArray<BuiltinPlugin> => [
     enabledByDefault: true,
     config: TriggersConfig,
     manifest: {
+      tags: ['agents', 'integrations'],
       area: 'models',
       requires: { plugins: ['threads', 'runs'] },
       capabilities: { operations: ['triggers.*', 'wake.me'], permissions: ['process', 'net'] },
@@ -152,6 +153,7 @@ const triggersBuiltins = (): ReadonlyArray<BuiltinPlugin> => [
     enabledByDefault: true,
     config: DelegationConfig,
     manifest: {
+      tags: ['agents'],
       area: 'models',
       requires: { plugins: ['threads', 'runs', 'triggers'] },
       capabilities: { operations: ['agent.delegate', 'agent.children', 'delegation.report'] },

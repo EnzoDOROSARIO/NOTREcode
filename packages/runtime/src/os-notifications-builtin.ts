@@ -36,7 +36,13 @@ export const osNotificationsBuiltin = (): BuiltinPlugin =>
       'OS notifications with one-click Approve / Deny for sign-in requests, through notify-send (Linux) or terminal-notifier / osascript (macOS), or forwarded to a phone or a mailbox through a command you configure.',
     enabledByDefault: false,
     config: OsNotificationsConfig,
-    manifest: { area: 'general', name: 'OS notifications', requires: { plugins: ['inbox', 'threads', 'runs'] }, capabilities: { permissions: ['process'] } },
+    manifest: {
+      tags: ['integrations'],
+      area: 'general',
+      name: 'OS notifications',
+      requires: { plugins: ['inbox', 'threads', 'runs'] },
+      capabilities: { permissions: ['process'] },
+    },
     load: async config => {
       const os = await loadPlugin('@maocode/notification-os')
       return [

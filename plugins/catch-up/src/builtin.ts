@@ -12,6 +12,7 @@ export const catchUpBuiltin = {
   enabledByDefault: true,
   config: CatchUpOptions,
   manifest: {
+    tags: ['ui', 'collaboration'] as const,
     area: 'general' as const,
     name: 'Catch-up',
     requires: { plugins: ['threads'] },

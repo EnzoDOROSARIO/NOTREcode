@@ -87,7 +87,7 @@ export const webBuiltin = (): BuiltinPlugin =>
     id: 'web',
     description: "Web UI preferences shared by every browser of the installation (theme, folded tool calls, which region items show, the status bar's chips).",
     enabledByDefault: true,
-    manifest: { area: 'general', hosts: ['web'] },
+    manifest: { tags: ['ui'], area: 'general', hosts: ['web'] },
     config: WebConfig,
     plugins: () => [],
   })

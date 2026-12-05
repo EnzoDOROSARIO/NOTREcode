@@ -20,6 +20,7 @@ export const compositionsBuiltin = (): BuiltinPlugin =>
     enabledByDefault: true,
     config: NoConfig,
     manifest: {
+      tags: ['experimental'],
       area: 'plugins',
       name: 'Compositions',
       // `operations.list` and `operations.explain` are what its Operations panel reads (the runtime's registry, not this

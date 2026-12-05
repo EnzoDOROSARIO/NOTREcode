@@ -36,6 +36,7 @@ export const decideBuiltin = (): BuiltinPlugin =>
     enabledByDefault: true,
     config: DecideConfig,
     manifest: {
+      tags: ['agents'],
       area: 'models',
       requires: { plugins: ['models'] },
       capabilities: { operations: ['decide.*'], permissions: ['net', 'secrets'], access: { net: true, secrets: ['DSH_JEV_MEMORY'] } },

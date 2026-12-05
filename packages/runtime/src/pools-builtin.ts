@@ -35,6 +35,6 @@ export const poolsBuiltin = (): BuiltinPlugin =>
       'Compute and model capacity pools: members offer capacity, leases bound its use, signed receipts feed a given/taken ledger with a reciprocity guard.',
     enabledByDefault: false,
     config: PoolsConfig,
-    manifest: { area: 'advanced', name: 'Pools', capabilities: { operations: ['pools.*'] } },
+    manifest: { tags: ['remote', 'experimental'], area: 'advanced', name: 'Pools', capabilities: { operations: ['pools.*'] } },
     load: async config => [(await loadPlugin('@maocode/pools')).poolsPlugin(config)],
   })

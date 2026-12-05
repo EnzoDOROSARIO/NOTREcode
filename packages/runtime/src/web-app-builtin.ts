@@ -24,6 +24,7 @@ export const webAppBuiltin = (): BuiltinPlugin =>
     enabledByDefault: true,
     config: WebAppOptions,
     manifest: {
+      tags: ['ui', 'remote'],
       area: 'general',
       name: 'Web app',
       hosts: ['web'],

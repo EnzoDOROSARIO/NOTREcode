@@ -14,6 +14,7 @@ export const evalsBuiltin = {
   enabledByDefault: false,
   config: EvalsOptions,
   manifest: {
+    tags: ['agents', 'experimental'] as const,
     name: 'Evals',
     area: 'advanced' as const,
     requires: { plugins: ['models'] },

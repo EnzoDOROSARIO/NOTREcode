@@ -14,6 +14,6 @@ export const discoveryBuiltin = (): BuiltinPlugin =>
       'Public discovery: opt-in, installation-signed, expiring and revocable entries for agents, skills, packs and compute offers; other installations search them over federation.',
     enabledByDefault: false,
     config: DiscoverySettings,
-    manifest: { area: 'advanced', name: 'Discovery', capabilities: { operations: ['discovery.*'] } },
+    manifest: { tags: ['remote', 'experimental'], area: 'advanced', name: 'Discovery', capabilities: { operations: ['discovery.*'] } },
     load: async config => [(await loadPlugin('@maocode/discovery')).makeDiscoveryPlugin(config)],
   })

@@ -40,7 +40,7 @@ const contentBuiltins = (): ReadonlyArray<BuiltinPlugin> => [
     description: 'Skills: SKILL.md folders installed under <home>/skills (packs) or in the project (.agents/skills), listed and read on demand.',
     enabledByDefault: true,
     config: SkillsConfig,
-    manifest: { area: 'models', name: 'Skills', capabilities: { operations: ['skills.*'], permissions: ['fs'] } },
+    manifest: { tags: ['agents'], area: 'models', name: 'Skills', capabilities: { operations: ['skills.*'], permissions: ['fs'] } },
     load: async config => {
       const { skillsPlugin } = await loadPlugin('@maocode/skills')
       return [
@@ -70,7 +70,7 @@ const contentBuiltins = (): ReadonlyArray<BuiltinPlugin> => [
     description: "The new tab's launcher: a strip's + opens a list of the views this page can open, with a search; off, + opens a new thread.",
     enabledByDefault: true,
     config: Schema.Struct({}),
-    manifest: { area: 'general', name: 'New tab launcher', capabilities: { operations: [] } },
+    manifest: { tags: ['ui'], area: 'general', name: 'New tab launcher', capabilities: { operations: [] } },
     load: async () => [(await loadPlugin('@maocode/launcher')).launcherPlugin()],
   }),
   builtin({
@@ -78,7 +78,7 @@ const contentBuiltins = (): ReadonlyArray<BuiltinPlugin> => [
     description: 'The prompt library: reusable prompt snippets (prompts.list, prompts.save, prompts.remove) over SQLite.',
     enabledByDefault: false,
     config: PromptStashConfig,
-    manifest: { area: 'general', name: 'Prompt library', capabilities: { operations: ['prompts.*'] } },
+    manifest: { tags: ['agents'], area: 'general', name: 'Prompt library', capabilities: { operations: ['prompts.*'] } },
     load: async config => [(await loadPlugin('@maocode/prompt-stash')).promptStashPlugin(config)],
   }),
   // Off by default: its eight verbs join every agent's tool list once it is on.
@@ -87,7 +87,7 @@ const contentBuiltins = (): ReadonlyArray<BuiltinPlugin> => [
     description: 'Excalidraw whiteboards per thread and project: agents draw shapes, text and arrows, read boards back and export PNG/SVG (whiteboard.*).',
     enabledByDefault: false,
     config: WhiteboardConfig,
-    manifest: { area: 'general', name: 'Whiteboard', capabilities: { operations: ['whiteboard.*'] } },
+    manifest: { tags: ['ui', 'collaboration'], area: 'general', name: 'Whiteboard', capabilities: { operations: ['whiteboard.*'] } },
     load: async config => [(await loadPlugin('@maocode/whiteboard')).whiteboardPlugin(config)],
   }),
 ]

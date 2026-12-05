@@ -32,6 +32,6 @@ export const goalsBuiltin = (): BuiltinPlugin =>
     description: 'Long-running goals: continuation rounds until complete, a round budget, stall detection and the blocked rule.',
     enabledByDefault: true,
     config: GoalsConfig,
-    manifest: { area: 'models', requires: { plugins: ['threads', 'runs', 'triggers'] }, capabilities: { operations: ['goals.*'] } },
+    manifest: { tags: ['agents'], area: 'models', requires: { plugins: ['threads', 'runs', 'triggers'] }, capabilities: { operations: ['goals.*'] } },
     load: async config => [(await loadPlugin('@maocode/goals')).goalsPlugin(config)],
   })

@@ -10,7 +10,12 @@ export const inspectBuiltin = {
   description: '"Why is this here?": Alt+click any item of the page to see the plugin, contribution and config layer behind it (ui.provenance).',
   enabledByDefault: false,
   config: InspectOptions,
-  manifest: { area: 'advanced' as const, name: 'Inspect', capabilities: { operations: ['ui.provenance', 'inspect.*'] } },
+  manifest: {
+    tags: ['ui', 'observability'] as const,
+    area: 'advanced' as const,
+    name: 'Inspect',
+    capabilities: { operations: ['ui.provenance', 'inspect.*'] },
+  },
   // The plugin stays lazily imported: a boot never evaluates it until the entry is enabled.
   load: async (config: InspectOptions) => {
     const { inspectPlugin } = await import('./index.ts')

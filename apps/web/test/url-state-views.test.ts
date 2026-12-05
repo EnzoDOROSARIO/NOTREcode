@@ -129,7 +129,7 @@ describe('a view writes the choice it owns to the URL', () => {
 
       // Back: the address bar names the closed sheet again, and the search it kept is still there.
       globalThis.history.replaceState(null, '', '/?pluginsQ=git')
-      manager.send(PluginManagerMessage.OpenedByUrl({ query: 'git', id: '', origin: 'all', status: 'all' }))
+      manager.send(PluginManagerMessage.OpenedByUrl({ query: 'git', id: '', origin: 'all', status: 'all', tag: 'all' }))
       assert.strictEqual(manager.model.selected, '')
       assert.strictEqual(manager.model.query, 'git')
 

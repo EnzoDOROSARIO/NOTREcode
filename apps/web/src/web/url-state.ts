@@ -51,6 +51,8 @@ export interface PageUrlState {
   readonly pluginsFrom: PluginOrigin
   /** Settings › Plugins' status segment: every plugin, the ones on, off, or needing attention. */
   readonly pluginsStatus: PluginStatusFilter
+  /** Settings › Plugins' tag chip, as the address bar spells it (`''`: every plugin); the Plugins list decodes it. */
+  readonly pluginsTag: string
   readonly plugin: string
   /** Settings' search, over section titles and every setting's key and description. */
   readonly configQ: string
@@ -69,6 +71,7 @@ const initial: PageUrlState = {
   pluginsQ: '',
   pluginsFrom: 'all',
   pluginsStatus: 'all',
+  pluginsTag: '',
   plugin: '',
   configQ: '',
   configOnly: false,
@@ -104,6 +107,7 @@ export class PageUrl {
       pluginsQ: raw(params, 'pluginsQ'),
       pluginsFrom: decoded(PluginOrigin, raw(params, 'pluginsFrom'), initial.pluginsFrom),
       pluginsStatus: decoded(PluginStatusFilter, raw(params, 'pluginsStatus'), initial.pluginsStatus),
+      pluginsTag: raw(params, 'pluginsTag'),
       plugin: raw(params, 'plugin'),
       configQ: raw(params, 'configQ'),
       configOnly: params.get('configOnly') === '1',

@@ -13,6 +13,6 @@ export const bestOfBuiltin = (): BuiltinPlugin =>
     description: 'Fan one task out to N attempts, each in its own workspace off one base; compare diffstat, checks and cost side by side, keep one.',
     enabledByDefault: false,
     config: BestOfConfig,
-    manifest: { area: 'models', requires: { plugins: ['threads', 'runs', 'workspace'] }, capabilities: { operations: ['bestof.*'] } },
+    manifest: { tags: ['agents', 'vcs'], area: 'models', requires: { plugins: ['threads', 'runs', 'workspace'] }, capabilities: { operations: ['bestof.*'] } },
     load: async config => [(await loadPlugin('@maocode/best-of')).bestOfPlugin(config)],
   })

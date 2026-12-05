@@ -1,4 +1,5 @@
 import { PluginSurface } from '@maocode/runtime-contracts/plugin-surface'
+import { PluginTag } from '@maocode/runtime-contracts/plugin-tag'
 import { SettingsCategory } from '@maocode/runtime-contracts/settings-category'
 import { Schema } from 'effect'
 import { PluginPlacement, PluginScreenshot } from './schemas.ts'
@@ -179,6 +180,8 @@ export const PluginManifest = Schema.Struct({
   version: Schema.optionalKey(Schema.String),
   /** The Settings heading the Plugins page lists it under; built-ins must declare one (`manifest.test.ts`). */
   area: Schema.optionalKey(SettingsCategory),
+  /** What it is about, beyond its area (`agents`, `vcs`, `remote`…): the Plugins page filters by them; built-ins declare at least one. */
+  tags: Schema.optionalKey(Schema.Array(PluginTag)),
   /** A design-system icon name; omitted, the page draws its area's glyph. */
   icon: Schema.optionalKey(
     Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]*$/u, { message: 'an icon is a design-system icon name: lower-case letters, digits and "-"' })),
