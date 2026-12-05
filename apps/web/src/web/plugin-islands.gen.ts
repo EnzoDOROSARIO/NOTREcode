@@ -32,6 +32,7 @@ export const pluginIslands = {
   '@maocode/delegation/ui/results-notice': () => import('@maocode/delegation/ui/results-notice'),
   '@maocode/delegation/ui/subagent-rows': () => import('@maocode/delegation/ui/subagent-rows'),
   '@maocode/drop/ui/drop': () => import('@maocode/drop/ui/drop'),
+  '@maocode/evals/ui/evals': () => import('@maocode/evals/ui/evals'),
   '@maocode/fork-sync/ui/fork-card': () => import('@maocode/fork-sync/ui/fork-card'),
   '@maocode/fork-sync/ui/fork-chip': () => import('@maocode/fork-sync/ui/fork-chip'),
   '@maocode/goals/ui/goal-row': () => import('@maocode/goals/ui/goal-row'),

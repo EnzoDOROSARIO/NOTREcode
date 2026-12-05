@@ -42,6 +42,7 @@
     "@maocode/docklayout": "workspace:*",
     "@maocode/drafts": "workspace:*",
     "@maocode/drop": "workspace:*",
+    "@maocode/evals": "workspace:*",
     "@maocode/fork-sync": "workspace:*",
     "@maocode/goals": "workspace:*",
     "@maocode/host-open": "workspace:*",

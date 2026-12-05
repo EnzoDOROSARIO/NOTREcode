@@ -1,4 +1,5 @@
 import { contribute, definePlugin } from '@maocode/kernel'
+import { contributeUi } from '@maocode/runtime-contracts/ui'
 import { migrate } from '@maocode/storage'
 import { Effect, FileSystem, Path } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
@@ -8,6 +9,7 @@ import { exposures } from './exposures.ts'
 import type { EvalsOptions } from './options.ts'
 import { makeRunner } from './runner.ts'
 import { makeStore, migrations } from './store.ts'
+import { evalsPanel } from './ui-metadata.ts'
 
 /**
  * Evals: the same small deterministic tasks under several agent configurations (model, preset), each run in a scratch
@@ -38,6 +40,7 @@ export const evalsPlugin = (options: EvalsOptions = {}) =>
         contribute(evalsRun).impl({ name: 'cli', strength: 'default', run: runner.run }),
         contribute(evalsResults).impl({ name: 'sqlite', strength: 'default', run: runner.read }),
         exposures,
+        contributeUi({ plugin: 'evals', entries: [evalsPanel] }),
       ]
     }),
   })

@@ -6,6 +6,7 @@
   "type": "module",
   "devDependencies": {
     "@effect/platform-node": "catalog:",
+    "@effect/ui": "catalog:",
     "@effect/vitest": "catalog:",
     "@maocode/config": "workspace:*",
     "@maocode/evals": "workspace:*",
@@ -13,6 +14,7 @@
     "@maocode/kernel": "workspace:*",
     "@maocode/models": "workspace:*",
     "@maocode/runtime": "workspace:*",
-    "effect": "catalog:"
+    "effect": "catalog:",
+    "happy-dom": "catalog:"
   }
 }

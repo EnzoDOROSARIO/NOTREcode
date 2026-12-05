@@ -2631,6 +2631,453 @@
     ]
   },
   {
+    "plugin": "evals",
+    "file": "plugins/evals/ui/scenes.ts",
+    "scenes": [
+      {
+        "id": "evals-empty",
+        "label": "Built-in tasks, no result yet",
+        "state": "empty",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "evals.tasks",
+            "reply": {
+              "ok": true,
+              "output": {
+                "tasks": [
+                  {
+                    "task": {
+                      "id": "fix-failing-test",
+                      "title": "Fix the bug a failing test shows",
+                      "prompt": "Fix it.",
+                      "scorers": [
+                        {
+                          "type": "command",
+                          "run": "node --test"
+                        }
+                      ],
+                      "threshold": 1,
+                      "tokenGuess": {
+                        "input": 50000,
+                        "output": 3000
+                      }
+                    },
+                    "source": "/repo/.maocode/evals/fix-failing-test.eval.json",
+                    "hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                  },
+                  {
+                    "task": {
+                      "id": "plan-lockout",
+                      "title": "Plan a feature without building it",
+                      "prompt": "Plan it.",
+                      "scorers": [
+                        {
+                          "type": "command",
+                          "run": "node --test"
+                        },
+                        {
+                          "type": "command",
+                          "run": "node --test"
+                        },
+                        {
+                          "type": "command",
+                          "run": "node --test"
+                        }
+                      ],
+                      "threshold": 0.7,
+                      "tokenGuess": {
+                        "input": 40000,
+                        "output": 3000
+                      }
+                    },
+                    "source": "/repo/.maocode/evals/plan-lockout.eval.json",
+                    "hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                  }
+                ],
+                "skipped": []
+              }
+            }
+          },
+          {
+            "operation": "evals.history",
+            "reply": {
+              "ok": true,
+              "output": []
+            }
+          }
+        ]
+      },
+      {
+        "id": "evals-loading",
+        "label": "Reading the tasks and results",
+        "state": "loading",
+        "viewport": "desktop",
+        "fixtures": []
+      },
+      {
+        "id": "evals-error",
+        "label": "The read failed",
+        "state": "error",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "evals.tasks",
+            "reply": {
+              "ok": true,
+              "output": {
+                "tasks": [
+                  {
+                    "task": {
+                      "id": "fix-failing-test",
+                      "title": "Fix the bug a failing test shows",
+                      "prompt": "Fix it.",
+                      "scorers": [
+                        {
+                          "type": "command",
+                          "run": "node --test"
+                        }
+                      ],
+                      "threshold": 1,
+                      "tokenGuess": {
+                        "input": 50000,
+                        "output": 3000
+                      }
+                    },
+                    "source": "/repo/.maocode/evals/fix-failing-test.eval.json",
+                    "hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                  },
+                  {
+                    "task": {
+                      "id": "plan-lockout",
+                      "title": "Plan a feature without building it",
+                      "prompt": "Plan it.",
+                      "scorers": [
+                        {
+                          "type": "command",
+                          "run": "node --test"
+                        },
+                        {
+                          "type": "command",
+                          "run": "node --test"
+                        },
+                        {
+                          "type": "command",
+                          "run": "node --test"
+                        }
+                      ],
+                      "threshold": 0.7,
+                      "tokenGuess": {
+                        "input": 40000,
+                        "output": 3000
+                      }
+                    },
+                    "source": "/repo/.maocode/evals/plan-lockout.eval.json",
+                    "hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                  }
+                ],
+                "skipped": []
+              }
+            }
+          },
+          {
+            "operation": "evals.history",
+            "reply": {
+              "ok": false,
+              "error": "EvalFailure: the eval results could not be read — check the SQLite file"
+            }
+          }
+        ]
+      },
+      {
+        "id": "evals-populated",
+        "label": "Tasks and their scores per configuration",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "evals.tasks",
+            "reply": {
+              "ok": true,
+              "output": {
+                "tasks": [
+                  {
+                    "task": {
+                      "id": "fix-failing-test",
+                      "title": "Fix the bug a failing test shows",
+                      "prompt": "Fix it.",
+                      "scorers": [
+                        {
+                          "type": "command",
+                          "run": "node --test"
+                        }
+                      ],
+                      "threshold": 1,
+                      "tokenGuess": {
+                        "input": 50000,
+                        "output": 3000
+                      }
+                    },
+                    "source": "/repo/.maocode/evals/fix-failing-test.eval.json",
+                    "hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                  },
+                  {
+                    "task": {
+                      "id": "plan-lockout",
+                      "title": "Plan a feature without building it",
+                      "prompt": "Plan it.",
+                      "scorers": [
+                        {
+                          "type": "command",
+                          "run": "node --test"
+                        },
+                        {
+                          "type": "command",
+                          "run": "node --test"
+                        },
+                        {
+                          "type": "command",
+                          "run": "node --test"
+                        }
+                      ],
+                      "threshold": 0.7,
+                      "tokenGuess": {
+                        "input": 40000,
+                        "output": 3000
+                      }
+                    },
+                    "source": "/repo/.maocode/evals/plan-lockout.eval.json",
+                    "hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                  }
+                ],
+                "skipped": []
+              }
+            }
+          },
+          {
+            "operation": "evals.history",
+            "reply": {
+              "ok": true,
+              "output": [
+                {
+                  "evalId": "mxabwm4i-fzyz",
+                  "at": 1766000000000,
+                  "task": "fix-failing-test",
+                  "config": "executor",
+                  "model": "opencode-go/deepseek-v4.1-flash",
+                  "role": "executor",
+                  "taskHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "roleHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+                  "skillHash": null,
+                  "dry": false,
+                  "runs": 1,
+                  "passed": 1,
+                  "score": 1,
+                  "costMicros": 5301,
+                  "millis": 75000
+                },
+                {
+                  "evalId": "mxabwm4i-fzyz",
+                  "at": 1766000000000,
+                  "task": "fix-failing-test",
+                  "config": "cheap-executor",
+                  "model": "opencode-go/deepseek-v4.1-flash",
+                  "role": "cheap-executor",
+                  "taskHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "roleHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+                  "skillHash": null,
+                  "dry": false,
+                  "runs": 1,
+                  "passed": 1,
+                  "score": 1,
+                  "costMicros": 5301,
+                  "millis": 75000
+                },
+                {
+                  "evalId": "mxabwm4i-fzyz",
+                  "at": 1766000000000,
+                  "task": "plan-lockout",
+                  "config": "executor",
+                  "model": "opencode-go/deepseek-v4.1-flash",
+                  "role": "executor",
+                  "taskHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "roleHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+                  "skillHash": null,
+                  "dry": false,
+                  "runs": 1,
+                  "passed": 0,
+                  "score": 0.42,
+                  "costMicros": 5301,
+                  "millis": 75000
+                },
+                {
+                  "evalId": "mxabwm4i-fzyz",
+                  "at": 1766000000000,
+                  "task": "plan-lockout",
+                  "config": "planner",
+                  "model": "opencode-go/deepseek-v4.1-flash",
+                  "role": "planner",
+                  "taskHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "roleHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+                  "skillHash": null,
+                  "dry": false,
+                  "runs": 1,
+                  "passed": 1,
+                  "score": 0.86,
+                  "costMicros": 5301,
+                  "millis": 75000
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "evals-phone",
+        "label": "Tasks and scores on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "evals.tasks",
+            "reply": {
+              "ok": true,
+              "output": {
+                "tasks": [
+                  {
+                    "task": {
+                      "id": "fix-failing-test",
+                      "title": "Fix the bug a failing test shows",
+                      "prompt": "Fix it.",
+                      "scorers": [
+                        {
+                          "type": "command",
+                          "run": "node --test"
+                        }
+                      ],
+                      "threshold": 1,
+                      "tokenGuess": {
+                        "input": 50000,
+                        "output": 3000
+                      }
+                    },
+                    "source": "/repo/.maocode/evals/fix-failing-test.eval.json",
+                    "hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                  },
+                  {
+                    "task": {
+                      "id": "plan-lockout",
+                      "title": "Plan a feature without building it",
+                      "prompt": "Plan it.",
+                      "scorers": [
+                        {
+                          "type": "command",
+                          "run": "node --test"
+                        },
+                        {
+                          "type": "command",
+                          "run": "node --test"
+                        },
+                        {
+                          "type": "command",
+                          "run": "node --test"
+                        }
+                      ],
+                      "threshold": 0.7,
+                      "tokenGuess": {
+                        "input": 40000,
+                        "output": 3000
+                      }
+                    },
+                    "source": "/repo/.maocode/evals/plan-lockout.eval.json",
+                    "hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                  }
+                ],
+                "skipped": []
+              }
+            }
+          },
+          {
+            "operation": "evals.history",
+            "reply": {
+              "ok": true,
+              "output": [
+                {
+                  "evalId": "mxabwm4i-fzyz",
+                  "at": 1766000000000,
+                  "task": "fix-failing-test",
+                  "config": "executor",
+                  "model": "opencode-go/deepseek-v4.1-flash",
+                  "role": "executor",
+                  "taskHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "roleHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+                  "skillHash": null,
+                  "dry": false,
+                  "runs": 1,
+                  "passed": 1,
+                  "score": 1,
+                  "costMicros": 5301,
+                  "millis": 75000
+                },
+                {
+                  "evalId": "mxabwm4i-fzyz",
+                  "at": 1766000000000,
+                  "task": "fix-failing-test",
+                  "config": "cheap-executor",
+                  "model": "opencode-go/deepseek-v4.1-flash",
+                  "role": "cheap-executor",
+                  "taskHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "roleHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+                  "skillHash": null,
+                  "dry": false,
+                  "runs": 1,
+                  "passed": 1,
+                  "score": 1,
+                  "costMicros": 5301,
+                  "millis": 75000
+                },
+                {
+                  "evalId": "mxabwm4i-fzyz",
+                  "at": 1766000000000,
+                  "task": "plan-lockout",
+                  "config": "executor",
+                  "model": "opencode-go/deepseek-v4.1-flash",
+                  "role": "executor",
+                  "taskHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "roleHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+                  "skillHash": null,
+                  "dry": false,
+                  "runs": 1,
+                  "passed": 0,
+                  "score": 0.42,
+                  "costMicros": 5301,
+                  "millis": 75000
+                },
+                {
+                  "evalId": "mxabwm4i-fzyz",
+                  "at": 1766000000000,
+                  "task": "plan-lockout",
+                  "config": "planner",
+                  "model": "opencode-go/deepseek-v4.1-flash",
+                  "role": "planner",
+                  "taskHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "roleHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+                  "skillHash": null,
+                  "dry": false,
+                  "runs": 1,
+                  "passed": 1,
+                  "score": 0.86,
+                  "costMicros": 5301,
+                  "millis": 75000
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
     "plugin": "health",
     "file": "plugins/observability/ui/scenes.ts",
     "scenes": [
