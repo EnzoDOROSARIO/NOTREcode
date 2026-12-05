@@ -91,7 +91,10 @@ const parseLog = (output: string): ReadonlyArray<Commit> =>
       return hash === undefined || at === undefined || author === undefined || subject === undefined ? [] : [{ hash, at, author, subject }]
     })
 
-/** Read-only git: clone/fetch into watchtower's own cache, read heads and logs. Never pushes, never touches a local checkout. */
+/**
+ * Read-only git: clone/fetch into watchtower's own cache, read heads and logs, and move a reference copy the source
+ * marks `refreshLocal` to its remote's tip. Never pushes; never moves a checkout with local changes.
+ */
 export const makeGit = (runner: Runner) => {
   const git = (args: ReadonlyArray<string>, cwd?: string) => runner.text('git', args, cwd)
 
@@ -112,6 +115,20 @@ export const makeGit = (runner: Runner) => {
       : git(['clone', '--quiet', '--filter=blob:none', options.repo, options.directory])
     ).pipe(Effect.asVoid, Effect.withSpan('watchtower git sync', { attributes: { directory: options.directory, clone: !options.exists } }))
 
+  /**
+   * Fetches the remote's default branch (`origin HEAD`, at depth 50 for a shallow copy) into a reference checkout and
+   * checks it out detached. Fails, without fetching, when the checkout has uncommitted or untracked changes.
+   */
+  const refresh = (directory: string) =>
+    Effect.gen(function* () {
+      const changes = yield* git(['status', '--porcelain'], directory)
+      if (changes.trim().length > 0)
+        return yield* Effect.fail(new CommandFailed({ command: `git -C ${directory} status`, exitCode: 0, message: 'has uncommitted changes' }))
+      const shallow = (yield* git(['rev-parse', '--is-shallow-repository'], directory)).trim() === 'true'
+      yield* git(['fetch', '--quiet', ...(shallow ? ['--depth', '50'] : []), 'origin', 'HEAD'], directory)
+      yield* git(['checkout', '--quiet', '--detach', 'FETCH_HEAD'], directory)
+    }).pipe(Effect.withSpan('watchtower git refresh', { attributes: { directory } }))
+
   const hasCommit = (directory: string, hash: string) =>
     runner.run('git', ['cat-file', '-e', `${hash}^{commit}`], directory).pipe(
       Effect.map(result => result.exitCode === 0),
@@ -131,5 +148,5 @@ export const makeGit = (runner: Runner) => {
       return { commits: parseLog(output), rewritten: options.from !== null && !known }
     })
 
-  return { head, sync, commitsBetween }
+  return { head, sync, refresh, commitsBetween }
 }

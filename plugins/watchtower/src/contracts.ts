@@ -31,8 +31,14 @@ export const Source = Schema.Struct({
   cohort: Schema.optionalKey(Schema.String.check(Schema.isNonEmpty())),
   /** Git URL. Cloned read-only into `<home>/watchtower/sources/<id>` and fetched on each scan; never pushed. */
   repo: Schema.optionalKey(Schema.String),
-  /** An existing checkout or directory (`~` expands). Read as is: watchtower never fetches or pulls a local checkout. */
+  /** An existing checkout or directory (`~` expands). Read as is unless `refreshLocal` is set. */
   localPath: Schema.optionalKey(Schema.String),
+  /**
+   * `localPath` is a reference copy watchtower may move: an online scan fetches its remote's default branch and checks
+   * it out detached before reading, so a stale copy does not report old features. A copy with uncommitted changes or a
+   * jj repository is read where it stands. Default off: a checkout someone works in is never moved.
+   */
+  refreshLocal: Schema.optionalKey(Schema.Boolean),
   /** Markdown files or directories, relative to the checkout, whose headings are features. Default `README.md`, `docs`. */
   docs: Schema.optionalKey(Schema.Array(Schema.String)),
   /** Directories whose child names are packages or plugins. Default `packages`, `plugins`, `apps`, `extensions`. */
@@ -257,7 +263,7 @@ export const watchtowerScan = defineOperation({
   id: 'watchtower.scan',
   kind: 'mutation',
   description:
-    'Scan the watched projects: fetch each git source into the watchtower cache (read-only; local checkouts are read as they are), run the deterministic extractors (doc headings, CLI --help, packages, changelog, config schemas), record a snapshot and return what changed since the previous scan. Runs only when the user asked or the weekly run fires. `sources` limits it to some ids; `offline: true` skips git fetches and URL reads. Spends tokens only when the model summary is enabled in configuration.',
+    'Scan the watched projects: fetch each git source into the watchtower cache (read-only; local checkouts are read as they are, except reference copies marked refreshLocal, which move to their remote tip first), run the deterministic extractors (doc headings, CLI --help, packages, changelog, config schemas), record a snapshot and return what changed since the previous scan. Runs only when the user asked or the weekly run fires. `sources` limits it to some ids; `offline: true` skips git fetches and URL reads. Spends tokens only when the model summary is enabled in configuration.',
   input: Schema.Struct({
     sources: Schema.optionalKey(Schema.Array(SourceId)),
     offline: Schema.optionalKey(Schema.Boolean),

@@ -60,7 +60,23 @@ export const readSource = (context: ReaderContext, source: Source, options: { re
     const root = yield* Effect.gen(function* () {
       if (source.localPath !== undefined) {
         const local = expandHome(source.localPath, context.userHome, path)
-        if (yield* exists(local)) return local
+        if (yield* exists(local)) {
+          const movable =
+            source.refreshLocal === true && !options.offline && (yield* exists(path.join(local, '.git'))) && !(yield* exists(path.join(local, '.jj')))
+          if (movable)
+            yield* context.git.refresh(local).pipe(
+              Effect.catch(error =>
+                Effect.sync(() => {
+                  warnings.push(
+                    error.message === 'has uncommitted changes'
+                      ? `${local} has uncommitted changes, so it is read as it stands; commit or remove them, or unset sources[${source.id}].refreshLocal`
+                      : `\`${error.command}\` failed (${error.message}), so ${local} is read as it stands; check the network, or unset sources[${source.id}].refreshLocal`,
+                  )
+                }),
+              ),
+            )
+          return local
+        }
         if (source.repo === undefined) {
           warnings.push(`${local} does not exist; set sources[${source.id}].localPath to an existing checkout, or add a \`repo\` to clone`)
           return null

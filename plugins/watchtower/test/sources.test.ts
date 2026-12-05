@@ -62,6 +62,13 @@ describe('watchtower sources', () => {
     assert.deepStrictEqual(rowsOf('pi')[0]?.feeds, ['https://github.com/badlogic/pi-mono/releases.atom'])
   })
 
+  it('moves only the ~/.references copies to their remote tip, never a checkout someone works in', () => {
+    for (const source of defaultSources) {
+      const isReference = source.localPath?.startsWith('~/.references/') === true
+      assert.strictEqual(source.refreshLocal === true, isReference, `${source.id}: refreshLocal only on a ~/.references copy`)
+    }
+  })
+
   it('leaves the narrow tools on the research list, out of the default catalog', () => {
     for (const id of researchOnly) {
       assert.deepStrictEqual(
