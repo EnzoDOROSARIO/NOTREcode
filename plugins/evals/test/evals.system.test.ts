@@ -62,6 +62,16 @@ const idle: EvalTask = {
   script: [{ text: ['I did nothing.'] }],
 }
 
+const untouched: EvalTask = {
+  id: 'untouched',
+  title: 'A task its starting files already pass',
+  prompt: 'Leave keep.txt as it is.',
+  files: { 'keep.txt': 'keep\n' },
+  scorers: [{ type: 'file-equals', path: 'keep.txt', content: 'keep\n' }],
+  tokenGuess: { input: 1000, output: 100 },
+  script: [{ text: ['Nothing to do.'] }],
+}
+
 // Each run starts `mao` three times on its own scratch home (budget, turn, usage): about 3 s each on an Apple M4.
 const timeout = 120_000
 
@@ -182,11 +192,22 @@ describe('evals', () => {
       Effect.gen(function* () {
         const dirs = yield* scratch
         yield* session(
-          { home: dirs.home, evals: { scratchRoot: dirs.runs, tasks: [idle] } },
+          { home: dirs.home, evals: { scratchRoot: dirs.runs, tasks: [idle, untouched] } },
           Effect.gen(function* () {
             const kernel = yield* Kernel
+            // A turn that never ran is not graded: its untouched fixture would otherwise pass `untouched`.
+            const unrun = yield* kernel.invoke(evalsRun, {
+              tasks: ['untouched'],
+              configs: [{ label: 'broken', preset: 'nobody' }],
+              dry: true,
+              budgetMicros: 1,
+              acceptTotalMicros: 0,
+            })
+            assert.deepInclude(unrun.results[0], { task: 'untouched', pass: false, score: 0, scores: [] })
+            assert.include(unrun.results[0]?.detail ?? '', 'did not run')
             // A role template brings its preset: the cheap executor runs under the executor preset.
             const ran = yield* kernel.invoke(evalsRun, {
+              tasks: ['idle'],
               configs: [{ label: 'cheap', template: 'cheap-executor' }],
               dry: true,
               budgetMicros: 1,
