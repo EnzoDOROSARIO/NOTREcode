@@ -462,7 +462,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
         }
         const call = {
           // An effort nothing set sends no field at all, so the provider keeps its own default.
-          request: reasoningEffort === undefined ? stepRequest : { ...stepRequest, reasoningEffort },
+          request: { ...(reasoningEffort === undefined ? stepRequest : { ...stepRequest, reasoningEffort }), purpose: 'agent' as const },
           as,
           onText: (delta: string) => deps.publish({ _tag: 'TextDelta', ...base, step, delta }),
           onReasoning: (delta: string) => deps.publish({ _tag: 'ReasoningDelta', ...base, step, delta }),

@@ -117,6 +117,11 @@ describe('a recorder contribution without observability', () => {
                 cacheWriteTokens: input.cacheWriteTokens ?? 0,
                 costMicros: input.costMicros,
                 measured: input.measured,
+                purpose: input.purpose ?? null,
+                outcome: input.outcome ?? 'succeeded',
+                durationMs: input.durationMs ?? null,
+                ttftMs: input.ttftMs ?? null,
+                reason: input.reason ?? null,
                 at: 7,
               }
               yield* Ref.update(receipts, entries => [...entries, entry])
@@ -172,6 +177,11 @@ describe('a recorder contribution without observability', () => {
           cacheWriteTokens: 0,
           costMicros: 15,
           measured: true,
+          purpose: null,
+          outcome: 'succeeded',
+          durationMs: null,
+          ttftMs: null,
+          reason: null,
           at: 7,
         },
       ])

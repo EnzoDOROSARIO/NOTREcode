@@ -720,7 +720,15 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * into the entry's one stylesheet, so a lazy module moves no bytes), and was dropped. ~100 B above. Rebased onto main's
  * d-web/d-phone raise (+150 entry, +380 initial), both raises add up until the integrated line is measured.
  */
-export const webBudgets = { entryGzipBytes: 62_100, initialGzipBytes: 325_490 } as const
+/*
+ * Initial 324 010 → 324 290 on 2026-12-05 for the usage request log (owner round 28 item 11): `ModelRequest` names its
+ * `purpose`, and the models contract is read by the first paint (the composer's model chip). Measured on this Mac with
+ * `node apps/web/src/bundle-size.ts`: main@origin 6afce024 initial 323 940 B gz, with the change 324 163 (+223). Tried
+ * first, measured on an earlier base: the purpose literals in their own module (`@maocode/runtime-contracts/usage-purpose`)
+ * instead of the whole usage contract (+915 → +274), the outcome literals kept out of it (+235). The Usage page itself
+ * is lazy. ~100 B above the line's tip. Stacked on round 28's chrome raise: both raises add up until measured.
+ */
+export const webBudgets = { entryGzipBytes: 62_100, initialGzipBytes: 325_770 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

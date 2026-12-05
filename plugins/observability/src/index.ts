@@ -13,6 +13,9 @@ export {
   ThreadUsage,
   usageThread,
   usageThreadRoutes,
+  UsageRequests,
+  UsageRequestsQuery,
+  usageRequests,
 } from './contracts.ts'
 export { type AllowedPolicy, DecisionRing, decisionRing, type DecisionRingShape } from './decisions.ts'
 export { type DecisionsOptions, makeDecisionsPlugin } from './decisions-plugin.ts'

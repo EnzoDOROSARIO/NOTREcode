@@ -1,5 +1,5 @@
 import { defineOperation } from '@maocode/kernel'
-import { usageRecord, usageReport, UsageStoreError } from '@maocode/runtime-contracts/usage'
+import { UsageEntry, UsageOutcome, UsagePurpose, usageRecord, usageReport, UsageStoreError } from '@maocode/runtime-contracts/usage'
 import { Schema } from 'effect'
 
 /**
@@ -12,6 +12,8 @@ export {
   UsageEntry,
   UsageGroup,
   UsageGroupBy,
+  UsageOutcome,
+  UsagePurpose,
   UsageQuery,
   UsageRecordInput,
   usageRecord,
@@ -104,5 +106,40 @@ export const usageThreadRoutes = defineOperation({
   error: UsageStoreError,
 })
 
+export const UsageRequestsQuery = Schema.Struct({
+  /** Inclusive lower bound, epoch milliseconds. */
+  from: Schema.optionalKey(Count),
+  /** Exclusive upper bound, epoch milliseconds. */
+  to: Schema.optionalKey(Count),
+  outcome: Schema.optionalKey(UsageOutcome.annotate({ description: 'Only calls that ended this way: succeeded, failed or aborted.' })),
+  purpose: Schema.optionalKey(UsagePurpose.annotate({ description: 'Only calls made for this: agent, compaction, summary or other.' })),
+  thread: Schema.optionalKey(Schema.String.annotate({ description: 'Only calls made in this thread (`mao threads list`).' })),
+  search: Schema.optionalKey(
+    Schema.String.check(Schema.isMaxLength(200)).annotate({ description: 'Only calls whose model, provider, account or project contains this text.' }),
+  ),
+  limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 })).annotate({ description: 'Rows per page, 1 to 200. Default 50.' })),
+  offset: Schema.optionalKey(Count.annotate({ description: 'Rows to skip, newest first: the next page starts at the rows already read.' })),
+})
+export type UsageRequestsQuery = typeof UsageRequestsQuery.Type
+
+/** One page of the request log, and how many calls of each outcome the filters match (the status chips' counts). */
+export const UsageRequests = Schema.Struct({
+  requests: Schema.Array(UsageEntry),
+  /** Calls the filters match, outcome aside: the sum of `outcomes`. */
+  total: Count,
+  outcomes: Schema.Struct({ succeeded: Count, failed: Count, aborted: Count }),
+})
+export type UsageRequests = typeof UsageRequests.Type
+
+export const usageRequests = defineOperation({
+  id: 'usage.requests',
+  kind: 'query',
+  description:
+    'The model-call log, newest first: model, account, project, thread, purpose, tokens, cache reads and writes, cost, duration, time to first token and how each call ended, with the count per outcome. Filter by time range, outcome, purpose, thread or text. Read-only.',
+  input: UsageRequestsQuery,
+  output: UsageRequests,
+  error: UsageStoreError,
+})
+
 /** The observability operations a CLI may call, in one list: what `mao ops list` shows for this plugin. */
-export const operations = [usageRecord, usageReport, usageThread, usageThreadRoutes, decisionsRecent] as const
+export const operations = [usageRecord, usageReport, usageRequests, usageThread, usageThreadRoutes, decisionsRecent] as const

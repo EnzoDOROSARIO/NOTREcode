@@ -4,7 +4,7 @@ import { makeKernel, withInvocation } from '@maocode/kernel'
 import { Effect, Layer } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
-import { memoryUsageStore, sqlUsageStore, UsageStore, usagePlugin, type UsageRecordInput, usageRecord, usageReport } from '../src/index.ts'
+import { memoryUsageStore, sqlUsageStore, UsageStore, usagePlugin, type UsageRecordInput, usageRecord, usageReport, usageRequests } from '../src/index.ts'
 import { agent } from '@maocode/kernel-test/invocation'
 
 const call = (overrides: Partial<UsageRecordInput>): UsageRecordInput => ({
@@ -147,6 +147,60 @@ describe.each(stores)('usage on the %s store', (_, store) => {
       assert.deepStrictEqual(yield* costIn({ from: 1_000 }), [110])
       assert.deepStrictEqual(yield* costIn({ to: 1_000 }), [1])
       assert.deepStrictEqual(yield* costIn({ from: 5_000 }), [])
+    }).pipe(Effect.provide(store())),
+  )
+
+  it.effect('requests lists calls newest first with their outcome and timing, filters by purpose and text, and counts every outcome', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([usagePlugin])
+      yield* kernel.invoke(
+        usageRecord,
+        call({ model: 'anthropic/opus', account: 'claude-work', purpose: 'agent', durationMs: 900, ttftMs: 300, reason: 'stop' }),
+      )
+      yield* TestClock.adjust('1 second')
+      yield* kernel.invoke(
+        usageRecord,
+        call({ model: 'openai/gpt', project: '/src/100%_done', purpose: 'compaction', outcome: 'failed', reason: 'overloaded' }),
+      )
+      yield* TestClock.adjust('1 second')
+      yield* kernel.invoke(usageRecord, call({ model: 'anthropic/haiku', outcome: 'aborted' }))
+      const all = yield* kernel.invoke(usageRequests, {})
+      assert.deepStrictEqual(
+        all.requests.map(entry => [entry.model, entry.outcome, entry.purpose, entry.durationMs, entry.ttftMs, entry.reason]),
+        [
+          ['anthropic/haiku', 'aborted', 'other', null, null, null],
+          ['openai/gpt', 'failed', 'compaction', null, null, 'overloaded'],
+          ['anthropic/opus', 'succeeded', 'agent', 900, 300, 'stop'],
+        ],
+      )
+      assert.deepStrictEqual([all.total, all.outcomes], [3, { succeeded: 1, failed: 1, aborted: 1 }])
+      // Text matches the model, account or project, and a `%` or `_` in it is a character, never a wildcard.
+      const claude = yield* kernel.invoke(usageRequests, { search: 'CLAUDE' })
+      assert.deepStrictEqual(
+        claude.requests.map(entry => entry.model),
+        ['anthropic/opus'],
+      )
+      const literal = yield* kernel.invoke(usageRequests, { search: '100%_' })
+      assert.deepStrictEqual(
+        literal.requests.map(entry => entry.model),
+        ['openai/gpt'],
+      )
+      assert.strictEqual((yield* kernel.invoke(usageRequests, { search: '1000' })).total, 0)
+      const other = yield* kernel.invoke(usageRequests, { purpose: 'other' })
+      assert.deepStrictEqual(
+        other.requests.map(entry => entry.model),
+        ['anthropic/haiku'],
+      )
+      const page = yield* kernel.invoke(usageRequests, { limit: 1, offset: 1 })
+      assert.deepStrictEqual(
+        page.requests.map(entry => entry.model),
+        ['openai/gpt'],
+      )
+      const window = yield* kernel.invoke(usageRequests, { from: 1_000, to: 2_000 })
+      assert.deepStrictEqual(
+        window.requests.map(entry => entry.model),
+        ['openai/gpt'],
+      )
     }).pipe(Effect.provide(store())),
   )
 

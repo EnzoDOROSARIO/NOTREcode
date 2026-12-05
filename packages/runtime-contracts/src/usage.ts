@@ -11,6 +11,14 @@ import { Effect, Schema } from 'effect'
 
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 
+import { UsagePurpose } from './usage-purpose.ts'
+
+export { UsagePurpose } from './usage-purpose.ts'
+
+/** How a call ended: it answered, it failed (the provider refused or broke), or the caller stopped it. */
+export const UsageOutcome = Schema.Literals(['succeeded', 'failed', 'aborted'])
+export type UsageOutcome = typeof UsageOutcome.Type
+
 export const UsageRecordInput = Schema.Struct({
   provider: Schema.String,
   model: Schema.String,
@@ -42,6 +50,16 @@ export const UsageRecordInput = Schema.Struct({
   costMicros: Count,
   /** False when tokens or cost were estimated instead of reported by the provider. */
   measured: Schema.Boolean,
+  /** Why the call was made; omitted records `other`. */
+  purpose: Schema.optionalKey(UsagePurpose),
+  /** Omitted records `succeeded`: every recorder before this field recorded only answered calls. */
+  outcome: Schema.optionalKey(UsageOutcome),
+  /** Milliseconds from the request to its last part; omitted when the recorder did not time it. */
+  durationMs: Schema.optionalKey(Count),
+  /** Milliseconds from the request to the first streamed part (time to first token); omitted when nothing streamed. */
+  ttftMs: Schema.optionalKey(Count),
+  /** The finish reason (`stop`, `tool-calls`, `length`) or the failure's reason (`rate-limited`). */
+  reason: Schema.optionalKey(Schema.String),
 })
 export type UsageRecordInput = typeof UsageRecordInput.Type
 
@@ -60,6 +78,12 @@ export const UsageEntry = Schema.Struct({
   cacheWriteTokens: Count,
   costMicros: Count,
   measured: Schema.Boolean,
+  /** `null` for calls recorded before the purpose was: they read as `other`. */
+  purpose: Schema.NullOr(UsagePurpose),
+  outcome: UsageOutcome,
+  durationMs: Schema.NullOr(Count),
+  ttftMs: Schema.NullOr(Count),
+  reason: Schema.NullOr(Schema.String),
   /** Epoch milliseconds, from the Effect `Clock`. */
   at: Count,
 })

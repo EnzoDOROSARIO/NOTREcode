@@ -120,6 +120,8 @@ export const clientOperations: ReadonlyArray<string> = [
   'skills.list',
   'skills.get',
   'usage.report',
+  // Observe › Usage › Requests: the model-call log (models, projects, thread ids, timing), the same rows usage.report totals.
+  'usage.requests',
   'decisions.recent',
   // The run inspector (tracing plugin) and background failures (health). `traces.list` and `traces.get` are @admin:
   // a stored span carries tool inputs, paths and payloads, so it is not a default client read (rule 11).

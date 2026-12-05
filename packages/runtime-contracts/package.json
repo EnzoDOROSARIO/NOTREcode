@@ -33,6 +33,7 @@
     "./tool-view": "./src/tool-view.ts",
     "./ui": "./src/ui.ts",
     "./usage": "./src/usage.ts",
+    "./usage-purpose": "./src/usage-purpose.ts",
     "./page-commands": "./src/page-commands.ts"
   },
   "dependencies": {

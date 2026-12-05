@@ -3,13 +3,14 @@ import { modelsSettingsSection } from './ui-metadata.ts'
 import { contribute, definePlugin, invoke, type InvokeError, Kernel } from '@maocode/kernel'
 import { usageRecord } from '@maocode/runtime-contracts/usage'
 import { reportHealth } from '@maocode/observability/health'
-import { Cause, Context, Duration, Effect, ExecutionPlan, Exit, Stream } from 'effect'
+import { Cause, Clock, Context, Duration, Effect, ExecutionPlan, Exit, Stream } from 'effect'
 import { HttpClient } from 'effect/http'
 import { SqlClient } from 'effect/sql'
 import { ModelCatalog } from './catalog.ts'
 import { currentSettings, retrySettings } from './config.ts'
 import {
   fallbackProviders,
+  type Finish,
   ModelError,
   type ModelInfo,
   type ModelPart,
@@ -41,33 +42,74 @@ const accountOf = (account: string | null) => (account === null ? EMPTY_ATTRIBUT
 /** Shared so a provider with no account spreads a constant, not a fresh empty object per call. */
 const EMPTY_ATTRIBUTION: Readonly<Record<string, never>> = {}
 
-const record = (part: ModelPart) =>
-  part._tag === 'Finish'
-    ? invoke(usageRecord, {
-        provider: part.provider,
-        model: part.model,
-        ...accountOf(part.account),
-        inputTokens: part.usage.inputTokens,
-        outputTokens: part.usage.outputTokens,
-        cachedTokens: part.usage.cachedTokens,
-        cacheWriteTokens: part.usage.cacheWriteTokens,
-        costMicros: part.costMicros,
-        measured: part.measured,
-      }).pipe(
-        // The tokens are spent either way; a broken meter must not discard the answer. Budgets see the gap as missing usage.
-        Effect.catch(error =>
-          Effect.andThen(
-            Effect.logWarning('usage.record failed; this call is not counted against budgets', { model: part.model, error: String(error) }),
-            reportHealth({
-              source: 'usage.record',
-              problem: 'a model call was not recorded, so usage reports and budgets miss it',
-              hint: 'Check that the SQLite database under MAOCODE_HOME is writable (usage.report shows what was recorded), then retry.',
-              error,
-            }),
-          ),
-        ),
-      )
-    : Effect.void
+/** Reports one call to `usage.record`. The tokens are spent either way: a broken meter must not discard the answer. */
+const record = (input: typeof usageRecord.input.Type) =>
+  invoke(usageRecord, input).pipe(
+    // Budgets see the gap as missing usage.
+    Effect.catch(error =>
+      Effect.andThen(
+        Effect.logWarning('usage.record failed; this call is not counted against budgets', { model: input.model, error: String(error) }),
+        reportHealth({
+          source: 'usage.record',
+          problem: 'a model call was not recorded, so usage reports and budgets miss it',
+          hint: 'Check that the SQLite database under MAOCODE_HOME is writable (usage.report shows what was recorded), then retry.',
+          error,
+        }),
+      ),
+    ),
+  )
+
+/** What one call's timing and purpose add to its usage row: measured on the stream the caller consumes. */
+interface CallTiming {
+  readonly purpose: NonNullable<ModelRequest['purpose']> | undefined
+  readonly started: number
+  readonly firstPartAt: number | undefined
+}
+
+const timingOf = (timing: CallTiming, now: number) => ({
+  ...(timing.purpose === undefined ? EMPTY_ATTRIBUTION : { purpose: timing.purpose }),
+  durationMs: Math.max(0, now - timing.started),
+  ...(timing.firstPartAt === undefined ? EMPTY_ATTRIBUTION : { ttftMs: Math.max(0, timing.firstPartAt - timing.started) }),
+})
+
+const recordFinish = (part: Finish, timing: CallTiming, now: number) =>
+  record({
+    provider: part.provider,
+    model: part.model,
+    ...accountOf(part.account),
+    inputTokens: part.usage.inputTokens,
+    outputTokens: part.usage.outputTokens,
+    cachedTokens: part.usage.cachedTokens,
+    cacheWriteTokens: part.usage.cacheWriteTokens,
+    costMicros: part.costMicros,
+    measured: part.measured,
+    reason: part.reason,
+    ...timingOf(timing, now),
+  })
+
+/**
+ * A call that ended without a Finish: a typed failure, or the caller stopping it. No tokens were reported, so the row
+ * counts a request and its time only; a stop before anything streamed is not a request anyone saw, so it records nothing.
+ */
+const recordUnfinished = (request: ModelRequest, exit: Exit.Exit<unknown, unknown>, timing: CallTiming, now: number) => {
+  if (Exit.isSuccess(exit)) return Effect.void
+  const error = Exit.findErrorOption(exit)
+  const failed = error._tag === 'Some' && error.value instanceof ModelError ? error.value : undefined
+  if (failed === undefined && timing.firstPartAt === undefined) return Effect.void
+  return record({
+    provider: failed?.provider ?? providerOf(request.model),
+    model: failed?.model ?? request.model,
+    ...(request.account === undefined ? EMPTY_ATTRIBUTION : { account: request.account }),
+    inputTokens: 0,
+    outputTokens: 0,
+    cachedTokens: 0,
+    costMicros: 0,
+    measured: false,
+    outcome: failed === undefined ? 'aborted' : 'failed',
+    ...(failed === undefined ? EMPTY_ATTRIBUTION : { reason: failed.reason }),
+    ...timingOf(timing, now),
+  })
+}
 
 const isFallback = (model: ModelInfo) => fallbackProviders.some(provider => provider === model.provider)
 const priceOf = (model: ModelInfo) => (model.price === null ? Number.POSITIVE_INFINITY : model.price.inputPerMillion + model.price.outputPerMillion)
@@ -301,7 +343,26 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
       const usage = contribute(modelsInvoke).around({
         name: 'usage',
         band: 'innermost',
-        wrap: next => request => next(request).pipe(Stream.tap(record)),
+        wrap: next => request =>
+          Stream.unwrap(
+            Effect.map(Clock.currentTimeMillis, started => {
+              let timing: CallTiming = { purpose: request.purpose, started, firstPartAt: undefined }
+              let finished = false
+              return next(request).pipe(
+                Stream.tap(part =>
+                  Effect.flatMap(Clock.currentTimeMillis, now => {
+                    if (part._tag !== 'Finish') {
+                      if (timing.firstPartAt === undefined) timing = { ...timing, firstPartAt: now }
+                      return Effect.void
+                    }
+                    finished = true
+                    return recordFinish(part, timing, now)
+                  }),
+                ),
+                Stream.onExit(exit => (finished ? Effect.void : Effect.flatMap(Clock.currentTimeMillis, now => recordUnfinished(request, exit, timing, now)))),
+              )
+            }),
+          ),
       })
 
       const reasoningDefault = contribute(modelsInvoke).around({

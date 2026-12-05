@@ -432,6 +432,7 @@ trust.revoke
 trust.status
 usage.record
 usage.report
+usage.requests
 usage.thread
 usage.threadRoutes
 vcs.abandon

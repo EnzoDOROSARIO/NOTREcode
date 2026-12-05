@@ -228,6 +228,7 @@ export const turnSummaryContributions = (options: TurnSummaryOptions = {}) =>
             system: 'Summarize an AI coding agent turn in one line of at most 12 words, past tense, no punctuation at the end.',
             messages: [{ role: 'user', content: JSON.stringify({ outcome: run.state, counts, fallback }) }],
             maxOutputTokens: 60,
+            purpose: 'summary',
           })
           .pipe(
             Stream.runFold(

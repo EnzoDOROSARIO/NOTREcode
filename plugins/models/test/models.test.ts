@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { usageReport } from '@maocode/observability'
+import { usageReport, usageRequests } from '@maocode/observability'
 import { Effect, Stream, Tracer } from 'effect'
 import { modelsAccount, modelsInvoke, modelsList, modelsRecommend, type ModelRequest } from '../src/contracts.ts'
 import { type ModelsSettings } from '../src/settings.ts'
@@ -140,6 +140,32 @@ describe('usage', () => {
     }),
   )
 
+  it.effect('the request log names why each call ran, how it ended and how long it took, failures included', () =>
+    Effect.gen(function* () {
+      const kernel = yield* modelsKernel([
+        scriptedModels({ price, turns: [{ text: ['a', 'b'], usage: { inputTokens: 10, outputTokens: 2 } }, { fail: 'rate-limited' }] }),
+      ])
+      yield* collect(kernel, { ...ask('scripted/default', 'hi'), purpose: 'compaction' })
+      yield* Effect.flip(collect(kernel, ask('scripted/default', 'again')))
+      const log = yield* kernel.invoke(usageRequests, {})
+      assert.deepStrictEqual(log.outcomes, { succeeded: 1, failed: 1, aborted: 0 })
+      assert.deepStrictEqual(
+        log.requests.map(entry => [entry.outcome, entry.purpose, entry.reason, entry.durationMs === null, entry.ttftMs === null, entry.inputTokens]),
+        [
+          // Newest first. The failure streamed nothing, so it has a duration and no time to first token.
+          ['failed', 'other', 'rate-limited', false, true, 0],
+          ['succeeded', 'compaction', 'stop', false, false, 10],
+        ],
+      )
+      const failed = yield* kernel.invoke(usageRequests, { outcome: 'failed' })
+      assert.deepStrictEqual(
+        failed.requests.map(entry => entry.model),
+        ['scripted/default'],
+      )
+      assert.strictEqual(failed.total, 2, 'the counts ignore the outcome filter: they are the status chips')
+    }),
+  )
+
   it.effect('configured prices override the provider default', () =>
     Effect.gen(function* () {
       const kernel = yield* modelsKernel([scriptedModels({ price, turns: [{ text: ['a'], usage: { inputTokens: 1_000_000, outputTokens: 0 } }] })], {
@@ -182,10 +208,19 @@ describe('fallback chains', () => {
         ['primary', 'backup'],
       )
 
+      // The failed attempt is a request too: it costs nothing and the request log says why it failed.
       const report = yield* kernel.invoke(usageReport, { groupBy: 'model' })
       assert.deepStrictEqual(
-        report.groups.map(group => group.key),
-        ['backup/m'],
+        report.groups.map(group => [group.key, group.calls, group.outputTokens]),
+        [
+          ['backup/m', 1, 2],
+          ['primary/m', 1, 0],
+        ],
+      )
+      const failed = yield* kernel.invoke(usageRequests, { outcome: 'failed' })
+      assert.deepStrictEqual(
+        failed.requests.map(entry => [entry.model, entry.reason]),
+        [['primary/m', 'rate-limited']],
       )
     }),
   )

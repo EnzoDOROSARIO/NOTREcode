@@ -1,5 +1,5 @@
 import { Context, Effect, Layer } from 'effect'
-import type { UsageEntry, UsageGroup, UsageQuery, UsageReport, UsageStoreError } from './contracts.ts'
+import type { UsageEntry, UsageGroup, UsageQuery, UsageReport, UsageRequests, UsageRequestsQuery, UsageStoreError } from './contracts.ts'
 
 /** One recorded call as a thread's route list reads it: who paid, which model, when. */
 export interface UsageCall {
@@ -14,6 +14,37 @@ export interface UsageStoreShape {
   readonly report: (query: UsageQuery) => Effect.Effect<UsageReport, UsageStoreError>
   /** One thread's calls, oldest first, the newest `limit` of them. */
   readonly calls: (query: { readonly thread: string; readonly limit: number }) => Effect.Effect<ReadonlyArray<UsageCall>, UsageStoreError>
+  /** The request log: one page newest first, and the per-outcome counts the filters match. */
+  readonly requests: (query: UsageRequestsQuery) => Effect.Effect<UsageRequests, UsageStoreError>
+}
+
+/** A request-log page when the query names none: what fits on one screen. */
+export const defaultRequestsLimit = 50
+
+/** Whether one call is in the request log's filters, outcome aside: the outcome is what the counts split by. */
+const inRequests = (entry: UsageEntry, query: UsageRequestsQuery) => {
+  const search = query.search?.trim().toLowerCase() ?? ''
+  return (
+    (query.from === undefined || entry.at >= query.from) &&
+    (query.to === undefined || entry.at < query.to) &&
+    (query.purpose === undefined || (entry.purpose ?? 'other') === query.purpose) &&
+    (query.thread === undefined || entry.thread === query.thread) &&
+    (search === '' || [entry.model, entry.provider, entry.account ?? '', entry.project ?? ''].some(field => field.toLowerCase().includes(search)))
+  )
+}
+
+const requestsOf = (entries: ReadonlyArray<UsageEntry>, query: UsageRequestsQuery): UsageRequests => {
+  const matching = entries.filter(entry => inRequests(entry, query))
+  const outcomes = { succeeded: 0, failed: 0, aborted: 0 }
+  for (const entry of matching) outcomes[entry.outcome] += 1
+  const offset = query.offset ?? 0
+  // Newest first, and the later write first within one millisecond: SQL's `ORDER BY at DESC, id DESC`.
+  const requests = matching
+    .filter(entry => query.outcome === undefined || entry.outcome === query.outcome)
+    .toReversed()
+    .toSorted((left, right) => right.at - left.at)
+    .slice(offset, offset + (query.limit ?? defaultRequestsLimit))
+  return { requests, total: matching.length, outcomes }
 }
 
 /** Where usage entries live. Swap the layer (memory, SQL, a remote meter) without touching the operations. */
@@ -99,6 +130,7 @@ export const memoryUsageStore: Layer.Layer<UsageStore> = Layer.sync(UsageStore, 
   return {
     append: entry => Effect.sync(() => void entries.push(entry)),
     report: query => Effect.sync(() => aggregate(entries, query)),
+    requests: query => Effect.sync(() => requestsOf(entries, query)),
     calls: query =>
       Effect.sync(() =>
         entries

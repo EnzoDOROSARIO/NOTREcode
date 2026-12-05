@@ -1,6 +1,7 @@
 import { secretReferenceFormat } from '@maocode/runtime-contracts/secret-reference'
 /* oxlint-disable antislop/no-export-bag -- this module is the models contract seam: every consumer (the agent loop, budgets, codemode, the SDK) reads the operation contracts and the pure `providerOf`/`modelNameOf`/`toTurn` mappers from it, and a boot must read the settings Schema and the scripted-turn format from here rather than from the plugin package whose root carries the whole runtime. */
 import { defineOperation } from '@maocode/kernel'
+import { UsagePurpose } from '@maocode/runtime-contracts/usage-purpose'
 import { Context, Effect, Schema } from 'effect'
 
 export const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
@@ -113,6 +114,8 @@ export const ModelRequest = Schema.Struct({
   reasoningEffort: Schema.optionalKey(ReasoningEffort),
   maxOutputTokens: Schema.optionalKey(PositiveCount),
   cache: Schema.optionalKey(PromptCache),
+  /** Why the call is made, for usage reports (`agent`, `compaction`, `summary`); omitted counts as `other`. Never sent to the provider. */
+  purpose: Schema.optionalKey(UsagePurpose),
 })
 export type ModelRequest = typeof ModelRequest.Type
 

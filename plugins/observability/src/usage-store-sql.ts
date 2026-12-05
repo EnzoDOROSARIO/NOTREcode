@@ -2,8 +2,8 @@ import { Effect, Layer, Schema } from 'effect'
 import { SqlClient, SqlSchema } from 'effect/sql'
 import type { SqlError } from 'effect/sql/SqlError'
 import { type Migration, migrate } from '@maocode/storage'
-import { UsageGroup, UsageQuery, UsageStoreError } from './contracts.ts'
-import { UsageStore } from './usage-store.ts'
+import { type UsageEntry, UsageGroup, UsageOutcome, UsagePurpose, UsageQuery, type UsageRequestsQuery, UsageStoreError } from './contracts.ts'
+import { defaultRequestsLimit, UsageStore } from './usage-store.ts'
 
 const migrations: ReadonlyArray<Migration> = [
   {
@@ -55,7 +55,73 @@ const migrations: ReadonlyArray<Migration> = [
       yield* sql`CREATE INDEX usage_entries_thread_at ON usage_entries (thread, at)`
     }),
   },
+  {
+    id: '005_usage_request_outcome',
+    run: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      // Rows already written answered (no recorder wrote a failure before) and were never timed: null stays unknown.
+      yield* sql`ALTER TABLE usage_entries ADD COLUMN purpose TEXT`
+      yield* sql`ALTER TABLE usage_entries ADD COLUMN outcome TEXT NOT NULL DEFAULT 'succeeded'`
+      yield* sql`ALTER TABLE usage_entries ADD COLUMN duration_ms INTEGER`
+      yield* sql`ALTER TABLE usage_entries ADD COLUMN ttft_ms INTEGER`
+      yield* sql`ALTER TABLE usage_entries ADD COLUMN reason TEXT`
+    }),
+  },
 ]
+
+/** One `usage_entries` row as SQL answers it: `measured` is 0 or 1, and a column written before 005 may be null. */
+const EntryRow = Schema.Struct({
+  provider: Schema.String,
+  model: Schema.String,
+  participant: Schema.String,
+  thread: Schema.NullOr(Schema.String),
+  account: Schema.NullOr(Schema.String),
+  project: Schema.NullOr(Schema.String),
+  inputTokens: Schema.Number,
+  outputTokens: Schema.Number,
+  cachedTokens: Schema.Number,
+  cacheWriteTokens: Schema.Number,
+  costMicros: Schema.Number,
+  measured: Schema.Number,
+  purpose: Schema.NullOr(UsagePurpose),
+  outcome: UsageOutcome,
+  durationMs: Schema.NullOr(Schema.Number),
+  ttftMs: Schema.NullOr(Schema.Number),
+  reason: Schema.NullOr(Schema.String),
+  at: Schema.Number,
+})
+
+const entryOf = (row: typeof EntryRow.Type): UsageEntry => {
+  const entry: UsageEntry = {
+    provider: row.provider,
+    model: row.model,
+    participant: row.participant,
+    account: row.account,
+    project: row.project,
+    inputTokens: row.inputTokens,
+    outputTokens: row.outputTokens,
+    cachedTokens: row.cachedTokens,
+    cacheWriteTokens: row.cacheWriteTokens,
+    costMicros: row.costMicros,
+    measured: row.measured === 1,
+    purpose: row.purpose,
+    outcome: row.outcome,
+    durationMs: row.durationMs,
+    ttftMs: row.ttftMs,
+    reason: row.reason,
+    at: row.at,
+  }
+  return row.thread === null ? entry : { ...entry, thread: row.thread }
+}
+
+const entryColumns = `provider, model, participant, thread, account, project, input_tokens AS "inputTokens", output_tokens AS "outputTokens",
+  cached_tokens AS "cachedTokens", cache_write_tokens AS "cacheWriteTokens", cost_micros AS "costMicros", measured, purpose, outcome,
+  duration_ms AS "durationMs", ttft_ms AS "ttftMs", reason, at`
+
+const OutcomeCount = Schema.Struct({ outcome: UsageOutcome, count: Schema.Number })
+
+const decodeRows = Schema.decodeUnknownEffect(Schema.Array(EntryRow))
+const decodeCounts = Schema.decodeUnknownEffect(Schema.Array(OutcomeCount))
 
 const UsageCallRow = Schema.Struct({ account: Schema.NullOr(Schema.String), provider: Schema.String, model: Schema.String, at: Schema.Number })
 
@@ -120,15 +186,40 @@ export const sqlUsageStore: Layer.Layer<UsageStore, SqlError, SqlClient.SqlClien
             SELECT account, provider, model, at, id FROM usage_entries WHERE thread = ${query.thread} ORDER BY at DESC, id DESC LIMIT ${query.limit}
           ) ORDER BY at ASC, id ASC`,
     })
+    /** The request log's filters, outcome aside, as one `WHERE`: the page and the per-outcome counts share it. */
+    const requestFilter = (query: UsageRequestsQuery) => {
+      const search = query.search?.trim().toLowerCase() ?? ''
+      const like = `%${search.replaceAll('\\', '\\\\').replaceAll('%', '\\%').replaceAll('_', '\\_')}%`
+      return sql`(${query.from ?? null} IS NULL OR at >= ${query.from ?? null})
+        AND (${query.to ?? null} IS NULL OR at < ${query.to ?? null})
+        AND (${query.purpose ?? null} IS NULL OR COALESCE(purpose, 'other') = ${query.purpose ?? null})
+        AND (${query.thread ?? null} IS NULL OR thread = ${query.thread ?? null})
+        AND (${search} = '' OR LOWER(model) LIKE ${like} ESCAPE '\\' OR LOWER(provider) LIKE ${like} ESCAPE '\\'
+          OR LOWER(COALESCE(account, '')) LIKE ${like} ESCAPE '\\' OR LOWER(COALESCE(project, '')) LIKE ${like} ESCAPE '\\')`
+    }
+    const findRequests = (query: UsageRequestsQuery) =>
+      sql`SELECT ${sql.literal(entryColumns)} FROM usage_entries
+          WHERE ${requestFilter(query)} AND (${query.outcome ?? null} IS NULL OR outcome = ${query.outcome ?? null})
+          ORDER BY at DESC, id DESC LIMIT ${query.limit ?? defaultRequestsLimit} OFFSET ${query.offset ?? 0}`.pipe(Effect.flatMap(decodeRows))
+    const countOutcomes = (query: UsageRequestsQuery) =>
+      sql`SELECT outcome, COUNT(*) AS "count" FROM usage_entries WHERE ${requestFilter(query)} GROUP BY outcome`.pipe(Effect.flatMap(decodeCounts))
     return {
-      calls: query => findCalls(query).pipe(Effect.mapError(toStoreError)),
-      append: entry =>
-        sql`INSERT INTO usage_entries (provider, model, participant, thread, account, project, input_tokens, output_tokens, cached_tokens, cache_write_tokens, cost_micros, measured, at)
-          VALUES (${entry.provider}, ${entry.model}, ${entry.participant}, ${entry.thread ?? null}, ${entry.account}, ${entry.project}, ${entry.inputTokens}, ${entry.outputTokens},
-            ${entry.cachedTokens}, ${entry.cacheWriteTokens}, ${entry.costMicros}, ${entry.measured ? 1 : 0}, ${entry.at})`.pipe(
-          Effect.asVoid,
+      requests: query =>
+        Effect.all([findRequests(query), countOutcomes(query)], { concurrency: 1 }).pipe(
+          Effect.map(([rows, counts]) => {
+            const outcomes = { succeeded: 0, failed: 0, aborted: 0 }
+            for (const count of counts) outcomes[count.outcome] = count.count
+            return { requests: rows.map(entryOf), total: outcomes.succeeded + outcomes.failed + outcomes.aborted, outcomes }
+          }),
           Effect.mapError(toStoreError),
         ),
+      calls: query => findCalls(query).pipe(Effect.mapError(toStoreError)),
+      append: entry =>
+        sql`INSERT INTO usage_entries (provider, model, participant, thread, account, project, input_tokens, output_tokens, cached_tokens, cache_write_tokens, cost_micros, measured,
+            purpose, outcome, duration_ms, ttft_ms, reason, at)
+          VALUES (${entry.provider}, ${entry.model}, ${entry.participant}, ${entry.thread ?? null}, ${entry.account}, ${entry.project}, ${entry.inputTokens}, ${entry.outputTokens},
+            ${entry.cachedTokens}, ${entry.cacheWriteTokens}, ${entry.costMicros}, ${entry.measured ? 1 : 0}, ${entry.purpose}, ${entry.outcome}, ${entry.durationMs},
+            ${entry.ttftMs}, ${entry.reason}, ${entry.at})`.pipe(Effect.asVoid, Effect.mapError(toStoreError)),
       report: query =>
         findGroups(query).pipe(
           Effect.map(groups => ({ groups })),

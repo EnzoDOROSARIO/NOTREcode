@@ -691,6 +691,29 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
       after: [{ status: '[[{@count|unless:0} group(s)]]' }],
     },
   },
+  // The model-call log (`mao usage requests`): newest first, what each call cost, how long it took and how it ended.
+  {
+    _tag: 'Tool',
+    operation: 'usage.requests',
+    render: {
+      _tag: 'Table',
+      rows: 'requests',
+      columns: [
+        { label: 'AT', value: '{at|time}' },
+        { label: 'MODEL', value: '{model}' },
+        { label: 'PURPOSE', value: '{purpose|default:other}' },
+        { label: 'IN', value: '{inputTokens}' },
+        { label: 'CACHED', value: '{cachedTokens}' },
+        { label: 'OUT', value: '{outputTokens}' },
+        { label: 'COST', value: '{costMicros|dollars}' },
+        { label: 'MS', value: '{durationMs|default:-}' },
+        { label: 'TTFT', value: '{ttftMs|default:-}' },
+        { label: 'OUTCOME', value: '{outcome}[[ {reason}]]' },
+      ],
+      empty: 'no model call matches; a model call records one (for example `mao chat new "hi"`).',
+      after: [{ status: '{total} call(s): {outcomes.succeeded} succeeded, {outcomes.failed} failed, {outcomes.aborted} aborted' }],
+    },
+  },
   // The thread meter line's figures (`mao usage thread <id>`): the same read the web draws under the composer.
   {
     _tag: 'Tool',

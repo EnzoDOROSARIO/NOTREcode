@@ -100,7 +100,7 @@ const summarize = Effect.fn('context compact summarize')(function* (input: {
         ? `Summarize this conversation:\n\n${chunk}`
         : continuation(previous, clipped(chunk, Math.max(1_000, input.budgetChars - previous.length)))
     const answer = yield* callModel({
-      request: { model: input.model, system: summarizerSystem, messages: [{ role: 'user', content }] },
+      request: { model: input.model, system: summarizerSystem, messages: [{ role: 'user', content }], purpose: 'compaction' },
       as: input.as,
     })
     previous = answer.text
