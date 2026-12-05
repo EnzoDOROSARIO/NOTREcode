@@ -146,6 +146,41 @@
           "test": "counts the running and the failed processes the list holds, for the Processes pill"
         }
       ]
+    },
+    {
+      "id": "preview",
+      "title": "Preview a thread's web app in a browser beside it",
+      "summary": "The Preview panel frames an address beside the thread: an address bar, Back, Forward, Reload, Open in a new tab, a desktop or 390 px width, and the thread's dev servers (the ports its running processes were given). processes.probe checks every address before the frame is drawn, so a site that refuses framing, a dead port and an https page framing http each say so and offer the browser tab. The address and its history live in the panel's params, so a reload restores it, and page.processes.preview.open / reload let an agent load or reload it.",
+      "surfaces": ["web", "agent"],
+      "operations": ["processes.probe"],
+      "settings": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/processes/test/frame-probe.test.ts",
+          "test": "answers open, refused with the header, or unreachable, from one request"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/processes/test/preview-ui.effect.test.ts",
+          "test": "scene: probes the address before it frames it, and names its tab after the host"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/processes/test/preview-ui.effect.test.ts",
+          "test": "scene: two panels keep their own address and width"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/preview-panel.system.test.ts",
+          "test": "opens, reloads and restores a dev server in the thread preview, and offers a tab for a site that refuses framing"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/preview-desktop.png",
+          "phone": "apps/web/artifacts/preview-phone.png"
+        }
+      ]
     }
   ]
 }

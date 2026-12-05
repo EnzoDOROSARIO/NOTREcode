@@ -78,6 +78,26 @@ const program = Effect.gen(function* () {
 program.pipe(Effect.scoped, Effect.provide(NodeServices.layer))
 ```
 
+## Preview panel
+
+`Preview` (panel kind `preview`, one per thread, beside it) is a browser for the web app a thread builds: address bar,
+Back, Forward, Reload, Open in a new tab, a desktop or 390 px width, and the thread's dev servers. Borrowed from the
+Codex app's and Claude Code desktop's in-app browser (beside the conversation) and VS Code's Simple Browser (toolbar).
+
+1. Every address is checked with `processes.probe` before it is framed: one headers-only GET from the server, read
+   against `X-Frame-Options` and CSP `frame-ancestors` for the page's own origin. `refused` shows the header and Open
+   in a new tab, `unreachable` says the server stopped and offers the dev servers, an https page framing http says
+   so. DSH's Browser tab drew these as a grey frame (cached probe, typed addresses never probed).
+2. `localhost` from a page reached over the network means the server's machine (the page's host), never the viewer's.
+3. Same-origin pages are framed without `allow-same-origin`, so they cannot reach the GUI's storage.
+4. The address, Back/Forward history and width are the panel's params (`IslandEvents.ParamsChanged`): the layout saves
+   them, so a new load of the app restores the page.
+5. Agents: `page.processes.preview.open { url }` loads an address in the focused thread's preview (an open one is
+   retargeted, `PanelKind.retargets`), `page.processes.preview.reload {}` loads it again.
+
+Evidence: [desktop](../../apps/web/artifacts/preview-desktop.png), [phone](../../apps/web/artifacts/preview-phone.png),
+[refused](../../apps/web/artifacts/preview-refused-desktop.png).
+
 ## Design decisions
 
 1. **Supervisor owns the processes, the plugin owns nothing.** A detached Node process (`src/supervisor/daemon.ts`,
