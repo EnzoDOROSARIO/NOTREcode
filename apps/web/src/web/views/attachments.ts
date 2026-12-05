@@ -16,11 +16,16 @@ export const maxPending = maxAttachmentsPerMessage
 
 /**
  * A paste this large goes in as a text file the model reads whole, instead of flooding the draft (ported from
- * dshfiles' rich composer, `large-paste.ts`).
+ * dshfiles' rich composer, `large-paste.ts`); so does one of this many lines, as Claude.ai and ChatGPT attach a long
+ * paste of short lines (a log) that no byte count catches.
  */
 const largePasteBytes = 32 * 1024
+const largePasteLines = 100
 
-const isLargePaste = (text: string): boolean => text.length * 3 >= largePasteBytes && new TextEncoder().encode(text).byteLength >= largePasteBytes
+const lineCount = (text: string): number => text.replace(/\n$/u, '').split('\n').length
+
+const isLargePaste = (text: string): boolean =>
+  lineCount(text) >= largePasteLines || (text.length * 3 >= largePasteBytes && new TextEncoder().encode(text).byteLength >= largePasteBytes)
 
 const twoDigits = (value: number): string => String(value).padStart(2, '0')
 
@@ -48,8 +53,8 @@ const holderOf = (threadId: string) => {
 }
 
 /**
- * Images pasted while this thread's composer has focus, and a text paste into it of 32 KiB or more as a text file
- * (shorter text goes to the textarea as usual): every thread tab
+ * Images pasted while this thread's composer has focus, and a text paste into it of 32 KiB or 100 lines or more as a text
+ * file (shorter text goes to the textarea as usual): every thread tab
  * listens, so the paste goes to the panel whose composer holds the focus.
  *
  * The files are read inside the listener, not later in the stream: a real paste's `clipboardData` is emptied when the
