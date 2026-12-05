@@ -4,7 +4,7 @@ import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import type { Fire, Trigger } from '../src/contracts.ts'
 import { Effect } from 'effect'
-import { AskConfirm, LoadHistory, LoadTriggers, SetEnabled, TriggersMessage, TriggersNoDeps } from '../src/ui/triggers.ts'
+import { AskConfirm, LoadHistory, LoadTriggers, SetEnabled, TriggersMessage, TriggersNoDeps, triggersUrl } from '../src/ui/triggers.ts'
 import Island, { Triggers } from '../src/ui/triggers.ts'
 import { triggersSettingsSection } from '../src/ui-metadata.ts'
 
@@ -70,7 +70,7 @@ const row = (id: string) => Locator.attr('data-trigger', id)
 describe('Settings › Triggers on Effect UI', () => {
   it.effect('scene: two triggers are listed with their source and state, and switching one off asks the one confirmation', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(TriggersNoDeps, {})
+      const s = yield* HtmlScene.make(TriggersNoDeps, {}).pipe(Effect.map(s => s.resolve(triggersUrl.reading, triggersUrl.defaults)))
       s.resolve(LoadTriggers, twoTriggers)
         .expect(row('t-wait'))
         .toExist()
@@ -103,7 +103,7 @@ describe('Settings › Triggers on Effect UI', () => {
 
   it.effect('scene: a confirmed switch disables that trigger alone, and the row says so', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(TriggersNoDeps, {})
+      const s = yield* HtmlScene.make(TriggersNoDeps, {}).pipe(Effect.map(s => s.resolve(triggersUrl.reading, triggersUrl.defaults)))
       s.resolve(LoadTriggers, twoTriggers)
         .click(Locator.attr('data-trigger-toggle', 't-wait'))
         .resolve(AskConfirm, TriggersMessage.Confirmed())
@@ -127,9 +127,10 @@ describe('Settings › Triggers on Effect UI', () => {
 
   it.effect('scene: a row opens that trigger’s history, and a fire names its outcome and why it fired', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(TriggersNoDeps, {})
+      const s = yield* HtmlScene.make(TriggersNoDeps, {}).pipe(Effect.map(s => s.resolve(triggersUrl.reading, triggersUrl.defaults)))
       s.resolve(LoadTriggers, twoTriggers)
         .click(Locator.attr('data-trigger-history', 't-wait'))
+        .resolve(triggersUrl.writing, undefined)
         .expectExact(LoadHistory.make({ id: 't-wait' }))
         .resolve(
           LoadHistory,
@@ -150,6 +151,7 @@ describe('Settings › Triggers on Effect UI', () => {
         .expect(Locator.attr('data-history', 't-nightly'))
         .toBeAbsent()
         .click(Locator.attr('data-trigger-history', 't-wait'))
+        .resolve(triggersUrl.writing, undefined)
         .expect(Locator.attr('data-history', 't-wait'))
         .toBeAbsent()
     }),
@@ -157,14 +159,14 @@ describe('Settings › Triggers on Effect UI', () => {
 
   it.effect('scene: no trigger says how to make one, and a failed read is an alert instead', () =>
     Effect.gen(function* () {
-      const empty = yield* HtmlScene.make(TriggersNoDeps, {})
+      const empty = yield* HtmlScene.make(TriggersNoDeps, {}).pipe(Effect.map(s => s.resolve(triggersUrl.reading, triggersUrl.defaults)))
       empty
         .resolve(LoadTriggers, TriggersMessage.Loaded({ triggers: [] }))
         .expect(Locator.attr('id', 'triggers-empty'))
         .toHaveText('No trigger yet. Ask the agent to wake this thread on a timer, or add a project trigger file.')
 
       // A failed read knows nothing about the list: the alert says why, and no empty state claims there is none.
-      const failed = yield* HtmlScene.make(TriggersNoDeps, {})
+      const failed = yield* HtmlScene.make(TriggersNoDeps, {}).pipe(Effect.map(s => s.resolve(triggersUrl.reading, triggersUrl.defaults)))
       failed
         .resolve(LoadTriggers, TriggersMessage.Failed({ message: 'OperationDenied: triggers.list is not exposed by this server' }))
         .expect(HtmlLocator.role('alert'))
@@ -177,9 +179,10 @@ describe('Settings › Triggers on Effect UI', () => {
 
   it.effect('scene: a history that failed to read says nothing fired only when it read, so a failure is an alert alone', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(TriggersNoDeps, {})
+      const s = yield* HtmlScene.make(TriggersNoDeps, {}).pipe(Effect.map(s => s.resolve(triggersUrl.reading, triggersUrl.defaults)))
       s.resolve(LoadTriggers, twoTriggers)
         .click(Locator.attr('data-trigger-history', 't-wait'))
+        .resolve(triggersUrl.writing, undefined)
         .expectExact(LoadHistory.make({ id: 't-wait' }))
         .resolve(LoadHistory, TriggersMessage.Failed({ message: 'OperationDenied: triggers.history is not exposed by this server' }))
         // A failed read knows nothing about the fires: the alert says why, and no empty state claims there are none.
@@ -194,10 +197,11 @@ describe('Settings › Triggers on Effect UI', () => {
       // And a history that did read, with no fire, still says so. The address bar named the trigger the first scene
       // opened; clearing it makes the second scene start collapsed.
       globalThis.history.replaceState(null, '', '/')
-      const empty = yield* HtmlScene.make(TriggersNoDeps, {})
+      const empty = yield* HtmlScene.make(TriggersNoDeps, {}).pipe(Effect.map(s => s.resolve(triggersUrl.reading, triggersUrl.defaults)))
       empty
         .resolve(LoadTriggers, twoTriggers)
         .click(Locator.attr('data-trigger-history', 't-wait'))
+        .resolve(triggersUrl.writing, undefined)
         .expectExact(LoadHistory.make({ id: 't-wait' }))
         .resolve(LoadHistory, TriggersMessage.LoadedHistory({ id: 't-wait', fires: [] }))
         .expect(Locator.attr('data-fire-empty'))
@@ -216,8 +220,8 @@ describe('Settings › Triggers is the triggers plugin’s own Settings section'
   // Writing-plugins rule 7: the Settings dialog and a Settings tab are two instances; each keeps its own read.
   it.effect('two instances keep their own state: a failed read in one leaves the other’s answer alone', () =>
     Effect.gen(function* () {
-      const first = yield* HtmlScene.make(TriggersNoDeps, {})
-      const second = yield* HtmlScene.make(TriggersNoDeps, {})
+      const first = yield* HtmlScene.make(TriggersNoDeps, {}).pipe(Effect.map(s => s.resolve(triggersUrl.reading, triggersUrl.defaults)))
+      const second = yield* HtmlScene.make(TriggersNoDeps, {}).pipe(Effect.map(s => s.resolve(triggersUrl.reading, triggersUrl.defaults)))
       first.resolve(LoadTriggers, TriggersMessage.Failed({ message: 'boom' }))
       second.resolve(LoadTriggers, TriggersMessage.Loaded({ triggers: [] }))
       first.expect(HtmlLocator.role('alert')).toExist().expect(Locator.attr('id', 'triggers-empty')).toBeAbsent()

@@ -7,10 +7,10 @@ import { askPerson } from '@maocode/web-plugin/ask-person'
 import { PageDialog } from '@maocode/web-plugin/dialog'
 import { classes, inlineError, phoneTargets, settingsNote, settingsPanel } from '@maocode/web-plugin/design'
 import { css } from '@maocode/design/css'
-import { IslandEvents, type IslandModule, PluginUrl } from '@maocode/web-plugin'
+import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
 import { describeError } from '@maocode/web-plugin/errors'
 import { KernelClient } from '@maocode/web-plugin/client'
-import { PluginUrlState } from '@maocode/web-plugin/url-state'
+import { PanelUrl } from '@maocode/web-plugin/url-state'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { TextKit } from '@maocode/runtime-contracts/text'
 
@@ -26,10 +26,8 @@ import { TextKit } from '@maocode/runtime-contracts/text'
 /** The fires one trigger's history shows: enough to see a nightly run's week, short enough for a phone. */
 const historySize = 20
 
-/** Settings › Triggers' own URL parameter (`p.triggers.trigger`): the trigger whose history a link opens. */
-export const urlParams = PluginUrl.declare({ trigger: Schema.optionalKey(Schema.String) })
-
-const urlTrigger = (): string => PluginUrlState.current({ plugin: 'triggers', params: urlParams })['trigger'] ?? ''
+/** Settings › Triggers' own URL state (`p.triggers.trigger`): the trigger whose history a link opens. */
+export const triggersUrl = PanelUrl.make({ plugin: 'triggers', fields: { trigger: Schema.String }, defaults: { trigger: '' } })
 
 export const TriggersMessage = UiSchema.TaggedEnum({
   Loaded: { triggers: Schema.Array(Trigger) },
@@ -274,14 +272,12 @@ const open = (model: TriggersModel, id: string): TriggersModel =>
   id === '' ? { ...model, open: '', fires: [], firesFor: '' } : { ...model, open: id, fires: [], firesFor: '', busy: true }
 
 export const TriggersNoDeps = TriggersDef.make({
-  init: $ => {
-    // A link names the trigger whose history is open: the panel opens it and reads the list and that history.
-    const id = urlTrigger()
-    return $.set({ triggers: [], open: id, fires: [], firesFor: '', pending: '', notice: '', error: '', busy: true }).run(
+  // A link names the trigger whose history is open: the panel opens it and reads the list and that history.
+  init: $ =>
+    $.set({ triggers: [], open: '', fires: [], firesFor: '', pending: '', notice: '', error: '', busy: true }).run(
       LoadTriggers.make({}),
-      ...(id === '' ? [] : [LoadHistory.make({ id })]),
-    )
-  },
+      triggersUrl.load(values => TriggersMessage.OpenedByUrl({ id: values.trigger })),
+    ),
   update: {
     Loaded: ($, { triggers }) => $.evolve({ triggers, busy: false, error: '' }),
     LoadedHistory: ($, { id, fires }) => $.evolve({ fires, firesFor: id, busy: false, error: '' }),
@@ -306,8 +302,9 @@ export const TriggersNoDeps = TriggersDef.make({
     ClickedHistory: ($, { id }) => {
       // The row that is open closes it, whether the command names it or names nothing: one row's history at a time.
       const closing = id === '' || $.model.open === id
-      PluginUrlState.write({ plugin: 'triggers', values: { trigger: closing ? '' : id } })
-      return closing ? $.evolve(open($.model, '')) : $.evolve(open($.model, id)).run(LoadHistory.make({ id }))
+      return closing
+        ? $.evolve(open($.model, '')).run(triggersUrl.save({ trigger: '' }))
+        : $.evolve(open($.model, id)).run(LoadHistory.make({ id }), triggersUrl.save({ trigger: id }))
     },
     Cancelled: $ => $.evolve({ pending: '' }),
     Confirmed: $ => {
@@ -327,7 +324,7 @@ export const TriggersNoDeps = TriggersDef.make({
   },
   subscriptions: () => [
     // The open history is what a link carries, so Back and Forward are those choices again.
-    Subscription.make('triggersUrl', PluginUrlState.changes.pipe(Stream.map(() => TriggersMessage.OpenedByUrl({ id: urlTrigger() })))),
+    Subscription.make('triggersUrl', triggersUrl.changes.pipe(Stream.map(values => TriggersMessage.OpenedByUrl({ id: values.trigger })))),
   ],
   view: (h, model) =>
     h.section
@@ -360,4 +357,4 @@ export const Triggers = TriggersNoDeps.pipe(
   Component.provide([LoadTriggers.layer, LoadHistory.layer, SetEnabled.layer, AskConfirm.layer.pipe(Layer.provide(PageDialog.layer))]),
 )
 
-export default { component: Triggers, events: TriggersEvents, urlParams } satisfies IslandModule
+export default { component: Triggers, events: TriggersEvents } satisfies IslandModule
