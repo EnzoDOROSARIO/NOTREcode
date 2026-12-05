@@ -337,6 +337,8 @@ describe('tui navigation', () => {
         windowStart: 0,
         windowEnd: null,
         forecast: null,
+        until: null,
+        windows: null,
         overrides: 0,
         held: [],
       },

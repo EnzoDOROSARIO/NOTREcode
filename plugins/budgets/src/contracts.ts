@@ -18,9 +18,10 @@ export type BudgetScope = typeof BudgetScope.Type
 
 /**
  * `costMicros` (micro-dollars), `tokens` (input + output), `calls` (recorded model calls), `wallMillis` (elapsed time of
- * a run tree; window `run` only) and `quotaPercent` (a subscription account's used percent, as ai-accounts last saw it).
+ * a run tree; window `run` only), `quotaPercent` (a subscription account's used percent, as ai-accounts last saw it) and
+ * `quotaShare` (percent points of that window spent since the rule's `from`, carried across resets).
  */
-export const budgetMetrics = ['costMicros', 'tokens', 'calls', 'wallMillis', 'quotaPercent'] as const
+export const budgetMetrics = ['costMicros', 'tokens', 'calls', 'wallMillis', 'quotaPercent', 'quotaShare'] as const
 export const BudgetMetric = Schema.Literals(budgetMetrics)
 export type BudgetMetric = typeof BudgetMetric.Type
 
@@ -52,10 +53,15 @@ const BudgetFields = Schema.Struct({
   pausePercent: Schema.optionalKey(Percent),
   /** What a call that would go over the limit gets: refused (`deny`, default) or held for a person's approval (`ask`). */
   onExceed: Schema.optionalKey(Schema.Literals(['deny', 'ask'])),
-  /** `quotaPercent` only: the ai-accounts account whose windows count. */
+  /** `quotaPercent` and `quotaShare`: the ai-accounts account whose windows count. */
   account: Schema.optionalKey(Schema.NonEmptyString),
-  /** `quotaPercent` only: one window id (`five_hour`) or kind (`session`, `weekly`). Omitted: the fullest plan window. */
+  /** `quotaPercent` and `quotaShare`: one window id (`five_hour`) or kind (`session`, `weekly`). Omitted: the fullest plan window. */
   quotaWindow: Schema.optionalKey(Schema.NonEmptyString),
+  /**
+   * `quotaPercent` and `quotaShare`: how many provider windows the rule covers, the one current at `from` included. The
+   * rule stops once the last of them resets. Needs `from`.
+   */
+  windows: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 52 }))),
   /** Who gets the alert and pause notifications. Omitted: the person behind the call, else `local`. */
   notify: Schema.optionalKey(Schema.NonEmptyString),
   enabled: Schema.optionalKey(Schema.Boolean),
@@ -73,11 +79,15 @@ const coherent = (budget: typeof BudgetFields.Type): true | string => {
   if (budget.window === 'rolling' && budget.rollingMinutes === undefined) return 'a rolling window needs rollingMinutes'
   if (budget.window !== 'rolling' && budget.rollingMinutes !== undefined) return 'rollingMinutes only applies to window "rolling"'
   if (budget.metric === 'wallMillis' && budget.window !== 'run') return 'wallMillis counts the elapsed time of a run tree: use window "run"'
-  if (budget.window === 'run' && budget.scope !== 'run' && budget.metric !== 'quotaPercent')
+  const quota = budget.metric === 'quotaPercent' || budget.metric === 'quotaShare'
+  if (budget.window === 'run' && budget.scope !== 'run' && !quota)
     return 'window "run" counts per run tree: use scope "run" (or a day/week/month/rolling/total window)'
-  if (budget.metric === 'quotaPercent' && budget.account === undefined) return 'quotaPercent needs the account whose quota counts'
-  if (budget.metric !== 'quotaPercent' && (budget.account !== undefined || budget.quotaWindow !== undefined))
-    return 'account and quotaWindow only apply to metric "quotaPercent"'
+  if (quota && budget.account === undefined) return `${budget.metric} needs the account whose quota counts`
+  if (!quota && (budget.account !== undefined || budget.quotaWindow !== undefined))
+    return 'account and quotaWindow only apply to metric "quotaPercent" or "quotaShare"'
+  if (budget.windows !== undefined && !quota) return 'windows only applies to metric "quotaPercent" or "quotaShare"'
+  if (budget.metric === 'quotaShare' && budget.from === undefined) return 'quotaShare needs from: the moment its share is counted from'
+  if (budget.windows !== undefined && budget.from === undefined) return 'windows needs from: the window current at from counts as the first one'
   if (budget.scope === 'installation' && budget.subject !== undefined) return 'an installation budget has no subject'
   if (budget.from !== undefined && budget.until !== undefined && budget.from >= budget.until) return 'from must come before until'
   return true
@@ -105,7 +115,8 @@ export const HeldRun = Schema.Struct({
 })
 export type HeldRun = typeof HeldRun.Type
 
-const BudgetState = Schema.Literals(['ok', 'alert', 'exhausted'])
+/** `unknown`: the account reported no quota reading yet, so nothing can be said about its spend. */
+const BudgetState = Schema.Literals(['ok', 'alert', 'exhausted', 'unknown'])
 type BudgetState = typeof BudgetState.Type
 
 export const BudgetStatus = Schema.Struct({
@@ -126,6 +137,10 @@ export const BudgetStatus = Schema.Struct({
   windowEnd: Schema.NullOr(Count),
   /** Spend at `windowEnd` if the rate so far continues; `null` when the window has no end. */
   forecast: Schema.NullOr(Count),
+  /** The rule's effective end (epoch ms): its own `until`, or the end its `windows` count computes; `null` while unknown. */
+  until: Schema.NullOr(Count),
+  /** A `windows` rule: how many windows passed since `from`, of how many it covers; `null` for every other rule. */
+  windows: Schema.NullOr(Schema.Struct({ seen: Count, of: Count })),
   /** One-shot allowances granted with budgets.override and not used yet. */
   overrides: Count,
   held: Schema.Array(HeldRun),

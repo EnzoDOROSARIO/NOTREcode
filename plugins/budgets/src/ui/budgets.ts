@@ -235,6 +235,7 @@ const styles = {
   fill: css.class({
     height: '100%',
     backgroundColor: 'accent',
+    '&[data-state="unknown"]': { backgroundColor: 'fg-subtle' },
     '&[data-state="alert"]': { backgroundColor: 'warning' },
     '&[data-state="exhausted"]': { backgroundColor: 'danger' },
   }),

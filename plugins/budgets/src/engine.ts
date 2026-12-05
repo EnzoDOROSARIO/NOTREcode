@@ -72,6 +72,9 @@ type QuotaWindowLite = typeof QuotaWindowLite.Type
 
 const planKinds = new Set(['session', 'weekly', 'monthly'])
 
+/** The metrics that read an ai-accounts subscription window instead of the spend ledger. */
+const quotaMetric = (budget: Budget) => budget.metric === 'quotaPercent' || budget.metric === 'quotaShare'
+
 /** The person a call is made for: the caller when it is one, else whoever it acts on behalf of. */
 const humanBehind = (participant: Participant | undefined): string | undefined =>
   participant === undefined ? undefined : participant.kind === 'human' ? participant.id : humanBehind(participant.onBehalfOf)
@@ -272,6 +275,7 @@ export const makeEngine = (options: EngineOptions) => {
       const span = BudgetWindows.at(budget, now)
       switch (budget.metric) {
         case 'quotaPercent':
+        case 'quotaShare':
           return { spent: yield* quotaPercent(budget), span }
         case 'wallMillis': {
           const root = yield* linkOf(key)
@@ -497,7 +501,7 @@ export const makeEngine = (options: EngineOptions) => {
       const bumped = new Set<string>()
       for (const budget of budgets) {
         const key = keyFor(budget, attribution)
-        if (key === undefined || budget.metric === 'quotaPercent' || budget.metric === 'wallMillis') continue
+        if (key === undefined || quotaMetric(budget) || budget.metric === 'wallMillis') continue
         const cacheKey = cacheKeyOf(budget, key, BudgetWindows.at(budget, entry.at))
         const cached = totalsCache.get(cacheKey)
         // Only a total that was current just before this row can absorb it; any other is re-read on its next use.
@@ -509,7 +513,7 @@ export const makeEngine = (options: EngineOptions) => {
       yield* Effect.forEach(
         budgets.flatMap(budget => {
           const key = keyFor(budget, attribution)
-          return key === undefined || budget.metric === 'quotaPercent' ? [] : [{ budget, key }]
+          return key === undefined || quotaMetric(budget) ? [] : [{ budget, key }]
         }),
         ({ budget, key }) => thresholds({ budget, key, current: attribution.runId, invocation }),
         { discard: true },
@@ -520,7 +524,7 @@ export const makeEngine = (options: EngineOptions) => {
   const recordQuota = (quota: typeof QuotaLite.Type) =>
     Effect.gen(function* () {
       quotas.set(quota.account, quota.windows)
-      const budgets = (yield* active).filter(budget => budget.metric === 'quotaPercent' && budget.account === quota.account)
+      const budgets = (yield* active).filter(budget => quotaMetric(budget) && budget.account === quota.account)
       yield* Effect.forEach(budgets, budget => thresholds({ budget, key: budget.subject ?? installationKey, current: null }), { discard: true })
     })
 
@@ -608,7 +612,9 @@ export const makeEngine = (options: EngineOptions) => {
         state: percent >= 100 ? 'exhausted' : percent >= (budget.alertPercent ?? 80) ? 'alert' : 'ok',
         windowStart: span.start,
         windowEnd: span.end,
-        forecast: budget.metric === 'quotaPercent' ? null : BudgetWindows.forecast({ spent, span, now }),
+        forecast: quotaMetric(budget) ? null : BudgetWindows.forecast({ spent, span, now }),
+        until: budget.until ?? null,
+        windows: null,
         overrides: (overrides.get(key) ?? 0) + (overrides.get(installationKey) ?? 0),
         held: held.map(row => row.held),
       }
@@ -617,7 +623,7 @@ export const makeEngine = (options: EngineOptions) => {
 
   const subjectsOf = (budget: Budget, thread: string | undefined) =>
     Effect.gen(function* () {
-      if (budget.scope === 'installation' || budget.metric === 'quotaPercent') return [budget.subject ?? installationKey]
+      if (budget.scope === 'installation' || quotaMetric(budget)) return [budget.subject ?? installationKey]
       if (budget.subject !== undefined) return [budget.subject]
       const column = columnOf(budget)
       if (column === null) return [installationKey]

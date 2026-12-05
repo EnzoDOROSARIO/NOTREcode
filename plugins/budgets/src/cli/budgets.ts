@@ -29,6 +29,7 @@ const amounts = {
   calls: value => `${value} calls`,
   wallMillis: value => `${Math.round(value / 1000)}s`,
   quotaPercent: value => `${value}%`,
+  quotaShare: value => `${value}%`,
 } satisfies Record<BudgetMetric, (value: number) => string>
 
 const amount = (metric: BudgetMetric, value: number) => amounts[metric](value)
@@ -121,7 +122,8 @@ const thresholdsCell = (budget: Budget) => `alert ${budget.alertPercent ?? 80}% 
 const metricCell = (budget: Budget) => `${budget.metric}${budget.account === undefined ? '' : `@${budget.account}`}`
 
 /** What a state means, in the shared vocabulary's roles: the glyph repeats the word instead of replacing it. */
-const stateRole = (state: BudgetStatus['state']): 'ok' | 'warning' | 'error' => (state === 'ok' ? 'ok' : state === 'alert' ? 'warning' : 'error')
+const stateRole = (state: BudgetStatus['state']): 'ok' | 'warning' | 'error' =>
+  state === 'ok' ? 'ok' : state === 'alert' || state === 'unknown' ? 'warning' : 'error'
 
 /**
  * What each budget counts, what it has spent of it, and when the window rolls over. Both reads of this group draw it, so

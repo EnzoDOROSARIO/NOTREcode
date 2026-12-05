@@ -75,6 +75,7 @@ const face = css.class({
   fontVariantNumeric: 'tabular-nums',
   phone: { paddingInline: 0.75 },
   _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+  '&[data-state="unknown"]': { borderColor: 'border', color: 'fg-muted' },
   '&[data-state="alert"]': { borderColor: 'warning', color: 'fg' },
   '&[data-state="exhausted"]': { borderColor: 'danger', color: 'danger-ink' },
 })

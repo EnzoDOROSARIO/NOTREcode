@@ -6,6 +6,7 @@ const amounts = {
   calls: value => `${value} calls`,
   wallMillis: value => `${Math.round(value / 1000)}s`,
   quotaPercent: value => `${value}%`,
+  quotaShare: value => `${value}%`,
 } satisfies Record<BudgetMetric, (value: number) => string>
 
 /** A budget's value in its metric's unit, as the header chip and Settings › Budgets write it. */

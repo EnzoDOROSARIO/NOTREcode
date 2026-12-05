@@ -4,14 +4,14 @@ import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugi
 const BudgetStatus = Schema.Struct({
   id: Schema.String,
   scope: Schema.String,
-  metric: Schema.Literals(['costMicros', 'tokens', 'calls', 'wallMillis', 'quotaPercent']),
+  metric: Schema.Literals(['costMicros', 'tokens', 'calls', 'wallMillis', 'quotaPercent', 'quotaShare']),
   window: Schema.String,
   subject: Schema.NullOr(Schema.String),
   spent: Schema.Int,
   limit: Schema.Int,
   remaining: Schema.Int,
   percent: Schema.Int,
-  state: Schema.Literals(['ok', 'alert', 'exhausted']),
+  state: Schema.Literals(['ok', 'alert', 'exhausted', 'unknown']),
   held: Schema.Array(Schema.Struct({ runId: Schema.String, mode: Schema.Literals(['paused', 'refused']), reason: Schema.String, at: Schema.Int })),
   overrides: Schema.Int,
 })
@@ -35,6 +35,7 @@ const amounts = {
   calls: value => String(value),
   wallMillis: value => `${Math.round(value / 1_000)}s`,
   quotaPercent: value => `${value}%`,
+  quotaShare: value => `${value}%`,
 } satisfies Record<Schema.Schema.Type<typeof BudgetStatus>['metric'], (value: number) => string>
 
 /** The unit's name after the pair of numbers, empty where the amount already carries it. */
@@ -44,12 +45,16 @@ const units = {
   calls: ' calls',
   wallMillis: '',
   quotaPercent: '',
+  quotaShare: '',
 } satisfies Record<Schema.Schema.Type<typeof BudgetStatus>['metric'], string>
+
+/** The glyph a row leads with: the state as one mark, never instead of the word the details repeat. */
+const glyphs = { ok: '●', alert: '!', exhausted: '✗', unknown: '?' } as const
 
 /** Spent against the limit, how much of it that is, and what is left: the two numbers a budget is read for. */
 const rowOf = (status: Schema.Schema.Type<typeof BudgetStatus>, amount: (value: number) => string): ScreenRow => ({
   key: status.id,
-  label: `${status.state === 'exhausted' ? '✗' : status.state === 'alert' ? '!' : '●'} ${status.id}${status.subject === null ? '' : ` · ${status.subject}`}`,
+  label: `${glyphs[status.state]} ${status.id}${status.subject === null ? '' : ` · ${status.subject}`}`,
   detail: [
     `${amount(status.spent)} / ${amount(status.limit)}${units[status.metric]}`,
     `${status.percent}%`,

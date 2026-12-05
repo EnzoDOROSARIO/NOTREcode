@@ -63,6 +63,11 @@ describe('budget definitions', () => {
       [{ ...base, metric: 'wallMillis' }, 'wallMillis counts the elapsed time of a run tree'],
       [{ ...base, window: 'run' }, 'window "run" counts per run tree'],
       [{ ...base, metric: 'quotaPercent' }, 'quotaPercent needs the account'],
+      [{ ...base, metric: 'quotaShare', account: 'cc-a', window: 'total' }, 'quotaShare needs from'],
+      [{ ...base, metric: 'quotaShare', window: 'total', from: 1_000 }, 'quotaShare needs the account'],
+      [{ ...base, metric: 'calls', windows: 2, from: 1_000 }, 'windows only applies'],
+      [{ ...base, metric: 'calls', windows: 0, from: 1_000 }, 'between 1 and 52'],
+      [{ ...base, metric: 'calls', account: 'cc-a' }, 'account and quotaWindow only apply to metric "quotaPercent" or "quotaShare"'],
       [{ ...base, scope: 'installation', subject: 'x' }, 'an installation budget has no subject'],
       [{ ...base, id: 'Has Spaces' }, 'a budget id is lowercase'],
       [{ ...base, from: 2_000, until: 1_000 }, 'from must come before until'],
@@ -74,6 +79,21 @@ describe('budget definitions', () => {
     }
     assert.strictEqual(decode({ ...base, window: 'rolling', rollingMinutes: 30 })._tag, 'Success')
     assert.strictEqual(decode({ id: 'w', scope: 'run', metric: 'wallMillis', window: 'run', limit: 60_000 })._tag, 'Success')
+    // A share rule over two windows: account, window and from, the window current at from counting as the first.
+    assert.strictEqual(
+      decode({
+        id: 'w',
+        scope: 'installation',
+        metric: 'quotaShare',
+        window: 'total',
+        account: 'cc-a',
+        quotaWindow: 'weekly',
+        limit: 20,
+        from: 1_000,
+        windows: 2,
+      })._tag,
+      'Success',
+    )
   })
 
   it('calendar windows are UTC; weeks start on Monday', () => {

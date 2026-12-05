@@ -38,6 +38,8 @@ const status = Schema.decodeUnknownSync(BudgetStatus)({
   windowStart: now - day,
   windowEnd: now + day,
   forecast: null,
+  until: null,
+  windows: null,
   overrides: 0,
   held: [
     { runId: 'run-parked', mode: 'paused', reason: 'the budget is exhausted', at: now - 120_000 },

@@ -30,6 +30,8 @@ const status = Schema.decodeUnknownSync(BudgetStatus)({
   windowStart: now - day,
   windowEnd: now + day,
   forecast: null,
+  until: null,
+  windows: null,
   overrides: 0,
   held: [],
 })

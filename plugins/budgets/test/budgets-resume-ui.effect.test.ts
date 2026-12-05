@@ -44,6 +44,8 @@ const status = (input: {
   windowStart: now - day,
   windowEnd: input.window === 'total' ? null : now + day,
   forecast: null,
+  until: null,
+  windows: null,
   overrides: 0,
   held: input.held,
 })
