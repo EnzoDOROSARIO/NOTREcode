@@ -31,6 +31,6 @@ Status tags as in [plans/README.md](../README.md). Rows marked `OPEN` wait for t
 | M5    | `mao plugins discover` reads `plugins.catalog`; drop the docs-projection read and `embedded-catalog.ts` | `apps/cli/test/discover.test.ts`, `apps/cli/artifacts/plugins-discover.txt` | landed      |
 | M6    | Onboarding order (D10) in `mao setup` and the web first run                                            | `packages/capability-builtins/test/onboarding-import-dsh.test.ts`, `apps/cli/artifacts/setup-import-dsh.txt` | import-dsh step landed; Linear-style one-question screens, theme and ⌘K steps open |
 | M7    | Second catalog source (D7): `index.json` fetch + cache into `plugins.catalog`, signature badge (D12)     | `plugins/plugin-manager/test/plugin-index.test.ts`                 | in progress |
-| M8    | Recommended-plugins step (D11) in `mao setup` and the web first run                                     | onboarding tests, CLI recording, screenshots                        | in progress |
+| M8    | Recommended-plugins step (D11) in `mao setup` and the web first run                                     | `plugins/plugin-manager/test/recommended.test.ts`, `apps/web/test/onboarding.effect.test.ts`, `apps/web/artifacts/onboarding-recommended-*` | landed      |
 
 Resume here: M7 (index fetch + badge), M5 (`mao plugins discover` onto `plugins.catalog`), M8 (recommended plugins), then the rest of M6 (Linear-style one-question screens). D7, D8, D11 and D12 are decided (2026-12-05).

@@ -108,6 +108,22 @@ const harnessTail: ReadonlyArray<OnboardingStep> = [
     unattended: 'leave',
   },
   {
+    // Marketplace D11 (Raycast's onboarding): the plugins most people want that are off by default, one toggle each.
+    id: 'recommended-plugins',
+    title: 'Turn on recommended plugins',
+    hint: 'A few plugins that are off by default and worth having: pick the ones to turn on, or none. Discover lists every other.',
+    check: { operation: 'plugins.recommended', path: 'decided', anyOf: [true] },
+    action: {
+      operation: 'plugins.applyRecommended',
+      input: { ids: '{{plugins}}' },
+      label: 'Turn on',
+      prompts: [{ key: 'plugins', label: 'Recommended plugins', multiple: true, choicesFrom: { operation: 'plugins.recommended', path: 'choices' } }],
+    },
+    optional: true,
+    // Turning plugins on is the owner's choice: an unattended run leaves it.
+    unattended: 'leave',
+  },
+  {
     id: 'first-thread',
     title: 'Start a first thread',
     // The step opens the thread; it does not ask anything. Its command used to be a `mao chat new "<prompt>"` turn, which
@@ -148,12 +164,31 @@ const isArray = Schema.is(Schema.Array(Schema.Json))
 const choicesOf = (value: Schema.Json): ReadonlyArray<string> =>
   isArray(value) ? value.flatMap(item => (typeof item === 'string' ? [item] : isRecord(item) && typeof item['id'] === 'string' ? [item['id']] : [])) : []
 
+/** What a channel shows for a `choicesFrom` object: its `name` (or `label`) and `pitch` (or `description`). */
+const labelsOf = (value: Schema.Json): ReadonlyArray<ChoiceLabel> =>
+  isArray(value)
+    ? value.flatMap(item => {
+        if (!isRecord(item) || typeof item['id'] !== 'string') return []
+        const label = typeof item['name'] === 'string' ? item['name'] : typeof item['label'] === 'string' ? item['label'] : null
+        const detail = typeof item['pitch'] === 'string' ? item['pitch'] : typeof item['description'] === 'string' ? item['description'] : null
+        return label === null && detail === null ? [] : [{ value: item['id'], label: label ?? item['id'], detail }]
+      })
+    : []
+
+interface ChoiceLabel {
+  readonly value: string
+  readonly label: string
+  readonly detail: string | null
+}
+
 /** One prompt, its choices resolved and its default picked: what a channel asks with. */
 interface ResolvedPrompt {
   readonly key: string
   readonly label: string
   readonly default: string | null
   readonly choices: ReadonlyArray<string>
+  readonly multiple: boolean
+  readonly labels: ReadonlyArray<ChoiceLabel>
 }
 
 /** A step's action with its `choicesFrom` prompts filled from their queries: what a channel prompts with. */
@@ -177,12 +212,20 @@ const actionOf = (step: OnboardingStep): Effect.Effect<ResolvedAction | null, ne
             ? undefined
             : yield* Effect.option(kernel.invokeEncoded(source.operation, source.input ?? {}).pipe(Effect.provideService(CheckingOnboarding, true)))
         const decoded = read === undefined ? undefined : Option.flatMap(read, Schema.decodeUnknownOption(Schema.Json))
-        const dynamic =
-          decoded === undefined || Option.isNone(decoded) || source === undefined
-            ? undefined
-            : choicesOf(OnboardingEvaluation.valueAt(decoded.value, source.path))
+        const at =
+          decoded === undefined || Option.isNone(decoded) || source === undefined ? undefined : OnboardingEvaluation.valueAt(decoded.value, source.path)
+        const dynamic = at === undefined ? undefined : choicesOf(at)
         const choices = dynamic ?? prompt.choices ?? []
-        return { key: prompt.key, label: prompt.label, default: prompt.default ?? choices[0] ?? null, choices }
+        const multiple = prompt.multiple === true
+        const fallback = multiple ? choices.join(',') : (choices[0] ?? null)
+        return {
+          key: prompt.key,
+          label: prompt.label,
+          default: prompt.default ?? (fallback === '' ? null : fallback),
+          choices,
+          multiple,
+          labels: at === undefined ? [] : labelsOf(at),
+        }
       }),
     )
     return { operation: step.action.operation, input: step.action.input ?? {}, label: step.action.label, prompts }
@@ -259,6 +302,13 @@ const derivedCommands: ReadonlyMap<string, (prompts: ReadonlyMap<string, Resolve
   ['harness/default-model', prompts => commandWith('mao config set agent-loop.defaultModel', prompts, ['model'])],
   ['harness/subscription-agent', prompts => commandWith('mao config set agent-loop.defaultAgent', prompts, ['agent'])],
   [
+    'harness/recommended-plugins',
+    prompts => {
+      const picked = prompts.get('plugins')?.default ?? null
+      return picked === null || !commandValue.test(picked) ? null : `mao plugins apply-recommended ${picked}`
+    },
+  ],
+  [
     'harness/model-account',
     prompts => {
       const provider = answerOf(prompts, 'provider')
@@ -291,6 +341,7 @@ const essentialOrder: ReadonlyArray<string> = [
   'harness/default-model',
   'harness/subscription-agent',
   'harness/approvals',
+  'harness/recommended-plugins',
   'harness/first-thread',
 ]
 

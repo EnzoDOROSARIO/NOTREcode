@@ -37,6 +37,8 @@ import {
   pluginsCreate,
   pluginsPublish,
   pluginsCatalog,
+  pluginsRecommended,
+  pluginsApplyRecommended,
   pluginsWhatsNew,
   pluginsWhatsNewAck,
   installationFetchUpdates,
@@ -57,7 +59,9 @@ import { CheckoutUpdate } from './checkout-update.ts'
 import { makeManager, managerId } from './manager.ts'
 import { scaffold } from './create.ts'
 import { Marketplace } from './marketplace.ts'
+import { matchesMarketQuery } from './market-match.ts'
 import { PluginIndex } from './plugin-index.ts'
+import { Recommended } from './recommended.ts'
 import { Publish } from './publish.ts'
 import { Grants } from './grants.ts'
 import { Sources } from './sources.ts'
@@ -250,6 +254,34 @@ const exposures = exposeTools({
     },
     {
       _tag: 'Tool' as const,
+      operation: pluginsRecommended.id,
+      render: {
+        _tag: 'Text' as const,
+        lines: [
+          {
+            each: 'choices',
+            empty: 'Nothing left to recommend: every recommended plugin is on.',
+            lines: ['{kind|map:index=+,*=○} {name|pad:24} {pitch|brief:96}'],
+          },
+          { status: '{decided|map:true=answered,*=not answered yet: mao setup}' },
+        ],
+      },
+    },
+    {
+      _tag: 'Tool' as const,
+      operation: pluginsApplyRecommended.id,
+      cli: { positional: ['ids'] },
+      render: {
+        _tag: 'Text' as const,
+        lines: [
+          { each: 'enabled', lines: ['on        {.}'] },
+          { each: 'installed', lines: ['installed {.}'] },
+          { each: 'pending', lines: ['left      {id}: {reason} → {command}'] },
+        ],
+      },
+    },
+    {
+      _tag: 'Tool' as const,
       operation: pluginsPublish.id,
       cli: { positional: ['path'] },
       render: {
@@ -388,6 +420,12 @@ export const makePluginManagerPlugin = (options: {
         http,
         identities,
       }).pipe(Effect.provideContext(services))
+      const catalogOf = (refresh: boolean) =>
+        Effect.gen(function* () {
+          const [plugins, lines, indexed] = yield* Effect.all([manager.list({}), Marketplace.data, index.read({ refresh })], { concurrency: 'unbounded' })
+          return { entries: Marketplace.catalog({ plugins, lines, releases: indexed.releases, query: '' }), index: indexed.status }
+        })
+      const recommended = Recommended.make({ catalog: catalogOf(false), manager })
       const contributions: ReadonlyArray<Contribution> = [
         contribute(pluginsList).impl({ name: 'manager', run: input => run(manager.list(input)) }),
         contribute(pluginsInfo).impl({ name: 'manager', run: input => run(manager.info(input)) }),
@@ -398,17 +436,15 @@ export const makePluginManagerPlugin = (options: {
           run: input =>
             PluginIndex.isRemote(input.file)
               ? run(
-                  index
-                    .screenshot(input)
-                    .pipe(
-                      Effect.map(shot => ({
-                        id: input.id,
-                        file: input.file,
-                        mediaType: shot.mediaType,
-                        base64: Base64.encode(shot.bytes),
-                        size: shot.bytes.length,
-                      })),
-                    ),
+                  index.screenshot(input).pipe(
+                    Effect.map(shot => ({
+                      id: input.id,
+                      file: input.file,
+                      mediaType: shot.mediaType,
+                      base64: Base64.encode(shot.bytes),
+                      size: shot.bytes.length,
+                    })),
+                  ),
                 )
               : run(manager.asset(input)),
         }),
@@ -447,13 +483,13 @@ export const makePluginManagerPlugin = (options: {
           run: input =>
             run(
               Effect.gen(function* () {
-                const [plugins, lines, indexed] = yield* Effect.all([manager.list({}), Marketplace.data, index.read({ refresh: input.refresh === true })], {
-                  concurrency: 'unbounded',
-                })
-                return { entries: Marketplace.catalog({ plugins, lines, releases: indexed.releases, query: input.query ?? '' }), index: indexed.status }
+                const whole = yield* catalogOf(input.refresh === true)
+                return { entries: whole.entries.filter(entry => matchesMarketQuery(entry, input.query ?? '')), index: whole.index }
               }),
             ),
         }),
+        contribute(pluginsRecommended).impl({ name: 'manager', run: () => run(recommended.list) }),
+        contribute(pluginsApplyRecommended).impl({ name: 'manager', run: input => run(recommended.apply(input)) }),
         contribute(pluginsPublish).impl({
           name: 'manager',
           run: input => run(Publish.plan({ path: input.path, cwd: path.resolve('.'), push: input.push === true })),

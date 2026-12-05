@@ -76,6 +76,24 @@ const describeRun = (label: string, answers: Readonly<Record<string, string>>, o
   return { message: detail === '' ? label : `${label}: ${detail}`, pending }
 }
 
+/**
+ * A prompt that takes several choices (the recommended plugins): one row per choice with its name and pitch, the
+ * default ones ticked, Space toggles and Enter answers (Raycast's onboarding list).
+ */
+const multiSelect = (prompt: NonNullable<OnboardingStepStatus['action']>['prompts'][number]) => {
+  const picked = new Set((prompt.default ?? '').split(',').filter(each => each !== ''))
+  const labels = new Map(prompt.labels.map(each => [each.value, each] as const))
+  return Prompt.MultiSelect({
+    message: `${prompt.label} (space toggles, enter confirms)`,
+    choices: prompt.choices.map(value => {
+      const label = labels.get(value)
+      const title = label?.label ?? value
+      const selected = picked.has(value)
+      return label?.detail === null || label?.detail === undefined ? { title, value, selected } : { title, value, selected, description: label.detail }
+    }),
+  })
+}
+
 /** Calls a step's action through the caller with these answers, like any other channel would. */
 const runAction = (calls: StepCalls, step: OnboardingStepStatus, answers: Readonly<Record<string, string>>) =>
   Effect.gen(function* () {
@@ -355,17 +373,19 @@ export const runSteps = (options: { readonly calls: StepCalls; readonly plugin?:
           const answers: Record<string, string> = {}
           for (const prompt of action.prompts)
             answers[prompt.key] =
-              prompt.choices.length > 0
-                ? yield* ask(
-                    Prompt.Select({
-                      message: prompt.label,
-                      // The default first: Enter takes it.
-                      choices: [...prompt.choices]
-                        .toSorted((left, right) => Number(right === prompt.default) - Number(left === prompt.default))
-                        .map(each => ({ title: each, value: each })),
-                    }),
-                  )
-                : yield* ask(Prompt.String({ message: prompt.label, ...(prompt.default === null ? {} : { default: prompt.default }) }))
+              prompt.multiple && prompt.choices.length > 0
+                ? (yield* ask(multiSelect(prompt))).join(',')
+                : prompt.choices.length > 0
+                  ? yield* ask(
+                      Prompt.Select({
+                        message: prompt.label,
+                        // The default first: Enter takes it.
+                        choices: [...prompt.choices]
+                          .toSorted((left, right) => Number(right === prompt.default) - Number(left === prompt.default))
+                          .map(each => ({ title: each, value: each })),
+                      }),
+                    )
+                  : yield* ask(Prompt.String({ message: prompt.label, ...(prompt.default === null ? {} : { default: prompt.default }) }))
           return answer(answers)
         }),
     })

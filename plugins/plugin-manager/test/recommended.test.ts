@@ -1,0 +1,74 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe, it } from '@effect/vitest'
+import { Kernel } from '@maocode/kernel'
+import { Effect, FileSystem, Path } from 'effect'
+import { onboardingStatus, pluginsApplyRecommended, pluginsList, pluginsRecommended } from '../src/contracts.ts'
+import { scratch, session } from './harness.ts'
+
+// Each test boots a runtime: seconds, not milliseconds.
+const boots = 30_000
+
+/**
+ * The first run's Recommended plugins step (plans/work/marketplace-plan.md D11): the recommended built-ins that are off
+ * are offered once, as one multiple-choice prompt with each plugin's name and pitch; answering turns the picked ones on
+ * and records the step as answered, also when nothing was picked.
+ */
+describe('the recommended plugins step', () => {
+  it.live(
+    'offers the off recommended built-ins as one multiple choice, turns the picked ones on, and is done once answered',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const dirs = yield* scratch
+        yield* fs.makeDirectory(dirs.home, { recursive: true })
+        // No public index here: what is offered comes from the build's own catalog pages.
+        yield* fs.writeFileString(
+          path.join(dirs.home, 'config.json'),
+          JSON.stringify({ plugins: { builtin: { 'plugin-manager': { config: { index: { enabled: false } } } } } }),
+        )
+        yield* session({
+          home: dirs.home,
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const before = yield* kernel.invoke(pluginsRecommended, {})
+            assert.isFalse(before.decided)
+            const offered = before.choices.map(choice => choice.id)
+            assert.include(offered, 'backlog')
+            assert.isTrue(before.choices.every(choice => choice.kind === 'builtin' && choice.install === null))
+
+            const status = yield* kernel.invoke(onboardingStatus, {})
+            const step = status.steps.find(each => each.plugin === 'harness' && each.id === 'recommended-plugins')
+            assert.strictEqual(step?.status, 'todo')
+            const prompt = step?.action?.prompts[0]
+            assert.isTrue(prompt?.multiple)
+            assert.deepStrictEqual(prompt?.choices, offered)
+            // Every offered plugin is ticked by default, and each row reads as a plugin, not an id.
+            assert.strictEqual(prompt?.default, offered.join(','))
+            const backlogLabel = prompt?.labels.find(label => label.value === 'backlog')
+            assert.strictEqual(backlogLabel?.label, before.choices.find(choice => choice.id === 'backlog')?.name)
+            assert.isNotNull(backlogLabel?.detail ?? null)
+
+            const applied = yield* kernel.invoke(pluginsApplyRecommended, { ids: 'backlog, not-offered' })
+            assert.deepStrictEqual(applied.enabled, ['backlog'])
+            assert.deepStrictEqual(
+              applied.pending.map(each => each.id),
+              ['not-offered'],
+            )
+            const listed = yield* kernel.invoke(pluginsList, {})
+            assert.strictEqual(listed.find(plugin => plugin.id === 'backlog')?.status, 'enabled')
+
+            const after = yield* kernel.invoke(pluginsRecommended, {})
+            assert.isTrue(after.decided)
+            assert.notInclude(
+              after.choices.map(choice => choice.id),
+              'backlog',
+            )
+            const done = (yield* kernel.invoke(onboardingStatus, {})).steps.find(each => each.plugin === 'harness' && each.id === 'recommended-plugins')
+            assert.strictEqual(done?.status, 'done')
+          }),
+        })
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    boots,
+  )
+})

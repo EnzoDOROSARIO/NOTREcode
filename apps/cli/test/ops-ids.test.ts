@@ -237,6 +237,7 @@ pairing.requests
 pairing.watch
 plugins.allowNetwork
 plugins.anatomy
+plugins.applyRecommended
 plugins.asset
 plugins.catalog
 plugins.configure
@@ -251,6 +252,7 @@ plugins.isolation
 plugins.list
 plugins.permissions
 plugins.publish
+plugins.recommended
 plugins.remove
 plugins.sync
 plugins.update

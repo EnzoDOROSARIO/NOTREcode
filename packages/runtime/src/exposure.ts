@@ -98,6 +98,8 @@ export const clientOperations: ReadonlyArray<string> = [
   'plugins.list',
   // The marketplace Discover and the first-run card draw: pitches, features and on/off, no config or secret.
   'plugins.catalog',
+  // What the first run's Recommended plugins step offers: names and pitches of plugins that are off or not installed.
+  'plugins.recommended',
   'plugins.info',
   'plugins.anatomy',
   'plugins.impact',
@@ -376,6 +378,8 @@ export const adminOperations: ReadonlyArray<string> = [
   'plugins.enable',
   'plugins.disable',
   'plugins.configure',
+  // Answering the Recommended plugins step turns plugins on and installs them.
+  'plugins.applyRecommended',
   'packs.install',
   'packs.remove',
   'packs.update',

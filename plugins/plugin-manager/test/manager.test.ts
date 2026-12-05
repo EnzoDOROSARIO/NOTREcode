@@ -483,6 +483,7 @@ describe('plugin manager', () => {
                 ['harness', 'subscription-agent', 'unavailable', 'run'],
                 ['harness', 'approvals', 'unavailable', 'run'],
                 // The essentials come first; the extras (network, an API-key account) follow in their old order.
+                ['harness', 'recommended-plugins', 'todo', 'leave'],
                 ['harness', 'first-thread', 'todo', 'run'],
                 ['harness', 'network-sandbox', 'done', 'leave'],
                 ['harness', 'model-account', 'todo', 'leave'],

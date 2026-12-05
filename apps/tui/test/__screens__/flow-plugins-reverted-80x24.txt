@@ -9,7 +9,7 @@
 │ │   ● Catch-up             builtin · 0.1.0 · 1 op                          │ │
 │ │   ● Themes               builtin · 0.1.0 · 0 ops                         │ │
 │ │   ○ Tailscale            builtin · no version · 1 op                     │ │
-│ │   ● Plugin manager       builtin · 0.1.0 · 36 ops                        │ │
+│ │   ● Plugin manager       builtin · 0.1.0 · 40 ops                        │ │
 │ │   ● models               builtin · 1.0.0 · 6 ops                         │ │
 │ │   ● agent-loop           builtin · 0.2.0 · 24 ops                        │ │
 │ │   ○ instructions         builtin · no version · 0 ops                    │ │

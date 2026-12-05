@@ -52,6 +52,11 @@ export const OnboardingPrompt = Schema.Struct({
    * used). They replace `choices`; the first one is the default unless `default` is set.
    */
   choicesFrom: Schema.optionalKey(Schema.Struct({ operation: Schema.NonEmptyString, input: Schema.optionalKey(Schema.Json), path: Schema.String })),
+  /**
+   * Several choices at once (Raycast's recommended extensions): the answer is the picked values joined by `,`, and the
+   * default, unless set, is every choice.
+   */
+  multiple: Schema.optionalKey(Schema.Boolean),
 })
 export type OnboardingPrompt = typeof OnboardingPrompt.Type
 

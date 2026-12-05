@@ -6,12 +6,13 @@
 │                              ││                                                                                      │
 │                              ││                                                                                      │
 │                              ││                                                                                      │
-│              ┌─ Setup · installation · 9 ─────────────────────────────────────────────────────────────┐              │
+│              ┌─ Setup · installation · 10 ────────────────────────────────────────────────────────────┐              │
 │              │   ✓ done Trust this project                     harness · mao trust                    │              │
 │              │   ! needs setup Connect a model                 harness · mao accounts adopt           │              │
 │              │   · unavailable Pick a default model            harness · optional · follow the hint   │              │
 │              │   ✓ done Run turns on your subscription         harness · optional · nothing left to … │              │
 │              │   · unavailable Choose what agents may do unas… harness · mao config set approvals.mo… │              │
+│              │   ! needs setup Turn on recommended plugins     harness · optional · mao plugins appl… │              │
 │              │ › ! needs setup Start a first thread            harness · optional · mao threads list  │              │
 │              │   ✓ done Network for isolated plugins           harness · mao plugins enable <id> --g… │              │
 │              │   ! needs setup Add an API-key model account    harness · optional · mao accounts add… │              │
@@ -19,7 +20,6 @@
 │              │                                                                                        │              │
 │              │ [⏎] Run the step twice  [s] Skip  [o] Offer again  [esc] close                         │              │
 │              └────────────────────────────────────────────────────────────────────────────────────────┘              │
-│                              ││                                                                                      │
 │                              ││                                                                                      │
 │                              ││                                                                                      │
 │                              ││                                                                                      │

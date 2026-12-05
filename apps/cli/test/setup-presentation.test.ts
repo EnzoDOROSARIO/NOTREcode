@@ -70,7 +70,15 @@ const stepOf = (fixture: Fixture): Schema.Json => ({
   unattended: 'leave',
   hint: fixture.hint,
   command: fixture.command,
-  action: fixture.label === undefined ? null : { operation: operationOf(fixture), input: {}, label: fixture.label, prompts: fixture.prompts ?? [] },
+  action:
+    fixture.label === undefined
+      ? null
+      : {
+          operation: operationOf(fixture),
+          input: {},
+          label: fixture.label,
+          prompts: (fixture.prompts ?? []).map(prompt => ({ ...prompt, multiple: false, labels: [] })),
+        },
 })
 
 /** The model step as a home with one API account has it: one choice, and no other answer to give. */

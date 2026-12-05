@@ -404,13 +404,21 @@ export const makeManager = (options: ManagerOptions) =>
     const stepsOf = (known: Known): ReadonlyArray<OnboardingStep> => known.manifest.onboarding ?? []
 
     const onboardingFile = path.join(control.home, 'onboarding.json')
-    const OnboardingState = Schema.Struct({ skipped: Schema.Array(Schema.String) })
-    const skippedSteps = Effect.map(Store.readJsonObject(onboardingFile), read =>
+    /** `skipped`: steps the person left; `decided`: steps whose question the person answered (the recommended plugins). */
+    const OnboardingState = Schema.Struct({ skipped: Schema.Array(Schema.String), decided: Schema.optionalKey(Schema.Array(Schema.String)) })
+    const onboardingState = Effect.map(Store.readJsonObject(onboardingFile), read =>
       Option.match(Option.flatMap(read, Schema.decodeUnknownOption(OnboardingState)), {
-        onNone: () => new Set<string>(),
-        onSome: state => new Set(state.skipped),
+        onNone: () => ({ skipped: new Set<string>(), decided: new Set<string>() }),
+        onSome: state => ({ skipped: new Set(state.skipped), decided: new Set(state.decided ?? []) }),
       }),
     )
+    const skippedSteps = Effect.map(onboardingState, state => state.skipped)
+    const writeOnboardingState = (state: { readonly skipped: ReadonlySet<string>; readonly decided: ReadonlySet<string> }) => {
+      const skipped = [...state.skipped].toSorted()
+      return state.decided.size === 0
+        ? Store.writeJson(onboardingFile, { skipped })
+        : Store.writeJson(onboardingFile, { skipped, decided: [...state.decided].toSorted() })
+    }
 
     const evaluate = (collected: Collected, plugin: string, steps: ReadonlyArray<OnboardingStep>) =>
       Effect.flatMap(skippedSteps, skipped =>
@@ -1250,11 +1258,18 @@ export const makeManager = (options: ManagerOptions) =>
           )
         const skipped = input.skipped ?? true
         const key = Onboarding.stepKey(input.plugin, input.id)
-        const current = yield* skippedSteps
-        const next = skipped ? new Set([...current, key]) : new Set([...current].filter(each => each !== key))
-        yield* Store.writeJson(onboardingFile, { skipped: [...next].toSorted() })
+        const current = yield* onboardingState
+        const next = skipped ? new Set([...current.skipped, key]) : new Set([...current.skipped].filter(each => each !== key))
+        yield* writeOnboardingState({ skipped: next, decided: current.decided })
         return { plugin: input.plugin, id: input.id, skipped }
       })
+
+    /** Whether the person answered a setup question (`<plugin>/<step>`), whatever they picked. */
+    const decided = (key: string) => Effect.map(onboardingState, state => state.decided.has(key))
+
+    /** Records that the person answered a setup question, so its step is done even when they picked nothing. */
+    const decide = (key: string) =>
+      Effect.flatMap(onboardingState, state => writeOnboardingState({ skipped: state.skipped, decided: new Set([...state.decided, key]) }))
 
     /** Is the network-deny wrapper there, and which isolated plugins without `net` does its absence refuse? */
     const isolation = Effect.gen(function* () {
@@ -1405,6 +1420,8 @@ export const makeManager = (options: ManagerOptions) =>
       presetsInstall: presets.install,
       onboarding,
       skipStep,
+      decided,
+      decide,
       isolation,
       allowNetwork,
       conformance,

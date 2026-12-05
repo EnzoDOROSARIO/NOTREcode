@@ -113,7 +113,19 @@ export const OnboardingStepStatus = Schema.Struct({
       input: Schema.Json,
       label: Schema.String,
       prompts: Schema.Array(
-        Schema.Struct({ key: Schema.String, label: Schema.String, default: Schema.NullOr(Schema.String), choices: Schema.Array(Schema.String) }),
+        Schema.Struct({
+          key: Schema.String,
+          label: Schema.String,
+          default: Schema.NullOr(Schema.String),
+          choices: Schema.Array(Schema.String),
+          /** Several choices at once: the answer joins the picked values with `,`. */
+          multiple: Schema.Boolean,
+          /**
+           * What a channel shows for each choice: a `choicesFrom` object's `name` and `pitch` (or `description`), so a
+           * row reads as a plugin rather than its id. Empty when the choices are plain words.
+           */
+          labels: Schema.Array(Schema.Struct({ value: Schema.String, label: Schema.String, detail: Schema.NullOr(Schema.String) })),
+        }),
       ),
     }),
   ),
@@ -1158,6 +1170,43 @@ export const pluginsCatalog = defineOperation({
   error: PluginManagerError,
 })
 
+/** One plugin the first run offers to turn on (marketplace-plan D11): a built-in that is off, or one only the index lists. */
+export const RecommendedPlugin = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  pitch: Schema.String,
+  kind: Schema.Literals(['builtin', 'index']),
+  /** What `plugins.install` takes, for a plugin only the index lists; `null` for a built-in. */
+  install: Schema.NullOr(Schema.String),
+})
+
+export const pluginsRecommended = defineOperation({
+  id: 'plugins.recommended',
+  kind: 'query',
+  description:
+    "The plugins the first run's Recommended plugins step offers: the built-ins whose catalog page says recommended and that are off here, and the public index's recommended plugins this installation does not have. `decided` is true once the person answered the step (plugins.applyRecommended), or when there is nothing left to offer. Changes nothing.",
+  input: Schema.Struct({}),
+  output: Schema.Struct({ decided: Schema.Boolean, choices: Schema.Array(RecommendedPlugin) }),
+  error: PluginManagerError,
+})
+
+export const pluginsApplyRecommended = defineOperation({
+  id: 'plugins.applyRecommended',
+  kind: 'mutation',
+  description:
+    'Answers the Recommended plugins setup step: turns on each picked built-in and installs each picked index plugin from its source, then records the step as answered, also when nothing was picked. A plugin that asks for permissions is not installed: the answer names the command that installs it with them. Runs only when the user asked.',
+  input: Schema.Struct({
+    ids: Schema.String.annotate({ description: 'The picked plugin ids from plugins.recommended, separated by commas; empty: none of them.' }),
+  }),
+  output: Schema.Struct({
+    enabled: Schema.Array(Schema.String),
+    installed: Schema.Array(Schema.String),
+    /** Picked plugins left for the person, each with the command that finishes it. */
+    pending: Schema.Array(Schema.Struct({ id: Schema.String, reason: Schema.String, command: Schema.String })),
+  }),
+  error: PluginManagerError,
+})
+
 /** One readiness check of a publish: what it looked at, whether it holds, and the command that makes it hold. */
 const PublishCheck = Schema.Struct({
   /** `manifest`, `github`, `clean` or `tagged`. */
@@ -1237,4 +1286,6 @@ export const operations = [
   pluginsConformance,
   pluginsPublish,
   pluginsCatalog,
+  pluginsRecommended,
+  pluginsApplyRecommended,
 ] as const

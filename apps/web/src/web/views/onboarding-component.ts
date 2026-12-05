@@ -4,7 +4,7 @@ import { Button } from '@effect/ui-kit'
 import { SelectField } from '@maocode/web-plugin/select-field'
 import { MarketEntry, OnboardingReport, type OnboardingStepStatus, onboardingSkip, onboardingStatus, pluginsCatalog } from '@maocode/plugin-manager/contracts'
 import { Context, Effect, Option, Schema, Stream } from 'effect'
-import { classes, inlineError, phoneTargets, settingsNote } from '../design/common.ts'
+import { classes, inlineError, phoneTargets, settingsNote, srOnly } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
@@ -28,6 +28,7 @@ const essentialKeys: ReadonlySet<string> = new Set([
   'harness/model-source',
   'harness/default-model',
   'harness/approvals',
+  'harness/recommended-plugins',
 ])
 
 const stepKey = (step: OnboardingStepStatus) => `${step.plugin}/${step.id}`
@@ -290,6 +291,35 @@ const styles = {
     phone: { minHeight: '44px', flexBasis: '100%' },
   }),
   shortcut: css.class({ margin: 0, color: 'fg-subtle', fontSize: 'xs' }),
+  many: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    flexBasis: '100%',
+    minWidth: 0,
+    margin: 0,
+    padding: 0,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'md',
+    overflow: 'hidden',
+  }),
+  manyRow: css.class({
+    display: 'flex',
+    alignItems: 'flex-start',
+    gap: 1,
+    paddingBlock: 1,
+    paddingInline: 1.25,
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover' },
+    '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
+    phone: { minHeight: '44px' },
+  }),
+  manyBox: css.class({ flex: 'none', marginBlock: 0.25, marginInline: 0, width: '16px', height: '16px', accentColor: 'fg' }),
+  manyText: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, minWidth: 0 }),
+  manyName: css.class({ fontSize: 'sm', fontWeight: 'medium', color: 'fg' }),
+  // Two lines of pitch, as a Discover card shows it: the rest is one click away there.
+  manyDetail: css.class({ fontSize: 'sm', color: 'fg-muted', lineHeight: 'snug', maxHeight: '2.8em', overflow: 'hidden', overflowWrap: 'anywhere' }),
   collapsed: css.class({
     flexDirection: 'row',
     alignItems: 'center',
@@ -354,11 +384,53 @@ const openStep = (model: Model): string => {
   return first === undefined ? '' : stepKey(first)
 }
 
+/**
+ * A prompt that takes several choices (the recommended plugins, Raycast's onboarding list): one row per choice with its
+ * name and what it does, a checkbox ticked by default. The answer is the ticked values joined by `,`.
+ */
+const manyView = (h: H, options: { readonly id: string; readonly key: string; readonly value: string; readonly prompt: StepPrompt }) => {
+  const picked = new Set(options.value.split(',').filter(each => each !== ''))
+  const labels = new Map(options.prompt.labels.map(each => [each.value, each] as const))
+  const toggled = (choice: string) => options.prompt.choices.filter(each => (each === choice ? !picked.has(each) : picked.has(each))).join(',')
+  return h.fieldset
+    .attr('id', options.id)
+    .class(styles.many)
+    .children(
+      h.legend.class(srOnly).children(options.prompt.label),
+      ...options.prompt.choices.map(choice => {
+        const label = labels.get(choice)
+        const rowId = `${options.id}-${choice}`
+        return h.label
+          .key(choice)
+          .attr('for', rowId)
+          .class(styles.manyRow)
+          .children(
+            h.input
+              .attr('id', rowId)
+              .attr('type', 'checkbox')
+              .attr('aria-label', label?.label ?? choice)
+              .attr('checked', picked.has(choice) ? '' : undefined)
+              .class(styles.manyBox)
+              .on('change', () => OnboardingMessage.Answered({ key: options.key, value: toggled(choice) })),
+            h.span
+              .class(styles.manyText)
+              .children(
+                h.span.class(styles.manyName).children(label?.label ?? choice),
+                label?.detail === null || label?.detail === undefined ? null : h.span.class(styles.manyDetail).children(label.detail),
+              ),
+          )
+      }),
+    )
+}
+
+type StepPrompt = NonNullable<Step['action']>['prompts'][number]
+
 const promptsView = (model: Model, step: Step, h: H) =>
   (step.action?.prompts ?? []).map(prompt => {
     const key = `${stepKey(step)}/${prompt.key}`
     const value = model.answers[key] ?? prompt.default ?? ''
     const id = `onboarding-${step.plugin}-${step.id}-${prompt.key}`
+    if (prompt.multiple && prompt.choices.length > 0) return manyView(h, { id, key, value, prompt })
     return prompt.choices.length > 0
       ? h.div.class(styles.choice).children(
           SelectField(h, {

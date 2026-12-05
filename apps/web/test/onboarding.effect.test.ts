@@ -57,7 +57,7 @@ const essentials = [
       operation: 'config.set',
       input: { key: 'agent-loop.defaultModel', value: '{{model}}' },
       label: 'Use this model',
-      prompts: [{ key: 'model', label: 'Model', default: 'claude-haiku', choices: ['claude-haiku', 'codex-mini'] }],
+      prompts: [{ key: 'model', label: 'Model', default: 'claude-haiku', choices: ['claude-haiku', 'codex-mini'], multiple: false, labels: [] }],
     },
     command: 'mao config set agent-loop.defaultModel <provider/model>',
   }),
@@ -69,7 +69,7 @@ const essentials = [
       operation: 'config.set',
       input: { key: 'approvals.mode', value: '{{mode}}' },
       label: 'Set approvals',
-      prompts: [{ key: 'mode', label: 'Approval mode', default: 'ask', choices: ['ask', 'auto-edit', 'full-access'] }],
+      prompts: [{ key: 'mode', label: 'Approval mode', default: 'ask', choices: ['ask', 'auto-edit', 'full-access'], multiple: false, labels: [] }],
     },
     command: 'mao config set approvals.mode ask',
   }),
@@ -402,7 +402,7 @@ describe('the first-run card', () => {
             operation: 'config.set',
             input: { key: 'agent-loop.defaultModel', value: '{{model}}' },
             label: 'Use this model',
-            prompts: [{ key: 'model', label: 'Model', default: 'claude-haiku', choices: ['claude-haiku'] }],
+            prompts: [{ key: 'model', label: 'Model', default: 'claude-haiku', choices: ['claude-haiku'], multiple: false, labels: [] }],
           },
           command: 'mao config set agent-loop.defaultModel claude-haiku',
         }),
@@ -427,6 +427,53 @@ describe('the first-run card', () => {
         .click(button('Import your most recent sessions'))
         .expect(inStep('sessions/import-recent', Locator.text('mao sessions index', { exact: false })))
         .toExist()
+    }),
+  )
+
+  /**
+   * Marketplace D11 (Raycast's onboarding): the recommended plugins are one step with a row per plugin — its name and
+   * pitch, ticked by default — and the button turns on the ones still ticked.
+   */
+  it.effect('scene: the recommended plugins step is a row per plugin, ticked by default, and runs with the ones left ticked', () =>
+    Effect.gen(function* () {
+      const recommended = step({
+        plugin: 'harness',
+        id: 'recommended-plugins',
+        title: 'Turn on recommended plugins',
+        optional: true,
+        action: {
+          operation: 'plugins.applyRecommended',
+          input: { ids: '{{plugins}}' },
+          label: 'Turn on',
+          prompts: [
+            {
+              key: 'plugins',
+              label: 'Recommended plugins',
+              default: 'backlog,whiteboard',
+              choices: ['backlog', 'whiteboard'],
+              multiple: true,
+              labels: [
+                { value: 'backlog', label: 'Backlog', detail: 'A kanban board shared by people and agents.' },
+                { value: 'whiteboard', label: 'Whiteboard', detail: 'Sketch with an agent.' },
+              ],
+            },
+          ],
+        },
+      })
+      const pending = report([step({ plugin: 'harness', id: 'trust', title: 'Trust this project', status: 'done' }), recommended])
+      const s = yield* HtmlScene.make(OnboardingNoDeps, { report: JSON.stringify(pending) })
+      s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: pending }))
+        .expect(inStep('harness/recommended-plugins', Locator.text('A kanban board shared by people and agents.')))
+        .toExist()
+        .expect(inStep('harness/recommended-plugins', HtmlLocator.role('checkbox', { name: 'Backlog' })))
+        .toBeChecked()
+        .click(inStep('harness/recommended-plugins', HtmlLocator.role('checkbox', { name: 'Whiteboard' })))
+        .expect(inStep('harness/recommended-plugins', HtmlLocator.role('checkbox', { name: 'Whiteboard' })))
+        .toBeChecked(false)
+        .click(inStep('harness/recommended-plugins', button('Turn on')))
+        .expectHas(RunOnboardingAction.make({ operation: 'plugins.applyRecommended', input: { ids: 'backlog' } }))
+        .resolve(RunOnboardingAction, OnboardingMessage.Done())
+        .resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: report([{ ...recommended, status: 'done', action: null }]) }))
     }),
   )
 })
