@@ -22,6 +22,7 @@
   },
   "dependencies": {
     "@effect/ui": "catalog:",
+    "@effect/ui-kit": "catalog:",
     "@maocode/design": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",

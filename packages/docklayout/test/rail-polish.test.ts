@@ -9,14 +9,13 @@ import { documentVersion, emptyLayout, type Layout, layoutProblem, Layouts, Rail
 import { createRegistry } from '../src/ui/body.ts'
 import { LayoutMessage, type LayoutModel } from '../src/ui/model.ts'
 import { makeLayoutPart } from '../src/ui/update.ts'
-import { RailPopovers } from '../src/ui/rail-popovers.ts'
 import { RailPopoversChunk } from '../src/ui/view.ts'
 import { emptyDocument, layoutHost, registerDemoKinds } from './ui-host.ts'
 
 /**
  * Rail polish (owner round 12): a rail icon's × hides it in one click; a ⌘- or Ctrl-drag opens a second instance where it
  * drops and leaves the icon where it was (VS Code's split of one editor, Finder's copy-drag cursor); a sidebar's new tab is
- * the rail's compact list; a press outside a rail popover closes it; a phone's sheet lists the rail's folders as sections.
+ * the rail's compact list; a press outside a rail popover closes it (the kit's Popover, pressed in `bar-popovers.system.test.ts`); a phone's sheet lists the rail's folders as sections.
  */
 
 const setup = async () => {
@@ -114,22 +113,6 @@ describe('rail polish', () => {
     send(LayoutMessage.RequestedNewTab({ group: left }))
     expect(current().menu).toBe('add:left')
     expect(Object.keys(current().layout.panels)).toHaveLength(before)
-  })
-
-  it('keeps a rail popover open for a press inside it or on what opened it, and closes it for any other', () => {
-    document.body.innerHTML = `
-      <div data-wb-rail-folder="f3"><span id="tile">Tile</span><div data-wb-folder-popover="f3"><button id="view">View</button></div></div>
-      <button data-wb-rail-add="left" id="plus">+</button>
-      <div data-wb-rail-add-popover="left"><input id="search"></div>
-      <main id="away">Elsewhere</main>`
-    const at = (id: string) => document.getElementById(id)
-    expect(RailPopovers.keeps('folder:f3', at('view'))).toBe(true)
-    expect(RailPopovers.keeps('folder:f3', at('tile'))).toBe(true)
-    expect(RailPopovers.keeps('folder:f3', at('away'))).toBe(false)
-    expect(RailPopovers.keeps('folder:f3', at('plus'))).toBe(false)
-    expect(RailPopovers.keeps('add:left', at('search'))).toBe(true)
-    expect(RailPopovers.keeps('add:left', at('plus'))).toBe(true)
-    expect(RailPopovers.keeps('add:left', at('away'))).toBe(false)
   })
 })
 

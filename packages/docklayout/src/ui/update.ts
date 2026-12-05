@@ -1011,20 +1011,6 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
         ),
       ),
       Subscription.make('docklayout-keys', keyCommands(keyState).pipe(Stream.map(wrap))),
-      Subscription.make(
-        'docklayout-popover-away',
-        [model.menu?.startsWith(folderMenu) === true || model.menu?.startsWith('add:') === true ? model.menu : ''],
-        ([menu]) =>
-          menu === ''
-            ? Stream.empty
-            : // A press outside the open rail popover closes it, as the composer's `+` and a Linear or Raycast popover do.
-              Stream.fromEventListener<PointerEvent>(document, 'pointerdown', { capture: true }).pipe(
-                Stream.filterEffect(event =>
-                  Effect.promise(() => import('./rail-popovers.ts')).pipe(Effect.map(module => !module.RailPopovers.keeps(menu, event.target))),
-                ),
-                Stream.map(() => wrap(LayoutMessage.ToggledMenu({ menu: null }))),
-              ),
-      ),
       // A press that becomes a drag keeps its listeners: a restart would drop the moves still waiting on the first load.
       Subscription.make(
         'docklayout-gesture',

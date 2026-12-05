@@ -1,4 +1,5 @@
 import type { Html } from '@effect/ui/html'
+import { Popover } from '@effect/ui-kit'
 import { css } from '@maocode/design'
 import { Layouts } from '../layout/ops.ts'
 import { Rail } from '../layout/rail.ts'
@@ -13,6 +14,49 @@ import type { LayoutChild } from './view.ts'
  */
 
 const styles = {
+  /** The kit's top-layer `dialog` draws nothing of its own; on a phone its backdrop dims the page behind the sheet. */
+  floating: css.class({
+    margin: 0,
+    padding: 0,
+    border: 0,
+    backgroundColor: 'transparent',
+    overflow: 'visible',
+    phone: { '&::backdrop': { backgroundColor: 'scrim' } },
+  }),
+  // A phone's sheet places itself at the window's foot: the kit's placement steps aside.
+  positioner: css.class({ phone: { display: 'contents' } }),
+  // A rail popover (a folder's views, the `+`'s list) beside what opened it; a phone's is a sheet.
+  popup: css.class({
+    boxSizing: 'border-box',
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 1,
+    width: '272px',
+    // Never past the window: the search and the foot stay, the list between them scrolls (owner round 12, r12-img7).
+    maxHeight: 'min(440px, calc(100dvh - 16px))',
+    overflow: 'hidden',
+    padding: 1,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'md',
+    backgroundColor: 'bg-raised',
+    boxShadow: 'popover',
+    color: 'fg',
+    phone: {
+      position: 'fixed',
+      insetInline: 0,
+      bottom: 0,
+      top: 'auto',
+      width: '100%',
+      maxWidth: '100%',
+      maxHeight: '75vh',
+      $raw: { paddingBottom: 'max(8px, env(safe-area-inset-bottom))' },
+      borderBottomWidth: 0,
+      borderBottomLeftRadius: 0,
+      borderBottomRightRadius: 0,
+    },
+  }),
   field: css.class({
     boxSizing: 'border-box',
     width: '100%',
@@ -181,7 +225,6 @@ const folderContents = <M, R>(inputs: RailPopoverInputs<M, R>, shown: FolderShow
       .on('blur', rename)
       .on('keydown', key => {
         if (key.key === 'Enter') return rename
-        if (key.key === 'Escape') return wrap(LayoutMessage.ToggledMenu({ menu: null }))
         return undefined
       }),
     shown.members.length === 0
@@ -322,7 +365,6 @@ const addContents = <M, R>(
       .on('keydown', key => {
         const first = kinds[0]
         if (key.key === 'Enter' && first !== undefined) return openKind(first.id)
-        if (key.key === 'Escape') return wrap(LayoutMessage.ToggledMenu({ menu: null }))
         return undefined
       }),
     h.div
@@ -371,20 +413,60 @@ const addContents = <M, R>(
   ]
 }
 
-/**
- * Where a press keeps the open rail popover (a folder's, the rail `+`'s) open: inside it, or on what opened it, whose own
- * click toggles it. Any other press closes it (the layout's subscription reads this).
- */
-const keeps = (menu: string, target: EventTarget | null): boolean => {
-  if (!(target instanceof Element)) return false
-  if (menu.startsWith('folder:')) return target.closest(`[data-wb-rail-folder="${menu.slice('folder:'.length)}"]`) !== null
-  const side = menu.slice('add:'.length)
-  return target.closest(`[data-wb-rail-add-popover="${side}"], [data-wb-rail-add="${side}"]`) !== null
+/** What `view.ts` asks of one rail popover: where it hangs, what it holds, and the control that opened it. */
+interface RailPopoverShown<M, R> {
+  readonly id: string
+  readonly label: string
+  readonly data: readonly [string, string]
+  readonly trigger: string
+  readonly side: 'left' | 'right'
+  readonly open: boolean
+  readonly contents: ReadonlyArray<LayoutChild<M, R>>
 }
 
-/** The rail popovers' contents, loaded on first open, and what keeps one open. */
+/**
+ * The kit's Popover around a rail popover's contents: beside its control (right of the left rail, left of the right
+ * one), closed by a press outside or Escape, the focus back on the control. A press on the control is its own toggle.
+ */
+const popover = <M, R>(inputs: RailPopoverInputs<M, R>, shown: RailPopoverShown<M, R>): LayoutChild<M, R> => {
+  const { h } = inputs
+  return Popover(h, {
+    key: shown.id,
+    props: {
+      open: shown.open,
+      id: shown.id,
+      triggerId: shown.trigger,
+      anchor: shown.trigger,
+      side: shown.side === 'left' ? 'inline-end' : 'inline-start',
+      align: 'start',
+      sideOffset: 4,
+      collisionPadding: 8,
+    },
+    onEmit: {
+      RequestedOpen: () => undefined,
+      RequestedClose: ({ reason }) => (reason === 'trigger-press' ? undefined : inputs.wrap(inputs.messages.ToggledMenu({ menu: null }))),
+      Settled: () => undefined,
+    },
+    view: parts => {
+      const portal = parts.portal(h.dialog.class(styles.floating))
+      return h.span.children(
+        ...(portal === undefined
+          ? []
+          : [
+              portal.children(
+                parts
+                  .positioner(h.div.class(styles.positioner))
+                  .children(parts.popup(h.div).attr('aria-label', shown.label).attr(shown.data[0], shown.data[1]).class(styles.popup).children(shown.contents)),
+              ),
+            ]),
+      )
+    },
+  })
+}
+
+/** The rail popovers' contents and the kit popover they hang in, loaded on first open. */
 export class RailPopovers {
   static readonly folderContents = folderContents
   static readonly addContents = addContents
-  static readonly keeps = keeps
+  static readonly popover = popover
 }

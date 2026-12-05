@@ -471,44 +471,6 @@ const styles = {
     color: 'inherit',
   }),
   folderMini: css.class({ width: '8px', height: '8px', overflow: 'visible', '& > span': { transform: 'scale(0.5)', transformOrigin: '0 0' } }),
-  // A rail popover (a folder's views, the `+`'s list) lives in the top layer beside what opened it; a phone's is a sheet.
-  railPopover: css.class({
-    position: 'fixed',
-    inset: 'auto',
-    margin: 0,
-    positionArea: 'right span-bottom',
-    positionTryFallbacks: 'flip-block',
-    marginLeft: 1,
-    boxSizing: 'border-box',
-    width: '272px',
-    // Never past the window: the search and the foot stay, the list between them scrolls (owner round 12, r12-img7).
-    maxHeight: 'min(440px, calc(100dvh - 16px))',
-    overflow: 'hidden',
-    padding: 1,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
-    borderRadius: 'md',
-    backgroundColor: 'bg-raised',
-    boxShadow: 'popover',
-    color: 'fg',
-    '&:popover-open': { display: 'flex', flexDirection: 'column', gap: 1 },
-    phone: {
-      '&::backdrop': { backgroundColor: 'scrim' },
-      positionArea: 'none',
-      insetInline: 0,
-      bottom: 0,
-      top: 'auto',
-      marginLeft: 0,
-      width: '100%',
-      maxWidth: '100%',
-      maxHeight: '75vh',
-      $raw: { paddingBottom: 'max(8px, env(safe-area-inset-bottom))' },
-      borderBottomWidth: 0,
-      borderBottomLeftRadius: 0,
-      borderBottomRightRadius: 0,
-    },
-  }),
   railIcon: css.class({ display: 'inline-flex', color: 'inherit', '& svg': { width: '18px', height: '18px' } }),
   // A rail item's one-click Hide (owner round 12): a small × in its top-right corner while hovered or focused, as a
   // browser's tab close; a finger has the long-press menu's Hide from rail instead.
@@ -1571,29 +1533,24 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
     }
 
     /** A rail popover: drawn in the top layer beside its anchor, its contents from the lazy chunk once loaded. */
+    /**
+     * A rail popover on the kit's Popover, the page's one popover (golden rule 15): beside the control that opened it, a
+     * press outside or Escape closes it and gives that control the focus back. The kit part comes with the popovers'
+     * lazy chunk, fetched the first time one opens, so a page whose rail nobody opens carries none of it.
+     */
     const railPopover = (options: {
       readonly id: string
       readonly label: string
       readonly data: readonly [string, string]
-      readonly anchor: string
+      /** The control that opens it: it names the popover in its `aria-controls`, so the kit counts a press on it as its own. */
+      readonly trigger: string
+      readonly side: 'left' | 'right'
       readonly open: boolean
       readonly contents: (inputs: RailPopoverInputs<M, Hosted<R> | RV>, popovers: RailPopoversModule) => ReadonlyArray<Out>
     }): Out => {
       const popovers = loadedPopovers(model)
-      const contents: ReadonlyArray<Out> = !options.open
-        ? []
-        : popovers === undefined
-          ? [h.span.attr('aria-busy', 'true').onMount(ShowRailPopovers().pipe(Mount.map(wrap)))]
-          : options.contents(popoverInputs, popovers)
-      return h.div
-        .attr('id', options.id)
-        .attr('role', 'dialog')
-        .attr('aria-label', options.label)
-        .attr(options.data[0], options.data[1])
-        .class(styles.railPopover)
-        .style({ positionAnchor: options.anchor })
-        .popover('manual', options.open)
-        .children(contents)
+      if (popovers === undefined) return options.open ? h.span.attr('aria-busy', 'true').onMount(ShowRailPopovers().pipe(Mount.map(wrap))) : h.span([])
+      return popovers.popover(popoverInputs, { ...options, contents: options.open ? options.contents(popoverInputs, popovers) : [] })
     }
 
     const popoverInputs: RailPopoverInputs<M, Hosted<R> | RV> = {
@@ -1637,7 +1594,6 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         .attr('data-wb-rail-folder', folder.id)
         .attr('data-wb-rail-at', String(first === -1 ? group.panels.length : first))
         .class(styles.railItem)
-        .style({ anchorName: `--wb-folder-${folder.id}` })
         .attr('aria-selected', String(members.some(panel => panel.id === group.active) && !collapsed))
         .attr('aria-haspopup', 'dialog')
         .attr('aria-expanded', String(open))
@@ -1669,7 +1625,8 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
             id: `wb-folder-popover-${folder.id}`,
             label: title,
             data: ['data-wb-folder-popover', folder.id],
-            anchor: `--wb-folder-${folder.id}`,
+            trigger: `wb-folder-${folder.id}`,
+            side,
             open,
             contents: (lent, popovers) => popovers.folderContents(lent, { side, group, folder, members, fallback, collapsed }),
           }),
@@ -1686,21 +1643,23 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       return h.div.class(styles.contents).children(
         h.button
           .attr('type', 'button')
+          .attr('id', `wb-rail-add-button-${side}`)
           .class(styles.newTab)
-          .style({ anchorName: `--wb-rail-add-${side}` })
           .attr('data-wb-rail-add', side)
           .attr('aria-label', 'Add to the sidebar')
           .attr('data-tip', model.phone ? undefined : 'Add to the sidebar')
           .attr('data-tip-side', 'right')
           .attr('aria-haspopup', 'dialog')
           .attr('aria-expanded', String(open))
+          .attr('aria-controls', `wb-rail-add-${side}`)
           .on('click', wrap(LayoutMessage.ToggledMenu({ menu: menuKey })))
           .children(glyph('plus')),
         railPopover({
           id: `wb-rail-add-${side}`,
           label: 'Add to the sidebar',
           data: ['data-wb-rail-add-popover', side],
-          anchor: `--wb-rail-add-${side}`,
+          trigger: `wb-rail-add-button-${side}`,
+          side,
           open,
           contents: (lent, popovers) => popovers.addContents(lent, { side, end: tabs.length, onRail, tabs }),
         }),

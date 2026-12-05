@@ -54,9 +54,25 @@ const emptyPoint = (page: Page, name: string) =>
     }),
   ).pipe(Effect.flatMap(point => (point === null ? Effect.die(new Error(`${name}: no empty spot to press outside the popover`)) : Effect.succeed(point))))
 
-/** The open popover drawn and its listeners started: two frames after the open. */
-const settled = (page: Page) =>
-  step('let the open settle', () => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(undefined))))))
+/**
+ * The open popover drawn and its listeners started: the popup its trigger controls on screen (a lazy one arrives with
+ * its chunk), then two frames.
+ */
+const settled = (page: Page, trigger: Locator, name: string) =>
+  step(`${name}: let the open settle`, async () => {
+    const controls = await trigger.getAttribute('aria-controls')
+    // The kit's top-layer portal is a 0×0 box: the popup inside it is what shows.
+    if (controls !== null && controls !== '')
+      await page.waitForFunction(
+        id => {
+          const popup = document.getElementById(id)
+          return popup !== null && [popup, ...popup.querySelectorAll('*')].some(element => element.getBoundingClientRect().width > 0)
+        },
+        controls,
+        { timeout: 10_000 },
+      )
+    await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(undefined)))))
+  })
 
 const pressTrigger = (trigger: Locator) => step('press the trigger', () => trigger.click())
 
@@ -69,7 +85,7 @@ export const seePopoverContract = (options: { readonly page: Page; readonly trig
     const { page, trigger, name } = options
     yield* pressTrigger(trigger)
     yield* expanded(trigger, 'true', `${name}: the trigger opens it`)
-    yield* settled(page)
+    yield* settled(page, trigger, name)
     // A modal dialog (Settings as an overlay) covers the page: nothing is outside it to press, Escape is its way out.
     const modal = yield* step(`${name}: is it modal`, () =>
       page.evaluate(() => [...document.querySelectorAll('dialog:modal, [aria-modal="true"]')].some(found => found.getBoundingClientRect().width > 0)),
@@ -80,7 +96,7 @@ export const seePopoverContract = (options: { readonly page: Page; readonly trig
       yield* expanded(trigger, 'false', `${name}: a press outside at ${outside.x},${outside.y} (${outside.hit}) closes it`)
       yield* pressTrigger(trigger)
       yield* expanded(trigger, 'true', `${name}: the trigger opens it again`)
-      yield* settled(page)
+      yield* settled(page, trigger, name)
     }
     yield* step(`${name}: Escape`, () => page.keyboard.press('Escape'))
     yield* expanded(trigger, 'false', `${name}: Escape closes it`)
