@@ -20,6 +20,8 @@ const PluginSummary = Schema.Struct({
   exposes: Schema.Array(Schema.String),
   missing: Schema.Array(Requirement),
   diagnostics: Schema.Array(Schema.String),
+  core: Schema.optionalKey(Schema.Boolean),
+  hosts: Schema.optionalKey(Schema.Array(Schema.String)),
 })
 
 /** What a disable leaves for the person to do, from the plugin that knows (`ChangeResult.followUps`). */
@@ -57,7 +59,7 @@ const Version = Schema.Struct({
   reason: Schema.optionalKey(Schema.String),
 })
 
-const PluginRow = Schema.Struct({ id: Schema.String })
+const PluginRow = Schema.Struct({ id: Schema.String, locked: Schema.optionalKey(Schema.Boolean) })
 const VersionRow = Schema.Struct({ to: Schema.Number })
 
 const pluginOf = (row: ScreenRow) => ScreenSpecs.decode(PluginRow, row.data)
@@ -104,7 +106,8 @@ const rows = (output: Schema.Json, also?: Schema.Json): ReadonlyArray<ScreenRow>
       plugin.status === 'failed' ? ` · ${plugin.diagnostics[0] ?? 'not serving'}` : ''
     }`,
     section: plugin.status,
-    data: { id: plugin.id },
+    // The terminal offers no Disable for a core plugin or one that hosts it (owner r26 #6): `mao plugins disable` still does.
+    data: { id: plugin.id, locked: plugin.core === true || plugin.hosts?.includes('tui') === true },
   }))
   // Newest first: the version a person goes back to is under the one serving now.
   const history = [...versions].reverse().map(entry => ({
@@ -194,7 +197,7 @@ export const pluginsScreen: ScreenSpec = {
       confirm: true,
       after: 'reload',
       format: followUpsText,
-      appliesTo: isPluginRow,
+      appliesTo: row => isPluginRow(row) && pluginOf(row).locked !== true,
     },
     {
       // The form opens on this row's id, holding `config: null` (the defaults): the person edits it and presses Enter.

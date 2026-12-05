@@ -21,6 +21,7 @@ const summary = (id: string, status: PluginSummary['status'], exposes: ReadonlyA
   icon: null,
   screenshots: 0,
   core: false,
+  hosts: [],
   onboarding: 0,
   diagnostics: [],
 })

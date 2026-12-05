@@ -54,6 +54,7 @@ const summary = (fields: Partial<PluginSummary> & { readonly id: string }): Plug
   icon: null,
   screenshots: 0,
   core: false,
+  hosts: [],
   onboarding: 0,
   diagnostics: [],
   ...fields,
@@ -106,6 +107,20 @@ describe('Settings › Plugins on Effect UI', () => {
         .resolve(LoadPlugins, loaded([summary({ id: 'inbox', status: 'disabled' }), summary({ id: 'tracing', status: 'disabled' })]))
         .expect(Locator.attr('data-plugin', 'inbox'))
         .toHaveAttribute('data-status', 'disabled')
+    }),
+  )
+
+  /** Owner r26 #6: the page cannot turn off the plugin serving it; the switch says where to do it instead. */
+  it.effect('scene: a plugin that serves this page has a read-only switch naming the command that turns it off', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(PluginManagerNoDeps, {})
+      s.resolve(LoadPlugins, loaded([summary({ id: 'web-app', name: 'Web app', hosts: ['web'] }), summary({ id: 'inbox' })]))
+        .expect(Locator.attr('id', 'plugin-toggle-web-app'))
+        .toBeDisabled()
+        .expect(Locator.attr('id', 'plugin-toggle-web-app'))
+        .toHaveAttribute('data-tip', 'Web app serves this page: turn it off from a terminal with mao plugins disable web-app')
+        .expect(Locator.attr('id', 'plugin-toggle-inbox'))
+        .toBeDisabled(false)
     }),
   )
 

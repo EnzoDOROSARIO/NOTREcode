@@ -1,4 +1,5 @@
 import { defineOperation } from '@maocode/kernel'
+import { PluginSurface } from '@maocode/runtime-contracts/plugin-surface'
 import { SettingsCategory } from '@maocode/runtime-contracts/settings-category'
 import { Schema } from 'effect'
 import { PluginPlacement } from './schemas.ts'
@@ -75,6 +76,8 @@ export const PluginSummary = Schema.Struct({
   screenshots: Schema.Number,
   /** It cannot be turned off. */
   core: Schema.Boolean,
+  /** The surfaces it hosts: each one hides its switch and names the command that turns it off instead. */
+  hosts: Schema.Array(PluginSurface),
   /** Pending onboarding steps. */
   onboarding: Schema.Number,
   diagnostics: Schema.Array(Schema.String),

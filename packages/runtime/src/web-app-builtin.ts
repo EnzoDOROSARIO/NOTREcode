@@ -26,6 +26,7 @@ export const webAppBuiltin = (): BuiltinPlugin =>
     manifest: {
       area: 'general',
       name: 'Web app',
+      hosts: ['web'],
       requires: { plugins: ['threads'] },
       capabilities: { operations: ['web.servers', 'web.open', 'web.serverInvoke', 'web.serverStart'], permissions: ['net'] },
     },

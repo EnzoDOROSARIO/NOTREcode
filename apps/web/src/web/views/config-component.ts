@@ -656,6 +656,13 @@ const themeAfter = (model: ConfigModel, asked: { readonly mode?: string; readonl
   return motion === undefined ? { mode, name } : { mode, name, motion }
 }
 
+/**
+ * The `<id>.enabled` switches this page leaves out: a core plugin cannot be turned off, and a plugin that hosts the web
+ * UI would pull the page out from under the person pressing it (owner r26 #6). `mao plugins disable <id>` still does.
+ */
+const lockedSwitches = (plugins: ReadonlyArray<PluginSettings>): ReadonlySet<string> =>
+  new Set(plugins.flatMap(plugin => (plugin.core === true || plugin.hosts?.includes('web') === true ? [`${plugin.id}.enabled`] : [])))
+
 const show = (value: Schema.Json) => (typeof value === 'string' ? value : JSON.stringify(value))
 
 /**
@@ -979,8 +986,9 @@ const appearanceView = ConfigDef.fragment((h, model: ConfigModel, info: SettingI
 const generalView = ConfigDef.fragment((h, model: ConfigModel, byKey: ReadonlyMap<string, SettingInfo>) => {
   const settingOf = new Map(model.settings.map(setting => [setting.key, setting] as const))
   const named = new Set(generalTopics.flatMap(topic => topic.keys.map(entry => entry.key)))
+  const locked = lockedSwitches(model.plugins)
   const more = model.settings
-    .filter(setting => setting.plugin === generalPlugin && !named.has(setting.key))
+    .filter(setting => setting.plugin === generalPlugin && !named.has(setting.key) && !locked.has(setting.key))
     .map(setting => ({ key: setting.key, label: SettingsGroups.labelOf(setting.key) }))
   const topics = more.length === 0 ? generalTopics : [...generalTopics, { title: 'More', keys: more }]
   return topics.flatMap(topic => {
@@ -1102,7 +1110,8 @@ export const ConfigNoDeps = ConfigDef.make({
   ],
   view: (h, model) => {
     const props = h.props
-    const visible = model.settings.filter(setting => matches(props, setting))
+    const locked = lockedSwitches(model.plugins)
+    const visible = model.settings.filter(setting => !locked.has(setting.key) && matches(props, setting))
     const byKey = new Map(model.plugins.flatMap(plugin => plugin.settings).map(info => [info.key, info] as const))
     const groups = model.plugins
       .map(plugin => ({ plugin, rows: visible.filter(setting => setting.plugin === plugin.id) }))

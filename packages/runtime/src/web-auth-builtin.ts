@@ -24,6 +24,7 @@ export const webAuthBuiltin = (): BuiltinPlugin =>
     manifest: {
       area: 'general',
       name: 'Web sign-in',
+      hosts: ['web'],
       capabilities: {
         operations: [
           'web.login',

@@ -1,3 +1,4 @@
+import type { PluginSurface } from '@maocode/runtime-contracts/plugin-surface'
 import { contribute, Kernel, type GenerationInfo } from '@maocode/kernel'
 import { Effect, FileSystem, Option, Path } from 'effect'
 import { isBuiltinEnabled } from './builtin-enabled.ts'
@@ -31,6 +32,7 @@ interface Entry {
   readonly members: ReadonlyArray<string>
   readonly version: string | null
   readonly core: boolean
+  readonly hosts: ReadonlyArray<PluginSurface>
   /** The operations its manifest declares: what a client asks to learn which turned-off plugin serves an operation. */
   readonly declares: ReadonlyArray<string>
 }
@@ -48,6 +50,7 @@ const entriesOf = (control: PluginControlShape) =>
       members: active.members[entry.id] ?? [],
       version: entry.manifest?.version ?? null,
       core: entry.manifest?.core === true,
+      hosts: entry.manifest?.hosts ?? [],
       declares: entry.manifest?.capabilities?.operations ?? [],
     }))
     const installed: ReadonlyArray<Entry> = Object.entries(config.plugins.installed).map(([id, settings]) => ({
@@ -59,6 +62,7 @@ const entriesOf = (control: PluginControlShape) =>
       members: [id],
       version: null,
       core: false,
+      hosts: [],
       declares: [],
     }))
     return [...builtins, ...installed]
@@ -88,6 +92,7 @@ const summaryOf = (entry: Entry, loaded: ReadonlySet<string>): PluginSummary => 
   icon: null,
   screenshots: 0,
   core: entry.core,
+  hosts: entry.hosts,
   onboarding: 0,
   diagnostics: [managerHint],
 })

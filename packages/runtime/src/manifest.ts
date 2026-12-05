@@ -1,3 +1,4 @@
+import { PluginSurface } from '@maocode/runtime-contracts/plugin-surface'
 import { SettingsCategory } from '@maocode/runtime-contracts/settings-category'
 import { Schema } from 'effect'
 import { PluginPlacement, PluginScreenshot } from './schemas.ts'
@@ -185,6 +186,8 @@ export const PluginManifest = Schema.Struct({
   screenshots: Schema.optionalKey(Schema.Array(PluginScreenshot)),
   /** `true`: maocode cannot run without it, so it cannot be turned off (the plugin manager). */
   core: Schema.optionalKey(Schema.Boolean),
+  /** The surfaces it hosts (the web UI, the terminal UI, the MCP server): that surface offers no switch to turn it off. */
+  hosts: Schema.optionalKey(Schema.Array(PluginSurface)),
   /** The plugin module, relative to the manifest: its default export is a `definePlugin(...)` plugin. */
   entry: Schema.optionalKey(Schema.NonEmptyString),
   /**

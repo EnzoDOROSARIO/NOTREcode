@@ -390,6 +390,12 @@ const titlePlugin = (id: string, builtins: ReadonlyArray<BuiltinPlugin>): string
   return `${prose.charAt(0).toUpperCase()}${prose.slice(1)}`
 }
 
+/** A plugin's group with what a surface reads before it draws its switch: it cannot be turned off, or it hosts that surface. */
+const withLock = (plugin: PluginSettings, manifest: BuiltinPlugin['manifest']): PluginSettings => {
+  const core = manifest?.core === true ? { ...plugin, core: true } : plugin
+  return manifest?.hosts === undefined || manifest.hosts.length === 0 ? core : { ...core, hosts: manifest.hosts }
+}
+
 /**
  * The settings registry: the runtime's settings plus every built-in's switch and config fields. A key is registered
  * once; a second plugin claiming the same key is dropped (the first in list order keeps it), so one bad entry cannot
@@ -404,12 +410,17 @@ const makeRegistry = (options: { readonly builtins: ReadonlyArray<BuiltinPlugin>
   return {
     settings,
     byKey,
-    plugins: pluginIds.map(id => ({
-      id,
-      title: titlePlugin(id, options.builtins),
-      description: describePlugin(id, options.builtins),
-      settings: settings.filter(definition => definition.info.plugin === id).map(definition => definition.info),
-    })),
+    plugins: pluginIds.map(id =>
+      withLock(
+        {
+          id,
+          title: titlePlugin(id, options.builtins),
+          description: describePlugin(id, options.builtins),
+          settings: settings.filter(definition => definition.info.plugin === id).map(definition => definition.info),
+        },
+        options.builtins.find(entry => entry.id === id)?.manifest,
+      ),
+    ),
     builtinSchemas: new Map(options.builtins.flatMap(entry => (entry.configSchema === undefined ? [] : [[entry.id, entry.configSchema] as const]))),
     builtins: options.builtins.map(entry => ({ id: entry.id, enabledByDefault: entry.enabledByDefault })),
   }

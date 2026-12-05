@@ -22,3 +22,28 @@ describe('a built-in setting reads its description', () => {
     assert.strictEqual(setting?.info.description, 'The token a write needs, as a secret reference.')
   })
 })
+
+describe('a plugin group says when a surface must not offer its switch (owner r26 #6)', () => {
+  it('carries the surfaces a built-in hosts and whether it is core', () => {
+    const hosting = builtin({
+      id: 'fixture-host',
+      description: 'x',
+      enabledByDefault: true,
+      config: Schema.Struct({}),
+      manifest: { hosts: ['web'] },
+      plugins: () => [],
+    })
+    const core = builtin({
+      id: 'fixture-core',
+      description: 'x',
+      enabledByDefault: true,
+      config: Schema.Struct({}),
+      manifest: { core: true },
+      plugins: () => [],
+    })
+    const plugins = SettingsCatalog.make({ builtins: [hosting, core, fixture] }).plugins
+    assert.deepStrictEqual(plugins.find(each => each.id === 'fixture-host')?.hosts, ['web'])
+    assert.strictEqual(plugins.find(each => each.id === 'fixture-core')?.core, true)
+    assert.strictEqual(plugins.find(each => each.id === 'fixture-described')?.hosts, undefined)
+  })
+})

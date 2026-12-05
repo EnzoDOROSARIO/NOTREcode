@@ -651,7 +651,7 @@ export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
     id: 'mcp',
     description: 'Tool exposure (tools.list), MCP servers as mcp.<server>.<tool> operations (mcp.servers.*), events.watch, and the MCP endpoint.',
     enabledByDefault: true,
-    manifest: { area: 'models' },
+    manifest: { area: 'models', hosts: ['mcp'] },
     config: McpConfig,
     load: async config => {
       const mcp = await import('@maocode/mcp/plugin')

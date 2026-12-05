@@ -252,6 +252,7 @@ describe('Settings › Config on Effect UI', () => {
         icon: null,
         screenshots: 0,
         core: false,
+        hosts: [],
         onboarding: 0,
         diagnostics: [],
         config: { greeting: 'hi' },
@@ -297,6 +298,40 @@ describe('Settings › Config on Effect UI', () => {
         .change(Locator.attr('id', 'setting-greeter-times'), '9')
         .expect(HtmlLocator.role('alert'))
         .toHaveText(/1 to 3|1–3|from 1/u)
+    }),
+  )
+
+  /** Owner r26 #6: "Web enabled" inside the web UI could only pull the page out from under the person pressing it. */
+  it.effect('scene: a plugin that hosts the web UI, or a core one, has no on/off row here; another plugin keeps its switch', () =>
+    Effect.gen(function* () {
+      const switchOf = (plugin: string) => info({ key: `${plugin}.enabled`, plugin, jsonSchema: { type: 'boolean' } })
+      const enter = info({ key: 'web.busyEnter', plugin: 'web', jsonSchema: jsonOf(Schema.Literals(['queue', 'steer'])) })
+      const plugins = [
+        { id: 'web', title: 'Web', description: '', settings: [switchOf('web'), enter], hosts: ['web' as const] },
+        { id: 'plugin-manager', title: 'Plugins', description: '', settings: [switchOf('plugin-manager')], core: true },
+        { id: 'inbox', title: 'Inbox', description: '', settings: [switchOf('inbox')] },
+      ]
+      const values = [
+        setting({ key: 'web.enabled', plugin: 'web', value: true }),
+        setting({ key: 'web.busyEnter', plugin: 'web', value: 'queue' }),
+        setting({ key: 'plugin-manager.enabled', plugin: 'plugin-manager', value: true }),
+        setting({ key: 'inbox.enabled', plugin: 'inbox', value: true }),
+      ]
+      const s = yield* HtmlScene.make(ConfigNoDeps, { ...every, query: 'enabled' })
+      s.resolve(LoadConfig, ConfigMessage.Loaded({ plugins, settings: values, themes: [] }))
+        .expect(row('web.enabled'))
+        .toBeAbsent()
+        .expect(row('plugin-manager.enabled'))
+        .toBeAbsent()
+        .expect(row('inbox.enabled'))
+        .toExist()
+      const general = yield* HtmlScene.make(ConfigNoDeps, every)
+      general
+        .resolve(LoadConfig, ConfigMessage.Loaded({ plugins, settings: values, themes: [] }))
+        .expect(Locator.attr('data-general-topic', 'More'))
+        .toBeAbsent()
+        .expect(row('web.busyEnter'))
+        .toExist()
     }),
   )
 

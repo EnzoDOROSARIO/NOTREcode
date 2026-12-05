@@ -501,6 +501,7 @@ export const makeManager = (options: ManagerOptions) =>
           icon: known.manifest.icon ?? null,
           screenshots: known.manifest.screenshots?.length ?? 0,
           core: known.manifest.core === true,
+          hosts: known.manifest.hosts ?? [],
           onboarding: steps.filter(step => step.status === 'todo' && !step.optional).length,
           diagnostics,
         }

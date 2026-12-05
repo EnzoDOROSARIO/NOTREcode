@@ -37,6 +37,7 @@ import { PluginGroups } from '../plugin-groups.ts'
 import { PageUrl, PluginOrigin, PluginStatusFilter } from '../url-state.ts'
 import { PluginVersions } from '@maocode/plugin-manager/plugin-versions'
 import { pluginSettings } from '@maocode/web-plugin/settings-form'
+import { disableCommand } from '@maocode/runtime-contracts/plugin-surface'
 
 /**
  * Settings › Plugins as an Effect UI island (`effect-ui/island.ts`): every plugin with its switch, a search, an info
@@ -730,16 +731,18 @@ const statusWords = {
   pending: 'Pending',
 } satisfies Readonly<Record<PluginSummary['status'], string>>
 
-/** Hot plugins are files, and a core plugin cannot be turned off: their switch is read-only. */
-const canToggle = (plugin: PluginSummary) => plugin.kind !== 'hot' && !plugin.core
+/** The web UI cannot turn off a plugin that serves it: the page would go with it (owner r26 #6). */
+const hostsThisPage = (plugin: PluginSummary) => plugin.hosts.includes('web')
+
+/** Hot plugins are files, a core plugin cannot be turned off, and one that serves this page is turned off elsewhere: their switch is read-only. */
+const canToggle = (plugin: PluginSummary) => plugin.kind !== 'hot' && !plugin.core && !hostsThisPage(plugin)
 
 /** Why a switch is read-only, said on hover instead of a refusal after the click (JetBrains' disabled checkbox). */
-const lockedReason = (plugin: PluginSummary) =>
-  plugin.core
-    ? `${plugin.name} is part of maocode's core and stays on`
-    : plugin.kind === 'hot'
-      ? 'A plugin file: move it out of the plugin directory to unload it'
-      : ''
+const lockedReason = (plugin: PluginSummary) => {
+  if (plugin.core) return `${plugin.name} is part of maocode's core and stays on`
+  if (hostsThisPage(plugin)) return `${plugin.name} serves this page: turn it off from a terminal with ${disableCommand(plugin.id)}`
+  return plugin.kind === 'hot' ? 'A plugin file: move it out of the plugin directory to unload it' : ''
+}
 
 /** `3 plugins · 1 agent · 2 skills`: what a pack holds, by kind. */
 const contentsLine = (pack: PackSummary) =>

@@ -21,6 +21,7 @@ const plugin = (id: string, extra: Partial<PluginSummary> = {}): PluginSummary =
   icon: null,
   screenshots: 0,
   core: false,
+  hosts: [],
   onboarding: 0,
   diagnostics: [],
   ...extra,

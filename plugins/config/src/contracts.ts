@@ -1,3 +1,4 @@
+import { PluginSurface } from '@maocode/runtime-contracts/plugin-surface'
 import { defineOperation } from '@maocode/kernel'
 import { ConfigStoreFailure, PendingRestart, SettingApply } from '@maocode/runtime/schemas'
 import { Schema } from 'effect'
@@ -65,6 +66,9 @@ export const PluginSettings = Schema.Struct({
   title: Schema.optionalKey(Schema.String),
   description: Schema.String,
   settings: Schema.Array(SettingInfo),
+  /** It cannot be turned off (`core`), or it hosts a surface: that surface leaves out its `<id>.enabled` switch. */
+  core: Schema.optionalKey(Schema.Boolean),
+  hosts: Schema.optionalKey(Schema.Array(PluginSurface)),
 })
 export type PluginSettings = typeof PluginSettings.Type
 
