@@ -1,7 +1,6 @@
 import { Command } from '@effect/ui'
 import { Effect, Option, Schema, SchemaGetter, Stream } from 'effect'
 import { IslandInstance } from './island.ts'
-import { PluginUrl, type PluginUrlValues } from './params.ts'
 
 const where = (): Location | undefined => (typeof globalThis.location === 'undefined' ? undefined : globalThis.location)
 
@@ -16,6 +15,13 @@ type PanelUrlFields = Readonly<Record<string, Schema.Codec<unknown, string>>>
 
 /** The values a panel's fields decode to, every one filled in. */
 export type PanelUrlValues<Fields extends PanelUrlFields> = Schema.Struct<Fields>['Type']
+
+/** Back and Forward: the address bar changed under the page. Empty outside a browser (a test, a worker). */
+const popstate: Stream.Stream<void> = Stream.suspend(() =>
+  typeof globalThis.window === 'undefined'
+    ? Stream.empty
+    : Stream.fromEventListener<PopStateEvent>(globalThis.window, 'popstate').pipe(Stream.map(() => undefined)),
+)
 
 /** The panel this code runs in (`''` outside one: a slot item, a test host), as the layout names it. */
 const instanceId = Effect.map(Effect.serviceOption(IslandInstance), Option.match({ onNone: () => '', onSome: instance => instance.id }))
@@ -174,7 +180,7 @@ export class PanelUrl<Fields extends PanelUrlFields> {
 
   /** This panel's values each time Back or Forward changes the address bar under the page. */
   get changes(): Stream.Stream<PanelUrlValues<Fields>> {
-    return PluginUrlState.changes.pipe(Stream.mapEffect(() => this.read))
+    return popstate.pipe(Stream.mapEffect(() => this.read))
   }
 
   private texts(values: Partial<PanelUrlValues<Fields>>) {
@@ -211,37 +217,4 @@ export class PanelUrl<Fields extends PanelUrlFields> {
     if (mode === 'push') globalThis.history.pushState(null, '', url)
     else globalThis.history.replaceState(null, '', url)
   }
-}
-
-/**
- * A plugin island's own URL parameters as live state (`PluginUrl` names them): what the address bar carries now, a
- * write as the page's `PageUrl.write` does one, and Back and Forward. Its own module, so the page's entry, which only
- * names and reads parameters, carries none of it.
- */
-export class PluginUrlState {
-  /** What the address bar carries for one plugin now; nothing outside a browser (a test, a worker). */
-  static current(options: { readonly plugin: string; readonly params: Schema.Struct<Schema.Struct.Fields> }) {
-    return PluginUrl.read({ ...options, search: where()?.search ?? '' })
-  }
-
-  /**
-   * Writes a plugin's parameters into the address bar: `push` adds a history entry, `replace` refines the current one,
-   * and an unchanged search touches nothing. A no-op outside a browser.
-   */
-  static write(options: { readonly plugin: string; readonly values: PluginUrlValues; readonly mode?: 'push' | 'replace' }): void {
-    const location = where()
-    if (location === undefined || typeof globalThis.history === 'undefined') return
-    const next = PanelUrl.apply({ search: location.search, patch: PluginUrl.patch(options) })
-    if (next === location.search) return
-    const url = `${location.pathname}${next}${location.hash}`
-    if (options.mode === 'push') globalThis.history.pushState(null, '', url)
-    else globalThis.history.replaceState(null, '', url)
-  }
-
-  /** Back and Forward: the address bar changed under the page, so an island reads its parameters again. */
-  static readonly changes: Stream.Stream<void> = Stream.suspend(() =>
-    typeof globalThis.window === 'undefined'
-      ? Stream.empty
-      : Stream.fromEventListener<PopStateEvent>(globalThis.window, 'popstate').pipe(Stream.map(() => undefined)),
-  )
 }

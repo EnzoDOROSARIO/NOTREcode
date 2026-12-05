@@ -67,9 +67,9 @@ export interface IslandModule<Events = IslandEvents, R = KernelClient | IslandPa
   readonly component: Component.Mountable<{}, Events, R, never>
   readonly events: Schema.Codec<Events>
   /**
-   * The URL parameters this plugin's UI owns, declared with `PluginUrl.declare`: the host namespaces them
-   * (`p.<plugin>.<name>`), decodes them from the address bar and hands the values to the island through
-   * `IslandParams`, so a link to a plugin's view is shareable and a reload restores it.
+   * The link parameters this plugin's UI opens on (the thread a link names), declared with `PluginUrl.declare`: the
+   * host namespaces them (`p.<plugin>.<name>`), reads them as the island loads and hands them over through
+   * `IslandParams`. Shareable filter, sort and search are `PanelUrl` state instead (`@maocode/web-plugin/url-state`).
    */
   readonly urlParams?: Schema.Struct<Schema.Struct.Fields>
 }

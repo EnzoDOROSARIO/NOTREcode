@@ -105,15 +105,6 @@ describe('a plugin UI owns its own parameters', () => {
     )
   })
 
-  it('writes through the same patch, over the page parameters it does not own, and removes an emptied one', () => {
-    assert.deepStrictEqual(PluginUrl.patch({ plugin: 'health', values: { tab: 'usage' } }), { 'p.health.tab': 'usage' })
-    assert.deepStrictEqual(PluginUrl.patch({ plugin: 'health', values: { item: '' } }), { 'p.health.item': null })
-    assert.strictEqual(
-      PageUrl.patch('?as=alex&thread=t1', PluginUrl.patch({ plugin: 'health', values: { tab: 'usage' } })),
-      '?as=alex&thread=t1&p.health.tab=usage',
-    )
-  })
-
   it('survives a page write, so the two views never drop each other', () => {
     assert.strictEqual(PageUrl.patch('?p.health.tab=usage', patchOf(stateOf({ thread: 't1' }))), '?p.health.tab=usage&thread=t1')
   })

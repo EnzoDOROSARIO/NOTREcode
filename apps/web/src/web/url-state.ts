@@ -8,7 +8,7 @@ import { Option, Schema, Stream } from 'effect'
  * secrets and transient state (an open menu, a hover, a running mutation) stay out of the URL.
  *
  * Unknown parameters are preserved: `?as=` picks a participant, `?relay=1` and `?gallery` pick a boot path, and a
- * plugin's own parameters (`@maocode/web-plugin`'s `urlParams`, namespaced `p.<plugin>.<name>`) ride along untouched.
+ * plugin's own parameters (`@maocode/web-plugin`'s `PanelUrl` and `urlParams`, namespaced `p.<plugin>.…`) ride along untouched.
  */
 
 /** One parameter's change: a value sets it, `null` removes it, an absent name keeps its place and its value. */
