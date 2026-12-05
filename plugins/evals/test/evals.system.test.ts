@@ -361,4 +361,54 @@ describe('evals', () => {
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     timeout,
   )
+
+  it.live(
+    'no person answers in an eval: the run turns questions off, and a turn past its time limit is stopped and scored 0',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        // A question would park the turn until its time limit: the run's home turns questions off, so the agent never has the tool.
+        const asks: EvalTask = {
+          id: 'asks',
+          title: 'Reads whether questions are on in its home',
+          prompt: 'Record the questions setting.',
+          files: {},
+          scorers: [{ type: 'file-contains', path: 'questions.txt', text: 'agent-loop.questions = {"enabled":false}' }],
+          tokenGuess: { input: 1000, output: 100 },
+          script: [
+            {
+              toolCalls: [
+                {
+                  id: 'c1',
+                  name: 'shell_run',
+                  params: { command: `"${process.execPath}" --no-warnings ${mao} config get agent-loop.questions > questions.txt` },
+                },
+              ],
+            },
+            { text: ['Done.'] },
+          ],
+        }
+        const slow: EvalTask = {
+          id: 'slow',
+          title: 'A turn that outlives its time limit',
+          prompt: 'Wait.',
+          files: {},
+          scorers: [{ type: 'command', run: 'true' }],
+          tokenGuess: { input: 1000, output: 100 },
+          script: [{ toolCalls: [{ id: 'c1', name: 'shell_run', params: { command: 'sleep 60' } }] }, { text: ['Done.'] }],
+        }
+        yield* session(
+          { home: dirs.home, evals: { scratchRoot: dirs.runs, tasks: [asks, slow] } },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const ran = yield* kernel.invoke(evalsRun, { configs: [{ label: 'plain' }], dry: true, budgetMicros: 1, acceptTotalMicros: 0, timeoutSeconds: 20 })
+            assert.deepInclude(ran.results[0], { task: 'asks', pass: true }, `no question can park the turn: ${ran.results[0]?.detail}`)
+            assert.deepInclude(ran.results[1], { task: 'slow', pass: false, score: 0 })
+            assert.include(ran.results[1]?.detail ?? '', 'timed out after 20 s')
+            assert.deepStrictEqual(yield* dirs.left, [], 'a stopped turn leaves no scratch home behind')
+          }),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    timeout,
+  )
 })

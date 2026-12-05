@@ -61,6 +61,11 @@ const Plan = {
       'The hard budget of one run, in micro-dollars: a run estimated above it is refused, and each run’s scratch home holds a budget that stops it there.',
   }),
   judge: Schema.optionalKey(EvalJudge.annotate({ description: 'The judge model and its budget; required when a task has a `judge` scorer.' })),
+  timeoutSeconds: Schema.optionalKey(
+    Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3600 })).annotate({
+      description: 'How long one turn may run before it is stopped and scored 0. Default 900.',
+    }),
+  ),
 }
 
 const EvalRunEstimate = Schema.Struct({

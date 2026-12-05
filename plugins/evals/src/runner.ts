@@ -1,6 +1,6 @@
 import { Kernel } from '@maocode/kernel'
 import { modelsList } from '@maocode/models/contracts'
-import { Clock, Data, Effect, FileSystem, Option, Path, Random, Schema, Stream } from 'effect'
+import { Clock, Data, Duration, Effect, FileSystem, Option, Path, Random, Schema, Stream } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { type EvalConfig, EvalFailure, EvalRefused, type EvalResult, type evalsEstimate, type evalsNew, type evalsRun } from './contracts.ts'
@@ -363,6 +363,7 @@ export const makeRunner = (services: RunnerServices) => {
     readonly dry: boolean
     readonly budgetMicros: number
     readonly judge: { readonly model: string | null; readonly judge: Judge; readonly spent: Effect.Effect<number> }
+    readonly timeoutSeconds: number
   }) =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -400,6 +401,8 @@ export const makeRunner = (services: RunnerServices) => {
             ],
             place,
           )
+          // No person answers in an eval: a question the agent asks would park the turn until it times out.
+          yield* setup(['config', 'set', 'agent-loop.questions', '{"enabled":false}', '--json'], place)
           if (cell.preset !== undefined) yield* setup(['presets', 'set', cell.preset, '--json'], place)
           if (cell.config.agent !== undefined && !input.dry) {
             yield* setup(['plugins', 'enable', 'agent-runtimes', '--json'], place)
@@ -412,20 +415,29 @@ export const makeRunner = (services: RunnerServices) => {
         const agent = input.dry || cell.config.agent === undefined ? [] : ['--agent', cell.config.agent]
         const skill = cell.skill === null ? '' : `Follow this skill:\n\n${cell.skill}`
         const prompt = [cell.brief ?? '', skill, cell.task.prompt].filter(part => part !== '').join('\n\n')
+        // Past its time limit the turn's process is stopped with its scope, so a stuck turn cannot hold the eval.
+        const timedOut = { stdout: '', stderr: `the turn timed out after ${input.timeoutSeconds} s`, exitCode: 1 }
         const turn =
-          refused === null ? yield* mao(['chat', prompt, '--yes', '--json', ...agent, ...model], place) : { stdout: '', stderr: refused, exitCode: 1 }
+          refused === null
+            ? Option.getOrElse(
+                yield* mao(['chat', prompt, '--yes', '--json', ...agent, ...model], place).pipe(Effect.timeoutOption(Duration.seconds(input.timeoutSeconds))),
+                () => timedOut,
+              )
+            : { stdout: '', stderr: refused, exitCode: 1 }
         const summary = yield* decodeSummary(turn.stdout).pipe(Effect.option)
-        const usage = Option.isNone(summary)
-          ? { costMicros: 0, inputTokens: 0, outputTokens: 0 }
-          : yield* mao(['ops', 'run', 'usage.report', '--input', JSON.stringify({ groupBy: 'thread', thread: summary.value.threadId }), '--json'], place).pipe(
-              Effect.flatMap(read => decodeUsage(read.stdout)),
-              Effect.map(report => ({
-                costMicros: report.groups.reduce((sum, group) => sum + group.costMicros, 0),
-                inputTokens: report.groups.reduce((sum, group) => sum + group.inputTokens, 0),
-                outputTokens: report.groups.reduce((sum, group) => sum + group.outputTokens, 0),
-              })),
-              Effect.orElseSucceed(() => ({ costMicros: 0, inputTokens: 0, outputTokens: 0 })),
-            )
+        // The home is this run's alone, so its whole usage is the run's, a turn stopped at its time limit included.
+        const usage =
+          refused !== null
+            ? { costMicros: 0, inputTokens: 0, outputTokens: 0 }
+            : yield* mao(['ops', 'run', 'usage.report', '--input', JSON.stringify({ groupBy: 'thread' }), '--json'], place).pipe(
+                Effect.flatMap(read => decodeUsage(read.stdout)),
+                Effect.map(report => ({
+                  costMicros: report.groups.reduce((sum, group) => sum + group.costMicros, 0),
+                  inputTokens: report.groups.reduce((sum, group) => sum + group.inputTokens, 0),
+                  outputTokens: report.groups.reduce((sum, group) => sum + group.outputTokens, 0),
+                })),
+                Effect.orElseSucceed(() => ({ costMicros: 0, inputTokens: 0, outputTokens: 0 })),
+              )
         const wantsReply = cell.task.scorers.some(scorer => scorer.type === 'judge' && scorer.reply !== false)
         const reply = Option.isSome(summary) && wantsReply ? yield* replyOf(summary.value.threadId, place) : ''
         const judgedBefore = yield* input.judge.spent
@@ -527,7 +539,10 @@ export const makeRunner = (services: RunnerServices) => {
           }
     // One run at a time, so wall times compare and two runs never compete for the machine.
     const results = yield* Effect.forEach(planned.cells, (cell, seq) =>
-      Effect.tap(runOne({ evalId, cell, dry: input.dry === true, budgetMicros: input.budgetMicros, judge }), result => services.store.record(result, seq)),
+      Effect.tap(
+        runOne({ evalId, cell, dry: input.dry === true, budgetMicros: input.budgetMicros, judge, timeoutSeconds: input.timeoutSeconds ?? 900 }),
+        result => services.store.record(result, seq),
+      ),
     )
     return { evalId, results, summary: summarize(results) }
   })

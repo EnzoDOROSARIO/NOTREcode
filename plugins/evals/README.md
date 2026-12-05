@@ -31,7 +31,9 @@ passes as often as Terra at a fifth of the cost" is a row in a table with a comm
    the credential file is copied, so the CLI's own instructions, memory and sessions (`~/.codex/AGENTS.md`,
    `~/.claude/CLAUDE.md`) never reach an eval. Claude Code on macOS keeps its login in the Keychain, not a file: its runs
    cannot sign in this way.
-5. **Dry runs** (`dry: true`) replay each task's scripted transcript instead of a model: the whole pipeline (scratch home,
+5. **No person answers**: each run's home turns `questions.ask` off (an agent's question would park the turn), and a
+   turn past `timeoutSeconds` (default 900) is stopped and scored 0; its usage still counts.
+6. **Dry runs** (`dry: true`) replay each task's scripted transcript instead of a model: the whole pipeline (scratch home,
    budget, preset, turn, file check, usage, table) at zero tokens.
 
 A run starts `mao` in its scratch home three or four times: `budgets set`, `presets set` when the configuration names a
