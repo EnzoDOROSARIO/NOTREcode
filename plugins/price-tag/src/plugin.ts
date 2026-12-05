@@ -122,12 +122,15 @@ const windowOf = Effect.fn('price-tag window')(function* (account: string) {
     onNone: () => null,
     onSome: found => found.groups.reduce((total, group) => total + group.inputTokens + group.outputTokens, 0),
   })
-  return { account, label: window.label, usedPercent: window.usedPercent, tokensInWindow } satisfies QuoteWindow
+  const length = window.windowMinutes === null ? null : window.windowMinutes * 60_000
+  const elapsed = opened === null || length === null || length === 0 ? null : Math.min(1, Math.max(0, (now - opened) / length))
+  return { account, label: window.label, usedPercent: window.usedPercent, tokensInWindow, elapsed } satisfies QuoteWindow
 })
 
 /**
  * Price tag: the composer quotes the next turn before it runs (`usage.quote`), as a quiet chip that turns to the warning
- * colour, and makes Send ask once, when the turn could take over half the account's window or push a budget past 80 %.
+ * colour, and makes the thread's first Send ask once, when the account's window would end past 100 % at this pace or the
+ * turn would push a budget past 80 %.
  * Off by default (writing plugins, rule 1), though it spends no tokens: it reads what other plugins already recorded.
  */
 export const priceTagPlugin = () =>

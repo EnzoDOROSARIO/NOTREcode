@@ -17,12 +17,13 @@ const dollars = (micros: number) => {
 
 const percent = (value: number) => (value < 1 ? '<1' : String(Math.round(value)))
 
+/** Every figure is an estimate and reads `~`; a `<` bound already says it is not exact. */
 const ranged = (range: QuoteRange, format: (value: number) => string) => {
   const low = format(range.low)
   const high = format(range.high)
   if (low === high) return low.startsWith('<') ? low : `~${low}`
   if (range.high <= range.low * sameWithin) return `~${high}`
-  return `${low}–${high.replace(/^\$/, '')}`
+  return `${low.startsWith('<') ? '' : '~'}${low}–${high.replace(/^\$/, '')}`
 }
 
 const costText = (quote: Quote) => (quote.costMicros === null ? '$?' : ranged(quote.costMicros, dollars))
@@ -45,7 +46,7 @@ export const chipDetail = (quote: Quote, bestOf: Quote | null) => {
     lines.push(
       quote.quota.share === null
         ? `${quote.quota.account}'s ${quote.quota.window} window is at ${Math.round(quote.quota.usedPercent)} %; its share per token is not known yet.`
-        : `${quote.quota.account}'s ${quote.quota.window} window is at ${Math.round(quote.quota.usedPercent)} %.`,
+        : `${quote.quota.account}'s ${quote.quota.window} window is at ${Math.round(quote.quota.usedPercent)} %, ~${quote.quota.projectedPercent} % by its reset at this pace.`,
     )
   for (const budget of quote.budgets) lines.push(`Budget ${budget.id}: up to ${budget.percentAfter} % after this turn.`)
   if (bestOf !== null) lines.push(`Best-of ×${bestOf.fanout}: ${chipText(bestOf)}.`)

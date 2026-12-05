@@ -18,11 +18,22 @@ export const Quote = Schema.Struct({
   tokens: QuoteRange,
   /** Micro-dollars; `null` when the model has no known price (the chip shows `?`). */
   costMicros: Schema.NullOr(QuoteRange),
-  /** The share of the account's current window, calibrated on what the window already took; `share: null` when it cannot be. */
-  quota: Schema.NullOr(Schema.Struct({ account: Schema.String, window: Schema.String, usedPercent: Schema.Number, share: Schema.NullOr(QuoteRange) })),
+  /**
+   * The share of the account's current window, calibrated on what the window already took (`share: null` when it cannot
+   * be), and where the window ends at this pace with this turn in it (`projectedPercent`).
+   */
+  quota: Schema.NullOr(
+    Schema.Struct({
+      account: Schema.String,
+      window: Schema.String,
+      usedPercent: Schema.Number,
+      share: Schema.NullOr(QuoteRange),
+      projectedPercent: Count,
+    }),
+  ),
   /** Every budget the thread counts against that the quote can measure, with its percent once the turn ran at the high end. */
   budgets: Schema.Array(Schema.Struct({ id: Schema.String, percentAfter: Count })),
-  /** Why Send should ask once (over half the window, or past a budget's 80 % mark); `null` when it need not. */
+  /** Why Send should ask once (the window would end past 100 % at this pace, or a budget pass its 80 % mark); `null` when it need not. */
   warn: Schema.NullOr(Schema.String),
   /** What the estimate is made of, so a reader can check it. `assumed`: no turn was recorded yet, so defaults stood in. */
   basis: Schema.Struct({ promptTokens: Count, calls: QuoteRange, outputPerCall: QuoteRange, assumed: Schema.Boolean }),

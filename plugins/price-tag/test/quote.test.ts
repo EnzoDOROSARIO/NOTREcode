@@ -24,7 +24,7 @@ const facts: QuoteFacts = {
   calls: 8,
   outputPerCall: [500, 1_500],
   price,
-  window: { account: 'claude-1', label: '5h', usedPercent: 30, tokensInWindow: 3_000_000 },
+  window: { account: 'claude-1', label: '5h', usedPercent: 30, tokensInWindow: 3_000_000, elapsed: 0.6 },
   budgets: [],
   fanout: 1,
 }
@@ -39,9 +39,11 @@ describe('price-tag quote', () => {
     // High: + a second call re-sending 40,100 cached (0.01203) and 2 × 1,500 out (0.045) = $0.15033.
     assert.deepStrictEqual(quote.costMicros, { low: 100_800, high: 150_330 })
     // The window took 30 % for 3M tokens: 0.00001 % per token.
-    assert.deepStrictEqual(quote.quota, { account: 'claude-1', window: '5h', usedPercent: 30, share: { low: 0.4, high: 0.8 } })
+    // 30 % in 60 % of the window ends it at 50 %, plus this turn's 0.8.
+    assert.deepStrictEqual(quote.quota, { account: 'claude-1', window: '5h', usedPercent: 30, share: { low: 0.4, high: 0.8 }, projectedPercent: 51 })
     assert.isNull(quote.warn)
-    assert.strictEqual(chipText({ model: 'anthropic/claude-sonnet', account: 'claude-1', ...quote }), '41k–83k tok · $0.10–0.15 · <1 % of claude-1')
+    // Every figure is an estimate and says so with `~`; a `<` bound already does.
+    assert.strictEqual(chipText({ model: 'anthropic/claude-sonnet', account: 'claude-1', ...quote }), '~41k–83k tok · ~$0.10–0.15 · <1 % of claude-1')
   })
 
   it('multiplies tokens, cost and share by a Best-of fan-out', () => {
@@ -53,11 +55,22 @@ describe('price-tag quote', () => {
     assert.match(chipText({ model: null, account: null, ...three }), /^×3 /u)
   })
 
-  it('warns past half the window, and past a budget 80 % mark', () => {
-    // The window took 40 % for only 100k tokens: an 83k-token turn could take 33 %… and a fan-out of 2 takes 66 %.
-    const hungry = quoteTurn({ ...facts, fanout: 2, window: { account: 'claude-1', label: '5h', usedPercent: 40, tokensInWindow: 100_000 } })
-    assert.deepStrictEqual(hungry.quota?.share, { low: 32.5, high: 66.6 })
-    assert.strictEqual(hungry.warn, "This turn could take up to 67 % of claude-1's 5h window.")
+  it('warns when the window would end past 100 % at this pace, not when one turn takes half of it, and past a budget 80 % mark', () => {
+    // The window took 5 % for 7,000 tokens: an 83k-token turn could take 59 % of it, yet the window ends near 65 %.
+    const big = quoteTurn({ ...facts, window: { account: 'claude-1', label: '5h', usedPercent: 5, tokensInWindow: 7_000, elapsed: 0.9 } })
+    assert.deepStrictEqual(big.quota?.share, { low: 29, high: 59.4 })
+    assert.strictEqual(big.quota?.projectedPercent, 65)
+    assert.isNull(big.warn)
+
+    // 60 % gone in half the window: at this pace it ends at 120 %, whatever this turn adds.
+    const pace = quoteTurn({ ...facts, window: { account: 'claude-1', label: '5h', usedPercent: 60, tokensInWindow: 30_000_000, elapsed: 0.5 } })
+    assert.strictEqual(pace.quota?.projectedPercent, 120)
+    assert.strictEqual(pace.warn, "This turn could take claude-1's 5h window to ~120 % by its reset.")
+
+    // A window whose start is unknown projects what it holds now plus this turn.
+    const unknown = quoteTurn({ ...facts, window: { account: 'claude-1', label: '5h', usedPercent: 97, tokensInWindow: 3_000_000, elapsed: null } })
+    assert.strictEqual(unknown.quota?.projectedPercent, 100)
+    assert.isNull(unknown.warn)
 
     const budgeted = quoteTurn({ ...facts, window: null, budgets: [{ id: 'daily', metric: 'costMicros', spent: 700_000, limit: 1_000_000 }] })
     assert.deepStrictEqual(budgeted.budgets, [{ id: 'daily', percentAfter: 85 }])
@@ -75,12 +88,12 @@ describe('price-tag quote', () => {
       calls: 0,
       outputPerCall: [],
       price: null,
-      window: { account: 'codex-1', label: 'session', usedPercent: 12, tokensInWindow: null },
+      window: { account: 'codex-1', label: 'session', usedPercent: 12, tokensInWindow: null, elapsed: null },
     })
     assert.isNull(quote.costMicros)
     assert.isNull(quote.quota?.share)
     assert.deepStrictEqual([quote.basis.calls, quote.basis.outputPerCall, quote.basis.assumed], [assumedCalls, assumedOutput, true])
-    assert.strictEqual(chipText({ model: null, account: 'codex-1', ...quote }), '40k–126k tok · $? · ? % of codex-1')
+    assert.strictEqual(chipText({ model: null, account: 'codex-1', ...quote }), '~40k–126k tok · $? · ? % of codex-1')
   })
 })
 
@@ -142,6 +155,8 @@ describe('usage.quote in a kernel', () => {
       // The test clock stands at 0, an hour before both windows reset. The shortest plan window, calibrated on the 3,002,500 tokens recorded on the account since it opened.
       assert.strictEqual(quote.quota?.window, '5h')
       assert.deepStrictEqual(quote.quota?.share, { low: 0.4, high: 0.8 })
+      // Four of its five hours gone, 30 % used: it ends near 38 %, plus this turn.
+      assert.strictEqual(quote.quota?.projectedPercent, 38)
     }).pipe(Effect.scoped),
   )
 
@@ -150,7 +165,7 @@ describe('usage.quote in a kernel', () => {
       const kernel = yield* makeKernel([uiBase, priceTagPlugin()])
       const quote = yield* kernel.invoke(usageQuote, { thread: 't1', model: 'anthropic/claude-sonnet' })
       assert.deepStrictEqual([quote.costMicros, quote.quota, quote.warn, quote.basis.assumed], [null, null, null, true])
-      assert.strictEqual(chipText(quote), '200–6k tok · $?')
+      assert.strictEqual(chipText(quote), '~200–6k tok · $?')
     }).pipe(Effect.scoped),
   )
 })

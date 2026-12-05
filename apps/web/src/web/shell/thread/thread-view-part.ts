@@ -184,7 +184,7 @@ export const ThreadViewModel = Schema.Struct({
   sendable: Schema.Array(Schema.Struct({ threadId: Schema.String, item: Schema.String, count: Schema.Number })),
   /**
    * Why the next Send deserves a second look, by thread (`IslandEvents.SendCautioned`, a turn's price): `asked` once the
-   * first Send showed it and held; the next Send sends, and the thread is not held again until the caution lifts.
+   * first Send showed it and held; the next Send sends, and the thread is never held again on this page.
    */
   caution: Schema.Array(Schema.Struct({ threadId: Schema.String, reason: Schema.String, asked: Schema.Boolean })),
   /**
@@ -1016,12 +1016,13 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       })
     case 'RemovedFile':
       return only({ ...model, pending: model.pending.filter((_, at) => at !== message.index) })
-    // The figures move as the draft grows: a thread asked once stays asked until the caution is lifted.
+    // The figures move as the draft grows and a caution lifts and comes back: a thread asked once stays asked.
     case 'CautionedSend': {
       const before = model.caution.find(entry => entry.threadId === message.threadId)
       const others = model.caution.filter(entry => entry.threadId !== message.threadId)
       const asked = before?.asked === true
-      return only({ ...model, caution: message.reason === '' ? others : [...others, { threadId: message.threadId, reason: message.reason, asked }] })
+      if (message.reason === '' && !asked) return only({ ...model, caution: others })
+      return only({ ...model, caution: [...others, { threadId: message.threadId, reason: message.reason, asked }] })
     }
     case 'DraftedSetting': {
       if (model.threadId !== '') return only(model)

@@ -14,6 +14,8 @@ export interface QuoteWindow {
   readonly usedPercent: number
   /** Tokens recorded on the account since the window opened; `null` when the window's start is unknown. */
   readonly tokensInWindow: number | null
+  /** How much of the window has gone by, 0 to 1; `null` when its start or length is unknown. */
+  readonly elapsed: number | null
 }
 
 /** One budget the thread counts against, in its own metric. */
@@ -47,9 +49,11 @@ export interface QuoteFacts {
 export const assumedCalls: QuoteRange = { low: 1, high: 3 }
 export const assumedOutput: QuoteRange = { low: 200, high: 2_000 }
 
-/** The share of a quota window, or a budget's mark, past which Send asks once (the brief's thresholds). */
-const windowWarnPercent = 50
+/** Where a quota window may end, or a budget's mark, past which Send asks once (the owner's thresholds). */
+const windowWarnPercent = 100
 const budgetWarnPercent = 80
+/** The pace is not read off the window's first tenth: a few minutes in, one call would project far past its end. */
+const paceFrom = 0.1
 
 const draftTokens = (chars: number) => Math.ceil(chars / 4)
 
@@ -89,6 +93,10 @@ const budgetUnits = (metric: string, input: { tokens: QuoteRange; micros: QuoteR
 
 const round = (range: QuoteRange): QuoteRange => ({ low: Math.round(range.low), high: Math.round(range.high) })
 
+/** Where the window ends at the pace it was used so far, with this turn on top (Claude's and Codex's usage pages warn the same way). */
+const projectedEnd = (window: QuoteWindow, share: QuoteRange | null) =>
+  (window.elapsed === null ? window.usedPercent : window.usedPercent / Math.max(window.elapsed, paceFrom)) + (share?.high ?? 0)
+
 /**
  * The price of the next turn as ranges: the prompt now plus the draft, times the calls a turn of this thread took,
  * plus the output those calls wrote; priced by the model, as a share of the account's window calibrated on what the
@@ -112,8 +120,9 @@ export const quoteTurn = (facts: QuoteFacts): Omit<Quote, 'model' | 'account'> =
   const rate = facts.window === null ? null : percentPerToken(facts.window)
   const share = rate === null ? null : { low: tokens.low * rate, high: tokens.high * rate }
   const reasons: Array<string> = []
-  if (facts.window !== null && share !== null && share.high > windowWarnPercent)
-    reasons.push(`up to ${Math.round(share.high)} % of ${facts.window.account}'s ${facts.window.label} window`)
+  const projected = facts.window === null ? null : projectedEnd(facts.window, share)
+  if (facts.window !== null && projected !== null && projected > windowWarnPercent)
+    reasons.push(`${facts.window.account}'s ${facts.window.label} window to ~${Math.round(projected)} % by its reset`)
   const budgets = facts.budgets.flatMap(budget => {
     const units = budgetUnits(budget.metric, { tokens, micros, share })
     if (units === null || budget.limit === 0) return []
@@ -133,6 +142,7 @@ export const quoteTurn = (facts: QuoteFacts): Omit<Quote, 'model' | 'account'> =
             window: facts.window.label,
             usedPercent: facts.window.usedPercent,
             share: share === null ? null : { low: Math.round(share.low * 10) / 10, high: Math.round(share.high * 10) / 10 },
+            projectedPercent: Math.round(projected ?? 0),
           },
     budgets,
     warn: reasons.length === 0 ? null : `This turn could take ${reasons.join(' and ')}.`,

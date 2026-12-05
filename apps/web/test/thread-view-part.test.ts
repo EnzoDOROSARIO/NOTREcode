@@ -543,3 +543,18 @@ describe('the bounded first page', () => {
     )
   })
 })
+
+describe('thread view send caution', () => {
+  it('holds the first Send on a thread once, and not again when a lifted caution comes back', () => {
+    const cautioned = (model: ThreadViewModel, reason: string) => send(model, ThreadViewMessage.CautionedSend({ threadId: 't1', reason })).model
+    const model = cautioned({ ...threadViewInitial('t1', 'Fix login'), draft: 'Go' }, '~83k tok. Over budget.')
+    const held = send(model, ThreadViewMessage.Submitted({})).model
+    assert.match(held.error, /Send again to start it\.$/u)
+    assert.strictEqual(held.draft, 'Go', 'the first Send holds')
+    // The quote moves under the draft: the caution lifts, then comes back; the thread was asked once already.
+    const back = cautioned(cautioned({ ...held, error: '' }, ''), '~90k tok. Over budget.')
+    const sent = send(back, ThreadViewMessage.Submitted({}))
+    assert.strictEqual(sent.model.draft, '', 'the thread is not held a second time')
+    assert.strictEqual(sent.model.error, '')
+  })
+})

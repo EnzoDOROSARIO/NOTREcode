@@ -18,7 +18,9 @@ starts no process: it only reads what other plugins already recorded.
 5. Quota share: the shortest plan window of the paying account (`models.account`, `accounts.list`), calibrated as
    `usedPercent / tokens recorded on the account since the window opened`. No calibration: `share: null`, shown `?`.
 6. Budgets: `budgets.status` for the thread; tokens, cost and quota-percent budgets are measured, calls budgets not.
-7. Warns when the high end takes over 50 % of the window or brings a budget to 80 % or more.
+7. Projects where the window ends at the pace it was used so far, with this turn's high end on top
+   (`projectedPercent`), and warns when that passes 100 % or the turn brings a budget to 80 % or more. Every figure on
+   the chip reads `~`: it is an estimate.
 
 Every read is by operation id with a local decoder, so any of those plugins off leaves the rest of the quote standing.
 
@@ -27,4 +29,5 @@ Every read is by operation id with a local decoder, so any of those plugins off 
 `ui/chip` sits before the model picker in `thread.composer.end`; on a phone, whose row is full, `ui/meter` draws
 `Next …` on the meter line instead. Both read again when the thread opens, after every message and when the draft
 crosses a 1,000-character step (the row's `draftChars` parameter). A warning emits `IslandEvents.SendCautioned`: the
-composer holds the first Send with the reason, the next Send sends.
+composer holds the thread's first Send with the reason, the next Send sends, and that thread is not held again on the
+page.
