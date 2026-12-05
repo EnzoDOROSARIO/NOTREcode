@@ -1,7 +1,7 @@
 # Spawn cache: what was measured, and what was not
 
 Owner ask O7: a subagent's brief should sit after the shared prefix so spawns cache as well as threads.
-Implementation is chunks 1–3 of [plans/work/spawn-cache.v2026-11-27.md](../../plans/work/spawn-cache.v2026-11-27.md);
+Implementation is chunks 1–3 of [plans/work/spawn-cache.v2026-11-29.md](../../plans/work/spawn-cache.v2026-11-29.md);
 this folder holds the measurement and its limits.
 
 ## What actually diverged (chunk 1, measured)

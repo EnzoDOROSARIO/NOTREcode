@@ -5,8 +5,7 @@ subscription with a `Snapshot` of _every_ message of the thread in one `Element`
 as one text frame of about 9 MB that the browser cannot draw anything from until it has parsed all of it.
 
 **Where this lands on `main` (2026-11-29).** The paging half is done: `messages.watch` takes `tail` and opens on the
-newest page, measured before and after in [`bench/thread-open`](../thread-open/README.md) and closed as `Landed` in
-[`plans/work/thread-open-perf.md`](../../plans/work/thread-open-perf.md). What this bench still decides is narrower, and
+newest page, measured before and after in [`bench/thread-open`](../thread-open/README.md). What this bench still decides is narrower, and
 that is what its numbers are for: whether to compress a frame that must stay large, whether to reshape it, and what
 leaving the bodies behind would buy. Its `page` and `resume` rows are the reference point for the landed change at
 10 000 messages, not a proposal — the unbounded frame they are measured against is what a client that sends no `tail`

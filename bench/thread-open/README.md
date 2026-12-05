@@ -62,8 +62,12 @@ last row of the first table — and that decode is gone from the wire path.
 ## What changed
 
 1. `messages.watch` takes `tail` (1…5000). With it the snapshot carries the newest `tail` messages and `earlier`, the
-   seq to page backwards from with `messages.list`; without it, the old unbounded shape. See
-   [plans/work/thread-open-perf.md](../../plans/work/thread-open-perf.md).
+   seq to page backwards from with `messages.list`; without it, the old unbounded shape. Both new fields are
+   `optionalKey` and Schema decode ignores an unknown key, so an old client keeps the unbounded shape against a new
+   server and a new client draws the last page of an old server's full answer. A replay asks for what its recording
+   asked for (the web sends `tail` only on a live open), so archives recorded before paging still replay byte for byte.
+   `plugins/threads/test/open-page.test.ts` proves the paging: no gap or repeat while messages are appended, the
+   snapshot cursor replays the live sequence, and a `tail` above the ceiling is `InvalidInput`, never clamped.
 2. The kernel encodes each streamed element once, with one codec per Schema (`packages/kernel/src/codecs.ts`), and emits
    the element's resume cursor from the typed value. The transport no longer decodes an element it just encoded to find
    that cursor, and the CLI, the web, the transport and replay share one codec per operation instead of building one each.

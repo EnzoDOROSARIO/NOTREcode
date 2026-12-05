@@ -1,8 +1,7 @@
 # Which Mistral bucket a live Vibe turn bills
 
 Mistral bills one organization out of two monthly buckets, and maocode can burn either one depending on which
-credential a `vibe` turn resolves. [plans/work/mistral-quota.v2026-11-27.md](../../plans/work/mistral-quota.v2026-11-27.md)
-(§5.2, §6.6) left the answer **inferred from a documented credential precedence, not measured on a turn**: one consented
+credential a `vibe` turn resolves. The 2026-11-27 Mistral quota research left the answer **inferred from a documented credential precedence, not measured on a turn**: one consented
 Vibe turn plus a second `/v1/billing/budget` read settles it. This directory holds that measurement — what is now
 measured, what is not, and the procedure (§5) that finishes it, whose receipt
 `verification/src/vibe-subscription-billing.ts` judges.
@@ -104,9 +103,8 @@ can show both numbers without any new credential. Two consequences worth keeping
 - The 255 EUR bucket is the one Vibe turns spend, and an API-key account can _read_ it while spending the other one:
   showing both under a Vibe turn's card is a read, not a claim about what that turn billed.
 - With API credit at 100 % and pay-as-you-go off, a Mistral model call through an `api` account fails until
-  `2026-12-01T00:00:00Z`; the account's own quota reading names that date, which is what
-  [plans/work/mistral-quota.v2026-11-27.md](../../plans/work/mistral-quota.v2026-11-27.md) §5.4 asks the refusal hint to
-  do.
+  `2026-12-01T00:00:00Z`; the account's own quota reading names that date, and the refusal
+  hint should name it too.
 
 ## 5. The one consented turn: procedure and receipt
 

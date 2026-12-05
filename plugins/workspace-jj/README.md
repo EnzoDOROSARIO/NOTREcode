@@ -47,8 +47,35 @@ Publishing is off until the installation names a token reference:
 
 The owner and repository come from the workspace own origin, the token is resolved per call and never returned, and
 redirects are not followed. `confirm: true` has no default: opening a pull request is visible to everyone with
-repository access. GitLab and multi-repository publishing are follow-ups; [plans/work/thread-pull-requests.md](../../plans/work/thread-pull-requests.md)
-lists the seam, every refusal with its next step, and the tests.
+repository access. It never spawns `gh` or reads an ambient token, never pushes or fetches, and logs one span per unit
+(owner, repository, method, thread), never a body or a credential.
+
+The forge seam is `makeGitHubForge({ owner, repo, secret, client, apiBase? })` in `src/github-forge.ts`: `list` and
+`create` over an injected `HttpClient`. A second forge (GitLab) is a second adapter behind the same
+`thread.pullRequest.*` contracts with its own origin pattern; the kernel never learns what a forge is.
+
+Every refusal names one next step:
+
+| Situation                        | Next step                                                    |
+| -------------------------------- | ------------------------------------------------------------ |
+| Publishing off (no secret)       | `mao config set workspace.pullRequests.secret secret:GITHUB` |
+| No workspace, or its folder gone | `mao workspaces create <project>`                            |
+| Multi-repository workspace       | publish from a single-repository workspace                   |
+| No GitHub origin                 | `git remote add origin git@github.com:<owner>/<repo>.git`    |
+| Uncommitted changes              | `mao workspaces snapshot --message <text>`                   |
+| No single current bookmark       | `jj bookmark create <name>`                                  |
+| Branch already has an open PR    | open it, or push more commits to it                          |
+| Branch not pushed (GitHub 422)   | `jj git push --bookmark <branch>`                            |
+| Rate limit (429, or 403 with 0)  | wait for the reset (at most an hour), then retry             |
+| Missing token                    | `mao secrets set GITHUB`                                     |
+| No secret store loaded           | `mao plugins enable secrets`                                 |
+| Token refused (401/403)          | `mao secrets set <alias>` with repository access             |
+| Unreachable or unreadable answer | retry; check the machine reaches api.github.com              |
+
+Proof: `test/github-forge.test.ts` (a recorded fixture replayed in process), `test/pull-request-contracts.test.ts`
+(`confirm` has no default) and `test/pull-requests.system.test.ts` (a real jj workspace and kernel). Follow-ups: the
+GitLab adapter, one pull request per member of a multi-repository workspace, `thread.pullRequest.view` once something
+needs it (`pr-steward` already watches), and a pre-flight "is the branch pushed" check instead of GitHub's 422.
 
 ## Commit trailers in a shell
 
