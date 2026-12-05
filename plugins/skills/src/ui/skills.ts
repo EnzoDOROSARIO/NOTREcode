@@ -15,12 +15,12 @@ import {
 import { Effect, Layer, Schema, Stream } from 'effect'
 import { classes, inlineError, phoneTargets, settingsNote, settingsPanel } from '@maocode/web-plugin/design'
 import { css } from '@maocode/design/css'
-import { IslandEvents, type IslandModule, PluginUrl } from '@maocode/web-plugin'
+import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
 import { describeError } from '@maocode/web-plugin/errors'
 import { KernelClient } from '@maocode/web-plugin/client'
 import { askPerson } from '@maocode/web-plugin/ask-person'
 import { PageDialog } from '@maocode/web-plugin/dialog'
-import { PluginUrlState } from '@maocode/web-plugin/url-state'
+import { PanelUrl } from '@maocode/web-plugin/url-state'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 
 /**
@@ -30,13 +30,10 @@ import { buttonClasses } from '@maocode/web-plugin/button-classes'
  * opened as a Settings tab; it reads and writes through the page's connection.
  */
 
-/** Settings › Skills' own URL parameters (`p.skills.q`, `p.skills.skill`): the search and the skill a link opens. */
-export const urlParams = PluginUrl.declare({ q: Schema.optionalKey(Schema.String), skill: Schema.optionalKey(Schema.String) })
+/** Settings › Skills' own URL state (`p.skills.q`, `.skill`): the search and the skill a link opens. */
+export const skillsUrl = PanelUrl.make({ plugin: 'skills', fields: { q: Schema.String, skill: Schema.String }, defaults: { q: '', skill: '' } })
 
-const urlState = () => {
-  const carried = PluginUrlState.current({ plugin: 'skills', params: urlParams })
-  return { q: carried['q'] ?? '', skill: carried['skill'] ?? '' }
-}
+const openedByUrl = (values: typeof skillsUrl.defaults) => SkillsMessage.OpenedByUrl({ query: values.q, name: values.skill })
 
 export const SkillsMessage = UiSchema.TaggedEnum({
   Loaded: { skills: Schema.Array(SkillSummary) },
@@ -471,21 +468,12 @@ const drawerView = SkillsDef.fragment((h, model: SkillsModel, name: string, deta
 })
 
 export const SkillsNoDeps = SkillsDef.make({
-  init: $ => {
-    // A link may carry the search it narrows and the skill whose instructions it shows: `skills.get` loads with the list.
-    const url = urlState()
-    const name = url.skill
-    return $.set({
-      skills: [],
-      query: url.q,
-      requested: name === '' ? null : name,
-      detail: null,
-      importable: null,
-      notice: '',
-      error: '',
-      busy: false,
-    }).run(LoadSkills.make(), ...(name === '' ? [] : [LoadDetail.make({ name })]))
-  },
+  // A link may carry the search it narrows and the skill whose instructions it shows: `skills.get` loads with the list.
+  init: $ =>
+    $.set({ skills: [], query: '', requested: null, detail: null, importable: null, notice: '', error: '', busy: false }).run(
+      LoadSkills.make(),
+      skillsUrl.load(openedByUrl),
+    ),
   update: {
     Loaded: ($, { skills }) => $.evolve({ skills, busy: false, error: '' }),
     // `skills.get` answers one skill at a time: only the skill asked for last is drawn, so Back, a clear or a newer
@@ -501,36 +489,28 @@ export const SkillsNoDeps = SkillsDef.make({
     Removed: ($, { name, removed }) => {
       const wasOpen = $.model.detail?.name === name || $.model.requested === name
       // The skill whose instructions were open is gone: its name leaves the address bar with it.
-      if (wasOpen) PluginUrlState.write({ plugin: 'skills', values: { skill: '' } })
       return $.evolve({
         busy: false,
         notice: removed ? `Removed ${name}.` : `${name} was not there anymore.`,
         requested: wasOpen ? null : $.model.requested,
         detail: wasOpen ? null : $.model.detail,
         error: '',
-      }).run(LoadSkills.make())
+      }).run(LoadSkills.make(), ...(wasOpen ? [skillsUrl.save({ skill: '' })] : []))
     },
     ClickedShow: ($, { name }) => {
-      // The open skill is what a link carries, so it is the address bar's before `skills.get` is asked.
-      PluginUrlState.write({ plugin: 'skills', values: { skill: name }, mode: 'push' })
+      // The open skill is what a link carries, so it is the address bar's along with `skills.get`.
       // The row says it is reading: the instructions it replaces go, with the failure the previous read left.
-      return $.evolve({ requested: name, detail: null, error: '' }).run(LoadDetail.make({ name }))
+      return $.evolve({ requested: name, detail: null, error: '' }).run(skillsUrl.save({ skill: name }, 'push'), LoadDetail.make({ name }))
     },
     /** A keystroke in the search refines the current history entry: a long search does not fill the history. */
-    TypedSearch: ($, { value }) => {
-      PluginUrlState.write({ plugin: 'skills', values: { q: value.trim() === '' ? '' : value } })
-      return $.evolve({ query: value })
-    },
-    /** The address bar moved (Back or Forward): the search and the open skill are the ones it names now. */
+    TypedSearch: ($, { value }) => $.evolve({ query: value }).run(skillsUrl.save({ q: value.trim() === '' ? '' : value })),
+    /** The section opened, or the address bar moved (Back or Forward): the search and the open skill are the ones it names now. */
     OpenedByUrl: ($, { query, name }) => {
       // A skill the address bar no longer names is not asked for again, so its answer is obsolete without a new read.
       const next = $.evolve({ query, requested: name === '' ? null : name, detail: null, error: '' })
       return name === '' ? next : next.run(LoadDetail.make({ name }))
     },
-    ClosedDetail: $ => {
-      PluginUrlState.write({ plugin: 'skills', values: { skill: '' } })
-      return $.evolve({ requested: null, detail: null })
-    },
+    ClosedDetail: $ => $.evolve({ requested: null, detail: null }).run(skillsUrl.save({ skill: '' })),
     ClickedRemove: ($, { name }) => $.evolve({ notice: '' }).run(AskRemoveSkill.make({ name })),
     ClickedFindImportable: $ => $.evolve({ busy: true, notice: '', error: '' }).run(LoadImportable.make()),
     ClickedImport: ($, { source, name, replace }) => $.evolve({ busy: true, notice: '', error: '' }).run(ImportSkill.make({ source, name, replace })),
@@ -595,7 +575,7 @@ export const SkillsNoDeps = SkillsDef.make({
   },
   subscriptions: () => [
     // The search and the open skill are what a link carries, so Back and Forward are that search and that skill again.
-    Subscription.make('skillsUrl', PluginUrlState.changes.pipe(Stream.map(() => SkillsMessage.OpenedByUrl({ query: urlState().q, name: urlState().skill })))),
+    Subscription.make('skillsUrl', skillsUrl.changes.pipe(Stream.map(openedByUrl))),
   ],
 })
 
@@ -614,4 +594,4 @@ export const Skills = SkillsNoDeps.pipe(
   ]),
 )
 
-export default { component: Skills, events: SkillsEvents, urlParams } satisfies IslandModule
+export default { component: Skills, events: SkillsEvents } satisfies IslandModule

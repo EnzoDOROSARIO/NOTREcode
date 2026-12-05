@@ -8,7 +8,18 @@ import scenes from '../ui/scenes.ts'
 import { SceneIndex } from '../../../tooling/ui-scenes/discovery.ts'
 import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
 import { KernelClient } from '@maocode/web-plugin/client'
-import { AskRemoveSkill, ImportSkill, LoadDetail, LoadImportable, LoadSkills, RemoveSkill, SkillsMessage, SkillsNoDeps, FocusDrawer } from '../src/ui/skills.ts'
+import {
+  AskRemoveSkill,
+  ImportSkill,
+  LoadDetail,
+  LoadImportable,
+  LoadSkills,
+  RemoveSkill,
+  SkillsMessage,
+  SkillsNoDeps,
+  skillsUrl,
+  FocusDrawer,
+} from '../src/ui/skills.ts'
 
 /**
  * The Skills section from its scenes (`plugins/skills/ui/scenes.ts`, plans/sandbox.md chunk A): the rows the island draws,
@@ -98,7 +109,7 @@ describe('the Skills section from its scenes', () => {
 
   it.effect('the populated scene mounts the section as one line per skill, its source a badge and no action inline', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(skillsOn(kernelFor('skills-populated')), {})
+      const s = yield* HtmlScene.make(skillsOn(kernelFor('skills-populated')), {}).pipe(Effect.map(s => s.resolve(skillsUrl.reading, skillsUrl.defaults)))
       s.resolve(LoadSkills, loaded('skills-populated'))
         .expect(Locator.attr('data-skill'))
         .toHaveCount(3)
@@ -117,9 +128,10 @@ describe('the Skills section from its scenes', () => {
 
   it.effect('one row opens the same read in its drawer: instructions there, and Remove asks first', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(skillsOn(kernelFor('skills-populated')), {})
+      const s = yield* HtmlScene.make(skillsOn(kernelFor('skills-populated')), {}).pipe(Effect.map(s => s.resolve(skillsUrl.reading, skillsUrl.defaults)))
       s.resolve(LoadSkills, loaded('skills-populated'))
         .click(Locator.attr('data-skill-open', 'conventional-commits'))
+        .resolve(skillsUrl.writing, undefined)
         .expectExact(LoadDetail.make(getInput))
         .expectMount(FocusDrawer({}))
         .resolve(LoadDetail, loadedDetail('skills-populated'))
@@ -136,7 +148,7 @@ describe('the Skills section from its scenes', () => {
 
   it.effect('the empty scene mounts the section as its one empty line, with no row to remove', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(skillsOn(kernelFor('skills-empty')), {})
+      const s = yield* HtmlScene.make(skillsOn(kernelFor('skills-empty')), {}).pipe(Effect.map(s => s.resolve(skillsUrl.reading, skillsUrl.defaults)))
       s.resolve(LoadSkills, loaded('skills-empty'))
         .expect(Locator.attr('data-skills-empty'))
         .toHaveText('No skill installed or in the project.')
@@ -155,7 +167,7 @@ describe('the Skills section from its scenes', () => {
 
   it.effect('the error scene mounts the failure as an alert, and no empty state claims there is no skill', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(skillsOn(kernelFor('skills-error')), {})
+      const s = yield* HtmlScene.make(skillsOn(kernelFor('skills-error')), {}).pipe(Effect.map(s => s.resolve(skillsUrl.reading, skillsUrl.defaults)))
       const failure = failureOf(kernelFor('skills-error').client.invoke(skillsList, listInput))
       s.resolve(LoadSkills, SkillsMessage.Failed({ message: SceneKernel.textOf(failure) }))
         .expect(HtmlLocator.role('alert'))
