@@ -4,7 +4,7 @@ import { contribute, CurrentInvocation, defineOperation, definePlugin, Kernel, m
 import { Effect, Exit, Ref, Schema } from 'effect'
 import { ChildProcess } from 'effect/process'
 import { KillRefused } from '../src/contracts.ts'
-import { hostKill, hostMetrics, hostProcesses, makeHostMonitorPlugin } from '../src/index.ts'
+import { hostKill, hostMetrics, hostProcesses, hostTargets, makeHostMonitorPlugin } from '../src/index.ts'
 
 /** The pid of this test's process: the "server" the plugin attributes to, since it runs the kernel here. */
 const selfPid = globalThis.process.pid
@@ -57,7 +57,77 @@ const federationStandIn = (calls: Ref.Ref<ReadonlyArray<string>>) =>
     ]),
   })
 
+const studio = 'mao://z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK/host/studio'
+
+/** Federation's held capabilities, as `capabilities.list` answers them: one host grant, one thread grant. */
+const capabilitiesList = defineOperation({ id: 'capabilities.list', kind: 'query', input: Schema.Struct({}), output: Schema.Json })
+const heldGrants = definePlugin({
+  id: 'capabilities-stand-in',
+  version: '1.0.0',
+  operations: [capabilitiesList],
+  setup: Effect.succeed([
+    contribute(capabilitiesList).impl({
+      name: 'held',
+      run: () =>
+        Effect.succeed([
+          { resource: studio, operations: ['peers.host.metrics', 'peers.host.processes'], expiresAt: 0, host: 'https://studio.example' },
+          {
+            resource: 'mao://z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK/thread/t1',
+            operations: ['peers.thread.read'],
+            expiresAt: 0,
+            host: 'https://studio.example',
+          },
+        ]),
+    }),
+  ]),
+})
+
+/** The fleet's roster, as `fleet.hosts` answers it: a connected worker, a renamed one that left, and the paired studio. */
+const fleetHosts = defineOperation({ id: 'fleet.hosts', kind: 'query', input: Schema.Struct({}), output: Schema.Json })
+const roster = definePlugin({
+  id: 'fleet-stand-in',
+  version: '1.0.0',
+  operations: [fleetHosts],
+  setup: Effect.succeed([
+    contribute(fleetHosts).impl({
+      name: 'roster',
+      run: () =>
+        Effect.succeed({
+          hosts: [
+            { id: 'cachyos', name: '', connected: true, freeDiskBytes: 200 * 1024 ** 3, freeMemoryBytes: 24 * 1024 ** 3 },
+            { id: 'emi', name: 'Emi’s box', connected: false, freeDiskBytes: null, freeMemoryBytes: null },
+            { id: 'studio', name: '', connected: true, freeDiskBytes: null, freeMemoryBytes: null },
+          ],
+        }),
+    }),
+  ]),
+})
+
 describe('host-monitor', () => {
+  it.live('lists this machine, the paired hosts it may read and the fleet workers, each worker with why it cannot be read', () =>
+    Effect.gen(function* () {
+      const alone = yield* (yield* boot()).invoke(hostTargets, {})
+      assert.deepStrictEqual(
+        alone.targets.map(target => target._tag),
+        ['Local'],
+        'with neither federation nor the fleet it still offers this machine',
+      )
+
+      const kernel = yield* makeKernel([makeHostMonitorPlugin({ intervalMs: 0, historySize: 5 }), heldGrants, roster], {})
+      const { targets } = yield* kernel.invoke(hostTargets, {})
+      assert.deepStrictEqual(
+        targets.map(target => (target._tag === 'Worker' ? `Worker ${target.id} ${target.name}` : `${target._tag} ${target.name}`)),
+        ['Local This machine', 'Paired studio', 'Worker cachyos cachyos', 'Worker emi Emi’s box'],
+        'a worker that is also a paired host is read as the paired host',
+      )
+      const paired = targets.find(target => target._tag === 'Paired')
+      assert.strictEqual(paired?._tag === 'Paired' ? paired.host : '', studio)
+      const worker = targets.find(target => target._tag === 'Worker' && target.id === 'cachyos')
+      assert.deepInclude(worker, { connected: true, freeMemoryBytes: 24 * 1024 ** 3 })
+      assert.include(worker?._tag === 'Worker' ? worker.hint : '', 'mao pair')
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
   it.live('reads this machine and names the process running the kernel as the maocode server', () =>
     Effect.gen(function* () {
       const kernel = yield* boot()

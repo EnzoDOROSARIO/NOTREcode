@@ -3327,6 +3327,20 @@
         "viewport": "desktop",
         "fixtures": [
           {
+            "operation": "host.targets",
+            "reply": {
+              "ok": true,
+              "output": {
+                "targets": [
+                  {
+                    "_tag": "Local",
+                    "name": "This machine"
+                  }
+                ]
+              }
+            }
+          },
+          {
             "operation": "host.metrics",
             "reply": {
               "ok": true,
@@ -3452,6 +3466,20 @@
         "viewport": "desktop",
         "fixtures": [
           {
+            "operation": "host.targets",
+            "reply": {
+              "ok": true,
+              "output": {
+                "targets": [
+                  {
+                    "_tag": "Local",
+                    "name": "This machine"
+                  }
+                ]
+              }
+            }
+          },
+          {
             "operation": "host.metrics",
             "reply": {
               "ok": false,
@@ -3466,6 +3494,20 @@
         "state": "populated",
         "viewport": "desktop",
         "fixtures": [
+          {
+            "operation": "host.targets",
+            "reply": {
+              "ok": true,
+              "output": {
+                "targets": [
+                  {
+                    "_tag": "Local",
+                    "name": "This machine"
+                  }
+                ]
+              }
+            }
+          },
           {
             "operation": "host.metrics",
             "reply": {
@@ -3729,6 +3771,20 @@
         "state": "phone",
         "viewport": "phone",
         "fixtures": [
+          {
+            "operation": "host.targets",
+            "reply": {
+              "ok": true,
+              "output": {
+                "targets": [
+                  {
+                    "_tag": "Local",
+                    "name": "This machine"
+                  }
+                ]
+              }
+            }
+          },
           {
             "operation": "host.metrics",
             "reply": {

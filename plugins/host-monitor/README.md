@@ -10,6 +10,7 @@ Monitor, btop, htop, Stats and Grafana's node dashboards: [research](../../docs/
 | ---------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `host.metrics`         | query    | CPU, load against the cores, memory used (macOS: app + wired + compressed, as Activity Monitor), the home volume, network rates, the history, and maocode's usage per owner, heaviest first. |
 | `host.processes`       | query    | Every process with CPU (htop's delta of CPU time over the interval), memory, CPU time and its owner; `scope: maocode`, `sort`, `query`, `limit`.                                             |
+| `host.targets`         | query    | The machines the two readings can read: this one, each paired host it holds a grant for, and each fleet worker with why it cannot be read.                                                   |
 | `host.kill`            | mutation | SIGTERM to one process maocode owns, checked again against a fresh reading; never the server or the supervisor. Person-only, `confirm: true`. Not offered for a paired host.                 |
 | `peers.host.metrics`   | query    | Internal: answers `host.metrics` for this machine to a peer holding a `host` grant.                                                                                                          |
 | `peers.host.processes` | query    | Internal: the same for `host.processes`.                                                                                                                                                     |
@@ -17,6 +18,12 @@ Monitor, btop, htop, Stats and Grafana's node dashboards: [research](../../docs/
 `host` on the two readings names a paired installation (`mao://<its key>/host/<name>`): the call goes through
 federation's `peers.call` and the peer's own sampler answers, so the fleet view reads every machine through the same
 operations. This plugin adds both peer operations to `peers.operations` when federation is loaded.
+
+The panel's header picks the machine (Grafana's instance picker, Netdata's node filter) from `host.targets`, and the pick
+is in the URL (`p.host-monitor.host`). A paired host that does not answer shows "not reachable" with its error and
+Retry, and polling stops until Retry. A fleet worker boots no kernel, so nothing there answers a reading: the panel says
+so, with the free disk and memory it last reported and the pairing step that makes it readable. End is offered only on
+this machine.
 
 ## Owners
 
@@ -35,5 +42,5 @@ No background work: a reading is taken when somebody asks and shared for `interv
 
 ## Not yet
 
-Per-core meters, temperatures, disk I/O rates and per-process network (btop, Stats) need per-platform tools; the panel
-does not yet pick a paired host (the operations do); sort and filter are not in the URL.
+Per-core meters, temperatures, disk I/O rates and per-process network (btop, Stats) need per-platform tools; sort and
+filter are not in the URL; `host.kill` on a paired host and a `host` grant issued by pairing are not built.

@@ -109,6 +109,42 @@
           "recordings": []
         }
       }
+    },
+    {
+      "id": "machines",
+      "title": "Pick the machine to read",
+      "summary": "The Host panel header picks this machine, a paired host (read through peers.call) or a fleet worker; a worker says it is not readable, what it last reported and how to pair it, and a paired host that does not answer is not reachable, with Retry.",
+      "surfaces": ["web", "cli", "agent"],
+      "operations": ["host.targets", "host.metrics", "host.processes"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/host-monitor/test/host-monitor.test.ts",
+          "test": "lists this machine, the paired hosts it may read and the fleet workers, each worker with why it cannot be read"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/host-monitor/test/ui.effect.test.ts",
+          "test": "scene: a paired host is read through its resource; one that does not answer is not reachable, with Retry"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/host-monitor/artifacts/host-desktop-worker.png",
+          "phone": "plugins/host-monitor/artifacts/host-phone-worker.png"
+        }
+      ],
+      "evidence": {
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["apps/cli/artifacts/host-targets.txt"]
+        },
+        "web": {
+          "scenes": ["host-monitor-populated", "host-monitor-phone"],
+          "screenshots": ["plugins/host-monitor/artifacts/host-desktop-worker.png", "plugins/host-monitor/artifacts/host-phone-worker.png"],
+          "recordings": []
+        }
+      }
     }
   ]
 }

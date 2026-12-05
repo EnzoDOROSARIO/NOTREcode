@@ -17,8 +17,9 @@ export type HostMonitorExposureEntry =
   | { readonly _tag: 'Internal'; readonly operation: string; readonly reason: string }
 
 /**
- * `mao host metrics`: the machine in five lines, then what maocode causes, one line per owner. `mao host processes`: a
- * top-like table. `mao host kill <pid> --confirm`: one process maocode owns.
+ * `mao host metrics`: the machine in five lines, then what maocode causes, one line per owner. `mao host targets`: the
+ * machines it can read instead (`--host`). `mao host processes`: a top-like table. `mao host kill <pid> --confirm`: one
+ * process maocode owns.
  */
 export const hostMonitorExposureEntries = [
   {
@@ -62,6 +63,17 @@ export const hostMonitorExposureEntries = [
         },
         '{matched} matched',
       ],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'host.targets',
+    title: 'Machines the Host panel can read',
+    readOnly: true,
+    cli: { path: ['host', 'targets'] },
+    render: {
+      _tag: 'Text',
+      lines: [{ each: 'targets', lines: ['{_tag|pad:8}{name}[[  {host}]][[  not readable: {reason}]]'] }, 'next: mao host metrics --host <host>'],
     },
   },
   {

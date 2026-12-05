@@ -1,10 +1,11 @@
-import { HtmlScene } from '@effect/ui/html/testing'
+import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
+import { SelectField, SelectFieldEvents } from '@maocode/web-plugin/select-field'
 import { Effect } from 'effect'
-import type { HostMetrics, HostProcess } from '../src/contracts.ts'
+import type { HostMetrics, HostProcess, HostTarget } from '../src/contracts.ts'
 import { hostPanel } from '../src/ui-metadata.ts'
-import HostIsland, { EndProcess, Host, HostMessage, HostNoDeps, LoadHost } from '../src/ui/host.ts'
+import HostIsland, { EndProcess, Host, HostMessage, HostNoDeps, hostUrl, LoadHost, LoadTargets } from '../src/ui/host.ts'
 
 const gib = 1024 ** 3
 
@@ -56,9 +57,38 @@ const zed = process({ pid: 501, name: 'zed', cpuPercent: 4.2 })
 
 const loaded = HostMessage.Loaded({ metrics, processes: [claude, server, zed], matched: 3, scope: 'maocode' })
 
+const studio = 'mao://z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK/host/studio'
+const targets: ReadonlyArray<HostTarget> = [
+  { _tag: 'Local', name: 'This machine' },
+  { _tag: 'Paired', host: studio, name: 'studio' },
+  {
+    _tag: 'Worker',
+    id: 'cachyos',
+    name: 'cachyos',
+    connected: true,
+    freeDiskBytes: 200 * gib,
+    freeMemoryBytes: 24 * gib,
+    reason: 'a fleet worker runs work but boots no maocode, so nothing there answers CPU, load or process readings',
+    hint: 'Pair it to read it here: run `mao pair` on this machine and `mao join <link>` on cachyos.',
+  },
+]
+
 const opened = Effect.gen(function* () {
   const s = yield* HtmlScene.make(HostNoDeps, {})
-  return s.expectExact(LoadHost.make({ scope: null, sort: 'cpu', query: '' })).resolve(LoadHost, loaded)
+  return s
+    .resolve(hostUrl.reading, hostUrl.defaults)
+    .resolve(LoadTargets, HostMessage.TargetsLoaded({ targets: [targets[0] ?? { _tag: 'Local', name: 'This machine' }] }))
+    .expectExact(LoadHost.make({ host: null, scope: null, sort: 'cpu', query: '' }))
+    .resolve(LoadHost, loaded)
+})
+
+const withTargets = Effect.gen(function* () {
+  const s = yield* HtmlScene.make(HostNoDeps, {})
+  return s
+    .resolve(hostUrl.reading, hostUrl.defaults)
+    .resolve(LoadTargets, HostMessage.TargetsLoaded({ targets }))
+    .expectExact(LoadHost.make({ host: null, scope: null, sort: 'cpu', query: '' }))
+    .resolve(LoadHost, loaded)
 })
 
 const inProcess = (pid: number, inner: Parameters<typeof Locator.inside>[1]) => Locator.inside(Locator.attr('data-host-process', String(pid)), inner)
@@ -100,13 +130,13 @@ describe('Host panel', () => {
     Effect.gen(function* () {
       const s = yield* opened
       s.click(Locator.attr('data-host-sort', 'memory'))
-        .expectExact(LoadHost.make({ scope: 'maocode', sort: 'memory', query: '' }))
+        .expectExact(LoadHost.make({ host: null, scope: 'maocode', sort: 'memory', query: '' }))
         .resolve(LoadHost, loaded)
         .click(Locator.attr('data-host-scope', 'all'))
-        .expectExact(LoadHost.make({ scope: 'all', sort: 'memory', query: '' }))
+        .expectExact(LoadHost.make({ host: null, scope: 'all', sort: 'memory', query: '' }))
         .resolve(LoadHost, HostMessage.Loaded({ metrics, processes: [claude, server, zed], matched: 3, scope: 'all' }))
         .click(Locator.attr('data-owner-row', 'dev'))
-        .expectExact(LoadHost.make({ scope: 'maocode', sort: 'memory', query: 'dev' }))
+        .expectExact(LoadHost.make({ host: null, scope: 'maocode', sort: 'memory', query: 'dev' }))
         .resolve(LoadHost, HostMessage.Loaded({ metrics, processes: [], matched: 0, scope: 'maocode' }))
         .expect(Locator.attr('data-host-empty', ''))
         .toHaveText('No process matches “dev”')
@@ -124,7 +154,7 @@ describe('Host panel', () => {
         .expect(Locator.attr('data-thread-row', 'th_web'))
         .toHaveText(/th_web/)
         .click(Locator.attr('data-thread-row', 'th_api'))
-        .expectExact(LoadHost.make({ scope: 'maocode', sort: 'cpu', query: 'th_api' }))
+        .expectExact(LoadHost.make({ host: null, scope: 'maocode', sort: 'cpu', query: 'th_api' }))
         .resolve(LoadHost, HostMessage.Loaded({ metrics, processes: [claude], matched: 1, scope: 'maocode' }))
     }),
   )
@@ -145,6 +175,59 @@ describe('Host panel', () => {
     }),
   )
 
+  it.effect('scene: with only this machine to read there is no picker', () =>
+    Effect.gen(function* () {
+      const s = yield* opened
+      s.expect(Locator.attr('data-host-picker', '')).toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: a fleet worker picked from the header says it is not readable, what it reported and how to make it readable', () =>
+    Effect.gen(function* () {
+      const s = yield* withTargets
+      s.expect(Locator.attr('data-host-picker', ''))
+        .toExist()
+        .childEmit(SelectField, 'host', SelectFieldEvents.Changed({ value: 'worker:cachyos' }))
+        .expectExact(hostUrl.save({ host: 'worker:cachyos' }, 'push'))
+        .resolve(hostUrl.writing, undefined)
+        .expect(Locator.attr('data-host-worker', ''))
+        .toHaveText(/cachyos is not readable from here.*Connected fleet worker · last reported 200 GB disk free, 24 GB memory free.*mao pair/u)
+        .expect(Locator.attr('data-host-tile', 'cpu'))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: a paired host is read through its resource; one that does not answer is not reachable, with Retry', () =>
+    Effect.gen(function* () {
+      const s = yield* withTargets
+      s.childEmit(SelectField, 'host', SelectFieldEvents.Changed({ value: studio }))
+        .expectExact(hostUrl.save({ host: studio }, 'push'), LoadHost.make({ host: studio, scope: 'maocode', sort: 'cpu', query: '' }))
+        .resolve(hostUrl.writing, undefined)
+        .resolve(LoadHost, HostMessage.Failed({ message: 'did not answer: PeerUnreachable' }))
+        .expect(Locator.attr('id', 'host-error'))
+        .toHaveText(/studio is not reachable: did not answer: PeerUnreachable.*mao peers list.*Retry/u)
+        .click(HtmlLocator.role('button', { name: 'Retry' }))
+        .expectExact(LoadHost.make({ host: studio, scope: 'maocode', sort: 'cpu', query: '' }))
+        .resolve(LoadHost, loaded)
+        .expect(Locator.attr('data-host-tile', 'cpu'))
+        .toExist()
+        // End is offered on the machine a process runs on, never through the peer.
+        .expect(inProcess(900, Locator.attr('data-process-end', '900')))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: a link naming a worker opens on it without reading anything', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(HostNoDeps, {})
+      s.resolve(hostUrl.reading, { host: 'worker:cachyos' })
+        .resolve(LoadTargets, HostMessage.TargetsLoaded({ targets }))
+        .expectNone()
+        .expect(Locator.attr('data-host-unreadable', 'cachyos'))
+        .toExist()
+    }),
+  )
+
   it.effect('scene: End asks on the row, Cancel leaves it, the confirm ends that one pid and reads again', () =>
     Effect.gen(function* () {
       const s = yield* opened
@@ -159,7 +242,7 @@ describe('Host panel', () => {
         .click(Locator.attr('data-end-confirm-button', ''))
         .expectExact(EndProcess.make({ pid: 900 }))
         .resolve(EndProcess, HostMessage.Ended({ pid: 900, name: 'claude' }))
-        .expectExact(LoadHost.make({ scope: 'maocode', sort: 'cpu', query: '' }))
+        .expectExact(LoadHost.make({ host: null, scope: 'maocode', sort: 'cpu', query: '' }))
         .expect(Locator.attr('id', 'host-notice'))
         .toHaveText('Ended claude (900).')
         .resolve(LoadHost, loaded)

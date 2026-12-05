@@ -7,6 +7,8 @@ import { KernelClient } from '@maocode/web-plugin/client'
 import { classes, phoneTargets, truncate } from '@maocode/web-plugin/design'
 import { describeError } from '@maocode/web-plugin/errors'
 import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
+import { SelectField } from '@maocode/web-plugin/select-field'
+import { PanelUrl } from '@maocode/web-plugin/url-state'
 import { Effect, Schema, Stream } from 'effect'
 import {
   HostMetrics,
@@ -19,6 +21,8 @@ import {
   type OwnerKind,
   ProcessScope,
   ProcessSort,
+  HostTarget,
+  hostTargets,
 } from '../contracts.ts'
 
 /**
@@ -27,6 +31,10 @@ import {
  * machine, one row per owner, then htop's and Activity Monitor's process table: sortable columns, one filter field, a
  * maocode / All scope, and End on the rows maocode owns, asked once on the row as btop does. It polls every two
  * seconds while open and not paused; the history is the server's, so a reopened panel keeps its charts.
+ *
+ * Grafana's instance picker and Netdata's node filter put the machine in the header: this one, the paired hosts
+ * (read through `peers.call`) and the fleet workers, which answer no reading and say so, with what they last reported
+ * and how to make them readable. The pick is in the URL, so a link opens the machine it names.
  */
 
 const pollEvery = '2 seconds'
@@ -34,7 +42,25 @@ const rowLimit = 200
 /** Owners listed under "maocode on this machine"; the table's filter reaches the rest. */
 const ownerRows = 20
 
+/** The machine the panel reads, as the URL names it: '' this one, a paired host's resource, or `worker:<id>`. */
+export const hostUrl = PanelUrl.make({ plugin: 'host-monitor', fields: { host: Schema.String }, defaults: { host: '' } })
+
+const workerKey = (id: string) => `worker:${id}`
+
+const keyOf = (target: HostTarget): string => {
+  if (target._tag === 'Local') return ''
+  if (target._tag === 'Paired') return target.host
+  return workerKey(target.id)
+}
+
+/** What host.metrics takes for a key: nothing for this machine, the resource for a paired host; a worker is never read. */
+const hostOf = (key: string): string | null => (key === '' || key.startsWith('worker:') ? null : key)
+
 export const HostMessage = UiSchema.TaggedEnum({
+  ReadUrl: { host: Schema.String },
+  TargetsLoaded: { targets: Schema.Array(HostTarget) },
+  PickedHost: { value: Schema.String },
+  Retried: {},
   Loaded: { metrics: HostMetrics, processes: Schema.Array(HostProcess), matched: Schema.Int, scope: ProcessScope },
   Failed: { message: Schema.String },
   PickedScope: { value: Schema.String },
@@ -51,18 +77,21 @@ export const HostMessage = UiSchema.TaggedEnum({
 type HostMessage = typeof HostMessage.Type
 
 /** `scope: null` asks for the setting's scope (`host-monitor.processScope`): the answer says which it was. */
-const ViewInput = Schema.Struct({ scope: Schema.NullOr(ProcessScope), sort: ProcessSort, query: Schema.String })
+const ViewInput = Schema.Struct({ host: Schema.NullOr(Schema.String), scope: Schema.NullOr(ProcessScope), sort: ProcessSort, query: Schema.String })
 type ViewInput = typeof ViewInput.Type
 
-/** The table's ask: a scope only once the person picked one, else the setting's. */
+/** The table's ask: a scope only once the person picked one, else the setting's; a host only when it is not this one. */
 const processesAsk = (input: ViewInput) => {
   const ask = { sort: input.sort, query: input.query, limit: rowLimit }
-  return input.scope === null ? ask : { ...ask, scope: input.scope }
+  const scoped = input.scope === null ? ask : { ...ask, scope: input.scope }
+  return input.host === null ? scoped : { ...scoped, host: input.host }
 }
 
 /** One reading: the machine and the processes, read together so the table and the tiles never disagree on the moment. */
 const read = (client: KernelClient['Service'], input: ViewInput) =>
-  Effect.all([client.invoke(hostMetrics, {}), client.invoke(hostProcesses, processesAsk(input))], { concurrency: 'unbounded' }).pipe(
+  Effect.all([client.invoke(hostMetrics, input.host === null ? {} : { host: input.host }), client.invoke(hostProcesses, processesAsk(input))], {
+    concurrency: 'unbounded',
+  }).pipe(
     Effect.match({
       onSuccess: ([metrics, listed]) => HostMessage.Loaded({ metrics, processes: listed.processes, matched: listed.matched, scope: listed.scope }),
       onFailure: error => HostMessage.Failed({ message: describeError(error) }),
@@ -78,6 +107,22 @@ export class LoadHost extends Command.Service<LoadHost>()('host-monitor/LoadHost
     Effect.gen(function* () {
       const client = yield* KernelClient
       return (input: ViewInput) => read(client, input)
+    }),
+  )
+}
+
+/** The machines the header offers; a failed read offers this one only, which is always there. */
+export class LoadTargets extends Command.Service<LoadTargets>()('host-monitor/LoadTargets', { args: {}, success: HostMessage }) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return () =>
+        client.invoke(hostTargets, {}).pipe(
+          Effect.match({
+            onSuccess: answer => HostMessage.TargetsLoaded({ targets: answer.targets }),
+            onFailure: () => HostMessage.TargetsLoaded({ targets: [{ _tag: 'Local', name: 'This machine' }] }),
+          }),
+        )
     }),
   )
 }
@@ -102,6 +147,10 @@ export class EndProcess extends Command.Service<EndProcess>()('host-monitor/EndP
 }
 
 const HostModel = Schema.Struct({
+  /** The machine read, as `hostUrl` keys it. */
+  target: Schema.String,
+  /** What the header offers; null until `host.targets` answers. */
+  targets: Schema.NullOr(Schema.Array(HostTarget)),
   metrics: Schema.NullOr(HostMetrics),
   processes: Schema.Array(HostProcess),
   matched: Schema.Int,
@@ -507,7 +556,7 @@ const maocodeView = HostDef.fragment((h, metrics: HostMetrics) => {
       h.div
         .class(panelClasses.sectionHead)
         .children(
-          h.h2.class(panelClasses.sectionTitle).children('maocode on this machine'),
+          h.h2.class(panelClasses.sectionTitle).children(`maocode on ${metrics.host.name}`),
           h.span
             .class(panelClasses.mono)
             .children(
@@ -605,16 +654,18 @@ const columns: ReadonlyArray<{
 ]
 
 const processRow = HostDef.fragment((h, model: HostModel, row: HostProcess) => {
-  const end = row.killable
-    ? h.button
-        .attr('type', 'button')
-        .attr('data-process-end', String(row.pid))
-        .attr('aria-label', `End ${row.name}`)
-        .class(buttonClasses.dangerGhost)
-        .disabled(model.busy)
-        .on('click', () => HostMessage.ClickedEnd({ pid: row.pid }))
-        .children('End')
-    : h.span
+  // host.kill refuses a paired host's process: End is offered on the machine it runs on, never through the peer.
+  const end =
+    row.killable && model.target === ''
+      ? h.button
+          .attr('type', 'button')
+          .attr('data-process-end', String(row.pid))
+          .attr('aria-label', `End ${row.name}`)
+          .class(buttonClasses.dangerGhost)
+          .disabled(model.busy)
+          .on('click', () => HostMessage.ClickedEnd({ pid: row.pid }))
+          .children('End')
+      : h.span
   return h.li
     .key(String(row.pid))
     .attr('data-host-process', String(row.pid))
@@ -735,9 +786,52 @@ const processesView = HostDef.fragment((h, model: HostModel) =>
     ),
 )
 
+const ask = (model: HostModel, change: Partial<ViewInput> = {}) =>
+  LoadHost.make({ host: hostOf(model.target), scope: model.scope, sort: model.sort, query: model.query, ...change })
+
+const targetOf = (model: HostModel): HostTarget | undefined => model.targets?.find(target => keyOf(target) === model.target)
+
+/** Netdata's offline node: what the machine is, why nothing there answers, what it last said and the one step that fixes it. */
+const unreadableView = HostDef.fragment((h, target: Extract<HostTarget, { readonly _tag: 'Worker' }>) => {
+  const reported = [
+    target.freeDiskBytes === null ? '' : `${bytes(target.freeDiskBytes)} disk free`,
+    target.freeMemoryBytes === null ? '' : `${bytes(target.freeMemoryBytes)} memory free`,
+  ].filter(Boolean)
+  return h.div.attr('data-host-unreadable', target.id).children(
+    PanelParts.empty(h, {
+      icon: panelIcons.search,
+      title: `${target.name} is not readable from here`,
+      text: `${target.connected ? 'Connected fleet worker' : 'Fleet worker, offline'}${reported.length === 0 ? '' : ` · last reported ${reported.join(', ')}`}. It ${target.reason.replace(/^a fleet worker /u, '')}. ${target.hint}`,
+      marker: 'data-host-worker',
+    }),
+  )
+})
+
+const pickerView = HostDef.fragment((h, model: HostModel) => {
+  const targets = model.targets ?? []
+  if (targets.length < 2) return null
+  return h.span.attr('data-host-picker', model.target).children(
+    SelectField(h, {
+      key: 'host',
+      props: {
+        id: 'host-target',
+        label: 'Machine',
+        value: model.target,
+        options: targets.map(target => ({
+          value: keyOf(target),
+          label: target._tag === 'Worker' ? `${target.name} · fleet worker` : target._tag === 'Paired' ? `${target.name} · paired` : target.name,
+        })),
+      },
+      onEmit: ({ value }) => HostMessage.PickedHost({ value }),
+    }),
+  )
+})
+
 export const HostNoDeps = HostDef.make({
   init: $ =>
     $.set({
+      target: '',
+      targets: null,
       metrics: null,
       processes: [],
       matched: 0,
@@ -749,39 +843,60 @@ export const HostNoDeps = HostDef.make({
       paused: false,
       confirming: 0,
       busy: false,
-    }).run(LoadHost.make({ scope: null, sort: 'cpu', query: '' })),
+    }).run(
+      hostUrl.load(values => HostMessage.ReadUrl(values)),
+      LoadTargets.make(),
+    ),
   update: {
+    // The opening read and every Back or Forward: a machine already shown (or already refused) is not read twice.
+    ReadUrl: ($, { host }) => {
+      if (host === $.model.target && ($.model.metrics !== null || $.model.error !== '')) return $
+      const next = $.evolve({ target: host, metrics: null, processes: [], matched: 0, error: '', confirming: 0 })
+      return host.startsWith('worker:') ? next : next.run(ask({ ...$.model, target: host }))
+    },
+    TargetsLoaded: ($, { targets }) => $.evolve({ targets }),
+    PickedHost: ($, { value }) => {
+      if (value === $.model.target) return $
+      const next = $.evolve({ target: value, metrics: null, processes: [], matched: 0, error: '', notice: '', confirming: 0 }).run(
+        hostUrl.save({ host: value }, 'push'),
+      )
+      return value.startsWith('worker:') ? next : next.run(ask({ ...$.model, target: value }))
+    },
+    Retried: $ => $.evolve({ error: '' }).run(ask($.model)),
     Loaded: ($, { metrics, processes, matched, scope }) => $.evolve({ metrics, processes, matched, scope, error: '' }),
     Failed: ($, { message }) => $.evolve({ error: message }),
     PickedScope: ($, { value }) => {
       const scope = value === 'maocode' ? 'maocode' : 'all'
-      return $.evolve({ scope }).run(LoadHost.make({ scope, sort: $.model.sort, query: $.model.query }))
+      return $.evolve({ scope }).run(ask($.model, { scope }))
     },
-    PickedSort: ($, { value }) => $.evolve({ sort: value }).run(LoadHost.make({ scope: $.model.scope, sort: value, query: $.model.query })),
-    Typed: ($, { value }) => $.evolve({ query: value }).run(LoadHost.make({ scope: $.model.scope, sort: $.model.sort, query: value })),
-    ClickedOwner: ($, { label }) => $.evolve({ query: label, scope: 'maocode' }).run(LoadHost.make({ scope: 'maocode', sort: $.model.sort, query: label })),
+    PickedSort: ($, { value }) => $.evolve({ sort: value }).run(ask($.model, { sort: value })),
+    Typed: ($, { value }) => $.evolve({ query: value }).run(ask($.model, { query: value })),
+    ClickedOwner: ($, { label }) => $.evolve({ query: label, scope: 'maocode' }).run(ask($.model, { scope: 'maocode', query: label })),
     ClickedPause: $ => $.evolve({ paused: !$.model.paused }),
     ClickedEnd: ($, { pid }) => $.evolve({ confirming: pid, notice: '' }),
     CancelledEnd: $ => $.evolve({ confirming: 0 }),
     ConfirmedEnd: ($, { pid }) => ($.model.busy ? $ : $.evolve({ busy: true }).run(EndProcess.make({ pid }))),
-    Ended: ($, { pid, name }) =>
-      $.evolve({ busy: false, confirming: 0, notice: `Ended ${name} (${pid}).` }).run(
-        LoadHost.make({ scope: $.model.scope, sort: $.model.sort, query: $.model.query }),
-      ),
+    Ended: ($, { pid, name }) => $.evolve({ busy: false, confirming: 0, notice: `Ended ${name} (${pid}).` }).run(ask($.model)),
     EndRefused: ($, { message }) => $.evolve({ busy: false, confirming: 0, notice: message }),
   },
   subscriptions: ({ model }) => [
-    model.paused
+    Subscription.make('hostUrl', hostUrl.changes.pipe(Stream.map(values => HostMessage.ReadUrl(values)))),
+    // A worker answers no reading, and a paired host that did not answer waits for Retry instead of asking every tick.
+    model.paused || model.target.startsWith('worker:') || (model.target !== '' && model.error !== '')
       ? false
-      : Subscription.make('poll', `${model.scope}|${model.sort}|${model.query}`, () =>
+      : Subscription.make('poll', `${model.target}|${model.scope}|${model.sort}|${model.query}`, () =>
           Stream.tick(pollEvery).pipe(
             Stream.drop(1),
-            Stream.mapEffect(() => KernelClient.use(client => read(client, { scope: model.scope, sort: model.sort, query: model.query }))),
+            Stream.mapEffect(() =>
+              KernelClient.use(client => read(client, { host: hostOf(model.target), scope: model.scope, sort: model.sort, query: model.query })),
+            ),
           ),
         ),
   ],
-  view: (h, model) =>
-    h.section
+  view: (h, model) => {
+    const target = targetOf(model)
+    const name = target?.name ?? (model.target === '' ? 'this machine' : model.target)
+    return h.section
       .attr('id', 'host-panel')
       .attr('data-panel-page', '')
       .attr('aria-busy', String(model.metrics === null && model.error === ''))
@@ -791,6 +906,7 @@ export const HostNoDeps = HostDef.make({
           title: 'Host',
           subtitle: model.metrics === null ? undefined : `${model.metrics.host.name} · ${model.metrics.host.platform} · ${model.metrics.host.cores} cores`,
           actions: [
+            pickerView(h, model),
             h.button
               .attr('type', 'button')
               .attr('data-host-pause', String(model.paused))
@@ -802,27 +918,37 @@ export const HostNoDeps = HostDef.make({
         }),
         model.error === ''
           ? []
-          : PanelParts.error(h, { message: model.error, id: 'host-error', recovery: 'Check that the server is running, then reopen the panel.' }),
+          : model.target === ''
+            ? PanelParts.error(h, { message: model.error, id: 'host-error', recovery: 'Check that the server is running, then reopen the panel.' })
+            : PanelParts.error(h, {
+                message: `${name} is not reachable: ${model.error}`,
+                id: 'host-error',
+                recovery: 'Check that it is online and still shares its host readings (`mao peers list`), or pick This machine.',
+                action: { label: 'Retry', onPress: HostMessage.Retried() },
+              }),
         model.notice === '' ? [] : h.p.attr('id', 'host-notice').attr('role', 'status').class(panelClasses.notice).children(model.notice),
-        model.metrics === null
-          ? model.error === ''
-            ? PanelParts.loading(h, { label: 'Reading this machine', rows: 4, marker: 'data-host-loading' })
-            : []
-          : [
-              tilesView(h, model.metrics),
-              model.metrics.unavailable.length === 0
-                ? null
-                : h.p
-                    .attr('data-host-unavailable', '')
-                    .class(panelClasses.note)
-                    .children(model.metrics.unavailable.map(entry => `${entry.probe}: ${entry.reason}. ${entry.hint}`).join(' ')),
-              threadsView(h, model.metrics),
-              maocodeView(h, model.metrics),
-              processesView(h, model),
-            ],
-      ),
+        target?._tag === 'Worker'
+          ? unreadableView(h, target)
+          : model.metrics === null
+            ? model.error === ''
+              ? PanelParts.loading(h, { label: `Reading ${name}`, rows: 4, marker: 'data-host-loading' })
+              : []
+            : [
+                tilesView(h, model.metrics),
+                model.metrics.unavailable.length === 0
+                  ? null
+                  : h.p
+                      .attr('data-host-unavailable', '')
+                      .class(panelClasses.note)
+                      .children(model.metrics.unavailable.map(entry => `${entry.probe}: ${entry.reason}. ${entry.hint}`).join(' ')),
+                threadsView(h, model.metrics),
+                maocodeView(h, model.metrics),
+                processesView(h, model),
+              ],
+      )
+  },
 })
 
-export const Host = HostNoDeps.pipe(Component.provide([LoadHost.layer, EndProcess.layer], { local: true }))
+export const Host = HostNoDeps.pipe(Component.provide([LoadHost.layer, LoadTargets.layer, EndProcess.layer], { local: true }))
 
 export default { component: Host, events: IslandEvents } satisfies IslandModule

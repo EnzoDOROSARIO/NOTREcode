@@ -13,6 +13,8 @@ import {
   hostKill,
   hostMetrics,
   hostProcesses,
+  type HostTarget,
+  hostTargets,
   KillRefused,
   peersHostMetrics,
   peersHostProcesses,
@@ -67,6 +69,25 @@ const listProcesses = (reading: Reading, input: HostProcessesInput, defaultScope
   return { at: reading.at, scope, matched: rows.length, processes: sorted.slice(0, input.limit ?? 200) }
 }
 
+/** Federation's held capabilities and the fleet's roster, read by id so this plugin loads without either. */
+const HeldGrants = Schema.Array(Schema.Struct({ resource: Schema.String, operations: Schema.Array(Schema.String) }))
+const decodeGrants = Schema.decodeUnknownOption(HeldGrants)
+const Roster = Schema.Struct({
+  hosts: Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      name: Schema.String,
+      connected: Schema.Boolean,
+      freeDiskBytes: Schema.NullOr(Schema.Number),
+      freeMemoryBytes: Schema.NullOr(Schema.Number),
+    }),
+  ),
+})
+const decodeRoster = Schema.decodeUnknownOption(Roster)
+
+/** The `<name>` a host resource ends with: what its owner called the machine when it shared it. */
+const resourceName = (resource: string) => resource.slice(resource.lastIndexOf('/') + 1)
+
 const ThreadTitle = Schema.Struct({ title: Schema.String })
 const decodeTitle = Schema.decodeUnknownOption(ThreadTitle)
 
@@ -80,7 +101,7 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
   definePlugin({
     id: 'host-monitor',
     version: '0.1.0',
-    operations: [hostMetrics, hostProcesses, hostKill, peersHostMetrics, peersHostProcesses, harnessProcesses],
+    operations: [hostMetrics, hostProcesses, hostTargets, hostKill, peersHostMetrics, peersHostProcesses, harnessProcesses],
     setup: Effect.gen(function* () {
       const host = yield* Host
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
@@ -173,8 +194,38 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
           return { ...metrics, threads }
         })
 
+      /**
+       * Netdata's node filter and Grafana's instance picker: this machine, then the paired hosts this installation may read,
+       * then the fleet workers, which answer no reading. A worker that is also a paired host is read as the paired host.
+       */
+      const targets = Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const grants = Option.getOrElse(Option.flatMap(yield* kernel.invokeEncoded('capabilities.list', {}).pipe(Effect.option), decodeGrants), () => [])
+        const paired = grants
+          .filter(grant => hostResource.test(grant.resource) && grant.operations.includes(peersHostMetrics.id))
+          .map((grant): HostTarget => ({ _tag: 'Paired', host: grant.resource, name: resourceName(grant.resource) }))
+        const pairedNames = new Set(paired.map(target => target.name.toLowerCase()))
+        const roster = Option.getOrElse(Option.flatMap(yield* kernel.invokeEncoded('fleet.hosts', {}).pipe(Effect.option), decodeRoster), () => ({
+          hosts: [],
+        }))
+        const workers = roster.hosts
+          .filter(host => !pairedNames.has(host.id.toLowerCase()))
+          .map((host): HostTarget => ({
+            _tag: 'Worker',
+            id: host.id,
+            name: host.name === '' ? host.id : host.name,
+            connected: host.connected,
+            freeDiskBytes: host.freeDiskBytes,
+            freeMemoryBytes: host.freeMemoryBytes,
+            reason: 'a fleet worker runs work but boots no maocode, so nothing there answers CPU, load or process readings',
+            hint: `Pair it to read it here: run \`mao pair\` on this machine and \`mao join <link>\` on ${host.id}.`,
+          }))
+        return { targets: [{ _tag: 'Local', name: 'This machine' } satisfies HostTarget, ...paired, ...workers] }
+      })
+
       return [
         contribute(harnessProcesses).impl({ name: 'recorded', strength: 'default', run: () => Effect.succeed([]) }),
+        contribute(hostTargets).impl({ name: 'known', run: () => targets }),
         contribute(hostMetrics).impl({
           name: 'sample',
           run: input =>

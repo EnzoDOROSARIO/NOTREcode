@@ -45,6 +45,9 @@ const metrics = {
   },
 }
 
+/** This machine only: the panel offers no picker, as on an installation with neither paired hosts nor a fleet. */
+const targets = { operation: 'host.targets', reply: { ok: true as const, output: { targets: [{ _tag: 'Local', name: 'This machine' }] } } }
+
 const row = (pid: number, name: string, cpuPercent: number, memoryBytes: number, owner: { kind: string; label: string; thread: string | null } | null) => ({
   pid,
   ppid: 1,
@@ -82,6 +85,7 @@ export default defineScenes({
       state: 'empty',
       viewport: 'desktop',
       fixtures: [
+        targets,
         { operation: 'host.metrics', reply: { ok: true, output: { ...metrics.output, maocode: [], threads: [] } } },
         { operation: 'host.processes', reply: { ok: true, output: { at: 1765999910000, scope: 'maocode', matched: 0, processes: [] } } },
       ],
@@ -92,27 +96,21 @@ export default defineScenes({
       label: 'The machine could not be read',
       state: 'error',
       viewport: 'desktop',
-      fixtures: [{ operation: 'host.metrics', reply: { ok: false, error: 'HostMonitorFailure: ps could not be started' } }],
+      fixtures: [targets, { operation: 'host.metrics', reply: { ok: false, error: 'HostMonitorFailure: ps could not be started' } }],
     },
     {
       id: 'host-monitor-populated',
       label: 'A busy Mac: a claude turn, the server, a test run and a supervised dev server',
       state: 'populated',
       viewport: 'desktop',
-      fixtures: [
-        { operation: 'host.metrics', reply: metrics },
-        { operation: 'host.processes', reply: processes },
-      ],
+      fixtures: [targets, { operation: 'host.metrics', reply: metrics }, { operation: 'host.processes', reply: processes }],
     },
     {
       id: 'host-monitor-phone',
       label: 'The machine on a phone',
       state: 'phone',
       viewport: 'phone',
-      fixtures: [
-        { operation: 'host.metrics', reply: metrics },
-        { operation: 'host.processes', reply: processes },
-      ],
+      fixtures: [targets, { operation: 'host.metrics', reply: metrics }, { operation: 'host.processes', reply: processes }],
     },
   ],
 })

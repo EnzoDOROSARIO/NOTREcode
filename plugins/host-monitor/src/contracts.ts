@@ -177,6 +177,35 @@ export const hostKill = defineOperation({
   error: KillRefused,
 })
 
+/**
+ * A machine the Host panel can be pointed at. `Local` is this one; `Paired` an installation whose host readings this one
+ * holds a grant for (whether it answers is known only once it is read); `Worker` a fleet worker, which serves runs but
+ * boots no kernel, so it answers no host reading: it says what it last reported and how to make it readable.
+ */
+export const HostTarget = Schema.Union([
+  Schema.TaggedStruct('Local', { name: Schema.String }),
+  Schema.TaggedStruct('Paired', { host: Schema.String, name: Schema.String }),
+  Schema.TaggedStruct('Worker', {
+    id: Schema.String,
+    name: Schema.String,
+    connected: Schema.Boolean,
+    freeDiskBytes: Schema.NullOr(measured),
+    freeMemoryBytes: Schema.NullOr(measured),
+    reason: Schema.String,
+    hint: Schema.String,
+  }),
+])
+export type HostTarget = typeof HostTarget.Type
+
+export const hostTargets = defineOperation({
+  id: 'host.targets',
+  kind: 'query',
+  description:
+    'The machines host.metrics and host.processes can read: this one, each paired installation whose host readings this installation holds a grant for (pass its `host`), and each fleet worker, listed with why it cannot be read and what it last reported. Read-only.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({ targets: Schema.Array(HostTarget) }),
+})
+
 /** The peer halves: a paired installation answers these for its own machine; `host` is the resource its grant covers. */
 export const peersHostMetrics = defineOperation({
   id: 'peers.host.metrics',

@@ -93,6 +93,8 @@ Seen: [Pause and resume an agent](https://buildkite.com/docs/agent/self-hosted/p
 
 ## Gaps left
 
+Items 1 and 3 closed on 2026-12-06 (`fleet.run` takes a thread label the CLI fills from `$MAO_THREAD_ID`; `fleet.hostSet` renames, `fleet.hostForget` forgets): [host-picker-2026-12-06.md](host-picker-2026-12-06.md).
+
 1. Thread attribution reaches a host only when the caller's invocation carries a thread scope (an agent tool call); a
    `mao op run --remote` with `MAO_THREAD_ID` set does not, so the CLI's own runs show as "Busy" with no title.
 2. No `host.metrics` (CPU load, maocode's own share) yet: the perf work owns it; the row shows what workers report.
