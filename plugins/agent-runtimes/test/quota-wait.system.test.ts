@@ -456,11 +456,13 @@ describe.concurrent('a wait recorded on disk', () => {
       )
       assert.strictEqual(parked.startedTurn.state, 'waiting', 'the first process parked the turn instead of starting a CLI')
 
-      // The reset passes while the installation is down; the next process reads the wait from disk and runs it.
+      // The reset passes while the installation is down; the next process reads the wait from disk and runs it. The
+      // account is ready before that process boots: a reset already due fires its check while the boot resumes the run,
+      // before any code inside the session runs (CircleCI #878 read the spent answer the first process left).
+      yield* Ref.set(probes, [{ _tag: 'ready' }])
       const raised = yield* session(
         { ...dirs, mode: 'claude', plugins },
         Effect.gen(function* () {
-          yield* Ref.set(probes, [{ _tag: 'ready' }])
           const done = yield* settled(parked.startedTurn.runId)
           return { done, asked: yield* Ref.get(asked), messages: yield* messagesOf(parked.threadId) }
         }).pipe(Effect.provideService(ConfigProvider.ConfigProvider, installation(dirs.home, true))),
