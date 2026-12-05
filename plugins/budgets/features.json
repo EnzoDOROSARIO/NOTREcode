@@ -4,7 +4,7 @@
     {
       "id": "refuse-before-spending",
       "title": "A budget refuses the call before it overspends",
-      "summary": "Limits on cost, tokens, model calls, a run tree's wall time or a subscription's quota, per installation, project, thread, agent, participant, trigger or run tree, over a run, day, week, month, rolling or total window. The guard estimates the next call and refuses it with its spend, its estimate and the commands that recover, so nothing reaches the provider and nothing is recorded.",
+      "summary": "Limits on cost, tokens, model calls, a run tree's wall time or a subscription's quota (a floor, a share of a window over a period, or the next N windows), per installation, project, thread, agent, participant, trigger or run tree, over a run, day, week, month, rolling or total window. The guard estimates the next call and refuses it with its spend, its estimate and the commands that recover, so nothing reaches the provider and nothing is recorded.",
       "surfaces": ["web", "cli", "agent", "mcp"],
       "operations": ["budgets.list", "budgets.get", "budgets.set", "budgets.status"],
       "settings": ["budgets.budgets", "budgets.operations", "budgets.maxOutputTokens"],
@@ -28,6 +28,21 @@
           "kind": "unit",
           "file": "plugins/budgets/test/kernel.test.ts",
           "test": "a subscription quota budget reads the windows ai-accounts observed and refuses once the plan window passes its limit"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/budgets/test/kernel.test.ts",
+          "test": "a quotaShare rule counts a window since from, carries the spent share across a reset, and stores the baseline"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/budgets/test/kernel.test.ts",
+          "test": "windows N ends a quota rule at its Nth reset: the window current at from counts as the first"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/cli/test/budgets.test.ts",
+          "test": "a quota share rule defaults --from to now and reads its period as a count of windows"
         },
         {
           "kind": "cli",

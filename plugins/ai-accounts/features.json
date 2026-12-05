@@ -468,7 +468,7 @@
     {
       "id": "accounts-panel",
       "title": "DSH's AI accounts panel",
-      "summary": "One panel lists every account (only real ones: providers are offered in the add-account dialog) with search and a ⋯ menu; the selected account shows its header (status, Show this account, ⋯) and its Models, Settings and Usage tabs: which models it offers with their effort, context window and visibility, its name, routing order and extra usage, and its quota windows. Every change is an accounts.* operation. The thread header's route chip opens the panel on the account the thread runs on; on a phone it shows the list, then the detail; two panels keep their own selection.",
+      "summary": "One panel lists every account (only real ones: providers are offered in the add-account dialog) with search and a ⋯ menu; the selected account shows its header (status, Show this account, ⋯) and its Models, Settings and Usage tabs: which models it offers with their effort, context window and visibility, its name, routing order and extra usage, and its quota windows with the budget rules that hold it, each read as one sentence with what it used. Every change is an accounts.* operation. The thread header's route chip opens the panel on the account the thread runs on; on a phone it shows the list, then the detail; two panels keep their own selection.",
       "surfaces": ["web", "agent", "mcp"],
       "operations": [
         "accounts.update",
@@ -498,6 +498,21 @@
           "kind": "unit",
           "file": "plugins/ai-accounts/test/panel.effect.test.ts",
           "test": "scene: two panels keep their own selection, tab and search (writing plugins, rule 7)"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/panel.effect.test.ts",
+          "test": "scene: the Usage tab reads the rules on the account as sentences, and Budgets opens their settings"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/rule-words.test.ts",
+          "test": "a share over a period with what it used"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/thread-list/account-panel-rules-desktop.png",
+          "phone": "apps/web/artifacts/thread-list/account-panel-rules-phone.png"
         },
         {
           "kind": "unit",

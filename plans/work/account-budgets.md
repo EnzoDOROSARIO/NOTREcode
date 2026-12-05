@@ -23,8 +23,8 @@ percent), and cannot count windows.
 | ------------------------------------------------- | ----------------------------------------------- | -------------------------------------------------------------------------------------- | ----------------------- |
 | Floor: keep X % of a window                       | keep 10 % of weekly and of 5 h                  | `quotaPercent`, `limit: 100 − X`, one rule per window                                  | ✓ today                 |
 | Dated floor: keep X % until a date, then all      | keep 10 % until Monday 09:00, then 100 %        | `from` / `until` on any rule                                                           | ✓ 2026-12-04 (smallest) |
-| Share over a period: Y % of a window for a period | 20 % of weekly over the next 2 h or 2 days      | `quotaShare`: spend = used % now − used % at `from`, across resets; a stored baseline | DECIDED below, not built |
-| Next N windows                                    | 100 % of the next two 5 h windows, then stop    | `windows: N`: the rule ends when the Nth reset after `from` passes (`until` computed) | DECIDED below, not built |
+| Share over a period: Y % of a window for a period | 20 % of weekly over the next 2 h or 2 days      | `quotaShare`: spend = used % now − used % at `from`, across resets; a stored baseline | ✓ 2026-12-05            |
+| Next N windows                                    | 100 % of the next two 5 h windows, then stop    | `windows: N`: the rule ends when the Nth reset after `from` passes (`until` computed) | ✓ 2026-12-05            |
 | Several combined                                  | dated floor + share, on two accounts            | several rules; every active one holds (existing conjunction)                           | ✓ today                 |
 
 ## Engine design (DECIDED, owner may revise)
@@ -50,9 +50,10 @@ percent), and cannot count windows.
 | ---------------------------------------------------------- | ------------------------------- |
 | Account card (plan badge, bars, resets, menu, budget line) | landed in this round            |
 | `from` / `until` on budgets, CLI flags, test               | landed in this round            |
-| `quotaShare` baseline                                      | next                            |
-| `windows: N`                                               | after `quotaShare`              |
-| Settings › Budgets editor for the four shapes              | after the engine; open question |
+| `quotaShare` baseline                                      | landed 2026-12-05               |
+| `windows: N`                                               | landed 2026-12-05               |
+| Card and panel sentences for both                          | landed 2026-12-05               |
+| Settings › Budgets editor for the four shapes              | next; open question             |
 
-Resume here: implement `quotaShare` in `plugins/budgets/src/engine.ts` (`spentOf` for `quotaPercent` is the model),
-with a store table for the baseline and a failing-first test in `plugins/budgets/test/kernel.test.ts`.
+Resume here: the Settings › Budgets editor for the four shapes (the card and panel Budgets buttons open
+Settings › Budgets today); "then stop" after N windows needs a follow-up rule whose `from` is the computed `until`.

@@ -59,7 +59,7 @@ for the resumed call instead of the definitions the server cached (`cacheMillis`
 ```
 
 1. `scope` + optional `subject`: without a subject each project, thread, agent, participant, trigger or root run gets its own limit; with one, only it.
-2. `metric`: `costMicros`, `tokens` (in + out), `calls`, `wallMillis` (a run tree's elapsed time, window `run` only), `quotaPercent` (with `account` and optional `quotaWindow`: an ai-accounts account's used percent).
+2. `metric`: `costMicros`, `tokens` (in + out), `calls`, `wallMillis` (a run tree's elapsed time, window `run` only), `quotaPercent` (with `account` and optional `quotaWindow`: an ai-accounts account's used percent), `quotaShare` (with `account`, `quotaWindow` and `from`: the percent points of that window spent since `from`, carried across resets from a stored baseline; the CLI defaults `--from` to now). `windows: N` (1–52) on either quota metric ends the rule at the Nth reset after `from`, the window current at `from` counting as the first; `budgets.status` reports the computed `until` and `windows { seen, of }`.
 3. `window`: `run` (per run tree), `day`, `week` (Monday), `month` (all UTC), `rolling` (with `rollingMinutes`), `total`.
 4. `alertPercent` (80) publishes one neutral notification per window (`budgets.threshold` at severity `ready`, `budgets.exceeded` at `failed` for a pause or a refusal) addressed to one participant, so a producer never imports the inbox and nothing is stored without a receiver; `pausePercent` (100) pauses running runs in scope at their next activity boundary, once per window; `onExceed` (`deny`) or `ask` decides what a call that would go over gets. An installation or project budget alerts both the person behind the call and the installation's owner; `config.alertRecipients` narrows that (`caller`, `owner` or `both`, default), and a budget scoped to one participant, agent, trigger, thread or run alerts only its person.
 5. Incoherent combinations are refused at the boundary with what to change (`a rolling window needs rollingMinutes`, …).
@@ -136,6 +136,8 @@ who gets an alert for an installation or project budget; a scoped budget always 
 4. A delegated child's calls count against the coordinator's run tree; the trigger-started wake counts against its trigger.
 5. A trigger over its budget is `skipped` with the reason; its action never runs.
 6. A `quotaPercent` budget reads windows ai-accounts observed and refuses once the plan window passes its limit.
+   A `quotaShare` budget counts the share spent since `from` across a reset and keeps it over a restart; a `windows: 2`
+   rule stops holding at its 2nd reset.
 7. Definitions: incoherent combinations refused with the fix; UTC calendar windows; only a person changes budgets; a
    stored budget shadows a config one; config budgets are not removable.
 8. Alert recipients: an installation budget crossed by a token participant (`me`) files the row in both `me`'s and the
