@@ -6,7 +6,19 @@ import type { ConnectionRegistry, SessionRecord } from '@maocode/transport'
 import { Clock, Duration, Effect, Option, Path, Queue, Ref, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { sessionActivity } from './activity.ts'
-import { type ClientSession, notServingHint, operations, ServerConnections, serverActivity, serverClients, serverHistory, turnOperations } from './contracts.ts'
+import {
+  ClientActionRefused,
+  type ClientSession,
+  clientsDisconnect,
+  clientsRevoke,
+  notServingHint,
+  operations,
+  ServerConnections,
+  serverActivity,
+  serverClients,
+  serverHistory,
+  turnOperations,
+} from './contracts.ts'
 import { publishNewRemoteClient } from './notification.ts'
 import { ServerClientsOptions, type ServerClientsSettings, settingsOf } from './settings.ts'
 import { makeSessionStore, type SessionStore, type StoredSession } from './store.ts'
@@ -265,6 +277,95 @@ const makeWriter = (options: {
   return { subscribe }
 }
 
+const DeviceRevokeFailure = Schema.decodeUnknownOption(Schema.Struct({ message: Schema.String, hint: Schema.optionalKey(Schema.String) }))
+
+/** Ending or revoking someone's access is a person's decision: an agent or a service asking is refused, never queued. */
+const personOnly = Effect.fn('clients caller check')(function* (options: { readonly session: string; readonly action: string }) {
+  const caller = (yield* CurrentInvocation).participant
+  if (caller.kind === 'human') return
+  return yield* new ClientActionRefused({
+    session: options.session,
+    reason: 'not-a-person',
+    message: `${caller.kind} "${caller.id}" cannot ${options.action} a client of this server`,
+    hint: 'Only a person ends or revokes a connection: ask the user to do it from the Clients panel or with mao clients.',
+  })
+})
+
+/** The `clients.*` actions over this process's registry; a process that serves nothing refuses them with where to go. */
+const clientActions = (options: { readonly registry: ConnectionRegistry | undefined }) => {
+  const openSession = (session: string) =>
+    Effect.gen(function* () {
+      if (options.registry === undefined)
+        return yield* new ClientActionRefused({ session, reason: 'not-serving', message: 'no server runs in this process', hint: notServingHint })
+      const record = options.registry.snapshot().find(each => each.id === session)
+      if (record === undefined)
+        return yield* new ClientActionRefused({
+          session,
+          reason: 'not-connected',
+          message: `no open session ${session}`,
+          hint: 'It may have closed already: mao server clients lists the sessions open now.',
+        })
+      return { registry: options.registry, record }
+    })
+
+  const disconnect = (input: typeof clientsDisconnect.input.Type) =>
+    Effect.gen(function* () {
+      yield* personOnly({ session: input.session, action: 'disconnect' })
+      const open = yield* openSession(input.session)
+      if (open.registry.disconnect(input.session)) return { session: input.session, disconnected: true }
+      return yield* new ClientActionRefused({
+        session: input.session,
+        reason: 'not-connected',
+        message: `${input.session} is an HTTP client: it holds no connection to end`,
+        hint: 'Its next call opens it again; revoke the credential it calls with to keep it out.',
+      })
+    })
+
+  const revoke = (input: typeof clientsRevoke.input.Type) =>
+    Effect.gen(function* () {
+      yield* personOnly({ session: input.session, action: 'revoke' })
+      const open = yield* openSession(input.session)
+      const address = open.record.remoteAddress ?? ''
+      if (open.record.via !== 'device' || !address.startsWith('relay:'))
+        return yield* new ClientActionRefused({
+          session: input.session,
+          reason: 'not-a-device',
+          message: `${input.session} connects with a token, not as a paired device`,
+          hint: 'Disconnect it instead, or remove the token it uses from server.tokens.',
+        })
+      const device = address.slice('relay:'.length)
+      if (input.confirm !== true) return { session: input.session, device, revoked: false }
+      const kernel = yield* Kernel
+      if (Option.isNone(yield* Effect.option(kernel.operation('devices.revoke'))))
+        return yield* new ClientActionRefused({
+          session: input.session,
+          reason: 'no-devices',
+          message: 'devices.revoke is not loaded, so no device can be revoked here',
+          hint: 'Enable the relay plugin (mao plugins enable relay), then revoke again.',
+        })
+      yield* kernel.invokeEncoded('devices.revoke', { id: device, confirm: true }).pipe(
+        Effect.mapError(error => {
+          const inner = DeviceRevokeFailure('error' in error ? error.error : error)
+          return new ClientActionRefused({
+            session: input.session,
+            reason: 'revoke-failed',
+            message: Option.match(inner, { onNone: () => `devices.revoke failed (${error._tag})`, onSome: each => each.message }),
+            hint: Option.match(inner, {
+              onNone: () => 'mao devices list shows the paired devices; revoke it there.',
+              onSome: each => each.hint ?? 'mao devices list shows the paired devices.',
+            }),
+          })
+        }),
+      )
+      return { session: input.session, device, revoked: true }
+    })
+
+  return [
+    contribute(clientsDisconnect).impl({ name: 'registry', strength: 'default', run: disconnect }),
+    contribute(clientsRevoke).impl({ name: 'registry', strength: 'default', run: revoke }),
+  ]
+}
+
 const exposures = exposeTools({
   name: 'server-clients',
   entries: [
@@ -304,6 +405,26 @@ const exposures = exposeTools({
             ],
             empty: 'No session recorded yet.',
           },
+        ],
+      },
+    },
+    {
+      _tag: 'Tool',
+      operation: clientsDisconnect.id,
+      title: 'Disconnect a client of this server',
+      cli: { path: ['clients', 'disconnect'], positional: ['session'], capabilities: [] },
+      render: { _tag: 'Text', lines: ['Disconnected {session}. It may dial again; mao clients revoke {session} keeps a paired device out.'] },
+    },
+    {
+      _tag: 'Tool',
+      operation: clientsRevoke.id,
+      title: 'Revoke the paired device behind a session',
+      cli: { path: ['clients', 'revoke'], positional: ['session'], capabilities: [] },
+      render: {
+        _tag: 'Text',
+        lines: [
+          '{revoked|yes:Revoked device }{revoked|no:Would revoke device }{device} ({session})',
+          { when: '{revoked|no:x}', lines: ['Nothing changed: add --confirm true to revoke it.'] },
         ],
       },
     },
@@ -348,6 +469,8 @@ export const makeServerClientsPlugin = (options: ServerClientsOptions = {}) =>
                   description: 'Who is connected to this server, and what each runs.',
                   icon: 'users',
                   multiple: true,
+                  // A machine this installation never met: the unread inbox notices the server already sends the owner.
+                  badge: { operation: 'inbox.list', input: { kind: 'server-clients.new', limit: 100 }, field: 'items', watch: 'inbox.watch', tone: 'accent' },
                   source: { _tag: 'Module', path: 'ui/clients-panel.js' },
                 },
               ],
@@ -366,6 +489,7 @@ export const makeServerClientsPlugin = (options: ServerClientsOptions = {}) =>
           contribute(serverClients).impl({ name: 'registry', strength: 'default', run: () => Effect.succeed(notServingView) }),
           contribute(serverActivity).impl({ name: 'registry', strength: 'default', run: () => Stream.make(notServingView) }),
           contribute(serverHistory).impl({ name: 'registry', strength: 'default', run: history }),
+          ...clientActions({ registry: undefined }),
           ...sessionActivity,
           whenLoaded(exposures),
           ...ui,
@@ -414,6 +538,7 @@ export const makeServerClientsPlugin = (options: ServerClientsOptions = {}) =>
         }),
         contribute(serverActivity).impl({ name: 'registry', strength: 'default', run: () => activity }),
         contribute(serverHistory).impl({ name: 'registry', strength: 'default', run: history }),
+        ...clientActions({ registry: registry.value }),
         ...sessionActivity,
         whenLoaded(exposures),
         ...ui,

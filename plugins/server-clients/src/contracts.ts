@@ -146,7 +146,38 @@ export const serverActivity = defineOperation({
   onGenerationChange: 'restart',
 })
 
-export const operations = [serverClients, serverHistory, serverActivity]
+/** Why `clients.disconnect` or `clients.revoke` did nothing: who asked, what the session is, or what is not loaded. */
+export class ClientActionRefused extends Schema.TaggedError<ClientActionRefused>()('ClientActionRefused', {
+  session: Schema.String,
+  reason: Schema.Literals(['not-a-person', 'not-serving', 'not-connected', 'not-a-device', 'no-devices', 'revoke-failed']),
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+export const clientsDisconnect = defineOperation({
+  id: 'clients.disconnect',
+  kind: 'mutation',
+  description:
+    'End one connected session of this server from the server side: its socket closes and its calls stop. The client may dial again with the same credential; `clients.revoke` keeps a paired device out. A person only, never an agent; runs only when the user asked. @admin.',
+  input: Schema.Struct({ session: Text(200).annotate({ description: 'The session id `server.clients` lists.' }) }),
+  output: Schema.Struct({ session: Schema.String, disconnected: Schema.Boolean }),
+  error: ClientActionRefused,
+})
+
+export const clientsRevoke = defineOperation({
+  id: 'clients.revoke',
+  kind: 'mutation',
+  description:
+    'Revoke the paired device behind one session (`devices.revoke`): its token is refused from the next call and its open sessions close. Without `confirm: true` it only answers which device it would revoke. A person only, never an agent; runs only when the user asked. Pair again to restore access. @admin.',
+  input: Schema.Struct({
+    session: Text(200).annotate({ description: 'The session id `server.clients` lists; it must be a paired device’s (via `device`).' }),
+    confirm: Schema.optionalKey(Schema.Boolean).annotate({ description: 'true revokes; absent or false answers the preview and changes nothing.' }),
+  }),
+  output: Schema.Struct({ session: Schema.String, device: Schema.String, revoked: Schema.Boolean }),
+  error: ClientActionRefused,
+})
+
+export const operations = [serverClients, serverHistory, serverActivity, clientsDisconnect, clientsRevoke]
 
 /**
  * The transport's connection registry for this process, when the process serves one. `profiles.ts` creates the registry

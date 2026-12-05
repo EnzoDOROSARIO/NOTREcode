@@ -7,7 +7,15 @@ import { runsPlugin } from '@maocode/runs'
 import { threadsPlugin } from '@maocode/threads'
 import { threadsCreate, threadsGet, threadsRename } from '@maocode/threads/contracts'
 import { contribute, defineOperation, definePlugin, type Invocation, Kernel, type KernelShape, Verdict, withInvocation } from '@maocode/kernel'
-import { makeServerClientsPlugin, serverActivity, serverClients, ServerConnections, serverHistory } from '@maocode/server-clients'
+import {
+  clientsDisconnect,
+  clientsRevoke,
+  makeServerClientsPlugin,
+  serverActivity,
+  serverClients,
+  ServerConnections,
+  serverHistory,
+} from '@maocode/server-clients'
 import { serverClientNotificationKinds } from '@maocode/server-clients/notification'
 import { notifyPublish, PublishReceipt } from '@maocode/runtime-contracts/notifications'
 import { SqlitePlatform } from '@maocode/storage-sqlite'
@@ -439,6 +447,71 @@ describe('server clients', () => {
       const answer = yield* call(served, 'ok', 'server.clients')
       assert.strictEqual(answer._tag, 'Result')
       if (answer._tag === 'Result') assert.deepInclude(answer.output, { serving: true, hint: null, remote: 0, activeTurns: 0 })
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+})
+
+describe('clients.disconnect and clients.revoke', () => {
+  const agent: Invocation = { participant: person('helper', 'agent'), scope: {}, correlationId: 'corr-helper' }
+
+  /** The relay plugin's revoke, as a recorder: which device it was asked to revoke. */
+  const revoked: Array<string> = []
+  const devicesRevoke = defineOperation({
+    id: 'devices.revoke',
+    kind: 'mutation',
+    input: Schema.Struct({ id: Schema.String, confirm: Schema.Literal(true) }),
+    output: Schema.Struct({ id: Schema.String }),
+  })
+  const devicesFixture = definePlugin({
+    id: 'devices-fixture',
+    version: '1.0.0',
+    operations: [devicesRevoke],
+    setup: Effect.succeed([
+      contribute(devicesRevoke).impl({ name: 'record', strength: 'default', run: input => Effect.sync(() => (revoked.push(input.id), { id: input.id })) }),
+    ]),
+  })
+
+  it.effect('a person disconnects one open session; an agent is refused and an unknown or HTTP session is named', () =>
+    Effect.gen(function* () {
+      const registry = yield* makeConnectionRegistry()
+      const kernel = yield* makeKernelWithBus([makeServerClientsPlugin()]).pipe(Effect.provideService(ServerConnections, registry))
+      const ended: Array<string> = []
+      registry.open({ id: 'c1', transport: 'websocket', participant: person('alice'), remoteAddress: '100.64.0.9', disconnect: () => void ended.push('c1') })
+      registry.touchHttp({ key: 'h1', transport: 'http', participant: person('alice'), remoteAddress: '100.64.0.9' })
+
+      const refused = yield* Effect.flip(kernel.invoke(clientsDisconnect, { session: 'c1' }).pipe(withInvocation(agent)))
+      assert.deepInclude(refused, { _tag: 'ClientActionRefused', reason: 'not-a-person' })
+      assert.deepStrictEqual(ended, [], 'an agent ends nothing')
+
+      assert.deepStrictEqual(yield* kernel.invoke(clientsDisconnect, { session: 'c1' }).pipe(withInvocation(as('root'))), { session: 'c1', disconnected: true })
+      assert.deepStrictEqual(ended, ['c1'])
+      const http = yield* Effect.flip(kernel.invoke(clientsDisconnect, { session: 'h1' }).pipe(withInvocation(as('root'))))
+      assert.deepInclude(http, { reason: 'not-connected' })
+      const unknown = yield* Effect.flip(kernel.invoke(clientsDisconnect, { session: 'gone' }).pipe(withInvocation(as('root'))))
+      assert.deepInclude(unknown, { reason: 'not-connected' })
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  it.effect('revoke previews without confirm, revokes the paired device with it, and refuses a token session', () =>
+    Effect.gen(function* () {
+      const registry = yield* makeConnectionRegistry()
+      const kernel = yield* makeKernelWithBus([makeServerClientsPlugin(), devicesFixture]).pipe(Effect.provideService(ServerConnections, registry))
+      registry.open({ id: 'relay:did:mac:web', transport: 'relay', participant: person('alice'), remoteAddress: 'relay:did:mac' })
+      registry.open({ id: 'c1', transport: 'websocket', participant: person('alice'), remoteAddress: '100.64.0.9' })
+
+      const preview = yield* kernel.invoke(clientsRevoke, { session: 'relay:did:mac:web' }).pipe(withInvocation(as('root')))
+      assert.deepStrictEqual(preview, { session: 'relay:did:mac:web', device: 'did:mac', revoked: false })
+      assert.deepStrictEqual(revoked, [], 'a call without confirm changes nothing')
+
+      const refused = yield* Effect.flip(kernel.invoke(clientsRevoke, { session: 'relay:did:mac:web', confirm: true }).pipe(withInvocation(agent)))
+      assert.deepInclude(refused, { reason: 'not-a-person' })
+
+      const done = yield* kernel.invoke(clientsRevoke, { session: 'relay:did:mac:web', confirm: true }).pipe(withInvocation(as('root')))
+      assert.deepStrictEqual(done, { session: 'relay:did:mac:web', device: 'did:mac', revoked: true })
+      assert.deepStrictEqual(revoked, ['did:mac'])
+
+      const token = yield* Effect.flip(kernel.invoke(clientsRevoke, { session: 'c1', confirm: true }).pipe(withInvocation(as('root'))))
+      assert.deepInclude(token, { reason: 'not-a-device' })
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
 })

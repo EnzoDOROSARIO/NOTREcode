@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel, withInvocation } from '@maocode/kernel'
+import { contribute, defineOperation, definePlugin, makeKernel, withInvocation } from '@maocode/kernel'
 import { human } from '@maocode/kernel-test/invocation'
 import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import { makeServerClientsPlugin, ServerConnections } from '@maocode/server-clients'
@@ -247,6 +247,77 @@ describe('server clients web surface on Effect UI', () => {
       }).pipe(Effect.scoped, Effect.provide(database)),
     // SQLite writes through the plugin's queue, so the history waits for the rows a close records.
     15_000,
+  )
+
+  // Owner-approved (2026-12-05): end a connection from the row, the way GitHub's Sessions and Tailscale's Machines offer
+  // "Revoke" / "Disconnect" on each device; revoking asks first in an alert dialog, like Host's End process.
+  it.live('a live device row disconnects its sessions, and Revoke… asks in an alert dialog before revoking the paired device', () =>
+    Effect.gen(function* () {
+      const revoked: Array<string> = []
+      const devicesRevoke = defineOperation({
+        id: 'devices.revoke',
+        kind: 'mutation',
+        input: Schema.Struct({ id: Schema.String, confirm: Schema.Literal(true) }),
+        output: Schema.Struct({ id: Schema.String }),
+      })
+      const devices = definePlugin({
+        id: 'devices-fixture',
+        version: '1.0.0',
+        operations: [devicesRevoke],
+        setup: Effect.succeed([
+          contribute(devicesRevoke).impl({ name: 'record', strength: 'default', run: input => Effect.sync(() => (revoked.push(input.id), { id: input.id })) }),
+        ]),
+      })
+      const registry = yield* makeConnectionRegistry()
+      const kernel = yield* makeKernel([makeServerClientsPlugin({ panel: false }), devices]).pipe(Effect.provideService(ServerConnections, registry))
+      const ended: Array<string> = []
+      const phone = registry.open({
+        id: 'relay:did:phone:web',
+        transport: 'relay',
+        participant: { id: 'alice', kind: 'human' },
+        client: { kind: 'web', name: 'maocode web', host: 'phone' },
+        remoteAddress: 'relay:did:phone',
+        disconnect: () => ended.push('relay:did:phone:web'),
+      })
+      registry.open({
+        id: 'c7',
+        transport: 'websocket',
+        participant: { id: 'alice', kind: 'human' },
+        client: { kind: 'cli', name: 'mao', host: 'laptop' },
+        remoteAddress: '100.64.0.7',
+        disconnect: () => {
+          ended.push('c7')
+        },
+      })
+      const surface = yield* surfaceOf(asOwner(kernel))
+      const shown = yield* surface.mount(panel, {})
+      const laptop = yield* appeared(shown, '[data-device-group="live"] [data-server-device]', /mao on laptop/u)
+      assert.isNull(laptop.querySelector('[data-client-revoke]'), 'a token session has no paired device to revoke')
+      click(yield* appeared(laptop, '[data-client-disconnect]', 'Disconnect'))
+      yield* Effect.sync(() => ended.length).pipe(
+        Effect.repeat({ until: count => count === 1, schedule: Schedule.spaced(Duration.millis(10)) }),
+        Effect.timeout(Duration.seconds(5)),
+      )
+      assert.deepStrictEqual(ended, ['c7'])
+
+      const row = yield* appeared(shown, '[data-device-group="live"] [data-server-device]', /maocode web on phone/u)
+      click(yield* appeared(row, '[data-client-revoke]', 'Revoke…'))
+      const dialog = yield* appeared(shown, '[role="alertdialog"][data-client-revoke-confirm]', /did:phone/u)
+      assert.deepStrictEqual(revoked, [], 'nothing is revoked before the confirm')
+      click(yield* appeared(dialog, '[data-client-revoke-cancel]'))
+      yield* Effect.sync(() => shown.querySelector('[data-client-revoke-confirm]')).pipe(
+        Effect.repeat({ until: open => open === null, schedule: Schedule.spaced(Duration.millis(10)) }),
+        Effect.timeout(Duration.seconds(5)),
+      )
+      click(yield* appeared(shown, '[data-client-revoke]'))
+      click(yield* appeared(shown, '[data-client-revoke-confirm] [data-client-revoke-button]', 'Revoke device'))
+      yield* Effect.sync(() => revoked.length).pipe(
+        Effect.repeat({ until: count => count === 1, schedule: Schedule.spaced(Duration.millis(10)) }),
+        Effect.timeout(Duration.seconds(5)),
+      )
+      assert.deepStrictEqual(revoked, ['did:phone'])
+      phone.close()
+    }).pipe(Effect.scoped, Effect.provide(database)),
   )
 
   it.live('a denied panel says how to recover instead of showing an empty list', () =>

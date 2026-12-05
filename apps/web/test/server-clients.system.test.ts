@@ -16,7 +16,7 @@ import { writeScreenshotReported } from './screenshot-write.ts'
  * — shows it live: the status-bar chip counts it, and the Clients panel folds the CLI's one-shot calls and its live watcher
  * into one device row (who, what client, where, since when, what it runs), expandable to its sessions, that moves to
  * "Seen before" once the watcher stops. `MAOCODE_SCREENSHOTS=1` writes
- * `plugins/server-clients/artifacts/server-clients-{desktop,phone}-0{1,2}-*.png`.
+ * `plugins/server-clients/artifacts/server-clients-{desktop,phone}-0{1,2,3}-*.png`.
  */
 
 const viewports: ReadonlyArray<Viewport> = [
@@ -311,6 +311,20 @@ describe('web: server clients', () => {
             yield* seeAttached(page, '[data-server-device] [data-server-session]:first-child')
             yield* assertTargets(page, viewport)
             yield* shoot(page, `server-clients-${viewport.name}-01-live.png`)
+
+            // Owner-approved (2026-12-05): Disconnect on the row ends the CLI's socket from the server side; its watcher
+            // dials again with the same token, so the row stays live and counts one more earlier session.
+            const earlierOf = (text: string) => Number(/(\d+) earlier session/u.exec(text)?.[1] ?? 0)
+            const before = earlierOf(yield* Effect.promise(() => device.innerText()))
+            yield* pressControl(device.getByRole('button', { name: 'Disconnect', exact: true }))
+            yield* seeText(page, '[data-client-action-notice]', 'Disconnected')
+            // The closed socket is one more past session of the device, live again once the watcher redials.
+            const disconnected = page
+              .locator('[data-device-group="live"] [data-server-device]', { hasText: 'remote-cli' })
+              .filter({ hasText: new RegExp(`${before + 1} earlier session`, 'u') })
+            yield* refreshUntil(page, disconnected, 'the disconnected session')
+            yield* assertTargets(page, viewport)
+            yield* shoot(page, `server-clients-${viewport.name}-03-disconnected.png`)
 
             // The watcher stops: its session closes, the chip hides, and the device moves to "Seen before".
             yield* watcher.kill()

@@ -79,6 +79,12 @@ const sessionsOf = api => {
     error: Schema.NullOr(Schema.String),
     /** Device keys whose sessions this instance lists. */
     expanded: Schema.Array(Schema.String),
+    /** The device whose Revoke… waits for its confirm, or null. */
+    confirming: Schema.NullOr(Schema.String),
+    /** A disconnect or revoke is on its way: the buttons wait for it. */
+    busy: Schema.Boolean,
+    /** What the last disconnect or revoke did, or why it did not. */
+    notice: Schema.NullOr(Schema.String),
   })
 
   const failureOf = error => {
@@ -119,7 +125,42 @@ const sessionsOf = api => {
   }
   const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`
 
-  const started = () => ({ live: null, history: null, error: null, expanded: [] })
+  const started = () => ({ live: null, history: null, error: null, expanded: [], confirming: null, busy: false, notice: null })
+
+  const reasonOf = error =>
+    typeof error === 'object' && error !== null && 'message' in error
+      ? `${String(error.message)}${'hint' in error && typeof error.hint === 'string' ? `. ${error.hint}` : ''}`
+      : failureOf(error)
+
+  /** Ends each listed session; the notice says how many closed, or the first refusal in the person's words. */
+  const disconnect = sessionIds =>
+    Effect.match(
+      Effect.forEach(sessionIds, session => api.invoke('clients.disconnect', { session }), { discard: true }),
+      {
+        onSuccess: () => ({ notice: sessionIds.length === 1 ? 'Disconnected.' : `Disconnected ${sessionIds.length} connections.` }),
+        onFailure: error => ({ notice: reasonOf(error) }),
+      },
+    )
+
+  /** Revokes the paired device behind one session: its token is refused from now on and its sessions close. */
+  const revoke = session =>
+    Effect.match(api.invoke('clients.revoke', { session, confirm: true }), {
+      onSuccess: () => ({ notice: 'Device revoked. Pair it again to let it back in.' }),
+      onFailure: error => ({ notice: reasonOf(error) }),
+    })
+
+  /**
+   * Opening the panel is reading the "new device" notices its rail badge counts: they are marked read here, so the
+   * badge clears the way an inbox row does. Nothing happens without the inbox plugin.
+   */
+  const markNewDevicesRead = () =>
+    api.invoke('inbox.list', { kind: 'server-clients.new', limit: 100 }).pipe(
+      Effect.flatMap(answer => {
+        const ids = Array.isArray(answer?.items) ? answer.items.flatMap(item => (typeof item?.id === 'string' ? [item.id] : [])) : []
+        return ids.length === 0 ? Effect.void : api.invoke('inbox.markRead', { ids })
+      }),
+      Effect.ignore,
+    )
 
   const messageFields = {
     Seen: { view: View },
@@ -127,6 +168,12 @@ const sessionsOf = api => {
     Failed: { message: Schema.String },
     Refreshed: {},
     Toggled: { device: Schema.String },
+    DisconnectClicked: { sessions: Schema.Array(Schema.String) },
+    RevokeClicked: { device: Schema.String },
+    RevokeCancelled: {},
+    RevokeConfirmed: { session: Schema.String },
+    Acted: { notice: Schema.String },
+    Noted: {},
   }
 
   const liveIds = view => new Set(view === null ? [] : view.clients.map(session => session.id))
@@ -149,6 +196,18 @@ const sessionsOf = api => {
         return { state: { ...state, error: message.message }, run: [] }
       case 'Refreshed':
         return { state: { ...state, error: null }, run: [{ _tag: 'Live' }, { _tag: 'History' }] }
+      case 'DisconnectClicked':
+        return state.busy ? { state, run: [] } : { state: { ...state, busy: true, notice: null }, run: [{ _tag: 'Disconnect', sessions: message.sessions }] }
+      case 'RevokeClicked':
+        return { state: { ...state, confirming: message.device, notice: null }, run: [] }
+      case 'RevokeCancelled':
+        return { state: { ...state, confirming: null }, run: [] }
+      case 'RevokeConfirmed':
+        return state.busy ? { state, run: [] } : { state: { ...state, busy: true }, run: [{ _tag: 'Revoke', session: message.session }] }
+      case 'Acted':
+        return { state: { ...state, busy: false, confirming: null, notice: message.notice }, run: [{ _tag: 'Live' }, { _tag: 'History' }] }
+      case 'Noted':
+        return { state, run: [] }
       case 'Toggled': {
         const open = state.expanded.includes(message.device)
         return {
@@ -159,7 +218,7 @@ const sessionsOf = api => {
     }
   }
 
-  return { State, askLive, askHistory, started, transition, messageFields, age, plural }
+  return { State, askLive, askHistory, started, transition, messageFields, age, plural, disconnect, revoke, markNewDevicesRead }
 }
 
 /** `MacIntel` → `Mac`: the friendly device name Google's device list shows, from what a browser reports. */
@@ -248,6 +307,19 @@ const activityOf = (device, titles) => {
       running: calls.some(call => call.thread === id && call.operation === 'agent.run'),
     })),
     others: calls.filter(call => call.thread === null).length,
+  }
+}
+
+/**
+ * What a person may do to a live device: disconnect its connections (never the one holding this page, which would only
+ * dial again), and revoke it when one of its sessions is a paired device's. HTTP clients hold no connection to end.
+ */
+const actionsOf = device => {
+  const connected = device.open.filter(session => session.transport !== 'http')
+  const paired = device.open.find(session => session.via === 'device' && (session.remoteAddress ?? '').startsWith('relay:'))
+  return {
+    disconnect: device.self ? [] : connected.map(session => session.id),
+    revoke: paired === undefined ? null : { session: paired.id, device: paired.remoteAddress.slice('relay:'.length) },
   }
 }
 
@@ -380,6 +452,31 @@ const toggleStyle = {
   fontSize: '12px',
   cursor: 'pointer',
 }
+const actionsStyle = { gridColumn: '2 / 4', display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '4px' }
+const actionStyle = { ...refreshStyle, minHeight: touchHeight(28), padding: '0 10px', fontSize: '12px' }
+const dangerActionStyle = { ...actionStyle, color: 'var(--mao-color-danger-ink)' }
+// Host's End process confirm: one quiet danger strip under the row, its words on the left, Cancel and the act on the right.
+const confirmStyle = {
+  gridColumn: '1 / 4',
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'flex-end',
+  flexWrap: 'wrap',
+  gap: '8px',
+  margin: '8px -16px -10px',
+  padding: '8px 16px',
+  borderTop: '1px solid var(--mao-color-border)',
+  background: 'var(--mao-color-danger-subtle)',
+  color: 'var(--mao-color-danger-ink)',
+  fontSize: '13px',
+}
+const confirmTextStyle = { marginRight: 'auto', minWidth: '0', overflowWrap: 'anywhere' }
+const confirmButtonStyle = {
+  ...actionStyle,
+  border: '1px solid var(--mao-color-danger, var(--mao-color-danger-ink))',
+  background: 'var(--mao-color-danger, var(--mao-color-danger-ink))',
+  color: 'var(--mao-color-bg)',
+}
 const sessionsStyle = {
   display: 'flex',
   flexDirection: 'column',
@@ -416,15 +513,33 @@ const effectUi = api => {
   class LoadLive extends api.ui.Command.Service()('server-clients/LoadLive', { args: {}, success: Message }) {}
   class LoadHistory extends api.ui.Command.Service()('server-clients/LoadHistory', { args: {}, success: Message }) {}
   class PollLive extends api.ui.Command.Service()('server-clients/PollLive', { args: { delayMillis: Schema.Number }, success: Message }) {}
+  class Disconnect extends api.ui.Command.Service()('server-clients/Disconnect', { args: { sessions: Schema.Array(Schema.String) }, success: Message }) {}
+  class Revoke extends api.ui.Command.Service()('server-clients/Revoke', { args: { session: Schema.String }, success: Message }) {}
+  class MarkNewDevicesRead extends api.ui.Command.Service()('server-clients/MarkNewDevicesRead', { args: {}, success: Message }) {}
   const seenOrFailed = answer => ('view' in answer ? Message.Seen({ view: answer.view }) : Message.Failed({ message: answer.failed }))
   const historyOrFailed = answer => ('sessions' in answer ? Message.HistorySeen({ sessions: answer.sessions }) : Message.Failed({ message: answer.failed }))
   const services = [
     LoadLive.toLayer(Effect.succeed(() => Effect.map(sessions.askLive(), seenOrFailed))),
     LoadHistory.toLayer(Effect.succeed(() => Effect.map(sessions.askHistory(), historyOrFailed))),
     PollLive.toLayer(Effect.succeed(({ delayMillis }) => Effect.andThen(Effect.sleep(delayMillis), Effect.map(sessions.askLive(), seenOrFailed)))),
+    Disconnect.toLayer(Effect.succeed(({ sessions: ids }) => Effect.map(sessions.disconnect(ids), done => Message.Acted(done)))),
+    Revoke.toLayer(Effect.succeed(({ session }) => Effect.map(sessions.revoke(session), done => Message.Acted(done)))),
+    MarkNewDevicesRead.toLayer(Effect.succeed(() => Effect.as(sessions.markNewDevicesRead(), Message.Noted()))),
   ]
-  const commandOf = run =>
-    run._tag === 'Poll' ? PollLive.make({ delayMillis: run.delayMillis }) : run._tag === 'History' ? LoadHistory.make() : LoadLive.make()
+  const commandOf = run => {
+    switch (run._tag) {
+      case 'Poll':
+        return PollLive.make({ delayMillis: run.delayMillis })
+      case 'History':
+        return LoadHistory.make()
+      case 'Disconnect':
+        return Disconnect.make({ sessions: run.sessions })
+      case 'Revoke':
+        return Revoke.make({ session: run.session })
+      default:
+        return LoadLive.make()
+    }
+  }
   const step = ($, message) => {
     const next = sessions.transition($.model, message)
     return $.set(next.state).run(...next.run.map(commandOf))
@@ -443,7 +558,62 @@ const effectUi = api => {
         ].join(' · '),
       )
 
-  const deviceRow = (h, device, titles, expanded, index) => {
+  const actionsRow = (h, device, state) => {
+    const actions = actionsOf(device)
+    if (!device.live || (actions.disconnect.length === 0 && actions.revoke === null)) return []
+    const buttons = h.div.style(actionsStyle).children(
+      ...(actions.disconnect.length === 0
+        ? []
+        : [
+            h.button
+              .attr('type', 'button')
+              .attr('data-client-disconnect', '')
+              .attr('data-tip', 'Close its connections now; it may connect again')
+              .disabled(state.busy)
+              .on('click', Message.DisconnectClicked({ sessions: actions.disconnect }))
+              .style(actionStyle)
+              .children('Disconnect'),
+          ]),
+      ...(actions.revoke === null
+        ? []
+        : [
+            h.button
+              .attr('type', 'button')
+              .attr('data-client-revoke', '')
+              .attr('aria-haspopup', 'dialog')
+              .disabled(state.busy)
+              .on('click', Message.RevokeClicked({ device: device.key }))
+              .style(dangerActionStyle)
+              .children('Revoke…'),
+          ]),
+    )
+    if (actions.revoke === null || state.confirming !== device.key) return [buttons]
+    const name = deviceText(device, sessions).name
+    return [
+      buttons,
+      h.div
+        .attr('role', 'alertdialog')
+        .attr('aria-label', `Revoke ${name}?`)
+        .attr('data-client-revoke-confirm', '')
+        .style(confirmStyle)
+        .children(
+          h.span
+            .style(confirmTextStyle)
+            .children(`Revoke ${name} (${actions.revoke.device})? Its token stops working and its sessions close; pair it again to restore access.`),
+          h.button.attr('type', 'button').attr('data-client-revoke-cancel', '').on('click', Message.RevokeCancelled()).style(actionStyle).children('Cancel'),
+          h.button
+            .attr('type', 'button')
+            .attr('data-client-revoke-button', '')
+            .disabled(state.busy)
+            .on('click', Message.RevokeConfirmed({ session: actions.revoke.session }))
+            .style(confirmButtonStyle)
+            .children('Revoke device'),
+        ),
+    ]
+  }
+
+  const deviceRow = (h, device, titles, state, index) => {
+    const expanded = state.expanded
     const text = deviceText(device, sessions)
     const activity = activityOf(device, titles)
     const open = expanded.includes(device.key)
@@ -520,22 +690,35 @@ const effectUi = api => {
                   : []),
               ),
             ]),
+        ...actionsRow(h, device, state),
       )
   }
 
-  const group = (h, name, label, devices, titles, expanded) =>
+  const group = (h, name, label, devices, titles, state) =>
     h.section
       .attr('data-device-group', name)
       .attr('aria-label', label)
       .style(sectionStyle)
       .children(
         h.h2.style(sectionHeadStyle).children(`${label} · ${devices.length}`),
-        h.ul.style(listStyle).children(...devices.map((device, index) => deviceRow(h, device, titles, expanded, index))),
+        h.ul.style(listStyle).children(...devices.map((device, index) => deviceRow(h, device, titles, state, index))),
       )
 
   const Panel = api.html.Html.component({ name: 'ServerClientsPanel', model: sessions.State, message: Message, events: Events }).make({
-    init: $ => $.set(sessions.started()).run(LoadLive.make(), LoadHistory.make()),
-    update: { Seen: step, HistorySeen: step, Failed: step, Refreshed: step, Toggled: step },
+    init: $ => $.set(sessions.started()).run(LoadLive.make(), LoadHistory.make(), MarkNewDevicesRead.make()),
+    update: {
+      Seen: step,
+      HistorySeen: step,
+      Failed: step,
+      Refreshed: step,
+      Toggled: step,
+      DisconnectClicked: step,
+      RevokeClicked: step,
+      RevokeCancelled: step,
+      RevokeConfirmed: step,
+      Acted: step,
+      Noted: step,
+    },
     view: (h, state) => {
       const children = [
         h.header
@@ -594,8 +777,9 @@ const effectUi = api => {
       )
       if (now.length === 0 && before.length === 0)
         children.push(h.p.attr('role', 'status').attr('data-server-clients-state', 'empty').style(noticeStyle).children('Nobody connected yet.'))
-      if (now.length > 0) children.push(group(h, 'live', 'Connected now', now, titles, state.expanded))
-      if (before.length > 0) children.push(group(h, 'recent', 'Seen before', before, titles, state.expanded))
+      if (state.notice !== null) children.push(h.p.attr('role', 'status').attr('data-client-action-notice', '').style(subtitleStyle).children(state.notice))
+      if (now.length > 0) children.push(group(h, 'live', 'Connected now', now, titles, state))
+      if (before.length > 0) children.push(group(h, 'recent', 'Seen before', before, titles, state))
       return root()
     },
   })

@@ -37,6 +37,16 @@ describe('server clients web surface', () => {
       assert.deepInclude(summary, { _tag: 'SlotItem', plugin: 'server-clients', slot: 'statusbar.items', id: 'server-clients.remote' })
       assert.deepInclude(summary, { _tag: 'PanelKind', plugin: 'server-clients', id: 'server-clients.clients', title: 'Clients', multiple: true })
       for (const entry of entries) assert.deepNestedInclude(entry, { 'source._tag': 'Module' }, `${entry.id} is an Effect UI module`)
+      // The rail counts the unread "new device" notices the server already sends the owner's inbox, like Tailscale's
+      // admin flags a machine nobody approved yet; opening the panel marks them read (clients-ui.test.ts).
+      const clients = entries.find(entry => entry._tag === 'PanelKind' && entry.id === 'server-clients.clients')
+      assert.deepStrictEqual(clients?._tag === 'PanelKind' ? clients.badge : undefined, {
+        operation: 'inbox.list',
+        input: { kind: 'server-clients.new', limit: 100 },
+        field: 'items',
+        watch: 'inbox.watch',
+        tone: 'accent',
+      })
     }).pipe(Effect.provide(database)),
   )
 })
