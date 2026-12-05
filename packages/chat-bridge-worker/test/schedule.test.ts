@@ -35,6 +35,18 @@ describe('applyPage', () => {
     assert.strictEqual(applied.state.cursor, '90')
   })
 
+  it('pins an empty place on its first read, so the first message in a new thread is handed over', () => {
+    const read = (state: PlaceState, messages: ReadonlyArray<PolledMessage>) =>
+      applyPage({ state, messages, bot: 'bot-1', bucket: unlimited, pageSize: 100, schedule: defaultSchedule, now })
+    const empty = read(place({ cursor: null }), [])
+    assert.deepStrictEqual(empty.messages, [])
+    const next = read(empty.state, [person('101', 'first reply')])
+    assert.deepStrictEqual(
+      next.messages.map(message => message.text),
+      ['first reply'],
+    )
+  })
+
   it('hands people messages after the cursor oldest first, skipping the bot, system messages and anything already handed', () => {
     const messages = [person('103'), { ...person('104'), authorId: 'bot-1' }, person('99'), person('100'), { ...person('102'), human: false }, person('101')]
     const applied = applyPage({ state: place(), messages, bot: 'bot-1', bucket: unlimited, pageSize: 100, schedule: defaultSchedule, now })

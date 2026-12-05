@@ -107,7 +107,9 @@ const applyPage = (input: {
   const cursor = input.state.cursor
   const fresh = input.messages.filter(message => cursor === null || compareIds(message.id, cursor) > 0).toSorted((left, right) => compareIds(left.id, right.id))
   const handed = fresh.filter(message => message.human && message.authorId !== input.bot)
-  const newest = fresh.at(-1)?.id ?? cursor
+  // An empty first read pins '0' (before every snowflake): a still-null cursor would make the next read a first read
+  // again, and a new thread's first message would be pinned as history instead of handed over.
+  const newest = fresh.at(-1)?.id ?? cursor ?? '0'
   const active = handed.length > 0
   const touched: PlaceState = {
     ...input.state,
