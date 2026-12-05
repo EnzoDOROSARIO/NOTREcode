@@ -12,8 +12,8 @@ import { LoadPlugins as DiscoverLoadPlugins } from '../src/web/views/discover-co
 import { LoadPluginDetail, LoadPlugins, PluginManagerMessage, PluginManagerNoDeps } from '../src/web/views/plugin-manager-component.ts'
 import { PageUrl } from '../src/web/url-state.ts'
 import { LoadTraces, OpenTrace, TracesMessage, TracesNoDeps } from '@maocode/observability/ui/traces'
-import { LoadTeam, TeamMessage, TeamNoDeps } from '@maocode/team/ui/team'
-import { ActivityMessage, ActivityNoDeps, LoadActivity } from '@maocode/activity/ui/activity'
+import { LoadTeam, TeamMessage, TeamNoDeps, teamUrl } from '@maocode/team/ui/team'
+import { ActivityMessage, ActivityNoDeps, activityUrl, LoadActivity } from '@maocode/activity/ui/activity'
 
 /**
  * Every view that owns a shareable choice writes it to the address bar, through `PageUrl`: this drives each view's own
@@ -190,23 +190,25 @@ describe('a view writes the choice it owns to the URL', () => {
   it.effect('the teammate whose rows Settings › Team shows, and Back widening them again', () =>
     Effect.gen(function* () {
       const feed = yield* Story.make(TeamNoDeps, {})
-      feed.resolve(LoadTeam, TeamMessage.Loaded({ teams: [], rows: [], problems: [] }))
+      feed.resolve(teamUrl.reading, teamUrl.defaults).resolve(LoadTeam, TeamMessage.Loaded({ teams: [], rows: [], problems: [] }))
       feed.send(TeamMessage.ClickedFilter({ owner: 'agent:reviewer' }))
-      // The island owns the parameters it keeps (`PluginUrl`, `p.team.owner`), so they are not the page's own: two
-      // panels of the same kind read the same names without the page carrying a second copy of them.
+      runUrlWrites(feed.pending)
+      feed.resolve(teamUrl.writing, undefined)
+      // The island owns the parameters it keeps (`PanelUrl`, `p.team.owner` outside a panel), so they are not the
+      // page's own, and each panel of the kind writes its own (`p.team.<panel>.owner`).
       assert.include(search(), 'p.team.owner=agent%3Areviewer')
       assert.isFalse(search().includes('teamOwner'), 'the page keeps no page-global owner filter')
       assert.strictEqual(feed.model.filter, 'agent:reviewer')
 
       // Back: every teammate's rows again.
       globalThis.history.replaceState(null, '', '/')
-      feed.send(TeamMessage.FilteredByUrl({ owner: '' }))
+      feed.send(TeamMessage.FilteredByUrl(Effect.runSync(teamUrl.read)))
       assert.strictEqual(feed.model.filter, '')
 
       // A reload boots on the owner the URL names.
       globalThis.history.replaceState(null, '', '/?p.team.owner=agent%3Areviewer')
       const reloaded = yield* Story.make(TeamNoDeps, {})
-      reloaded.resolve(LoadTeam, TeamMessage.Loaded({ teams: [], rows: [], problems: [] }))
+      reloaded.resolve(teamUrl.reading, Effect.runSync(teamUrl.read)).resolve(LoadTeam, TeamMessage.Loaded({ teams: [], rows: [], problems: [] }))
       assert.strictEqual(reloaded.model.filter, 'agent:reviewer')
     }),
   )
@@ -215,20 +217,26 @@ describe('a view writes the choice it owns to the URL', () => {
     Effect.gen(function* () {
       const other = 'mao://zowner/team/t2'
       const feed = yield* Story.make(TeamNoDeps, {})
-      feed.resolve(LoadTeam, TeamMessage.Loaded({ teams: [], rows: [], problems: [] })).send(TeamMessage.ClickedTeam({ team: other }))
+      feed
+        .resolve(teamUrl.reading, teamUrl.defaults)
+        .resolve(LoadTeam, TeamMessage.Loaded({ teams: [], rows: [], problems: [] }))
+        .send(TeamMessage.ClickedTeam({ team: other }))
+        .expectHas(teamUrl.save({ picked: other, owner: '' }))
+      Effect.runSync(teamUrl.write({ picked: other, owner: '' }))
+      feed.resolve(teamUrl.writing, undefined)
       assert.include(search(), `p.team.picked=${encodeURIComponent(other)}`)
       assert.strictEqual(new URLSearchParams(search()).get('team'), null, 'the page keeps no page-global team')
       assert.strictEqual(feed.model.selected, other)
 
       // Back: the address bar names no team again.
       globalThis.history.replaceState(null, '', '/')
-      feed.send(TeamMessage.FilteredByUrl({ owner: '' }))
+      feed.send(TeamMessage.FilteredByUrl(Effect.runSync(teamUrl.read)))
       assert.strictEqual(feed.model.selected, '')
 
       // A reload boots on the team the URL names.
       globalThis.history.replaceState(null, '', `/?p.team.picked=${encodeURIComponent(other)}`)
       const reloaded = yield* Story.make(TeamNoDeps, {})
-      reloaded.resolve(LoadTeam, TeamMessage.Loaded({ teams: [], rows: [], problems: [] }))
+      reloaded.resolve(teamUrl.reading, Effect.runSync(teamUrl.read)).resolve(LoadTeam, TeamMessage.Loaded({ teams: [], rows: [], problems: [] }))
       assert.strictEqual(reloaded.model.selected, other)
       globalThis.history.replaceState(null, '', '/')
     }),
@@ -237,16 +245,29 @@ describe('a view writes the choice it owns to the URL', () => {
   it.effect('the activity chips and the open entry, and Back restoring the ones before', () =>
     Effect.gen(function* () {
       const panel = yield* Story.make(ActivityNoDeps, {})
-      panel.resolve(LoadActivity, ActivityMessage.Loaded({ entries: [], kinds: [], now: 0 }))
-      panel.send(ActivityMessage.ClickedSince({ since: '2h' })).expectExact(LoadActivity.make({ since: '2h', level: '', kinds: [] }))
+      /** The save the view issued, run as the page's runtime runs it, then settled. */
+      const written = (values: Partial<typeof activityUrl.defaults>) => {
+        panel.expectHas(activityUrl.save(values))
+        Effect.runSync(activityUrl.write(values))
+        panel.resolve(activityUrl.writing, undefined)
+      }
+      panel.resolve(activityUrl.reading, activityUrl.defaults).resolve(LoadActivity, ActivityMessage.Loaded({ entries: [], kinds: [], now: 0 }))
+      panel.send(ActivityMessage.ClickedSince({ since: '2h' }))
+      written({ since: '2h', entry: '' })
+      panel.expectExact(LoadActivity.make({ since: '2h', level: '', kinds: [] }))
       panel.resolve(LoadActivity, ActivityMessage.Loaded({ entries: [], kinds: [], now: 0 }))
       assert.include(search(), 'p.activity.since=2h')
-      panel.send(ActivityMessage.ClickedLevel({ level: 'error' })).expectExact(LoadActivity.make({ since: '2h', level: 'error', kinds: [] }))
+      panel.send(ActivityMessage.ClickedLevel({ level: 'error' }))
+      written({ level: 'error', entry: '' })
+      panel.expectExact(LoadActivity.make({ since: '2h', level: 'error', kinds: [] }))
       panel.resolve(LoadActivity, ActivityMessage.Loaded({ entries: [], kinds: [], now: 0 }))
-      panel.send(ActivityMessage.ToggledKind({ kind: 'run' })).expectExact(LoadActivity.make({ since: '2h', level: 'error', kinds: ['run'] }))
+      panel.send(ActivityMessage.ToggledKind({ kind: 'run' }))
+      written({ kinds: ['run'], entry: '' })
+      panel.expectExact(LoadActivity.make({ since: '2h', level: 'error', kinds: ['run'] }))
       panel.resolve(LoadActivity, ActivityMessage.Loaded({ entries: [], kinds: [], now: 0 }))
       assert.include(search(), 'p.activity.kinds=run')
       panel.send(ActivityMessage.ClickedEntry({ id: 'run:r1' }))
+      written({ entry: 'run:r1' })
       assert.include(search(), 'p.activity.entry=run%3Ar1')
 
       // Back: the address bar names the window and level before the kind chip, and the panel is those again.
@@ -261,7 +282,7 @@ describe('a view writes the choice it owns to the URL', () => {
       // A reload boots on the URL it names: the window, the level, the kind set and the open entry.
       globalThis.history.replaceState(null, '', '/?p.activity.since=7d&p.activity.level=warn&p.activity.kinds=run%2Chealth&p.activity.entry=run%3Ar1')
       const reloaded = yield* Story.make(ActivityNoDeps, {})
-      reloaded.resolve(LoadActivity, ActivityMessage.Loaded({ entries: [], kinds: [], now: 0 }))
+      reloaded.resolve(activityUrl.reading, Effect.runSync(activityUrl.read)).resolve(LoadActivity, ActivityMessage.Loaded({ entries: [], kinds: [], now: 0 }))
       assert.strictEqual(reloaded.model.since, '7d')
       assert.strictEqual(reloaded.model.level, 'warn')
       assert.deepStrictEqual(reloaded.model.kindsFilter, ['run', 'health'])

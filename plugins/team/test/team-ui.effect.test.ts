@@ -18,6 +18,7 @@ import {
   SetRole,
   TeamMessage,
   TeamNoDeps,
+  teamUrl,
 } from '../src/ui/team.ts'
 
 /**
@@ -127,15 +128,13 @@ const loaded = (
 const button = (name: string) => HtmlLocator.role('button', { name })
 /** The address this page is served from: an invite link carries it as the owner's `at`, and `team.join` calls it. */
 const served = () => globalThis.location.origin
-/** One parameter of the address bar, `null` when the URL does not carry it. */
-const parameter = (name: string) => new URLSearchParams(globalThis.location.search).get(name)
 const inRow = (locator: Locator.Locator) => Locator.inside(Locator.attr('data-feed-row', thread), locator)
 const inMember = (name: string, locator: Locator.Locator) => Locator.inside(Locator.attr('data-member', did(name)), locator)
 
 describe('Team on Effect UI', () => {
   it.effect('scene: with no team it names the one command that creates one', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(TeamNoDeps, {})
+      const s = yield* HtmlScene.make(TeamNoDeps, {}).pipe(Effect.map(s => s.resolve(teamUrl.reading, teamUrl.defaults)))
       s.resolve(LoadTeam, TeamMessage.Loaded({ teams: [], rows: [], problems: [] }))
         .expect(Locator.attr('id', 'team-empty'))
         .toExist()
@@ -148,7 +147,7 @@ describe('Team on Effect UI', () => {
 
   it.effect('scene: a failed read shows why as an alert, and no empty state claims there is no team', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(TeamNoDeps, {})
+      const s = yield* HtmlScene.make(TeamNoDeps, {}).pipe(Effect.map(s => s.resolve(teamUrl.reading, teamUrl.defaults)))
       s.resolve(LoadTeam, TeamMessage.Failed({ message: 'TeamFailure: team.list is not exposed by this server — add it to server.expose' }))
         .expect(HtmlLocator.role('alert'))
         .toHaveText('TeamFailure: team.list is not exposed by this server — add it to server.expose')
@@ -159,7 +158,7 @@ describe('Team on Effect UI', () => {
 
   it.effect('scene: the roster names every member and its role, and the owner row carries no role or removal action', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(TeamNoDeps, {})
+      const s = yield* HtmlScene.make(TeamNoDeps, {}).pipe(Effect.map(s => s.resolve(teamUrl.reading, teamUrl.defaults)))
       s.resolve(LoadTeam, loaded({ rows: [] }))
         .expect(Locator.text('github.com/acme/app · v2 · verified'))
         .toExist()
@@ -176,7 +175,7 @@ describe('Team on Effect UI', () => {
 
   it.effect('scene: Make admin runs team.promote for that member, and Make member runs team.demote', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(TeamNoDeps, {})
+      const s = yield* HtmlScene.make(TeamNoDeps, {}).pipe(Effect.map(s => s.resolve(teamUrl.reading, teamUrl.defaults)))
       s.resolve(LoadTeam, loaded({ rows: [] }))
         .click(inMember('Ada', button('Make admin')))
         .expectExact(SetRole.make({ team: teamId, member: did('Ada'), role: 'admin' }))
@@ -203,7 +202,7 @@ describe('Team on Effect UI', () => {
 
   it.effect('scene: Remove asks the page dialog first, naming the member, then removes with confirm: true', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(TeamNoDeps, {})
+      const s = yield* HtmlScene.make(TeamNoDeps, {}).pipe(Effect.map(s => s.resolve(teamUrl.reading, teamUrl.defaults)))
       s.resolve(LoadTeam, loaded({ rows: [] }))
         .click(inMember('Ada', button('Remove')))
         .expectExact(AskRemoveMember.make({ team: teamId, member: did('Ada'), name: 'Ada' }))
@@ -221,7 +220,7 @@ describe('Team on Effect UI', () => {
 
   it.effect('scene: a feed row names its owner, title, level and run state, and opens the thread in its own panel', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(TeamNoDeps, {})
+      const s = yield* HtmlScene.make(TeamNoDeps, {}).pipe(Effect.map(s => s.resolve(teamUrl.reading, teamUrl.defaults)))
       s.resolve(LoadTeam, loaded({ rows: [row({ level: 'steerable', run: { id: 'r1', status: 'waitingApproval' } })] }))
         .expect(inRow(Locator.text('Ada · steerable')))
         .toExist()
@@ -234,7 +233,7 @@ describe('Team on Effect UI', () => {
 
   it.effect("scene: a level button sets the thread's own level with team.visibility", () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(TeamNoDeps, {})
+      const s = yield* HtmlScene.make(TeamNoDeps, {}).pipe(Effect.map(s => s.resolve(teamUrl.reading, teamUrl.defaults)))
       s.resolve(LoadTeam, loaded())
         .click(inRow(Locator.attr('data-level', 'steerable')))
         .expectExact(SetLevel.make({ team: teamId, thread, level: 'steerable' }))
@@ -246,7 +245,7 @@ describe('Team on Effect UI', () => {
 
   it.effect("scene: the project's level is set from the team header, not from a row", () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(TeamNoDeps, {})
+      const s = yield* HtmlScene.make(TeamNoDeps, {}).pipe(Effect.map(s => s.resolve(teamUrl.reading, teamUrl.defaults)))
       s.resolve(LoadTeam, loaded({ rows: [] }))
         .expect(Locator.inside(Locator.attr('data-team', teamId), Locator.text('Project visibility')))
         .toExist()
@@ -260,7 +259,7 @@ describe('Team on Effect UI', () => {
 
   it.effect('scene: a comment is typed and left with team.comment, then read back from team.comments', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(TeamNoDeps, {})
+      const s = yield* HtmlScene.make(TeamNoDeps, {}).pipe(Effect.map(s => s.resolve(teamUrl.reading, teamUrl.defaults)))
       s.resolve(LoadTeam, loaded())
         .click(inRow(button('Comments')))
         .expectExact(LoadComments.make({ thread }))
@@ -288,7 +287,7 @@ describe('Team on Effect UI', () => {
     Effect.gen(function* () {
       // What a teammate pastes into "Join with a link": the whole line, which is what "Join" parses.
       const link = `mao://${ownerKey}/team/t1?at=${served()}#code=mt_abc123`
-      const s = yield* HtmlScene.make(TeamNoDeps, {})
+      const s = yield* HtmlScene.make(TeamNoDeps, {}).pipe(Effect.map(s => s.resolve(teamUrl.reading, teamUrl.defaults)))
       s.resolve(LoadTeam, loaded({ rows: [] }))
         .click(button('Create invite code'))
         .expectExact(InviteCode.make({ team: teamId }))
@@ -310,20 +309,21 @@ describe('Team on Effect UI', () => {
       const link = `mao://${ownerKey}/team/t1?at=${served()}#code=mt_abc123`
       // The line the panel shows, typed into the field a teammate uses: it joins with this installation's address and
       // the code, never the bare code an invite used to copy.
-      const join = yield* HtmlScene.make(TeamNoDeps, {})
+      const join = yield* HtmlScene.make(TeamNoDeps, {}).pipe(Effect.map(s => s.resolve(teamUrl.reading, teamUrl.defaults)))
       join
         .resolve(LoadTeam, loaded({ teams: [], rows: [] }))
         .type(HtmlLocator.label('Join with a link'), link)
         .click(button('Join'))
         .expectExact(JoinWithLink.make({ url: served(), code: 'mt_abc123' }))
         .resolve(JoinWithLink, TeamMessage.Joined({ team: teamId, name: 'acme' }))
+        .resolve(teamUrl.writing, undefined)
         .resolve(LoadTeam, loaded({ rows: [] }))
     }),
   )
 
   it.effect('scene: an unreachable teammate shows its problem and its hint, never a silently short feed', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(TeamNoDeps, {})
+      const s = yield* HtmlScene.make(TeamNoDeps, {}).pipe(Effect.map(s => s.resolve(teamUrl.reading, teamUrl.defaults)))
       s.resolve(LoadTeam, loaded({ rows: [], problems: [problem()] }))
         .expect(Locator.attr('data-feed-problems'))
         .toExist()
@@ -338,8 +338,8 @@ describe('Team on Effect UI', () => {
     Effect.gen(function* () {
       const ada = row()
       const grace = row({ thread: `mao://${ownerKey}/thread/t-2`, title: 'Port the inbox', owner: 'Grace' })
-      const first = yield* HtmlScene.make(TeamNoDeps, {})
-      const second = yield* HtmlScene.make(TeamNoDeps, {})
+      const first = yield* HtmlScene.make(TeamNoDeps, {}).pipe(Effect.map(s => s.resolve(teamUrl.reading, teamUrl.defaults)))
+      const second = yield* HtmlScene.make(TeamNoDeps, {}).pipe(Effect.map(s => s.resolve(teamUrl.reading, teamUrl.defaults)))
       first
         .resolve(LoadTeam, loaded({ rows: [ada, grace] }))
         .expect(Locator.attr('data-feed-row', ada.thread))
@@ -347,6 +347,7 @@ describe('Team on Effect UI', () => {
         .expect(Locator.attr('data-feed-row', grace.thread))
         .toExist()
         .click(button('Ada'))
+        .resolve(teamUrl.writing, undefined)
         .expect(Locator.attr('data-feed-row', ada.thread))
         .toExist()
         .expect(Locator.attr('data-feed-row', grace.thread))
@@ -364,7 +365,7 @@ describe('Team on Effect UI', () => {
 
   it.effect('scene: a feed row says when a person watches it now, and says nothing when nobody does', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(TeamNoDeps, {})
+      const s = yield* HtmlScene.make(TeamNoDeps, {}).pipe(Effect.map(s => s.resolve(teamUrl.reading, teamUrl.defaults)))
       s.resolve(LoadTeam, loaded({ rows: [row({ watchers: 2, attended: true }), row({ thread: betaThread, watchers: 0 })] }))
         .expect(inRow(Locator.attr('data-watchers', '2')))
         .toExist()
@@ -377,9 +378,10 @@ describe('Team on Effect UI', () => {
 
   it.effect('scene: picking the other team shows only its roster and its own rows', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(TeamNoDeps, {})
+      const s = yield* HtmlScene.make(TeamNoDeps, {}).pipe(Effect.map(s => s.resolve(teamUrl.reading, teamUrl.defaults)))
       s.resolve(LoadTeam, loaded({ teams: [team(), beta()], rows: [row(), row({ team: betaId, thread: betaThread, title: 'Port the inbox' })] }))
         .click(Locator.attr('data-team-choice', betaId))
+        .resolve(teamUrl.writing, undefined)
         .expect(Locator.attr('data-team', betaId))
         .toExist()
         .expect(Locator.attr('data-team', teamId))
@@ -389,6 +391,7 @@ describe('Team on Effect UI', () => {
         .expect(Locator.attr('data-feed-row', thread))
         .toBeAbsent()
         .click(Locator.attr('data-team-choice', teamId))
+        .resolve(teamUrl.writing, undefined)
         .expect(Locator.attr('data-team', teamId))
         .toExist()
         .expect(Locator.attr('data-team', betaId))
@@ -400,11 +403,12 @@ describe('Team on Effect UI', () => {
 
   it.effect('scene: two panels keep their own team, and picking one leaves the other where it was', () =>
     Effect.gen(function* () {
-      const first = yield* HtmlScene.make(TeamNoDeps, {})
-      const second = yield* HtmlScene.make(TeamNoDeps, {})
+      const first = yield* HtmlScene.make(TeamNoDeps, {}).pipe(Effect.map(s => s.resolve(teamUrl.reading, teamUrl.defaults)))
+      const second = yield* HtmlScene.make(TeamNoDeps, {}).pipe(Effect.map(s => s.resolve(teamUrl.reading, teamUrl.defaults)))
       first
         .resolve(LoadTeam, loaded({ teams: [team(), beta()], rows: [row(), row({ team: betaId, thread: betaThread })] }))
         .click(Locator.attr('data-team-choice', betaId))
+        .resolve(teamUrl.writing, undefined)
         .expect(Locator.attr('data-team', teamId))
         .toBeAbsent()
       second
@@ -421,12 +425,14 @@ describe('Team on Effect UI', () => {
   it.effect('scene: picking another team drops the owner filter the team before it had', () =>
     Effect.gen(function* () {
       const grace = row({ team: betaId, thread: betaThread, title: 'Port the inbox', owner: 'Grace' })
-      const s = yield* HtmlScene.make(TeamNoDeps, {})
+      const s = yield* HtmlScene.make(TeamNoDeps, {}).pipe(Effect.map(s => s.resolve(teamUrl.reading, teamUrl.defaults)))
       s.resolve(LoadTeam, loaded({ teams: [team(), beta()], rows: [row(), grace] }))
         .click(button('Ada'))
+        .resolve(teamUrl.writing, undefined)
         .expect(Locator.attr('data-feed-row', thread))
         .toExist()
         .click(Locator.attr('data-team-choice', betaId))
+        .resolve(teamUrl.writing, undefined)
         // The filter belonged to the team that was open: the new team's rows are all shown, not "nothing from Ada".
         .expect(Locator.attr('data-feed-row', betaThread))
         .toExist()
@@ -437,19 +443,22 @@ describe('Team on Effect UI', () => {
 
   it.effect('scene: joining a team shows its rows, and drops the owner filter the team before it had', () =>
     Effect.gen(function* () {
-      globalThis.history.replaceState(null, '', '/')
       const grace = row({ team: betaId, thread: betaThread, title: 'Port the inbox', owner: 'Grace' })
       const both = loaded({ teams: [team(), beta()], rows: [row(), grace] })
-      const s = yield* HtmlScene.make(TeamNoDeps, {})
+      const s = yield* HtmlScene.make(TeamNoDeps, {}).pipe(Effect.map(s => s.resolve(teamUrl.reading, teamUrl.defaults)))
       s.resolve(LoadTeam, both)
         // Only Ada's rows: the facet the team about to be left was narrowed to.
         .click(button('Ada'))
+        .resolve(teamUrl.writing, undefined)
         .expect(Locator.attr('data-feed-row', thread))
         .toExist()
         .type(HtmlLocator.label('Join with a link'), `mao://${ownerKey}/team/t2?at=${served()}#code=mt_beta1`)
         .click(button('Join'))
         .expectExact(JoinWithLink.make({ url: served(), code: 'mt_beta1' }))
         .resolve(JoinWithLink, TeamMessage.Joined({ team: betaId, name: 'beta' }))
+        // The join opens the team it landed in, not narrowed to the owner of the one left behind.
+        .expectHas(teamUrl.save({ picked: betaId, owner: '' }))
+        .resolve(teamUrl.writing, undefined)
         .expectExact(LoadTeam)
         .resolve(LoadTeam, both)
         // The joined team is open and all of its rows show: Grace is visible, never "nothing from Ada".
@@ -459,29 +468,28 @@ describe('Team on Effect UI', () => {
         .toExist()
         .expect(Locator.attr('data-feed-filtered-empty'))
         .toBeAbsent()
-      assert.strictEqual(parameter('p.team.owner'), null, 'the joined team is not narrowed to the owner of the one left behind')
-      assert.strictEqual(parameter('p.team.picked'), betaId, 'the join still opens the team it landed in')
     }),
   )
 
   it.effect('story: a join clears the Model owner filter, and the link no longer carries it', () =>
     Effect.gen(function* () {
-      globalThis.history.replaceState(null, '', '/')
-      const s = yield* Story.make(TeamNoDeps, {})
+      const s = yield* Story.make(TeamNoDeps, {}).pipe(Effect.map(s => s.resolve(teamUrl.reading, teamUrl.defaults)))
       s.resolve(LoadTeam, loaded({ teams: [team(), beta()], rows: [row()] }))
       s.send(TeamMessage.ClickedFilter({ owner: 'Ada' }))
+        .expectExact(teamUrl.save({ owner: 'Ada' }))
+        .resolve(teamUrl.writing, undefined)
       assert.strictEqual(s.model.filter, 'Ada')
-      assert.strictEqual(parameter('p.team.owner'), 'Ada')
       s.send(TeamMessage.Joined({ team: betaId, name: 'beta' }))
+        .expectHas(teamUrl.save({ picked: betaId, owner: '' }))
+        .resolve(teamUrl.writing, undefined)
       assert.strictEqual(s.model.filter, '', "the joined team's rows are not narrowed to the previous team's owner")
-      assert.strictEqual(parameter('p.team.owner'), null)
       s.resolve(LoadTeam, loaded({ teams: [team(), beta()], rows: [row()] }))
     }),
   )
 
   it.effect('scene: a team link pasted in the panel asks team.join for the address and the code it carries', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(TeamNoDeps, {})
+      const s = yield* HtmlScene.make(TeamNoDeps, {}).pipe(Effect.map(s => s.resolve(teamUrl.reading, teamUrl.defaults)))
       s.resolve(LoadTeam, loaded({ teams: [], rows: [] }))
         .expect(HtmlLocator.label('Join with a link'))
         .toExist()
@@ -489,6 +497,7 @@ describe('Team on Effect UI', () => {
         .click(button('Join'))
         .expectExact(JoinWithLink.make({ url: 'https://owner.example:7777', code: 'mt_abc123' }))
         .resolve(JoinWithLink, TeamMessage.Joined({ team: teamId, name: 'acme' }))
+        .resolve(teamUrl.writing, undefined)
         .expectExact(LoadTeam)
         .resolve(LoadTeam, loaded({ rows: [] }))
         .expect(Locator.attr('id', 'team-notice'))
@@ -500,7 +509,7 @@ describe('Team on Effect UI', () => {
 
   it.effect('scene: a link with no code says what to paste instead of asking the owner to refuse it', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(TeamNoDeps, {})
+      const s = yield* HtmlScene.make(TeamNoDeps, {}).pipe(Effect.map(s => s.resolve(teamUrl.reading, teamUrl.defaults)))
       s.resolve(LoadTeam, loaded({ teams: [], rows: [] }))
         .type(HtmlLocator.label('Join with a link'), `mao://${ownerKey}/team/t1?at=https://owner.example:7777`)
         .click(button('Join'))
@@ -511,7 +520,7 @@ describe('Team on Effect UI', () => {
 
   it.effect('story: a person’s yes runs the removal once', () =>
     Effect.gen(function* () {
-      const s = yield* Story.make(TeamNoDeps, {})
+      const s = yield* Story.make(TeamNoDeps, {}).pipe(Effect.map(s => s.resolve(teamUrl.reading, teamUrl.defaults)))
       s.resolve(LoadTeam, loaded({ rows: [] }))
       s.send(TeamMessage.ClickedRemove({ team: teamId, member: did('Ada'), name: 'Ada' }))
       s.resolve(AskRemoveMember, TeamMessage.Cancelled())
@@ -526,7 +535,7 @@ describe('Team on Effect UI', () => {
 
   it.effect('scene: several teams show one at a time, named by the picker, and the pick is the URL', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(TeamNoDeps, {})
+      const s = yield* HtmlScene.make(TeamNoDeps, {}).pipe(Effect.map(s => s.resolve(teamUrl.reading, teamUrl.defaults)))
       const grace = row({ team: otherTeamId, thread: otherThread, title: 'Port the inbox', owner: 'Grace' })
       const picker = Locator.inside(Locator.attr('data-team-picker'), Locator.attr('data-team-choice', otherTeamId))
       s.resolve(LoadTeam, loaded({ teams: [team(), globex()], rows: [row(), grace] }))
@@ -546,6 +555,9 @@ describe('Team on Effect UI', () => {
         .expect(Locator.attr('data-feed-row', otherThread))
         .toBeAbsent()
         .click(picker)
+        // The picked team is a link, so a reload and a share land on it.
+        .expectExact(teamUrl.save({ picked: otherTeamId, owner: '' }))
+        .resolve(teamUrl.writing, undefined)
         .expect(Locator.attr('data-team', otherTeamId))
         .toExist()
         .expect(Locator.attr('data-team', teamId))
@@ -554,22 +566,20 @@ describe('Team on Effect UI', () => {
         .toExist()
         .expect(Locator.attr('data-feed-row', thread))
         .toBeAbsent()
-      assert.strictEqual(parameter('p.team.picked'), otherTeamId, 'the picked team is a link, so a reload and a share land on it')
-      assert.strictEqual(parameter('team'), null, 'the page keeps no page-global team: the island owns this parameter')
     }),
   )
 
   it.effect('scene: a link naming the second team opens on it, with its rows and nobody else’s', () =>
     Effect.gen(function* () {
-      globalThis.history.replaceState(null, '', `/?p.team.picked=${encodeURIComponent(otherTeamId)}`)
       const s = yield* HtmlScene.make(TeamNoDeps, {})
-      s.resolve(
-        LoadTeam,
-        loaded({
-          teams: [team(), globex()],
-          rows: [row(), row({ team: otherTeamId, thread: otherThread, title: 'Port the inbox', owner: 'Grace' })],
-        }),
-      )
+      s.resolve(teamUrl.reading, { picked: otherTeamId, owner: '' })
+        .resolve(
+          LoadTeam,
+          loaded({
+            teams: [team(), globex()],
+            rows: [row(), row({ team: otherTeamId, thread: otherThread, title: 'Port the inbox', owner: 'Grace' })],
+          }),
+        )
         .expect(Locator.attr('data-team', otherTeamId))
         .toExist()
         .expect(Locator.attr('data-team', teamId))
@@ -578,25 +588,25 @@ describe('Team on Effect UI', () => {
         .toExist()
         .expect(Locator.attr('data-feed-row', thread))
         .toBeAbsent()
-      globalThis.history.replaceState(null, '', '/')
     }),
   )
 
   it.effect('scene: two panels keep their own team, and switching one leaves the other where it was', () =>
     Effect.gen(function* () {
-      const first = yield* HtmlScene.make(TeamNoDeps, {})
-      const second = yield* HtmlScene.make(TeamNoDeps, {})
+      const first = yield* HtmlScene.make(TeamNoDeps, {}).pipe(Effect.map(s => s.resolve(teamUrl.reading, teamUrl.defaults)))
+      const second = yield* HtmlScene.make(TeamNoDeps, {}).pipe(Effect.map(s => s.resolve(teamUrl.reading, teamUrl.defaults)))
       const both = loaded({ teams: [team(), globex()], rows: [row()] })
       first.resolve(LoadTeam, both)
       second.resolve(LoadTeam, both)
-      first.click(Locator.attr('data-team-choice', otherTeamId))
+      first
+        .click(Locator.attr('data-team-choice', otherTeamId))
+        .expectExact(teamUrl.save({ picked: otherTeamId, owner: '' }))
+        .resolve(teamUrl.writing, undefined)
       first.expect(Locator.attr('data-team', otherTeamId)).toExist()
       second.expect(Locator.attr('data-team', teamId)).toExist().expect(Locator.attr('data-team', otherTeamId)).toBeAbsent()
-      // The choice is the island's own parameter, never the page's: the second panel keeps its model and the page
+      // The choice is this panel's own URL state, never the page's: the second panel keeps its model and the page
       // carries no name both panels would have to agree on.
-      assert.strictEqual(parameter('p.team.picked'), otherTeamId)
-      assert.strictEqual(parameter('team'), null)
-      second.click(Locator.attr('data-team-choice', teamId))
+      second.click(Locator.attr('data-team-choice', teamId)).resolve(teamUrl.writing, undefined)
       second.expect(Locator.attr('data-team', teamId)).toExist()
       first.expect(Locator.attr('data-team', otherTeamId)).toExist()
     }),
@@ -605,7 +615,7 @@ describe('Team on Effect UI', () => {
   it.effect('scene: a link to a team this installation left shows the first one, never an empty panel', () =>
     Effect.gen(function* () {
       globalThis.history.replaceState(null, '', `/?p.team.picked=${encodeURIComponent(otherTeamId)}`)
-      const s = yield* HtmlScene.make(TeamNoDeps, {})
+      const s = yield* HtmlScene.make(TeamNoDeps, {}).pipe(Effect.map(s => s.resolve(teamUrl.reading, teamUrl.defaults)))
       // The second team is gone from the roster list (left on another machine): the first one is shown, with its rows.
       s.resolve(LoadTeam, loaded({ teams: [team()], rows: [row()] }))
         .expect(Locator.attr('data-team', teamId))
@@ -614,21 +624,19 @@ describe('Team on Effect UI', () => {
         .toBeAbsent()
         .expect(Locator.attr('data-feed-row', thread))
         .toExist()
-      globalThis.history.replaceState(null, '', '/')
     }),
   )
 
   it.effect('story: the picked team is the Model, and Back is that choice undone', () =>
     Effect.gen(function* () {
-      globalThis.history.replaceState(null, '', '/')
-      const s = yield* Story.make(TeamNoDeps, {})
+      const s = yield* Story.make(TeamNoDeps, {}).pipe(Effect.map(s => s.resolve(teamUrl.reading, teamUrl.defaults)))
       s.resolve(LoadTeam, loaded({ teams: [team(), globex()], rows: [] }))
       s.send(TeamMessage.ClickedTeam({ team: otherTeamId }))
+        .expectExact(teamUrl.save({ picked: otherTeamId, owner: '' }))
+        .resolve(teamUrl.writing, undefined)
       assert.strictEqual(s.model.selected, otherTeamId)
-      assert.strictEqual(parameter('p.team.picked'), otherTeamId)
       // Back: the address bar names no team, so the panel follows it to the first one.
-      globalThis.history.replaceState(null, '', '/')
-      s.send(TeamMessage.FilteredByUrl({ owner: '' }))
+      s.send(TeamMessage.FilteredByUrl({ owner: '', picked: '' }))
       assert.strictEqual(s.model.selected, '')
     }),
   )

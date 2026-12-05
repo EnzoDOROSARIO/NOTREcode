@@ -18,7 +18,6 @@ import {
   teamRemove,
   teamVisibility,
 } from '../contracts.ts'
-import { PluginUrl } from '@maocode/web-plugin/url'
 import { Effect, Layer, Schema, Stream } from 'effect'
 import { classes, phoneTargets, settingsNote } from '@maocode/web-plugin/design'
 import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
@@ -30,7 +29,7 @@ import { askPerson } from '@maocode/web-plugin/ask-person'
 import { PageDialog } from '@maocode/web-plugin/dialog'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { copyText } from '@maocode/web-plugin/clipboard'
-import { PluginUrlState } from '@maocode/web-plugin/url-state'
+import { PanelUrl } from '@maocode/web-plugin/url-state'
 
 /**
  * The Team panel (`plans/04-federation-multiplayer.md`, chunk E): the signed roster with its roles, the threads of every teammate this
@@ -85,26 +84,17 @@ const parseLink = (text: string): { readonly url: string; readonly code: string 
 }
 
 /**
- * The two parameters this panel owns, declared once (`PluginUrl.declare`, namespaced `p.team.<name>`): the team it shows
- * and the teammate whose rows it keeps. They are the island's own, not the page's, so a Team panel never has to agree
- * with the page — or with another panel — on a page-global name.
+ * The two parameters this panel owns, declared once (`PanelUrl`, `p.team.<panel>.<name>`): the team it shows and the
+ * teammate whose rows it keeps, `''` for none. They are the island's own, not the page's, so a Team panel never has to
+ * agree with the page — or with another panel — on a page-global name.
  */
-export const urlParams = PluginUrl.declare({ picked: Schema.String, owner: Schema.String })
-
-/** What the address bar carries for this panel: the team it shows and the owner whose rows it keeps, `''` for none. */
-const urlParamsOf = () => {
-  const carried = PluginUrlState.current({ plugin: 'team', params: urlParams })
-  return { picked: carried['picked'] ?? '', owner: carried['owner'] ?? '' }
-}
+export const teamUrl = PanelUrl.make({ plugin: 'team', fields: { picked: Schema.String, owner: Schema.String }, defaults: { picked: '', owner: '' } })
 
 /**
  * The address this page is served from (`https://host:7340`), without a path: what a teammate calls this installation at,
  * so an invite link can name it. `''` outside a browser, where there is no page to reach.
  */
 const served = (): string => (typeof globalThis.location === 'undefined' ? '' : globalThis.location.origin)
-
-/** Writes the pick: a default is no parameter at all, so a link carries only what a person chose. */
-const writeUrl = (values: { readonly picked?: string; readonly owner?: string }): void => PluginUrlState.write({ plugin: 'team', values })
 
 /**
  * The invite link a teammate pastes into "Join with a link": the team's id, the address this installation answers at
@@ -134,7 +124,7 @@ export const TeamMessage = UiSchema.TaggedEnum({
   /** The team the panel shows: several teams per installation, one open at a time (`?team=`). */
   ClickedTeam: { team: Schema.String },
   /** The address bar moved (Back or Forward): the owner and the team it names are the ones shown now. */
-  FilteredByUrl: { owner: Schema.String },
+  FilteredByUrl: { owner: Schema.String, picked: Schema.String },
   /** The link field holds what was typed into it, unparsed. */
   Linked: { text: Schema.String },
   /** Join was pressed: the link is parsed, and either one hint or one `team.join` follows. */
@@ -671,9 +661,8 @@ const shownOf = (teams: ReadonlyArray<TeamView>, selected: string): TeamView | u
   teams.find(candidate => candidate.signed.roster.team === selected) ?? teams[0]
 
 export const TeamNoDeps = TeamDef.make({
-  init: $ => {
-    const url = urlParamsOf()
-    return $.set({
+  init: $ =>
+    $.set({
       teams: [],
       rows: [],
       problems: [],
@@ -681,15 +670,17 @@ export const TeamNoDeps = TeamDef.make({
       commentsOf: '',
       comments: [],
       draft: '',
-      filter: url.owner,
-      selected: url.picked,
+      filter: '',
+      selected: '',
       link: '',
       copied: '',
       notice: '',
       error: '',
       busy: false,
-    }).run(LoadTeam.make())
-  },
+    }).run(
+      LoadTeam.make(),
+      teamUrl.load(values => TeamMessage.FilteredByUrl(values)),
+    ),
   update: {
     Loaded: ($, { teams, rows, problems }) => $.evolve({ teams, rows, problems, busy: false, error: '' }),
     Invited: ($, { team, code, expiresAt }) =>
@@ -697,19 +688,10 @@ export const TeamNoDeps = TeamDef.make({
     Copied: ($, { link }) => $.evolve({ copied: link, notice: 'Invite link copied.' }),
     ClickedInvite: ($, { team }) => $.evolve({ busy: true, error: '', notice: '' }).run(InviteCode.make({ team })),
     ClickedCopy: ($, { link }) => $.run(CopyCode.make({ link })),
-    ClickedFilter: ($, { owner }) => {
-      writeUrl({ owner })
-      return $.evolve({ filter: owner })
-    },
-    FilteredByUrl: ($, { owner }) => {
-      const url = urlParamsOf()
-      return $.evolve({ filter: owner, selected: url.picked })
-    },
+    ClickedFilter: ($, { owner }) => $.evolve({ filter: owner }).run(teamUrl.save({ owner })),
+    FilteredByUrl: ($, { owner, picked }) => $.evolve({ filter: owner, selected: picked }),
     // A team's rows are its own: the owner the previous team was narrowed to is cleared, or the new one looks empty.
-    ClickedTeam: ($, { team }) => {
-      writeUrl({ picked: team, owner: '' })
-      return $.evolve({ selected: team, filter: '' })
-    },
+    ClickedTeam: ($, { team }) => $.evolve({ selected: team, filter: '' }).run(teamUrl.save({ picked: team, owner: '' })),
     Linked: ($, { text }) => $.evolve({ link: text, error: '' }),
     Joining: $ => {
       const parsed = parseLink($.model.link)
@@ -718,10 +700,11 @@ export const TeamNoDeps = TeamDef.make({
     },
     // A join opens the team it landed in, so the panel shows the roster that just arrived, and the link keeps it. Its
     // rows are its own too: the owner the team before it was narrowed to is cleared, or the new one looks empty.
-    Joined: ($, { team, name }) => {
-      writeUrl({ picked: team, owner: '' })
-      return $.evolve({ busy: false, link: '', selected: team, filter: '', notice: `Joined ${name}.` }).run(LoadTeam.make())
-    },
+    Joined: ($, { team, name }) =>
+      $.evolve({ busy: false, link: '', selected: team, filter: '', notice: `Joined ${name}.` }).run(
+        LoadTeam.make(),
+        teamUrl.save({ picked: team, owner: '' }),
+      ),
     // The one upward event an island has: the shell opens the row's thread in its own panel.
     ClickedOpen: ($, { thread }) => $.emit(IslandEvents.OpenPanel({ kind: threadKind, params: { threadId: thread } })),
     ClickedComments: ($, { thread }) => {
@@ -750,7 +733,7 @@ export const TeamNoDeps = TeamDef.make({
   },
   subscriptions: () => [
     // Whose rows the feed shows is what a link carries, so Back and Forward are that choice again.
-    Subscription.make('teamUrl', PluginUrlState.changes.pipe(Stream.map(() => TeamMessage.FilteredByUrl({ owner: urlParamsOf().owner })))),
+    Subscription.make('teamUrl', teamUrl.changes.pipe(Stream.map(values => TeamMessage.FilteredByUrl(values)))),
   ],
   view: (h, model) => {
     const teams = model.teams
@@ -876,4 +859,4 @@ export const Team = TeamNoDeps.pipe(
   ]),
 )
 
-export default { component: Team, events: TeamEvents, urlParams: urlParams } satisfies IslandModule
+export default { component: Team, events: TeamEvents } satisfies IslandModule

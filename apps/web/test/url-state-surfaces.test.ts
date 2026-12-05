@@ -11,10 +11,10 @@ import { SettingsSectionsMessage, type SettingsSectionsModel, SettingsSectionsPa
 import { LoadPlugins, PluginManagerMessage, PluginManagerNoDeps } from '../src/web/views/plugin-manager-component.ts'
 import { DiscoverMessage, DiscoverNoDeps, LoadCatalog, LoadSteps, LoadPlugins as DiscoverLoadPlugins } from '../src/web/views/discover-component.ts'
 import { LoadTraces, OpenTrace, TracesMessage, TracesNoDeps } from '@maocode/observability/ui/traces'
-import { LoadTeam, TeamMessage, TeamNoDeps } from '@maocode/team/ui/team'
-import { LoadNotes, MemoryMessage, MemoryNoDeps, Search as SearchNotes } from '@maocode/memory/ui/memory'
-import { ActivityMessage, ActivityNoDeps, LoadActivity } from '@maocode/activity/ui/activity'
-import { LoadSkills, SkillsMessage, SkillsNoDeps } from '@maocode/skills/ui/skills'
+import { LoadTeam, TeamMessage, TeamNoDeps, teamUrl } from '@maocode/team/ui/team'
+import { LoadNotes, MemoryMessage, MemoryNoDeps, memoryUrl, Search as SearchNotes } from '@maocode/memory/ui/memory'
+import { ActivityMessage, ActivityNoDeps, activityUrl, LoadActivity } from '@maocode/activity/ui/activity'
+import { LoadSkills, SkillsMessage, SkillsNoDeps, skillsUrl } from '@maocode/skills/ui/skills'
 
 /**
  * Golden rule 8 of "writing plugins": a shareable filter, sort or search is the URL's, so a link carries it and a reload,
@@ -303,19 +303,21 @@ const team = (): Surface => {
   let chosen = () => ''
   return {
     surface: 'Team',
-    // The team panel keeps its owner filter in its own parameter (`PluginUrl`, `p.team.owner`), not the page's.
+    // The team panel keeps its owner filter in its own URL state (`PanelUrl`, `p.team.owner` outside a panel), not the page's.
     key: 'p.team.owner',
     pick: 'agent:reviewer',
     placement: { _tag: 'page' },
     open: () =>
       Effect.gen(function* () {
         let panel = yield* Story.make(TeamNoDeps, {})
-        panel = panel.resolve(LoadTeam, TeamMessage.Loaded({ teams: [], rows: [], problems: [] }))
+        panel = panel.resolve(teamUrl.reading, Effect.runSync(teamUrl.read)).resolve(LoadTeam, TeamMessage.Loaded({ teams: [], rows: [], problems: [] }))
         choose = () => {
           panel = panel.send(TeamMessage.ClickedFilter({ owner: 'agent:reviewer' }))
+          Effect.runSync(teamUrl.write({ owner: 'agent:reviewer' }))
+          panel = panel.resolve(teamUrl.writing, undefined)
         }
         readUrl = () => {
-          panel = panel.send(TeamMessage.FilteredByUrl({ owner: parameter('p.team.owner') }))
+          panel = panel.send(TeamMessage.FilteredByUrl(Effect.runSync(teamUrl.read)))
         }
         chosen = () => panel.model.filter
       }),
@@ -338,11 +340,13 @@ const memory = (): Surface => {
     open: () =>
       Effect.gen(function* () {
         let panel = yield* Story.make(MemoryNoDeps, {})
-        panel = panel.resolve(LoadNotes, MemoryMessage.Loaded({ notes: [] }))
+        panel = panel.resolve(memoryUrl.reading, Effect.runSync(memoryUrl.read)).resolve(LoadNotes, MemoryMessage.Loaded({ notes: [] }))
         if (parameter('p.memory.q') !== '') panel = panel.resolve(SearchNotes, MemoryMessage.Searched({ query: parameter('p.memory.q').trim(), hits: [] }))
         // Typing is debounced: the address bar takes the search now, and `Search` asks once the person stops.
         choose = () => {
           panel = panel.send(MemoryMessage.TypedQuery({ value: 'release notes' }))
+          Effect.runSync(memoryUrl.write({ q: 'release notes' }))
+          panel = panel.resolve(memoryUrl.writing, undefined)
         }
         readUrl = () => {
           panel = panel.send(MemoryMessage.SearchedByUrl({ value: parameter('p.memory.q') }))
@@ -378,12 +382,15 @@ const skills = (): Surface => {
     open: () =>
       Effect.gen(function* () {
         let panel = yield* Story.make(SkillsNoDeps, {})
-        panel = panel.resolve(LoadSkills, SkillsMessage.Loaded({ skills: [row] }))
+        panel = panel.resolve(LoadSkills, SkillsMessage.Loaded({ skills: [row] })).resolve(skillsUrl.reading, Effect.runSync(skillsUrl.read))
         choose = () => {
           panel = panel.send(SkillsMessage.TypedSearch({ value: 'alpha' }))
+          Effect.runSync(skillsUrl.write({ q: 'alpha' }))
+          panel = panel.resolve(skillsUrl.writing, undefined)
         }
         readUrl = () => {
-          panel = panel.send(SkillsMessage.OpenedByUrl({ query: parameter('p.skills.q'), name: parameter('p.skills.skill') }))
+          const url = Effect.runSync(skillsUrl.read)
+          panel = panel.send(SkillsMessage.OpenedByUrl({ query: url.q, name: url.skill }))
         }
         chosen = () => panel.model.query
       }),
@@ -406,20 +413,16 @@ const activity = (): Surface => {
     open: () =>
       Effect.gen(function* () {
         let panel = yield* Story.make(ActivityNoDeps, {})
-        panel = panel.resolve(LoadActivity, ActivityMessage.Loaded({ entries: [], kinds: [], now: 0 }))
+        panel = panel
+          .resolve(activityUrl.reading, Effect.runSync(activityUrl.read))
+          .resolve(LoadActivity, ActivityMessage.Loaded({ entries: [], kinds: [], now: 0 }))
         choose = () => {
           panel = panel.send(ActivityMessage.ClickedSince({ since: '2h' }))
-          panel = panel.resolve(LoadActivity, ActivityMessage.Loaded({ entries: [], kinds: [], now: 0 }))
+          Effect.runSync(activityUrl.write({ since: '2h', entry: '' }))
+          panel = panel.resolve(activityUrl.writing, undefined).resolve(LoadActivity, ActivityMessage.Loaded({ entries: [], kinds: [], now: 0 }))
         }
         readUrl = () => {
-          panel = panel.send(
-            ActivityMessage.FilteredByUrl({
-              since: parameter('p.activity.since'),
-              level: parameter('p.activity.level'),
-              kinds: parameter('p.activity.kinds') === '' ? [] : parameter('p.activity.kinds').split(','),
-              entry: parameter('p.activity.entry'),
-            }),
-          )
+          panel = panel.send(ActivityMessage.FilteredByUrl(Effect.runSync(activityUrl.read)))
           panel = panel.resolve(LoadActivity, ActivityMessage.Loaded({ entries: [], kinds: [], now: 0 }))
         }
         chosen = () => panel.model.since
