@@ -51,10 +51,10 @@ export const CodemodeSettings = Schema.Struct({
     description:
       "A command prefix the sandbox process runs under, for OS-level isolation the Node permission model lacks (network): `['sandbox-exec', '-p', '(version 1)(allow default)(deny network*)']` on macOS, `['unshare', '-rn']` on Linux.",
   }),
-  /** Keep one sandbox process started and idle, so the next program skips the process start (about 90 ms). Default off. */
+  /** Keep one sandbox process started and idle, so the next program skips the process start (about 100 ms). Default off. */
   prestart: Schema.optionalKey(Schema.Boolean).annotate({
     description:
-      'Keep one sandbox process started and idle, so the next program skips the process start (about 90 ms). Costs one idle Node process while code mode is loaded. Default off.',
+      'Keep one sandbox process started and idle, so the next program skips the process start (about 100 ms). Costs one idle Node process (about 40 MB) while code mode is loaded. Default off: a turn takes seconds, so an eval of real tasks showed no gain from it.',
   }),
   /** What runs a program inside the sandbox child. Default `process`. */
   backend: Schema.optionalKey(CodemodeBackend).annotate({

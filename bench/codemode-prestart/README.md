@@ -2,20 +2,26 @@
 
 `codemode.prestart` (off by default) keeps one sandbox child started and idle, so the next `code.run` skips the
 `node --permission` boot that [bench/codemode-spawn](../codemode-spawn/README.md) measured at ≈90 ms. `main.ts` runs
-`return 1` through the same `makeSandbox` the operation uses, with prestart off and on, and samples the idle child.
+`return 1` (or, with `--workload agent`, a program making ten `files.read` calls) through the same `makeSandbox` the
+operation uses, with prestart off and on, and samples the idle child.
 
 ```bash
 node bench/codemode-prestart/main.ts                       # 20 programs per row, 2 warmup, 500 ms gap
 node bench/codemode-prestart/main.ts --runs 50 --gap-ms 1000 --json
+node bench/codemode-prestart/main.ts --backend psychoscript --workload agent --runs 50 --warmup 3 --gap-ms 1000
 ```
 
 ## Rows
 
-1. `cold`: prestart off; the child is spawned for the program (today's default).
+1. `cold`: prestart off; the child is spawned for the program.
 2. `prestarted`: prestart on; before each program the bench waits for the refill and then `--gap-ms`. The gap stands in
    for the model's turn between two programs, which takes seconds; without it the claimed child may still be booting.
 3. `back-to-back`: prestart on, no wait: a burst of programs gets a child that is still booting, or none.
-4. `idle child`: the waiting child, one sample per second (`footprint` on macOS, RSS everywhere).
+4. `idle child`: the waiting child, one sample per second (`footprint` on macOS, RSS everywhere; Linux has no
+   footprint and prints 0, so read PSS from `/proc/<pid>/smaps_rollup`).
+
+The N=50 rerun on this Mac and on the Linux box, both workloads and both backends, and the decision to turn the
+setting off, are in [plugins/codemode/README.md](../../plugins/codemode/README.md#pre-started-sandbox-with-and-without-2026-12-05).
 
 ## The numbers
 
@@ -65,4 +71,5 @@ under this load the refill (boot + import + warm-up) does not always finish, whi
 3. A burst does not wait on the slot: a program that finds no ready child spawns cold, so `back-to-back`'s p95 is the
    cold number. A pool larger than one is deferred until a bench shows concurrent programs paying it
    ([plans/31](../../plans/31-deferred.md)).
-4. The default stays off: the owner decides it from these numbers and an eval at turn level.
+4. The default stays off (2026-12-05): an eval of five real tasks on DeepSeek Flash, with and without the pre-started
+   child, showed no difference a turn of 30–160 s could see; the tables are in the codemode README.

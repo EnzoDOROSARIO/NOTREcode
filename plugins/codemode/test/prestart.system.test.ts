@@ -8,6 +8,7 @@ import { SandboxUnavailable } from '../src/contracts.ts'
 import { makePrestart } from '../src/prestart.ts'
 import type { CallReply } from '../src/sandbox.ts'
 import { defaultLimits, makeSandbox, type Sandbox } from '../src/sandbox.ts'
+import { kernelLayer, makeLedger } from './harness.ts'
 
 /** One pre-started child is a `node --permission` boot (~90 ms on this Mac) plus the test's own process calls. */
 const processTimeout = 30_000
@@ -33,10 +34,48 @@ const alive = (pid: number) => Effect.flatMap(Host, host => host.isAlive(pid))
 
 const dead = (pid: number) => eventually(alive(pid), isAlive => !isAlive, `process ${pid} should have exited`)
 
+/**
+ * Pids of sandbox children started with this heap cap, read from the process table (`ps`), not from the plugin. Test
+ * files share one process under the threads pool, so the cap, unique per kernel here, tells this test's children apart.
+ */
+const sandboxChildren = (maxMemoryMb: number) =>
+  Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    const table = yield* spawner.string(ChildProcess.make('ps', ['-A', '-o', 'pid=,args=']))
+    return table
+      .split('\n')
+      .map(line => line.trim().split(/\s+/u))
+      .filter(([, ...args]) => args.includes(`--max-old-space-size=${maxMemoryMb}`) && args.some(arg => arg.endsWith('sandbox-runner.ts')))
+      .map(([pid]) => Number(pid))
+  })
+
 /** The idle child's pid, once the slot has one; the slot's own ready signal, no sleep. */
 const idlePid = (sandbox: Sandbox) => eventually(sandbox.prestarted, Option.isSome, 'no idle child became ready').pipe(Effect.map(Option.getOrThrow))
 
 describe('pre-started sandbox child', () => {
+  it.live(
+    'the codemode plugin starts no child by default, and with prestart on keeps one warm and kills it on unload',
+    () =>
+      Effect.gen(function* () {
+        // The default kernel is built first: had it started a child, it would be up by the time the second one's is.
+        const defaults = yield* Scope.make()
+        yield* Layer.build(kernelLayer({ ledger: yield* makeLedger, settings: { limits: { maxMemoryMb: 121 } } })).pipe(
+          Effect.provideService(Scope.Scope, defaults),
+        )
+        const warm = yield* Scope.make()
+        yield* Layer.build(kernelLayer({ ledger: yield* makeLedger, settings: { prestart: true, limits: { maxMemoryMb: 122 } } })).pipe(
+          Effect.provideService(Scope.Scope, warm),
+        )
+        const [pid] = yield* eventually(sandboxChildren(122), pids => pids.length > 0, 'the plugin with prestart on started no idle sandbox child')
+        assert.deepStrictEqual(yield* sandboxChildren(121), [], 'the plugin with default settings keeps no child')
+        assert.deepStrictEqual(yield* sandboxChildren(122), [pid], 'prestart keeps exactly one child')
+        yield* Scope.close(warm, Exit.void)
+        yield* dead(pid ?? 0)
+        yield* Scope.close(defaults, Exit.void)
+      }).pipe(Effect.provide(NodeServices.layer)),
+    processTimeout,
+  )
+
   it.live(
     'with prestart on, an idle child is waiting before the first program and a new one replaces it after a claim',
     () =>

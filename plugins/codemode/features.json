@@ -112,7 +112,7 @@
     {
       "id": "prestart",
       "title": "A program can skip the sandbox process start",
-      "summary": "`codemode.prestart` keeps one sandbox child started and idle, so the next program skips the ~90 ms process start. The child is used by exactly one program and replaced in the background, so programs stay isolated; it costs one idle Node process while code mode is loaded. Default off.",
+      "summary": "`codemode.prestart` keeps one sandbox child started and idle, so the next program skips the ~100 ms process start. The child is used by exactly one program and replaced in the background, so programs stay isolated; it costs one idle Node process (~40 MB) while code mode is loaded. Default off: an eval of real tasks showed no gain at the turn level.",
       "surfaces": ["agent"],
       "operations": ["code.run"],
       "settings": ["codemode.prestart"],
@@ -121,6 +121,11 @@
           "kind": "system",
           "file": "plugins/codemode/test/prestart.system.test.ts",
           "test": "with prestart on, an idle child is waiting before the first program and a new one replaces it after a claim"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/codemode/test/prestart.system.test.ts",
+          "test": "the codemode plugin starts no child by default, and with prestart on keeps one warm and kills it on unload"
         },
         {
           "kind": "system",

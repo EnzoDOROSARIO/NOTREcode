@@ -77,7 +77,7 @@ return reads.length
 6. **Results are data.** Program errors, timeouts and limits are `ok: false` results with a name, message and program line, so the model can fix its program; uncaught operation errors carry the operation's own tag and hint (`FileNotFound: … Use …`).
 7. **Tool modes are a contribution, not an agent-loop change.** `codemodeToolModePlugin` rewrites the `models.invoke` request of agent participants: `tools` drops `code_run`/`code_api`, `codemode` keeps only `code_run` and appends the declarations of the other offered tools, `both` keeps everything and appends them. It is idempotent (a fallback re-entering `models.invoke` is not rewritten twice) and caches declarations per operation set and kernel generation. An agent without `code.run` in its allowlist is never changed.
 8. **Off by default.** `toolMode` defaults to `tools`. Code mode spends a process per program and changes what the model sees; turn it on per agent after the evals (`evals/`) show it pays off for that model.
-9. **A pre-started child, still one program per process.** `codemode.prestart` keeps one sandbox child started and idle, so the next program skips the process start: cold launches are all Node's boot ([bench/codemode-spawn](../../bench/codemode-spawn/README.md)). The warm child is claimed by exactly one program and never reused; a replacement starts in the background, so programs stay as isolated as with a cold spawn (this is what Open 4 below objected to, and what this does not do). The slot lives in the plugin's setup scope: unloading, reloading or disposing the plugin kills an unclaimed child, and a SIGKILL of the parent closes the child's stdin, which exits it (the runner's `spawn-ready` row relies on that). A dead idle child is skipped and the program spawns cold, with no retry loop. The setting is off by default because it costs one idle Node process; `bench/codemode-prestart/README.md` owns the idle memory and the before/after numbers, not a test. The `sandbox run` span carries `codemode.prestarted`, and each refill is a `sandbox prestart` span (pid only), so `mao traces` shows what a program used. A pool larger than one, or speculative pre-starting, is deferred ([plans/31](../../plans/31-deferred.md)).
+9. **A pre-started child, still one program per process.** `codemode.prestart` keeps one sandbox child started and idle, so the next program skips the process start: cold launches are all Node's boot ([bench/codemode-spawn](../../bench/codemode-spawn/README.md)). The warm child is claimed by exactly one program and never reused; a replacement starts in the background, so programs stay as isolated as with a cold spawn (this is what Open 4 below objected to, and what this does not do). The slot lives in the plugin's setup scope: unloading, reloading or disposing the plugin kills an unclaimed child, and a SIGKILL of the parent closes the child's stdin, which exits it (the runner's `spawn-ready` row relies on that). A dead idle child is skipped and the program spawns cold, with no retry loop. The setting is off by default: the bench below shows a program starting ≈10× faster (≈100–125 ms saved) for one idle process of ≈35–41 MB, but the eval of real tasks below shows no gain in passes, cost or time at the turn level, where a turn takes 30–160 s; `bench/codemode-prestart/README.md` owns the numbers, not a test. The `sandbox run` span carries `codemode.prestarted`, and each refill is a `sandbox prestart` span (pid only), so `mao traces` shows what a program used. A pool larger than one, or speculative pre-starting, is deferred ([plans/31](../../plans/31-deferred.md)).
 10. **Two backends, one contract.** `codemode.backend` picks what runs a program inside the sandbox child: `process` (the default: a fresh V8 context, TypeScript types stripped) or `psychoscript` ([anomalyco/psychoscript](https://github.com/anomalyco/psychoscript), MIT, pinned exact), a confined interpreter that reaches nothing but the host functions it is given ([research](../../docs/research/psychoscript-2026-12-05.md)). psychoscript runs **inside the same `node --permission` child**, never in the server process: the child gets read access to the psychoscript and acorn packages as well as its runner, imports the interpreter when it starts (so a pre-started child has paid for it), and keeps the heap cap and the process boundary. The program sees the same `api`, `console` and `OperationError`: a prelude written in the interpreter's own JavaScript builds them over two host functions (`__call`, `__log`) on the same `{t:'call'}`/`{t:'log'}`/`{t:'done'}` lines, so `sandbox.ts`, the allowlist, call cap, journal, limits and approvals are one implementation for both. The model writes plain JavaScript on this backend (the tool-mode prompt says so; the declarations stay TypeScript as a reference); a type annotation is a `SyntaxError` with its line. Each run is a fresh interpreter in a fresh child, so no state carries between programs. The child imports psychoscript and runs one throwaway program at start, so the backend is meant to run with `codemode.prestart` on: a pre-started program then takes ≈20–29 ms against ≈350–850 ms cold on a loaded M4 ([bench/codemode-prestart](../../bench/codemode-prestart/README.md)). Network: psychoscript has none to reach; `wrapper` still applies to the child as configured, and nothing is refused by default.
 
 ## Threat model
@@ -124,6 +124,43 @@ the program's own run is the launch minus that.
 3. **A warm pool is the only lever**: nothing above the ~160 ms is the program, so cutting cold-launch latency means
    reusing a child (Open 4), not a faster sandbox protocol.
 
+## Pre-started sandbox: with and without (2026-12-05)
+
+`node bench/codemode-prestart/main.ts --backend <b> --workload <w> --runs 50 --warmup 3 --gap-ms 1000`: 50 programs per
+row, `execute` → outcome, median (p95) in milliseconds. `trivial` is `return 1`; `agent` is one program making ten
+sequential `files.read` calls. `cold` is `prestart: false`; `on` is the default, with a 1 s gap standing in for the
+model's turn; `burst` is programs back to back, so the refill is still booting. Mac: Apple M4, 24 GB, macOS 27.2,
+Node 24.11.1, load ≈7. Linux: cachyos, 12 cores, 15 GB, Node 24.21.0, load ≈5–6.
+
+| host  | backend      | workload | cold          | on          | burst         |
+| ----- | ------------ | -------- | ------------- | ----------- | ------------- |
+| Mac   | process      | trivial  | 109.8 (229.2) | 6.7 (21.2)  | 44.9 (98.2)   |
+| Mac   | process      | agent    | 108.1 (153.2) | 10.5 (20.2) | 22.4 (103.7)  |
+| Mac   | psychoscript | trivial  | 205.6 (338.9) | 9.9 (19.9)  | 57.6 (199.2)  |
+| Mac   | psychoscript | agent    | 155.5 (233.8) | 17.6 (26.4) | 113.8 (221.3) |
+| Linux | process      | trivial  | 133.6 (143.1) | 10.3 (17.5) | 47.4 (132.1)  |
+| Linux | process      | agent    | 138.1 (153.9) | 13.5 (16.4) | 35.1 (133.1)  |
+| Linux | psychoscript | trivial  | 300.7 (315.5) | 18.4 (21.8) | 47.3 (317.5)  |
+| Linux | psychoscript | agent    | 308.2 (317.3) | 23.2 (28.8) | 68.9 (311.5)  |
+
+The idle child, the whole cost of `on` while code mode is loaded (no CPU while it waits):
+
+| host  | backend      | idle memory                               |
+| ----- | ------------ | ----------------------------------------- |
+| Mac   | process      | 41 MB footprint (80.5 MB RSS)             |
+| Mac   | psychoscript | 60–62 MB footprint (66–105 MB RSS)        |
+| Linux | process      | 52 MB PSS, 33 MB private (109–112 MB RSS) |
+| Linux | psychoscript | 71 MB PSS, 51 MB private (123–131 MB RSS) |
+
+1. **A program starts ≈10× faster, and a turn does not notice.** An agent program of ten calls saves ≈98 ms on the
+   Mac and ≈125 ms on Linux (process backend medians), and the p95 drops from 150–230 ms to ≈20 ms. The price is one
+   idle process of ≈40 MB (Mac footprint) or ≈33 MB private on Linux. Against a model turn of 30–160 s that saving is
+   under 1 %, and the eval below could not tell `codemode-warm` from `codemode-cold`, so the setting stays off.
+2. **psychoscript gains most** (≈140–285 ms per program) and stays opt-in as a backend; with it the idle child costs
+   ≈20 MB more.
+3. **A burst still pays the cold start** at p95: the slot holds one child. A larger pool stays deferred
+   ([plans/31](../../plans/31-deferred.md)).
+
 ## Tests
 
 `pnpm exec vitest run plugins/codemode` (unit + system):
@@ -134,7 +171,7 @@ the program's own run is the launch minus that.
 4. `tool-mode.test.ts`: `tools` hides code mode, `both` offers the tools plus `code_run` with the API, an agent without `code.run` is untouched.
 5. `declarations.test.ts`: namespaces, unions, nulls, tuples, records, quoted keys, recursive `$ref`, reserved words, comment escaping; `code.api` filtering; the runner is never imported.
 6. `wrapper.system.test.ts`: a `wrapper` prefix receives the real `node --permission … sandbox-runner` command line and the program still runs; a wrapper that cannot start fails with `SandboxUnavailable` and its recovery hint. Whether the OS sandbox denies the network is `pnpm run verify:periodic --only codemode/network-isolation` (macOS `sandbox-exec`).
-7. `prestart.system.test.ts`: with `prestart` on, an idle child waits before the first program and a new one replaces it after a claim; off by default it starts nothing; pre-started programs share no state; a killed idle child is skipped and the program still runs; closing the owner scope (a sandbox scope, and the kernel setup scope through `makePrestart`) kills the idle child; an idle child exits when its parent's pipe closes (pins the runner behaviour the SIGKILL case relies on).
+7. `prestart.system.test.ts`: with `prestart` on, an idle child waits before the first program and a new one replaces it after a claim; the plugin starts no child by default, and with `prestart` on keeps one warm and kills it on unload; off, it starts nothing; pre-started programs share no state; a killed idle child is skipped and the program still runs; closing the owner scope (a sandbox scope, and the kernel setup scope through `makePrestart`) kills the idle child; an idle child exits when its parent's pipe closes (pins the runner behaviour the SIGKILL case relies on).
 8. `backends.system.test.ts`: the same plain-JavaScript cases against `process` and `psychoscript` (no process, network, timers or code generation; a static import is a `SyntaxError`; a runaway program stops at the time limit with its earlier logs; a thrown error keeps its name, message and line; log and result caps; calls, `Promise.all` and a caught `OperationError`; an uncaught one keeps its tag; approval parking and replay; no state between pre-started programs), and the one difference: a type annotation is stripped by `process` and a `SyntaxError` on its line for `psychoscript`.
 
 ## Open
@@ -144,10 +181,10 @@ the program's own run is the launch minus that.
 3. **One approval per program run in agent-loop**: agent-loop asks once per tool call and reports "still not allowed after approval" if the re-run asks again. A program with two approval-needing calls gets the first approved, then the model sees that error and can run the program again (the journal replays both completed calls). A loop that re-asks within one tool call would need an agent-loop change. Proven by `test/agent-loop.system.test.ts` (plans/17 E4).
 4. **Process per program.** A program starts in ≈90 ms median on an M1 Pro (spawn → first output, 40 launches, every
    sample in 88–93 ms: [`bench/codemode-spawn/README.md`](../../bench/codemode-spawn/README.md)) and in 132–186 ms on the
-   Linux box in Measured, with the program's own run inside that. `codemode.prestart` keeps one child warm so a program
+   Linux box in Measured, with the program's own run inside that. `codemode.prestart` (off by default) keeps one child warm so a program
    skips that start; the child is still used by exactly one program and never reused, so isolation between programs is
    unchanged. [`bench/codemode-prestart/README.md`](../../bench/codemode-prestart/README.md) has the before/after medians
-   (≈90–135 ms cold → ≈8–13 ms pre-started on an M4 under load) and the idle child's memory (≈35–39 MB footprint)
+   (table below) and the idle child's memory
    (plans/17 E2). A pool larger than one is deferred until a bench shows concurrent programs
    waiting on it ([plans/31](../../plans/31-deferred.md)).
 5. **Network isolation** needs an OS sandbox on Node 24 (see the threat model); on Node 25+ the runner should add `--permission` network denial when available.
