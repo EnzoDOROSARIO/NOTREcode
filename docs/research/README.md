@@ -11,6 +11,7 @@ not a decision: decisions go to a status-tagged row in `plans/*.md`, adopt / ada
 | [inspiring-ui-2026-12-05.md](inspiring-ui-2026-12-05.md)           | Which UI ideas from those apps translate to maocode or open a new use case, with value and cost                                      |
 | [chat-patterns-2026-12-05.md](chat-patterns-2026-12-05.md)         | Which messaging and chat UX (Slack, Zulip, Telegram, Linear, Discord…) translates to threads                                         |
 | [beyond-watchtower-2026-12-05.md](beyond-watchtower-2026-12-05.md) | Which software outside the watchtower list and the usual UX darlings has ideas worth taking                                          |
+| [watchtower-2026-12-05.md](watchtower-2026-12-05.md)               | What t3code, OpenCode, Claude Code, Codex, pi and DSH shipped since 2026-11-28 that maocode lacks, ranked, with plan-row coverage    |
 | [linear-board.md](linear-board.md)                                 | Which of Linear's board and list views, display options, keyboard, selection, peek, sub-issues and triage the backlog board takes    |
 | [backlog-open-and-compose-2026-12-05.md](backlog-open-and-compose-2026-12-05.md) | How Linear opens an issue (page, peek) without moving the board, and which composer the backlog writes with (DSH's) |
 | [synthesis-2026-12-05.md](synthesis-2026-12-05.md)                 | What no harness has yet, what they all miss, which unwritten rules maocode already follows, and which PoCs to build                  |
