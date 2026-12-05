@@ -22,6 +22,15 @@ const PluginSummary = Schema.Struct({
   diagnostics: Schema.Array(Schema.String),
 })
 
+/** What a disable leaves for the person to do, from the plugin that knows (`ChangeResult.followUps`). */
+const Disabled = Schema.Struct({
+  followUps: Schema.optionalKey(Schema.Array(Schema.Struct({ plugin: Schema.String, message: Schema.String, next: Schema.String }))),
+})
+
+/** The follow-ups of a disable as one line, like the CLI's `… Next: …`; empty when nothing was left behind. */
+const followUpsText = (output: Schema.Json): string =>
+  (ScreenSpecs.decode(Disabled, output).followUps ?? []).map(followUp => `${followUp.message} · next: ${followUp.next}`).join(' · ')
+
 const PluginDetail = Schema.Struct({
   description: Schema.String,
   status: Schema.Literals(['enabled', 'settings-only', 'disabled', 'failed', 'pending']),
@@ -184,6 +193,7 @@ export const pluginsScreen: ScreenSpec = {
       input: row => ({ id: pluginOf(row).id }),
       confirm: true,
       after: 'reload',
+      format: followUpsText,
       appliesTo: isPluginRow,
     },
     {

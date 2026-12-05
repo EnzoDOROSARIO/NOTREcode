@@ -278,6 +278,26 @@ describe('tui navigation', () => {
     ])
   })
 
+  it('a disable that leaves something running says so: the follow-up and its command show after the reload', () => {
+    const rows = [{ key: 'processes', label: '● processes', detail: '', data: { id: 'processes' } }]
+    const tui = drive(base({ overlay: pluginsScreen({ loading: false, rows, rowKey: 'processes' }) }))
+    tui.type('x')
+    tui.type('x')
+    const [ran] = tui.commands
+    const format = ran?._tag === 'ScreenAction' ? ran.format : undefined
+    assert.isDefined(format, 'the disable key formats its answer')
+    const answered = {
+      id: 'processes',
+      files: [],
+      generation: { generation: 2, added: [], removed: ['processes'], changed: [] },
+      followUps: [{ plugin: 'processes', message: '1 process keeps running', next: 'mao processes shutdown --yes' }],
+    }
+    tui.send({ _tag: 'ScreenActionDone', id: 'plugins', operation: 'plugins.disable', text: format?.(answered) ?? '', isError: false, after: 'reload' })
+    assert.include(tui.model.notice, '1 process keeps running', 'the follow-up is on screen after the reload')
+    assert.include(tui.model.notice, 'mao processes shutdown --yes', 'with the command that acts on it')
+    assert.strictEqual(format?.({ ...answered, followUps: [] }), '', 'a disable with nothing left behind says nothing')
+  })
+
   it('cancels an armed action on any other key, and on a row that went away', () => {
     const rows = [
       { key: 'a', label: '● a', detail: '', data: { id: 'a' } },

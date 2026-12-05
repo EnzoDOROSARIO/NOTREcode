@@ -1983,7 +1983,11 @@ const update = (model: Model, msg: Msg): Next => {
       if (msg.isError) return stay({ ...model, overlay: { ...overlay, confirming: null, error: msg.text } })
       const spec = ScreenRegistry.of(msg.id)
       if (spec === undefined) return stay({ ...model, overlay: { ...overlay, confirming: null, error: msg.text } })
-      return run({ ...model, overlay: { ...overlay, confirming: null, error: '' } }, screenLoad(spec, model))
+      // A reload key that formats its answer has something to say beyond the rows (a disable's follow-ups): it stays in
+      // the status bar. Without a format the answer is the reloaded rows themselves.
+      const formatted = spec.actions.some(entry => entry.operation === msg.operation && entry.after === 'reload' && entry.format !== undefined)
+      const notice = formatted && msg.text !== '' ? msg.text : model.notice
+      return run({ ...model, notice, overlay: { ...overlay, confirming: null, error: '' } }, screenLoad(spec, model))
     }
     case 'Invoked': {
       const next: Model = {
