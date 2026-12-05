@@ -677,7 +677,16 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * control and the multiplayer-free shell), the header line 322 643. The frame-rate row is drawn by Settings' first
  * paint of Appearance and the header split button by the thread view, so neither loads lazily. ~100 B above.
  */
-export const webBudgets = { entryGzipBytes: 60_560, initialGzipBytes: 322_760 } as const
+/*
+ * Entry 60 560 → 61 130 and initial 322 560 → 323 430 on 2026-12-05 for multiplayer M2/M3 (plans/work/multiplayer.md
+ * D2, D6). Measured on this Mac with `node apps/web/src/bundle-size.ts`: main@origin entry 60 453, initial 322 464 B gz;
+ * the approval card naming the answer that won (run-control part, initial) 322 802; follow mode's model, update, seat
+ * and subscription key in the shell entry: entry 61 021, initial 323 325. Tried first, measured: the follow stream,
+ * the scroll-to-anchor and the follow bar load lazily with the first follow; the lazy follow module first imported the
+ * shell model, which split five shared chunks out of the entry (initial 325 895) — it now hands the shell plain data.
+ * The shell's own state and the run card draw with the first frame, so they cannot be lazy. ~100 B above for the lander.
+ */
+export const webBudgets = { entryGzipBytes: 61_130, initialGzipBytes: 323_430 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>
