@@ -143,7 +143,8 @@ export const panelClasses = {
     // A side dock paints the sidebar's surface, so a header stuck there wears it too.
     '[data-wb-dock] &': { backgroundColor: 'bg-sidebar' },
     // The drag grip shows under the pointer or the keyboard (PP1).
-    '&:hover [data-grip], &:focus-within [data-grip]': { opacity: 1 },
+    _hover: { '& [data-grip]': { opacity: 1 } },
+    '&:focus-within [data-grip]': { opacity: 1 },
   }),
   // The panel's drag handle (owner round 14, PP1): a 6-dot grip in the header's inset, out of the row's flow so the
   // title never moves. A pointer press on it starts the layout's tab drag; there is no drag-only action (the tab menu and
