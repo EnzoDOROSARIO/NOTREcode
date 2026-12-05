@@ -22,9 +22,9 @@ import {
  */
 
 const providers = [
-  { id: 'anthropic', label: 'Anthropic', models: 3, available: false },
-  { id: 'deepseek', label: 'DeepSeek', models: 2, available: false },
-  { id: 'offline', label: 'Offline demo', models: 1, available: true },
+  { id: 'anthropic', label: 'Anthropic', models: 3, available: false, keyVariable: 'ANTHROPIC_API_KEY' },
+  { id: 'deepseek', label: 'DeepSeek', models: 2, available: false, keyVariable: 'DEEPSEEK_API_KEY' },
+  { id: 'offline', label: 'Offline demo', models: 1, available: true, keyVariable: null },
 ]
 
 const shell = "CLAUDE_CONFIG_DIR='/profiles/claude/claude-1' claude auth login"

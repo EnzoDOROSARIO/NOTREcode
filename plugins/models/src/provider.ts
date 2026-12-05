@@ -48,6 +48,8 @@ export interface ProviderSpec<R> {
   readonly catalog: ReadonlyArray<CatalogEntry>
   /** False for providers that need no credentials (scripted, local servers). */
   readonly needsAccount: boolean
+  /** The variable its key is conventionally read from; `<ID>_API_KEY` when left out. */
+  readonly keyVariable?: string
   /** Vision for models the catalog does not list (every Claude model reads images). Default false. */
   readonly vision?: boolean
   readonly languageModel: (call: ProviderCall) => Effect.Effect<LanguageModel.LanguageModel, never, R>
@@ -222,7 +224,8 @@ export const dollarsPerMillion = (input: number, output: number, cachedInput: nu
 })
 
 /** The environment alias a provider's account key reads by default: `opencode-go` → `secret:OPENCODE_GO_API_KEY` (a Schema-valid reference). */
-const suggestedKeyAlias = (provider: string): string => `secret:${provider.toUpperCase().replace(/[^A-Z0-9]+/gu, '_')}_API_KEY`
+const keyVariableOf = <R>(spec: ProviderSpec<R>): string | null =>
+  spec.needsAccount ? (spec.keyVariable ?? `${spec.id.toUpperCase().replace(/[^A-Z0-9]+/gu, '_')}_API_KEY`) : null
 
 /**
  * A provider is a plugin contributing the `models.invoke` impl for its prefix (`match.keys`) and its catalog to
@@ -276,7 +279,7 @@ export const defineProvider = <R = never>(spec: ProviderSpec<R>) =>
               model: target.model,
               provider: spec.id,
               reason: 'missing-account',
-              message: `no ${spec.id} account is configured; add { id, provider: '${spec.id}', apiKey: '${suggestedKeyAlias(spec.id)}' } to models.accounts, or add an API-key account with accounts.add (ai-accounts)`,
+              message: `no ${spec.id} account is configured; add { id, provider: '${spec.id}', apiKey: 'secret:${keyVariableOf(spec)}' } to models.accounts, or add an API-key account with accounts.add (ai-accounts)`,
               hint: `Add a ${spec.id} account to models.accounts (mao onboarding walks through it), or accounts.add an API-key account.`,
             })
           }
@@ -421,9 +424,17 @@ export const defineProvider = <R = never>(spec: ProviderSpec<R>) =>
           }),
         ).pipe(Stream.withSpan('model call', { attributes: spanAttributes(request) }))
 
+      const keyVariable = keyVariableOf(spec)
       const listed = spec.catalog.map(entry => {
         const id = `${spec.id}/${entry.name}`
-        return { id, provider: spec.id, available: !spec.needsAccount || configured, price: priceOf(id) ?? null, vision: entry.vision ?? spec.vision === true }
+        const model = {
+          id,
+          provider: spec.id,
+          available: !spec.needsAccount || configured,
+          price: priceOf(id) ?? null,
+          vision: entry.vision ?? spec.vision === true,
+        }
+        return keyVariable === null ? model : { ...model, keyVariable }
       })
 
       return [

@@ -16,6 +16,8 @@ export const ModelProvider = Schema.Struct({
   models: Count,
   /** True when at least one of its models can be called now (an account is configured, or it needs none). */
   available: Schema.Boolean,
+  /** The variable its key is conventionally read from (`ANTHROPIC_API_KEY`); `null` when it needs no key. */
+  keyVariable: Schema.NullOr(Schema.String),
 })
 export type ModelProvider = typeof ModelProvider.Type
 

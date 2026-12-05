@@ -94,6 +94,7 @@ const providersOf = (models: ReadonlyArray<ModelInfo>): ReadonlyArray<ModelProvi
       label: providerLabels.get(model.provider) ?? `${model.provider.slice(0, 1).toUpperCase()}${model.provider.slice(1)}`,
       models: (known?.models ?? 0) + 1,
       available: (known?.available ?? false) || model.available,
+      keyVariable: known?.keyVariable ?? model.keyVariable ?? null,
     })
   }
   return [...byId.values()]

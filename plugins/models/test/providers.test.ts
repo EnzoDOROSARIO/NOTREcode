@@ -4,6 +4,7 @@ import { memoryUsageStore, usagePlugin } from '@maocode/observability'
 import { Effect } from 'effect'
 import { FetchHttpClient } from 'effect/http'
 import { modelsList } from '../src/contracts.ts'
+import { modelsProviders } from '../src/providers-contracts.ts'
 import { knownProviderIds, modelProviderPlugins, modelsPlugins } from '../src/providers.ts'
 
 const account = (provider: string, id: string) => ({ id, provider, apiKey: 'secret:TEST_KEY' })
@@ -71,6 +72,19 @@ describe('model providers from settings', () => {
       expect(available.get('opencode-go/deepseek-v4.1-flash')).toBe(true)
       expect(available.get('anthropic/claude-haiku-4-5')).toBe(true)
       expect(available.get('deepseek/deepseek-chat')).toBe(false)
+    }),
+  )
+
+  // Settings › Secrets › Add for a provider… pre-fills the variable a provider's key is read from.
+  it.effect('models.providers names the variable each provider reads its key from', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([usagePlugin, ...modelsPlugins({ accounts: [account('anthropic', 'work')] }, FetchHttpClient.layer)]).pipe(
+        Effect.provide(memoryUsageStore),
+      )
+      const providers = new Map((yield* kernel.invoke(modelsProviders, {})).map(provider => [provider.id, provider.keyVariable]))
+      expect(providers.get('anthropic')).toBe('ANTHROPIC_API_KEY')
+      expect(providers.get('openrouter')).toBe('OPENROUTER_API_KEY')
+      expect(providers.get('opencode-go')).toBe('OPENCODE_GO_API_KEY')
     }),
   )
 })

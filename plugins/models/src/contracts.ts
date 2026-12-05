@@ -284,6 +284,8 @@ export const ModelInfo = Schema.Struct({
   contextWindow: Schema.optionalKey(PositiveCount),
   /** The model's maximum output, when the model catalog lists one. */
   maxOutputTokens: Schema.optionalKey(PositiveCount),
+  /** The variable its provider's key is conventionally read from (`ANTHROPIC_API_KEY`); absent when it needs none. */
+  keyVariable: Schema.optionalKey(Schema.String),
 })
 export type ModelInfo = typeof ModelInfo.Type
 
