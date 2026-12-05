@@ -13,6 +13,8 @@ import {
   SecretCheckOnly,
   type SecretReferences,
   Secrets,
+  type SecretScope,
+  secretScopes,
   type SecretSourceProblem,
   secretsList,
   secretsReferences,
@@ -69,12 +71,16 @@ const merge = (all: ReadonlyArray<SecretReferences>): SecretReferences => ({
   problems: all.flatMap(each => each.problems),
 })
 
-/** The installation, the project when one is open, and every home profile: the documents the runtime boots from. */
-const configUses = Effect.gen(function* () {
+/**
+ * The installation, the project (the one picked, else the open one), and every home profile: the documents the runtime
+ * boots from.
+ */
+const configUses = Effect.fn('secrets references')(function* (picked: string | undefined) {
   const config = yield* RuntimeConfig
   const store = yield* ConfigStore
+  const project = picked ?? config.project
   const documents: Array<{ target: ConfigTarget; source: string }> = [{ target: { scope: 'installation' }, source: 'installation' }]
-  if (config.project !== null) documents.push({ target: { scope: 'project', project: config.project }, source: 'project' })
+  if (project !== null) documents.push({ target: { scope: 'project', project }, source: 'project' })
   const profiles = yield* store.listProfiles({ project: null }).pipe(
     Effect.map(names => ({ names, references: noReferences })),
     Effect.catchTag('ConfigStoreFailure', error => Effect.succeed({ names: [], references: problemAt('profiles', error) })),
@@ -126,6 +132,15 @@ const accountUses = Effect.gen(function* () {
   return { uses, problems: listed.problems }
 })
 
+/** The layer a reference's source belongs to: the installation and its accounts are global, a home profile is local. */
+const scopeOfSource = (source: string): SecretScope => (source === 'project' ? 'project' : source.startsWith('profile:') ? 'local' : 'global')
+
+/** Every layer naming an alias: the installation's `secrets` mapping is global; a key no config names is this machine's. */
+const scopesOf = (options: { readonly sources: ReadonlyArray<string>; readonly mapped: boolean }): ReadonlyArray<SecretScope> => {
+  const named = new Set([...options.sources.map(scopeOfSource), ...(options.mapped ? (['global'] as const) : [])])
+  return named.size === 0 ? ['local'] : secretScopes.filter(scope => named.has(scope))
+}
+
 const byPlace = (left: { source: string; where: string }, right: { source: string; where: string }) =>
   left.source.localeCompare(right.source) === 0 ? left.where.localeCompare(right.where) : left.source.localeCompare(right.source)
 
@@ -164,12 +179,15 @@ const revealSecret = Effect.fn('secret reveal')(function* (alias: string) {
  * Every alias, sorted and deduplicated, with its variable, whether that variable resolves, every place it is used, and
  * when it was stored, replaced and last resolved.
  */
-const listSecrets = Effect.fn('secrets list')(function* (activity: Effect.Effect<ReadonlyMap<string, SecretActivity>>) {
+const listSecrets = Effect.fn('secrets list')(function* (options: {
+  readonly activity: Effect.Effect<ReadonlyMap<string, SecretActivity>>
+  readonly input: { readonly project?: string }
+}) {
   const live = yield* LiveConfig
   const secrets = yield* Secrets
   const kernel = yield* Kernel
   const mapping = (yield* live.current).secrets
-  const references = yield* kernel.invoke(secretsReferences, {})
+  const references = yield* kernel.invoke(secretsReferences, options.input)
   const uses = references.uses
   // Aliases a store holds but nothing references yet: a stored key is visible here even before it is configured.
   const stored = yield* kernel.invoke(secretBackends, {}).pipe(
@@ -188,7 +206,7 @@ const listSecrets = Effect.fn('secrets list')(function* (activity: Effect.Effect
     Effect.map(names => names.flat()),
   )
   const aliases = [...new Set([...uses.map(use => use.alias), ...Object.keys(mapping), ...stored])].sort()
-  const times = yield* activity
+  const times = yield* options.activity
   const entries = yield* Effect.forEach(
     aliases,
     alias =>
@@ -202,16 +220,15 @@ const listSecrets = Effect.fn('secrets list')(function* (activity: Effect.Effect
           Effect.provideService(SecretCheckOnly, true),
         )
         const time = times.get(alias)
+        const named = uses.filter(use => use.alias === alias)
         const store = state === 'missing' ? null : yield* storeOf(kernel, alias)
         return {
           alias,
           variable: secretVariable(reference, mapping),
           state,
           store,
-          uses: uses
-            .filter(use => use.alias === alias)
-            .map(use => ({ source: use.source, where: use.where }))
-            .sort(byPlace),
+          scopes: scopesOf({ sources: named.map(use => use.source), mapped: alias in mapping }),
+          uses: named.map(use => ({ source: use.source, where: use.where })).sort(byPlace),
           createdAt: time?.createdAt ?? null,
           updatedAt: time?.updatedAt ?? null,
           lastUsedAt: time?.lastUsedAt ?? null,
@@ -307,12 +324,12 @@ export const secretsPlugin = definePlugin({
     const services = yield* Effect.context<RuntimeConfig | ConfigStore | LiveConfig | Secrets>()
     const activity = yield* makeSecretActivity
     const contributions = [
-      contribute(secretsReferences).impl({ name: 'config', run: () => configUses.pipe(Effect.provideContext(services)) }),
+      contribute(secretsReferences).impl({ name: 'config', run: input => configUses(input.project).pipe(Effect.provideContext(services)) }),
       contribute(secretsReferences).finalize({
         name: 'accounts',
         map: (references: SecretReferences) => Effect.map(accountUses, accounts => merge([references, accounts])),
       }),
-      contribute(secretsList).impl({ name: 'env', run: () => listSecrets(activity.all).pipe(Effect.provideContext(services)) }),
+      contribute(secretsList).impl({ name: 'env', run: input => listSecrets({ activity: activity.all, input }).pipe(Effect.provideContext(services)) }),
       contribute(secretsUsed).impl({ name: 'activity', run: input => Effect.as(activity.used(input.alias), {}) }),
       contribute(secretsReveal).admit({ name: 'owner-person', guard: () => ownerPersonOnly }),
       contribute(secretsReveal).impl({ name: 'resolve', run: input => revealSecret(input.alias).pipe(Effect.provideContext(services)) }),

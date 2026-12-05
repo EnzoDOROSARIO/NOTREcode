@@ -82,13 +82,24 @@ describe('secrets.list', () => {
             assert.deepStrictEqual(output, {
               problems: [],
               secrets: [
-                { alias: 'UNUSED', variable: 'NOPE_VAR', state: 'missing', store: null, uses: [], createdAt: null, updatedAt: null, lastUsedAt: null },
+                {
+                  alias: 'UNUSED',
+                  variable: 'NOPE_VAR',
+                  state: 'missing',
+                  store: null,
+                  scopes: ['global'],
+                  uses: [],
+                  createdAt: null,
+                  updatedAt: null,
+                  lastUsedAt: null,
+                },
                 {
                   alias: 'VAPID',
                   variable: 'MAOCODE_SECRET_VAPID',
                   state: 'set',
                   // The environment answers first and the secret-stores plugin is off here, so the store is `env`.
                   store: 'env',
+                  scopes: ['global'],
                   uses: [{ source: 'installation', where: 'plugins.builtin.inbox.config.webPush.vapidKey' }],
                   // Only the environment holds it, and listing it is not a use: no time to show.
                   createdAt: null,
@@ -137,6 +148,37 @@ describe('secrets.list', () => {
             const text = (renderOutput({ spec, output })?.lines ?? []).map(line => line.text).join('\n')
             assert.include(text, 'no secret references')
             assert.include(text, 'secret:ALIAS')
+          }),
+        })
+      }).pipe(Effect.provide(platform)),
+    // Boots the local runtime (SQLite, every built-in): ~0.4 s idle, over 2 s at load 30.
+    15_000,
+  )
+
+  it.live(
+    'scopes each alias by the config layer that names it, and reads the project folder the caller picks',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* dirs.writeJson(dirs.installationFile, installation)
+        yield* dirs.writeJson(`${dirs.home}/profiles/work.json`, { plugins: { builtin: { inbox: { config: { webPush: { vapidKey: 'secret:WORK' } } } } } })
+        const other = `${dirs.home}/other-project`
+        yield* dirs.writeJson(`${other}/.maocode/config.json`, { server: { tokens: [{ token: 'secret:PICKED', participant: { id: 'p', kind: 'human' } }] } })
+        yield* dirs.writeJson(dirs.projectFile, { server: { tokens: [{ token: 'secret:VAPID', participant: { id: 'p', kind: 'human' } }] } })
+        yield* session({
+          home: dirs.home,
+          profile: { project: dirs.project, pluginLoad: 'off' },
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const Scoped = Schema.Struct({ secrets: Schema.Array(Schema.Struct({ alias: Schema.String, scopes: Schema.Array(Schema.String) })) })
+            const scopesOf = (input: Schema.Json) =>
+              Effect.map(kernel.invokeEncoded('secrets.list', input), output =>
+                Object.fromEntries(Schema.decodeUnknownSync(Scoped)(output).secrets.map(entry => [entry.alias, entry.scopes])),
+              )
+            // Installation is global, the open project is project, a home profile is this machine's own.
+            assert.deepStrictEqual(yield* scopesOf({}), { UNUSED: ['global'], VAPID: ['global', 'project'], WORK: ['local'] })
+            // The folder picker: another project's references replace the open one's.
+            assert.deepStrictEqual(yield* scopesOf({ project: other }), { PICKED: ['project'], UNUSED: ['global'], VAPID: ['global'], WORK: ['local'] })
           }),
         })
       }).pipe(Effect.provide(platform)),

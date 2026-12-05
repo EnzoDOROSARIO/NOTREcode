@@ -186,12 +186,19 @@ export type SecretReferences = typeof SecretReferences.Type
  * `secrets.references`: every reference the configuration and the loaded plugins hold, flattened. Internal: it is the
  * seam other plugins append to, while people and agents read the answer through `secrets.list`.
  */
+/** The project folder whose config layer is read instead of the open project's: Settings › Secrets' folder picker. */
+const SecretsProjectInput = Schema.Struct({
+  project: Schema.optionalKey(
+    Schema.NonEmptyString.annotate({ description: "An absolute project folder: its config layer is read instead of the open project's." }),
+  ),
+})
+
 export const secretsReferences = defineOperation({
   id: 'secrets.references',
   kind: 'query',
   description:
     'Every secret:ALIAS reference the configuration documents and the loaded plugins hold, with where it is written, and every place that could not be read. A plugin-to-plugin seam: a plugin that stores references outside the configuration appends its own with a finalize contribution. Read-only.',
-  input: Schema.Struct({}),
+  input: SecretsProjectInput,
   output: SecretReferences,
 })
 
@@ -205,6 +212,13 @@ const SecretPlace = Schema.Struct({
   where: Schema.NonEmptyString,
 })
 
+/**
+ * Which config layer names an alias (dshfiles' scope filter): `global` the installation's config, `project` the
+ * project's, `local` this machine's own (a home profile, or a key stored here that no config names).
+ */
+export const secretScopes = ['global', 'project', 'local'] as const
+export type SecretScope = (typeof secretScopes)[number]
+
 /** One alias: the variable it resolves from, whether that variable is set, and every place the alias is referenced. */
 const SecretEntry = Schema.Struct({
   alias: Schema.NonEmptyString,
@@ -213,6 +227,8 @@ const SecretEntry = Schema.Struct({
   state: SecretState,
   /** Where the value comes from: `env`, a backend id (`file`, `keychain`), or null when nothing holds the alias. */
   store: Schema.NullOr(Schema.NonEmptyString),
+  /** Every layer that names it, in `secretScopes` order; never empty. */
+  scopes: Schema.Array(Schema.Literals(secretScopes)),
   uses: Schema.Array(SecretPlace),
   /** When `secrets.set` first stored the alias (epoch ms); null for a value only the environment holds. */
   createdAt: Schema.NullOr(Schema.Number),
@@ -245,7 +261,7 @@ export const secretsList = defineOperation({
   id: 'secrets.list',
   kind: 'query',
   description:
-    'Every secret:ALIAS the configuration and plugins reference, where, and whether its variable is set on the server, plus every place that could not be read with how to fix it. Never returns a value, its length or a hash. Read-only.',
-  input: Schema.Struct({}),
+    'Every secret:ALIAS the configuration and plugins reference, where, which config layer names it (global, project, local), and whether its variable is set on the server, plus every place that could not be read with how to fix it. Never returns a value, its length or a hash. Read-only.',
+  input: SecretsProjectInput,
   output: SecretsReport,
 })
