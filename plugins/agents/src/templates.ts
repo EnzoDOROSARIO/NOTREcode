@@ -1,16 +1,21 @@
 import { Kernel } from '@maocode/kernel'
 import { accountsList } from '@maocode/ai-accounts/contracts'
+import { accountsModelSettings } from '@maocode/ai-accounts/panel-contracts'
 import { modelsList } from '@maocode/models/contracts'
 import { Effect, Option } from 'effect'
 import type { AgentTemplateView, TemplateRouteView } from './contracts.ts'
-import type { AgentTemplate, AgentsOptions, SlotRoute, TemplateRoute } from './options.ts'
+import type { AgentTemplate, AgentsOptions, ListedRoute, SlotRoute, TemplateRoute } from './options.ts'
 
 /** Claude Opus on the owner's Claude work account, then on whichever account serves it. */
 const opus: ReadonlyArray<TemplateRoute> = [{ model: 'anthropic/claude-opus-5-5', account: 'claude-work' }, { model: 'anthropic/claude-opus-5-5' }]
-/** GPT-6.2 Sol on every Codex account that serves it. */
+/**
+ * GPT Sol on every Codex account: the newest its CLI lists, 6.2 by default. Codex offers each CLI version its own
+ * catalog, so an older CLI on the same login lists 6.1 Sol and not 6.2.
+ */
+const solFamily: ListedRoute['prefer'] = ['gpt-6.2-sol', 'gpt-6.1-sol', 'gpt-6-sol']
 const sol: ReadonlyArray<TemplateRoute> = [
-  { model: 'openai/gpt-6.2-sol', account: 'codex-emialex' },
-  { model: 'openai/gpt-6.2-sol', account: 'codex-alex2' },
+  { provider: 'openai', account: 'codex-emialex', prefer: solFamily },
+  { provider: 'openai', account: 'codex-alex2', prefer: solFamily },
 ]
 const terra: TemplateRoute = { model: 'openai/gpt-6.1-terra', account: 'codex-emialex' }
 /** DeepSeek 4.1 Flash through OpenCode Go, on the owner's account and then any, so one out of usage falls to the next. */
@@ -147,6 +152,19 @@ const resolveTemplates = (options: AgentsOptions) =>
     const accounts = (yield* loaded(accountsList.id))
       ? new Set((yield* kernel.invoke(accountsList, { enabled: true }).pipe(Effect.orElseSucceed(() => []))).map(view => view.account.id))
       : undefined
+    const settingsLoaded = yield* loaded(accountsModelSettings.id)
+    const catalogs = new Map<string, ReadonlySet<string>>()
+    const catalogOf = (account: string) =>
+      Effect.gen(function* () {
+        const known = catalogs.get(account)
+        if (known !== undefined) return known
+        const settings = settingsLoaded ? yield* Effect.option(kernel.invoke(accountsModelSettings, { account })) : Option.none()
+        const ids: ReadonlySet<string> = new Set(Option.isSome(settings) ? settings.value.models.map(model => model.id) : [])
+        catalogs.set(account, ids)
+        return ids
+      })
+    /** The first preferred id the account's CLI lists; the first preferred when nothing lists its models. */
+    const listed = (route: ListedRoute) => Effect.map(catalogOf(route.account), ids => route.prefer.find(id => ids.has(id)) ?? route.prefer[0])
     const slots = options.slots ?? {}
     const named = (route: SlotRoute, slot: string | null): TemplateRouteView => {
       const base = { model: route.model, account: route.account ?? null, slot }
@@ -164,17 +182,23 @@ const resolveTemplates = (options: AgentsOptions) =>
         }
       return { ...base, state: 'ready', reason: '' }
     }
-    const view = (route: TemplateRoute): TemplateRouteView => {
-      if (!('slot' in route)) return named(route, null)
+    const view = (route: TemplateRoute): Effect.Effect<TemplateRouteView, never, Kernel> => {
+      if ('prefer' in route) return Effect.map(listed(route), id => named({ model: `${route.provider}/${id}`, account: route.account }, null))
+      if (!('slot' in route)) return Effect.succeed(named(route, null))
       const filled = slots[route.slot]
-      return filled === undefined
-        ? { model: null, account: null, slot: route.slot, state: 'unfilled', reason: `slot ${route.slot} is empty: fill it with \`${fillSlot(route.slot)}\`` }
-        : named(filled, route.slot)
+      return Effect.succeed(
+        filled === undefined
+          ? { model: null, account: null, slot: route.slot, state: 'unfilled', reason: `slot ${route.slot} is empty: fill it with \`${fillSlot(route.slot)}\`` }
+          : named(filled, route.slot),
+      )
     }
-    return (options.templates ?? builtinTemplates).map((template): AgentTemplateView => {
-      const routes = template.routes.map(view)
-      return { ...template, routes, ready: routes.some(route => route.state === 'ready') }
-    })
+    return yield* Effect.forEach(options.templates ?? builtinTemplates, template =>
+      Effect.map(Effect.forEach(template.routes, view), (routes): AgentTemplateView => ({
+        ...template,
+        routes,
+        ready: routes.some(route => route.state === 'ready'),
+      })),
+    )
   }).pipe(Effect.withSpan('agent templates resolve'))
 
 export class AgentTemplates {

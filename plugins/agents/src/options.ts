@@ -7,8 +7,19 @@ const SlotName = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,31}$/))
 export const SlotRoute = Schema.Struct({ model: Schema.NonEmptyString, account: Schema.optionalKey(Schema.NonEmptyString) })
 export type SlotRoute = typeof SlotRoute.Type
 
-/** One preferred route of a template: a model with its account, or a slot the owner fills. */
-export const TemplateRoute = Schema.Union([SlotRoute, Schema.Struct({ slot: SlotName })])
+/**
+ * A model family on one account (`<provider>/<model>` on `account`): the first of `prefer` that account's CLI lists, so a
+ * CLI offered an older model still gets a route; the first of `prefer` when nothing lists that account's models.
+ */
+export const ListedRoute = Schema.Struct({
+  provider: Schema.NonEmptyString,
+  account: Schema.NonEmptyString,
+  prefer: Schema.NonEmptyArray(Schema.NonEmptyString),
+})
+export type ListedRoute = typeof ListedRoute.Type
+
+/** One preferred route of a template: a model with its account, a model the account's CLI lists, or a slot the owner fills. */
+export const TemplateRoute = Schema.Union([SlotRoute, ListedRoute, Schema.Struct({ slot: SlotName })])
 export type TemplateRoute = typeof TemplateRoute.Type
 
 /** The marks an agent can wear, drawn as outlined icons on its colour tile; `''` draws its name's first letter. */

@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentsList } from '@maocode/agent-loop/contracts'
+import { accountsAdd } from '@maocode/ai-accounts/contracts'
 import { type AgentTemplate, agentsSave, agentsTemplates } from '@maocode/agents/contracts'
 import { Kernel } from '@maocode/kernel'
 import { ModelCatalog } from '@maocode/models'
@@ -51,7 +52,7 @@ describe('agent templates', () => {
                 .slice(0, -1)
                 .every(model => model === 'opencode-go/deepseek-v4.1-flash'),
             )
-            // The planner prefers Opus, then Sol, then Terra.
+            // The planner prefers Opus, then Sol (6.2 when no catalog says otherwise), then Terra.
             assert.deepStrictEqual(routes('planner').slice(-3), [
               'openai/gpt-6.2-sol @ codex-emialex',
               'openai/gpt-6.2-sol @ codex-alex2',
@@ -65,6 +66,28 @@ describe('agent templates', () => {
               assert.isFalse(entry.ready, `${entry.id} is not ready without its accounts`)
               for (const route of entry.routes) assert.match(route.reason, /mao accounts add/u, `${entry.id}: the reason names the next step`)
             }
+          }),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    30_000,
+  )
+
+  it.live(
+    'takes each account’s Sol from what its CLI lists, and 6.2 where the catalog says nothing',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        // An older Codex CLI is offered 6.1 Sol, not 6.2: the binary does not exist, so the catalog is these ids.
+        const cli = { codex: { binary: '/nonexistent/codex', models: ['gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-6-sol', 'gpt-6-luna'] } }
+        yield* session(
+          { home: dirs.home, turns: [], accounts: { profilesRoot: `${dirs.home}-profiles`, cli, probeOnSelect: false } },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            yield* kernel.invoke(accountsAdd, { id: 'codex-alex2', kind: 'codex', displayName: 'Codex Alex2' })
+            const planner = (yield* kernel.invoke(agentsTemplates, {})).find(entry => entry.id === 'planner')
+            const sol = planner?.routes.filter(route => route.model?.includes('-sol')).map(route => `${route.model} @ ${route.account}`)
+            // codex-emialex is not set up here, so nothing lists its models: it keeps the default.
+            assert.deepStrictEqual(sol, ['openai/gpt-6.2-sol @ codex-emialex', 'openai/gpt-6.1-sol @ codex-alex2'])
           }),
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
