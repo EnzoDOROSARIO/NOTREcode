@@ -1,4 +1,6 @@
+import { PageCommands } from '@maocode/runtime-contracts/page-commands'
 import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import { Schema } from 'effect'
 
 export const processesPanel = {
   _tag: 'PanelKind',
@@ -41,3 +43,55 @@ export const processRowsItem = {
   title: 'Processes',
   source: { _tag: 'Island', module: '@maocode/processes/ui/process-rows' },
 } satisfies UiContribution
+
+/**
+ * The preview panel (owner r21 item 9): a small browser beside a thread for the web app it builds, with an address bar,
+ * Back, Forward, Reload, the thread's dev servers, a desktop or 390 px width and Open in a new tab. One per thread
+ * (`threadId` is its key); `retargets`, so opening it again with an address loads that address in the open panel, and
+ * opening it with nothing new reloads it. Its address lives in its params, so a reload of the page finds it.
+ */
+export const previewPanel = {
+  _tag: 'PanelKind',
+  plugin: 'processes',
+  id: 'preview',
+  title: 'Preview',
+  description: 'The web app a thread builds, in a browser beside it.',
+  icon: 'monitor',
+  multiple: true,
+  params: ['threadId'],
+  retargets: true,
+  // Beside the thread, as the Codex app and Claude Code desktop draw their browser; a phone shows it in place.
+  opensIn: 'beside',
+  keywords: 'browser web page dev server localhost',
+  source: { _tag: 'Island', module: '@maocode/processes/ui/preview' },
+} satisfies UiContribution
+
+/**
+ * What an agent or a person runs to drive the preview (golden rule 12): open an address in the focused thread's preview,
+ * or reload it. Both are layout moves, so an agent may run them (`any`): they show a page, they change nothing on it.
+ */
+export const previewCommands = [
+  {
+    _tag: 'PageCommand',
+    plugin: 'processes',
+    id: 'page.processes.preview.open',
+    title: 'Open preview',
+    description:
+      "Show an address in the focused thread's preview panel, beside the thread: `url` such as `localhost:5173` (a dev server of the thread), or none to open the panel where it was. An open preview loads the new address.",
+    input: PageCommands.input(Schema.Struct({ url: Schema.optionalKey(Schema.String) })),
+    authority: 'any',
+    run: { _tag: 'OpenPanel', kind: 'preview', params: { threadId: '{threadId}', url: '{input.url}' } },
+    palette: [{ label: 'Open preview', keywords: 'browser web page dev server localhost', input: {} }],
+  },
+  {
+    _tag: 'PageCommand',
+    plugin: 'processes',
+    id: 'page.processes.preview.reload',
+    title: 'Reload preview',
+    description: "Load the focused thread's preview again at the address it shows (after a change the dev server did not hot-reload).",
+    input: PageCommands.input(Schema.Struct({})),
+    authority: 'any',
+    run: { _tag: 'OpenPanel', kind: 'preview', params: { threadId: '{threadId}' } },
+    palette: [{ label: 'Reload preview', keywords: 'browser refresh web page', input: {}, onQuery: true }],
+  },
+] satisfies ReadonlyArray<UiContribution>

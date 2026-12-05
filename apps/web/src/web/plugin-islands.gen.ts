@@ -62,6 +62,7 @@ export const pluginIslands = {
   '@maocode/price-tag/ui/chip': () => import('@maocode/price-tag/ui/chip'),
   '@maocode/price-tag/ui/meter': () => import('@maocode/price-tag/ui/meter'),
   '@maocode/processes/ui/ports': () => import('@maocode/processes/ui/ports'),
+  '@maocode/processes/ui/preview': () => import('@maocode/processes/ui/preview'),
   '@maocode/processes/ui/process-rows': () => import('@maocode/processes/ui/process-rows'),
   '@maocode/processes/ui/processes': () => import('@maocode/processes/ui/processes'),
   '@maocode/project-checks/ui/results-card': () => import('@maocode/project-checks/ui/results-card'),

@@ -4,6 +4,7 @@ import { Effect, Layer } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { processesProbe } from '../src/contracts.ts'
 import { FramePolicy } from '../src/frame-probe.ts'
+import { PreviewAddress } from '../src/preview-address.ts'
 import { installation, kernelWith } from './harness.ts'
 
 const page = 'http://192.168.1.44:7340'
@@ -29,11 +30,11 @@ describe('frame policy', () => {
   })
 
   it('reads a bare host as http and refuses credentials and other schemes', () => {
-    assert.strictEqual(FramePolicy.normalize('localhost:5173'), 'http://localhost:5173/')
-    assert.strictEqual(FramePolicy.normalize(' https://example.com/a '), 'https://example.com/a')
-    assert.strictEqual(FramePolicy.normalize('http://user:secret@localhost:1/'), undefined)
-    assert.strictEqual(FramePolicy.normalize('file:///etc/passwd'), undefined)
-    assert.strictEqual(FramePolicy.normalize('   '), undefined)
+    assert.strictEqual(PreviewAddress.normalize('localhost:5173'), 'http://localhost:5173/')
+    assert.strictEqual(PreviewAddress.normalize(' https://example.com/a '), 'https://example.com/a')
+    assert.strictEqual(PreviewAddress.normalize('http://user:secret@localhost:1/'), undefined)
+    assert.strictEqual(PreviewAddress.normalize('file:///etc/passwd'), undefined)
+    assert.strictEqual(PreviewAddress.normalize('   '), undefined)
   })
 })
 

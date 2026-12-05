@@ -6,9 +6,9 @@ import { processOperations } from './contracts.ts'
 import { frameProbeClient, frameProbeContribution } from './frame-probe.ts'
 import { processContributions } from './processes.ts'
 import { makeSupervisorClient, type SupervisorClientOptions } from './supervisor/client.ts'
-import { portsChip, processesPanel, processRowsItem } from './ui-metadata.ts'
+import { portsChip, previewCommands, previewPanel, processesPanel, processRowsItem } from './ui-metadata.ts'
 
-const processUi = contributeUi({ plugin: 'processes', entries: [processesPanel, portsChip, processRowsItem] })
+const processUi = contributeUi({ plugin: 'processes', entries: [processesPanel, portsChip, processRowsItem, previewPanel, ...previewCommands] })
 
 export interface ProcessesOptions {
   /**

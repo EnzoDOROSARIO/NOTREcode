@@ -2,6 +2,7 @@ import { contribute } from '@maocode/kernel'
 import { Duration, Effect, Option } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { type FrameProbe, processesProbe, ProcessRequestInvalid } from './contracts.ts'
+import { PreviewAddress } from './preview-address.ts'
 
 /**
  * Whether the preview panel may frame an address (`processes.probe`). An iframe never learns why a cross-origin page
@@ -13,17 +14,6 @@ import { type FrameProbe, processesProbe, ProcessRequestInvalid } from './contra
  */
 
 const webProtocols = new Set(['http:', 'https:'])
-
-/** A bare `localhost:5173` reads as http, as a browser's address bar does; credentials and other schemes are refused. */
-const normalize = (input: string): string | undefined => {
-  const raw = input.trim()
-  if (raw === '') return undefined
-  const candidate = /^[a-z][a-z0-9+.-]*:\/\//iu.test(raw) ? raw : `http://${raw}`
-  if (!URL.canParse(candidate)) return undefined
-  const parsed = new URL(candidate)
-  if (!webProtocols.has(parsed.protocol) || parsed.username !== '' || parsed.password !== '') return undefined
-  return parsed.href
-}
 
 const defaultPort = (protocol: string) => (protocol === 'https:' ? '443' : '80')
 
@@ -74,16 +64,15 @@ const refusal = (options: {
 
 /** The pure half of the probe, for the panel's tests and anyone deciding from headers they already have. */
 export class FramePolicy {
-  static readonly normalize = normalize
   static readonly refusal = refusal
 }
 
 const probeTimeout = Duration.seconds(3)
 
 /** One GET, headers only (the body is never read and the request's scope closes it), no cookies, redirects followed. */
-const probe = (client: HttpClient.HttpClient) => (input: typeof processesProbe.Input.Type) =>
+const probe = (client: HttpClient.HttpClient) => (input: typeof processesProbe.input.Type) =>
   Effect.gen(function* () {
-    const url = normalize(input.url)
+    const url = PreviewAddress.normalize(input.url)
     if (url === undefined)
       return yield* new ProcessRequestInvalid({
         message: `${input.url} is not a web address`,
