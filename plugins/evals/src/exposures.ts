@@ -2,8 +2,16 @@ import { whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { evalsEstimate, evalsResults, evalsRun, evalsTasks } from './contracts.ts'
 
-const summaryLines = { each: 'summary', lines: ['{config}\t{passed}/{runs} passed\t{costMicros} µ$\t{inputTokens} in\t{outputTokens} out\t{millis} ms'] }
-const resultLines = { each: 'results', lines: ['{task}\t{config}\tpass {pass}\t{costMicros} µ$\t{inputTokens}/{outputTokens} tokens\t{millis} ms\t{detail}'] }
+const summaryLines = {
+  each: 'summary',
+  lines: [
+    '{config}\tscore {score|fixed:2}\t{passed}/{runs} passed\t{costMicros} µ$ (+{judgeCostMicros} µ$ judge)\t{inputTokens} in\t{outputTokens} out\t{millis} ms',
+  ],
+}
+const resultLines = {
+  each: 'results',
+  lines: ['{task}\t{config}\tscore {score|fixed:2}/{threshold}\tpass {pass}\t{costMicros} µ$\t{inputTokens}/{outputTokens} tokens\t{millis} ms\t{detail}'],
+}
 
 /** Evals on every channel: agent tools, MCP tools and `mao evals tasks|estimate|run|results`. */
 export const exposures = whenLoaded(
@@ -18,7 +26,7 @@ export const exposures = whenLoaded(
           _tag: 'Text',
           lines: [
             { each: 'runs', lines: ['{task}\t{config}\t{estimateMicros} µ$'] },
-            'total {totalMicros} µ$ · per-run budget {budgetMicros} µ$',
+            'total {totalMicros} µ$ (judge {judgeMicros} µ$) · per-run budget {budgetMicros} µ$',
             { each: 'refusals', lines: ['refused: {.}'] },
           ],
         },

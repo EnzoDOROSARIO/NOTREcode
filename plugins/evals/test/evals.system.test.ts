@@ -24,7 +24,10 @@ const scratch = Effect.gen(function* () {
 })
 
 /** One process on `home` with the evals built-in switched on, starting runs with this checkout's `mao`. */
-const session = <A, E>(options: { readonly home: string; readonly evals: EvalsOptions }, use: Effect.Effect<A, E, Kernel | Runtime>) =>
+const session = <A, E>(
+  options: { readonly home: string; readonly evals: EvalsOptions; readonly judgeTurns?: ReadonlyArray<{ readonly text: ReadonlyArray<string> }> },
+  use: Effect.Effect<A, E, Kernel | Runtime>,
+) =>
   Effect.gen(function* () {
     const host = yield* Host
     const evals: EvalsOptions = { cli: { command: host.execPath, args: ['--no-warnings', mao] }, ...options.evals }
@@ -34,7 +37,7 @@ const session = <A, E>(options: { readonly home: string; readonly evals: EvalsOp
       description: 'Models with a priced scripted provider.',
       enabledByDefault: true,
       config: Schema.Struct({}),
-      plugins: () => [modelsPlugin(), scriptedModels({ turns: [], price: { inputPerMillion: 1_000_000, outputPerMillion: 1_000_000 } })],
+      plugins: () => [modelsPlugin(), scriptedModels({ turns: options.judgeTurns ?? [], price: { inputPerMillion: 1_000_000, outputPerMillion: 1_000_000 } })],
     })
     const entries = [
       ...builtinPlugins.filter(entry => entry.id !== 'evals' && entry.id !== 'models'),
@@ -51,7 +54,7 @@ const idle: EvalTask = {
   title: 'A transcript that never writes the file',
   prompt: 'Create done.txt containing done.',
   files: {},
-  expect: { 'done.txt': 'done\n' },
+  scorers: [{ type: 'file-equals', path: 'done.txt', content: 'done\n' }],
   tokenGuess: { input: 1000, output: 100 },
   script: [{ text: ['I did nothing.'] }],
 }
@@ -118,7 +121,10 @@ describe('evals', () => {
           title: 'Reads and rotates the account copy',
           prompt: 'Copy the credential file.',
           files: {},
-          expect: { 'seen.json': '{"original":true}\n', 'api.txt': '1\n' },
+          scorers: [
+            { type: 'file-equals', path: 'seen.json', content: '{"original":true}\n' },
+            { type: 'file-equals', path: 'api.txt', content: '1\n' },
+          ],
           tokenGuess: { input: 1000, output: 100 },
           script: [
             {
@@ -211,6 +217,69 @@ describe('evals', () => {
             assert.strictEqual(above._tag, 'EvalRefused')
             assert.include(above.hint, `acceptTotalMicros: ${shown.totalMicros}`)
             assert.deepStrictEqual(yield* dirs.left, [], 'a refused plan never made a scratch home')
+          }),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    timeout,
+  )
+
+  it.live(
+    'grades a run with weighted scorers and a judge on its own budget, and records the judge model and its spend',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const plan: EvalTask = {
+          id: 'plan',
+          title: 'A plan judged by rubric',
+          prompt: 'Plan the split of utils.ts.\nDo not edit files.',
+          files: { 'utils.ts': 'export const a = 1\n' },
+          scorers: [
+            { type: 'judge', rubric: 'Each chunk names its failing-first test.', weight: 2 },
+            { type: 'file-equals', path: 'utils.ts', content: 'export const a = 1\n' },
+            { type: 'command', run: 'test ! -e PLAN.md' },
+          ],
+          threshold: 0.8,
+          tokenGuess: { input: 1000, output: 100 },
+          script: [{ text: ['1. Move a to a.ts; test: a.test.ts fails first.'] }],
+        }
+        yield* session(
+          // The installation's own scripted model is the judge: it answers the verdict, at the priced rate.
+          {
+            home: dirs.home,
+            evals: { scratchRoot: dirs.runs, tasks: [plan] },
+            judgeTurns: [{ text: ['```json\n{"score": 0.7, "reason": "one chunk has no test"}\n```'] }],
+          },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const base = { configs: [{ label: 'planner' }], dry: true, budgetMicros: 1 }
+            const unjudged = yield* kernel.invoke(evalsEstimate, base)
+            assert.include(unjudged.refusals.join('\n'), 'judge: { model, budgetMicros }', 'a judge scorer needs a judge model')
+            const tight = yield* kernel.invoke(evalsEstimate, { ...base, judge: { model: 'scripted/default', budgetMicros: 1 } })
+            assert.isAbove(tight.judgeMicros, 1)
+            assert.include(tight.refusals.join('\n'), 'raise judge.budgetMicros', 'the judge has a hard budget of its own')
+
+            const judge = { model: 'scripted/default', budgetMicros: 1_000_000 }
+            const shown = yield* kernel.invoke(evalsEstimate, { ...base, judge })
+            assert.deepStrictEqual(shown.refusals, [])
+            assert.strictEqual(shown.totalMicros, shown.judgeMicros, 'a dry run spends only on its judge')
+            const ran = yield* kernel.invoke(evalsRun, { ...base, judge, acceptTotalMicros: shown.totalMicros })
+            const row = ran.results[0]
+            assert.deepStrictEqual(
+              row?.scores.map(line => [line.type, line.score, line.weight]),
+              [
+                ['judge', 0.7, 2],
+                ['file-equals', 1, 1],
+                ['command', 1, 1],
+              ],
+            )
+            assert.strictEqual(row?.score, (0.7 * 2 + 1 + 1) / 4)
+            assert.isTrue(row?.pass, '0.85 reaches the 0.8 threshold')
+            assert.strictEqual(row?.judgeModel, 'scripted/default')
+            assert.isAbove(row?.judgeCostMicros ?? 0, 0, 'the judge call is priced and recorded apart from the run')
+            assert.include(row?.detail ?? '', 'one chunk has no test')
+            assert.deepInclude(ran.summary[0], { config: 'planner', runs: 1, passed: 1 })
+            const stored = yield* kernel.invoke(evalsResults, {})
+            assert.deepStrictEqual(stored.results, ran.results, 'scores and the judge read back from the table')
           }),
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

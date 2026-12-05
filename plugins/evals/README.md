@@ -51,7 +51,25 @@ gets no maocode system prompt or tools (`agent-runtimes`); its preset therefore 
 | `bump-version` | Bump `package.json` from 1.0.0 to 1.1.0, nothing else. |
 | `fix-typo`     | Fix the first word of `README.md`, nothing else.       |
 
-A run passes when its turn completed and every expected file has exactly the expected contents.
+## Scorers
+
+A task grades what a run left with a list of scorers, each 0 to 1 and weighted (`weight`, default 1); the run's score is
+their weighted mean, and it passes when its turn completed and the score reaches the task's `threshold` (default 1).
+The shape is promptfoo's weighted assertions and Inspect's scorers.
+
+| Type            | Passes when                                                                                  |
+| --------------- | -------------------------------------------------------------------------------------------- |
+| `file-equals`   | the file has exactly `content`                                                               |
+| `file-contains` | the file contains `text` (`not: true`: lacks it)                                             |
+| `file-matches`  | the file matches the regular expression `pattern` (`flags`: `i`, `s`, `u`; always multiline) |
+| `command`       | `run`, a shell command in the workspace, exits `exitCode` (default 0): a test suite, a check |
+| `json-schema`   | the file is JSON valid against `schema` (draft 2020-12)                                      |
+| `judge`         | graded 0 to 1 by the judge model against `rubric`, reading `files` and the final reply       |
+
+A `judge` scorer needs `judge: { model, budgetMicros }` on the run: one model grades every configuration, so scores
+compare, and its budget is its own. The estimate shows the judge's share; a judge call that would pass its budget
+scores 0 with the reason instead of running. The judge reads only the prompt, the rubric and the submission, never the
+run's thread. Each row records the judge model and what it spent, apart from the run's cost.
 
 ## Settings (`mao config search evals`)
 

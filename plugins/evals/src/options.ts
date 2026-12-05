@@ -1,24 +1,89 @@
-import { Schema } from 'effect'
+import { Schema, SchemaGetter } from 'effect'
 
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 
-/** A file tree as path → content: what a task starts from and what it must end with. */
+/** A file tree as path → content: what a task's workspace starts from. */
 const Files = Schema.Record(Schema.String, Schema.String)
 
+/** Lines joined with newlines: a long prompt or rubric reads well in a JSON file. */
+const Lines = Schema.Array(Schema.String).pipe(
+  Schema.decodeTo(Schema.String, { decode: SchemaGetter.transform(lines => lines.join('\n')), encode: SchemaGetter.transform(text => text.split('\n')) }),
+)
+/** Text written as one string or as lines; decoded, it is one string. */
+const Text = Schema.Union([Schema.String, Lines])
+
+/** A path inside the run's workspace: relative, never climbing out with `..`. */
+const WorkspacePath = Schema.NonEmptyString.check(Schema.isPattern(/^(?!\/)(?!(?:.*\/)?\.\.(?:\/|$))/)).annotate({
+  description: 'A path relative to the run’s workspace.',
+})
+
+const weight = Schema.optionalKey(
+  Schema.Number.check(Schema.isGreaterThanOrEqualTo(0)).annotate({ description: 'How much this scorer counts in the task’s score. Default 1.' }),
+)
+
 /**
- * One deterministic task: a prompt, the files the workspace starts with, the exact files it must end with, and the
- * scripted transcript a dry run replays instead of a model (the `MAOCODE_SCRIPTED_MODEL` format), so the whole pipeline
- * is proven at zero tokens.
+ * One check of what a run left, scored 0 to 1 (promptfoo's weighted assertions, Inspect's scorers): deterministic file,
+ * command and JSON Schema checks, or a judge model grading against a rubric.
+ */
+export const Scorer = Schema.Union([
+  Schema.Struct({ type: Schema.Literal('file-equals'), path: WorkspacePath, content: Text, weight }).annotate({
+    description: 'The file has exactly this content (lines are joined with newlines; end the last one with an empty line for a final newline).',
+  }),
+  Schema.Struct({
+    type: Schema.Literal('file-contains'),
+    path: WorkspacePath,
+    text: Schema.NonEmptyString,
+    not: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Pass when the text is absent instead.' })),
+    weight,
+  }).annotate({ description: 'The file contains this text.' }),
+  Schema.Struct({
+    type: Schema.Literal('file-matches'),
+    path: WorkspacePath,
+    pattern: Schema.NonEmptyString,
+    flags: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[imsu]*$/))),
+    weight,
+  }).annotate({ description: 'The file matches this regular expression.' }),
+  Schema.Struct({
+    type: Schema.Literal('command'),
+    run: Schema.NonEmptyString,
+    exitCode: Schema.optionalKey(Schema.Int),
+    timeoutSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 600 }))),
+    weight,
+  }).annotate({ description: 'A shell command run in the workspace exits with `exitCode` (default 0): a test suite, a type check, a grep.' }),
+  Schema.Struct({ type: Schema.Literal('json-schema'), path: WorkspacePath, schema: Schema.Record(Schema.String, Schema.Json), weight }).annotate({
+    description: 'The file is JSON valid against this JSON Schema (draft 2020-12).',
+  }),
+  Schema.Struct({
+    type: Schema.Literal('judge'),
+    rubric: Text,
+    files: Schema.optionalKey(Schema.Array(WorkspacePath).annotate({ description: 'Files the judge reads beside the agent’s final reply.' })),
+    reply: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Show the judge the agent’s final reply. Default true.' })),
+    weight,
+  }).annotate({ description: 'A judge model grades the run against the rubric: a score from 0 to 1 and its reason. Spends the judge budget.' }),
+])
+export type Scorer = typeof Scorer.Type
+
+/**
+ * One task: a prompt, the files the workspace starts with, the scorers that grade what the run left and the threshold
+ * its weighted score must reach, and the scripted transcript a dry run replays instead of a model (the
+ * `MAOCODE_SCRIPTED_MODEL` format), so the whole pipeline is proven at zero tokens.
  */
 export const EvalTask = Schema.Struct({
   id: Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,47}$/)),
   title: Schema.NonEmptyString,
-  prompt: Schema.NonEmptyString,
-  files: Files,
-  expect: Files,
+  prompt: Text,
+  files: Schema.optionalKey(Files),
+  role: Schema.optionalKey(
+    Schema.NonEmptyString.annotate({ description: 'The role template under test (`mao agents templates`) for a configuration that names none.' }),
+  ),
+  skill: Schema.optionalKey(Schema.NonEmptyString.annotate({ description: 'The skill under test (`mao skills list`): its instructions open the prompt.' })),
+  scorers: Schema.Array(Scorer).check(Schema.isMinLength(1)),
+  threshold: Schema.optionalKey(
+    Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 1 })).annotate({ description: 'The weighted score a run must reach to pass. Default 1.' }),
+  ),
   /** What one run is guessed to spend, for the estimate shown before a run starts. */
   tokenGuess: Schema.Struct({ input: Count, output: Count }),
-  script: Schema.Array(Schema.Json),
+  script: Schema.optionalKey(Schema.Array(Schema.Json).annotate({ description: 'The scripted transcript a dry run replays instead of a model.' })),
 })
 export type EvalTask = typeof EvalTask.Type
 

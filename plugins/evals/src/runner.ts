@@ -3,7 +3,9 @@ import { modelsList } from '@maocode/models/contracts'
 import { Clock, Data, Effect, FileSystem, Option, Path, Random, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { type EvalConfig, EvalFailure, EvalRefused, type EvalResult, type evalsEstimate, type evalsRun } from './contracts.ts'
+import { judgeGuessMicros, makeJudge } from './judge.ts'
 import type { EvalAccount, EvalsOptions, EvalTask } from './options.ts'
+import { type Judge, makeScorers } from './scorers.ts'
 import type { makeStore } from './store.ts'
 import { builtinTasks } from './tasks.ts'
 
@@ -16,6 +18,19 @@ const UsageGroups = Schema.Struct({
 })
 const decodeSummary = Schema.decodeUnknownEffect(Schema.fromJsonString(RunSummary))
 const decodeUsage = Schema.decodeUnknownEffect(Schema.fromJsonString(UsageGroups))
+/** What a judge reads of `threads.export`: the agent's messages, whose last text is its final reply. */
+const ThreadExport = Schema.Struct({
+  messages: Schema.Array(
+    Schema.Struct({
+      author: Schema.Struct({ kind: Schema.String }),
+      parts: Schema.Array(Schema.Struct({ _tag: Schema.String, text: Schema.optionalKey(Schema.String) })),
+    }),
+  ),
+})
+const decodeExport = Schema.decodeUnknownEffect(Schema.fromJsonString(ThreadExport))
+
+const judgesOf = (task: EvalTask) => task.scorers.filter(scorer => scorer.type === 'judge').length
+const noJudge: Judge = () => Effect.succeed({ score: 0, reason: 'not judged: the eval has no judge model' })
 
 /**
  * What a refused or crashed `mao` said: its JSON envelope's message, else its last line. A failed turn prints progress
@@ -88,21 +103,24 @@ export const makeRunner = (services: RunnerServices) => {
         hint: `Use one of ${tasks.map(task => task.id).join(', ')} (\`mao evals tasks\`).`,
       })
     const dry = input.dry === true
-    const listed = dry || Option.isNone(yield* Effect.option(kernel.operation(modelsList.id))) ? [] : yield* kernel.invoke(modelsList, {})
+    // A dry run still prices its judge: the judge is a real model call whatever the runs replay.
+    const listed =
+      (dry && input.judge === undefined) || Option.isNone(yield* Effect.option(kernel.operation(modelsList.id))) ? [] : yield* kernel.invoke(modelsList, {})
     const refusals: Array<string> = []
-    const templates = input.configs.some(config => config.template !== undefined)
-      ? yield* kernel.invokeEncoded('agents.templates', {}).pipe(
-          Effect.flatMap(decodeTemplates),
-          Effect.orElseSucceed(() => []),
-        )
-      : []
-    const roleOf = (config: EvalConfig) => templates.find(template => template.id === config.template)
+    const templates =
+      input.configs.some(config => config.template !== undefined) || chosen.some(task => task?.role !== undefined)
+        ? yield* kernel.invokeEncoded('agents.templates', {}).pipe(
+            Effect.flatMap(decodeTemplates),
+            Effect.orElseSucceed(() => []),
+          )
+        : []
+    const roleOf = (config: EvalConfig, task: EvalTask) => templates.find(template => template.id === (config.template ?? task.role))
     const cells = chosen.flatMap(task =>
       task === undefined
         ? []
         : input.configs.flatMap(config =>
             Array.from({ length: input.repeats ?? 1 }, (_, attempt): RunCell => {
-              const role = roleOf(config)
+              const role = roleOf(config, task)
               const shape = { task, config, attempt, brief: role?.instructions ?? null, preset: config.preset ?? role?.preset ?? undefined }
               if (dry) return { ...shape, estimateMicros: 0 }
               const price = config.price ?? listed.find(model => model.id === config.model)?.price ?? null
@@ -110,9 +128,24 @@ export const makeRunner = (services: RunnerServices) => {
             }),
           ),
     )
+    const roles = new Set([...input.configs.flatMap(config => config.template ?? []), ...chosen.flatMap(task => task?.role ?? [])])
+    for (const role of roles)
+      if (!templates.some(template => template.id === role))
+        refusals.push(`no role template is called ${role}: \`mao agents templates\` lists them (the agents plugin must be on)`)
+    if (dry)
+      for (const task of chosen)
+        if (task !== undefined && task.script === undefined)
+          refusals.push(`task ${task.id} has no script, so it cannot run dry: give it one or run it for real`)
+    const judged = cells.reduce((sum, cell) => sum + judgesOf(cell.task), 0)
+    const judgePrice = input.judge === undefined ? null : (input.judge.price ?? listed.find(model => model.id === input.judge?.model)?.price ?? null)
+    const judgeMicros = judgePrice === null ? 0 : judged * judgeGuessMicros(judgePrice)
+    if (judged > 0 && input.judge === undefined)
+      refusals.push('a task has a judge scorer and the eval names no judge: pass `judge: { model, budgetMicros }` (the same model grades every configuration)')
+    if (judged > 0 && input.judge !== undefined && judgePrice === null && !dry)
+      refusals.push(`the judge ${input.judge.model} has no known price, so its budget cannot be held: give the judge a \`price\`, or pick a priced model`)
+    if (input.judge !== undefined && judgeMicros > input.judge.budgetMicros)
+      refusals.push(`the judge is estimated at ${judgeMicros} µ$, above its budget of ${input.judge.budgetMicros} µ$: raise judge.budgetMicros or drop tasks`)
     for (const config of input.configs) {
-      if (config.template !== undefined && roleOf(config) === undefined)
-        refusals.push(`no role template is called ${config.template}: \`mao agents templates\` lists them (the agents plugin must be on)`)
       if (dry) continue
       if (config.model === undefined) refusals.push(`configuration ${config.label} names no model: a real run needs one (or run it dry)`)
       else if (cells.some(cell => cell.config === config && cell.estimateMicros === null))
@@ -123,8 +156,8 @@ export const makeRunner = (services: RunnerServices) => {
     const over = cells.filter(cell => (cell.estimateMicros ?? 0) > input.budgetMicros)
     if (over.length > 0)
       refusals.push(`${over.length} run(s) are estimated above the per-run budget of ${input.budgetMicros} µ$: raise budgetMicros or drop them`)
-    const totalMicros = cells.reduce((sum, cell) => sum + (cell.estimateMicros ?? 0), 0)
-    return { cells, refusals, totalMicros }
+    const totalMicros = cells.reduce((sum, cell) => sum + (cell.estimateMicros ?? 0), 0) + judgeMicros
+    return { cells, refusals, totalMicros, judgeMicros, judgePrice }
   })
 
   const estimate = (input: Plan) =>
@@ -132,6 +165,7 @@ export const makeRunner = (services: RunnerServices) => {
       runs: planned.cells.map(cell => ({ task: cell.task.id, config: cell.config.label, estimateMicros: cell.estimateMicros })),
       totalMicros: planned.totalMicros,
       budgetMicros: input.budgetMicros,
+      judgeMicros: planned.judgeMicros,
       refusals: planned.refusals,
     }))
 
@@ -201,19 +235,29 @@ export const makeRunner = (services: RunnerServices) => {
         : Effect.fail(new SetupRefused({ message: `mao ${args.slice(0, 2).join(' ')} failed: ${failureLine(result.stderr)}` })),
     )
 
-  /** The files that differ from the task's expectation, by name: empty when the run passed. */
-  const differences = (workspace: string, expect: EvalTask['expect']) =>
-    Effect.gen(function* () {
-      const differ: Array<string> = []
-      for (const [file, content] of Object.entries(expect)) {
-        const actual = yield* fs.readFileString(path.join(workspace, file)).pipe(Effect.option)
-        if (Option.isNone(actual)) differ.push(`${file} is missing`)
-        else if (actual.value !== content) differ.push(`${file} differs from the expected contents`)
-      }
-      return differ
-    })
+  const scorers = makeScorers({ fs, path, spawner: services.spawner })
 
-  const runOne = (input: { readonly evalId: string; readonly cell: RunCell; readonly dry: boolean; readonly budgetMicros: number }) =>
+  /** The agent's final reply on a run's thread: the text of its last message that has any. */
+  const replyOf = (threadId: string, place: Parameters<typeof mao>[1]) =>
+    mao(['ops', 'run', 'threads.export', '--input', JSON.stringify({ threadId }), '--json'], place).pipe(
+      Effect.flatMap(read => decodeExport(read.stdout)),
+      Effect.map(
+        exported =>
+          exported.messages
+            .filter(message => message.author.kind === 'agent')
+            .map(message => message.parts.flatMap(part => (part._tag === 'Text' && part.text !== undefined ? [part.text] : [])).join('\n'))
+            .findLast(text => text !== '') ?? '',
+      ),
+      Effect.orElseSucceed(() => ''),
+    )
+
+  const runOne = (input: {
+    readonly evalId: string
+    readonly cell: RunCell
+    readonly dry: boolean
+    readonly budgetMicros: number
+    readonly judge: { readonly model: string | null; readonly judge: Judge; readonly spent: Effect.Effect<number> }
+  }) =>
     Effect.scoped(
       Effect.gen(function* () {
         const cell = input.cell
@@ -223,12 +267,12 @@ export const makeRunner = (services: RunnerServices) => {
         const workspace = path.join(root, 'workspace')
         yield* fs.makeDirectory(home, { recursive: true })
         yield* fs.makeDirectory(workspace, { recursive: true })
-        for (const [file, content] of Object.entries(cell.task.files)) {
+        for (const [file, content] of Object.entries(cell.task.files ?? {})) {
           yield* fs.makeDirectory(path.dirname(path.join(workspace, file)), { recursive: true })
           yield* fs.writeFileString(path.join(workspace, file), content)
         }
         const script = input.dry ? path.join(root, 'script.json') : undefined
-        if (script !== undefined) yield* fs.writeFileString(script, JSON.stringify(cell.task.script))
+        if (script !== undefined) yield* fs.writeFileString(script, JSON.stringify(cell.task.script ?? []))
         const place = { cwd: workspace, home, script }
         const refused = yield* Effect.gen(function* () {
           for (const account of options.accounts ?? []) yield* signIn(account, path.join(root, 'profiles', account.id), place)
@@ -260,7 +304,7 @@ export const makeRunner = (services: RunnerServices) => {
         }).pipe(Effect.catchTag('SetupRefused', error => Effect.succeed(error.message)))
         const model = input.dry || cell.config.model === undefined ? [] : ['--model', cell.config.model]
         const agent = input.dry || cell.config.agent === undefined ? [] : ['--agent', cell.config.agent]
-        const prompt = cell.brief === null || cell.brief === '' ? cell.task.prompt : `${cell.brief}\n\n${cell.task.prompt}`
+        const prompt = [cell.brief ?? '', cell.task.prompt].filter(part => part !== '').join('\n\n')
         const turn =
           refused === null ? yield* mao(['chat', prompt, '--yes', '--json', ...agent, ...model], place) : { stdout: '', stderr: refused, exitCode: 1 }
         const summary = yield* decodeSummary(turn.stdout).pipe(Effect.option)
@@ -275,14 +319,19 @@ export const makeRunner = (services: RunnerServices) => {
               })),
               Effect.orElseSucceed(() => ({ costMicros: 0, inputTokens: 0, outputTokens: 0 })),
             )
-        const differ = yield* differences(workspace, cell.task.expect)
+        const wantsReply = cell.task.scorers.some(scorer => scorer.type === 'judge' && scorer.reply !== false)
+        const reply = Option.isSome(summary) && wantsReply ? yield* replyOf(summary.value.threadId, place) : ''
+        const judgedBefore = yield* input.judge.spent
+        const scored = yield* scorers.score({ workspace, task: cell.task, reply, judge: input.judge.judge })
+        const judgeCostMicros = (yield* input.judge.spent) - judgedBefore
+        const missed = scored.lines.filter(line => line.score < 1).map(line => `${line.label}: ${line.reason}`)
         const state = Option.match(summary, { onNone: () => undefined, onSome: value => value.state })
         const detail =
           state === undefined
             ? `the turn did not run: ${failureLine(turn.stderr)}`
             : state === 'completed'
-              ? differ.join('; ')
-              : `the turn ended ${state}${differ.length === 0 ? '' : `; ${differ.join('; ')}`}`
+              ? missed.join('; ')
+              : [`the turn ended ${state}`, ...missed].join('; ')
         const ended = yield* Clock.currentTimeMillis
         const result: EvalResult = {
           evalId: input.evalId,
@@ -293,9 +342,14 @@ export const makeRunner = (services: RunnerServices) => {
           preset: cell.preset ?? null,
           attempt: cell.attempt,
           dry: input.dry,
-          pass: state === 'completed' && differ.length === 0,
+          pass: state === 'completed' && scored.pass,
+          score: scored.score,
+          threshold: cell.task.threshold ?? 1,
+          scores: scored.lines,
           detail,
           ...usage,
+          judgeModel: judgesOf(cell.task) > 0 ? input.judge.model : null,
+          judgeCostMicros,
           millis: ended - started,
           budgetMicros: input.budgetMicros,
         }
@@ -321,7 +375,9 @@ export const makeRunner = (services: RunnerServices) => {
         config,
         runs: rows.length,
         passed: rows.filter(row => row.pass).length,
+        score: rows.length === 0 ? 0 : sum(row => row.score) / rows.length,
         costMicros: sum(row => row.costMicros),
+        judgeCostMicros: sum(row => row.judgeCostMicros),
         inputTokens: sum(row => row.inputTokens),
         outputTokens: sum(row => row.outputTokens),
         millis: sum(row => row.millis),
@@ -342,9 +398,22 @@ export const makeRunner = (services: RunnerServices) => {
       })
     const evalId = `${(yield* Clock.currentTimeMillis).toString(36)}-${(yield* Random.nextIntBetween(0, 36 ** 4)).toString(36)}`
     yield* Effect.annotateCurrentSpan({ evalId, runs: planned.cells.length })
+    const kernel = yield* Kernel
+    const judge =
+      input.judge === undefined
+        ? { model: null, judge: noJudge, spent: Effect.succeed(0) }
+        : {
+            model: input.judge.model,
+            ...(yield* makeJudge({
+              kernel,
+              model: input.judge.model,
+              budgetMicros: input.judge.budgetMicros,
+              price: planned.judgePrice ?? { inputPerMillion: 0, outputPerMillion: 0 },
+            })),
+          }
     // One run at a time, so wall times compare and two runs never compete for the machine.
     const results = yield* Effect.forEach(planned.cells, (cell, seq) =>
-      Effect.tap(runOne({ evalId, cell, dry: input.dry === true, budgetMicros: input.budgetMicros }), result => services.store.record(result, seq)),
+      Effect.tap(runOne({ evalId, cell, dry: input.dry === true, budgetMicros: input.budgetMicros, judge }), result => services.store.record(result, seq)),
     )
     return { evalId, results, summary: summarize(results) }
   })

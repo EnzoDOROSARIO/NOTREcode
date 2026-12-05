@@ -1,10 +1,16 @@
 import { defineOperation } from '@maocode/kernel'
 import { Schema } from 'effect'
 import { EvalTask } from './options.ts'
+import { ScoreLine } from './scorers.ts'
 
 export { EvalTask }
 
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
+
+const Price = Schema.Struct({ inputPerMillion: Count, outputPerMillion: Count }).annotate({
+  description:
+    'Micro-dollars per million input and output tokens: the API-equivalent rate of a subscription model `mao models list` does not price, so its runs can be estimated and gated.',
+})
 
 /** One configuration a task runs under: the model it calls and the agent preset it runs with. */
 export const EvalConfig = Schema.Struct({
@@ -26,14 +32,18 @@ export const EvalConfig = Schema.Struct({
       description: 'A role template (`mao agents templates`): its brief opens each prompt, and its preset applies unless `preset` is set.',
     }),
   ),
-  price: Schema.optionalKey(
-    Schema.Struct({ inputPerMillion: Count, outputPerMillion: Count }).annotate({
-      description:
-        'Micro-dollars per million input and output tokens: the API-equivalent rate of a subscription model `mao models list` does not price, so its runs can be estimated and gated.',
-    }),
-  ),
+  price: Schema.optionalKey(Price),
 })
 export type EvalConfig = typeof EvalConfig.Type
+
+/** The model that grades `judge` scorers, the same for every configuration so scores compare, with a budget of its own. */
+const EvalJudge = Schema.Struct({
+  model: Schema.NonEmptyString.annotate({ description: 'The model every judge scorer calls (`mao models list`).' }),
+  budgetMicros: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).annotate({
+    description: 'The judge’s hard budget for the whole eval, in micro-dollars: a judge call that would pass it scores 0 instead of running.',
+  }),
+  price: Schema.optionalKey(Price),
+})
 
 /** What `evals.estimate` and `evals.run` take: the cross product of tasks and configurations, repeated. */
 const Plan = {
@@ -51,6 +61,7 @@ const Plan = {
     description:
       'The hard budget of one run, in micro-dollars: a run estimated above it is refused, and each run’s scratch home holds a budget that stops it there.',
   }),
+  judge: Schema.optionalKey(EvalJudge.annotate({ description: 'The judge model and its budget; required when a task has a `judge` scorer.' })),
 }
 
 const EvalRunEstimate = Schema.Struct({
@@ -62,8 +73,11 @@ const EvalRunEstimate = Schema.Struct({
 
 const EvalEstimate = Schema.Struct({
   runs: Schema.Array(EvalRunEstimate),
+  /** Every run's estimate plus the judge's. */
   totalMicros: Count,
   budgetMicros: Count,
+  /** What the judge scorers are estimated to spend, inside `totalMicros`. */
+  judgeMicros: Count,
   /** Why `evals.run` would refuse this plan; empty when it would start. */
   refusals: Schema.Array(Schema.String),
 })
@@ -78,10 +92,19 @@ export const EvalResult = Schema.Struct({
   preset: Schema.NullOr(Schema.String),
   attempt: Count,
   dry: Schema.Boolean,
+  /** The turn completed and its weighted score reached the threshold. */
   pass: Schema.Boolean,
-  /** What failed (a run state, a file that differs), or empty when it passed. */
+  /** The scorers' mean weighted by their weights, 0 to 1. */
+  score: Schema.Number,
+  threshold: Schema.Number,
+  /** Each scorer's verdict. */
+  scores: Schema.Array(ScoreLine),
+  /** What missed: the run state when it did not complete, and each scorer under 1 with its reason. */
   detail: Schema.String,
   costMicros: Count,
+  /** The model that graded its judge scorers, and what they spent (outside `costMicros`). */
+  judgeModel: Schema.NullOr(Schema.String),
+  judgeCostMicros: Count,
   inputTokens: Count,
   outputTokens: Count,
   millis: Count,
@@ -94,7 +117,10 @@ const EvalSummary = Schema.Struct({
   config: Schema.String,
   runs: Count,
   passed: Count,
+  /** The mean score of its runs, 0 to 1. */
+  score: Schema.Number,
   costMicros: Count,
+  judgeCostMicros: Count,
   inputTokens: Count,
   outputTokens: Count,
   millis: Count,
@@ -107,7 +133,7 @@ export class EvalFailure extends Schema.TaggedError<EvalFailure>()('EvalFailure'
 export const evalsTasks = defineOperation({
   id: 'evals.tasks',
   kind: 'query',
-  description: 'The eval tasks this install has: each one’s prompt, starting files, expected files and token guess. Read-only.',
+  description: 'The eval tasks this install has: each one’s prompt, starting files, scorers, pass threshold and token guess. Read-only.',
   input: Schema.Struct({}),
   output: Schema.Array(EvalTask),
 })
@@ -116,7 +142,7 @@ export const evalsEstimate = defineOperation({
   id: 'evals.estimate',
   kind: 'query',
   description:
-    'What an eval would cost before it starts: one estimate per run (task × configuration × repeat) from the model’s price and the task’s token guess, the total, and why evals.run would refuse it. Spends nothing. Read-only.',
+    'What an eval would cost before it starts: one estimate per run (task × configuration × repeat) from the model’s price and the task’s token guess, the judge’s estimate, the total, and why evals.run would refuse it. Spends nothing. Read-only.',
   input: Schema.Struct(Plan),
   output: EvalEstimate,
   error: EvalRefused,
@@ -126,7 +152,7 @@ export const evalsRun = defineOperation({
   id: 'evals.run',
   kind: 'mutation',
   description:
-    'Runs each task under each configuration, every run in its own scratch home and workspace that are removed afterwards, checks the files it left, and stores pass, cost, tokens and time per run. Refused when the estimated total exceeds `acceptTotalMicros` (show it first with evals.estimate) or one run’s estimate exceeds `budgetMicros`. Spends model tokens unless dry: runs only when the user asked.',
+    'Runs each task under each configuration, every run in its own scratch home and workspace that are removed afterwards, grades what it left with the task’s weighted scorers (file, command and JSON Schema checks, a judge model on its own budget), and stores score, pass, cost, tokens and time per run. Refused when the estimated total exceeds `acceptTotalMicros` (show it first with evals.estimate) or one run’s estimate exceeds `budgetMicros`. Spends model tokens unless dry: runs only when the user asked.',
   input: Schema.Struct({
     ...Plan,
     acceptTotalMicros: Count.annotate({ description: 'The estimated total the user accepted (evals.estimate); a plan estimated above it is refused.' }),
@@ -138,7 +164,7 @@ export const evalsRun = defineOperation({
 export const evalsResults = defineOperation({
   id: 'evals.results',
   kind: 'query',
-  description: 'The stored eval results, newest eval first: one row per run (pass, cost, tokens, time) and the totals per configuration. Read-only.',
+  description: 'The stored eval results, newest eval first: one row per run (score, pass, cost, tokens, time) and the totals per configuration. Read-only.',
   input: Schema.Struct({ evalId: Schema.optionalKey(Schema.String.annotate({ description: 'One eval; omitted: the newest.' })) }),
   output: Schema.Struct({ evalId: Schema.NullOr(Schema.String), results: Schema.Array(EvalResult), summary: Schema.Array(EvalSummary) }),
   error: EvalFailure,

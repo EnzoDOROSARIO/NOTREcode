@@ -2,6 +2,7 @@ import type { Migration } from '@maocode/storage'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { EvalFailure, EvalResult } from './contracts.ts'
+import { ScoreLine } from './scorers.ts'
 
 export const migrations: ReadonlyArray<Migration> = [
   {
@@ -33,6 +34,20 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    id: '002-evals-scores',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(
+        Effect.all([
+          sql`ALTER TABLE evals_results ADD COLUMN score REAL NOT NULL DEFAULT 0`,
+          sql`ALTER TABLE evals_results ADD COLUMN threshold REAL NOT NULL DEFAULT 1`,
+          sql`ALTER TABLE evals_results ADD COLUMN scores TEXT NOT NULL DEFAULT '[]'`,
+          sql`ALTER TABLE evals_results ADD COLUMN judge_model TEXT`,
+          sql`ALTER TABLE evals_results ADD COLUMN judge_cost_micros INTEGER NOT NULL DEFAULT 0`,
+        ]),
+      ),
+    ),
+  },
 ]
 
 const Row = Schema.Struct({
@@ -51,7 +66,13 @@ const Row = Schema.Struct({
   output_tokens: Schema.Number,
   millis: Schema.Number,
   budget_micros: Schema.Number,
+  score: Schema.Number,
+  threshold: Schema.Number,
+  scores: Schema.fromJsonString(Schema.Array(ScoreLine)),
+  judge_model: Schema.NullOr(Schema.String),
+  judge_cost_micros: Schema.Number,
 })
+const encodeScores = Schema.encodeSync(Schema.fromJsonString(Schema.Array(ScoreLine)))
 const decodeRows = Schema.decodeUnknownEffect(Schema.Array(Row))
 const decodeNewest = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ eval_id: Schema.String })))
 const asResult = Schema.decodeUnknownEffect(EvalResult)
@@ -65,10 +86,12 @@ const storageFailure = (cause: { readonly message: string }) =>
 /** The results table: one row per run, in the order the eval ran them. */
 export const makeStore = (sql: SqlClient.SqlClient) => {
   const record = (result: EvalResult, seq: number) =>
-    sql`INSERT INTO evals_results (eval_id, seq, at, task, config, model, preset, attempt, dry, pass, detail, cost_micros, input_tokens, output_tokens, millis, budget_micros)
+    sql`INSERT INTO evals_results (eval_id, seq, at, task, config, model, preset, attempt, dry, pass, detail, cost_micros, input_tokens, output_tokens, millis, budget_micros,
+                                   score, threshold, scores, judge_model, judge_cost_micros)
         VALUES (${result.evalId}, ${seq}, ${result.at}, ${result.task}, ${result.config}, ${result.model}, ${result.preset}, ${result.attempt},
                 ${result.dry ? 1 : 0}, ${result.pass ? 1 : 0}, ${result.detail}, ${result.costMicros}, ${result.inputTokens}, ${result.outputTokens},
-                ${result.millis}, ${result.budgetMicros})`.pipe(Effect.asVoid, Effect.mapError(storageFailure))
+                ${result.millis}, ${result.budgetMicros}, ${result.score}, ${result.threshold}, ${encodeScores(result.scores)}, ${result.judgeModel},
+                ${result.judgeCostMicros})`.pipe(Effect.asVoid, Effect.mapError(storageFailure))
 
   const newest = sql`SELECT eval_id FROM evals_results ORDER BY at DESC, seq DESC LIMIT 1`.pipe(
     Effect.flatMap(decodeNewest),
@@ -97,6 +120,11 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
             outputTokens: row.output_tokens,
             millis: row.millis,
             budgetMicros: row.budget_micros,
+            score: row.score,
+            threshold: row.threshold,
+            scores: row.scores,
+            judgeModel: row.judge_model,
+            judgeCostMicros: row.judge_cost_micros,
           }),
         ),
       ),
