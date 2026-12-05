@@ -58,15 +58,15 @@ const BarModel = Schema.Struct({
 })
 type BarModel = typeof BarModel.Type
 
-const plural = (count: number, one: string) => `${String(count)} ${one}${count === 1 ? '' : 's'}`
+const plural = (count: number, one: string, floor = false) => `${String(count)}${floor ? '+' : ''} ${one}${count === 1 && !floor ? '' : 's'}`
 
 const statusWord = { done: 'done', failed: 'failed', 'needs-you': 'needs you', running: 'running', unknown: '' } as const
 
 /** The row's facts, `·`-joined, only the ones that hold something. */
 export const recapFacts = (recap: Recap) =>
   [
-    recap.turns === 0 ? plural(recap.messages, 'message') : plural(recap.turns, 'turn'),
-    recap.toolCalls === 0 ? '' : plural(recap.toolCalls, 'tool call'),
+    recap.turns === 0 ? plural(recap.messages, 'message', !recap.complete) : plural(recap.turns, 'turn', !recap.complete),
+    recap.toolCalls === 0 ? '' : plural(recap.toolCalls, 'tool call', !recap.complete),
     recap.changedFiles.length === 0 ? '' : plural(recap.changedFiles.length, 'file'),
   ].filter(fact => fact !== '')
 

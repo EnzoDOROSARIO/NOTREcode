@@ -24,6 +24,8 @@ export const Recap = Schema.Struct({
   lastAnswer: Schema.String,
   /** When the first new message was posted; null when nothing is new. */
   since: Schema.NullOr(Schema.Number),
+  /** False past 10 000 new messages: the counts are a floor, the status and last answer still the newest. */
+  complete: Schema.Boolean,
 })
 export type Recap = typeof Recap.Type
 

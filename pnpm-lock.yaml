@@ -3532,6 +3532,15 @@ importers:
       '@maocode/catch-up':
         specifier: workspace:*
         version: link:..
+      '@maocode/events-bus':
+        specifier: workspace:*
+        version: link:../../events-bus
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../../packages/kernel
+      '@maocode/kernel-test':
+        specifier: workspace:*
+        version: link:../../../packages/kernel/test
       '@maocode/threads':
         specifier: workspace:*
         version: link:../../threads

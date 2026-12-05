@@ -7,6 +7,9 @@
   "devDependencies": {
     "@effect/vitest": "catalog:",
     "@maocode/catch-up": "workspace:*",
+    "@maocode/events-bus": "workspace:*",
+    "@maocode/kernel": "workspace:*",
+    "@maocode/kernel-test": "workspace:*",
     "@maocode/threads": "workspace:*",
     "effect": "catalog:"
   }

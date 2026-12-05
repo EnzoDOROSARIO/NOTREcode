@@ -53,6 +53,7 @@ describe('catch-up recap fold', () => {
       status: 'failed',
       lastAnswer: 'Tests fail on CI.',
       since: 4_000,
+      complete: true,
     })
   })
 

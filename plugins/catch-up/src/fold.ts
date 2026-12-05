@@ -63,6 +63,8 @@ export const foldRecap = (input: {
   readonly me: string
   readonly messages: ReadonlyArray<Message>
   readonly turns: ReadonlyArray<TurnRow>
+  /** Whether `messages` holds every message after the place; false when only the first pages and the newest were read. */
+  readonly complete?: boolean
 }): Recap => {
   const others = input.messages.filter(message => message.seq > input.after && message.author.id !== input.me)
   const runs = new Set(others.flatMap(runOf))
@@ -82,5 +84,6 @@ export const foldRecap = (input: {
     status: turns[0] === undefined ? 'unknown' : statusOf(turns[0].state),
     lastAnswer: answer,
     since: others[0]?.at ?? null,
+    complete: input.complete ?? true,
   }
 }

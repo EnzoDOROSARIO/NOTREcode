@@ -1,7 +1,7 @@
 import { contribute, CurrentInvocation, definePlugin, Kernel, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { contributeUi } from '@maocode/runtime-contracts/ui'
-import { messagesList } from '@maocode/threads/contracts'
+import { type Message, messagesList } from '@maocode/threads/contracts'
 import { threadsSeen } from '@maocode/threads/seen'
 import { Effect, Schema } from 'effect'
 import { CatchUpUnavailable, catchUpRecap, operations } from './contracts.ts'
@@ -10,8 +10,10 @@ import { catchUpBar } from './ui-metadata.ts'
 
 const decodeTurns = Schema.decodeUnknownEffect(Schema.Struct({ turns: Schema.Array(TurnRow) }))
 
-/** A recap reads at most this many new messages: a thread left for days still answers in one read. */
-const messageBudget = 500
+/** One `messages.list` page (its maximum). */
+const pageSize = 500
+/** Pages read forward from the place: past them the newest page is read instead, and the counts are a floor. */
+const pageBudget = 20
 
 const unavailable = (error: { readonly _tag: string; readonly message?: string }) =>
   new CatchUpUnavailable({
@@ -53,14 +55,36 @@ export const catchUpPlugin = () =>
             const kernel = yield* Kernel
             const invocation = yield* CurrentInvocation
             const after = input.after ?? (yield* kernel.invoke(threadsSeen, { thread: input.threadId })).seq
-            const page = yield* kernel.invoke(messagesList, { thread: input.threadId, cursor: after, order: 'asc', limit: messageBudget })
+            const messages: Array<Message> = []
+            let cursor: number | null = after
+            for (let page = 0; cursor !== null && page < pageBudget; page += 1) {
+              const forward: { readonly messages: ReadonlyArray<Message>; readonly next: number | null } = yield* kernel.invoke(messagesList, {
+                thread: input.threadId,
+                cursor,
+                order: 'asc',
+                limit: pageSize,
+              })
+              messages.push(...forward.messages)
+              cursor = forward.next
+            }
+            // A thread left for weeks: the newest page still names how it ended and the last answer.
+            const newest =
+              cursor === null ? [] : (yield* kernel.invoke(messagesList, { thread: input.threadId, order: 'desc', limit: pageSize })).messages.toReversed()
+            const read = new Set(messages.map(message => message.id))
             // The agent loop is an optional peer: without it the recap still counts turns and calls, with no status or files.
             const turns = yield* kernel.invokeEncoded('turns.summary', { threadId: input.threadId, limit: 50 }).pipe(
               Effect.flatMap(decodeTurns),
               Effect.map(answer => answer.turns),
               Effect.orElseSucceed(() => []),
             )
-            return foldRecap({ threadId: input.threadId, after, me: invocation.participant.id, messages: page.messages, turns })
+            return foldRecap({
+              threadId: input.threadId,
+              after,
+              me: invocation.participant.id,
+              messages: [...messages, ...newest.filter(message => !read.has(message.id))],
+              turns,
+              complete: cursor === null,
+            })
           }).pipe(Effect.mapError(unavailable), Effect.withSpan('catch-up recap', { attributes: { threadId: input.threadId } })),
       }),
       whenLoaded(exposures),
