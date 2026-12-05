@@ -20,6 +20,7 @@ const facts = (over: Partial<TabFacts>): TabFacts => ({
   rightClosable: false,
   place: 'main',
   maximized: false,
+  copiable: false,
   pluginEntries: [{ command: 'page.threadnotify.subscriptions', label: 'Subscriptions…' }],
   ...over,
 })
@@ -39,6 +40,25 @@ describe("a thread's ⋯ menu lists the plugins' thread entries", () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(TabMenuView, { facts: facts({ threadId: '', pluginEntries: [] }), submenu: '', header: false })
       s.expect(Locator.attr('data-tab-menu-item', 'plugin:page.threadnotify.subscriptions')).toBeAbsent()
+    }),
+  )
+})
+
+describe("a tab's menu offers Open another in a tab", () => {
+  it.effect('for a view that may open twice, running page.tab.layout openCopy on the tab', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(TabMenuView, { facts: facts({ threadId: '', pluginEntries: [], copiable: true }), submenu: '', header: false })
+      s.expect(Locator.attr('data-tab-menu-item', 'layout:openCopy'))
+        .toHaveText('Open another in a tab')
+        .childEmit(Menu, 'tab-menu', MenuEvents.Picked({ value: 'layout:openCopy' }))
+        .emitted({ _tag: 'Ran', command: { id: 'page.tab.layout', input: { panel: 'p1', action: 'openCopy' } } })
+    }),
+  )
+
+  it.effect('never for a thread, which keeps one tab', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(TabMenuView, { facts: facts({}), submenu: '', header: false })
+      s.expect(Locator.attr('data-tab-menu-item', 'layout:openCopy')).toBeAbsent()
     }),
   )
 })

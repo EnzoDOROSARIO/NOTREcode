@@ -230,6 +230,15 @@ const tabInput = Schema.Struct({
   panel: Schema.optionalKey(Schema.String.annotate({ description: 'A panel id from page.state (`p1`, `p2`…); the focused tab when left out.' })),
 })
 
+/** The palette's Open another in a tab: `page.tab.layout` with `openCopy` on the focused tab. */
+const openCopyRow: PaletteEntry<{ readonly action: GroupAction }> = {
+  key: 'openCopy',
+  label: 'Open another in a tab',
+  keywords: 'duplicate copy clone new instance second tab view',
+  input: { action: 'openCopy' },
+  onQuery: true,
+}
+
 /** The tab a `page.tab.*` command acts on, or why there is none. */
 const tabOf = (model: ShellModel, panel: string | undefined): Panel | string => {
   const found = panel === undefined ? ShellRead.focusedPanel(model.panels.layout) : model.panels.layout.panels[panel]
@@ -1508,7 +1517,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: "Move or split a tab's group",
     description:
-      "Shows a tab, then runs one of its group's layout actions, as its menu's Layout › does: `splitRight`, `splitDown`, `float`, `dock`, `maximize`, `zen`, `toLeft` / `toRight` (into a sidebar), `toMain`, `close` (closes the whole group).",
+      "Shows a tab, then runs one of its group's layout actions, as its menu's Layout › does: `splitRight`, `splitDown`, `float`, `dock`, `maximize`, `zen`, `toLeft` / `toRight` (into a sidebar), `toMain`, `openCopy` (Open another in a tab: a second instance of the tab's view, with its own state and the same params, among the main area's tabs; a thread, one tab per thread, is only shown), `close` (closes the whole group).",
     input: Schema.Struct({ ...tabInput.fields, action: GroupAction }),
     run: call =>
       onTab(call, call.input.panel, tab => {
@@ -1516,6 +1525,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
         if (group === undefined) return `The tab ${tab.id} is in no group: page.state lists the groups (layout.groups).`
         return [LayoutMessage.ActivatedTab({ panel: tab.id }), LayoutMessage.ChoseGroupAction({ group: group.id, action: call.input.action })]
       }),
+    palette: () => [openCopyRow],
   }),
   action({
     name: 'rail.organize',
@@ -1959,7 +1969,6 @@ export const paletteless = {
   'thread.folder.pick': "a refused tool's Pick a folder runs it; the folder chip itself opens the same picker",
   'thread.folder': "it needs a folder: a plain chat's folder chip (Pick a folder) lists the projects and browses the server's folders",
   'tab.menu': 'the menu is the tab’s own: a right click, Shift+F10 or the Menu key on the tab opens it',
-  'tab.layout': 'the layout’s own commands (split, move, maximize) are its keys and its group menu',
   'rail.add': "the rail's own + opens it; the palette lists Organize rail… and New sidebar folder",
   'rail.folder.open': "it needs a folder id: a click on the folder's tile opens it",
   'rail.folder.rename': "it needs a folder id: the folder's name field (its popover, Organize rail) renames it",

@@ -35,6 +35,8 @@ const TabFacts = Schema.Struct({
   rightClosable: Schema.Boolean,
   place: Schema.Literals(['main', 'floating', 'left', 'right']),
   maximized: Schema.Boolean,
+  /** Its kind may open a second instance with its own state (Open another in a tab); a thread keeps one tab. */
+  copiable: Schema.Boolean,
   /** The plugins' page commands that declare `menu: 'thread'`: listed for a thread tab, run with its `threadId`. */
   pluginEntries: Schema.Array(Schema.Struct({ command: Schema.String, label: Schema.String })),
 })
@@ -130,6 +132,8 @@ const sectionsOf = (facts: TabFacts): ReadonlyArray<ReadonlyArray<Entry>> => [
   [
     { value: facts.pinned ? 'unpin' : 'pin', label: facts.pinned ? 'Unpin tab' : 'Pin tab', icon: 'pin' },
     ...(facts.editable ? [{ value: 'rename', label: facts.threadId === '' ? 'Rename' : 'Edit title', icon: 'pencil' } satisfies Entry] : []),
+    // A browser's Duplicate tab, VS Code's split of one editor: the same view again, among the main area's tabs.
+    ...(facts.copiable ? [{ value: 'layout:openCopy', label: 'Open another in a tab', icon: 'plus' } satisfies Entry] : []),
   ],
   ...(facts.threadId === ''
     ? []

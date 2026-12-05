@@ -1,6 +1,7 @@
 import { Command, Component, Mount, type View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { Layouts, type Panel } from '@maocode/docklayout/tree'
+import { Bodies } from '@maocode/docklayout/ui/body'
 import { loadChunk } from '@maocode/web-plugin/chunk-load'
 import { toasts } from '@maocode/web-plugin/toast'
 import { Effect, Layer, Schema } from 'effect'
@@ -64,6 +65,7 @@ const factsOf = (model: ShellModel, panel: Panel, anchor: string): TabFacts | nu
     rightClosable: group.panels.slice(group.panels.indexOf(panel.id) + 1).some(closable),
     place: dock ?? (Layouts.isFloating(layout, group.id) ? 'floating' : 'main'),
     maximized: layout.maximized === group.id,
+    copiable: Bodies.copiable(pageRegistry.kind(panel.kind), panel.params),
     pluginEntries:
       threadId === ''
         ? []

@@ -816,7 +816,13 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * The bookkeeping runs on the first draw of any panel body, so it cannot load later; trimmed from +358 to +250 B gz in
  * the layout's own budget first. ~100 B over the macOS lander's estimate (this Mac + ~30 B).
  */
-export const webBudgets = { entryGzipBytes: 65_680, initialGzipBytes: 325_140 } as const
+/*
+ * Entry 65 680 → 65 790 and initial 325 140 → 325 290 on 2026-12-05 for Open another in a tab (owner round 32): the
+ * layout's `openCopy` group action and its ⋯ entries (the layout draws its menus itself, so they cannot load later), the
+ * tab menu's facts and the palette row. `node apps/web/src/bundle-size.ts` on this Mac: entry 65 682 / initial 325 186 B
+ * gz, against 65 574 / 325 030 on its parent (the tab menu's own entry stays in its lazy chunk). ~100 B over this Mac.
+ */
+export const webBudgets = { entryGzipBytes: 65_790, initialGzipBytes: 325_290 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>
