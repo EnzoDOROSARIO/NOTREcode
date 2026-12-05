@@ -137,7 +137,7 @@ export const AiAccountsOptions = Schema.Struct({
   }),
   dshCredentials: Schema.optionalKey(Schema.Boolean).annotate({
     description:
-      "Resolve a `secret:NAME` nothing else holds from the keys DSH saved (`refs` in `$DSH_HOME/.credentials.yaml`, else `~/.dsh`), read at call time and never copied: what an account imported from DSH with an API key uses. Default true; false stops reading DSH's file.",
+      "Resolve a `secret:NAME` nothing else holds from the keys DSH already uses, read at call time and never copied: a name from `refs` in `$DSH_HOME/.credentials.yaml` (else `~/.dsh`), or `DSH_<ROW>` for the key DSH uses for one Copilot (its sign-in's GitHub token), Mistral or Command Code row (its `refs` key, else the one Vibe or the Command Code CLI saved). What accounts imported from DSH use. Default true; false stops reading those files.",
     default: true,
   }),
   /**
