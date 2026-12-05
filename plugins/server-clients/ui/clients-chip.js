@@ -2,7 +2,8 @@
 // (another browser, a `mao` on another machine) and how many agent turns it runs. A process that serves no server, or a
 // caller whose token lacks @admin, renders nothing (a denial is not an error in the status bar) and stops asking;
 // otherwise it asks server.clients on a timer. A press opens, above the bar, who is connected, from where, and what each
-// one runs, with Open on a call that belongs to a thread and a way to the Clients panel and its history.
+// one runs, with Open on a call that belongs to a thread and a way to the Clients panel and its history, on the kit's
+// Popover like every other popover of the page.
 export default api => effectUi(api)
 
 /** How often the chip asks while a session could connect: one in-memory query on the server, no per-call cost. */
@@ -93,7 +94,8 @@ const clientsOf = api => {
   const messageFields = {
     Seen: { view: View },
     Failed: { denied: Schema.Boolean },
-    Toggled: {},
+    /** The kit's popover asked to open (a press on the chip) or to close (the chip again, a press outside, Escape). */
+    ListOpened: {},
     Closed: {},
     /** Open a call's thread, or the Clients panel: the island's one upward event, the shell opens the panel. */
     Opened: { kind: Schema.String, threadId: Schema.String },
@@ -114,8 +116,8 @@ const clientsOf = api => {
         return message.denied
           ? { state: { ...state, view: null, blocked: true, open: false }, run: [] }
           : { state: { ...state, view: null, open: false }, run: [{ delayMillis: retryMillis }] }
-      case 'Toggled':
-        return { state: { ...state, open: !state.open }, run: [] }
+      case 'ListOpened':
+        return { state: { ...state, open: true }, run: [] }
       case 'Closed':
       case 'Opened':
         return { state: { ...state, open: false }, run: [] }
@@ -141,12 +143,8 @@ const chipStyle = {
   whiteSpace: 'nowrap',
   cursor: 'pointer',
 }
-// Above the chip, opaque: the status bar is the window's bottom edge, so a list below it would be off screen.
+// Above the chip, opaque: the kit places it in the top layer, so no pane clips it and the bar's edge does not hide it.
 const listStyle = {
-  position: 'absolute',
-  zIndex: '30',
-  left: '0',
-  bottom: 'calc(100% + 6px)',
   boxSizing: 'border-box',
   width: 'min(360px, calc(100vw - 16px))',
   maxHeight: 'min(480px, 60vh)',
@@ -157,12 +155,14 @@ const listStyle = {
   flexDirection: 'column',
   gap: '0',
   border: '1px solid var(--mao-color-border)',
-  borderRadius: 'var(--mao-radius-lg, 10px)',
+  borderRadius: 'var(--mao-radius-lg, 8px)',
   background: 'var(--mao-color-bg-raised)',
   color: 'var(--mao-color-fg)',
   boxShadow: 'var(--mao-elevation-popover)',
   fontSize: '13px',
 }
+/** The kit's top-layer `dialog` and positioner draw nothing of their own: the list is the surface. */
+const floatingStyle = { margin: '0', padding: '0', border: '0', background: 'transparent', overflow: 'visible' }
 const headStyle = { margin: '0', padding: '4px 6px 6px', color: 'var(--mao-color-fg-muted)', fontSize: '12px', fontWeight: '500' }
 const rowsStyle = { listStyle: 'none', margin: '0', padding: '0', display: 'flex', flexDirection: 'column' }
 // One session per block, divided by a hairline rather than boxed: DSH's popovers keep one surface.
@@ -258,7 +258,7 @@ const effectUi = api => {
     update: {
       Seen: step,
       Failed: step,
-      Toggled: step,
+      ListOpened: step,
       Closed: step,
       Opened: ($, message) =>
         step($, message).emit(Events.OpenPanel({ kind: message.kind, params: message.threadId === '' ? {} : { threadId: message.threadId } })),
@@ -283,77 +283,97 @@ const effectUi = api => {
               .style(actionStyle)
               .children('Open'),
           )
+      const list = () =>
+        h.div
+          .attr('aria-label', 'Connected clients')
+          .attr('data-server-clients-list', '')
+          .style(listStyle)
+          .children(
+            h.p.style(headStyle).children(`Connected · ${count}`),
+            h.ul
+              .attr('aria-label', 'Connected clients')
+              .style(rowsStyle)
+              .children(
+                ...state.view.clients.map(session => {
+                  const row = rowOf(session, clients)
+                  return h.li
+                    .key(session.id)
+                    .attr('data-server-client', session.id)
+                    .attr('data-kind', session.transport)
+                    .style(rowStyle)
+                    .children(
+                      h.span.style(nameStyle).children(
+                        h.span.style({ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }).children(row.who),
+                        ...(row.self ? [h.span.style(badgeStyle).children('This page')] : []),
+                        h.span
+                          .style(ageStyle)
+                          .attr('data-tip', `Connected ${clients.sinceOf(session)}`)
+                          .children(row.age),
+                      ),
+                      h.span.style(metaStyle).attr('data-tip', row.where).children(row.where),
+                      ...(row.threads.length === 0
+                        ? []
+                        : [
+                            h.ul
+                              .style(rowsStyle)
+                              .attr('aria-label', 'Open threads')
+                              .children(...row.threads.map(thread)),
+                          ]),
+                      ...(row.others === 0
+                        ? []
+                        : [
+                            h.span
+                              .style(metaStyle)
+                              .attr('data-live-updates', String(row.others))
+                              .children(clients.plural(row.others, 'live update', 'live updates')),
+                          ]),
+                    )
+                }),
+              ),
+            h.button
+              .attr('type', 'button')
+              .attr('data-open-clients-panel', '')
+              .on('click', Message.Opened({ kind: 'server-clients.clients', threadId: '' }))
+              .style(footStyle)
+              .children('Clients panel and history'),
+          )
+      // The kit's Popover, the page's one popover contract (golden rule 15): it hangs above the chip, a press on the chip,
+      // outside it or Escape asks to close, and the focus goes back to the chip.
       return h.div
         .attr('data-server-clients', 'chip')
-        .style({ position: 'relative', display: 'inline-flex' })
-        .on('keydown', ({ key }) => (key === 'Escape' && state.open ? Message.Closed() : undefined))
+        .style({ display: 'inline-flex' })
         .children(
-          h.button
-            .attr('type', 'button')
-            .attr('aria-expanded', state.open ? 'true' : 'false')
-            .attr('aria-label', `Connected to this server: ${count}`)
-            .attr('data-tip', names === '' ? count : names)
-            .on('click', Message.Toggled())
-            .style(chipStyle)
-            .children(h.span.children(count)),
-          ...(state.open
-            ? [
-                h.div
-                  .attr('role', 'dialog')
-                  .attr('aria-label', 'Connected clients')
-                  .attr('data-server-clients-list', '')
-                  .style(listStyle)
-                  .children(
-                    h.p.style(headStyle).children(`Connected · ${count}`),
-                    h.ul
-                      .attr('aria-label', 'Connected clients')
-                      .style(rowsStyle)
-                      .children(
-                        ...state.view.clients.map(session => {
-                          const row = rowOf(session, clients)
-                          return h.li
-                            .key(session.id)
-                            .attr('data-server-client', session.id)
-                            .attr('data-kind', session.transport)
-                            .style(rowStyle)
-                            .children(
-                              h.span.style(nameStyle).children(
-                                h.span.style({ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }).children(row.who),
-                                ...(row.self ? [h.span.style(badgeStyle).children('This page')] : []),
-                                h.span
-                                  .style(ageStyle)
-                                  .attr('data-tip', `Connected ${clients.sinceOf(session)}`)
-                                  .children(row.age),
-                              ),
-                              h.span.style(metaStyle).attr('data-tip', row.where).children(row.where),
-                              ...(row.threads.length === 0
-                                ? []
-                                : [
-                                    h.ul
-                                      .style(rowsStyle)
-                                      .attr('aria-label', 'Open threads')
-                                      .children(...row.threads.map(thread)),
-                                  ]),
-                              ...(row.others === 0
-                                ? []
-                                : [
-                                    h.span
-                                      .style(metaStyle)
-                                      .attr('data-live-updates', String(row.others))
-                                      .children(clients.plural(row.others, 'live update', 'live updates')),
-                                  ]),
-                            )
-                        }),
-                      ),
-                    h.button
-                      .attr('type', 'button')
-                      .attr('data-open-clients-panel', '')
-                      .on('click', Message.Opened({ kind: 'server-clients.clients', threadId: '' }))
-                      .style(footStyle)
-                      .children('Clients panel and history'),
-                  ),
-              ]
-            : []),
+          api.kit.Popover(h, {
+            key: 'server-clients-list',
+            props: {
+              open: state.open,
+              id: 'server-clients-list',
+              triggerId: 'server-clients-chip',
+              side: 'top',
+              align: 'start',
+              sideOffset: 6,
+              collisionPadding: 8,
+            },
+            onEmit: {
+              RequestedOpen: () => Message.ListOpened(),
+              RequestedClose: () => Message.Closed(),
+              Settled: () => undefined,
+            },
+            view: popover => {
+              const portal = popover.portal(h.dialog.style(floatingStyle))
+              return h.span.style({ display: 'inline-flex' }).children(
+                popover.trigger({
+                  element: h.button
+                    .attr('id', 'server-clients-chip')
+                    .attr('aria-label', `Connected to this server: ${count}`)
+                    .attr('data-tip', names === '' ? count : names)
+                    .style(chipStyle)
+                    .children(h.span.children(count)),
+                }),
+                ...(portal === undefined ? [] : [portal.children(popover.positioner(h.div.style(floatingStyle)).children(popover.popup(list())))]),
+              )
+            },
+          }),
         )
     },
   })

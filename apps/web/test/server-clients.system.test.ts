@@ -5,6 +5,7 @@ import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { openSession, platform, seeAttached, seeText, webmcpBrowser, type Viewport } from './dev-session.ts'
 import { pairedTools } from './paired-page.ts'
+import { seePopoverContract } from './popover-contract.ts'
 import { stopSupervisorOnClose } from './scratch-supervisor.ts'
 import { writeScreenshotReported } from './screenshot-write.ts'
 
@@ -264,9 +265,11 @@ describe('web: server clients', () => {
             yield* assertTargets(page, viewport)
 
             // Keyboard only: the chip opens its list of sessions.
-            yield* pressControl(page.locator(`${chip} > button`))
+            yield* pressControl(page.locator('#server-clients-chip'))
             yield* seeText(page, 'ul[aria-label="Connected clients"]', 'remote-cli')
-            yield* pressControl(page.locator(`${chip} > button`))
+            yield* pressControl(page.locator('#server-clients-chip'))
+            // Owner round 22 (r22-img1): the list is the kit's popover, closed by a press outside or Escape.
+            if (viewport.width >= 768) yield* seePopoverContract({ page, trigger: page.locator('#server-clients-chip'), name: 'Clients' })
 
             yield* openClientsPanel(page, viewport)
             yield* seeAttached(page, panel)

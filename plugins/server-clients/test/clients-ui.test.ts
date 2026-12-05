@@ -133,6 +133,31 @@ describe('server clients web surface on Effect UI', () => {
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
 
+  // Owner round 22 (r22-img1): the list stayed open on a press anywhere else. It is the kit's Popover now, the one
+  // popover contract every bar keeps; happy-dom runs none of the kit's document listeners, so the press outside, Escape
+  // and the focus going back are pressed in a browser (`apps/web/test/bar-popovers.system.test.ts`).
+  it.live("the list is the kit's popover: a top-layer dialog its chip controls, and the chip closes it again", () =>
+    Effect.gen(function* () {
+      const registry = yield* makeConnectionRegistry()
+      const kernel = yield* kernelOn(registry)
+      openRemoteSessions(registry)
+      const surface = yield* surfaceOf(asOwner(kernel))
+      const shown = yield* surface.mount(chip, {})
+      const button = yield* appeared(shown, '[data-server-clients="chip"] button', '2 remote clients · 1 turn running')
+      assert.strictEqual(button.getAttribute('aria-haspopup'), 'dialog', "the chip is the kit popover's trigger")
+      click(button)
+      const list = yield* appeared(shown, '[data-server-clients-list] [data-server-client="relay-a"]')
+      assert.isNotNull(list.closest('dialog[popover]'), 'the list sits in the top layer, where no pane clips it')
+      assert.strictEqual(button.getAttribute('aria-controls'), 'server-clients-list')
+      click(button)
+      yield* appeared(shown, '[data-server-clients="chip"] button[aria-expanded="false"]')
+      yield* Effect.sync(() => shown.querySelector('[data-server-clients-list]')).pipe(
+        Effect.repeat({ until: open => open === null, schedule: Schedule.spaced(Duration.millis(10)) }),
+        Effect.timeout(Duration.seconds(5)),
+      )
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
   it.live('the chip renders nothing when the caller lacks @admin', () =>
     Effect.gen(function* () {
       const asked = yield* Deferred.make<void>()

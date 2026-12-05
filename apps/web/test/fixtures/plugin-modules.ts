@@ -6,6 +6,7 @@ import { IslandParams } from '@maocode/web-plugin'
 import { Effect, Layer, type Schema } from 'effect'
 import { mountIsland } from '../../src/web/effect-ui/island.ts'
 import { pluginEffectUi } from '../../src/web/effect-ui/plugin-module.ts'
+import './popover-api.ts'
 
 /** A call by operation id with encoded JSON, as the page sends it over the transport. */
 type InvokeById = (operation: string, input: Schema.Json) => Effect.Effect<unknown, unknown>

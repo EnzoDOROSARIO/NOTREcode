@@ -35,12 +35,8 @@ const chipStyle = {
   whiteSpace: 'nowrap',
   cursor: 'pointer',
 }
-// Above the chip, opaque: the status bar is the window's bottom edge, so a list below it would be off screen.
+// Above the chip, opaque: the kit places it in the top layer, so no pane clips it and the bar's edge does not hide it.
 const listStyle = {
-  position: 'absolute',
-  zIndex: '30',
-  left: '0',
-  bottom: 'calc(100% + 6px)',
   margin: '0',
   boxSizing: 'border-box',
   boxShadow: 'var(--mao-elevation-popover)',
@@ -54,6 +50,8 @@ const listStyle = {
   background: 'var(--mao-color-bg-raised)',
   color: 'var(--mao-color-fg)',
 }
+/** The kit's top-layer `dialog` and positioner draw nothing of their own: the list is the surface. */
+const floatingStyle = { margin: '0', padding: '0', border: '0', background: 'transparent', overflow: 'visible' }
 const rowStyle = { display: 'flex', flexDirection: 'column', gap: '2px', minHeight: '44px', justifyContent: 'center', paddingBlock: '4px' }
 const metaStyle = { color: 'var(--mao-color-fg-muted)', fontSize: '12px', overflowWrap: 'anywhere' }
 const actionsStyle = { display: 'flex', flexWrap: 'wrap', gap: '6px', paddingBlock: '2px 6px' }
@@ -154,7 +152,9 @@ const effectUi = api => {
     Followed: {},
     Seen: { portals: Schema.Array(Portal) },
     Failed: { denied: Schema.Boolean },
-    Toggled: {},
+    /** The kit's popover asked to open (a press on the chip) or to close (the chip again, a press outside, Escape). */
+    ListOpened: {},
+    ListClosed: {},
     Asking: { id: Schema.String },
     Kept: {},
     OpenAsked: { id: Schema.String },
@@ -248,8 +248,10 @@ const effectUi = api => {
         return message.denied
           ? { state: { ...state, portals: null, hidden: true, open: false, asking: null }, run: [] }
           : { state: { ...state, portals: null }, run: [{ _tag: 'Poll', delayMillis: pollMillis }] }
-      case 'Toggled':
-        return { state: { ...state, open: !state.open, asking: null, notice: null }, run: [] }
+      case 'ListOpened':
+        return { state: { ...state, open: true, asking: null, notice: null }, run: [] }
+      case 'ListClosed':
+        return { state: { ...state, open: false, asking: null, notice: null }, run: [] }
       case 'Asking':
         return { state: { ...state, asking: message.id, notice: null }, run: [] }
       case 'Kept':
@@ -292,7 +294,8 @@ const effectUi = api => {
       Followed: advance,
       Seen: advance,
       Failed: advance,
-      Toggled: advance,
+      ListOpened: advance,
+      ListClosed: advance,
       Asking: advance,
       Kept: advance,
       OpenAsked: advance,
@@ -313,82 +316,101 @@ const effectUi = api => {
       if (state.hidden || state.portals === null || state.portals.length === 0) return h.span.attr('data-portals-status', 'hidden').attr('role', 'status')
       const count = countOf(state.portals)
       const details = state.portals.map(detailOf).join(', ')
+      const list = () =>
+        h.div
+          .style(listStyle)
+          .attr('data-portals-list', '')
+          .children(
+            h.ul
+              .attr('aria-label', 'Portals on this thread')
+              .style({ listStyle: 'none', margin: '0', padding: '0' })
+              .children(
+                ...state.portals.map(portal =>
+                  h.li
+                    .key(portal.id)
+                    .attr('data-portal', portal.id)
+                    .attr('data-status', portal.status)
+                    .style(rowStyle)
+                    .children(
+                      h.span.children(portal.title),
+                      h.span.style(metaStyle).children(detailOf(portal)),
+                      ...(state.asking === portal.id
+                        ? [
+                            h.div
+                              .style(actionsStyle)
+                              .children(
+                                h.span.children(`Close ${portal.title} for everyone?`),
+                                h.button
+                                  .attr('type', 'button')
+                                  .attr('aria-label', `Close ${portal.title} for everyone`)
+                                  .on('click', Message.CloseAsked())
+                                  .style(confirmStyle)
+                                  .children('Close for everyone'),
+                                h.button
+                                  .attr('type', 'button')
+                                  .attr('aria-label', `Keep ${portal.title} open`)
+                                  .on('click', Message.Kept())
+                                  .style(actionStyle)
+                                  .children('Keep it open'),
+                              ),
+                          ]
+                        : [
+                            h.div.style(actionsStyle).children(
+                              h.button
+                                .attr('type', 'button')
+                                .attr('aria-label', `Open ${portal.title}`)
+                                .on('click', Message.OpenAsked({ id: portal.id }))
+                                .style(actionStyle)
+                                .children('Open'),
+                              h.button
+                                .attr('type', 'button')
+                                .attr('aria-label', `Copy the link to ${portal.title}`)
+                                .on('click', Message.CopyAsked({ id: portal.id }))
+                                .style(actionStyle)
+                                .children('Copy link'),
+                              // Ending every viewer's session is a decision: one click asks, the next one closes.
+                              h.button
+                                .attr('type', 'button')
+                                .attr('aria-label', `Close ${portal.title}`)
+                                .on('click', Message.Asking({ id: portal.id }))
+                                .style(actionStyle)
+                                .children('Close'),
+                            ),
+                          ]),
+                    ),
+                ),
+              ),
+            ...(state.notice === null ? [] : [h.p.attr('role', 'status').style(noticeStyle).children(state.notice)]),
+          )
+      // The kit's Popover, the page's one popover contract (golden rule 15): it hangs above the chip, a press on the chip,
+      // outside it or Escape asks to close, and the focus goes back to the chip.
       return h.div
         .attr('data-portals-status', String(state.portals.length))
-        .style({ position: 'relative', display: 'inline-block' })
+        .style({ display: 'inline-flex' })
         .children(
-          h.button
-            .attr('type', 'button')
-            .attr('aria-expanded', state.open ? 'true' : 'false')
-            .attr('aria-label', `Portals on this thread: ${count}`)
-            .attr('data-tip', details)
-            .on('click', Message.Toggled())
-            .style(chipStyle)
-            .children(h.span.children(count)),
-          ...(state.open
-            ? [
-                h.ul
-                  .attr('aria-label', 'Portals on this thread')
-                  .style(listStyle)
-                  .children(
-                    ...state.portals.map(portal =>
-                      h.li
-                        .key(portal.id)
-                        .attr('data-portal', portal.id)
-                        .attr('data-status', portal.status)
-                        .style(rowStyle)
-                        .children(
-                          h.span.children(portal.title),
-                          h.span.style(metaStyle).children(detailOf(portal)),
-                          ...(state.asking === portal.id
-                            ? [
-                                h.div
-                                  .style(actionsStyle)
-                                  .children(
-                                    h.span.children(`Close ${portal.title} for everyone?`),
-                                    h.button
-                                      .attr('type', 'button')
-                                      .attr('aria-label', `Close ${portal.title} for everyone`)
-                                      .on('click', Message.CloseAsked())
-                                      .style(confirmStyle)
-                                      .children('Close for everyone'),
-                                    h.button
-                                      .attr('type', 'button')
-                                      .attr('aria-label', `Keep ${portal.title} open`)
-                                      .on('click', Message.Kept())
-                                      .style(actionStyle)
-                                      .children('Keep it open'),
-                                  ),
-                              ]
-                            : [
-                                h.div.style(actionsStyle).children(
-                                  h.button
-                                    .attr('type', 'button')
-                                    .attr('aria-label', `Open ${portal.title}`)
-                                    .on('click', Message.OpenAsked({ id: portal.id }))
-                                    .style(actionStyle)
-                                    .children('Open'),
-                                  h.button
-                                    .attr('type', 'button')
-                                    .attr('aria-label', `Copy the link to ${portal.title}`)
-                                    .on('click', Message.CopyAsked({ id: portal.id }))
-                                    .style(actionStyle)
-                                    .children('Copy link'),
-                                  // Ending every viewer's session is a decision: one click asks, the next one closes.
-                                  h.button
-                                    .attr('type', 'button')
-                                    .attr('aria-label', `Close ${portal.title}`)
-                                    .on('click', Message.Asking({ id: portal.id }))
-                                    .style(actionStyle)
-                                    .children('Close'),
-                                ),
-                              ]),
-                        ),
-                    ),
-                  ),
-                ...(state.notice === null ? [] : [h.p.attr('role', 'status').style(noticeStyle).children(state.notice)]),
-              ]
-            : []),
+          api.kit.Popover(h, {
+            key: 'portals-list',
+            props: { open: state.open, id: 'portals-list', triggerId: 'portals-chip', side: 'top', align: 'start', sideOffset: 6, collisionPadding: 8 },
+            onEmit: {
+              RequestedOpen: () => Message.ListOpened(),
+              RequestedClose: () => Message.ListClosed(),
+              Settled: () => undefined,
+            },
+            view: popover => {
+              const portal = popover.portal(h.dialog.style(floatingStyle))
+              return h.span.style({ display: 'inline-flex' }).children(
+                popover.trigger({
+                  element: h.button
+                    .attr('id', 'portals-chip')
+                    .attr('aria-label', `Portals on this thread: ${count}`)
+                    .attr('data-tip', details)
+                    .style(chipStyle)
+                    .children(h.span.children(count)),
+                }),
+                ...(portal === undefined ? [] : [portal.children(popover.positioner(h.div.style(floatingStyle)).children(popover.popup(list())))]),
+              )
+            },
+          }),
         )
     },
   })

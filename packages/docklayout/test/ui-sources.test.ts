@@ -2,7 +2,7 @@
 import { describe, expect, it } from '@effect/vitest'
 import { definePlugin, makeKernel } from '@maocode/kernel'
 import { IslandParams } from '@maocode/web-plugin'
-import { focusedThread } from '@maocode/web-plugin/focused-thread'
+import { loadPluginModuleEffectUi } from '@maocode/web-plugin/module'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { contributeUi, settingControlSlot, uiContributions, UiContribution } from '@maocode/runtime-contracts/ui'
 import { documentVersion, emptyLayout, type Layout, Layouts } from '../src/layout/index.ts'
@@ -20,7 +20,7 @@ import { appeared, labelBody, mounted } from './ui-host.ts'
 
 /** The page's half of the plugin UI API, as this package's own Effect UI. */
 const effectUi: PluginEffectUi = {
-  load: () => Promise.all([import('@effect/ui'), import('@effect/ui/html')]).then(([ui, html]) => ({ ui, html, params: IslandParams, focusedThread })),
+  load: loadPluginModuleEffectUi,
 }
 
 const clicksModule = `export default api => {

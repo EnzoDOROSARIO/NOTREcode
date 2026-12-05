@@ -29,6 +29,8 @@ const keyOf = (menu: string | null): { readonly panel: string; readonly anchor: 
   return { panel, anchor: anchor === '' ? `wb-tab-${panel}` : anchor }
 }
 const openFor = (menu: string | null): string | undefined => keyOf(menu)?.panel
+/** The control the open menu hangs from (the tab, or the thread's ⋯): where the focus goes back when it closes. */
+const anchorFor = (menu: string | null): string | undefined => keyOf(menu)?.anchor
 
 /** The key that opens a tab's menu against `anchor` (an element id). */
 const keyFor = (panel: string, anchor: string) => `${menuPrefix}${panel}|${anchor}`
@@ -167,6 +169,7 @@ export class TabMenu {
   static readonly view = view
   static readonly titleField = titleField
   static readonly openFor = openFor
+  static readonly anchorFor = anchorFor
   static readonly keyFor = keyFor
   static readonly threadIdOf = threadIdOf
   static readonly act = ActOnThread

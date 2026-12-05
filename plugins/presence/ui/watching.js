@@ -59,11 +59,11 @@ const avatarStyle = stale => ({
   fontWeight: '600',
   opacity: stale ? '0.5' : '1',
 })
+// The kit places it in the top layer under the chip: no pane clips it.
 const listStyle = {
-  position: 'absolute',
-  zIndex: '10',
-  right: '0',
-  marginTop: '4px',
+  boxSizing: 'border-box',
+  margin: '0',
+  boxShadow: 'var(--mao-elevation-popover)',
   width: 'min(320px, 92vw)',
   maxHeight: '60vh',
   overflow: 'auto',
@@ -71,9 +71,11 @@ const listStyle = {
   listStyle: 'none',
   border: '1px solid var(--mao-color-border)',
   borderRadius: '8px',
-  background: 'var(--mao-color-bg)',
+  background: 'var(--mao-color-bg-raised)',
   color: 'var(--mao-color-fg)',
 }
+/** The kit's top-layer `dialog` and positioner draw nothing of their own: the list is the surface. */
+const floatingStyle = { margin: '0', padding: '0', border: '0', background: 'transparent', overflow: 'visible' }
 const rowStyle = stale => ({ display: 'flex', gap: '8px', alignItems: 'center', minHeight: '44px', opacity: stale ? '0.6' : '1' })
 
 /** The watch view's shapes, the three calls, and what each message does: `{ state, run }`, `run` the calls to start. */
@@ -146,8 +148,10 @@ const presence = api => {
 
   const transition = (state, message) => {
     switch (message._tag) {
-      case 'Toggled':
-        return { state: { ...state, open: !state.open }, run: [] }
+      case 'ListOpened':
+        return { state: { ...state, open: true }, run: [] }
+      case 'ListClosed':
+        return { state: { ...state, open: false }, run: [] }
       case 'Seen':
         // A heartbeat that landed after the tab was hidden renewed the lease: leave again, schedule nothing.
         if (state.hidden) return { state, run: [{ _tag: 'Leave' }] }
@@ -174,7 +178,15 @@ const presence = api => {
   return { View, State, watch, leave, visibility, started, transition }
 }
 
-const messageFields = (Schema, View) => ({ Toggled: {}, Seen: { view: View }, Failed: { error: Schema.String }, Hidden: {}, Shown: {}, Left: {} })
+const messageFields = (Schema, View) => ({
+  ListOpened: {},
+  ListClosed: {},
+  Seen: { view: View },
+  Failed: { error: Schema.String },
+  Hidden: {},
+  Shown: {},
+  Left: {},
+})
 
 const effectUi = api => {
   const { Schema, Effect } = api
@@ -214,7 +226,7 @@ const effectUi = api => {
       const state = started()
       return $.set(state).run(Watch.make({ session: state.session, delayMillis: 0 }), AwaitVisibility.make({ hidden: false }))
     },
-    update: { Toggled: step, Seen: step, Failed: step, Hidden: step, Shown: step, Left: step },
+    update: { ListOpened: step, ListClosed: step, Seen: step, Failed: step, Hidden: step, Shown: step, Left: step },
     view: (h, state) => {
       if (state.error !== null) return h.span.attr('data-presence', 'error').attr('role', 'status').attr('data-tip', state.error)
       const others = state.view === null ? [] : othersOf(state.view)
@@ -222,51 +234,69 @@ const effectUi = api => {
       const people = distinct(others)
       const count = `${state.view.watching} watching`
       const names = people.map(labelOf).join(', ')
+      const list = () =>
+        h.div.style(listStyle).children(
+          h.ul
+            .attr('aria-label', 'Watching this thread')
+            .style({ listStyle: 'none', margin: '0', padding: '0' })
+            .children(
+              ...others.map(watcher =>
+                h.li
+                  .key(`${watcher.participant}:${watcher.via}`)
+                  .attr('data-kind', watcher.kind)
+                  .style(rowStyle(watcher.stale))
+                  .children(
+                    h.span
+                      .attr('aria-hidden', 'true')
+                      .style({ ...avatarStyle(watcher.stale), marginLeft: '0' })
+                      .children(initials(watcher)),
+                    h.span.style({ flex: '1', overflow: 'hidden', textOverflow: 'ellipsis' }).children(labelOf(watcher)),
+                    h.span
+                      .style({ color: 'var(--mao-color-fg-muted)' })
+                      .children([watcher.kind, watcher.via, watcher.stale ? `away ${age(watcher.ageMillis)}` : ''].filter(Boolean).join(' · ')),
+                  ),
+              ),
+            ),
+        )
+      // The kit's Popover, the page's one popover contract (golden rule 15): a press on the chip, outside it or Escape asks
+      // to close, and the focus goes back to the chip.
       return h.div
         .attr('data-presence', 'watching')
-        .style({ position: 'relative', display: 'inline-block' })
+        .style({ display: 'inline-flex' })
         .children(
-          h.button
-            .attr('type', 'button')
-            .attr('aria-expanded', state.open ? 'true' : 'false')
-            .attr('aria-label', `${count}: ${names}`)
-            .attr('data-tip', names)
-            .attr('data-tip-side', 'bottom')
-            .on('click', Message.Toggled())
-            .style(chipStyle)
-            .children(
-              h.span
-                .attr('aria-hidden', 'true')
-                .style({ display: 'inline-flex', paddingLeft: '6px' })
-                .children(...people.slice(0, 3).map(watcher => h.span.key(watcher.participant).style(avatarStyle(watcher.stale)).children(initials(watcher)))),
-              ...(people.length > 3 ? [h.span.attr('aria-hidden', 'true').children(`+${people.length - 3}`)] : []),
-              h.span.children(count),
-            ),
-          ...(state.open
-            ? [
-                h.ul
-                  .attr('aria-label', 'Watching this thread')
-                  .style(listStyle)
-                  .children(
-                    ...others.map(watcher =>
-                      h.li
-                        .key(`${watcher.participant}:${watcher.via}`)
-                        .attr('data-kind', watcher.kind)
-                        .style(rowStyle(watcher.stale))
+          api.kit.Popover(h, {
+            key: 'presence-list',
+            props: { open: state.open, id: 'presence-list', triggerId: 'presence-chip', side: 'bottom', align: 'end', sideOffset: 4, collisionPadding: 8 },
+            onEmit: {
+              RequestedOpen: () => Message.ListOpened(),
+              RequestedClose: () => Message.ListClosed(),
+              Settled: () => undefined,
+            },
+            view: popover => {
+              const portal = popover.portal(h.dialog.style(floatingStyle))
+              return h.span.style({ display: 'inline-flex' }).children(
+                popover.trigger({
+                  element: h.button
+                    .attr('id', 'presence-chip')
+                    .attr('aria-label', `${count}: ${names}`)
+                    .attr('data-tip', names)
+                    .attr('data-tip-side', 'bottom')
+                    .style(chipStyle)
+                    .children(
+                      h.span
+                        .attr('aria-hidden', 'true')
+                        .style({ display: 'inline-flex', paddingLeft: '6px' })
                         .children(
-                          h.span
-                            .attr('aria-hidden', 'true')
-                            .style({ ...avatarStyle(watcher.stale), marginLeft: '0' })
-                            .children(initials(watcher)),
-                          h.span.style({ flex: '1', overflow: 'hidden', textOverflow: 'ellipsis' }).children(labelOf(watcher)),
-                          h.span
-                            .style({ color: 'var(--mao-color-fg-muted)' })
-                            .children([watcher.kind, watcher.via, watcher.stale ? `away ${age(watcher.ageMillis)}` : ''].filter(Boolean).join(' · ')),
+                          ...people.slice(0, 3).map(watcher => h.span.key(watcher.participant).style(avatarStyle(watcher.stale)).children(initials(watcher))),
                         ),
+                      ...(people.length > 3 ? [h.span.attr('aria-hidden', 'true').children(`+${people.length - 3}`)] : []),
+                      h.span.children(count),
                     ),
-                  ),
-              ]
-            : []),
+                }),
+                ...(portal === undefined ? [] : [portal.children(popover.positioner(h.div.style(floatingStyle)).children(popover.popup(list())))]),
+              )
+            },
+          }),
         )
     },
   })

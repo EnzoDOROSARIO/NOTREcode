@@ -7,6 +7,7 @@ import { Effect, Layer, Option } from 'effect'
 import { type KeepAwakeHolder, type KeepAwakeStatus } from '../src/contracts.ts'
 import { keepAwakePlugin, SleepInhibitor, type SleepInhibitorShape } from '../src/index.ts'
 import { KeepAwakeChipMessage, KeepAwakeChipNoDeps, LoadStatus } from '../src/ui/chip.ts'
+import { Popover, PopoverEvents } from '@effect/ui-kit'
 
 /**
  * The keep-awake status chip (`statusbar.items`): "Keeping awake · N" while one OS sleep inhibitor is held, nothing at
@@ -37,6 +38,8 @@ const status = (over: Partial<KeepAwakeStatus> = {}): KeepAwakeStatus => ({
 const chip = Locator.attr('data-keep-awake', 'chip')
 const popover = Locator.attr('data-keep-awake', 'popover')
 const holdersShown = Locator.attr('data-keep-awake-holder', '')
+/** The kit's Popover is a child a scene does not run: its press on the chip is the open it asks for. */
+const pressed = PopoverEvents.RequestedOpen({ triggerId: 'keep-awake-chip', reason: 'trigger-press' })
 
 /** The inhibitor a kernel the test boots needs to load the plugin: this test draws the chip, it holds nothing. */
 const noInhibitor: SleepInhibitorShape = {
@@ -91,7 +94,7 @@ describe('the keep-awake status chip', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(KeepAwakeChipNoDeps, {})
       s.resolve(LoadStatus, KeepAwakeChipMessage.Loaded({ status: status({ holders: [holder()] }) }))
-      s.click(chip)
+      s.childEmit(Popover, 'keep-awake', pressed)
       // Opening the chip is the refresh: one read per open, never a poll.
       s.expectHas(LoadStatus.make())
       s.resolve(
@@ -112,16 +115,21 @@ describe('the keep-awake status chip', () => {
     }),
   )
 
-  it.effect('closes the popover on a second click, and drops the pill when the last holder lets go', () =>
+  it.effect('closes the popover when the kit asks (the chip, a press outside, Escape), and drops the pill when the last holder lets go', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(KeepAwakeChipNoDeps, {})
       s.resolve(LoadStatus, KeepAwakeChipMessage.Loaded({ status: status({ holders: [holder()] }) }))
       s.expect(chip).toHaveText('Keeping awake · 1')
-      s.click(chip)
+      s.childEmit(Popover, 'keep-awake', pressed)
       s.resolve(LoadStatus, KeepAwakeChipMessage.Loaded({ status: status({ holders: [holder()] }) }))
       s.expect(popover).toExist()
-      s.click(chip)
-      // The last holder released: the status bar carries no pill at all again.
+      s.childEmit(Popover, 'keep-awake', PopoverEvents.RequestedClose({ reason: 'outside-press' }))
+      s.expect(popover).toBeAbsent()
+      s.childEmit(Popover, 'keep-awake', pressed)
+      s.resolve(LoadStatus, KeepAwakeChipMessage.Loaded({ status: status({ holders: [holder()] }) }))
+      s.childEmit(Popover, 'keep-awake', PopoverEvents.RequestedClose({ reason: 'escape-key' }))
+      // The last holder released, as a run's lifecycle event says: the status bar carries no pill at all again.
+      s.subscription('runs', KeepAwakeChipMessage.Refreshed())
       s.resolve(LoadStatus, KeepAwakeChipMessage.Loaded({ status: status({ inhibited: false }) }))
       s.expect(popover).toBeAbsent()
       s.expect(chip).toBeAbsent()

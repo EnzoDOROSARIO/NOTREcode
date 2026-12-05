@@ -1,5 +1,6 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
+import { Popover } from '@effect/ui-kit'
 import { css } from '@maocode/design/css'
 import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
 import { KernelClient } from '@maocode/web-plugin/client'
@@ -22,7 +23,9 @@ export const KeepAwakeChipMessage = UiSchema.TaggedEnum({
   Loaded: { status: KeepAwakeStatus },
   /** A read this page may not make, or a server that does not serve the plugin: the chip draws nothing. */
   Failed: {},
-  Clicked: {},
+  /** The kit's popover asked to open (a press on the chip) or to close (the chip again, a press outside, Escape). */
+  Opened: {},
+  Closed: {},
   /** An event of a run the page watches: the holder it starts or ends is what the chip shows. */
   Refreshed: {},
 })
@@ -67,13 +70,11 @@ const styles = {
     cursor: 'pointer',
     _hover: { color: 'fg', backgroundColor: 'bg-hover' },
   }),
-  wrap: css.class({ position: 'relative', display: 'inline-flex', alignItems: 'center' }),
-  // Above the chip: the status row sits at the foot of the sidebar. The viewport edge bounds it, like the slot's menu.
+  wrap: css.class({ display: 'inline-flex', alignItems: 'center' }),
+  /** The kit's top-layer `dialog` and positioner draw nothing of their own: the card is the surface. */
+  floating: css.class({ margin: 0, padding: 0, border: 0, backgroundColor: 'transparent', overflow: 'visible' }),
+  // Above the chip, in the top layer the kit places it in: the status row is the window's bottom edge.
   popover: css.class({
-    position: 'absolute',
-    zIndex: '10',
-    left: 0,
-    bottom: 'calc(100% + 4px)',
     boxSizing: 'border-box',
     width: 'min(280px, 88vw)',
     display: 'flex',
@@ -110,7 +111,8 @@ export const KeepAwakeChipNoDeps = KeepAwakeChipDef.make({
   update: {
     Loaded: ($, { status }) => $.evolve({ status }),
     Failed: $ => $.evolve({ status: null, open: false }),
-    Clicked: $ => $.evolve({ open: !$.model.open }).run(LoadStatus.make()),
+    Opened: $ => $.evolve({ open: true }).run(LoadStatus.make()),
+    Closed: $ => $.evolve({ open: false }),
     Refreshed: $ => $.run(LoadStatus.make()),
   },
   subscriptions: () => [
@@ -130,34 +132,59 @@ export const KeepAwakeChipNoDeps = KeepAwakeChipDef.make({
     // Idle: nothing is held, so the status bar carries no pill (and the popover, if open, goes with it).
     if (holders.length === 0) return h.span([])
     const count = holders.length
+    // The kit's Popover, the page's one popover contract (golden rule 15): a press on the chip, outside it or Escape asks
+    // to close, and the focus goes back to the chip.
     return h.div.class(styles.wrap).children(
-      h.button
-        .attr('type', 'button')
-        .attr('data-keep-awake', 'chip')
-        .attr('aria-expanded', model.open ? 'true' : 'false')
-        .attr('aria-label', `Keeping this machine awake: ${count === 1 ? 'one piece of work is' : `${count} pieces of work are`} holding it. Open to see what.`)
-        .class(styles.chip)
-        .on('click', KeepAwakeChipMessage.Clicked())
-        .children(`Keeping awake · ${count}`),
-      model.open
-        ? h.div
-            .attr('data-keep-awake', 'popover')
-            .attr('role', 'group')
-            .attr('aria-label', 'Keeping this machine awake')
-            .class(styles.popover)
-            .children(
-              h.p.class(styles.title).children('Keeping this machine awake'),
-              h.ul.class(styles.list).children(
-                ...holders.map(holder =>
-                  h.li
-                    .attr('data-keep-awake-holder', '')
-                    .class(styles.holder)
-                    .children(holder.label, holder.subject === null ? [] : h.span.class(styles.subject).children(` ${holder.subject}`)),
-                ),
-              ),
-              h.p.class(styles.note).children('maocode lets go as soon as this work ends.'),
-            )
-        : [],
+      Popover(h, {
+        key: 'keep-awake',
+        props: { open: model.open, id: 'keep-awake-popover', triggerId: 'keep-awake-chip', side: 'top', align: 'start', sideOffset: 4, collisionPadding: 8 },
+        onEmit: {
+          RequestedOpen: () => KeepAwakeChipMessage.Opened(),
+          RequestedClose: () => KeepAwakeChipMessage.Closed(),
+          Settled: () => undefined,
+        },
+        view: popover => {
+          const portal = popover.portal(h.dialog.class(styles.floating))
+          return h.span.class(styles.wrap).children(
+            popover.trigger({
+              element: h.button
+                .attr('id', 'keep-awake-chip')
+                .attr('data-keep-awake', 'chip')
+                .attr(
+                  'aria-label',
+                  `Keeping this machine awake: ${count === 1 ? 'one piece of work is' : `${count} pieces of work are`} holding it. Open to see what.`,
+                )
+                .class(styles.chip)
+                .children(`Keeping awake · ${count}`),
+            }),
+            ...(portal === undefined
+              ? []
+              : [
+                  portal.children(
+                    popover.positioner(h.div.class(styles.floating)).children(
+                      popover
+                        .popup(h.div)
+                        .attr('data-keep-awake', 'popover')
+                        .attr('aria-label', 'Keeping this machine awake')
+                        .class(styles.popover)
+                        .children(
+                          h.p.class(styles.title).children('Keeping this machine awake'),
+                          h.ul.class(styles.list).children(
+                            ...holders.map(holder =>
+                              h.li
+                                .attr('data-keep-awake-holder', '')
+                                .class(styles.holder)
+                                .children(holder.label, holder.subject === null ? [] : h.span.class(styles.subject).children(` ${holder.subject}`)),
+                            ),
+                          ),
+                          h.p.class(styles.note).children('maocode lets go as soon as this work ends.'),
+                        ),
+                    ),
+                  ),
+                ]),
+          )
+        },
+      }),
     )
   },
 })

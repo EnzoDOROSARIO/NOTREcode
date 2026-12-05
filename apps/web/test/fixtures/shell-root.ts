@@ -10,6 +10,7 @@ import { makeShellRoot, type ShellRootOptions } from '../../src/web/shell/root.t
 import { type ShellBodyRequirements, ShellLayout, type ShellRegistry } from '../../src/web/shell/shell-layout.ts'
 import { ShellMessage, type ShellModel } from '../../src/web/shell/shell-model.ts'
 import { makeShellActions, makeShellUpdate } from '../../src/web/shell/shell-update.ts'
+import './popover-api.ts'
 
 /**
  * The shell root (`shell/root.ts`) as a test boots it: a registry with the shell's kinds, a scene kernel that answers
@@ -17,25 +18,6 @@ import { makeShellActions, makeShellUpdate } from '../../src/web/shell/shell-upd
  */
 
 export const memoryStore = Layer.succeed(LayoutStore, { load: Effect.succeed(null), save: () => Effect.void })
-
-/**
- * happy-dom has no Popover API, which the ui-kit dialog shows its top layer with: the shim keeps the element's own open
- * state, as a browser's top layer does, and nothing else.
- */
-if (!('showPopover' in HTMLElement.prototype)) {
-  Object.defineProperties(HTMLElement.prototype, {
-    showPopover: {
-      value: function (this: HTMLElement) {
-        this.setAttribute('data-popover-open', '')
-      },
-    },
-    hidePopover: {
-      value: function (this: HTMLElement) {
-        this.removeAttribute('data-popover-open')
-      },
-    },
-  })
-}
 
 /**
  * A registry with the shell's own kinds, its islands' panel kinds and the threads plugin's thread list (the sidebar a new

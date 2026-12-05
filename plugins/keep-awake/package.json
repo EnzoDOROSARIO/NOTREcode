@@ -14,6 +14,7 @@
   },
   "dependencies": {
     "@effect/ui": "catalog:",
+    "@effect/ui-kit": "catalog:",
     "@maocode/cli-plugin": "workspace:*",
     "@maocode/design": "workspace:*",
     "@maocode/host": "workspace:*",

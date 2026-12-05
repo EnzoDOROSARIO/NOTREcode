@@ -825,10 +825,12 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       }
       case 'ClosedTabMenu': {
         if (TabMenu.openFor(model.panels.menu) !== message.panel) return step(model)
+        // Back to what opened it: the tab, or the thread's ⋯ (owner round 22: every popover gives its trigger the focus back).
+        const anchor = TabMenu.anchorFor(model.panels.menu) ?? `wb-tab-${message.panel}`
         const closed = layout.layoutUpdate(model.panels, LayoutMessage.ToggledMenu({ menu: null }))
         return step({ ...model, panels: closed.model, tabSubmenu: '' }, [
           ...lifted(closed.commands, toPanels),
-          MoveFocus.make({ selector: `#wb-tab-${message.panel}` }),
+          MoveFocus.make({ selector: `[id="${anchor}"]` }),
         ])
       }
       case 'ToggledTabSubmenu':
