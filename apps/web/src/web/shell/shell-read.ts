@@ -2,7 +2,7 @@ import type { Layout, Panel } from '@maocode/docklayout/tree'
 import type { PageUrlState } from '../url-state.ts'
 import type { ThreadPanelModel } from './thread/thread-panel-part.ts'
 import type { ShellModel } from './shell-model.ts'
-import { ShellLayout, shellKinds } from './shell-layout.ts'
+import { ShellLayout, type ShellRegistry, shellKinds } from './shell-layout.ts'
 
 /** What the shell's update, subscriptions and view read from its Model, in one place. */
 
@@ -61,6 +61,30 @@ const settingsShowing = (model: ShellModel): boolean =>
   model.settingsRestoring ||
   Object.values(model.panels.layout.panels).some(panel => panel.kind === shellKinds.settings)
 
+/**
+ * The kinds of the panels on screen: each group's active tab, minus a collapsed dock's or bottom dock's, and only the
+ * maximized group over the tree while one is.
+ */
+const visibleKinds = (layout: Layout): ReadonlyArray<string> => {
+  const docks = [layout.docks?.left, layout.docks?.right].flatMap(dock =>
+    dock === undefined ? [] : [{ collapsed: dock.collapsed, groups: [dock.group, dock.stack?.group ?? null] }],
+  )
+  if (layout.bottom !== undefined) docks.push({ collapsed: layout.bottom.collapsed, groups: [layout.bottom.group, null] })
+  const docked = new Set(docks.flatMap(dock => dock.groups.filter(group => group !== null)))
+  const hidden = new Set(docks.flatMap(dock => (dock.collapsed ? dock.groups.filter(group => group !== null) : [])))
+  const kinds = Object.values(layout.groups).flatMap(group => {
+    if (hidden.has(group.id)) return []
+    if (layout.maximized !== null && group.id !== layout.maximized && !docked.has(group.id)) return []
+    const kind = layout.panels[group.active]?.kind
+    return kind === undefined ? [] : [kind]
+  })
+  return [...new Set(kinds)].sort()
+}
+
+/** Whether Settings is on screen: its dialog, or its tab active in a group that shows. */
+const settingsOnScreen = (model: ShellModel): boolean =>
+  model.settings.isOpen || model.settingsOpening || model.settingsRestoring || visibleKinds(model.panels.layout).includes(shellKinds.settings)
+
 /** The place the page shows: the focused thread and tab (with its kind), and the Settings section (`''` when shut). */
 export type Place = Pick<PageUrlState, 'thread' | 'panel' | 'view' | 'settings'>
 
@@ -74,7 +98,16 @@ const focusedUrlState = (model: ShellModel): Pick<PageUrlState, 'thread' | 'pane
   return { thread: model.threads[focused.id]?.threadView.threadId || ShellLayout.threadOf(focused), panel: focused.id, view: focused.kind }
 }
 
-const placeOf = (model: ShellModel): Place => ({ ...focusedUrlState(model), settings: settingsShowing(model) ? model.settingsTab : '' })
+const placeOf = (model: ShellModel): Place => ({ ...focusedUrlState(model), settings: settingsOnScreen(model) ? model.settingsTab : '' })
+
+/** The views a layout can hide, for `PageUrl.scope`: Settings and every registered panel kind. */
+const scopedOwners = (registry: Pick<ShellRegistry, 'kinds'>): ReadonlyArray<string> => [shellKinds.settings, ...registry.kinds().map(kind => kind.id)]
+
+/** The views on screen for `PageUrl.scope`: the visible panels' kinds, and Settings while its dialog shows. */
+const showingOf = (model: ShellModel): ReadonlyArray<string> => {
+  const kinds = visibleKinds(model.panels.layout)
+  return settingsOnScreen(model) && !kinds.includes(shellKinds.settings) ? [...kinds, shellKinds.settings] : kinds
+}
 
 /** What the shell's update, subscriptions and view read from its Model. */
 export class ShellRead {
@@ -89,4 +122,7 @@ export class ShellRead {
   static readonly settingsShowing = settingsShowing
   static readonly focusedUrlState = focusedUrlState
   static readonly placeOf = placeOf
+  static readonly visibleKinds = visibleKinds
+  static readonly showingOf = showingOf
+  static readonly scopedOwners = scopedOwners
 }

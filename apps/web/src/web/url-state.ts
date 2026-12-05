@@ -86,6 +86,32 @@ const decoded = <A>(schema: Schema.Codec<A, string>, value: string, fallback: A)
 
 const where = (): Location | undefined => (typeof globalThis.location === 'undefined' ? undefined : globalThis.location)
 
+/** The page parameters a view owns, by the view's kind: they mean nothing once that view is off screen. */
+const pageOwned = new Map([
+  ['settings', 'settings'],
+  ['settingsIn', 'settings'],
+  ['pluginsQ', 'settings'],
+  ['pluginsFrom', 'settings'],
+  ['pluginsStatus', 'settings'],
+  ['pluginsTag', 'settings'],
+  ['plugin', 'settings'],
+  ['configQ', 'settings'],
+  ['configOnly', 'settings'],
+  ['discover', 'discover'],
+])
+
+/** The view a parameter belongs to: a page one from the table above, a plugin's `p.<kind>.<name>` to `<kind>`. */
+const ownerOf = (name: string): string | undefined => {
+  const page = pageOwned.get(name)
+  if (page !== undefined) return page
+  if (!name.startsWith('p.')) return undefined
+  const last = name.lastIndexOf('.')
+  return last > 2 ? name.slice(2, last) : undefined
+}
+
+/** Each off-screen view's parameters as it left them, by view kind, so showing it again puts them back. */
+export type UrlStash = Readonly<Record<string, Readonly<Record<string, string>>>>
+
 /** The page's address bar and its history, as the one vocabulary every view reads and writes the URL through. */
 export class PageUrl {
   /** The state of a page whose URL names nothing. */
@@ -123,6 +149,37 @@ export class PageUrl {
     }
     const query = params.toString()
     return query === '' ? '' : `?${query}`
+  }
+
+  /**
+   * `search` holding only the parameters of the views on screen. A parameter belongs to the view that reads it (Settings'
+   * search and filters to Settings, `p.<kind>.<name>` to that panel kind); among `owners`, the views a layout can hide,
+   * one not `showing` has its parameters moved to the stash, and one showing again gets its stashed ones back unless the
+   * address bar already names them. What no listed view owns (the thread, the participant, a sidebar list) stays.
+   */
+  static scope(options: {
+    readonly search: string
+    readonly owners: ReadonlyArray<string>
+    readonly showing: ReadonlyArray<string>
+    readonly stash: UrlStash
+  }) {
+    const params = new URLSearchParams(options.search)
+    const stash: Record<string, Record<string, string>> = {}
+    for (const [owner, kept] of Object.entries(options.stash)) {
+      if (!options.showing.includes(owner)) {
+        stash[owner] = { ...kept }
+        continue
+      }
+      for (const [name, value] of Object.entries(kept)) if (!params.has(name)) params.set(name, value)
+    }
+    for (const [name, value] of Array.from(params)) {
+      const owner = ownerOf(name)
+      if (owner === undefined || !options.owners.includes(owner) || options.showing.includes(owner)) continue
+      stash[owner] = { ...stash[owner], [name]: value }
+      params.delete(name)
+    }
+    const query = params.toString()
+    return { search: query === '' ? '' : `?${query}`, stash }
   }
 
   /** The URL state of the page as it stands; the defaults when there is no address bar. */

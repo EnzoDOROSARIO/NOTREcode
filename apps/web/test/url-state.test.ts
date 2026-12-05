@@ -80,6 +80,42 @@ describe('the typed URL state', () => {
   })
 })
 
+describe('a view takes its parameters with it when it leaves the screen', () => {
+  const owners = ['settings', 'discover', 'backlog.board', 'memory']
+
+  it('drops Settings’ parameters once Settings is off screen, the board’s staying while it shows', () => {
+    const left = PageUrl.scope({
+      search: '?panel=p198&view=backlog.board&settings=plugins&pluginsQ=git&pluginsTag=ui&p.backlog.board.layout=list',
+      owners,
+      showing: ['backlog.board'],
+      stash: {},
+    })
+    assert.strictEqual(left.search, '?panel=p198&view=backlog.board&p.backlog.board.layout=list')
+    assert.deepStrictEqual(left.stash, { settings: { settings: 'plugins', pluginsQ: 'git', pluginsTag: 'ui' } })
+  })
+
+  it('puts a view’s parameters back when it shows again, without overwriting what the address bar names', () => {
+    const back = PageUrl.scope({
+      search: '?view=settings&settings=general',
+      owners,
+      showing: ['settings'],
+      stash: { settings: { settings: 'plugins', pluginsQ: 'git' }, memory: { 'p.memory.q': 'deploy' } },
+    })
+    assert.strictEqual(back.search, '?view=settings&settings=general&pluginsQ=git')
+    assert.deepStrictEqual(back.stash, { memory: { 'p.memory.q': 'deploy' } })
+  })
+
+  it('keeps what no scoped view owns: the thread list, the participant, a plugin outside the layout', () => {
+    const search = '?as=alex&thread=t1&view=thread&p.threads.q=bug&p.health.tab=usage'
+    assert.strictEqual(PageUrl.scope({ search, owners, showing: ['thread'], stash: {} }).search, search)
+  })
+
+  it('tells a dotted kind from its parameters: `p.backlog.board.x` is the board’s, not a `backlog` view’s', () => {
+    const scoped = PageUrl.scope({ search: '?p.backlog.board.layout=list&p.backlog.q=x', owners: ['backlog'], showing: [], stash: {} })
+    assert.strictEqual(scoped.search, '?p.backlog.board.layout=list')
+  })
+})
+
 describe('a plugin UI owns its own parameters', () => {
   const health = PluginUrl.declare({
     tab: Schema.Literals(['overview', 'usage']).pipe(Schema.withDecodingDefaultKey(Effect.succeed('overview'))),

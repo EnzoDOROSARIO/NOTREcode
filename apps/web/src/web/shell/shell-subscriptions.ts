@@ -13,7 +13,7 @@ import { describeError } from '../errors.ts'
 import { installEvents } from '../install.ts'
 import { composerRequests } from '../views/composer-requests.ts'
 import { KernelClient } from '../kernel-client.ts'
-import { PageUrl } from '../url-state.ts'
+import { PageUrl, type UrlStash } from '../url-state.ts'
 import { loadPaletteTools } from '../views/palette-tools.ts'
 import { followWebSettings } from '../web-settings.ts'
 import { ChromeParts } from './chrome-parts.ts'
@@ -49,27 +49,44 @@ const connectionClock = Stream.tick('1 second').pipe(Stream.mapEffect(() => Effe
 const movedFrom = (place: Place, from: Place) =>
   place.thread !== from.thread || place.panel !== from.panel || place.view !== from.view || place.settings !== from.settings
 
+/**
+ * The views on screen and the ones a layout can hide (`PageUrl.scope`): a view's own parameters leave the address bar
+ * with it and come back when it shows again, so a link never carries the Settings filter of a tab nobody sees.
+ */
+export interface PlaceScope {
+  readonly owners: ReadonlyArray<string>
+  readonly showing: ReadonlyArray<string>
+}
+
+/** The patch turning `from` into `to`: every name `to` drops is `null`, every value it carries is set. */
+const patchBetween = (from: string, to: string) => {
+  const target = new URLSearchParams(to)
+  return Object.fromEntries([...[...new URLSearchParams(from).keys()].filter(name => !target.has(name)).map(name => [name, null] as const), ...target])
+}
+
 export const makePlaceWriter = () => {
   const booted = PageUrl.read()
   let written: Place = { thread: booted.thread, panel: booted.panel, view: booted.view, settings: booted.settings }
   let wrote = false
-  return (state: Place, followedUrl: string): void => {
+  let stash: UrlStash = {}
+  return (state: Place, followedUrl: string, scope: PlaceScope = { owners: [], showing: [] }): void => {
     const browserMoved = movedFrom(PageUrl.read(), written)
     if (wrote && browserMoved && (!movedFrom(state, written) || followedUrl !== PageUrl.search())) return
     const placeMoved = state.thread !== written.thread || state.panel !== written.panel
     const settingsDropped = state.settings === '' && written.settings !== ''
-    const mode = !wrote || browserMoved || (settingsDropped && !placeMoved) ? 'replace' : 'push'
+    const mode = !wrote || browserMoved || !movedFrom(state, written) || (settingsDropped && !placeMoved) ? 'replace' : 'push'
     wrote = true
     written = { thread: state.thread, panel: state.panel, view: state.view, settings: state.settings }
-    PageUrl.write(
-      {
-        thread: state.thread === '' ? null : state.thread,
-        panel: state.panel === '' ? null : state.panel,
-        view: state.view === '' ? null : state.view,
-        settings: state.settings === '' ? null : state.settings,
-      },
-      mode,
-    )
+    const current = PageUrl.search()
+    const placed = PageUrl.patch(current, {
+      thread: state.thread === '' ? null : state.thread,
+      panel: state.panel === '' ? null : state.panel,
+      view: state.view === '' ? null : state.view,
+      settings: state.settings === '' ? null : state.settings,
+    })
+    const scoped = PageUrl.scope({ search: placed, owners: scope.owners, showing: scope.showing, stash })
+    stash = scoped.stash
+    PageUrl.write(patchBetween(current, scoped.search), mode)
   }
 }
 
@@ -453,9 +470,18 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
       // The place the page shows is what a link carries; the layout has to have restored first.
       Subscription.make(
         'place-url',
-        [model.panels.restored, place.thread, place.panel, place.view, place.settings, model.followedUrl],
-        ([restored, thread, panel, view, settings, followedUrl]) =>
-          restored ? Stream.fromEffect(Effect.sync(() => write({ thread, panel, view, settings }, followedUrl))).pipe(Stream.drain) : Stream.empty,
+        [model.panels.restored, place.thread, place.panel, place.view, place.settings, model.followedUrl, ShellRead.showingOf(model).join(',')],
+        ([restored, thread, panel, view, settings, followedUrl, showing]) =>
+          restored
+            ? Stream.fromEffect(
+                Effect.sync(() =>
+                  write({ thread, panel, view, settings }, followedUrl, {
+                    owners: ShellRead.scopedOwners(options.registry),
+                    showing: showing === '' ? [] : showing.split(','),
+                  }),
+                ),
+              ).pipe(Stream.drain)
+            : Stream.empty,
       ),
       // A palette approval, rejection or interrupt runs once, from the Model: the update never runs Effects itself.
       Subscription.make('palette-request', JSON.stringify(model.paletteRequest), () => {

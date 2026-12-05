@@ -71,7 +71,11 @@ const harness = Effect.gen(function* () {
     })
 
   const step = (model: ShellModel, message: ShellMessage) =>
-    settle(model, message).pipe(Effect.tap(next => Effect.sync(() => write(ShellRead.placeOf(next), next.followedUrl))))
+    settle(model, message).pipe(
+      Effect.tap(next =>
+        Effect.sync(() => write(ShellRead.placeOf(next), next.followedUrl, { owners: ShellRead.scopedOwners(registry), showing: ShellRead.showingOf(next) })),
+      ),
+    )
 
   const pressBack = (model: ShellModel) =>
     Effect.suspend(() => {
@@ -225,6 +229,30 @@ describe('the Effect UI shell writes one entry per place, and Back returns to it
 
       const sectionBack = yield* page.pressBack(section)
       assert.strictEqual(sectionBack.settingsTab, 'general')
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('leaving the Settings tab for another takes its parameters out of the address bar, and they come back with it', () =>
+    Effect.gen(function* () {
+      fresh()
+      const page = yield* harness
+      const settings = yield* page.step(yield* page.withThreadA, ShellMessage.OpenedSettingsTab())
+      const section = yield* page.step(
+        settings,
+        ShellMessage.GotSettingsSectionsMessage({ message: SettingsSectionsMessage.Opened({ value: 'plugins', push: true }) }),
+      )
+      globalThis.history.replaceState(null, '', `${search()}&pluginsQ=git&p.usage.range=7d`)
+      const settingsPanel = shownPanel(section)?.id ?? ''
+
+      const thread = yield* page.step(section, ShellMessage.GotPanelsMessage({ message: LayoutMessage.ActivatedTab({ panel: 'p1' }) }))
+      assert.strictEqual(search(), '?panel=p1&view=thread&thread=tA', 'Settings is still a tab behind the thread, so none of its parameters stay')
+
+      const usage = yield* page.step(thread, ShellMessage.GotPanelsMessage({ message: LayoutMessage.ActivatedTab({ panel: 'p5' }) }))
+      assert.strictEqual(search(), '?panel=p5&view=usage&p.usage.range=7d', 'the usage panel’s range comes back with it')
+
+      yield* page.step(usage, ShellMessage.GotPanelsMessage({ message: LayoutMessage.ActivatedTab({ panel: settingsPanel }) }))
+      assert.include(search(), 'settings=plugins')
+      assert.include(search(), 'pluginsQ=git', 'the search the person left Settings with is back')
     }).pipe(Effect.scoped),
   )
 
