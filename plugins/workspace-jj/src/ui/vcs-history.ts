@@ -447,7 +447,8 @@ const styles = {
   head: css.class({ display: 'flex', flexDirection: 'column', gap: 1, paddingInline: 1.5, paddingBlock: 1 }),
   title: css.class({ margin: 0, fontSize: 'md', fontWeight: 'medium' }),
   toolbar: css.class({ display: 'flex', alignItems: 'center', gap: 0.5, flexWrap: 'wrap' }),
-  icons: css.class({ display: 'flex', alignItems: 'center', gap: 0.5 }),
+  // A narrow pane keeps Refresh and Hide empty beside the picker, so Fetch, Push and Undo share one row under it.
+  icons: css.class({ display: 'flex', alignItems: 'center', gap: 0.5, paneNarrow: { order: -1 } }),
   /** DSH's faced 28 px icon square beside Fetch, Push and Undo (`secondarySm`'s face, the page's entry chunk left alone). */
   square: css.class({
     display: 'inline-flex',
@@ -489,7 +490,7 @@ const styles = {
     color: 'fg-muted',
   }),
   sentinel: css.class({ height: '1px' }),
-  picker: css.class({ flex: '1 1 160px', minWidth: 0, paneNarrow: { flexBasis: '100%' } }),
+  picker: css.class({ flex: '1 1 160px', minWidth: 0, paneNarrow: { flexBasis: '120px', order: -2 } }),
   chips: css.class({
     display: 'flex',
     alignItems: 'center',
