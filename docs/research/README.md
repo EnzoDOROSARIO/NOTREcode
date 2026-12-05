@@ -20,6 +20,7 @@ not a decision: decisions go to a status-tagged row in `plans/*.md`, adopt / ada
 | [dogfood-2026-12-05-d-phone.md](dogfood-2026-12-05-d-phone.md)     | What breaks on the live install at 390 px with touch: long press, sheets, focus, palette, composer, settings, rail                   |
 | [fleet-and-clients-2026-12-05.md](fleet-and-clients-2026-12-05.md) | How dshfiles, Tailscale, Buildkite and Fly show a fleet of machines, and how presence lists name where a client is                   |
 | [web-chrome-r28-2026-12-05.md](web-chrome-r28-2026-12-05.md)       | URL leftovers, filter bar, rail glyphs, panel names, palette matching and why operation forms moved under `>`                        |
+| [panel-audit-2026-12-05.md](panel-audit-2026-12-05.md)             | Which panel kinds hit the replicate-best red flags, ranked, and what Problems, Running elsewhere, Operations and Plugin copied       |
 
 The distilled checklist agents apply while building UI is the `ux-patterns` skill
 ([.agents/skills/ux-patterns/SKILL.md](../../.agents/skills/ux-patterns/SKILL.md)); the multiplayer research feeds
