@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
-import { Effect, FileSystem } from 'effect'
+import { Effect } from 'effect'
 import { openSession, platform, seeAttached, seeText, type Viewport, waitStep } from './dev-session.ts'
 
 /**
@@ -15,26 +15,6 @@ const viewports: ReadonlyArray<Viewport> = [
   { name: 'phone', width: 390, height: 844, touch: true },
 ]
 
-/** What points a process at a provider account: each CLI's profile home and every provider key the plugins read. */
-const noModelVariables = [
-  'CLAUDE_CONFIG_DIR',
-  'CODEX_HOME',
-  'XDG_DATA_HOME',
-  'COPILOT_HOME',
-  'VIBE_HOME',
-  'ANTHROPIC_API_KEY',
-  'ANTHROPIC_AUTH_TOKEN',
-  'CLAUDE_CODE_OAUTH_TOKEN',
-  'COPILOT_GITHUB_TOKEN',
-  'GH_TOKEN',
-  'GITHUB_TOKEN',
-  'CODEX_API_KEY',
-  'COMMANDCODE_API_KEY',
-  'COMMAND_CODE_API_KEY',
-  'MISTRAL_API_KEY',
-  'OPENAI_API_KEY',
-] as const
-
 const openedAccounts = (page: Page) =>
   Effect.promise(() => page.waitForURL(/settings=plugin%3Aai-accounts\.accounts/, { timeout: 45_000 })).pipe(
     Effect.andThen(waitStep({ page, step: 'Settings opens', locator: page.locator('#settings-title') })),
@@ -46,18 +26,9 @@ describe('web: a dead end with no model names the Settings section that fixes it
       'the empty picker and the failed send open Settings › Accounts',
       () =>
         Effect.gen(function* () {
-          // No model at all, on any host: the scripted model is off, and the official CLIs' signed-in profiles and the
-          // provider keys of the machine running the test are out of reach, or ai-accounts adopts them while the test
-          // runs and the send no longer fails (the macOS lander, 2026-12-05).
-          const fs = yield* FileSystem.FileSystem
-          const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-no-model-home-' })
-          const { paths, open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['unused'] }]), {
-            env: {
-              MAOCODE_SCRIPTED_MODEL: undefined,
-              HOME: home,
-              ...Object.fromEntries(noModelVariables.map(name => [name, undefined])),
-            },
-          })
+          // No model at all: the scripted model is off, and openSession keeps the machine's signed-in CLIs and provider
+          // keys out of reach, or ai-accounts adopts them while the test runs and the send no longer fails.
+          const { paths, open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['unused'] }]), { env: { MAOCODE_SCRIPTED_MODEL: undefined } })
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             yield* Effect.promise(() => page.locator('#model-chip').click())

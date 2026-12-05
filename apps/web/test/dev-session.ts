@@ -103,6 +103,54 @@ const startDev = (options: {
     return yield* Schema.decodeUnknownEffect(Ready)(line.value.slice('READY '.length))
   })
 
+/**
+ * What points a process at the machine's own data: each official CLI's profile home, maocode's live home and every
+ * provider key the plugins read. The lander runs with `CODEX_HOME` set and signed-in `~/.claude` and `~/.codex`
+ * (2026-12-05): a dev server that inherits them adopts real accounts (golden rule 18).
+ */
+const liveVariables = [
+  'MAOCODE_HOME',
+  'MAOCODE_TOKEN',
+  'DSH_HOME',
+  'CLAUDE_CONFIG_DIR',
+  'CODEX_HOME',
+  'COPILOT_HOME',
+  'VIBE_HOME',
+  'MSB_HOME',
+  'ANTHROPIC_API_KEY',
+  'ANTHROPIC_AUTH_TOKEN',
+  'CLAUDE_CODE_OAUTH_TOKEN',
+  'CLAUDE_TOKEN',
+  'COPILOT_GITHUB_TOKEN',
+  'GH_TOKEN',
+  'GITHUB_TOKEN',
+  'CODEX_API_KEY',
+  'COMMANDCODE_API_KEY',
+  'COMMAND_CODE_API_KEY',
+  'MISTRAL_API_KEY',
+  'OPENAI_API_KEY',
+  'OPENCODE_GO_API_KEY',
+  'MSB_API_KEY',
+  'HCLOUD_TOKEN',
+  'OP_SERVICE_ACCOUNT_TOKEN',
+]
+
+const livePrefixes = ['XDG_', 'MAOCODE_SECRET_']
+
+/**
+ * The dev server's environment seal: `HOME` is the session's own scratch directory and every live variable above is
+ * removed. A test reaches an account only by naming its variable in `openSession`'s `env`, which wins over the seal.
+ */
+const sealedEnv = (home: string) => ({
+  ...Object.fromEntries(
+    [...liveVariables, ...Object.keys(globalThis.process.env).filter(name => livePrefixes.some(prefix => name.startsWith(prefix)))].map(name => [
+      name,
+      undefined,
+    ]),
+  ),
+  HOME: home,
+})
+
 export interface Viewport {
   readonly name: string
   readonly width: number
@@ -116,7 +164,8 @@ export interface Viewport {
 /**
  * One dev session: a fresh installation home, a scripted model script, the dev process and the chosen engine booting
  * concurrently. `open` gives a page at a viewport, connected; page errors are collected for the test's final
- * assertion. Closing the scope kills the dev process and the browser.
+ * assertion. The dev process runs sealed (`sealedEnv`): a scratch `HOME` and no account of the machine in reach.
+ * Closing the scope kills the dev process and the browser.
  */
 export const openSession = (
   script: string,
@@ -150,7 +199,9 @@ export const openSession = (
       browser => Effect.promise(() => browser.close()),
     )
     // The suites written against the Settings dialog keep it; a test of the default passes `MAOCODE_WEB_SETTINGS_OPENS_IN: 'tab'`.
-    const env = { MAOCODE_WEB_SETTINGS_OPENS_IN: 'overlay', ...options.env }
+    const userHome = path.join(scratch, 'user-home')
+    yield* fs.makeDirectory(userHome, { recursive: true })
+    const env = { ...sealedEnv(userHome), MAOCODE_WEB_SETTINGS_OPENS_IN: 'overlay', ...options.env }
     const [ready, browser] = yield* Effect.all(
       [
         startDev({
