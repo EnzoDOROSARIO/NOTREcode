@@ -6,6 +6,8 @@ import {
   decodeFile,
   type Feature,
   type FeaturesFile,
+  GeneratedEvidence,
+  type GeneratedIndex,
   SceneIndex,
   sceneIndexPath,
   type Surface,
@@ -57,9 +59,20 @@ interface Citation {
   readonly missing: boolean
 }
 
+/**
+ * The surfaces that owe evidence, counted once per feature and surface: `uncovered` has neither an evidence block nor
+ * generated evidence, `generated` is filled by `proofs:generate`, and `cap` is the ratchet the uncovered count stays under.
+ */
+interface Surfaces {
+  readonly uncovered: number
+  readonly generated: number
+  readonly cap: number | undefined
+}
+
 interface Report {
   /** How many `features.json` files the catalog pages and the plugin folders led to. */
   readonly catalogs: number
+  readonly surfaces: Surfaces
   readonly findings: ReadonlyArray<Finding>
   readonly plugins: ReadonlyArray<PluginReport>
   readonly overCaps: ReadonlyArray<OverCap>
@@ -77,6 +90,8 @@ interface Catalog {
 
 const featureMapPath = ['.agents', 'skills', 'verify-maocode', 'references', 'feature-map.md']
 const capsPath = ['verification', 'features', 'caps.json']
+export const generatedPath = ['verification', 'features', 'generated.json'] as const
+const surfacesCapPath = ['verification', 'features', 'surfaces-cap.json']
 const visionPath = ['VISION.md']
 
 /** The surfaces that carry evidence (`SurfaceEvidenceRules.gaps` only knows these three). */
@@ -165,6 +180,25 @@ const readCaps = Effect.fn('features caps')(function* (repoRoot: string) {
   const decoded = yield* Effect.result(decodeCaps(yield* fs.readFileString(file)))
   if (decoded._tag === 'Success') return decoded.success
   return {} satisfies Caps
+})
+
+/** The uncovered-surfaces ratchet; absent or undecodable means no cap. */
+const readSurfacesCap = Effect.fn('features surfaces cap')(function* (repoRoot: string) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const file = path.join(repoRoot, ...surfacesCapPath)
+  if (!(yield* fs.exists(file))) return undefined
+  const decoded = yield* Effect.result(GeneratedEvidence.decodeCap(yield* fs.readFileString(file)))
+  return decoded._tag === 'Success' ? decoded.success.uncovered : undefined
+})
+
+/** `--write` on the surfaces ratchet: seeded at the current count, then only lowered. */
+const writeSurfacesCap = Effect.fn('features surfaces cap write')(function* (options: { readonly repoRoot: string; readonly surfaces: Surfaces }) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const file = path.join(options.repoRoot, ...surfacesCapPath)
+  const uncovered = Math.min(options.surfaces.cap ?? options.surfaces.uncovered, options.surfaces.uncovered)
+  yield* fs.writeFileString(file, `${JSON.stringify({ uncovered }, null, 2)}\n`)
 })
 
 /** The caps file after a `--write`: an absent file seeds every plugin at its current count, an existing one only lowers. */
@@ -346,6 +380,21 @@ const run = Effect.fn('features check')(function* (options: { readonly repoRoot:
 
   const contents = new Map<string, string | undefined>()
 
+  // The generator's index: absent before the first `proofs:generate`, broken when it does not decode.
+  const generatedText = yield* Effect.result(fs.readFileString(path.join(options.repoRoot, ...generatedPath)))
+  const generatedDecoded = generatedText._tag === 'Success' ? yield* Effect.result(GeneratedEvidence.decodeIndex(generatedText.success)) : undefined
+  if (generatedDecoded?._tag === 'Failure')
+    broken(
+      '*',
+      '',
+      `${generatedPath.join('/')} does not match the generated evidence schema: ${generatedDecoded.failure.message}`,
+      'Regenerate it: `node --run proofs:generate`.',
+    )
+  const generated: GeneratedIndex['features'] = generatedDecoded?._tag === 'Success' ? generatedDecoded.success.features : {}
+  const checkedGenerated = new Set<string>()
+  const absentGenerated = new Set<string>()
+  const surfaceCounts = { uncovered: 0, generated: 0 }
+
   const seenIds = new Map<string, string>()
   // The scene declarations (chunk A) are the source of every scene id a feature names; a missing index fails below only
   // when a migrated plugin actually references one, so a plugin with no scenes yet migrates on its unit and file proofs.
@@ -407,15 +456,31 @@ const run = Effect.fn('features check')(function* (options: { readonly repoRoot:
           at(`${surface} surface evidence has no matching surface`, `Declare ${surface} in the feature's \`surfaces\`, or remove evidence.${surface}.`)
         // A feature owes only the surfaces it declares; the gap is an error for a migrated file and an advisory for one
         // still to migrate, never a silent skip.
-        if (isEvidenceSurface(surface) && feature.surfaces.includes(surface))
-          for (const gap of SurfaceEvidenceRules.gaps({ surface, evidence }))
-            findings.push({
-              plugin: featuresFile.plugin,
-              feature: feature.id,
-              kind: feature.evidenceVersion === 1 ? 'broken' : 'uncovered',
-              message: gap.message,
-              fix: gap.fix,
-            })
+        if (isEvidenceSurface(surface) && feature.surfaces.includes(surface)) {
+          const gaps = SurfaceEvidenceRules.gaps({ surface, evidence })
+          const derived = generated[globalId]?.[surface]
+          for (const file of derived?.files ?? []) {
+            if (checkedGenerated.has(file)) continue
+            checkedGenerated.add(file)
+            if (yield* fs.exists(path.join(options.repoRoot, file))) continue
+            absentGenerated.add(file)
+            broken(featuresFile.plugin, feature.id, `generated evidence ${file} does not exist`, 'Regenerate it: `node --run proofs:generate`.')
+          }
+          // Only the files on disk count: an index naming a capture that is gone covers nothing with it.
+          const present = derived === undefined ? undefined : { ...derived, files: derived.files.filter(file => !absentGenerated.has(file)) }
+          const filled = feature.evidenceVersion !== 1 && gaps.length > 0 && SurfaceEvidenceRules.generatedCovers({ surface, generated: present })
+          if (filled) surfaceCounts.generated += 1
+          else if (gaps.length > 0 && feature.evidenceVersion !== 1) surfaceCounts.uncovered += 1
+          if (!filled)
+            for (const gap of gaps)
+              findings.push({
+                plugin: featuresFile.plugin,
+                feature: feature.id,
+                kind: feature.evidenceVersion === 1 ? 'broken' : 'uncovered',
+                message: gap.message,
+                fix: `${gap.fix} Or derive it: \`node --run proofs:generate\`.`,
+              })
+        }
         if (evidence === undefined) continue
         for (const id of evidence.scenes) {
           const scene = indexed.find(each => each.id === id)
@@ -585,11 +650,15 @@ const run = Effect.fn('features check')(function* (options: { readonly repoRoot:
   const overCaps = plugins.flatMap(plugin =>
     plugin.cap !== undefined && plugin.missing > plugin.cap ? [{ plugin: plugin.plugin, missing: plugin.missing, cap: plugin.cap }] : [],
   )
-  return { catalogs: paths.length, findings, plugins, overCaps, citations } satisfies Report
+  // The ratchet covers the whole repository: a run narrowed to one plugin reports its counts but never fails on it.
+  const surfaces: Surfaces = { ...surfaceCounts, cap: options.plugin === undefined ? yield* readSurfacesCap(options.repoRoot) : undefined }
+  return { catalogs: paths.length, surfaces, findings, plugins, overCaps, citations } satisfies Report
 })
 
 /** Exit 1 only for a broken reference or a plugin over its cap: missing proof is advisory until the plugin is capped. */
-const exitWorthy = (report: Report) => report.overCaps.length > 0 || report.findings.some(finding => finding.kind === 'broken')
+const exitWorthy = (report: Report) => report.overCaps.length > 0 || surfacesOverCap(report) || report.findings.some(finding => finding.kind === 'broken')
+
+const surfacesOverCap = (report: Report) => report.surfaces.cap !== undefined && report.surfaces.uncovered > report.surfaces.cap
 
 const plural = (count: number, noun: string) => `${count} ${count === 1 ? noun : `${noun}s`}`
 
@@ -610,6 +679,12 @@ const render = (report: Report) => {
   const lines = [...report.plugins.map(renderLine), ...report.findings.map(renderFinding)]
   for (const overrun of report.overCaps)
     lines.push(`✗ cap ${overrun.plugin}: ${overrun.missing} missing > ${overrun.cap}\n  → Prove them, or record the debt with a \`debt\` proof.`)
+  const { cap, generated, uncovered } = report.surfaces
+  lines.push(`surfaces: ${uncovered} uncovered, ${generated} covered by generated evidence${cap === undefined ? '' : `, cap ${cap}`}`)
+  if (surfacesOverCap(report))
+    lines.push(
+      `✗ cap surfaces: ${uncovered} uncovered > ${cap}\n  → Give the new surfaces evidence (\`node --run proofs:generate\`, or an evidence block); the cap in ${surfacesCapPath.join('/')} only goes down.`,
+    )
   return lines.join('\n')
 }
 
@@ -640,6 +715,7 @@ export class Features {
   static readonly readCaps = readCaps
   static readonly lowered = lowered
   static readonly writeCaps = writeCaps
+  static readonly writeSurfacesCap = writeSurfacesCap
   static readonly exitWorthy = exitWorthy
   static readonly render = render
   static readonly renderFinding = renderFinding

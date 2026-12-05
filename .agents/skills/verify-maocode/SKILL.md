@@ -141,6 +141,11 @@ $S smoke --url http://100.64.0.5:3080 --token secret:REMOTE   # runtime.info, a 
 the commands that drive it, and its recorded evidence (CLI transcripts, desktop and phone screenshots, tests). Read the
 row before verifying a feature; a row with only a test directory has no recorded UI or CLI proof yet.
 
+Evidence nobody wrote by hand comes from `node --run proofs:generate` (help + a safe read-only call per operation,
+desktop + phone captures per panel kind and Settings section, TUI snapshot pairs; captures need `MAOCODE_SCREENSHOTS=1`,
+run it on a remote worker). `node --run features:check` counts the surfaces still uncovered against a ratchet that only
+goes down ([verification/README.md](../../../verification/README.md#generated-evidence-node---run-proofsgenerate)).
+
 ## 5. Keep the map true
 
 `map --check` compares the map with every operation a boot with all built-ins on serves (~50 s) and fails on an unmapped operation, a removed one, a duplicate,

@@ -90,6 +90,15 @@ export interface EvidenceGap {
 export class SurfaceEvidenceRules {
   static readonly minimums = { scenes: 1, captures: 2, recordings: 1 } as const
 
+  /**
+   * Whether generated evidence fills an un-migrated surface: a recording for cli, two captures (desktop + phone, or the
+   * two snapshot sizes) for web and tui. No scene: a migrated feature owes its hand evidence block, never this.
+   */
+  static generatedCovers(options: { readonly surface: SurfaceName; readonly generated: GeneratedSurface | undefined }): boolean {
+    const files = options.generated?.files.length ?? 0
+    return options.surface === 'cli' ? files >= SurfaceEvidenceRules.minimums.recordings : files >= SurfaceEvidenceRules.minimums.captures
+  }
+
   /** What a surface's evidence falls short of; empty means the surface is covered. */
   static gaps(options: { readonly surface: SurfaceName; readonly evidence: SurfaceEvidence | undefined }): ReadonlyArray<EvidenceGap> {
     const gaps: Array<EvidenceGap> = []
@@ -191,6 +200,46 @@ export type SceneIndex = typeof SceneIndex.Type
  * fails here instead of silently dropping what the author meant.
  */
 export const decodeFile = (text: string) => Schema.decodeUnknownEffect(Schema.fromJsonString(FeaturesFile))(text, { onExcessProperty: 'error', errors: 'all' })
+
+/**
+ * What `node --run proofs:generate` derived for one surface of one feature: the files, and what each came from
+ * (`op:<id>` a recorded operation, `panel:<kind>` / `settings:<section>` a capture of the real app on a scratch home,
+ * `snapshot:<name>` a TUI snapshot the tests already keep).
+ */
+const GeneratedSurface = Schema.Struct({ files: Schema.Array(file), from: Schema.Array(Schema.String) })
+export type GeneratedSurface = typeof GeneratedSurface.Type
+
+const GeneratedFeature = Schema.Struct({
+  cli: Schema.optionalKey(GeneratedSurface),
+  web: Schema.optionalKey(GeneratedSurface),
+  tui: Schema.optionalKey(GeneratedSurface),
+})
+
+/** A panel kind or Settings section the generator captured, as `ui.contributions` named it on the scratch instance. */
+const UiTarget = Schema.Struct({
+  kind: Schema.Literals(['panel', 'settings']),
+  plugin: Schema.String,
+  id: Schema.String,
+  title: Schema.String,
+  threadView: Schema.Boolean,
+})
+export type UiTarget = typeof UiTarget.Type
+
+/**
+ * `verification/features/generated.json`: the generator's index, keyed `<plugin>/<feature>`, and the UI targets it
+ * captured, so `proofs:generate --check` recomputes the index without booting an instance.
+ */
+const GeneratedIndex = Schema.Struct({ targets: Schema.Array(UiTarget), features: Schema.Record(Schema.String, GeneratedFeature) })
+export type GeneratedIndex = typeof GeneratedIndex.Type
+
+/** `verification/features/surfaces-cap.json`: the most uncovered surfaces the repository may have; it only goes down. */
+const SurfacesCap = Schema.Struct({ uncovered: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) })
+
+/** The generator's two files, decoded once at the boundary: its index, and the uncovered-surfaces ratchet. */
+export class GeneratedEvidence {
+  static readonly decodeIndex = (text: string) => Schema.decodeUnknownEffect(Schema.fromJsonString(GeneratedIndex))(text, { onExcessProperty: 'error' })
+  static readonly decodeCap = (text: string) => Schema.decodeUnknownEffect(Schema.fromJsonString(SurfacesCap))(text)
+}
 
 /** `verification/features/caps.json`: the most `missing` findings a plugin may have. Absent means advisory. */
 export const Caps = Schema.Record(Schema.String, Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)))

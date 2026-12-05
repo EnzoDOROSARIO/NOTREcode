@@ -315,3 +315,24 @@ entry, the CLI boot, the skill or an operation id, never instead of driving your
 
 Evidence defaults to `verification/results/scratch/<time>/` (gitignored). The recorded clean-shell smoke run is
 [evidence/scratch-smoke/](evidence/scratch-smoke/).
+
+## Generated evidence (`node --run proofs:generate`)
+
+Every user-visible surface owes evidence (golden rule 9). `features:check` counts, per feature and surface (`web`,
+`cli`, `tui`), the ones with neither an `evidence` block nor generated evidence, and fails when that count rises above
+`verification/features/surfaces-cap.json` (`--write` lowers it, never raises it).
+
+`node --run proofs:generate` (`src/proofs/`) fills what it can derive, on one scratch instance with the scripted model:
+
+1. **cli**: `apps/cli/artifacts/generated/<operation>.txt` for each operation an owing feature names: `mao <cmd> --help`,
+   then one invocation when the operation is a read-only query with no required input, or when
+   `src/proofs/inputs.json` declares safe argv for it. Mutations never run undeclared.
+2. **web** (`MAOCODE_SCREENSHOTS=1`): `apps/web/artifacts/generated/<panel|settings>-<id>-{desktop,phone}.png` for each
+   panel kind and Settings section the owing plugin contributes (`mao ui contributions`), opened the way a person does
+   (the palette's `Open …` row, the Settings deep link) at 1280×800 and 390×844, dark.
+3. **tui**: the plugin's own `flow-<plugin>-*` snapshots of two sizes in `apps/tui/test/__screens__`.
+
+It writes `verification/features/generated.json` (what each surface points at, and the UI targets it captured) only
+when something changed. `--only cli|web|tui` narrows a run, `--list` prints the plan, `--check` fails when the index is
+stale against the catalogs and the files on disk. Heavy: run it on a remote worker (`remote-test.sh`), look at the
+captures, then commit them with the index. Plan and decisions: `plans/work/proof-automation-plan.md`.

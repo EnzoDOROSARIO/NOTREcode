@@ -1,0 +1,23 @@
+{
+  "invoke": {},
+  "skip": {
+    "agent.children": "needs a thread: on the scratch home it only refuses",
+    "checkpoints.diff": "needs a checkpoint baseline the scratch home does not have",
+    "plans.fromTodos": "needs a thread: on the scratch home it only refuses",
+    "presence.list": "needs a thread: on the scratch home it only refuses",
+    "questions.get": "needs a question id: on the scratch home it only refuses",
+    "todos.get": "needs a thread: on the scratch home it only refuses",
+    "webmcp.pairings": "needs a paired browser tab, which only a person can give",
+    "tools.list": "prints every tool (140 KB) and changes with every operation added anywhere",
+    "toolkit.describe": "prints every tool's schema (40 KB) and changes with every operation added anywhere"
+  },
+  "captureSkip": {
+    "panel:checkpoints": "the palette offers no Open row for it on a scratch thread with no workspace or checkpoint",
+    "panel:pull-request": "the palette offers no Open row for it on a scratch thread with no workspace or checkpoint",
+    "panel:workspaces": "the palette offers no Open row for it on a scratch thread with no workspace or checkpoint",
+    "settings:instructions": "has no page of its own: the deep link and its row land on General's settings form"
+  },
+  "snapshotPrefix": {
+    "reviews": "review"
+  }
+}

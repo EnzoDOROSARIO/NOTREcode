@@ -15,7 +15,8 @@ const usage = `node verification/src/features/main.ts <command> [flags]
                                            reference or a plugin over its cap in verification/features/caps.json
     --plugin <p>                           only this plugin's file (must match its "plugin" field)
     --json                                 print the report as JSON
-    --write                                seed or lower the caps to the current missing counts (never raises one)
+    --write                                seed or lower the caps to the current missing counts, and the uncovered-surfaces
+                                           ratchet (verification/features/surfaces-cap.json) to the current count (never raises one)
   report [--vision] [--json]               the same check, as a short report; --vision adds each cited VISION.md line
 
 A features.json lives in a plugin folder (next to the README its docs/catalog page names when it has one), in the user's terms: id, title, summary,
@@ -122,6 +123,12 @@ const program = Effect.gen(function* () {
     const exists = yield* fs.exists(capsFile)
     yield* Features.writeCaps({ repoRoot: root, caps: Features.lowered({ caps, plugins: report.plugins, exists }) })
     yield* Console.log(`${exists ? 'Lowered' : 'Wrote'} ${path.relative(root, capsFile)} from the current missing counts.`)
+    if (parsed.plugin === undefined) {
+      yield* Features.writeSurfacesCap({ repoRoot: root, surfaces: report.surfaces })
+      yield* Console.log(
+        `Wrote verification/features/surfaces-cap.json: at most ${Math.min(report.surfaces.cap ?? report.surfaces.uncovered, report.surfaces.uncovered)} uncovered surfaces.`,
+      )
+    }
   }
 
   if (parsed.json) {
@@ -135,7 +142,11 @@ const program = Effect.gen(function* () {
 
   if (!Features.exitWorthy(report)) return 0
   const broken = report.findings.filter(finding => finding.kind === 'broken').length
-  const over = report.overCaps.map(overrun => `${overrun.plugin} ${overrun.missing} > ${overrun.cap}`).join(', ')
+  const surfacesOver =
+    report.surfaces.cap !== undefined && report.surfaces.uncovered > report.surfaces.cap
+      ? [`surfaces ${report.surfaces.uncovered} > ${report.surfaces.cap}`]
+      : []
+  const over = [...report.overCaps.map(overrun => `${overrun.plugin} ${overrun.missing} > ${overrun.cap}`), ...surfacesOver].join(', ')
   const parts = [broken === 0 ? '' : `${broken} broken reference(s)`, over === '' ? '' : `${over} over cap`].filter(part => part !== '')
   return yield* new FeaturesFailed({
     message: `features:check failed: ${parts.join(', ')}`,

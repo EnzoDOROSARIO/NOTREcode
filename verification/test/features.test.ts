@@ -224,6 +224,61 @@ describe('features:check', () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
+  it.effect('counts generated evidence for an unmigrated surface, never for a migrated one, and holds the uncovered count under its cap', () =>
+    Effect.gen(function* () {
+      const generated = (files: ReadonlyArray<string>) =>
+        JSON.stringify({ targets: [], features: { 'backlog/board': { web: { files, from: ['panel:backlog-board'] } } } })
+      const pair = ['apps/web/artifacts/generated/panel-board-desktop.png', 'apps/web/artifacts/generated/panel-board-phone.png']
+      const covered = yield* repository({
+        features: JSON.stringify(feature()),
+        files: { 'verification/features/generated.json': generated(pair), [pair[0] ?? '']: png, [pair[1] ?? '']: png },
+      })
+      const report = yield* Features.run({ repoRoot: covered })
+      expect(report.surfaces).toEqual({ uncovered: 0, generated: 1, cap: undefined })
+      expect(kinds(report)).toEqual([])
+      expect(Features.render(report)).toContain('surfaces: 0 uncovered, 1 covered by generated evidence')
+
+      // One capture is half a pair: the surface stays uncovered. A generated file that is gone is broken.
+      const half = yield* Features.run({
+        repoRoot: yield* repository({
+          features: JSON.stringify(feature()),
+          files: { 'verification/features/generated.json': generated(pair), [pair[0] ?? '']: png },
+        }),
+      })
+      expect(half.surfaces.uncovered).toBe(1)
+      expect(half.findings.filter(finding => finding.kind === 'broken').map(finding => finding.message)).toEqual([
+        `generated evidence ${pair[1]} does not exist`,
+      ])
+
+      // A migrated feature owes its own evidence block: generated captures never stand in for it.
+      const migrated = feature()
+      const migratedFile = { ...migrated, features: [{ ...migrated.features[0], evidenceVersion: 1 }] }
+      const owed = yield* Features.run({
+        repoRoot: yield* repository({
+          features: JSON.stringify(migratedFile),
+          files: { 'verification/features/generated.json': generated(pair), [pair[0] ?? '']: png, [pair[1] ?? '']: png },
+        }),
+      })
+      expect(owed.surfaces.generated).toBe(0)
+      expect(owed.findings.filter(finding => finding.kind === 'broken').map(finding => finding.message)).toEqual(['web surface evidence is missing'])
+
+      // The ratchet: one uncovered surface over a cap of 0 fails, and `--write` only ever lowers the cap.
+      const capped = yield* repository({ features: JSON.stringify(feature()), files: { 'verification/features/surfaces-cap.json': '{ "uncovered": 0 }\n' } })
+      const over = yield* Features.run({ repoRoot: capped })
+      expect(over.surfaces).toEqual({ uncovered: 1, generated: 0, cap: 0 })
+      expect(Features.exitWorthy(over)).toBe(true)
+      expect(Features.render(over)).toContain('✗ cap surfaces: 1 uncovered > 0')
+      yield* Features.writeSurfacesCap({ repoRoot: capped, surfaces: over.surfaces })
+      const fs = yield* FileSystem.FileSystem
+      expect(yield* fs.readFileString(`${capped}/verification/features/surfaces-cap.json`)).toBe('{\n  "uncovered": 0\n}\n')
+      const roomy = yield* repository({ features: JSON.stringify(feature()), files: { 'verification/features/surfaces-cap.json': '{ "uncovered": 5 }\n' } })
+      const under = yield* Features.run({ repoRoot: roomy })
+      expect(Features.exitWorthy(under)).toBe(false)
+      yield* Features.writeSurfacesCap({ repoRoot: roomy, surfaces: under.surfaces })
+      expect(yield* fs.readFileString(`${roomy}/verification/features/surfaces-cap.json`)).toBe('{\n  "uncovered": 1\n}\n')
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
   it.effect('a migrated scene reference with no scene index is broken, never silently skipped', () =>
     Effect.gen(function* () {
       const manifest = feature()

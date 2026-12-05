@@ -10,6 +10,7 @@
     "tooling/antislop/**",
     "plugins/*/src/vendor/**",
     "apps/cli/src/exposed/builtin-operations.gen.ts",
+    "verification/features/generated.json",
     "packages/sdk/src/generated/**",
     "plans/work/[a-z]*.md"
   ]
