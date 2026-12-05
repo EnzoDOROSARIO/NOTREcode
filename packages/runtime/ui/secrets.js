@@ -436,10 +436,12 @@ const effectUi = api => {
     menu: Schema.Literals(['', 'host', 'project']),
     scope: ScopeFilter,
     descending: Schema.Boolean,
-    /** The one value on screen, and the reveal it belongs to: only that reveal's timer hides it. */
-    revealed: Schema.NullOr(Schema.Struct({ alias: Schema.String, value: Schema.String, seq: Schema.Number })),
+    /**
+     * The alias on screen and its reveal: only that reveal's timer hides it. The value is not here: the model is what
+     * WebMCP and DevTools read, so it lives in `onScreen` and its DOM node only.
+     */
+    revealed: Schema.NullOr(Schema.Struct({ alias: Schema.String, seq: Schema.Number })),
     revealing: Schema.NullOr(Schema.String),
-    seq: Schema.Number,
     /** The field picker's list, and the row the arrow keys moved to; Enter picks it. */
     open: Schema.Boolean,
     active: Schema.Number,
@@ -474,7 +476,7 @@ const effectUi = api => {
     Stored: { alias: Schema.String },
     Refused: { error: Schema.String },
     RevealAsked: { alias: Schema.String },
-    Revealed: { alias: Schema.String, value: Schema.String },
+    Revealed: { alias: Schema.String, seq: Schema.Number },
     Hidden: { seq: Schema.Number },
     CopyAsked: { alias: Schema.String },
     Copied: { alias: Schema.String },
@@ -488,6 +490,10 @@ const effectUi = api => {
     Creating: {},
   })
   const Events = api.ui.UiSchema.TaggedEnum({ SettingChanged: { value: Schema.Json } })
+
+  /** Revealed values by reveal, outside the model and the message log; each leaves when its reveal hides. */
+  const onScreen = new Map()
+  let reveals = 0
 
   /** One call on the machine the list is read from: this server for `''`, else a paired server through `web.serverInvoke`. */
   const call = (host, operation, input) => (host === '' ? api.invoke(operation, input) : api.invoke('web.serverInvoke', { server: host, operation, input }))
@@ -604,7 +610,11 @@ const effectUi = api => {
     Reveal.toLayer(
       Effect.succeed(({ alias }) =>
         Effect.match(reveal(alias), {
-          onSuccess: value => Message.Revealed({ alias, value }),
+          onSuccess: value => {
+            reveals += 1
+            onScreen.set(reveals, value)
+            return Message.Revealed({ alias, seq: reveals })
+          },
           onFailure: error => Message.Denied({ error: failure(error, `secret:${alias} could not be revealed`) }),
         }),
       ),
@@ -667,7 +677,6 @@ const effectUi = api => {
         descending: false,
         revealed: null,
         revealing: null,
-        seq: 0,
         open: false,
         active: 0,
       }).run(Configure.make({})),
@@ -683,6 +692,7 @@ const effectUi = api => {
       ProjectsLoaded: ($, { projects, current }) => $.evolve({ projects, current }),
       MenuToggled: ($, { menu }) => $.evolve({ menu: $.model.menu === menu ? '' : menu }),
       HostPicked: ($, { host }) => {
+        if ($.model.revealed !== null) onScreen.delete($.model.revealed.seq)
         const next = { ...$.model, host, project: '', projects: [], current: '', menu: '', busy: true, error: null, revealed: null, form: null, pending: null }
         return $.evolve(next).run(reading(next), LoadProjects.make({ host }))
       },
@@ -728,11 +738,15 @@ const effectUi = api => {
       Refused: ($, { error }) => $.evolve({ busy: false, form: $.model.form === null ? null : { ...$.model.form, error } }),
       RevealAsked: ($, { alias }) =>
         $.model.host !== '' || $.model.revealing !== null ? $ : $.evolve({ revealing: alias, revealed: null, error: null }).run(Reveal.make({ alias })),
-      Revealed: ($, { alias, value }) => {
-        const seq = $.model.seq + 1
-        return $.evolve({ revealing: null, seq, revealed: { alias, value, seq } }).run(Hide.make({ seq }))
+      Revealed: ($, { alias, seq }) => {
+        if ($.model.revealed !== null) onScreen.delete($.model.revealed.seq)
+        return $.evolve({ revealing: null, revealed: { alias, seq } }).run(Hide.make({ seq }))
       },
-      Hidden: ($, { seq }) => ($.model.revealed?.seq === seq ? $.evolve({ revealed: null }) : $),
+      Hidden: ($, { seq }) => {
+        if ($.model.revealed?.seq !== seq) return $
+        onScreen.delete(seq)
+        return $.evolve({ revealed: null })
+      },
       CopyAsked: ($, { alias }) => ($.model.host !== '' ? $ : $.evolve({ error: null }).run(Copy.make({ alias }))),
       Copied: $ => $,
       Toggled: $ => $.evolve({ open: !$.model.open, query: '', active: 0, form: null }),
@@ -936,13 +950,14 @@ const effectUi = api => {
     if (revealed !== null)
       return h.code
         .attr('data-secret-revealed', entry.alias)
+        .attr('data-webmcp-sensitive', '')
         .attr('tabindex', '0')
         .attr('aria-label', `Value of secret:${entry.alias}`)
         .attr('title', `Hides in ${revealSeconds} s, or press Escape`)
         .style(styles.revealed)
         .on('keydown', ({ key }) => (key === 'Escape' ? Message.Hidden({ seq: revealed.seq }) : undefined))
         .on('blur', Message.Hidden({ seq: revealed.seq }))
-        .children(revealed.value)
+        .children(onScreen.get(revealed.seq) ?? '')
     if (entry.state === 'missing')
       return button(
         h,

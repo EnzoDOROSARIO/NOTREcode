@@ -461,6 +461,27 @@ describe('Settings › Secrets on the plugin UI API', () => {
     }),
   )
 
+  it.effect('a revealed value lives only in its DOM node: the readable model and page reads never hold it', () =>
+    Effect.gen(function* () {
+      const api = server([anthropic])
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const root = yield* section(api.invoke)
+          yield* TestHost.settle
+          Locator.fire(root.get(Locator.attr('data-secret-reveal', 'ANTHROPIC_API_KEY')), 'click')
+          yield* TestHost.settle
+          const node = root.get(Locator.attr('data-secret-revealed', 'ANTHROPIC_API_KEY'))
+          assert.include(strings(node).join(' '), value, 'the person sees it')
+          assert.notInclude(JSON.stringify(root.model()), value, 'the model WebMCP and DevTools read is redacted')
+          assert.strictEqual(node.attrs?.['data-webmcp-sensitive'], '', 'page reads skip the node')
+          yield* TestClock.adjust('15 seconds')
+          yield* TestHost.settle
+          assert.isUndefined(one(root, Locator.attr('data-secret-revealed')))
+        }).pipe(Effect.provide(TestHost.layer())),
+      )
+    }),
+  )
+
   it.effect('Copy reveals through the same person-only call and never draws the value', () =>
     Effect.gen(function* () {
       const api = server([anthropic])
