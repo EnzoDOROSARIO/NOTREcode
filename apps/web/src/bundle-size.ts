@@ -728,7 +728,15 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * instead of the whole usage contract (+915 → +274), the outcome literals kept out of it (+235). The Usage page itself
  * is lazy. ~100 B above the line's tip. Stacked on round 28's chrome raise: both raises add up until measured.
  */
-export const webBudgets = { entryGzipBytes: 62_100, initialGzipBytes: 325_770 } as const
+/*
+ * Entry 62 100 → 62 310 and initial 325 770 → 320 540 on 2026-12-05 for owner round 28's five lines stacked (chrome,
+ * panels, marketplace, host monitor, usage) and their follow-ups, measured on this Mac with
+ * `node apps/web/src/bundle-size.ts` at the line's tip: entry 62 180, initial 320 414 B gz, against main@origin lzlxypnm's
+ * 61 261 and 323 983 (+919 entry: the chrome line's URL scope, panel names and glyphs, the usage purpose literals;
+ * −3 569 initial: the vendor and contract chunks the first paint loads shrank once operation forms left Everything). The
+ * macOS lander reads ~30 B more than this Mac, so both sit ~100 B above its estimate.
+ */
+export const webBudgets = { entryGzipBytes: 62_310, initialGzipBytes: 320_540 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

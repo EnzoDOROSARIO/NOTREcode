@@ -198,7 +198,11 @@ const pureCalls = [
  * render, so neither can load lazily. Measured on this Mac at the line's tip: 31 636 B (the last line measured Linux
  * ~59 B above this Mac); the budget is that estimate plus ~65 B.
  */
-export const layoutBudgets = { eagerGzipBytes: 31_760 } as const
+/*
+ * 31 760 → 31 740 on 2026-12-05: owner round 28's five lines stacked measure 31 583 B on this Mac at the line's tip;
+ * Linux (cachyos) reads ~59 B above this Mac, so the budget is that estimate plus ~100 B.
+ */
+export const layoutBudgets = { eagerGzipBytes: 31_740 } as const
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(

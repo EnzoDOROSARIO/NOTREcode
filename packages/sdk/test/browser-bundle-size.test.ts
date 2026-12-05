@@ -26,7 +26,9 @@ import { rolldown } from 'rolldown'
 // 75 650 → 75 890 (2026-12-05): the memory, quota, tailscale and multiplayer line on main@origin 78fa1b61 (75 579 B gz on
 // this Mac): presence's focus and visibility contracts (+187) and the runs answer's winning decision (+22), contract fields
 // and descriptions with no new module in the chunk. The line measured 75 788 on this Mac, 75 708 on Linux (cachyos).
-const budgetGzipBytes = 75_890
+// 75 890 → 75 950 (2026-12-05): owner round 28's five lines stacked and server.clients' threadTitles field measure
+// 75 819 B gz on this Mac at the line's tip, with no new module in the chunk; the macOS lander reads ~30 B more.
+const budgetGzipBytes = 75_950
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(
