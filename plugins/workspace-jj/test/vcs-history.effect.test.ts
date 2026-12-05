@@ -734,14 +734,14 @@ describe('which repository the VCS graph reads', () => {
     Effect.gen(function* () {
       const s = yield* story({}, LoadLog.make({ ...follows, revset: '', hideEmpty: true, limit: 200 }))
       s.send(VcsHistoryMessage.PickedRoot({ root: other }))
-      s.expectExact(LoadLog.make({ root: other, thread: '', revset: '', hideEmpty: true, limit: 200 }), vcsUrl.save({ root: other }, 'push'))
+      s.expectExact(vcsUrl.save({ root: other }, 'push'), LoadLog.make({ root: other, thread: '', revset: '', hideEmpty: true, limit: 200 }))
       s.resolve(vcsUrl.writing, undefined)
       s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: { ...logOf('jj'), root: other }, now }))
       s.send(VcsHistoryMessage.FollowedThread({ threadId: 'thread-2' }))
       s.expectNone()
       assert.strictEqual(s.model.root, other)
       s.send(VcsHistoryMessage.PickedRoot({ root: 'follow' }))
-      s.expectExact(LoadLog.make({ root: '', thread: 'thread-2', revset: '', hideEmpty: true, limit: 200 }), vcsUrl.save({ root: '' }, 'push'))
+      s.expectExact(vcsUrl.save({ root: '' }, 'push'), LoadLog.make({ root: '', thread: 'thread-2', revset: '', hideEmpty: true, limit: 200 }))
       assert.isNull(s.model.root)
       s.resolve(vcsUrl.writing, undefined).resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
     }),

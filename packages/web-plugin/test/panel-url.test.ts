@@ -77,4 +77,27 @@ describe('PanelUrl', () => {
       assert.strictEqual(globalThis.location.search, '?p.activity.level=warn')
     }),
   )
+
+  it.effect('a slot item, one per page, keeps the panel-less names', () =>
+    Effect.gen(function* () {
+      globalThis.history.replaceState(null, '', '/')
+      const inSlot = Effect.provideService(IslandInstance, IslandInstance.of({ id: 'slot:settings.sections/triggers#settings' }))
+      yield* url.write({ level: 'warn' }).pipe(inSlot)
+      assert.strictEqual(globalThis.location.search, '?p.activity.level=warn')
+      assert.deepStrictEqual(yield* url.read.pipe(inSlot), { q: '', level: 'warn' })
+    }),
+  )
+
+  it.effect('a panel restored under a new id takes over what its old id left, never a live sibling’s', () =>
+    Effect.gen(function* () {
+      const asPanel = (id: string, live: ReadonlyArray<string>) =>
+        Effect.provideService(IslandInstance, IslandInstance.of({ id, live: panel => live.includes(panel) }))
+      globalThis.history.replaceState(null, '', '/?p.activity.p7.level=warn&p.activity.p7.q=x')
+      assert.deepStrictEqual(yield* url.open.pipe(asPanel('p5', ['p5'])), { q: 'x', level: 'warn' })
+      assert.strictEqual(globalThis.location.search, '?p.activity.p5.q=x&p.activity.p5.level=warn')
+      // p5 is alive: a second panel opening beside it starts on its own defaults and takes nothing.
+      assert.deepStrictEqual(yield* url.open.pipe(asPanel('p9', ['p5', 'p9'])), { q: '', level: 'all' })
+      assert.strictEqual(globalThis.location.search, '?p.activity.p5.q=x&p.activity.p5.level=warn')
+    }),
+  )
 })

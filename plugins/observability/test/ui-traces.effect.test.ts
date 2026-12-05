@@ -68,7 +68,7 @@ describe('Traces on Effect UI', () => {
         .expect(Locator.attr('data-run', 'run-1'))
         .toExist()
         .click(Locator.attr('data-trace', 'tr-1'))
-        .expectExact(OpenTrace.make({ traceId: 'tr-1' }), tracesUrl.save({ trace: 'tr-1' }, 'push'))
+        .expectExact(tracesUrl.save({ trace: 'tr-1' }, 'push'), OpenTrace.make({ traceId: 'tr-1' }))
         .resolve(tracesUrl.writing, undefined)
         .resolve(OpenTrace, TracesMessage.ReceivedTrace({ trace: detail }))
         .expect(Locator.text('op models.invoke'))

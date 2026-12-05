@@ -366,7 +366,7 @@ export const PastSessionsNoDeps = PastSessionsDef.make({
       const closing = id === '' || $.model.open === id
       return closing
         ? $.evolve(opened($.model, '')).run(pastSessionsUrl.save({ session: '' }))
-        : $.evolve(opened($.model, id)).run(ShowSession.make({ id, offset: 0 }), pastSessionsUrl.save({ session: id }))
+        : $.evolve(opened($.model, id)).run(pastSessionsUrl.save({ session: id }), ShowSession.make({ id, offset: 0 }))
     },
     ClickedMore: $ => {
       const next = $.model.next

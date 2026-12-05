@@ -850,6 +850,9 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
    * the component, not the body: a plugin reload loads a new body around the same bundled island, which must stay mounted.
    */
   const provided = new WeakMap<Body<R>['component'], Map<string, Component.Mountable<{}, unknown, Hosted<R>, never>>>()
+  /** The panels the layout held at its last draw: what a body's `IslandInstance.live` answers from. */
+  let held: LayoutModel['layout']['panels'] = {}
+  const live = (panel: string) => Object.hasOwn(held, panel)
   const componentOf = (body: Body<R>, instance: string, params: Params) => {
     const text = paramsText(params)
     const cacheKey = JSON.stringify([instance, text])
@@ -858,13 +861,14 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
     const cached = known.get(cacheKey)
     if (cached !== undefined) return cached
     const made = body.component.pipe(
-      Component.provide([Layer.succeed(IslandParams, IslandParams.of(text)), Layer.succeed(IslandInstance, IslandInstance.of({ id: instance }))]),
+      Component.provide([Layer.succeed(IslandParams, IslandParams.of(text)), Layer.succeed(IslandInstance, IslandInstance.of({ id: instance, live }))]),
     )
     known.set(cacheKey, made)
     return made
   }
 
   return <M, RV = never>(h: Html.H<M>, model: LayoutModel, inputs: LayoutViewInputs<M, RV>) => {
+    held = model.layout.panels
     const wrap = inputs.wrap
     type Out = LayoutChild<M, Hosted<R> | RV>
 

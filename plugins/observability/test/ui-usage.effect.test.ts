@@ -178,7 +178,7 @@ describe('Usage charts over the real aggregation', () => {
         .resolve(LoadUsage, yield* screenOf(kernel, 'provider'))
         .click(Locator.attr('id', 'usage-by-project'))
         // The click reads the other dimension and writes it to this chart's URL state, as a history entry.
-        .expectExact(LoadUsage.make({ by: 'project', range: '7d' }), usageUrl.save({ by: 'project' }, 'push'))
+        .expectExact(usageUrl.save({ by: 'project' }, 'push'), LoadUsage.make({ by: 'project', range: '7d' }))
         .resolve(usageUrl.writing, undefined)
         .resolve(LoadUsage, yield* screenOf(kernel, 'project'))
         .expect(Locator.text('/src/maocode'))

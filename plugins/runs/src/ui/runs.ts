@@ -255,7 +255,7 @@ export const RunsNoDeps = RunsDef.make({
         : $.evolve({ busy: false, error: message, step: traceStep($.model.opening) }),
     Refreshed: $ => $.evolve({ busy: true, error: '', step: '' }).run(LoadRuns.make({ live: $.model.live })),
     PickedShow: ($, { live }) =>
-      $.evolve({ live, busy: true, error: '', step: '' }).run(LoadRuns.make({ live }), runsUrl.save({ show: live ? 'live' : 'all' }, 'push')),
+      $.evolve({ live, busy: true, error: '', step: '' }).run(runsUrl.save({ show: live ? 'live' : 'all' }, 'push'), LoadRuns.make({ live })),
   },
   subscriptions: () => [Subscription.make('runsUrl', runsUrl.changes.pipe(Stream.map(values => RunsMessage.ReadUrl(values))))],
   view: (h, model) => {

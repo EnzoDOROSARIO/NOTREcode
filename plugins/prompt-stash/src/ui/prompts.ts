@@ -356,7 +356,7 @@ export const PromptsNoDeps = PromptsDef.make({
     ReadUrl: ($, { q }) =>
       q === $.model.query ? $.evolve({}) : $.evolve({ query: q, openId: '', confirmId: '', busy: true, error: '' }).run(LoadPrompts.make({ search: q })),
     TypedQuery: ($, { value }) =>
-      $.evolve({ query: value, openId: '', confirmId: '', busy: true, error: '' }).run(LoadPrompts.make({ search: value }), promptsUrl.save({ q: value })),
+      $.evolve({ query: value, openId: '', confirmId: '', busy: true, error: '' }).run(promptsUrl.save({ q: value }), LoadPrompts.make({ search: value })),
     ClickedOpen: ($, { id }) => $.evolve({ openId: id, confirmId: '', notice: '', error: '' }),
     Closed: $ => $.evolve({ openId: '' }),
     ClickedCopy: ($, { id }) => {

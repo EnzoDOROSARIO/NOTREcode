@@ -422,7 +422,7 @@ const activity = (): Surface => {
           .resolve(LoadActivity, ActivityMessage.Loaded({ entries: [], kinds: [], now: 0 }))
         choose = () => {
           panel = panel.send(ActivityMessage.ClickedSince({ since: '2h' }))
-          Effect.runSync(activityUrl.write({ since: '2h', entry: '' }))
+          Effect.runSync(activityUrl.write({ since: '2h' }))
           panel = panel.resolve(activityUrl.writing, undefined).resolve(LoadActivity, ActivityMessage.Loaded({ entries: [], kinds: [], now: 0 }))
         }
         readUrl = () => {

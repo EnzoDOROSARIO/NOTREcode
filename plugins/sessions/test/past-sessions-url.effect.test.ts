@@ -32,7 +32,7 @@ describe('Settings › Past sessions keeps its search and open session in the UR
         .resolve(pastSessionsUrl.writing, undefined)
       panel
         .send(PastSessionsMessage.ClickedOpen({ id: 'claude:abc' }))
-        .expectExact(ShowSession.make({ id: 'claude:abc', offset: 0 }), pastSessionsUrl.save({ session: 'claude:abc' }))
+        .expectExact(pastSessionsUrl.save({ session: 'claude:abc' }), ShowSession.make({ id: 'claude:abc', offset: 0 }))
         .resolve(pastSessionsUrl.writing, undefined)
       panel.resolve(ShowSession, PastSessionsMessage.Loaded({ session: pastSession(), messages: [], next: null, append: false }))
       // The same row again closes it, and the address bar names no session.

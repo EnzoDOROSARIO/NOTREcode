@@ -1485,8 +1485,8 @@ const focusOn = (step: Step, focus: string): Step => {
   const found = log.revisions.find(revision => focusedOn(revision, focus))
   if (found !== undefined)
     return step.evolve({ focus: '', selected: found.changeId, detail: null, detailProblem: null, query: '' }).run(
-      ShowRevision.make({ root: log.root, changeId: found.changeId }),
       ...(model.query === '' ? [] : [vcsUrl.save({ q: '' })]),
+      ShowRevision.make({ root: log.root, changeId: found.changeId }),
       HtmlCommand.scrollIntoView(rowRef(found.changeId), () => VcsHistoryMessage.Scrolled(), { block: 'center' }),
     )
   const around = aroundRevset(log.vcs, focus)
@@ -1562,7 +1562,7 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
       const picked = root === followValue ? null : root
       if (picked === $.model.root) return $.evolve({})
       // A history entry, so Back returns to the last pick.
-      return reading($.evolve({ ...moved, root: picked })).run(vcsUrl.save({ root: picked ?? '' }, 'push'))
+      return reading($.evolve({ ...moved, root: picked }).run(vcsUrl.save({ root: picked ?? '' }, 'push')))
     },
     PickedByUrl: ($, { root, q }) => {
       const picked = root === '' ? null : root
@@ -1586,8 +1586,8 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
       const changeId = $.model.log?.landmarks.find(landmark => landmark.id === id)?.changeId ?? null
       if (root === undefined || changeId === null) return $.evolve({ targetOpen: false })
       return $.evolve({ targetOpen: false, target: id, selected: changeId, detail: null, detailProblem: null, query: '' }).run(
-        ShowRevision.make({ root, changeId }),
         ...($.model.query === '' ? [] : [vcsUrl.save({ q: '' })]),
+        ShowRevision.make({ root, changeId }),
         HtmlCommand.scrollIntoView(rowRef(changeId), () => VcsHistoryMessage.Scrolled(), { block: 'nearest' }),
       )
     },

@@ -495,7 +495,7 @@ export const SkillsNoDeps = SkillsDef.make({
         requested: wasOpen ? null : $.model.requested,
         detail: wasOpen ? null : $.model.detail,
         error: '',
-      }).run(LoadSkills.make(), ...(wasOpen ? [skillsUrl.save({ skill: '' })] : []))
+      }).run(...(wasOpen ? [skillsUrl.save({ skill: '' })] : []), LoadSkills.make())
     },
     ClickedShow: ($, { name }) => {
       // The open skill is what a link carries, so it is the address bar's along with `skills.get`.

@@ -31,21 +31,31 @@ const seeFirst = (page: Page, selector: string, timeout = 15_000) => Effect.prom
 const seeAttached = (page: Page, selector: string, timeout = 30_000) =>
   Effect.promise(() => page.locator(selector).first().waitFor({ state: 'attached', timeout }))
 
-/** One address-bar parameter of the page as it stands. */
-const param = (page: Page, name: string) => Effect.promise(async () => new URL(page.url()).searchParams.get(name))
+/**
+ * Waits until the address bar carries `expected` for one field of a plugin view's URL state (`null`: carries none),
+ * under the panel-less name (`p.triggers.trigger`) or a panel's own (`p.activity.p3.level`). A view writes it through a
+ * Command after it redraws, so the address bar is waited on, never read once.
+ */
+const seeUrlField = (page: Page, plugin: string, name: string, expected: string | null) =>
+  Effect.promise(() =>
+    page
+      .waitForFunction(
+        ([plugin, name, expected]) => {
+          const pattern = new RegExp(`^p\\.${plugin.replaceAll('.', '\\.')}(?:\\.p\\d+)?\\.${name}$`, 'u')
+          const values = [...new URL(location.href).searchParams].filter(([key]) => pattern.test(key)).map(([, value]) => value)
+          return expected === null ? values.length === 0 : values.includes(expected)
+        },
+        [plugin, name, expected] as const,
+        { timeout: 10_000 },
+      )
+      .catch(() => Promise.reject(new Error(`the address bar never carried ${plugin}.${name}=${expected}: ${page.url()}`))),
+  )
 
-/** One field of the Activity panel's own URL state (`p.activity.<panel>.<name>`), whichever panel id it was drawn as. */
-const activityParam = (page: Page, name: string) =>
+/** The name a plugin view's field is written under now (`p.activity.p3.since`), for a test that pushes its own entry. */
+const urlFieldName = (page: Page, plugin: string, name: string) =>
   Effect.promise(async () => {
-    const found = [...new URL(page.url()).searchParams].find(([key]) => new RegExp(`^p\\.activity\\.p\\d+\\.${name}$`, 'u').test(key))
-    return found === undefined ? null : found[1]
-  })
-
-/** The panel id the Activity panel writes its URL state under, read off a name it already wrote. */
-const activityPanelId = (page: Page) =>
-  Effect.promise(async () => {
-    const key = [...new URL(page.url()).searchParams.keys()].find(each => /^p\.activity\.p\d+\./u.test(each)) ?? ''
-    return key.split('.')[2] ?? ''
+    const pattern = new RegExp(`^p\\.${plugin.replaceAll('.', '\\.')}(?:\\.p\\d+)?\\.${name}$`, 'u')
+    return [...new URL(page.url()).searchParams.keys()].find(key => pattern.test(key)) ?? `p.${plugin}.${name}`
   })
 
 /** Waits on one attribute of the first match, so a view that restores the choice fails on this step, never silently. */
@@ -141,7 +151,7 @@ describe('the activity and trigger choices live in the address bar', () => {
       'Activity restores its level and its open row on reload, and Back/Forward are those choices again',
       () =>
         Effect.gen(function* () {
-          const { open, pageErrors } = yield* openSession(script)
+          const { paths, open, pageErrors } = yield* openSession(script)
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             yield* startThread(page, `Activity url ${viewport.name}`)
@@ -153,7 +163,8 @@ describe('the activity and trigger choices live in the address bar', () => {
             // The severity filter lands in the address bar, and a reload boots on it.
             yield* pickFilter(page, 'level', 'warn')
             yield* seeFilter(page, 'level', 'Warn')
-            assert.strictEqual(yield* activityParam(page, 'level'), 'warn', `the level is in the address bar (${viewport.name})`)
+            // The level is in the address bar.
+            yield* seeUrlField(page, 'activity', 'level', 'warn')
             yield* Effect.promise(() => page.reload())
             yield* seeAttached(page, '#connection[data-status="connected"]')
             yield* seeActivity(page)
@@ -163,7 +174,8 @@ describe('the activity and trigger choices live in the address bar', () => {
             // reload brings them back together. The window keeps the run the thread just made, so the row is there.
             yield* pickFilter(page, 'level', '')
             yield* seeFilter(page, 'level', 'All')
-            assert.isNull(yield* activityParam(page, 'level'), `every level means no parameter (${viewport.name})`)
+            // Every level means no parameter.
+            yield* seeUrlField(page, 'activity', 'level', null)
             const row = yield* Effect.promise(async () => {
               // Click the row by the id just read: a row that arrives meanwhile moves `first()` to another one. The thread's run,
               // not a session row: a page's own session is a new one after the reload, so its row would not come back.
@@ -172,24 +184,30 @@ describe('the activity and trigger choices live in the address bar', () => {
               return id
             })
             assert.isNotNull(row, 'a row carries its id')
-            assert.strictEqual(yield* activityParam(page, 'entry'), row, `the open row is in the address bar (${viewport.name})`)
+            // The open row is in the address bar.
+            yield* seeUrlField(page, 'activity', 'entry', row ?? '')
             yield* pickFilter(page, 'since', '30m')
             yield* seeFilter(page, 'since', '30m')
+            // The panel writes the address bar right after it redraws: the reload waits for it.
+            yield* seeUrlField(page, 'activity', 'since', '30m')
 
             yield* Effect.promise(() => page.reload())
             yield* seeAttached(page, '#connection[data-status="connected"]')
             yield* seeActivity(page)
             yield* seeFilter(page, 'since', '30m')
             yield* seeAttribute(page, `[data-activity-toggle="${row}"]`, 'aria-expanded', 'true')
+            // The panel a reload drew from its own URL state (`p.activity.<panel>.since`, `.entry`).
+            yield* paths.shoot(page, `activity-url-${viewport.name}-restored.png`)
 
             // Back and Forward are the choices the address bar names, not this instance's leftover state.
-            const panel = yield* activityPanelId(page)
-            yield* pushSearch(page, { [`p.activity.${panel}.since`]: '7d' })
+            yield* seeUrlField(page, 'activity', 'since', '30m')
+            yield* pushSearch(page, { [yield* urlFieldName(page, 'activity', 'since')]: '7d' })
             yield* Effect.promise(() => page.goBack())
             yield* seeFilter(page, 'since', '30m')
             yield* Effect.promise(() => page.goForward())
             yield* seeFilter(page, 'since', '7d')
-            assert.strictEqual(yield* activityParam(page, 'since'), '7d', `Forward names the window again (${viewport.name})`)
+            // Forward names the window again.
+            yield* seeUrlField(page, 'activity', 'since', '7d')
           }
           assert.deepStrictEqual(pageErrors, [], 'the page reported no error')
         }),
@@ -225,7 +243,8 @@ describe('the activity and trigger choices live in the address bar', () => {
             yield* seeFirst(page, '#triggers-panel', 30_000)
             yield* Effect.promise(() => page.locator(`[data-trigger-history="${created.id}"]`).click())
             yield* seeFirst(page, `[data-history="${created.id}"]`)
-            assert.strictEqual(yield* param(page, 'p.triggers.trigger'), created.id, `the open trigger is in the address bar (${viewport.name})`)
+            // The open trigger is in the address bar.
+            yield* seeUrlField(page, 'triggers', 'trigger', created.id)
 
             // A reload boots on the trigger the address bar names, and reads its history again. A wide screen keeps the
             // section drawn, so its rows are there at once; a phone's Settings comes back to its list with that section
@@ -238,12 +257,13 @@ describe('the activity and trigger choices live in the address bar', () => {
             yield* seeFirst(page, `[data-history="${created.id}"] [data-fire-list]`, 30_000)
 
             // Back and Forward are the address bar's trigger: Forward names none, and the history closes.
-            yield* pushSearch(page, { 'p.triggers.trigger': null })
+            yield* pushSearch(page, { [yield* urlFieldName(page, 'triggers', 'trigger')]: null })
             yield* Effect.promise(() => page.goBack())
             yield* seeAttached(page, `[data-history="${created.id}"]`)
             yield* Effect.promise(() => page.goForward())
             yield* seeGone(page, `[data-history="${created.id}"]`)
-            assert.isNull(yield* param(page, 'p.triggers.trigger'), `Forward names no trigger (${viewport.name})`)
+            // Forward names no trigger.
+            yield* seeUrlField(page, 'triggers', 'trigger', null)
           }
           assert.deepStrictEqual(pageErrors, [], 'the page reported no error')
         }),

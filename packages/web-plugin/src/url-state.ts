@@ -23,8 +23,22 @@ const popstate: Stream.Stream<void> = Stream.suspend(() =>
     : Stream.fromEventListener<PopStateEvent>(globalThis.window, 'popstate').pipe(Stream.map(() => undefined)),
 )
 
-/** The panel this code runs in (`''` outside one: a slot item, a test host), as the layout names it. */
-const instanceId = Effect.map(Effect.serviceOption(IslandInstance), Option.match({ onNone: () => '', onSome: instance => instance.id }))
+/**
+ * The layout panel this code runs in, as the layout names it (`p12`); `''` outside one. A slot item is drawn as an
+ * instance too (`slot:settings.sections/triggers#settings`), but it is one per page, whose place the page's own URL
+ * names (`settings=`), so its state is the panel-less names.
+ */
+const panelId = /^p\d+$/u
+
+const panelOf = Effect.map(
+  Effect.serviceOption(IslandInstance),
+  Option.match({
+    onNone: () => ({ id: '', live: (_panel: string) => true }),
+    onSome: instance => ({ id: panelId.test(instance.id) ? instance.id : '', live: instance.live ?? ((_panel: string) => true) }),
+  }),
+)
+
+const instanceId = Effect.map(panelOf, panel => panel.id)
 
 /**
  * A plugin panel's shareable view state — its filter, sort and search — in the address bar, the plugin's side of the
@@ -124,7 +138,11 @@ export class PanelUrl<Fields extends PanelUrlFields> {
     return Command.map(this.reading.make({}), toMessage)
   }
 
-  /** The Command an `update` runs to write this panel's changed fields: `$.evolve({ query }).run(url.save({ q: query }))`. */
+  /**
+   * The Command an `update` runs to write this panel's changed fields: `$.evolve({ query }).run(url.save({ q: query }))`.
+   * Run it first, before the reads the same change asks for: an update's Commands start in order, and a read that waits
+   * out the one it replaces would hold the address bar back until a redraw of the panel drops the write.
+   */
   save(values: Partial<PanelUrlValues<Fields>>, mode: 'push' | 'replace' = 'replace') {
     return this.writing.make({ texts: this.texts(values), mode }).pipe(Command.asNoop)
   }
@@ -148,25 +166,32 @@ export class PanelUrl<Fields extends PanelUrlFields> {
   }
 
   /**
-   * This panel's values as it opens: `read`, and a panel-less link (`p.activity.level`, written by hand or by a page
-   * outside a panel) is taken over by this panel — moved under its own names, replacing the history entry — so the
-   * address bar names each value once and the panel's later changes, defaults included, are the only ones it carries.
+   * This panel's values as it opens. What a link left for no panel of this layout is taken over, moved under this
+   * panel's own names and replacing the history entry: the panel-less names (`p.activity.level`, written by hand or
+   * outside a panel), and a panel id the layout no longer holds (a reload restored this panel under a new id, or the
+   * link names another device's panels). The address bar then names each value once, under the panel that shows it.
    */
   get open(): Effect.Effect<PanelUrlValues<Fields>> {
-    return Effect.map(instanceId, instance => {
+    return Effect.map(panelOf, panel => {
       const search = where()?.search ?? ''
-      const values = this.decode({ instance, search })
-      if (instance === '') return values
+      if (panel.id === '') return this.decode({ instance: '', search })
       const carried = new URLSearchParams(search)
+      const own = (name: string) => carried.has(this.nameOf({ instance: panel.id, name }))
+      const orphan = [...carried.keys()]
+        .map(key => (key.startsWith(`p.${this.plugin}.`) ? key.slice(this.plugin.length + 3).split('.')[0] : undefined))
+        .find(id => id !== undefined && id !== panel.id && panelId.test(id) && !panel.live(id))
       const claimed: Record<string, string | null> = {}
-      for (const name of Object.keys(this.fields)) {
-        const linked = carried.get(this.nameOf({ instance: '', name }))
-        if (linked === null) continue
-        claimed[this.nameOf({ instance: '', name })] = null
-        if (!carried.has(this.nameOf({ instance, name }))) claimed[this.nameOf({ instance, name })] = linked
-      }
-      if (Object.keys(claimed).length > 0) this.navigate(PanelUrl.apply({ search, patch: claimed }), 'replace')
-      return values
+      for (const from of ['', ...(orphan === undefined ? [] : [orphan])])
+        for (const name of Object.keys(this.fields)) {
+          const left = carried.get(this.nameOf({ instance: from, name }))
+          if (left === null) continue
+          claimed[this.nameOf({ instance: from, name })] = null
+          if (!own(name) && claimed[this.nameOf({ instance: panel.id, name })] === undefined) claimed[this.nameOf({ instance: panel.id, name })] = left
+        }
+      if (Object.keys(claimed).length === 0) return this.decode({ instance: panel.id, search })
+      const next = PanelUrl.apply({ search, patch: claimed })
+      this.navigate(next, 'replace')
+      return this.decode({ instance: panel.id, search: next })
     })
   }
 

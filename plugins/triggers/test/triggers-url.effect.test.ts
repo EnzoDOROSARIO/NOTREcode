@@ -15,7 +15,7 @@ describe('Settings › Triggers keeps the open history in the URL', () => {
       panel.resolve(triggersUrl.reading, triggersUrl.defaults).resolve(LoadTriggers, TriggersMessage.Loaded({ triggers: [] }))
       panel
         .send(TriggersMessage.ClickedHistory({ id: 't-wait' }))
-        .expectExact(LoadHistory.make({ id: 't-wait' }), triggersUrl.save({ trigger: 't-wait' }))
+        .expectExact(triggersUrl.save({ trigger: 't-wait' }), LoadHistory.make({ id: 't-wait' }))
         .resolve(triggersUrl.writing, undefined)
       panel.resolve(LoadHistory, TriggersMessage.LoadedHistory({ id: 't-wait', fires: [] }))
       // The same row again closes it, and the address bar names no trigger.

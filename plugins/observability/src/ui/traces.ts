@@ -607,7 +607,7 @@ export const TracesNoDeps = TracesDef.make({
     StartThread: $ => $.emit(TracesEvents.RunCommand({ command: 'thread.new', input: {} })),
     Loaded: ($, { traces }) => $.evolve({ available: 'on', traces, busy: false, error: '' }),
     Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
-    Opened: ($, { traceId }) => $.evolve({ busy: true, error: '' }).run(OpenTrace.make({ traceId }), tracesUrl.save({ trace: traceId }, 'push')),
+    Opened: ($, { traceId }) => $.evolve({ busy: true, error: '' }).run(tracesUrl.save({ trace: traceId }, 'push'), OpenTrace.make({ traceId })),
     OpenedByUrl: ($, { trace, status, op }) =>
       trace === ''
         ? $.evolve({ selected: null, inspection: null, busy: false, status, operation: op, folded: [] })
@@ -632,7 +632,7 @@ export const TracesNoDeps = TracesDef.make({
         ? $.evolve({ error: 'Paste a run id (from `mao runs list` or the run card) to inspect it.' })
         : $.evolve({ busy: true, error: '' }).run(InspectRun.make({ runId: $.model.runId.trim() })),
     ReceivedInspection: ($, { inspection }) => $.evolve({ busy: false, inspection, selected: null }),
-    Closed: $ => $.evolve({ selected: null, inspection: null }).run(LoadTraces.make(), tracesUrl.save({ trace: '' })),
+    Closed: $ => $.evolve({ selected: null, inspection: null }).run(tracesUrl.save({ trace: '' }), LoadTraces.make()),
   },
   subscriptions: () => [
     // A trace's waterfall is a place a link can name, so Back and Forward are that choice again.

@@ -131,7 +131,7 @@ describe('Prompts panel', () => {
         .toHaveCount(2)
         // The search is the plugin's own: the box calls the operation rather than filtering rows it already holds.
         .type(Locator.attr('data-prompts-search'), 'diff')
-        .expectExact(LoadPrompts.make({ search: 'diff' }), promptsUrl.save({ q: 'diff' }))
+        .expectExact(promptsUrl.save({ q: 'diff' }), LoadPrompts.make({ search: 'diff' }))
         .resolve(promptsUrl.writing, undefined)
         .resolve(LoadPrompts, PromptsMessage.Loaded({ prompts: [review] }))
         .expect(Locator.attr('data-prompt', review.id))

@@ -304,7 +304,7 @@ export const TriggersNoDeps = TriggersDef.make({
       const closing = id === '' || $.model.open === id
       return closing
         ? $.evolve(open($.model, '')).run(triggersUrl.save({ trigger: '' }))
-        : $.evolve(open($.model, id)).run(LoadHistory.make({ id }), triggersUrl.save({ trigger: id }))
+        : $.evolve(open($.model, id)).run(triggersUrl.save({ trigger: id }), LoadHistory.make({ id }))
     },
     Cancelled: $ => $.evolve({ pending: '' }),
     Confirmed: $ => {

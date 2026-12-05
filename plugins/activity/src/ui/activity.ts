@@ -516,19 +516,19 @@ export const ActivityNoDeps = ActivityDef.make({
     // A filter change asks again from this instance's own model: the answer carries the kinds' states for it.
     Loaded: ($, { entries, kinds, now }) =>
       $.evolve({ entries, kinds, now, error: '', catalog: $.model.kindsFilter.length === 0 ? kinds.map(kind => kind.kind) : $.model.catalog }),
-    ClickedSince: ($, { since }) => $.evolve({ since, expanded: '', error: '' }).run(load({ ...$.model, since }), activityUrl.save({ since, entry: '' })),
-    ClickedLevel: ($, { level }) => $.evolve({ level, expanded: '', error: '' }).run(load({ ...$.model, level }), activityUrl.save({ level, entry: '' })),
+    ClickedSince: ($, { since }) => $.evolve({ since, expanded: '', error: '' }).run(activityUrl.save({ since }), load({ ...$.model, since })),
+    ClickedLevel: ($, { level }) => $.evolve({ level, expanded: '', error: '' }).run(activityUrl.save({ level }), load({ ...$.model, level })),
     ToggledKind: ($, { kind }) => {
       const kindsFilter = toggle($.model.kindsFilter, kind)
       return $.evolve({ kindsFilter: [...kindsFilter], expanded: '', error: '' }).run(
+        activityUrl.save({ kinds: kindsFilter }),
         load({ ...$.model, kindsFilter }),
-        activityUrl.save({ kinds: kindsFilter, entry: '' }),
       )
     },
     ClickedClear: $ =>
       $.evolve({ since: '', level: '', kindsFilter: [], expanded: '', error: '' }).run(
+        activityUrl.save({ since: '', level: '', kinds: [] }),
         load({ ...$.model, since: '', level: '', kindsFilter: [] }),
-        activityUrl.save({ since: '', level: '', kinds: [], entry: '' }),
       ),
     OpenedMenu: ($, { menu }) => $.evolve({ menu }),
     ClosedMenu: $ => $.evolve({ menu: '' }),

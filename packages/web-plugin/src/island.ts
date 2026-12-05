@@ -10,7 +10,18 @@ export class IslandParams extends Context.Service<IslandParams, Readonly<Record<
  * island keeps per instance outside its Model (a URL parameter) finds its own. A host that draws no panel provides none:
  * read it with `Effect.serviceOption`.
  */
-export class IslandInstance extends Context.Service<IslandInstance, { readonly id: string }>()('maocode/web/IslandInstance') {}
+export class IslandInstance extends Context.Service<
+  IslandInstance,
+  {
+    readonly id: string
+    /**
+     * Whether the layout holds a panel of that id now. State a panel left under its id (a URL parameter) outlives it when
+     * a reload restores the panel under a new id, or a link names another device's ids: a panel that opens takes over
+     * what only a panel that is gone named. Without it every id counts as held.
+     */
+    readonly live?: (panel: string) => boolean
+  }
+>()('maocode/web/IslandInstance') {}
 
 /**
  * What an island asks of the page that hosts it: open a panel (`OpenPanel`), or name its own tab (`TitleChanged`: the

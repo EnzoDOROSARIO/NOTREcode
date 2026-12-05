@@ -198,7 +198,7 @@ describe('Runs on Effect UI', () => {
         .expectExact(LoadRuns.make({ live: false }))
         .resolve(LoadRuns, loaded([...rows, run('run_bbbbbbbb')]))
         .click(Locator.attr('data-runs-show', 'live'))
-        .expectExact(LoadRuns.make({ live: true }), runsUrl.save({ show: 'live' }, 'push'))
+        .expectExact(runsUrl.save({ show: 'live' }, 'push'), LoadRuns.make({ live: true }))
         .resolve(runsUrl.writing, undefined)
         .resolve(LoadRuns, loaded(rows))
         .expect(Locator.attr('data-runs-show', 'live'))

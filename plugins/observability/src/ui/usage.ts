@@ -383,9 +383,9 @@ export const UsageNoDeps = UsageDef.make({
     TurnFinished: $ => $.run(LoadUsage.make({ by: $.model.by, range: $.model.range })),
     SucceededLoadUsage: ($, { by, range, groups, titles, now }) => $.evolve({ by, range, groups, titles, now, loading: false, error: '' }),
     FailedLoadUsage: ($, { by, range, message }) => $.evolve({ by, range, loading: false, error: message }),
-    ChoseBreakdown: ($, { by }) => $.evolve({ by, loading: true, error: '' }).run(LoadUsage.make({ by, range: $.model.range }), usageUrl.save({ by }, 'push')),
+    ChoseBreakdown: ($, { by }) => $.evolve({ by, loading: true, error: '' }).run(usageUrl.save({ by }, 'push'), LoadUsage.make({ by, range: $.model.range })),
     ChoseRange: ($, { range }) =>
-      $.evolve({ range, loading: true, error: '' }).run(LoadUsage.make({ by: $.model.by, range }), usageUrl.save({ range }, 'push')),
+      $.evolve({ range, loading: true, error: '' }).run(usageUrl.save({ range }, 'push'), LoadUsage.make({ by: $.model.by, range })),
     Opened: ($, { by, range }) => $.evolve({ by, range }).run(LoadUsage.make({ by, range })),
     UrlState: ($, { by, range }) =>
       by === $.model.by && range === $.model.range ? $ : $.evolve({ by, range, loading: true, error: '' }).run(LoadUsage.make({ by, range })),
