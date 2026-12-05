@@ -126,6 +126,8 @@ export const shellStyles = {
     color: 'fg-muted',
     fontSize: 'xs',
     // DSH's bar: one 20 px line of quiet items under a mouse (each item sets its own height), so the bar is 25 px tall.
+    // It holds that line while its items load or draw nothing, so a thread switch never moves the work area (r21).
+    minHeight: '20px',
     // A plugin's status control is a target like the shell's own: 44 px wherever the pointer is a finger.
     touch: { '& :is(button, a, [role="button"])': { minWidth: '44px', minHeight: '44px' } },
     phone: { '& :is(button, a, [role="button"])': { minWidth: '44px', minHeight: '44px' } },

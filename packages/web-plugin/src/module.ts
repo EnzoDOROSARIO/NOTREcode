@@ -2,6 +2,7 @@
  * The Effect UI half of the plugin UI API (docs/guide/plugin-author.md §4b): what a `Module` body draws with. The namespaces come from the page that imports the module, so a module bundles no
  * framework.
  */
+import type { focusedThread } from './focused-thread.ts'
 import type { IslandParams } from './island.ts'
 
 export interface PluginModuleEffectUi {
@@ -14,4 +15,9 @@ export interface PluginModuleEffectUi {
    * module holds no import of its own, so it reads them through this tag in a Command (`api.params.useSync(params => …)`).
    */
   readonly params: typeof IslandParams
+  /**
+   * The page's focused thread (`''` for none): `current()` now, `switches(toMessage)` each later one as a message for a
+   * subscription. A status bar item follows it instead of a slot input, so a thread switch keeps the item mounted.
+   */
+  readonly focusedThread: typeof focusedThread
 }

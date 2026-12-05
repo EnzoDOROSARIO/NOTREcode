@@ -520,8 +520,8 @@ const styles = {
   }),
   /** A header child's host passes the box on: the child's root is the header row's item, not the host. */
   host: css.class({ display: 'contents' }),
-  /** The meter line's box while its lazy island loads (its own `minHeight`), so the composer above it never moves. */
-  meterHost: css.class({ minHeight: '28px' }),
+  /** The meter line's box while its lazy island loads (its 28 px line and 4 px top padding), so the composer above it never moves. */
+  meterHost: css.class({ minHeight: '32px' }),
   /** DSH's composer card: the field on top, one control row under it, one focus ring around both. */
   card: css.class({
     position: 'relative',

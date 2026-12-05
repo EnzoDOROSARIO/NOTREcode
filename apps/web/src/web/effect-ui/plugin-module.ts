@@ -7,9 +7,7 @@ import type { PluginEffectUi } from '@maocode/docklayout/sources'
  */
 export const pluginEffectUi: PluginEffectUi = {
   load: () =>
-    Promise.all([import('@effect/ui'), import('@effect/ui/html'), import('@maocode/web-plugin')]).then(([ui, html, plugin]) => ({
-      ui,
-      html,
-      params: plugin.IslandParams,
-    })),
+    Promise.all([import('@effect/ui'), import('@effect/ui/html'), import('@maocode/web-plugin'), import('@maocode/web-plugin/focused-thread')]).then(
+      ([ui, html, plugin, focused]) => ({ ui, html, params: plugin.IslandParams, focusedThread: focused.focusedThread }),
+    ),
 }

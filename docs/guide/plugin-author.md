@@ -166,7 +166,7 @@ export default definePlugin({
      the component, its Schema model, its message union and its events union.
    - `api.ui` (`@effect/ui`): `UiSchema.TaggedEnum(...)` for those unions, `Component`, and `Command.Service` for the
      work that calls the kernel.
-   - `api.Schema`, `api.Effect`, `api.invoke(operationId, input)`, `api.toast(...)`: the page's own Effect, so a call is
+   - `api.Schema`, `api.Effect`, `api.Option`, `api.invoke(operationId, input)`, `api.toast(...)`: the page's own Effect, so a call is
      the same kernel call as any client's, checked and granted the same way.
    - `api.dialog.confirm({ title, body, confirmLabel, tone })` and `api.dialog.ask(request)`: a question a person answers
      in the page's one dialog, asked in your plugin's name (the page sets `plugin`; a module cannot ask as another). It
@@ -175,6 +175,9 @@ export default definePlugin({
      from `@maocode/web-plugin/dialog` instead (`askPerson` in `@maocode/web-plugin/ask-person` for a yes/no).
    - `api.params`: the slot item's input or the panel's params as text (`{ threadId, callId }`), read inside a Command
      with `api.params.use(params => …)` (`api.params.useSync` outside one).
+   - `api.focusedThread`: the page's focused thread, `current()` (`''` for none) and `switches(thread => message)`, each
+     later focus as a message for a subscription. Page chrome such as the status bar passes no thread in its input, so a
+     thread switch keeps its items mounted: an item that shows the focused thread's state follows `switches`.
 
    Return `{ component, events }` — the component and its events schema, `api.ui.UiSchema.TaggedEnum({})` when it emits
    none — and the page mounts it as an island: one per panel instance or slot item, each with its own model, and each

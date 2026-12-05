@@ -1,6 +1,7 @@
 // "2 portals" in the status bar: how many of the open thread's portals are reachable right now, and which — each with
-// the three things a person does to one (open it in a tab, copy the link a viewer opens, close it for everyone). The
-// slot passes { threadId }; the chip polls portals.list on a timer, so an expiry or a close from the CLI shows up
+// the three things a person does to one (open it in a tab, copy the link a viewer opens, close it for everyone). It
+// follows the page's focused thread (a slot input's { threadId } wins), so a thread switch keeps the chip mounted and
+// reads the next thread's portals instead of redrawing from nothing; the chip polls portals.list on a timer, so an expiry or a close from the CLI shows up
 // without a reload. It renders nothing for a thread with no open portal, and hides for good when the caller may not
 // read the list: a denial is not an error in the status bar. Closing a portal ends every viewer's session, so the chip
 // asks first and only then calls portals.close { confirm: true }.
@@ -149,6 +150,8 @@ const effectUi = api => {
 
   const Message = api.ui.UiSchema.TaggedEnum({
     Starting: { threadId: Schema.String },
+    /** The page focused another thread: read its portals. */
+    Followed: {},
     Seen: { portals: Schema.Array(Portal) },
     Failed: { denied: Schema.Boolean },
     Toggled: {},
@@ -178,17 +181,18 @@ const effectUi = api => {
     notice: Schema.NullOr(Schema.String),
   })
 
-  class Poll extends api.ui.Command.Service()('portals/Poll', { args: { delayMillis: Schema.Number }, success: Message }) {}
+  // `switch`: a thread switch starts a new read and drops the timer of the thread before.
+  class Poll extends api.ui.Command.Service()('portals/Poll', { args: { delayMillis: Schema.Number }, success: Message, mode: 'switch' }) {}
   class OpenPortal extends api.ui.Command.Service()('portals/OpenPortal', { args: { id: Schema.String }, success: Message }) {}
   class CopyLink extends api.ui.Command.Service()('portals/CopyLink', { args: { id: Schema.String }, success: Message }) {}
   class ClosePortal extends api.ui.Command.Service()('portals/ClosePortal', { args: { id: Schema.String }, success: Message }) {}
 
-  /** The thread is the page's, not the chip's: a slot body reads it through `api.params` in every call that needs it. */
+  /** The thread is the page's, not the chip's: read in every call that needs it, the slot's input first. */
   const services = [
     Poll.toLayer(
       Effect.succeed(({ delayMillis }) =>
         api.params.use(params => {
-          const threadId = params.threadId ?? ''
+          const threadId = params.threadId ?? api.focusedThread.current()
           if (threadId === '') return Effect.succeed(Message.Starting({ threadId: '' }))
           return Effect.map(read(threadId, delayMillis), seen =>
             'portals' in seen ? Message.Seen({ portals: seen.portals }) : Message.Failed({ denied: seen.failed.denied }),
@@ -236,6 +240,8 @@ const effectUi = api => {
               state: { ...state, threadId: message.threadId, hidden: false, open: false, asking: null, notice: null },
               run: [{ _tag: 'Poll', delayMillis: 0 }],
             }
+      case 'Followed':
+        return { state: { ...state, open: false, asking: null, notice: null }, run: [{ _tag: 'Poll', delayMillis: 0 }] }
       case 'Seen':
         return { state: { ...state, hidden: false, portals: message.portals }, run: [{ _tag: 'Poll', delayMillis: pollMillis }] }
       case 'Failed':
@@ -283,6 +289,7 @@ const effectUi = api => {
     init: $ => $.set(initial).run(Poll.make({ delayMillis: 0 })),
     update: {
       Starting: advance,
+      Followed: advance,
       Seen: advance,
       Failed: advance,
       Toggled: advance,
@@ -296,6 +303,12 @@ const effectUi = api => {
       Closed: advance,
       Noticed: advance,
     },
+    subscriptions: () => [
+      api.ui.Subscription.make(
+        'focused',
+        api.focusedThread.switches(() => Message.Followed()),
+      ),
+    ],
     view: (h, state) => {
       if (state.hidden || state.portals === null || state.portals.length === 0) return h.span.attr('data-portals-status', 'hidden').attr('role', 'status')
       const count = countOf(state.portals)

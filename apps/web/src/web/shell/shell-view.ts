@@ -622,7 +622,8 @@ export const makeShellView = (options: ShellViewOptions) => {
               }),
             ),
           // The overlays last, in the order they stack: Settings' frame first, the `?` sheet on top of them all.
-          // DSH's status bar across the window's bottom: the plugins' status items; the slot carries the focused thread.
+          // DSH's status bar across the window's bottom: the plugins' status items. Its input names no thread: a switch would
+          // mount every item again from nothing and the bar would blink (r21); an item follows `FocusedThread` instead.
           region(h, model, {
             name: ShellRegions.statusbar,
             input: {},
@@ -639,7 +640,7 @@ export const makeShellView = (options: ShellViewOptions) => {
                         filled(shellSlots.statusbar)
                           ? slot(h, model, {
                               name: shellSlots.statusbar,
-                              input: { threadId: ShellRead.currentThreadId(model) || ShellRead.openThreadIdsOf(model)[0] || '' },
+                              input: {},
                               key: 'statusbar',
                             })
                           : null,

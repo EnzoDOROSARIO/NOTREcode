@@ -5,7 +5,8 @@ import { css } from '@maocode/design/css'
 import { IslandEvents, type IslandModule, IslandParams } from '@maocode/web-plugin'
 import { KernelClient } from '@maocode/web-plugin/client'
 import { BrandMarks } from '@maocode/web-plugin/provider-icon'
-import { Clock, Effect, Schema, Stream } from 'effect'
+import { FocusedThread } from '@maocode/web-plugin/focused-thread'
+import { Clock, Effect, Layer, Schema, Stream } from 'effect'
 import {
   AccountKind,
   accountsDisable,
@@ -28,8 +29,9 @@ import { TextKit } from '@maocode/runtime-contracts/text'
  * reads "off". Hovering a segment shows its card of every window with its reset day and time, and whether the focused
  * thread uses it; a press opens the account cards (every account) with each window's bar, the limit-reached state,
  * when it was read, extra usage and the Enable switch; a right click opens the chip menu. It reads the last recorded
- * quota (`accounts.list`), which spends nothing, at mount, every minute and when the cards open. The slot hands it the
- * focused thread (`IslandParams.threadId`).
+ * quota (`accounts.list`), which spends nothing, at mount, every minute, when the cards open and when the page focuses
+ * another thread: it follows the page's focused thread (`FocusedThread`; a slot input's `threadId` wins), so a thread
+ * switch keeps the chip mounted instead of drawing it again from nothing.
  */
 
 const Chip = Schema.Struct({
@@ -152,9 +154,11 @@ class LoadAccounts extends Command.Service<LoadAccounts>()('ai-accounts-status/L
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
-      const thread = (yield* IslandParams).threadId ?? ''
-      return () =>
-        Effect.all([
+      const given = (yield* IslandParams).threadId
+      const focused = yield* FocusedThread
+      return () => {
+        const thread = given ?? focused.current()
+        return Effect.all([
           client.invoke(accountsList, {}),
           // The count and the thread's account are niceties: a server that cannot say leaves them out, not the quota.
           client.invoke(accountsWorking, {}).pipe(Effect.orElseSucceed(() => [])),
@@ -194,6 +198,7 @@ class LoadAccounts extends Command.Service<LoadAccounts>()('ai-accounts-status/L
           // A status bar reports no errors: a read this page may not make is chips that are not there.
           Effect.orElseSucceed(() => Message.Failed()),
         )
+      }
     }),
   )
 }
@@ -850,7 +855,10 @@ export const AccountStatusNoDeps = StatusDef.make({
     PressedBudgets: $ => $.evolve({ open: false }).emit(IslandEvents.RunCommand({ command: 'settings.section', input: { section: 'plugin:budgets' } })),
   },
   // A minute is the countdown's grain: the reading itself changes when a turn records it, so this costs one cheap read.
-  subscriptions: () => [Subscription.make('tick', Stream.tick('60 seconds').pipe(Stream.map(() => Message.Refreshed())))],
+  subscriptions: () => [
+    Subscription.make('tick', Stream.tick('60 seconds').pipe(Stream.map(() => Message.Refreshed()))),
+    Subscription.make('focused', Stream.unwrap(FocusedThread.use(focused => Effect.succeed(focused.switches(() => Message.Refreshed()))))),
+  ],
   view: (h, model) => {
     const ordered = orderedChips(model.chips, model.prefs)
     const shown = ordered.filter(chip => !model.prefs.hidden.includes(chip.id))
@@ -1086,7 +1094,10 @@ export const AccountStatusNoDeps = StatusDef.make({
 /** The chips on Effect UI: the read goes through the page's connection. */
 // `local`: the reads take this instance's `IslandParams` (its focused thread), never a sibling island's.
 export const AccountStatus = AccountStatusNoDeps.pipe(
-  Component.provide([LoadAccounts.layer, LoadRules.layer, SetEnabled.layer, SavePrefs.layer, UseForThread.layer], { local: true }),
+  Component.provide(
+    [LoadAccounts.layer.pipe(Layer.provide(FocusedThread.layer)), FocusedThread.layer, LoadRules.layer, SetEnabled.layer, SavePrefs.layer, UseForThread.layer],
+    { local: true },
+  ),
 )
 
 export default { component: AccountStatus, events: IslandEvents } satisfies IslandModule
