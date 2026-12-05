@@ -24,12 +24,12 @@ Status tags as in [plans/README.md](../README.md). Rows marked `OPEN` wait for t
 
 | Chunk | What                                                                                                   | Proof                                                              | State       |
 | ----- | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------ | ----------- |
-| M1    | `marketplace.gen.json` generator in `regen`; `plugins.catalog` query; `plugins.asset` serves catalog-named built-in screenshots | `plugins/plugin-manager/test/catalog.test.ts`                      | slice 1     |
-| M2    | Discover page: search, area chips, cards with switch, details (adds, features, screenshots, steps)     | `apps/web/test/discover.test.ts`, desktop + phone screenshots      | slice 1     |
-| M3    | `plugins.install` source forms (D5)                                                                     | `plugins/plugin-manager/test/sources.test.ts`                       | slice 2     |
-| M4    | `mao plugins publish` for GitHub (D6)                                                                   | `plugins/plugin-manager/test/publish.test.ts`, CLI recording       | slice 2     |
+| M1    | `marketplace.gen.json` generator in `regen`; `plugins.catalog` query; `plugins.asset` serves catalog-named built-in screenshots | `plugins/plugin-manager/test/catalog.test.ts`                      | landed (r28)     |
+| M2    | Discover page: search, area chips, cards with switch, details (adds, features, screenshots, steps)     | `apps/web/test/discover.test.ts`, desktop + phone screenshots      | landed (r28)     |
+| M3    | `plugins.install` source forms (D5)                                                                     | `plugins/plugin-manager/test/source-forms.test.ts`                       | landed (r28)     |
+| M4    | `mao plugins publish` for GitHub (D6)                                                                   | `plugins/plugin-manager/test/publish.test.ts`, CLI recording       | landed (r28)     |
 | M5    | `mao plugins discover` reads `plugins.catalog`; drop the docs-projection read and `embedded-catalog.ts` | CLI recording                                                      | not started |
 | M6    | Onboarding order (D10) in `mao setup` and the web first run                                            | `packages/capability-builtins/test/onboarding-import-dsh.test.ts`, `apps/cli/artifacts/setup-import-dsh.txt` | import-dsh step landed; Linear-style one-question screens, theme and ⌘K steps open |
 | M7    | Second catalog source (D7) and `--registry` pass-through (D8)                                          | after the owner decides                                            | blocked     |
 
-Resume here: M1.
+Resume here: M5 (`mao plugins discover` onto `plugins.catalog`), then the rest of M6 (Linear-style one-question screens) once the lead answers D7, D8, D11 and D12.
