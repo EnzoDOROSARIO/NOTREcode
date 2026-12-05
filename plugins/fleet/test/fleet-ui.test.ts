@@ -5,10 +5,10 @@ import { Duration, Effect, Layer, Schedule, Schema } from 'effect'
 import { appeared } from '../../../apps/web/test/fixtures/appeared.ts'
 import { pluginSlots } from '../../../apps/web/test/fixtures/plugin-slots.ts'
 import { layoutPlugin } from '@maocode/docklayout/plugin'
-import { makeKernel } from '@maocode/kernel'
+import { contribute, definePlugin, makeKernel } from '@maocode/kernel'
 import { uiContributions } from '@maocode/runtime-contracts/ui'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
-import { fleetHosts, fleetHostSet } from '../src/contracts.ts'
+import { fleetCandidates, fleetHosts, fleetHostSet } from '../src/contracts.ts'
 import { makeCoordinator } from '../src/coordinator.ts'
 import { fleetPlugin } from '../src/plugin.ts'
 import { live, startCluster } from './cluster.ts'
@@ -42,6 +42,25 @@ const see = (element: Element, selector: string, text?: string | RegExp) =>
 
 const OpenedPanel = Schema.Struct({ _tag: Schema.Literal('OpenPanel'), kind: Schema.String })
 
+/** A contributor the way the tailscale plugin is one: it adds the machines it finds around the fleet's own answer. */
+const tailnet = definePlugin({
+  id: 'test-tailnet',
+  version: '0.0.0',
+  setup: Effect.succeed([
+    contribute(fleetCandidates).around({
+      name: 'test-tailnet',
+      wrap: next => input =>
+        Effect.map(next(input), found => ({
+          ...found,
+          candidates: [
+            ...found.candidates,
+            ...['build-box', 'studio', 'emi'].map(name => ({ name, address: `${name}.tail0000.ts.net`, os: 'linux', online: true, source: 'test-tailnet' })),
+          ],
+        })),
+    }),
+  ]),
+})
+
 describe('fleet web surface', () => {
   // A UI contribution wrapped in `whenLoaded` twice selects no operation and registers nothing: the page then shows
   // neither the panel nor the count. The declaration is read through the real layout plugin, not the fixture's copy.
@@ -66,7 +85,7 @@ describe('fleet web surface', () => {
     () =>
       live(
         Effect.gen(function* () {
-          const cluster = yield* startCluster({ workers: 1 })
+          const cluster = yield* startCluster({ workers: 1, plugins: [tailnet] })
           yield* cluster.kernel.invoke(fleetHostSet, { host: 'emi', note: 'Windows' })
           const surface = yield* pluginSlots({
             plugin: 'fleet',
@@ -104,6 +123,16 @@ describe('fleet web surface', () => {
           click(yield* see(one, '[data-fleet-join-copy][aria-label="Copy the command"]'))
           yield* see(one, '[data-fleet-join-copy][aria-label="Copied"]')
           assert.strictEqual(yield* Effect.promise(() => navigator.clipboard.readText()), command)
+
+          // Tailscale's machines inside Add a machine: the joined `emi` is left out; Set up names the machine in the command.
+          yield* see(one, '[data-fleet-candidates]')
+          assert.deepStrictEqual(
+            [...one.querySelectorAll('[data-fleet-candidate]')].map(row => row.getAttribute('data-fleet-candidate')),
+            ['build-box', 'studio'],
+          )
+          click(yield* see(one, '[data-fleet-setup="studio"]'))
+          yield* see(one, '[data-fleet-join-target="studio"]', 'On studio, run:')
+          yield* see(one, '[data-fleet-join] pre', /^mao worker join ws:\/\/\S+ --token [0-9a-f]+ --id studio$/u)
 
           const counted = yield* surface.mount(chip, {})
           click(yield* see(counted, '[data-fleet-chip="shown"]', '1/2 hosts · 1 paused'))

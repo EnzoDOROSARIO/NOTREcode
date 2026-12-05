@@ -1,7 +1,7 @@
 import * as NodeCrypto from '@effect/platform-node/NodeCrypto'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
-import { makeKernel } from '@maocode/kernel'
+import { makeKernel, type Plugin } from '@maocode/kernel'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
 import { Effect, FileSystem, Layer, Path } from 'effect'
 import { Digest } from 'effect/crypto'
@@ -97,11 +97,15 @@ export const startCluster = Effect.fn('fleet cluster start')(function* (input: {
   readonly slots?: number | undefined
   /** Debug-only worker setting: keep each run's materialized snapshot directory after it ends. */
   readonly keepRunDirectories?: boolean | undefined
+  /** More plugins beside the fleet, e.g. one that contributes to fleet.candidates as tailscale does. */
+  readonly plugins?: ReadonlyArray<Plugin> | undefined
 }) {
   const coordinator = yield* makeCoordinator({ leaseTtlMs: input.leaseTtlMs ?? 10_000, heartbeatMs: input.heartbeatMs ?? 1_000 })
   const workspaceRoot = input.workspaceRoot ?? installationRoot
   const setupServices = yield* Layer.build(Layer.merge(Workspace.layer(workspaceRoot), ShellJobs.layer))
-  const kernel = yield* makeKernel([toolsCorePlugin(), fleetPlugin({ coordinator, costModel: input.costModel })]).pipe(Effect.provide(setupServices))
+  const kernel = yield* makeKernel([toolsCorePlugin(), fleetPlugin({ coordinator, costModel: input.costModel }), ...(input.plugins ?? [])]).pipe(
+    Effect.provide(setupServices),
+  )
   const enrollment = yield* kernel.invoke(fleetEnroll, {})
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path

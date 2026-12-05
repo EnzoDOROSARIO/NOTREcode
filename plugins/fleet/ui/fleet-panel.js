@@ -39,6 +39,12 @@ const hostsOf = api => {
   })
   const Hosts = Schema.Struct({ hosts: Schema.Array(Host) })
   const Enrollment = Schema.Struct({ url: Schema.String, token: Schema.String, expiresInMs: Schema.Number })
+  const Candidate = Schema.Struct({ name: Schema.String, address: Schema.String, os: Schema.String, online: Schema.Boolean, source: Schema.String })
+  const Candidates = Schema.Struct({
+    candidates: Schema.Array(Candidate),
+    notes: Schema.Array(Schema.Struct({ source: Schema.String, message: Schema.String })),
+  })
+  const decodeCandidates = Schema.decodeUnknownOption(Candidates)
   const decodeHosts = Schema.decodeUnknownOption(Hosts)
   const decodeEnrollment = Schema.decodeUnknownOption(Enrollment)
 
@@ -49,7 +55,17 @@ const hostsOf = api => {
     open: Schema.NullOr(Schema.String),
     /** The note being edited for the open host. */
     draft: Schema.String,
-    join: Schema.NullOr(Schema.Struct({ command: Schema.String, expiresAt: Schema.Number, copied: Schema.Boolean })),
+    join: Schema.NullOr(
+      Schema.Struct({
+        command: Schema.String,
+        expiresAt: Schema.Number,
+        copied: Schema.Boolean,
+        /** The suggested machine being set up: the command then names it (`--id`). */
+        machine: Schema.NullOr(Schema.String),
+      }),
+    ),
+    /** What plugins found that could join (a tailnet's computers); null until read. */
+    candidates: Schema.NullOr(Candidates),
     titles: Schema.Record(Schema.String, Schema.String),
     /** The clock the countdown reads, advanced once a second while a join command is shown. */
     now: Schema.Number,
@@ -102,6 +118,16 @@ const hostsOf = api => {
       Object.fromEntries,
     )
 
+  /** A failed read offers nothing: Add a machine still shows the command to run by hand. */
+  const askCandidates = () =>
+    Effect.match(api.invoke('fleet.candidates', {}), {
+      onSuccess: output => {
+        const decoded = decodeCandidates(output)
+        return decoded._tag === 'Some' ? decoded.value : { candidates: [], notes: [] }
+      },
+      onFailure: () => ({ candidates: [], notes: [] }),
+    })
+
   /** Best effort, as the portals chip copies: a page without a clipboard (plain HTTP on a LAN) leaves the command selectable. */
   const copy = text => {
     const clipboard = globalThis.navigator?.clipboard
@@ -113,7 +139,7 @@ const hostsOf = api => {
         )
   }
 
-  const started = () => ({ hosts: null, error: null, open: null, draft: '', join: null, titles: {}, now: Date.now(), renewing: false })
+  const started = () => ({ hosts: null, error: null, open: null, draft: '', join: null, candidates: null, titles: {}, now: Date.now(), renewing: false })
 
   const messageFields = {
     Seen: { hosts: Schema.Array(Host) },
@@ -132,6 +158,8 @@ const hostsOf = api => {
     Ticked: { now: Schema.Number },
     JoinCopyAsked: {},
     JoinCopied: { copied: Schema.Boolean },
+    CandidatesSeen: { candidates: Candidates },
+    SetUpAsked: { machine: Schema.NullOr(Schema.String) },
   }
 
   const transition = (state, message) => {
@@ -165,17 +193,27 @@ const hostsOf = api => {
       case 'Changed':
         return { state: { ...state, error: null }, run: [{ _tag: 'Load' }] }
       case 'JoinAsked':
-        return { state, run: [{ _tag: 'Enroll' }] }
+        return { state, run: [{ _tag: 'Enroll' }, { _tag: 'Candidates' }] }
+      case 'CandidatesSeen':
+        return { state: { ...state, candidates: message.candidates }, run: [] }
+      case 'SetUpAsked':
+        return { state: state.join === null ? state : { ...state, join: { ...state.join, machine: message.machine, copied: false } }, run: [] }
       case 'JoinShown':
         return {
-          state: { ...state, join: { command: message.command, expiresAt: message.expiresAt, copied: false }, now: message.now, renewing: false, error: null },
+          state: {
+            ...state,
+            join: { command: message.command, expiresAt: message.expiresAt, copied: false, machine: state.join?.machine ?? null },
+            now: message.now,
+            renewing: false,
+            error: null,
+          },
           // One clock per shown command: a renewal replaces the command while the clock that asked for it keeps running.
           run: state.join === null ? [{ _tag: 'Tick' }] : [],
         }
       case 'JoinClosed':
         return { state: { ...state, join: null, renewing: false }, run: [] }
       case 'JoinCopyAsked':
-        return { state, run: state.join === null ? [] : [{ _tag: 'Copy', text: state.join.command }] }
+        return { state, run: state.join === null ? [] : [{ _tag: 'Copy', text: joinCommand(state.join) }] }
       case 'JoinCopied':
         return { state: state.join === null ? state : { ...state, join: { ...state.join, copied: message.copied } }, run: [] }
       case 'Ticked': {
@@ -189,8 +227,11 @@ const hostsOf = api => {
     }
   }
 
-  return { State, askHosts, setHost, enroll, askTitles, copy, started, transition, messageFields }
+  return { State, askHosts, setHost, enroll, askTitles, askCandidates, copy, started, transition, messageFields }
 }
+
+/** The command for the machine being set up: the enrollment's, naming that machine so it joins under its own name. */
+const joinCommand = join => (join.machine === null ? join.command : `${join.command} --id ${join.machine}`)
 
 const ago = millis => {
   const seconds = Math.max(0, Math.round((Date.now() - millis) / 1000))
@@ -408,6 +449,16 @@ const glyphStyle = icon => ({
   maskSize: 'contain',
   WebkitMaskImage: icon,
 })
+const candidatesStyle = { display: 'flex', flexDirection: 'column', gap: '6px', paddingTop: '4px', minWidth: '0' }
+const candidateRowStyle = first => ({
+  display: 'grid',
+  gridTemplateColumns: '10px minmax(0, 1fr) auto',
+  alignItems: 'center',
+  columnGap: '10px',
+  minHeight: '44px',
+  padding: '6px 12px',
+  borderTop: first ? '0' : '1px solid var(--mao-color-border)',
+})
 const noticeStyle = {
   margin: '0',
   padding: '32px 24px',
@@ -439,6 +490,7 @@ const effectUi = api => {
   class Titles extends api.ui.Command.Service()('fleet/Titles', { args: { ids: Schema.Array(Schema.String) }, success: Message }) {}
   class Tick extends api.ui.Command.Service()('fleet/Tick', { args: {}, success: Message }) {}
   class Copy extends api.ui.Command.Service()('fleet/Copy', { args: { text: Schema.String }, success: Message }) {}
+  class FindCandidates extends api.ui.Command.Service()('fleet/Candidates', { args: {}, success: Message }) {}
   const services = [
     Load.toLayer(Effect.succeed(() => Effect.map(fleet.askHosts(), seenOrFailed))),
     Poll.toLayer(Effect.succeed(() => Effect.andThen(Effect.sleep(pollMillis), Effect.map(fleet.askHosts(), seenOrFailed)))),
@@ -458,6 +510,7 @@ const effectUi = api => {
     ),
     Titles.toLayer(Effect.succeed(({ ids }) => Effect.map(fleet.askTitles(ids), titles => Message.Titled({ titles })))),
     Copy.toLayer(Effect.succeed(({ text }) => Effect.map(fleet.copy(text), copied => Message.JoinCopied({ copied })))),
+    FindCandidates.toLayer(Effect.succeed(() => Effect.map(fleet.askCandidates(), candidates => Message.CandidatesSeen({ candidates })))),
     Tick.toLayer(
       Effect.succeed(() =>
         Effect.andThen(
@@ -474,6 +527,7 @@ const effectUi = api => {
     if (run._tag === 'Titles') return Titles.make({ ids: run.ids })
     if (run._tag === 'Tick') return Tick.make()
     if (run._tag === 'Copy') return Copy.make({ text: run.text })
+    if (run._tag === 'Candidates') return FindCandidates.make()
     return Load.make()
   }
   const step = ($, message) => {
@@ -591,6 +645,56 @@ const effectUi = api => {
       )
   }
 
+  /**
+   * Tailscale's Machines list inside Add a machine: the online computers a plugin found that the fleet does not know, each
+   * with Set up, which names it in the command above. Nothing runs on the other machine from here: the person pastes it.
+   */
+  const candidateList = (h, state) => {
+    const found = state.candidates
+    if (found === null || (found.candidates.length === 0 && found.notes.length === 0)) return []
+    return [
+      h.div
+        .attr('data-fleet-candidates', String(found.candidates.length))
+        .style(candidatesStyle)
+        .children(
+          h.span.style(labelStyle).children('On your tailnet'),
+          ...(found.candidates.length === 0
+            ? []
+            : [
+                h.ul
+                  .attr('aria-label', 'Machines that can join')
+                  .style(listStyle)
+                  .children(
+                    ...found.candidates.map((candidate, index) => {
+                      const chosen = state.join?.machine === candidate.name
+                      return h.li
+                        .key(candidate.name)
+                        .attr('data-fleet-candidate', candidate.name)
+                        .style(candidateRowStyle(index === 0))
+                        .children(
+                          h.span.attr('aria-hidden', 'true').style(dotStyle('success')),
+                          h.span
+                            .style(mainStyle)
+                            .children(
+                              h.span.style(nameStyle).children(candidate.name),
+                              h.span.style(metaStyle).children([candidate.os, candidate.address].filter(Boolean).join(' · ')),
+                            ),
+                          h.button
+                            .attr('type', 'button')
+                            .attr('data-fleet-setup', candidate.name)
+                            .attr('aria-pressed', chosen ? 'true' : 'false')
+                            .on('click', Message.SetUpAsked({ machine: chosen ? null : candidate.name }))
+                            .style(buttonStyle(false))
+                            .children(chosen ? 'Selected' : 'Set up'),
+                        )
+                    }),
+                  ),
+              ]),
+          ...found.notes.map(note => h.span.attr('data-fleet-candidates-note', note.source).style(metaStyle).children(note.message)),
+        ),
+    ]
+  }
+
   const Panel = api.html.Html.component({ name: 'FleetPanel', model: fleet.State, message: Message, events: Events }).make({
     init: $ => $.set(fleet.started()).run(Load.make()),
     update: {
@@ -610,6 +714,8 @@ const effectUi = api => {
       Ticked: step,
       JoinCopyAsked: step,
       JoinCopied: step,
+      CandidatesSeen: step,
+      SetUpAsked: step,
     },
     view: (h, state) => {
       const hosts = state.hosts ?? []
@@ -637,9 +743,12 @@ const effectUi = api => {
             .attr('data-fleet-join', '')
             .style(joinStyle)
             .children(
-              h.span.style(metaStyle).children('On the other machine, run:'),
+              h.span
+                .attr('data-fleet-join-target', state.join.machine ?? '')
+                .style(metaStyle)
+                .children(state.join.machine === null ? 'On the other machine, run:' : `On ${state.join.machine}, run:`),
               h.div.style(codeBoxStyle).children(
-                h.pre.style(codeStyle).children(state.join.command),
+                h.pre.style(codeStyle).children(joinCommand(state.join)),
                 h.button
                   .attr('type', 'button')
                   .attr('data-fleet-join-copy', '')
@@ -657,10 +766,11 @@ const effectUi = api => {
                   .children(
                     state.renewing
                       ? 'Expired · issuing a new command…'
-                      : `Expires in ${countdown(state.join.expiresAt, state.now)} · joins under its hostname; --id <name> picks another`,
+                      : `Expires in ${countdown(state.join.expiresAt, state.now)}${state.join.machine === null ? ' · joins under its hostname; --id <name> picks another' : ''}`,
                   ),
                 h.button.attr('type', 'button').on('click', Message.JoinClosed()).style(buttonStyle(false)).children('Done'),
               ),
+              ...candidateList(h, state),
             ),
         )
       if (state.error !== null) children.push(h.p.attr('role', 'status').attr('data-fleet-state', 'error').style(errorStyle).children(state.error))

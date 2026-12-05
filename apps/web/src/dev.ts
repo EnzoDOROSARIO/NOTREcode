@@ -139,7 +139,11 @@ export const devConfig = (options: {
   // `federation` is installation config, not a built-in: `MAOCODE_WEB_ENABLE=federation` sets `federation.enabled`, with a
   // `publicUrl` standing in for the fixed address federation wants (the dev transport binds port 0; no peer dials it).
   const federation = options.enable.includes('federation')
-  const builtin: Record<string, DevBuiltinSettings> = Object.fromEntries(options.enable.filter(id => id !== 'federation').map(id => [id, { enabled: true }]))
+  // `fleet` is installation config too: `MAOCODE_WEB_ENABLE=fleet` hosts a coordinator on a free loopback port.
+  const fleet = options.enable.includes('fleet')
+  const builtin: Record<string, DevBuiltinSettings> = Object.fromEntries(
+    options.enable.filter(id => id !== 'federation' && id !== 'fleet').map(id => [id, { enabled: true }]),
+  )
   if (options.presenceHeartbeatMillis !== undefined) builtin.presence = { config: { heartbeatMillis: options.presenceHeartbeatMillis } }
   if (options.reviewMode !== undefined) builtin.reviews = { config: { mode: options.reviewMode } }
   if (options.modelsAccounts !== undefined) builtin.models = { config: { accounts: options.modelsAccounts } }
@@ -170,8 +174,9 @@ export const devConfig = (options: {
     },
     approvals: { mode: 'ask' },
   }
-  if (!federation) return config
-  return { ...config, federation: { enabled: true, publicUrl: 'http://127.0.0.1:7340' } }
+  const withFleet = fleet ? { ...config, fleet: { enabled: true } } : config
+  if (!federation) return withFleet
+  return { ...withFleet, federation: { enabled: true, publicUrl: 'http://127.0.0.1:7340' } }
 }
 
 export interface DevOptions {

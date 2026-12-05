@@ -715,6 +715,8 @@ export const adminExposure = '@admin'
 export const uiOperations: ReadonlyArray<string> = [
   // The Fleet panel lists the machines and their state (a read).
   'fleet.hosts',
+  // Add a machine lists the tailnet's computers that could join (a read).
+  'fleet.candidates',
   'agent.run',
   'agent.steer',
   'agent.interrupt',
