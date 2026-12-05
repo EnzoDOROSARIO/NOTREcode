@@ -57,7 +57,7 @@ const resting = (svg: string) => svg.replace(/@media\s*\(prefers-reduced-motion:
 
 const fill = (element: HTMLElement) => Object.assign(element.style, { position: 'absolute', inset: '0', width: '100%', height: '100%' })
 
-export default defineThemeDecoration(({ host, name, moving }) => {
+export default defineThemeDecoration(({ host, name, moving, frameRate }) => {
   if (!isScene(name)) return () => undefined
   const scene = scenes[name]
   let live = true
@@ -85,6 +85,7 @@ export default defineThemeDecoration(({ host, name, moving }) => {
           before: glass,
           name,
           svg,
+          frameRate,
           isLive: () => live,
           onDrawn: () => {
             picture.style.visibility = 'hidden'

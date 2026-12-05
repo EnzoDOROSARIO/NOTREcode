@@ -16,6 +16,13 @@ const WebTheme = Schema.Struct({
         "Let a theme's decoration move (Koi Pond's water, a scene's drift, Dracula's stars). Off by default; a system that asks for reduced motion keeps it still.",
     }),
   ),
+  fps: Schema.optionalKey(
+    Schema.Literals([15, 24, 30, 60]).annotate({
+      title: 'Frame rate',
+      description:
+        'The most frames a second a moving decoration draws. Unset, each draws at its own: 24 for a WebGL scene such as Koi Pond, 30 for the others. Lower saves battery.',
+    }),
+  ),
 })
 
 const WebConfig = Schema.Struct({

@@ -9,7 +9,7 @@ import { defineThemeDecoration } from '@maocode/web-plugin/theme-decoration'
  */
 const still = new URL('../vendor/koipond/look-natural.webp', import.meta.url).href
 
-export default defineThemeDecoration(({ host, moving }) => {
+export default defineThemeDecoration(({ host, moving, frameRate }) => {
   const picture = document.createElement('div')
   picture.dataset['themeScene'] = 'koi-pond'
   Object.assign(picture.style, {
@@ -31,6 +31,7 @@ export default defineThemeDecoration(({ host, moving }) => {
       stopMotion = motion.animatePond({
         host,
         before: glass,
+        frameRate,
         onCanvas: drawing => {
           picture.style.visibility = drawing ? 'hidden' : 'visible'
         },

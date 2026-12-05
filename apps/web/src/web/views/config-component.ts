@@ -32,6 +32,7 @@ import { SettingSource } from '@maocode/runtime-contracts/settings'
 import { TextKit } from '@maocode/runtime-contracts/text'
 import { uiContributions } from '@maocode/runtime-contracts/ui'
 import { ThemeCard, ThemeCards } from './theme-cards.ts'
+import { FrameRate } from '../theme.ts'
 
 const { applyAt, invalidText, isWide, omitIn, parseText, problemOf, at: shapeAt, of: shapeOf } = SettingShape
 
@@ -46,7 +47,10 @@ const ThemeChoice = {
   mode: Schema.optionalKey(Schema.Literals(['system', 'light', 'dark'])),
   name: Schema.optionalKey(Schema.String),
   motion: Schema.optionalKey(Schema.Boolean),
+  /** A frame cap for a moving decoration; `null` gives each decoration its own again. */
+  fps: Schema.optionalKey(Schema.NullOr(FrameRate)),
 }
+const decodeFrameRate = Schema.decodeUnknownOption(Schema.NumberFromString.pipe(Schema.decodeTo(FrameRate)))
 
 export const ConfigMessage = UiSchema.TaggedEnum({
   Loaded: {
@@ -727,18 +731,28 @@ const themeModes = [
 ] as const
 
 const themeKey = 'web.theme'
-const ThemeValue = Schema.Struct({ mode: Schema.String, name: Schema.optionalKey(Schema.String), motion: Schema.optionalKey(Schema.Boolean) })
+const ThemeValue = Schema.Struct({
+  mode: Schema.String,
+  name: Schema.optionalKey(Schema.String),
+  motion: Schema.optionalKey(Schema.Boolean),
+  fps: Schema.optionalKey(FrameRate),
+})
 const themeModeOf = (value: Schema.Json): string =>
   Option.match(Schema.decodeUnknownOption(ThemeValue)(value), { onNone: () => 'system', onSome: theme => theme.mode })
 const themeNameOf = (value: Schema.Json): string =>
   Option.match(Schema.decodeUnknownOption(ThemeValue)(value), { onNone: () => 'default', onSome: theme => theme.name ?? 'default' })
 
 /** `web.theme` as the form shows it once a choice lands on what it read: the value the page's theme command saves. */
-const themeAfter = (model: ConfigModel, asked: { readonly mode?: string; readonly name?: string; readonly motion?: boolean }): Schema.Json => {
+const themeAfter = (
+  model: ConfigModel,
+  asked: { readonly mode?: string; readonly name?: string; readonly motion?: boolean; readonly fps?: typeof FrameRate.Type | null },
+): Schema.Json => {
   const current = model.pending[themeKey] ?? model.settings.find(setting => setting.key === themeKey)?.value ?? null
   const read = Option.getOrElse(Schema.decodeUnknownOption(ThemeValue)(current), (): typeof ThemeValue.Type => ({ mode: 'system' }))
   const [mode, name, motion] = [asked.mode ?? read.mode, asked.name ?? read.name ?? 'default', asked.motion ?? read.motion]
-  return motion === undefined ? { mode, name } : { mode, name, motion }
+  const fps = asked.fps === undefined ? read.fps : (asked.fps ?? undefined)
+  const moving = motion === undefined ? { mode, name } : { mode, name, motion }
+  return fps === undefined ? moving : { ...moving, fps }
 }
 
 /**
@@ -992,6 +1006,7 @@ const appearanceView = ConfigDef.fragment((h, model: ConfigModel, info: SettingI
   const chosen = themeModeOf(root)
   const shape = shapeFor(info)
   const motionShape = shape.kind === 'object' ? shape.fields.find(field => field.name === 'motion')?.shape : undefined
+  const fpsShape = shape.kind === 'object' ? shape.fields.find(field => field.name === 'fps')?.shape : undefined
   const chosenName = themeNameOf(root)
   return h.li
     .key(info.key)
@@ -1054,6 +1069,26 @@ const appearanceView = ConfigDef.fragment((h, model: ConfigModel, info: SettingI
                   unset: () => ConfigMessage.ChoseTheme({ motion: false }),
                 },
               }),
+              // The cap sits beside the switch it tunes (DSH's and macOS's Reduce motion rows keep their options together).
+              fpsShape === undefined
+                ? []
+                : shapeControl({
+                    h,
+                    shape: fpsShape,
+                    root,
+                    path: ['fps'],
+                    key: info.key,
+                    label: 'Frame rate',
+                    invalid: model.errors[info.key] !== undefined,
+                    idOf: path => fieldId(info.key, path),
+                    draftOf: path => model.drafts[draftKey(info.key, path)],
+                    events: {
+                      edited: (path, text) => ConfigMessage.EditedAt({ key: info.key, path, text }),
+                      committed: (_path, text) => ConfigMessage.ChoseTheme({ fps: Option.getOrNull(decodeFrameRate(text)) }),
+                      set: (_path, value) => ConfigMessage.ChoseTheme({ fps: Option.getOrNull(decodeFrameRate(String(value))) }),
+                      unset: () => ConfigMessage.ChoseTheme({ fps: null }),
+                    },
+                  }),
             ),
           ),
       model.errors[info.key] === undefined

@@ -1,10 +1,10 @@
 import { pondResolution, type PondMessage, type PondStatus } from '../vendor/dshfiles-stage/pond-protocol.ts'
-import { backdropFrameRate, watchMotion } from './motion-gate.ts'
+import { frameRateFor, watchMotion } from './motion-gate.ts'
 
 /**
  * The koi swimming: koipond's WebGL water, fish and pads (`../vendor/koipond`, MIT) drawn by one worker on an
  * `OffscreenCanvas`, ported from dshfiles `ui-styles/src/pond-stage.ts` (MIT). The canvas is bounded (`pondResolution`:
- * ~0.9 megapixels at most, scaled up by the page), the worker draws at most `backdropFrameRate` frames a second and none
+ * ~0.9 megapixels at most, scaled up by the page), the worker draws at most `frameRate` frames a second (`frameRateFor`: 24 for this WebGL pond) and none
  * while `watchMotion` holds it. A browser without WebGL2 on hardware, or one losing the context, keeps the still picture.
  * Purely decorative: no pointer, scroll or keyboard listeners.
  */
@@ -12,7 +12,10 @@ export const animatePond = (options: {
   readonly host: HTMLElement
   readonly before: Element
   readonly onCanvas: (drawing: boolean) => void
+  /** The cap the person picked (`web.theme.fps`); none, the pond's own. */
+  readonly frameRate: number | undefined
 }): (() => void) | undefined => {
+  const fps = frameRateFor({ stage: 'webgl', chosen: options.frameRate })
   const canvas = document.createElement('canvas')
   if (typeof canvas.transferControlToOffscreen !== 'function' || typeof Worker !== 'function') return undefined
   canvas.dataset['themeSceneCanvas'] = 'koi-pond'
@@ -31,7 +34,7 @@ export const animatePond = (options: {
     size = next
     post({ type: 'size', width, height })
   }
-  const stopWatching = watchMotion(moving => post({ type: 'rate', fps: moving ? backdropFrameRate : 0 }))
+  const stopWatching = watchMotion(moving => post({ type: 'rate', fps: moving ? fps : 0 }))
   const stop = () => {
     if (!live) return
     live = false

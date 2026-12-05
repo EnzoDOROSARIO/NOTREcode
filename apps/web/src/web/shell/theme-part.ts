@@ -3,7 +3,7 @@ import { loadChunk } from '@maocode/web-plugin/chunk-load'
 import { Effect, Layer, Option, Queue, Schema, Stream } from 'effect'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
-import { PageTheme, themeModes, themeNames, WebTheme } from '../theme.ts'
+import { FrameRate, PageTheme, themeModes, themeNames, WebTheme } from '../theme.ts'
 import { followWebSettings } from '../web-settings.ts'
 
 /**
@@ -27,7 +27,13 @@ export type ThemeModel = typeof ThemeModel.Type
 
 export const ThemeMessage = UiSchema.TaggedEnum({
   Loaded: { theme: WebTheme },
-  Chose: { mode: Schema.optionalKey(Schema.Literals(themeModes)), name: Schema.optionalKey(WebTheme.fields.name), motion: Schema.optionalKey(Schema.Boolean) },
+  Chose: {
+    mode: Schema.optionalKey(Schema.Literals(themeModes)),
+    name: Schema.optionalKey(WebTheme.fields.name),
+    motion: Schema.optionalKey(Schema.Boolean),
+    /** A frame cap for a moving decoration; `null` gives each decoration its own again. */
+    fps: Schema.optionalKey(Schema.NullOr(FrameRate)),
+  },
   ProfileAsked: { theme: Schema.NullOr(Schema.String) },
   SystemChanged: {},
   Painted: { theme: WebTheme },
@@ -108,7 +114,7 @@ const painted = (model: ThemeModel): WebTheme => ({
   name: model.profile.name ?? model.theme.name,
 })
 
-const same = (a: WebTheme, b: WebTheme) => a.mode === b.mode && a.name === b.name && a.motion === b.motion
+const same = (a: WebTheme, b: WebTheme) => a.mode === b.mode && a.name === b.name && a.motion === b.motion && a.fps === b.fps
 
 const init = (): ThemeStep => {
   const theme = PageTheme.stored()
@@ -133,8 +139,10 @@ const update = (model: ThemeModel, message: ThemeMessage): ThemeStep => {
     // A person's pick wins over the profile's for this page: the switch must not look broken.
     case 'Chose': {
       const motion = message.motion ?? model.theme.motion
+      const fps = message.fps === undefined ? model.theme.fps : (message.fps ?? undefined)
       const [mode, name] = [message.mode ?? model.theme.mode, message.name ?? model.theme.name]
-      const theme: WebTheme = motion === undefined ? { mode, name } : { mode, name, motion }
+      const moving = motion === undefined ? { mode, name } : { mode, name, motion }
+      const theme: WebTheme = fps === undefined ? moving : { ...moving, fps }
       if (model.saving) return { model: { ...model, theme, notice: '', queued: theme, profile: {} }, commands: [PaintTheme.make({ theme })] }
       return { model: { ...model, theme, notice: '', saving: true, profile: {} }, commands: [PaintTheme.make({ theme }), SaveTheme.make({ theme })] }
     }

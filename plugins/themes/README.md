@@ -31,8 +31,9 @@ With motion on, the resting picture shows first and a lazy chunk takes over, as 
    (`vendor/dshfiles-stage/pond-worker.ts`, 151 kB gz), on a canvas bounded to ~0.9 megapixels. Without hardware WebGL2
    the still picture stays.
 
-Both draw at most 30 frames a second (`theme/motion-gate.ts`), and none while the tab is hidden or unfocused or the
-system asks for reduced motion. The page's main thread only compiles a scene once; entry and initial chunks carry none
+Koi Pond's WebGL pond draws at most 24 frames a second and the sprite scenes 30 (`theme/motion-gate.ts`), unless
+Settings › Appearance › Motion's frame rate (`web.theme.fps`: 15, 24, 30 or 60) caps both; none draws while the tab is
+hidden or unfocused or the system asks for reduced motion. The page's main thread only compiles a scene once; entry and initial chunks carry none
 of it.
 
 Measured 2026-12-05 on an M4 MacBook (headless Chromium, ANGLE Metal, 1280×800 @2x, 10 s trace): Snow Pines draws at

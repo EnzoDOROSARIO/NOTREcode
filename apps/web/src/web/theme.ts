@@ -12,8 +12,17 @@ import { Option, Schema } from 'effect'
 export const themeModes = ['system', 'light', 'dark'] as const
 export const themeNames = ['default', 'warm', 'contrast'] as const
 
+/** The frame caps a moving decoration can draw at; none picked, each decoration uses its own (24 for WebGL, 30 for sprites). */
+const frameRates = [15, 24, 30, 60] as const
+export const FrameRate = Schema.Literals(frameRates)
+
 /** `name` is a theme id; the installation's `web.theme` Schema holds it to what a selector carries. */
-export const WebTheme = Schema.Struct({ mode: Schema.Literals(themeModes), name: Schema.String, motion: Schema.optionalKey(Schema.Boolean) })
+export const WebTheme = Schema.Struct({
+  mode: Schema.Literals(themeModes),
+  name: Schema.String,
+  motion: Schema.optionalKey(Schema.Boolean),
+  fps: Schema.optionalKey(FrameRate),
+})
 export type WebTheme = typeof WebTheme.Type
 
 export const modeLabels = { system: 'System', light: 'Light', dark: 'Dark' } satisfies Readonly<Record<WebTheme['mode'], string>>

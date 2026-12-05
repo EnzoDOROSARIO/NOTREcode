@@ -106,6 +106,12 @@ describe('Settings › Appearance themes', () => {
           // Motion on, while the system asks for reduced motion: the scene still rests.
           yield* Effect.promise(() => page.locator(`${panel} #setting-web-theme--motion`).click())
           yield* seeAttached(page, `${panel} #setting-web-theme--motion[aria-checked="true"]`)
+          // The frame cap sits beside Motion and is saved with the theme.
+          yield* Effect.promise(() => page.locator(`${panel} #setting-web-theme--fps [data-setting-option="15"]`).click())
+          yield* seeAttached(page, `${panel} #setting-web-theme--fps [data-setting-option="15"][aria-pressed="true"]`)
+          yield* Effect.promise(() => page.waitForFunction(() => localStorage.getItem('maocode.theme')?.includes('"fps":15') === true))
+          yield* Effect.promise(() => page.locator(`${panel} #setting-web-theme--motion`).scrollIntoViewIfNeeded())
+          yield* shoot('03b-motion-frame-rate')
           yield* seeAttached(page, '#mao-theme-decoration img[data-theme-scene="night-reef"][src*="%40media%20all"]')
 
           // A system with no such request: once the choice is saved, a reload paints the scene moving, on a canvas a worker
@@ -141,6 +147,8 @@ describe('Settings › Appearance themes', () => {
           yield* pick(small, 'koi-pond')
           yield* Effect.promise(() => small.locator(`${panel} [data-theme-name="koi-pond"]`).scrollIntoViewIfNeeded())
           yield* paths.shoot(small, 'themes/themes-phone-01-picker.png')
+          yield* Effect.promise(() => small.locator(`${panel} #setting-web-theme--motion`).scrollIntoViewIfNeeded())
+          yield* paths.shoot(small, 'themes/themes-phone-01b-motion-frame-rate.png')
           yield* Effect.promise(() => small.locator('[data-wb-switcher] [role="tab"]:has-text("New thread")').first().click())
           yield* seeVisible(small, '[data-thread-panel]', 20_000)
           yield* paths.shoot(small, 'themes/themes-phone-02-koi-pond-thread.png')

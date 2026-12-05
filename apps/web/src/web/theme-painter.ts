@@ -47,10 +47,11 @@ const showDecoration = async (request: {
   readonly scheme: 'light' | 'dark'
   readonly moving: boolean
   readonly current: () => boolean
+  readonly frameRate: number | undefined
 }): Promise<void> => {
   const decoration = request.decoration
   if (decoration === undefined) return hide()
-  const key = `${decoration.module}#${decoration.name}#${request.scheme}#${String(request.moving)}`
+  const key = `${decoration.module}#${decoration.name}#${request.scheme}#${String(request.moving)}#${String(request.frameRate)}`
   if (shown?.key === key) return
   const { themeDecorations } = await import('./theme-decorations.gen.ts')
   const load = Object.entries(themeDecorations).find(([specifier]) => specifier === decoration.module)?.[1]
@@ -58,7 +59,7 @@ const showDecoration = async (request: {
   if (!request.current()) return
   hide()
   if (module === undefined || !isThemeDecoration(module.default)) return
-  const stop = module.default.decorate({ host: host(), name: decoration.name, scheme: request.scheme, moving: request.moving })
+  const stop = module.default.decorate({ host: host(), name: decoration.name, scheme: request.scheme, moving: request.moving, frameRate: request.frameRate })
   shown = { key, stop }
   document.documentElement.dataset['decorated'] = ''
 }
@@ -88,7 +89,13 @@ export const paintTheme = Effect.fn('theme paint')(function* (request: { readonl
   const scheme = PageTheme.schemeOf(theme)
   const decoration = entry[scheme]?.decoration
   yield* Effect.promise(() =>
-    showDecoration({ decoration, scheme, moving: decoration?.moves === true && theme.motion === true && !reducedMotion(), current: request.current }),
+    showDecoration({
+      decoration,
+      scheme,
+      moving: decoration?.moves === true && theme.motion === true && !reducedMotion(),
+      frameRate: theme.fps,
+      current: request.current,
+    }),
   )
   return decoration !== undefined
 })

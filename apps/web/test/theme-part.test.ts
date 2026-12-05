@@ -28,6 +28,20 @@ describe('web: the theme part with contributed themes', () => {
     ])
   })
 
+  it('a frame cap picked beside Motion is saved and painted with the theme, and kept when the theme changes', () => {
+    expect(Schema.decodeUnknownOption(WebTheme)({ mode: 'dark', name: 'koi-pond', fps: 45 })._tag).toBe('None')
+    const capped = ThemePart.update(model({ mode: 'system', name: 'koi-pond', motion: true }), ThemeMessage.Chose({ fps: 15 }))
+    expect(ran(capped)).toEqual([
+      { name: 'PaintTheme', args: { theme: { mode: 'system', name: 'koi-pond', motion: true, fps: 15 } } },
+      { name: 'SaveTheme', args: { theme: { mode: 'system', name: 'koi-pond', motion: true, fps: 15 } } },
+    ])
+    const renamed = ThemePart.update(model({ mode: 'system', name: 'koi-pond', motion: true, fps: 15 }), ThemeMessage.Chose({ name: 'snow-pines' }))
+    expect(renamed.model.theme).toEqual({ mode: 'system', name: 'snow-pines', motion: true, fps: 15 })
+    // A different cap is a different picture to paint, so the installation answering it paints again.
+    const theme: WebTheme = { mode: 'light', name: 'warm', motion: true, fps: 30 }
+    expect(ran(ThemePart.update(model({ ...theme, fps: 60 }), ThemeMessage.Loaded({ theme })))).toEqual([{ name: 'PaintTheme', args: { theme } }])
+  })
+
   it('the installation answering the same contributed theme paints it again; a built-in one does nothing', () => {
     const koi: WebTheme = { mode: 'light', name: 'koi-pond' }
     expect(ran(ThemePart.update(model(koi), ThemeMessage.Loaded({ theme: koi })))).toEqual([{ name: 'PaintTheme', args: { theme: koi } }])
