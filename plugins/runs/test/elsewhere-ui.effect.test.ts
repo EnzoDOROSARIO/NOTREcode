@@ -130,7 +130,7 @@ describe('Running elsewhere on Effect UI', () => {
       s.expect(Locator.attr('data-elsewhere'))
         .toHaveCount(2)
         .expect(Locator.attr('data-elsewhere-list'))
-        .toHaveText(/server linux[\s\S]*peer mac-mini[\s\S]*did not answer in 2 s/)
+        .toHaveText(/Servers[\s\S]*linux[\s\S]*Peers[\s\S]*mac-mini[\s\S]*did not answer in 2 s/)
         .expect(Locator.attr('data-elsewhere-hint'))
         .toHaveText(/check that its server is running/)
         .expect(Locator.attr('data-elsewhere-empty'))
@@ -144,9 +144,9 @@ describe('Running elsewhere on Effect UI', () => {
     Effect.gen(function* () {
       const s = yield* scene([row('server:linux', { title: 'linux', state: 'running', runs: 2 })])
       s.expect(Locator.attr('data-elsewhere'))
-        .toHaveText(/server linux[\s\S]*running · 2 runs/)
+        .toHaveText(/linux[\s\S]*running · 2 runs/)
         .expect(Locator.attr('data-elsewhere-notice'))
-        .toHaveText(/Checked this installation only: Check now also asks each server and peer/)
+        .toHaveText(/From this installation’s cache: Check now asks each server and peer/)
     }),
   )
 
@@ -157,7 +157,7 @@ describe('Running elsewhere on Effect UI', () => {
         .expectExact(LoadElsewhere.make({ probe: true }))
         .resolve(LoadElsewhere, loaded([row('server:linux', { title: 'linux', state: 'running', runs: 1 })], true))
         .expect(Locator.attr('data-elsewhere'))
-        .toHaveText(/server linux[\s\S]*running · 1 run/)
+        .toHaveText(/linux[\s\S]*running · 1 run/)
         .expect(Locator.attr('data-elsewhere-notice'))
         .toBeAbsent()
     }),
@@ -173,6 +173,42 @@ describe('Running elsewhere on Effect UI', () => {
         .toBeAbsent()
         .click(Locator.attr('data-elsewhere-open', 'thread:abc'))
         .emitted(IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: 'thread-abc' } }))
+    }),
+  )
+
+  it.effect('scene: places group by kind with counts, and the state segment narrows to the ones that need a look', () =>
+    Effect.gen(function* () {
+      const s = yield* scene(
+        [
+          row('server:linux', { title: 'linux', state: 'running', runs: 1 }),
+          row('server:cachyos', { title: 'cachyos', state: 'unreachable', hint: 'cachyos did not answer in 2 s.' }),
+          row('peer:mac-mini', { title: 'mac-mini', kind: 'peer' }),
+        ],
+        true,
+      )
+      s.expect(Locator.attr('data-elsewhere-group', 'Servers'))
+        .toHaveText(/Servers2[\s\S]*linux[\s\S]*cachyos/u)
+        .expect(Locator.attr('data-elsewhere-group', 'Peers'))
+        .toHaveText(/Peers1[\s\S]*mac-mini/u)
+        .expect(Locator.attr('data-elsewhere-state-filter', 'unreachable'))
+        .toHaveText('Unreachable 1')
+        .click(Locator.attr('data-elsewhere-state-filter', 'unreachable'))
+        .expectExact(elsewhereUrl.save({ state: 'unreachable' }))
+        .resolve(elsewhereUrl.writing, undefined)
+        .expect(Locator.attr('data-elsewhere'))
+        .toHaveCount(1)
+        .expect(Locator.attr('data-elsewhere', 'server:cachyos'))
+        .toExist()
+        .expect(Locator.attr('data-elsewhere-group', 'Peers'))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: an empty cached answer offers the check itself, not just a sentence about it', () =>
+    Effect.gen(function* () {
+      const s = yield* scene([], false)
+      s.click(Locator.inside(Locator.attr('data-elsewhere-empty'), Locator.tag('button'))).expectExact(LoadElsewhere.make({ probe: true }))
+      s.resolve(LoadElsewhere, loaded([], true))
     }),
   )
 
@@ -194,7 +230,7 @@ describe('Running elsewhere on Effect UI', () => {
       const cached = yield* scene([], false)
       cached
         .expect(Locator.attr('data-elsewhere-empty'))
-        .toHaveText(/No places known here · Check now to ask paired places/u)
+        .toHaveText(/Nothing known here yet/u)
         .expect(Locator.attr('data-elsewhere-list'))
         .toBeAbsent()
       // A probed answer found nothing running: that is what the places checked reported, never that everywhere is idle.
@@ -218,7 +254,7 @@ describe('Running elsewhere on Effect UI', () => {
         .expect(Locator.attr('data-elsewhere-notice'))
         .toHaveText(/Live check unavailable on this connection/u)
         .expect(Locator.attr('data-elsewhere'))
-        .toHaveText(/server linux[\s\S]*running · 2 runs/u)
+        .toHaveText(/linux[\s\S]*running · 2 runs/u)
     }),
   )
 
@@ -230,7 +266,7 @@ describe('Running elsewhere on Effect UI', () => {
         .expect(Locator.attr('data-elsewhere-error'))
         .toHaveText(/the connection dropped/u)
         .expect(Locator.attr('data-elsewhere', 'worker:w1'))
-        .toHaveText(/worker w1[\s\S]*running · 2 runs/u)
+        .toHaveText(/w1[\s\S]*running · 2 runs/u)
         .expect(Locator.attr('data-elsewhere-empty'))
         .toBeAbsent()
     }),
@@ -254,7 +290,9 @@ describe('Running elsewhere on Effect UI', () => {
       s.expect(Locator.attr('data-elsewhere'))
         .toHaveCount(3)
         .expect(Locator.attr('data-elsewhere-list'))
-        .toHaveText(/worker w1[\s\S]*running · 2 runs[\s\S]*thread ship the release[\s\S]*running · 1 run[\s\S]*machine mac-mini[\s\S]*unreachable/u)
+        .toHaveText(
+          /Threads[\s\S]*ship the release[\s\S]*running · 1 run[\s\S]*Machines[\s\S]*mac-mini[\s\S]*unreachable[\s\S]*Workers[\s\S]*w1[\s\S]*running · 2 runs/u,
+        )
         .expect(Locator.attr('data-elsewhere-hint', 'unreachable:mac-mini'))
         .toHaveText(/did not answer in 2 s/u)
         .expect(Locator.attr('data-elsewhere-empty'))
@@ -386,7 +424,7 @@ describe('Running elsewhere on Effect UI', () => {
     Effect.gen(function* () {
       const rows = [row('server:linux', { title: 'linux' }), row('peer:mac-mini', { title: 'mac-mini', kind: 'peer' })]
       const s = yield* HtmlScene.make(ElsewhereNoDeps, {})
-      s.resolve(elsewhereUrl.reading, { q: 'mac' })
+      s.resolve(elsewhereUrl.reading, { q: 'mac', state: '' })
         .resolve(LoadElsewhere, loaded(rows, true))
         .expect(Locator.attr('data-elsewhere-filter'))
         .toHaveValue('mac')

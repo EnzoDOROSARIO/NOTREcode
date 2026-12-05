@@ -175,19 +175,20 @@ describe('web: the Elsewhere panel on `mao serve`', () => {
 
             yield* palette(page, 'Open Running elsewhere')
             yield* shown(page, '[data-elsewhere-panel]')
-            yield* seen(page, '[data-elsewhere-filter]')
+            // Nothing to filter yet: the filter bar draws only over places.
+            assert.strictEqual(yield* count(page, '[data-elsewhere-filter]'), 0)
 
             // The first answer is this installation's own data: no peer was asked, and the panel says so instead of
             // reading its own silence as an idle fleet.
             yield* seen(page, '[data-elsewhere-notice]')
             assert.match(
               yield* textOf(page, '[data-elsewhere-notice]'),
-              /Checked this installation only/u,
+              /From this installation’s cache/u,
               'the mount read says it covered this installation alone',
             )
             assert.match(
               yield* textOf(page, '[data-elsewhere-empty]'),
-              /No places known here · Check now to ask paired places/u,
+              /Nothing known here yet/u,
               'an empty local answer asks for the check instead of claiming nothing runs anywhere',
             )
             assert.strictEqual(yield* count(page, 'text=Nothing runs elsewhere'), 0, 'no universal-idle claim on a local answer')

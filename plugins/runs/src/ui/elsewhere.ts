@@ -66,14 +66,15 @@ export const ElsewhereAnswer = Schema.Struct({
 export type ElsewhereAnswer = typeof ElsewhereAnswer.Type
 
 /** This panel's shareable state: its filter (`p.elsewhere.<panel>.q`). */
-export const elsewhereUrl = PanelUrl.make({ plugin: 'elsewhere', fields: { q: Schema.String }, defaults: { q: '' } })
+export const elsewhereUrl = PanelUrl.make({ plugin: 'elsewhere', fields: { q: Schema.String, state: Schema.String }, defaults: { q: '', state: '' } })
 
 export const ElsewhereMessage = UiSchema.TaggedEnum({
   /** This panel's URL state, as it opened or as Back and Forward left it. */
-  ReadUrl: { q: Schema.String },
+  ReadUrl: { q: Schema.String, state: Schema.String },
   Loaded: { answer: ElsewhereAnswer },
   Failed: { message: Schema.String },
   TypedQuery: { value: Schema.String },
+  PickedState: { state: Schema.String },
   ClickedCheck: {},
   ClickedOpen: { thread: Schema.String },
 })
@@ -142,21 +143,58 @@ export const unmet = (explained: DescribedError): string =>
       ? 'This installation’s runs plugin does not answer `runs.elsewhere` yet: update it, then Check now.'
       : explained.text
 
+/** The state dot of a row (Tailscale's machine list): green runs, grey idles, red does not answer, hollow is unknown. */
+const dot = {
+  display: 'inline-block',
+  flex: 'none',
+  width: '8px',
+  height: '8px',
+  borderRadius: 'round',
+  borderWidth: '1.5px',
+  borderStyle: 'solid',
+} as const
+
 const styles = {
+  summary: css.class({ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1, minWidth: 0 }),
+  searchBox: css.class({ display: 'flex', flex: '1 1 200px', minWidth: 0, maxWidth: '320px', '& > input': { maxWidth: 'none' } }),
+  groups: css.class({ display: 'flex', flexDirection: 'column', gap: 2.5, minWidth: 0 }),
+  groupHead: css.class({
+    display: 'flex',
+    alignItems: 'baseline',
+    gap: 1,
+    margin: 0,
+    marginBottom: 0.75,
+    fontSize: 'sm',
+    fontWeight: 'medium',
+    color: 'fg-muted',
+  }),
+  groupCount: css.class({ color: 'fg-subtle', fontVariantNumeric: 'tabular-nums' }),
   row: css.class({
     display: 'flex',
-    flexDirection: 'column',
-    gap: 1,
-    paddingBlock: 1.25,
+    alignItems: 'center',
+    gap: 1.5,
+    minHeight: '44px',
+    paddingBlock: 1,
     paddingInline: 1.75,
     '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
   }),
-  head: css.class({ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 1.5, flexWrap: 'wrap' }),
+  main: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, minWidth: 0, flex: '1 1 0' }),
   title: css.class({ fontWeight: 'medium', fontSize: 'sm', overflowWrap: 'anywhere' }),
-  facts: css.class({ color: 'fg-muted', fontSize: 'sm', fontVariantNumeric: 'tabular-nums' }),
-  hint: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm', overflowWrap: 'anywhere' }),
-  actions: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1 }),
+  hint: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs', overflowWrap: 'anywhere' }),
+  facts: css.class({ flex: 'none', color: 'fg-muted', fontSize: 'sm', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }),
+  running: css.class(dot, { backgroundColor: 'success', borderColor: 'success' }),
+  idle: css.class(dot, { backgroundColor: 'fg-subtle', borderColor: 'fg-subtle' }),
+  unreachable: css.class(dot, { backgroundColor: 'danger', borderColor: 'danger' }),
+  unknown: css.class(dot, { backgroundColor: 'transparent', borderColor: 'fg-subtle' }),
 }
+
+const dots = new Map([
+  ['running', styles.running],
+  ['idle', styles.idle],
+  ['unreachable', styles.unreachable],
+])
+
+const dotOf = (state: string): string => dots.get(state) ?? styles.unknown
 
 const ElsewhereModel = Schema.Struct({
   rows: Schema.Array(ElsewhereRow),
@@ -168,6 +206,8 @@ const ElsewhereModel = Schema.Struct({
   checked: Schema.Boolean,
   /** The filter this instance holds: what narrows the rows, and nothing of the other panels of this kind. */
   query: Schema.String,
+  /** The state segment this instance holds: `''` for every state. */
+  state: Schema.String,
   error: Schema.String,
   busy: Schema.Boolean,
 })
@@ -176,12 +216,27 @@ type ElsewhereModel = typeof ElsewhereModel.Type
 
 const ElsewhereDef = Html.component({ name: 'Elsewhere', model: ElsewhereModel, message: ElsewhereMessage, events: IslandEvents })
 
-/** “server linux”, “peer mac-mini”: where the row is, then what a person calls it. */
-const heading = (row: ElsewhereRow): string => (row.title.toLowerCase().startsWith(`${row.kind.toLowerCase()} `) ? row.title : `${row.kind} ${row.title}`)
+/** The groups the list draws, in this order (VS Code's Remote Explorer groups by target type); an unknown kind goes last. */
+const groupOrder: ReadonlyArray<{ readonly kind: string; readonly title: string }> = [
+  { kind: 'thread', title: 'Threads' },
+  { kind: 'server', title: 'Servers' },
+  { kind: 'peer', title: 'Peers' },
+  { kind: 'machine', title: 'Machines' },
+  { kind: 'worker', title: 'Workers' },
+  { kind: 'team', title: 'Team' },
+]
+
+const groupsOf = (rows: ReadonlyArray<ElsewhereRow>): ReadonlyArray<{ readonly title: string; readonly rows: ReadonlyArray<ElsewhereRow> }> => {
+  const known = new Set(groupOrder.map(group => group.kind))
+  const others = rows.filter(row => !known.has(row.kind))
+  return [...groupOrder.map(group => ({ title: group.title, rows: rows.filter(row => row.kind === group.kind) })), { title: 'Other', rows: others }].filter(
+    group => group.rows.length > 0,
+  )
+}
 
 /**
- * What the row says under its title: its state, then how many runs the answer counts there — and `cached` when that
- * state is the cache this installation keeps rather than a check's answer, so a cached team row is never read as live.
+ * What the row says at its end: its state, then how many runs the answer counts there — and `cached` when that state is
+ * the cache this installation keeps rather than a check's answer, so a cached team row is never read as live.
  */
 const facts = (row: ElsewhereRow): string =>
   `${row.runs === 0 ? row.state : `${row.state} · ${TextKit.plural({ count: row.runs, one: 'run' })}`}${row.cached ? ' · cached' : ''}`
@@ -190,51 +245,53 @@ const facts = (row: ElsewhereRow): string =>
 const notice = (model: ElsewhereModel): string => {
   if (!model.answered || model.probed) return ''
   return model.checked
-    ? 'Live check unavailable on this connection: this server answered from its own data and asked no peer.'
-    : 'Checked this installation only: Check now also asks each server and peer. Nothing is dialled until you do.'
+    ? 'Live check unavailable on this connection: this server answered from its own data.'
+    : 'From this installation’s cache: Check now asks each server and peer.'
 }
 
-/**
- * What an answer with no rows means: a cached local answer lists no place yet and asks for the check, while a probed
- * answer reports what the places it reached said — never that everywhere is idle. Nothing while the first read is out.
- */
-const emptyLine = (model: ElsewhereModel): string =>
-  model.probed ? 'No active work reported by the places checked' : 'No places known here · Check now to ask paired places'
-
-/** The rows the filter leaves: a row matches on what it is called, where it is, and its state. */
+/** The rows the filters leave: the state segment, then the query on what a row is called, where it is, and its state. */
 const visible = (model: ElsewhereModel): ReadonlyArray<ElsewhereRow> => {
   const query = model.query.trim().toLowerCase()
-  if (query === '') return model.rows
-  return model.rows.filter(row => `${row.id} ${row.kind} ${row.title} ${row.state}`.toLowerCase().includes(query))
+  return model.rows.filter(
+    row =>
+      (model.state === '' || row.state === model.state) && (query === '' || `${row.id} ${row.kind} ${row.title} ${row.state}`.toLowerCase().includes(query)),
+  )
 }
 
-/** One place: where and what it is, its state, the hint that explains it, and the thread it opens when it has one. */
+const states = ['running', 'idle', 'unreachable', 'unknown'] as const
+
+/** One place: its state dot, its name and why it is unreachable, its state at the end; a row with a thread opens it. */
 const rowView = ElsewhereDef.fragment((h, model: ElsewhereModel, row: ElsewhereRow) => {
   const thread = row.thread
   return h.li
     .key(row.id)
     .attr('data-elsewhere', row.id)
+    .attr('data-elsewhere-state', row.state)
     .class(styles.row)
     .children(
-      h.div.class(styles.head).children(h.span.class(styles.title).children(heading(row)), h.span.class(styles.facts).children(facts(row))),
-      row.hint === null ? [] : h.p.attr('data-elsewhere-hint', row.id).class(styles.hint).children(row.hint),
-      // A machine has no thread to open: the row stays one line instead of offering an action that goes nowhere.
+      h.span.attr('aria-hidden', 'true').class(dotOf(row.state)),
+      h.div
+        .class(styles.main)
+        .children(
+          h.span.class(styles.title).children(row.title),
+          row.hint === null ? [] : h.p.attr('data-elsewhere-hint', row.id).class(styles.hint).children(row.hint),
+        ),
+      h.span.class(styles.facts).children(facts(row)),
+      // A machine has no thread to open: the row offers no action that goes nowhere.
       thread === null
         ? []
-        : h.div.class(styles.actions).children(
-            Button(h, { props: { type: 'button', disabled: model.busy }, onPress: ElsewhereMessage.ClickedOpen({ thread }) })
-              .attr('data-elsewhere-open', row.id)
-              .attr('aria-label', `Open the thread running on ${heading(row)}`)
-              .class(buttonClasses.secondarySm)
-              .children('Open thread'),
-          ),
+        : Button(h, { props: { type: 'button', disabled: model.busy }, onPress: ElsewhereMessage.ClickedOpen({ thread }) })
+            .attr('data-elsewhere-open', row.id)
+            .attr('aria-label', `Open the thread ${row.title}`)
+            .class(buttonClasses.secondarySm)
+            .children('Open'),
     )
 })
 
 export const ElsewhereNoDeps = ElsewhereDef.make({
   // One local read at mount, no network: the probe is the only thing that dials a peer, and only a person asks for it.
   init: $ =>
-    $.set({ rows: [], probed: false, answered: false, checked: false, query: '', error: '', busy: true }).run(
+    $.set({ rows: [], probed: false, answered: false, checked: false, query: '', state: '', error: '', busy: true }).run(
       LoadElsewhere.make({ probe: false }),
       elsewhereUrl.load(values => ElsewhereMessage.ReadUrl(values)),
     ),
@@ -242,8 +299,9 @@ export const ElsewhereNoDeps = ElsewhereDef.make({
     Loaded: ($, { answer }) => $.evolve({ rows: answer.rows, probed: answer.probed, answered: true, busy: false, error: '' }),
     // A refresh that fails keeps the last good read: the rows a person already sees are still the last thing known.
     Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
-    ReadUrl: ($, { q }) => $.evolve({ query: q }),
+    ReadUrl: ($, { q, state }) => $.evolve({ query: q, state }),
     TypedQuery: ($, { value }) => $.evolve({ query: value }).run(elsewhereUrl.save({ q: value })),
+    PickedState: ($, { state }) => $.evolve({ state }).run(elsewhereUrl.save({ state })),
     ClickedCheck: $ => $.evolve({ busy: true, error: '', checked: true }).run(LoadElsewhere.make({ probe: true })),
     // One upward event, never a navigation: the shell owns the address bar and the panel that opens.
     ClickedOpen: ($, { thread }) => $.emit(IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: thread } })),
@@ -251,8 +309,12 @@ export const ElsewhereNoDeps = ElsewhereDef.make({
   subscriptions: () => [Subscription.make('elsewhereUrl', elsewhereUrl.changes.pipe(Stream.map(values => ElsewhereMessage.ReadUrl(values))))],
   view: (h, model) => {
     const rows = visible(model)
-    const filtered = model.query.trim() !== ''
+    const filtered = model.query.trim() !== '' || model.state !== ''
     const noticeLine = notice(model)
+    const check = Button(h, { props: { type: 'button', disabled: model.busy }, onPress: ElsewhereMessage.ClickedCheck() })
+      .attr('data-elsewhere-probe', '')
+      .class(buttonClasses.secondarySm)
+      .children(model.busy && model.checked ? 'Checking…' : 'Check now')
     return h.section
       .attr('id', 'elsewhere-panel')
       .attr('data-elsewhere-panel', '')
@@ -263,13 +325,7 @@ export const ElsewhereNoDeps = ElsewhereDef.make({
         PanelParts.header(h, {
           title: 'Running elsewhere',
           count: model.answered && model.error === '' ? model.rows.length : undefined,
-          subtitle: 'Threads running on paired servers and peers.',
-          actions: [
-            Button(h, { props: { type: 'button', disabled: model.busy }, onPress: ElsewhereMessage.ClickedCheck() })
-              .attr('data-elsewhere-probe', '')
-              .class(buttonClasses.secondarySm)
-              .children('Check now'),
-          ],
+          actions: [check],
         }),
         model.error === ''
           ? h.p.attr('id', 'elsewhere-error').attr('data-elsewhere-error', '')
@@ -280,19 +336,38 @@ export const ElsewhereNoDeps = ElsewhereDef.make({
         noticeLine === ''
           ? []
           : h.p.attr('id', 'elsewhere-notice').attr('data-elsewhere-notice', '').attr('role', 'status').class(panelClasses.notice).children(noticeLine),
-        h.label.class(panelClasses.toolbar).children(
-          h.span.class(srOnly).children('Filter places'),
-          h.input
-            .class(panelClasses.search)
-            .attr('id', 'elsewhere-filter')
-            .attr('data-elsewhere-filter', '')
-            .attr('type', 'search')
-            .attr('aria-label', 'Filter places')
-            .attr('placeholder', 'name, kind or state')
-            .value(model.query)
-            .on('input', ({ value }) => ElsewhereMessage.TypedQuery({ value })),
-        ),
-        filtered && model.answered ? h.p.class(panelClasses.note).children(`${rows.length} of ${model.rows.length} places match “${model.query.trim()}”.`) : [],
+        model.rows.length === 0
+          ? []
+          : h.div.class(styles.summary).children(
+              h.label.class(styles.searchBox).children(
+                h.span.class(srOnly).children('Filter places'),
+                h.input
+                  .class(panelClasses.search)
+                  .attr('id', 'elsewhere-filter')
+                  .attr('data-elsewhere-filter', '')
+                  .attr('type', 'search')
+                  .attr('aria-label', 'Filter places')
+                  .attr('placeholder', 'Filter by name')
+                  .value(model.query)
+                  .on('input', ({ value }) => ElsewhereMessage.TypedQuery({ value })),
+              ),
+              // One state for every place says nothing a segment could narrow: it draws from two states on.
+              new Set(model.rows.map(row => row.state)).size < 2
+                ? []
+                : PanelParts.segmented(h, {
+                    label: 'State',
+                    value: model.state,
+                    marker: 'data-elsewhere-state-filter',
+                    options: [
+                      { value: '', label: `All ${String(model.rows.length)}` },
+                      ...states.flatMap(state => {
+                        const count = model.rows.filter(row => row.state === state).length
+                        return count === 0 ? [] : [{ value: state, label: `${state[0]?.toUpperCase() ?? ''}${state.slice(1)} ${String(count)}` }]
+                      }),
+                    ],
+                    onPick: state => ElsewhereMessage.PickedState({ state }),
+                  }),
+            ),
         rows.length === 0
           ? model.error !== '' || !model.answered
             ? // A read that has not answered draws no claim at all: the panel is still asking, so nothing is known yet.
@@ -302,16 +377,39 @@ export const ElsewhereNoDeps = ElsewhereDef.make({
                 h.div.attr('data-elsewhere-empty', '').children(
                   PanelParts.empty(h, {
                     icon: panelIcons.search,
-                    title: `No place matches “${model.query.trim()}”`,
-                    text: 'Clear the filter to see them all.',
+                    title: 'No place matches the filters',
+                    action: { label: 'Clear filters', onPress: ElsewhereMessage.PickedState({ state: '' }) },
                   }),
                 )
-              : h.div.attr('data-elsewhere-empty', '').children(PanelParts.empty(h, { icon: panelIcons.box, title: emptyLine(model) }))
-          : h.ul
+              : h.div.attr('data-elsewhere-empty', '').children(
+                  model.probed
+                    ? PanelParts.empty(h, {
+                        icon: panelIcons.box,
+                        title: 'No active work reported by the places checked',
+                        text: 'Pair a server with mao servers add, then check again.',
+                      })
+                    : PanelParts.empty(h, {
+                        icon: panelIcons.box,
+                        title: 'Nothing known here yet',
+                        text: 'Check now asks each paired server and peer what it runs.',
+                        action: { label: 'Check now', onPress: ElsewhereMessage.ClickedCheck() },
+                      }),
+                )
+          : h.div
               .attr('id', 'elsewhere-list')
               .attr('data-elsewhere-list', '')
-              .class(panelClasses.list)
-              .children(...rows.map(row => rowView(h, model, row))),
+              .class(styles.groups)
+              .children(
+                ...groupsOf(rows).map(group =>
+                  h.section
+                    .key(group.title)
+                    .attr('data-elsewhere-group', group.title)
+                    .children(
+                      h.h2.class(styles.groupHead).children(group.title, h.span.class(styles.groupCount).children(String(group.rows.length))),
+                      h.ul.class(panelClasses.list).children(...group.rows.map(row => rowView(h, model, row))),
+                    ),
+                ),
+              ),
       )
   },
 })
