@@ -568,7 +568,12 @@ export const makeEngine = (options: EngineOptions) => {
           if (Option.isNone(run) || !pausable.has(run.value.state)) return []
           // A run tree a person let through with a run-scoped override keeps going.
           if (yield* store.hasRunOverride({ budgetId: input.budget.id, rootRun: yield* rootOf(runId) })) return []
-          const result = yield* Effect.option(kernel.invoke(runsPause, { runId }))
+          // The guard pauses as itself, so the run says the budget stopped it, not the agent whose call crossed the limit.
+          const result = yield* Effect.option(
+            kernel
+              .invoke(runsPause, { runId })
+              .pipe(withInvocation({ participant: { id: `budgets/${input.budget.id}`, kind: 'service' }, scope: {}, correlationId: `budgets-pause:${runId}` })),
+          )
           if (Option.isNone(result)) return []
           yield* store.hold({ runId, budgetId: input.budget.id, subject: input.key, mode: 'paused', reason: input.reason, at: now })
           return [runId]

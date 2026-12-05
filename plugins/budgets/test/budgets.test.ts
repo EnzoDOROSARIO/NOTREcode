@@ -149,6 +149,8 @@ describe('budgets', () => {
           yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'list the budgets' }] })
           const run = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'worker', wait: true })
           assert.strictEqual(run.state, 'paused', 'the model step that reached 100 % committed; the tool step did not start')
+          // The budget guard is who stopped the turn, not the agent whose model call crossed the limit.
+          assert.deepStrictEqual((yield* kernel.invoke(runsGet, { runId: run.runId })).stoppedBy, { id: 'budgets/thread-cap', as: 'service' })
 
           const [held] = yield* kernel.invoke(budgetsStatus, { thread: thread.id })
           assert.deepInclude(held, { id: 'thread-cap', spent: 2_000, percent: 100, state: 'exhausted' })

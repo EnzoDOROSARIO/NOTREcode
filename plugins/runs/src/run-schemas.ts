@@ -37,6 +37,13 @@ export const PendingWait = Schema.Struct({
 export type PendingWait = typeof PendingWait.Type
 
 /**
+ * Who stopped (cancelled or paused) a run: the participant id, and what it was — a person, an agent, the run's own
+ * deadline (`timeout`), its parent's cancel (`parent`), or another service (a budget guard, an automation) named by `id`.
+ */
+export const StoppedBy = Schema.Struct({ id: Schema.String, as: Schema.Literals(['person', 'agent', 'timeout', 'parent', 'service']) })
+export type StoppedBy = typeof StoppedBy.Type
+
+/**
  * Where a run's saga compensation stands: `pending` (decided, not started), `running`, `done` (every committed
  * compensable activity was undone, newest first) or `failed` (a compensation failed; `runs.compensate` continues).
  */

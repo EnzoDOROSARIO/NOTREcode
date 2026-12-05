@@ -2,7 +2,7 @@ import { Effect, Schema } from 'effect'
 import { createActor, setup, type Snapshot } from 'xstate'
 import { restoreActor } from 'xstate/persist'
 import { ApprovalMode } from './approval.ts'
-import { PendingApproval, PendingWait, runMachineId, runMachineVersion, RunState } from './run-schemas.ts'
+import { PendingApproval, PendingWait, runMachineId, runMachineVersion, RunState, StoppedBy } from './run-schemas.ts'
 
 const RunContext = Schema.Struct({
   runId: Schema.String,
@@ -12,10 +12,14 @@ const RunContext = Schema.Struct({
   reason: Schema.NullOr(Schema.String),
   /** Optional so a v3 snapshot (written before durable waits existed) still decodes. */
   pendingWait: Schema.optionalKey(Schema.NullOr(PendingWait)),
+  /** Who cancelled or paused the run; cleared when it resumes. Optional so an older snapshot still decodes. */
+  stoppedBy: Schema.optionalKey(Schema.NullOr(StoppedBy)),
 })
 
 const noPayload = Schema.toStandardSchemaV1(Schema.Struct({}))
 const withReason = Schema.toStandardSchemaV1(Schema.Struct({ reason: Schema.String }))
+const stop = Schema.toStandardSchemaV1(Schema.Struct({ stoppedBy: Schema.NullOr(StoppedBy) }))
+const stopWithReason = Schema.toStandardSchemaV1(Schema.Struct({ reason: Schema.String, stoppedBy: Schema.NullOr(StoppedBy) }))
 /** `onReject` is required here (nullable) so the event payload is complete; the persisted state omits it when absent. */
 const approvalRequested = Schema.toStandardSchemaV1(Schema.Struct({ key: Schema.String, reason: Schema.String, onReject: Schema.NullOr(ApprovalMode) }))
 const waitRequested = Schema.toStandardSchemaV1(PendingWait)
@@ -39,12 +43,12 @@ const runMachine = setup({
       /** A timer or event wait: the run parks in `waiting` until `wake`. */
       waitRequested,
       wake: noPayload,
-      pause: noPayload,
+      pause: stop,
       resume: noPayload,
       finish: noPayload,
       fail: withReason,
       retry: noPayload,
-      cancel: withReason,
+      cancel: stopWithReason,
     },
   },
 }).createMachine({
@@ -58,7 +62,7 @@ const runMachine = setup({
     queued: {
       on: {
         start: { target: 'running' },
-        cancel: ({ context, event }) => ({ target: 'cancelled', context: { ...context, reason: event.reason } }),
+        cancel: ({ context, event }) => ({ target: 'cancelled', context: { ...context, reason: event.reason, stoppedBy: event.stoppedBy } }),
       },
     },
     running: {
@@ -76,10 +80,10 @@ const runMachine = setup({
           target: 'waiting',
           context: { ...context, pendingWait: { key: event.key, kind: event.kind, until: event.until, event: event.event } },
         }),
-        pause: { target: 'paused' },
+        pause: ({ context, event }) => ({ target: 'paused', context: { ...context, stoppedBy: event.stoppedBy } }),
         finish: { target: 'completed' },
         fail: ({ context, event }) => ({ target: 'failed', context: { ...context, reason: event.reason } }),
-        cancel: ({ context, event }) => ({ target: 'cancelled', context: { ...context, reason: event.reason } }),
+        cancel: ({ context, event }) => ({ target: 'cancelled', context: { ...context, reason: event.reason, stoppedBy: event.stoppedBy } }),
       },
     },
     waitingApproval: {
@@ -87,25 +91,28 @@ const runMachine = setup({
         approve: ({ context }) => ({ target: 'running', context: { ...context, pendingApproval: null } }),
         reject: ({ context, event }) => ({ target: 'failed', context: { ...context, pendingApproval: null, reason: event.reason } }),
         rejectSoft: ({ context }) => ({ target: 'running', context: { ...context, pendingApproval: null } }),
-        cancel: ({ context, event }) => ({ target: 'cancelled', context: { ...context, pendingApproval: null, reason: event.reason } }),
+        cancel: ({ context, event }) => ({
+          target: 'cancelled',
+          context: { ...context, pendingApproval: null, reason: event.reason, stoppedBy: event.stoppedBy },
+        }),
       },
     },
     waiting: {
       on: {
         wake: ({ context }) => ({ target: 'running', context: { ...context, pendingWait: null } }),
-        cancel: ({ context, event }) => ({ target: 'cancelled', context: { ...context, pendingWait: null, reason: event.reason } }),
+        cancel: ({ context, event }) => ({ target: 'cancelled', context: { ...context, pendingWait: null, reason: event.reason, stoppedBy: event.stoppedBy } }),
       },
     },
     paused: {
       on: {
-        resume: { target: 'running' },
-        cancel: ({ context, event }) => ({ target: 'cancelled', context: { ...context, reason: event.reason } }),
+        resume: ({ context }) => ({ target: 'running', context: { ...context, stoppedBy: null } }),
+        cancel: ({ context, event }) => ({ target: 'cancelled', context: { ...context, reason: event.reason, stoppedBy: event.stoppedBy } }),
       },
     },
     failed: {
       on: {
         retry: ({ context }) => ({ target: 'running', context: { ...context, reason: null } }),
-        cancel: ({ context, event }) => ({ target: 'cancelled', context: { ...context, reason: event.reason } }),
+        cancel: ({ context, event }) => ({ target: 'cancelled', context: { ...context, reason: event.reason, stoppedBy: event.stoppedBy } }),
       },
     },
     completed: { type: 'final' },
@@ -121,6 +128,7 @@ export interface LifecycleView {
   readonly approvalRequests: number
   readonly reason: string | null
   readonly pendingWait: PendingWait | null
+  readonly stoppedBy: StoppedBy | null
 }
 
 /** A key a snapshot's status does not use: JSON drops it when it is `undefined`, so decoding fills it back in. */
@@ -151,6 +159,7 @@ const view = (persisted: Snapshot<unknown>): LifecycleView => {
     approvalRequests: decoded.context.approvalRequests,
     reason: decoded.context.reason,
     pendingWait: decoded.context.pendingWait ?? null,
+    stoppedBy: decoded.context.stoppedBy ?? null,
   }
 }
 

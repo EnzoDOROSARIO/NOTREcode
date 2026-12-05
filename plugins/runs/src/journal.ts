@@ -3,7 +3,7 @@ import { type Migration, transaction } from '@maocode/storage'
 import { Clock, Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { JournalError, RunEventBody, StaleEpoch, RunStates } from './contracts.ts'
-import { CompensationState, RunState } from './run-schemas.ts'
+import { CompensationState, RunState, StoppedBy } from './run-schemas.ts'
 
 const statements = (...texts: ReadonlyArray<string>): Migration['run'] =>
   Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.forEach(texts, text => sql.unsafe(text), { discard: true }))
@@ -167,6 +167,8 @@ export type SignalKind = typeof SignalKind.Type
 const SignalPayload = Schema.Struct({
   key: Schema.NullOr(Schema.String),
   by: Schema.String,
+  /** What `by` is, for a cancel or pause: who stopped the run (`StoppedBy.as`). */
+  as: Schema.optionalKey(StoppedBy.fields.as),
   reason: Schema.optionalKey(Schema.String),
   data: Schema.optionalKey(Schema.Json),
 })

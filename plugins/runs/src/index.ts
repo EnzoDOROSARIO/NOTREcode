@@ -10,6 +10,7 @@ export {
   JournalError,
   PendingApproval,
   PendingWait,
+  StoppedBy,
   RecoveryReport,
   RunBodyFailed,
   RunDetail,

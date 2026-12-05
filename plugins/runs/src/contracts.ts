@@ -1,8 +1,8 @@
 import { defineOperation, type Kernel, OperationDenied, PlanDrift } from '@maocode/kernel'
 import { Effect, Option, Schema, Stream } from 'effect'
-import { CompensationState, PendingApproval, PendingWait, runMachineId, runMachineVersion, RunState, RunStateFilter } from './run-schemas.ts'
+import { CompensationState, PendingApproval, PendingWait, runMachineId, runMachineVersion, RunState, RunStateFilter, StoppedBy } from './run-schemas.ts'
 
-export { CompensationState, PendingApproval, PendingWait, RunState }
+export { CompensationState, PendingApproval, PendingWait, RunState, StoppedBy }
 
 export class RunNotFound extends Schema.TaggedError<RunNotFound>()('RunNotFound', {
   runId: Schema.String,
@@ -129,6 +129,8 @@ export const RunSummary = Schema.Struct({
   compensation: Schema.optionalKey(Schema.Struct({ state: CompensationState, error: Schema.NullOr(Schema.String) })),
   /** The run's timeout; absent without one. */
   timeoutMillis: Schema.optionalKey(Schema.Number),
+  /** Who cancelled or paused it: a person, an agent, its deadline, its parent or a service. Absent otherwise. */
+  stoppedBy: Schema.optionalKey(StoppedBy),
 })
 export type RunSummary = typeof RunSummary.Type
 
@@ -153,6 +155,8 @@ export const RunEventBody = Schema.Union([
     pendingApproval: Schema.NullOr(PendingApproval),
     /** Optional: events journaled before durable waits existed have none. */
     pendingWait: Schema.optionalKey(Schema.NullOr(PendingWait)),
+    /** On a `cancelled` or `paused` event: who stopped the run. */
+    stoppedBy: Schema.optionalKey(StoppedBy),
   }),
   Schema.TaggedStruct('Activity', {
     name: Schema.String,

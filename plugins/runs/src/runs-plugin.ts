@@ -31,7 +31,9 @@ import {
   RunStateConflict,
   RunSuspended,
   type RunDetail,
+  type RunEventBody,
   type RunSummary,
+  type StoppedBy,
   runsApprove,
   runsBody,
   runsCancel,
@@ -120,6 +122,7 @@ const summary = (row: RunRow): RunSummary => {
   if (row.parent_run_id !== null) base.parentRunId = row.parent_run_id
   if (row.compensation !== null) base.compensation = { state: row.compensation, error: row.compensation_error }
   if (row.timeout_millis !== null) base.timeoutMillis = row.timeout_millis
+  if (view.stoppedBy !== null) base.stoppedBy = view.stoppedBy
   return base
 }
 
@@ -154,6 +157,9 @@ const compensationResult = '{"value":null}'
 const timeoutReason = (millis: number | null) =>
   `timed out: the run exceeded its ${millis === null ? '?' : `${millis} ms`} timeout; start it again with a larger timeoutMillis (runs.start) or raise its kind's timeout`
 
+/** Who a cancel or pause signal says stopped the run; a signal journaled before `as` existed reads as a service. */
+const stopperOf = (payload: { readonly by: string; readonly as?: StoppedBy['as'] }): StoppedBy => ({ id: payload.by, as: payload.as ?? 'service' })
+
 /** Redrives one run gets after a restart unless the installation configures more. */
 const defaultMaxRedrives = 3
 
@@ -164,13 +170,17 @@ const defaultMaxRedrives = 3
 const redriveCapReason = (input: { readonly runId: string; readonly redrives: number; readonly maxRedrives: number }) =>
   `stopped redriving: ${input.redrives} restarts did not get it past the same point (maxRedrives ${input.maxRedrives}); read it with \`mao runs show ${input.runId} --json\`, fix what stops it, then run it again with \`mao runs retry ${input.runId}\` — or raise \`plugins.builtin.runs.config.maxRedrives\``
 
-const lifecycleEvent = (view: LifecycleView) => ({
-  _tag: 'Lifecycle' as const,
-  state: view.state,
-  reason: view.reason,
-  pendingApproval: view.pendingApproval,
-  pendingWait: view.pendingWait,
-})
+/** A run's lifecycle as its journal event; a cancelled or paused one also says who stopped it. */
+const lifecycleEvent = (view: LifecycleView): Extract<RunEventBody, { readonly _tag: 'Lifecycle' }> => {
+  const event = {
+    _tag: 'Lifecycle' as const,
+    state: view.state,
+    reason: view.reason,
+    pendingApproval: view.pendingApproval,
+    pendingWait: view.pendingWait,
+  }
+  return view.stoppedBy !== null && (view.state === 'cancelled' || view.state === 'paused') ? { ...event, stoppedBy: view.stoppedBy } : event
+}
 
 const conflict = (runId: string, state: RunSummary['state'], message: string) => new RunStateConflict({ runId, state, message })
 
@@ -402,8 +412,8 @@ const makeEngine = (options: {
           yield* transition({ type: 'wake' })
           yield* journal.settleWait(runId, waiting.key)
         }
-        if (signal.kind === 'cancel') yield* transition({ type: 'cancel', reason: signal.payload.reason ?? 'cancelled' })
-        if (signal.kind === 'pause') yield* transition({ type: 'pause' })
+        if (signal.kind === 'cancel') yield* transition({ type: 'cancel', reason: signal.payload.reason ?? 'cancelled', stoppedBy: stopperOf(signal.payload) })
+        if (signal.kind === 'pause') yield* transition({ type: 'pause', stoppedBy: stopperOf(signal.payload) })
         yield* journal.consumeSignal({ runId, epoch, signalId: signal.signal_id })
       })
 
@@ -562,7 +572,7 @@ const makeEngine = (options: {
           runId: row.run_id,
           signalId: 'cancel',
           kind: 'cancel',
-          payload: { key: null, by: timerParticipant.id, reason: timeoutReason(row.timeout_millis) },
+          payload: { key: null, by: timerParticipant.id, as: 'timeout', reason: timeoutReason(row.timeout_millis) },
         })
         yield* cursor.drain
         return {}
@@ -650,7 +660,7 @@ const makeEngine = (options: {
               runId: child.run_id,
               signalId: 'cancel',
               kind: 'cancel',
-              payload: { key: null, by: childParticipant, reason: `parent ${parentRunId} was cancelled` },
+              payload: { key: null, by: childParticipant, as: 'parent', reason: `parent ${parentRunId} was cancelled` },
             }),
             Effect.catchCause(cancelChild(child.run_id), cause =>
               Effect.logWarning(`child ${child.run_id} of cancelled run ${parentRunId} was not cancelled yet; cancel it with runs.cancel`, cause),
@@ -969,6 +979,12 @@ const makeEngine = (options: {
     })
 
   const caller = Effect.map(Effect.service(CurrentInvocation), invocation => invocation.participant.id)
+
+  /** The caller of a cancel or pause, as the run records who stopped it. */
+  const stopper = Effect.map(Effect.service(CurrentInvocation), invocation => ({
+    by: invocation.participant.id,
+    as: invocation.participant.kind === 'human' ? ('person' as const) : invocation.participant.kind === 'agent' ? ('agent' as const) : ('service' as const),
+  }))
 
   /**
    * The answer a wait already recorded, if any: the journaled decision a loser reads back. `key` names the wait when the
@@ -1383,7 +1399,7 @@ const makeEngine = (options: {
         runId: run.run_id,
         signalId: 'cancel',
         kind: 'cancel',
-        payload: { key: null, by: timerParticipant.id, reason: timeoutReason(run.timeout_millis) },
+        payload: { key: null, by: timerParticipant.id, as: 'timeout', reason: timeoutReason(run.timeout_millis) },
       })
       if (!(yield* journal.expireDeadline(run.run_id))) return
       yield* kick(run.run_id)
@@ -1599,6 +1615,7 @@ const makeEngine = (options: {
     get,
     load,
     caller,
+    stopper,
     signal,
     timerLoop,
     compensateRun,
@@ -1890,7 +1907,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
                   runId,
                   signalId: `pause:${crypto.randomUUID()}`,
                   kind: 'pause',
-                  payload: { key: null, by: yield* engine.caller, reason: 'paused' },
+                  payload: { key: null, ...(yield* engine.stopper), reason: 'paused' },
                 })
                 return { recorded, run: summary(row) }
               }),
@@ -1907,7 +1924,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
                   runId,
                   signalId: 'cancel',
                   kind: 'cancel',
-                  payload: { key: null, by: yield* engine.caller, reason: input.reason ?? 'cancelled' },
+                  payload: { key: null, ...(yield* engine.stopper), reason: input.reason ?? 'cancelled' },
                 })
                 return { recorded, run: yield* engine.kick(runId) }
               }),
