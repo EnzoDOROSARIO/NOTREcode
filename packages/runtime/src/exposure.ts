@@ -51,6 +51,8 @@ export const clientOperations: ReadonlyArray<string> = [
   // Where the caller is and whether it shares it: its own preference only, never another participant's.
   'presence.visibility',
   'presence.setVisibility',
+  // Following someone: where it is, only in threads the caller can read. Not a guest's: a guest has one thread.
+  'presence.whereabouts',
   // Participant profiles: a client names every author, watcher and device it already lists, and edits only its own
   // name, color and avatar. Editing another identity and listing every profile stay @admin.
   'participants.get',

@@ -41,6 +41,16 @@ const migrations: ReadonlyArray<Migration> = [
       }),
     ),
   },
+  {
+    // When a lease's focus last moved, so following someone with two tabs tracks the one they last moved in.
+    id: '003-presence-focus-at',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.gen(function* () {
+        yield* sql`ALTER TABLE presence_leases ADD COLUMN focus_at INTEGER`
+        yield* sql`CREATE INDEX presence_leases_participant ON presence_leases (participant, expires_at)`
+      }),
+    ),
+  },
 ]
 
 const LeaseRow = Schema.Struct({
@@ -60,6 +70,16 @@ const decodeLeases = Schema.decodeUnknownEffect(Schema.Array(LeaseRow))
 const decodeThreads = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ thread: Schema.String })))
 const decodeFocus = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ focus_panel: Schema.NullOr(Schema.String), focus_anchor: Schema.NullOr(Schema.String) })),
+)
+const decodeMoves = Schema.decodeUnknownEffect(
+  Schema.Array(
+    Schema.Struct({
+      thread: Schema.String,
+      run_id: Schema.NullOr(Schema.String),
+      focus_panel: Schema.NullOr(Schema.String),
+      focus_anchor: Schema.NullOr(Schema.String),
+    }),
+  ),
 )
 const decodeHidden = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ participant: Schema.String })))
 const decodeWhere = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ share_where: Schema.Number })))
@@ -129,14 +149,14 @@ export const makeLeaseStore = Effect.fn('presence store open')(function* (sql: S
           if (renewed) {
             yield* sql`UPDATE presence_leases
               SET kind = ${heartbeat.kind}, via = ${heartbeat.via}, name = ${heartbeat.name}, run_id = ${heartbeat.runId},
-                  focus_panel = ${panel}, focus_anchor = ${anchor}, seen_at = ${heartbeat.now}, expires_at = ${heartbeat.expiresAt}
+                  focus_panel = ${panel}, focus_anchor = ${anchor}, focus_at = CASE WHEN ${changed ? 1 : 0} = 1 THEN ${heartbeat.now} ELSE focus_at END, seen_at = ${heartbeat.now}, expires_at = ${heartbeat.expiresAt}
               WHERE thread = ${heartbeat.thread} AND participant = ${heartbeat.participant} AND session = ${heartbeat.session}
                 AND expires_at > ${heartbeat.now}`
             return { joined: false, focusChanged: changed }
           }
 
-          yield* sql`INSERT OR REPLACE INTO presence_leases (thread, participant, session, kind, via, name, run_id, focus_panel, focus_anchor, since, seen_at, expires_at)
-            VALUES (${heartbeat.thread}, ${heartbeat.participant}, ${heartbeat.session}, ${heartbeat.kind}, ${heartbeat.via}, ${heartbeat.name}, ${heartbeat.runId}, ${panel}, ${anchor}, ${heartbeat.now}, ${heartbeat.now}, ${heartbeat.expiresAt})`
+          yield* sql`INSERT OR REPLACE INTO presence_leases (thread, participant, session, kind, via, name, run_id, focus_panel, focus_anchor, focus_at, since, seen_at, expires_at)
+            VALUES (${heartbeat.thread}, ${heartbeat.participant}, ${heartbeat.session}, ${heartbeat.kind}, ${heartbeat.via}, ${heartbeat.name}, ${heartbeat.runId}, ${panel}, ${anchor}, ${heartbeat.now}, ${heartbeat.now}, ${heartbeat.now}, ${heartbeat.expiresAt})`
           return { joined: true, focusChanged: false }
         }),
       ),
@@ -149,6 +169,20 @@ export const makeLeaseStore = Effect.fn('presence store open')(function* (sql: S
         sql`SELECT participant, session, kind, via, name, run_id, focus_panel, focus_anchor, since, seen_at FROM presence_leases
           WHERE thread = ${options.thread} AND expires_at > ${options.now} ORDER BY seen_at DESC LIMIT ${options.limit}`,
         decodeLeases,
+      ),
+    )
+
+  /**
+   * Every live lease of one participant (or of the leases an agent run announced), the latest move first: where a
+   * follower goes. The caller filters out the threads its follower cannot read.
+   */
+  const moves = (options: { readonly participant: string; readonly runId: string | null; readonly now: number; readonly limit: number }) =>
+    run(
+      Effect.flatMap(
+        sql`SELECT thread, run_id, focus_panel, focus_anchor FROM presence_leases
+          WHERE (participant = ${options.participant} OR (${options.runId} IS NOT NULL AND run_id = ${options.runId})) AND expires_at > ${options.now}
+          ORDER BY COALESCE(focus_at, since) DESC, seen_at DESC LIMIT ${options.limit}`,
+        decodeMoves,
       ),
     )
 
@@ -184,7 +218,7 @@ export const makeLeaseStore = Effect.fn('presence store open')(function* (sql: S
       ),
     )
 
-  return { expire, sweep, beat, live, leave, hidden, sharesWhere, setSharesWhere }
+  return { expire, sweep, beat, live, moves, leave, hidden, sharesWhere, setSharesWhere }
 })
 
 export type LeaseStore = Effect.Success<ReturnType<typeof makeLeaseStore>>

@@ -171,4 +171,25 @@ export const presenceVisibility = defineOperation({
   error: PresenceError,
 })
 
-export const operations = [presenceWatch, presenceList, presenceLeave, presenceChanged, presenceSetVisibility, presenceVisibility]
+/** Where a followed participant is: the thread and focus of its latest move the caller may read, or nowhere. */
+export const Whereabouts = Schema.Struct({
+  participant: Schema.String,
+  thread: Schema.NullOr(Schema.String),
+  focus: Schema.NullOr(Focus),
+})
+export type Whereabouts = typeof Whereabouts.Type
+
+export const presenceWhereabouts = defineOperation({
+  id: 'presence.whereabouts',
+  kind: 'subscription',
+  description:
+    'Follow where one participant is (a person, or `run:<id>` for an agent run): its latest move first, then each new one, across the threads the caller can read. A move in a thread the caller cannot read is skipped and never named; a participant that hides where it is, or watches nothing, is nowhere (`thread: null`). Read-only.',
+  input: Schema.Struct({
+    participant: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(200)).annotate({ description: 'The participant id to follow, or `run:<id>`.' }),
+  }),
+  output: Whereabouts,
+  error: PresenceError,
+  onGenerationChange: 'restart',
+})
+
+export const operations = [presenceWatch, presenceList, presenceLeave, presenceChanged, presenceSetVisibility, presenceVisibility, presenceWhereabouts]

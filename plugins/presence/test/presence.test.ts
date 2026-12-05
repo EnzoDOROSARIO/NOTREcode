@@ -9,12 +9,21 @@ import { toolsExposed } from '@maocode/mcp/contracts'
 import { makeMembersPlugin } from '@maocode/members'
 import { membersAdd, orgsCreate, threadsUnshare } from '@maocode/members/contracts'
 import { makeParticipantsPlugin, participantsSetFor } from '@maocode/participants'
-import { makePresencePlugin, presenceChanged, presenceLeave, presenceList, presenceSetVisibility, presenceVisibility, presenceWatch } from '@maocode/presence'
+import {
+  makePresencePlugin,
+  presenceChanged,
+  presenceLeave,
+  presenceList,
+  presenceSetVisibility,
+  presenceVisibility,
+  presenceWatch,
+  presenceWhereabouts,
+} from '@maocode/presence'
 import { migrate } from '@maocode/storage'
 import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { threadsPlugin } from '@maocode/threads'
 import { messagesSend, messagesWatch, threadsCreate } from '@maocode/threads/contracts'
-import { Effect, FileSystem, Layer, Path, Queue, Schema, Stream } from 'effect'
+import { Effect, FileSystem, Layer, Option, Path, Queue, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
 
@@ -527,6 +536,56 @@ describe('presence focus: where each watcher is (M1)', () => {
         ],
       )
       yield* kernel.invoke(presenceSetVisibility, { where: false }).pipe(withInvocation(alice))
+    }).pipe(Effect.provide(database)),
+  )
+})
+
+describe('presence.whereabouts: where a followed participant is (M2)', () => {
+  it.effect('yields the thread and focus each move lands on, the latest move winning across threads', () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(10_000)
+      const kernel = yield* makeKernelWithBus([makePresencePlugin()])
+      const seen = yield* Queue.unbounded<{ readonly thread: string | null; readonly anchor: string | null }>()
+      yield* kernel.stream(presenceWhereabouts, { participant: 'alice' }).pipe(
+        Stream.provideService(CurrentInvocation, bob),
+        Stream.runForEach(where => Queue.offer(seen, { thread: where.thread, anchor: where.focus?.anchor ?? null })),
+        Effect.forkScoped,
+      )
+      assert.deepStrictEqual(yield* Queue.take(seen), { thread: null, anchor: null }, 'nowhere before alice opens a thread')
+      yield* kernel.invoke(presenceWatch, { thread: 't1', session: 'tab-a', focus: { panel: 'thread', anchor: 'msg-1' } }).pipe(withInvocation(alice))
+      assert.deepStrictEqual(yield* Queue.take(seen), { thread: 't1', anchor: 'msg-1' })
+      yield* TestClock.adjust(1_000)
+      yield* kernel.invoke(presenceWatch, { thread: 't2', session: 'tab-b', focus: { panel: 'thread', anchor: 'msg-5' } }).pipe(withInvocation(alice))
+      assert.deepStrictEqual(yield* Queue.take(seen), { thread: 't2', anchor: 'msg-5' })
+      yield* TestClock.adjust(1_000)
+      // A plain renewal of t1 moves nothing; moving inside t1 does.
+      yield* kernel.invoke(presenceWatch, { thread: 't1', session: 'tab-a' }).pipe(withInvocation(alice))
+      yield* kernel.invoke(presenceWatch, { thread: 't1', session: 'tab-a', focus: { panel: 'thread', anchor: 'msg-2' } }).pipe(withInvocation(alice))
+      assert.deepStrictEqual(yield* Queue.take(seen), { thread: 't1', anchor: 'msg-2' })
+
+      yield* kernel.invoke(presenceSetVisibility, { where: false }).pipe(withInvocation(alice))
+      yield* kernel.invoke(presenceWatch, { thread: 't1', session: 'tab-a', focus: { panel: 'thread', anchor: 'msg-3' } }).pipe(withInvocation(alice))
+      assert.deepStrictEqual(yield* Queue.take(seen), { thread: null, anchor: null }, 'hiding where makes alice unfollowable, not just anchorless')
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  it.effect('skips a thread the follower cannot read: it is never named', () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(10_000)
+      const kernel = yield* makeKernelWithBus([threadsPlugin, makeMembersPlugin({ owners: ['root'] }), makePresencePlugin()])
+      yield* kernel.invoke(orgsCreate, { id: 'acme', name: 'Acme' }).pipe(withInvocation(root))
+      yield* kernel.invoke(membersAdd, { org: 'acme', participant: 'alice', role: 'member' }).pipe(withInvocation(root))
+      yield* kernel.invoke(membersAdd, { org: 'acme', participant: 'bob', role: 'member' }).pipe(withInvocation(root))
+      const open = yield* kernel.invoke(threadsCreate, { title: 'Open' }).pipe(withInvocation(alice))
+      const secret = yield* kernel.invoke(threadsCreate, { title: 'Secret' }).pipe(withInvocation(alice))
+      yield* kernel.invoke(threadsUnshare, { thread: secret.id }).pipe(withInvocation(alice))
+      yield* kernel.invoke(presenceWatch, { thread: open.id, session: 'a', focus: { panel: 'thread', anchor: 'msg-1' } }).pipe(withInvocation(alice))
+      yield* TestClock.adjust(1_000)
+      yield* kernel.invoke(presenceWatch, { thread: secret.id, session: 'b', focus: { panel: 'thread', anchor: 'msg-9' } }).pipe(withInvocation(alice))
+      const where = yield* Stream.runHead(kernel.stream(presenceWhereabouts, { participant: 'alice' }).pipe(Stream.provideService(CurrentInvocation, bob)))
+      assert.deepInclude(Option.getOrThrow(where), { thread: open.id, focus: { panel: 'thread', anchor: 'msg-1' } }, 'the secret move is skipped')
+      const own = yield* Stream.runHead(kernel.stream(presenceWhereabouts, { participant: 'alice' }).pipe(Stream.provideService(CurrentInvocation, alice)))
+      assert.deepInclude(Option.getOrThrow(own), { thread: secret.id }, 'a reader of the secret thread sees the latest move')
     }).pipe(Effect.provide(database)),
   )
 })

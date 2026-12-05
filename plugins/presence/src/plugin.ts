@@ -16,8 +16,10 @@ import {
   presenceSetVisibility,
   presenceVisibility,
   presenceWatch,
+  presenceWhereabouts,
   type Watcher,
   type WatcherKind,
+  type Whereabouts,
 } from './contracts.ts'
 import { PresenceOptions, type PresenceSettings, settingsOf } from './settings.ts'
 import { type LeaseRow, type LeaseStore, makeLeaseStore } from './store.ts'
@@ -38,6 +40,9 @@ const defaultSession = 'default'
 const ActiveRuns = Schema.Array(Schema.Struct({ runId: Schema.String, kind: Schema.String, createdAt: Schema.Number, updatedAt: Schema.Number }))
 const decodeRuns = Schema.decodeUnknownOption(ActiveRuns)
 const activeStates = ['running', 'waitingApproval', 'waiting']
+
+/** The field of a `runs.get` answer this plugin reads: the thread an agent run works in. */
+const decodeRunThread = Schema.decodeUnknownOption(Schema.Struct({ threadId: Schema.NullOr(Schema.String) }))
 
 /** The fields of a `presence.get` answer (threads plugin) this plugin reads. */
 const decodeSubscribers = Schema.decodeUnknownOption(
@@ -114,6 +119,11 @@ const exposures = exposeTools({
       _tag: 'Internal',
       operation: presenceChanged.id,
       reason: 'subscription: the thread header chip and live clients follow it; presence.list is the exposed read and tools are unary calls',
+    },
+    {
+      _tag: 'Internal',
+      operation: presenceWhereabouts.id,
+      reason: 'subscription: the web follow mode tracks it; presence.list names where each watcher of a thread is as a unary read',
     },
   ],
 })
@@ -389,7 +399,55 @@ const makePresence = (options: {
       }),
     )
 
-  return { list, watch, leave, changed, threadOf, visibility, setVisibility }
+  /** Whether the caller may read a thread: a refusal skips it, anything else (no threads plugin, a peer's thread) keeps it. */
+  const readable = (thread: string) =>
+    guard(thread).pipe(
+      Effect.as(true),
+      Effect.catchTag('PresenceDenied', () => Effect.succeed(false)),
+    )
+
+  /**
+   * Where one participant is for the caller: its latest move in a thread the caller can read. Hiding where is honoured
+   * whole: the follower learns nothing, not even the thread. An agent run is followed through the leases it announced
+   * (`runId`), else through the thread `runs.get` names, with no focus: its tool calls have no presence seam yet.
+   */
+  const whereIs = (participant: string) =>
+    Effect.gen(function* () {
+      const nowhere: Whereabouts = { participant, thread: null, focus: null }
+      const now = yield* Clock.currentTimeMillis
+      if (!(yield* store.sharesWhere(participant))) return nowhere
+      const runId = participant.startsWith('run:') ? participant.slice('run:'.length) : null
+      const moves = yield* store.moves({ participant, runId, now, limit: settings.maxWatchers })
+      for (const move of moves) {
+        if (!(yield* readable(move.thread))) continue
+        return { participant, thread: move.thread, focus: move.focus_panel === null ? null : { panel: move.focus_panel, anchor: move.focus_anchor } }
+      }
+      if (runId === null) return nowhere
+      // A run that heartbeats nothing is still in its thread, read as the caller so `runs.get` applies its own guard.
+      const kernel = yield* Effect.service(Kernel)
+      const thread = yield* kernel.invokeEncoded('runs.get', { runId }).pipe(
+        Effect.map(answer => Option.flatMap(decodeRunThread(answer), run => Option.fromNullishOr(run.threadId))),
+        Effect.catch(() => Effect.succeed(Option.none<string>())),
+      )
+      if (Option.isNone(thread) || !(yield* readable(thread.value))) return nowhere
+      return { participant, thread: thread.value, focus: null }
+    })
+
+  const sameWhere = (left: Whereabouts, right: Whereabouts) =>
+    left.thread === right.thread && left.focus?.panel === right.focus?.panel && left.focus?.anchor === right.focus?.anchor
+
+  /** Re-read on every presence notice (any thread: a move elsewhere is still a move), and yield only what changed. */
+  const whereabouts = (participant: string) =>
+    Stream.unwrap(
+      Effect.gen(function* () {
+        const notices = yield* bus.subscribe(presenceTopic)
+        return Stream.concat(Stream.fromEffect(whereIs(participant)), notices.pipe(Stream.mapEffect(() => whereIs(participant)))).pipe(
+          Stream.changesWith(sameWhere),
+        )
+      }),
+    )
+
+  return { list, watch, leave, changed, threadOf, visibility, setVisibility, whereabouts }
 }
 
 /** Presence leases, the "N watching" chip in the thread header and the bus notices for live followers. */
@@ -431,6 +489,7 @@ export const makePresencePlugin = (options: PresenceOptions = {}) =>
         contribute(presenceChanged).impl({ name: 'sqlite', strength: 'default', run: input => presence.changed(input.thread) }),
         contribute(presenceVisibility).impl({ name: 'sqlite', strength: 'default', run: presence.visibility }),
         contribute(presenceSetVisibility).impl({ name: 'sqlite', strength: 'default', run: presence.setVisibility }),
+        contribute(presenceWhereabouts).impl({ name: 'sqlite', strength: 'default', run: input => presence.whereabouts(input.participant) }),
         whenLoaded(exposures),
         ...ui,
       ]
