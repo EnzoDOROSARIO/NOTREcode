@@ -4,7 +4,7 @@ Feasibility study for `plugins/price-tag` (`usage.quote`, off by default). The o
 is accurate: it must know per provider whether the prompt cache is still warm, price images, and account for an
 auto-compaction the next turn would trigger. Bar: **p90 error ≤ ~25 % across providers**.
 
-**Verdict: drop it as a general price tag.** On API-key providers the quote meets the bar once a thread has one turn
+**Verdict: dropped.** `plugins/price-tag` was deleted the same day, along with its composer chip and Send hold. On API-key providers the quote meets the bar once a thread has one turn
 recorded (DeepSeek Flash: median 2 %, p90 15 % on the turn cost). It cannot on subscriptions (Claude Code, Codex),
 whose prompt and cache state maocode never sees, nor on a thread's first turn, whose length nobody knows. See
 [Verdict](#verdict).
@@ -42,13 +42,14 @@ cost"), [Anthropic resize reference](https://platform.claude.com/docs/en/build-w
 [OpenAI images and vision](https://developers.openai.com/api/docs/guides/images-vision) (patch and tile tokenization),
 [DeepSeek vision](https://api-docs.deepseek.com/guides/vision/) ("Token Usage").
 
-`plugins/price-tag/test/quote.test.ts` checks the implementation against every worked example those pages print
+The deleted `plugins/price-tag/test/quote.test.ts` checked the implementation against every worked example those pages print
 (Anthropic 64 / 1,296 / 1,560 / 1,564 / 1,560 standard and 2,691 / 3,888 / 4,784 high-res; OpenAI 1,229 / 3,000 /
 2,458 and the GPT-4o 765; DeepSeek's 1,024 cap): all match.
 
 ## 2. What `usage.quote` now does
 
-`plugins/price-tag/src/provider-rules.ts` holds the table above as code; `quote.ts` prices with it.
+`plugins/price-tag/src/provider-rules.ts` held the table above as code; `quote.ts` priced with it (both deleted with
+the plugin; the revision `feat(price-tag): quote cache state, image tokens and compaction per provider` keeps them).
 
 1. **Cache state per model**: the age of the thread's last call to the same model (`usage.threadRoutes` → `lastAt`)
    against the provider's documented lifetime: `warm` inside the shortest, `cold` past the longest (or no call),
@@ -69,7 +70,7 @@ cost"), [Anthropic resize reference](https://platform.claude.com/docs/en/build-w
 
 ## 3. Measurement
 
-Method: `plugins/price-tag/bench/measure.ts`. Each turn is quoted with `quoteTurn`, exactly as the operation does
+Method: `plugins/price-tag/bench/measure.ts` (deleted with the plugin). Each turn is quoted with `quoteTurn`, exactly as the operation does
 (4 characters a token, the cache state from the last call's age, images by the formula, the output range from the
 calls so far), then sent; the quote's midpoint is compared with the **same price** applied to the tokens the provider
 reported, so the error is the estimate's, not the price list's. "Input error" leaves out the output, which no quote
@@ -124,8 +125,9 @@ OpenAI's routing-dependent cache (`prompt_cache_key` routes, never pins).
 
 ## Verdict
 
-**Drop the price tag** as specified: the bar is p90 ≤ ~25 % across providers, and it fails for reasons more code
-cannot fix.
+**Dropped.** The bar was p90 ≤ ~25 % across providers, and the quote fails it for reasons more code cannot fix. The
+owner's rule was "keep it only if accurate, otherwise no", so no smaller version was kept either; a cost preview for
+API-key threads only is a `plans/31-deferred.md` row.
 
 What cannot be known before Send:
 
@@ -137,7 +139,7 @@ What cannot be known before Send:
    "typically" 30 minutes; past the documented minimum the quote can only say `unknown` and give both prices.
 4. Undocumented details we measured once: DeepSeek's 128-token blocks, ~30 tokens of framing per image.
 
-What would meet the bar, should the owner want it later: an **API-key-only quote of the input side** (cache state,
+What would meet the bar, should it be revisited: an **API-key-only quote of the input side** (cache state,
 images, compaction), shown only once a thread has a recorded turn. It measured median 2 %, p90 14 % on DeepSeek. Not
 measured: the Anthropic and OpenAI APIs (no API key on this machine), compaction against a real summarizer call.
 

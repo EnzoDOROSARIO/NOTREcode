@@ -1,5 +1,8 @@
 # PoC: a price tag before Send
 
+**Dropped 2026-12-05**: the quote cannot be accurate on subscriptions or first turns; numbers in
+[price-tag-accuracy-2026-12-05.md](price-tag-accuracy-2026-12-05.md). The plugin and its screenshots were deleted.
+
 Owner round 20, night of 2026-12-05. Brief: no harness quotes the cost of an action before it runs (synthesis G3, O5);
 every usage row is after the fact. Quote the next turn in the composer, ranges not false precision, `?` when unknown,
 and make Send ask once when the turn is expensive.
