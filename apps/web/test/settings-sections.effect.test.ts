@@ -117,14 +117,19 @@ describe('web: Settings sections island', () => {
       s.resolve(HtmlCommand.Focus, { found: true })
       s.keydown(row('general'), 'Tab').expectIgnored()
       s.keydown(row('usage'), 'Enter').emitted(SettingsSectionsEvents.Opened({ value: 'usage', push: false }))
-      s.click(row('profile')).emitted(SettingsSectionsEvents.Opened({ value: 'profile', push: false }))
+      // A click starts with the pointerdown that lets a row be dragged onto the rail.
+      s.click(row('profile'))
+        .emitted(SettingsSectionsEvents.PressedSource({ kind: 'settings-section', section: 'profile', title: 'Profile', x: 0, y: 0 }))
+        .emitted(SettingsSectionsEvents.Opened({ value: 'profile', push: false }))
     }),
   )
 
   it.effect('a phone opens a section pushed, draws Back with its title, and Back returns the focus to the row', () =>
     Effect.gen(function* () {
       const s = yield* opened({ phone: true })
-      s.click(row('usage')).emitted(SettingsSectionsEvents.Opened({ value: 'usage', push: true }))
+      s.click(row('usage'))
+        .emitted(SettingsSectionsEvents.PressedSource({ kind: 'settings-section', section: 'usage', title: 'Usage', x: 0, y: 0 }))
+        .emitted(SettingsSectionsEvents.Opened({ value: 'usage', push: true }))
       s.subscription(
         'facts',
         SettingsSectionsMessage.Received({ facts: facts({ phone: true, pushed: true, selected: 'usage', focused: 'usage', activeLabel: 'Usage' }) }),
