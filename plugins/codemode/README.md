@@ -206,6 +206,34 @@ Per task, mean of two runs: cost, time, tool calls.
    so read the totals, not single cells. What this does not test: a weaker tool set (no shell), a model that makes many
    small calls, or tasks where one program replaces dozens of reads; those are where code mode is meant to win.
 
+### Without a shell (2026-12-05, second eval)
+
+The same comparison with `shell.*` denied (an agent preset `no-shell`, `tools: { deny: ["shell.*"] }`, set in each
+run's home), so an edit is one `fs.edit` per file and a read one `fs.read`, unless a program batches them. Tasks:
+`team-credits` (new: 48 small JSON files to read and total) and `license-headers` (12 files to edit). Two repeats.
+
+| Task            | Config        | Pass                | Cost (µ$, mean) | Time (mean) | Tool calls (mean) |
+| --------------- | ------------- | ------------------- | --------------- | ----------- | ----------------- |
+| team-credits    | tools         | 2/2                 | 5 900           | 46 s        | 31.5              |
+| team-credits    | codemode-cold | 2/2                 | 2 947           | 31 s        | 4.0               |
+| team-credits    | codemode-warm | 2/2                 | 3 147           | 29 s        | 4.0               |
+| license-headers | tools         | 2/2                 | 4 953           | 44 s        | 32.5              |
+| license-headers | codemode-cold | 2/2                 | 7 569           | 96 s        | 21.0              |
+| license-headers | codemode-warm | 0/2, budget-stopped | 9 355           | 122 s       | 18.5              |
+
+1. **Many reads: code mode pays.** One program reads the 48 files and totals them: half the cost, an eighth of the
+   tool calls, a third less time, same passes.
+2. **Many edits: it does not.** Programs still edit file by file and the model retries them; cost rose 50–90 % and time
+   doubled. The two `codemode-warm` license runs left every file correct (score 1) and were stopped by the run budget's
+   pre-call reservation (prompt at list price plus 4 096 output tokens, ≈5 k µ$), not by the agent.
+3. **Warm against cold: no difference again.** The pre-started child stays off.
+4. Decision unchanged: code mode stays opt-in, and `codemode.agents` is the switch for a read-heavy agent with no shell.
+
+Budget printed first each time: 107 100 µ$ then 34 200 µ$ (15 000 µ$ cap per run). A first attempt (four tasks, four
+configurations, 9 375 µ$ cap) was stopped and discarded: the cap sat below the budget guard's pre-call reservation, so
+runs were refused mid-turn (80 598 µ$ spent). One attempt also aborted on cleaning a run's scratch home (`ENOTEMPTY`,
+a supervisor log still written) after its eight rows were stored. Spent in all: **148 338 µ$**.
+
 ## Tests
 
 `pnpm exec vitest run plugins/codemode` (unit + system):

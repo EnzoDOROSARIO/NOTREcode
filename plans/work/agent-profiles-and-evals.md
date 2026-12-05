@@ -377,4 +377,21 @@ is invisible against 30–160 s turns. Decision below; per-task table in [the co
 | ---- | ------ | --- |
 | `codemode.prestart` stays off by default | DECIDED (2026-12-05) | 10× faster program start in the bench, no gain at the turn level in the eval; plugin rule 1. |
 | Code mode stays an opt-in plugin, `toolMode: tools` | DECIDED (2026-12-05) | Same eval: same passes, more cost and time on Flash. |
-| Re-run with a tool set without a shell, a call-heavy model and tasks of dozens of reads | OPEN | Where code mode is meant to win and this eval did not test. |
+| Re-run without a shell and with a task of dozens of reads | DONE (2026-12-05) | Below. |
+| A call-heavy model (not Flash) against code mode | OPEN | Flash batches on its own; a model that makes many small calls is untested. |
+| An eval run's budget leaves room for the guard's pre-call reservation (≈ prompt at list price + 4 096 output tokens) | OPEN | A cap near a run's real cost refuses its last calls; evals.estimate could warn. |
+| A run's scratch home is removed after its process supervisor stops writing | OPEN | `ENOTEMPTY` on `home/processes` aborted one eval after its rows were stored. |
+
+### Without a shell (second eval)
+
+`shell.*` denied by a `no-shell` preset in each run's home. Spent 148 338 µ$ in all (estimates 107 100 + 34 200 µ$
+printed first; an earlier attempt with a 9 375 µ$ per-run cap was discarded because the budget guard refused calls
+mid-turn, 80 598 µ$ of the total).
+
+| Task (2 runs each) | tools | codemode-cold | codemode-warm |
+| ------------------ | ----- | ------------- | ------------- |
+| team-credits (48 reads) | 2/2, 5 900 µ$, 46 s, 31.5 calls | 2/2, 2 947 µ$, 31 s, 4.0 calls | 2/2, 3 147 µ$, 29 s, 4.0 calls |
+| license-headers (12 edits) | 2/2, 4 953 µ$, 44 s, 32.5 calls | 2/2, 7 569 µ$, 96 s, 21.0 calls | 0/2 budget-stopped (files correct), 9 355 µ$, 122 s, 18.5 calls |
+
+Reading: with many reads and no shell, code mode halves cost and cuts calls 8×; with many edits it costs 50–90 % more.
+The warm sandbox changes nothing measurable. Decisions above stand; `codemode.agents` is the switch for read-heavy agents.

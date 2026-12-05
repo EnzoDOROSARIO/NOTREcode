@@ -24,7 +24,7 @@
   ],
   "threshold": 1,
   "tokenGuess": {
-    "input": 60000,
+    "input": 45000,
     "output": 3000
   },
   "script": [

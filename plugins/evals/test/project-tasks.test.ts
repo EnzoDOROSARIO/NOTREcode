@@ -63,6 +63,7 @@ describe('the repository’s eval tasks', () => {
           'plan-lockout',
           'refactor-split-module',
           'rename-across-files',
+          'team-credits',
           'todo-report',
           'ui-copy',
         ])

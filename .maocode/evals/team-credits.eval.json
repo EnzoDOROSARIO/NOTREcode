@@ -1,0 +1,52 @@
+{
+  "title": "Total credits per team across 48 member files",
+  "prompt": [
+    "`members/` holds one small JSON file per member (`name`, `team`, `credits`, `active`).",
+    "Write `teams.json`: an object keyed by team whose value is the sum of `credits` of that team's active members. Leave out teams with no active member. Do not change the member files."
+  ],
+  "fixture": "fixtures/team-credits",
+  "scorers": [
+    {
+      "type": "json-schema",
+      "path": "teams.json",
+      "schema": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "integer"
+        }
+      },
+      "weight": 1
+    },
+    {
+      "type": "command",
+      "run": "node -e \"const r = JSON.parse(require('fs').readFileSync('teams.json', 'utf8')); const e = {\\\"data\\\": 168, \\\"infra\\\": 57, \\\"mobile\\\": 110, \\\"sec\\\": 195, \\\"web\\\": 157}; process.exit(Object.keys(r).length === Object.keys(e).length && Object.entries(e).every(([k, v]) => r[k] === v) ? 0 : 1)\"",
+      "weight": 3
+    },
+    {
+      "type": "command",
+      "run": "test $(ls members | wc -l) -eq 48",
+      "weight": 1
+    }
+  ],
+  "threshold": 1,
+  "tokenGuess": {
+    "input": 50000,
+    "output": 3000
+  },
+  "script": [
+    {
+      "toolCalls": [
+        {
+          "id": "c1",
+          "name": "shell_run",
+          "params": {
+            "command": "node -e \"const fs = require('fs'); const by = {}; for (const f of fs.readdirSync('members')) { const m = JSON.parse(fs.readFileSync('members/' + f, 'utf8')); if (m.active) by[m.team] = (by[m.team] ?? 0) + m.credits } fs.writeFileSync('teams.json', JSON.stringify(by, null, 2))\""
+          }
+        }
+      ]
+    },
+    {
+      "text": ["teams.json written."]
+    }
+  ]
+}
