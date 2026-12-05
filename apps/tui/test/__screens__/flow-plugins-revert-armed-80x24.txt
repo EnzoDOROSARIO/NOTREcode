@@ -1,6 +1,5 @@
 ┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
 │/┌─ Plugins · enabled · ## ─────────────────────────────────────────────────┐ │
-│ │   ● Fork sync            builtin · 0.1.0 · 4 ops                         │ │
 │ │   ○ Inspect              builtin · no version · 2 ops                    │ │
 │ │   ● Annotations          builtin · 0.1.0 · 6 ops                         │ │
 │ │   ● keep-awake           builtin · 0.1.0 · 1 op                          │ │
@@ -10,6 +9,7 @@
 │ │   ● activity             builtin · 0.1.0 · 1 op                          │ │
 │ │   ● Catch-up             builtin · 0.1.0 · 1 op                          │ │
 │ │   ● Themes               builtin · 0.1.0 · 0 ops                         │ │
+│ │   ○ Tailscale            builtin · no version · 1 op                     │ │
 │ │   ● Plugin manager       builtin · 0.1.0 · 36 ops                        │ │
 │ │   ● models               builtin · 1.0.0 · 6 ops                         │ │
 │ │   ● agent-loop           builtin · 0.2.0 · 24 ops                        │ │

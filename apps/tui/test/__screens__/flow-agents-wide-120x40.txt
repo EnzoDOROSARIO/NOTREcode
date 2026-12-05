@@ -7,8 +7,9 @@
 │                              ││  noted                                                                               │
 │                              ││                                                                                      │
 │                              ││                                                                                      │
-│              ┌─ Agents · 6 ───────────────────────────────────────────────────────────────────────────┐              │
+│              ┌─ Agents · 7 ───────────────────────────────────────────────────────────────────────────┐              │
 │              │   ○ designer   model inherit · approvals inherit · all tools · 41 call rules           │              │
+│              │   ○ drawer     model inherit · approvals inherit · 18 tools                            │              │
 │              │   ○ executor   model inherit · approvals inherit · all tools · 35 call rules           │              │
 │              │   ○ planner    model inherit · approvals inherit · 12 tools                            │              │
 │              │   ○ qa-tester  model inherit · approvals inherit · all tools · 38 call rules           │              │
@@ -17,7 +18,6 @@
 │              │                                                                                        │              │
 │              │ [⏎] Show  [u] Use  [esc] close                                                         │              │
 │              └────────────────────────────────────────────────────────────────────────────────────────┘              │
-│                              ││                                                                                      │
 │                              ││                                                                                      │
 │                              ││                                                                                      │
 │                              ││                                                                                      │

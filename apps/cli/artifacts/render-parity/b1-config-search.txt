@@ -29,6 +29,12 @@ relay.portalRecordsPerSecond       (plugin default)       default
   one page load through a portal never starves a phone.
 server.port                        7340                   default
   The port `mao serve` binds; 0 picks a free one.
+tailscale.maoPort                  (plugin default)       default
+  The port a maocode on another tailnet machine serves on, used when suggesting
+  machines to pair. Default: 7340.
+tailscale.serveHttpsPort           (plugin default)       default
+  The HTTPS port `mao tailscale serve start` serves this maocode on. Default:
+  8444.
 agent-plan.stepTiming              (plugin default)       default
   Report how long each step took. Default on.
 ai-accounts.dshCredentials         true                   default
@@ -133,5 +139,5 @@ whiteboard.enabled                 false                  default
   Load the whiteboard plugin. Excalidraw whiteboards per thread and project:
   agents draw shapes, text and arrows, read boards back and export PNG/SVG
   (whiteboard.*).
-38 settings found
+40 settings found
 
