@@ -167,8 +167,12 @@ export const ThreadViewModel = Schema.Struct({
   gallery: Schema.String,
   /** An image's right-click menu, at the pointer; null while closed. */
   imageMenu: Schema.NullOr(Schema.Struct({ uri: Schema.String, x: Schema.Number, y: Schema.Number })),
-  /** Where the reader had read this thread when it opened (`threads.seen`): the "Since you left" line stays there. */
-  seen: Schema.Struct({ thread: Schema.String, seq: Schema.Number }),
+  /**
+   * Where the reader had read this thread when it opened (`threads.seen`): the "Since you left" line stays there.
+   * `line` is decided at the first report: `hold` keeps the place (the thread opened on a line, or replies came while the
+   * page was hidden), `follow` moves it with what the page showed, so a reply read as it arrives draws no line.
+   */
+  seen: Schema.Struct({ thread: Schema.String, seq: Schema.Number, line: Schema.Literals(['pending', 'follow', 'hold']) }),
   /** The newest seq this page told the server it showed (`threads.see`). */
   reported: Schema.Number,
   /** Who wrote what the timeline draws, by participant id: the label a message carries instead of a transport id. */
@@ -877,7 +881,15 @@ const receivedMessages = (model: ThreadViewModel, event: MessagesEvent): ThreadV
   // the recording named. Asking would generate a message the recording never witnessed, so the run would stop as a
   // divergence (`replay/player.ts`) over a label that is only decorative.
   const nameless = loaded.model.replay ? [] : missingNames(loaded.model, arrived)
-  const seen = reportSeen({ ...loaded.model, askedNames: [...loaded.model.askedNames, ...nameless] })
+  // Following: a reply drawn as it arrives moves the place at once, so no line shows while the report is on its way.
+  const place = loaded.model.seen
+  const follows = place.thread === loaded.model.threadId && place.line === 'follow'
+  const newest = loaded.model.messages.at(-1)?.seq ?? 0
+  const seen = reportSeen({
+    ...loaded.model,
+    askedNames: [...loaded.model.askedNames, ...nameless],
+    seen: follows ? { ...place, seq: Math.max(place.seq, newest) } : place,
+  })
   return {
     model: seen.model,
     commands: [...loaded.commands, ...(nameless.length === 0 ? [] : [ResolveNames.make({ ids: nameless })]), ...seen.commands],
@@ -892,6 +904,18 @@ const reportSeen = (model: ThreadViewModel): ThreadViewStep => {
   const newest = model.messages.reduce((top, item) => Math.max(top, item.seq), 0)
   if (model.replay || model.threadId === '' || model.seen.thread !== model.threadId || newest <= model.reported) return only(model)
   return { model, commands: [SeeThread.make({ threadId: model.threadId, seq: newest })] }
+}
+
+/**
+ * A page that could not report (hidden, or the call failed) holds the place where it last reported: the replies it
+ * missed get the line.
+ */
+const sawUpTo = (model: ThreadViewModel, seq: number): ThreadViewModel['seen'] => {
+  const seen = model.seen
+  if (seen.thread !== model.threadId || seen.line === 'hold') return seen
+  if (seq === 0) return { ...seen, seq: Math.min(seen.seq, model.reported), line: 'hold' }
+  const opensOnLine = seen.line === 'pending' && model.messages.some(item => item.seq > seen.seq && item.author.id !== model.me)
+  return opensOnLine ? { ...seen, line: 'hold' } : { ...seen, seq: Math.max(seen.seq, seq), line: 'follow' }
 }
 
 const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewStep => {
@@ -1082,11 +1106,11 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       }
     }
     case 'ReceivedSeen':
-      return reportSeen({ ...model, seen: { thread: message.thread, seq: message.seq }, reported: message.seq })
+      return reportSeen({ ...model, seen: { thread: message.thread, seq: message.seq, line: 'pending' }, reported: message.seq })
     case 'Returned':
       return reportSeen(model)
     case 'Saw':
-      return only({ ...model, reported: Math.max(model.reported, message.seq) })
+      return only({ ...model, reported: Math.max(model.reported, message.seq), seen: sawUpTo(model, message.seq) })
     case 'ReceivedMessages':
       return receivedMessages(model, message.event)
     case 'ReceivedNames':
@@ -1338,7 +1362,7 @@ const emptyModel: ThreadViewModel = {
   foldsOpen: false,
   busyEnter: 'queue',
   fontSize: defaultFontSize,
-  seen: { thread: '', seq: 0 },
+  seen: { thread: '', seq: 0, line: 'pending' },
   reported: 0,
   gallery: '',
   imageMenu: null,

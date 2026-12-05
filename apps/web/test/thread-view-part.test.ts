@@ -543,3 +543,33 @@ describe('the bounded first page', () => {
     )
   })
 })
+
+describe('thread view "Since you left" line', () => {
+  const fromAgent = (seq: number): ThreadMessage => ({ ...message(seq), author: { id: 'claude', kind: 'agent', installation: null } })
+  const opened = (seenSeq: number, messages: ReadonlyArray<ThreadMessage>) => {
+    const model = { ...threadViewInitial('t1', 'Fix login'), me: 'alice' }
+    const seen = send(model, ThreadViewMessage.ReceivedSeen({ thread: 't1', seq: seenSeq })).model
+    return send(seen, received({ _tag: 'Snapshot', thread: 't1', messages: [...messages], cursor: messages.length })).model
+  }
+  const arrive = (model: ThreadViewModel, next: ThreadMessage, saw: number) =>
+    send(send(model, received({ _tag: 'Delta', message: next, cursor: next.seq })).model, ThreadViewMessage.Saw({ seq: saw })).model
+
+  it('a reply that arrives while the thread is in view draws no line: the place follows what the reader saw', () => {
+    const read = send(opened(2, [message(1), fromAgent(2)]), ThreadViewMessage.Saw({ seq: 2 })).model
+    const drawn = send(read, received({ _tag: 'Delta', message: fromAgent(3), cursor: 3 })).model
+    assert.strictEqual(drawn.seen.seq, 3, 'no line drawn while the report is on its way')
+    assert.strictEqual(arrive(read, fromAgent(3), 3).seen.seq, 3)
+  })
+
+  it('the line a thread opened on stays where it was while more replies arrive', () => {
+    const read = send(opened(1, [message(1), fromAgent(2)]), ThreadViewMessage.Saw({ seq: 2 })).model
+    assert.strictEqual(arrive(read, fromAgent(3), 3).seen.seq, 1)
+  })
+
+  it('replies that arrive while the tab is hidden draw the line the reader comes back to', () => {
+    const read = send(opened(2, [message(1), fromAgent(2)]), ThreadViewMessage.Saw({ seq: 2 })).model
+    const hidden = arrive(read, fromAgent(3), 0)
+    assert.strictEqual(hidden.seen.seq, 2)
+    assert.strictEqual(arrive(hidden, fromAgent(4), 4).seen.seq, 2, 'back in view: the line stays above the first reply missed')
+  })
+})

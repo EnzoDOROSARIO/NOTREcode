@@ -646,7 +646,15 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  deleted (its Send caution and draft parameter left the shell): this Mac entry 60 343 → 60 291, initial 322 238 → 321 963
  B gz, so entry 60 490 → 60 440 and initial 322 250 → 321 975.
  */
-export const webBudgets = { entryGzipBytes: 60_440, initialGzipBytes: 321_975 } as const
+/*
+ * Initial 321 975 → 322 380 on 2026-12-05 for the "Since you left" line's real-world cases (catch-up hardening): the
+ * place follows a reply read as it arrives, and an open reads back to a place older than its loaded tail. Measured on
+ * this Mac with `node apps/web/src/bundle-size.ts`: main@origin 321 966 → 322 110 (the place following) → 322 282 B gz
+ * (the read-back), entry unchanged at 60 290. Both live in the thread view's update, an initial chunk the open runs.
+ * Tried first, measured: drawing every row read once the line is loaded instead of counting the rows after it (−48).
+ * The budget sits ~100 B above for the Linux lander.
+ */
+export const webBudgets = { entryGzipBytes: 60_440, initialGzipBytes: 322_380 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>
