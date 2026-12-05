@@ -66,7 +66,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 15. ✓ Every empty view offers one next action.
 16. ○ "What's new" lists plugin changes since the user's last visit, in user terms.
 17. ✓ Settings open in a dialog that can expand to the whole window or open as a tab, then be docked, split or moved like any other panel, and the sections are a vertical, grouped list (General, Agents & models, Plugins, Data, Advanced) with one panel at a time, a filter once there are more than eight, and a phone Back control, so no section hides behind a tab strip at 1280 px or 390 px.
-18. ✓ Each setting has a control for its type (switch, choice, number with its bounds, text, secret reference, list, key–value list, a group of fields, a list of groups, a choice between kinds, an on/off switch for a value that may be off), the value is checked before it is sent, and Settings and the plugin manager share the same controls. A setting marked deprecated says so with its removal date.
+18. ◐ Each setting has a control for its type (switch, choice, number with its bounds, text, secret reference, list, key–value list, a group of fields, a list of groups, a choice between kinds, an on/off switch for a value that may be off), the value is checked before it is sent, and Settings and the plugin manager share the same controls. A setting marked deprecated says so with its removal date. missing: a deprecation carries no removal date, and since line 10 records that the owner removed deprecation, the leftover deprecation marking is dead code to delete.
 19. ✓ Setup asks for a usable model before anything else and never ends "complete" while no model can answer; a step whose action did not take effect prints the value its check saw instead of the static hint.
 20. ✓ `mao doctor` names a configuration the next boot would reject, and the agent a turn would actually pick, so a home that cannot run never reads all-green.
 21. ✓ A five-minute quick start and a concepts page in the docs, checked as a scripted run so the commands and the output a new user sees stay true.
@@ -221,7 +221,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 4. ✓ Work items with dependencies, readiness and decomposition.
 5. ✓ A tracker label, or a mention by a listed person, starts an isolated run that lands in review (off unless configured, with a cap on active runs).
 6. ◐ Task swarms: publish a task, and others contribute compute, model capacity, agent work or review. Contributions are recorded and completion is verified. Agent work and review are done; capacity contributions stay with pools, and tasks are local only.
-7. ✓ A plan is steps with win conditions: each step says what proves it done (a recorded check, a named event, a judge, or a person saying go), the thread stops there until that holds, and the proof stays with the step.
+7. ◐ A plan is steps with win conditions: each step says what proves it done (a recorded check, a named event, a judge, or a person saying go), the thread stops there until that holds, and the proof stays with the step. missing: the recorded CLI session its feature list still owes.
 8. ✓ A recap of a window of work reads as a product changelog: what a user can now do or do better, grouped by area and in plain language, then the few internal changes a maintainer would miss, then what is in flight, what is unfinished or blocked, and the most important missing work; no commit IDs, refs or test names unless asked, and every line stays traceable to its evidence on request. missing: none for the documented workflow.
 
 ## 9. Accounts, models and budgets
@@ -436,7 +436,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 4. ✓ A connection serves only the operations it exposes. Tokens and paired devices are scoped.
 5. ✓ A plugin cannot forge an approval.
 6. ✓ Destructive operations need an explicit opt-in with no default.
-7. ✓ Code mode runs in a sandbox with no network.
+7. ◐ Code mode runs in a sandbox with no network. missing: without the opt-in OS sandbox wrapper the network is only hidden inside the program's context, not denied, because the runtime's permission model has no network switch; it should refuse to run without one, as isolated plugins do.
 8. ◐ An OS sandbox for agent shell commands: `plugins.builtin.tools.config.sandbox` confines `shell.run` inside bubblewrap on Linux (read-only disk, the workspace read-write, granted paths, a private network namespace, `prlimit` caps and an optional cgroup memory cap) or under `sandbox-exec` with a seatbelt profile on macOS, refuses whenever that mechanism is unavailable instead of running unsandboxed, and the refusal names the next step. missing: the Windows mechanism and the measurement that would let `mode: enforce` become the default.
 9. ○ Per-host network allow lists; worker, WASM and microVM sandboxes.
 10. ○ Thread content encrypted end to end on shared servers (the relay already is).
@@ -480,7 +480,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 ◐ Time to first interaction is measured for CLI, REPL, TUI and web, with an interactive CLI recommendation. missing: production web measurements and source-level profile attribution.
 
 1. ✓ Every first-milestone criterion and a full "day in the life" run end to end against real processes.
-2. ✓ Every user-visible feature ships with tests and recorded proof (desktop and phone screenshots, CLI output).
+2. ◐ Every user-visible feature ships with tests and recorded proof (desktop and phone screenshots, CLI output). missing: the feature check still warns about 356 surfaces with no screenshot or recording, and a warning does not fail it.
 3. ✓ Every claim no test proves is listed with a periodic check or a manual command.
 4. ✓ A conformance suite every plugin and backend runs, first or third party.
 5. ✓ Agent evals compare tool calls with code mode.
