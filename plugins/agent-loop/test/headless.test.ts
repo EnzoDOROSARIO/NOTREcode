@@ -88,12 +88,16 @@ it.live('with a web shell loaded, the same loop serves its timeline views from i
       [
         // The threads plugin's thread list panel and its phone landing item (moved from apps/web, PP8 stage (a)).
         'threads',
+        // Its row kind: Mod+. on a thread row lists the operations that take a thread.
+        'threads.thread',
         'threads:landing',
         // Its command palette tabs: Threads and Messages.
         'threads.threads',
         'threads.messages',
         'runs',
         'elsewhere',
+        // The runs plugin's row kind, for run rows.
+        'runs.run',
         // The models plugin's Settings section (moved from apps/web, round 12 B1).
         'models',
         'agent-loop.view.questions.ask',
