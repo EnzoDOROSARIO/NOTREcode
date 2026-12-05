@@ -339,8 +339,11 @@ describe('Settings › Plugins on Effect UI', () => {
         .resolve(LoadPluginDetail, PluginManagerMessage.ReceivedDetail({ detail: detail(greeterSchema, null) }))
         .click(Locator.attr('id', 'plugin-open-panel'))
         .emitted(PluginManagerEvents.OpenPanel({ kind: 'plugin', params: { plugin: 'greeter' } }))
-        .click(Locator.attr('id', 'plugin-back'))
-        .click(HtmlLocator.role('button', { name: 'inbox details' }))
+        // The plugin moved to its panel: Settings is back on its list (VS Code's Extensions view after opening an editor).
+        .expect(Locator.attr('id', 'plugin-sheet'))
+        .toBeAbsent()
+      assert.notInclude(globalThis.location.search, 'plugin=')
+      s.click(HtmlLocator.role('button', { name: 'inbox details' }))
         .expectExact(LoadPluginDetail.make({ id: 'inbox' }))
         .resolve(LoadPluginDetail, PluginManagerMessage.ReceivedDetail({ detail: { ...detail(greeterSchema, null), id: 'inbox', name: 'inbox' } }))
         .click(Locator.attr('id', 'plugin-open-panel'))

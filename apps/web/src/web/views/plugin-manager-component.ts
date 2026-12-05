@@ -1467,7 +1467,11 @@ export const PluginManagerNoDeps = PluginManagerDef.make({
       return detail.kind === 'hot' ? next.run(LoadPluginVersions.make()) : next
     },
     LoadedVersions: ($, { entries }) => $.evolve({ versions: entries }),
-    OpenedAsPanel: ($, { id }) => $.emit(PluginManagerEvents.OpenPanel({ kind: 'plugin', params: { plugin: id } })),
+    // The plugin moves to its panel, so Settings reopens on its list rather than the sheet it left (phone and desktop alike).
+    OpenedAsPanel: ($, { id }) => {
+      PageUrl.write({ plugin: null }, 'replace')
+      return $.evolve({ selected: '', detail: null }).emit(PluginManagerEvents.OpenPanel({ kind: 'plugin', params: { plugin: id } }))
+    },
     Closed: $ => {
       PageUrl.write({ plugin: null }, 'replace')
       return $.evolve({ selected: '', detail: null })
