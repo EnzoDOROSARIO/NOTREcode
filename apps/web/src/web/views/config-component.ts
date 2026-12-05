@@ -529,7 +529,8 @@ const styles = {
     paneTight: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
   }),
   // DSH's settings rows: no box around them, a hairline between, the words left and the control right.
-  list: css.class({ margin: 0, padding: 0, listStyle: 'none' }),
+  // The rows measure the list, not the window: a Settings dialog, tab or docked half each has its own width.
+  list: css.class({ margin: 0, padding: 0, listStyle: 'none', containerType: 'inline-size' }),
   row: css.class({
     display: 'grid',
     gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 260px)',
@@ -546,6 +547,9 @@ const styles = {
     phone: { gridTemplateColumns: 'minmax(0, 1fr)' },
     // A docked Settings (sidebar, stacked half): the control goes under the words, as on a phone.
     paneNarrow: { gridTemplateColumns: 'minmax(0, 1fr)' },
+    // Beside its words only while the row holds both, else under them (VS Code's settings editor): a 260 px control
+    // column left the desktop dialog's words a ~90 px column.
+    '@container (inline-size < 40rem)': { gridTemplateColumns: 'minmax(0, 1fr)' },
   }),
   text: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0 }),
   label: css.class({ color: 'fg', fontSize: 'md', fontWeight: 'medium', overflowWrap: 'anywhere' }),
