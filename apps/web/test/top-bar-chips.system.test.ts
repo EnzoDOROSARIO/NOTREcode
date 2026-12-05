@@ -1,7 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation, jj } from '@maocode/kernel-test/child'
 import type { Page } from '@playwright/test'
-import { Effect, FileSystem, Path, Schema } from 'effect'
+import { Effect, FileSystem, Path, Schema, Schedule } from 'effect'
+import { railOfferedKey } from '../src/web/shell/rail-offers.ts'
 import { openSession, platform, seeAttached, seeText, type Viewport } from './dev-session.ts'
 
 /**
@@ -17,10 +18,8 @@ import { openSession, platform, seeAttached, seeText, type Viewport } from './de
  * `processes.start` with the thread named). Screenshots under `apps/web/artifacts/top-bar/` with `MAOCODE_SCREENSHOTS=1`.
  */
 
-const viewports: ReadonlyArray<Viewport> = [
-  { name: 'desktop', width: 1280, height: 800 },
-  { name: 'phone', width: 390, height: 844, touch: true },
-]
+const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
+const viewports: ReadonlyArray<Viewport> = [desktop, { name: 'phone', width: 390, height: 844, touch: true }]
 
 const title = 'Top bar scratch thread'
 
@@ -89,11 +88,32 @@ const fixture = (page: Page, project: string) =>
       ['api', 41_731],
     ] as const)
       yield* call('processes.start', { name: `top-bar-${name}`, command: 'sleep 600', cwd: workspace, ports: { [name]: port }, thread })
-    return thread
+    return { thread, workspace }
   })
 
-/** The VCS graph tab the project's offer adds: a rail item on a wide screen, a panel switch on a phone. */
-const vcsGraphTab = '[data-wb-rail-item]:has-text("VCS graph"), [data-wb-switch]:has-text("VCS graph")'
+/**
+ * A stub `zed` in front of the real PATH: `host.editors` finds it (and only it, for Zed), and picking Zed writes the argv
+ * it was given to a file the test reads — proving the launch reached the editor command with the thread's workspace.
+ */
+const stubEditor = (project: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const bin = path.join(project, 'bin')
+    const argv = path.join(project, 'zed-argv.txt')
+    yield* fs.makeDirectory(bin, { recursive: true })
+    yield* fs.writeFileString(path.join(bin, 'zed'), `#!/bin/sh\nprintf '%s\\n' "$@" > "${argv}"\nexit 0\n`)
+    yield* fs.chmod(path.join(bin, 'zed'), 0o755)
+    return { bin, argv }
+  })
+
+/**
+ * A project in JJ gives the VCS graph kind its rail tab once per device, without showing it (53b4eb75a), and the offer
+ * puts back the tab the rail showed (cecadf345). The device's record is the signal the offer settled, not the tab: an
+ * offer made before a reload is not made again, and the reloaded layout may not hold its tab.
+ */
+const railOffered = (page: Page) =>
+  Effect.promise(() => page.waitForFunction(key => (globalThis.localStorage.getItem(key) ?? '').includes('"vcs-history"'), railOfferedKey, { timeout: 45_000 }))
 
 /**
  * Opens the fixture's thread from the list into the main area, as a person does: a reload lists the thread the fixture
@@ -105,9 +125,8 @@ const openThread = (page: Page, viewport: Viewport, thread: string) =>
       // A phone shows one panel: the drawer's thread row opens the thread in it.
       yield* Effect.promise(() => page.reload())
       yield* seeAttached(page, '#connection[data-status="connected"]')
-      // A project in JJ gives the VCS graph kind its rail tab once per device, without showing it (53b4eb75a): the
-      // thread opens after the tab landed, so the offer cannot move the page while the thread opens.
-      yield* seeAttached(page, vcsGraphTab)
+      // The thread opens after the rail offer, so the offer cannot move the page while the thread opens.
+      yield* railOffered(page)
       const shown = page.locator(`[data-thread-panel="${thread}"] #thread-title`, { hasText: title })
       // The drawer's row arrives with the list's first page; a press before it lands is pressed again.
       for (let attempt = 0; attempt < 3; attempt++) {
@@ -126,12 +145,23 @@ const openThread = (page: Page, viewport: Viewport, thread: string) =>
     }
     yield* Effect.promise(() => page.reload())
     yield* seeAttached(page, '#connection[data-status="connected"]')
-    // The offer lands first, then puts back the tab the rail showed (cecadf345): read the rail after it settled.
-    yield* seeAttached(page, vcsGraphTab)
+    // Read the rail after the offer settled.
+    yield* railOffered(page)
     // The rail's Threads tab shows the list; pressed while it is already shown, it would fold the sidebar instead.
     const threadsTab = page.locator('[data-wb-rail="left"] [data-wb-rail-item]', { hasText: 'Threads' }).first()
+    // The rail may still be putting its tab back when read: press until the list is shown, waiting on it after each press.
     yield* Effect.promise(async () => {
-      if ((await threadsTab.getAttribute('aria-selected')) !== 'true' || (await page.locator('#threads').count()) === 0) await threadsTab.click()
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const shown = await page
+          .locator('#threads')
+          .waitFor({ state: 'attached', timeout: attempt === 0 ? 1_000 : 5_000 })
+          .then(
+            () => true,
+            () => false,
+          )
+        if (shown) return
+        await threadsTab.click()
+      }
     })
     yield* Effect.promise(() => page.locator('#threads li[data-thread] button', { hasText: title }).first().click())
     yield* seeAttached(page, `[data-thread-panel="${thread}"] #thread-title`)
@@ -177,8 +207,10 @@ const measure = (page: Page, thread: string) =>
       return {
         plan: box('#plan-progress'),
         ports: box('#ports-chip'),
+        open: box('#open-in-editor'),
         diff: box('#diff-stat'),
         workspace: box('#workspace-chip'),
+        land: box('#workspace-chip ~ [data-land], [data-land]'),
         menu: box('#thread-menu'),
         overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
       }
@@ -196,22 +228,34 @@ describe("web: DSH's top bar chips", () => {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const project = yield* makeProject
-          const { open, paths, pageErrors } = yield* openSession(JSON.stringify([]), { devArgs: ['--project', project] })
+          const editor = yield* stubEditor(project)
+          const { open, paths, pageErrors } = yield* openSession(JSON.stringify([]), {
+            devArgs: ['--project', project],
+            // The page is the owner's, as `mao serve` on loopback makes it: only the owner may open a window here.
+            env: { PATH: `${editor.bin}:${globalThis.process?.env.PATH ?? ''}`, MAOCODE_WEB_OWNER: '1' },
+          })
           if (globalThis.process?.env.MAOCODE_SCREENSHOTS === '1') yield* fs.makeDirectory(path.join(paths.artifacts, 'top-bar'), { recursive: true })
           let thread = ''
 
           for (const viewport of viewports) {
             const page = yield* open(viewport)
-            if (thread === '') thread = yield* fixture(page, project)
+            if (thread === '') {
+              const made = yield* fixture(page, project)
+              thread = made.thread
+            }
             yield* openThread(page, viewport, thread)
 
             // Every chip from its own plugin's read, with the fixture's numbers.
             yield* seeText(page, '#plan-progress', '1/3 done')
             yield* seeText(page, '#ports-chip', '2 ports')
             yield* seeAttached(page, '#diff-stat')
-            yield* seeAttached(page, '#workspace-chip [data-to-land="2"]')
+            yield* seeAttached(page, '#open-in-editor')
+            yield* seeAttached(page, '[data-land="2"]')
             assert.match(yield* text(page, '#diff-stat'), /^\+\d+ −\d+$/u)
-            assert.strictEqual((yield* text(page, '#workspace-chip')).replace(/\s+/gu, ' ').trim(), 'Own workspace 2 to land')
+            // DSH's chip reads the workspace alone now; the count and its verb are the Land button beside it.
+            assert.strictEqual((yield* text(page, '#workspace-chip')).replace(/\s+/gu, ' ').trim(), 'Own workspace')
+            assert.strictEqual((yield* text(page, '[data-land="2"]')).replace(/\s+/gu, ' ').trim(), '2 to land')
+            assert.strictEqual(yield* Effect.promise(() => page.locator('[data-land="2"]').getAttribute('aria-label')), 'Land 2 revisions into main')
             assert.match((yield* Effect.promise(() => page.locator('#diff-stat').getAttribute('data-tip'))) ?? '', /^2 files changed against main/u)
 
             const bar = yield* measure(page, thread)
@@ -227,9 +271,32 @@ describe("web: DSH's top bar chips", () => {
               // DSH's order: the start group, a gap, then the diff and the workspace right before the ⋯.
               assert.isBelow(bar.plan.right, bar.ports.left + 1, 'the plan leads the ports')
               assert.isBelow(bar.ports.right + 200, bar.diff.left, 'a gap parts the start group from the end group')
+              assert.isNotNull(bar.open)
+              assert.isNotNull(bar.land)
+              if (bar.open === null || bar.land === null) return
+              assert.isBelow(bar.open.right, bar.diff.left + 1, 'Open comes before what changed')
               assert.isBelow(bar.diff.right, bar.workspace.left + 1, 'the diff stat sits before the workspace chip')
-              assert.isBelow(bar.workspace.right, bar.menu.left + 1, 'the workspace chip sits before the ⋯')
-              for (const chip of [bar.plan, bar.ports, bar.diff, bar.workspace]) assert.strictEqual(Math.round(chip.height), 28, 'a quiet 28 px chip')
+              assert.isBelow(bar.workspace.right, bar.land.left + 1, 'Land sits beside the workspace chip')
+              assert.isBelow(bar.land.right, bar.menu.left + 1, 'Land sits before the ⋯')
+              for (const chip of [bar.plan, bar.ports, bar.open, bar.diff, bar.workspace, bar.land])
+                assert.strictEqual(Math.round(chip.height), 28, 'a quiet 28 px chip')
+
+              // Open · ⌄: picking an editor starts it on the thread's workspace folder (the stub records the argv).
+              yield* Effect.promise(() => page.locator('#open-in-editor-menu-trigger').click())
+              yield* seeAttached(page, '[role="menuitem"]:has-text("Zed")')
+              yield* paths.shoot(page, 'top-bar/desktop-05-open-menu.png')
+              yield* Effect.promise(() => page.locator('[role="menuitem"]:has-text("Zed")').first().click())
+              // The stub writes its argv as it starts: a bounded wait on that file, the signal the launch reached it.
+              const argv = yield* fs.readFileString(editor.argv).pipe(
+                Effect.retry({ schedule: Schedule.spaced('100 millis'), times: 50 }),
+                Effect.catch(() =>
+                  Effect.promise(() => page.locator('#open-in-editor').getAttribute('data-tip')).pipe(
+                    Effect.flatMap(tip => Effect.die(new Error(`the stub editor never started; the Open button says: ${tip ?? '(nothing)'}`))),
+                  ),
+                ),
+              )
+              assert.include(argv, 'thread-', 'the editor was told to open the thread workspace')
+              yield* Effect.promise(() => page.keyboard.press('Escape'))
 
               // The plan opens its steps; the ports their Open links.
               yield* Effect.promise(() => page.locator('#plan-progress').click())
@@ -250,10 +317,27 @@ describe("web: DSH's top bar chips", () => {
               yield* paths.shoot(page, 'top-bar/desktop-04-review.png')
             } else {
               // A phone keeps every chip a 44 px target.
-              for (const chip of [bar.plan, bar.ports, bar.diff, bar.workspace].filter(each => each !== null && each.visible))
+              for (const chip of [bar.plan, bar.ports, bar.open, bar.diff, bar.workspace, bar.land].filter(each => each !== null && each.visible))
                 assert.isAtLeast(chip?.height ?? 0, 44, 'a 44 px target on a phone')
               yield* paths.shoot(page, 'top-bar/phone-01-chips.png')
             }
+            yield* Effect.promise(() => page.close())
+          }
+
+          // Land, last: its confirmation lists what lands, and the chip reads "on main" after it moved the base.
+          {
+            const page = yield* open(desktop)
+            yield* openThread(page, desktop, thread)
+            yield* Effect.promise(() => page.locator('[data-land="2"]').click())
+            yield* seeText(page, '#page-dialog', 'Rebases onto main, then moves it. Nothing is pushed.')
+            yield* paths.shoot(page, 'top-bar/desktop-06-land-confirm.png')
+            yield* Effect.promise(() => page.locator('#page-dialog-confirm').click())
+            yield* Effect.promise(() =>
+              page.waitForFunction(() => document.querySelector('#workspace-chip')?.getAttribute('aria-label')?.endsWith('on main') === true, undefined, {
+                timeout: 30_000,
+              }),
+            )
+            yield* seeAttached(page, '#workspace-chip')
             yield* Effect.promise(() => page.close())
           }
 
