@@ -1,5 +1,6 @@
-> Status (2026-12-04): **Validated by the maocode lead; steps 1–3 built** (presets with call rules, role templates, the
-> evals plugin's first slice). Owner round 17 item 11. Resume here: the first real-model eval (§9 row 1).
+> Status (2026-12-05): **Validated by the maocode lead; steps 1–5 built** (presets with call rules, role templates, the
+> evals plugin with task files, weighted scorers, a budgeted judge, history and the Evals panel). Owner round 17 item 11.
+> Resume here: repeats for variance (§12, open items), then the role's brief reaching a CLI-backed agent (§8).
 
 # Plan: agent templates mapped to routes, and an eval plugin to prove them
 
@@ -141,6 +142,9 @@ best-of-N batch per case with the matrix as its candidate list, plus isolated ho
 | A template's Sol route is the newest Sol each account's CLI lists (`{ account, prefer: [6.2, 6.1, 6] }`), 6.2 when nothing lists that account's models. | DECIDED (maocode lead, 2026-12-05) |
 | Roles `qa-tester` (drives the app like a user, writes findings, never product code) and `lead` (plans, delegates, integrates, lands; host-default tools). | DECIDED (owner) |
 | `evals` is a plugin, off by default, cost-gated per run and per eval, one scratch home + workspace per run, results in a stored table. | DECIDED |
+| An eval task is a data file `<name>.eval.json` (a trusted project's `.maocode/evals/`, or `<home>/evals/`) with a fixture directory, weighted scorers and a threshold; not an `.eval.ts`. | DECIDED (2026-12-05, §12) |
+| The judge is one model per eval for every configuration, with its own budget; it reads only the prompt, the rubric and the submission. | DECIDED (2026-12-05, §12) |
+| No person answers in an eval: each run turns `questions.ask` off and stops a turn at `timeoutSeconds`. | DECIDED (2026-12-05, §12) |
 | Skill evals, and a `skill-eval-builder` role launched from a button next to a skill with no evals. | CANDIDATE |
 | A `role-maker` role (a button on every role, itself included) that tunes a role's tools, skills, MCP servers, instructions, model and effort from its eval results. | CANDIDATE |
 
@@ -153,7 +157,8 @@ best-of-N batch per case with the matrix as its candidate list, plus isolated ho
 | DeepSeek 4.1 Flash configurations in the real eval | DONE (2026-12-05) | The OpenCode credential files on the Mac (`~/.local/share/opencode`, `bb-ai-accounts/opencode/*`) are stale copies the gateway refuses; DSH's working Go keys live in DSH's own account store. Run from the DSH accounts import (`accounts.importFrom { source: 'dsh' }`, not landed then): `evals.accounts` registers `opencode-go-alex` in each run by its `secret:` reference, resolved read-only at call time (§11). |
 | Estimates for CLI-backed agents | OPEN | Task token guesses (15–20k in) fit the native loop; a Codex CLI turn read 17–88k (mostly cached), so the uncached API-equivalent upper bound was 2.5× the estimate. A budget does not stop a CLI turn either (no `models.invoke` call). Next: an overhead per agent in the estimate, and the cached tokens in each row. |
 | Reasoning effort as a configuration axis | DEFERRED | `mao chat` has no effort flag; it needs one, or the run sets the agent's effort in its home first. |
-| Rubric scorer (a reviewer grades against a rubric), Pareto front, run-to-run diff, web panel | DEFERRED | The checks scorer and the table answer the first question (pass, cost, time per configuration). |
+| Rubric scorer (a judge grades against a rubric), run-to-run comparison, web panel | DONE (2026-12-05) | §12: `judge` scorer on its own budget, `evals.history` by content hash, the Evals panel. |
+| Pareto front | DEFERRED | The history rows answer score against cost per configuration; a chart waits for more than one model per role. |
 | Evals built on `bestof.*` | REJECTED | A best-of batch shares one installation; an eval needs a home per run so nothing leaks between configurations. |
 | Concurrent runs | DEFERRED | Sequential runs keep wall times comparable; a `concurrency` knob once runs are real and slow. |
 
@@ -225,3 +230,115 @@ Reading: Flash passes every task under both roles at under a cent for six runs, 
 routes. The cheap executor's shorter brief used a third fewer input tokens and a third of the output for the same
 result. Nothing failed, so no brief or preset changed and nothing was rerun; the next eval needs harder tasks (a
 multi-file change, a failing test to fix) to separate the roles.
+
+## 12. Eval tasks as files, scorers and the role evals (2026-12-05)
+
+Owner: "make it easy to benchmark a new task: given an input prompt we need X output, determined by a judge or whatever,
+with scores", and "were the roles and skills improved by evals?" Before this, no: three one-file tasks passed under every
+configuration, so nothing could be changed on evidence.
+
+### How others define a task (research log, adopt-from-reference)
+
+| Item | Source (accessed 2026-12-05) | Verdict | Why | Where it lands |
+| ---- | ---------------------------- | ------- | --- | -------------- |
+| Weighted assertions and a pass threshold on the weighted score | [promptfoo assertions](https://www.promptfoo.dev/docs/configuration/expected-outputs/), [llm-rubric](https://www.promptfoo.dev/docs/configuration/expected-outputs/model-graded/llm-rubric/) | adopt | The exact shape the owner asked for: checks and a rubric in one list, `weight`, `threshold`. | `scorers`, `weight`, `threshold` in the task file |
+| Task = dataset + solver + scorer; one sandbox per sample; a score with an explanation; `model_graded_qa` | [Inspect AI](https://inspect.aisi.org.uk/), [scorer reference](https://inspect.aisi.org.uk/reference/inspect_ai.scorer.html) | adapt | The solver is the configuration (role, model, agent); the sandbox is the scratch home per run, already built; each scorer line keeps a reason. | `evals.run` configurations, score lines |
+| A registry of YAML eval specs and JSONL samples; model-graded specs mapping choices to scores | [openai/evals registry](https://github.com/openai/evals/blob/main/evals/registry/evals/test-modelgraded.yaml) | adapt / reject | The rubric judge is kept; the registry of eval classes (code to add an eval type) is rejected: one file per task, no code. | `judge` scorer |
+| `Eval(name, { data, task, scores })` in a TS file; scores 0–1 with metadata; experiments compared | [Braintrust autoevals](https://www.braintrust.dev/docs/evaluate/autoevals) | adapt | 0–1 scores and run comparison kept; a code file per eval rejected (see below). | score lines, `evals.history` |
+| Evaluators return `{ key, score, comment }`; LLM-as-judge templates write a comment | [LangSmith evaluators](https://docs.langchain.com/langsmith/evaluators) | adopt | Same as a score line: what was checked, the score, why. | `ScoreLine` |
+| A repo at a base commit, FAIL_TO_PASS and PASS_TO_PASS test lists run in a container | [SWE-bench harness](https://www.swebench.com/SWE-bench/api/harness/) | adapt | A fixture directory is the repo state; `command` scorers run the failing test and a held-out check. Per-instance images rejected: the scratch workspace suffices until a task needs a toolchain. | `fixture`, `command` scorer |
+| `decide.ask` (maocode's judge seam) | `plugins/decide/src/contracts.ts` | reject for scores | It answers pass or fail; a rubric needs a graded score. A `score` field on `decide.ask` is a candidate. | `plugins/evals/src/judge.ts` |
+
+**Why a data file, not `evals/<name>.eval.ts`:** a task is listed, hashed and written by every channel (the CLI, an agent,
+the web panel, a remote worker) without running code, and a project versions its tasks with the roles and skills they test,
+like triggers and compositions under `.maocode/`. A task's scorers do run shell commands, so a project's tasks load only once
+it is trusted (`mao trust`).
+
+### The format and the commands
+
+```json
+{
+  "title": "Fix the bug a failing test shows, without touching the test",
+  "prompt": ["`node --test` fails. Find the bug in the source and fix it.", "Do not edit the tests."],
+  "fixture": "fixtures/fix-failing-test",
+  "role": "executor",
+  "scorers": [
+    { "type": "command", "run": "node --test", "weight": 3 },
+    { "type": "file-equals", "path": "test/cart.test.js", "content": "…", "weight": 2 },
+    { "type": "judge", "rubric": "The fix is in the source and minimal.", "files": ["src/cart.js"] }
+  ],
+  "threshold": 1,
+  "tokenGuess": { "input": 50000, "output": 3000 },
+  "script": [{ "toolCalls": [{ "id": "c1", "name": "shell_run", "params": { "command": "…" } }] }, { "text": ["Fixed."] }]
+}
+```
+
+Scorers: `file-equals`, `file-contains` (`not`), `file-matches`, `command` (exit code), `json-schema` (draft 2020-12),
+`judge` (rubric, files, the final reply). `mao evals new <name>` writes one that runs dry at once; `mao evals estimate`
+prints the total (runs plus judge) first; `mao evals run … --judge.model <m> --judge.budget-micros <n>
+--accept-total-micros <total>` runs it; `mao evals history` lines runs up by task, role and skill content hash beside the
+model. The Evals panel lists tasks and results and has **New eval**.
+
+### The four tasks (`.maocode/evals/`)
+
+`refactor-split-module` (split a module into four files, move the tests, `node --test` and six structure checks),
+`fix-failing-test` (a percentage discount subtracted as an amount; the test file must stay byte for byte, plus a held-out
+check), `plan-lockout` (a plan judged on five rubric points; no file may change), `ui-copy` (JSON Schema, greps for
+`!` and "please", then a five-point rubric). `project-tasks.test.ts` proves each task's starting files fail its checks and
+its scripted solution passes them; all four pass dry under the executor at 0 µ$.
+
+### Results
+
+Budget printed first and accepted exactly: 728 480 µ$ for the first run (judge 7 080 µ$ of its 20 000), then 51 570 +
+129 845 µ$ and 31 845 + 9 645 µ$ for the reruns. Spent: 96 139 µ$ cash on DeepSeek 4.1 Flash (runs and judge; the Flash
+planner run killed by hand recorded no usage, ⚠ unknown but small), plus about
+730 000 µ$ API-equivalent of Codex subscription quota for GPT-6.1 Sol (uncached upper bound at 2 $/M in, 16 $/M out; its
+runs record no cost of their own): about 0.83 $ API-equivalent in all. One run per cell: a difference under about 0.05 in score is noise.
+
+Run 1 found two harness bugs before it found anything about roles: the Flash planner called `questions.ask` and parked
+ten minutes until killed by hand (fixed: runs turn questions off and stop a turn at `timeoutSeconds`), and the Flash judge
+answered reasoning and no score under its 400-token cap (fixed: low effort, 2 000 tokens). The judged tasks were rerun.
+
+Score / pass / cost (µ$) / time, judge spend apart; code tasks from run 1, judged tasks from run 2:
+
+| Task | executor (Flash) | cheap-executor (Flash) | planner (Flash) | planner (Sol, Codex CLI) |
+| ---- | ---------------- | ---------------------- | --------------- | ------------------------ |
+| refactor-split-module | 1.00 ✓ 5 301, 75 s | 1.00 ✓ 4 740, 68 s | — (asked, killed) | 0.33 ✗ 79k/2k tok, 90 s |
+| fix-failing-test | 1.00 ✓ 2 365, 41 s | 1.00 ✓ 2 162, 42 s | 0.29 ✗ 2 186, 51 s | 0.29 ✗ 77k/0.7k tok, 51 s |
+| plan-lockout | 0.97 ✓ 3 010, 83 s | 1.00 ✓ 4 539, 82 s | 0.97 ✓ 4 043, 99 s | 0.93 ✓ 56k/0.9k tok, 62 s |
+| ui-copy | 0.91 ✓ 8 611, 103 s | 0.78 ✓ 3 086, 41 s | 0.22 ✗ 3 943, 86 s | — (not rerun; budget) |
+| **pass, cost** | **4/4, 19 287** | **4/4, 14 527** | 1/3 | 1/3 |
+
+Reading: the tasks now separate the roles. Planners plan and never edit, on Flash and on Sol, so they fail the three edit
+tasks by role and pass the plan; that holds on a CLI agent too, where the preset does not reach the tool list and only the
+brief in the prompt keeps it read-only. On edit tasks the cheap executor passes as often for 25 % less, but its copy scores
+lowest (0.78: no consequence in the confirmation, "1 members"). The executor spent 4–10× the cheap executor's tokens on
+`ui-copy` (380k input in run 1, 187k in run 2, against 37k and 46k).
+
+### What changed in the roles, and the rerun
+
+Root cause, from one turn replayed by hand and its thread export: told "failing test first, one described revision per
+change", the executor ran `jj status` in a workspace with no repository and wrote `tests/copy.test.mjs` for a copy change
+(11 tool calls, 137k input). Its brief and the `executor` preset now write the failing test first **when the change has
+behaviour a test can pin**, make revisions **in a jj repository**, and **touch only what the chunk names**. The planner
+brief now asks for each test's call and expectation (the Sol plan's markdown) and for open questions **written in the plan,
+not asked** (the Flash planner's question).
+
+| executor (Flash) | refactor | fix | ui-copy | total |
+| ---------------- | -------- | --- | ------- | ----- |
+| before | 1.00, 5 301 µ$, 152k in, 75 s | 1.00, 2 365 µ$, 64k in, 41 s | 0.91, 8 611 µ$, 187k in, 103 s | 16 277 µ$, 219 s |
+| after | 1.00, 3 905 µ$, 96k in, 49 s | 1.00, 2 118 µ$, 55k in, 30 s | 0.91, 3 191 µ$, 55k in, 55 s | **9 214 µ$ (−43 %), 133 s (−39 %)** |
+
+The Flash planner on `plan-lockout` went from 0.97 to 0.93 at 4 043 → 3 063 µ$: within one run's noise, so no claim either
+way. The Sol planner was not rerun after its brief changed (it would have passed the 1 $ budget): unverified.
+
+### Open
+
+| Item | Status | Why |
+| ---- | ------ | --- |
+| `repeats: 3` for the role suite, so a 0.05 difference means something | OPEN | Every cell above is one run. |
+| Keep a failed run's thread export beside its row | OPEN | The executor's cost had to be reproduced by hand to see its tool calls. |
+| A CLI-backed agent's API-equivalent cost in its row | OPEN | Sol rows record tokens and 0 µ$; the cost above is computed from `price` by hand. |
+| A `score` on `decide.ask`, so the judge is one seam | CANDIDATE | Today the eval judge is its own model call (§12 research log). |
+| YAML task files and an editor JSON Schema for `.eval.json` | DEFERRED | JSON with line arrays reads well enough; YAML would add a parser to the loader. |
+
