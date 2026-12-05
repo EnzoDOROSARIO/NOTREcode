@@ -11,7 +11,17 @@ import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Effect, FileSystem, Path } from 'effect'
 import type { IntegrationEntry } from '../src/contracts.ts'
 import { integrationQueuePlugin } from '../src/index.ts'
-import { AskCancel, CancelIntegration, LoadQueue, LoadTitle, QueueMessage, QueueNoDeps } from '../src/ui/queue.ts'
+import {
+  AskCancel,
+  CancelIntegration,
+  LoadGateLog,
+  LoadQueue,
+  LoadTitle,
+  MoveIntegration,
+  QueueMessage,
+  QueueNoDeps,
+  RetryIntegration,
+} from '../src/ui/queue.ts'
 import Island from '../src/ui/queue.ts'
 
 /**
@@ -239,6 +249,77 @@ describe('Landing queue on Effect UI', () => {
         .toHaveText('cancelled')
         .expect(inEntry(queued.id, Locator.attr('data-queue-action', 'cancel')))
         .toBeAbsent()
+    }),
+  )
+
+  // Owner-approved (2026-12-05): reorder the waiting line, as GitHub's merge queue lets a maintainer jump an entry and
+  // Linear moves a focused issue with Alt+arrows; dragging a row uses the backlog board's halves.
+  it.effect('scene: Alt+↑/↓ on a waiting row and a drop move it in its line through integrations.move, and the line redraws in the answered order', () =>
+    Effect.gen(function* () {
+      const first = waiting('int_w1aaaaaaaaaaaaaa', '11111111-aaaa-4bbb-8ccc-dddddddddddd', queuedAt + 120_000)
+      const second = waiting('int_w2bbbbbbbbbbbbbb', '22222222-aaaa-4bbb-8ccc-dddddddddddd', queuedAt + 180_000)
+      const third = waiting('int_w3cccccccccccccc', '33333333-aaaa-4bbb-8ccc-dddddddddddd', queuedAt + 240_000)
+      const s = yield* opened([first, second, third])
+      s.expect(inEntry(second.id, Locator.attr('data-queue-position', '')))
+        .toHaveText('#2')
+        .expect(Locator.attr('data-queue-entry', second.id))
+        .toHaveAttribute('aria-keyshortcuts', 'Alt+ArrowUp Alt+ArrowDown')
+        // A plain arrow is the page's (scrolling); only Alt moves.
+        .keydown(Locator.attr('data-queue-entry', second.id), 'ArrowUp')
+        .expectIgnored()
+        .keydown(Locator.attr('data-queue-entry', first.id), 'ArrowUp', { alt: true })
+        .expectIgnored()
+        .keydown(Locator.attr('data-queue-entry', second.id), 'ArrowUp', { alt: true })
+        .expectExact(MoveIntegration.make({ id: second.id, before: first.id }))
+        .resolve(
+          MoveIntegration,
+          QueueMessage.LineMoved({
+            entries: [
+              { ...second, order: queuedAt + 120_000 },
+              { ...first, order: queuedAt + 180_000 },
+              { ...third, order: queuedAt + 240_000 },
+            ],
+          }),
+        )
+        .expect(inEntry(second.id, Locator.attr('data-queue-position', '')))
+        .toHaveText('#1')
+        .expect(inEntry(first.id, Locator.attr('data-queue-waits', '')))
+        .toHaveText('behind thread 22222222')
+        // Alt+↓ on the last one has nowhere to go; on the first it goes in front of the one two behind.
+        .keydown(Locator.attr('data-queue-entry', third.id), 'ArrowDown', { alt: true })
+        .expectIgnored()
+        .keydown(Locator.attr('data-queue-entry', second.id), 'ArrowDown', { alt: true })
+        .expectExact(MoveIntegration.make({ id: second.id, before: third.id }))
+        .resolve(MoveIntegration, QueueMessage.Failed({ message: 'stopped' }))
+        // A drop on the lower half of the first row puts the dragged one right behind it.
+        .drop(Locator.attr('data-queue-entry', second.id), { data: { 'application/x-maocode-integration': third.id }, y: 30, height: 40 })
+        .expectExact(MoveIntegration.make({ id: third.id, before: first.id }))
+        .resolve(MoveIntegration, QueueMessage.Failed({ message: 'stopped' }))
+    }),
+  )
+
+  it.effect('scene: a parked entry offers Retry and its gate log; Retry queues it again and the log reads the kept receipt', () =>
+    Effect.gen(function* () {
+      const s = yield* opened(three)
+      const queuedAgain = { ...waiting('int_r1aaaaaaaaaaaaaa', blamed.thread, queuedAt + 7_200_000), project: 'beta', target: 'beta#main' }
+      s.expect(inEntry(three[1]!.id, Locator.attr('data-queue-action', 'retry')))
+        .toBeAbsent()
+        .click(inEntry(blamed.id, Locator.attr('data-queue-action', 'gate-log')))
+        .expectExact(LoadGateLog.make({ id: blamed.id, runId: 'check-2', thread: blamed.thread }))
+        .expect(Locator.attr('data-queue-log', blamed.id))
+        .toHaveText('Reading the gate log…')
+        .resolve(LoadGateLog, QueueMessage.LogSeen({ id: blamed.id, text: '── no-bad · failed\nbad.txt is in the tree' }))
+        .expect(Locator.attr('data-queue-log', blamed.id))
+        .toHaveText(/no-bad · failed/u)
+        .expect(inEntry(blamed.id, Locator.attr('data-queue-action', 'gate-log')))
+        .toHaveAttribute('aria-expanded', 'true')
+        .click(inEntry(blamed.id, Locator.attr('data-queue-action', 'retry')))
+        .expectExact(RetryIntegration.make({ id: blamed.id }))
+        .resolve(RetryIntegration, QueueMessage.Retried({ entry: queuedAgain }))
+        .expect(Locator.attr('id', 'queue-notice'))
+        .toHaveText(/^Queued again: thread d21b3e44 waits at the back of its line/u)
+        .expect(Locator.inside(Locator.attr('data-queue-section', 'waiting'), Locator.attr('data-queue-entry', queuedAgain.id)))
+        .toExist()
     }),
   )
 

@@ -187,6 +187,8 @@ instructions.resolve
 integrations.cancel
 integrations.enqueue
 integrations.list
+integrations.move
+integrations.retry
 integrations.watch
 mcp.approvals.grant
 mcp.approvals.list

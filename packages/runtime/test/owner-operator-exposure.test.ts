@@ -13,7 +13,15 @@ const aliceToken = 'alice-token-4d2a'
  * and queueing or cancelling a landing write with the installation's authority, so they are `@admin` decisions; the
  * reads of the same families are `@ui` page reads. None of them is a `@default` read, and none may widen another group.
  */
-const ownerWrites = ['triggers.create', 'triggers.update', 'triggers.fire', 'integrations.enqueue', 'integrations.cancel'] as const
+const ownerWrites = [
+  'triggers.create',
+  'triggers.update',
+  'triggers.fire',
+  'integrations.enqueue',
+  'integrations.cancel',
+  'integrations.retry',
+  'integrations.move',
+] as const
 
 const ownerReads = ['triggers.get', 'triggers.sources', 'integrations.list', 'integrations.watch', 'checks.list', 'checks.runs'] as const
 

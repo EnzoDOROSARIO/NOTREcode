@@ -6,7 +6,7 @@ import { toolsExposed } from '@maocode/mcp/contracts'
 import { runsPlugin } from '@maocode/runs'
 import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Effect, FileSystem, Path } from 'effect'
-import { integrationsCancel, integrationsEnqueue, integrationsList, integrationsWatch } from '../src/contracts.ts'
+import { integrationsCancel, integrationsEnqueue, integrationsList, integrationsMove, integrationsRetry, integrationsWatch } from '../src/contracts.ts'
 import { integrationQueuePlugin } from '../src/index.ts'
 
 /** `tools.exposed` with no entries of its own: the base a plugin's `exposeTools` adds to. */
@@ -40,7 +40,10 @@ describe('integration queue exposures', () => {
         Effect.gen(function* () {
           const exposed = yield* kernel.invoke(toolsExposed, {})
           const ids = exposed.flatMap(entry => (entry._tag === 'Tool' ? [entry.operation] : [])).filter(id => id.startsWith('integrations.'))
-          assert.deepStrictEqual([...ids].sort(), [integrationsCancel.id, integrationsEnqueue.id, integrationsList.id, integrationsWatch.id].sort())
+          assert.deepStrictEqual(
+            [...ids].sort(),
+            [integrationsCancel.id, integrationsEnqueue.id, integrationsList.id, integrationsWatch.id, integrationsRetry.id, integrationsMove.id].sort(),
+          )
         }),
       ),
     15_000,

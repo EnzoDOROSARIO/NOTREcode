@@ -103,6 +103,11 @@ export const IntegrationEntry = Schema.Struct({
    * without a gate. Never refreshed from the workspace, and absent on an entry nobody pinned.
    */
   expectedSourceCommit: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  /**
+   * The entry's place in its target's line: its enqueue time until a person moves it (`integrations.move`), then the
+   * key the move gave it. Lower lands first. Absent on an entry built outside the store.
+   */
+  order: Schema.optionalKey(Schema.Number),
 })
 export type IntegrationEntry = typeof IntegrationEntry.Type
 
@@ -159,6 +164,15 @@ export class IntegrationSourcePinConflict extends Schema.TaggedError<Integration
   hint: Schema.String,
 }) {}
 
+/** `integrations.retry` or `integrations.move` asked of an entry whose status does not allow it. */
+export class IntegrationNotActionable extends Schema.TaggedError<IntegrationNotActionable>()('IntegrationNotActionable', {
+  id: Schema.String,
+  status: IntegrationStatus,
+  action: Schema.Literals(['retry', 'move']),
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
 const IntegrationError = Schema.Union([
   IntegrationNotFound,
   IntegrationStorageFailure,
@@ -166,6 +180,7 @@ const IntegrationError = Schema.Union([
   IntegrationNotCancellable,
   IntegrationIdInvalid,
   IntegrationSourcePinConflict,
+  IntegrationNotActionable,
 ])
 
 /** `plugins.builtin.integration-queue.config`; everything optional, and off is the builtin's default. */
@@ -310,4 +325,33 @@ export const integrationsWatch = defineOperation({
   error: IntegrationStorageFailure,
 })
 
-export const operations = [integrationsEnqueue, integrationsList, integrationsCancel, integrationsWatch] as const
+export const integrationsRetry = defineOperation({
+  id: 'integrations.retry',
+  kind: 'mutation',
+  description:
+    'Queues a parked or cancelled integration again (by full id or a unique prefix of at least 8 characters): a new entry for the same thread, with the same description and reviewed-source pin, at the back of its line. A landed entry or one still in flight is refused. Idempotent like `integrations.enqueue`: a thread already queued returns that entry. Runs only when the user asked.',
+  input: Schema.Struct({ id: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)) }),
+  output: IntegrationEntry,
+  error: IntegrationError,
+})
+
+export const integrationsMove = defineOperation({
+  id: 'integrations.move',
+  kind: 'mutation',
+  description:
+    'Moves one queued integration within its target’s line: in front of the queued entry `before` names, or to the back when `before` is absent. Only queued entries move; one already landing keeps its batch. Answers the line in its new order. Runs only when the user asked.',
+  input: Schema.Struct({
+    id: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)).annotate({
+      description: 'The entry to move: its id or a unique 8+ character prefix.',
+    }),
+    before: Schema.optionalKey(
+      Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)).annotate({
+        description: 'The queued entry of the same target to put it in front of; absent moves it to the back of the line.',
+      }),
+    ),
+  }),
+  output: Schema.Array(IntegrationEntry),
+  error: IntegrationError,
+})
+
+export const operations = [integrationsEnqueue, integrationsList, integrationsCancel, integrationsWatch, integrationsRetry, integrationsMove] as const

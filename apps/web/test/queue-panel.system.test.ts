@@ -160,6 +160,8 @@ describe('Landing queue panel', () => {
             const parked = `[data-queue-section="attention"] [data-queue-entry="${entries.rename.id}"][data-queue-state="conflicted"]`
             yield* seeVisible(page, parked, 180_000)
             assert.include(yield* Effect.promise(() => page.locator(parked).innerText()), 'Rename the theme setting')
+            // A parked entry can be queued again from its row (owner-approved 2026-12-05).
+            yield* seeVisible(page, `${parked} [data-queue-action="retry"]`, 60_000)
             // The two landings are history: folded behind "Done · 2" until asked, by keyboard.
             yield* seeVisible(page, '[data-queue-done-toggle]', 60_000)
             assert.strictEqual(yield* Effect.promise(() => page.locator('[data-queue-done-toggle]').innerText()), 'Done · 2')
@@ -179,6 +181,7 @@ describe('Landing queue panel', () => {
             if (viewport.touch === true) {
               yield* seeTouchTarget(page, '[data-queue-refresh]')
               yield* seeTouchTarget(page, '[data-queue-done-toggle]')
+              yield* seeTouchTarget(page, '[data-queue-action="retry"]')
             }
 
             yield* Effect.promise(() => page.close())

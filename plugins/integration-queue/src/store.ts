@@ -99,6 +99,14 @@ export const migrations: ReadonlyArray<Migration> = [
       sql`ALTER TABLE integration_entries ADD COLUMN expected_source_commit TEXT`.pipe(Effect.asVoid),
     ),
   },
+  {
+    id: '008-integration-queue-order',
+    /**
+     * Where a person moved a queued entry (`integrations.move`): its sort key in its target's line, null until it is
+     * moved, so the line is `coalesce(queue_order, enqueued_at)` and an entry nobody moved keeps its enqueue time.
+     */
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => sql`ALTER TABLE integration_entries ADD COLUMN queue_order REAL`.pipe(Effect.asVoid)),
+  },
 ]
 
 const storageFailure = (cause: { readonly message: string }) =>
@@ -127,6 +135,7 @@ const Row = Schema.Struct({
   note: Schema.NullOr(Schema.String),
   phases: Schema.String,
   expected_source_commit: Schema.NullOr(Schema.String),
+  queue_order: Schema.NullOr(Schema.Number),
 })
 type Row = typeof Row.Type
 
@@ -159,6 +168,7 @@ const toEntry = (row: Row) =>
       note: row.note,
       phases,
       expectedSourceCommit: row.expected_source_commit,
+      order: row.queue_order ?? row.enqueued_at,
     } satisfies IntegrationEntry
   })
 
@@ -224,7 +234,7 @@ export const makeEntryStore = (sql: SqlClient.SqlClient) => {
         ...(filter.target === undefined ? [] : [sql`target = ${filter.target}`]),
         ...(filter.status === undefined ? [] : [sql.in('status', filter.status)]),
         sql`1 = 1`,
-      ])} ORDER BY enqueued_at, rowid LIMIT ${filter.limit ?? 100}`,
+      ])} ORDER BY coalesce(queue_order, enqueued_at), rowid LIMIT ${filter.limit ?? 100}`,
     )
 
   /** The entry a thread still has in flight (`queued` or `running`), if any: enqueue is idempotent on it. */
@@ -264,7 +274,7 @@ export const makeEntryStore = (sql: SqlClient.SqlClient) => {
             ON CONFLICT (target) DO NOTHING RETURNING target`
           if (claimed.length === 0) return [] satisfies ReadonlyArray<IntegrationEntry>
           const selected = (yield* sql<{ readonly id: string }>`SELECT id FROM integration_entries
-              WHERE target = ${target} AND status = 'queued' ORDER BY enqueued_at, rowid LIMIT ${limit}`).map(row => row.id)
+              WHERE target = ${target} AND status = 'queued' ORDER BY coalesce(queue_order, enqueued_at), rowid LIMIT ${limit}`).map(row => row.id)
           if (selected.length === 0) {
             yield* sql`DELETE FROM integration_batches WHERE target = ${target}`
             return [] satisfies ReadonlyArray<IntegrationEntry>
@@ -281,6 +291,31 @@ export const makeEntryStore = (sql: SqlClient.SqlClient) => {
         }),
       )
       .pipe(Effect.mapError(storageFailure))
+
+  /**
+   * Puts `target`'s queued entries in the order `ids` names, in one transaction: the line's existing sort keys are kept
+   * (made strictly increasing) and dealt out in the new order, so an entry enqueued later still lands behind the line.
+   * Answers the queued entries in their new order; an id that is no longer queued there is left where it is.
+   */
+  const reorder = (target: string, ids: ReadonlyArray<string>) =>
+    sql
+      .withTransaction(
+        Effect.gen(function* () {
+          const line = yield* sql<{ readonly id: string; readonly key: number }>`SELECT id, coalesce(queue_order, enqueued_at) AS key
+            FROM integration_entries WHERE target = ${target} AND status = 'queued' ORDER BY coalesce(queue_order, enqueued_at), rowid`
+          const queued = new Set(line.map(row => row.id))
+          const wanted = ids.filter(id => queued.has(id))
+          const order = [...wanted, ...line.map(row => row.id).filter(id => !wanted.includes(id))]
+          const keys = line.map(row => row.key).reduce<Array<number>>((sorted, key) => [...sorted, Math.max(key, (sorted.at(-1) ?? -Infinity) + 0.001)], [])
+          yield* Effect.forEach(order, (id, index) => sql`UPDATE integration_entries SET queue_order = ${keys[index] ?? 0} WHERE id = ${id}`, {
+            discard: true,
+          })
+          return yield* read(
+            sql`SELECT * FROM integration_entries WHERE target = ${target} AND status = 'queued' ORDER BY coalesce(queue_order, enqueued_at), rowid`,
+          )
+        }),
+      )
+      .pipe(Effect.mapError(error => (error instanceof IntegrationStorageFailure ? error : storageFailure(error))))
 
   /** Keeps a held claim believed while the batch it covers still runs: the owner's token is the only key. */
   const renewBatch = (target: string, token: string, expiresAt: number) =>
@@ -407,5 +442,6 @@ export const makeEntryStore = (sql: SqlClient.SqlClient) => {
     setRunIds,
     requeue,
     settle,
+    reorder,
   }
 }

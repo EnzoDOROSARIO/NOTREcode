@@ -580,6 +580,9 @@ export const adminOperations: ReadonlyArray<string> = [
   'triggers.fire',
   'integrations.enqueue',
   'integrations.cancel',
+  // Putting a parked entry back in line and reordering the line decide what lands next: owner decisions like a cancel.
+  'integrations.retry',
+  'integrations.move',
   'sessions.enable',
   'sessions.importRecent',
   // It fetches over the network and writes installation-wide rows every client would then read: @admin only.

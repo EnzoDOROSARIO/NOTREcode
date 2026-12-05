@@ -10,7 +10,8 @@ import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
 import { Effect, Layer, Schema, Stream } from 'effect'
 import { askPerson } from '@maocode/web-plugin/ask-person'
 import { PageDialog } from '@maocode/web-plugin/dialog'
-import { IntegrationEntry, integrationsCancel, integrationsList, integrationsWatch, isCancellable } from '../contracts.ts'
+import { checksGet } from '@maocode/project-checks/contracts'
+import { IntegrationEntry, integrationsCancel, integrationsList, integrationsMove, integrationsRetry, integrationsWatch, isCancellable } from '../contracts.ts'
 import { TextKit } from '@maocode/runtime-contracts/text'
 import { threadsGet } from '@maocode/threads/contracts'
 
@@ -25,9 +26,11 @@ import { threadsGet } from '@maocode/threads/contracts'
  * what each entry waits on, Needs attention with why, Done folded behind its count), each entry named by its thread's
  * title and its target as a short `project › branch` chip.
  *
- * Read-mostly: enqueue stays the agent and CLI path, and there is no Retry — a requeue has its own semantics (an entry
- * goes back in line only when its base moved, bounded by `attempts`). The one write is Cancel, which a person decides,
- * so it is a button with a confirmation and no palette shortcut.
+ * Enqueue stays the agent and CLI path. A person cancels an entry (asked first), retries a parked or cancelled one
+ * (`integrations.retry`, a new entry at the back of its line), and reorders the waiting line by dragging a row or with
+ * Alt+↑/↓ on a focused one (`integrations.move`), the way GitHub's merge queue lets a maintainer jump an entry and
+ * Linear moves a focused issue with Alt+arrows. A parked entry opens the gate's kept log (its `checks.run` receipt)
+ * under its row.
  *
  * An Effect UI island (`effect-ui/island.ts`): it reads through the page's own connection, and the shell gives it a
  * palette row and a panel kind from `ui-metadata.ts`, loaded only when the panel first draws.
@@ -51,6 +54,14 @@ export const QueueMessage = UiSchema.TaggedEnum({
   ConfirmedCancel: { id: Schema.String },
   Cancelled: { entry: IntegrationEntry },
   Refreshed: {},
+  ClickedRetry: { id: Schema.String },
+  Retried: { entry: IntegrationEntry },
+  /** Put `id` in front of `before` in its line, or at the back when `before` is `''`: a drop or Alt+↑/↓. */
+  Moved: { id: Schema.String, before: Schema.String },
+  /** The line a move answered, in its new order. */
+  LineMoved: { entries: Schema.Array(IntegrationEntry) },
+  ToggledLog: { id: Schema.String },
+  LogSeen: { id: Schema.String, text: Schema.String },
 })
 
 /** One `threads.get` per thread, four at a time: a thread the caller may not read, or no threads plugin, keeps its id. */
@@ -146,6 +157,65 @@ export class CancelIntegration extends Command.Service<CancelIntegration>()('que
   )
 }
 
+export class RetryIntegration extends Command.Service<RetryIntegration>()('queue-island/RetryIntegration', {
+  args: { id: Schema.String },
+  success: QueueMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ id }: { readonly id: string }) =>
+        client.invoke(integrationsRetry, { id }).pipe(
+          Effect.match({
+            onSuccess: entry => QueueMessage.Retried({ entry }),
+            onFailure: error => QueueMessage.Failed({ message: describeError(error) }),
+          }),
+        )
+    }),
+  )
+}
+
+export class MoveIntegration extends Command.Service<MoveIntegration>()('queue-island/MoveIntegration', {
+  args: { id: Schema.String, before: Schema.String },
+  success: QueueMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ id, before }: { readonly id: string; readonly before: string }) =>
+        client.invoke(integrationsMove, before === '' ? { id } : { id, before }).pipe(
+          Effect.match({
+            onSuccess: entries => QueueMessage.LineMoved({ entries }),
+            onFailure: error => QueueMessage.Failed({ message: describeError(error) }),
+          }),
+        )
+    }),
+  )
+}
+
+/** The gate's kept log: the failed checks of the receipt the landing was decided on, each with its output tail. */
+export class LoadGateLog extends Command.Service<LoadGateLog>()('queue-island/LoadGateLog', {
+  args: { id: Schema.String, runId: Schema.String, thread: Schema.String },
+  success: QueueMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ id, runId, thread }: { readonly id: string; readonly runId: string; readonly thread: string }) =>
+        client.invoke(checksGet, { runId, threadId: thread }).pipe(
+          Effect.map(receipt => {
+            const shown = receipt.results.filter(result => result.status !== 'passed')
+            const text = (shown.length === 0 ? receipt.results : shown)
+              .map(result => `── ${result.checkId} · ${result.status}\n${result.output.trimEnd()}`)
+              .join('\n\n')
+            return QueueMessage.LogSeen({ id, text: text === '' ? 'The receipt holds no output.' : text })
+          }),
+          Effect.catch(error => Effect.succeed(QueueMessage.LogSeen({ id, text: `${describeError(error)} — read it with mao checks get ${runId}` }))),
+        )
+    }),
+  )
+}
+
 const styles = {
   sections: css.class({ display: 'flex', flexDirection: 'column', gap: 3 }),
   sectionTitle: css.class({ margin: 0, fontSize: 'sm', fontWeight: 'medium', color: 'fg-muted' }),
@@ -179,6 +249,23 @@ const styles = {
   }),
   stepArrow: css.class({ color: 'fg-subtle' }),
   actions: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1 }),
+  // A waiting row is the drag source and the drop target; the focus ring is where Alt+↑/↓ acts.
+  movable: css.class({ cursor: 'grab', _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'accent', outlineOffset: '-2px' } }),
+  log: css.class({
+    margin: 0,
+    maxHeight: '320px',
+    overflow: 'auto',
+    padding: 1,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'sm',
+    backgroundColor: 'bg-code',
+    fontFamily: 'mono',
+    fontSize: 'xs',
+    whiteSpace: 'pre-wrap',
+    overflowWrap: 'anywhere',
+  }),
   doneToggle: css.class({
     alignSelf: 'flex-start',
     minHeight: '28px',
@@ -210,6 +297,10 @@ const QueueModel = Schema.Struct({
   busy: Schema.Boolean,
   /** Whether `integrations.list` has answered at least once: until it does, the panel knows nothing about the queue. */
   loaded: Schema.Boolean,
+  /** Entries whose gate log this instance unfolded. */
+  openLogs: Schema.Array(Schema.String),
+  /** Each read gate log, by entry. */
+  logs: Schema.Record(Schema.String, Schema.String),
 })
 
 type QueueModel = typeof QueueModel.Type
@@ -276,15 +367,36 @@ const stepsOf = (entry: QueueEntry) => {
   }))
 }
 
+/** Where an entry stands in its line: the key a move gave it, else its enqueue time. */
+const orderOf = (entry: QueueEntry): number => entry.order ?? entry.enqueuedAt
+
+/** A target's waiting line, first to land first. */
+const lineOf = (model: QueueModel, target: string): ReadonlyArray<QueueEntry> =>
+  model.entries.filter(other => other.target === target && other.status === 'queued').toSorted((left, right) => orderOf(left) - orderOf(right))
+
 /** Mergify's "waits on": the entry ahead of this one in its target's line, or the landing it waits behind. */
 const waitsOn = (model: QueueModel, entry: QueueEntry): string => {
-  const line = model.entries.filter(other => other.target === entry.target && (other.status === 'running' || other.status === 'queued'))
+  const line = [...model.entries.filter(other => other.target === entry.target && other.status === 'running'), ...lineOf(model, entry.target)]
   const ahead = line[line.findIndex(other => other.id === entry.id) - 1]
   return ahead === undefined ? 'next' : `behind ${titleOf(model.titles, ahead)}`
 }
 
-const positionOf = (model: QueueModel, entry: QueueEntry): number =>
-  model.entries.filter(other => other.target === entry.target && other.status === 'queued').findIndex(other => other.id === entry.id) + 1
+const positionOf = (model: QueueModel, entry: QueueEntry): number => lineOf(model, entry.target).findIndex(other => other.id === entry.id) + 1
+
+/** Alt+↑ puts the entry in front of the one ahead; Alt+↓ in front of the one two behind (or at the back). */
+const keyMove = (model: QueueModel, entry: QueueEntry, key: string): typeof QueueMessage.Type | undefined => {
+  const line = lineOf(model, entry.target)
+  const at = line.findIndex(other => other.id === entry.id)
+  if (key === 'ArrowUp') return at <= 0 ? undefined : QueueMessage.Moved({ id: entry.id, before: line[at - 1]?.id ?? '' })
+  if (key === 'ArrowDown') return at === line.length - 1 ? undefined : QueueMessage.Moved({ id: entry.id, before: line[at + 2]?.id ?? '' })
+  return undefined
+}
+
+/** What a dragged waiting row carries: its entry id. */
+const dragType = 'application/x-maocode-integration'
+
+/** An entry a person may queue again: parked, or ended without landing. */
+const retryable = (entry: QueueEntry): boolean => parked(entry) || entry.status === 'cancelled' || entry.status === 'skipped'
 
 /** What a settled row says: when it settled, how long the whole landing took, and the attempts it used. */
 const settledFacts = (entry: QueueEntry, now: number): string =>
@@ -310,73 +422,114 @@ const QueueDef = Html.component({ name: 'Queue', model: QueueModel, message: Que
 const rowView = QueueDef.fragment((h, model: QueueModel, entry: QueueEntry, now: number) => {
   const section = sectionOf(entry)
   const danger = section === 'attention'
-  return h.li
-    .attr('data-queue-entry', entry.id)
-    .attr('data-queue-state', entry.status)
-    .class(panelClasses.row, panelClasses.rowStack)
-    .children(
-      h.div.class(styles.head).children(
-        section === 'waiting'
-          ? h.span
-              .attr('data-queue-position', '')
-              .class(styles.position)
-              .children(`#${positionOf(model, entry)}`)
-          : [],
-        h.span.attr('data-queue-title', '').attr('data-queue-thread', entry.thread).class(styles.title).children(titleOf(model.titles, entry)),
-        h.span.attr('data-queue-target-chip', '').attr('data-tip', entry.target).class(panelClasses.chip).children(targetLabel(entry)),
-        h.span
-          .attr('data-queue-status', entry.status)
-          .class(danger ? styles.stateDanger : styles.state)
-          .children(stateOf(entry, batchOf(model.entries, entry.target))),
-      ),
-      section === 'running'
-        ? h.ol
-            .attr('aria-label', 'Steps')
-            .class(styles.steps)
-            .children(
-              ...stepsOf(entry).flatMap((step, index) => [
-                index === 0 ? [] : h.li.attr('aria-hidden', 'true').class(styles.stepArrow).children('→'),
-                h.li
-                  .attr('data-queue-step', step.id)
-                  .attr('data-step-state', step.state)
-                  .class(styles.step)
-                  .children(
-                    h.span.attr('aria-hidden', 'true').class(styles.stepDot),
-                    step.time === undefined ? step.label : `${step.label} ${duration(step.time)}`,
-                  ),
-              ]),
-            )
-        : [],
+  const row = h.li.attr('data-queue-entry', entry.id).attr('data-queue-state', entry.status).class(panelClasses.row, panelClasses.rowStack)
+  const logOpen = model.openLogs.includes(entry.id)
+  const placed =
+    section !== 'waiting'
+      ? row
+      : row
+          .attr('tabindex', '0')
+          .attr('aria-label', `${titleOf(model.titles, entry)}, #${positionOf(model, entry)} in line. Alt+Up or Alt+Down moves it.`)
+          .attr('aria-keyshortcuts', 'Alt+ArrowUp Alt+ArrowDown')
+          .class(styles.movable)
+          .draggable({ [dragType]: entry.id }, { effectAllowed: 'move' })
+          .dropTarget({ accepts: [dragType], dropEffect: 'move' })
+          .on('drop', ({ data, y, height }) => {
+            // The backlog board's halves: the upper half drops in front of this row, the lower half behind it.
+            const dragged = data[dragType] ?? ''
+            if (dragged === '' || dragged === entry.id) return undefined
+            const rest = lineOf(model, entry.target).filter(other => other.id !== dragged)
+            const behind = rest[rest.findIndex(other => other.id === entry.id) + 1]?.id ?? ''
+            return QueueMessage.Moved({ id: dragged, before: y < height / 2 ? entry.id : behind })
+          })
+          .on('keydown', ({ key, alt, editable }) => (alt && !editable && !model.busy ? keyMove(model, entry, key) : undefined), { preventDefault: true })
+  return placed.children(
+    h.div.class(styles.head).children(
       section === 'waiting'
-        ? h.p
-            .class(styles.facts)
-            .children(
-              h.span.attr('data-queue-waits', '').children(waitsOn(model, entry)),
-              ` · queued ${TextKit.age({ now, at: entry.enqueuedAt, style: 'detail' })}`,
-            )
-        : h.p
-            .class(styles.facts)
-            .children(
-              section === 'running'
-                ? `started ${TextKit.age({ now, at: entry.startedAt ?? entry.enqueuedAt, style: 'detail' })}${entry.attempts > 1 ? ` · attempt ${entry.attempts}` : ''}`
-                : settledFacts(entry, now),
-            ),
-      // A parked entry's note is the failure a person acts on; a landed one's is a flake or a skip, read as a note.
-      entry.note === null
-        ? []
-        : h.p
-            .attr('data-queue-reason', String(parked(entry)))
-            .class(parked(entry) ? styles.reason : panelClasses.note)
-            .children(entry.note),
-      isCancellable(entry.status)
-        ? h.div.class(styles.actions).children(
-            Button(h, { props: { type: 'button', disabled: model.busy }, onPress: QueueMessage.ClickedCancel({ id: entry.id }) })
-              .attr('data-queue-action', 'cancel')
-              .class(buttonClasses.secondarySm)
-              .children('Cancel'),
-          )
+        ? h.span
+            .attr('data-queue-position', '')
+            .class(styles.position)
+            .children(`#${positionOf(model, entry)}`)
         : [],
-    )
+      h.span.attr('data-queue-title', '').attr('data-queue-thread', entry.thread).class(styles.title).children(titleOf(model.titles, entry)),
+      h.span.attr('data-queue-target-chip', '').attr('data-tip', entry.target).class(panelClasses.chip).children(targetLabel(entry)),
+      h.span
+        .attr('data-queue-status', entry.status)
+        .class(danger ? styles.stateDanger : styles.state)
+        .children(stateOf(entry, batchOf(model.entries, entry.target))),
+    ),
+    section === 'running'
+      ? h.ol
+          .attr('aria-label', 'Steps')
+          .class(styles.steps)
+          .children(
+            ...stepsOf(entry).flatMap((step, index) => [
+              index === 0 ? [] : h.li.attr('aria-hidden', 'true').class(styles.stepArrow).children('→'),
+              h.li
+                .attr('data-queue-step', step.id)
+                .attr('data-step-state', step.state)
+                .class(styles.step)
+                .children(
+                  h.span.attr('aria-hidden', 'true').class(styles.stepDot),
+                  step.time === undefined ? step.label : `${step.label} ${duration(step.time)}`,
+                ),
+            ]),
+          )
+      : [],
+    section === 'waiting'
+      ? h.p
+          .class(styles.facts)
+          .children(
+            h.span.attr('data-queue-waits', '').children(waitsOn(model, entry)),
+            ` · queued ${TextKit.age({ now, at: entry.enqueuedAt, style: 'detail' })}`,
+          )
+      : h.p
+          .class(styles.facts)
+          .children(
+            section === 'running'
+              ? `started ${TextKit.age({ now, at: entry.startedAt ?? entry.enqueuedAt, style: 'detail' })}${entry.attempts > 1 ? ` · attempt ${entry.attempts}` : ''}`
+              : settledFacts(entry, now),
+          ),
+    // A parked entry's note is the failure a person acts on; a landed one's is a flake or a skip, read as a note.
+    entry.note === null
+      ? []
+      : h.p
+          .attr('data-queue-reason', String(parked(entry)))
+          .class(parked(entry) ? styles.reason : panelClasses.note)
+          .children(entry.note),
+    isCancellable(entry.status) || retryable(entry) || entry.checkRunId !== null
+      ? h.div.class(styles.actions).children(
+          isCancellable(entry.status)
+            ? Button(h, { props: { type: 'button', disabled: model.busy }, onPress: QueueMessage.ClickedCancel({ id: entry.id }) })
+                .attr('data-queue-action', 'cancel')
+                .class(buttonClasses.secondarySm)
+                .children('Cancel')
+            : [],
+          retryable(entry)
+            ? Button(h, { props: { type: 'button', disabled: model.busy }, onPress: QueueMessage.ClickedRetry({ id: entry.id }) })
+                .attr('data-queue-action', 'retry')
+                .class(buttonClasses.secondarySm)
+                .children('Retry')
+            : [],
+          entry.checkRunId === null || section === 'waiting' || section === 'running'
+            ? []
+            : Button(h, { props: { type: 'button' }, onPress: QueueMessage.ToggledLog({ id: entry.id }) })
+                .attr('data-queue-action', 'gate-log')
+                .attr('aria-expanded', String(logOpen))
+                .attr('aria-controls', `queue-log-${entry.id}`)
+                .class(buttonClasses.secondarySm)
+                .children(logOpen ? 'Hide gate log' : 'Gate log'),
+        )
+      : [],
+    logOpen
+      ? h.pre
+          .attr('id', `queue-log-${entry.id}`)
+          .attr('data-queue-log', entry.id)
+          .attr('aria-busy', String(model.logs[entry.id] === undefined))
+          .class(styles.log)
+          .children(model.logs[entry.id] ?? 'Reading the gate log…')
+      : [],
+  )
 })
 
 const sectionTitles = { running: 'Landing now', waiting: 'Waiting', attention: 'Needs attention', done: 'Done' } as const
@@ -402,7 +555,10 @@ const sectionView = QueueDef.fragment((h, model: QueueModel, name: keyof typeof 
 )
 
 export const QueueNoDeps = QueueDef.make({
-  init: $ => $.set({ entries: [], titles: {}, showDone: false, confirming: '', notice: '', error: '', busy: true, loaded: false }).run(LoadQueue.make()),
+  init: $ =>
+    $.set({ entries: [], titles: {}, showDone: false, confirming: '', notice: '', error: '', busy: true, loaded: false, openLogs: [], logs: {} }).run(
+      LoadQueue.make(),
+    ),
   update: {
     Loaded: ($, { entries, titles }) => $.evolve({ entries: [...entries], titles, busy: false, error: '', loaded: true }),
     TitlesSeen: ($, { titles }) => $.evolve({ titles: { ...$.model.titles, ...titles } }),
@@ -426,6 +582,29 @@ export const QueueNoDeps = QueueDef.make({
         entries: $.model.entries.map(row => (row.id === entry.id ? entry : row)),
       }),
     Refreshed: $ => $.evolve({ busy: true, notice: '', error: '' }).run(LoadQueue.make()),
+    ClickedRetry: ($, { id }) => ($.model.busy ? $ : $.evolve({ busy: true, notice: '', error: '' }).run(RetryIntegration.make({ id }))),
+    Retried: ($, { entry }) => {
+      const listed = $.model.entries.some(row => row.id === entry.id)
+      return $.evolve({
+        busy: false,
+        notice: `Queued again: ${titleOf($.model.titles, entry)} waits at the back of its line.`,
+        entries: listed ? $.model.entries.map(row => (row.id === entry.id ? entry : row)) : [...$.model.entries, entry],
+      })
+    },
+    Moved: ($, { id, before }) => ($.model.busy ? $ : $.evolve({ busy: true, notice: '', error: '' }).run(MoveIntegration.make({ id, before }))),
+    LineMoved: ($, { entries }) => {
+      const moved = new Map(entries.map(entry => [entry.id, entry]))
+      return $.evolve({ busy: false, entries: $.model.entries.map(row => moved.get(row.id) ?? row) })
+    },
+    ToggledLog: ($, { id }) => {
+      const open = $.model.openLogs.includes(id)
+      const next = $.evolve({ openLogs: open ? $.model.openLogs.filter(each => each !== id) : [...$.model.openLogs, id] })
+      const entry = $.model.entries.find(row => row.id === id)
+      return open || entry === undefined || entry.checkRunId === null || id in $.model.logs
+        ? next
+        : next.run(LoadGateLog.make({ id, runId: entry.checkRunId, thread: entry.thread }))
+    },
+    LogSeen: ($, { id, text }) => $.evolve({ logs: { ...$.model.logs, [id]: text } }),
   },
   subscriptions: () => [
     // The panel follows the queue while it is drawn: an entry a colleague queues, and every status move, land here.
@@ -484,7 +663,7 @@ export const QueueNoDeps = QueueDef.make({
               .class(styles.sections)
               .children(
                 ...(['running', 'waiting', 'attention'] as const).flatMap(name => {
-                  const entries = bySection(name)
+                  const entries = name === 'waiting' ? bySection(name).toSorted((left, right) => orderOf(left) - orderOf(right)) : bySection(name)
                   return entries.length === 0 ? [] : [sectionView(h, model, name, entries, now)]
                 }),
                 done.length === 0 ? [] : sectionView(h, model, 'done', done, now),
@@ -498,7 +677,15 @@ export const QueueEvents = IslandEvents
 
 /** The Landing queue on Effect UI: its read, its watch and its one write all run through the page's connection. */
 export const Queue = QueueNoDeps.pipe(
-  Component.provide([LoadQueue.layer, LoadTitle.layer, CancelIntegration.layer, AskCancel.layer.pipe(Layer.provide(PageDialog.layer))]),
+  Component.provide([
+    LoadQueue.layer,
+    LoadTitle.layer,
+    CancelIntegration.layer,
+    RetryIntegration.layer,
+    MoveIntegration.layer,
+    LoadGateLog.layer,
+    AskCancel.layer.pipe(Layer.provide(PageDialog.layer)),
+  ]),
 )
 
 export default { component: Queue, events: QueueEvents } satisfies IslandModule

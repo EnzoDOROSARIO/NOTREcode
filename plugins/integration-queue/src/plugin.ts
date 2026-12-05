@@ -28,6 +28,7 @@ import {
   type IntegrationPhase,
   type IntegrationPhases,
   IntegrationIdInvalid,
+  IntegrationNotActionable,
   IntegrationNotCancellable,
   IntegrationNotFound,
   IntegrationStorageFailure,
@@ -38,6 +39,8 @@ import {
   integrationsCancel,
   integrationsEnqueue,
   integrationsList,
+  integrationsMove,
+  integrationsRetry,
   integrationsWatch,
   isSettled,
   operations,
@@ -957,6 +960,51 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}, ho
           return (yield* store.get(entry.id)) ?? entry
         })
 
+      /** A parked or cancelled entry goes back in line as a new entry of its thread, with the same description and pin. */
+      const retry = (input: typeof integrationsRetry.input.Type) =>
+        Effect.gen(function* () {
+          const entry = yield* resolveEntry(input.id)
+          if (!isSettled(entry.status) || entry.status === 'landed')
+            return yield* new IntegrationNotActionable({
+              id: entry.id,
+              status: entry.status,
+              action: 'retry',
+              message: `integration ${entry.id.slice(0, 8)} is ${entry.status}: there is nothing to retry`,
+              hint:
+                entry.status === 'landed'
+                  ? 'It landed already; enqueue the thread again to land newer work.'
+                  : 'It is still in the queue; wait for it to settle.',
+            })
+          const pinned = entry.expectedSourceCommit ?? null
+          const thread = { thread: entry.thread }
+          const described = entry.description === null ? thread : { ...thread, description: entry.description }
+          return yield* enqueue(pinned === null ? described : { ...described, expectedSourceCommit: pinned })
+        })
+
+      const notMovable = (entry: IntegrationEntry, why: string) =>
+        new IntegrationNotActionable({
+          id: entry.id,
+          status: entry.status,
+          action: 'move',
+          message: `integration ${entry.id.slice(0, 8)} ${why}`,
+          hint: 'Only a queued entry moves, within its own target’s line: `mao integrations list` shows the line.',
+        })
+
+      /** Reorders one target's waiting line; every entry whose place changed is published, so each open panel follows. */
+      const move = (input: typeof integrationsMove.input.Type) =>
+        Effect.gen(function* () {
+          const entry = yield* resolveEntry(input.id)
+          if (entry.status !== 'queued') return yield* notMovable(entry, `is ${entry.status}, not waiting`)
+          const before = input.before === undefined ? undefined : yield* resolveEntry(input.before)
+          if (before !== undefined && (before.status !== 'queued' || before.target !== entry.target))
+            return yield* notMovable(before, `is not waiting in the line of ${entry.target}`)
+          const line = (yield* store.list({ target: entry.target, status: ['queued'], limit: 500 })).map(each => each.id).filter(id => id !== entry.id)
+          const at = before === undefined ? line.length : line.indexOf(before.id)
+          const moved = yield* store.reorder(entry.target, [...line.slice(0, at), entry.id, ...line.slice(at)])
+          yield* Effect.forEach(moved, each => PubSub.publish(changes, each), { discard: true })
+          return moved
+        })
+
       const watch = (input: typeof integrationsWatch.input.Type) =>
         Stream.unwrap(
           Effect.gen(function* () {
@@ -1038,6 +1086,8 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}, ho
           run: input => store.list({ ...input, limit: input.limit ?? 100 }),
         }),
         contribute(integrationsCancel).impl({ name: 'sqlite', strength: 'default', run: cancel }),
+        contribute(integrationsRetry).impl({ name: 'sqlite', strength: 'default', run: retry }),
+        contribute(integrationsMove).impl({ name: 'sqlite', strength: 'default', run: move }),
         contribute(integrationsWatch).impl({ name: 'pubsub', strength: 'default', run: watch }),
         ...runKind({
           kind: runKindId,
