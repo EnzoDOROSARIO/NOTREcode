@@ -1,5 +1,6 @@
 import { contribute, CurrentInvocation, definePlugin, type Invocation, KernelHandle, whenLoaded, withInvocation } from '@maocode/kernel'
 import { agentRun, agentsList } from '@maocode/agent-loop/contracts'
+import { discordReplyProfile } from '@maocode/agent-loop/settings'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { modelsList } from '@maocode/models/contracts'
 import { contributeUi } from '@maocode/runtime-contracts/ui'
@@ -42,6 +43,7 @@ export interface ChatBridgeOptions {
   readonly prompters?: 'owner' | 'all' | ReadonlyArray<string>
   /** Which channels' mirrors may start turns (`chat-bridge.promptChannels`): `all` bound ones (default), or a list. */
   readonly promptChannels?: 'all' | ReadonlyArray<string>
+  readonly profile?: string
   readonly catchUp?: 'offer' | 'off'
 }
 
@@ -51,7 +53,7 @@ const efforts = ['low', 'medium', 'high'] as const
 interface OwnerTurn {
   threadId: string
   model?: string
-  agent?: string
+  agent: string
   reasoningEffort?: (typeof efforts)[number]
 }
 
@@ -103,6 +105,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
       const prompters = options.prompters ?? 'owner'
       const promptChannels = options.promptChannels ?? 'all'
       const offersEnabled = options.catchUp !== 'off'
+      const defaultProfile = options.profile ?? discordReplyProfile.id
       /** Whether this author may start a turn, or set the route, in this channel. */
       const mayPrompt = (authorId: string, channel: string) =>
         Effect.gen(function* () {
@@ -285,9 +288,8 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
       const runTurn = (binding: ChatBinding) =>
         Effect.gen(function* () {
           const kernel = yield* handle.ready
-          const run: OwnerTurn = { threadId: binding.thread }
+          const run: OwnerTurn = { threadId: binding.thread, agent: binding.route.agent ?? defaultProfile }
           if (binding.route.model !== null) run.model = binding.route.model
-          if (binding.route.agent !== null) run.agent = binding.route.agent
           if (binding.route.effort !== null) run.reasoningEffort = binding.route.effort
           return yield* kernel.invoke(agentRun, run)
         })
@@ -432,7 +434,8 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           if (!(yield* mayPrompt(command.authorId, binding.channel)))
             return { _tag: 'Reply', text: 'Only the people this installation lets prompt here (`chat-bridge.prompters`) set what its turns run on.' } as const
           const changed = yield* changeRoute({ thread: binding.thread, [fieldOf[command.name]]: command.value })
-          const set = command.name === 'model' ? changed.route.model : command.name === 'effort' ? changed.route.effort : changed.route.agent
+          const set =
+            command.name === 'model' ? changed.route.model : command.name === 'effort' ? changed.route.effort : (changed.route.agent ?? defaultProfile)
           return { _tag: 'Reply', text: `Next turns here use ${set ?? 'the thread default'}.` } as const
         }).pipe(
           Effect.catchTag('ChatBridgeRefused', error => Effect.succeed({ _tag: 'Reply', text: `${error.message}. ${error.hint}` } as const)),

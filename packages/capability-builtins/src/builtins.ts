@@ -1,4 +1,4 @@
-import { AgentLoopSettings } from '@maocode/agent-loop/settings'
+import { AgentLoopSettings, discordReplyProfile } from '@maocode/agent-loop/settings'
 import { ThreadSettings } from '@maocode/agent-loop/thread-settings'
 import { AiAccountsOptions } from '@maocode/ai-accounts/options'
 import { CodeIntelSettings } from '@maocode/code-intel/contracts'
@@ -423,7 +423,9 @@ const agentLoopEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
         options.agentLoop?.defaultModel === undefined && config.defaultModel === undefined && options.scriptedTurns !== undefined
           ? { defaultModel: options.scriptedModel ?? 'scripted/default' }
           : {}
-      const agentLoop = agentLoopPlugin({ ...options.agentLoop, ...config, ...scriptedDefault })
+      const configured = config.agents ?? options.agentLoop?.agents ?? []
+      const agents = configured.some(agent => agent.id === discordReplyProfile.id) ? configured : [...configured, discordReplyProfile]
+      const agentLoop = agentLoopPlugin({ ...options.agentLoop, ...config, ...scriptedDefault, agents })
       // Only a profile that renders the web shell (not the CLI) serves the timeline views from the plugin's `ui/` folder.
       if (options.webUi !== true) return [agentLoop]
       return [withSetupServices<SqlClient.SqlClient | EventBus, PlatformServices>(webUiPlugin(agentLoop, options.platform), options.platform)]

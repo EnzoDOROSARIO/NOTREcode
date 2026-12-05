@@ -1,3 +1,4 @@
+import { discordReplyProfile } from '@maocode/agent-loop/settings'
 import { Schema } from 'effect'
 
 /**
@@ -24,6 +25,12 @@ export const ChatBridgeConfig = Schema.Struct({
       description:
         'Who may start a turn from a mirrored Discord thread and set its model, effort and profile with /model, /effort and /profile: `owner` (the Discord account that owns the bot), `all`, or a list of Discord user ids. Everyone else’s messages stay plain messages.',
       default: 'owner',
+    }),
+  ),
+  profile: Schema.optionalKey(
+    Schema.NonEmptyString.annotate({
+      description: 'The agent profile for Discord turns when a mirror does not select one with /profile.',
+      default: discordReplyProfile.id,
     }),
   ),
   catchUp: Schema.optionalKey(

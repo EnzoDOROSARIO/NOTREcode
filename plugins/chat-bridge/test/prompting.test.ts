@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { ModelRequest } from '@maocode/models/contracts'
-import { runsList } from '@maocode/runs/contracts'
+import { runsList, runsWatch } from '@maocode/runs/contracts'
 import { messagesWatch, threadsCreate } from '@maocode/threads/contracts'
 import { Effect, Stream } from 'effect'
 import { chatBridgeBind, chatBridgeBindings, chatBridgeRoute } from '../src/index.ts'
@@ -36,6 +36,31 @@ const bound = Effect.fnUntraced(function* (
 })
 
 describe('prompting from chat', () => {
+  it.live(
+    'uses the didi profile on a new Discord thread until /profile switches it',
+    () =>
+      session({ script, profile: null, agents: [{ id: 'didi', systemPrompt: 'Didi fixture.', model: 'scripted/fast' }] }, ({ kernel, chat }) =>
+        Effect.gen(function* () {
+          yield* serving(kernel)
+          yield* chat.say({ ...message({ id: 'starter', author: owner, text: 'Start here' }), place: 'channel-1' })
+          yield* chat.nextPost
+          assert.include((yield* chat.nextPost).text, 'route model=scripted/fast effort=none system=Didi fixture.')
+          const thread = (yield* kernel.invoke(chatBridgeBindings, {})).bindings[0]?.thread ?? ''
+          const first = (yield* kernel.invoke(runsList, { threadId: thread, kind: 'agent.turn' }))[0]
+          assert.isDefined(first)
+          yield* kernel.stream(runsWatch, { runId: first.runId }).pipe(
+            Stream.filter(entry => entry.event._tag === 'Lifecycle' && entry.event.state === 'completed'),
+            Stream.runHead,
+            Effect.timeout('4 seconds'),
+          )
+          const switched = yield* chat.command({ id: 'switch', kind: 'run', name: 'profile', value: 'default', place: 'place-1', authorId: owner })
+          assert.deepStrictEqual(switched, { _tag: 'Reply', text: 'Next turns here use default.' })
+          yield* chat.say(message({ id: 'reply', author: owner, text: 'Now answer as the default' }))
+          assert.include((yield* chat.nextPost).text, 'route model=scripted/default effort=none system=You are agent default.')
+        }),
+      ),
+    timeout,
+  )
   it.live(
     'starts a turn for the owner’s message and posts the answer back; a stranger’s message starts none',
     () =>

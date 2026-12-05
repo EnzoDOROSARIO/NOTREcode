@@ -80,6 +80,13 @@ const AgentDefinition = Schema.Struct({
 })
 type AgentDefinition = typeof AgentDefinition.Type
 
+/** Native coding profile used by the Discord bridge unless the installation chooses another. */
+export const discordReplyProfile = {
+  id: 'didi',
+  description: 'The default coding agent on DeepSeek V4.1 Flash for Discord replies.',
+  model: 'opencode-go/deepseek-v4.1-flash',
+} satisfies AgentDefinition
+
 export const CompactionSettings = Schema.Struct({
   /** Compact automatically before a model call whose prompt passes the threshold. On by default: without it a long thread fails once it outgrows the window. */
   enabled: Schema.optionalKey(Schema.Boolean),

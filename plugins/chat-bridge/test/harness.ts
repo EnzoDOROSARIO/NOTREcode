@@ -107,7 +107,9 @@ export interface SessionOptions {
   /** Every model call; defaults to answering "parser fixed". */
   readonly script?: (request: ModelRequest) => ScriptedTurn
   /** Agent profiles besides `default`. */
-  readonly agents?: ReadonlyArray<{ readonly id: string; readonly systemPrompt: string }>
+  readonly agents?: ReadonlyArray<{ readonly id: string; readonly systemPrompt: string; readonly model?: string }>
+  /** Null exercises the shipped bridge profile instead of the default scripted profile. */
+  readonly profile?: string | null
 }
 
 /** One process on a scratch home: the local runtime, scripted models `scripted/default` and `scripted/fast`, the bridge. */
@@ -141,15 +143,19 @@ export const session = <A, E>(
           plugins: () => [
             agentLoopPlugin({
               defaultModel: 'scripted/default',
-              agents: [
-                { id: 'default', systemPrompt: 'You are agent default.', tools: [] },
-                ...(options.agents ?? []).map(agent => ({ id: agent.id, systemPrompt: agent.systemPrompt, tools: [] })),
-              ],
+              agents: [{ id: 'default', systemPrompt: 'You are agent default.', tools: [] }, ...(options.agents ?? []).map(agent => ({ ...agent, tools: [] }))],
             }),
           ],
         }),
       ],
-      plugins: [chatBridgePlugin({ adapter: chat.adapter, prompters: options.prompters ?? 'owner', promptChannels: options.promptChannels ?? 'all' })],
+      plugins: [
+        chatBridgePlugin({
+          adapter: chat.adapter,
+          prompters: options.prompters ?? 'owner',
+          promptChannels: options.promptChannels ?? 'all',
+          ...(options.profile === null ? {} : { profile: options.profile ?? 'default' }),
+        }),
+      ],
     })
     const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { MAOCODE_HOME: home } })))
     return yield* Effect.gen(function* () {

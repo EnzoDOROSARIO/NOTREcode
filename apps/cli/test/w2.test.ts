@@ -106,6 +106,10 @@ describe.concurrent('agents and models', () => {
         assert.strictEqual(agent?.id, 'default')
         assert.isTrue(agent?.isDefault)
         assert.isAbove(agent?.tools.length ?? 0, 0)
+        const didi = agents.find(profile => profile.id === 'didi')
+        assert.strictEqual(didi?.model, 'opencode-go/deepseek-v4.1-flash')
+        assert.strictEqual(didi?.systemPrompt, agent?.systemPrompt)
+        assert.isFalse(didi?.isDefault)
 
         const shown = yield* run(['agents', 'show', 'default', '--json'])
         assert.isTrue(shown.success, shown.output)

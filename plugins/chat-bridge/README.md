@@ -19,6 +19,9 @@ Mirror one maocode thread into one Discord thread, both ways. Off by default.
    `chatBridge.route { thread, model?, effort?, agent? }` or, in the Discord thread, by `/model`, `/effort` and
    `/profile` (registered on the server when the listener connects, read over the Gateway, answered privately, with
    suggestions from `models.list` and `agents.list`). Only someone allowed to prompt there changes it.
+   Without a `/profile` override, `chat-bridge.profile` selects `didi` (the native coding profile on
+   `opencode-go/deepseek-v4.1-flash`). Connect an OpenCode Go account or set `mao config set chat-bridge.profile default`
+   to use the standard agent's route instead.
 4. `chatBridge.unbind { thread, confirm: true }` stops both directions and posts a closing line; the Discord thread keeps its
    history. Without `confirm` it previews.
 5. `chatBridge.status` names the connection state (`connecting`, `ready`, `refused`, `unconfigured`), the bot, the configured
