@@ -29,6 +29,7 @@ import {
   type WireResponse,
 } from '../protocol.ts'
 import { supervisorControl } from '../control.ts'
+import { supervisorBuild } from './build.ts'
 import { makeRegistry, migrations, type Registry } from './registry.ts'
 import type { Pty } from './pty.ts'
 import { decideRestart, runSession } from './session.ts'
@@ -599,12 +600,13 @@ const supervisorProgram = (paths: ProcessPaths, registry: Registry, control: Ret
     })
     yield* Effect.addFinalizer(() => cleanup)
 
+    const build = yield* supervisorBuild
     yield* control.writeAtomic(
       `${paths.registration}.tmp`,
       paths.registration,
-      JSON.stringify({ pid: host.pid, protocol: supervisorProtocol, startedAt, home: paths.home }),
+      JSON.stringify({ pid: host.pid, protocol: supervisorProtocol, build, startedAt, home: paths.home }),
     )
-    yield* log(`supervisor started pid=${host.pid} protocol=${supervisorProtocol} home=${paths.home}`)
+    yield* log(`supervisor started pid=${host.pid} protocol=${supervisorProtocol} build=${build} home=${paths.home}`)
     yield* Effect.raceFirst(Effect.forever(poll), Deferred.await(shutdown))
   }).pipe(Effect.withSpan('processes supervise'))
 

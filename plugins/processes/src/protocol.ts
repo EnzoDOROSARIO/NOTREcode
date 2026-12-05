@@ -9,10 +9,12 @@ import { Ports, ProcessName, RestartPolicy, TerminalSize } from './contracts.ts'
  */
 export const supervisorProtocol = 2
 
-/** The main file a supervisor keeps: pid, protocol version, home and start time. */
+/** The main file a supervisor keeps: pid, protocol version, build, home and start time. */
 export const Registration = Schema.Struct({
   pid: Schema.Int,
   protocol: Schema.Int,
+  /** Which code it runs (`supervisorBuild`). Absent from a supervisor started before builds were recorded: an older build. */
+  build: Schema.optionalKey(Schema.String),
   startedAt: Schema.Int,
   home: Schema.String,
 })

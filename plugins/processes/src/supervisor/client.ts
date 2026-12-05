@@ -5,6 +5,7 @@ import { ProcessControlFailure, ProcessesError, SupervisorUnavailable } from '..
 import { supervisorControl } from '../control.ts'
 import { readLogTail } from '../log.ts'
 import { type ProcessPaths, processPaths, type Registration, ShutdownResult, supervisorProtocol, type WireRequest } from '../protocol.ts'
+import { supervisorBuild } from './build.ts'
 import { supervisorEntry } from './entry.ts'
 
 /** Every failure an operation can report; the wire carries them as JSON, decoded with this schema. */
@@ -34,11 +35,17 @@ export interface SupervisorClient {
   readonly running: Effect.Effect<number>
   /** Stops every process and the supervisor, and answers only once the supervisor itself is gone. */
   readonly shutdown: (timeoutMs?: number) => Effect.Effect<{ readonly stopped: ReadonlyArray<string> }, ProcessesFailure>
+  /**
+   * One request, starting a supervisor first when none runs. `spawns` marks a request that starts a process (`start`,
+   * `restart`): an older build's supervisor on this protocol still serves every other request, but not one that would run
+   * new work on its old code.
+   */
   readonly call: <A>(options: {
     readonly op: WireRequest['op']
     readonly input: unknown
     readonly output: Schema.Codec<A, unknown, never, never>
     readonly timeoutMs?: number | undefined
+    readonly spawns?: boolean | undefined
   }) => Effect.Effect<A, ProcessesFailure>
 }
 
@@ -83,6 +90,11 @@ export const makeSupervisorClient = (options: SupervisorClientOptions) =>
         script: host.script,
       })
     const spawnable = entry !== undefined
+    const build = yield* Effect.cached(supervisorBuild.pipe(Effect.provideService(FileSystem.FileSystem, fs), Effect.provideService(Path.Path, path)))
+    /** Runs this build's code: the protocol and the build both match. */
+    const current = (registration: Registration) => Effect.map(build, own => registration.protocol === supervisorProtocol && registration.build === own)
+    /** The older build's supervisor this client keeps using for requests that start nothing, so a keystroke skips the ping. */
+    const kept = { pid: 0 }
 
     const answered = (timeoutMs: number) => Effect.map(control.ping(timeoutMs), ping => ping !== undefined)
 
@@ -158,43 +170,56 @@ export const makeSupervisorClient = (options: SupervisorClientOptions) =>
     })
 
     /**
-     * A live supervisor another build started holds the lock, so a spawned one cannot take over and its answers do not
-     * decode here (dogfood 2026-12-05 d-web #1). It is this home's own supervisor, so it is replaced, not reported: one
-     * that runs nothing is stopped through the `ping` and `shutdown` requests every protocol shares, and the caller starts
-     * a current one. One that still runs processes is not stopped behind a person's back — their dev servers and shells
-     * would end mid-work — so it is named with how many it runs and the one action that replaces it, which the process
-     * rows offer as a button (`outdated`).
+     * A live supervisor another build started holds the lock, so a spawned one cannot take over (dogfood 2026-12-05
+     * d-web #1). It is this home's own supervisor, so it is replaced, not reported: one that runs nothing is stopped
+     * through the `ping` and `shutdown` requests every protocol shares, and the caller starts a current one. One that
+     * still runs processes is not stopped behind a person's back — their dev servers and shells would end mid-work. On
+     * the same protocol its answers still decode, so it keeps serving what it runs (`kept`), and only a request that would
+     * start new work on its old code is refused; on another protocol every request is. A refusal names how many it runs
+     * and the one action that replaces it, which the process rows and the terminal offer as a button (`outdated`).
+     * Answers `true` when the caller should go on with the supervisor that runs.
      */
-    const replaceOtherBuild = (registration: Registration | undefined): Effect.Effect<void, ProcessesFailure> =>
+    const replaceOtherBuild = (registration: Registration | undefined, spawns: boolean): Effect.Effect<boolean, ProcessesFailure> =>
       Effect.gen(function* () {
-        if (registration === undefined || registration.protocol === supervisorProtocol || !(yield* host.isAlive(registration.pid))) return
+        if (registration === undefined || !(yield* host.isAlive(registration.pid))) return false
         const running = (yield* control.ping(750))?.running
         if (running === 0) {
           yield* exchange({ op: 'shutdown', input: {}, output: ShutdownResult, timeoutMs: requestTimeoutMs })
           const deadline = (yield* Clock.currentTimeMillis) + requestTimeoutMs
-          if (yield* awaitSupervisorGone(registration.pid, deadline)) return
+          if (yield* awaitSupervisorGone(registration.pid, deadline)) return false
+        }
+        const sameProtocol = registration.protocol === supervisorProtocol
+        if (sameProtocol && running !== undefined && !spawns) {
+          kept.pid = registration.pid
+          return true
         }
         const what = running === undefined ? 'does not answer' : `runs ${running} process${running === 1 ? '' : 'es'}`
+        const which = sameProtocol
+          ? `build ${registration.build ?? 'unrecorded'}; this build is ${yield* build}, so a new process would run older code`
+          : `protocol ${registration.protocol}; this build speaks protocol ${supervisorProtocol}`
         return yield* new SupervisorUnavailable({
           home: paths.home,
-          message: `a supervisor from an older maocode build ${what} for this home (pid ${registration.pid}, protocol ${registration.protocol}; this build speaks protocol ${supervisorProtocol})`,
+          message: `a supervisor from an older maocode build ${what} for this home (pid ${registration.pid}, ${which})`,
           hint: 'Restart the supervisor: `mao processes shutdown --yes` stops it and what it runs, and the next terminal, preview or process call starts a current one.',
-          outdated: { pid: registration.pid, protocol: registration.protocol, running: running ?? null },
+          outdated: { pid: registration.pid, protocol: registration.protocol, build: registration.build ?? null, running: running ?? null },
         })
       })
 
-    const ensure: Effect.Effect<void, ProcessesFailure> = Effect.gen(function* () {
-      const registration = yield* control.registration
-      if (registration !== undefined && registration.protocol === supervisorProtocol && (yield* answered(750))) return
-      yield* gate.withPermit(
-        Effect.gen(function* () {
-          const latest = yield* control.registration
-          if (latest !== undefined && latest.protocol === supervisorProtocol && (yield* answered(750))) return
-          yield* replaceOtherBuild(latest)
-          yield* spawnDaemon
-        }),
-      )
-    })
+    const ensure = (spawns: boolean): Effect.Effect<void, ProcessesFailure> =>
+      Effect.gen(function* () {
+        const registration = yield* control.registration
+        if (registration !== undefined && !spawns && registration.pid === kept.pid && (yield* host.isAlive(kept.pid))) return
+        if (registration !== undefined && (yield* current(registration)) && (yield* answered(750))) return
+        yield* gate.withPermit(
+          Effect.gen(function* () {
+            const latest = yield* control.registration
+            const latestCurrent = latest !== undefined && (yield* current(latest))
+            if (latestCurrent && (yield* answered(750))) return
+            if (!latestCurrent && (yield* replaceOtherBuild(latest, spawns))) return
+            yield* spawnDaemon
+          }),
+        )
+      })
 
     const decodeFailure = (operation: string, encoded: string | undefined): Effect.Effect<never, ProcessesFailure> => {
       if (encoded === undefined)
@@ -241,7 +266,7 @@ export const makeSupervisorClient = (options: SupervisorClientOptions) =>
         )
       })
 
-    const call: SupervisorClient['call'] = request => Effect.andThen(ensure, exchange(request))
+    const call: SupervisorClient['call'] = request => Effect.andThen(ensure(request.spawns === true), exchange(request))
 
     /** `true` once the supervisor that owned `supervisorPid` released its registration and lock and its process is gone. */
     const supervisorGone = (supervisorPid: number): Effect.Effect<boolean> =>
@@ -276,7 +301,7 @@ export const makeSupervisorClient = (options: SupervisorClientOptions) =>
         if (registered === undefined || !(yield* host.isAlive(registered.pid))) return { stopped: [] }
         // A supervisor another build started is stopped as it is, not through `ensure`, which refuses to talk to it.
         const request = { op: 'shutdown' as const, input: {}, output: ShutdownResult, timeoutMs }
-        const result = yield* registered.protocol === supervisorProtocol ? call(request) : exchange(request)
+        const result = yield* (yield* current(registered)) ? call(request) : exchange(request)
         const deadline = (yield* Clock.currentTimeMillis) + requestTimeoutMs
         if (yield* awaitSupervisorGone(registered.pid, deadline)) return result
         return yield* new ProcessControlFailure({
@@ -289,6 +314,7 @@ export const makeSupervisorClient = (options: SupervisorClientOptions) =>
     return {
       paths,
       spawnable,
+      // An older build's supervisor on this protocol still answers what it runs, so it counts for both.
       attach: Effect.gen(function* () {
         const registration = yield* control.registration
         if (registration === undefined || registration.protocol !== supervisorProtocol) return false
