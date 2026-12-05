@@ -56,11 +56,14 @@ describe('toolkit.describe', () => {
             'sorted by name',
           )
           // The rest of what the agent can use: skills, MCP servers, memory and the next turn's prompt. This profile
-          // carries no plugin manager, so the plugins part is unknown with the way to turn it on, not an empty list.
+          // carries no plugin manager, but the core runtime's own `plugins.list` still answers the plugins part.
           assert.deepStrictEqual(report.skills, [])
           assert.deepStrictEqual(report.mcp, [])
-          assert.isNull(report.plugins)
-          assert.include(report.gaps.find(gap => gap.part === 'plugins')?.hint, 'mao plugins enable plugin-manager')
+          assert.deepInclude(
+            report.plugins?.find(plugin => plugin.id === 'agent-toolkit'),
+            { name: 'Agent toolkit', status: 'enabled' },
+          )
+          assert.isUndefined(report.gaps.find(gap => gap.part === 'plugins'))
           assert.isNotNull(report.memory)
           assert.deepInclude(report.context, { agent: 'default', model })
           assert.isAbove(report.context?.sections.find(section => section.section === 'tools')?.tokens ?? 0, 0)
