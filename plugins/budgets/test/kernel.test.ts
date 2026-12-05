@@ -33,12 +33,10 @@ const missingCli = {
   copilot: { binary: '/nonexistent/copilot' },
 }
 
-/** A kernel over a fresh SQLite file, with ai-accounts (no CLI ever runs) and the budgets guard on `echo.run`. */
-const kernelWith = (budgets: ReadonlyArray<Budget>, options: { readonly approvalIssuer?: ReturnType<typeof makeApprovalIssuer> } = {}) =>
+/** A kernel over the SQLite file under `root`, with ai-accounts (no CLI ever runs) and the budgets guard on `echo.run`. */
+const kernelAt = (root: string, budgets: ReadonlyArray<Budget>, options: { readonly approvalIssuer?: ReturnType<typeof makeApprovalIssuer> } = {}) =>
   Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-budgets-unit-' })
     const services = yield* Layer.build(
       Layer.mergeAll(NodeServices.layer, SqlitePlatform.node({ filename: path.join(root, 'budgets.db') }), envSecrets, memoryUsageStore),
     )
@@ -51,6 +49,21 @@ const kernelWith = (budgets: ReadonlyArray<Budget>, options: { readonly approval
       ],
       options.approvalIssuer === undefined ? {} : { approvalIssuer: options.approvalIssuer },
     ).pipe(Effect.provideContext(services))
+  }).pipe(Effect.provide(NodeServices.layer))
+
+/** A kernel over a fresh SQLite file, with ai-accounts (no CLI ever runs) and the budgets guard on `echo.run`. */
+const kernelWith = (budgets: ReadonlyArray<Budget>, options: { readonly approvalIssuer?: ReturnType<typeof makeApprovalIssuer> } = {}) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-budgets-unit-' })
+    return yield* kernelAt(root, budgets, options)
+  }).pipe(Effect.provide(NodeServices.layer))
+
+/** A fresh directory deleted with the test's scope, with Node's filesystem supplied to read it. */
+const scratchRoot = (prefix: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    return yield* fs.makeTempDirectoryScoped({ prefix })
   }).pipe(Effect.provide(NodeServices.layer))
 
 const decode = Schema.decodeUnknownResult(Budget)
@@ -225,5 +238,58 @@ describe('budget definitions', () => {
         assert.strictEqual(yield* kernel.invoke(echo, { text: 'held' }).pipe(withApproval(grant)), 'held')
       }).pipe(Effect.scoped),
     5_000,
+  )
+
+  it.live(
+    'a quotaShare rule counts a window since from, carries the spent share across a reset, and stores the baseline',
+    () =>
+      Effect.gen(function* () {
+        // Fixed readings in 2100: ai-accounts keeps a window only while its resetsAt is in the future, so a reset is a
+        // reading whose resetsAt moved a week later, never the clock.
+        const R1 = 4_102_444_800_000
+        const R2 = R1 + 7 * 86_400_000
+        const root = yield* scratchRoot('maocode-budgets-share-')
+        const share: Budget = {
+          id: 'share',
+          scope: 'installation',
+          metric: 'quotaShare',
+          window: 'total',
+          account: 'cc-a',
+          quotaWindow: 'weekly',
+          limit: 20,
+          from: 1_000_000,
+        }
+        const kernel = yield* kernelAt(root, [share])
+        yield* kernel.invoke(accountsAdd, { id: 'cc-a', kind: 'claude' })
+        const status = () => Effect.map(kernel.invoke(budgetsStatus, {}), statuses => statuses[0])
+        const observe = (usedPercent: number, resetsAt: number) =>
+          kernel.invoke(accountsObserveRateLimits, { account: 'cc-a', windows: [{ id: 'seven_day', usedPercent, resetsAt, status: 'allowed' }] })
+
+        // No reading ever: nothing is known about the share, and the provider's own limit still holds the account.
+        assert.deepInclude(yield* status(), { id: 'share', spent: 0, remaining: 20, state: 'unknown' })
+        assert.strictEqual(yield* kernel.invoke(echo, { text: 'fresh' }), 'fresh')
+
+        // The first reading is the baseline: 40 % is where the share starts counting.
+        yield* observe(40, R1)
+        assert.deepInclude(yield* status(), { spent: 0, state: 'ok' })
+        yield* observe(52, R1)
+        assert.deepInclude(yield* status(), { spent: 12, percent: 60 })
+        yield* observe(61, R1)
+        const refused = yield* Effect.flip(kernel.invoke(echo, { text: 'over' }))
+        assert.strictEqual(refused._tag, 'OperationDenied')
+        assert.include(refused._tag === 'OperationDenied' ? refused.reason : '', 'budget share (installation): 21% of 20%')
+
+        // A reset: the 21 points carry, and the new window counts from its own first reading.
+        yield* observe(3, R2)
+        assert.deepInclude(yield* status(), { spent: 21 })
+        assert.strictEqual((yield* Effect.flip(kernel.invoke(echo, { text: 'over again' })))._tag, 'OperationDenied')
+
+        // A second kernel on the same database file: the baseline is stored, not in memory.
+        const restarted = yield* kernelAt(root, [share])
+        const after = yield* restarted.invoke(budgetsStatus, {})
+        assert.deepInclude(after[0], { id: 'share', spent: 21 })
+      }).pipe(Effect.scoped),
+    // Two kernels over one SQLite file, one migration each, and five quota readings.
+    10_000,
   )
 })

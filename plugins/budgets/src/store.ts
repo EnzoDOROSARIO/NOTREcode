@@ -52,6 +52,24 @@ const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    id: '003-quota-baselines',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(
+        sql`CREATE TABLE budget_quota_baselines (
+          budget_id TEXT NOT NULL,
+          from_at INTEGER NOT NULL,
+          window_id TEXT NOT NULL,
+          used_at_start INTEGER NOT NULL,
+          resets_at INTEGER,
+          carried INTEGER NOT NULL,
+          last_used INTEGER NOT NULL,
+          resets_seen INTEGER NOT NULL,
+          PRIMARY KEY (budget_id, from_at, window_id)
+        ) WITHOUT ROWID`,
+      ),
+    ),
+  },
 ]
 
 /** The ledger column a budget scope reads. Installation reads every row. */
@@ -95,6 +113,22 @@ export interface Totals {
   readonly calls: number
 }
 
+/**
+ * Where a `quotaShare` (or `windows`) rule started counting one provider window: the used percent it started from, that
+ * window's reset time, the share carried from windows that already reset, and how many resets it has seen. Keyed by the
+ * rule's `from` too, so re-setting a rule restarts it and the same `from` keeps it.
+ */
+export interface QuotaBaseline {
+  readonly budgetId: string
+  readonly from: number
+  readonly windowId: string
+  readonly usedAtStart: number
+  readonly resetsAt: number | null
+  readonly carried: number
+  readonly lastUsed: number
+  readonly resetsSeen: number
+}
+
 const DefinitionRow = Schema.Struct({ budget: Schema.fromJsonString(Budget) })
 const LinkRow = Schema.Struct({
   run_id: Schema.String,
@@ -115,6 +149,13 @@ const RunIdRow = Schema.Struct({ run_id: Schema.String })
 const RemainingRow = Schema.Struct({ subject: Schema.String, remaining: Schema.Number })
 const SubjectRow = Schema.Struct({ subject: Schema.NullOr(Schema.String) })
 const SeqRow = Schema.Struct({ seq: Schema.Number })
+const BaselineRow = Schema.Struct({
+  used_at_start: Schema.Number,
+  resets_at: Schema.NullOr(Schema.Number),
+  carried: Schema.Number,
+  last_used: Schema.Number,
+  resets_seen: Schema.Number,
+})
 const RevisionRow = Schema.Struct({ seq: Schema.Number, definitions: Schema.String })
 
 const encodeBudget = Schema.encodeEffect(Schema.fromJsonString(Budget))
@@ -324,6 +365,33 @@ export const makeStore = Effect.gen(function* () {
           Effect.flatMap(sql`SELECT subject, remaining FROM budget_overrides WHERE budget_id = ${budgetId} AND remaining > 0`, rows(RemainingRow)),
           found => new Map(found.map(row => [row.subject, row.remaining])),
         ),
+      ),
+
+    baseline: (input: { readonly budgetId: string; readonly from: number; readonly windowId: string }) =>
+      query('read quota baseline')(
+        Effect.map(
+          Effect.flatMap(
+            sql`SELECT used_at_start, resets_at, carried, last_used, resets_seen FROM budget_quota_baselines
+              WHERE budget_id = ${input.budgetId} AND from_at = ${input.from} AND window_id = ${input.windowId}`,
+            rows(BaselineRow),
+          ),
+          found =>
+            Option.map(Option.fromUndefinedOr(found[0]), (row): QuotaBaseline => ({
+              ...input,
+              usedAtStart: row.used_at_start,
+              resetsAt: row.resets_at,
+              carried: row.carried,
+              lastUsed: row.last_used,
+              resetsSeen: row.resets_seen,
+            })),
+        ),
+      ),
+    putBaseline: (baseline: QuotaBaseline) =>
+      query('store quota baseline')(
+        sql`INSERT INTO budget_quota_baselines (budget_id, from_at, window_id, used_at_start, resets_at, carried, last_used, resets_seen)
+          VALUES (${baseline.budgetId}, ${baseline.from}, ${baseline.windowId}, ${baseline.usedAtStart}, ${baseline.resetsAt}, ${baseline.carried}, ${baseline.lastUsed}, ${baseline.resetsSeen})
+          ON CONFLICT (budget_id, from_at, window_id) DO UPDATE SET used_at_start = excluded.used_at_start, resets_at = excluded.resets_at,
+            carried = excluded.carried, last_used = excluded.last_used, resets_seen = excluded.resets_seen`,
       ),
   }
 })

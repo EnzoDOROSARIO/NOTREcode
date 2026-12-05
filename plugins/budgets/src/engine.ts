@@ -7,7 +7,7 @@ import { threadsGet } from '@maocode/threads/contracts'
 import { Clock, Effect, Option, Schema, type Scope } from 'effect'
 import type { AlertRecipients, Budget, BudgetEntry, BudgetStatus } from './contracts.ts'
 import { budgetAlertKey, budgetsExceededKind, budgetsProducer, budgetsThresholdKind } from './notification.ts'
-import { type RunLink, scopeColumn, type SpendColumn, type Store, type Totals } from './store.ts'
+import { type QuotaBaseline, type RunLink, scopeColumn, type SpendColumn, type Store, type Totals } from './store.ts'
 import { BudgetWindows, type WindowSpan } from './windows.ts'
 import { TextKit } from '@maocode/runtime-contracts/text'
 
@@ -62,13 +62,21 @@ const installationKey = '*'
 const maxSubjects = 20
 const pausable = new Set(['running', 'queued'])
 
-const QuotaWindowLite = Schema.Struct({ id: Schema.String, kind: Schema.String, usedPercent: Schema.NullOr(Schema.Number) })
+const QuotaWindowLite = Schema.Struct({
+  id: Schema.String,
+  kind: Schema.String,
+  usedPercent: Schema.NullOr(Schema.Number),
+  resetsAt: Schema.NullOr(Schema.Number),
+})
 const QuotaLite = Schema.Struct({ account: Schema.String, windows: Schema.Array(QuotaWindowLite) })
 const AccountViewLite = Schema.Struct({ account: Schema.Struct({ id: Schema.String }), quota: Schema.NullOr(QuotaLite) })
 export const decodeQuota = Schema.decodeUnknownOption(QuotaLite)
 export const decodeAccountViews = Schema.decodeUnknownOption(Schema.Array(AccountViewLite))
 const decodeRequest = Schema.decodeUnknownOption(ModelRequest)
 type QuotaWindowLite = typeof QuotaWindowLite.Type
+
+/** dshfiles' pace model: a reset is a `resetsAt` that moved more than an hour later, never an exact match. */
+const resetJitterMillis = 3_600_000
 
 const planKinds = new Set(['session', 'weekly', 'monthly'])
 
@@ -261,11 +269,97 @@ export const makeEngine = (options: EngineOptions) => {
   const quotaPercent = (budget: Budget) =>
     Effect.gen(function* () {
       yield* seedQuotas
-      const windows = quotas.get(budget.account ?? '') ?? []
-      const counted = windows.filter(window =>
-        budget.quotaWindow === undefined ? planKinds.has(window.kind) : window.id === budget.quotaWindow || window.kind === budget.quotaWindow,
-      )
+      const counted = quotaWindowsFor(budget)
       return Math.round(Math.max(0, ...counted.map(window => window.usedPercent ?? 0)))
+    })
+
+  /** The windows a quota rule reads: one id or kind, else every plan kind the account reported. */
+  const quotaWindowsFor = (budget: Budget) => {
+    const windows = quotas.get(budget.account ?? '') ?? []
+    return windows.filter(window =>
+      budget.quotaWindow === undefined ? planKinds.has(window.kind) : window.id === budget.quotaWindow || window.kind === budget.quotaWindow,
+    )
+  }
+
+  /** No reading at all (or no usable percent): the rule cannot say what it spent, and never pretends it spent nothing. */
+  const quotaUnknown = (budget: Budget) =>
+    Effect.gen(function* () {
+      yield* seedQuotas
+      return !quotaWindowsFor(budget).some(window => window.usedPercent !== null)
+    })
+
+  const writeBaseline = (baseline: QuotaBaseline) =>
+    store
+      .putBaseline(baseline)
+      .pipe(Effect.withSpan('budgets baseline', { attributes: { budget: baseline.budgetId, window: baseline.windowId, resetsSeen: baseline.resetsSeen } }))
+
+  /** A new window: its reset moved over an hour later, or a reading with no reset time dropped its used percent. */
+  const isReset = (baseline: QuotaBaseline, usedPercent: number, resetsAt: number | null) => {
+    if (resetsAt !== null && baseline.resetsAt !== null) return resetsAt > baseline.resetsAt + resetJitterMillis
+    return resetsAt === null && baseline.resetsAt === null && usedPercent < baseline.lastUsed
+  }
+
+  /** Advances one rule's baseline for one window: a reset carries what the window spent and starts the next at 0. */
+  const advanceBaseline = (budget: Budget, window: QuotaWindowLite) =>
+    Effect.gen(function* () {
+      const usedPercent = window.usedPercent
+      if (usedPercent === null) return
+      const from = budget.from ?? 0
+      const resetsAt = window.resetsAt ?? null
+      const found = yield* store.baseline({ budgetId: budget.id, from, windowId: window.id })
+      if (Option.isNone(found)) {
+        yield* writeBaseline({
+          budgetId: budget.id,
+          from,
+          windowId: window.id,
+          usedAtStart: usedPercent,
+          resetsAt,
+          carried: 0,
+          lastUsed: usedPercent,
+          resetsSeen: 0,
+        })
+        return
+      }
+      const baseline = found.value
+      if (isReset(baseline, usedPercent, resetsAt))
+        yield* writeBaseline({
+          ...baseline,
+          usedAtStart: usedPercent,
+          resetsAt,
+          carried: baseline.carried + Math.max(0, baseline.lastUsed - baseline.usedAtStart),
+          lastUsed: usedPercent,
+          resetsSeen: baseline.resetsSeen + 1,
+        })
+      else yield* writeBaseline({ ...baseline, resetsAt: resetsAt ?? baseline.resetsAt, lastUsed: usedPercent })
+    })
+
+  /** The share a `quotaShare` rule spent: what it carried across resets, plus the window's own spend since its baseline. */
+  const quotaShare = (budget: Budget) =>
+    Effect.gen(function* () {
+      yield* seedQuotas
+      const from = budget.from ?? 0
+      const windows = quotaWindowsFor(budget).filter(window => window.usedPercent !== null)
+      if (windows.length === 0) return { spent: 0, unknown: true }
+      const spends = yield* Effect.forEach(windows, window =>
+        Effect.gen(function* () {
+          const found = yield* store.baseline({ budgetId: budget.id, from, windowId: window.id })
+          if (Option.isSome(found)) return found.value.carried + Math.max(0, found.value.lastUsed - found.value.usedAtStart)
+          // The rule was set after this reading: it starts counting here, never from before it existed.
+          const usedPercent = window.usedPercent ?? 0
+          yield* writeBaseline({
+            budgetId: budget.id,
+            from,
+            windowId: window.id,
+            usedAtStart: usedPercent,
+            resetsAt: window.resetsAt ?? null,
+            carried: 0,
+            lastUsed: usedPercent,
+            resetsSeen: 0,
+          })
+          return 0
+        }),
+      )
+      return { spent: Math.round(Math.max(0, ...spends)), unknown: false }
     })
 
   /** Spend in the budget's current window for one subject, from cached running totals. */
@@ -275,17 +369,20 @@ export const makeEngine = (options: EngineOptions) => {
       const span = BudgetWindows.at(budget, now)
       switch (budget.metric) {
         case 'quotaPercent':
-        case 'quotaShare':
-          return { spent: yield* quotaPercent(budget), span }
+          return { spent: yield* quotaPercent(budget), span, unknown: yield* quotaUnknown(budget) }
+        case 'quotaShare': {
+          const share = yield* quotaShare(budget)
+          return { spent: share.spent, span, unknown: share.unknown }
+        }
         case 'wallMillis': {
           const root = yield* linkOf(key)
-          return { spent: root === null ? 0 : Math.max(0, now - root.createdAt), span }
+          return { spent: root === null ? 0 : Math.max(0, now - root.createdAt), span, unknown: false }
         }
         case 'costMicros':
         case 'tokens':
         case 'calls': {
           const totals = yield* totalsFor({ column: columnOf(budget), key, span, budget })
-          return { spent: totals[budget.metric], span }
+          return { spent: totals[budget.metric], span, unknown: false }
         }
       }
     })
@@ -520,11 +617,16 @@ export const makeEngine = (options: EngineOptions) => {
       )
     }).pipe(Effect.withSpan('budgets record'))
 
-  /** A fresh quota reading from ai-accounts: cache it and check the quota budgets on that account. */
+  /** A fresh quota reading from ai-accounts: cache it, advance the rules that count windows, then check their thresholds. */
   const recordQuota = (quota: typeof QuotaLite.Type) =>
     Effect.gen(function* () {
       quotas.set(quota.account, quota.windows)
       const budgets = (yield* active).filter(budget => quotaMetric(budget) && budget.account === quota.account)
+      yield* Effect.forEach(
+        budgets.filter(budget => budget.metric === 'quotaShare' || budget.windows !== undefined),
+        budget => Effect.forEach(quotaWindowsFor(budget), window => advanceBaseline(budget, window), { discard: true }),
+        { discard: true },
+      )
       yield* Effect.forEach(budgets, budget => thresholds({ budget, key: budget.subject ?? installationKey, current: null }), { discard: true })
     })
 
@@ -592,10 +694,17 @@ export const makeEngine = (options: EngineOptions) => {
   const hasOverride = (budgetId: string, key: string) =>
     Effect.map(store.overrides(budgetId), granted => (granted.get(key) ?? 0) + (granted.get(installationKey) ?? 0) > 0)
 
+  /** The state a spend and its percent mean; `unknown` when the account reported no reading at all. */
+  const stateOf = (input: { readonly unknown: boolean; readonly percent: number; readonly alertPercent: number }): BudgetStatus['state'] => {
+    if (input.unknown) return 'unknown'
+    if (input.percent >= 100) return 'exhausted'
+    return input.percent >= input.alertPercent ? 'alert' : 'ok'
+  }
+
   const statusOf = (budget: Budget, key: string) =>
     Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis
-      const { spent, span } = yield* spentFor(budget, key)
+      const { spent, span, unknown } = yield* spentFor(budget, key)
       const overrides = yield* store.overrides(budget.id)
       const held = yield* store.holds({ budgetId: budget.id, subject: key })
       const percent = budget.limit === 0 ? (spent > 0 ? 100 : 0) : Math.floor((spent * 100) / budget.limit)
@@ -609,7 +718,7 @@ export const makeEngine = (options: EngineOptions) => {
         limit: budget.limit,
         remaining: Math.max(0, budget.limit - spent),
         percent,
-        state: percent >= 100 ? 'exhausted' : percent >= (budget.alertPercent ?? 80) ? 'alert' : 'ok',
+        state: stateOf({ unknown, percent, alertPercent: budget.alertPercent ?? 80 }),
         windowStart: span.start,
         windowEnd: span.end,
         forecast: quotaMetric(budget) ? null : BudgetWindows.forecast({ spent, span, now }),
