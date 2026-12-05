@@ -50,6 +50,8 @@ const clientsOf = api => {
     clients: Schema.Array(Session),
     remote: Schema.Number,
     activeTurns: Schema.Number,
+    /** Titles of the threads this caller may read, answered by the server; a thread missing here keeps its short id. */
+    threadTitles: Schema.Record(Schema.String, Schema.String),
   })
   const decodeView = Schema.decodeUnknownOption(View)
 
@@ -58,8 +60,6 @@ const clientsOf = api => {
     /** This process serves no server, or the caller's token is not @admin: hidden for good, no timer running. */
     blocked: Schema.Boolean,
     open: Schema.Boolean,
-    /** Thread titles by id, asked once per id; `''` is a thread that has none or that this caller cannot read. */
-    titles: Schema.Record(Schema.String, Schema.String),
   })
 
   /** A token the page never had @admin for: no point asking again. */
@@ -91,29 +91,10 @@ const clientsOf = api => {
       .join(' · ')
   const namesOf = view => view.clients.map(session => `${whoOf(session)} on ${whereOf(session)}`).join(', ')
 
-  /** Every thread id a session's calls name, once. */
-  const threadIdsOf = view => [...new Set(view.clients.flatMap(session => session.inFlight.flatMap(call => (call.thread === null ? [] : [call.thread]))))]
-
-  /** One `threads.get` per id: its title, or `''` when it has none or the read is refused (the row keeps the short id). */
-  const askTitles = ids =>
-    Effect.map(
-      Effect.forEach(
-        ids,
-        id =>
-          Effect.match(api.invoke('threads.get', { thread: id }), {
-            onSuccess: output => [id, typeof output?.title === 'string' ? output.title : ''],
-            onFailure: () => [id, ''],
-          }),
-        { concurrency: 4 },
-      ),
-      Object.fromEntries,
-    )
-
-  const started = () => ({ view: null, blocked: false, open: false, titles: {} })
+  const started = () => ({ view: null, blocked: false, open: false })
 
   const messageFields = {
     Seen: { view: View },
-    Titled: { titles: Schema.Record(Schema.String, Schema.String) },
     Failed: { denied: Schema.Boolean },
     /** The kit's popover asked to open (a press on the chip) or to close (the chip again, a press outside, Escape). */
     ListOpened: {},
@@ -128,14 +109,11 @@ const clientsOf = api => {
         // Nothing remote and nothing running is not news in the status bar: the chip hides and keeps asking.
         const visible = message.view.serving && (message.view.remote > 0 || message.view.activeTurns > 0)
         const blocked = !message.view.serving
-        const unknown = visible ? threadIdsOf(message.view).filter(id => !(id in state.titles)) : []
         return {
           state: { ...state, view: visible ? message.view : null, blocked, open: blocked ? false : state.open },
-          run: blocked ? [] : [{ delayMillis: pollMillis }, ...(unknown.length === 0 ? [] : [{ titles: unknown }])],
+          run: blocked ? [] : [{ delayMillis: pollMillis }],
         }
       }
-      case 'Titled':
-        return { state: { ...state, titles: { ...state.titles, ...message.titles } }, run: [] }
       case 'Failed':
         return message.denied
           ? { state: { ...state, view: null, blocked: true, open: false }, run: [] }
@@ -148,7 +126,7 @@ const clientsOf = api => {
     }
   }
 
-  return { State, ask, askTitles, started, transition, messageFields, whoOf, whereOf, sinceOf, countOf, namesOf, plural }
+  return { State, ask, started, transition, messageFields, whoOf, whereOf, sinceOf, countOf, namesOf, plural }
 }
 
 // DSH's quiet status segment: 20 px, a hover fill only; the status row lifts it to 44 px wherever the pointer is a finger.
@@ -293,9 +271,7 @@ const effectUi = api => {
 
   /** One timer, one ask: the status bar passes the chip no input, so it keeps its own period. */
   class Poll extends api.ui.Command.Service()('server-clients/Poll', { args: { delayMillis: Schema.Number }, success: Message }) {}
-  class Titles extends api.ui.Command.Service()('server-clients/Titles', { args: { ids: Schema.Array(Schema.String) }, success: Message }) {}
   const services = [
-    Titles.toLayer(Effect.succeed(({ ids }) => Effect.map(clients.askTitles(ids), titles => Message.Titled({ titles })))),
     Poll.toLayer(
       Effect.succeed(({ delayMillis }) =>
         Effect.andThen(
@@ -307,7 +283,7 @@ const effectUi = api => {
   ]
   const step = ($, message) => {
     const next = clients.transition($.model, message)
-    return $.set(next.state).run(...next.run.map(run => ('titles' in run ? Titles.make({ ids: run.titles }) : Poll.make({ delayMillis: run.delayMillis }))))
+    return $.set(next.state).run(...next.run.map(run => Poll.make({ delayMillis: run.delayMillis })))
   }
 
   const Chip = api.html.Html.component({ name: 'ServerClientsChip', model: clients.State, message: Message, events: Events }).make({
@@ -317,7 +293,6 @@ const effectUi = api => {
     },
     update: {
       Seen: step,
-      Titled: step,
       Failed: step,
       ListOpened: step,
       Closed: step,
@@ -360,7 +335,7 @@ const effectUi = api => {
               .style(rowsStyle)
               .children(
                 ...state.view.clients.map(session => {
-                  const row = rowOf(session, clients, state.titles)
+                  const row = rowOf(session, clients, state.view.threadTitles)
                   return h.li
                     .key(session.id)
                     .attr('data-server-client', session.id)

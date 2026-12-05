@@ -88,6 +88,12 @@ export class ServerClientsStorageFailure extends Schema.TaggedError<ServerClient
   hint: Schema.String,
 }) {}
 
+/**
+ * The titles of the threads the in-flight calls name, read through `threads.get` as the caller: a thread it may not
+ * read, one with no title and every thread while the threads plugin is off are left out, and the call keeps its id.
+ */
+const ThreadTitles = Schema.Record(Text(200), Schema.String)
+
 /** The hint a process that runs no server gets instead of an empty list: where to go and what to run. */
 export const notServingHint = 'No server runs in this process; start it with mao serve, then run mao server clients --remote-url <address>'
 
@@ -95,7 +101,7 @@ export const serverClients = defineOperation({
   id: 'server.clients',
   kind: 'query',
   description:
-    'Who is connected to this installation’s server right now: each session’s participant, transport, how it proved who it is, the client it says it is, its address and host, when it opened, how many calls it made and which calls run in flight (with the thread each touches), plus how many are remote and how many agent turns are running. In this process’s server only: a process that runs no server answers `serving: false` with the command that reaches one. @admin only, read-only.',
+    'Who is connected to this installation’s server right now: each session’s participant, transport, how it proved who it is, the client it says it is, its address and host, when it opened, how many calls it made and which calls run in flight (with the thread each touches), plus how many are remote, how many agent turns are running and the titles of the threads the caller may read. In this process’s server only: a process that runs no server answers `serving: false` with the command that reaches one. @admin only, read-only.',
   input: Schema.Struct({}),
   output: Schema.Struct({
     /** This process runs a server profile and tracks its connections; `false` means the other fields are empty. */
@@ -106,6 +112,7 @@ export const serverClients = defineOperation({
     remote: Count,
     /** In-flight calls in `turnOperations` (`agent.run`, `runs.start`, `runs.resume`). */
     activeTurns: Count,
+    threadTitles: ThreadTitles,
   }),
 })
 
@@ -134,6 +141,7 @@ export const serverActivity = defineOperation({
     clients: Schema.Array(ClientSession),
     remote: Count,
     activeTurns: Count,
+    threadTitles: ThreadTitles,
   }),
   onGenerationChange: 'restart',
 })

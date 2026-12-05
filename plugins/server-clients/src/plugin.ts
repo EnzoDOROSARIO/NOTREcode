@@ -77,7 +77,88 @@ const viewOf = (registry: ConnectionRegistry, correlationId: string) => {
   }
 }
 
-const notServingView = { serving: false, hint: notServingHint, clients: [], remote: 0, activeTurns: 0 }
+const notServingView = { serving: false, hint: notServingHint, clients: [], remote: 0, activeTurns: 0, threadTitles: {} }
+
+const ThreadTitle = Schema.decodeUnknownOption(Schema.Struct({ title: Schema.String }))
+
+const WatchedThreads = Schema.decodeUnknownOption(
+  Schema.Union([
+    Schema.TaggedStruct('Snapshot', { threads: Schema.Array(Schema.Struct({ id: Schema.String, title: Schema.String })) }),
+    Schema.TaggedStruct('Upserted', { thread: Schema.Struct({ id: Schema.String, title: Schema.String }) }),
+  ]),
+)
+
+/**
+ * Each time `threads.watch` names a known thread under another title (a rename), forgets that title and emits once, so
+ * the next view asks `threads.get` again, through its guards. A refusal stays known. Nothing without `threads.watch`.
+ */
+const renamesOf = (options: { readonly handle: KernelHandleShape; readonly known: Ref.Ref<ReadonlyMap<string, string | null>> }) =>
+  Stream.unwrap(
+    Effect.gen(function* () {
+      const kernel = yield* options.handle.current
+      if (Option.isNone(yield* Effect.option(kernel.operation('threads.watch')))) return Stream.empty
+      return kernel.streamEncoded('threads.watch', {}).pipe(
+        Stream.map(event =>
+          Option.match(WatchedThreads(event), {
+            onNone: () => [],
+            onSome: decoded => (decoded._tag === 'Snapshot' ? decoded.threads : [decoded.thread]),
+          }),
+        ),
+        Stream.mapEffect(threads =>
+          Ref.modify(options.known, known => {
+            const renamed = threads.filter(thread => {
+              const title = known.get(thread.id)
+              return title !== undefined && title !== null && title !== thread.title
+            })
+            if (renamed.length === 0) return [false, known]
+            const left = new Map(known)
+            for (const thread of renamed) left.delete(thread.id)
+            return [true, left]
+          }),
+        ),
+        Stream.filter(changed => changed),
+      )
+    }),
+  ).pipe(Stream.catchCause(() => Stream.empty))
+
+/** Every thread id the sessions' in-flight calls name, once. */
+const threadIdsOf = (clients: ReadonlyArray<ClientSession>) => [
+  ...new Set(clients.flatMap(client => client.inFlight.flatMap(call => (call.thread === null ? [] : [call.thread])))),
+]
+
+/**
+ * Titles through `threads.get` as the caller, so a guard that hides a thread from it hides the title too. The threads
+ * plugin is an optional dependency: without `threads.get` nothing is asked. `known` keeps what one subscriber already
+ * asked, title or refusal, so a view update asks only for the threads that newly appeared, all in one pass.
+ */
+const titlesOf = (options: {
+  readonly handle: KernelHandleShape
+  readonly clients: ReadonlyArray<ClientSession>
+  readonly known: Ref.Ref<ReadonlyMap<string, string | null>>
+}) =>
+  Effect.gen(function* () {
+    const kernel = yield* options.handle.current
+    const ids = threadIdsOf(options.clients)
+    if (ids.length === 0 || Option.isNone(yield* Effect.option(kernel.operation('threads.get')))) return {}
+    const known = yield* Ref.get(options.known)
+    const asked = yield* Effect.forEach(
+      ids.filter(id => !known.has(id)),
+      id =>
+        kernel.invokeEncoded('threads.get', { thread: id }).pipe(
+          Effect.map(thread => [id, Option.match(ThreadTitle(thread), { onNone: () => null, onSome: each => each.title || null })] as const),
+          Effect.catchCause(() => Effect.succeed([id, null] as const)),
+        ),
+      { concurrency: 8 },
+    )
+    const all = yield* Ref.updateAndGet(options.known, before => new Map([...before, ...asked]))
+    return Object.fromEntries(
+      ids.flatMap(id => {
+        const title = all.get(id)
+        return title === undefined || title === null ? [] : [[id, title] as const]
+      }),
+    )
+    // A view read before the kernel is ready names no title: the next view asks again.
+  }).pipe(Effect.catchTag('KernelNotReady', () => Effect.succeed({})))
 
 /** The host a notification names: the client's own host, else the address it came from. */
 const hostOf = (record: SessionRecord) => record.client?.host ?? record.remoteAddress ?? ''
@@ -300,8 +381,13 @@ export const makeServerClientsPlugin = (options: ServerClientsOptions = {}) =>
       const activity = Stream.unwrap(
         Effect.gen(function* () {
           const correlationId = (yield* CurrentInvocation).correlationId
-          const updates = registry.value.changes.pipe(
-            Stream.mapEffect(() => Effect.sync(() => viewOf(registry.value, correlationId))),
+          const known = yield* Ref.make<ReadonlyMap<string, string | null>>(new Map())
+          const titled = Effect.gen(function* () {
+            const view = viewOf(registry.value, correlationId)
+            return { ...view, threadTitles: yield* titlesOf({ handle, clients: view.clients, known }) }
+          })
+          const updates = Stream.merge(registry.value.changes, renamesOf({ handle, known })).pipe(
+            Stream.mapEffect(() => titled),
             // Shape, not enforce: at most four answers a second and the latest state always arrives (the registry's
             // changes are a sliding signal, so a delayed pull skips to the newest instead of replaying a burst).
             Stream.throttle({
@@ -311,7 +397,7 @@ export const makeServerClientsPlugin = (options: ServerClientsOptions = {}) =>
               strategy: 'shape',
             }),
           )
-          return Stream.concat(Stream.succeed(viewOf(registry.value, correlationId)), updates)
+          return Stream.concat(Stream.fromEffect(titled), updates)
         }),
       )
 
@@ -319,7 +405,12 @@ export const makeServerClientsPlugin = (options: ServerClientsOptions = {}) =>
         contribute(serverClients).impl({
           name: 'registry',
           strength: 'default',
-          run: () => Effect.flatMap(CurrentInvocation, invocation => Effect.sync(() => viewOf(registry.value, invocation.correlationId))),
+          run: () =>
+            Effect.gen(function* () {
+              const view = viewOf(registry.value, (yield* CurrentInvocation).correlationId)
+              const known = yield* Ref.make<ReadonlyMap<string, string | null>>(new Map())
+              return { ...view, threadTitles: yield* titlesOf({ handle, clients: view.clients, known }) }
+            }),
         }),
         contribute(serverActivity).impl({ name: 'registry', strength: 'default', run: () => activity }),
         contribute(serverHistory).impl({ name: 'registry', strength: 'default', run: history }),

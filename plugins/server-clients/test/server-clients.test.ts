@@ -5,14 +5,15 @@ import { inboxList } from '@maocode/inbox/contracts'
 import { makeInboxPlugin } from '@maocode/inbox'
 import { runsPlugin } from '@maocode/runs'
 import { threadsPlugin } from '@maocode/threads'
-import { contribute, defineOperation, definePlugin, type Invocation, Kernel, type KernelShape, withInvocation } from '@maocode/kernel'
+import { threadsCreate, threadsGet, threadsRename } from '@maocode/threads/contracts'
+import { contribute, defineOperation, definePlugin, type Invocation, Kernel, type KernelShape, Verdict, withInvocation } from '@maocode/kernel'
 import { makeServerClientsPlugin, serverActivity, serverClients, ServerConnections, serverHistory } from '@maocode/server-clients'
 import { serverClientNotificationKinds } from '@maocode/server-clients/notification'
 import { notifyPublish, PublishReceipt } from '@maocode/runtime-contracts/notifications'
 import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { ClientFrame, ServerFrame, layerStaticTokens, makeConnectionRegistry, serveSocket } from '@maocode/transport'
 import type { Participant } from '@maocode/kernel'
-import { Cause, Clock, Duration, Effect, Fiber, Layer, Queue, Schedule, Schema, Stream } from 'effect'
+import { Cause, Clock, Deferred, Duration, Effect, Fiber, Layer, Option, Queue, Schedule, Schema, Stream } from 'effect'
 import type { NonEmptyReadonlyArray } from 'effect/Array'
 import { Socket } from 'effect/socket'
 import { SqlClient } from 'effect/sql'
@@ -281,6 +282,59 @@ describe('server clients', () => {
         assert.strictEqual(publishes.count, 1, 'one machine the owner has already met is not news')
       }).pipe(Effect.scoped, Effect.provide(database)),
     10_000,
+  )
+
+  it.effect('names the threads in flight by their titles, only those the caller may read, and none while threads is off', () =>
+    Effect.gen(function* () {
+      const hidden = { id: '' }
+      const hideOne = definePlugin({
+        id: 'fixture-hide-thread',
+        version: '1.0.0',
+        setup: Effect.succeed([
+          contribute(threadsGet).admit({
+            name: 'hide-one',
+            guard: input => Effect.succeed(input.thread === hidden.id ? Verdict.deny('not a member of this thread') : Verdict.allow),
+          }),
+        ]),
+      })
+      const registry = yield* makeConnectionRegistry()
+      const kernel = yield* makeKernelWithBus([threadsPlugin, hideOne, makeServerClientsPlugin()]).pipe(Effect.provideService(ServerConnections, registry))
+      const shown = yield* kernel.invoke(threadsCreate, { title: 'Port the usage page' }).pipe(withInvocation(as('owner')))
+      hidden.id = (yield* kernel.invoke(threadsCreate, { title: 'Hidden plan' }).pipe(withInvocation(as('owner')))).id
+      const session = registry.open({ id: 'c1', transport: 'websocket', participant: person('alice'), remoteAddress: '203.0.113.7' })
+      session.started({ requestId: 'r1', operation: 'threads.watch', kind: 'stream', input: { thread: shown.id } })
+      session.started({ requestId: 'r2', operation: 'threads.watch', kind: 'stream', input: { thread: hidden.id } })
+      session.started({ requestId: 'r3', operation: 'threads.watch', kind: 'stream', input: { thread: 'gone' } })
+
+      const view = yield* kernel.invoke(serverClients, {}).pipe(withInvocation(as('owner')))
+      assert.deepStrictEqual(view.threadTitles, { [shown.id]: 'Port the usage page' })
+      const first = yield* kernel.stream(serverActivity, {}).pipe(Stream.take(1), Stream.runHead, withInvocation(as('owner')))
+      assert.deepStrictEqual(Option.getOrNull(first)?.threadTitles, { [shown.id]: 'Port the usage page' })
+
+      // A rename reaches a view that already named the thread, with no other change on the server.
+      const named = yield* Deferred.make<void>()
+      const watching = yield* kernel.stream(serverActivity, {}).pipe(
+        Stream.map(each => each.threadTitles[shown.id]),
+        Stream.tap(() => Deferred.succeed(named, undefined)),
+        Stream.takeUntil(title => title === 'Port the Usage page'),
+        Stream.runLast,
+        withInvocation(as('owner')),
+        Effect.forkScoped,
+      )
+      yield* Deferred.await(named)
+      yield* kernel.invoke(threadsRename, { thread: shown.id, title: 'Port the Usage page' }).pipe(withInvocation(as('owner')))
+      assert.strictEqual(Option.getOrNull(yield* Fiber.join(watching)), 'Port the Usage page')
+
+      const bare = yield* makeConnectionRegistry()
+      const withoutThreads = yield* makeKernelWithBus([makeServerClientsPlugin()]).pipe(Effect.provideService(ServerConnections, bare))
+      bare.open({ id: 'c2', transport: 'websocket', participant: person('alice'), remoteAddress: '203.0.113.7' }).started({
+        requestId: 'r1',
+        operation: 'threads.watch',
+        kind: 'stream',
+        input: { thread: shown.id },
+      })
+      assert.deepStrictEqual((yield* withoutThreads.invoke(serverClients, {})).threadTitles, {})
+    }).pipe(Effect.scoped, Effect.provide(database)),
   )
 
   it.live(
