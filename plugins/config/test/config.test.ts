@@ -4,9 +4,10 @@ import { Kernel, withInvocation } from '@maocode/kernel'
 import { agent as agentCaller } from '@maocode/kernel-test/invocation'
 import { builtin, builtinPlugins, local, runtimeInfo } from '@maocode/runtime'
 import { deprecatedSetting } from '@maocode/runtime/schemas'
-import { ConfigProvider, Effect, Fiber, FileSystem, Layer, Option, Path, Schema, Stream } from 'effect'
+import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Queue, Schema, Stream } from 'effect'
 import { withConfigBuiltin } from '../src/builtin.ts'
 import {
+  type ConfigChange,
   configChanges,
   configGet,
   ConfigShare,
@@ -545,11 +546,31 @@ describe('config plugin in a runtime', () => {
           assert.isNotNull(written.live?.generation, 'the running runtime swapped a generation for it')
           assert.include((yield* kernel.invoke(runtimeInfo, {})).plugins.builtin, 'tracing', 'enabled without a restart')
           // The subscriber attaches when its stream starts: write until it has seen one change, instead of guessing when.
-          const changes = yield* kernel.stream(configChanges, {}).pipe(Stream.take(1), Stream.runCollect, Effect.forkScoped)
-          const seen = yield* Fiber.join(changes).pipe(
+          const heard = yield* Queue.unbounded<ConfigChange>()
+          yield* kernel.stream(configChanges, {}).pipe(
+            Stream.runForEach(change => Queue.offer(heard, change)),
+            Effect.forkScoped,
+          )
+          const seen = yield* Queue.take(heard).pipe(
             Effect.raceFirst(Effect.forever(Effect.andThen(kernel.invoke(configSet, { key: 'tracing.enabled', value: true }), Effect.yieldNow))),
           )
-          assert.deepStrictEqual([...seen], [{ key: 'tracing.enabled', scope: 'installation', value: true }])
+          assert.deepStrictEqual(seen, { key: 'tracing.enabled', scope: 'installation', value: true })
+          // Each live write swaps a generation, which builds the config plugin again: a subscriber opened before still
+          // hears the writes served by the next generations (the web page follows its settings through one stream).
+          const heardKey = (key: string) =>
+            Stream.fromQueue(heard).pipe(
+              Stream.filter(change => change.key === key),
+              Stream.runHead,
+            )
+          for (const value of [500, 600]) {
+            const swapped = yield* kernel.invoke(configSet, { key: 'runs.pollIntervalMillis', value })
+            assert.isNotNull(swapped.live?.generation, 'the write swapped a generation')
+            assert.deepStrictEqual(Option.getOrUndefined(yield* heardKey('runs.pollIntervalMillis')), {
+              key: 'runs.pollIntervalMillis',
+              scope: 'installation',
+              value,
+            })
+          }
           const encoded = yield* kernel.invokeEncoded('config.diff', {})
           assert.include(JSON.stringify(encoded), 'tracing.enabled')
         }).pipe(Effect.provide(local({ project: null, builtins, pluginLoad: 'off' }).pipe(Layer.provide(environment))))

@@ -43,6 +43,11 @@ export interface ConfigServiceOptions {
    * writes are only saved.
    */
   readonly applyLive?: Effect.Effect<Applied>
+  /**
+   * Where writes are announced (`config.changes`). Default: a hub of this service's own. A runtime passes one that
+   * outlives its generations: each live write builds the next one, and a subscriber must keep hearing the writes it serves.
+   */
+  readonly changes?: PubSub.PubSub<ConfigChange>
 }
 
 /** Settings that loosen or widen what agents may do: only a person changes them, at any scope. */
@@ -168,7 +173,7 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
     const registry = options.registry
     const store = options.store
     // audit-justified unbounded-queue: one change per config write, at human speed; watchers need every scope that changed
-    const changes = yield* PubSub.unbounded<ConfigChange>()
+    const changes = options.changes ?? (yield* PubSub.unbounded<ConfigChange>())
 
     const projectOf = (where: Where) => (where.project === undefined ? options.project : where.project)
 

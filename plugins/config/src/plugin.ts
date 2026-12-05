@@ -1,8 +1,8 @@
 import { contribute, definePlugin, KernelHandle, type KernelHandleShape, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { contributeUi } from '@maocode/runtime-contracts/ui'
-import { type BuiltinPlugin, ConfigStore, LiveConfig, RuntimeConfig, Secrets, TrustStore } from '@maocode/runtime'
-import { Config, ConfigProvider, Context, Effect, Layer, Option, Schema, Stream } from 'effect'
+import { type BuiltinPlugin, ConfigStore, type ConfigStoreShape, LiveConfig, RuntimeConfig, Secrets, TrustStore } from '@maocode/runtime'
+import { Config, ConfigProvider, Context, Effect, Layer, Option, PubSub, Schema, Stream } from 'effect'
 import {
   configChanges,
   configDiff,
@@ -18,7 +18,7 @@ import {
   operations,
 } from './contracts.ts'
 import { profileSettingsSection } from './ui-metadata.ts'
-import type { Applied } from './contracts.ts'
+import type { Applied, ConfigChange } from './contracts.ts'
 import {
   profileOperations,
   profilesCreate,
@@ -63,6 +63,22 @@ const grantsFrom = (handle: KernelHandleShape) =>
     const listed = yield* kernel.invokeEncoded('plugins.permissions', {})
     return yield* Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ id: Schema.String, granted: Schema.Array(Schema.String) })))(listed)
   }).pipe(Effect.catchCause(() => Effect.succeed(null)))
+
+// One `config.changes` hub per store. The runtime's store outlives its generations while each live write builds the next
+// one (and this plugin with it): a hub of the generation's own would leave every open `config.changes` subscriber on the
+// generation it started on, deaf to the writes the next ones serve.
+const changeHubs = new WeakMap<ConfigStoreShape, PubSub.PubSub<ConfigChange>>()
+
+const changeHubOf = (store: ConfigStoreShape) =>
+  Effect.suspend(() => {
+    const known = changeHubs.get(store)
+    if (known !== undefined) return Effect.succeed(known)
+    // audit-justified unbounded-queue: one change per config write, at human speed; watchers need every scope that changed
+    return Effect.map(PubSub.unbounded<ConfigChange>(), hub => {
+      changeHubs.set(store, hub)
+      return hub
+    })
+  })
 
 /**
  * Settings as operations (`config.*`) over a `ConfigStore`. Reads what the runtime reads at boot, through the same
@@ -125,6 +141,7 @@ export const configPlugin = (options: ConfigPluginOptions) =>
             installedPlugins: installedFrom(handle),
             installedGrants: grantsFrom(handle),
             ...(Option.isSome(applyLive) ? { applyLive: applyLive.value } : {}),
+            changes: yield* changeHubOf(store),
           })
           const profiles = makeProfileService({
             config,
