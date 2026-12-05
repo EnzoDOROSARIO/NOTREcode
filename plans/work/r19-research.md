@@ -1,7 +1,8 @@
 # Owner round 19: research on items 4, 7, 8, 10 and 15
 
 Research only, 2026-12-05, on `main@origin`. Each item gives what maocode has today, what related software does, and a
-recommendation with its cost. Nothing here is decided: the maocode lead decides with the owner. Status tags follow
+recommendation with its cost. The maocode lead decided on it the same night: the decisions are in
+[Decisions](#decisions-maocode-lead-2026-12-05) and supersede the recommendations below. Status tags follow
 [plans/README.md](../README.md).
 
 | Item | Ask                                   | Recommendation                                                                  | Cost        |
@@ -11,6 +12,19 @@ recommendation with its cost. Nothing here is decided: the maocode lead decides 
 | 8    | Top-right slot of a chat view         | No new slot: `thread.header.actions` already holds both chips of img3            | 0           |
 | 10   | monotykamary's post (pi-fabric)       | No plugin; port two ideas into `codemode`: warm sandbox, then read-only sPTC    | 1 + 2 days  |
 | 15   | Replay slider in the live app         | `DEFERRED`: not worth it now; a ⋯ "Open in replay" once the web records         | 0 now       |
+
+
+## Decisions (maocode lead, 2026-12-05)
+
+| #   | Item                                   | Decision                                                                                                                                                                        | Status    |
+| --- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
+| 1   | Per-role memory (4)                    | A `role:<preset>` scope; a preset opts in with `memory: 'own'`; the default stays the shared store.                                                                            | `DECIDED` |
+| 2   | Tailscale plugin (7)                   | Off by default. `mao fleet add --tailnet` is slice 2. `tailscale serve` only on an explicit request; never Funnel without a separate owner opt-in.                              | `DECIDED` |
+| 3   | Top-right of a chat view (8)           | No new slot. Two items in the existing header actions: Open in editor (the editors found on the host) and a land button (the existing landing command, behind a confirm).      | `DECIDED` |
+| 4   | pi-fabric ideas (10)                   | A pre-started codemode sandbox behind a setting, off until a bench shows the win; the bench records its idle memory.                                                           | `DECIDED` |
+| 5   | Replay slider (15)                     | Deferred ([31-deferred.md](../31-deferred.md#ui-parity)).                                                                                                                       | `DEFERRED` |
+| 6   | Planner Sol route                      | Chosen per account from what each account's CLI lists, never hardcoded (landed: `agents` templates' `prefer` routes).                                                           | `DECIDED` |
+| 7   | DSH secret backend                     | On by default, but it answers API-key secrets by name only, never DSH OAuth tokens; a resolution logs which backend answered (its name only).                                  | `DECIDED` |
 
 ## 4. Per-role memory
 

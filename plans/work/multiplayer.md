@@ -112,20 +112,20 @@ Value first, then cost. Each slice: operations, web/TUI parts, proof. Two-browse
 
 Order: M3 (cheap, fixes a real race), M1, M2, M5, M4, M6, M7, M8, then M9. M1–M3 can run in parallel (disjoint files).
 
-## 6. Decisions needed (`OPEN`)
+## 6. Decisions (`DECIDED` 2026-12-05, maocode lead)
 
-| #   | Question                                                                                                                                                   | Recommendation                                                                                                                       |
-| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| D1  | Does presence publish *where* you are (panel, message anchor) to everyone who can read the thread, or is it opt-in?                                         | On by default for thread readers, a per-person setting to hide it; never for share-link viewers. `OPEN`                              |
-| D2  | Follow granularity: focused thread + panel + scroll anchor, or mirror the whole layout?                                                                    | Thread + panel kind + anchor; never rearrange the follower's layout (two panels keep their own state, plugin rule 7). `OPEN`         |
-| D3  | Can you follow an agent run (auto-scroll to its current tool call, open the file it edits)?                                                                 | Yes, same command as following a person. `OPEN`                                                                                     |
-| D4  | Comments: grow `annotations` (comments to the agent) into one `comments` plugin with an audience (people / agent / both), or keep two plugins?               | One plugin, audience field; annotations become "send to agent" on a comment (golden rule 15, one concern one system). `OPEN`          |
-| D5  | Add a `comment` right and a commenter preset to members and invites?                                                                                       | Yes: every reference app has it. `OPEN`                                                                                              |
-| D6  | Approval race: first decision wins with attribution, or require the requester-designated approver?                                                         | First wins, everyone sees who; a policy can still restrict who may approve. `OPEN`                                                   |
-| D7  | Present: may a presenter force guests to follow?                                                                                                            | No; a request banner, Esc leaves. `OPEN`                                                                                            |
-| D8  | Shared composer: keep "binds once two people are present" (lead decision, invite-collab C7), or give each person a private draft and make sharing explicit? | Keep today's behaviour; add "Draft privately" toggle only if dogfood shows clobbering. `OPEN`                                       |
-| D9  | Voice/huddles: out of scope (link out) or a plugin later?                                                                                                  | Out of scope; record in plans/31 as deferred. `OPEN`                                                                                |
-| D10 | Federated presence/carets (M9): this quarter or after teams v2?                                                                                            | After M1–M5 land locally. `OPEN`                                                                                                    |
+| #   | Question                                                   | Decision                                                                                                                                  | Status     |
+| --- | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| D1  | What presence publishes                                    | Where you are (thread, panel), only to people who can read that thread or panel; each person can hide it; never to share-link viewers.  | `DECIDED`  |
+| D2  | Follow granularity                                         | Follow moves the focused thread, panel and scroll anchor; it never rearranges the follower's layout.                                      | `DECIDED`  |
+| D3  | Following an agent run                                     | Yes, read-only: the same follow command as for a person.                                                                                  | `DECIDED`  |
+| D4  | Comments and annotations                                   | One `comments` plugin with an audience (people, agent, both), the audience enforced server-side.                                         | `DECIDED`  |
+| D5  | A comment right                                            | A `comment` right and a commenter role in members and invites.                                                                            | `DECIDED`  |
+| D6  | Approval race                                              | First approval wins; the other approver sees "Already approved by Alice"; idempotent on the approval id.                                 | `DECIDED`  |
+| D7  | Force-follow                                               | No: a presenter cannot force guests to follow.                                                                                            | `DECIDED`  |
+| D8  | Shared composer                                            | Stays shared; each send shows its author.                                                                                                 | `DECIDED`  |
+| D9  | Voice and huddles                                          | Deferred ([31-deferred.md](../31-deferred.md#ui-parity)).                                                                                | `DEFERRED` |
+| D10 | Cross-installation presence (M9)                           | After M1–M5 land locally.                                                                                                                 | `DECIDED`  |
 
 ## 7. Not doing
 
