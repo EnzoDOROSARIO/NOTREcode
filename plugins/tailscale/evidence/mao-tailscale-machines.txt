@@ -1,0 +1,7 @@
+$ mao tailscale machines
+MACHINE  OS       ADDRESS     LAST SEEN
+box-b    linux    100.64.0.2
+box-c    windows  100.64.0.3
+phone-a  iOS      100.64.0.4  2026-12-04T09:30:00.500Z
+tailnet tail0000.ts.net
+this machine: box-a · 100.64.0.1

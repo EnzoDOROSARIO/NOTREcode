@@ -9,6 +9,7 @@ import { evalsBuiltin } from '@maocode/evals/builtin'
 import { forkSyncBuiltin } from '@maocode/fork-sync/builtin'
 import { hostOpenBuiltin } from '@maocode/host-open/builtin'
 import { inspectBuiltin } from '@maocode/inspect/builtin'
+import { tailscaleBuiltin } from '@maocode/tailscale/builtin'
 import { themesBuiltin } from '@maocode/themes/builtin'
 import { timestampsBuiltin } from '@maocode/timestamps/builtin'
 import { tweetContextBuiltin } from '@maocode/tweet-context/builtin'
@@ -36,6 +37,7 @@ export type CarriedPackages = {
   readonly '@maocode/fork-sync': typeof import('@maocode/fork-sync')
   readonly '@maocode/host-open': typeof import('@maocode/host-open')
   readonly '@maocode/inspect': typeof import('@maocode/inspect')
+  readonly '@maocode/tailscale': typeof import('@maocode/tailscale')
   readonly '@maocode/themes': typeof import('@maocode/themes')
   readonly '@maocode/timestamps': typeof import('@maocode/timestamps')
   readonly '@maocode/tweet-context': typeof import('@maocode/tweet-context')
@@ -56,6 +58,7 @@ export const pluginBuiltinEntries = {
   '@maocode/fork-sync': () => builtin(forkSyncBuiltin),
   '@maocode/host-open': () => builtin(hostOpenBuiltin),
   '@maocode/inspect': () => builtin(inspectBuiltin),
+  '@maocode/tailscale': () => builtin(tailscaleBuiltin),
   '@maocode/themes': () => builtin(themesBuiltin),
   '@maocode/timestamps': () => builtin(timestampsBuiltin),
   '@maocode/tweet-context': () => builtin(tweetContextBuiltin),

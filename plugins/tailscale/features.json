@@ -1,0 +1,34 @@
+{
+  "plugin": "tailscale",
+  "features": [
+    {
+      "id": "tailnet-machines",
+      "title": "Use this tailnet's machines in maocode",
+      "summary": "tailscale.machines reads `tailscale status --json` and answers this tailnet's machines: online first, this machine left out, each with its MagicDNS name, OS, first 100.x address and when it was last seen. `mao tailscale machines` prints the table; the MCP tool and the palette call the same read. A Tailscale that is missing, logged out or not running answers one typed error with the step that fixes it (install it, `tailscale up`, `sudo tailscale set --operator=$USER`), and while the plugin is enabled `mao doctor` adds a `tailscale` finding with the same hint. Off by default; runs only `tailscale status`, `serve` and `file cp`, never funnel.",
+      "surfaces": ["server", "cli"],
+      "operations": ["tailscale.machines"],
+      "settings": ["tailscale.binary", "tailscale.timeoutSeconds"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/tailscale/test/machines.test.ts",
+          "test": "lists online tailnet machines first, self excluded, from `tailscale status --json`"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/tailscale/test/machines.test.ts",
+          "test": "answers a missing binary as not-installed with the install hint, and starts nothing else"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/tailscale/test/machines.test.ts",
+          "test": "adds a tailscale finding to `mao doctor`, with the install hint when the program is missing"
+        },
+        {
+          "kind": "cli",
+          "recording": "plugins/tailscale/evidence/mao-tailscale-machines.txt"
+        }
+      ]
+    }
+  ]
+}

@@ -92,6 +92,7 @@
     "@maocode/spaces",
     "@maocode/starters",
     "@maocode/storage-sqlite",
+    "@maocode/tailscale",
     "@maocode/task-collab",
     "@maocode/team",
     "@maocode/terminal",
@@ -220,7 +221,8 @@
           "leftovers": {},
           "activity": {},
           "catch-up": {},
-          "themes": {}
+          "themes": {},
+          "tailscale": {}
         }
       }
     }

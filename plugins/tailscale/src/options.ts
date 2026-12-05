@@ -1,0 +1,40 @@
+import { Schema } from 'effect'
+
+/**
+ * The plugin's settings, decoded once from `plugins.builtin.tailscale.config`. Everything is optional so a boot with
+ * no config runs `tailscale` from `PATH`; the defaults are named in the descriptions the settings registry shows.
+ */
+export const TailscaleOptions = Schema.Struct({
+  /** The program to run instead of `tailscale` from `PATH`. Default: `tailscale`. */
+  binary: Schema.optionalKey(Schema.String).annotate({
+    description: 'The tailscale program to run. Default: `tailscale` from `PATH`.',
+  }),
+  /** How long one read-only call may take before it is killed. Taildrop sends get 300 s regardless. Default: 10. */
+  timeoutSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 120 }))).annotate({
+    description: 'How long one tailscale call may take before it is killed, in seconds. Taildrop sends get 300. Default: 10.',
+  }),
+  /** The HTTPS port `mao tailscale serve start` asks for. Default: 443, Tailscale serve’s own default. */
+  serveHttpsPort: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65_535 }))).annotate({
+    description: 'The HTTPS port `mao tailscale serve start` serves this maocode on. Default: 443.',
+  }),
+  /** The port a `mao serve` on a tailnet machine listens on, used by the Add a machine… suggestions. Default: 7340. */
+  maoPort: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65_535 }))).annotate({
+    description: 'The port a maocode on another tailnet machine serves on, used when suggesting machines to pair. Default: 7340.',
+  }),
+})
+export type TailscaleOptions = typeof TailscaleOptions.Type
+
+/** The settings a plugin instance runs with, after the defaults. */
+export interface TailscaleSettings {
+  readonly binary: string
+  readonly timeoutSeconds: number
+  readonly serveHttpsPort: number
+  readonly maoPort: number
+}
+
+export const resolveTailscaleSettings = (options: TailscaleOptions = {}): TailscaleSettings => ({
+  binary: options.binary ?? 'tailscale',
+  timeoutSeconds: options.timeoutSeconds ?? 10,
+  serveHttpsPort: options.serveHttpsPort ?? 443,
+  maoPort: options.maoPort ?? 7340,
+})

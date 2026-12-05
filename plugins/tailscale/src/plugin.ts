@@ -1,0 +1,93 @@
+import { contribute, contributeEach, definePlugin, type EachContribution } from '@maocode/kernel'
+import { Effect } from 'effect'
+import { ChildProcessSpawner } from 'effect/process'
+import { makeTailscaleCli } from './cli.ts'
+import { type Machine, TailscaleUnavailable, tailscaleMachines } from './contracts.ts'
+import { resolveTailscaleSettings, TailscaleOptions } from './options.ts'
+import { decodeTailnetStatus, type Tailnet } from './status.ts'
+
+/** One doctor finding, as much of it as this plugin reads and writes back (the runtime's own shape, by id). */
+interface DoctorFindingView {
+  readonly check: string
+  readonly status: 'ok' | 'warn' | 'fail' | 'skipped'
+  readonly summary: string
+  readonly hint: string | null
+}
+
+/** The doctor report, as much of it as this plugin reads and writes back. */
+interface DoctorReportView {
+  readonly worst: 'ok' | 'warn' | 'fail'
+  readonly findings: ReadonlyArray<DoctorFindingView>
+}
+
+const worstOf = (findings: ReadonlyArray<DoctorFindingView>): 'ok' | 'warn' | 'fail' =>
+  findings.some(finding => finding.status === 'fail') ? 'fail' : findings.some(finding => finding.status === 'warn') ? 'warn' : 'ok'
+
+/**
+ * Tailscale: this tailnet's machines for fleet and compute host picking, `mao serve` over HTTPS on a tailnet address, and
+ * Taildrop as a drop channel (all three in this plugin's own operations and contributions; nothing else imports it).
+ * Off by default (writing plugins, rule 1): it spawns `tailscale` and reads the owner's tailnet.
+ *
+ * The plugin only ever runs `status`, `serve` and `file cp`. It never runs `funnel`, `up`, `down`, `set` or an ACL call,
+ * so enabling it never publishes a machine or changes a tailnet's policy.
+ */
+export const makeTailscalePlugin = (options: TailscaleOptions = {}) =>
+  definePlugin({
+    id: 'tailscale',
+    version: '0.1.0',
+    operations: [tailscaleMachines],
+    setup: Effect.gen(function* () {
+      const settings = resolveTailscaleSettings(options)
+      const cli = makeTailscaleCli({ binary: settings.binary })
+      // The spawner is a kernel service, captured once in setup: the operation impls answer with `Kernel` only.
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      const runCli = (call: Parameters<typeof cli.run>[0]) => cli.run(call).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner))
+
+      /** `tailscale status --json`, and the typed answer when the program, the daemon or the login is missing. */
+      const tailnet: Effect.Effect<Tailnet, TailscaleUnavailable> = Effect.gen(function* () {
+        const output = yield* runCli({ label: 'status', args: ['status', '--json'], timeoutSeconds: settings.timeoutSeconds })
+        if (output.exitCode !== 0)
+          return yield* Effect.fail(
+            new TailscaleUnavailable({
+              reason: 'not-connected',
+              message: `tailscale status exited with ${output.exitCode}: ${output.stderr.trim() || output.stdout.trim() || 'no output'}`,
+              hint: 'Run `tailscale status` by hand to see why, then `tailscale up` to connect this machine.',
+            }),
+          )
+        return yield* decodeTailnetStatus(output.stdout)
+      })
+
+      const machines: Effect.Effect<
+        { readonly tailnet: string | null; readonly self: Machine; readonly machines: ReadonlyArray<Machine> },
+        TailscaleUnavailable
+      > = Effect.map(tailnet, status => ({ tailnet: status.tailnet, self: status.self, machines: status.machines }))
+
+      // The doctor is another plugin: `contributeEach` selects it by id, so this plugin loads without it (no cycle). Only
+      // while this plugin is enabled does the finding appear, which is why the check is worth nothing when it is off.
+      const doctorFinding: EachContribution = contributeEach({
+        select: operation => operation.id === 'installation.doctor',
+        build: () => ({
+          phase: 'finalize',
+          name: 'tailscale',
+          map: (report: DoctorReportView) =>
+            tailnet.pipe(
+              Effect.match({
+                onFailure: (error): DoctorFindingView => ({ check: 'tailscale', status: 'warn', summary: error.message, hint: error.hint }),
+                onSuccess: (status): DoctorFindingView => ({
+                  check: 'tailscale',
+                  status: 'ok',
+                  summary: `${status.machines.length} tailnet machine${status.machines.length === 1 ? '' : 's'} reachable${status.tailnet === null ? '' : ` on ${status.tailnet}`}`,
+                  hint: null,
+                }),
+              }),
+              Effect.map(finding => {
+                const findings = [...report.findings, finding]
+                return { worst: worstOf(findings), findings }
+              }),
+            ),
+        }),
+      })
+
+      return [contribute(tailscaleMachines).impl({ name: 'tailscale-cli', run: () => machines }), doctorFinding]
+    }),
+  })
