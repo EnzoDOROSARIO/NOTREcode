@@ -1,0 +1,2999 @@
+{
+  "targets": [
+    {
+      "kind": "panel",
+      "plugin": "web-auth",
+      "id": "access-requests",
+      "title": "Access requests",
+      "threadView": false
+    },
+    {
+      "kind": "panel",
+      "plugin": "activity",
+      "id": "activity",
+      "title": "Activity",
+      "threadView": false
+    },
+    {
+      "kind": "panel",
+      "plugin": "agent-mail",
+      "id": "agent-mail.messages",
+      "title": "Agent messages",
+      "threadView": false
+    },
+    {
+      "kind": "panel",
+      "plugin": "agent-toolkit",
+      "id": "agent-toolkit",
+      "title": "Agent toolkit",
+      "threadView": false
+    },
+    {
+      "kind": "panel",
+      "plugin": "agents",
+      "id": "agents",
+      "title": "Agents",
+      "threadView": false
+    },
+    {
+      "kind": "panel",
+      "plugin": "annotations",
+      "id": "annotations",
+      "title": "Annotations",
+      "threadView": true
+    },
+    {
+      "kind": "panel",
+      "plugin": "tools-core",
+      "id": "approval-mode",
+      "title": "Approval mode",
+      "threadView": true
+    },
+    {
+      "kind": "panel",
+      "plugin": "checkpoints",
+      "id": "checkpoints",
+      "title": "Checkpoints",
+      "threadView": true
+    },
+    {
+      "kind": "panel",
+      "plugin": "compositions",
+      "id": "compositions",
+      "title": "Compositions",
+      "threadView": false
+    },
+    {
+      "kind": "panel",
+      "plugin": "compositions",
+      "id": "compositions.operations",
+      "title": "Operations",
+      "threadView": false
+    },
+    {
+      "kind": "panel",
+      "plugin": "artifacts",
+      "id": "deliverables",
+      "title": "Deliverables",
+      "threadView": false
+    },
+    {
+      "kind": "panel",
+      "plugin": "runs",
+      "id": "elsewhere",
+      "title": "Running elsewhere",
+      "threadView": false
+    },
+    {
+      "kind": "panel",
+      "plugin": "goals",
+      "id": "goals",
+      "title": "Goals",
+      "threadView": false
+    },
+    {
+      "kind": "panel",
+      "plugin": "invites",
+      "id": "invite",
+      "title": "Invite people to this thread",
+      "threadView": true
+    },
+    {
+      "kind": "panel",
+      "plugin": "launcher",
+      "id": "launcher",
+      "title": "New tab",
+      "threadView": false
+    },
+    {
+      "kind": "panel",
+      "plugin": "plugin-manager",
+      "id": "maocode-update",
+      "title": "Update maocode",
+      "threadView": false
+    },
+    {
+      "kind": "panel",
+      "plugin": "inbox",
+      "id": "notification-inbox",
+      "title": "Notifications",
+      "threadView": false
+    },
+    {
+      "kind": "panel",
+      "plugin": "plugin-manager",
+      "id": "packs",
+      "title": "Packs",
+      "threadView": false
+    },
+    {
+      "kind": "panel",
+      "plugin": "web-auth",
+      "id": "pair-phone",
+      "title": "Pair a phone",
+      "threadView": false
+    },
+    {
+      "kind": "panel",
+      "plugin": "processes",
+      "id": "preview",
+      "title": "Preview",
+      "threadView": true
+    },
+    {
+      "kind": "panel",
+      "plugin": "code-intel",
+      "id": "problems",
+      "title": "Problems",
+      "threadView": false
+    },
+    {
+      "kind": "panel",
+      "plugin": "processes",
+      "id": "processes",
+      "title": "Processes",
+      "threadView": false
+    },
+    {
+      "kind": "panel",
+      "plugin": "workspace-jj",
+      "id": "pull-request",
+      "title": "Pull request",
+      "threadView": true
+    },
+    {
+      "kind": "panel",
+      "plugin": "reviews",
+      "id": "review",
+      "title": "Review",
+      "threadView": true
+    },
+    {
+      "kind": "panel",
+      "plugin": "reviews",
+      "id": "reviews",
+      "title": "Reviews",
+      "threadView": false
+    },
+    {
+      "kind": "panel",
+      "plugin": "runs",
+      "id": "runs",
+      "title": "Runs",
+      "threadView": false
+    },
+    {
+      "kind": "panel",
+      "plugin": "server-clients",
+      "id": "server-clients.clients",
+      "title": "Clients",
+      "threadView": false
+    },
+    {
+      "kind": "panel",
+      "plugin": "side-chat",
+      "id": "side-chat",
+      "title": "Side chat",
+      "threadView": true
+    },
+    {
+      "kind": "panel",
+      "plugin": "delegation",
+      "id": "subagents",
+      "title": "Subagents",
+      "threadView": true
+    },
+    {
+      "kind": "panel",
+      "plugin": "thread-notify",
+      "id": "subscriptions",
+      "title": "Subscriptions",
+      "threadView": false
+    },
+    {
+      "kind": "panel",
+      "plugin": "terminal",
+      "id": "terminal",
+      "title": "Terminal",
+      "threadView": false
+    },
+    {
+      "kind": "panel",
+      "plugin": "threads",
+      "id": "threads",
+      "title": "Threads",
+      "threadView": false
+    },
+    {
+      "kind": "panel",
+      "plugin": "usage",
+      "id": "usage",
+      "title": "Usage",
+      "threadView": false
+    },
+    {
+      "kind": "panel",
+      "plugin": "workspace-jj",
+      "id": "vcs-history",
+      "title": "VCS graph",
+      "threadView": false
+    },
+    {
+      "kind": "panel",
+      "plugin": "watchtower",
+      "id": "watchtower",
+      "title": "Watchtower",
+      "threadView": false
+    },
+    {
+      "kind": "panel",
+      "plugin": "plugin-manager",
+      "id": "whats-new",
+      "title": "What's new",
+      "threadView": false
+    },
+    {
+      "kind": "panel",
+      "plugin": "workspace-jj",
+      "id": "workspaces",
+      "title": "Workspaces",
+      "threadView": false
+    },
+    {
+      "kind": "settings",
+      "plugin": "ai-accounts",
+      "id": "ai-accounts.accounts",
+      "title": "Accounts",
+      "threadView": false
+    },
+    {
+      "kind": "settings",
+      "plugin": "ai-accounts",
+      "id": "ai-accounts.harnesses",
+      "title": "Harnesses",
+      "threadView": false
+    },
+    {
+      "kind": "settings",
+      "plugin": "decide",
+      "id": "decide.settings",
+      "title": "Decisions",
+      "threadView": false
+    },
+    {
+      "kind": "settings",
+      "plugin": "self-improve",
+      "id": "improve",
+      "title": "Improve",
+      "threadView": false
+    },
+    {
+      "kind": "settings",
+      "plugin": "instructions",
+      "id": "instructions",
+      "title": "Instructions",
+      "threadView": false
+    },
+    {
+      "kind": "settings",
+      "plugin": "leftovers",
+      "id": "leftovers.settings",
+      "title": "Leftovers",
+      "threadView": false
+    },
+    {
+      "kind": "settings",
+      "plugin": "mcp",
+      "id": "mcp-servers",
+      "title": "MCP servers",
+      "threadView": false
+    },
+    {
+      "kind": "settings",
+      "plugin": "members",
+      "id": "members",
+      "title": "Members",
+      "threadView": false
+    },
+    {
+      "kind": "settings",
+      "plugin": "memory",
+      "id": "memory",
+      "title": "Memory",
+      "threadView": false
+    },
+    {
+      "kind": "settings",
+      "plugin": "models",
+      "id": "models",
+      "title": "Models",
+      "threadView": false
+    },
+    {
+      "kind": "settings",
+      "plugin": "sessions",
+      "id": "past-sessions",
+      "title": "Past sessions",
+      "threadView": false
+    },
+    {
+      "kind": "settings",
+      "plugin": "config",
+      "id": "profile",
+      "title": "Profile",
+      "threadView": false
+    },
+    {
+      "kind": "settings",
+      "plugin": "secrets",
+      "id": "secrets.settings",
+      "title": "Secrets",
+      "threadView": false
+    },
+    {
+      "kind": "settings",
+      "plugin": "web-auth",
+      "id": "session",
+      "title": "Sign-out timer",
+      "threadView": false
+    },
+    {
+      "kind": "settings",
+      "plugin": "web-auth",
+      "id": "sessions",
+      "title": "Signed-in browsers",
+      "threadView": false
+    },
+    {
+      "kind": "settings",
+      "plugin": "skills",
+      "id": "skills",
+      "title": "Skills",
+      "threadView": false
+    },
+    {
+      "kind": "settings",
+      "plugin": "triggers",
+      "id": "triggers",
+      "title": "Triggers",
+      "threadView": false
+    },
+    {
+      "kind": "settings",
+      "plugin": "usage",
+      "id": "usage",
+      "title": "Usage",
+      "threadView": false
+    },
+    {
+      "kind": "settings",
+      "plugin": "webmcp",
+      "id": "webmcp.settings",
+      "title": "WebMCP",
+      "threadView": false
+    }
+  ],
+  "features": {
+    "acp/permission-prompts": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/runs.approve.txt",
+          "apps/cli/artifacts/generated/runs.reject.txt"
+        ],
+        "from": [
+          "op:runs.approve",
+          "op:runs.reject"
+        ]
+      }
+    },
+    "acp/prompt-turns": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/messages.send.txt"
+        ],
+        "from": [
+          "op:messages.send"
+        ]
+      }
+    },
+    "activity/panel": {
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-activity-desktop.png",
+          "apps/web/artifacts/generated/panel-activity-phone.png"
+        ],
+        "from": [
+          "panel:activity"
+        ]
+      }
+    },
+    "activity/timeline": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/activity.list.txt"
+        ],
+        "from": [
+          "op:activity.list"
+        ]
+      }
+    },
+    "agent-loop/ask-the-user": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/questions.ask.txt",
+          "apps/cli/artifacts/generated/questions.answer.txt",
+          "apps/cli/artifacts/generated/questions.get.txt",
+          "apps/cli/artifacts/generated/questions.list.txt"
+        ],
+        "from": [
+          "op:questions.ask",
+          "op:questions.answer",
+          "op:questions.get",
+          "op:questions.list"
+        ]
+      }
+    },
+    "agent-loop/context-and-compaction": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/agent.context.txt",
+          "apps/cli/artifacts/generated/context.compact.txt"
+        ],
+        "from": [
+          "op:agent.context",
+          "op:context.compact"
+        ]
+      }
+    },
+    "agent-loop/plan-mode": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/agent.mode.txt",
+          "apps/cli/artifacts/generated/agent.plan.approve.txt"
+        ],
+        "from": [
+          "op:agent.mode",
+          "op:agent.plan.approve"
+        ]
+      }
+    },
+    "agent-loop/steering": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/agent.steer.txt"
+        ],
+        "from": [
+          "op:agent.steer"
+        ]
+      }
+    },
+    "agent-loop/turn-summary": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/turns.summary.txt",
+          "apps/cli/artifacts/generated/turns.timing.txt"
+        ],
+        "from": [
+          "op:turns.summary",
+          "op:turns.timing"
+        ]
+      }
+    },
+    "agent-mail/delivery": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/agents.send.txt",
+          "apps/cli/artifacts/generated/agents.mail.txt",
+          "apps/cli/artifacts/generated/agents.read.txt",
+          "apps/cli/artifacts/generated/agents.get.txt"
+        ],
+        "from": [
+          "op:agents.send",
+          "op:agents.mail",
+          "op:agents.read",
+          "op:agents.get"
+        ]
+      },
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-agent-mail-messages-desktop.png",
+          "apps/web/artifacts/generated/panel-agent-mail-messages-phone.png"
+        ],
+        "from": [
+          "panel:agent-mail.messages"
+        ]
+      }
+    },
+    "agent-plan/plan": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/todos.write.txt",
+          "apps/cli/artifacts/generated/todos.get.txt"
+        ],
+        "from": [
+          "op:todos.write",
+          "op:todos.get"
+        ]
+      }
+    },
+    "agent-presets/presets-as-data": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/agentPresets.create.txt",
+          "apps/cli/artifacts/generated/agentPresets.list.txt",
+          "apps/cli/artifacts/generated/agentPresets.remove.txt",
+          "apps/cli/artifacts/generated/agentPresets.resolve.txt",
+          "apps/cli/artifacts/generated/agentPresets.set.txt",
+          "apps/cli/artifacts/generated/agentPresets.show.txt",
+          "apps/cli/artifacts/generated/agentPresets.update.txt"
+        ],
+        "from": [
+          "op:agentPresets.create",
+          "op:agentPresets.list",
+          "op:agentPresets.remove",
+          "op:agentPresets.resolve",
+          "op:agentPresets.set",
+          "op:agentPresets.show",
+          "op:agentPresets.update"
+        ]
+      }
+    },
+    "agent-toolkit/describe": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/toolkit.describe.txt"
+        ],
+        "from": [
+          "op:toolkit.describe"
+        ]
+      }
+    },
+    "agent-toolkit/panel": {
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-agent-toolkit-desktop.png",
+          "apps/web/artifacts/generated/panel-agent-toolkit-phone.png"
+        ],
+        "from": [
+          "panel:agent-toolkit"
+        ]
+      }
+    },
+    "agents/directory": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/agents.save.txt",
+          "apps/cli/artifacts/generated/agents.enable.txt",
+          "apps/cli/artifacts/generated/agents.remove.txt",
+          "apps/cli/artifacts/generated/agents.events.txt"
+        ],
+        "from": [
+          "op:agents.save",
+          "op:agents.enable",
+          "op:agents.remove",
+          "op:agents.events"
+        ]
+      },
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-agents-desktop.png",
+          "apps/web/artifacts/generated/panel-agents-phone.png"
+        ],
+        "from": [
+          "panel:agents"
+        ]
+      }
+    },
+    "agents/start-thread": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/agents.threads.txt"
+        ],
+        "from": [
+          "op:agents.threads"
+        ]
+      },
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-agents-desktop.png",
+          "apps/web/artifacts/generated/panel-agents-phone.png"
+        ],
+        "from": [
+          "panel:agents"
+        ]
+      }
+    },
+    "agents/templates": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/agents.templates.txt",
+          "apps/cli/artifacts/generated/agents.save.txt"
+        ],
+        "from": [
+          "op:agents.templates",
+          "op:agents.save"
+        ]
+      }
+    },
+    "ai-accounts/accounts-panel": {
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/settings-ai-accounts-accounts-desktop.png",
+          "apps/web/artifacts/generated/settings-ai-accounts-accounts-phone.png",
+          "apps/web/artifacts/generated/settings-ai-accounts-harnesses-desktop.png",
+          "apps/web/artifacts/generated/settings-ai-accounts-harnesses-phone.png"
+        ],
+        "from": [
+          "settings:ai-accounts.accounts",
+          "settings:ai-accounts.harnesses"
+        ]
+      }
+    },
+    "ai-accounts/add-account": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/accounts.add.txt",
+          "apps/cli/artifacts/generated/accounts.login.txt",
+          "apps/cli/artifacts/generated/accounts.enable.txt",
+          "apps/cli/artifacts/generated/accounts.remove.txt",
+          "apps/cli/artifacts/generated/secrets.set.txt",
+          "apps/cli/artifacts/generated/models.providers.txt"
+        ],
+        "from": [
+          "op:accounts.add",
+          "op:accounts.login",
+          "op:accounts.enable",
+          "op:accounts.remove",
+          "op:secrets.set",
+          "op:models.providers"
+        ]
+      },
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/settings-ai-accounts-accounts-desktop.png",
+          "apps/web/artifacts/generated/settings-ai-accounts-accounts-phone.png",
+          "apps/web/artifacts/generated/settings-ai-accounts-harnesses-desktop.png",
+          "apps/web/artifacts/generated/settings-ai-accounts-harnesses-phone.png"
+        ],
+        "from": [
+          "settings:ai-accounts.accounts",
+          "settings:ai-accounts.harnesses"
+        ]
+      }
+    },
+    "ai-accounts/detect-and-adopt": {
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/settings-ai-accounts-accounts-desktop.png",
+          "apps/web/artifacts/generated/settings-ai-accounts-accounts-phone.png",
+          "apps/web/artifacts/generated/settings-ai-accounts-harnesses-desktop.png",
+          "apps/web/artifacts/generated/settings-ai-accounts-harnesses-phone.png"
+        ],
+        "from": [
+          "settings:ai-accounts.accounts",
+          "settings:ai-accounts.harnesses"
+        ]
+      }
+    },
+    "ai-accounts/import-from-dsh": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/accounts.importFrom.txt"
+        ],
+        "from": [
+          "op:accounts.importFrom"
+        ]
+      },
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/settings-ai-accounts-accounts-desktop.png",
+          "apps/web/artifacts/generated/settings-ai-accounts-accounts-phone.png",
+          "apps/web/artifacts/generated/settings-ai-accounts-harnesses-desktop.png",
+          "apps/web/artifacts/generated/settings-ai-accounts-harnesses-phone.png"
+        ],
+        "from": [
+          "settings:ai-accounts.accounts",
+          "settings:ai-accounts.harnesses"
+        ]
+      }
+    },
+    "ai-accounts/routing": {
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/settings-ai-accounts-accounts-desktop.png",
+          "apps/web/artifacts/generated/settings-ai-accounts-accounts-phone.png",
+          "apps/web/artifacts/generated/settings-ai-accounts-harnesses-desktop.png",
+          "apps/web/artifacts/generated/settings-ai-accounts-harnesses-phone.png"
+        ],
+        "from": [
+          "settings:ai-accounts.accounts",
+          "settings:ai-accounts.harnesses"
+        ]
+      }
+    },
+    "ai-accounts/subscription-profiles": {
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/settings-ai-accounts-accounts-desktop.png",
+          "apps/web/artifacts/generated/settings-ai-accounts-accounts-phone.png",
+          "apps/web/artifacts/generated/settings-ai-accounts-harnesses-desktop.png",
+          "apps/web/artifacts/generated/settings-ai-accounts-harnesses-phone.png"
+        ],
+        "from": [
+          "settings:ai-accounts.accounts",
+          "settings:ai-accounts.harnesses"
+        ]
+      }
+    },
+    "ai-accounts/thread-routes": {
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/settings-ai-accounts-accounts-desktop.png",
+          "apps/web/artifacts/generated/settings-ai-accounts-accounts-phone.png",
+          "apps/web/artifacts/generated/settings-ai-accounts-harnesses-desktop.png",
+          "apps/web/artifacts/generated/settings-ai-accounts-harnesses-phone.png"
+        ],
+        "from": [
+          "settings:ai-accounts.accounts",
+          "settings:ai-accounts.harnesses"
+        ]
+      }
+    },
+    "annotations/annotate": {
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-annotations-desktop.png",
+          "apps/web/artifacts/generated/panel-annotations-phone.png"
+        ],
+        "from": [
+          "panel:annotations"
+        ]
+      }
+    },
+    "annotations/drafts": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/annotations.add.txt",
+          "apps/cli/artifacts/generated/annotations.update.txt",
+          "apps/cli/artifacts/generated/annotations.remove.txt",
+          "apps/cli/artifacts/generated/annotations.list.txt"
+        ],
+        "from": [
+          "op:annotations.add",
+          "op:annotations.update",
+          "op:annotations.remove",
+          "op:annotations.list"
+        ]
+      },
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-annotations-desktop.png",
+          "apps/web/artifacts/generated/panel-annotations-phone.png"
+        ],
+        "from": [
+          "panel:annotations"
+        ]
+      }
+    },
+    "annotations/send": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/messages.send.txt"
+        ],
+        "from": [
+          "op:messages.send"
+        ]
+      },
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-annotations-desktop.png",
+          "apps/web/artifacts/generated/panel-annotations-phone.png"
+        ],
+        "from": [
+          "panel:annotations"
+        ]
+      }
+    },
+    "artifacts/attachments": {
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-deliverables-desktop.png",
+          "apps/web/artifacts/generated/panel-deliverables-phone.png"
+        ],
+        "from": [
+          "panel:deliverables"
+        ]
+      }
+    },
+    "artifacts/store": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/artifacts.put.txt",
+          "apps/cli/artifacts/generated/artifacts.get.txt",
+          "apps/cli/artifacts/generated/artifacts.list.txt",
+          "apps/cli/artifacts/generated/artifacts.remove.txt",
+          "apps/cli/artifacts/generated/artifacts.release.txt"
+        ],
+        "from": [
+          "op:artifacts.put",
+          "op:artifacts.get",
+          "op:artifacts.list",
+          "op:artifacts.remove",
+          "op:artifacts.release"
+        ]
+      },
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-deliverables-desktop.png",
+          "apps/web/artifacts/generated/panel-deliverables-phone.png"
+        ],
+        "from": [
+          "panel:deliverables"
+        ]
+      }
+    },
+    "checkpoints/diff": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/checkpoints.diff.txt"
+        ],
+        "from": [
+          "op:checkpoints.diff"
+        ]
+      }
+    },
+    "compositions/arrange": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/operations.configure.txt",
+          "apps/cli/artifacts/generated/operations.options.txt",
+          "apps/cli/artifacts/generated/compositions.blocks.txt"
+        ],
+        "from": [
+          "op:operations.configure",
+          "op:operations.options",
+          "op:compositions.blocks"
+        ]
+      },
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-compositions-desktop.png",
+          "apps/web/artifacts/generated/panel-compositions-phone.png",
+          "apps/web/artifacts/generated/panel-compositions-operations-desktop.png",
+          "apps/web/artifacts/generated/panel-compositions-operations-phone.png"
+        ],
+        "from": [
+          "panel:compositions",
+          "panel:compositions.operations"
+        ]
+      }
+    },
+    "compositions/history-and-rollback": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/compositions.history.txt",
+          "apps/cli/artifacts/generated/compositions.diff.txt",
+          "apps/cli/artifacts/generated/compositions.rollback.txt",
+          "apps/cli/artifacts/generated/compositions.get.txt"
+        ],
+        "from": [
+          "op:compositions.history",
+          "op:compositions.diff",
+          "op:compositions.rollback",
+          "op:compositions.get"
+        ]
+      }
+    },
+    "compositions/operations-panel": {
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-compositions-desktop.png",
+          "apps/web/artifacts/generated/panel-compositions-phone.png",
+          "apps/web/artifacts/generated/panel-compositions-operations-desktop.png",
+          "apps/web/artifacts/generated/panel-compositions-operations-phone.png"
+        ],
+        "from": [
+          "panel:compositions",
+          "panel:compositions.operations"
+        ]
+      }
+    },
+    "compositions/proposals": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/compositions.propose.txt",
+          "apps/cli/artifacts/generated/compositions.proposals.txt",
+          "apps/cli/artifacts/generated/compositions.approve.txt",
+          "apps/cli/artifacts/generated/compositions.reject.txt",
+          "apps/cli/artifacts/generated/compositions.resolve.txt"
+        ],
+        "from": [
+          "op:compositions.propose",
+          "op:compositions.proposals",
+          "op:compositions.approve",
+          "op:compositions.reject",
+          "op:compositions.resolve"
+        ]
+      }
+    },
+    "compositions/validation": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/compositions.propose.txt",
+          "apps/cli/artifacts/generated/compositions.resolve.txt"
+        ],
+        "from": [
+          "op:compositions.propose",
+          "op:compositions.resolve"
+        ]
+      }
+    },
+    "config/diff-from-defaults": {
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/settings-profile-desktop.png",
+          "apps/web/artifacts/generated/settings-profile-phone.png"
+        ],
+        "from": [
+          "settings:profile"
+        ]
+      }
+    },
+    "config/live-writes": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/config.set.txt",
+          "apps/cli/artifacts/generated/config.unset.txt",
+          "apps/cli/artifacts/generated/config.resolve.txt"
+        ],
+        "from": [
+          "op:config.set",
+          "op:config.unset",
+          "op:config.resolve"
+        ]
+      }
+    },
+    "config/profiles": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/profiles.create.txt",
+          "apps/cli/artifacts/generated/profiles.get.txt",
+          "apps/cli/artifacts/generated/profiles.list.txt",
+          "apps/cli/artifacts/generated/profiles.remove.txt",
+          "apps/cli/artifacts/generated/profiles.use.txt",
+          "apps/cli/artifacts/generated/profiles.diff.txt",
+          "apps/cli/artifacts/generated/profiles.export.txt",
+          "apps/cli/artifacts/generated/profiles.import.txt"
+        ],
+        "from": [
+          "op:profiles.create",
+          "op:profiles.get",
+          "op:profiles.list",
+          "op:profiles.remove",
+          "op:profiles.use",
+          "op:profiles.diff",
+          "op:profiles.export",
+          "op:profiles.import"
+        ]
+      }
+    },
+    "config/settings-browser": {
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/settings-profile-desktop.png",
+          "apps/web/artifacts/generated/settings-profile-phone.png"
+        ],
+        "from": [
+          "settings:profile"
+        ]
+      }
+    },
+    "config/settings-shell": {
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/settings-profile-desktop.png",
+          "apps/web/artifacts/generated/settings-profile-phone.png"
+        ],
+        "from": [
+          "settings:profile"
+        ]
+      }
+    },
+    "config/share-and-import": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/config.export.txt",
+          "apps/cli/artifacts/generated/config.import.txt"
+        ],
+        "from": [
+          "op:config.export",
+          "op:config.import"
+        ]
+      },
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/settings-profile-desktop.png",
+          "apps/web/artifacts/generated/settings-profile-phone.png"
+        ],
+        "from": [
+          "settings:profile"
+        ]
+      }
+    },
+    "delegation/fan-out": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/agent.delegate.txt",
+          "apps/cli/artifacts/generated/agent.children.txt"
+        ],
+        "from": [
+          "op:agent.delegate",
+          "op:agent.children"
+        ]
+      },
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-subagents-desktop.png",
+          "apps/web/artifacts/generated/panel-subagents-phone.png"
+        ],
+        "from": [
+          "panel:subagents"
+        ]
+      }
+    },
+    "delegation/report-notice": {
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-subagents-desktop.png",
+          "apps/web/artifacts/generated/panel-subagents-phone.png"
+        ],
+        "from": [
+          "panel:subagents"
+        ]
+      }
+    },
+    "delegation/stack-rows": {
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-subagents-desktop.png",
+          "apps/web/artifacts/generated/panel-subagents-phone.png"
+        ],
+        "from": [
+          "panel:subagents"
+        ]
+      }
+    },
+    "drafts/shared-drafts": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/drafts.create.txt",
+          "apps/cli/artifacts/generated/drafts.get.txt",
+          "apps/cli/artifacts/generated/drafts.list.txt",
+          "apps/cli/artifacts/generated/drafts.update.txt",
+          "apps/cli/artifacts/generated/drafts.remove.txt"
+        ],
+        "from": [
+          "op:drafts.create",
+          "op:drafts.get",
+          "op:drafts.list",
+          "op:drafts.update",
+          "op:drafts.remove"
+        ]
+      }
+    },
+    "fleet/workers": {
+      "tui": {
+        "files": [
+          "apps/tui/test/__screens__/flow-fleet-80x24.txt",
+          "apps/tui/test/__screens__/flow-fleet-wide-120x40.txt"
+        ],
+        "from": [
+          "snapshot:flow-fleet-80x24",
+          "snapshot:flow-fleet-wide-120x40"
+        ]
+      }
+    },
+    "goals/continuation": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/goals.create.txt",
+          "apps/cli/artifacts/generated/goals.get.txt",
+          "apps/cli/artifacts/generated/goals.list.txt"
+        ],
+        "from": [
+          "op:goals.create",
+          "op:goals.get",
+          "op:goals.list"
+        ]
+      },
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-goals-desktop.png",
+          "apps/web/artifacts/generated/panel-goals-phone.png"
+        ],
+        "from": [
+          "panel:goals"
+        ]
+      }
+    },
+    "goals/goal-row": {
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-goals-desktop.png",
+          "apps/web/artifacts/generated/panel-goals-phone.png"
+        ],
+        "from": [
+          "panel:goals"
+        ]
+      }
+    },
+    "goals/pause-and-resume": {
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-goals-desktop.png",
+          "apps/web/artifacts/generated/panel-goals-phone.png"
+        ],
+        "from": [
+          "panel:goals"
+        ]
+      }
+    },
+    "goals/rounds-and-extension": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/goals.extend.txt",
+          "apps/cli/artifacts/generated/goals.update.txt",
+          "apps/cli/artifacts/generated/goals.list.txt"
+        ],
+        "from": [
+          "op:goals.extend",
+          "op:goals.update",
+          "op:goals.list"
+        ]
+      }
+    },
+    "handoff/continue": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/threads.handoff.txt"
+        ],
+        "from": [
+          "op:threads.handoff"
+        ]
+      }
+    },
+    "handoff/summarize": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/threads.handoff.txt",
+          "apps/cli/artifacts/generated/handoff.brief.txt",
+          "apps/cli/artifacts/generated/handoff.list.txt"
+        ],
+        "from": [
+          "op:threads.handoff",
+          "op:handoff.brief",
+          "op:handoff.list"
+        ]
+      }
+    },
+    "inbox/attention-inbox": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/inbox.list.txt",
+          "apps/cli/artifacts/generated/inbox.counts.txt",
+          "apps/cli/artifacts/generated/notifications.send.txt"
+        ],
+        "from": [
+          "op:inbox.list",
+          "op:inbox.counts",
+          "op:notifications.send"
+        ]
+      },
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-notification-inbox-desktop.png",
+          "apps/web/artifacts/generated/panel-notification-inbox-phone.png"
+        ],
+        "from": [
+          "panel:notification-inbox"
+        ]
+      }
+    },
+    "inbox/inbox-popover": {
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-notification-inbox-desktop.png",
+          "apps/web/artifacts/generated/panel-notification-inbox-phone.png"
+        ],
+        "from": [
+          "panel:notification-inbox"
+        ]
+      }
+    },
+    "inbox/notification-actions": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/inbox.act.txt"
+        ],
+        "from": [
+          "op:inbox.act"
+        ]
+      },
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-notification-inbox-desktop.png",
+          "apps/web/artifacts/generated/panel-notification-inbox-phone.png"
+        ],
+        "from": [
+          "panel:notification-inbox"
+        ]
+      }
+    },
+    "inbox/push-notifications": {
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-notification-inbox-desktop.png",
+          "apps/web/artifacts/generated/panel-notification-inbox-phone.png"
+        ],
+        "from": [
+          "panel:notification-inbox"
+        ]
+      }
+    },
+    "inbox/read-and-watch": {
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-notification-inbox-desktop.png",
+          "apps/web/artifacts/generated/panel-notification-inbox-phone.png"
+        ],
+        "from": [
+          "panel:notification-inbox"
+        ]
+      }
+    },
+    "invites/audit": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/invites.audit.txt"
+        ],
+        "from": [
+          "op:invites.audit"
+        ]
+      }
+    },
+    "invites/invite": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/invites.create.txt"
+        ],
+        "from": [
+          "op:invites.create"
+        ]
+      },
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-invite-desktop.png",
+          "apps/web/artifacts/generated/panel-invite-phone.png"
+        ],
+        "from": [
+          "panel:invite"
+        ]
+      }
+    },
+    "invites/joined": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/invites.list.txt"
+        ],
+        "from": [
+          "op:invites.list"
+        ]
+      }
+    },
+    "invites/revoke": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/invites.revoke.txt"
+        ],
+        "from": [
+          "op:invites.revoke"
+        ]
+      }
+    },
+    "launcher/count-badges": {
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-launcher-desktop.png",
+          "apps/web/artifacts/generated/panel-launcher-phone.png"
+        ],
+        "from": [
+          "panel:launcher"
+        ]
+      }
+    },
+    "launcher/new-tab-launcher": {
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-launcher-desktop.png",
+          "apps/web/artifacts/generated/panel-launcher-phone.png"
+        ],
+        "from": [
+          "panel:launcher"
+        ]
+      }
+    },
+    "launcher/rail-folders": {
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-launcher-desktop.png",
+          "apps/web/artifacts/generated/panel-launcher-phone.png"
+        ],
+        "from": [
+          "panel:launcher"
+        ]
+      }
+    },
+    "launcher/rail-polish": {
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-launcher-desktop.png",
+          "apps/web/artifacts/generated/panel-launcher-phone.png"
+        ],
+        "from": [
+          "panel:launcher"
+        ]
+      }
+    },
+    "launcher/sidebar-stack": {
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-launcher-desktop.png",
+          "apps/web/artifacts/generated/panel-launcher-phone.png"
+        ],
+        "from": [
+          "panel:launcher"
+        ]
+      }
+    },
+    "leftovers/preview": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/leftovers.list.txt"
+        ],
+        "from": [
+          "op:leftovers.list"
+        ]
+      }
+    },
+    "leftovers/remove": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/leftovers.remove.txt"
+        ],
+        "from": [
+          "op:leftovers.remove"
+        ]
+      }
+    },
+    "leftovers/settings": {
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/settings-leftovers-settings-desktop.png",
+          "apps/web/artifacts/generated/settings-leftovers-settings-phone.png"
+        ],
+        "from": [
+          "settings:leftovers.settings"
+        ]
+      }
+    },
+    "mcp/exposed-tools": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/tools.list.txt",
+          "apps/cli/artifacts/generated/tools.search.txt",
+          "apps/cli/artifacts/generated/tools.describe.txt",
+          "apps/cli/artifacts/generated/tools.call.txt",
+          "apps/cli/artifacts/generated/tools.surface.txt"
+        ],
+        "from": [
+          "op:tools.list",
+          "op:tools.search",
+          "op:tools.describe",
+          "op:tools.call",
+          "op:tools.surface"
+        ]
+      }
+    },
+    "members/hiring": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/orgs.hiring.get.txt",
+          "apps/cli/artifacts/generated/orgs.hiring.set.txt",
+          "apps/cli/artifacts/generated/members.hire.txt"
+        ],
+        "from": [
+          "op:orgs.hiring.get",
+          "op:orgs.hiring.set",
+          "op:members.hire"
+        ]
+      }
+    },
+    "members/invitations": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/members.invite.txt",
+          "apps/cli/artifacts/generated/members.invitations.txt",
+          "apps/cli/artifacts/generated/members.uninvite.txt",
+          "apps/cli/artifacts/generated/members.accept.txt",
+          "apps/cli/artifacts/generated/members.me.txt",
+          "apps/cli/artifacts/generated/members.candidates.txt"
+        ],
+        "from": [
+          "op:members.invite",
+          "op:members.invitations",
+          "op:members.uninvite",
+          "op:members.accept",
+          "op:members.me",
+          "op:members.candidates"
+        ]
+      }
+    },
+    "members/organizations": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/orgs.create.txt",
+          "apps/cli/artifacts/generated/orgs.get.txt",
+          "apps/cli/artifacts/generated/orgs.list.txt",
+          "apps/cli/artifacts/generated/orgs.remove.txt",
+          "apps/cli/artifacts/generated/orgs.projects.add.txt",
+          "apps/cli/artifacts/generated/orgs.projects.remove.txt",
+          "apps/cli/artifacts/generated/orgs.roles.list.txt",
+          "apps/cli/artifacts/generated/orgs.roles.set.txt",
+          "apps/cli/artifacts/generated/orgs.roles.remove.txt"
+        ],
+        "from": [
+          "op:orgs.create",
+          "op:orgs.get",
+          "op:orgs.list",
+          "op:orgs.remove",
+          "op:orgs.projects.add",
+          "op:orgs.projects.remove",
+          "op:orgs.roles.list",
+          "op:orgs.roles.set",
+          "op:orgs.roles.remove"
+        ]
+      },
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/settings-members-desktop.png",
+          "apps/web/artifacts/generated/settings-members-phone.png"
+        ],
+        "from": [
+          "settings:members"
+        ]
+      }
+    },
+    "members/roles-and-threads": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/members.list.txt",
+          "apps/cli/artifacts/generated/members.add.txt",
+          "apps/cli/artifacts/generated/members.update.txt",
+          "apps/cli/artifacts/generated/members.remove.txt",
+          "apps/cli/artifacts/generated/members.me.txt",
+          "apps/cli/artifacts/generated/threads.access.txt",
+          "apps/cli/artifacts/generated/threads.share.txt",
+          "apps/cli/artifacts/generated/threads.unshare.txt"
+        ],
+        "from": [
+          "op:members.list",
+          "op:members.add",
+          "op:members.update",
+          "op:members.remove",
+          "op:members.me",
+          "op:threads.access",
+          "op:threads.share",
+          "op:threads.unshare"
+        ]
+      }
+    },
+    "memory/forget": {
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/settings-memory-desktop.png",
+          "apps/web/artifacts/generated/settings-memory-phone.png"
+        ],
+        "from": [
+          "settings:memory"
+        ]
+      }
+    },
+    "memory/note": {
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/settings-memory-desktop.png",
+          "apps/web/artifacts/generated/settings-memory-phone.png"
+        ],
+        "from": [
+          "settings:memory"
+        ]
+      }
+    },
+    "memory/panel": {
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/settings-memory-desktop.png",
+          "apps/web/artifacts/generated/settings-memory-phone.png"
+        ],
+        "from": [
+          "settings:memory"
+        ]
+      }
+    },
+    "models/catalog": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/models.list.txt",
+          "apps/cli/artifacts/generated/models.limits.txt",
+          "apps/cli/artifacts/generated/models.recommend.txt"
+        ],
+        "from": [
+          "op:models.list",
+          "op:models.limits",
+          "op:models.recommend"
+        ]
+      },
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/settings-models-desktop.png",
+          "apps/web/artifacts/generated/settings-models-phone.png"
+        ],
+        "from": [
+          "settings:models"
+        ]
+      }
+    },
+    "observability/usage": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/usage.report.txt"
+        ],
+        "from": [
+          "op:usage.report"
+        ]
+      }
+    },
+    "participants/avatars": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/participants.avatar.txt",
+          "apps/cli/artifacts/generated/participants.list.txt"
+        ],
+        "from": [
+          "op:participants.avatar",
+          "op:participants.list"
+        ]
+      }
+    },
+    "participants/edit": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/participants.set.txt",
+          "apps/cli/artifacts/generated/participants.setFor.txt",
+          "apps/cli/artifacts/generated/participants.nickname.txt"
+        ],
+        "from": [
+          "op:participants.set",
+          "op:participants.setFor",
+          "op:participants.nickname"
+        ]
+      }
+    },
+    "participants/names": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/participants.get.txt",
+          "apps/cli/artifacts/generated/participants.resolve.txt"
+        ],
+        "from": [
+          "op:participants.get",
+          "op:participants.resolve"
+        ]
+      }
+    },
+    "plans/a-gate-says-why": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/plans.start.txt",
+          "apps/cli/artifacts/generated/plans.approve.txt",
+          "apps/cli/artifacts/generated/plans.reject.txt"
+        ],
+        "from": [
+          "op:plans.start",
+          "op:plans.approve",
+          "op:plans.reject"
+        ]
+      }
+    },
+    "plans/draft-from-todos": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/plans.fromTodos.txt"
+        ],
+        "from": [
+          "op:plans.fromTodos"
+        ]
+      }
+    },
+    "plans/promote-todos": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/plans.start.txt"
+        ],
+        "from": [
+          "op:plans.start"
+        ]
+      }
+    },
+    "plans/steps-with-conditions": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/plans.start.txt",
+          "apps/cli/artifacts/generated/plans.get.txt",
+          "apps/cli/artifacts/generated/plans.list.txt"
+        ],
+        "from": [
+          "op:plans.start",
+          "op:plans.get",
+          "op:plans.list"
+        ]
+      }
+    },
+    "plans/stop-and-resume": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/plans.pause.txt",
+          "apps/cli/artifacts/generated/plans.resume.txt",
+          "apps/cli/artifacts/generated/plans.extend.txt",
+          "apps/cli/artifacts/generated/plans.cancel.txt"
+        ],
+        "from": [
+          "op:plans.pause",
+          "op:plans.resume",
+          "op:plans.extend",
+          "op:plans.cancel"
+        ]
+      }
+    },
+    "plugin-manager/anatomy-and-impact": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/plugins.anatomy.txt",
+          "apps/cli/artifacts/generated/plugins.disable.txt",
+          "apps/cli/artifacts/generated/plugins.impact.txt"
+        ],
+        "from": [
+          "op:plugins.anatomy",
+          "op:plugins.disable",
+          "op:plugins.impact"
+        ]
+      },
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-maocode-update-desktop.png",
+          "apps/web/artifacts/generated/panel-maocode-update-phone.png",
+          "apps/web/artifacts/generated/panel-packs-desktop.png",
+          "apps/web/artifacts/generated/panel-packs-phone.png",
+          "apps/web/artifacts/generated/panel-whats-new-desktop.png",
+          "apps/web/artifacts/generated/panel-whats-new-phone.png"
+        ],
+        "from": [
+          "panel:maocode-update",
+          "panel:packs",
+          "panel:whats-new"
+        ]
+      }
+    },
+    "plugin-manager/configure-and-toggle": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/plugins.configure.txt",
+          "apps/cli/artifacts/generated/plugins.enable.txt",
+          "apps/cli/artifacts/generated/plugins.disable.txt"
+        ],
+        "from": [
+          "op:plugins.configure",
+          "op:plugins.enable",
+          "op:plugins.disable"
+        ]
+      },
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-maocode-update-desktop.png",
+          "apps/web/artifacts/generated/panel-maocode-update-phone.png",
+          "apps/web/artifacts/generated/panel-packs-desktop.png",
+          "apps/web/artifacts/generated/panel-packs-phone.png",
+          "apps/web/artifacts/generated/panel-whats-new-desktop.png",
+          "apps/web/artifacts/generated/panel-whats-new-phone.png"
+        ],
+        "from": [
+          "panel:maocode-update",
+          "panel:packs",
+          "panel:whats-new"
+        ]
+      }
+    },
+    "plugin-manager/create-and-conform": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/plugins.create.txt",
+          "apps/cli/artifacts/generated/plugins.conformance.txt"
+        ],
+        "from": [
+          "op:plugins.create",
+          "op:plugins.conformance"
+        ]
+      }
+    },
+    "plugin-manager/install-and-update": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/plugins.install.txt",
+          "apps/cli/artifacts/generated/plugins.sync.txt",
+          "apps/cli/artifacts/generated/plugins.update.txt",
+          "apps/cli/artifacts/generated/plugins.remove.txt",
+          "apps/cli/artifacts/generated/plugins.list.txt",
+          "apps/cli/artifacts/generated/plugins.info.txt",
+          "apps/cli/artifacts/generated/plugins.permissions.txt"
+        ],
+        "from": [
+          "op:plugins.install",
+          "op:plugins.sync",
+          "op:plugins.update",
+          "op:plugins.remove",
+          "op:plugins.list",
+          "op:plugins.info",
+          "op:plugins.permissions"
+        ]
+      },
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-maocode-update-desktop.png",
+          "apps/web/artifacts/generated/panel-maocode-update-phone.png",
+          "apps/web/artifacts/generated/panel-packs-desktop.png",
+          "apps/web/artifacts/generated/panel-packs-phone.png",
+          "apps/web/artifacts/generated/panel-whats-new-desktop.png",
+          "apps/web/artifacts/generated/panel-whats-new-phone.png"
+        ],
+        "from": [
+          "panel:maocode-update",
+          "panel:packs",
+          "panel:whats-new"
+        ]
+      }
+    },
+    "plugin-manager/onboarding": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/onboarding.status.txt",
+          "apps/cli/artifacts/generated/onboarding.skip.txt"
+        ],
+        "from": [
+          "op:onboarding.status",
+          "op:onboarding.skip"
+        ]
+      },
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-maocode-update-desktop.png",
+          "apps/web/artifacts/generated/panel-maocode-update-phone.png",
+          "apps/web/artifacts/generated/panel-packs-desktop.png",
+          "apps/web/artifacts/generated/panel-packs-phone.png",
+          "apps/web/artifacts/generated/panel-whats-new-desktop.png",
+          "apps/web/artifacts/generated/panel-whats-new-phone.png"
+        ],
+        "from": [
+          "panel:maocode-update",
+          "panel:packs",
+          "panel:whats-new"
+        ]
+      }
+    },
+    "plugin-manager/packs": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/packs.list.txt",
+          "apps/cli/artifacts/generated/packs.preview.txt",
+          "apps/cli/artifacts/generated/packs.install.txt",
+          "apps/cli/artifacts/generated/packs.remove.txt",
+          "apps/cli/artifacts/generated/packs.update.txt",
+          "apps/cli/artifacts/generated/packs.export.txt"
+        ],
+        "from": [
+          "op:packs.list",
+          "op:packs.preview",
+          "op:packs.install",
+          "op:packs.remove",
+          "op:packs.update",
+          "op:packs.export"
+        ]
+      },
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-maocode-update-desktop.png",
+          "apps/web/artifacts/generated/panel-maocode-update-phone.png",
+          "apps/web/artifacts/generated/panel-packs-desktop.png",
+          "apps/web/artifacts/generated/panel-packs-phone.png",
+          "apps/web/artifacts/generated/panel-whats-new-desktop.png",
+          "apps/web/artifacts/generated/panel-whats-new-phone.png"
+        ],
+        "from": [
+          "panel:maocode-update",
+          "panel:packs",
+          "panel:whats-new"
+        ]
+      }
+    },
+    "plugin-manager/permissions-and-isolation": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/plugins.permissions.txt",
+          "apps/cli/artifacts/generated/plugins.isolation.txt",
+          "apps/cli/artifacts/generated/plugins.allowNetwork.txt"
+        ],
+        "from": [
+          "op:plugins.permissions",
+          "op:plugins.isolation",
+          "op:plugins.allowNetwork"
+        ]
+      },
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-maocode-update-desktop.png",
+          "apps/web/artifacts/generated/panel-maocode-update-phone.png",
+          "apps/web/artifacts/generated/panel-packs-desktop.png",
+          "apps/web/artifacts/generated/panel-packs-phone.png",
+          "apps/web/artifacts/generated/panel-whats-new-desktop.png",
+          "apps/web/artifacts/generated/panel-whats-new-phone.png"
+        ],
+        "from": [
+          "panel:maocode-update",
+          "panel:packs",
+          "panel:whats-new"
+        ]
+      }
+    },
+    "plugin-manager/update-maocode": {
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-maocode-update-desktop.png",
+          "apps/web/artifacts/generated/panel-maocode-update-phone.png",
+          "apps/web/artifacts/generated/panel-packs-desktop.png",
+          "apps/web/artifacts/generated/panel-packs-phone.png",
+          "apps/web/artifacts/generated/panel-whats-new-desktop.png",
+          "apps/web/artifacts/generated/panel-whats-new-phone.png"
+        ],
+        "from": [
+          "panel:maocode-update",
+          "panel:packs",
+          "panel:whats-new"
+        ]
+      }
+    },
+    "plugin-manager/versions-and-revert": {
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-maocode-update-desktop.png",
+          "apps/web/artifacts/generated/panel-maocode-update-phone.png",
+          "apps/web/artifacts/generated/panel-packs-desktop.png",
+          "apps/web/artifacts/generated/panel-packs-phone.png",
+          "apps/web/artifacts/generated/panel-whats-new-desktop.png",
+          "apps/web/artifacts/generated/panel-whats-new-phone.png"
+        ],
+        "from": [
+          "panel:maocode-update",
+          "panel:packs",
+          "panel:whats-new"
+        ]
+      }
+    },
+    "presence/who-is-watching": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/presence.watch.txt",
+          "apps/cli/artifacts/generated/presence.list.txt",
+          "apps/cli/artifacts/generated/presence.leave.txt"
+        ],
+        "from": [
+          "op:presence.watch",
+          "op:presence.list",
+          "op:presence.leave"
+        ]
+      }
+    },
+    "processes/logs": {
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-preview-desktop.png",
+          "apps/web/artifacts/generated/panel-preview-phone.png",
+          "apps/web/artifacts/generated/panel-processes-desktop.png",
+          "apps/web/artifacts/generated/panel-processes-phone.png"
+        ],
+        "from": [
+          "panel:preview",
+          "panel:processes"
+        ]
+      }
+    },
+    "processes/preview": {
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-preview-desktop.png",
+          "apps/web/artifacts/generated/panel-preview-phone.png",
+          "apps/web/artifacts/generated/panel-processes-desktop.png",
+          "apps/web/artifacts/generated/panel-processes-phone.png"
+        ],
+        "from": [
+          "panel:preview",
+          "panel:processes"
+        ]
+      }
+    },
+    "processes/stack-rows": {
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-preview-desktop.png",
+          "apps/web/artifacts/generated/panel-preview-phone.png",
+          "apps/web/artifacts/generated/panel-processes-desktop.png",
+          "apps/web/artifacts/generated/panel-processes-phone.png"
+        ],
+        "from": [
+          "panel:preview",
+          "panel:processes"
+        ]
+      }
+    },
+    "processes/supervise": {
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-preview-desktop.png",
+          "apps/web/artifacts/generated/panel-preview-phone.png",
+          "apps/web/artifacts/generated/panel-processes-desktop.png",
+          "apps/web/artifacts/generated/panel-processes-phone.png"
+        ],
+        "from": [
+          "panel:preview",
+          "panel:processes"
+        ]
+      }
+    },
+    "reviews/changes": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/reviews.accept.txt",
+          "apps/cli/artifacts/generated/reviews.reject.txt",
+          "apps/cli/artifacts/generated/reviews.requestChanges.txt",
+          "apps/cli/artifacts/generated/reviews.changes.txt"
+        ],
+        "from": [
+          "op:reviews.accept",
+          "op:reviews.reject",
+          "op:reviews.requestChanges",
+          "op:reviews.changes"
+        ]
+      },
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-review-desktop.png",
+          "apps/web/artifacts/generated/panel-review-phone.png",
+          "apps/web/artifacts/generated/panel-reviews-desktop.png",
+          "apps/web/artifacts/generated/panel-reviews-phone.png"
+        ],
+        "from": [
+          "panel:review",
+          "panel:reviews"
+        ]
+      }
+    },
+    "reviews/line-comments": {
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-review-desktop.png",
+          "apps/web/artifacts/generated/panel-review-phone.png",
+          "apps/web/artifacts/generated/panel-reviews-desktop.png",
+          "apps/web/artifacts/generated/panel-reviews-phone.png"
+        ],
+        "from": [
+          "panel:review",
+          "panel:reviews"
+        ]
+      }
+    },
+    "reviews/review-gates": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/reviews.get.txt",
+          "apps/cli/artifacts/generated/reviews.list.txt",
+          "apps/cli/artifacts/generated/reviews.submit.txt",
+          "apps/cli/artifacts/generated/reviews.mode.txt"
+        ],
+        "from": [
+          "op:reviews.get",
+          "op:reviews.list",
+          "op:reviews.submit",
+          "op:reviews.mode"
+        ]
+      },
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-review-desktop.png",
+          "apps/web/artifacts/generated/panel-review-phone.png",
+          "apps/web/artifacts/generated/panel-reviews-desktop.png",
+          "apps/web/artifacts/generated/panel-reviews-phone.png"
+        ],
+        "from": [
+          "panel:review",
+          "panel:reviews"
+        ]
+      }
+    },
+    "reviews/thread-diff": {
+      "tui": {
+        "files": [
+          "apps/tui/test/__screens__/flow-review-80x24.txt",
+          "apps/tui/test/__screens__/flow-review-empty-omitted-120x40.txt"
+        ],
+        "from": [
+          "snapshot:flow-review-80x24",
+          "snapshot:flow-review-empty-omitted-120x40"
+        ]
+      }
+    },
+    "runs/approvals": {
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-elsewhere-desktop.png",
+          "apps/web/artifacts/generated/panel-elsewhere-phone.png",
+          "apps/web/artifacts/generated/panel-runs-desktop.png",
+          "apps/web/artifacts/generated/panel-runs-phone.png"
+        ],
+        "from": [
+          "panel:elsewhere",
+          "panel:runs"
+        ]
+      }
+    },
+    "runs/replay-and-fork": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/runs.replay.txt",
+          "apps/cli/artifacts/generated/runs.fork.txt",
+          "apps/cli/artifacts/generated/runs.record.txt",
+          "apps/cli/artifacts/generated/runs.diffRecords.txt"
+        ],
+        "from": [
+          "op:runs.replay",
+          "op:runs.fork",
+          "op:runs.record",
+          "op:runs.diffRecords"
+        ]
+      }
+    },
+    "runs/storage-and-prune": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/runs.storage.txt",
+          "apps/cli/artifacts/generated/runs.prune.txt"
+        ],
+        "from": [
+          "op:runs.storage",
+          "op:runs.prune"
+        ]
+      }
+    },
+    "runs/timeline": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/runs.timeline.txt",
+          "apps/cli/artifacts/generated/runs.kinds.txt"
+        ],
+        "from": [
+          "op:runs.timeline",
+          "op:runs.kinds"
+        ]
+      }
+    },
+    "self-improve/proposals": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/improve.proposals.txt",
+          "apps/cli/artifacts/generated/improve.review.txt",
+          "apps/cli/artifacts/generated/improve.dismiss.txt"
+        ],
+        "from": [
+          "op:improve.proposals",
+          "op:improve.review",
+          "op:improve.dismiss"
+        ]
+      },
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/settings-improve-desktop.png",
+          "apps/web/artifacts/generated/settings-improve-phone.png"
+        ],
+        "from": [
+          "settings:improve"
+        ]
+      }
+    },
+    "self-improve/retro": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/improve.retro.txt",
+          "apps/cli/artifacts/generated/improve.retros.txt"
+        ],
+        "from": [
+          "op:improve.retro",
+          "op:improve.retros"
+        ]
+      }
+    },
+    "self-improve/signals": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/improve.record.txt",
+          "apps/cli/artifacts/generated/improve.signals.txt"
+        ],
+        "from": [
+          "op:improve.record",
+          "op:improve.signals"
+        ]
+      }
+    },
+    "server-clients/history": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/server.history.txt"
+        ],
+        "from": [
+          "op:server.history"
+        ]
+      }
+    },
+    "server-clients/live": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/server.clients.txt"
+        ],
+        "from": [
+          "op:server.clients"
+        ]
+      }
+    },
+    "server-clients/panel": {
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-server-clients-clients-desktop.png",
+          "apps/web/artifacts/generated/panel-server-clients-clients-phone.png"
+        ],
+        "from": [
+          "panel:server-clients.clients"
+        ]
+      }
+    },
+    "sessions/import": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/sessions.import.txt",
+          "apps/cli/artifacts/generated/sessions.importRecent.txt"
+        ],
+        "from": [
+          "op:sessions.import",
+          "op:sessions.importRecent"
+        ]
+      },
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/settings-past-sessions-desktop.png",
+          "apps/web/artifacts/generated/settings-past-sessions-phone.png"
+        ],
+        "from": [
+          "settings:past-sessions"
+        ]
+      }
+    },
+    "sessions/search": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/sessions.sources.txt",
+          "apps/cli/artifacts/generated/sessions.enable.txt",
+          "apps/cli/artifacts/generated/sessions.index.txt",
+          "apps/cli/artifacts/generated/sessions.search.txt",
+          "apps/cli/artifacts/generated/sessions.show.txt"
+        ],
+        "from": [
+          "op:sessions.sources",
+          "op:sessions.enable",
+          "op:sessions.index",
+          "op:sessions.search",
+          "op:sessions.show"
+        ]
+      },
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/settings-past-sessions-desktop.png",
+          "apps/web/artifacts/generated/settings-past-sessions-phone.png"
+        ],
+        "from": [
+          "settings:past-sessions"
+        ]
+      }
+    },
+    "side-chat/side-chat": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/threads.side.open.txt",
+          "apps/cli/artifacts/generated/threads.side.ask.txt",
+          "apps/cli/artifacts/generated/threads.side.promote.txt"
+        ],
+        "from": [
+          "op:threads.side.open",
+          "op:threads.side.ask",
+          "op:threads.side.promote"
+        ]
+      },
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-side-chat-desktop.png",
+          "apps/web/artifacts/generated/panel-side-chat-phone.png"
+        ],
+        "from": [
+          "panel:side-chat"
+        ]
+      },
+      "tui": {
+        "files": [
+          "apps/tui/test/__screens__/flow-side-chat-80x24.txt",
+          "apps/tui/test/__screens__/flow-side-chat-wide-120x40.txt"
+        ],
+        "from": [
+          "snapshot:flow-side-chat-80x24",
+          "snapshot:flow-side-chat-wide-120x40"
+        ]
+      }
+    },
+    "skills/install-and-remove": {
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/settings-skills-desktop.png",
+          "apps/web/artifacts/generated/settings-skills-phone.png"
+        ],
+        "from": [
+          "settings:skills"
+        ]
+      }
+    },
+    "skills/on-demand": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/skills.list.txt",
+          "apps/cli/artifacts/generated/skills.get.txt"
+        ],
+        "from": [
+          "op:skills.list",
+          "op:skills.get"
+        ]
+      },
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/settings-skills-desktop.png",
+          "apps/web/artifacts/generated/settings-skills-phone.png"
+        ],
+        "from": [
+          "settings:skills"
+        ]
+      }
+    },
+    "starters/starter-tasks": {
+      "tui": {
+        "files": [
+          "apps/tui/test/__screens__/flow-starters-80x24.txt",
+          "apps/tui/test/__screens__/flow-starters-120x40.txt"
+        ],
+        "from": [
+          "snapshot:flow-starters-80x24",
+          "snapshot:flow-starters-120x40"
+        ]
+      }
+    },
+    "terminal/terminal-panel": {
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-terminal-desktop.png",
+          "apps/web/artifacts/generated/panel-terminal-phone.png"
+        ],
+        "from": [
+          "panel:terminal"
+        ]
+      }
+    },
+    "threads/archive-and-purge": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/threads.archive.txt",
+          "apps/cli/artifacts/generated/threads.unarchive.txt",
+          "apps/cli/artifacts/generated/threads.purgeable.txt",
+          "apps/cli/artifacts/generated/threads.purge.txt",
+          "apps/cli/artifacts/generated/threads.housekeeping.txt",
+          "apps/cli/artifacts/generated/threads.archiveHolds.txt"
+        ],
+        "from": [
+          "op:threads.archive",
+          "op:threads.unarchive",
+          "op:threads.purgeable",
+          "op:threads.purge",
+          "op:threads.housekeeping",
+          "op:threads.archiveHolds"
+        ]
+      }
+    },
+    "threads/branches": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/threads.fork.txt",
+          "apps/cli/artifacts/generated/threads.tree.txt",
+          "apps/cli/artifacts/generated/threads.diff.txt"
+        ],
+        "from": [
+          "op:threads.fork",
+          "op:threads.tree",
+          "op:threads.diff"
+        ]
+      },
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-threads-desktop.png",
+          "apps/web/artifacts/generated/panel-threads-phone.png"
+        ],
+        "from": [
+          "panel:threads"
+        ]
+      }
+    },
+    "threads/conversation": {
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-threads-desktop.png",
+          "apps/web/artifacts/generated/panel-threads-phone.png"
+        ],
+        "from": [
+          "panel:threads"
+        ]
+      }
+    },
+    "threads/export-import": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/threads.export.txt",
+          "apps/cli/artifacts/generated/threads.import.txt"
+        ],
+        "from": [
+          "op:threads.export",
+          "op:threads.import"
+        ]
+      }
+    },
+    "threads/long-threads": {
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-threads-desktop.png",
+          "apps/web/artifacts/generated/panel-threads-phone.png"
+        ],
+        "from": [
+          "panel:threads"
+        ]
+      }
+    },
+    "threads/messages": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/messages.send.txt",
+          "apps/cli/artifacts/generated/messages.list.txt"
+        ],
+        "from": [
+          "op:messages.send",
+          "op:messages.list"
+        ]
+      },
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-threads-desktop.png",
+          "apps/web/artifacts/generated/panel-threads-phone.png"
+        ],
+        "from": [
+          "panel:threads"
+        ]
+      }
+    },
+    "threads/model": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/threads.model.txt"
+        ],
+        "from": [
+          "op:threads.model"
+        ]
+      },
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-threads-desktop.png",
+          "apps/web/artifacts/generated/panel-threads-phone.png"
+        ],
+        "from": [
+          "panel:threads"
+        ]
+      }
+    },
+    "threads/plain-chat": {
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-threads-desktop.png",
+          "apps/web/artifacts/generated/panel-threads-phone.png"
+        ],
+        "from": [
+          "panel:threads"
+        ]
+      }
+    },
+    "threads/projects": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/projects.list.txt",
+          "apps/cli/artifacts/generated/projects.add.txt",
+          "apps/cli/artifacts/generated/projects.remove.txt",
+          "apps/cli/artifacts/generated/projects.browse.txt"
+        ],
+        "from": [
+          "op:projects.list",
+          "op:projects.add",
+          "op:projects.remove",
+          "op:projects.browse"
+        ]
+      },
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-threads-desktop.png",
+          "apps/web/artifacts/generated/panel-threads-phone.png"
+        ],
+        "from": [
+          "panel:threads"
+        ]
+      }
+    },
+    "threads/search": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/threads.search.txt"
+        ],
+        "from": [
+          "op:threads.search"
+        ]
+      },
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-threads-desktop.png",
+          "apps/web/artifacts/generated/panel-threads-phone.png"
+        ],
+        "from": [
+          "panel:threads"
+        ]
+      }
+    },
+    "threads/share-and-handoff": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/threads.share.txt",
+          "apps/cli/artifacts/generated/threads.unshare.txt",
+          "apps/cli/artifacts/generated/threads.access.txt",
+          "apps/cli/artifacts/generated/threads.handoff.txt"
+        ],
+        "from": [
+          "op:threads.share",
+          "op:threads.unshare",
+          "op:threads.access",
+          "op:threads.handoff"
+        ]
+      }
+    },
+    "triggers/sources": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/triggers.create.txt",
+          "apps/cli/artifacts/generated/triggers.get.txt",
+          "apps/cli/artifacts/generated/triggers.list.txt",
+          "apps/cli/artifacts/generated/triggers.update.txt",
+          "apps/cli/artifacts/generated/triggers.enable.txt",
+          "apps/cli/artifacts/generated/triggers.disable.txt",
+          "apps/cli/artifacts/generated/triggers.sources.txt",
+          "apps/cli/artifacts/generated/triggers.remove.txt"
+        ],
+        "from": [
+          "op:triggers.create",
+          "op:triggers.get",
+          "op:triggers.list",
+          "op:triggers.update",
+          "op:triggers.enable",
+          "op:triggers.disable",
+          "op:triggers.sources",
+          "op:triggers.remove"
+        ]
+      },
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/settings-triggers-desktop.png",
+          "apps/web/artifacts/generated/settings-triggers-phone.png"
+        ],
+        "from": [
+          "settings:triggers"
+        ]
+      }
+    },
+    "triggers/wake-me": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/wake.me.txt"
+        ],
+        "from": [
+          "op:wake.me"
+        ]
+      },
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/settings-triggers-desktop.png",
+          "apps/web/artifacts/generated/settings-triggers-phone.png"
+        ],
+        "from": [
+          "settings:triggers"
+        ]
+      }
+    },
+    "tui/actions": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/tui.tools.txt",
+          "apps/cli/artifacts/generated/tui.call.txt"
+        ],
+        "from": [
+          "op:tui.tools",
+          "op:tui.call"
+        ]
+      }
+    },
+    "watchtower/scan": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/watchtower.scan.txt",
+          "apps/cli/artifacts/generated/watchtower.sources.txt"
+        ],
+        "from": [
+          "op:watchtower.scan",
+          "op:watchtower.sources"
+        ]
+      }
+    },
+    "web-app/add-machine": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/servers.check.txt",
+          "apps/cli/artifacts/generated/servers.add.txt"
+        ],
+        "from": [
+          "op:servers.check",
+          "op:servers.add"
+        ]
+      }
+    },
+    "web-auth/ask-access": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/web.accessRequests.txt",
+          "apps/cli/artifacts/generated/web.approveAccess.txt",
+          "apps/cli/artifacts/generated/web.denyAccess.txt"
+        ],
+        "from": [
+          "op:web.accessRequests",
+          "op:web.approveAccess",
+          "op:web.denyAccess"
+        ]
+      },
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-access-requests-desktop.png",
+          "apps/web/artifacts/generated/panel-access-requests-phone.png",
+          "apps/web/artifacts/generated/panel-pair-phone-desktop.png",
+          "apps/web/artifacts/generated/panel-pair-phone-phone.png",
+          "apps/web/artifacts/generated/settings-session-desktop.png",
+          "apps/web/artifacts/generated/settings-session-phone.png",
+          "apps/web/artifacts/generated/settings-sessions-desktop.png",
+          "apps/web/artifacts/generated/settings-sessions-phone.png"
+        ],
+        "from": [
+          "panel:access-requests",
+          "panel:pair-phone",
+          "settings:session",
+          "settings:sessions"
+        ]
+      }
+    },
+    "web-auth/guest-login": {
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-access-requests-desktop.png",
+          "apps/web/artifacts/generated/panel-access-requests-phone.png",
+          "apps/web/artifacts/generated/panel-pair-phone-desktop.png",
+          "apps/web/artifacts/generated/panel-pair-phone-phone.png",
+          "apps/web/artifacts/generated/settings-session-desktop.png",
+          "apps/web/artifacts/generated/settings-session-phone.png",
+          "apps/web/artifacts/generated/settings-sessions-desktop.png",
+          "apps/web/artifacts/generated/settings-sessions-phone.png"
+        ],
+        "from": [
+          "panel:access-requests",
+          "panel:pair-phone",
+          "settings:session",
+          "settings:sessions"
+        ]
+      }
+    },
+    "web-auth/local-page": {
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-access-requests-desktop.png",
+          "apps/web/artifacts/generated/panel-access-requests-phone.png",
+          "apps/web/artifacts/generated/panel-pair-phone-desktop.png",
+          "apps/web/artifacts/generated/panel-pair-phone-phone.png",
+          "apps/web/artifacts/generated/settings-session-desktop.png",
+          "apps/web/artifacts/generated/settings-session-phone.png",
+          "apps/web/artifacts/generated/settings-sessions-desktop.png",
+          "apps/web/artifacts/generated/settings-sessions-phone.png"
+        ],
+        "from": [
+          "panel:access-requests",
+          "panel:pair-phone",
+          "settings:session",
+          "settings:sessions"
+        ]
+      }
+    },
+    "web-auth/login-link": {
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-access-requests-desktop.png",
+          "apps/web/artifacts/generated/panel-access-requests-phone.png",
+          "apps/web/artifacts/generated/panel-pair-phone-desktop.png",
+          "apps/web/artifacts/generated/panel-pair-phone-phone.png",
+          "apps/web/artifacts/generated/settings-session-desktop.png",
+          "apps/web/artifacts/generated/settings-session-phone.png",
+          "apps/web/artifacts/generated/settings-sessions-desktop.png",
+          "apps/web/artifacts/generated/settings-sessions-phone.png"
+        ],
+        "from": [
+          "panel:access-requests",
+          "panel:pair-phone",
+          "settings:session",
+          "settings:sessions"
+        ]
+      }
+    },
+    "web-auth/pair-phone": {
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-access-requests-desktop.png",
+          "apps/web/artifacts/generated/panel-access-requests-phone.png",
+          "apps/web/artifacts/generated/panel-pair-phone-desktop.png",
+          "apps/web/artifacts/generated/panel-pair-phone-phone.png",
+          "apps/web/artifacts/generated/settings-session-desktop.png",
+          "apps/web/artifacts/generated/settings-session-phone.png",
+          "apps/web/artifacts/generated/settings-sessions-desktop.png",
+          "apps/web/artifacts/generated/settings-sessions-phone.png"
+        ],
+        "from": [
+          "panel:access-requests",
+          "panel:pair-phone",
+          "settings:session",
+          "settings:sessions"
+        ]
+      }
+    },
+    "web-auth/session-extend": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/web.extend.txt"
+        ],
+        "from": [
+          "op:web.extend"
+        ]
+      },
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-access-requests-desktop.png",
+          "apps/web/artifacts/generated/panel-access-requests-phone.png",
+          "apps/web/artifacts/generated/panel-pair-phone-desktop.png",
+          "apps/web/artifacts/generated/panel-pair-phone-phone.png",
+          "apps/web/artifacts/generated/settings-session-desktop.png",
+          "apps/web/artifacts/generated/settings-session-phone.png",
+          "apps/web/artifacts/generated/settings-sessions-desktop.png",
+          "apps/web/artifacts/generated/settings-sessions-phone.png"
+        ],
+        "from": [
+          "panel:access-requests",
+          "panel:pair-phone",
+          "settings:session",
+          "settings:sessions"
+        ]
+      }
+    },
+    "web-auth/sign-in-off": {
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-access-requests-desktop.png",
+          "apps/web/artifacts/generated/panel-access-requests-phone.png",
+          "apps/web/artifacts/generated/panel-pair-phone-desktop.png",
+          "apps/web/artifacts/generated/panel-pair-phone-phone.png",
+          "apps/web/artifacts/generated/settings-session-desktop.png",
+          "apps/web/artifacts/generated/settings-session-phone.png",
+          "apps/web/artifacts/generated/settings-sessions-desktop.png",
+          "apps/web/artifacts/generated/settings-sessions-phone.png"
+        ],
+        "from": [
+          "panel:access-requests",
+          "panel:pair-phone",
+          "settings:session",
+          "settings:sessions"
+        ]
+      }
+    },
+    "web-tools/fetch": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/web.fetch.txt",
+          "apps/cli/artifacts/generated/web.providers.txt"
+        ],
+        "from": [
+          "op:web.fetch",
+          "op:web.providers"
+        ]
+      }
+    },
+    "web-tools/search": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/web.search.txt"
+        ],
+        "from": [
+          "op:web.search"
+        ]
+      }
+    },
+    "web-tools/ssrf-guard": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/web.fetch.txt"
+        ],
+        "from": [
+          "op:web.fetch"
+        ]
+      }
+    },
+    "webmcp/from-a-shell": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/page.tools.txt",
+          "apps/cli/artifacts/generated/page.call.txt"
+        ],
+        "from": [
+          "op:page.tools",
+          "op:page.call"
+        ]
+      }
+    },
+    "webmcp/page-actions": {
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/settings-webmcp-settings-desktop.png",
+          "apps/web/artifacts/generated/settings-webmcp-settings-phone.png"
+        ],
+        "from": [
+          "settings:webmcp.settings"
+        ]
+      }
+    },
+    "webmcp/page-tools": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/page.tools.txt",
+          "apps/cli/artifacts/generated/page.call.txt"
+        ],
+        "from": [
+          "op:page.tools",
+          "op:page.call"
+        ]
+      }
+    },
+    "webmcp/pairing": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/webmcp.pairings.txt",
+          "apps/cli/artifacts/generated/page.tools.txt",
+          "apps/cli/artifacts/generated/page.call.txt"
+        ],
+        "from": [
+          "op:webmcp.pairings",
+          "op:page.tools",
+          "op:page.call"
+        ]
+      },
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/settings-webmcp-settings-desktop.png",
+          "apps/web/artifacts/generated/settings-webmcp-settings-phone.png"
+        ],
+        "from": [
+          "settings:webmcp.settings"
+        ]
+      }
+    },
+    "webmcp/point-at-ui": {
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/settings-webmcp-settings-desktop.png",
+          "apps/web/artifacts/generated/settings-webmcp-settings-phone.png"
+        ],
+        "from": [
+          "settings:webmcp.settings"
+        ]
+      }
+    },
+    "webmcp/polyfill-switch": {
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/settings-webmcp-settings-desktop.png",
+          "apps/web/artifacts/generated/settings-webmcp-settings-phone.png"
+        ],
+        "from": [
+          "settings:webmcp.settings"
+        ]
+      }
+    },
+    "workspace-jj/clone-repository": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/projects.clone.txt",
+          "apps/cli/artifacts/generated/projects.cloneProgress.txt"
+        ],
+        "from": [
+          "op:projects.clone",
+          "op:projects.cloneProgress"
+        ]
+      },
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-vcs-history-desktop.png",
+          "apps/web/artifacts/generated/panel-vcs-history-phone.png"
+        ],
+        "from": [
+          "panel:vcs-history"
+        ]
+      }
+    },
+    "workspace-jj/integrate": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/workspaces.snapshot.txt",
+          "apps/cli/artifacts/generated/workspaces.integrate.txt"
+        ],
+        "from": [
+          "op:workspaces.snapshot",
+          "op:workspaces.integrate"
+        ]
+      },
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-vcs-history-desktop.png",
+          "apps/web/artifacts/generated/panel-vcs-history-phone.png"
+        ],
+        "from": [
+          "panel:vcs-history"
+        ]
+      }
+    },
+    "workspace-jj/remove": {
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-vcs-history-desktop.png",
+          "apps/web/artifacts/generated/panel-vcs-history-phone.png"
+        ],
+        "from": [
+          "panel:vcs-history"
+        ]
+      }
+    },
+    "workspace-jj/start-where": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/workspaces.startOptions.txt",
+          "apps/cli/artifacts/generated/workspaces.startDefault.txt",
+          "apps/cli/artifacts/generated/workspaces.startThread.txt"
+        ],
+        "from": [
+          "op:workspaces.startOptions",
+          "op:workspaces.startDefault",
+          "op:workspaces.startThread"
+        ]
+      },
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-vcs-history-desktop.png",
+          "apps/web/artifacts/generated/panel-vcs-history-phone.png"
+        ],
+        "from": [
+          "panel:vcs-history"
+        ]
+      }
+    },
+    "workspace-jj/status": {
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-vcs-history-desktop.png",
+          "apps/web/artifacts/generated/panel-vcs-history-phone.png"
+        ],
+        "from": [
+          "panel:vcs-history"
+        ]
+      }
+    },
+    "workspace-jj/workspace": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/workspaces.create.txt",
+          "apps/cli/artifacts/generated/workspaces.get.txt",
+          "apps/cli/artifacts/generated/workspaces.list.txt"
+        ],
+        "from": [
+          "op:workspaces.create",
+          "op:workspaces.get",
+          "op:workspaces.list"
+        ]
+      },
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-vcs-history-desktop.png",
+          "apps/web/artifacts/generated/panel-vcs-history-phone.png"
+        ],
+        "from": [
+          "panel:vcs-history"
+        ]
+      }
+    }
+  }
+}

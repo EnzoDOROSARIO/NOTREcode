@@ -70,7 +70,12 @@ Owner request (2026-12-05): `node --run features:check` warns about ~356 user-vi
 | Step | State |
 | ---- | ----- |
 | plan | done |
-| generator + index + check + ratchet + tests | in progress |
-| cachyos run, artifacts, sample review | pending |
+| generator + index + check + ratchet + tests | done (`verification/src/proofs`, `verification/test/proofs-plan.test.ts`, `features.test.ts`) |
+| cachyos run, artifacts, sample review | done: 270 recordings, 43 targets × 2 captures, 4 TUI pairs; uncovered 357 → 152, cap 152 |
 
-Resume here: build `verification/src/proofs/`.
+Declared skips (`inputs.json`): 7 invocations that only refuse on a scratch home, 2 that dump every tool; capture of
+`checkpoints`, `pull-request`, `workspaces` (no palette row on a scratch thread) and `settings:instructions` (no page).
+
+Resume here: the 152 left are web surfaces of plugins with no panel or Settings section, cli features whose operations
+are not exposed, and TUI features with no snapshot pair; next is seeded fixtures (`invoke` argv after a seeding step) and
+panel params.
