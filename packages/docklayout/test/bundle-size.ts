@@ -186,7 +186,13 @@ const pureCalls = [
  * measured apart above, on the r20 line's layout): 31 363 B on this Mac at the line's tip
  * (`node packages/docklayout/test/print-bundle-size.ts`), ~100 B above for the Linux lander.
  */
-export const layoutBudgets = { eagerGzipBytes: 31_460 } as const
+/*
+ * 31 460 → 31 590 on 2026-12-05 for slot items' `when` (`slotWhenHolds` from `@maocode/runtime-contracts/slot-when`):
+ * a slot leaves out an item whose `when` does not hold before its body loads, so the check runs on every slot render
+ * and cannot load lazily. Measured at main cf65a58c: 31 430 B on this Mac, 31 489 B on Linux (cachyos, the larger);
+ * the budget is the Linux number plus ~100 B.
+ */
+export const layoutBudgets = { eagerGzipBytes: 31_590 } as const
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(
