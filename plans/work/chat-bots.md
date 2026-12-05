@@ -116,7 +116,7 @@ Fresh `main@origin` workspace per order; serial CB1 → CB2 → CB3 → CB4 for 
 | --- | --- | --- |
 | `CANDIDATE` | 2026-11-29 | Adopt the pinned SDK for transport/rendering behind our adapter seam. No dependency approval inferred. Prove listener or use the controlled fallback, not a fork. |
 | `CANDIDATE` | 2026-11-29 | Confirm guest direct mode (off by default) and budget ceilings before a real guild pilot. Share the narrow turn-start design with the team/federation lead if CB2's seam is missing. |
-| `OPEN` | 2026-12-05 | [Cloudflare hosting experiment](#cloudflare-hosting-experiment): first prototype one alarm-woken DO per bot installation with REST polling for known mirrors and signed HTTP interactions. If latency or top-level chat discovery requires a realtime Gateway, compare one resident, outbound Gateway DO per bot/shard against the existing resident server. No deployment decision; Discord Run/Dismiss buttons remain a separate follow-up. |
+| `OPEN` | 2026-12-05 | [Cloudflare hosting experiment](#cloudflare-hosting-experiment): one non-hibernating Gateway DO per bot installation with alarm recovery and REST gap fill; compare an alarm-only REST poll + signed HTTP interactions for known mirrors. One resident DO is roughly 10,800–11,059 GB-s/day, below [13,000 GB-s/day free](https://developers.cloudflare.com/durable-objects/platform/pricing/); ⚠ confirm message metering and actual usage. No deployment decision; Discord Run/Dismiss buttons remain a separate follow-up. |
 | `DEFERRED` | 2026-11-29 | Slack second, then Telegram; bring forward after CB4 proof. Remote binding scope, HTTP actions and file bridging require separate grants and proofs. WhatsApp remains blocked on actual use-case/market eligibility; see the [deferred index](../31-deferred.md#chat-platform-bots). |
 
 ### Cloudflare hosting experiment
@@ -129,20 +129,30 @@ Research checked 2026-12-05; no code deployed or live service tested.
 | Alarm + REST polling | [Get Channel Messages](https://docs.discord.com/developers/resources/message#get-channel-messages) can page after an id (max 100 per request); needs View Channel, Read Message History and access to message content. Snapshot polling can recover ordinary messages in known places; it cannot recover ephemeral events, messages deleted before a poll, or match Gateway latency. Polling all top-level channels for discovery broadens the read scope and cost. Follow [Discord's rate limits](https://docs.discord.com/developers/topics/rate-limits); [DO alarms](https://developers.cloudflare.com/durable-objects/api/alarms/) are at least once with a finite retry budget. | Prototype with configurable N minutes (start at 2), jitter polls, bound pages per tick, schedule the next due cursor or backoff, and de-duplicate by message id. Baseline idle cost: 720 history requests per active mirror per day at two minutes, before pagination. Do not promise realtime, top-level discovery, or automatic prompting in polling mode. |
 | Signed HTTP interactions and webhooks | [Interactions](https://docs.discord.com/developers/interactions/receiving-and-responding) can wake a DO via the Worker for slash commands/buttons, with a 3 s initial acknowledgement. [Webhook events](https://docs.discord.com/developers/events/webhook-events) expose only supported events; neither replaces ambient Gateway messages. Discord delivers interactions by HTTP or Gateway, not both for the same app. | Use signed HTTP for commands when enabled (verify signature and replay window before routing), REST polling only for existing mirror texts. No guessed webhook event or stored interaction token in the queue. |
 
+**Estimated cost (one resident Gateway DO):** 86,400 s/day × 128 MiB / 1 GiB = 10,800 GB-s/day, or 324,000 in 30 days.
+Using the decimal 0.128 GB multiplier in [Cloudflare’s pricing examples](https://developers.cloudflare.com/durable-objects/platform/pricing/)
+gives 11,059 GB-s/day and 331,776 per 30 days, still below Free’s 13,000/day or the 400,000/month included in the $5 Paid plan.
+At a ~41 s interval, heartbeats scheduled by alarm contribute about 2,100 alarm requests/day plus chat events, reconnects,
+and owner relay traffic, against 100,000 free requests/day. Cloudflare’s [outbound-connection change](https://developers.cloudflare.com/changelog/post/2026-06-19-outbound-connections-keep-dos-alive/)
+keeps the DO alive for up to 15 minutes per connection; it does not make the socket hibernatable or remove the need for alarms.
+Likely $0 of DO charges on a lightly used SQLite Free account (or no DO overage on Paid), not a billing guarantee: ⚠ the
+published 20:1 inbound message rule and outgoing-message exemption were not measured for a DO acting as Gateway client;
+measure ACKs and dispatches, storage rows, Worker requests and the rest of the account’s usage in the pilot.
+
 **Recommendation:** begin with one DO per configured bot installation, owning shared limits, due times, per-mirror cursors,
- pause windows and a bounded outbox. A per-thread DO is an isolation option for a hot queue, not the default (more alarm
- wakeups, shared rate limiting still belongs to the bot). No Gateway connection per thread. Keep the existing resident
- bridge for realtime use while measuring the cost/latency of the two-minute poll prototype; if realtime hosting is needed,
- prototype the resident Gateway DO with alarm recovery rather than assume it hibernates.
+pause windows and a bounded outbox. Test resident Gateway with alarm recovery first when realtime or top-level discovery
+matters; keep two-minute REST polls as a lower-duty option for known mirrors. If a hot queue needs isolation, wake its
+per-thread DO on events; do not keep one Gateway connection or recurring keepalive per thread. Trimming actual RAM below
+the billed 128 MB allocation saves no duration cost.
 
 **Owner servers:** a maocode server opens an outbound authenticated relay to the Worker/DO (the DO may accept that socket
- with server-side hibernation), or polls an authenticated mailbox if persistent sockets are unavailable. Route using
- explicitly paired owner/server and mirror identities, not a chat-supplied hostname. Keep Discord credentials in Worker
- secrets; give each server a separately revocable least-privilege credential. Ack only after durable server receipt;
- expire and deduplicate outbox entries, and surface pending delivery while the server is offline. An owner-configured,
- authenticated HTTPS webhook is optional where reachable; do not require a public URL for home servers.
+with server-side hibernation), or polls an authenticated mailbox if persistent sockets are unavailable. Route using
+explicitly paired owner/server and mirror identities, not a chat-supplied hostname. Keep Discord credentials in Worker
+secrets; give each server a separately revocable least-privilege credential. Ack only after durable server receipt;
+expire and deduplicate outbox entries, and surface pending delivery while the server is offline. An owner-configured,
+authenticated HTTPS webhook is optional where reachable; do not require a public URL for home servers.
 
 **Reopen after:** a scratch guild proves cold alarm/redeploy recovery and REST gap fill, correct ordering and dedup under
- 429s/replayed alarms, an offline owner server reconnects without duplicate turns, revoked credentials cannot route, and
- measured idle spend and delivery latency meet the owner's target. The personal Starboard list was not accessible from
- its public shell without authentication and was not used as evidence.
+429s/replayed alarms, an offline owner server reconnects without duplicate turns, revoked credentials cannot route, and
+measured idle spend and delivery latency meet the owner's target. The personal Starboard list was not accessible from
+its public shell without authentication and was not used as evidence.
