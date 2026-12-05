@@ -187,7 +187,12 @@ export, a hand-written 20 px chip class, and the eight-field `SlotItem` literal 
 1. S12 `DECIDED`: a plugin may import another plugin's `./ui-parts` as an optional dependency, with a tested fallback
    when that plugin is off; a part that is generic, or used by three or more plugins, moves into `@maocode/web-plugin`.
 2. S7 `DECIDED`: a slot item's `when` is data the shell evaluates (no chunk loads for an item whose `when` is false);
-   items stop hiding themselves.
+   items stop hiding themselves. Built 2026-12-05 as `SlotItem.when`: equality clauses over the slot's params
+   (`packages/runtime-contracts/src/slot-when.ts`), evaluated by the page registry, the layout's `slotView` and the shell
+   regions. Migrated: the timestamps stamps (`at` = `0`). Not migrated: the inbox row badge (it hides on `inPanel`
+   but still marks the selected thread's notices read while hidden), and every item that hides on a query answer
+   (keep-awake, watchtower, update chip, budgets): a query-shaped `when` (the `PanelBadge` shape) is the next slice.
+   The `overflow` half of S7 is not built.
 3. S9 `DECIDED`: one "ago" helper app-wide, DSH's `5m ago` / `just now`. Built as `TextKit.age`
    (`@maocode/runtime-contracts/text`, browser-safe, shared by CLI, TUI and web) rather than a web-only module; the
    timestamps plugin's own `Stamp.relative` was the last second helper and is gone (2026-12-05).

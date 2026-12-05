@@ -2,6 +2,7 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { contribute, definePlugin, makeKernel } from '@maocode/kernel'
+import { slotWhenHolds } from '@maocode/runtime-contracts/slot-when'
 import { uiContributions } from '@maocode/runtime-contracts/ui'
 import { Effect, Schema } from 'effect'
 import { timestampsBuiltin } from '../src/builtin.ts'
@@ -55,6 +56,12 @@ describe('timestamps', () => {
           ['timeline.rail.meta', '@maocode/timestamps/ui/absolute'],
         ],
       )
+      // A row with no time yet (a call still streaming: `at` is `0`) is skipped by the shell, so no stamp code loads for it.
+      for (const entry of stamps) {
+        const when = entry._tag === 'SlotItem' ? entry.when : undefined
+        assert.isFalse(slotWhenHolds({ when, params: { at: '0' } }), entry.id)
+        assert.isTrue(slotWhenHolds({ when, params: { at: String(at) } }), entry.id)
+      }
       const tool = stamps.find(entry => entry.id === 'timestamps.tool')
       assert.deepStrictEqual(tool?._tag === 'SlotItem' ? tool.after : undefined, ['turn-summary.tool-meta'])
     }),

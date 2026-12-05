@@ -9,7 +9,7 @@ import { Stamp } from '../clock.ts'
 /**
  * One row's time (`timeline.message.meta`, `timeline.tool.meta`, `timeline.rail.meta`): the slot hands it `{ at }`, and
  * it draws that time in the configured style, the full date as its tooltip. A row with no time yet (a call still
- * streaming: `at` is `0`) draws nothing. The relative style reads the clock again every 30 seconds; the absolute one
+ * streaming: `at` is `0`) never mounts one: its `when` (`ui-metadata.ts`) leaves it to the shell. The relative style reads the clock again every 30 seconds; the absolute one
  * only when it mounts.
  */
 
