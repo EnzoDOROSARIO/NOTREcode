@@ -5,7 +5,7 @@ import { Console, Effect, FileSystem, Option, Path, Redacted, Schema, Stdio } fr
 import { decodeFile } from '../features/schema.ts'
 import { mao, type Recording, scrub, shoot, type ShootSource, type ViewportName, viewports } from './drive.ts'
 import { FeatureMap, FeatureMapDrift } from './feature-map.ts'
-import { Scratch, ScratchFailure, type ScratchState } from './instance.ts'
+import { defaultLeaseMs, Scratch, ScratchFailure, type ScratchState } from './instance.ts'
 import type { PageConnection } from './page-meta.ts'
 import { Registry } from './registry.ts'
 import { Remote, type RemoteTarget } from './remote.ts'
@@ -23,6 +23,58 @@ const dirOf = (parsed: Parsed) =>
   })
 
 const readyTimeoutOf = (parsed: Parsed) => Number.parseInt(parsed.flags.get('--ready-timeout-ms') ?? '180000', 10)
+
+/** `--name <positive integer>`, or a usage error naming the flag. */
+const positiveOf = Effect.fn('scratch positive flag')(function* (parsed: Parsed, name: string) {
+  const raw = parsed.flags.get(name)
+  if (raw === undefined) return undefined
+  const value = Number(raw)
+  if (!Number.isInteger(value) || value <= 0) return yield* new UsageError({ message: `${name} ${raw} is not a positive whole number`, hint: usage })
+  return value
+})
+
+/** What `up` hands `Scratch.up` from its flags: the same for `up` and `smoke`. */
+const upOptions = Effect.fn('scratch up options')(function* (parsed: Parsed) {
+  const leaseMinutes = yield* positiveOf(parsed, '--lease-minutes')
+  return {
+    evidence: parsed.flags.get('--evidence'),
+    readyTimeoutMs: readyTimeoutOf(parsed),
+    turns: parsed.flags.get('--turns'),
+    passEnv: parsed.flags.get('--pass-env'),
+    config: parsed.configs,
+    owner: yield* positiveOf(parsed, '--owner'),
+    leaseMs: leaseMinutes === undefined ? undefined : leaseMinutes * 60_000,
+  }
+})
+
+/** `gc`, and the sweep every `up` runs first: one line per abandoned instance, what was done and why. */
+const runGc = Effect.fn('scratch gc report')(function* (options: {
+  readonly tmp: string | undefined
+  readonly dryRun: boolean
+  readonly json: boolean
+  readonly beforeUp: boolean
+}) {
+  const found = yield* Scratch.gc({ tmp: options.tmp, dryRun: options.dryRun })
+  if (options.json) return yield* Console.log(JSON.stringify(found))
+  // Before `up`, the sweep reports on stderr: stdout stays the instance `up` started.
+  const print = options.beforeUp ? Console.error : Console.log
+  if (found.length === 0) return options.beforeUp ? undefined : yield* print('✓ nothing to reap: every scratch instance has a live owner and lease')
+  for (const entry of found)
+    yield* print(
+      options.dryRun
+        ? `would reap ${entry.dir}: ${entry.reason} (process group ${entry.devPid})`
+        : entry.reaped
+          ? `✓ reaped ${entry.dir}: ${entry.reason}; stopped process group ${entry.devPid}, removed the directory`
+          : `✗ kept ${entry.dir}: ${entry.reason}, but ${entry.problem}`,
+    )
+})
+
+/** A local scratch instance a command names, its lease renewed: an agent still driving it keeps it alive. */
+const usedState = Effect.fn('scratch used state')(function* (parsed: Parsed) {
+  const state = yield* Scratch.readState(yield* dirOf(parsed))
+  yield* Scratch.renew({ dir: state.dir })
+  return state
+})
 
 const viewportsOf = (parsed: Parsed) =>
   Effect.gen(function* () {
@@ -155,21 +207,14 @@ const smoke = (parsed: Parsed) => {
   const body = Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const state = yield* Effect.acquireRelease(
-      Scratch.up({
-        evidence: parsed.flags.get('--evidence'),
-        readyTimeoutMs: readyTimeoutOf(parsed),
-        turns: parsed.flags.get('--turns'),
-        passEnv: parsed.flags.get('--pass-env'),
-        config: parsed.configs,
-      }),
-      started =>
-        Scratch.down({ dir: started.dir, dryRun: false }).pipe(
-          Effect.map(report => {
-            run.teardown = `✓ down: process group stopped${report.killed ? ' (SIGKILL after 15 s)' : ' on SIGTERM'}, scratch dir removed, 0 processes name it`
-          }),
-          Effect.catch(error => Effect.sync(() => (run.teardown = `✗ down: ${error.message}`))),
-        ),
+    yield* runGc({ tmp: undefined, dryRun: false, json: false, beforeUp: true })
+    const state = yield* Effect.acquireRelease(Scratch.up(yield* upOptions(parsed)), started =>
+      Scratch.down({ dir: started.dir, dryRun: false }).pipe(
+        Effect.map(report => {
+          run.teardown = `✓ down: process group stopped${report.killed ? ' (SIGKILL after 15 s)' : ' on SIGTERM'}, scratch dir removed, 0 processes name it`
+        }),
+        Effect.catch(error => Effect.sync(() => (run.teardown = `✗ down: ${error.message}`))),
+      ),
     )
     run.evidence = state.evidence
     // After `up` (which owns the script file) and before any turn: `--turns` still wins, so a caller can script its own.
@@ -596,23 +641,22 @@ const program = Effect.gen(function* () {
   switch (parsed.command) {
     case 'smoke':
       return parsed.flags.get('--url') === undefined ? yield* smoke(parsed) : yield* remoteSmoke(parsed)
-    case 'up':
-      return yield* printState(
-        yield* Effect.scoped(
-          Scratch.up({
-            evidence: parsed.flags.get('--evidence'),
-            readyTimeoutMs: readyTimeoutOf(parsed),
-            turns: parsed.flags.get('--turns'),
-            passEnv: parsed.flags.get('--pass-env'),
-            config: parsed.configs,
-          }),
-        ),
-        json,
-      )
+    case 'up': {
+      const options = yield* upOptions(parsed)
+      // Abandoned instances first: a crashed helper's server must not keep answering as the same bot or on the same data.
+      yield* runGc({ tmp: undefined, dryRun: false, json: false, beforeUp: true })
+      return yield* printState(yield* Effect.scoped(Scratch.up(options)), json)
+    }
+    case 'gc':
+      return yield* runGc({ tmp: parsed.flags.get('--tmp'), dryRun: parsed.switches.has('--dry-run'), json, beforeUp: false })
+    case 'renew': {
+      const state = yield* usedState(parsed)
+      return yield* Console.log(`✓ lease of ${state.dir} renewed for ${Math.round((state.leaseMs ?? defaultLeaseMs) / 60_000)} min`)
+    }
     case 'doctor':
-      return yield* runDoctor(yield* dirOf(parsed), json).pipe(Effect.asVoid)
+      return yield* runDoctor((yield* usedState(parsed)).dir, json).pipe(Effect.asVoid)
     case 'mao': {
-      const state = yield* Scratch.readState(yield* dirOf(parsed))
+      const state = yield* usedState(parsed)
       const recording = yield* mao({ state, args: parsed.rest })
       yield* Console.log(json ? JSON.stringify(recording) : recording.output)
       if (recording.exitCode !== 0) return yield* new ScratchFailure({ message: `mao exited ${recording.exitCode}`, hint: 'The output above names the fix.' })
@@ -620,7 +664,7 @@ const program = Effect.gen(function* () {
     }
     case 'shot': {
       if (parsed.flags.get('--url') !== undefined) return yield* remoteShot(parsed)
-      const state = yield* Scratch.readState(yield* dirOf(parsed))
+      const state = yield* usedState(parsed)
       return yield* capture(parsed, { url: state.url, evidence: state.evidence, log: state.log })
     }
     case 'down': {

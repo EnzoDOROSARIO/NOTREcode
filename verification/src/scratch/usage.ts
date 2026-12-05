@@ -25,7 +25,14 @@ One scripted scratch maocode instance: web + kernel on --port 0, its own MAOCODE
                                            up → doctor → drive CLI and web → screenshots → down; the skill's own proof.
                                            With --url: doctor the remote installation, create a thread over HTTP, capture
                                            desktop + phone, archive it; nothing is started or torn down there
-  up [--evidence <dir>] [--turns <file>]  start one; prints its --dir and URL (state in <dir>/state.json, mode 600)
+  up [--evidence <dir>] [--turns <file>] [--owner <pid>] [--lease-minutes <n>]
+                                           start one; prints its --dir and URL (state in <dir>/state.json, mode 600).
+                                           Reaps abandoned instances first (see gc). The owner is --owner, else the nearest
+                                           caller that is not a \`sh -c\` wrapper or a script runner (your agent or shell);
+                                           the lease (default 60 min) is renewed by every command that names --dir
+  renew --dir <dir>                        renew the lease without doing anything else (a long browser session)
+  gc [--dry-run] [--tmp <dir>]             stop and delete every scratch instance whose owner process is gone or whose
+                                           lease expired: exactly its recorded process group, through \`down\`
   doctor --dir <dir>                       read-only health: process group, page, home, scripted model
   mao --dir <dir> -- <mao args…>           run the real CLI on the scratch home; appended to <evidence>/cli.txt
   shot --dir <dir> --name <n> [--at /path] [--expect <text>] [--click <text>]
@@ -85,11 +92,14 @@ const valued = new Set([
   '--config',
   '--url',
   '--token',
+  '--owner',
+  '--lease-minutes',
+  '--tmp',
 ])
 const switched = new Set(['--json', '--dry-run', '--check', '--fix', '--update', '--help', '--no-cache'])
 
 /** Commands that own a local scratch instance and have no remote equivalent. */
-const localOnlyCommands: ReadonlySet<string> = new Set(['up', 'down', 'doctor', 'mao', 'map', 'processes'])
+const localOnlyCommands: ReadonlySet<string> = new Set(['up', 'down', 'doctor', 'mao', 'map', 'processes', 'gc', 'renew'])
 
 /** `<plugin>/<id>` as `--feature` takes it: the slash is the whole shape, and a bare id is the mistake to name. */
 export const splitFeature = (value: string) => {

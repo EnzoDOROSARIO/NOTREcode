@@ -26,3 +26,23 @@ describe('scratch teardown leftovers', () => {
     expect(stray.map(entry => entry.pid)).toEqual([200, 301])
   })
 })
+
+describe('scratch owner', () => {
+  const chain = [
+    `   80     1 /usr/bin/agent-harness --session helper`,
+    `   85    80 /bin/zsh -c pnpm run verify up`,
+    `   88    85 pnpm run verify up`,
+    `   90    88 bash -c node verification/src/scratch/main.ts up`,
+    `  100    90 node verification/src/scratch/main.ts up`,
+  ].join('\n')
+
+  it('skips the sh -c wrappers and script runners and picks the agent that asked', () => {
+    expect(Scratch.ownerFromProcesses({ processes: Scratch.parseProcesses(chain), self: 100, explicit: undefined })?.pid).toBe(80)
+  })
+
+  it('takes --owner as given, and finds nothing for a pid that does not run', () => {
+    const processes = Scratch.parseProcesses(chain)
+    expect(Scratch.ownerFromProcesses({ processes, self: 100, explicit: 85 })?.command).toBe('/bin/zsh -c pnpm run verify up')
+    expect(Scratch.ownerFromProcesses({ processes, self: 100, explicit: 4242 })).toBeUndefined()
+  })
+})

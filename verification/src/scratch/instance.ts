@@ -1,6 +1,6 @@
 import { Host } from '@maocode/host'
 import { makeOwners } from '@maocode/leftovers'
-import { Deferred, Duration, Effect, FileSystem, Option, Path, Runtime, Schedule, Schema, Stream } from 'effect'
+import { Clock, Deferred, Duration, Effect, FileSystem, Option, Path, Runtime, Schedule, Schema, Stream } from 'effect'
 import { FetchHttpClient, HttpClient } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
@@ -8,7 +8,9 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
  * One scratch maocode instance for verification: the real web dev entry (`apps/web/src/dev.ts`, kernel + transport +
  * Vite) on `--port 0` with its own `MAOCODE_HOME`, the scripted model and a sealed environment, so it can never read the
  * user's home, accounts or keys and never spends a token. It runs detached in its own process group; `down` signals that
- * group, removes the scratch directory and proves nothing that names it is left.
+ * group, removes the scratch directory and proves nothing that names it is left. `up` records an owner (the process that
+ * asked for it) and a lease every scratch command renews: `gc`, and every `up`, reap an instance whose owner is gone or
+ * whose lease ran out, so a helper that crashed before `down` does not leave a server running.
  */
 export class ScratchFailure extends Schema.TaggedError<ScratchFailure>()('ScratchFailure', {
   message: Schema.String,
@@ -16,6 +18,13 @@ export class ScratchFailure extends Schema.TaggedError<ScratchFailure>()('Scratc
 }) {
   override readonly [Runtime.errorReported] = false
 }
+
+/** Who an instance belongs to: a pid and the command line it ran, so a recycled pid is not mistaken for the owner. */
+const ScratchOwner = Schema.Struct({ pid: Schema.Number, command: Schema.String })
+type ScratchOwner = typeof ScratchOwner.Type
+
+/** How long an instance lives after its last scratch command, unless `up --lease-minutes` set another. */
+export const defaultLeaseMs = 60 * 60_000
 
 export const ScratchState = Schema.Struct({
   dir: Schema.String,
@@ -29,6 +38,9 @@ export const ScratchState = Schema.Struct({
   wsUrl: Schema.String,
   devPid: Schema.Number,
   startedAt: Schema.String,
+  /** Absent on an instance started before owners were recorded: its lease alone decides. */
+  owner: Schema.optionalKey(ScratchOwner),
+  leaseMs: Schema.optionalKey(Schema.Number),
 })
 export type ScratchState = typeof ScratchState.Type
 
@@ -320,12 +332,17 @@ const up = Effect.fn('scratch up')(function* (options: {
   readonly passEnv?: string | undefined
   /** `--config key=value`, repeatable: settings written into the scratch home through `mao config set` before boot. */
   readonly config?: ReadonlyArray<string> | undefined
+  /** `--owner <pid>`: the process the instance belongs to; defaults to the nearest caller that is not a `sh -c` wrapper. */
+  readonly owner?: number | undefined
+  /** `--lease-minutes`: how long the instance lives after its last scratch command. */
+  readonly leaseMs?: number | undefined
 }) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
   const host = yield* Host
   const layout = yield* repoLayout
+  const owner = yield* ownerOf({ explicit: options.owner })
   // Canonical path: on macOS `/var/…` and `/private/var/…` name the same directory but compare differently.
   const created = yield* fs.makeTempDirectory({ prefix: 'maocode-verify-' }).pipe(Effect.mapError(platformError('could not create the scratch directory')))
   const dir = yield* fs.realPath(created).pipe(Effect.mapError(platformError('could not resolve the scratch directory')))
@@ -430,12 +447,15 @@ const up = Effect.fn('scratch up')(function* (options: {
           wsUrl: started.value.wsUrl,
           devPid,
           startedAt: new Date().toISOString(),
+          owner,
+          leaseMs: options.leaseMs ?? defaultLeaseMs,
         }
         // State and ownership are written before `unref` detaches the process: an instance no state file and no ledger
         // row names is one `down` can never find again, so a publication failure rolls the attempt back.
         yield* fs
           .writeFileString(yield* stateFile(dir), `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 })
           .pipe(Effect.mapError(platformError('could not write the state file')))
+        yield* renew({ dir })
         yield* recordOwnership({ dir, devPid })
         // The instance must outlive this command: `unref` keeps the scope's release from killing its process group.
         yield* handle.unref
@@ -604,6 +624,120 @@ const down = Effect.fn('scratch down')(function* (options: { readonly dir: strin
   return { dir: state.dir, signalled, killed, removed, leftovers: left } satisfies DownReport
 })
 
+/** Callers that only pass a command on and exit with it: `sh -c` wrappers and package-script runners are never the owner. */
+const passThrough = /^(?:\S*\/)?(?:(?:ba|z|da|k)?sh\s+(?:-\S+\s+)*-c\s|(?:pnpm|npm|npx|yarn)(?:\s|$)|\S*node\s+--run\s)/u
+
+/**
+ * The process an instance belongs to: `explicit` when given, else the nearest ancestor of `self` that is not a
+ * pass-through (an agent's tool call is `agent → bash -c → node main.ts up`: the agent owns it).
+ */
+const ownerFromProcesses = (options: { readonly processes: ReadonlyArray<ProcessLine>; readonly self: number; readonly explicit: number | undefined }) => {
+  const byPid = new Map(options.processes.map(entry => [entry.pid, entry] as const))
+  if (options.explicit !== undefined) return byPid.get(options.explicit)
+  const seen = new Set<number>([options.self])
+  for (let entry = byPid.get(byPid.get(options.self)?.ppid ?? 0); entry !== undefined && entry.pid > 1 && !seen.has(entry.pid); entry = byPid.get(entry.ppid)) {
+    seen.add(entry.pid)
+    if (!passThrough.test(entry.command)) return entry
+  }
+  return undefined
+}
+
+const ownerOf = Effect.fn('scratch owner')(function* (options: { readonly explicit?: number | undefined }) {
+  const found = ownerFromProcesses({ processes: yield* listProcesses, self: (yield* Host).pid, explicit: options.explicit })
+  if (found === undefined)
+    return yield* fail(
+      options.explicit === undefined ? 'no caller process to own the scratch instance' : `--owner ${options.explicit} is not a running process`,
+      'Pass --owner <pid> of the process that will run `down` (your agent or shell): a crashed owner is how `gc` knows the instance is abandoned.',
+    )
+  return { pid: found.pid, command: found.command } satisfies ScratchOwner
+})
+
+const leaseFile = (dir: string) => `${dir}/lease`
+
+/** Marks the instance as in use now (or at `now`): every scratch command that names it renews the lease. */
+const renew = Effect.fn('scratch renew')(function* (options: { readonly dir: string; readonly now?: number }) {
+  const fs = yield* FileSystem.FileSystem
+  const now = options.now ?? (yield* Clock.currentTimeMillis)
+  yield* fs
+    .writeFileString(leaseFile(options.dir), `${now}\n`)
+    .pipe(Effect.mapError(platformError(`could not renew the lease of ${options.dir}`, 'Check that the scratch directory still exists, then retry.')))
+  return now
+})
+
+/** Why an instance is abandoned, or `undefined` while its owner runs and its lease holds. */
+const abandonment = (options: {
+  readonly state: ScratchState
+  readonly processes: ReadonlyArray<ProcessLine>
+  readonly renewedAt: number | undefined
+  readonly now: number
+}) => {
+  const owner = options.state.owner
+  if (owner !== undefined && options.processes.find(entry => entry.pid === owner.pid)?.command !== owner.command)
+    return `owner ${owner.pid} (${owner.command.slice(0, 80)}) is gone`
+  const leaseMs = options.state.leaseMs ?? defaultLeaseMs
+  const renewedAt = options.renewedAt ?? Date.parse(options.state.startedAt)
+  const idle = options.now - (Number.isNaN(renewedAt) ? 0 : renewedAt)
+  if (idle > leaseMs) return `lease expired (unused for ${Math.round(idle / 60_000)} min, lease ${Math.round(leaseMs / 60_000)} min)`
+  return undefined
+}
+
+/** Where `up` makes its scratch directories: the temporary folder Node's `os.tmpdir()` reads. */
+const tmpRoot = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const env = yield* (yield* Host).env
+  const tmp = (env['TMPDIR'] ?? '/tmp').replace(/(.)\/+$/u, '$1')
+  return yield* fs.realPath(tmp).pipe(Effect.orElseSucceed(() => tmp))
+})
+
+interface Reaped {
+  readonly dir: string
+  readonly devPid: number
+  readonly reason: string
+  /** `true` once `down` stopped its group and removed it; a refusal keeps the instance and says why. */
+  readonly reaped: boolean
+  readonly problem: string | undefined
+}
+
+/**
+ * Every scratch instance under the temporary folder whose owner is gone or whose lease ran out, taken down through the
+ * same `down` (which proves the recorded leader is that instance's dev entry before it signals its group). An instance
+ * without a readable state file is not judged: nothing proves what it runs.
+ */
+const gc = Effect.fn('scratch gc')(function* (options: { readonly tmp?: string | undefined; readonly dryRun: boolean }) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const root = options.tmp ?? (yield* tmpRoot)
+  const names = yield* fs.readDirectory(root).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
+  const processes = yield* listProcesses
+  const now = yield* Clock.currentTimeMillis
+  const found: Array<Reaped> = []
+  // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one teardown at a time, each proven before the next
+  for (const name of names.filter(each => each.startsWith('maocode-verify-')).sort()) {
+    const dir = path.join(root, name)
+    const state = yield* readState(dir).pipe(Effect.option)
+    if (Option.isNone(state)) continue
+    const renewed = yield* fs.readFileString(leaseFile(dir)).pipe(
+      Effect.map(text => Number.parseInt(text.trim(), 10)),
+      Effect.orElseSucceed(() => Number.NaN),
+    )
+    const reason = abandonment({ state: state.value, processes, renewedAt: Number.isNaN(renewed) ? undefined : renewed, now })
+    if (reason === undefined) continue
+    if (options.dryRun) {
+      found.push({ dir, devPid: state.value.devPid, reason, reaped: false, problem: undefined })
+      continue
+    }
+    const result = yield* down({ dir, dryRun: false }).pipe(Effect.result)
+    found.push({
+      dir,
+      devPid: state.value.devPid,
+      reason,
+      reaped: result._tag === 'Success',
+      problem: result._tag === 'Success' ? undefined : 'hint' in result.failure ? `${result.failure.message} → ${result.failure.hint}` : result.failure.message,
+    })
+  }
+  return found
+})
+
 interface DoctorLine {
   readonly ok: boolean
   readonly what: string
@@ -648,6 +782,10 @@ export class Scratch {
   static readonly up = up
   static readonly down = down
   static readonly doctor = doctor
+  static readonly gc = gc
+  static readonly renew = renew
+  static readonly ownerOf = ownerOf
+  static readonly ownerFromProcesses = ownerFromProcesses
   static readonly leftovers = leftovers
   static readonly scratchOwnershipId = scratchOwnershipId
   static readonly scratchMarkerFile = scratchMarkerFile

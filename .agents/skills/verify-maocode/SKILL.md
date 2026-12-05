@@ -33,6 +33,7 @@ $S mao -- threads new "my check"         # the real `mao` on the scratch home; r
 $S mao -- -p "hello"                     # a whole agent turn, scripted
 $S shot --name my-check --expect "my check" --phone-tap Threads   # <evidence>/my-check-{desktop,phone}.png
 $S down --dry-run && $S down             # stops the process group, deletes the dir, proves 0 processes remain
+$S gc --dry-run                          # lists instances whose owner died or lease expired; `gc` reaps them
 ```
 
 1. `--evidence <dir>` on `up`/`smoke` picks where evidence goes (default `verification/results/scratch/<time>/`,
@@ -169,6 +170,14 @@ check. A conflicted map is regenerated this way, never merged by hand. Never edi
 1. One instance at a time on a loaded machine; a cold Vite start can take a minute (`--ready-timeout-ms`, default 180000).
 2. `up` returns while the instance keeps running (detached process group). Always end with `down`; `smoke` does it for
    you, also when a step fails.
-3. The CLI shares the instance's SQLite home: a thread made with `mao` shows up in the web list.
-4. Paths are canonical (`/private/var/…` on macOS); the transcript replaces them with `<scratch>`, ports with
+3. **Owner and lease.** `up` records an owner, the nearest caller that is not a `sh -c` wrapper or a script runner (your
+   agent or shell), or `--owner <pid>`, and a lease (default 60 min, `--lease-minutes`) that `doctor`, `mao`, `shot` and
+   `renew` refresh. `gc`, and every `up` and `smoke` before it starts, stop and delete each instance whose owner process
+   is gone (pid and command line both checked) or whose lease ran out, through `down`, and print what they reaped and
+   why (`gc --dry-run` only lists). A crashed helper's server is therefore gone at the next scratch run: on 2026-12-05 one
+   kept answering the owner's Discord messages as the same bot. Driving the browser for more than an hour without a
+   scratch command? Run `renew`. The server does not watch its owner itself: the agent's caller often outlives a crashed
+   helper (one harness process runs many agents), so only the lease would catch it, and `gc` already reads it.
+4. The CLI shares the instance's SQLite home: a thread made with `mao` shows up in the web list.
+5. Paths are canonical (`/private/var/…` on macOS); the transcript replaces them with `<scratch>`, ports with
    `<web-url>`/`<ws-url>`, ids with `<id>`.
