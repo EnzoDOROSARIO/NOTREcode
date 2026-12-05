@@ -230,6 +230,8 @@ const runtimeDispatch = (file: string, argument: string) =>
   (file === 'apps/web/src/web/shell/plugin-island.ts' && argument === 'operation') ||
   // A reference chip's lookup: the operation its plugin's `MentionSource.chip.read` names (R13-D), checked on the server.
   (file === 'apps/web/src/web/views/mention-labels.ts' && argument === 'read.operation') ||
+  // A setting's id picker: the query its plugin's config Schema names (`x-source`), checked on the server as any call.
+  (file === 'apps/web/src/web/views/config-component.ts' && argument === 'source.operation') ||
   (file === 'apps/web/src/web/shell/panel-badge-counts.ts' && (argument === 'source.badge.operation' || argument.startsWith('encodedOperation(watch')))
 
 const workspaceSources = Effect.gen(function* () {
