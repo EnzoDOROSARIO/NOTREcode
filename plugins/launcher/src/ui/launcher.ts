@@ -35,6 +35,8 @@ export const LauncherMessage = UiSchema.TaggedEnum({
   Picked: { kind: Schema.String },
   /** Enter in the search opens the first view it matches. */
   Submitted: {},
+  /** New project: a new thread's page in this tab's place, on its Clone a repository… form. */
+  StartedProject: {},
 })
 
 /** The installation's plugins that are on, as `plugins.list` answers; only the fields the launcher reads. */
@@ -217,6 +219,53 @@ const Def = Html.component({ name: 'Launcher', model: Model, message: LauncherMe
 /** A pick replaces this tab with the view: the launcher was only the way there. */
 const opened = (kind: string) => IslandEvents.OpenPanel({ kind, params: {}, replace: true })
 
+/** The new-thread page's kind: it leads the launcher as New thread, not as one view among the others. */
+const newThreadKind = 'thread'
+
+type Start = {
+  readonly key: 'thread' | 'project'
+  readonly title: string
+  readonly description: string
+  readonly icon: string
+  readonly message: typeof LauncherMessage.Type
+}
+
+/** VS Code's empty editor group and Arc's new tab: what to start comes before where to go. */
+const startEntries = (views: ReadonlyArray<View>): ReadonlyArray<Start> => [
+  {
+    key: 'thread',
+    title: 'New thread',
+    description: 'A conversation with an agent.',
+    icon: views.find(view => view.kind === newThreadKind)?.icon ?? panelIcons.inbox,
+    message: LauncherMessage.Picked({ kind: newThreadKind }),
+  },
+  { key: 'project', title: 'New project', description: 'Clone a repository to work in.', icon: panelIcons.branch, message: LauncherMessage.StartedProject() },
+]
+
+const startSection = Def.fragment((h, entries: ReadonlyArray<Start>) =>
+  h.section
+    .key('start')
+    .attr('aria-label', 'Start')
+    .class(styles.section)
+    .children(
+      h.ul.class(styles.grid).children(
+        ...entries.map(entry =>
+          h.li.key(entry.key).children(
+            h.button
+              .attr('type', 'button')
+              .attr('data-launcher-start', entry.key)
+              .class(styles.entry)
+              .on('click', () => entry.message)
+              .children(
+                h.span.class(styles.glyph).attr('aria-hidden', 'true').children(h.span.class(entry.icon)),
+                h.span.class(styles.text).children(h.span.class(styles.name).children(entry.title), h.span.class(styles.line).children(entry.description)),
+              ),
+          ),
+        ),
+      ),
+    ),
+)
+
 /** One section of views under its small title; a section the search empties is left out. */
 const section = Def.fragment((h, options: { readonly key: string; readonly title: string; readonly views: ReadonlyArray<View> }) =>
   options.views.length === 0
@@ -279,6 +328,7 @@ export const LauncherNoDeps = Def.make({
     },
     Typed: ($, { query }) => $.evolve({ query }),
     Picked: ($, { kind }) => $.evolve({}).emit(opened(kind)),
+    StartedProject: $ => $.evolve({}).emit(IslandEvents.OpenPanel({ kind: newThreadKind, params: { threadId: '', add: 'clone' }, replace: true })),
     Submitted: $ => {
       if (!$.model.loaded) return $.evolve({ pending: true })
       const first = shown($.model)[0]
@@ -287,7 +337,9 @@ export const LauncherNoDeps = Def.make({
   },
   view: (h, model) => {
     const views = shown(model)
-    const own = views.filter(view => view.plugin === null)
+    const words = model.query.trim().toLowerCase()
+    const start = startEntries(model.views).filter(entry => `${entry.title} ${entry.description}`.toLowerCase().includes(words))
+    const own = views.filter(view => view.plugin === null && view.kind !== newThreadKind)
     const plugins = views.filter(view => view.plugin !== null)
     return h.section
       .attr('data-launcher', '')
@@ -311,7 +363,7 @@ export const LauncherNoDeps = Def.make({
               .on('keydown', ({ key }) => (key === 'Enter' ? LauncherMessage.Submitted() : undefined), { preventDefault: true }),
           ),
         ),
-        views.length === 0
+        views.length === 0 && start.length === 0
           ? h.p
               .attr('data-launcher-empty', '')
               .class(styles.empty)
@@ -319,7 +371,11 @@ export const LauncherNoDeps = Def.make({
           : h.div
               .attr('data-launcher-views', String(views.length))
               .class(styles.sections)
-              .children(section(h, { key: 'own', title: 'Views', views: own }), section(h, { key: 'plugins', title: 'From plugins', views: plugins })),
+              .children(
+                start.length === 0 ? null : startSection(h, start),
+                section(h, { key: 'own', title: 'Views', views: own }),
+                section(h, { key: 'plugins', title: 'From plugins', views: plugins }),
+              ),
       )
   },
 })

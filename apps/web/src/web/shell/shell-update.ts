@@ -345,6 +345,8 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         choice,
         runId: model.runFollow[threadId] ?? '',
         project: ShellLayout.projectOf(panel),
+        // The launcher's New project: a new-thread tab that opens on its Clone a repository… form.
+        cloning: panel.params['add'] === 'clone',
       }
       const item = threads[panel.id]
       if (item === undefined) {

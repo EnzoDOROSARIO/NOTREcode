@@ -441,18 +441,23 @@ export const showThread = (
     readonly runId: string
     /** The folder a new-thread tab opened in (`page.thread.new { project }`, a project's `+` in the thread list). */
     readonly project?: string
+    /** A new-thread tab opened on its Clone a repository… form (the launcher's New project). */
+    readonly cloning?: boolean
   },
-): ThreadPanelModel => ({
-  ...model,
-  threadView: openThread(model.threadView, thread.threadId, thread.title, thread.choice, thread.project),
-  runControl: RunControlPart.init(thread.runId),
-  reviewCard: ReviewCardPart.init(thread.threadId),
-  holds: HoldsPart.initial,
-  following: true,
-  reminders: 0,
-  queue: 0,
-  columnWidth: readColumnWidth(),
-})
+): ThreadPanelModel => {
+  const opened = openThread(model.threadView, thread.threadId, thread.title, thread.choice, thread.project)
+  return {
+    ...model,
+    threadView: thread.cloning === true && thread.threadId === '' ? { ...opened, adding: { flow: 'clone', source: '', parent: '~' } } : opened,
+    runControl: RunControlPart.init(thread.runId),
+    reviewCard: ReviewCardPart.init(thread.threadId),
+    holds: HoldsPart.initial,
+    following: true,
+    reminders: 0,
+    queue: 0,
+    columnWidth: readColumnWidth(),
+  }
+}
 
 /** A finished run says nothing; the rest show in the header. */
 const runStateWords = new Map([

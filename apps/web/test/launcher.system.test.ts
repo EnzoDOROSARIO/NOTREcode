@@ -58,6 +58,23 @@ describe('new tab launcher', () => {
           yield* paths.shoot(page, 'tabs/phone-tabs-01b-launcher.png')
           yield* Effect.promise(() => page.locator('[data-launcher] [data-launcher-view="activity"]').click())
           yield* Effect.promise(() => page.locator('[data-launcher]').waitFor({ state: 'detached', timeout: 10_000 }))
+
+          // A laptop: New thread and New project lead (VS Code's empty editor group, Arc's new tab), and New project opens
+          // a new thread's page in the launcher's place on its Clone a repository… form.
+          const desktop = yield* open({ name: 'desktop', width: 1280, height: 800, colorScheme: 'light' })
+          yield* seeAttached(desktop, '#connection[data-status="connected"]')
+          const desktopRow = yield* paletteRow(desktop, 'Open New tab', 'action:panel.open:launcher')
+          yield* Effect.promise(() => desktop.locator(desktopRow).first().click())
+          yield* seeVisible(desktop, '[data-launcher] [data-launcher-view="activity"]', 60_000)
+          const firstTwo = yield* Effect.promise(() =>
+            desktop.locator('[data-launcher] button').evaluateAll(buttons => buttons.slice(0, 2).map(button => button.textContent ?? '')),
+          )
+          assert.match(firstTwo[0] ?? '', /^New thread/)
+          assert.match(firstTwo[1] ?? '', /^New project/)
+          yield* paths.shoot(desktop, 'tabs/desktop-launcher-start.png')
+          yield* Effect.promise(() => desktop.locator('[data-launcher-start="project"]').click())
+          yield* seeVisible(desktop, '[data-clone-source]', 30_000)
+          yield* paths.shoot(desktop, 'tabs/desktop-launcher-new-project.png')
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
       120_000,

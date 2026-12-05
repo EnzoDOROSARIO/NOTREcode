@@ -19,13 +19,24 @@ describe('the launcher', () => {
       const s = yield* HtmlScene.make(LauncherNoDeps, {})
       s.resolve(LoadViews, LauncherMessage.Loaded({ views }))
       s.expect(Locator.attr('data-launcher-views', '3')).toExist()
-      s.expect(Locator.attr('aria-label', 'Views')).toHaveText(/New thread.*Usage/)
+      s.expect(Locator.attr('aria-label', 'Views')).toHaveText(/Usage/)
       s.expect(Locator.attr('aria-label', 'From plugins')).toHaveText(/Version control/)
       s.expect(Locator.attr('data-launcher-view', 'usage')).toHaveText(/Tokens and cost/)
       s.type(Locator.attr('data-launcher-search'), 'version')
       s.expect(Locator.attr('data-launcher-views', '1')).toExist()
       s.click(Locator.attr('data-launcher-view', 'vcs-history'))
       s.emitted(IslandEvents.OpenPanel({ kind: 'vcs-history', params: {}, replace: true }))
+    }),
+  )
+
+  it.effect('leads with New thread and New project, as VS Code’s empty editor group and Arc’s new tab lead with what to start', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(LauncherNoDeps, {})
+      s.resolve(LoadViews, LauncherMessage.Loaded({ views }))
+      s.expect(Locator.attr('aria-label', 'Start')).toHaveText(/^New thread.*New project/)
+      s.expect(Locator.attr('aria-label', 'Views')).toHaveText(/^ViewsUsage/)
+      s.click(Locator.attr('data-launcher-start', 'project'))
+      s.emitted(IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: '', add: 'clone' }, replace: true }))
     }),
   )
 
