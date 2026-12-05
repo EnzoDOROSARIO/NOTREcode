@@ -476,6 +476,14 @@ Items the night put off, recorded here so they outlive the thread folder (`wave5
 | YAML eval task files and an editor JSON Schema for `.eval.json`                                           | DEFERRED  | JSON with line arrays reads well enough; YAML adds a parser to the loader.                                              | [agent profiles and evals](work/agent-profiles-and-evals.md#12-eval-tasks-as-files-scorers-and-the-role-evals-2026-12-05) | 2026-12-05 |
 | Eval estimates with a per-agent overhead, and cached tokens per row                                       | OPEN      | A Codex CLI turn read 2.5× the task's guess (uncached upper bound); a budget does not stop a CLI turn.                  | [agent profiles and evals](work/agent-profiles-and-evals.md#8-deferred-from-the-first-evals-slice)                        | 2026-12-05 |
 
+## Per-role memory and quota rules (2026-12-05)
+
+| Item                                                                          | Status   | Why                                                                                                                                                      | Source                                                                   | Date       |
+| ----------------------------------------------------------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | ---------- |
+| Memory page Role filter chip row (`role:<preset>` beside the scope filters)   | DEFERRED | `memory.list { scope: 'role:x' }` and the `role:reviewer` scope pill landed; a filter row is a UI slice of its own with two independent panel instances. | [b-memory-plan](work/b-memory-plan.md#not-in-this-plan)                  | 2026-12-05 |
+| A web "New from template" picker for role templates (`drawer` and the others) | DEFERRED | The templates ship and `agents.templates` lists them on every channel; the agents panel has no picker to create from one yet.                            | [b-memory-plan](work/b-memory-plan.md#slice-4--the-drawer-role-template) | 2026-12-05 |
+| Quota rules: "then stop" after N windows                                      | DEFERRED | A `windows: N` rule ending lifts its hold; stopping needs a follow-up rule from the computed `until`, a new field the owner has not asked for.           | [b-quota-plan](work/b-quota-plan.md#out-of-scope--open)                  | 2026-12-05 |
+
 ## Retired working plans (2026-12-05)
 
 The open chunks of the parked plans the [rescue triage](work/rescue-triage-2026-12-05.md) retired; each plan's body is in the version control log.
