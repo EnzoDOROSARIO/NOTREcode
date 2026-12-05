@@ -450,21 +450,22 @@ const sidebarTop = <M>(h: Html.H<M>, options: { readonly collapsed: boolean; rea
 const panelToggleStyles = { wide: css.class({ phone: { display: 'none' } }), mirrored: css.class({ transform: 'scaleX(-1)' }) }
 
 /**
- * DSH's right-panel toggle at the end of the main view's top bar (owner round 4, r4-img8). With nothing on the right it is
- * disabled, and its tip says how a panel gets there.
+ * DSH's right-panel toggle at the end of the main view's top bar (owner round 4, r4-img8). With nothing docked on the
+ * right it is not drawn (owner round 33: a dead button read as "split"); a panel moved there brings it back.
  */
 const panelToggle = <M>(h: Html.H<M>, options: { readonly open: boolean; readonly empty: boolean; readonly toggle: M }) =>
-  h.button
-    .attr('type', 'button')
-    .attr('id', scopedId('right-panel-toggle'))
-    .attr('aria-label', options.open ? 'Hide the right panel' : 'Show the right panel')
-    .attr('aria-pressed', String(options.open))
-    .attr('data-tip', options.empty ? 'Nothing docked on the right' : options.open ? 'Hide the right panel' : 'Show the right panel')
-    .attr('aria-disabled', options.empty ? 'true' : undefined)
-    .attr('data-tip-side', 'bottom')
-    .class(classes(buttonClasses.iconHeader, panelToggleStyles.wide))
-    .on('click', () => (options.empty ? undefined : options.toggle))
-    .children(h.span.class(classes(iconMasks.sidebar, panelToggleStyles.mirrored)).attr('aria-hidden', 'true'))
+  options.empty
+    ? null
+    : h.button
+        .attr('type', 'button')
+        .attr('id', scopedId('right-panel-toggle'))
+        .attr('aria-label', options.open ? 'Hide the right panel' : 'Show the right panel')
+        .attr('aria-pressed', String(options.open))
+        .attr('data-tip', options.open ? 'Hide the right panel (Ctrl+Alt+Shift+B)' : 'Show the right panel (Ctrl+Alt+Shift+B)')
+        .attr('data-tip-side', 'bottom')
+        .class(classes(buttonClasses.iconHeader, panelToggleStyles.wide))
+        .on('click', options.toggle)
+        .children(h.span.class(classes(iconMasks.sidebar, panelToggleStyles.mirrored)).attr('aria-hidden', 'true'))
 
 /** DSH's ⋯ in the thread's top bar: the thread tab's own menu (`tab-menu.ts`), hanging from this button. */
 const threadMenuButton = <M>(h: Html.H<M>, options: { readonly id: string; readonly open: boolean; readonly toggle: M }) =>

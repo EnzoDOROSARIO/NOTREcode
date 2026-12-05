@@ -62,10 +62,8 @@ describe("web: DSH's top bar over the thread", () => {
           yield* paths.shoot(page, 'web-thread-ux/top-bar-thread-menu-desktop.png')
           yield* Effect.promise(() => page.keyboard.press('Escape'))
 
-          // The bar's last control shows and hides the right panel; with nothing there yet it is disabled and says why.
-          const toggle = page.locator('#right-panel-toggle')
-          assert.strictEqual(yield* Effect.promise(() => toggle.getAttribute('aria-disabled')), 'true')
-          assert.match((yield* Effect.promise(() => toggle.getAttribute('data-tip'))) ?? '', /Nothing docked on the right/u)
+          // The bar's last control shows and hides the right panel; with nothing docked there it is not drawn (owner round 33).
+          assert.strictEqual(yield* Effect.promise(() => page.locator('#right-panel-toggle').count()), 0)
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
       // Justified: one dev process on a scratch jj repository, Chromium and one scripted turn.
