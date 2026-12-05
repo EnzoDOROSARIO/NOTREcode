@@ -1,3 +1,4 @@
 $ mao agents list
 default	(no model)	inherit	28/28 tools	The default coding agent.	(default)
+didi	opencode-go/deepseek-v4.1-flash	inherit	28/28 tools	The default coding agent on DeepSeek V4.1 Flash for Discord replies.
 
