@@ -52,6 +52,12 @@ its brief opens the prompt, its preset applies unless `preset` is set) and `pric
 does not price, so its runs can be estimated and gated. The brief rides in the prompt because a CLI agent
 gets no maocode system prompt or tools (`agent-runtimes`); its preset therefore restricts only the native agent.
 
+`plugins` and `settings` change what each run's scratch home loads before the turn: `plugins: ["codemode"]` runs
+`mao plugins enable codemode`, `settings: { "codemode.toolMode": "codemode" }` runs `mao config set` per key. A setting
+the home refuses fails that run with the key and the reason. Each row also counts the model's tool calls in the turn
+(`toolCalls`, the `tool_call` lines of `mao -p --output-format stream-json`); a `code.run` program's own calls count as
+one.
+
 ## Tasks
 
 | Id             | What the agent must do                                 |

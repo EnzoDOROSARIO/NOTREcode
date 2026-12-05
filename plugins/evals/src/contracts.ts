@@ -32,6 +32,17 @@ export const EvalConfig = Schema.Struct({
     }),
   ),
   price: Schema.optionalKey(Price),
+  plugins: Schema.optionalKey(
+    Schema.Array(Schema.NonEmptyString).annotate({
+      description: 'Plugins each run’s scratch home enables before the turn (`mao plugins enable <id>`), such as `codemode`.',
+    }),
+  ),
+  settings: Schema.optionalKey(
+    Schema.Record(Schema.String, Schema.Json).annotate({
+      description:
+        'Settings each run’s scratch home sets before the turn, by key (`mao config set <key> <value>`), such as `{ "codemode.toolMode": "codemode" }`. A setting the home refuses fails the run with the reason.',
+    }),
+  ),
 })
 export type EvalConfig = typeof EvalConfig.Type
 
@@ -119,6 +130,8 @@ export const EvalResult = Schema.Struct({
   judgeCostMicros: Count,
   inputTokens: Count,
   outputTokens: Count,
+  /** Tool calls the model made in the turn (a `code.run` program's own calls are inside one). */
+  toolCalls: Count,
   millis: Count,
   budgetMicros: Count,
   /**
@@ -143,6 +156,7 @@ const EvalSummary = Schema.Struct({
   judgeCostMicros: Count,
   inputTokens: Count,
   outputTokens: Count,
+  toolCalls: Count,
   millis: Count,
 })
 

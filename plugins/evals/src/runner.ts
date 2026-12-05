@@ -30,6 +30,9 @@ const summaryOf = (lines: ReadonlyArray<string>) => {
   return Option.none<typeof RunSummary.Type>()
 }
 
+const ToolCallLine = Schema.Struct({ type: Schema.Literal('tool_call') })
+const decodeToolCall = Schema.decodeUnknownOption(Schema.fromJsonString(ToolCallLine))
+
 const decodeUsage = Schema.decodeUnknownEffect(Schema.fromJsonString(UsageGroups))
 /** What a judge reads of `threads.export`: the agent's messages, whose last text is its final reply. */
 const ThreadExport = Schema.Struct({
@@ -407,7 +410,7 @@ export const makeRunner = (services: RunnerServices) => {
     Effect.flatMap(mao(args, place), result =>
       result.exitCode === 0
         ? Effect.void
-        : Effect.fail(new SetupRefused({ message: `mao ${args.slice(0, 2).join(' ')} failed: ${failureLine(result.stderr)}` })),
+        : Effect.fail(new SetupRefused({ message: `mao ${args.slice(0, 3).join(' ')} failed: ${failureLine(result.stderr)}` })),
     )
 
   const scorers = makeScorers({ fs, path, spawner: services.spawner })
@@ -473,6 +476,8 @@ export const makeRunner = (services: RunnerServices) => {
           // No person answers in an eval: a question the agent asks would park the turn until it times out.
           yield* setup(['config', 'set', 'agent-loop.questions', '{"enabled":false}', '--json'], place)
           if (cell.preset !== undefined) yield* setup(['presets', 'set', cell.preset, '--json'], place)
+          for (const plugin of cell.config.plugins ?? []) yield* setup(['plugins', 'enable', plugin, '--json'], place)
+          for (const [key, value] of Object.entries(cell.config.settings ?? {})) yield* setup(['config', 'set', key, JSON.stringify(value), '--json'], place)
           if (cell.config.agent !== undefined && !input.dry) {
             yield* setup(['plugins', 'enable', 'agent-runtimes', '--json'], place)
             // A CLI turn cannot park an approval: without full access it runs read-only. The home and workspace are this run's.
@@ -543,6 +548,7 @@ export const makeRunner = (services: RunnerServices) => {
           ...recordedCost({ usage, stopped: turn.stopped, estimateMicros: turn.estimateMicros }),
           judgeModel: judgesOf(cell.task) > 0 ? input.judge.model : null,
           judgeCostMicros,
+          toolCalls: turn.lines.filter(line => Option.isSome(decodeToolCall(line))).length,
           millis: ended - started,
           budgetMicros: input.budgetMicros,
           stopped: turn.stopped,
@@ -575,6 +581,7 @@ export const makeRunner = (services: RunnerServices) => {
         judgeCostMicros: sum(row => row.judgeCostMicros),
         inputTokens: sum(row => row.inputTokens),
         outputTokens: sum(row => row.outputTokens),
+        toolCalls: sum(row => row.toolCalls),
         millis: sum(row => row.millis),
       }
     })

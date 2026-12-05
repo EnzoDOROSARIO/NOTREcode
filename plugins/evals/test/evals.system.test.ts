@@ -72,6 +72,27 @@ const untouched: EvalTask = {
   script: [{ text: ['Nothing to do.'] }],
 }
 
+const twoCalls: EvalTask = {
+  id: 'two-calls',
+  title: 'A transcript that writes its file in two tool calls',
+  prompt: 'Write a.txt and b.txt.',
+  files: {},
+  scorers: [
+    { type: 'file-equals', path: 'a.txt', content: 'a\n' },
+    { type: 'file-equals', path: 'b.txt', content: 'b\n' },
+  ],
+  tokenGuess: { input: 1000, output: 100 },
+  script: [
+    {
+      toolCalls: [
+        { id: 'c1', name: 'shell_run', params: { command: 'echo a > a.txt' } },
+        { id: 'c2', name: 'shell_run', params: { command: 'echo b > b.txt' } },
+      ],
+    },
+    { text: ['Both written.'] },
+  ],
+}
+
 // Each run starts `mao` three times on its own scratch home (budget, turn, usage): about 3 s each on an Apple M4.
 const timeout = 120_000
 
@@ -441,6 +462,41 @@ describe('evals', () => {
               ['budget'],
             )
             assert.deepStrictEqual(yield* dirs.left, [], 'a stopped turn leaves no scratch home behind')
+          }),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    timeout,
+  )
+
+  it.live(
+    'a configuration enables plugins and sets settings in each run’s home, and each row counts the turn’s tool calls',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session(
+          { home: dirs.home, evals: { scratchRoot: dirs.runs, tasks: [twoCalls] } },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const ran = yield* kernel.invoke(evalsRun, {
+              configs: [
+                { label: 'codemode', plugins: ['codemode'], settings: { 'codemode.toolMode': 'both', 'codemode.prestart': false } },
+                { label: 'bad-setting', plugins: ['codemode'], settings: { 'codemode.toolMode': 'sometimes' } },
+              ],
+              dry: true,
+              budgetMicros: 1,
+              acceptTotalMicros: 0,
+            })
+            assert.deepStrictEqual(
+              ran.results.map(row => [row.config, row.pass, row.toolCalls]),
+              [
+                ['codemode', true, 2],
+                ['bad-setting', false, 0],
+              ],
+            )
+            assert.include(ran.results[1]?.detail ?? '', 'codemode.toolMode', 'a setting the run home refuses is named in the row')
+            assert.deepInclude(ran.summary[0], { config: 'codemode', toolCalls: 2 })
+            const stored = yield* kernel.invoke(evalsResults, {})
+            assert.deepStrictEqual(stored.results, ran.results, 'the tool-call count reads back')
           }),
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

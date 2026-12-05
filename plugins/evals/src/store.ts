@@ -71,6 +71,12 @@ export const migrations: ReadonlyArray<Migration> = [
       Effect.asVoid(sql`ALTER TABLE evals_results ADD COLUMN cost_estimated INTEGER NOT NULL DEFAULT 0`),
     ),
   },
+  {
+    id: '006-evals-tool-calls',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(sql`ALTER TABLE evals_results ADD COLUMN tool_calls INTEGER NOT NULL DEFAULT 0`),
+    ),
+  },
 ]
 
 const Row = Schema.Struct({
@@ -100,6 +106,7 @@ const Row = Schema.Struct({
   skill_hash: Schema.NullOr(Schema.String),
   stopped: Schema.NullOr(Schema.String),
   cost_estimated: Schema.Number,
+  tool_calls: Schema.Number,
 })
 const encodeScores = Schema.encodeSync(Schema.fromJsonString(Schema.Array(ScoreLine)))
 const decodeRows = Schema.decodeUnknownEffect(Schema.Array(Row))
@@ -138,11 +145,11 @@ const storageFailure = (cause: { readonly message: string }) =>
 export const makeStore = (sql: SqlClient.SqlClient) => {
   const record = (result: EvalResult, seq: number) =>
     sql`INSERT INTO evals_results (eval_id, seq, at, task, config, model, preset, attempt, dry, pass, detail, cost_micros, input_tokens, output_tokens, millis, budget_micros,
-                                   score, threshold, scores, judge_model, judge_cost_micros, role, task_hash, role_hash, skill_hash, stopped, cost_estimated)
+                                   score, threshold, scores, judge_model, judge_cost_micros, role, task_hash, role_hash, skill_hash, stopped, cost_estimated, tool_calls)
         VALUES (${result.evalId}, ${seq}, ${result.at}, ${result.task}, ${result.config}, ${result.model}, ${result.preset}, ${result.attempt},
                 ${result.dry ? 1 : 0}, ${result.pass ? 1 : 0}, ${result.detail}, ${result.costMicros}, ${result.inputTokens}, ${result.outputTokens},
                 ${result.millis}, ${result.budgetMicros}, ${result.score}, ${result.threshold}, ${encodeScores(result.scores)}, ${result.judgeModel},
-                ${result.judgeCostMicros}, ${result.role}, ${result.taskHash}, ${result.roleHash}, ${result.skillHash}, ${result.stopped}, ${result.costEstimated ? 1 : 0})`.pipe(
+                ${result.judgeCostMicros}, ${result.role}, ${result.taskHash}, ${result.roleHash}, ${result.skillHash}, ${result.stopped}, ${result.costEstimated ? 1 : 0}, ${result.toolCalls})`.pipe(
       Effect.asVoid,
       Effect.mapError(storageFailure),
     )
@@ -177,6 +184,7 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
             costEstimated: row.cost_estimated === 1,
             inputTokens: row.input_tokens,
             outputTokens: row.output_tokens,
+            toolCalls: row.tool_calls,
             millis: row.millis,
             budgetMicros: row.budget_micros,
             score: row.score,
