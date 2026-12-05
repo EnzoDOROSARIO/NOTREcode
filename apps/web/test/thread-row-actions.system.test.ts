@@ -213,7 +213,7 @@ describe('thread list project groups and search', () => {
           yield* Effect.promise(() => header.click())
           yield* seeAttached(page, '#project-rows-none [data-thread]')
 
-          // The search box calls threads.search and writes `q`, so a reload keeps the filter.
+          // The search box calls threads.search and writes `p.threads.q`, so a reload keeps the filter.
           yield* Effect.promise(() => page.locator('#thread-search').fill('Grouped'))
           yield* Effect.promise(() => page.locator('#thread-search').waitFor({ timeout: 0 }))
           yield* Effect.promise(() =>
@@ -222,7 +222,7 @@ describe('thread list project groups and search', () => {
             }),
           )
           yield* Effect.promise(() =>
-            page.waitForFunction(() => new URLSearchParams(globalThis.location.search).get('q') === 'Grouped', undefined, { timeout: 0 }),
+            page.waitForFunction(() => new URLSearchParams(globalThis.location.search).get('p.threads.q') === 'Grouped', undefined, { timeout: 0 }),
           )
           yield* Effect.promise(() => page.reload())
           yield* Effect.promise(() => page.locator('#connection[data-status="connected"]').waitFor({ state: 'attached', timeout: 0 }))
@@ -233,7 +233,9 @@ describe('thread list project groups and search', () => {
           )
           assert.strictEqual(yield* Effect.promise(() => page.locator('#thread-search').inputValue()), 'Grouped', 'the search survives a reload')
           yield* Effect.promise(() => page.locator('#thread-search').fill(''))
-          yield* Effect.promise(() => page.waitForFunction(() => new URLSearchParams(globalThis.location.search).get('q') === null, undefined, { timeout: 0 }))
+          yield* Effect.promise(() =>
+            page.waitForFunction(() => new URLSearchParams(globalThis.location.search).get('p.threads.q') === null, undefined, { timeout: 0 }),
+          )
           yield* paths.shoot(page, 'thread-groups-desktop-02-list.png')
           yield* Effect.promise(() => page.close())
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
