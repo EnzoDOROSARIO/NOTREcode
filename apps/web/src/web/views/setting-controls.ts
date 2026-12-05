@@ -613,21 +613,107 @@ const sourceList = <Msg>(
     )
 }
 
-/** A struct's fields, each with its name, its description and its own control; `omit` leaves out the field a union uses as its tag. */
-const objectView = <Msg>(
+type ObjectShape = Extract<Shape, { readonly kind: 'object' }>
+type ObjectField = ObjectShape['fields'][number]
+
+const fieldTitle = (field: ObjectField) => (field.title === '' ? SettingsGroups.labelOf(field.name) : field.title)
+
+/** An optional group of fields (a per-kind override): folded to one line while set, offered by Add override while unset. */
+const isOverride = (field: ObjectField): field is ObjectField & { readonly shape: ObjectShape } =>
+  !field.required && field.shape.kind === 'object' && field.shape.source === undefined
+
+/** What an override changes, in one line: `Binary /opt/claude · Args --fast --quiet`. */
+const overrideSummary = (shape: ObjectShape, value: Schema.Json): string => {
+  const parts = shape.fields.flatMap(field => {
+    const inner = getIn(value, [field.name])
+    if (inner === null) return []
+    const name = fieldTitle(field)
+    if (Array.isArray(inner)) return inner.length === 0 ? [] : [`${name} ${inner.map(display).join(' ')}`]
+    const text = typeof inner === 'object' ? '…' : display(inner)
+    return text === '' ? [] : [`${name} ${text}`]
+  })
+  return parts.length === 0 ? 'Nothing set yet' : parts.join(' · ')
+}
+
+/**
+ * The overrides a person set, one folded line each (VS Code's settings editor lists an object setting's items, Raycast's
+ * preferences a row per field): its name and what it changes; opened, its fields and Remove. A new, empty one opens.
+ * The kinds nobody overrides draw no box: one Add override picks among them (VS Code's Add Item).
+ */
+const overridesView = <Msg>(
   context: FieldContext<Msg>,
-  shape: Extract<Shape, { readonly kind: 'object' }>,
+  fields: ReadonlyArray<ObjectField & { readonly shape: ObjectShape }>,
   path: ReadonlyArray<string>,
   label: string,
-  omit?: string,
-): Control<Msg> => {
+): ReadonlyArray<Control<Msg>> => {
   const h = context.h
+  const set = fields.filter(field => getIn(context.root, [...path, field.name]) !== null)
+  const unset = fields.filter(field => !set.includes(field))
+  return [
+    ...set.map(field => {
+      const at = [...path, field.name]
+      const value = getIn(context.root, at)
+      const marker = `${context.key}/${at.join('/')}`
+      const empty = overrideSummary(field.shape, value) === 'Nothing set yet'
+      return h.details
+        .key(field.name)
+        .class(styles.override)
+        .attr('data-setting-override', marker)
+        .attr('open', empty || context.invalid ? '' : undefined)
+        .children(
+          h.summary
+            .class(styles.overrideHead)
+            .attr('data-tip', field.name)
+            .children(
+              h.span.class(styles.overrideChevron).attr('aria-hidden', 'true'),
+              h.span.class(styles.subName).children(fieldTitle(field)),
+              h.span.class(styles.overrideSummary).attr('data-setting-override-summary', marker).children(overrideSummary(field.shape, value)),
+            ),
+          h.div.class(styles.overrideBody).children(
+            objectView(context, field.shape, at, `${label} ${field.name}`),
+            h.button
+              .attr('type', 'button')
+              .class(styles.smallButton, styles.addButton)
+              .attr('aria-label', `Remove the ${fieldTitle(field)} override`)
+              .on('click', () => context.events.unset(at))
+              .children('Remove'),
+          ),
+        )
+    }),
+    ...(unset.length === 0
+      ? []
+      : [
+          h.div.class(styles.pickAdd).children(
+            SelectField(h, {
+              key: context.idOf([...path, '$add']),
+              props: {
+                id: context.idOf([...path, '$add']),
+                label: `Add a ${label} override`,
+                value: '',
+                placeholder: 'Add override…',
+                wide: true,
+                options: unset.map(field => ({ value: field.name, label: fieldTitle(field) })),
+              },
+              onEmit: event => {
+                const field = unset.find(entry => entry.name === event.value)
+                return field === undefined ? undefined : context.events.set([...path, field.name], defaultFor(field.shape))
+              },
+            }),
+          ),
+        ]),
+  ]
+}
+
+/** A struct's fields, each with its name, its description and its own control; `omit` leaves out the field a union uses as its tag. */
+const objectView = <Msg>(context: FieldContext<Msg>, shape: ObjectShape, path: ReadonlyArray<string>, label: string, omit?: string): Control<Msg> => {
+  const h = context.h
+  const overrides = shape.fields.filter(isOverride)
   return h.fieldset
     .class(styles.group)
     .attr('data-setting-group', context.key)
     .children(
       shape.fields.flatMap(field => {
-        if (field.name === omit) return []
+        if (field.name === omit || isOverride(field)) return []
         return [
           h.div
             .key(field.name)
@@ -640,7 +726,7 @@ const objectView = <Msg>(
                 .attr('for', context.idOf([...path, field.name]))
                 .attr('data-tip', field.name)
                 .children(
-                  h.span.class(styles.subName).children(field.title === '' ? SettingsGroups.labelOf(field.name) : field.title),
+                  h.span.class(styles.subName).children(fieldTitle(field)),
                   field.description === ''
                     ? []
                     : h.span
@@ -652,6 +738,7 @@ const objectView = <Msg>(
             ),
         ]
       }),
+      overridesView(context, overrides, path, label),
     )
 }
 

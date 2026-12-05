@@ -565,6 +565,42 @@ describe('Settings › Config on Effect UI', () => {
     }),
   )
 
+  it.effect('scene: per-kind overrides draw only the kinds set, folded to one line, with Add override for the rest (r33-img15)', () =>
+    Effect.gen(function* () {
+      const override = Schema.Struct({ binary: Schema.String, args: Schema.optionalKey(Schema.Array(Schema.String)) })
+      const cli = info({
+        key: 'x.cli',
+        jsonSchema: jsonOf(Schema.Struct({ claude: Schema.optionalKey(override), codex: Schema.optionalKey(override), vibe: Schema.optionalKey(override) })),
+      })
+      const value = { claude: { binary: '/opt/claude', args: ['--fast', '--quiet'] } }
+      const s = yield* HtmlScene.make(ConfigNoDeps, every)
+      const select = (state: Locator.Node) => selectProps(state, fieldId('x.cli', ['$add']))
+      s.resolve(LoadConfig, loaded({ infos: [cli], values: [setting({ key: 'x.cli', value, modified: true, source: 'installation' })] }))
+        .click(Locator.attr('id', 'config-group-x'))
+        // VS Code's settings editor and Raycast's preferences: an override is one folded line saying what it changes.
+        .expect(Locator.attr('data-setting-override', 'x.cli/claude'))
+        .toExist()
+        .expect(Locator.attr('data-setting-override', 'x.cli/claude'))
+        .toHaveAttribute('open', false)
+        .expect(Locator.attr('data-setting-override-summary', 'x.cli/claude'))
+        .toHaveText('Binary /opt/claude · Args --fast --quiet')
+        // A kind nobody overrides draws no empty box: Add override lists it instead.
+        .expect(Locator.attr('data-setting-override', 'x.cli/codex'))
+        .toBeAbsent()
+      assert.deepStrictEqual(
+        select(s.get(row('x.cli')))?.options.map(option => option.label),
+        ['Codex', 'Vibe'],
+      )
+      s.childEmit(SelectField, fieldId('x.cli', ['$add']), SelectFieldEvents.Changed({ value: 'codex' }))
+        .expectExact(SetConfigValue.make({ key: 'x.cli', value: { ...value, codex: { binary: '' } } }))
+        .resolve(SetConfigValue, ConfigMessage.Refused({ key: 'x.cli', message: 'scene' }))
+        // A refused save keeps the last edit on show, so Remove takes Claude out of that.
+        .click(HtmlLocator.role('button', { name: 'Remove the Claude override' }))
+        .expectExact(SetConfigValue.make({ key: 'x.cli', value: { codex: { binary: '' } } }))
+        .resolve(SetConfigValue, ConfigMessage.Refused({ key: 'x.cli', message: 'scene' }))
+    }),
+  )
+
   it.effect('scene: a tagged union picks its kind, draws only that kind and starts the new one from its defaults', () =>
     Effect.gen(function* () {
       const provider = info({
