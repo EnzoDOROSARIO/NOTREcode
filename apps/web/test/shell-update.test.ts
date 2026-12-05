@@ -365,6 +365,11 @@ describe('a reload keeps the thread you used last', () => {
       const usage = yield* page.step(opened, ShellMessage.GotPanelsMessage({ message: LayoutMessage.ActivatedTab({ panel: 'p5' }) }))
       assert.strictEqual(ShellRead.currentThreadId(usage), 'tB')
 
+      assert.strictEqual(ShellRead.threadOnScreen(usage)?.threadView.threadId, 'tB', 'the usage panel sits in the dock: the thread still shows')
+      const settings = yield* page.step(usage, ShellMessage.OpenedSettingsTab())
+      assert.strictEqual(ShellRead.currentThreadId(settings), 'tB', 'the panels that follow a thread still follow the last one')
+      assert.isUndefined(ShellRead.threadOnScreen(settings), 'Settings covers the thread: no thread is on screen for the palette to act on')
+
       const reloaded = yield* page.step(
         shell.init('').model,
         ShellMessage.GotPanelsMessage({ message: LayoutMessage.Restored({ document: { version: 2, layout: usage.panels.layout, states: {} }, notice: '' }) }),

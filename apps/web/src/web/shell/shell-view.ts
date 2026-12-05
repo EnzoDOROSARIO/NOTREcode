@@ -427,9 +427,9 @@ export const makeShellView = (options: ShellViewOptions) => {
     return h.p.class(shellStyles.panelPadding).children(`No view for the ${panel.kind} panel: enable the plugin that provides it, or close this tab.`)
   }
 
-  /** What the palette's rows read: the thread it acts on and what that thread can do now. */
+  /** What the palette's rows read: the thread on screen it acts on, and what that thread can do now. */
   const paletteContext = (model: ShellModel): PaletteContext => {
-    const item = ShellRead.currentThread(model)
+    const item = ShellRead.threadOnScreen(model)
     const pending = item?.runControl.pendingApproval ?? null
     const runId = item?.runControl.runId ?? ''
     const review = item?.reviewCard.review ?? null

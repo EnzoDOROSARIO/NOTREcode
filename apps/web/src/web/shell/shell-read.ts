@@ -62,24 +62,33 @@ const settingsShowing = (model: ShellModel): boolean =>
   Object.values(model.panels.layout.panels).some(panel => panel.kind === shellKinds.settings)
 
 /**
- * The kinds of the panels on screen: each group's active tab, minus a collapsed dock's or bottom dock's, and only the
- * maximized group over the tree while one is.
+ * The panels on screen: each group's active tab, minus a collapsed dock's or bottom dock's, and only the maximized
+ * group over the tree while one is.
  */
-const visibleKinds = (layout: Layout): ReadonlyArray<string> => {
+const visiblePanels = (layout: Layout): ReadonlyArray<Panel> => {
   const docks = [layout.docks?.left, layout.docks?.right].flatMap(dock =>
     dock === undefined ? [] : [{ collapsed: dock.collapsed, groups: [dock.group, dock.stack?.group ?? null] }],
   )
   if (layout.bottom !== undefined) docks.push({ collapsed: layout.bottom.collapsed, groups: [layout.bottom.group, null] })
   const docked = new Set(docks.flatMap(dock => dock.groups.filter(group => group !== null)))
   const hidden = new Set(docks.flatMap(dock => (dock.collapsed ? dock.groups.filter(group => group !== null) : [])))
-  const kinds = Object.values(layout.groups).flatMap(group => {
+  return Object.values(layout.groups).flatMap(group => {
     if (hidden.has(group.id)) return []
     if (layout.maximized !== null && group.id !== layout.maximized && !docked.has(group.id)) return []
-    const kind = layout.panels[group.active]?.kind
-    return kind === undefined ? [] : [kind]
+    const panel = layout.panels[group.active]
+    return panel === undefined ? [] : [panel]
   })
-  return [...new Set(kinds)].sort()
 }
+
+const visibleKinds = (layout: Layout): ReadonlyArray<string> => [...new Set(visiblePanels(layout).map(panel => panel.kind))].sort()
+
+/**
+ * The thread the chrome acts on, while its tab is on screen. The panels that follow a thread (VCS, terminal) keep the
+ * last one (`currentThread`), but the palette's This thread rows act only on a thread the person can see (owner round
+ * 28: Land this thread offered over Settings, with no thread in view).
+ */
+const threadOnScreen = (model: ShellModel): ThreadPanelModel | undefined =>
+  visiblePanels(model.panels.layout).some(panel => panel.id === model.currentPanel) ? currentThread(model) : undefined
 
 /** Whether Settings is on screen: its dialog, or its tab active in a group that shows. */
 const settingsOnScreen = (model: ShellModel): boolean =>
@@ -122,7 +131,7 @@ export class ShellRead {
   static readonly settingsShowing = settingsShowing
   static readonly focusedUrlState = focusedUrlState
   static readonly placeOf = placeOf
-  static readonly visibleKinds = visibleKinds
+  static readonly threadOnScreen = threadOnScreen
   static readonly showingOf = showingOf
   static readonly scopedOwners = scopedOwners
 }
