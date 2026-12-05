@@ -183,7 +183,10 @@ export const AccountsAddInput = Schema.Struct({
     description:
       'An existing CLI profile to adopt, as an absolute path left as is (e.g. /home/me/.claude); omitted makes a private 0700 directory under the profiles root.',
   }),
-  secret: Schema.optionalKey(SecretReference),
+  secret: Schema.optionalKey(SecretReference).annotate({
+    description:
+      'An API-key account: the `secret:ALIAS` of its key. A copilot account: the `secret:ALIAS` of a GitHub token its CLI starts with (COPILOT_GITHUB_TOKEN), resolved on this machine at spawn instead of a `copilot login`.',
+  }),
   provider: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9_-]*$/))),
   priority: Schema.optionalKey(Schema.Int),
   labels: Schema.optionalKey(Schema.Array(Label)),

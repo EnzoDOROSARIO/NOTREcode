@@ -333,8 +333,8 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
       /** The lease that selects one profile: `local` here, or the worker whose copy of the workspace holds it. */
       const leaseFor = (account: Account, host: string): ExternalAccountLease =>
         host === localHost
-          ? { account: account.id, environment: accounts.environmentOf(account) }
-          : { account: account.id, environment: accounts.environmentOf(account), host }
+          ? { account: account.id, environment: accounts.leaseEnvironmentOf(account) }
+          : { account: account.id, environment: accounts.leaseEnvironmentOf(account), host }
 
       interface StrictLeaseInput {
         readonly threadId: string

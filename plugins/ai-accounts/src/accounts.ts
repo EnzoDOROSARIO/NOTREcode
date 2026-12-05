@@ -147,6 +147,10 @@ export const makeAccounts = (deps: AccountsDeps) => {
       : environment
   }
 
+  /** What a turn's CLI starts with: the profile, plus a token's `secret:` reference, which the spawn resolves. */
+  const leaseEnvironmentOf = (account: Account): ProfileEnvironment =>
+    account.kind === 'copilot' && account.secret !== null ? { ...environmentOf(account), COPILOT_GITHUB_TOKEN: account.secret } : environmentOf(account)
+
   const require = (id: string) =>
     Effect.flatMap(deps.store.get(id), found =>
       Option.match(found, {
@@ -229,10 +233,17 @@ export const makeAccounts = (deps: AccountsDeps) => {
         message: 'an API-key account needs a secret reference and a provider',
         hint: "Pass secret: 'secret:ENV_VAR_NAME' and provider: 'anthropic' (the models provider prefix the key pays for).",
       })
-    if (kind !== 'api' && (input.secret !== undefined || input.provider !== undefined))
+    // A Copilot CLI reads a GitHub token from COPILOT_GITHUB_TOKEN: its reference is resolved where the CLI starts, here.
+    const tokenSignIn = kind === 'copilot' && input.secret !== undefined && input.provider === undefined
+    if (kind !== 'api' && !tokenSignIn && (input.secret !== undefined || input.provider !== undefined))
       return yield* new InvalidAccount({
         message: `a ${kind} account signs in through its CLI profile and takes no secret or provider`,
-        hint: `Drop secret/provider, then run accounts.login; for an API key use kind: 'api'.`,
+        hint: `Drop secret/provider, then run accounts.login; for an API key use kind: 'api' (only a copilot account takes a GitHub token reference).`,
+      })
+    if (tokenSignIn && host !== localHost)
+      return yield* new InvalidAccount({
+        message: `a copilot account that signs in with a token reference runs on this machine, not on worker ${host}`,
+        hint: `Sign it in on that worker with accounts.login instead, or add it here without host.`,
       })
     if (kind === 'api' && input.profileDir !== undefined)
       return yield* new InvalidAccount({ message: 'an API-key account has no CLI profile', hint: 'Drop profileDir.' })
@@ -418,6 +429,16 @@ export const makeAccounts = (deps: AccountsDeps) => {
         resolved._tag === 'Success'
           ? { state: 'authenticated', method: 'api-key', detail: `${account.secret} resolves` }
           : { state: 'unauthenticated', method: 'api-key', detail: resolved.failure.message },
+      )
+    }
+    if (account.kind === 'copilot' && account.secret !== null) {
+      if (Option.isNone(deps.secrets))
+        return yield* recorded({ state: 'unknown', method: 'github-token', detail: 'no Secrets service is provided to resolve the token reference' })
+      const resolved = yield* Effect.result(deps.secrets.value.resolve(account.secret))
+      return yield* recorded(
+        resolved._tag === 'Success'
+          ? { state: 'authenticated', method: 'github-token', detail: `${account.secret} resolves; the Copilot CLI starts with it as COPILOT_GITHUB_TOKEN` }
+          : { state: 'unauthenticated', method: 'github-token', detail: resolved.failure.message },
       )
     }
     if (account.kind === 'vibe') {
@@ -724,7 +745,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
     const stored = yield* require(input.account)
     const account = stored.account
     const driver = driverOf(account)
-    if (driver === null) {
+    if (driver === null || account.secret !== null) {
       const alias = (account.secret ?? 'secret:API_KEY').slice('secret:'.length)
       const result: LoginInstructions = {
         account: account.id,
@@ -1067,5 +1088,6 @@ export const makeAccounts = (deps: AccountsDeps) => {
     login,
     select,
     environmentOf,
+    leaseEnvironmentOf,
   }
 }

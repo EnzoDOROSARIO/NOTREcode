@@ -81,6 +81,32 @@ describe('accounts.add', () => {
     }),
   )
 
+  it.effect('a Copilot account may sign in with a GitHub token reference: resolved at status and at spawn, never in its lease', () =>
+    Effect.gen(function* () {
+      const { kernel, profilesRoot } = yield* accountsKernel()
+      const account = yield* kernel.invoke(accountsAdd, { id: 'copilot_work', kind: 'copilot', secret: 'secret:DSH_GITHUB_COPILOT_WORK' })
+      assert.deepInclude(account, { secret: 'secret:DSH_GITHUB_COPILOT_WORK', provider: null, profileDir: `${profilesRoot}/copilot/copilot_work` })
+      const missing = yield* kernel.invoke(accountsStatus, { account: 'copilot_work' }).pipe(withEnv({}))
+      assert.strictEqual(missing.state, 'unauthenticated')
+      const signedIn = yield* kernel.invoke(accountsStatus, { account: 'copilot_work' }).pipe(withEnv({ DSH_GITHUB_COPILOT_WORK: sentinel }))
+      assert.deepInclude(signedIn, { state: 'authenticated', method: 'github-token' })
+      assert.notInclude(JSON.stringify(signedIn), sentinel)
+      // The lease carries the reference: the turn's spawn resolves it, so no credential crosses the account seam.
+      const lease = yield* kernel
+        .invoke(agentExternalAccount, { agent: 'copilot', threadId: 't1', exclude: [] })
+        .pipe(withEnv({ DSH_GITHUB_COPILOT_WORK: sentinel }))
+      assert.deepInclude(lease.environment, { COPILOT_HOME: `${profilesRoot}/copilot/copilot_work`, COPILOT_GITHUB_TOKEN: 'secret:DSH_GITHUB_COPILOT_WORK' })
+      assert.notInclude(JSON.stringify(lease), sentinel)
+      // Only Copilot reads a token from its environment; a remote one would need the value on that worker.
+      assert.strictEqual((yield* Effect.flip(kernel.invoke(accountsAdd, { kind: 'codex', secret: 'secret:X' })))._tag, 'InvalidAccount')
+      assert.strictEqual(
+        (yield* Effect.flip(kernel.invoke(accountsAdd, { kind: 'copilot', secret: 'secret:X', host: 'worker-1', profileDir: '/w/copilot' })))._tag,
+        'InvalidAccount',
+      )
+      assert.strictEqual((yield* Effect.flip(kernel.invoke(accountsAdd, { kind: 'copilot', secret: 'secret:X', provider: 'github' })))._tag, 'InvalidAccount')
+    }),
+  )
+
   it.effect('an unknown kind is still refused by the widened enum', () =>
     Effect.gen(function* () {
       const { kernel } = yield* accountsKernel()
