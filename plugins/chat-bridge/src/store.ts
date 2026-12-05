@@ -1,7 +1,7 @@
 import { type Migration } from '@maocode/storage'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { type ChatBinding, ChatBridgeStorageFailed, ChatEffort, type ChatRoute } from './contracts.ts'
+import { type ChatBinding, ChatBridgeStorageFailed, ChatEffort, type ChatPause, type ChatRoute } from './contracts.ts'
 
 export const migrations: ReadonlyArray<Migration> = [
   {
@@ -42,6 +42,20 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    /** Pauses of the bridge's answers: one row per thread, channel, or everything (`scope = 'all'`, empty target). */
+    id: '003-chat-bridge-pauses',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      sql`CREATE TABLE chat_pauses (
+        scope TEXT NOT NULL,
+        target TEXT NOT NULL,
+        paused_by TEXT NOT NULL,
+        paused_at INTEGER NOT NULL,
+        until INTEGER,
+        PRIMARY KEY (scope, target)
+      )`.pipe(Effect.asVoid),
+    ),
+  },
 ]
 
 const BindingRow = Schema.Struct({
@@ -61,6 +75,22 @@ const BindingRow = Schema.Struct({
 const decodeBindings = Schema.decodeUnknownEffect(Schema.Array(BindingRow))
 const Claimed = Schema.Array(Schema.Struct({ key: Schema.String }))
 const decodeClaimed = Schema.decodeUnknownEffect(Claimed)
+const PauseRow = Schema.Struct({
+  scope: Schema.Literals(['thread', 'channel', 'all']),
+  target: Schema.String,
+  paused_by: Schema.String,
+  paused_at: Schema.Int,
+  until: Schema.NullOr(Schema.Int),
+})
+const decodePauses = Schema.decodeUnknownEffect(Schema.Array(PauseRow))
+
+const pauseOf = (row: typeof PauseRow.Type): ChatPause => ({
+  scope: row.scope,
+  target: row.scope === 'all' ? null : row.target,
+  pausedBy: row.paused_by,
+  pausedAt: row.paused_at,
+  until: row.until,
+})
 
 const bindingOf = (row: typeof BindingRow.Type): ChatBinding => ({
   thread: row.thread,
@@ -78,7 +108,7 @@ const bindingOf = (row: typeof BindingRow.Type): ChatBinding => ({
 const failure = (what: string) => (cause: unknown) =>
   new ChatBridgeStorageFailed({ message: `${what}: ${String(cause)}`, hint: 'Check the installation database with `mao doctor`, then retry.' })
 
-/** The bridge's two tables; no other plugin reads them. */
+/** The bridge's tables; no other plugin reads them. */
 export const makeBridgeStore = (sql: SqlClient.SqlClient) => {
   const select = (where: 'thread' | 'place' | 'all', value = '') =>
     (where === 'thread'
@@ -114,6 +144,25 @@ export const makeBridgeStore = (sql: SqlClient.SqlClient) => {
       ),
     remove: (thread: string) =>
       sql`DELETE FROM chat_bindings WHERE thread = ${thread}`.pipe(Effect.asVoid, Effect.mapError(failure('remove the chat binding'))),
+    pauses: sql`SELECT * FROM chat_pauses ORDER BY paused_at, rowid`.pipe(
+      Effect.flatMap(decodePauses),
+      Effect.map(rows => rows.map(pauseOf)),
+      Effect.mapError(failure('read the chat pauses')),
+    ),
+    /** Record a pause, replacing the one already on that scope and target (a new end time, a new author). */
+    pause: (pause: ChatPause) =>
+      sql`INSERT INTO chat_pauses (scope, target, paused_by, paused_at, until)
+          VALUES (${pause.scope}, ${pause.target ?? ''}, ${pause.pausedBy}, ${pause.pausedAt}, ${pause.until})
+          ON CONFLICT (scope, target) DO UPDATE SET paused_by = excluded.paused_by, paused_at = excluded.paused_at, until = excluded.until`.pipe(
+        Effect.asVoid,
+        Effect.mapError(failure('record the chat pause')),
+      ),
+    /** Drop one pause; the answer is whether it was there, so two processes ending it tell chat once. */
+    resume: (scope: ChatPause['scope'], target: string | null) =>
+      sql`DELETE FROM chat_pauses WHERE scope = ${scope} AND target = ${target ?? ''} RETURNING scope`.pipe(
+        Effect.map(rows => rows.length > 0),
+        Effect.mapError(failure('end the chat pause')),
+      ),
     /** Claim one relay: false when this message was already relayed (a replay, a second observer). */
     claim: (key: string, at: number) =>
       sql`INSERT INTO chat_relays (key, claimed_at) VALUES (${key}, ${at}) ON CONFLICT (key) DO NOTHING RETURNING key`.pipe(

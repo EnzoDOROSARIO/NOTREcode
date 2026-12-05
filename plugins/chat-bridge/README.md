@@ -24,7 +24,14 @@ Mirror one maocode thread into one Discord thread, both ways. Off by default.
    history. Without `confirm` it previews.
 5. `chatBridge.status` names the connection state (`connecting`, `ready`, `refused`, `unconfigured`), the bot, the configured
    server and channel, and the repair when it is not ready. `chatBridge.bindings` lists the mirrors.
-6. `chatBridge.serve` (internal) holds the Discord Gateway connection; `mao serve` runs it, so a one-shot CLI call never opens
+6. `chatBridge.pause { thread? | channel?, for? }` pauses the bot's answers for one mirror, every mirror in a channel, or
+   everything (neither), until `chatBridge.resume` with the same target or for a while (`--for "1 hour"`, `30m`, `2d`;
+   a timer in `mao serve` ends it). While paused, people's messages are still added to the maocode thread but start no
+   turn, nothing maocode writes is posted, and a paused channel opens no new mirror; each mirror gets one line saying who
+   paused it, and one when it answers again. A wider pause still holds after a narrower one ends. `chatBridge.status`
+   lists what is paused and until when. References: Slack's and Discord's bot snooze, PagerDuty maintenance windows,
+   GitHub's disable workflow.
+7. `chatBridge.serve` (internal) holds the Discord Gateway connection; `mao serve` runs it, so a one-shot CLI call never opens
    a second connection.
 
 Each relayed message is claimed once in `chat_relays`, so a Gateway replay or a second observer relays it once.
@@ -74,4 +81,6 @@ mao-live chat-bridge bind --thread <thread id> --remote
 3. `plugins/chat-bridge/test/prompting.test.ts` and `plugins/chat-discord/test/interactions-gateway.test.ts`: owner
    turns, stranger refused, route from slash commands and the typed operation, suggestions, Gateway interactions answered
    through the callback.
-4. Live, 2026-12-05, scratch home and scripted model against the owner's server: [artifacts](artifacts/).
+4. `plugins/chat-bridge/test/pause.test.ts`: a paused thread records but runs and posts nothing until resumed; channel
+   and everything pauses, a timed pause ending on its own while a channel pause holds, refusals with their repair.
+5. Live, 2026-12-05, scratch home and scripted model against the owner's server: [artifacts](artifacts/).

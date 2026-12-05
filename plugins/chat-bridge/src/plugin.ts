@@ -4,7 +4,7 @@ import { exposeTools } from '@maocode/mcp/contracts'
 import { modelsList } from '@maocode/models/contracts'
 import { migrate } from '@maocode/storage'
 import { type Message, messagesSend, ModelChanges, threadsCreate, threadsGet } from '@maocode/threads/contracts'
-import { Cause, Clock, Effect, Queue, Stream } from 'effect'
+import { Cause, Clock, Duration, Effect, Queue, Ref, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
   type ChatAdapter,
@@ -14,7 +14,10 @@ import {
   chatBridgeBind,
   chatBridgeBindings,
   chatBridgeMove,
+  chatBridgePause,
+  chatBridgeResume,
   chatBridgeRoute,
+  type ChatPause,
   type ChatCommand,
   chatBridgeServe,
   type ChatInbound,
@@ -23,6 +26,7 @@ import {
   chatBridgeUnbind,
   operations,
 } from './contracts.ts'
+import { ChatPauses } from './pause.ts'
 import { makeBridgeStore, migrations } from './store.ts'
 
 export interface ChatBridgeOptions {
@@ -100,6 +104,71 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           return prompters.includes(authorId)
         })
 
+      /** The pauses that still hold now. */
+      const pausesNow = Effect.gen(function* () {
+        const now = yield* Clock.currentTimeMillis
+        return (yield* store.pauses).filter(pause => ChatPauses.holds(pause, now))
+      })
+      /** Whether a pause holds this mirror's answers. */
+      const isPaused = (binding: Pick<ChatBinding, 'thread' | 'channel'>) =>
+        Effect.map(pausesNow, pauses => pauses.some(pause => ChatPauses.covers(pause, binding)))
+      /** Wakes the timer that ends pauses on their own when one is added or ended. */
+      const pausesChanged = yield* Queue.sliding<void>(1)
+      /**
+       * Pauses this process ended in the last minute, with when: a message maocode wrote while one held still stays in
+       * maocode when the detached observer reaches it after the resume.
+       */
+      const recentlyEnded = yield* Ref.make<ReadonlyArray<{ readonly pause: ChatPause; readonly endedAt: number }>>([])
+      /** Whether a pause held this mirror's answers at `at`, the time a maocode message was written. */
+      const wasPaused = (binding: ChatBinding, at: number) =>
+        Effect.gen(function* () {
+          const during = (pause: ChatPause, end: number | null) => ChatPauses.covers(pause, binding) && pause.pausedAt <= at && (end === null || at < end)
+          if ((yield* store.pauses).some(pause => during(pause, pause.until))) return true
+          return (yield* Ref.get(recentlyEnded)).some(ended => during(ended.pause, Math.min(ended.endedAt, ended.pause.until ?? ended.endedAt)))
+        })
+      /** One line in each of these mirrors; a mirror chat refuses is logged, the others are still told. */
+      const tell = (bindings: ReadonlyArray<ChatBinding>, text: string) =>
+        Effect.forEach(
+          bindings,
+          binding =>
+            adapter
+              .post({ place: binding.place, text })
+              .pipe(Effect.catchTag('ChatAdapterFailed', error => Effect.logWarning(`a pause line was not posted: ${error.message}`))),
+          { discard: true },
+        )
+
+      /**
+       * End one pause, once: the mirrors it covered and no other pause still holds are told who resumed them (or that its
+       * time ran out). The answer is the mirrors told.
+       */
+      const endPause = (pause: ChatPause, resumedBy: string | null) =>
+        Effect.gen(function* () {
+          if (!(yield* store.resume(pause.scope, pause.target))) return []
+          const endedAt = yield* Clock.currentTimeMillis
+          yield* Ref.update(recentlyEnded, ended => [...ended.filter(each => each.endedAt > endedAt - 60_000), { pause, endedAt }])
+          yield* Queue.offer(pausesChanged, undefined)
+          const remaining = yield* pausesNow
+          const freed = (yield* store.all).filter(binding => ChatPauses.covers(pause, binding) && !remaining.some(other => ChatPauses.covers(other, binding)))
+          yield* tell(freed, ChatPauses.resumedLine(pause, resumedBy))
+          return freed
+        })
+
+      /** Ends every pause whose time ran out, then waits for the next end time or a change; run by `chatBridge.serve` only. */
+      const pauseTimer = Effect.gen(function* () {
+        const now = yield* Clock.currentTimeMillis
+        const pauses = yield* store.pauses
+        yield* Effect.forEach(
+          pauses.filter(pause => !ChatPauses.holds(pause, now)),
+          pause => endPause(pause, null),
+          { discard: true },
+        )
+        const next = Math.min(...pauses.flatMap(pause => (pause.until !== null && pause.until > now ? [pause.until] : [])))
+        yield* Number.isFinite(next) ? Effect.raceFirst(Queue.take(pausesChanged), Effect.sleep(Duration.millis(next - now))) : Queue.take(pausesChanged)
+      }).pipe(
+        Effect.catchCause(cause => Effect.logWarning(`the chat pause timer failed: ${Cause.pretty(cause)}`)),
+        Effect.forever,
+      )
+
       /** Posts leave in the order maocode wrote them, one at a time, outside the `messages.send` that caused them. */
       const outbound = yield* Queue.unbounded<{ readonly binding: ChatBinding; readonly message: Message }>()
       const relayOut = (input: { readonly binding: ChatBinding; readonly message: Message }) =>
@@ -108,7 +177,10 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           if (text === '') return
           if (!(yield* store.claim(`out:${input.message.id}`, yield* Clock.currentTimeMillis))) return
           // A binding ended while the message waited: nothing more is posted.
-          if ((yield* store.byThread(input.binding.thread)) === undefined) return
+          const current = yield* store.byThread(input.binding.thread)
+          if (current === undefined) return
+          // A paused mirror posts nothing: what maocode writes meanwhile stays in maocode.
+          if ((yield* isPaused(current)) || (yield* wasPaused(current, input.message.at))) return
           yield* adapter.post({ place: input.binding.place, text: `**${labelOf(input.message)}**\n${text}` })
         }).pipe(Effect.catchCause(cause => Effect.logWarning(`a message was not mirrored to ${where}: ${Cause.pretty(cause)}`)))
       yield* Queue.take(outbound).pipe(Effect.flatMap(relayOut), Effect.forever, Effect.forkScoped)
@@ -175,6 +247,8 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
       const mirrorFromPost = (inbound: ChatInbound, text: string) =>
         Effect.gen(function* () {
           if (!(yield* boundChannels).has(inbound.place)) return undefined
+          // A paused channel opens no mirror: opening one is an answer.
+          if (yield* isPaused({ thread: '', channel: inbound.place })) return undefined
           if (!(yield* mayPrompt(inbound.authorId, inbound.place))) return undefined
           if (!(yield* store.claim(`in:${adapter.platform}:${inbound.id}`, yield* Clock.currentTimeMillis))) return undefined
           const kernel = yield* handle.ready
@@ -217,6 +291,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
               ],
             })
             .pipe(withInvocation(invocation))
+          if (yield* isPaused(binding)) return
           if (!(yield* mayPrompt(inbound.authorId, binding.channel))) return
           // Someone allowed to prompt, speaking from chat: start the turn they asked for, on the route the thread's slash commands set.
           const run: OwnerTurn = { threadId: binding.thread }
@@ -378,7 +453,56 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
         name: 'chat-bridge',
         run: () =>
           Effect.gen(function* () {
-            return { connection: yield* adapter.connection, bindings: (yield* store.all).length }
+            return { connection: yield* adapter.connection, bindings: (yield* store.all).length, pauses: yield* pausesNow }
+          }),
+      })
+
+      const pause = contribute(chatBridgePause).impl({
+        name: 'chat-bridge',
+        run: input =>
+          Effect.gen(function* () {
+            if (input.thread !== undefined && input.channel !== undefined)
+              return yield* new ChatBridgeRefused({
+                message: 'pause one of a thread, a channel or everything, not both',
+                hint: 'Pass only `--thread <id>`, only `--channel <id>`, or neither to pause everything.',
+              })
+            const span = input.for === undefined ? undefined : ChatPauses.durationOf(input.for)
+            if (input.for !== undefined && span === undefined)
+              return yield* new ChatBridgeRefused({
+                message: `“${input.for}” is not a duration`,
+                hint: 'Say how long as a number and a unit, such as `30 minutes`, `1 hour` or `2d`, or leave `--for` out to pause until resumed.',
+              })
+            if (input.thread !== undefined && (yield* store.byThread(input.thread)) === undefined)
+              return yield* new ChatBridgeRefused({
+                message: `thread ${input.thread} is not mirrored`,
+                hint: 'Pick a mirrored thread from `mao chat-bridge bindings`.',
+              })
+            const now = yield* Clock.currentTimeMillis
+            const paused: ChatPause = {
+              scope: input.thread !== undefined ? 'thread' : input.channel !== undefined ? 'channel' : 'all',
+              target: input.thread ?? input.channel ?? null,
+              pausedBy: (yield* CurrentInvocation).participant.id,
+              pausedAt: now,
+              until: span === undefined ? null : now + span,
+            }
+            yield* store.pause(paused)
+            yield* Queue.offer(pausesChanged, undefined)
+            const covered = (yield* store.all).filter(binding => ChatPauses.covers(paused, binding))
+            yield* tell(covered, ChatPauses.pausedLine(paused))
+            return { pause: paused, mirrors: covered.length }
+          }),
+      })
+
+      const resume = contribute(chatBridgeResume).impl({
+        name: 'chat-bridge',
+        run: input =>
+          Effect.gen(function* () {
+            const scope = input.thread !== undefined ? 'thread' : input.channel !== undefined ? 'channel' : 'all'
+            const target = input.thread ?? input.channel ?? null
+            const found = (yield* store.pauses).find(each => each.scope === scope && each.target === target)
+            if (found === undefined) return { resumed: null, mirrors: 0 }
+            const freed = yield* endPause(found, (yield* CurrentInvocation).participant.id)
+            return { resumed: found, mirrors: freed.length }
           }),
       })
 
@@ -393,9 +517,20 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
               lines: [
                 '{connection.platform}: {connection.state}[[ as {connection.bot}]]',
                 'mirrored threads: {bindings}',
+                { each: 'pauses', empty: 'answering everywhere', lines: ['paused: {scope} {target|default:everything} by {pausedBy}[[ until {until|time}]]'] },
                 '[[{connection.problem}: ]]{connection.hint}',
               ],
             },
+          },
+          {
+            _tag: 'Tool',
+            operation: chatBridgePause.id,
+            render: { _tag: 'Text', lines: ['paused {pause.scope} {pause.target|default:everything}[[ until {pause.until|time}]] · {mirrors} mirrors told'] },
+          },
+          {
+            _tag: 'Tool',
+            operation: chatBridgeResume.id,
+            render: { _tag: 'Text', lines: ['[[resumed {resumed.scope} {resumed.target|default:everything} · ]]{mirrors} mirrors told'] },
           },
           {
             _tag: 'Tool',
@@ -440,11 +575,12 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
             Effect.gen(function* () {
               const guilds = [...new Set((yield* store.all.pipe(Effect.orElseSucceed(() => []))).map(binding => binding.guild))]
               yield* adapter.listen({ guilds, message: relayIn, command: answerCommand })
+              yield* Effect.forkScoped(pauseTimer)
               return Stream.concat(Stream.fromEffect(adapter.connection), Stream.never)
             }),
           ),
       })
 
-      return [mirrorOut, bind, bindings, unbind, status, route, move, serve, whenLoaded(exposures)]
+      return [mirrorOut, bind, bindings, unbind, status, route, move, pause, resume, serve, whenLoaded(exposures)]
     }),
   })

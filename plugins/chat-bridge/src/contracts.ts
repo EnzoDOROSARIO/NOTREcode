@@ -181,13 +181,28 @@ export const chatBridgeUnbind = defineOperation({
   error: errors,
 })
 
+/**
+ * One pause of the bridge's answers: one mirrored thread, every mirror in one channel, or everything. While it holds,
+ * people's messages are still added to the maocode thread, but they start no turn and nothing is posted to chat.
+ */
+export const ChatPause = Schema.Struct({
+  scope: Schema.Literals(['thread', 'channel', 'all']),
+  /** The maocode thread or the chat channel id; `null` for everything. */
+  target: Schema.NullOr(Schema.String),
+  pausedBy: Schema.String,
+  pausedAt: Schema.Int,
+  /** When it ends on its own (epoch ms); `null` holds it until someone resumes it. */
+  until: Schema.NullOr(Schema.Int),
+})
+export type ChatPause = typeof ChatPause.Type
+
 export const chatBridgeStatus = defineOperation({
   id: 'chatBridge.status',
   kind: 'query',
   description:
-    'Whether the chat bridge is connected (bot name, configured server and channel), how many threads it mirrors, and the repair when it is not connected. Read-only.',
+    'Whether the chat bridge is connected (bot name, configured server and channel), how many threads it mirrors, what is paused and until when, and the repair when it is not connected. Read-only.',
   input: Schema.Struct({}),
-  output: Schema.Struct({ connection: ChatConnection, bindings: Schema.Int }),
+  output: Schema.Struct({ connection: ChatConnection, bindings: Schema.Int, pauses: Schema.Array(ChatPause) }),
   error: ChatBridgeStorageFailed,
 })
 
@@ -221,6 +236,34 @@ export const chatBridgeRoute = defineOperation({
   error: errors,
 })
 
+const pauseTarget = {
+  thread: Schema.optionalKey(Schema.NonEmptyString.annotate({ description: 'One mirrored maocode thread.' })),
+  channel: Schema.optionalKey(Schema.NonEmptyString.annotate({ description: 'Every mirror in this chat channel id.' })),
+}
+
+export const chatBridgePause = defineOperation({
+  id: 'chatBridge.pause',
+  kind: 'mutation',
+  description:
+    'Pause the chat bridge’s answers for one mirrored thread (`thread`), every mirror in a channel (`channel`), or everything (neither), until resumed or for a while (`for`, such as `1 hour`). While paused, people’s chat messages are still added to the maocode thread but start no turn, and nothing is posted to chat; each paused mirror gets one line saying who paused it. Pausing again replaces the end time. Runs only when the user asked.',
+  input: Schema.Struct({
+    ...pauseTarget,
+    for: Schema.optionalKey(Schema.NonEmptyString.annotate({ description: 'How long, such as `30 minutes`, `1 hour` or `2d`; omitted pauses until resumed.' })),
+  }),
+  output: Schema.Struct({ pause: ChatPause, mirrors: Schema.Int.annotate({ description: 'How many mirrors were told.' }) }),
+  error: errors,
+})
+
+export const chatBridgeResume = defineOperation({
+  id: 'chatBridge.resume',
+  kind: 'mutation',
+  description:
+    'End a pause of the chat bridge’s answers: the one on `thread`, on `channel`, or the one on everything (neither). Each mirror it covered gets one line saying who resumed it. A pause on a wider scope still holds. Runs only when the user asked.',
+  input: Schema.Struct(pauseTarget),
+  output: Schema.Struct({ resumed: Schema.NullOr(ChatPause), mirrors: Schema.Int }),
+  error: errors,
+})
+
 /**
  * The listener: hold the chat platform connection and add people's replies to their mirrored threads until interrupted.
  * Internal: `mao serve` runs it, so a one-shot CLI call never opens a second connection.
@@ -234,7 +277,17 @@ export const chatBridgeServe = defineOperation({
   output: ChatConnection,
 })
 
-export const operations = [chatBridgeBind, chatBridgeBindings, chatBridgeUnbind, chatBridgeStatus, chatBridgeRoute, chatBridgeMove, chatBridgeServe] as const
+export const operations = [
+  chatBridgeBind,
+  chatBridgeBindings,
+  chatBridgeUnbind,
+  chatBridgeStatus,
+  chatBridgeRoute,
+  chatBridgeMove,
+  chatBridgePause,
+  chatBridgeResume,
+  chatBridgeServe,
+] as const
 
 /** The typed part an inbound chat message carries next to its text: who wrote it, where, under which platform id. */
 export const chatInboundExtension = 'chat-bridge.inbound'
