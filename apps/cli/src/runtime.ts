@@ -9,6 +9,7 @@ import { commandBuiltins, invokedCommand } from './exposed/command-boot.ts'
 import { watchedKernel } from './exposed/watched-kernel.ts'
 import { noticeSink } from './notices.ts'
 import { Output } from './output.ts'
+import { serverCapabilities } from '@maocode/capability-builtins'
 import type { Capability, PlatformServices, ProfileLayer } from './profile.ts'
 import { projectPath } from './project.ts'
 import { loadScriptedTurns } from './scripted.ts'
@@ -230,25 +231,11 @@ export interface CliRuntimeOptions {
   readonly server?: { readonly host?: string; readonly port?: number }
 }
 
-const everyCapability: ReadonlyArray<Capability> = [
-  'models',
-  'tools',
-  'instructions',
-  'memory',
-  'workspace',
-  'checkpoints',
-  'processes',
-  'code-intel',
-  'agent-loop',
-  'config',
-  'watchtower',
-]
-
 /**
  * The capability entries under their ids, loading nothing: a core command never needs them, but a config file that
  * configures one (`mao config set models.attemptsPerModel 2`) must not make it fail as an unknown built-in.
  */
-const capabilityPlaceholders: ReadonlyArray<BuiltinPlugin> = [...everyCapability, 'sessions', 'ai-accounts', 'agent-runtimes'].map(id => ({
+const capabilityPlaceholders: ReadonlyArray<BuiltinPlugin> = [...serverCapabilities, 'sessions', 'ai-accounts', 'agent-runtimes'].map(id => ({
   id,
   description: `${id} (loaded by the full CLI profile)`,
   enabledByDefault: false,
@@ -275,8 +262,8 @@ export const withCliRuntime = <A, E>(
     // every capability, so a plugin is never rejected because this command did not need its target.
     // The command's own list still applies on top: `sessions` and `ai-accounts` are opt-in even then.
     const capabilityList =
-      pluginLoad === 'off' ? options.capabilities : options.capabilities === undefined ? undefined : [...everyCapability, ...options.capabilities]
-    const enabled = new Set<Capability>(capabilityList ?? everyCapability)
+      pluginLoad === 'off' ? options.capabilities : options.capabilities === undefined ? undefined : [...serverCapabilities, ...options.capabilities]
+    const enabled = new Set<Capability>(capabilityList ?? serverCapabilities)
     // Only a command that can call a model loads the script; the file itself is read from MAOCODE_SCRIPTED_MODEL.
     const scripted = enabled.has('models') ? yield* loadScriptedTurns : undefined
     const only = yield* ProfileBuiltins

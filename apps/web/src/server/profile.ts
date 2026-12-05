@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { capabilityBuiltins } from '@maocode/capability-builtins/builtins'
-import type { Capability } from '@maocode/capability-builtins'
+import { type Capability, serverCapabilities } from '@maocode/capability-builtins'
 import { withConfigBuiltin } from '@maocode/config/builtin'
 import type { ScriptedStep } from '@maocode/models'
 import { pluginManagerBuiltin } from '@maocode/plugin-manager/builtin'
@@ -23,23 +23,12 @@ export interface WebProfileOptions {
 }
 
 /**
- * The capabilities the dev app turns on: the panel registry's islands read Workspaces and Checkpoints through them, and
- * the file tools are what a thread workspace branches from. A project is required by the entries that read one, so a run
- * without `--project` loads the rest only.
+ * The capabilities the dev app turns on: the ones every server profile does (`mao serve`'s, so the CLI and a scratch
+ * page agree on what is enabled), plus the page's own: Settings › Past sessions reads and imports the other harnesses'
+ * sessions through `sessions.*`, and Settings › AI accounts calls `ai-accounts.*`. A project is required by the entries
+ * that read one, so a run without `--project` loads the rest only.
  */
-const webCapabilities: ReadonlySet<Capability> = new Set([
-  'models',
-  'tools',
-  'instructions',
-  'memory',
-  'workspace',
-  'checkpoints',
-  'processes',
-  'agent-loop',
-  'ai-accounts',
-  // Settings › Past sessions reads and imports the other harnesses' sessions through `sessions.*`.
-  'sessions',
-])
+const webCapabilities: ReadonlySet<Capability> = new Set([...serverCapabilities, 'ai-accounts', 'sessions'])
 
 /**
  * The kernel built-ins the web app needs: the runtime's own (threads, runs, usage, decisions), the capability built-ins
