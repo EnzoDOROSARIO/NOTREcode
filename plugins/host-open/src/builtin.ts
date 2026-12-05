@@ -15,6 +15,7 @@ export const hostOpenBuiltin = {
   enabledByDefault: true,
   config: HostOpenOptions,
   manifest: {
+    tags: ['ui', 'integrations'] as const,
     area: 'general' as const,
     name: 'Open in editor',
     capabilities: { operations: ['host.editors', 'host.open'] },
