@@ -7,6 +7,8 @@ import {
   ChatCatchUpOffer,
   type ChatChannel,
   ChatChannelMode,
+  type ChatLink,
+  ChatLinkStatus,
   ChatEffort,
   type ChatPause,
   type ChatRoute,
@@ -91,6 +93,25 @@ export const migrations: ReadonlyArray<Migration> = [
       )`.pipe(Effect.asVoid),
     ),
   },
+  {
+    /** The links a links channel tracked: one row per entry file, so a verdict can only name an entry the bridge wrote. */
+    id: '006-chat-bridge-links',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      sql`CREATE TABLE chat_links (
+        project TEXT NOT NULL,
+        entry TEXT NOT NULL,
+        url TEXT NOT NULL,
+        thread TEXT NOT NULL,
+        platform TEXT NOT NULL,
+        posted_by TEXT NOT NULL,
+        posted_at INTEGER NOT NULL,
+        status TEXT NOT NULL,
+        reason TEXT,
+        summary TEXT,
+        PRIMARY KEY (project, entry)
+      )`.pipe(Effect.asVoid),
+    ),
+  },
 ]
 
 const BindingRow = Schema.Struct({
@@ -132,6 +153,32 @@ const ChannelRow = Schema.Struct({
   added_at: Schema.NullOr(Schema.Int),
 })
 const decodeChannels = Schema.decodeUnknownEffect(Schema.Array(ChannelRow))
+
+const LinkRow = Schema.Struct({
+  project: Schema.String,
+  entry: Schema.String,
+  url: Schema.String,
+  thread: Schema.String,
+  platform: Schema.String,
+  posted_by: Schema.String,
+  posted_at: Schema.Int,
+  status: ChatLinkStatus,
+  reason: Schema.NullOr(Schema.String),
+  summary: Schema.NullOr(Schema.String),
+})
+const decodeLinks = Schema.decodeUnknownEffect(Schema.Array(LinkRow))
+const linkOf = (row: typeof LinkRow.Type): ChatLink => ({
+  entry: row.entry,
+  project: row.project,
+  url: row.url,
+  thread: row.thread,
+  platform: row.platform,
+  postedBy: row.posted_by,
+  postedAt: row.posted_at,
+  status: row.status,
+  reason: row.reason,
+  summary: row.summary,
+})
 
 /** One stored channel row, before the plugin says whether it is the configured one. */
 export type StoredChannel = Omit<ChatChannel, 'configured'>
@@ -284,6 +331,28 @@ export const makeBridgeStore = (sql: SqlClient.SqlClient) => {
       Effect.forEach(channels, channel => sql`DELETE FROM chat_channels WHERE channel = ${channel}`, { discard: true }).pipe(
         sql.withTransaction,
         Effect.mapError(failure('remove the chat channels')),
+      ),
+    links: (where: { readonly thread?: string }) =>
+      (where.thread === undefined
+        ? sql`SELECT * FROM chat_links ORDER BY posted_at DESC, rowid DESC`
+        : sql`SELECT * FROM chat_links WHERE thread = ${where.thread} ORDER BY posted_at, rowid`
+      ).pipe(
+        Effect.flatMap(decodeLinks),
+        Effect.map(rows => rows.map(linkOf)),
+        Effect.mapError(failure('read the tracked links')),
+      ),
+    /** Whether this entry name is taken in that project. */
+    hasLink: (project: string, entry: string) =>
+      sql`SELECT entry FROM chat_links WHERE project = ${project} AND entry = ${entry}`.pipe(
+        Effect.map(rows => rows.length > 0),
+        Effect.mapError(failure('read the tracked links')),
+      ),
+    putLink: (link: ChatLink) =>
+      sql`INSERT INTO chat_links (project, entry, url, thread, platform, posted_by, posted_at, status, reason, summary)
+          VALUES (${link.project}, ${link.entry}, ${link.url}, ${link.thread}, ${link.platform}, ${link.postedBy}, ${link.postedAt}, ${link.status}, ${link.reason}, ${link.summary})
+          ON CONFLICT (project, entry) DO UPDATE SET status = excluded.status, reason = excluded.reason, summary = excluded.summary`.pipe(
+        Effect.asVoid,
+        Effect.mapError(failure('save the tracked link')),
       ),
     /** Claim one relay: false when this message was already relayed (a replay, a second observer). */
     claim: (key: string, at: number) =>

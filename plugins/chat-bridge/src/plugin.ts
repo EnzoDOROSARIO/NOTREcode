@@ -6,7 +6,7 @@ import { modelsList } from '@maocode/models/contracts'
 import { contributeUi } from '@maocode/runtime-contracts/ui'
 import { migrate } from '@maocode/storage'
 import { type Message, messagesSend, ModelChanges, threadsCreate, threadsGet } from '@maocode/threads/contracts'
-import { Cause, Clock, Duration, Effect, Queue, Ref, Semaphore, Stream } from 'effect'
+import { Cause, Clock, Duration, Effect, FileSystem, Path, Queue, Ref, Semaphore, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
   type ChatAdapter,
@@ -22,6 +22,9 @@ import {
   chatBridgeChannelsList,
   chatBridgeChannelsRemove,
   chatBridgeChannelsSet,
+  type ChatLink,
+  chatBridgeLinksList,
+  chatBridgeLinksVerdict,
   chatBridgeThread,
   chatBridgeMove,
   chatBridgePause,
@@ -37,6 +40,7 @@ import {
   chatBridgeUnbind,
   operations,
 } from './contracts.ts'
+import { ChatLinks } from './links.ts'
 import { ChatPauses } from './pause.ts'
 import { makeBridgeStore, migrations, type StoredChannel } from './store.ts'
 
@@ -55,6 +59,9 @@ export interface ChatBridgeOptions {
 }
 
 const efforts = ['low', 'medium', 'high'] as const
+
+/** What a top-level post in a links channel tracked before its mirror opened. */
+type Tracking = { readonly _tag: 'None' } | { readonly _tag: 'NoProject' } | { readonly _tag: 'Tracked'; readonly links: ReadonlyArray<ChatLink> }
 
 /** The `agent.run` input an owner's chat message starts: only the route parts the thread set, the rest its default. */
 interface OwnerTurn {
@@ -104,6 +111,8 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
       yield* migrate({ plugin: 'chat-bridge', migrations })
       const sql = yield* SqlClient.SqlClient
       const store = makeBridgeStore(sql)
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
       const intake = yield* Semaphore.make(1)
       const historyGaps = new Set<string>()
       const handle = yield* KernelHandle
@@ -309,11 +318,21 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           if (!(yield* store.claim(`in:${adapter.platform}:${inbound.id}`, yield* Clock.currentTimeMillis))) return undefined
           const kernel = yield* handle.ready
           const title = (text.split('\n')[0] ?? text).slice(0, 80)
-          const project = (yield* channelNamed(inbound.place))?.project ?? null
+          const channel = yield* channelNamed(inbound.place)
+          const project = channel?.project ?? null
           const thread = yield* kernel
             .invoke(threadsCreate, project === null ? { title } : { title, project })
             .pipe(withInvocation({ participant: bridgeParticipant, scope: {}, correlationId: `chat:${inbound.id}` }))
-          return yield* openMirror({
+          const links = channel?.mode === 'links' ? ChatLinks.in(text) : []
+          const recordIn = project ?? thread.project
+          // Links are tracked before anything else happens: a failed mirror or turn still leaves every entry.
+          const tracked: Tracking =
+            links.length === 0
+              ? { _tag: 'None' }
+              : recordIn === null || !recordIn.startsWith('/')
+                ? { _tag: 'NoProject' }
+                : { _tag: 'Tracked', links: yield* trackLinks({ thread: thread.id, project: recordIn, links, postedBy: inbound.authorName }) }
+          const binding = yield* openMirror({
             thread: thread.id,
             title,
             name: title,
@@ -322,6 +341,60 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
             guild: inbound.guild,
             fromMessage: inbound.id,
           })
+          return { binding, tracked }
+        })
+
+      /** Write one entry file whole, under the project's `docs/inbox/links/`. */
+      const writeEntry = (link: ChatLink) =>
+        Effect.gen(function* () {
+          const directory = path.join(link.project, ChatLinks.directory)
+          yield* fs.makeDirectory(directory, { recursive: true })
+          yield* fs.writeFileString(path.join(directory, `${link.entry}.md`), ChatLinks.entryMarkdown(link))
+        }).pipe(
+          Effect.mapError(
+            error =>
+              new ChatBridgeStorageFailed({
+                message: `write the link entry ${link.entry}: ${error.message}`,
+                hint: 'Check that the channel’s project is writable; `mao chat-bridge channels list` names it.',
+              }),
+          ),
+        )
+
+      /** An entry name nobody took in that project: `<date>-<slug>`, then `-2`, `-3`… */
+      const freeEntry = (project: string, base: string) =>
+        Effect.gen(function* () {
+          // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- each candidate depends on the previous one being taken
+          for (let attempt = 1; ; attempt++) {
+            const entry = attempt === 1 ? base : `${base}-${attempt}`
+            const onDisk = yield* fs.exists(path.join(project, ChatLinks.directory, `${entry}.md`)).pipe(Effect.orElseSucceed(() => false))
+            if (!onDisk && !(yield* store.hasLink(project, entry))) return entry
+          }
+        })
+
+      /** One `○ idea` entry per link, stored and written before any agent sees them. */
+      const trackLinks = (input: { readonly thread: string; readonly project: string; readonly links: ReadonlyArray<string>; readonly postedBy: string }) =>
+        Effect.gen(function* () {
+          const postedAt = yield* Clock.currentTimeMillis
+          const day = new Date(postedAt).toISOString().slice(0, 10)
+          return yield* Effect.forEach(input.links, url =>
+            Effect.gen(function* () {
+              const link: ChatLink = {
+                entry: yield* freeEntry(input.project, `${day}-${ChatLinks.slugOf(url)}`),
+                project: input.project,
+                url,
+                thread: input.thread,
+                platform: where,
+                postedBy: input.postedBy,
+                postedAt,
+                status: 'idea',
+                reason: null,
+                summary: null,
+              }
+              yield* store.putLink(link)
+              yield* writeEntry(link)
+              return link
+            }),
+          )
         })
 
       const invocationFor = (binding: ChatBinding, id: string): Invocation => ({
@@ -405,7 +478,8 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
             const mirrored = yield* store.byPlace(inbound.place)
             const text = inbound.text.trim()
             if (text === '') return undefined
-            const target = mirrored ?? (yield* mirrorFromPost(inbound, text))
+            const opened = mirrored === undefined ? yield* mirrorFromPost(inbound, text) : undefined
+            const target = mirrored ?? opened?.binding
             if (target === undefined) return undefined
             const deferred = (yield* isPaused(target)) || historyGaps.has(target.place)
             const shouldRun = yield* record({
@@ -415,6 +489,23 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
               claimed: mirrored === undefined,
               advance: !historyGaps.has(target.place),
             }).pipe(Effect.tapError(() => Effect.sync(() => historyGaps.add(target.place))))
+            const tracked = opened?.tracked
+            if (tracked?._tag === 'NoProject') {
+              yield* adapter.post({
+                place: target.place,
+                text: `No repository to record these links in: set one with \`mao chat-bridge channels set --channel ${target.channel} --project <path>\`, then post them again.`,
+              })
+              return undefined
+            }
+            if (tracked?._tag === 'Tracked' && shouldRun) {
+              const kernel = yield* handle.ready
+              yield* kernel
+                .invoke(messagesSend, {
+                  thread: target.thread,
+                  parts: [{ _tag: 'Text', text: ChatLinks.researchRequest({ thread: target.thread, links: tracked.links }) }],
+                })
+                .pipe(withInvocation(invocationFor(target, `${inbound.id}:links`)))
+            }
             return shouldRun ? target : undefined
           }).pipe(intake.withPermit)
           if (binding === undefined || (yield* isPaused(binding))) return
@@ -703,6 +794,40 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           })
         })
 
+      const linksList = contribute(chatBridgeLinksList).impl({
+        name: 'chat-bridge',
+        run: input =>
+          Effect.map(store.links({}), links => ({ links: input.status === undefined ? links : links.filter(link => link.status === input.status) })),
+      })
+
+      const linksVerdict = contribute(chatBridgeLinksVerdict).impl({
+        name: 'chat-bridge',
+        run: input =>
+          Effect.gen(function* () {
+            const link = (yield* store.links({ thread: input.thread })).find(each => each.entry === input.entry)
+            if (link === undefined)
+              return yield* new ChatBridgeRefused({
+                message: `no link ${input.entry} is tracked in thread ${input.thread}`,
+                hint: 'Use an entry the bridge listed in that thread; `mao chat-bridge links list` shows them all.',
+              })
+            const next: ChatLink = {
+              entry: link.entry,
+              project: link.project,
+              url: link.url,
+              thread: link.thread,
+              platform: link.platform,
+              postedBy: link.postedBy,
+              postedAt: link.postedAt,
+              status: input.status,
+              reason: input.reason,
+              summary: input.summary,
+            }
+            yield* store.putLink(next)
+            yield* writeEntry(next)
+            return { link: next }
+          }),
+      })
+
       const channelsList = contribute(chatBridgeChannelsList).impl({ name: 'chat-bridge', run: () => Effect.map(listChannels, channels => ({ channels })) })
 
       const channelsAvailable = contribute(chatBridgeChannelsAvailable).impl({
@@ -881,6 +1006,12 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
             operation: chatBridgeChannelsSet.id,
             render: { _tag: 'Text', lines: ['#{channel.name} · {channel.mode} · profile {channel.profile|default:default}[[ · {channel.project}]]'] },
           },
+          {
+            _tag: 'Tool',
+            operation: chatBridgeLinksList.id,
+            render: { _tag: 'Text', lines: [{ each: 'links', empty: 'no link is tracked', lines: ['{status} · {url} · {entry}[[ · {reason}]]'] }] },
+          },
+          { _tag: 'Tool', operation: chatBridgeLinksVerdict.id, render: { _tag: 'Text', lines: ['{link.status} · {link.url}', '{link.reason}'] } },
           { _tag: 'Tool', operation: chatBridgeThread.id },
           { _tag: 'Tool', operation: chatBridgeCatchUp.id },
           {
@@ -977,6 +1108,8 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
         channelsAdd,
         channelsRemove,
         channelsSet,
+        linksList,
+        linksVerdict,
         serve,
         threadCard,
         whenLoaded(exposures),

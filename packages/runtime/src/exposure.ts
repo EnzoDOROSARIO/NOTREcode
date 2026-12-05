@@ -703,6 +703,9 @@ export const adminOperations: ReadonlyArray<string> = [
   'chatBridge.channels.add',
   'chatBridge.channels.remove',
   'chatBridge.channels.set',
+  // Links posted in a links channel and their verdicts: what the owner braindumped, with reasons.
+  'chatBridge.links.list',
+  'chatBridge.links.verdict',
   'team.create',
   'team.list',
   'team.invite',

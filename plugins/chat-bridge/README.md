@@ -41,6 +41,15 @@ Mirror one maocode thread into one Discord thread, both ways. Off by default.
 8. `chatBridge.serve` (internal) holds the Discord Gateway connection; `mao serve` runs it, so a one-shot CLI call never opens
    a second connection.
 
+9. `chatBridge.channels.available | add | remove | list | set` (`mao chat-bridge channels …`, Settings › Chat bridge):
+   the channels the bot listens in for new posts. `available` reads what the bot can view and post in across its servers;
+   `add` takes several ids at once (all or none) and listens in their servers at once; `set` gives a channel its agent
+   profile (default `chat-bridge.profile`, `didi`; a binding's `/profile` still wins), its mode and its project.
+10. Links mode (`mao chat-bridge channels set --channel <id> --mode links --project <repo>`): every link in an allowed
+    person's post is written first as `docs/inbox/links/<date>-<slug>.md` (`○ idea`, pending), then the channel's agent
+    is asked to research and debate each one and record `chatBridge.links.verdict` (`○ idea`, `◐ planned`, `✓ adopted`,
+    `✗ rejected`, always with a reason). `chatBridge.links.list` reads them back. Files only: nothing is committed or pushed.
+
 Each relayed message is claimed once in `chat_relays`, so a Gateway replay or a second observer relays it once.
 
 The platform sits behind `ChatAdapter` (`src/contracts.ts`); [`@maocode/chat-discord`](../chat-discord) is the Discord one
@@ -117,3 +126,7 @@ mao-live chat-bridge bind --thread <thread id> --remote
    one bot share one fake channel; the second waits in standby naming the holder and `mao chat-bridge takeover`, a
    takeover moves the listener and the old holder stops, an expired lease is reclaimed, a clean stop deletes the lock,
    and an agent's takeover is refused.
+7. `plugins/chat-bridge/test/channels-list.test.ts`, `plugins/chat-discord/test/channels.test.ts`: the picker's list
+   from roles and overwrites, add all-or-none with the repair, remove preview, per-channel profile.
+8. `plugins/chat-bridge/test/links.test.ts`: entries written before the turn, verdicts rewrite them (also a rejection),
+   pending entries kept when the agent records nothing, a verdict on an untracked entry refused.

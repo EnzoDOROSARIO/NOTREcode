@@ -383,6 +383,55 @@ export const chatBridgeChannelsSet = defineOperation({
   error: errors,
 })
 
+/** Where a tracked link stands: ○ idea, ◐ planned, ✓ adopted, ✗ rejected. */
+export const ChatLinkStatus = Schema.Literals(['idea', 'planned', 'adopted', 'rejected'])
+export type ChatLinkStatus = typeof ChatLinkStatus.Type
+
+/** One link a links channel tracked: an entry file in its project, kept even when the verdict is no. */
+export const ChatLink = Schema.Struct({
+  /** The entry's file name without `.md`, under `docs/inbox/links/` in `project`: `<date>-<slug>`. */
+  entry: Schema.String,
+  project: Schema.String,
+  url: Schema.String,
+  thread: Schema.String,
+  platform: Schema.String,
+  postedBy: Schema.String,
+  postedAt: Schema.Int,
+  status: ChatLinkStatus,
+  /** `null` until an agent recorded a verdict. */
+  reason: Schema.NullOr(Schema.String),
+  summary: Schema.NullOr(Schema.String),
+})
+export type ChatLink = typeof ChatLink.Type
+
+export const chatBridgeLinksList = defineOperation({
+  id: 'chatBridge.links.list',
+  kind: 'query',
+  description:
+    'The links posted in links-mode chat channels, newest first, each with its entry file, status (idea, planned, adopted, rejected) and reason. Read-only.',
+  input: Schema.Struct({
+    status: Schema.optionalKey(ChatLinkStatus.annotate({ description: 'Only links with this status.' })),
+  }),
+  output: Schema.Struct({ links: Schema.Array(ChatLink) }),
+  error: ChatBridgeStorageFailed,
+})
+
+export const chatBridgeLinksVerdict = defineOperation({
+  id: 'chatBridge.links.verdict',
+  kind: 'mutation',
+  description:
+    'Record the outcome of researching one tracked link: its status (idea, planned, adopted, rejected), a one-line reason and a short summary; rewrites its entry file in the repository, nothing is committed. Only an entry tracked for that thread. Called by the agent a links-mode chat post started, or when the user asked.',
+  input: Schema.Struct({
+    thread: Schema.NonEmptyString.annotate({ description: 'The maocode thread the link was posted in.' }),
+    entry: Schema.NonEmptyString.annotate({ description: 'The entry name the bridge listed, such as `2026-12-05-github-com-owner-repo`.' }),
+    status: ChatLinkStatus.annotate({ description: 'idea, planned, adopted or rejected.' }),
+    reason: Schema.NonEmptyString.annotate({ description: 'One line: why this status, also when it is not for us.' }),
+    summary: Schema.NonEmptyString.annotate({ description: 'What it is, what maocode could take from it, and where.' }),
+  }),
+  output: Schema.Struct({ link: ChatLink }),
+  error: errors,
+})
+
 const pauseTarget = {
   thread: Schema.optionalKey(Schema.NonEmptyString.annotate({ description: 'One mirrored maocode thread.' })),
   channel: Schema.optionalKey(Schema.NonEmptyString.annotate({ description: 'Every mirror in this chat channel id.' })),
@@ -453,6 +502,8 @@ export const operations = [
   chatBridgeChannelsAdd,
   chatBridgeChannelsRemove,
   chatBridgeChannelsSet,
+  chatBridgeLinksList,
+  chatBridgeLinksVerdict,
   chatBridgeServe,
 ] as const
 

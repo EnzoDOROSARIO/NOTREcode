@@ -132,7 +132,7 @@ export interface SessionOptions {
   /** Every model call; defaults to answering "parser fixed". */
   readonly script?: (request: ModelRequest) => ScriptedTurn
   /** Agent profiles besides `default`. */
-  readonly agents?: ReadonlyArray<{ readonly id: string; readonly systemPrompt: string; readonly model?: string }>
+  readonly agents?: ReadonlyArray<{ readonly id: string; readonly systemPrompt: string; readonly model?: string; readonly tools?: ReadonlyArray<string> }>
   /** Null exercises the shipped bridge profile instead of the default scripted profile. */
   readonly profile?: string | null
 }
@@ -140,7 +140,7 @@ export interface SessionOptions {
 /** One process on a scratch home: the local runtime, scripted models `scripted/default` and `scripted/fast`, the bridge. */
 export const session = <A, E>(
   options: SessionOptions,
-  use: (input: { readonly kernel: KernelShape; readonly chat: Recording }) => Effect.Effect<A, E, Kernel | Scope.Scope>,
+  use: (input: { readonly kernel: KernelShape; readonly chat: Recording }) => Effect.Effect<A, E, Kernel | Scope.Scope | FileSystem.FileSystem | Path.Path>,
 ) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
@@ -168,7 +168,10 @@ export const session = <A, E>(
           plugins: () => [
             agentLoopPlugin({
               defaultModel: 'scripted/default',
-              agents: [{ id: 'default', systemPrompt: 'You are agent default.', tools: [] }, ...(options.agents ?? []).map(agent => ({ ...agent, tools: [] }))],
+              agents: [
+                { id: 'default', systemPrompt: 'You are agent default.', tools: [] },
+                ...(options.agents ?? []).map(agent => ({ ...agent, tools: agent.tools ?? [] })),
+              ],
             }),
           ],
         }),
