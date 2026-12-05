@@ -65,6 +65,7 @@ const specs = {
   'rail.folder.create': { affects: ['layout.docks'] },
   'rail.folder.rename': { affects: ['layout.docks'] },
   'rail.folder.icon': { affects: ['layout.docks'] },
+  'rail.section': { affects: ['layout.docks'] },
   'rail.folder.delete': { affects: ['layout.docks'] },
   'rail.folder.add': { affects: ['layout.docks', 'layout.panels'] },
   'rail.folder.remove': { affects: ['layout.docks', 'layout.panels'] },

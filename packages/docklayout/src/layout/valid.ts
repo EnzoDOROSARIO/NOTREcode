@@ -72,6 +72,7 @@ const railProblem = (layout: LayoutType): string | undefined => {
       }
     }
     for (const panel of dock.hidden ?? []) if (!tabs.includes(panel)) return `hidden ${panel} is not on its rail`
+    for (const panel of dock.foot ?? []) if (!tabs.includes(panel)) return `foot ${panel} is not on its rail`
   }
   return undefined
 }

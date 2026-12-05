@@ -8,6 +8,7 @@ import { grabHandle, gripGlyph } from '@maocode/web-plugin/grip'
 import { Effect, Layer, Option, Schema } from 'effect'
 import { Layouts } from '../layout/ops.ts'
 import { Rail } from '../layout/rail.ts'
+import { Rails } from '../layout/rail-ops.ts'
 import { type Branch, dockSplitBounds, dockWidthBounds, type DropTarget, type Group, type Panel, type RailFolder, type SplitNode } from '../layout/schema.ts'
 import { orderSlot } from '../order.ts'
 import { type Body, type Params, type Registry, slotItemKey } from './body.ts'
@@ -536,7 +537,17 @@ const styles = {
   railBadge: css.class({ position: 'absolute', top: '2px', left: 'calc(50% + 2px)' }),
   tabBadge: css.class({ marginInline: 0.5 }),
   railLabel: css.class({ maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
-  railFoot: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 0.5, marginTop: 'auto', paddingTop: 1 }),
+  railFoot: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'stretch',
+    gap: 0.25,
+    marginTop: 'auto',
+    paddingTop: 1,
+    borderRadius: 'md',
+    // A view or a launcher dragged over the foot: the foot takes it (VS Code's activity bar sections).
+    '&[data-target="true"]': { backgroundColor: 'accent-subtle', outlineWidth: '1px', outlineStyle: 'dashed', outlineColor: 'accent' },
+  }),
   // A dock with a top bar (DSH's sidebar head): the bar across the rail and the list, then the two side by side.
   dockColumn: css.class({ display: 'flex', flexDirection: 'column', flex: '0 0 auto', minHeight: 0, backgroundColor: 'bg-sidebar' }),
   dockTop: css.class({
@@ -884,6 +895,11 @@ export interface LayoutViewInputs<M, RV = never> {
   readonly emptyMain?: () => LayoutChild<M, RV>
   /** Drawn at the foot of a dock's rail (the shell's Settings button and connection dot on the left). */
   readonly railFoot?: (side: 'left' | 'right') => LayoutChild<M, RV> | null
+  /**
+   * Drawn at the end of the rail's top section, before its +: the host's foot items the person lifted there (`lifted`,
+   * `Dock.lifted`, in order). A foot item the host draws is dragged with `Rails.launcherDrag` as its data type.
+   */
+  readonly railTop?: (side: 'left' | 'right', lifted: ReadonlyArray<string>) => LayoutChild<M, RV> | null
   /**
    * A bar across the top of a side area, over its rail and its list (DSH's sidebar head: collapse, back, forward, new
    * thread, palette). It stays while the area is collapsed, as wide as the rail; it then owns the area's show button.
@@ -1583,7 +1599,8 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
     /** Where a dragged tab would enter `group`'s rail list: its dock's rail drop (the dock's own group) or its strip. */
     const railInsertAt = (side: 'left' | 'right', group: Group): number | undefined => {
       const target = dragTarget()
-      if (target?._tag === 'Dock' && target.side === side && Layouts.docksOf(model.layout)[side].group === group.id) return target.index
+      if (target?._tag === 'Dock' && target.section === undefined && target.side === side && Layouts.docksOf(model.layout)[side].group === group.id)
+        return target.index
       return target?._tag === 'Tab' && target.group === group.id ? target.index : undefined
     }
 
@@ -1851,6 +1868,44 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       )
     }
 
+    /** A host's foot launcher dropped on a rail section (HTML drag, `Rails.launcherDrag`): it moves to that section. */
+    const launcherDrop = (side: 'left' | 'right', section: 'top' | 'foot') => (drop: { readonly data: Readonly<Record<string, string>> }) => {
+      const item = drop.data[Rails.launcherDrag]
+      return item === undefined || item === '' ? undefined : wrap(LayoutMessage.EditedRail({ edit: { _tag: 'SetSection', item, section, side } }))
+    }
+
+    /** The end of the rail's top section: the host's lifted foot launchers. */
+    const railTopZone = (side: 'left' | 'right'): Out => {
+      const top = inputs.railTop?.(side, Rail.liftedOf(Layouts.docksOf(model.layout)[side])) ?? null
+      return h.div.class(styles.railItems).attr('data-wb-rail-top-zone', side).children(top)
+    }
+
+    /**
+     * The rail's foot: the views kept there (dragged down, VS Code's Accounts and Manage), then the host's foot items. A
+     * view dragged over it lands there; a launcher dropped on it goes back from the top.
+     */
+    const railFootZone = (side: 'left' | 'right', group: Group | undefined, foot: Out, targeted: boolean): Out => {
+      const panels =
+        group === undefined
+          ? []
+          : Rail.footOf(Layouts.docksOf(model.layout)[side]).flatMap(id => {
+              const panel = drawable(id)
+              return panel === undefined ? [] : [railItem(side, group, panel)]
+            })
+      return h.div
+        .class(styles.railFoot)
+        .attr('data-wb-rail-foot-zone', side)
+        .attr('data-target', String(targeted))
+        .dropTarget({ accepts: [Rails.launcherDrag], dropEffect: 'move' })
+        .on('drop', launcherDrop(side, 'foot'))
+        .children(
+          panels.length === 0
+            ? null
+            : h.div.attr('role', 'tablist').class(styles.railItems).attr('aria-orientation', 'vertical').attr('aria-label', 'Rail foot').children(panels),
+          foot,
+        )
+    }
+
     /** A stacked dock's second group on the rail: its tabs after a hairline, without folders (they are the dock's group's). */
     const stackedRail = (side: 'left' | 'right', group: Group, shown: Panel): ReadonlyArray<Out> => [
       h.div.class(styles.railDivider).attr('data-wb-rail-divider', '').attr('role', 'presentation'),
@@ -1995,6 +2050,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       const group = dock.group === null ? undefined : model.layout.groups[dock.group]
       const foot = inputs.railFoot?.(side) ?? null
       const target = dragTarget()
+      const footTarget = target?._tag === 'Dock' && target.section === 'foot' && target.side === side
       // An empty dock with nothing at its foot draws no rail; while a tab is dragged it is a thin drop strip at the edge.
       if (group === undefined && foot === null)
         return model.gesture.value === 'dragging'
@@ -2013,8 +2069,16 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         .attr('data-side', side)
         .attr('data-wb-dock-side', side)
         .attr('data-wb-rail', side)
+        // A foot launcher dropped anywhere on the rail above its foot lifts it to the top section (the foot takes its own).
+        .dropTarget({ accepts: [Rails.launcherDrag], dropEffect: 'move' })
+        .on('drop', launcherDrop(side, 'top'))
         // A reorder inside an open folder's popover is not a drop on the rail.
-        .attr('data-target', String((target?._tag === 'Dock' || (target?._tag === 'Folder' && target.index === undefined)) && target.side === side))
+        .attr(
+          'data-target',
+          String(
+            ((target?._tag === 'Dock' && target.section === undefined) || (target?._tag === 'Folder' && target.index === undefined)) && target.side === side,
+          ),
+        )
         .children(
           ...(dock.stack?.edge === 'top' ? stackedItems.toReversed() : []),
           h.div
@@ -2034,8 +2098,9 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
                   }),
             ),
           ...(dock.stack?.edge === 'top' ? [] : stackedItems),
+          railTopZone(side),
           group === undefined ? null : railAddButton(side),
-          foot === null ? null : h.div.class(styles.railFoot).children(foot),
+          group === undefined && foot === null ? null : railFootZone(side, group, foot, footTarget),
         )
       const shown = group === undefined ? undefined : model.layout.panels[group.active]
       const top = inputs.dockTop?.(side, { collapsed: group === undefined || shown === undefined || dock.collapsed }) ?? null

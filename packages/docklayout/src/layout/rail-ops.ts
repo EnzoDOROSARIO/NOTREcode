@@ -58,6 +58,24 @@ const reorder = (before: Layout, edit: Extract<RailEdit, { _tag: 'Reorder' }>): 
   return withOrder(layout, side, Rail.orderOf([...others.slice(0, at), moved, ...others.slice(at)], groupPanels(layout, side)))
 }
 
+/** A view to the rail's foot or back to its top; a host's foot launcher lifted to the top or put back. */
+const setSection = (layout: Layout, edit: Extract<RailEdit, { _tag: 'SetSection' }>): Layout => {
+  const panelSide = sides.find(side => groupPanels(layout, side).includes(edit.item))
+  const side = panelSide ?? edit.side ?? 'left'
+  const docks = Layouts.docksOf(layout)
+  const dock = docks[side]
+  const withDock = (next: typeof dock): Layout => ({ ...layout, docks: { ...docks, [side]: next } })
+  if (panelSide === undefined) {
+    const lifted = Rail.placedIn(Rail.liftedOf(dock), edit.item, { in: edit.section === 'top', index: edit.index })
+    return lifted.join() === Rail.liftedOf(dock).join() ? layout : withDock(Rail.withSections(dock, { foot: Rail.footOf(dock), lifted }))
+  }
+  const foot = Rail.placedIn(Rail.footOf(dock), edit.item, { in: edit.section === 'foot', index: edit.index })
+  if (foot.join() === Rail.footOf(dock).join()) return layout
+  // A view taken to the foot leaves its folder and shows again: the foot holds no folders and hides nothing.
+  const base = edit.section === 'foot' ? Rail.withoutPanel(dock, edit.item) : dock
+  return withDock(Rail.withSections(base, { foot, lifted: Rail.liftedOf(dock) }))
+}
+
 /** Applies one rail edit; an edit naming nothing the layout holds, or changing nothing, returns the same layout. */
 const apply = (layout: Layout, edit: RailEdit): Layout => {
   switch (edit._tag) {
@@ -133,16 +151,23 @@ const apply = (layout: Layout, edit: RailEdit): Layout => {
       const next = edit.hidden ? [...hidden, edit.panel] : hidden.filter(panel => panel !== edit.panel)
       return { ...layout, docks: { ...Layouts.docksOf(layout), [side]: Rail.withRail(dock, { folders: Rail.foldersOf(dock), hidden: next }) } }
     }
+    case 'SetSection':
+      return setSection(layout, edit)
     case 'Reset': {
       const dock = Layouts.docksOf(layout)[edit.side]
-      if (dock.folders === undefined && dock.hidden === undefined) return layout
-      return { ...layout, docks: { ...Layouts.docksOf(layout), [edit.side]: Rail.withRail(dock, { folders: [], hidden: [] }) } }
+      if (dock.folders === undefined && dock.hidden === undefined && dock.foot === undefined && dock.lifted === undefined) return layout
+      const reset = Rail.withSections(Rail.withRail(dock, { folders: [], hidden: [] }), { foot: [], lifted: [] })
+      return { ...layout, docks: { ...Layouts.docksOf(layout), [edit.side]: reset } }
     }
   }
 }
 
+/** The HTML drag data type of a host's foot launcher, so either rail section takes it (`LayoutViewInputs.railTop`). */
+const launcherDrag = 'application/x-maocode-rail-launcher'
+
 /** The rail edits and what a rail draws: pure, each returns a valid layout, the same object for a no-op. */
 export class Rails {
+  static readonly launcherDrag = launcherDrag
   static readonly entries = entries
   static readonly sideOf = sideOf
   static readonly apply = apply

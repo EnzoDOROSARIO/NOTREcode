@@ -454,10 +454,26 @@ const cycleTab = (layout: Layout, options: { readonly step: 1 | -1 }): Layout =>
 }
 
 /**
+ * A panel dropped on a rail's foot: it joins that dock's rail first when it is elsewhere, then the views kept in the foot
+ * at `index` (out of any folder: the foot holds none).
+ */
+const toFoot = (layout: Layout, panel: PanelId, to: Extract<DropTarget, { _tag: 'Dock' }>): Layout => {
+  if (layout.panels[panel] === undefined) return layout
+  const group = docksOf(layout)[to.side].group
+  const onRail = group !== null && (layout.groups[group]?.panels.includes(panel) ?? false)
+  const railed = onRail ? layout : movePanel(layout, { panel, to: { _tag: 'Dock', side: to.side, index: Number.MAX_SAFE_INTEGER } })
+  const dock = docksOf(railed)[to.side]
+  const foot = Rail.placedIn(Rail.footOf(dock), panel, { in: true, index: to.index })
+  if (foot.join() === Rail.footOf(dock).join()) return railed
+  return editRail(railed, to.side, current => Rail.withSections(Rail.withoutPanel(current, panel), { foot, lifted: Rail.liftedOf(current) }))
+}
+
+/**
  * Moves a panel to a drop target: reorder within its tab strip, merge into another group, split a group at an edge,
  * dock at the layout edge or float. Splitting the only tab of a group off itself changes nothing.
  */
 const movePanel = (layout: Layout, options: { readonly panel: PanelId; readonly to: DropTarget }): Layout => {
+  if (options.to._tag === 'Dock' && options.to.section === 'foot') return toFoot(layout, options.panel, options.to)
   const source = groupOf(layout, options.panel)
   const to = resolveDock(layout, options.to)
   if (source === undefined || !targetExists(layout, to)) return layout
@@ -467,7 +483,9 @@ const movePanel = (layout: Layout, options: { readonly panel: PanelId; readonly 
   // Stacking a dock's only tab above or below itself changes nothing, as splitting a one-tab group off itself.
   if (to._tag === 'DockEdge' && source.panels.length === 1 && dockGroups(layout, to.side).includes(source.id)) return layout
   const side = dockOf(layout, source.id)
-  const folded = side !== undefined && Rail.folderOf(docksOf(layout)[side], options.panel) !== undefined
+  // A view in a folder or in the rail's foot leaves it when dropped back on the rail, even where it already was.
+  const folded =
+    side !== undefined && (Rail.folderOf(docksOf(layout)[side], options.panel) !== undefined || Rail.footOf(docksOf(layout)[side]).includes(options.panel))
   if ((to._tag === 'Tab' || to._tag === 'Center' || to._tag === 'Edge') && to.group === source.id) {
     if (to._tag === 'Center') return activatePanel(layout, { panel: options.panel })
     if (to._tag === 'Edge' && source.panels.length === 1) return layout

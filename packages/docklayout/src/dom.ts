@@ -72,7 +72,18 @@ const dropTargetAt = (x: number, y: number): DropTarget | null => {
       }).length
       return { _tag: 'Tab', group: stackedGroup, index }
     }
-    const items = [...rail.querySelectorAll('[data-wb-rail-item]')].filter(item => item.closest('[data-wb-rail-stacked]') === null)
+    // The rail's foot (under its +): the place among the views kept there.
+    const foot = hit.closest('[data-wb-rail-foot-zone]')
+    if (foot !== null) {
+      const index = [...foot.querySelectorAll('[data-wb-rail-item]')].filter(item => {
+        const rect = item.getBoundingClientRect()
+        return rect.top + rect.height / 2 < y
+      }).length
+      return { _tag: 'Dock', side, index, section: 'foot' }
+    }
+    const items = [...rail.querySelectorAll('[data-wb-rail-item]')].filter(
+      item => item.closest('[data-wb-rail-stacked]') === null && item.closest('[data-wb-rail-foot-zone]') === null,
+    )
     const over = hit.closest('[data-wb-rail-item]')
     const onto = over?.getAttribute('data-wb-rail-item')
     if (over !== null && onto !== null && onto !== undefined) {

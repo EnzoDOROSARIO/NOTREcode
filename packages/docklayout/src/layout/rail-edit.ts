@@ -25,6 +25,16 @@ export const RailEdit = Schema.Union([
   /** A view or a folder (`item`) moves to `index` among the rail's items, hidden ones counted. */
   Schema.TaggedStruct('Reorder', { item: Schema.NonEmptyString, index: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) }),
   Schema.TaggedStruct('SetHidden', { panel: PanelId, hidden: Schema.Boolean }),
+  /**
+   * `item` moves to the rail's `section`: a view (panel id) to the foot (under the +) or back to the top; a host's foot
+   * launcher (`plugin:id`, on `side`) lifted to the top or put back. `index` is its place in that section.
+   */
+  Schema.TaggedStruct('SetSection', {
+    item: Schema.NonEmptyString,
+    section: Schema.Literals(['top', 'foot']),
+    side: Schema.optionalKey(DockSide),
+    index: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+  }),
   /** No folders, nothing hidden: the rail is the dock's tabs again. */
   Schema.TaggedStruct('Reset', { side: DockSide }),
 ])

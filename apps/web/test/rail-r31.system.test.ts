@@ -133,6 +133,31 @@ describe('rail round 31', () => {
           yield* paths.shoot(page, 'rail-r31/phone-02-sheet-folder-icon.png')
           yield* pressKey(page, 'Escape')
           yield* Effect.promise(() => page.setViewportSize({ width: 1280, height: 800 }))
+
+          // The rail's two sections (VS Code's activity bar foot): Threads dragged down into the foot stays there, under
+          // the +; the theme switch dragged up from the foot joins the top section.
+          yield* pressKey(page, 'Escape')
+          const footZone = '[data-wb-rail-foot-zone="left"]'
+          const footBox = yield* Effect.promise(async () => {
+            const box = await page.locator(footZone).boundingBox()
+            if (box === null) throw new Error('the rail foot is not drawn')
+            return { x: box.x + box.width / 2, y: box.y + 40 }
+          })
+          yield* drag(page, yield* centerOf(page, `${railItems}[data-tip="Threads"]`), footBox, `${footZone}[data-target="true"]`, Effect.void)
+          yield* seeVisible(page, `${footZone} [data-wb-rail-item][data-tip="Threads"]`, 10_000)
+          yield* seeGone(page, `${railItems}[data-tip="Threads"]`)
+          yield* Effect.promise(() =>
+            page
+              .locator(`${footZone} [data-ui-item="core:theme"] > *`)
+              .first()
+              .dragTo(page.locator('[data-wb-rail="left"] [data-wb-rail-group]'), { targetPosition: { x: 20, y: 4 } }),
+          )
+          yield* seeVisible(page, '[data-wb-rail-top-zone="left"] [data-ui-item="core:theme"]', 10_000)
+          yield* paths.shoot(page, 'rail-r31/desktop-06-rail-sections.png')
+          yield* Effect.promise(() => page.setViewportSize({ width: 390, height: 844 }))
+          yield* Effect.promise(() => page.getByRole('button', { name: 'Menu', exact: true }).first().click())
+          yield* seeVisible(page, '[data-ui-region="shell.rail-foot"] [data-ui-item="core:theme"]', 10_000)
+          yield* paths.shoot(page, 'rail-r31/phone-03-menu-keeps-launchers.png')
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
       // Justified: one dev process and Chromium.

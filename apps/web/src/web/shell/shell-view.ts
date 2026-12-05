@@ -1,7 +1,7 @@
 import { Component, type View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import type { Panel } from '@maocode/docklayout/tree'
-import { Layouts } from '@maocode/docklayout/tree'
+import { Layouts, Rails } from '@maocode/docklayout/tree'
 import { LayoutMessage } from '@maocode/docklayout/ui/model'
 import { SettingsGroups } from '../settings-groups.ts'
 import type { makeLayoutView } from '@maocode/docklayout/ui/view'
@@ -39,7 +39,7 @@ import { RailOrganize } from './rail-organize.ts'
 import { RailFolderIcons } from './rail-folder-icons.ts'
 import { paletteFrame } from './palette-frame.ts'
 import { draftKind } from './plugin-contributions.ts'
-import { makeRegion, ShellRegions } from './regions.ts'
+import { makeRegion, type RegionOptions, ShellRegions } from './regions.ts'
 import { SettingsSectionsPart } from './settings-sections-part.ts'
 import { TabMenu } from './tab-menu.ts'
 import { type ShellBodyRequirements, ShellLayout, type ShellRegistry, shellKinds, shellSlots, slotBudget } from './shell-layout.ts'
@@ -137,12 +137,15 @@ export const makeShellView = (options: ShellViewOptions) => {
    * The rail foot's slot (`shell.rail-foot`): one item per control, the shell's and the plugins' in rank order. The left
    * rail's foot draws them as 30 px squares (`compact`); a phone, which draws no rail, lists the same items as its menu's rows.
    */
-  const railFoot = (h: H, model: ShellModel, options: { readonly compact: boolean }) =>
+  const railFoot = (h: H, model: ShellModel, options: { readonly compact: boolean; readonly pick?: RegionOptions['pick']; readonly key?: string }) =>
     region(h, model, {
       name: ShellRegions.railFoot,
       // A plugin's island here draws the rail's square or the menu's row by this (the inbox's bell).
       input: { compact: String(options.compact) },
-      key: options.compact ? 'rail-foot' : 'menu-foot',
+      key: options.key ?? (options.compact ? 'rail-foot' : 'menu-foot'),
+      // On the rail a launcher drags between its foot and its top (owner round 31); the phone's menu lists them all.
+      drag: options.compact ? Rails.launcherDrag : undefined,
+      pick: options.pick,
       core: ShellChrome.footControls(h, model, options),
       // A launcher that opens a panel wears that panel's pill (Notifications' unread count).
       command: item => ShellChrome.commandButton(h, item, { ...options, badge: PanelBadgeCounts.badgeOf({ counts: model.badges, kind: openedKind(item) }) }),
@@ -652,7 +655,15 @@ export const makeShellView = (options: ShellViewOptions) => {
                     ? h.div
                         .class(shellStyles.railFoot)
                         .attr('data-rail-foot', '')
-                        .children(railFoot(h, model, { compact: true }))
+                        .children(railFoot(h, model, { compact: true, pick: { except: Layouts.docksOf(model.panels.layout).left.lifted ?? [] } }))
+                    : null,
+                // The foot launchers a person dragged up: drawn at the end of the rail's top section, in their order.
+                railTop: (side, lifted) =>
+                  side === 'left' && lifted.length > 0 && (model.pluginsLoaded || model.status !== 'connected')
+                    ? h.div
+                        .class(shellStyles.railFoot)
+                        .attr('data-rail-top', '')
+                        .children(railFoot(h, model, { compact: true, pick: { only: lifted }, key: 'rail-top' }))
                     : null,
                 // A thread panel draws its own drawer button; every other panel gets it before the phone's switcher.
                 phoneLead: panel =>

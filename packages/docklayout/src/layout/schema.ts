@@ -142,6 +142,13 @@ export const Dock = Schema.Struct({
   folders: Schema.optionalKey(Schema.Array(RailFolder)),
   /** Tabs of the dock's group the rail does not draw (Organize rail's show / hide); omitted means none. */
   hidden: Schema.optionalKey(Schema.Array(PanelId)),
+  /** Tabs of the dock's group drawn in the rail's foot, under its + (VS Code's Accounts and Manage), in order; omitted means none. */
+  foot: Schema.optionalKey(Schema.Array(PanelId)),
+  /**
+   * The host's foot items (`plugin:id`, a launcher of the rail's foot) drawn in the rail's top section instead, in order:
+   * the layout keeps the place, the host draws them (`LayoutViewInputs.railTop`); omitted means none.
+   */
+  lifted: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
   /** A second group sharing the dock's height; omitted means the dock shows one group. Its rail items have no folders. */
   stack: Schema.optionalKey(DockStack),
 })
@@ -181,8 +188,15 @@ export const DropTarget = Schema.Union([
   Schema.TaggedStruct('Edge', { group: GroupId, edge: Edge }),
   Schema.TaggedStruct('Root', { edge: Edge }),
   Schema.TaggedStruct('Float', { rect: Rect }),
-  /** A dock's rail at `index` (created when the dock is empty). */
-  Schema.TaggedStruct('Dock', { side: DockSide, index: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) }),
+  /**
+   * A dock's rail at `index` (created when the dock is empty). `section: 'foot'` is the rail's foot (under its +): the
+   * panel joins the views kept there, `index` its place among them.
+   */
+  Schema.TaggedStruct('Dock', {
+    side: DockSide,
+    index: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+    section: Schema.optionalKey(Schema.Literal('foot')),
+  }),
   /**
    * The centre of a rail item (`onto`: a tab of the dock's group or a folder id): the dragged panel joins it in a folder.
    * `index` is a place among an open folder's views (a drop inside its popover): a member moves there, a newcomer joins

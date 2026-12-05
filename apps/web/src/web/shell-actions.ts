@@ -1617,6 +1617,22 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     run: call => railEdit(call, { _tag: 'Reorder', item: call.input.item, index: call.input.index }),
   }),
   action({
+    name: 'rail.section',
+    webmcpLocal: true,
+    title: 'Move a rail item between its top and its foot',
+    description:
+      "Moves a rail item to the rail's `top` or its `foot` (under the +), as dragging it there does: `item` a view's panel id, or a foot launcher's id as page.state lists the rail foot region's items (`core:settings`, `open-notifications`). `index` places it in that section. Run only when the user asked.",
+    input: Schema.Struct({
+      item: Schema.String.check(Schema.isNonEmpty()),
+      section: Schema.Literals(['top', 'foot']),
+      index: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+    }),
+    run: call => {
+      const edit = { _tag: 'SetSection' as const, item: call.input.item, section: call.input.section, side: 'left' as const }
+      return railEdit(call, call.input.index === undefined ? edit : { ...edit, index: call.input.index })
+    },
+  }),
+  action({
     name: 'rail.hide',
     webmcpLocal: true,
     title: 'Hide or show a rail view',
@@ -1928,6 +1944,7 @@ export const paletteless = {
   'rail.folder.open': "it needs a folder id: a click on the folder's tile opens it",
   'rail.folder.rename': "it needs a folder id: the folder's name field (its popover, Organize rail) renames it",
   'rail.folder.icon': "it needs a folder id: the icon row of the folder's open popover picks it",
+  'rail.section': 'it needs an item and a section: dragging a rail icon or a foot launcher between the two runs it',
   'rail.folder.delete': "it needs a folder id: the folder's Ungroup (its popover, Organize rail) runs it",
   'rail.folder.add': 'it needs a view and a folder: a drop on a rail icon, or the folder picker in Organize rail, runs it',
   'rail.folder.remove': "it needs a view: dragging it out of its folder, or Organize rail's folder picker, runs it",

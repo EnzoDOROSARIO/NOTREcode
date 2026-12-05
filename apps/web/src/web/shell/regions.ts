@@ -106,6 +106,9 @@ export const coreRegionItems: ReadonlyArray<ShellSlotItem> = [
 const styles = {
   /** A region and each of its items: no box, so the shell's layout is the one it had. */
   contents: css.class({ display: 'contents' }),
+  // A draggable item needs a box of its own (a `display: contents` element starts no drag); it centres its control as
+  // the rail foot's column does.
+  dragged: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'center' }),
 }
 
 type H = Html.H<ShellMessage>
@@ -145,6 +148,13 @@ export interface RegionOptions {
    * hands it to the layout, which opens the panel an `OpenPanel` names.
    */
   readonly onItemEvent?: ((item: string, event: Schema.Json) => ShellMessage | undefined) | undefined
+  /**
+   * Which of the slot's items this region draws (owner round 31: the rail's foot launchers a person lifted to its top):
+   * `only` these ids in this order, or every item `except` these. Default every item.
+   */
+  readonly pick?: { readonly only: ReadonlyArray<string> } | { readonly except: ReadonlyArray<string> } | undefined
+  /** An HTML drag data type: each item's wrapper drags its id with it, so another region of the slot takes it. */
+  readonly drag?: string | undefined
 }
 
 /**
@@ -158,7 +168,14 @@ export const makeRegion = (options: { readonly registry: ShellRegistry }) => {
     const core = [...coreRegionItems, ...threadCoreItems].filter(item => item.slot === input.name)
     // A plugin item whose `when` does not hold for this region's input takes no wrapper either.
     const items = registry.slotItems(input.name).filter(item => slotWhenHolds({ when: item.when, params: input.input }))
-    const ordered = arranged(resolveSlot([...core, ...items]).ordered, model.regionLayout[input.name])
+    const settled = arranged(resolveSlot([...core, ...items]).ordered, model.regionLayout[input.name])
+    const pick = input.pick
+    const ordered =
+      pick === undefined
+        ? settled
+        : 'only' in pick
+          ? pick.only.flatMap(id => settled.filter(item => item.id === id))
+          : settled.filter(item => !pick.except.includes(item.id))
     return h.div
       .class(styles.contents)
       .attr('data-ui-region', input.name)
@@ -173,7 +190,11 @@ export const makeRegion = (options: { readonly registry: ShellRegistry }) => {
               (message._tag === 'BodyEmitted' ? input.onItemEvent?.(item.id, message.event) : undefined) ?? toPanels(message)
             return itemView(h, model.panels, { wrap, slot: { name: input.name, input: input.input, key: input.key, item: item.id } })
           }
-          return h.div.key(item.id).class(styles.contents).attr('data-ui-item', item.id).children(drawn())
+          const wrapper = h.div
+            .key(item.id)
+            .class(input.drag === undefined ? styles.contents : styles.dragged)
+            .attr('data-ui-item', item.id)
+          return (input.drag === undefined ? wrapper : wrapper.draggable({ [input.drag]: item.id }, { effectAllowed: 'move' })).children(drawn())
         }),
       )
   }

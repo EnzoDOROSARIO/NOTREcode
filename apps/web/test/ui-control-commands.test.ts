@@ -177,6 +177,7 @@ describe('the web command catalog', () => {
       'rail.organize',
       'rail.reorder',
       'rail.reset',
+      'rail.section',
       'settings.expand',
       'settings.open',
       'settings.section',
