@@ -5,12 +5,12 @@ import { memoryForget, memoryList, memoryNote, memorySearch, Note, NoteKind, not
 import { Effect, Layer, Schema, Stream } from 'effect'
 import { classes, inlineError, phoneTargets, settingsNote, settingsPanel } from '@maocode/web-plugin/design'
 import { css } from '@maocode/design/css'
-import { IslandEvents, type IslandModule, PluginUrl } from '@maocode/web-plugin'
+import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
 import { describeError } from '@maocode/web-plugin/errors'
 import { KernelClient } from '@maocode/web-plugin/client'
 import { askPerson } from '@maocode/web-plugin/ask-person'
 import { PageDialog } from '@maocode/web-plugin/dialog'
-import { PluginUrlState } from '@maocode/web-plugin/url-state'
+import { PanelUrl } from '@maocode/web-plugin/url-state'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 
 /**
@@ -22,10 +22,8 @@ import { buttonClasses } from '@maocode/web-plugin/button-classes'
 /** The notes one read asks for: newest first, bounded by what a settings list can show without its own paging. */
 const listLimit = 50
 
-/** Settings › Memory's own URL parameter (`p.memory.q`): the search a link carries. */
-export const urlParams = PluginUrl.declare({ q: Schema.optionalKey(Schema.String) })
-
-const urlQuery = (): string => PluginUrlState.current({ plugin: 'memory', params: urlParams })['q'] ?? ''
+/** Settings › Memory's own URL state (`p.memory.q`): the search a link carries. */
+export const memoryUrl = PanelUrl.make({ plugin: 'memory', fields: { q: Schema.String }, defaults: { q: '' } })
 
 export const MemoryMessage = UiSchema.TaggedEnum({
   Loaded: { notes: Schema.Array(Note) },
@@ -34,7 +32,7 @@ export const MemoryMessage = UiSchema.TaggedEnum({
   Saved: { note: Note },
   Forgotten: { id: Schema.String, forgotten: Schema.Boolean },
   TypedQuery: { value: Schema.String },
-  /** The address bar moved (Back or Forward): this search is the one it names now. */
+  /** The page opened, or the address bar moved (Back or Forward): this search is the one it names now. */
   SearchedByUrl: { value: Schema.String },
   TypedText: { value: Schema.String },
   ChoseScope: { scope: NoteScope },
@@ -284,23 +282,12 @@ const noteRowView = MemoryDef.fragment((h, model: MemoryModel, note: NoteRow, sc
 )
 
 export const MemoryNoDeps = MemoryDef.make({
-  init: $ => {
-    // A link may carry the search whose hits it shows: the answers load with the notes.
-    const query = urlQuery()
-    return $.set({
-      notes: [],
-      hits: null,
-      query,
-      asked: query.trim(),
-      answered: '',
-      text: '',
-      scope: 'project',
-      kind: 'project',
-      notice: '',
-      error: '',
-      busy: query !== '',
-    }).run(LoadNotes.make(), ...(query.trim() === '' ? [] : [Search.make({ query: query.trim() })]))
-  },
+  // A link may carry the search whose hits it shows: the answers load with the notes.
+  init: $ =>
+    $.set({ notes: [], hits: null, query: '', asked: '', answered: '', text: '', scope: 'project', kind: 'project', notice: '', error: '', busy: false }).run(
+      LoadNotes.make(),
+      memoryUrl.load(values => MemoryMessage.SearchedByUrl({ value: values.q })),
+    ),
   update: {
     Loaded: ($, { notes }) => $.evolve({ notes, hits: null, busy: false, error: '' }),
     Searched: ($, { query, hits }) =>
@@ -309,10 +296,7 @@ export const MemoryNoDeps = MemoryDef.make({
     Saved: $ => $.evolve({ text: '', hits: null, busy: false, notice: 'Saved the note.', error: '' }).run(LoadNotes.make()),
     Forgotten: ($, { forgotten }) =>
       $.evolve({ busy: false, notice: forgotten ? 'Forgot the note.' : 'The note was not there anymore.', error: '' }).run(LoadNotes.make()),
-    TypedQuery: ($, { value }) => {
-      PluginUrlState.write({ plugin: 'memory', values: { q: value.trim() === '' ? '' : value } })
-      return $.evolve({ query: value, hits: null, asked: '', answered: '' })
-    },
+    TypedQuery: ($, { value }) => $.evolve({ query: value, hits: null, asked: '', answered: '' }).run(memoryUrl.save({ q: value.trim() === '' ? '' : value })),
     SearchedByUrl: ($, { value }) => {
       const next = $.evolve({ query: value, asked: value.trim(), busy: value.trim() !== '' })
       return value.trim() === '' ? next.evolve({ hits: null, asked: '', answered: '', busy: false }) : next.run(Search.make({ query: value.trim() }))
@@ -330,7 +314,7 @@ export const MemoryNoDeps = MemoryDef.make({
   },
   subscriptions: () => [
     // The search is what a link carries, so Back and Forward are that search again.
-    Subscription.make('memoryUrl', PluginUrlState.changes.pipe(Stream.map(() => MemoryMessage.SearchedByUrl({ value: urlQuery() })))),
+    Subscription.make('memoryUrl', memoryUrl.changes.pipe(Stream.map(values => MemoryMessage.SearchedByUrl({ value: values.q })))),
   ],
   view: (h, model) => {
     const searching = model.hits !== null
@@ -442,4 +426,4 @@ export const Memory = MemoryNoDeps.pipe(
   Component.provide([LoadNotes.layer, Search.layer, AddNote.layer, Forget.layer, AskForget.layer.pipe(Layer.provide(PageDialog.layer))]),
 )
 
-export default { component: Memory, events: MemoryEvents, urlParams } satisfies IslandModule
+export default { component: Memory, events: MemoryEvents } satisfies IslandModule

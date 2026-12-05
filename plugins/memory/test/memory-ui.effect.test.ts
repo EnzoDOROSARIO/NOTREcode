@@ -3,7 +3,7 @@ import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import type { Note, SearchHit } from '../src/contracts.ts'
 import { Effect } from 'effect'
-import { AddNote, AskForget, Forget, LoadNotes, MemoryMessage, MemoryNoDeps, Search } from '../src/ui/memory.ts'
+import { AddNote, AskForget, Forget, LoadNotes, MemoryMessage, MemoryNoDeps, memoryUrl, Search } from '../src/ui/memory.ts'
 import Island, { Memory } from '../src/ui/memory.ts'
 import { memorySettingsSection } from '../src/ui-metadata.ts'
 
@@ -35,7 +35,7 @@ const loaded = (notes: ReadonlyArray<Note>) => MemoryMessage.Loaded({ notes: [..
 describe('Memory on Effect UI', () => {
   it.effect('scene: with no note it says so, and the form adds the first one with its scope and kind', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(MemoryNoDeps, {})
+      const s = yield* HtmlScene.make(MemoryNoDeps, {}).pipe(Effect.map(s => s.resolve(memoryUrl.reading, memoryUrl.defaults)))
       s.resolve(LoadNotes, loaded([]))
         .expect(Locator.text('No note stored yet.'))
         .toExist()
@@ -56,7 +56,7 @@ describe('Memory on Effect UI', () => {
 
   it.effect('scene: a failed read shows why as an alert, and no empty state claims there is nothing', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(MemoryNoDeps, {})
+      const s = yield* HtmlScene.make(MemoryNoDeps, {}).pipe(Effect.map(s => s.resolve(memoryUrl.reading, memoryUrl.defaults)))
       s.resolve(LoadNotes, MemoryMessage.Failed({ message: 'MemoryStorageFailure: the notes table could not be read — check the SQLite file' }))
         .expect(HtmlLocator.role('alert'))
         .toHaveText('MemoryStorageFailure: the notes table could not be read — check the SQLite file')
@@ -67,7 +67,7 @@ describe('Memory on Effect UI', () => {
 
   it.effect('scene: a note names its kind, its scope, its text and its moment, and Forget asks before deleting it', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(MemoryNoDeps, {})
+      const s = yield* HtmlScene.make(MemoryNoDeps, {}).pipe(Effect.map(s => s.resolve(memoryUrl.reading, memoryUrl.defaults)))
       s.resolve(LoadNotes, loaded([note('n1', { tags: ['pnpm', 'packages'], redactions: 1 })]))
         .expect(inNote('n1', Locator.text('project')))
         .toExist()
@@ -95,9 +95,10 @@ describe('Memory on Effect UI', () => {
 
   it.effect('scene: a search asks by its words and shows each hit with its score, and Show newest goes back to the list', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(MemoryNoDeps, {})
+      const s = yield* HtmlScene.make(MemoryNoDeps, {}).pipe(Effect.map(s => s.resolve(memoryUrl.reading, memoryUrl.defaults)))
       s.resolve(LoadNotes, loaded([note('n1')]))
         .type(Locator.attr('id', 'memory-search'), 'pnpm')
+        .resolve(memoryUrl.writing, undefined)
         .click(button('Search'))
         .expectExact(Search.make({ query: 'pnpm' }))
         .resolve(Search, MemoryMessage.Searched({ query: 'pnpm', hits: [hit(note('n1'), 12.5)] }))
@@ -117,10 +118,13 @@ describe('Memory on Effect UI', () => {
 
   it.effect('story: the form keeps typing local until Add note, and the list is read again once it is saved', () =>
     Effect.gen(function* () {
-      const s = yield* Story.make(MemoryNoDeps, {})
+      const s = yield* Story.make(MemoryNoDeps, {}).pipe(Effect.map(s => s.resolve(memoryUrl.reading, memoryUrl.defaults)))
       s.resolve(LoadNotes, loaded([]))
       s.send(MemoryMessage.TypedText({ value: 'A correction from the user.' }))
+      // The search is the page's URL state: typing it writes the address bar and reads nothing yet.
       s.send(MemoryMessage.TypedQuery({ value: 'sql' }))
+        .expectExact(memoryUrl.save({ q: 'sql' }))
+        .resolve(memoryUrl.writing, undefined)
       assert.strictEqual(s.model.text, 'A correction from the user.')
       assert.deepStrictEqual(s.pending, [])
       s.send(MemoryMessage.ClickedAdd()).expectExact(AddNote.make({ scope: 'project', kind: 'project', text: 'A correction from the user.' }))
@@ -143,8 +147,8 @@ describe('Settings › Memory is the memory plugin’s own Settings section', ()
   // Writing-plugins rule 7: the Settings dialog and a Settings tab are two instances; each keeps its own read.
   it.effect('two instances keep their own state: a failed read in one leaves the other’s answer alone', () =>
     Effect.gen(function* () {
-      const first = yield* HtmlScene.make(MemoryNoDeps, {})
-      const second = yield* HtmlScene.make(MemoryNoDeps, {})
+      const first = yield* HtmlScene.make(MemoryNoDeps, {}).pipe(Effect.map(s => s.resolve(memoryUrl.reading, memoryUrl.defaults)))
+      const second = yield* HtmlScene.make(MemoryNoDeps, {}).pipe(Effect.map(s => s.resolve(memoryUrl.reading, memoryUrl.defaults)))
       first.resolve(LoadNotes, MemoryMessage.Failed({ message: 'boom' }))
       second.resolve(LoadNotes, MemoryMessage.Loaded({ notes: [] }))
       first.expect(HtmlLocator.role('alert')).toExist().expect(Locator.attr('data-memory-empty', '')).toBeAbsent()

@@ -3,7 +3,7 @@ import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { LoadNotes, MemoryMessage, MemoryNoDeps, Search } from '../src/ui/memory.ts'
+import { LoadNotes, MemoryMessage, MemoryNoDeps, memoryUrl, Search } from '../src/ui/memory.ts'
 
 const at = (search: string) => globalThis.history.replaceState(null, '', search === '' ? '/' : `/${search}`)
 
@@ -11,13 +11,15 @@ describe('Memory search answers follow the query asked', () => {
   it.effect('typing after an empty answer never says "No note matches" the new words', () =>
     Effect.gen(function* () {
       at('')
-      const scene = yield* HtmlScene.make(MemoryNoDeps, {})
+      const scene = yield* HtmlScene.make(MemoryNoDeps, {}).pipe(Effect.map(s => s.resolve(memoryUrl.reading, memoryUrl.defaults)))
       scene
         .resolve(LoadNotes, MemoryMessage.Loaded({ notes: [] }))
         .type(Locator.attr('id', 'memory-search'), 'alpha')
+        .resolve(memoryUrl.writing, undefined)
         .click(HtmlLocator.role('button', { name: 'Search' }))
         .resolve(Search, MemoryMessage.Searched({ query: 'alpha', hits: [] }))
         .type(Locator.attr('id', 'memory-search'), 'beta')
+        .resolve(memoryUrl.writing, undefined)
         .expect(Locator.text('No note matches beta.'))
         .toBeAbsent()
     }),
@@ -37,10 +39,11 @@ describe('Memory search answers follow the query asked', () => {
         redactions: 0,
         createdAt: 1,
       }
-      const scene = yield* HtmlScene.make(MemoryNoDeps, {})
+      const scene = yield* HtmlScene.make(MemoryNoDeps, {}).pipe(Effect.map(s => s.resolve(memoryUrl.reading, memoryUrl.defaults)))
       scene
         .resolve(LoadNotes, MemoryMessage.Loaded({ notes: [note] }))
         .type(Locator.attr('id', 'memory-search'), 'alpha')
+        .resolve(memoryUrl.writing, undefined)
         .click(HtmlLocator.role('button', { name: 'Search' }))
         .keepPending(Search)
       at('')
