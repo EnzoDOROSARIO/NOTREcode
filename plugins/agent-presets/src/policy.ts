@@ -12,6 +12,7 @@ const overlayOf = (preset: AgentPreset): PresetOverlay => ({
   model: preset.model ?? null,
   tools: policyOf(preset.tools),
   approvals: preset.approvals ?? 'inherit',
+  memory: preset.memory ?? 'shared',
   maxSteps: preset.budget?.maxSteps ?? null,
 })
 

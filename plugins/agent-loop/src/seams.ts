@@ -62,6 +62,8 @@ export const PresetOverlay = Schema.Struct({
   model: Schema.NullOr(Schema.String),
   tools: PresetToolPolicy,
   approvals: Schema.Literals(['inherit', 'ask']),
+  /** `shared` (default) keeps every note; `own` scopes the memory digest and search to this preset's `role:<id>` notes. */
+  memory: Schema.Literals(['shared', 'own']),
   maxSteps: Schema.NullOr(Schema.Int.check(Schema.isGreaterThan(0))),
 })
 export type PresetOverlay = typeof PresetOverlay.Type

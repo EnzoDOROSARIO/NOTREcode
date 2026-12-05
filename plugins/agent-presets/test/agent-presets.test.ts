@@ -8,7 +8,9 @@ import {
   agentPresetsResolve,
   agentPresetsSet,
   agentPresetsShow,
+  agentPresetsUpdate,
   type AgentPreset,
+  builtinPresets,
   operations,
   PresetPolicy,
 } from '@maocode/agent-presets'
@@ -548,6 +550,51 @@ describe('agent presets', () => {
             yield* kernel.invoke(agentPresetsRemove, { id: 'docs', confirm: true })
             const dangling = yield* Effect.exit(kernel.invoke(agentRun, { threadId, wait: true }))
             assert.isTrue(Exit.isFailure(dangling) && JSON.stringify(dangling).includes('does not exist'), 'a missing preset fails closed')
+          }),
+        )
+      }),
+    boot,
+  )
+
+  live(
+    'a preset opt-in memory: own resolves, defaults to shared, and is never a loosening',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* dirs.homePreset('scribe', { ...preset('scribe'), memory: 'own' })
+        yield* dirs.homePreset('silent', preset('silent'))
+        yield* session(
+          { home: dirs.home, workspace: dirs.workspace, agentLoop: { defaultModel: model }, turns: [] },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const memoryOf = (id: string) =>
+              Effect.gen(function* () {
+                yield* kernel.invoke(agentPresetsSet, { preset: id })
+                const resolved = yield* kernel.invoke(agentPresetsResolve, {})
+                return resolved.preset?.memory
+              })
+            assert.strictEqual(yield* memoryOf('scribe'), 'own', 'memory: own on the file reaches the overlay')
+            assert.strictEqual(yield* memoryOf('silent'), 'shared', 'a preset that sets nothing stays shared')
+            for (const builtin of builtinPresets) {
+              assert.strictEqual(PresetPolicy.overlayOf(builtin).memory, 'shared', `${builtin.id} stays shared until an eval shows a win`)
+            }
+            assert.isUndefined(
+              PresetPolicy.loosening(PresetPolicy.overlayOf(preset('a', { memory: 'shared' })), PresetPolicy.overlayOf(preset('b', { memory: 'own' }))),
+              'memory is not a permission: switching between shared and own never asks',
+            )
+
+            const updated = yield* kernel.invoke(agentPresetsUpdate, { id: 'reviewer', memory: 'own' })
+            assert.strictEqual(updated.source, 'home', 'updating a built-in copies it to home with the field')
+            assert.strictEqual(updated.memory, 'own')
+            assert.isTrue(yield* dirs.exists(`${dirs.home}/agents/reviewer.json`), 'the changed preset is a home file now')
+
+            yield* dirs.homePreset('mine', JSON.stringify({ ...preset('mine'), memory: 'mine' }))
+            const listed = yield* kernel.invoke(agentPresetsList, {})
+            assert.notInclude(
+              listed.presets.map(entry => entry.id),
+              'mine',
+            )
+            assert.include(listed.skipped.map(entry => entry.reason).join('\n'), 'invalid preset', 'memory: mine is a skipped file, not a role')
           }),
         )
       }),

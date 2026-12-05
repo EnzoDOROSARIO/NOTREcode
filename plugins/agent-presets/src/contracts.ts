@@ -47,6 +47,13 @@ export type ToolPolicy = typeof ToolPolicy.Type
 export const PresetApprovals = Schema.Literals(['inherit', 'ask'])
 export type PresetApprovals = typeof PresetApprovals.Type
 
+/**
+ * Where a preset's notes live. `shared` (default): every note the memory plugin holds reaches the digest as before.
+ * `own`: the agent loop asks the memory digest and search for this preset's `role:<id>` notes, so a role's lessons stay
+ * with that role. It is not a permission: switching between the two never needs a person.
+ */
+const PresetMemory = Schema.Literals(['shared', 'own'])
+
 export const PresetBudget = Schema.Struct({
   /** Model calls per turn; the lower of this and the agent's own `maxSteps` applies. */
   maxSteps: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_000 }))),
@@ -64,6 +71,7 @@ export const AgentPreset = Schema.Struct({
   model: Schema.optionalKey(Schema.NonEmptyString),
   tools: Schema.optionalKey(ToolPolicy),
   approvals: Schema.optionalKey(PresetApprovals),
+  memory: Schema.optionalKey(PresetMemory),
   budget: Schema.optionalKey(PresetBudget),
   tags: Schema.optionalKey(Schema.Array(Schema.String)),
 })
@@ -152,6 +160,7 @@ export const agentPresetsUpdate = defineOperation({
     model: Schema.optionalKey(Schema.NullOr(Schema.NonEmptyString)),
     tools: Schema.optionalKey(ToolPolicy),
     approvals: Schema.optionalKey(PresetApprovals),
+    memory: Schema.optionalKey(PresetMemory),
     budget: Schema.optionalKey(Schema.NullOr(PresetBudget)),
     tags: Schema.optionalKey(Schema.Array(Schema.String)),
     where: Schema.optionalKey(WriteTarget),

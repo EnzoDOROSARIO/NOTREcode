@@ -382,6 +382,7 @@ export const agentPresetsPlugin = (options: AgentPresetsOptions = {}, dependenci
               const budget = input.budget === undefined ? found.budget : (input.budget ?? undefined)
               const tools = input.tools ?? found.tools
               const approvals = input.approvals ?? found.approvals
+              const memory = input.memory ?? found.memory
               const tags = input.tags ?? found.tags
               const preset: Types.Mutable<AgentPreset> = {
                 id: found.id,
@@ -392,6 +393,7 @@ export const agentPresetsPlugin = (options: AgentPresetsOptions = {}, dependenci
               if (model !== undefined) preset.model = model
               if (tools !== undefined) preset.tools = tools
               if (approvals !== undefined) preset.approvals = approvals
+              if (memory !== undefined) preset.memory = memory
               if (budget !== undefined) preset.budget = budget
               if (tags !== undefined) preset.tags = tags
               yield* writeFile({ preset, where, locations: loaded.locations })

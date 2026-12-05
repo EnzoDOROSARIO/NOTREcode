@@ -17,6 +17,7 @@ neither has a tool policy that can only narrow, nor a rule that an agent cannot 
   "model": "anthropic/claude-sonnet-4-5",
   "tools": { "allow": ["fs.read", "fs.grep", "code.*"], "deny": ["fs.write"] },
   "approvals": "ask",
+  "memory": "own",
   "budget": { "maxSteps": 30 },
   "tags": ["review", "read-only"]
 }
@@ -28,6 +29,7 @@ neither has a tool policy that can only narrow, nor a rule that an agent cannot 
 | `model`        | A route id. Used when neither the caller (`agent.run { model }`) nor the thread (`agent-loop.defaultModel --thread`) names one; before the agent's own model.                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `tools`        | `inherit` (default), or `{ allow?, deny? }` over operation ids and `prefix.*`. It filters the agent's always-loaded tools **and** its deferred catalog, so a denied tool is neither offered nor callable by name, and `tools_search` never finds it. It never adds a tool. `rules: [{ tool, match, reason, grant }]` refuse single calls of a tool the agent keeps: `match` is a regular expression over the call's input as JSON (empty: every call; one that does not compile refuses every call), and the refusal the model reads names `reason` and `grant`, the step that allows it. A refused call is never offered for approval. |
 | `approvals`    | `inherit` (default) or `ask` (ask before every mutation). There is no looser value: `inherit` under an agent configured with `approvalMode: 'ask'` still asks.                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `memory`       | `shared` (default) or `own`. `own` makes the agent loop ask `memory.digest` and its own `memory.search` calls for this preset's `role:<id>` notes, which come first; the shared notes stay in view. Not a permission: switching between `shared` and `own` is never a loosening, so an agent may do it alone.                                                                                                                                                                                                                                                                                                                           |
 | `budget`       | `{ maxSteps }`: the lower of this and the agent's own `maxSteps` applies.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `tags`         | Free labels; `agentPresets.list { tag }` filters by one.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 
@@ -36,7 +38,8 @@ roles the review gates and plan mode name (plans/09); and the restricted roles t
 ([plugins/agents](../agents/README.md)): `executor` (all tools, but call rules refuse pushing, opening pull requests,
 configuration, plugin and account writes, installs, and secret reads, each naming how to grant it), `designer` (the
 executor's rules plus no history edits), `qa-tester` (the executor's rules, and file writes only under `plans/`, `.tmp/`
-or an `artifacts/` directory) and `researcher` (read-only tools and the web, writes only under `plans/`). File
+or an `artifacts/` directory) and `researcher` (read-only tools and the web, writes only under `plans/`). None of them
+sets `memory`, so every built-in role stays shared until an eval shows per-role notes pay for themselves. File
 tools already refuse paths outside the workspace; a shell command is held to it by `tools.sandbox` mode `enforce`. Any
 layer below can replace them whole.
 
@@ -135,7 +138,10 @@ config; about 4 s per case alone, so the cases run sequentially with a 30 s budg
    turn started with `model` keeps it.
 8. create, list by tag, update by shadowing a built-in, remove back to the built-in, the installation default, and a
    dangling thread preset failing the turn.
-9. `PresetPolicy.loosening` cases; every `agentPresets.*` operation is in `tools.list` (agent, MCP, CLI and palette).
+9. `memory: 'own'` reaches the resolved overlay, an absent `memory` resolves `'shared'`, every built-in stays `'shared'`,
+   switching `shared` ↔ `own` is never flagged as loosening, `update { memory }` copies a built-in to the home file, and a
+   file with `memory: 'mine'` is skipped with its reason.
+10. `PresetPolicy.loosening` cases; every `agentPresets.*` operation is in `tools.list` (agent, MCP, CLI and palette).
 
 Recorded: [`artifacts/presets-cli.txt`](artifacts/presets-cli.txt) (`mao presets list|show|set|resolve` on a scratch home).
 
