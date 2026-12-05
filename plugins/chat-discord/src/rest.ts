@@ -70,6 +70,72 @@ const Application = Schema.Struct({
   team: Schema.optionalKey(Schema.NullOr(Schema.Struct({ members: Schema.Array(Schema.Struct({ user: Schema.Struct({ id: Schema.String }) })) }))),
 })
 const decodeApplication = Schema.decodeUnknownEffect(Application)
+const decodeMe = Schema.decodeUnknownEffect(Schema.Struct({ id: Schema.String }))
+const decodeGuilds = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String })))
+const decodeGuild = Schema.decodeUnknownEffect(
+  Schema.Struct({ owner_id: Schema.String, roles: Schema.Array(Schema.Struct({ id: Schema.String, permissions: Schema.String })) }),
+)
+const decodeMember = Schema.decodeUnknownEffect(Schema.Struct({ roles: Schema.Array(Schema.String) }))
+const Overwrite = Schema.Struct({ id: Schema.String, type: Schema.Int, allow: Schema.String, deny: Schema.String })
+const decodeChannels = Schema.decodeUnknownEffect(
+  Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      type: Schema.Int,
+      name: Schema.optionalKey(Schema.NullOr(Schema.String)),
+      position: Schema.optionalKey(Schema.Int),
+      permission_overwrites: Schema.optionalKey(Schema.Array(Overwrite)),
+    }),
+  ),
+)
+
+/** Text and announcement channels: the ones a mirror can open a public thread in. */
+const postableTypes: ReadonlySet<number> = new Set([0, 5])
+const administrator = 1n << 3n
+const viewChannel = 1n << 10n
+const sendMessages = 1n << 11n
+
+/**
+ * The bot's permissions in one channel, the way Discord computes them: its roles' (or everything, as owner or
+ * administrator), then the channel's `@everyone`, role and member overwrites, in that order.
+ */
+const channelPermissions = (input: {
+  readonly guildId: string
+  readonly botId: string
+  readonly ownerId: string
+  readonly roles: ReadonlyMap<string, bigint>
+  readonly memberRoles: ReadonlyArray<string>
+  readonly overwrites: ReadonlyArray<typeof Overwrite.Type>
+}) => {
+  if (input.ownerId === input.botId) return ~0n
+  const base = input.memberRoles.reduce((all, role) => all | (input.roles.get(role) ?? 0n), input.roles.get(input.guildId) ?? 0n)
+  if ((base & administrator) !== 0n) return ~0n
+  const apply = (permissions: bigint, overwrites: ReadonlyArray<typeof Overwrite.Type>) => {
+    const deny = overwrites.reduce((all, each) => all | BigInt(each.deny), 0n)
+    const allow = overwrites.reduce((all, each) => all | BigInt(each.allow), 0n)
+    return (permissions & ~deny) | allow
+  }
+  const everyone = apply(
+    base,
+    input.overwrites.filter(each => each.id === input.guildId),
+  )
+  const roles = apply(
+    everyone,
+    input.overwrites.filter(each => each.type === 0 && each.id !== input.guildId && input.memberRoles.includes(each.id)),
+  )
+  return apply(
+    roles,
+    input.overwrites.filter(each => each.type === 1 && each.id === input.botId),
+  )
+}
+
+/** One channel the bot can view and post in, with its server. */
+export interface DiscordChannel {
+  readonly channel: string
+  readonly name: string
+  readonly guild: string
+  readonly guildName: string
+}
 const ErrorBody = Schema.Struct({ code: Schema.optionalKey(Schema.Int), message: Schema.optionalKey(Schema.String) })
 const decodeErrorBody = Schema.decodeUnknownEffect(ErrorBody)
 const RateLimited = Schema.Struct({ retry_after: Schema.Number })
@@ -137,7 +203,57 @@ export const makeDiscordRest = Effect.fn('discord rest make')(function* (options
 
   const missingId = (what: string) => new DiscordRequestFailed({ message: `${what}: Discord answered without an id`, hint: hintOf(0), status: 0 })
 
+  const unexpected = (what: string) => new DiscordRequestFailed({ message: `${what}: Discord answered in an unexpected shape`, hint: hintOf(0), status: 0 })
+
+  /** One server's channels the bot can view and send in, in Discord's order. */
+  const guildChannels = (input: { readonly guild: { readonly id: string; readonly name: string }; readonly botId: string }) =>
+    Effect.gen(function* () {
+      const id = input.guild.id
+      const guild = yield* call(HttpClientRequest.get(`/guilds/${id}`), 'read a Discord server').pipe(
+        Effect.flatMap(value => decodeGuild(value).pipe(Effect.mapError(() => unexpected('read a Discord server')))),
+      )
+      const member = yield* call(HttpClientRequest.get(`/guilds/${id}/members/${input.botId}`), 'read the bot’s roles').pipe(
+        Effect.flatMap(value => decodeMember(value).pipe(Effect.mapError(() => unexpected('read the bot’s roles')))),
+      )
+      const channels = yield* call(HttpClientRequest.get(`/guilds/${id}/channels`), 'read a Discord server’s channels').pipe(
+        Effect.flatMap(value => decodeChannels(value).pipe(Effect.mapError(() => unexpected('read a Discord server’s channels')))),
+      )
+      const roles = new Map(guild.roles.map(role => [role.id, BigInt(role.permissions)]))
+      const needed = viewChannel | sendMessages
+      return channels
+        .filter(channel => postableTypes.has(channel.type))
+        .filter(
+          channel =>
+            (channelPermissions({
+              guildId: id,
+              botId: input.botId,
+              ownerId: guild.owner_id,
+              roles,
+              memberRoles: member.roles,
+              overwrites: channel.permission_overwrites ?? [],
+            }) &
+              needed) ===
+            needed,
+        )
+        .toSorted((left, right) => (left.position ?? 0) - (right.position ?? 0))
+        .map((channel): DiscordChannel => ({ channel: channel.id, name: channel.name ?? channel.id, guild: id, guildName: input.guild.name }))
+    })
+
   return {
+    /**
+     * Every text or announcement channel, in every server the bot is in, where it can view and send messages: what a
+     * person may pick to add. Servers in name order, channels in Discord's order; read one server at a time.
+     */
+    channels: Effect.gen(function* () {
+      const me = yield* call(HttpClientRequest.get('/users/@me'), 'read the bot account').pipe(
+        Effect.flatMap(value => decodeMe(value).pipe(Effect.mapError(() => unexpected('read the bot account')))),
+      )
+      const guilds = yield* call(HttpClientRequest.get('/users/@me/guilds'), 'list the bot’s servers').pipe(
+        Effect.flatMap(value => decodeGuilds(value).pipe(Effect.mapError(() => unexpected('list the bot’s servers')))),
+      )
+      const perGuild = yield* Effect.forEach(guilds, guild => guildChannels({ guild, botId: me.id }))
+      return perGuild.flat().toSorted((left, right) => left.guildName.localeCompare(right.guildName))
+    }),
     history: (input: { readonly channelId: string; readonly guildId: string; readonly after: string }) =>
       Stream.paginate(input.after, after =>
         Effect.gen(function* () {

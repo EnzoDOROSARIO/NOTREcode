@@ -35,6 +35,15 @@ export const ChatConnection = Schema.Struct({
 })
 export type ChatConnection = typeof ChatConnection.Type
 
+/** A channel the bot can view and post in, as the platform names it: what the channel picker offers. */
+export const ChatChannelOption = Schema.Struct({
+  channel: Schema.String,
+  name: Schema.String,
+  guild: Schema.String,
+  guildName: Schema.String,
+})
+export type ChatChannelOption = typeof ChatChannelOption.Type
+
 /** One message a person typed in a mirrored chat thread, as the adapter decoded it. */
 export interface ChatInbound {
   readonly id: string
@@ -97,6 +106,10 @@ export interface ChatAdapter {
   /** Runs until the scope closes, handing each person's message and slash command to `handlers`; reconnects on its own. */
   readonly listen: (handlers: ChatHandlers) => Effect.Effect<void, never, Scope.Scope>
   readonly connection: Effect.Effect<ChatConnection>
+  /** Every channel the bot can view and post in, across its servers, read from the platform each time. */
+  readonly channels: Effect.Effect<ReadonlyArray<ChatChannelOption>, ChatAdapterFailed>
+  /** Listen in one more server from now on (a channel was added there); known servers change nothing. */
+  readonly admitGuild: (guild: string) => Effect.Effect<void>
   /** The platform accounts that own this bot (Discord: the application's owner or team): who `owner` means. */
   readonly owners: Effect.Effect<ReadonlyArray<string>>
   /** Make this server the one that listens, whichever held the bot; `previous` names the server that did. */
@@ -113,6 +126,8 @@ export const unconfiguredAdapter = (input: { readonly problem: string; readonly 
     post: () => refused,
     history: () => Stream.fromEffect(refused),
     listen: () => Effect.void,
+    channels: refused,
+    admitGuild: () => Effect.void,
     owners: Effect.succeed([]),
     takeover: refused,
     connection: Effect.succeed({ platform: 'none', state: 'unconfigured', bot: null, guild: null, channel: null, problem: input.problem, hint }),

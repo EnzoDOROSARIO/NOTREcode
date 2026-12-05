@@ -235,6 +235,8 @@ export const discordAdapter = Effect.fn('discord adapter make')(function* (
           ),
         ),
       ),
+    channels: rest.channels.pipe(Effect.mapError(failed)),
+    admitGuild: admit,
     owners,
     takeover: guard.takeover.pipe(
       Effect.tap(() => Queue.offer(wake, undefined)),

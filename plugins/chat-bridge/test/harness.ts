@@ -7,7 +7,15 @@ import type { ModelRequest } from '@maocode/models/contracts'
 import { builtin, builtinPlugins, local } from '@maocode/runtime'
 import { type Message, messagesList } from '@maocode/threads/contracts'
 import { ConfigProvider, Deferred, Effect, FileSystem, Layer, Path, Queue, Schema, type Scope, Stream } from 'effect'
-import { type ChatAdapter, type ChatCommand, type ChatCommandAnswer, type ChatInbound, chatBridgePlugin, chatBridgeServe } from '../src/index.ts'
+import {
+  type ChatAdapter,
+  type ChatChannelOption,
+  type ChatCommand,
+  type ChatCommandAnswer,
+  type ChatInbound,
+  chatBridgePlugin,
+  chatBridgeServe,
+} from '../src/index.ts'
 
 const NoConfig = Schema.Struct({})
 
@@ -32,6 +40,12 @@ const recordingAdapter = Effect.gen(function* () {
   const commands = yield* Queue.unbounded<{ readonly command: ChatCommand; readonly answer: Deferred.Deferred<ChatCommandAnswer> }>()
   let listeners = 0
   let takeovers = 0
+  /** The channels the bot can see; a test adds its own. */
+  const visible: Array<ChatChannelOption> = [
+    { channel: 'channel-1', name: 'maobot', guild: 'guild-1', guildName: 'Maocode' },
+    { channel: 'channel-2', name: 'links', guild: 'guild-1', guildName: 'Maocode' },
+    { channel: 'channel-9', name: 'general', guild: 'guild-9', guildName: 'Friends' },
+  ]
   const adapter: ChatAdapter = {
     platform: 'discord',
     openThread: input =>
@@ -72,6 +86,11 @@ const recordingAdapter = Effect.gen(function* () {
           Effect.forever,
           Effect.forkScoped,
         )
+      }),
+    channels: Effect.sync(() => visible),
+    admitGuild: guild =>
+      Effect.sync(() => {
+        listenedGuilds = listenedGuilds.includes(guild) ? listenedGuilds : [...listenedGuilds, guild]
       }),
     owners: Effect.succeed(['discord-owner']),
     takeover: Effect.sync(() => {

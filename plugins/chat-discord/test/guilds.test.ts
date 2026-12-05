@@ -46,6 +46,11 @@ describe('discord mirrors in several servers', () => {
         assert.deepStrictEqual(opened, { place: 'thread-3', channel: 'channel-3', guild: 'guild-3', url: 'https://discord.com/channels/guild-3/thread-3' })
         assert.strictEqual((yield* discord.nextCall).path, '/channels/channel-3/threads')
         assert.strictEqual((yield* discord.nextCall).path, '/applications/app-1/guilds/guild-3/commands', 'a new server gets the commands')
+
+        yield* adapter.admitGuild('guild-5')
+        assert.strictEqual((yield* discord.nextCall).path, '/applications/app-1/guilds/guild-5/commands', 'a server a channel was added in is listened to')
+        yield* gateway.dispatch({ t: 'MESSAGE_CREATE', s: 4, d: messageCreate({ id: 'm-5', channel: 'c-5', guild: 'guild-5', content: 'added channel' }) })
+        assert.strictEqual((yield* Queue.take(inbound).pipe(Effect.timeout('4 seconds'))).id, 'm-5')
       }),
     ),
   )
