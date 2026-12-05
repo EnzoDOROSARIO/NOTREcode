@@ -736,7 +736,14 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * −3 569 initial: the vendor and contract chunks the first paint loads shrank once operation forms left Everything). The
  * macOS lander reads ~30 B more than this Mac, so both sit ~100 B above its estimate.
  */
-export const webBudgets = { entryGzipBytes: 62_310, initialGzipBytes: 320_540 } as const
+/*
+ * Entry 62 310 → 62 900 and initial 320 540 → 321 140 on 2026-12-05 for the build-skew recovery (`build-skew.ts`): a page
+ * left open across a `mao serve` restart on a new build reloads onto it instead of "This view could not load". Measured on
+ * this Mac with `node apps/web/src/bundle-size.ts`: without it entry 62 275, initial 320 513; with it 62 804, 321 040
+ * (+529). It cannot be a lazy chunk: it runs exactly when the old build's chunks are gone. Tried first, measured: the
+ * Effect.callback/fork version (62 908) rewritten as plain DOM code behind one Effect.promise (62 804). ~100 B above.
+ */
+export const webBudgets = { entryGzipBytes: 62_900, initialGzipBytes: 321_140 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

@@ -4,6 +4,7 @@ import * as BrowserSocket from '@effect/platform-browser/BrowserSocket'
 import { BrowserHost } from '@effect/ui/html'
 import type { LayoutStore } from '@maocode/docklayout'
 import { type Context, Effect, Layer, Option, type Scope, Stream } from 'effect'
+import { BuildSkew } from './build-skew.ts'
 import { islandDevtools } from './effect-ui/island.ts'
 import { KernelClient, kernelClientLayer } from './kernel-client.ts'
 import { connectionOf } from './connection-choice.ts'
@@ -228,6 +229,8 @@ const start = async () => {
 }
 
 registerServiceWorker()
+// A lazy chunk a newer build removed: reload onto that build instead of a view that cannot load.
+BuildSkew.watchPreloadErrors()
 // A blank tab is the worst failure mode: anything `start` throws becomes a readable screen with the next step
 // (over plain HTTP, that step is an HTTPS origin or an SSH tunnel: there is no `crypto.subtle` on this one). The screen's
 // wording is a chunk of its own, fetched by a page that failed to boot and never by one that boots.

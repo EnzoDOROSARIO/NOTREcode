@@ -5,6 +5,7 @@ import { LayoutMessage } from '@maocode/docklayout/ui/model'
 import { layoutCommands, makeLayoutPart, type SourceDrop } from '@maocode/docklayout/ui/update'
 import { IslandEvents } from '@maocode/web-plugin'
 import { Effect, Layer, Option, Schema } from 'effect'
+import { BuildSkew } from '../build-skew.ts'
 import { EmptyActions } from '../empty-actions.ts'
 import { promptInstall } from '../install.ts'
 import { KernelClient } from '../kernel-client.ts'
@@ -139,6 +140,8 @@ const OpenThreadPanel = Command.make(
 /** Settings reads its sections when it opens, not at boot: an open always shows fresh values. */
 /** The bar's Reload once the transport gave up (a refused token or protocol): a fresh page dials, or shows sign-in. */
 const ReloadPage = Command.make('ReloadPage', { args: {} }, () => Effect.sync(() => globalThis.location.reload()).pipe(Effect.as(Component.noop)))
+/** Back after a drop: the server may have restarted on a new build, and this page reloads onto it at a quiet moment. */
+const CheckBuild = Command.make('CheckBuild', { args: {} }, () => BuildSkew.afterReconnect.pipe(Effect.as(Component.noop)))
 
 const LoadSettings = Command.make('LoadSettings', { args: {} }, () => Effect.succeed(ShellMessage.GotConfigMessage({ message: { _tag: 'Load' } })))
 const LoadPluginManager = Command.make('LoadPluginManager', { args: {} }, () =>
@@ -313,7 +316,12 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
     ),
   )
 
-  const layout = makeLayoutPart({ registry: options.registry, defaultDocument: ShellLayout.defaultDocument, upgrade: ShellLayout.upgrade })
+  const layout = makeLayoutPart({
+    registry: options.registry,
+    defaultDocument: ShellLayout.defaultDocument,
+    upgrade: ShellLayout.upgrade,
+    recoverLoad: BuildSkew.recoverLoad,
+  })
 
   /** A tab's title as it draws: the thread's, the panel's own, else its kind's under the person's name. */
   const shownTitle = (model: ShellModel, panel: Panel): string =>
@@ -533,15 +541,16 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         if (message.status !== 'connected') return step({ ...model, ...unpaired(model), status: message.status, reconnected: false })
         // Back after a drop: the views whose code failed to load while it was down ask for it again.
         const retried = layout.layoutUpdate(model.panels, LayoutMessage.RetriedBodies())
+        const reconnected = model.status === 'reconnecting' || model.status === 'closed'
         return step(
           {
             ...model,
             status: message.status,
             nextAttempt: null,
-            reconnected: model.status === 'reconnecting' || model.status === 'closed',
+            reconnected,
             panels: retried.model,
           },
-          lifted(retried.commands, toPanels),
+          [...lifted(retried.commands, toPanels), ...(reconnected ? [CheckBuild.make()] : [])],
         )
       }
       case 'ReceivedNextAttempt':

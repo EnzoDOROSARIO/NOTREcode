@@ -1,9 +1,10 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { IslandParams } from '@maocode/web-plugin'
+import { Effect, Layer } from 'effect'
 import { createRegistry } from '../src/ui/body.ts'
 import { LayoutMessage } from '../src/ui/model.ts'
-import { makeLayoutPart } from '../src/ui/update.ts'
-import { emptyDocument, registerDemoKinds } from './ui-host.ts'
+import { layoutCommands, makeLayoutPart } from '../src/ui/update.ts'
+import { emptyDocument, labelBody, memoryStore, registerDemoKinds } from './ui-host.ts'
 
 /**
  * A view whose code was fetched while the connection was down keeps "could not load" until the page reloads; the host
@@ -24,4 +25,50 @@ describe('retried bodies', () => {
     assert.deepStrictEqual(retried.model.failed, {}, 'no body still says it failed')
     assert.strictEqual(retried.commands.length, 2, 'one load per failed body')
   })
+})
+
+/**
+ * A page opened before `mao serve` restarted on a new build fails its next lazy view: the host's `recoverLoad` checks
+ * the served build first, so a dropped chunk is loaded again, and a replaced build keeps the view loading while the page
+ * reloads onto it, instead of "This view could not load … Reload the page".
+ */
+describe('a body that failed to load asks the host first', () => {
+  const failingOnce = () => {
+    const registry = createRegistry<IslandParams>()
+    let calls = 0
+    registry.registerKind({
+      id: 'flaky',
+      title: 'Flaky',
+      body: () => {
+        calls += 1
+        return calls === 1 ? Promise.reject(new TypeError('Failed to fetch dynamically imported module')) : Promise.resolve(labelBody('flaky'))
+      },
+    })
+    return { registry, calls: () => calls }
+  }
+  const loadCommand = (part: ReturnType<typeof makeLayoutPart<IslandParams>>) => {
+    const failed = part.layoutUpdate(part.layoutInit().model, LayoutMessage.FailedBody({ key: 'flaky', message: 'Disconnected' })).model
+    const [command] = part.layoutUpdate(failed, LayoutMessage.RetriedBodies()).commands
+    if (command?._tag !== 'Effect') throw new Error('RetriedBodies asked for no load')
+    return command.effect.pipe(Effect.provide(layoutCommands.pipe(Layer.provide(memoryStore))))
+  }
+
+  it.effect('loads it once more when the build is the page’s own', () =>
+    Effect.gen(function* () {
+      const { registry, calls } = failingOnce()
+      const part = makeLayoutPart({ registry, defaultDocument: emptyDocument, recoverLoad: () => Effect.succeed('retry' as const) })
+      assert.deepStrictEqual(yield* loadCommand(part), LayoutMessage.LoadedBody({ key: 'flaky' }))
+      assert.strictEqual(calls(), 2)
+    }),
+  )
+
+  // Live clock: the 50 ms bound is what shows the load never answers.
+  it.live('keeps loading while the page reloads onto a new build', () =>
+    Effect.gen(function* () {
+      const { registry } = failingOnce()
+      const part = makeLayoutPart({ registry, defaultDocument: emptyDocument, recoverLoad: () => Effect.succeed('reloading' as const) })
+      const answer = yield* loadCommand(part).pipe(Effect.timeoutOption('50 millis'))
+      assert.isTrue(answer._tag === 'None', 'no failure is said while the page reloads')
+    }),
+  )
 })

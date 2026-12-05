@@ -379,6 +379,11 @@ export interface LayoutPartOptions<R> {
   readonly upgrade?: (layout: Layout) => Layout
   /** What a strip's `+` opens in its group (`RequestedNewTab`). Default: nothing, for a host that answers the `+` itself. */
   readonly newTab?: { readonly kind: string; readonly params: Panel['params'] }
+  /**
+   * Asked before a body that failed to load says so: `retry` loads it once more, `reloading` keeps it loading because the
+   * host is about to reload the page (its build changed under it). Default: the failure shows at once.
+   */
+  readonly recoverLoad?: (() => Effect.Effect<'retry' | 'reloading'>) | undefined
 }
 
 type Opened = Extract<LayoutMessage, { readonly _tag: 'OpenedPanel' }>
@@ -395,14 +400,26 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
   const upgrade = options.upgrade ?? ((layout: Layout) => layout)
   const saveDelay = Duration.millis(options.saveDelay ?? 400)
 
-  const LoadBody = Command.make('LoadBody', { args: { key: Schema.String } }, ({ key }) =>
-    Effect.tryPromise(() => registry.load(key)).pipe(
+  const recoverLoad = options.recoverLoad
+  const LoadBody = Command.make('LoadBody', { args: { key: Schema.String } }, ({ key }) => {
+    const load = Effect.tryPromise(() => registry.load(key))
+    const recovered =
+      recoverLoad === undefined
+        ? load
+        : load.pipe(
+            Effect.catch(error =>
+              Effect.flatMap(recoverLoad(), outcome => (outcome === 'reloading' ? Effect.never : Effect.tryPromise(() => registry.load(key)))).pipe(
+                Effect.catch(() => Effect.fail(error)),
+              ),
+            ),
+          )
+    return recovered.pipe(
       Effect.map(body =>
         body === undefined ? LayoutMessage.FailedBody({ key, message: `nothing is registered under ${key}` }) : LayoutMessage.LoadedBody({ key }),
       ),
       Effect.catch(error => Effect.succeed(LayoutMessage.FailedBody({ key, message: String(error.cause) }))),
-    ),
-  )
+    )
+  })
 
   /** The Model before the saved layout is read: the default arrangement, nothing loaded, not yet restored. */
   const layoutInit = (): LayoutStep => ({

@@ -35,7 +35,7 @@ export const layoutHost = <R>(options: LayoutPartOptions<R>, inputs: Omit<Layout
 }
 
 /** A device whose layout store holds nothing yet and keeps what is saved, in memory. */
-const memoryStore = Layer.succeed(LayoutStore, {
+export const memoryStore = Layer.succeed(LayoutStore, {
   load: Effect.succeed(null),
   save: () => Effect.void,
 })
