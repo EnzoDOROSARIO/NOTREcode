@@ -307,4 +307,49 @@ export default definePlugin({ id: 'remove-guard', version: '1.0.0', setup: Effec
     // Four reads on a home with no budget: the plugin is off, so each fails before it boots anything else.
     20_000,
   )
+
+  live(
+    'a quota share rule defaults --from to now and reads its period as a count of windows',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const mao = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
+        const set = yield* mao([
+          'budgets',
+          'set',
+          'wk',
+          '--scope',
+          'installation',
+          '--metric',
+          'quotaShare',
+          '--window',
+          'total',
+          '--account',
+          'cc-a',
+          '--quota-window',
+          'weekly',
+          '--limit',
+          '20',
+          '--windows',
+          '2',
+        ])
+        assert.isTrue(set.success, set.output)
+        // Without --from a quota rule starts now: re-setting it with a new --from restarts the share.
+        assert.match(set.stdout, /^ {2}period {2,}from \d{4}-\d{2}-\d{2} \d{2}:\d{2} until the 2nd reset$/mu)
+        const show = yield* mao(['budgets', 'show', 'wk'])
+        assert.isTrue(show.success, show.output)
+        // `show` draws the block at the top level, so its keys start in the first column.
+        assert.match(show.stdout, /^period {2,}from \d{4}-\d{2}-\d{2} \d{2}:\d{2} until the 2nd reset$/mu)
+        const list = yield* mao(['budgets', 'list'])
+        assert.match(list.stdout, /^wk +installation +quotaShare/mu)
+
+        // The contract's own sentence, and the one command that shows the flags.
+        const missing = yield* mao(['budgets', 'set', 'nope', '--scope', 'installation', '--metric', 'quotaShare', '--window', 'total', '--limit', '20'])
+        assert.isFalse(missing.success, missing.output)
+        assert.include(missing.failure?.message, 'quotaShare needs the account')
+        assert.include(missing.failure?.hint, 'mao budgets set')
+      }),
+    // Five in-process boots of the CLI profile.
+    20_000,
+  )
 })

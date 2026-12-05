@@ -147,9 +147,9 @@ const statusCells = (status: BudgetStatus, now: number) => [
   status.id,
   scopeCell(status.scope, status.subject),
   status.metric,
-  figure(status.metric, status.spent),
+  status.state === 'unknown' ? 'unknown' : figure(status.metric, status.spent),
   figure(status.metric, status.limit),
-  figure(status.metric, status.remaining),
+  status.state === 'unknown' ? '' : figure(status.metric, status.remaining),
   resets(now, status.windowEnd),
   presentation.statusLabel(stateRole(status.state), { word: status.state }),
 ]
@@ -182,13 +182,32 @@ const heldLines = (statuses: ReadonlyArray<BudgetStatus>, width: number) => {
   ]
 }
 
+/** `20th`, `1st`, `2nd`: a count of windows as a person says it. */
+const ordinalSuffixes = new Map([
+  [1, 'st'],
+  [2, 'nd'],
+  [3, 'rd'],
+])
+const ordinal = (count: number) => {
+  const rest = count % 100
+  if (rest >= 11 && rest <= 13) return `${count}th`
+  return `${count}${ordinalSuffixes.get(count % 10) ?? 'th'}`
+}
+
 /** The block a person reads for one budget: what it counts, when it stops, and where the definition came from. */
 /** `from 2026-12-07 09:00 until 2026-12-08 09:00` in UTC, the way the calendar windows read. */
-const periodCell = (budget: Budget) => {
+const periodCell = (budget: Budget, computedUntil: number | null) => {
   const at = (millis: number) => new Date(millis).toISOString().slice(0, 16).replace('T', ' ')
-  return [budget.from === undefined ? null : `from ${at(budget.from)}`, budget.until === undefined ? null : `until ${at(budget.until)}`]
-    .filter(part => part !== null)
-    .join(' ')
+  const windows = budget.windows
+  const end =
+    windows === undefined
+      ? budget.until === undefined
+        ? null
+        : `until ${at(budget.until)}`
+      : computedUntil === null
+        ? `until the ${ordinal(windows)} reset`
+        : `until ${at(computedUntil)} (${ordinal(windows)} reset)`
+  return [budget.from === undefined ? null : `from ${at(budget.from)}`, end].filter(part => part !== null).join(' ')
 }
 
 /** An ISO date or time a person types (`2026-12-07`, `2026-12-07T09:00Z`) as epoch milliseconds. */
@@ -200,7 +219,11 @@ const parseMoment = (flag: string, value: string | undefined) => {
     : Effect.succeed(millis)
 }
 
-const definitionLines = (entry: BudgetEntry, width: number, options: { readonly indent: string; readonly id: boolean }) =>
+const definitionLines = (
+  entry: BudgetEntry,
+  width: number,
+  options: { readonly indent: string; readonly id: boolean; readonly computedUntil: number | null },
+) =>
   presentation.keyValues(
     [
       ...(options.id ? [{ key: 'budget', value: entry.budget.id }] : []),
@@ -210,7 +233,9 @@ const definitionLines = (entry: BudgetEntry, width: number, options: { readonly 
       { key: 'window', value: windowCell(entry.budget) },
       { key: 'limit', value: amount(entry.budget.metric, entry.budget.limit) },
       { key: 'thresholds', value: thresholdsCell(entry.budget) },
-      ...(entry.budget.from === undefined && entry.budget.until === undefined ? [] : [{ key: 'period', value: periodCell(entry.budget) }]),
+      ...(entry.budget.from === undefined && entry.budget.until === undefined && entry.budget.windows === undefined
+        ? []
+        : [{ key: 'period', value: periodCell(entry.budget, options.computedUntil) }]),
       { key: 'source', value: entry.source },
     ],
     { indent: options.indent, width },
@@ -341,7 +366,7 @@ const showDefinition = (id: string) =>
     const view = yield* caller.invoke(budgetsGet, { id })
     const now = yield* Clock.currentTimeMillis
     const lines = [
-      ...definitionLines(view.entry, width, { indent: '', id: true }),
+      ...definitionLines(view.entry, width, { indent: '', id: true, computedUntil: view.statuses[0]?.until ?? null }),
       ...(view.statuses.length === 0 ? [] : ['', ...grid({ columns: statusColumns, rows: view.statuses.map(status => statusCells(status, now)), width })]),
     ]
     yield* render(
@@ -367,6 +392,7 @@ interface SetFlags {
   readonly enabled: boolean | undefined
   readonly from: string | undefined
   readonly until: string | undefined
+  readonly windows: number | undefined
   readonly resume: boolean
 }
 
@@ -405,6 +431,11 @@ const save = (flags: SetFlags) =>
     const width = yield* terminalWidth
     const enabled = yield* ensureBudgets(caller)
     const current = Option.map(yield* Effect.option(caller.invoke(budgetsGet, { id: flags.id })), view => view.entry.budget)
+    const from = yield* parseMoment('from', flags.from)
+    // A rule that counts a share or a number of windows needs a starting moment: without --from, it starts now.
+    const currentFrom = Option.getOrNull(Option.flatMap(current, budget => Option.fromUndefinedOr(budget.from)))
+    const shareRule = flags.metric === 'quotaShare' || Option.match(current, { onNone: () => false, onSome: budget => budget.metric === 'quotaShare' })
+    const start = from ?? currentFrom ?? (shareRule || flags.windows !== undefined ? yield* Clock.currentTimeMillis : undefined)
     const given = Object.fromEntries(
       Object.entries({
         scope: flags.scope,
@@ -420,7 +451,8 @@ const save = (flags: SetFlags) =>
         quotaWindow: flags.quotaWindow,
         notify: flags.notify,
         enabled: flags.enabled,
-        from: yield* parseMoment('from', flags.from),
+        windows: flags.windows,
+        from: start,
         until: yield* parseMoment('until', flags.until),
       }).filter(([, value]) => value !== undefined),
     )
@@ -429,7 +461,7 @@ const save = (flags: SetFlags) =>
     const lines = [
       ...(enabled ? ['enabled budgets'] : []),
       `${decoded.previous === null ? 'created' : 'updated'} ${decoded.entry.budget.id}`,
-      ...definitionLines(decoded.entry, width, { indent: '  ', id: false }),
+      ...definitionLines(decoded.entry, width, { indent: '  ', id: false, computedUntil: null }),
       ...(yield* resumedLines(caller, decoded, width)),
     ]
     yield* render(
@@ -552,8 +584,9 @@ export const set = defineCliCommand({
     onExceed: Schema.optionalKey(
       Schema.Literals(['deny', 'ask']).annotate({ description: 'A call over the limit is refused (deny, default) or held for approval (ask).' }),
     ),
-    account: text('quotaPercent: the ai-accounts account whose quota counts.'),
-    quotaWindow: text('quotaPercent: a window id (five_hour) or kind (session, weekly).'),
+    account: text('quotaPercent or quotaShare: the ai-accounts account whose quota counts.'),
+    quotaWindow: text('quotaPercent or quotaShare: a window id (five_hour) or kind (session, weekly).'),
+    windows: integer('quotaPercent or quotaShare: how many windows the rule covers, the one current at --from counting as the first. Needs --from.'),
     notify: text('Who gets alerts (default: the person behind the call).'),
     from: text('When the rule starts holding: an ISO date or time (2026-12-07T09:00Z); omitted, now.'),
     until: text('When the rule stops holding: an ISO date or time; omitted, never. Dated rules combine into a schedule.'),
@@ -579,6 +612,7 @@ export const set = defineCliCommand({
       enabled: flags.disable ? false : flags.enable ? true : undefined,
       from: flags.from,
       until: flags.until,
+      windows: flags.windows,
       resume: !flags.noResume,
     }),
 })

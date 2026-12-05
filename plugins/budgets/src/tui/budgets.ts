@@ -55,13 +55,16 @@ const glyphs = { ok: '●', alert: '!', exhausted: '✗', unknown: '?' } as cons
 const rowOf = (status: Schema.Schema.Type<typeof BudgetStatus>, amount: (value: number) => string): ScreenRow => ({
   key: status.id,
   label: `${glyphs[status.state]} ${status.id}${status.subject === null ? '' : ` · ${status.subject}`}`,
-  detail: [
-    `${amount(status.spent)} / ${amount(status.limit)}${units[status.metric]}`,
-    `${status.percent}%`,
-    `${amount(status.remaining)} left`,
-    ...(status.held.length === 0 ? [] : [`${status.held.length} held`]),
-    ...(status.overrides === 0 ? [] : [`${status.overrides} override`]),
-  ].join(' · '),
+  detail:
+    status.state === 'unknown'
+      ? `${amount(status.limit)}${units[status.metric]} limit · usage unknown`
+      : [
+          `${amount(status.spent)} / ${amount(status.limit)}${units[status.metric]}`,
+          `${status.percent}%`,
+          `${amount(status.remaining)} left`,
+          ...(status.held.length === 0 ? [] : [`${status.held.length} held`]),
+          ...(status.overrides === 0 ? [] : [`${status.overrides} override`]),
+        ].join(' · '),
   section: status.state,
   data: { id: status.id, subject: status.subject, runId: null },
 })
