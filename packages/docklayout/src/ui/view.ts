@@ -1471,6 +1471,8 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       const header = h.div
         .class(styles.header)
         .style(leftOverhang > 0 && floating === undefined && group.id === topLeftGroup ? { paddingLeft: `${leftOverhang}px` } : {})
+        // VS Code's empty tab bar: a right click beside the tabs opens the group's menu, never the browser's.
+        .on('contextmenu', () => wrap(LayoutMessage.ToggledMenu({ menu: `menu:${group.id}` })), { preventDefault: true })
       return h.section
         .key(group.id)
         .class(styles.group)
@@ -2017,62 +2019,74 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         .attr('aria-label', `${title} sidebar`)
         .on('pointerdown', () => (model.layout.active === group.id ? undefined : wrap(LayoutMessage.FocusedGroup({ group: group.id }))))
         .children(
-          h.div.class(styles.dockHeader).children(
-            h.span
-              .class(styles.dockHandle, grabHandle)
-              .attr('data-wb-dock-handle', '')
-              .attr('aria-hidden', 'true')
-              .on('pointerdown', pointer =>
-                pointer.button === 0 ? wrap(LayoutMessage.PressedTab({ panel: shown.id, x: pointer.x, y: pointer.y, button: 0 })) : undefined,
-              )
-              .children(h.span.class(gripGlyph).attr('data-grip-glyph', ''), inputs.tabLabel?.(shown) ?? h.span.class(styles.grow).children(title)),
-            h.div.class(styles.actions).children(
-              panelActions.shown.map(actionButton),
-              h.button
-                .attr('type', 'button')
-                .class(styles.iconButton)
-                .attr('aria-label', 'Sidebar actions')
-                .attr('aria-haspopup', 'menu')
-                .attr('aria-expanded', String(model.menu === menuKey))
-                .attr('data-wb-menu', group.id)
-                .on('click', wrap(LayoutMessage.ToggledMenu({ menu: menuKey })))
-                .children(glyph('more')),
-              // The area's top bar, when there is one, owns the hide button (DSH draws one, at the top left).
-              options.hideButton
-                ? h.button
-                    .attr('type', 'button')
-                    .class(styles.iconButton)
-                    .attr('aria-label', side === 'left' ? 'Hide the left sidebar' : 'Hide the right sidebar')
-                    .attr('data-tip', 'Ctrl+Alt+B')
-                    .attr('data-wb-dock-toggle', side)
-                    .on('click', wrap(LayoutMessage.ToggledDock({ side })))
-                    .children(glyph('sidebar'))
-                : null,
-              model.menu === menuKey
-                ? h.div
-                    .attr('role', 'menu')
-                    .class(styles.menu)
-                    .attr('aria-label', 'Sidebar actions')
-                    .children(
-                      actionItems(panelActions.folded),
-                      dockActions[side].filter(offers(shown)).map(item =>
+          h.div
+            .class(styles.dockHeader)
+            .attr('data-wb-dock-header', side)
+            // JetBrains' tool-window title: a right click opens the sidebar's own menu, Hide the sidebar in it (its rail icon's
+            // own menu and × hide the view from the rail).
+            .on('contextmenu', () => wrap(LayoutMessage.ToggledMenu({ menu: menuKey })), { preventDefault: true })
+            .children(
+              h.span
+                .class(styles.dockHandle, grabHandle)
+                .attr('data-wb-dock-handle', '')
+                .attr('aria-hidden', 'true')
+                .on('pointerdown', pointer =>
+                  pointer.button === 0 ? wrap(LayoutMessage.PressedTab({ panel: shown.id, x: pointer.x, y: pointer.y, button: 0 })) : undefined,
+                )
+                .children(h.span.class(gripGlyph).attr('data-grip-glyph', ''), inputs.tabLabel?.(shown) ?? h.span.class(styles.grow).children(title)),
+              h.div.class(styles.actions).children(
+                panelActions.shown.map(actionButton),
+                h.button
+                  .attr('type', 'button')
+                  .class(styles.iconButton)
+                  .attr('aria-label', 'Sidebar actions')
+                  .attr('aria-haspopup', 'menu')
+                  .attr('aria-expanded', String(model.menu === menuKey))
+                  .attr('data-wb-menu', group.id)
+                  .on('click', wrap(LayoutMessage.ToggledMenu({ menu: menuKey })))
+                  .children(glyph('more')),
+                // The area's top bar, when there is one, owns the hide button (DSH draws one, at the top left).
+                options.hideButton
+                  ? h.button
+                      .attr('type', 'button')
+                      .class(styles.iconButton)
+                      .attr('aria-label', side === 'left' ? 'Hide the left sidebar' : 'Hide the right sidebar')
+                      .attr('data-tip', 'Ctrl+Alt+B')
+                      .attr('data-wb-dock-toggle', side)
+                      .on('click', wrap(LayoutMessage.ToggledDock({ side })))
+                      .children(glyph('sidebar'))
+                  : null,
+                model.menu === menuKey
+                  ? h.div
+                      .attr('role', 'menu')
+                      .class(styles.menu)
+                      .attr('aria-label', 'Sidebar actions')
+                      .children(
+                        actionItems(panelActions.folded),
+                        dockActions[side].filter(offers(shown)).map(item =>
+                          menuItem({
+                            label: item.title,
+                            message: LayoutMessage.ChoseGroupAction({ group: group.id, action: item.action }),
+                            data: ['data-wb-action', item.action],
+                            icon: item.action,
+                          }),
+                        ),
                         menuItem({
-                          label: item.title,
-                          message: LayoutMessage.ChoseGroupAction({ group: group.id, action: item.action }),
-                          data: ['data-wb-action', item.action],
-                          icon: item.action,
+                          label: side === 'left' ? 'Hide the left sidebar' : 'Hide the right sidebar',
+                          message: LayoutMessage.ToggledDock({ side }),
+                          data: ['data-wb-dock-toggle', side],
+                          icon: 'toLeft',
                         }),
-                      ),
-                      menuItem({
-                        label: `Close ${title}`,
-                        message: LayoutMessage.ClosedTab({ panel: shown.id }),
-                        data: ['data-wb-action', 'closeTab'],
-                        icon: 'close',
-                      }),
-                    )
-                : null,
+                        menuItem({
+                          label: `Close ${title}`,
+                          message: LayoutMessage.ClosedTab({ panel: shown.id }),
+                          data: ['data-wb-action', 'closeTab'],
+                          icon: 'close',
+                        }),
+                      )
+                  : null,
+              ),
             ),
-          ),
           h.div
             .attr('role', 'tabpanel')
             .attr('id', `wb-panel-${group.id}`)
@@ -2137,6 +2151,9 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         .attr('data-side', side)
         .attr('data-wb-dock-side', side)
         .attr('data-wb-rail', side)
+        // A right click on the rail's free space (or its +, or its foot) opens the rail's list, hidden views first (VS Code's
+        // activity-bar checklist, JetBrains' More tool windows); an empty dock's rail has no list, only no browser menu.
+        .on('contextmenu', () => wrap(LayoutMessage.ToggledMenu({ menu: group === undefined ? null : `add:${side}` })), { preventDefault: true })
         // A foot launcher dropped anywhere on the rail above its foot lifts it to the top section (the foot takes its own).
         .dropTarget({ accepts: [Rails.launcherDrag], dropEffect: 'move' })
         .on('drop', launcherDrop(side, 'top'))

@@ -1,0 +1,92 @@
+// @vitest-environment happy-dom
+import { HtmlScene } from '@effect/ui/html/testing'
+import { Locator } from '@effect/ui/testing'
+import { describe, it } from '@effect/vitest'
+import type { IslandParams } from '@maocode/web-plugin'
+import { Effect } from 'effect'
+import { emptyLayout, type Layout, Layouts, Rails } from '../src/layout/index.ts'
+import { createRegistry } from '../src/ui/body.ts'
+import { LayoutMessage, type LayoutModel } from '../src/ui/model.ts'
+import { LoadPresets } from '../src/ui/update.ts'
+import { RailPopoversChunk } from '../src/ui/view.ts'
+import { emptyDocument, layoutHost, registerDemoKinds } from './ui-host.ts'
+
+/**
+ * Owner round 33 item 9: a right click on a sidebar's chrome never shows the browser's menu. On its header it opens the
+ * sidebar's own menu, whose Hide folds the sidebar (JetBrains' tool-window Hide; a rail icon's own menu still hides that
+ * view from the rail); on
+ * the rail's free space or its + it opens the rail's list, which names the hidden views first, each one click from
+ * coming back (VS Code's activity-bar checklist, JetBrains' More tool windows).
+ */
+
+const railed = () => {
+  const opened = [
+    { kind: 'notes', params: {} },
+    { kind: 'counter', params: {} },
+  ].reduce(
+    (layout: Layout, panel, index) => Layouts.openPanel(layout, { ...panel, to: { _tag: 'Dock', side: 'left', index } }),
+    Layouts.openPanel(emptyLayout, { kind: 'thread', params: { threadId: 't1' } }),
+  )
+  const idOf = (kind: string) => Object.values(opened.panels).find(panel => panel.kind === kind)?.id ?? ''
+  const notes = idOf('notes')
+  const counter = idOf('counter')
+  const shown = Layouts.activatePanel(opened, { panel: counter })
+  return { layout: Rails.apply(shown, { _tag: 'SetHidden', panel: notes, hidden: true }), notes, counter }
+}
+
+const scene = Effect.gen(function* () {
+  yield* Effect.promise(RailPopoversChunk.fetch)
+  const registry = createRegistry<IslandParams>()
+  registerDemoKinds(registry)
+  yield* Effect.promise(() => Promise.all([registry.load('notes'), registry.load('counter')]))
+  const { part, Host } = layoutHost({ registry, defaultDocument: emptyDocument })
+  const s = yield* HtmlScene.make(Host, {})
+  const { layout, notes, counter } = railed()
+  const model: LayoutModel = { ...part.layoutInit().model, restored: true, layout, loaded: ['notes', 'counter'] }
+  return { s: s.given(model), notes, counter }
+})
+
+describe('rail and sidebar right click', () => {
+  it.effect("a right click on the rail's free space opens its list, which brings a hidden view back in one click", () =>
+    Effect.gen(function* () {
+      const { s, notes } = yield* scene
+      s.fire(Locator.attr('data-wb-rail', 'left'), 'contextmenu')
+        .expect(Locator.attr('data-wb-rail-add', 'left'))
+        .toHaveAttribute('aria-expanded', 'true')
+        .mounted(RailPopoversChunk.mount, LayoutMessage.LoadedBody({ key: RailPopoversChunk.key }))
+        .expect(Locator.attr('data-wb-rail-hidden-row', notes))
+        .toHaveAccessibleName('Show Notes on the rail')
+        .click(Locator.attr('data-wb-rail-hidden-row', notes))
+        .expect(Locator.attr('data-wb-rail-item', notes))
+        .toExist()
+    }),
+  )
+
+  it.effect("a right click on the sidebar's header opens its menu, whose Hide folds the sidebar until its rail icon opens it", () =>
+    Effect.gen(function* () {
+      const { s, counter } = yield* scene
+      s.fire(Locator.attr('data-wb-dock-header', 'left'), 'contextmenu')
+        .resolve(LoadPresets, LayoutMessage.LoadedPresets({ presets: [] }))
+        .expect(Locator.inside(Locator.attr('role', 'menu'), Locator.attr('data-wb-dock-toggle', 'left')))
+        .toHaveText('Hide the left sidebar')
+        .click(Locator.inside(Locator.attr('role', 'menu'), Locator.attr('data-wb-dock-toggle', 'left')))
+        .expect(Locator.attr('data-wb-dock-pane'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-wb-rail-item', counter))
+        .toHaveAttribute('aria-selected', 'false')
+        .click(Locator.attr('data-wb-rail-item', counter))
+        .expect(Locator.attr('data-wb-dock-pane', 'top'))
+        .toExist()
+    }),
+  )
+
+  it.effect("a right click on a group's empty tab strip opens the group's menu, not the browser's", () =>
+    Effect.gen(function* () {
+      const { s } = yield* scene
+      s.fire(Locator.attr('data-wb-strip'), 'contextmenu')
+        .resolve(LoadPresets, LayoutMessage.LoadedPresets({ presets: [] }))
+        .expect(Locator.attr('data-wb-action', 'splitRight'))
+        .toExist()
+    }),
+  )
+})

@@ -457,6 +457,11 @@ const addContents = <M, R>(
   // A view open elsewhere (one instance) moves onto the rail: the + adds to the sidebar, it does not only show.
   const openKind = (kind: string) =>
     wrap(LayoutMessage.OpenedPanel({ kind, params: {}, to: { _tag: 'Dock', side: options.side, index: options.end }, move: true }))
+  // The views hidden from this rail come first, each one click from coming back (owner round 33 item 9).
+  const hidden = Rail.hiddenOf(Layouts.docksOf(model.layout)[options.side])
+    .flatMap(id => model.layout.panels[id] ?? [])
+    .filter(panel => query === '' || inputs.titleOf(panel).toLowerCase().includes(query))
+  const showHidden = (panel: Panel) => wrap(LayoutMessage.EditedRail({ edit: { _tag: 'SetHidden', panel: panel.id, hidden: false } }))
   return [
     h.input
       .attr('type', 'search')
@@ -467,9 +472,11 @@ const addContents = <M, R>(
       .value(model.menuText)
       .on('input', ({ value }) => wrap(LayoutMessage.TypedMenuText({ value })))
       .on('keydown', key => {
+        if (key.key !== 'Enter') return undefined
+        const [firstHidden] = hidden
+        if (firstHidden !== undefined) return showHidden(firstHidden)
         const first = kinds[0]
-        if (key.key === 'Enter' && first !== undefined) return openKind(first.id)
-        return undefined
+        return first === undefined ? undefined : openKind(first.id)
       }),
     h.div
       .attr('role', 'menu')
@@ -478,9 +485,27 @@ const addContents = <M, R>(
       .children(
         onRail ? h.p.class(inputs.classes.heading).attr('aria-hidden', 'true').children('On the rail') : null,
         ...railRows(inputs, rail),
-        onRail && kinds.length > 0 ? h.p.class(inputs.classes.heading).attr('aria-hidden', 'true').children('Add to the rail') : null,
+        hidden.length === 0 ? null : h.p.class(inputs.classes.heading).attr('aria-hidden', 'true').children('Hidden'),
+        ...hidden.map(panel =>
+          h.button
+            .key(`hidden-${panel.id}`)
+            .attr('type', 'button')
+            .attr('role', 'menuitem')
+            .class(inputs.classes.menuItem)
+            .attr('data-wb-rail-hidden-row', panel.id)
+            .attr('aria-label', `Show ${inputs.titleOf(panel)} on the rail`)
+            .on('click', showHidden(panel))
+            .children(
+              h.span
+                .class(inputs.classes.icon)
+                .attr('aria-hidden', 'true')
+                .children(h.span.class(inputs.iconOf(panel.kind))),
+              h.span.class(inputs.classes.grow).children(inputs.titleOf(panel)),
+            ),
+        ),
+        (onRail || hidden.length > 0) && kinds.length > 0 ? h.p.class(inputs.classes.heading).attr('aria-hidden', 'true').children('Add to the rail') : null,
         kinds.length === 0
-          ? onRail
+          ? onRail || hidden.length > 0
             ? null
             : h.p.class(styles.note).children(`No view matches “${model.menuText.trim()}”.`)
           : kinds.map(kind =>
@@ -573,6 +598,8 @@ const popover = <M, R>(inputs: RailPopoverInputs<M, R>, shown: RailPopoverShown<
                     // A click inside that no row takes (between two views, the one a drop just left) is the popover's own,
                     // never its folder tile's toggle: the popover sits inside the tile.
                     .on('click', () => undefined)
+                    // A right click inside is its own (a field's paste menu), never the rail's beneath it.
+                    .on('contextmenu', () => undefined)
                     .children(shown.contents),
                 ),
               ),
