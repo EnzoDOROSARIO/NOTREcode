@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
-import { assert, afterEach, describe, it } from '@effect/vitest'
+import { assert, describe, it } from '@effect/vitest'
 import type { TraceDetail, TraceSpan, TraceSummary } from '../src/traces-schemas.ts'
 import { SelectField, SelectFieldEvents } from '@maocode/web-plugin/select-field'
 import { Effect } from 'effect'
-import { LoadTraces, OpenTrace, TracesMessage, TracesNoDeps } from '../src/ui/traces.ts'
+import { LoadTraces, OpenTrace, TracesMessage, TracesNoDeps, tracesUrl } from '../src/ui/traces.ts'
 
 /**
  * Settings › Traces draws a stored trace as a span tree: a span with children folds them away and counts them, and the
@@ -70,18 +70,15 @@ const openDeep = (s: HtmlScene.Steps<typeof TracesNoDeps>) =>
   s
     .resolve(LoadTraces, TracesMessage.Loaded({ traces: [deep] }))
     .click(Locator.attr('data-trace', 'tr-deep'))
+    .resolve(tracesUrl.writing, undefined)
     .resolve(OpenTrace, TracesMessage.ReceivedTrace({ trace: deep }))
 
 const openList = (s: HtmlScene.Steps<typeof TracesNoDeps>) => s.resolve(LoadTraces, TracesMessage.Loaded({ traces }))
 
-afterEach(() => {
-  globalThis.history.replaceState(null, '', '/')
-})
-
 describe('the traces span tree', () => {
   it.effect('scene: a trace arrives with every span drawn, and one control folds the branches off its slowest path', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(TracesNoDeps, {})
+      const s = yield* HtmlScene.make(TracesNoDeps, {}).pipe(Effect.map(s => s.resolve(tracesUrl.reading, tracesUrl.defaults)))
       openDeep(s)
 
       // Opening a trace never hides a call on its own: all ten spans of the six-level tree are drawn.
@@ -118,10 +115,13 @@ describe('the traces span tree', () => {
 
   it.effect('story: the folds a trace arrives with, and two panels keeping their own', () =>
     Effect.gen(function* () {
-      const first = yield* Story.make(TracesNoDeps, {})
-      const second = yield* Story.make(TracesNoDeps, {})
+      const first = yield* Story.make(TracesNoDeps, {}).pipe(Effect.map(s => s.resolve(tracesUrl.reading, tracesUrl.defaults)))
+      const second = yield* Story.make(TracesNoDeps, {}).pipe(Effect.map(s => s.resolve(tracesUrl.reading, tracesUrl.defaults)))
       const opened = (s: Story.Steps<typeof TracesNoDeps>) =>
-        s.resolve(LoadTraces, TracesMessage.Loaded({ traces: [deep] })).send(TracesMessage.Opened({ traceId: 'tr-deep' }))
+        s
+          .resolve(LoadTraces, TracesMessage.Loaded({ traces: [deep] }))
+          .send(TracesMessage.Opened({ traceId: 'tr-deep' }))
+          .resolve(tracesUrl.writing, undefined)
       opened(first).resolve(OpenTrace, TracesMessage.ReceivedTrace({ trace: deep }))
       opened(second).resolve(OpenTrace, TracesMessage.ReceivedTrace({ trace: deep }))
 
@@ -137,20 +137,22 @@ describe('the traces span tree', () => {
 
   it.effect('scene: the status and operation filters narrow the list, and a reload draws the search it wrote', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(TracesNoDeps, {})
+      const s = yield* HtmlScene.make(TracesNoDeps, {}).pipe(Effect.map(s => s.resolve(tracesUrl.reading, tracesUrl.defaults)))
       openList(s)
       s.expect(Locator.attr('data-trace', 'tr-b')).toExist()
 
-      s.childEmit(SelectField, 'traces-status', SelectFieldEvents.Changed({ value: 'error' }))
+      s.childEmit(SelectField, 'traces-status', SelectFieldEvents.Changed({ value: 'error' })).resolve(tracesUrl.writing, undefined)
       s.expect(Locator.attr('data-trace', 'tr-b')).toBeAbsent()
       s.expect(Locator.attr('data-trace', 'tr-a')).toExist()
       s.expect(Locator.attr('data-trace', 'tr-c')).toExist()
 
-      s.childEmit(SelectField, 'traces-operation', SelectFieldEvents.Changed({ value: 'thread.send' }))
+      s.childEmit(SelectField, 'traces-operation', SelectFieldEvents.Changed({ value: 'thread.send' })).resolve(tracesUrl.writing, undefined)
       s.expect(Locator.attr('data-trace', 'tr-c')).toBeAbsent()
 
       // A reload: a fresh panel on that search draws the same filtered list, not every trace.
-      const reloaded = yield* HtmlScene.make(TracesNoDeps, {})
+      const reloaded = yield* HtmlScene.make(TracesNoDeps, {}).pipe(
+        Effect.map(s => s.resolve(tracesUrl.reading, { trace: '', status: 'error', op: 'thread.send' })),
+      )
       openList(reloaded)
       reloaded.expect(Locator.attr('data-trace', 'tr-a')).toExist()
       reloaded.expect(Locator.attr('data-trace', 'tr-b')).toBeAbsent()
@@ -160,20 +162,20 @@ describe('the traces span tree', () => {
 
   it.effect('story: the filters are the address bar` s, and Back draws the list it names again', () =>
     Effect.gen(function* () {
-      const s = yield* Story.make(TracesNoDeps, {})
+      const s = yield* Story.make(TracesNoDeps, {}).pipe(Effect.map(s => s.resolve(tracesUrl.reading, tracesUrl.defaults)))
       s.resolve(LoadTraces, TracesMessage.Loaded({ traces }))
 
       s.send(TracesMessage.ChoseStatus({ status: 'error' }))
+        .expectExact(tracesUrl.save({ status: 'error' }))
+        .resolve(tracesUrl.writing, undefined)
       s.send(TracesMessage.ChoseOperation({ operation: 'thread.send' }))
+        .expectExact(tracesUrl.save({ op: 'thread.send' }))
+        .resolve(tracesUrl.writing, undefined)
       assert.strictEqual(s.model.status, 'error')
       assert.strictEqual(s.model.operation, 'thread.send')
-      const picked = globalThis.location.search
-      assert.include(picked, 'p.tracing.status=error')
-      assert.include(picked, 'p.tracing.op=thread.send')
 
       // Back: the address bar names no filter again, and the panel follows it without another click.
-      globalThis.history.replaceState(null, '', '/')
-      s.send(TracesMessage.OpenedByUrl({ traceId: '' }))
+      s.send(TracesMessage.OpenedByUrl(tracesUrl.defaults))
       assert.strictEqual(s.model.status, 'all')
       assert.strictEqual(s.model.operation, '')
     }),
@@ -181,14 +183,15 @@ describe('the traces span tree', () => {
 
   it.effect('scene: a filter that matches nothing says so and offers one way back', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(TracesNoDeps, {})
+      const s = yield* HtmlScene.make(TracesNoDeps, {}).pipe(Effect.map(s => s.resolve(tracesUrl.reading, tracesUrl.defaults)))
       s.resolve(LoadTraces, TracesMessage.Loaded({ traces: [summary('tr-a', 'thread.send', 0)] }))
-      s.childEmit(SelectField, 'traces-status', SelectFieldEvents.Changed({ value: 'error' }))
+      s.childEmit(SelectField, 'traces-status', SelectFieldEvents.Changed({ value: 'error' })).resolve(tracesUrl.writing, undefined)
       s.expect(Locator.attr('id', 'traces-list')).toBeAbsent()
       s.expect(Locator.attr('id', 'traces-no-match')).toHaveText('No stored trace matches these filters.')
       s.click(HtmlLocator.role('button', { name: 'Clear filters' }))
+        .expectExact(tracesUrl.save({ status: 'all', op: '' }))
+        .resolve(tracesUrl.writing, undefined)
       s.expect(Locator.attr('id', 'traces-list')).toExist()
-      assert.strictEqual(globalThis.location.search, '')
     }),
   )
 })

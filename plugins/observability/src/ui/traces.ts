@@ -3,14 +3,14 @@ import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { SelectField } from '@maocode/web-plugin/select-field'
 import { css } from '@maocode/design/css'
-import { IslandEvents, type IslandModule, PluginUrl } from '@maocode/web-plugin'
+import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { KernelClient } from '@maocode/web-plugin/client'
 import { classes, truncate } from '@maocode/web-plugin/design'
 import { describeError } from '@maocode/web-plugin/errors'
 import { panelClasses, PanelParts } from '@maocode/web-plugin/panel'
-import { PluginUrlState } from '@maocode/web-plugin/url-state'
-import { Context, Effect, Option, Schema, Stream } from 'effect'
+import { PanelUrl } from '@maocode/web-plugin/url-state'
+import { Context, Effect, Schema, Stream } from 'effect'
 import { runsInspect, tracesGet, tracesList } from '../traces-contracts.ts'
 import { type InspectorEvent, RunInspection, TraceDetail, type TraceSpan, TraceSummary } from '../traces-schemas.ts'
 import { TextKit } from '@maocode/runtime-contracts/text'
@@ -19,24 +19,12 @@ import { TextKit } from '@maocode/runtime-contracts/text'
 const TraceStatus = Schema.Literals(['all', 'error'])
 type TraceStatus = typeof TraceStatus.Type
 
-/** The traces view's own URL parameters (`p.tracing.trace`, `.status`, `.op`): the open trace and the list's filters. */
-export const urlParams = PluginUrl.declare({
-  trace: Schema.optionalKey(Schema.String),
-  status: Schema.optionalKey(TraceStatus),
-  op: Schema.optionalKey(Schema.String),
+/** The traces view's own URL state (`p.tracing.<panel>.trace`, `.status`, `.op`): the open trace and the list's filters. */
+export const tracesUrl = PanelUrl.make({
+  plugin: 'tracing',
+  fields: { trace: Schema.String, status: TraceStatus, op: Schema.String },
+  defaults: { trace: '', status: 'all', op: '' },
 })
-
-const decodeStatus = Schema.decodeUnknownOption(TraceStatus)
-
-/** The trace and filters the address bar names now; an absent or unknown value is the default. */
-const urlState = () => {
-  const carried = PluginUrlState.current({ plugin: 'tracing', params: urlParams })
-  return {
-    trace: carried['trace'] ?? '',
-    status: Option.getOrElse(decodeStatus(carried['status']), (): TraceStatus => 'all'),
-    op: carried['op'] ?? '',
-  }
-}
 
 /**
  * Traces, the tracing plugin's panel kind and Settings section (`ui-metadata.ts`): the local trace store (`traces.list`,
@@ -47,8 +35,8 @@ export const TracesMessage = UiSchema.TaggedEnum({
   Loaded: { traces: Schema.Array(TraceSummary) },
   Failed: { message: Schema.String },
   Opened: { traceId: Schema.String },
-  /** The address bar moved (Back or Forward): open the trace and the filters it names, or the list when it names none. */
-  OpenedByUrl: { traceId: Schema.String },
+  /** The view opened, or the address bar moved (Back or Forward): the trace and the filters it names, or the list when it names none. */
+  OpenedByUrl: { trace: Schema.String, status: TraceStatus, op: Schema.String },
   /** The list's status filter: every stored trace, or only the ones a span failed in. */
   ChoseStatus: { status: Schema.Literals(['all', 'error']) },
   /** The list's operation filter: the operation id a trace started from, or `''` for every operation. */
@@ -70,11 +58,6 @@ export const TracesMessage = UiSchema.TaggedEnum({
 
 /** What the island tells the page: its empty list's "Start a thread" runs the page's `thread.new` (`RunCommand`). */
 export const TracesEvents = IslandEvents
-
-/** Writes the filters a person picked: a default is no parameter at all, so a link carries only the narrowing. */
-const writeFilters = (status: TraceStatus, operation: string): void => {
-  PluginUrlState.write({ plugin: 'tracing', values: { status: status === 'all' ? '' : status, op: operation } })
-}
 
 /** The spans the tree draws: a folded span's descendants are left out, which is what makes a deep trace readable. */
 const visibleSpans = (tree: ReadonlyArray<TraceSpan>, folded: ReadonlyArray<string>) => {
@@ -602,50 +585,37 @@ const inspectionView = TracesDef.fragment((h, inspection: RunInspection) =>
 )
 
 export const TracesNoDeps = TracesDef.make({
-  init: $ => {
-    // A link may name the trace it wants open, and the filters it wants the list narrowed to: both load with the list.
-    const url = urlState()
-    const opened = url.trace
-    return $.set({
+  // A link may name the trace it wants open, and the filters it wants the list narrowed to: both load with the list.
+  init: $ =>
+    $.set({
       available: 'loading',
       traces: [],
       selected: null,
       inspection: null,
       runId: '',
-      busy: opened !== '',
+      busy: false,
       error: '',
-      status: url.status,
-      operation: url.op,
+      status: 'all',
+      operation: '',
       folded: [],
-    }).run(LoadTraces.make(), ...(opened === '' ? [] : [OpenTrace.make({ traceId: opened })]))
-  },
+    }).run(
+      LoadTraces.make(),
+      tracesUrl.load(values => TracesMessage.OpenedByUrl(values)),
+    ),
   update: {
     Refresh: $ => $.run(LoadTraces.make()),
     StartThread: $ => $.emit(TracesEvents.RunCommand({ command: 'thread.new', input: {} })),
     Loaded: ($, { traces }) => $.evolve({ available: 'on', traces, busy: false, error: '' }),
     Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
-    Opened: ($, { traceId }) => {
-      PluginUrlState.write({ plugin: 'tracing', values: { trace: traceId }, mode: 'push' })
-      return $.evolve({ busy: true, error: '' }).run(OpenTrace.make({ traceId }))
-    },
-    OpenedByUrl: ($, { traceId }) => {
-      const url = urlState()
-      return traceId === ''
-        ? $.evolve({ selected: null, inspection: null, busy: false, status: url.status, operation: url.op, folded: [] })
-        : $.evolve({ busy: true, error: '', status: url.status, operation: url.op }).run(OpenTrace.make({ traceId }))
-    },
-    ChoseStatus: ($, { status }) => {
-      writeFilters(status, $.model.operation)
-      return $.evolve({ status })
-    },
-    ChoseOperation: ($, { operation }) => {
-      writeFilters($.model.status, operation)
-      return $.evolve({ operation })
-    },
-    ClearedFilters: $ => {
-      writeFilters('all', '')
-      return $.evolve({ status: 'all', operation: '' })
-    },
+    Opened: ($, { traceId }) => $.evolve({ busy: true, error: '' }).run(OpenTrace.make({ traceId }), tracesUrl.save({ trace: traceId }, 'push')),
+    OpenedByUrl: ($, { trace, status, op }) =>
+      trace === ''
+        ? $.evolve({ selected: null, inspection: null, busy: false, status, operation: op, folded: [] })
+        : $.evolve({ busy: true, error: '', status, operation: op }).run(OpenTrace.make({ traceId: trace })),
+    // A default is no parameter at all, so a link carries only the narrowing.
+    ChoseStatus: ($, { status }) => $.evolve({ status }).run(tracesUrl.save({ status })),
+    ChoseOperation: ($, { operation }) => $.evolve({ operation }).run(tracesUrl.save({ op: operation })),
+    ClearedFilters: $ => $.evolve({ status: 'all', operation: '' }).run(tracesUrl.save({ status: 'all', op: '' })),
     ToggledFold: ($, { spanId }) =>
       $.evolve({
         folded: $.model.folded.includes(spanId) ? $.model.folded.filter(id => id !== spanId) : [...$.model.folded, spanId],
@@ -662,14 +632,11 @@ export const TracesNoDeps = TracesDef.make({
         ? $.evolve({ error: 'Paste a run id (from `mao runs list` or the run card) to inspect it.' })
         : $.evolve({ busy: true, error: '' }).run(InspectRun.make({ runId: $.model.runId.trim() })),
     ReceivedInspection: ($, { inspection }) => $.evolve({ busy: false, inspection, selected: null }),
-    Closed: $ => {
-      PluginUrlState.write({ plugin: 'tracing', values: { trace: '' } })
-      return $.evolve({ selected: null, inspection: null }).run(LoadTraces.make())
-    },
+    Closed: $ => $.evolve({ selected: null, inspection: null }).run(LoadTraces.make(), tracesUrl.save({ trace: '' })),
   },
   subscriptions: () => [
     // A trace's waterfall is a place a link can name, so Back and Forward are that choice again.
-    Subscription.make('traceUrl', PluginUrlState.changes.pipe(Stream.map(() => TracesMessage.OpenedByUrl({ traceId: urlState().trace })))),
+    Subscription.make('traceUrl', tracesUrl.changes.pipe(Stream.map(values => TracesMessage.OpenedByUrl(values)))),
   ],
   view: (h, model) => {
     const filtered = filteredTraces(model.traces, model.status, model.operation)
@@ -752,4 +719,4 @@ export const TracesNoDeps = TracesDef.make({
 /** Traces on Effect UI: its Commands read and inspect through the page's connection, provided by the island at mount. */
 export const Traces = TracesNoDeps.pipe(Component.provide([LoadTraces.layer, OpenTrace.layer, InspectRun.layer]))
 
-export default { component: Traces, events: TracesEvents, urlParams } satisfies IslandModule
+export default { component: Traces, events: TracesEvents } satisfies IslandModule

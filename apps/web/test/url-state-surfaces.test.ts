@@ -10,7 +10,7 @@ import { LoadUsage, UsageMessage, UsageNoDeps, usageUrl } from '@maocode/observa
 import { SettingsSectionsMessage, type SettingsSectionsModel, SettingsSectionsPart } from '../src/web/shell/settings-sections-part.ts'
 import { LoadPlugins, PluginManagerMessage, PluginManagerNoDeps } from '../src/web/views/plugin-manager-component.ts'
 import { DiscoverMessage, DiscoverNoDeps, LoadCatalog, LoadSteps, LoadPlugins as DiscoverLoadPlugins } from '../src/web/views/discover-component.ts'
-import { LoadTraces, OpenTrace, TracesMessage, TracesNoDeps } from '@maocode/observability/ui/traces'
+import { LoadTraces, OpenTrace, TracesMessage, TracesNoDeps, tracesUrl } from '@maocode/observability/ui/traces'
 import { LoadTeam, TeamMessage, TeamNoDeps, teamUrl } from '@maocode/team/ui/team'
 import { LoadNotes, MemoryMessage, MemoryNoDeps, memoryUrl, Search as SearchNotes } from '@maocode/memory/ui/memory'
 import { ActivityMessage, ActivityNoDeps, activityUrl, LoadActivity } from '@maocode/activity/ui/activity'
@@ -278,14 +278,15 @@ const traces = (): Surface => {
     open: () =>
       Effect.gen(function* () {
         let panel = yield* Story.make(TracesNoDeps, {})
-        panel = panel.resolve(LoadTraces, TracesMessage.Loaded({ traces: [] }))
+        panel = panel.resolve(tracesUrl.reading, Effect.runSync(tracesUrl.read)).resolve(LoadTraces, TracesMessage.Loaded({ traces: [] }))
         if (parameter('p.tracing.trace') !== '') panel = panel.resolve(OpenTrace, TracesMessage.ReceivedTrace({ trace }))
         choose = () => {
           panel = panel.send(TracesMessage.Opened({ traceId: 'tr-1' }))
-          panel = panel.resolve(OpenTrace, TracesMessage.ReceivedTrace({ trace }))
+          Effect.runSync(tracesUrl.write({ trace: 'tr-1' }, 'push'))
+          panel = panel.resolve(tracesUrl.writing, undefined).resolve(OpenTrace, TracesMessage.ReceivedTrace({ trace }))
         }
         readUrl = () => {
-          panel = panel.send(TracesMessage.OpenedByUrl({ traceId: parameter('p.tracing.trace') }))
+          panel = panel.send(TracesMessage.OpenedByUrl(Effect.runSync(tracesUrl.read)))
           if (parameter('p.tracing.trace') !== '') panel = panel.resolve(OpenTrace, TracesMessage.ReceivedTrace({ trace }))
         }
         chosen = () => panel.model.selected?.traceId ?? ''

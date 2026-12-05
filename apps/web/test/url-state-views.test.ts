@@ -11,7 +11,7 @@ import { DiscoverMessage, DiscoverNoDeps, LoadCatalog, LoadSteps } from '../src/
 import { LoadPlugins as DiscoverLoadPlugins } from '../src/web/views/discover-component.ts'
 import { LoadPluginDetail, LoadPlugins, PluginManagerMessage, PluginManagerNoDeps } from '../src/web/views/plugin-manager-component.ts'
 import { PageUrl } from '../src/web/url-state.ts'
-import { LoadTraces, OpenTrace, TracesMessage, TracesNoDeps } from '@maocode/observability/ui/traces'
+import { LoadTraces, OpenTrace, TracesMessage, TracesNoDeps, tracesUrl } from '@maocode/observability/ui/traces'
 import { LoadTeam, TeamMessage, TeamNoDeps, teamUrl } from '@maocode/team/ui/team'
 import { ActivityMessage, ActivityNoDeps, activityUrl, LoadActivity } from '@maocode/activity/ui/activity'
 
@@ -149,20 +149,23 @@ describe('a view writes the choice it owns to the URL', () => {
   it.effect('the trace Settings › Traces has open, and Back closing it', () =>
     Effect.gen(function* () {
       const traces = yield* Story.make(TracesNoDeps, {})
-      traces.resolve(LoadTraces, TracesMessage.Loaded({ traces: [] }))
-      traces.send(TracesMessage.Opened({ traceId: 'tr-1' })).expectExact(OpenTrace.make({ traceId: 'tr-1' }))
+      traces.resolve(tracesUrl.reading, tracesUrl.defaults).resolve(LoadTraces, TracesMessage.Loaded({ traces: [] }))
+      traces.send(TracesMessage.Opened({ traceId: 'tr-1' })).expectHas(tracesUrl.save({ trace: 'tr-1' }, 'push'))
+      Effect.runSync(tracesUrl.write({ trace: 'tr-1' }, 'push'))
+      traces.resolve(tracesUrl.writing, undefined).expectExact(OpenTrace.make({ traceId: 'tr-1' }))
       traces.resolve(OpenTrace, TracesMessage.Failed({ message: 'Disconnected: retry' }))
       assert.include(search(), 'p.tracing.trace=tr-1')
 
       // Back: the address bar names the list again, and the panel follows it without another click.
       globalThis.history.replaceState(null, '', '/')
-      traces.send(TracesMessage.OpenedByUrl({ traceId: '' }))
+      traces.send(TracesMessage.OpenedByUrl(Effect.runSync(tracesUrl.read)))
       assert.isNull(traces.model.selected)
 
       // A reload boots on the URL it names: the waterfall loads with the list.
       globalThis.history.replaceState(null, '', '/?p.tracing.trace=tr-1')
       const reloaded = yield* Story.make(TracesNoDeps, {})
       reloaded
+        .resolve(tracesUrl.reading, Effect.runSync(tracesUrl.read))
         .resolve(LoadTraces, TracesMessage.Loaded({ traces: [] }))
         .expectExact(OpenTrace.make({ traceId: 'tr-1' }))
         .resolve(OpenTrace, TracesMessage.Failed({ message: 'Disconnected: retry' }))
@@ -177,13 +180,13 @@ describe('a view writes the choice it owns to the URL', () => {
       // A value this build does not know is the default: a link opens the list rather than failing on it.
       globalThis.history.replaceState(null, '', '/?p.tracing.status=bogus')
       const widened = yield* Story.make(TracesNoDeps, {})
-      widened.resolve(LoadTraces, TracesMessage.Loaded({ traces: [] }))
+      widened.resolve(tracesUrl.reading, Effect.runSync(tracesUrl.read)).resolve(LoadTraces, TracesMessage.Loaded({ traces: [] }))
       assert.strictEqual(widened.model.status, 'all')
 
       // And the list boots on what the link names, without asking the person again.
       globalThis.history.replaceState(null, '', '/?p.tracing.status=error&p.tracing.op=thread.send')
       const narrowed = yield* Story.make(TracesNoDeps, {})
-      narrowed.resolve(LoadTraces, TracesMessage.Loaded({ traces: [] }))
+      narrowed.resolve(tracesUrl.reading, Effect.runSync(tracesUrl.read)).resolve(LoadTraces, TracesMessage.Loaded({ traces: [] }))
       assert.strictEqual(narrowed.model.status, 'error')
       assert.strictEqual(narrowed.model.operation, 'thread.send')
     }),

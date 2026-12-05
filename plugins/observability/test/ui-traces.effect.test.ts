@@ -4,7 +4,7 @@ import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import type { RunInspection, TraceDetail, TraceSpan, TraceSummary } from '../src/traces-schemas.ts'
 import { Effect } from 'effect'
-import { InspectRun, LoadTraces, OpenTrace, TracesEvents, TracesMessage, TracesNoDeps } from '../src/ui/traces.ts'
+import { InspectRun, LoadTraces, OpenTrace, TracesEvents, TracesMessage, TracesNoDeps, tracesUrl } from '../src/ui/traces.ts'
 
 const summary = {
   traceId: 'tr-1',
@@ -52,7 +52,7 @@ const startThread = HtmlLocator.role('button', { name: 'Start a thread' })
 describe('Traces on Effect UI', () => {
   it.effect('scene: with no stored trace it offers Start a thread, which runs the page’s thread.new', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(TracesNoDeps, {})
+      const s = yield* HtmlScene.make(TracesNoDeps, {}).pipe(Effect.map(s => s.resolve(tracesUrl.reading, tracesUrl.defaults)))
       s.resolve(LoadTraces, TracesMessage.Loaded({ traces: [] }))
         .expect(Locator.text('No stored traces yet: run something.'))
         .toExist()
@@ -63,18 +63,20 @@ describe('Traces on Effect UI', () => {
 
   it.effect('scene: a trace row opens its waterfall, and Back reads the list again', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(TracesNoDeps, {})
+      const s = yield* HtmlScene.make(TracesNoDeps, {}).pipe(Effect.map(s => s.resolve(tracesUrl.reading, tracesUrl.defaults)))
       s.resolve(LoadTraces, TracesMessage.Loaded({ traces: [summary] }))
         .expect(Locator.attr('data-run', 'run-1'))
         .toExist()
         .click(Locator.attr('data-trace', 'tr-1'))
-        .expectExact(OpenTrace.make({ traceId: 'tr-1' }))
+        .expectExact(OpenTrace.make({ traceId: 'tr-1' }), tracesUrl.save({ trace: 'tr-1' }, 'push'))
+        .resolve(tracesUrl.writing, undefined)
         .resolve(OpenTrace, TracesMessage.ReceivedTrace({ trace: detail }))
         .expect(Locator.text('op models.invoke'))
         .toExist()
         .expect(startThread)
         .toBeAbsent()
         .click(Locator.attr('id', 'trace-back'))
+        .resolve(tracesUrl.writing, undefined)
         .expectExact(LoadTraces)
         .resolve(LoadTraces, TracesMessage.Loaded({ traces: [] }))
         .expect(Locator.attr('id', 'traces-list'))
@@ -84,7 +86,7 @@ describe('Traces on Effect UI', () => {
 
   it.effect('story: a run id inspects that run, and a failed read shows why as an alert', () =>
     Effect.gen(function* () {
-      const s = yield* Story.make(TracesNoDeps, {})
+      const s = yield* Story.make(TracesNoDeps, {}).pipe(Effect.map(s => s.resolve(tracesUrl.reading, tracesUrl.defaults)))
       s.resolve(LoadTraces, TracesMessage.Loaded({ traces: [] }))
         .send(TracesMessage.RunTyped({ value: 'run-1' }))
         .send(TracesMessage.Inspected())
