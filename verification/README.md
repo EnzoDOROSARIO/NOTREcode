@@ -151,6 +151,21 @@ fails on an entry with no owner, no reason, no linked row, or one older than 14 
 removed, or renewed with a fresh date and a named owner. An entry is evidence of a bug in the test, never of a passing
 claim: what the test proves stays in the debt ledger until the entry is gone.
 
+### Is it the machine?
+
+Every red case leaves one JSON line on stderr with the host's load at that moment (`tooling/vitest/load-reporter.ts`:
+the 1 m load divided by the CPUs the run may use; `unavailable` where there is no `/proc`). Save the stderr of the runs
+that went red and read them together:
+
+```sh
+pnpm exec vitest run <paths> 2> run.log
+node tooling/vitest/load-sensitive-main.ts run.log other-run.log   # --threshold 1 by default, --json for the rows
+```
+
+A case that failed twice or more, always at or above the threshold, is `load-sensitive`: quarantine it with that output
+as evidence and replace its wall-clock wait with a signal or a `TestClock`. One loaded failure is a `suspect`; a failure
+below the threshold is `fails-idle`, a real bug; no ratio at all is `unknown`.
+
 ## How a check works
 
 1. **It declares what it requires** (`verification/src/check.ts`, `Requirement`): environment variables (named, never

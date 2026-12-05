@@ -22,6 +22,8 @@
         "tooling/test-leaks/global.ts",
         // `node --run test:select` answers from Vitest's record, and nothing imports the command.
         "tooling/test-select/main.ts",
+        // `node tooling/vitest/load-sensitive-main.ts <log>…` (verification/README.md) reads saved run logs.
+        "tooling/vitest/load-sensitive-main.ts",
         "tooling/ui-scenes/main.ts",
         "plugins/*/ui/scenes.ts",
         "tooling/plugin-islands/main.ts",
