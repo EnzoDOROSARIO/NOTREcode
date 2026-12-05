@@ -5,7 +5,7 @@ import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import type { ActivityEntry, KindReport } from '../src/contracts.ts'
 import { Effect } from 'effect'
-import { ActivityEvents, ActivityMessage, ActivityNoDeps, LoadActivity } from '../src/ui/activity.ts'
+import { ActivityEvents, ActivityMessage, ActivityNoDeps, activityUrl, LoadActivity } from '../src/ui/activity.ts'
 
 /**
  * The Activity panel (`plans/activity-log.md`, chunk D): one newest-first timeline over `activity.list`, one row per
@@ -45,10 +45,13 @@ const picked = (value: string, checked?: boolean) => MenuEvents.Picked(checked =
 const menuOf = (menu: FilterMenu) => `activity-filter-${menu}`
 const trigger = (menu: FilterMenu) => Locator.attr('data-filter-menu', menu)
 
+/** A panel opened on a URL that names no filter: the read of its URL state answers the defaults. */
+const fresh = () => Effect.map(HtmlScene.make(ActivityNoDeps, {}), s => s.resolve(activityUrl.reading, activityUrl.defaults))
+
 describe('Activity on Effect UI', () => {
   it.effect('scene: identical entries in a row fold into one row with their count; a different one between them breaks the run', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(ActivityNoDeps, {})
+      const s = yield* fresh()
       const session = (at: number) => run(at, { id: `session:s${at}`, kind: 'session', title: 'local connected via websocket', inspect: null })
       s.resolve(LoadActivity, loaded([session(5), session(4), session(3), run(2), session(1)], [runReport]))
         .expect(Locator.attr('data-activity'))
@@ -62,7 +65,7 @@ describe('Activity on Effect UI', () => {
 
   it.effect('scene: rows group by day under a day heading, a run never folds across two days, and each row carries its kind twice: a badge and a dot', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(ActivityNoDeps, {})
+      const s = yield* fresh()
       const day = 86_400_000
       // 2023-11-14 22:13 and 21:13 UTC, then the same title on 2023-11-13: three rows under two days.
       const late = 1_700_000_000_000
@@ -98,13 +101,12 @@ describe('Activity on Effect UI', () => {
 
   it.effect('scene: a failed read offers one Retry that asks again with the same window, level and kinds', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(ActivityNoDeps, {})
-      const url = new URLSearchParams(globalThis.location.search)
+      const s = yield* fresh()
       s.resolve(LoadActivity, ActivityMessage.Failed({ message: 'ActivityStoreError: database is locked' }))
         .expect(Locator.attr('id', 'activity-retry'))
         .toHaveCount(1)
         .click(Locator.attr('id', 'activity-retry'))
-        .expectExact(LoadActivity.make({ since: url.get('p.activity.since') ?? '', level: url.get('p.activity.level') ?? '', kinds: [] }))
+        .expectExact(LoadActivity.make({ since: '', level: '', kinds: [] }))
         .expect(HtmlLocator.role('alert'))
         .toBeAbsent()
         .resolve(LoadActivity, loaded([], [runReport]))
@@ -113,7 +115,7 @@ describe('Activity on Effect UI', () => {
 
   it.effect('scene: a failed kind offers Retry too', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(ActivityNoDeps, {})
+      const s = yield* fresh()
       s.resolve(
         LoadActivity,
         loaded([run(1_700_000_200_000)], [{ kind: 'run', state: 'failed', count: 0, message: 'Reading run activity failed: database is locked' }]),
@@ -125,7 +127,7 @@ describe('Activity on Effect UI', () => {
 
   it.effect('scene: one row per entry, and a tap opens its detail and the command that digs in', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(ActivityNoDeps, {})
+      const s = yield* fresh()
       s.resolve(LoadActivity, loaded([run(1_700_000_200_000, { detail: 'step 3 failed: model timeout', level: 'error' })], [runReport]))
         .expect(Locator.attr('data-activity', 'run:r1700000200000'))
         .toExist()
@@ -139,11 +141,13 @@ describe('Activity on Effect UI', () => {
         .expect(Locator.attr('data-activity-detail', ''))
         .toBeAbsent()
         .click(chip('data-activity-toggle', 'run:r1700000200000'))
+        .resolve(activityUrl.writing, undefined)
         .expect(Locator.attr('data-activity-detail', ''))
         .toHaveText('step 3 failed: model timeout')
         .expect(Locator.attr('data-activity-inspect', ''))
         .toHaveText('mao runs inspect r1')
         .click(chip('data-activity-toggle', 'run:r1700000200000'))
+        .resolve(activityUrl.writing, undefined)
         .expect(Locator.attr('data-activity-detail', ''))
         .toBeAbsent()
     }),
@@ -151,7 +155,7 @@ describe('Activity on Effect UI', () => {
 
   it.effect('scene: a kind the caller may not read is one line with its message, and no empty state claims there is none', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(ActivityNoDeps, {})
+      const s = yield* fresh()
       s.resolve(LoadActivity, loaded([run(1_700_000_200_000)], [runReport, healthReport]))
         .expect(Locator.attr('data-kind-report', 'health'))
         .toHaveAttribute('data-kind-state', 'withheld')
@@ -165,7 +169,7 @@ describe('Activity on Effect UI', () => {
 
   it.effect('scene: a kind no plugin records is a quiet note, never a config key, with one action that opens the plugins', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(ActivityNoDeps, {})
+      const s = yield* fresh()
       const trace: KindReport = {
         kind: 'trace',
         state: 'unavailable',
@@ -186,7 +190,7 @@ describe('Activity on Effect UI', () => {
 
   it.effect('scene: a failed read shows why as an alert, and no empty state claims there is none', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(ActivityNoDeps, {})
+      const s = yield* fresh()
       s.resolve(LoadActivity, ActivityMessage.Failed({ message: 'OperationDenied: activity.list is not exposed by this server' }))
         .expect(HtmlLocator.role('alert'))
         .toHaveText('OperationDenied: activity.list is not exposed by this server')
@@ -197,7 +201,7 @@ describe('Activity on Effect UI', () => {
 
   it.effect('scene: the wide filter row is one menu per filter, each naming its choice; a pick asks again with this panel’s filters', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(ActivityNoDeps, {})
+      const s = yield* fresh()
       s.resolve(LoadActivity, loaded([run(1_700_000_200_000)], [runReport, { kind: 'plugin', state: 'ok', count: 0, message: null }, healthReport]))
         // Linear's filter bar / Vercel's log filters: one compact trigger per filter, its current choice in it.
         .expect(trigger('since'))
@@ -221,22 +225,26 @@ describe('Activity on Effect UI', () => {
         .expect(Locator.inside(Locator.attr('id', menuOf('kinds')), Locator.inside(chip('data-filter-kind', 'health'), Locator.attr('data-filter-count'))))
         .toHaveText('hidden')
         .childEmit(Menu, menuOf('since'), picked('since:2h'))
+        .resolve(activityUrl.writing, undefined)
         .expectExact(LoadActivity.make({ since: '2h', level: '', kinds: [] }))
         .resolve(LoadActivity, loaded([run(1_700_000_200_000)], [runReport]))
         .expect(trigger('since'))
         .toHaveAttribute('data-filter-value', '2h')
         .childEmit(Menu, menuOf('level'), picked('level:error'))
+        .resolve(activityUrl.writing, undefined)
         .expectExact(LoadActivity.make({ since: '2h', level: 'error', kinds: [] }))
         .resolve(LoadActivity, loaded([], [runReport]))
         .expect(Locator.attr('id', 'activity-empty'))
         .toExist()
         .childEmit(Menu, menuOf('kinds'), picked('kind:run', true))
+        .resolve(activityUrl.writing, undefined)
         .expectExact(LoadActivity.make({ since: '2h', level: 'error', kinds: ['run'] }))
         .resolve(LoadActivity, loaded([], [runReport]))
         .expect(trigger('kinds'))
         .toHaveAttribute('data-filter-value', 'run')
         // Picking the same kind again clears it: an empty set asks for every configured kind.
         .childEmit(Menu, menuOf('kinds'), picked('kind:run', false))
+        .resolve(activityUrl.writing, undefined)
         .expectExact(LoadActivity.make({ since: '2h', level: 'error', kinds: [] }))
         .resolve(LoadActivity, loaded([run(1_700_000_200_000)], [runReport]))
     }),
@@ -244,7 +252,7 @@ describe('Activity on Effect UI', () => {
 
   it.effect('scene: a narrow pane has one Filter menu holding the three filters, and counts the ones set', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(ActivityNoDeps, {})
+      const s = yield* fresh()
       s.resolve(LoadActivity, loaded([run(1_700_000_200_000)], [runReport]))
         .expect(trigger('all'))
         .toHaveAttribute('data-filter-active', '0')
@@ -256,12 +264,14 @@ describe('Activity on Effect UI', () => {
         .expect(Locator.inside(Locator.attr('id', menuOf('all')), chip('data-filter-kind', 'run')))
         .toExist()
         .childEmit(Menu, menuOf('all'), picked('since:7d'))
+        .resolve(activityUrl.writing, undefined)
         .expectExact(LoadActivity.make({ since: '7d', level: '', kinds: [] }))
         .resolve(LoadActivity, loaded([run(1_700_000_200_000)], [runReport]))
         // The menu stays open after a pick, so a person sets the window and the level in one visit.
         .expect(trigger('all'))
         .toHaveAttribute('aria-expanded', 'true')
         .childEmit(Menu, menuOf('all'), picked('level:warn'))
+        .resolve(activityUrl.writing, undefined)
         .expectExact(LoadActivity.make({ since: '7d', level: 'warn', kinds: [] }))
         .resolve(LoadActivity, loaded([], [runReport]))
         .expect(trigger('all'))
@@ -271,14 +281,16 @@ describe('Activity on Effect UI', () => {
 
   it.effect('scene: Clear shows once a filter is set and asks for everything again', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(ActivityNoDeps, {})
+      const s = yield* fresh()
       s.resolve(LoadActivity, loaded([run(1_700_000_200_000)], [runReport]))
         .expect(Locator.attr('data-filter-clear'))
         .toBeAbsent()
         .childEmit(Menu, menuOf('level'), picked('level:error'))
+        .resolve(activityUrl.writing, undefined)
         .expectExact(LoadActivity.make({ since: '', level: 'error', kinds: [] }))
         .resolve(LoadActivity, loaded([], [runReport]))
         .click(Locator.attr('data-filter-clear'))
+        .resolve(activityUrl.writing, undefined)
         .expectExact(LoadActivity.make({ since: '', level: '', kinds: [] }))
         .resolve(LoadActivity, loaded([run(1_700_000_200_000)], [runReport]))
         .expect(Locator.attr('data-filter-clear'))
@@ -288,16 +300,18 @@ describe('Activity on Effect UI', () => {
 
   it.effect('two panels keep their own filters: changing one leaves the other’s alone', () =>
     Effect.gen(function* () {
-      const first = yield* HtmlScene.make(ActivityNoDeps, {})
-      const second = yield* HtmlScene.make(ActivityNoDeps, {})
+      const first = yield* fresh()
+      const second = yield* fresh()
       for (const scene of [first, second]) scene.resolve(LoadActivity, loaded([run(1_700_000_200_000)], [runReport]))
 
       // The first panel narrows its own window and level.
       first
         .childEmit(Menu, menuOf('since'), picked('since:30m'))
+        .resolve(activityUrl.writing, undefined)
         .expectExact(LoadActivity.make({ since: '30m', level: '', kinds: [] }))
         .resolve(LoadActivity, loaded([run(1_700_000_200_000)], [runReport]))
         .childEmit(Menu, menuOf('level'), picked('level:warn'))
+        .resolve(activityUrl.writing, undefined)
         .expectExact(LoadActivity.make({ since: '30m', level: 'warn', kinds: [] }))
         .resolve(LoadActivity, loaded([], [runReport]))
         .expect(trigger('level'))
@@ -310,6 +324,7 @@ describe('Activity on Effect UI', () => {
         .expect(trigger('level'))
         .toHaveAttribute('data-filter-value', 'All')
         .childEmit(Menu, menuOf('level'), picked('level:error'))
+        .resolve(activityUrl.writing, undefined)
         .expectExact(LoadActivity.make({ since: '', level: 'error', kinds: [] }))
         .resolve(LoadActivity, loaded([run(1_700_000_200_000, { level: 'error' })], [runReport]))
       // Each panel kept its own filters: the first one's level is still the one it chose, not this panel's.
@@ -319,6 +334,19 @@ describe('Activity on Effect UI', () => {
       second.expect(trigger('since')).toHaveAttribute('data-filter-value', 'All')
       assert.lengthOf(first.all(Locator.attr('data-activity', 'run:r1700000200000')), 0, 'the first panel shows what its own level filter answered')
       assert.lengthOf(second.all(Locator.attr('data-activity', 'run:r1700000200000')), 1)
+    }),
+  )
+
+  it.effect('scene: a link opens the panel on its window, level, kinds and open entry, and asks for exactly those', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ActivityNoDeps, {})
+      s.resolve(activityUrl.reading, { since: '2h', level: 'warn', kinds: ['run'], entry: 'run:r1700000200000' })
+        .expectExact(LoadActivity.make({ since: '2h', level: 'warn', kinds: ['run'] }))
+        .resolve(LoadActivity, loaded([run(1_700_000_200_000, { level: 'warn', detail: 'step 3 failed' })], [runReport]))
+        .expect(trigger('since'))
+        .toHaveAttribute('data-filter-value', '2h')
+        .expect(Locator.attr('data-activity-detail', ''))
+        .toExist()
     }),
   )
 })

@@ -9,7 +9,7 @@ import scenes from '../ui/scenes.ts'
 import { SceneIndex } from '../../../tooling/ui-scenes/discovery.ts'
 import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
 import { KernelClient } from '@maocode/web-plugin/client'
-import { ActivityMessage, ActivityNoDeps, LoadActivity } from '../src/ui/activity.ts'
+import { ActivityMessage, ActivityNoDeps, activityUrl, LoadActivity } from '../src/ui/activity.ts'
 
 /**
  * The Activity panel from its scenes (`plugins/activity/ui/scenes.ts`, plans/sandbox.md chunk A): the timeline the island
@@ -101,7 +101,8 @@ describe('the Activity panel from its scenes', () => {
   it.effect('the populated scene mounts the panel, and a tap draws the row’s command to dig in', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(activityOn(kernelFor('activity-populated')), {})
-      s.resolve(LoadActivity, loaded('activity-populated'))
+      s.resolve(activityUrl.reading, activityUrl.defaults)
+        .resolve(LoadActivity, loaded('activity-populated'))
         .expect(Locator.attr('data-activity'))
         .toHaveCount(6)
         .expect(Locator.inside(Locator.attr('data-activity', 'run:run_7f3a'), Locator.attr('data-activity-kind', 'run')))
@@ -112,6 +113,7 @@ describe('the Activity panel from its scenes', () => {
         .expect(Locator.attr('data-activity-inspect'))
         .toHaveCount(0)
         .click(Locator.attr('data-activity-toggle', 'run:run_7f3a'))
+        .resolve(activityUrl.writing, undefined)
         .expect(Locator.attr('data-activity-inspect'))
         .toHaveText('mao runs show run_7f3a')
     }),
@@ -120,7 +122,8 @@ describe('the Activity panel from its scenes', () => {
   it.effect('the populated scene mounts the kind it may not read beside the rows, never as a shorter timeline', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(activityOn(kernelFor('activity-populated')), {})
-      s.resolve(LoadActivity, loaded('activity-populated'))
+      s.resolve(activityUrl.reading, activityUrl.defaults)
+        .resolve(LoadActivity, loaded('activity-populated'))
         .expect(Locator.attr('data-kind-report', 'decision'))
         .toHaveAttribute('data-kind-state', 'withheld')
         .expect(Locator.attr('data-kind-report', 'decision'))
@@ -137,7 +140,8 @@ describe('the Activity panel from its scenes', () => {
   it.effect('the empty scene mounts the panel as its one empty line: every kind read, and nothing in it', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(activityOn(kernelFor('activity-empty')), {})
-      s.resolve(LoadActivity, loaded('activity-empty'))
+      s.resolve(activityUrl.reading, activityUrl.defaults)
+        .resolve(LoadActivity, loaded('activity-empty'))
         .expect(Locator.attr('id', 'activity-empty'))
         .toHaveText(/No activity in this window.*Widen the window, lower the level, or clear the kind filter./)
         .expect(Locator.attr('data-activity'))
@@ -151,7 +155,8 @@ describe('the Activity panel from its scenes', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(activityOn(kernelFor('activity-error')), {})
       const failure = failureOf(kernelFor('activity-error').client.invoke(activityList, listInput))
-      s.resolve(LoadActivity, ActivityMessage.Failed({ message: SceneKernel.textOf(failure) }))
+      s.resolve(activityUrl.reading, activityUrl.defaults)
+        .resolve(LoadActivity, ActivityMessage.Failed({ message: SceneKernel.textOf(failure) }))
         .expect(HtmlLocator.role('alert'))
         .toHaveText(/ActivityStoreError: database is locked/u)
         .expect(Locator.attr('id', 'activity-empty'))

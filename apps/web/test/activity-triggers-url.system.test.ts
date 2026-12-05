@@ -34,6 +34,20 @@ const seeAttached = (page: Page, selector: string, timeout = 30_000) =>
 /** One address-bar parameter of the page as it stands. */
 const param = (page: Page, name: string) => Effect.promise(async () => new URL(page.url()).searchParams.get(name))
 
+/** One field of the Activity panel's own URL state (`p.activity.<panel>.<name>`), whichever panel id it was drawn as. */
+const activityParam = (page: Page, name: string) =>
+  Effect.promise(async () => {
+    const found = [...new URL(page.url()).searchParams].find(([key]) => new RegExp(`^p\\.activity\\.p\\d+\\.${name}$`, 'u').test(key))
+    return found === undefined ? null : found[1]
+  })
+
+/** The panel id the Activity panel writes its URL state under, read off a name it already wrote. */
+const activityPanelId = (page: Page) =>
+  Effect.promise(async () => {
+    const key = [...new URL(page.url()).searchParams.keys()].find(each => /^p\.activity\.p\d+\./u.test(each)) ?? ''
+    return key.split('.')[2] ?? ''
+  })
+
 /** Waits on one attribute of the first match, so a view that restores the choice fails on this step, never silently. */
 const seeAttribute = (page: Page, selector: string, attribute: string, value: string, timeout = 20_000) =>
   Effect.promise(() =>
@@ -139,7 +153,7 @@ describe('the activity and trigger choices live in the address bar', () => {
             // The severity filter lands in the address bar, and a reload boots on it.
             yield* pickFilter(page, 'level', 'warn')
             yield* seeFilter(page, 'level', 'Warn')
-            assert.strictEqual(yield* param(page, 'p.activity.level'), 'warn', `the level is in the address bar (${viewport.name})`)
+            assert.strictEqual(yield* activityParam(page, 'level'), 'warn', `the level is in the address bar (${viewport.name})`)
             yield* Effect.promise(() => page.reload())
             yield* seeAttached(page, '#connection[data-status="connected"]')
             yield* seeActivity(page)
@@ -149,7 +163,7 @@ describe('the activity and trigger choices live in the address bar', () => {
             // reload brings them back together. The window keeps the run the thread just made, so the row is there.
             yield* pickFilter(page, 'level', '')
             yield* seeFilter(page, 'level', 'All')
-            assert.isNull(yield* param(page, 'p.activity.level'), `every level means no parameter (${viewport.name})`)
+            assert.isNull(yield* activityParam(page, 'level'), `every level means no parameter (${viewport.name})`)
             const row = yield* Effect.promise(async () => {
               // Click the row by the id just read: a row that arrives meanwhile moves `first()` to another one. The thread's run,
               // not a session row: a page's own session is a new one after the reload, so its row would not come back.
@@ -158,7 +172,7 @@ describe('the activity and trigger choices live in the address bar', () => {
               return id
             })
             assert.isNotNull(row, 'a row carries its id')
-            assert.strictEqual(yield* param(page, 'p.activity.entry'), row, `the open row is in the address bar (${viewport.name})`)
+            assert.strictEqual(yield* activityParam(page, 'entry'), row, `the open row is in the address bar (${viewport.name})`)
             yield* pickFilter(page, 'since', '30m')
             yield* seeFilter(page, 'since', '30m')
 
@@ -169,12 +183,13 @@ describe('the activity and trigger choices live in the address bar', () => {
             yield* seeAttribute(page, `[data-activity-toggle="${row}"]`, 'aria-expanded', 'true')
 
             // Back and Forward are the choices the address bar names, not this instance's leftover state.
-            yield* pushSearch(page, { 'p.activity.since': '7d' })
+            const panel = yield* activityPanelId(page)
+            yield* pushSearch(page, { [`p.activity.${panel}.since`]: '7d' })
             yield* Effect.promise(() => page.goBack())
             yield* seeFilter(page, 'since', '30m')
             yield* Effect.promise(() => page.goForward())
             yield* seeFilter(page, 'since', '7d')
-            assert.strictEqual(yield* param(page, 'p.activity.since'), '7d', `Forward names the window again (${viewport.name})`)
+            assert.strictEqual(yield* activityParam(page, 'since'), '7d', `Forward names the window again (${viewport.name})`)
           }
           assert.deepStrictEqual(pageErrors, [], 'the page reported no error')
         }),

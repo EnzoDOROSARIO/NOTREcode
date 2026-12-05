@@ -5,10 +5,10 @@ import { ActivityEntry, activityList, KindReport } from '../contracts.ts'
 import { Clock, Effect, Schema, Stream } from 'effect'
 import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
 import { css } from '@maocode/design/css'
-import { IslandEvents, type IslandModule, PluginUrl } from '@maocode/web-plugin'
+import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
 import { describeError } from '@maocode/web-plugin/errors'
 import { KernelClient } from '@maocode/web-plugin/client'
-import { PluginUrlState } from '@maocode/web-plugin/url-state'
+import { PanelUrl } from '@maocode/web-plugin/url-state'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { headerChip } from '@maocode/web-plugin/header-chip'
 
@@ -55,21 +55,15 @@ const wideMenus: ReadonlyArray<FilterMenu> = ['since', 'level', 'kinds']
 const menuId = (menu: FilterMenu) => `activity-filter-${menu}`
 
 /**
- * The panel's own URL parameters (`p.activity.since`, `.level`, `.kinds`, `.entry`): the window its chips name, the level,
- * the kinds it asks for (comma-separated) and the entry it has open, so a link, a reload and Back land on the same view.
+ * The panel's own URL state (`p.activity.<panel>.since`, `.level`, `.kinds`, `.entry`): the window its chips name, the
+ * level, the kinds it asks for and the entry it has open, so a link, a reload and Back land on the same view, and two
+ * panels keep their own.
  */
-export const urlParams = PluginUrl.declare({
-  since: Schema.optionalKey(Schema.String),
-  level: Schema.optionalKey(Schema.String),
-  kinds: Schema.optionalKey(Schema.String),
-  entry: Schema.optionalKey(Schema.String),
+export const activityUrl = PanelUrl.make({
+  plugin: 'activity',
+  fields: { since: Schema.String, level: Schema.String, kinds: PanelUrl.list, entry: Schema.String },
+  defaults: { since: '', level: '', kinds: [], entry: '' },
 })
-
-const urlState = () => {
-  const carried = PluginUrlState.current({ plugin: 'activity', params: urlParams })
-  const kinds = carried['kinds'] ?? ''
-  return { since: carried['since'] ?? '', level: carried['level'] ?? '', kinds: kinds === '' ? [] : kinds.split(','), entry: carried['entry'] ?? '' }
-}
 
 export const ActivityMessage = UiSchema.TaggedEnum({
   /** The timeline and the kinds' states, with when the read answered (epoch ms): what Today and Yesterday mean. */
@@ -85,7 +79,7 @@ export const ActivityMessage = UiSchema.TaggedEnum({
   ClickedRetry: {},
   /** A kind no enabled plugin records: open the plugins, where its owner is turned on. */
   ClickedPlugins: {},
-  /** The address bar moved (Back or Forward): these filters and this open entry are the ones it names now. */
+  /** The panel opened, or the address bar moved (Back or Forward): these filters and this open entry are the ones it names now. */
   FilteredByUrl: { since: Schema.String, level: Schema.String, kinds: Schema.Array(Schema.String), entry: Schema.String },
   Failed: { message: Schema.String },
 })
@@ -513,50 +507,32 @@ const filterBar = ActivityDef.fragment((h, model: ActivityModel) =>
 const load = (model: ActivityModel) => LoadActivity.make({ since: model.since, level: model.level, kinds: [...model.kindsFilter] })
 
 export const ActivityNoDeps = ActivityDef.make({
-  init: $ => {
-    // A link names the window, the level, the kinds and the open entry: the panel reads exactly those.
-    const url = urlState()
-    const kindsFilter = [...url.kinds]
-    return $.set({
-      entries: [],
-      kinds: [],
-      catalog: [],
-      since: url.since,
-      level: url.level,
-      kindsFilter,
-      expanded: url.entry,
-      menu: '',
-      now: 0,
-      error: '',
-    }).run(LoadActivity.make({ since: url.since, level: url.level, kinds: kindsFilter }))
-  },
+  // A link names the window, the level, the kinds and the open entry: the panel reads exactly those, then asks.
+  init: $ =>
+    $.set({ entries: [], kinds: [], catalog: [], since: '', level: '', kindsFilter: [], expanded: '', menu: '', now: 0, error: '' }).run(
+      activityUrl.load(values => ActivityMessage.FilteredByUrl(values)),
+    ),
   update: {
     // A filter change asks again from this instance's own model: the answer carries the kinds' states for it.
     Loaded: ($, { entries, kinds, now }) =>
       $.evolve({ entries, kinds, now, error: '', catalog: $.model.kindsFilter.length === 0 ? kinds.map(kind => kind.kind) : $.model.catalog }),
-    ClickedSince: ($, { since }) => {
-      PluginUrlState.write({ plugin: 'activity', values: { since } })
-      return $.evolve({ since, expanded: '', error: '' }).run(load({ ...$.model, since }))
-    },
-    ClickedLevel: ($, { level }) => {
-      PluginUrlState.write({ plugin: 'activity', values: { level } })
-      return $.evolve({ level, expanded: '', error: '' }).run(load({ ...$.model, level }))
-    },
+    ClickedSince: ($, { since }) => $.evolve({ since, expanded: '', error: '' }).run(load({ ...$.model, since }), activityUrl.save({ since, entry: '' })),
+    ClickedLevel: ($, { level }) => $.evolve({ level, expanded: '', error: '' }).run(load({ ...$.model, level }), activityUrl.save({ level, entry: '' })),
     ToggledKind: ($, { kind }) => {
       const kindsFilter = toggle($.model.kindsFilter, kind)
-      PluginUrlState.write({ plugin: 'activity', values: { kinds: kindsFilter.join(',') } })
-      return $.evolve({ kindsFilter: [...kindsFilter], expanded: '', error: '' }).run(load({ ...$.model, kindsFilter }))
+      return $.evolve({ kindsFilter: [...kindsFilter], expanded: '', error: '' }).run(
+        load({ ...$.model, kindsFilter }),
+        activityUrl.save({ kinds: kindsFilter, entry: '' }),
+      )
     },
-    ClickedClear: $ => {
-      PluginUrlState.write({ plugin: 'activity', values: { since: '', level: '', kinds: '' } })
-      return $.evolve({ since: '', level: '', kindsFilter: [], expanded: '', error: '' }).run(load({ ...$.model, since: '', level: '', kindsFilter: [] }))
-    },
+    ClickedClear: $ =>
+      $.evolve({ since: '', level: '', kindsFilter: [], expanded: '', error: '' }).run(
+        load({ ...$.model, since: '', level: '', kindsFilter: [] }),
+        activityUrl.save({ since: '', level: '', kinds: [], entry: '' }),
+      ),
     OpenedMenu: ($, { menu }) => $.evolve({ menu }),
     ClosedMenu: $ => $.evolve({ menu: '' }),
-    ClickedEntry: ($, { id }) => {
-      PluginUrlState.write({ plugin: 'activity', values: { entry: id } })
-      return $.evolve({ expanded: id })
-    },
+    ClickedEntry: ($, { id }) => $.evolve({ expanded: id }).run(activityUrl.save({ entry: id })),
     ClickedRetry: $ => $.evolve({ error: '' }).run(load($.model)),
     ClickedPlugins: $ => $.emit(IslandEvents.RunCommand({ command: 'settings.section', input: { section: 'plugins' } })),
     FilteredByUrl: ($, { since, level, kinds, entry }) => {
@@ -567,15 +543,7 @@ export const ActivityNoDeps = ActivityDef.make({
   },
   subscriptions: () => [
     // The chips and the open entry are what a link carries, so Back and Forward are those choices again.
-    Subscription.make(
-      'activityUrl',
-      PluginUrlState.changes.pipe(
-        Stream.map(() => {
-          const url = urlState()
-          return ActivityMessage.FilteredByUrl({ since: url.since, level: url.level, kinds: [...url.kinds], entry: url.entry })
-        }),
-      ),
-    ),
+    Subscription.make('activityUrl', activityUrl.changes.pipe(Stream.map(values => ActivityMessage.FilteredByUrl(values)))),
   ],
   view: (h, model) =>
     h.section
@@ -637,4 +605,4 @@ export const ActivityEvents = IslandEvents
 /** Activity on Effect UI: its one Command reads the timeline through the page's connection. */
 export const Activity = ActivityNoDeps.pipe(Component.provide([LoadActivity.layer]))
 
-export default { component: Activity, events: ActivityEvents, urlParams } satisfies IslandModule
+export default { component: Activity, events: ActivityEvents } satisfies IslandModule
