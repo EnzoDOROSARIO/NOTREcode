@@ -883,9 +883,10 @@ const receivedMessages = (model: ThreadViewModel, event: MessagesEvent): ThreadV
   const pageStart = event._tag === 'Snapshot' ? event.earlier : undefined
   const reaches = pageStart === undefined || pageStart === null || model.messages.some(item => item.seq >= pageStart - 1)
   const kept = reaches ? model.messages : model.messages.filter(item => item.seq >= pageStart)
-  // A resumed watch snapshots only the messages after its cursor, so merge by id instead of replacing.
+  // A resumed watch snapshots only the messages after its cursor, so merge by id instead of replacing. The notice stays:
+  // a new thread's first snapshot can land after its send failed, and holds the very message that got no answer.
   const loaded = withThumbs(
-    { ...model, messages: upsertAll(kept, arrived), error: '', earlier: event._tag === 'Snapshot' ? (event.earlier ?? null) : model.earlier },
+    { ...model, messages: upsertAll(kept, arrived), earlier: event._tag === 'Snapshot' ? (event.earlier ?? null) : model.earlier },
     arrived,
   )
   // A playback has no participants service to ask, and its archive holds no answer: it keeps the participant ids

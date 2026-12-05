@@ -269,6 +269,16 @@ describe('thread view messages', () => {
     const retried = send(failed, { _tag: 'Retried', runId: 'run-2' }).model
     assert.strictEqual(retried.errorTag, '')
   })
+
+  // The macOS lander, 2026-12-05: a new thread's messages watch can answer after `agent.run` failed, and its snapshot of
+  // the message just sent wiped the failure, so the send looked accepted with no answer and no fix to press.
+  it('a failed send keeps its notice when the thread’s messages arrive after the failure', () => {
+    const failed = send(threadViewInitial('t1', 'Fix login'), { _tag: 'Failed', message: 'no model is connected yet', tag: 'AgentModelMissing' }).model
+    const arrived = send(failed, received({ _tag: 'Snapshot', thread: 't1', messages: [message(1)], cursor: 1 })).model
+    assert.deepStrictEqual([arrived.error, arrived.errorTag, arrived.messages.length], ['no model is connected yet', 'AgentModelMissing', 1])
+    const appended = send(arrived, received({ _tag: 'Delta', message: message(2), cursor: 2 })).model
+    assert.strictEqual(appended.errorTag, 'AgentModelMissing')
+  })
 })
 
 const dot = { name: 'dot.png', mediaType: 'image/png', size: 70, dataUrl: 'data:image/png;base64,iVBORw0KGgo=' }
