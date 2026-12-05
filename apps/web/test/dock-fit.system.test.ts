@@ -9,7 +9,9 @@ import { pairedTools } from './paired-page.ts'
  * Every launcher view fits every place it can be docked (owner round 13: Agents in the left sidebar drew its empty card
  * as a dashed column one letter wide). Each kind opens in the left sidebar, the right sidebar, the right sidebar's
  * stacked lower half and the centre, and its body must keep every element inside the pane (a scroller of its own may
- * scroll), never wrap a sentence into a column under 120 px, and keep its header's controls inside the header.
+ * scroll), never wrap a sentence into a column under 20 ch, keep its header's controls inside the header, keep each
+ * control at least 28 px tall (DESIGN.md's compact row) and never wrap a row of filters or actions past two rows
+ * (PP9: narrow is a density problem, not only an overflow one).
  * `MAOCODE_SCREENSHOTS=1` writes `apps/web/artifacts/chrome-r13/dock/<kind>-<place>.png` for review.
  */
 
@@ -27,8 +29,8 @@ const Groups = Schema.Struct({ layout: Schema.Struct({ groups: Schema.Array(Grou
 
 /**
  * What does not fit in a body, as sentences: an element past the edge of the box that clips it (a scroller of its own
- * scrolls, an ellipsis truncates on purpose), a sentence wrapped into a column under 120 px, a header control past
- * the header's edge.
+ * scrolls, an ellipsis truncates on purpose), a sentence wrapped into a column under 20 ch, a control under 28 px, a
+ * row of controls wrapped into more than two rows, a header control past the header's edge.
  */
 const misfits = (page: Page, panel: string) =>
   Effect.promise(() =>
@@ -39,7 +41,8 @@ const misfits = (page: Page, panel: string) =>
       const describe = (element: Element) => {
         const text = (element.textContent ?? '').trim().replace(/\s+/gu, ' ').slice(0, 40)
         const marks = [...element.attributes].filter(attribute => attribute.name.startsWith('data-')).map(attribute => attribute.name)
-        return `<${element.localName}${marks.length > 0 ? ` ${marks.slice(0, 2).join(' ')}` : ''}> "${text}"`
+        const names = ['id', 'aria-label', 'type'].flatMap(name => (element.hasAttribute(name) ? [`${name}=${element.getAttribute(name)}`] : []))
+        return `<${element.localName}${[...names, ...marks.slice(0, 2)].map(mark => ` ${mark}`).join('')}> "${text}"`
       }
       const visible = (element: Element) => {
         const box = element.getBoundingClientRect()
@@ -56,6 +59,36 @@ const misfits = (page: Page, panel: string) =>
         return body
       }
       const reported = new Set<Element>()
+      const control = 'button, select, input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]), [role="button"], [role="tab"], [role="combobox"]'
+      const canvas = document.createElement('canvas').getContext('2d')
+      /** The width of one `ch` (a "0") in an element's own font. */
+      const chOf = (style: CSSStyleDeclaration) => {
+        if (canvas === null) return Number.parseFloat(style.fontSize) * 0.55
+        canvas.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`
+        return canvas.measureText('0').width
+      }
+      const drawnBox = (element: Element, box: DOMRect) => {
+        const style = getComputedStyle(element)
+        if (!element.matches('input, textarea') || Number.parseFloat(style.borderTopWidth) > 0 || style.backgroundColor !== 'rgba(0, 0, 0, 0)') return box
+        for (let at = element.parentElement; at !== null && at !== body; at = at.parentElement)
+          if (Number.parseFloat(getComputedStyle(at).borderTopWidth) > 0) return at.getBoundingClientRect()
+        return box
+      }
+      /** How many rows a wrapping row's visible children sit on: a child whose middle lies inside a row's band joins it. */
+      const rowsOf = (children: ReadonlyArray<Element>) => {
+        const bands: Array<{ top: number; bottom: number }> = []
+        for (const child of children) {
+          const box = child.getBoundingClientRect()
+          const middle = box.top + box.height / 2
+          const band = bands.find(known => middle >= known.top && middle <= known.bottom)
+          if (band === undefined) bands.push({ top: box.top, bottom: box.bottom })
+          else {
+            band.top = Math.min(band.top, box.top)
+            band.bottom = Math.max(band.bottom, box.bottom)
+          }
+        }
+        return bands.length
+      }
       const heading = body.querySelector('h1, h2, h3, [data-panel-header], input, button')
       for (const element of body.querySelectorAll('*')) {
         if (!visible(element) || element.closest('[hidden], [aria-hidden="true"], svg') !== null) continue
@@ -78,17 +111,36 @@ const misfits = (page: Page, panel: string) =>
           found.push(`a ${Math.round(box.width)} px field: ${describe(element)}`)
           continue
         }
+        // A skip link is drawn 1 px wide until it takes the focus: not a control anyone aims at. A borderless, unfilled
+        // field (a token input's entry) is aimed at through the bordered box it sits in, so that box is what is measured.
+        const target = element.matches(control) && box.width > 1 && box.height > 1 ? drawnBox(element, box) : null
+        if (target !== null && target.height < 27.5) {
+          reported.add(element)
+          found.push(`a ${Math.round(target.height)} px control: ${describe(element)}`)
+          continue
+        }
+        const own = getComputedStyle(element)
+        if ((own.display === 'flex' || own.display === 'inline-flex') && own.flexWrap === 'wrap' && own.flexDirection.startsWith('row')) {
+          const children = [...element.children].filter(visible)
+          // A form's labelled fields stack in a narrow pane, as they should; a bar of bare controls must not.
+          const controls = children.filter(child => child.localName !== 'label' && (child.matches(control) || child.querySelector(control) !== null))
+          const rows = controls.length >= 3 && controls.length * 2 >= children.length ? rowsOf(children) : 0
+          if (rows > 2) found.push(`${controls.length} controls wrapped into ${rows} rows: ${describe(element)}`)
+        }
         const ownText = [...element.childNodes]
           .filter(node => node.nodeType === Node.TEXT_NODE)
           .map(node => node.textContent ?? '')
           .join('')
           .trim()
         if (ownText.split(/\s+/u).length < 3) continue
-        const style = getComputedStyle(element)
-        const line = Number.parseFloat(style.lineHeight) || Number.parseFloat(style.fontSize) * 1.4
-        if (box.width < 120 && box.height > line * 3.5) {
+        const line = Number.parseFloat(own.lineHeight) || Number.parseFloat(own.fontSize) * 1.4
+        const ch = chOf(own)
+        // The text's own box: a heading's padding is room around it, not lines of it.
+        const width = box.width - Number.parseFloat(own.paddingLeft) - Number.parseFloat(own.paddingRight)
+        const height = box.height - Number.parseFloat(own.paddingTop) - Number.parseFloat(own.paddingBottom)
+        if (width < ch * 20 && height > line * 2.5) {
           reported.add(element)
-          found.push(`a ${Math.round(box.width)} px column: ${describe(element)}`)
+          found.push(`a ${Math.round(width / ch)} ch column: ${describe(element)}`)
         }
       }
       for (const header of body.querySelectorAll('[data-panel-header]')) {
