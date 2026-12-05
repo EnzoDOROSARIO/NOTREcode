@@ -38,6 +38,36 @@ it; "none" means no row was found.
 4. No feature was detected or lost (first scan in this home), and the ranked "They have, we don't" list is the curated
    baseline, unchanged by this week's releases.
 
+### Re-run after the fixes (2026-12-05, 17:30)
+
+The three follow-ups above now land in the plugin: a feed entry's release-note items are signals and the changelog
+section of a feed-only source (credits like `by @user in #123` stripped, DSH's bilingual notes keep the English half);
+DSH and pi read their GitHub releases feeds; and the `~/.references` copies carry `refreshLocal`, so an online scan
+fetches each one's remote default branch and checks it out detached first (a dirty copy or a jj repository is read as
+it stands). Same six sources, a new scratch home, this workspace's CLI:
+
+1. All five checkouts moved to 2026-12-05 commits; no warnings; 588 / 356 / 275 / 910 / 129 / 69 signals (pi +194
+   from its feed, DSH 275 now with release notes), 14.7 s wall time.
+2. The report's "Changelog" rows now hold the newest notes: t3code nightly 5772 highlights, OpenCode v2.4.5 (from the
+   refreshed checkout), DSH v0.2.3-alpha.4, pi v1.8.0, Claude Code 2.1.337. Codex still shows the checkout's
+   `Unreleased` section: its feed carries alpha tags with no notes, and its curated changelog is the
+   [developers page](https://developers.openai.com/codex/changelog), which is not a feed.
+
+### New since the morning pass
+
+DSH v0.2.3-alpha.4 (released 2026-12-05 14:38 UTC) and t3code nightlies 5748–5772 were not in the morning list. Read
+from the scan's signals, as data:
+
+| #   | What shipped (who, when)                                                                                                                                       | maocode today                                                                                                                       | Value | Cost |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ----- | ---- |
+| N1  | **Tools on a remote host over SSH under the sandbox policy** (file reads and writes, search, shell, programmatic calls; DSH Environment plugin, experimental). | `plugins/compute-ssh` runs work on a host; whether a thread's file and search tools follow it under the sandbox policy ⚠ unchecked. | M     | M    |
+| N2  | **Resume interrupted sessions after a restart**, automatically or after a confirmation (DSH session auto-resume plugin).                                       | Golden rule 14 makes long jobs resume by default; the confirm-before-resume choice ⚠ not found.                                     | M     | S    |
+| N3  | **Telegram adapter** for the IM bridge, bots and user accounts, streaming replies; bot management by QR code (DSH).                                            | `chat-bridge` + `chat-discord` only (◐).                                                                                            | L     | M    |
+| N4  | **Archive all sessions of a workspace** in one menu entry (DSH).                                                                                               | Bulk archive ⚠ not found (no `archiveMany`-style operation in a source search).                                                     | L     | S    |
+| N5  | **Invalid tool arguments retry the request** instead of ending the turn (DSH, DeepSeek Messages).                                                              | ⚠ unchecked in `agent-loop`.                                                                                                        | M     | S    |
+| N6  | **Collapsed session panel shows ongoing work** as icons and counts (DSH); **recent thread searches** recalled or cleared (t3code 5748).                        | ⚠ unchecked in the web shell.                                                                                                       | L     | S    |
+| N7  | **Undo in an open file never overwrites an agent's on-disk edits** (t3code 5748).                                                                              | maocode has no editor buffer of its own; n/a until one ships.                                                                       | L     | —    |
+
 ## Ranked: shipped there, missing or weaker here
 
 | #   | What shipped (who, when)                                                                                                                                                                 | maocode today                                                                                                                                                                                                  | Value | Cost | Plan row                                                           |
@@ -49,7 +79,7 @@ it; "none" means no row was found.
 | 5   | **Connectors tab / MCP settings**: add and test a custom MCP server, install official connectors (DSH 0.2.3-alpha.3); import servers from other agents' configs (t3code 12-05).          | The MCP island reads, reconnects and removes only ("no configuration editor", `plugins/mcp/src/ui/servers.ts:22`); no import from Claude/Codex config.                                                         | M     | M    | plans/work/plugin-ui.md `mcp` row (P1, work plan, not `DECIDED`)   |
 | 6   | **Stop provenance**: an `Interrupt` hook event says whether a person, another session or the system stopped the turn; `session.stop` carries `source` and `via` (Claude Code 2.1.336).   | `external-hooks` emits PreToolUse, PostToolUse and Stop; no interrupt event, and a stop reason with its origin was not found in `agent-loop` ⚠.                                                                | M     | S    | none                                                               |
 | 7   | **REVIEW.md-driven review**: `/code-review` follows the root `REVIEW.md` and folder-level ones above a change (Claude Code 2.1.333, 2.1.335).                                            | `plugins/reviews` has no REVIEW.md lookup; `instructions` resolves AGENTS.md-style files ⚠ not REVIEW.md.                                                                                                      | M     | S    | none                                                               |
-| 8   | **Jump to a thread by id, deep links**: paste a session id into the palette, `opencode://session/<id>` links (OpenCode v2.4.4); copy session id (DSH).                                   | Palette thread-id lookup ⚠ not found in `apps/web/src/web/palette*`; deep links are G36.                                                                                                                       | M     | S    | plans/11-feature-gap.md G36 (`CANDIDATE`, "not in plans")          |
+| 8   | **Jump to a thread by id, deep links**: paste a session id into the palette, `opencode://session/<id>` links (OpenCode v2.4.4); copy session id (DSH).                                   | Palette thread-id lookup ⚠ not found in `apps/web/src/web/palette*`; deep links are G36. Taken up the same day (see the web palette change).                                                                   | M     | S    | plans/11-feature-gap.md G36 (`CANDIDATE`, "not in plans")          |
 | 9   | **Status with live quota**: `/status` opens tabs with live usage, rate limits and the chat's confirmed permissions, each copyable (Codex 0.174.0).                                       | `mao status` shows a verdict, Installation, Model & approvals, Activity; account quota lives in `ai-accounts` ◐, not in status ⚠.                                                                              | M     | S    | plans/13-cli.md `mao status` row (built; quota not in it)          |
 | 10  | **Stopped-turn diff and faster stop**: review files changed during a turn after stopping it; stop without waiting on queued messages (t3code nightlies 12-05).                           | `reviews.changes` diffs a thread's workspace ⚠ per turn after a stop unverified; the queue sends after the turn completes (web-thread-ux row 14).                                                              | M     | S    | plans/work/web-thread-ux.md row 14 (queue only)                    |
 | 11  | **Task-list nudges**: opt-in reminders that make the agent review unfinished todos after N replies with no list update (DSH 0.2.3-alpha.3).                                              | `agent-plan` keeps the list; no nudge found ⚠. Spends tokens, so off by default.                                                                                                                               | L     | S    | none                                                               |
