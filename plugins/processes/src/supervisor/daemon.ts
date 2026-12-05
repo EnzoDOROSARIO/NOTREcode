@@ -70,7 +70,7 @@ const decodeInput = <A>(schema: Schema.Codec<A, unknown, never, never>, input: s
       error =>
         new ProcessRequestInvalid({
           message: `a request this supervisor does not understand: ${error.message}`,
-          hint: 'The plugin and the running supervisor are different versions. Run `processes.shutdown` and retry: the next call starts a supervisor from the current plugin.',
+          hint: 'The plugin and the running supervisor are different versions. Run `mao processes shutdown`, then retry: the next call starts a supervisor from the current plugin.',
         }),
     ),
   )
@@ -492,7 +492,7 @@ const supervisorProgram = (paths: ProcessPaths, registry: Registry, control: Ret
           return Effect.fail(
             new ProcessRequestInvalid({
               message: `unknown supervisor operation ${request.op}`,
-              hint: 'The plugin and the running supervisor are different versions. Run `processes.shutdown` and retry.',
+              hint: 'The plugin and the running supervisor are different versions. Run `mao processes shutdown`, then retry.',
             }),
           )
       }
@@ -517,7 +517,7 @@ const supervisorProgram = (paths: ProcessPaths, registry: Registry, control: Ret
     const undecodable = (id: string) =>
       new ProcessRequestInvalid({
         message: `the control request ${id} is not one this supervisor can read`,
-        hint: 'The plugin and the running supervisor are different versions, or something else wrote into the control directory. Run `processes.shutdown` and retry: the next call starts a supervisor from the current plugin.',
+        hint: 'The plugin and the running supervisor are different versions, or something else wrote into the control directory. Run `mao processes shutdown`, then retry: the next call starts a supervisor from the current plugin.',
       })
 
     /**

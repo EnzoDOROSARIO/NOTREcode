@@ -4,7 +4,7 @@ import { Clock, Duration, Effect, Exit, FileSystem, Path, Schema, Semaphore } fr
 import { ProcessControlFailure, ProcessesError, SupervisorUnavailable } from '../contracts.ts'
 import { supervisorControl } from '../control.ts'
 import { readLogTail } from '../log.ts'
-import { type ProcessPaths, processPaths, ShutdownResult, supervisorProtocol, type WireRequest } from '../protocol.ts'
+import { type ProcessPaths, processPaths, type Registration, ShutdownResult, supervisorProtocol, type WireRequest } from '../protocol.ts'
 import { supervisorEntry } from './entry.ts'
 
 /** Every failure an operation can report; the wire carries them as JSON, decoded with this schema. */
@@ -157,13 +157,29 @@ export const makeSupervisorClient = (options: SupervisorClientOptions) =>
       return yield* Effect.void
     })
 
+    /**
+     * A live supervisor another build started holds the lock, so a spawned one cannot take over and its answers do not
+     * decode here: name it and the command that replaces it instead of spawning (dogfood 2026-12-05 d-web #1).
+     */
+    const otherBuild = (registration: Registration | undefined): Effect.Effect<void, SupervisorUnavailable> =>
+      Effect.gen(function* () {
+        if (registration === undefined || registration.protocol === supervisorProtocol || !(yield* host.isAlive(registration.pid))) return
+        return yield* new SupervisorUnavailable({
+          home: paths.home,
+          message: `a supervisor from another maocode build still runs for this home (pid ${registration.pid}, protocol ${registration.protocol}; this build speaks protocol ${supervisorProtocol})`,
+          hint: 'Run `mao processes shutdown` on that machine to stop it and the processes it runs; the next terminal, preview or process call starts a current one.',
+        })
+      })
+
     const ensure: Effect.Effect<void, ProcessesFailure> = Effect.gen(function* () {
       const registration = yield* control.registration
       if (registration !== undefined && registration.protocol === supervisorProtocol && (yield* answered(750))) return
+      yield* otherBuild(registration)
       yield* gate.withPermit(
         Effect.gen(function* () {
           const latest = yield* control.registration
           if (latest !== undefined && latest.protocol === supervisorProtocol && (yield* answered(750))) return
+          yield* otherBuild(latest)
           yield* spawnDaemon
         }),
       )
@@ -184,16 +200,16 @@ export const makeSupervisorClient = (options: SupervisorClientOptions) =>
             new ProcessControlFailure({
               operation,
               message: `could not decode the supervisor failure: ${error.message}`,
-              hint: 'The plugin and the running supervisor are different versions. Run `processes.shutdown` and retry.',
+              hint: 'The plugin and the running supervisor are different versions. Run `mao processes shutdown`, then retry.',
             }),
         ),
         Effect.flatMap(error => Effect.fail(error)),
       )
     }
 
-    const call: SupervisorClient['call'] = request =>
+    /** One request to whichever supervisor is registered, never starting one. */
+    const exchange: SupervisorClient['call'] = request =>
       Effect.gen(function* () {
-        yield* ensure
         const response = yield* control.exchange({ op: request.op, input: request.input }, { timeoutMs: request.timeoutMs ?? requestTimeoutMs })
         if (!response.ok) return yield* decodeFailure(request.op, response.error)
         if (response.value === undefined)
@@ -208,11 +224,13 @@ export const makeSupervisorClient = (options: SupervisorClientOptions) =>
               new ProcessControlFailure({
                 operation: request.op,
                 message: `could not decode the supervisor answer: ${error.message}`,
-                hint: 'The plugin and the running supervisor are different versions. Run `processes.shutdown` and retry.',
+                hint: 'The plugin and the running supervisor are different versions. Run `mao processes shutdown`, then retry.',
               }),
           ),
         )
       })
+
+    const call: SupervisorClient['call'] = request => Effect.andThen(ensure, exchange(request))
 
     /** `true` once the supervisor that owned `supervisorPid` released its registration and lock and its process is gone. */
     const supervisorGone = (supervisorPid: number): Effect.Effect<boolean> =>
@@ -245,7 +263,9 @@ export const makeSupervisorClient = (options: SupervisorClientOptions) =>
         const registered = yield* control.registration
         // Nothing to stop when no supervisor is registered, or the one that is has already exited: never start one to stop it.
         if (registered === undefined || !(yield* host.isAlive(registered.pid))) return { stopped: [] }
-        const result = yield* call({ op: 'shutdown', input: {}, output: ShutdownResult, timeoutMs })
+        // A supervisor another build started is stopped as it is, not through `ensure`, which refuses to talk to it.
+        const request = { op: 'shutdown' as const, input: {}, output: ShutdownResult, timeoutMs }
+        const result = yield* registered.protocol === supervisorProtocol ? call(request) : exchange(request)
         const deadline = (yield* Clock.currentTimeMillis) + requestTimeoutMs
         if (yield* awaitSupervisorGone(registered.pid, deadline)) return result
         return yield* new ProcessControlFailure({
