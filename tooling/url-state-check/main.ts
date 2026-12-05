@@ -53,6 +53,10 @@ const outsideTheUrl: ReadonlyMap<string, string> = new Map([
   ],
   ['apps/web/src/web/views/shortcuts-component.ts', "the shortcuts sheet's search is a help overlay, closed with it"],
   [
+    'plugins/policies/src/ui/policies.ts',
+    "the tester's operation picker is a popover over a pending choice; its search is cleared when it opens or a pick closes it",
+  ],
+  [
     'apps/web/src/web/views/settings-sections-component.ts',
     'the Settings list island draws the query `settings-sections.ts` keeps in the URL (`settingsQ`) as props, not as its own state',
   ],
