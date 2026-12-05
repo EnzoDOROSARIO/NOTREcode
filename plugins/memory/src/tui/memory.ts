@@ -1,5 +1,6 @@
 import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
 import { Schema } from 'effect'
+import { AnyNoteScope } from '../contracts.ts'
 
 /**
  * One note as `memory.list` and `memory.search` answer it: the plugin's `Note` contract, read once at the screen
@@ -7,7 +8,7 @@ import { Schema } from 'effect'
  */
 const Note = Schema.Struct({
   id: Schema.String,
-  scope: Schema.Literals(['personal', 'project', 'team']),
+  scope: AnyNoteScope,
   kind: Schema.Literals(['user', 'feedback', 'project', 'reference']),
   text: Schema.String,
   tags: Schema.Array(Schema.String),
@@ -41,17 +42,27 @@ const detailOf = (note: Schema.Schema.Type<typeof Note>) =>
     ...(note.redactions === 0 ? [] : [`${note.redactions} redacted`]),
   ].join(' · ')
 
-/** The scopes in the order the plugin declares them (`personal`, `project`, `team`): Tab walks the screen this way. */
+/**
+ * The three shared scopes in the order the plugin declares them, then the role scopes in name order, so Tab is stable
+ * whether or not a role note is listed.
+ */
 const scopeOrder: ReadonlyArray<string> = ['personal', 'project', 'team']
+
+const compareScope = (left: string, right: string): number => {
+  const leftAt = scopeOrder.indexOf(left)
+  const rightAt = scopeOrder.indexOf(right)
+  if (leftAt !== -1 && rightAt !== -1) return leftAt - rightAt
+  if (leftAt !== -1) return -1
+  if (rightAt !== -1) return 1
+  return left.localeCompare(right)
+}
 
 /**
  * One row per note under the scope it lives in, newest first inside each scope. A tie on the millisecond falls back to
  * the text, so the order never depends on a note's id (which is random) and the frame a reader sees is stable.
  */
 const order = (left: Schema.Schema.Type<typeof Note>, right: Schema.Schema.Type<typeof Note>): number =>
-  scopeOrder.indexOf(left.scope) - scopeOrder.indexOf(right.scope) ||
-  right.createdAt - left.createdAt ||
-  (left.text < right.text ? -1 : left.text > right.text ? 1 : 0)
+  compareScope(left.scope, right.scope) || right.createdAt - left.createdAt || (left.text < right.text ? -1 : left.text > right.text ? 1 : 0)
 
 /** One row per note: the label says what it is, the section where it lives and the data its keys act on. */
 const rowOf = (note: Schema.Schema.Type<typeof Note>): ScreenRow => ({

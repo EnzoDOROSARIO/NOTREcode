@@ -6,17 +6,32 @@ cheaply rediscover, searches it when a task touches earlier work, and appends a 
 
 ## What it provides
 
-| Operation       | Kind     | Input                                           | Output                                           |
-| --------------- | -------- | ----------------------------------------------- | ------------------------------------------------ |
-| `memory.note`   | mutation | `{ scope, kind, text, tags?, replaces? }`       | the stored `Note`, after redaction               |
-| `memory.search` | query    | `{ query, scope?, limit?, includeSuperseded? }` | ranked `{ note, score }` hits                    |
-| `memory.list`   | query    | `{ scope?, kind?, project?, limit? }`           | notes, newest first                              |
-| `memory.forget` | mutation | `{ id, confirm: true }`                         | `{ id, forgotten: true }`                        |
-| `memory.digest` | query    | `{ project?, thread?, limit?, maxBytes? }`      | `{ text, bytes, notes, truncated }` prompt block |
+| Operation       | Kind     | Input                                                  | Output                                           |
+| --------------- | -------- | ------------------------------------------------------ | ------------------------------------------------ |
+| `memory.note`   | mutation | `{ scope, kind, text, tags?, replaces? }`              | the stored `Note`, after redaction               |
+| `memory.search` | query    | `{ query, scope?, role?, limit?, includeSuperseded? }` | ranked `{ note, score }` hits                    |
+| `memory.list`   | query    | `{ scope?, kind?, project?, limit? }`                  | notes, newest first                              |
+| `memory.forget` | mutation | `{ id, confirm: true }`                                | `{ id, forgotten: true }`                        |
+| `memory.digest` | query    | `{ project?, thread?, role?, limit?, maxBytes? }`      | `{ text, bytes, notes, truncated }` prompt block |
 
-`scope` is `personal`, `project` or `team`; `kind` is `user`, `feedback`, `project` or `reference`, the four note
-categories the prototype ported from Claude Code. `Note` also carries `project`, `thread`, `redactions` and, once a
-newer note corrected it, `supersededBy`.
+`scope` is `personal`, `project`, `team` or `role:<preset id>`; `kind` is `user`, `feedback`, `project` or `reference`,
+the four note categories the prototype ported from Claude Code. `Note` also carries `project`, `thread`, `redactions`
+and, once a newer note corrected it, `supersededBy`.
+
+## Per-role memory
+
+`role:<preset id>` files a note with one agent role (a preset id, `^[a-z0-9][a-z0-9-]{0,63}$`, never `none` or `inherit`).
+It is one more value in the same `scope` column: no table, no migration.
+
+- **A role note is opt-in on both ends.** `memory.digest { role: 'reviewer' }` is the only digest that carries
+  `role:reviewer` notes, and they come first inside the same `maxBytes` budget (no second budget). A digest without
+  `role` carries none of them: they never ride in on the project or thread clause. One line then tells the agent which
+  scope to file that role's lessons under, so the scope is chosen explicitly instead of rewritten by a hook.
+- **Search stays global, ranking changes.** `memory.search { role: 'reviewer' }` still searches every note but boosts the
+  reviewer's own ×1.5, so a foreign role note stays findable. `memory.list { scope: 'role:reviewer' }` narrows to one
+  role as any other scope does.
+- **The plugin never imports agent-presets.** The preset-id pattern is local to `contracts.ts`; the agent loop passes
+  the turn's preset id only when that preset opts in with `memory: 'own'` (default `'shared'`).
 
 `memoryPlugin(options?)` is the only layer you provide: its setup takes the `SqlClient` from the entry point and
 applies its own migrations. There is no service of its own to provide.
@@ -134,7 +149,8 @@ logged and the turn continues. `agent.context.memory` reports the notes and byte
 2. **Ranking.** `plugins/memory/src/scoring.ts` ports the note ranker: query terms keep identifiers whole and drop stop
    words; the backend's ranked list becomes a reciprocal-rank score (`1 / (60 + rank)`); recency decays with a 240-day
    half-life and a floor of half, so an old exact hit stays findable; note kinds boost (`feedback` 1.3, `project` 1.2,
-   `user` 1.15, `reference` 1); a digest boost of 1.5 applies to notes filed from its project. Equal scores order by
+   `user` 1.15, `reference` 1); a digest boost of 1.5 applies to notes filed from its project, and to a role's own notes
+   when the caller names that role. Equal scores order by
    newest then id, so repeated queries return the same page. `applyRerank` sits after that order, never inside it: it
    partitions the hits a judge passed from the rest and keeps both groups' order, so a rerank can only ever reorder.
 3. **FTS5 when available, LIKE otherwise.** Setup creates a standalone `fts5(note_id UNINDEXED, text, tags)` index and
@@ -145,7 +161,8 @@ logged and the turn continues. `agent.context.memory` reports the notes and byte
    `- n:<id> [kind, scope] text` lines, clipped per line to 220 bytes; whole lines are added until `maxBytes`; the
    result reports `bytes`, `notes` and `truncated`. It never splits a line or a UTF-8 code point, neutralizes `{{`/`}}`
    so a note cannot become a prompt variable, and gives each note an id the agent can cite (`memory: n:<id>`).
-   Personal and team notes always qualify; project and thread notes only when the digest names that project or thread.
+   Personal and team notes always qualify; project and thread notes only when the digest names that project or thread;
+   a `role:` note only when the digest names that role (`NOT LIKE 'role:%'` bars every foreign role), and then first.
 5. **Provenance and honesty.** Notes are history, not instructions: the operation descriptions and the digest
    instruction both say to verify changeable claims against current code, and the current user's instructions win.
 
@@ -153,8 +170,9 @@ logged and the turn continues. `agent.context.memory` reports the notes and byte
 
 `plugins/memory/test/memory.test.ts` runs against a real temporary SQLite file (Node layer, migrations included):
 note + search ranking, the LIKE fallback including tag search, redaction of a fake API key and a password assignment,
-`memory.forget` requiring `confirm`, and digest bounds (byte budget, truncation, project isolation, invocation-scope
-defaults). `rerank.test.ts` loads a deterministic rules judge as `decide.ask` and proves both sides of the setting: off
+`memory.forget` requiring `confirm`, digest bounds (byte budget, truncation, project isolation, invocation-scope
+defaults), and per-role memory: a role note stays out of a digest that does not name it, comes first when it does, the
+role boost orders search without hiding the other role, and a malformed role scope or id fails to decode. `rerank.test.ts` loads a deterministic rules judge as `decide.ask` and proves both sides of the setting: off
 keeps the score order and asks nothing, `decide` moves the hit the judge passed above the one it failed, an abstaining
 judge (and a missing one) leaves the order untouched, and a search asks at most ten questions without losing a hit.
 `supersede-advice.test.ts` proves the supersede advice the same way, with the same kind of rules judge: off stores no
@@ -174,7 +192,9 @@ on an unknown id without storing anything, and does all of that on the LIKE path
 3. Identical notes are stored once per call; the prototype deduplicated by a text hash.
 4. The FTS5 index is written by this plugin only, so it is synced by explicit statements instead of triggers. Add
    triggers before letting another writer touch `memory_notes`.
-5. `memory.search` filters by note scope, not project or thread; `memory.digest` is the project-aware read.
+5. `memory.search` filters by note scope, not project or thread; `memory.digest` is the project-aware read. Nothing
+   stops one role from filing a note under another role's scope: the agent picks the scope, and forgetting fixes a wrong
+   note cheaply.
 6. No retention or archival policy; notes stay until forgotten.
 7. The digest is rebuilt on every call. The prototype cached a frozen block per thread so the provider's prompt prefix
    stayed stable; the agent loop rebuilds it each step and owns that decision here.

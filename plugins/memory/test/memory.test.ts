@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { makeKernel, withInvocation } from '@maocode/kernel'
 import { Effect } from 'effect'
-import { memoryDigest, memoryForget, memoryList, memorySearch } from '../src/contracts.ts'
+import { memoryDigest, memoryForget, memoryList, memoryNote, memorySearch } from '../src/contracts.ts'
 import { memoryPlugin } from '../src/index.ts'
 import { Utf8 } from '../src/utf8.ts'
 import { addNote, alice, database } from './harness.ts'
@@ -161,6 +161,66 @@ describe('memory.digest', () => {
       )
       const forThread = yield* kernel.invoke(memoryDigest, { thread: 'thread-9' })
       assert.include(forThread.text, threadNote.id, 'a digest for a thread includes notes filed from it, whatever their project')
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.live('a role note reaches the digest only when the digest names that role, and comes first', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([memoryPlugin()])
+      const personal = yield* addNote(kernel, { scope: 'personal', kind: 'user', text: 'Alice prefers short, evidence-first answers.' })
+      const project = yield* addNote(kernel, { scope: 'project', kind: 'project', text: 'Postgres migrations live in db/migrate.' })
+      const reviewer = yield* addNote(kernel, { scope: 'role:reviewer', kind: 'feedback', text: 'Reviewer lesson: rank findings by impact.' })
+      const planner = yield* addNote(kernel, { scope: 'role:planner', kind: 'feedback', text: 'Planner lesson: rank findings by impact.' })
+
+      const shared = yield* kernel.invoke(memoryDigest, { project: 'maocode', maxBytes: 8_000 })
+      assert.include(shared.text, personal.id)
+      assert.include(shared.text, project.id)
+      assert.notInclude(shared.text, reviewer.id, 'a foreign role note never rides in on the project clause')
+      assert.notInclude(shared.text, planner.id)
+      assert.notInclude(shared.text, 'role:reviewer')
+
+      const forReviewer = yield* kernel.invoke(memoryDigest, { project: 'maocode', role: 'reviewer', maxBytes: 8_000 })
+      assert.include(forReviewer.text, reviewer.id)
+      assert.notInclude(forReviewer.text, planner.id, 'another role’s note stays out')
+      assert.include(forReviewer.text, 'File lessons about this role with scope role:reviewer.')
+      const reviewerAt = forReviewer.text.indexOf(reviewer.id)
+      const personalAt = forReviewer.text.indexOf(personal.id)
+      assert.isTrue(reviewerAt < personalAt, 'the role’s own notes come first inside the same budget')
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.live('searching with a role keeps every note and ranks that role’s own first', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([memoryPlugin()])
+      const reviewer = yield* addNote(kernel, { scope: 'role:reviewer', kind: 'feedback', text: 'Reviewer lesson: rank findings by impact.' })
+      const planner = yield* addNote(kernel, { scope: 'role:planner', kind: 'feedback', text: 'Planner lesson: rank findings by impact.' })
+
+      assert.deepStrictEqual(
+        (yield* kernel.invoke(memorySearch, { query: 'rank findings impact' })).map(hit => hit.note.id).sort(),
+        [planner.id, reviewer.id].sort(),
+        'search without a role stays global',
+      )
+      assert.deepStrictEqual(
+        (yield* kernel.invoke(memorySearch, { query: 'rank findings impact', role: 'reviewer' })).map(hit => hit.note.id),
+        [reviewer.id, planner.id],
+        'the named role ranks first, the other note stays searchable',
+      )
+      assert.deepStrictEqual(
+        (yield* kernel.invoke(memoryList, { scope: 'role:planner' })).map(note => note.id),
+        [planner.id],
+      )
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.live('a malformed role scope or role id fails to decode', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([memoryPlugin()])
+      for (const scope of ['role:', 'role:Bad']) {
+        const refused = yield* Effect.flip(kernel.invokeEncoded(memoryNote.id, { scope, kind: 'feedback', text: 'A note with a malformed role scope.' }))
+        assert.strictEqual(refused._tag, 'InvalidInput', `${scope} is not a role scope`)
+      }
+      const noSuchRole = yield* Effect.flip(kernel.invokeEncoded(memoryDigest.id, { role: 'none' }))
+      assert.strictEqual(noSuchRole._tag, 'InvalidInput', 'none is a preset sentinel, not a role')
     }).pipe(Effect.provide(database)),
   )
 })

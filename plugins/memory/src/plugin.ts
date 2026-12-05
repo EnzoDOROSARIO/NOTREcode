@@ -5,7 +5,7 @@ import { DecisionAdvice, type DecisionQuestion, DecisionCallers } from '@maocode
 import { migrate } from '@maocode/storage'
 import { Clock, Effect, Option } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { type Note, type NoteScope, memoryDigest, memoryForget, memoryList, memoryNote, memorySearch, operations } from './contracts.ts'
+import { type AnyNoteScope, type Note, memoryDigest, memoryForget, memoryList, memoryNote, memorySearch, operations } from './contracts.ts'
 import { redactText } from './redaction.ts'
 import { MemoryScoring } from './scoring.ts'
 import { makeStore, migrations, prepareFullTextSearch } from './store.ts'
@@ -107,23 +107,37 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
       const redactLiterals = options.redactLiterals ?? []
 
       /** Full-text retrieval order: BM25's ranked candidates, scored and cut to the caller's page. */
-      const searchFullText = (scope: NoteScope | undefined, terms: ReadonlyArray<string>, now: number, limit: number, includeSuperseded = false) =>
+      const searchFullText = (
+        scope: AnyNoteScope | undefined,
+        terms: ReadonlyArray<string>,
+        now: number,
+        limit: number,
+        includeSuperseded = false,
+        role?: string | undefined,
+      ) =>
         Effect.gen(function* () {
           const match = MemoryScoring.ftsMatchExpression(terms)
           if (match === undefined) return []
           const candidates = yield* store.searchFullText({ match, scope, limit: candidateLimit(limit), includeSuperseded })
           return candidates
-            .map(({ note, rank }) => ({ note, score: MemoryScoring.rankNote({ note, now, matchScore: MemoryScoring.reciprocalRank(rank) }) }))
+            .map(({ note, rank }) => ({ note, score: MemoryScoring.rankNote({ note, now, matchScore: MemoryScoring.reciprocalRank(rank), role }) }))
             .sort(MemoryScoring.compareRanked)
             .slice(0, limit)
         })
 
       /** Fallback retrieval order for SQLite builds without FTS5: coverage × frequency, zero-scoring rows dropped. */
-      const searchLike = (scope: NoteScope | undefined, terms: ReadonlyArray<string>, now: number, limit: number, includeSuperseded = false) =>
+      const searchLike = (
+        scope: AnyNoteScope | undefined,
+        terms: ReadonlyArray<string>,
+        now: number,
+        limit: number,
+        includeSuperseded = false,
+        role?: string | undefined,
+      ) =>
         Effect.gen(function* () {
           const found = yield* store.searchLike({ terms, scope, limit: candidateLimit(limit), includeSuperseded })
           return found
-            .map(note => ({ note, score: MemoryScoring.rankNote({ note, now, matchScore: MemoryScoring.likeMatchScore(note, terms) }) }))
+            .map(note => ({ note, score: MemoryScoring.rankNote({ note, now, matchScore: MemoryScoring.likeMatchScore(note, terms), role }) }))
             .filter(hit => hit.score > 0)
             .sort(MemoryScoring.compareRanked)
             .slice(0, limit)
@@ -236,8 +250,8 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
               const now = yield* Clock.currentTimeMillis
               const includeSuperseded = input.includeSuperseded ?? false
               const ranked = store.fullTextSearch
-                ? yield* searchFullText(input.scope, terms, now, limit, includeSuperseded)
-                : yield* searchLike(input.scope, terms, now, limit, includeSuperseded)
+                ? yield* searchFullText(input.scope, terms, now, limit, includeSuperseded, input.role)
+                : yield* searchLike(input.scope, terms, now, limit, includeSuperseded, input.role)
               if ((options.rerank ?? 'off') === 'off' || ranked.length < 2) return ranked
               const kernel = yield* Kernel
               if (Option.isNone(yield* Effect.option(kernel.operation(DecisionAdvice.id)))) return ranked
@@ -277,12 +291,16 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
               const project = input.project ?? invocation.scope.project
               const thread = input.thread ?? invocation.scope.thread
               const now = yield* Clock.currentTimeMillis
-              const found = yield* store.digestNotes({ project, thread, limit: input.limit ?? defaultDigestLimit })
+              const found = yield* store.digestNotes({ project, thread, role: input.role, limit: input.limit ?? defaultDigestLimit })
               const ranked = found
-                .map(note => ({ note, score: MemoryScoring.rankNote({ note, now, matchScore: 1, project }) }))
+                .map(note => ({ note, score: MemoryScoring.rankNote({ note, now, matchScore: 1, project, role: input.role }) }))
                 .sort(MemoryScoring.compareRanked)
                 .map(hit => hit.note)
-              return MemoryScoring.renderDigest({ notes: ranked, maxBytes: input.maxBytes ?? defaultDigestBytes })
+              // The role's own notes come first inside the same byte budget: one budget, a stable partition.
+              const roleScope = input.role === undefined ? undefined : `role:${input.role}`
+              const ordered =
+                roleScope === undefined ? ranked : [...ranked.filter(note => note.scope === roleScope), ...ranked.filter(note => note.scope !== roleScope)]
+              return MemoryScoring.renderDigest({ notes: ordered, maxBytes: input.maxBytes ?? defaultDigestBytes, role: input.role })
             }),
         }),
       ]

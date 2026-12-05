@@ -1,12 +1,12 @@
 import { Caller, defineCliCommand, Output, render } from '@maocode/cli-plugin'
 import { Effect, Schema } from 'effect'
-import { memoryNote, NoteKind, NoteScope } from '../contracts.ts'
+import { memoryNote, AnyNoteScope, NoteKind } from '../contracts.ts'
 
 /** `mao memory note`: the flags keep the defaults the command always had (project scope, project kind, no tags). */
 export const note = defineCliCommand({
   args: Schema.Struct({ text: Schema.String.annotate({ description: 'The note; credential shapes are redacted before storage.' }) }),
   flags: Schema.Struct({
-    scope: Schema.optionalKey(NoteScope.annotate({ description: 'personal | project | team (default project).' })),
+    scope: Schema.optionalKey(AnyNoteScope.annotate({ description: 'personal | project | team | role:<preset id> (default project).' })),
     kind: Schema.optionalKey(NoteKind.annotate({ description: 'user | feedback | project | reference (default project).' })),
     tags: Schema.optionalKey(Schema.String.annotate({ description: 'Comma-separated tags.' })),
     replaces: Schema.optionalKey(Schema.String.annotate({ description: 'Comma-separated ids of notes this one corrects.' })),

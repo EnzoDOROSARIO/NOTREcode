@@ -42,6 +42,8 @@ interface RankInput {
   readonly matchScore: number
   /** When given, a note filed from this project ranks higher in a digest. */
   readonly project?: string | undefined
+  /** When given, a note filed under this role's scope ranks higher. */
+  readonly role?: string | undefined
 }
 
 interface RankedNote {
@@ -82,6 +84,7 @@ export class MemoryScoring {
     const ageDays = Math.max(0, input.now - input.note.createdAt) / dayMs
     let score = input.matchScore * MemoryScoring.recencyDecay(ageDays) * noteKindBoost[input.note.kind]
     if (input.project !== undefined && input.note.project === input.project) score *= 1.5
+    if (input.role !== undefined && input.note.scope === `role:${input.role}`) score *= 1.5
     return score
   }
 
@@ -130,11 +133,16 @@ export class MemoryScoring {
 
   /**
    * Bounded digest ported from the prototype's start-block renderer: a fixed instruction, then whole lines only, cut
-   * to a byte budget. It never splits a line or a UTF-8 code point, and it says whether notes were left out.
+   * to a byte budget. It never splits a line or a UTF-8 code point, and it says whether notes were left out. A digest
+   * asked for a role says which scope to file that role's lessons under, so the agent chooses it explicitly.
    */
-  static renderDigest(input: { readonly notes: readonly Note[]; readonly maxBytes: number }): Digest {
+  static renderDigest(input: { readonly notes: readonly Note[]; readonly maxBytes: number; readonly role?: string | undefined }): Digest {
     const instruction = neutralize(Utf8.clip(digestInstruction, input.maxBytes))
     if (input.notes.length === 0) return { text: '', bytes: 0, notes: 0, truncated: false }
+    const roleLine =
+      input.role === undefined || !input.notes.some(note => note.scope === `role:${input.role}`)
+        ? undefined
+        : `Notes for the ${input.role} role. File lessons about this role with scope role:${input.role}.`
     const lines: Array<string> = []
     let used = 0
     const add = (line: string): boolean => {
@@ -145,6 +153,7 @@ export class MemoryScoring {
       return true
     }
     if (!add(instruction)) return { text: instruction, bytes: Utf8.byteLength(instruction), notes: 0, truncated: true }
+    if (roleLine !== undefined) add(neutralize(roleLine))
     let included = 0
     for (const note of input.notes) {
       if (!add(noteLine(note))) break

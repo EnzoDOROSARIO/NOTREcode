@@ -2,7 +2,7 @@ import type { Migration } from '@maocode/storage'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import type { SqlError } from 'effect/sql/SqlError'
-import { type Note, NoteKind, NoteScope, MemoryNoteNotFound, MemoryStorageFailure } from './contracts.ts'
+import { type Note, NoteKind, AnyNoteScope, MemoryNoteNotFound, MemoryStorageFailure } from './contracts.ts'
 
 export const migrations: ReadonlyArray<Migration> = [
   {
@@ -56,7 +56,7 @@ const SupersedesJson = Schema.fromJsonString(Schema.Array(Schema.String))
 
 const NoteFields = {
   id: Schema.String,
-  scope: NoteScope,
+  scope: AnyNoteScope,
   kind: NoteKind,
   text: Schema.String,
   tags: TagsJson,
@@ -120,6 +120,8 @@ export interface SearchCandidate {
 
 export interface SearchOptions {
   readonly scope?: Note['scope'] | undefined
+  /** Ranks this role's own notes first; the other notes stay searchable. */
+  readonly role?: string | undefined
   readonly limit: number
   /** Default false: a note a newer one corrected is left out unless the caller asks for history. */
   readonly includeSuperseded?: boolean | undefined
@@ -262,19 +264,29 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       ),
 
     /**
-     * Personal and team notes always qualify; project and thread notes only when the digest names them. A note a newer
-     * one corrected never qualifies: the digest carries the current fact, never both sides of it.
+     * Personal and team notes always qualify; project and thread notes only when the digest names them; role notes only
+     * when the digest names that role, so a foreign role's note never rides in on the project clause. A note a newer one
+     * corrected never qualifies: the digest carries the current fact, never both sides of it.
      */
-    digestNotes: (input: { readonly project?: string | undefined; readonly thread?: string | undefined; readonly limit: number }) =>
-      notes(
+    digestNotes: (input: {
+      readonly project?: string | undefined
+      readonly thread?: string | undefined
+      readonly role?: string | undefined
+      readonly limit: number
+    }) => {
+      const roleScope = input.role === undefined ? undefined : `role:${input.role}`
+      return notes(
         sql`SELECT ${noteFields} FROM memory_notes n WHERE ${sql.and([
           sql.or([
             sql`n.scope IN ('personal', 'team')`,
             ...(input.project === undefined ? [] : [sql`n.project = ${input.project}`]),
             ...(input.thread === undefined ? [] : [sql`n.thread = ${input.thread}`]),
+            ...(roleScope === undefined ? [] : [sql`n.scope = ${roleScope}`]),
           ]),
+          roleScope === undefined ? sql`n.scope NOT LIKE 'role:%'` : sql`(n.scope NOT LIKE 'role:%' OR n.scope = ${roleScope})`,
           sql`n.superseded_by IS NULL`,
         ])} ORDER BY n.created_at DESC, n.rowid DESC LIMIT ${input.limit}`,
-      ),
+      )
+    },
   }
 }
