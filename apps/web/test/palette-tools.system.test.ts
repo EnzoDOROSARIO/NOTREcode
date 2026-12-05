@@ -33,7 +33,11 @@ describe('web: every exposed operation is a palette action', () => {
             yield* seeText(page, '#messages', 'Done.')
 
             yield* openPalette
+            // Owner round 28 #14: Everything opens no operation form; one row points at `>`, which lists them.
             yield* fill(page, '#palette-input', 'runs list')
+            yield* seeAttached(page, '#palette-list [data-value="operations"]')
+            assert.strictEqual(yield* Effect.promise(() => page.locator('#palette-list [data-value^="tool:"]').count()), 0, 'Everything lists no form')
+            yield* fill(page, '#palette-input', '> runs list')
             yield* seeAttached(page, '#palette-list [data-value="tool:runs.list"]')
             // The id ranks first: `runs list` is the runs.list action, not every operation whose description says "list".
             assert.strictEqual(
@@ -53,7 +57,7 @@ describe('web: every exposed operation is a palette action', () => {
 
             // A required field left empty is refused next to the form; filled, the mutation runs and prints its output.
             yield* Effect.promise(() => page.locator('#tool-back').click())
-            yield* fill(page, '#palette-input', 'threads.create')
+            yield* fill(page, '#palette-input', '> threads.create')
             yield* Effect.promise(() => page.locator('#palette-list [data-value="tool:threads.create"]').click())
             yield* seeAttached(page, '#tool-form[data-operation="threads.create"]')
             yield* Effect.promise(() => page.locator('#tool-run').click())
@@ -78,7 +82,7 @@ describe('web: every exposed operation is a palette action', () => {
 
             // A short form asks one field at a time (Raycast's arguments, VS Code's quick input): the thread picked from
             // the threads list, the focused one first, then the title; Enter moves on and runs, the answer shows below.
-            yield* fill(page, '#palette-input', 'threads rename')
+            yield* fill(page, '#palette-input', '> threads rename')
             yield* Effect.promise(() => page.locator('#palette-list [data-value="tool:threads.rename"]').click())
             yield* seeAttached(page, '#tool-form[data-operation="threads.rename"] [data-tool-field="thread"]')
             yield* seeText(page, '#tool-step', '1/2')
@@ -97,7 +101,7 @@ describe('web: every exposed operation is a palette action', () => {
             yield* Effect.promise(() => page.locator('#tool-back').click())
             yield* seeText(page, '#tool-step', '1/2')
             yield* Effect.promise(() => page.locator('#tool-back').click())
-            yield* fill(page, '#palette-input', 'tools.list')
+            yield* fill(page, '#palette-input', '> tools.list')
             yield* Effect.promise(() => page.locator('#palette-list [data-value="tool:tools.list"]').click())
             yield* Effect.promise(() => page.locator('#tool-run').click())
             yield* seeText(page, '#tool-result pre', 'runs.kinds\tread\t')

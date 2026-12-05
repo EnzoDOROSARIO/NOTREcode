@@ -317,23 +317,31 @@ describe('generated palette actions', () => {
     tool('notes.remove', { type: 'object', required: ['id', 'confirm'], properties: { id: { type: 'string' }, confirm: { type: 'boolean', enum: [true] } } }),
   ]
 
-  it('every exposed operation is a row once there is a query, after the curated actions and before the threads', () => {
-    const rows = rowsOf({ query: 'new', scoped: threadRow('t9', 'new ideas'), context, tools })
-    assert.deepStrictEqual(
-      rows.filter(row => !row.key.startsWith('action:')).map(row => row.key),
-      ['scope:threads.threads:t9'],
-    )
+  it('Everything opens no operation form: a query naming operations gets one row that opens them under `>` (owner round 28 #14)', () => {
     const notes = rowsOf({ query: 'notes', scoped: threadRow('t9', 'notes'), context, tools })
-    // Curated actions the query happens to match stay first.
-    const firstTool = notes.findIndex(row => row.key.startsWith('tool:'))
-    assert.isTrue(notes.slice(0, firstTool).every(row => row.key.startsWith('action:')))
     assert.deepStrictEqual(
-      notes.slice(firstTool).map(row => row.key),
-      ['tool:notes.add', 'scope:threads.threads:t9'],
+      notes.filter(row => !row.key.startsWith('action:')).map(row => [row.key, row.label]),
+      [
+        ['scope:threads.threads:t9', 'notes'],
+        ['operations', '2 operations match “notes”'],
+      ],
     )
-    assert.deepStrictEqual(notes[firstTool]?.action, { _tag: 'OpenTool', operation: 'notes.add' })
+    assert.strictEqual(notes.at(-1)?.fills, '>notes', 'a pick types the commands prefix before the query')
     assert.notInclude(
-      rowsOf({ query: '', context, tools }).map(row => row.key),
+      rowsOf({ query: 'zzz', context, tools }).map(row => row.key),
+      'operations',
+      'no row when no operation matches',
+    )
+    const commands = rowsOf({ query: 'notes', context, tools, scope: commandsOnly })
+    assert.deepStrictEqual(
+      commands.filter(row => row.key.startsWith('tool:')).map(row => row.action),
+      [
+        { _tag: 'OpenTool', operation: 'notes.add' },
+        { _tag: 'OpenTool', operation: 'notes.remove' },
+      ],
+    )
+    assert.notInclude(
+      rowsOf({ query: '', context, tools, scope: commandsOnly }).map(row => row.key),
       'tool:notes.add',
     )
   })
@@ -346,7 +354,7 @@ describe('generated palette actions', () => {
       tool('accounts.quota', {}, { title: 'Accounts: Quota', description: 'The plan quota and the usage it counts.' }),
     ]
     const operations = (query: string, threadId = 't1') =>
-      rowsOf({ query, context: { ...context, threadId }, tools: catalogue })
+      rowsOf({ query, context: { ...context, threadId }, tools: catalogue, scope: commandsOnly })
         .filter(row => row.key.startsWith('tool:'))
         .map(row => row.key)
     // "usage" is Usage: Report; the other three only spell u-s-a-g-e out across their labels.
@@ -368,44 +376,11 @@ describe('generated palette actions', () => {
       tool('threads.rename', {}, { description: 'Rename a thread. Runs only when the user asked for it.' }),
     ]
     const operations = (query: string, threadId = 't1') =>
-      rowsOf({ query, context: { ...context, threadId }, tools: rename }).filter(row => row.key.startsWith('tool:'))
+      rowsOf({ query, context: { ...context, threadId }, tools: rename, scope: commandsOnly }).filter(row => row.key.startsWith('tool:'))
     assert.deepInclude(operations('rename')[0], { key: 'tool:threads.rename', label: 'Threads: Rename', description: 'Rename a thread.' })
     assert.deepInclude(operations('code rename')[0], { key: 'tool:code.rename', label: 'Rename symbol', description: 'Rename a symbol.' })
     assert.strictEqual(operations('rename', '')[0]?.key, 'tool:code.rename')
     assert.strictEqual(operations('symbol')[0]?.key, 'tool:code.rename')
-  })
-
-  // Owner round 22 (r22-img2): "Run one action of a paired terminal" with a bare `pairing *` field is not for people.
-  it('Everything lists the operations meant for people; plumbing and fields nobody can fill wait under `>`', () => {
-    const catalogue = [
-      ...tools,
-      tool(
-        'tui.call',
-        { type: 'object', required: ['pairing', 'action'], properties: { pairing: { type: 'string' }, action: { type: 'string' } } },
-        { title: 'Run one action of a paired terminal', audience: 'agents' },
-      ),
-      tool(
-        'tui.tools',
-        { type: 'object', required: ['pairing'], properties: { pairing: { type: 'string' } } },
-        { title: 'The actions a paired terminal offers' },
-      ),
-      tool('threads.rename', { type: 'object', required: ['threadId', 'title'], properties: { threadId: { type: 'string' }, title: { type: 'string' } } }),
-      tool(
-        'backlog.move',
-        { type: 'object', required: ['id'], properties: { id: { type: 'string' } } },
-        { complete: { id: { list: 'backlog.list', rows: 'items' } } },
-      ),
-    ]
-    const operations = (query: string, scope?: string) =>
-      rowsOf({ query, context, tools: catalogue, scope: scope ?? '' })
-        .filter(row => row.key.startsWith('tool:'))
-        .map(row => row.key)
-    assert.deepStrictEqual(operations('terminal'), [], 'an agent-facing operation and one asking for an id with no list are not offered')
-    assert.deepStrictEqual(operations('terminal', commandsOnly), ['tool:tui.call', 'tool:tui.tools'], '`>` keeps every operation for power users')
-    assert.deepStrictEqual(operations('notes'), ['tool:notes.add'])
-    // An id a list names (a declared completion, or a thread the threads list holds) is a picker, so the row stays.
-    assert.deepStrictEqual(operations('rename'), ['tool:threads.rename'])
-    assert.deepStrictEqual(operations('backlog move'), ['tool:backlog.move'])
   })
 
   it('a form names each field for a person: a title, the description, the default as a placeholder, a picker for an id', () => {

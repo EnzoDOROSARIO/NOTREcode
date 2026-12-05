@@ -394,7 +394,8 @@ describe("the palette's generated forms", () => {
     Effect.gen(function* () {
       const listed = yield* opened()
       listed.resolve(HtmlCommand.Focus, { found: true })
-      listed.type(input, 'notes add')
+      // Operation forms live under `>` (owner round 28 #14): Everything only points there.
+      listed.type(input, '>notes add')
       listed.resolve(ReadScopes, found('notes add'))
       listed
         .click(Locator.attr('data-value', 'tool:notes.add'))

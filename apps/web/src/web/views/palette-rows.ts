@@ -137,6 +137,22 @@ const prefixRows = (scopes: ReadonlyArray<PaletteScope>): ReadonlyArray<PaletteR
     fills: entry.prefix,
   }))
 
+/** Everything's way to the operations a query names: a pick types `>` before the query, the commands tab. */
+const operationsRow = (query: string, count: number): ReadonlyArray<PaletteRow> =>
+  count === 0
+    ? []
+    : [
+        {
+          key: 'operations',
+          label: `${count === 1 ? '1 operation matches' : `${count} operations match`} “${query}”`,
+          description: '',
+          keywords: '',
+          action: { _tag: 'Page', name: 'palette.open', input: { query: `${commandsOnly}${query}` } },
+          group: groups.tools,
+          fills: `${commandsOnly}${query}`,
+        },
+      ]
+
 /** The nested page of one row's actions (Mod+.): a page, so the tabs, Backspace and Esc treat it as one. */
 export const objectPage = 'page:object'
 
@@ -233,12 +249,13 @@ export class PaletteRows {
     const actions = actionsOf().filter(row => row.group !== groups.context || query === '' || wordsStart(query, `${row.label} ${row.keywords}`))
     // Linear's contextual commands first: what the focused thread can do now leads the rows the query names.
     const ordered = [...actions.filter(row => row.group === groups.context), ...actions.filter(row => row.group !== groups.context)]
-    // Everything offers the operations meant for people; `>` lists every one, plumbing included, for power users.
-    const offered = (input.tools ?? []).filter(tool => tab === commandsOnly || ToolCatalog.forPeople(tool))
-    const tools = query === '' ? [] : rankTools(toolRows(offered), query, input.context.threadId !== '')
+    // Operation forms live under `>` alone (owner round 28 #14): most operations ask for fields no picker fills, so
+    // Everything, like Raycast's root search and Linear's menu, lists only commands that run with what is on screen, and
+    // one row that opens the operations a query names, as VS Code's Quick Open keeps commands behind `>`.
+    const tools = query === '' ? [] : rankTools(toolRows(input.tools ?? []), query, input.context.threadId !== '')
     if (tab === commandsOnly) return [...ordered, ...tools]
     const scopes = scoped.scopes.flatMap(scope => listed(scope, everythingPerScope))
-    if (query !== '') return [...leading, ...ordered, ...tools, ...scopes]
+    if (query !== '') return [...leading, ...ordered, ...scopes, ...operationsRow(query, tools.length)]
     const context = ordered.filter(row => row.group === groups.context)
     return [...leading, ...context, ...scopes, ...ordered.filter(row => row.group !== groups.context)]
   }
