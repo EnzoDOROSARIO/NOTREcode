@@ -114,6 +114,7 @@ describe('web app sessions', () => {
       assert.strictEqual(listed.sessions[0]?.address, '203.0.113.9')
       assert.notStrictEqual(listed.sessions[0]?.lastSeenAt, null, 'the resolver recorded the last use')
       assert.notInclude(JSON.stringify(listed), redeemed.token)
+      assert.strictEqual(authenticated.login, listed.sessions[0]?.id, 'the credential names its login, so clients.revoke can end it')
 
       const revoked = yield* kernel.invoke(webRevoke, { id: listed.sessions[0]?.id ?? '', confirm: true }).pipe(withInvocation(alice))
       assert.strictEqual(revoked.revokedAt, start)

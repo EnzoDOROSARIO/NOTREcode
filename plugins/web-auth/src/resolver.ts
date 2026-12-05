@@ -104,7 +104,7 @@ export const webCredentials =
         if (again._tag === 'Ended')
           return yield* new Unauthenticated({ reason: 'this browser session was revoked or expired; sign in again with a link from `mao web login`' })
       })
-      const base: Authenticated = { participant: found.session.participant, scope: {}, recheck }
+      const base: Authenticated = { participant: found.session.participant, scope: {}, recheck, login: found.session.id }
       return Option.some(found.ceiling === undefined ? base : { ...base, ceiling: found.ceiling })
     })
 

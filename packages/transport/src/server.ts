@@ -634,6 +634,7 @@ const serveConnection = (options: {
       participant: authenticated.participant,
       client: opening.info,
       remoteAddress: options.remoteAddress,
+      login: authenticated.login,
       disconnect: () =>
         void runFork(
           writer
@@ -890,6 +891,7 @@ const serveHttp = (options: {
       participant: authenticated.participant,
       client,
       remoteAddress,
+      login: authenticated.login,
     })
     const dispatch: Dispatch = { kernel: options.kernel, exposure: options.exposure, authenticated }
     const session = liveSession({ dispatch, authenticate: options.authenticate, token })

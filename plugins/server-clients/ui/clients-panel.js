@@ -47,6 +47,7 @@ const sessionsOf = api => {
     calls: Schema.Number,
     inFlight: Schema.Array(Call),
     self: Schema.Boolean,
+    login: Schema.NullOr(Schema.String),
   })
   const HistorySession = Schema.Struct({
     id: Schema.String,
@@ -142,10 +143,16 @@ const sessionsOf = api => {
       },
     )
 
-  /** Revokes the paired device behind one session: its token is refused from now on and its sessions close. */
-  const revoke = session =>
-    Effect.match(api.invoke('clients.revoke', { session, confirm: true }), {
-      onSuccess: () => ({ notice: 'Device revoked. Pair it again to let it back in.' }),
+  /**
+   * Revokes the credential behind one session, a paired device or a browser login: it is refused from now on and its
+   * sessions close. `self` is the person's explicit confirm that this very browser signs out.
+   */
+  const revoke = (session, self) =>
+    Effect.match(api.invoke('clients.revoke', self ? { session, confirm: true, self: true } : { session, confirm: true }), {
+      onSuccess: answer =>
+        answer?.kind === 'login'
+          ? { notice: 'Login revoked. Sign in again with a link from mao web login.' }
+          : { notice: 'Device revoked. Pair it again to let it back in.' },
       onFailure: error => ({ notice: reasonOf(error) }),
     })
 
@@ -171,7 +178,7 @@ const sessionsOf = api => {
     DisconnectClicked: { sessions: Schema.Array(Schema.String) },
     RevokeClicked: { device: Schema.String },
     RevokeCancelled: {},
-    RevokeConfirmed: { session: Schema.String },
+    RevokeConfirmed: { session: Schema.String, self: Schema.Boolean },
     Acted: { notice: Schema.String },
     Noted: {},
   }
@@ -203,7 +210,7 @@ const sessionsOf = api => {
       case 'RevokeCancelled':
         return { state: { ...state, confirming: null }, run: [] }
       case 'RevokeConfirmed':
-        return state.busy ? { state, run: [] } : { state: { ...state, busy: true }, run: [{ _tag: 'Revoke', session: message.session }] }
+        return state.busy ? { state, run: [] } : { state: { ...state, busy: true }, run: [{ _tag: 'Revoke', session: message.session, self: message.self }] }
       case 'Acted':
         return { state: { ...state, busy: false, confirming: null, notice: message.notice }, run: [{ _tag: 'Live' }, { _tag: 'History' }] }
       case 'Noted':
@@ -312,14 +319,21 @@ const activityOf = (device, titles) => {
 
 /**
  * What a person may do to a live device: disconnect its connections (never the one holding this page, which would only
- * dial again), and revoke it when one of its sessions is a paired device's. HTTP clients hold no connection to end.
+ * dial again), and revoke the credential behind it: a paired device's, else a browser login's. The browser holding this
+ * page revokes its own login only through a confirm that says it signs out. HTTP clients hold no connection to end.
  */
 const actionsOf = device => {
   const connected = device.open.filter(session => session.transport !== 'http')
   const paired = device.open.find(session => session.via === 'device' && (session.remoteAddress ?? '').startsWith('relay:'))
+  const login = device.open.find(session => session.login !== null)
   return {
     disconnect: device.self ? [] : connected.map(session => session.id),
-    revoke: paired === undefined ? null : { session: paired.id, device: paired.remoteAddress.slice('relay:'.length) },
+    revoke:
+      paired !== undefined
+        ? { session: paired.id, kind: 'device', target: paired.remoteAddress.slice('relay:'.length), self: false }
+        : login !== undefined
+          ? { session: login.id, kind: 'login', target: login.login, self: device.self }
+          : null,
   }
 }
 
@@ -514,7 +528,7 @@ const effectUi = api => {
   class LoadHistory extends api.ui.Command.Service()('server-clients/LoadHistory', { args: {}, success: Message }) {}
   class PollLive extends api.ui.Command.Service()('server-clients/PollLive', { args: { delayMillis: Schema.Number }, success: Message }) {}
   class Disconnect extends api.ui.Command.Service()('server-clients/Disconnect', { args: { sessions: Schema.Array(Schema.String) }, success: Message }) {}
-  class Revoke extends api.ui.Command.Service()('server-clients/Revoke', { args: { session: Schema.String }, success: Message }) {}
+  class Revoke extends api.ui.Command.Service()('server-clients/Revoke', { args: { session: Schema.String, self: Schema.Boolean }, success: Message }) {}
   class MarkNewDevicesRead extends api.ui.Command.Service()('server-clients/MarkNewDevicesRead', { args: {}, success: Message }) {}
   const seenOrFailed = answer => ('view' in answer ? Message.Seen({ view: answer.view }) : Message.Failed({ message: answer.failed }))
   const historyOrFailed = answer => ('sessions' in answer ? Message.HistorySeen({ sessions: answer.sessions }) : Message.Failed({ message: answer.failed }))
@@ -523,7 +537,7 @@ const effectUi = api => {
     LoadHistory.toLayer(Effect.succeed(() => Effect.map(sessions.askHistory(), historyOrFailed))),
     PollLive.toLayer(Effect.succeed(({ delayMillis }) => Effect.andThen(Effect.sleep(delayMillis), Effect.map(sessions.askLive(), seenOrFailed)))),
     Disconnect.toLayer(Effect.succeed(({ sessions: ids }) => Effect.map(sessions.disconnect(ids), done => Message.Acted(done)))),
-    Revoke.toLayer(Effect.succeed(({ session }) => Effect.map(sessions.revoke(session), done => Message.Acted(done)))),
+    Revoke.toLayer(Effect.succeed(({ session, self }) => Effect.map(sessions.revoke(session, self), done => Message.Acted(done)))),
     MarkNewDevicesRead.toLayer(Effect.succeed(() => Effect.as(sessions.markNewDevicesRead(), Message.Noted()))),
   ]
   const commandOf = run => {
@@ -535,7 +549,7 @@ const effectUi = api => {
       case 'Disconnect':
         return Disconnect.make({ sessions: run.sessions })
       case 'Revoke':
-        return Revoke.make({ session: run.session })
+        return Revoke.make({ session: run.session, self: run.self })
       default:
         return LoadLive.make()
     }
@@ -589,6 +603,13 @@ const effectUi = api => {
     )
     if (actions.revoke === null || state.confirming !== device.key) return [buttons]
     const name = deviceText(device, sessions).name
+    const revoke = actions.revoke
+    const words =
+      revoke.kind === 'device'
+        ? { ask: `Revoke ${name} (${revoke.target})? Its token stops working and its sessions close; pair it again to restore access.`, act: 'Revoke device' }
+        : revoke.self
+          ? { ask: `${name} is the browser you are using: revoking its login signs it out here.`, act: 'Sign out this browser' }
+          : { ask: `Revoke the login of ${name}? It signs it out and closes its sessions; a new link from mao web login lets it back in.`, act: 'Revoke login' }
     return [
       buttons,
       h.div
@@ -597,17 +618,15 @@ const effectUi = api => {
         .attr('data-client-revoke-confirm', '')
         .style(confirmStyle)
         .children(
-          h.span
-            .style(confirmTextStyle)
-            .children(`Revoke ${name} (${actions.revoke.device})? Its token stops working and its sessions close; pair it again to restore access.`),
+          h.span.style(confirmTextStyle).children(words.ask),
           h.button.attr('type', 'button').attr('data-client-revoke-cancel', '').on('click', Message.RevokeCancelled()).style(actionStyle).children('Cancel'),
           h.button
             .attr('type', 'button')
             .attr('data-client-revoke-button', '')
             .disabled(state.busy)
-            .on('click', Message.RevokeConfirmed({ session: actions.revoke.session }))
+            .on('click', Message.RevokeConfirmed({ session: revoke.session, self: revoke.self }))
             .style(confirmButtonStyle)
-            .children('Revoke device'),
+            .children(words.act),
         ),
     ]
   }

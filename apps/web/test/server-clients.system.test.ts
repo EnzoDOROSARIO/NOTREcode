@@ -93,6 +93,33 @@ const watchServer = (options: { readonly home: string; readonly url: string; rea
     return child
   })
 
+/** A browser login's session token: `mao web login` mints the one-time code, `POST /web/login` trades it as the page does. */
+const loginToken = (options: { readonly home: string; readonly url: string; readonly env: Readonly<Record<string, string>> }) =>
+  Effect.gen(function* () {
+    const child = yield* runIn({
+      home: options.home,
+      args: [cliMain, 'web', 'login', '--origin', options.url.replace('0.0.0.0', '127.0.0.1'), '--json'],
+      env: options.env,
+    })
+    const [printed, errors] = yield* Effect.all(
+      [child.stdout.pipe(Stream.decodeText, Stream.mkString), child.stderr.pipe(Stream.decodeText, Stream.mkString)],
+      {
+        concurrency: 'unbounded',
+      },
+    )
+    yield* child.exitCode
+    const code = /#login=([A-Za-z0-9_-]+)/u.exec(printed)?.[1]
+    if (code === undefined) return yield* Effect.die(new Error(`mao web login printed no link: ${printed.replace(/[A-Za-z0-9_-]{20,}/gu, '<id>')} ${errors}`))
+    const origin = options.url.replace('0.0.0.0', '127.0.0.1')
+    // The route takes a login from the served page only: the same origin the page would send.
+    const answer = yield* Effect.promise(() =>
+      fetch(`${origin}/web/login`, { method: 'POST', headers: { 'content-type': 'application/json', origin }, body: JSON.stringify({ code }) }).then(response =>
+        response.json(),
+      ),
+    )
+    return yield* Schema.decodeUnknownEffect(Schema.Struct({ token: Schema.String }))(answer)
+  }).pipe(Effect.map(answer => answer.token))
+
 /** The app registers a service worker on every load, and a worker answers navigations before a Playwright route. */
 const dropServiceWorker = (page: Page) =>
   Effect.promise(() =>
@@ -337,6 +364,27 @@ describe('web: server clients', () => {
             yield* seeText(page, '[data-device-group="recent"]', 'last seen')
             yield* assertTargets(page, viewport)
             yield* shoot(page, `server-clients-${viewport.name}-02-history.png`)
+
+            // Owner-decided (2026-12-05): Revoke also ends a browser login. A client on a login's token (minted by
+            // `mao web login`, traded at POST /web/login) is that login's row; its Revoke… asks in an alert dialog.
+            const token = yield* loginToken({ home: serveHome, url: serve.url, env: secrets })
+            const loginHome = path.join(scratch, `login-${viewport.name}`)
+            yield* fs.makeDirectory(loginHome, { recursive: true })
+            yield* stopSupervisorOnClose({ home: loginHome })
+            yield* fs.writeFileString(
+              path.join(loginHome, 'config.json'),
+              `${JSON.stringify({ server: { tokens: [{ token: 'secret:REMOTE', participant: { id: 'owner', kind: 'human' } }] } }, null, 2)}\n`,
+            )
+            const signedIn = yield* watchServer({ home: loginHome, url: remoteUrl, env: { MAOCODE_SECRET_REMOTE: token } })
+            yield* Effect.addFinalizer(() => signedIn.kill().pipe(Effect.ignore))
+            const login = page.locator('[data-device-group="live"] [data-server-device]', { has: page.locator('[data-client-revoke]') })
+            yield* refreshUntil(page, login, 'the browser login session')
+            yield* pressControl(login.getByRole('button', { name: 'Revoke…', exact: true }))
+            yield* seeText(page, '[role="alertdialog"][data-client-revoke-confirm]', 'signs it out')
+            yield* assertTargets(page, viewport)
+            yield* shoot(page, `server-clients-${viewport.name}-04-revoke-login.png`)
+            yield* pressControl(page.getByRole('button', { name: 'Revoke login', exact: true }))
+            yield* seeText(page, '[data-client-action-notice]', 'Login revoked')
             yield* Effect.promise(() => page.close())
           }
           assert.deepStrictEqual(pageErrors, [], 'no page errors')

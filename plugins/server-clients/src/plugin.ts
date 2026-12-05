@@ -69,6 +69,7 @@ const sessionOf = (record: SessionRecord, self: boolean): ClientSession => ({
     since: call.since,
   })),
   self,
+  login: record.login,
 })
 
 /**
@@ -321,43 +322,95 @@ const clientActions = (options: { readonly registry: ConnectionRegistry | undefi
       })
     })
 
+  /** A delegated revoke's refusal, in the delegate's own words when it gave some. */
+  const delegated = (options: { readonly session: string; readonly operation: string; readonly hint: string; readonly input: unknown }) =>
+    Effect.gen(function* () {
+      const kernel = yield* Kernel
+      yield* kernel.invokeEncoded(options.operation, options.input).pipe(
+        Effect.mapError(error => {
+          const inner = DeviceRevokeFailure('error' in error ? error.error : error)
+          return new ClientActionRefused({
+            session: options.session,
+            reason: 'revoke-failed',
+            message: Option.match(inner, { onNone: () => `${options.operation} failed (${error._tag})`, onSome: each => each.message }),
+            hint: Option.match(inner, { onNone: () => options.hint, onSome: each => each.hint ?? options.hint }),
+          })
+        }),
+      )
+    })
+
+  /** Whether an operation is loaded, so a missing plugin is named instead of failing as an unknown operation. */
+  const loaded = (operation: string) =>
+    Effect.gen(function* () {
+      const kernel = yield* Kernel
+      return Option.isSome(yield* Effect.option(kernel.operation(operation)))
+    })
+
+  /** What revoking a session ends: the paired device behind a relay channel, or the browser login behind a token. */
+  const targetOf = (record: SessionRecord) => {
+    const address = record.remoteAddress ?? ''
+    if (record.via === 'device' && address.startsWith('relay:')) return { kind: 'device' as const, target: address.slice('relay:'.length) }
+    if (record.login !== null) return { kind: 'login' as const, target: record.login }
+    return undefined
+  }
+
   const revoke = (input: typeof clientsRevoke.input.Type) =>
     Effect.gen(function* () {
       yield* personOnly({ session: input.session, action: 'revoke' })
       const open = yield* openSession(input.session)
-      const address = open.record.remoteAddress ?? ''
-      if (open.record.via !== 'device' || !address.startsWith('relay:'))
+      const found = targetOf(open.record)
+      if (found === undefined)
         return yield* new ClientActionRefused({
           session: input.session,
-          reason: 'not-a-device',
-          message: `${input.session} connects with a token, not as a paired device`,
+          reason: 'not-revocable',
+          message: `${input.session} connects with a server token, not as a paired device or a browser login`,
           hint: 'Disconnect it instead, or remove the token it uses from server.tokens.',
         })
-      const device = address.slice('relay:'.length)
-      if (input.confirm !== true) return { session: input.session, device, revoked: false }
-      const kernel = yield* Kernel
-      if (Option.isNone(yield* Effect.option(kernel.operation('devices.revoke'))))
+      const answer = { session: input.session, kind: found.kind, target: found.target }
+      if (found.kind === 'login' && input.self !== true) {
+        const correlationId = (yield* CurrentInvocation).correlationId
+        const caller = open.registry.snapshot().find(record => selfOf(record, correlationId))
+        if (caller?.login === found.target)
+          return yield* new ClientActionRefused({
+            session: input.session,
+            reason: 'current-browser',
+            message: 'this is the browser you are using: revoking its login signs it out',
+            hint: 'Pass self: true (mao clients revoke --self true) to sign this browser out, or revoke it from another one.',
+          })
+      }
+      if (input.confirm !== true) return { ...answer, revoked: false }
+      if (found.kind === 'device') {
+        if (!(yield* loaded('devices.revoke')))
+          return yield* new ClientActionRefused({
+            session: input.session,
+            reason: 'no-devices',
+            message: 'devices.revoke is not loaded, so no device can be revoked here',
+            hint: 'Enable the relay plugin (mao plugins enable relay), then revoke again.',
+          })
+        yield* delegated({
+          session: input.session,
+          operation: 'devices.revoke',
+          input: { id: found.target, confirm: true },
+          hint: 'mao devices list shows the paired devices; revoke it there.',
+        })
+        return { ...answer, revoked: true }
+      }
+      if (!(yield* loaded('web.revoke')))
         return yield* new ClientActionRefused({
           session: input.session,
-          reason: 'no-devices',
-          message: 'devices.revoke is not loaded, so no device can be revoked here',
-          hint: 'Enable the relay plugin (mao plugins enable relay), then revoke again.',
+          reason: 'no-logins',
+          message: 'web.revoke is not loaded, so no browser login can be revoked here',
+          hint: 'Enable the web-auth plugin (mao plugins enable web-auth), then revoke again.',
         })
-      yield* kernel.invokeEncoded('devices.revoke', { id: device, confirm: true }).pipe(
-        Effect.mapError(error => {
-          const inner = DeviceRevokeFailure('error' in error ? error.error : error)
-          return new ClientActionRefused({
-            session: input.session,
-            reason: 'revoke-failed',
-            message: Option.match(inner, { onNone: () => `devices.revoke failed (${error._tag})`, onSome: each => each.message }),
-            hint: Option.match(inner, {
-              onNone: () => 'mao devices list shows the paired devices; revoke it there.',
-              onSome: each => each.hint ?? 'mao devices list shows the paired devices.',
-            }),
-          })
-        }),
-      )
-      return { session: input.session, device, revoked: true }
+      yield* delegated({
+        session: input.session,
+        operation: 'web.revoke',
+        input: { id: found.target, confirm: true },
+        hint: 'mao web sessions lists the browser logins; revoke it there.',
+      })
+      // The login's every socket would be refused on its next call; closing them now makes the revoke visible at once.
+      for (const record of open.registry.snapshot()) if (record.login === found.target) open.registry.disconnect(record.id)
+      return { ...answer, revoked: true }
     })
 
   return [
@@ -418,12 +471,12 @@ const exposures = exposeTools({
     {
       _tag: 'Tool',
       operation: clientsRevoke.id,
-      title: 'Revoke the paired device behind a session',
+      title: 'Revoke the device or browser login behind a session',
       cli: { path: ['clients', 'revoke'], positional: ['session'], capabilities: [] },
       render: {
         _tag: 'Text',
         lines: [
-          '{revoked|yes:Revoked device }{revoked|no:Would revoke device }{device} ({session})',
+          '{revoked|yes:Revoked }{revoked|no:Would revoke }{kind} {target} ({session})',
           { when: '{revoked|no:x}', lines: ['Nothing changed: add --confirm true to revoke it.'] },
         ],
       },

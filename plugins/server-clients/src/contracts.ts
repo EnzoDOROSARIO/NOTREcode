@@ -64,6 +64,8 @@ export const ClientSession = Schema.Struct({
   inFlight: Schema.Array(InFlightCall),
   /** The session holding the call that asked, when the transport attributes it (`CurrentInvocation` correlation id). */
   self: Schema.Boolean,
+  /** The browser login (`web.sessions` id) whose token opened it; null for a server token, a device or a peer. */
+  login: Schema.NullOr(Text(200)),
 })
 export type ClientSession = typeof ClientSession.Type
 
@@ -149,7 +151,7 @@ export const serverActivity = defineOperation({
 /** Why `clients.disconnect` or `clients.revoke` did nothing: who asked, what the session is, or what is not loaded. */
 export class ClientActionRefused extends Schema.TaggedError<ClientActionRefused>()('ClientActionRefused', {
   session: Schema.String,
-  reason: Schema.Literals(['not-a-person', 'not-serving', 'not-connected', 'not-a-device', 'no-devices', 'revoke-failed']),
+  reason: Schema.Literals(['not-a-person', 'not-serving', 'not-connected', 'not-revocable', 'current-browser', 'no-devices', 'no-logins', 'revoke-failed']),
   message: Schema.String,
   hint: Schema.String,
 }) {}
@@ -168,12 +170,22 @@ export const clientsRevoke = defineOperation({
   id: 'clients.revoke',
   kind: 'mutation',
   description:
-    'Revoke the paired device behind one session (`devices.revoke`): its token is refused from the next call and its open sessions close. Without `confirm: true` it only answers which device it would revoke. A person only, never an agent; runs only when the user asked. Pair again to restore access. @admin.',
+    'Revoke the credential behind one session, not only its socket: a paired device (`devices.revoke`) or a browser login (`web.revoke`). Its credential is refused from the next call and its open sessions close. Without `confirm: true` it only answers what it would revoke. The browser making this call is refused unless `self: true`. A person only, never an agent; runs only when the user asked. Pair or sign in again to restore access. @admin.',
   input: Schema.Struct({
-    session: Text(200).annotate({ description: 'The session id `server.clients` lists; it must be a paired device’s (via `device`).' }),
+    session: Text(200).annotate({ description: 'The session id `server.clients` lists; a paired device’s or a browser login’s.' }),
     confirm: Schema.optionalKey(Schema.Boolean).annotate({ description: 'true revokes; absent or false answers the preview and changes nothing.' }),
+    self: Schema.optionalKey(Schema.Boolean).annotate({
+      description: 'true also revokes the browser login making this call, which signs this browser out. Absent refuses it.',
+    }),
   }),
-  output: Schema.Struct({ session: Schema.String, device: Schema.String, revoked: Schema.Boolean }),
+  output: Schema.Struct({
+    session: Schema.String,
+    /** What was (or would be) revoked: a paired device or a browser login. */
+    kind: Schema.Literals(['device', 'login']),
+    /** The device id or the login id. */
+    target: Schema.String,
+    revoked: Schema.Boolean,
+  }),
   error: ClientActionRefused,
 })
 

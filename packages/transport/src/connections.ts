@@ -53,6 +53,8 @@ export interface SessionRecord {
   readonly closedAt: number | null
   readonly calls: number
   readonly inFlight: ReadonlyArray<InFlightCall>
+  /** The browser login (`web.sessions` id) whose token opened it; null for any other credential. */
+  readonly login: string | null
 }
 
 /** One call, as the consumer's call site knows it. */
@@ -71,6 +73,8 @@ interface ConnectionOpenInfo {
   readonly participant: Participant
   readonly client?: ClientInfo | undefined
   readonly remoteAddress?: string | undefined
+  /** The browser login the credential is, when a browser session opened it (`Authenticated.login`). */
+  readonly login?: string | undefined
   /** Ends the connection from the server side (its socket closes); absent for HTTP, which has no connection to end. */
   readonly disconnect?: (() => void) | undefined
 }
@@ -142,6 +146,7 @@ interface Session {
   closedAt: number | null
   calls: number
   readonly inFlight: Array<InFlightCall>
+  readonly login: string | null
   readonly disconnect: (() => void) | undefined
 }
 
@@ -158,6 +163,7 @@ const recordOf = (session: Session): SessionRecord => ({
   closedAt: session.closedAt,
   calls: session.calls,
   inFlight: session.inFlight.map(call => ({ ...call })),
+  login: session.login,
 })
 
 /**
@@ -251,6 +257,7 @@ export const makeConnectionRegistry = Effect.fn('transport connection registry')
       closedAt: null,
       calls: 0,
       inFlight: [],
+      login: info.login ?? null,
       disconnect: info.disconnect,
     }
   }

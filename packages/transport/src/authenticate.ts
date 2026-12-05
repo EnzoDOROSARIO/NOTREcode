@@ -24,6 +24,11 @@ export interface Authenticated {
    */
   readonly recheck?: Effect.Effect<void, Unauthenticated>
   /**
+   * The browser login this credential is (its `web.sessions` id), when a browser session presented it. The connection
+   * registry keeps it so `clients.revoke` can end that login, not only the socket.
+   */
+  readonly login?: string
+  /**
    * This credential is the installation owner's own (the token `mao serve` minted, or a browser session speaking for
    * that participant). The transport passes it as the kernel's `CallerOwner`, so a read that withholds other
    * participants' rows from a restricted caller still shows them to the owner at their own machine.

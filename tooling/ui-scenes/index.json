@@ -3419,6 +3419,7 @@
                   }
                 ],
                 "maocode": [],
+                "threads": [],
                 "unavailable": []
               }
             }
@@ -3429,6 +3430,7 @@
               "ok": true,
               "output": {
                 "at": 1765999910000,
+                "scope": "maocode",
                 "matched": 0,
                 "processes": []
               }
@@ -3596,6 +3598,39 @@
                     "processes": 2,
                     "cpuPercent": 3.1,
                     "memoryBytes": 322122547.2
+                  },
+                  {
+                    "owner": {
+                      "kind": "supervised",
+                      "label": "Terminal p247",
+                      "thread": "th_land"
+                    },
+                    "processes": 1,
+                    "cpuPercent": 0,
+                    "memoryBytes": 7549747.2
+                  }
+                ],
+                "threads": [
+                  {
+                    "thread": "th_land",
+                    "title": "Fix the flaky land queue",
+                    "processes": 5,
+                    "cpuPercent": 61.2,
+                    "memoryBytes": 1288490188.8
+                  },
+                  {
+                    "thread": "th_tests",
+                    "title": "Port the usage page from dshfiles",
+                    "processes": 4,
+                    "cpuPercent": 8.2,
+                    "memoryBytes": 644245094.4
+                  },
+                  {
+                    "thread": "th_web",
+                    "title": "Plan the fleet view",
+                    "processes": 2,
+                    "cpuPercent": 3.1,
+                    "memoryBytes": 322122547.2
                   }
                 ],
                 "unavailable": []
@@ -3608,6 +3643,7 @@
               "ok": true,
               "output": {
                 "at": 1765999910000,
+                "scope": "maocode",
                 "matched": 5,
                 "processes": [
                   {
@@ -3825,6 +3861,39 @@
                     "processes": 2,
                     "cpuPercent": 3.1,
                     "memoryBytes": 322122547.2
+                  },
+                  {
+                    "owner": {
+                      "kind": "supervised",
+                      "label": "Terminal p247",
+                      "thread": "th_land"
+                    },
+                    "processes": 1,
+                    "cpuPercent": 0,
+                    "memoryBytes": 7549747.2
+                  }
+                ],
+                "threads": [
+                  {
+                    "thread": "th_land",
+                    "title": "Fix the flaky land queue",
+                    "processes": 5,
+                    "cpuPercent": 61.2,
+                    "memoryBytes": 1288490188.8
+                  },
+                  {
+                    "thread": "th_tests",
+                    "title": "Port the usage page from dshfiles",
+                    "processes": 4,
+                    "cpuPercent": 8.2,
+                    "memoryBytes": 644245094.4
+                  },
+                  {
+                    "thread": "th_web",
+                    "title": "Plan the fleet view",
+                    "processes": 2,
+                    "cpuPercent": 3.1,
+                    "memoryBytes": 322122547.2
                   }
                 ],
                 "unavailable": []
@@ -3837,6 +3906,7 @@
               "ok": true,
               "output": {
                 "at": 1765999910000,
+                "scope": "maocode",
                 "matched": 5,
                 "processes": [
                   {
@@ -4728,6 +4798,427 @@
     ]
   },
   {
+    "plugin": "processes",
+    "file": "plugins/processes/ui/scenes.ts",
+    "scenes": [
+      {
+        "id": "processes-empty",
+        "label": "Nothing started from here yet",
+        "state": "empty",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "processes.list",
+            "reply": {
+              "ok": true,
+              "output": []
+            }
+          }
+        ]
+      },
+      {
+        "id": "processes-loading",
+        "label": "Reading the processes",
+        "state": "loading",
+        "viewport": "desktop",
+        "fixtures": []
+      },
+      {
+        "id": "processes-error",
+        "label": "The read failed",
+        "state": "error",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "processes.list",
+            "reply": {
+              "ok": false,
+              "error": "SupervisorUnavailable: no supervisor answers — run `mao processes supervisor`"
+            }
+          }
+        ]
+      },
+      {
+        "id": "processes-populated",
+        "label": "A dev server, a watcher restarted twice and a terminal running; four finished, folded",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "processes.list",
+            "reply": {
+              "ok": true,
+              "output": [
+                {
+                  "name": "web-dev",
+                  "command": "pnpm --filter @maocode/web run dev --port 5173",
+                  "cwd": "/Users/me/dev/maocode-threads/thread-410c9f",
+                  "thread": "0c8cd44f-c9f8-46d7-a17b-6a8fa95cd830",
+                  "env": {},
+                  "ports": {
+                    "http": 5173
+                  },
+                  "restart": {
+                    "policy": "never",
+                    "maxRestarts": 3
+                  },
+                  "status": "running",
+                  "pid": 48213,
+                  "exitCode": null,
+                  "restarts": 0,
+                  "startedAt": 1796487600000,
+                  "updatedAt": 1796487600000,
+                  "log": "/Users/me/.maocode/processes/web-dev.log",
+                  "note": null,
+                  "terminal": false
+                },
+                {
+                  "name": "typecheck-watch",
+                  "command": "node --run typecheck -- --watch",
+                  "cwd": "/Users/me/dev/maocode-threads/thread-410c9f",
+                  "thread": "f10d4d36-c38d-4a53-a916-89fc1dea0f62",
+                  "env": {},
+                  "ports": {},
+                  "restart": {
+                    "policy": "on-failure",
+                    "maxRestarts": 5
+                  },
+                  "status": "running",
+                  "pid": 48213,
+                  "exitCode": null,
+                  "restarts": 2,
+                  "startedAt": 1796487600000,
+                  "updatedAt": 1796487600000,
+                  "log": "/Users/me/.maocode/processes/typecheck-watch.log",
+                  "note": null,
+                  "terminal": false
+                },
+                {
+                  "name": "terminal:0c8cd44f-c9f8-46d7-a17b-6a8fa95cd830:p228",
+                  "command": "/bin/zsh -l",
+                  "cwd": "/Users/me/dev/maocode-threads/thread-410c9f",
+                  "thread": "0c8cd44f-c9f8-46d7-a17b-6a8fa95cd830",
+                  "env": {},
+                  "ports": {},
+                  "restart": {
+                    "policy": "never",
+                    "maxRestarts": 3
+                  },
+                  "status": "running",
+                  "pid": 48213,
+                  "exitCode": null,
+                  "restarts": 0,
+                  "startedAt": 1796489280000,
+                  "updatedAt": 1796487600000,
+                  "log": "/Users/me/.maocode/processes/terminal:0c8cd44f-c9f8-46d7-a17b-6a8fa95cd830:p228.log",
+                  "note": null,
+                  "terminal": true
+                },
+                {
+                  "name": "terminal:0c8cd44f-c9f8-46d7-a17b-6a8fa95cd830:p9",
+                  "command": "/bin/zsh -l",
+                  "cwd": "/Users/me/dev/maocode-threads/thread-410c9f",
+                  "thread": "0c8cd44f-c9f8-46d7-a17b-6a8fa95cd830",
+                  "env": {},
+                  "ports": {},
+                  "restart": {
+                    "policy": "never",
+                    "maxRestarts": 3
+                  },
+                  "status": "failed",
+                  "pid": null,
+                  "exitCode": 1,
+                  "restarts": 0,
+                  "startedAt": 1796487600000,
+                  "updatedAt": 1796488500000,
+                  "log": "/Users/me/.maocode/processes/terminal:0c8cd44f-c9f8-46d7-a17b-6a8fa95cd830:p9.log",
+                  "note": "Exited with code 1.",
+                  "terminal": true
+                },
+                {
+                  "name": "terminal:f10d4d36-c38d-4a53-a916-89fc1dea0f62:p9",
+                  "command": "/bin/zsh -l",
+                  "cwd": "/Users/me/dev/maocode-threads/thread-410c9f",
+                  "thread": "f10d4d36-c38d-4a53-a916-89fc1dea0f62",
+                  "env": {},
+                  "ports": {},
+                  "restart": {
+                    "policy": "never",
+                    "maxRestarts": 3
+                  },
+                  "status": "failed",
+                  "pid": null,
+                  "exitCode": 1,
+                  "restarts": 0,
+                  "startedAt": 1796487600000,
+                  "updatedAt": 1796485800000,
+                  "log": "/Users/me/.maocode/processes/terminal:f10d4d36-c38d-4a53-a916-89fc1dea0f62:p9.log",
+                  "note": "Exited with code 1.",
+                  "terminal": true
+                },
+                {
+                  "name": "lint",
+                  "command": "pnpm run lint",
+                  "cwd": "/Users/me/dev/maocode-threads/thread-410c9f",
+                  "thread": "feacbe19-08f6-406e-b17e-1124f680b466",
+                  "env": {},
+                  "ports": {},
+                  "restart": {
+                    "policy": "never",
+                    "maxRestarts": 3
+                  },
+                  "status": "failed",
+                  "pid": null,
+                  "exitCode": 2,
+                  "restarts": 0,
+                  "startedAt": 1796487600000,
+                  "updatedAt": 1796484600000,
+                  "log": "/Users/me/.maocode/processes/lint.log",
+                  "note": "Exited with code 2.",
+                  "terminal": false
+                },
+                {
+                  "name": "build",
+                  "command": "pnpm run build",
+                  "cwd": "/Users/me/dev/maocode-threads/thread-410c9f",
+                  "thread": null,
+                  "env": {},
+                  "ports": {},
+                  "restart": {
+                    "policy": "never",
+                    "maxRestarts": 3
+                  },
+                  "status": "exited",
+                  "pid": null,
+                  "exitCode": 0,
+                  "restarts": 0,
+                  "startedAt": 1796487600000,
+                  "updatedAt": 1796482800000,
+                  "log": "/Users/me/.maocode/processes/build.log",
+                  "note": "Exited with code 0.",
+                  "terminal": false
+                }
+              ]
+            }
+          },
+          {
+            "operation": "threads.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "threads": [
+                  {
+                    "id": "0c8cd44f-c9f8-46d7-a17b-6a8fa95cd830",
+                    "title": "Fix the flaky login test"
+                  },
+                  {
+                    "id": "feacbe19-08f6-406e-b17e-1124f680b466",
+                    "title": "gq56 health hint width"
+                  },
+                  {
+                    "id": "f10d4d36-c38d-4a53-a916-89fc1dea0f62",
+                    "title": "dogfood d-web: what colour is the focus ring"
+                  }
+                ],
+                "next": null,
+                "empty": []
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "processes-phone",
+        "label": "The same machine on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "processes.list",
+            "reply": {
+              "ok": true,
+              "output": [
+                {
+                  "name": "web-dev",
+                  "command": "pnpm --filter @maocode/web run dev --port 5173",
+                  "cwd": "/Users/me/dev/maocode-threads/thread-410c9f",
+                  "thread": "0c8cd44f-c9f8-46d7-a17b-6a8fa95cd830",
+                  "env": {},
+                  "ports": {
+                    "http": 5173
+                  },
+                  "restart": {
+                    "policy": "never",
+                    "maxRestarts": 3
+                  },
+                  "status": "running",
+                  "pid": 48213,
+                  "exitCode": null,
+                  "restarts": 0,
+                  "startedAt": 1796487600000,
+                  "updatedAt": 1796487600000,
+                  "log": "/Users/me/.maocode/processes/web-dev.log",
+                  "note": null,
+                  "terminal": false
+                },
+                {
+                  "name": "typecheck-watch",
+                  "command": "node --run typecheck -- --watch",
+                  "cwd": "/Users/me/dev/maocode-threads/thread-410c9f",
+                  "thread": "f10d4d36-c38d-4a53-a916-89fc1dea0f62",
+                  "env": {},
+                  "ports": {},
+                  "restart": {
+                    "policy": "on-failure",
+                    "maxRestarts": 5
+                  },
+                  "status": "running",
+                  "pid": 48213,
+                  "exitCode": null,
+                  "restarts": 2,
+                  "startedAt": 1796487600000,
+                  "updatedAt": 1796487600000,
+                  "log": "/Users/me/.maocode/processes/typecheck-watch.log",
+                  "note": null,
+                  "terminal": false
+                },
+                {
+                  "name": "terminal:0c8cd44f-c9f8-46d7-a17b-6a8fa95cd830:p228",
+                  "command": "/bin/zsh -l",
+                  "cwd": "/Users/me/dev/maocode-threads/thread-410c9f",
+                  "thread": "0c8cd44f-c9f8-46d7-a17b-6a8fa95cd830",
+                  "env": {},
+                  "ports": {},
+                  "restart": {
+                    "policy": "never",
+                    "maxRestarts": 3
+                  },
+                  "status": "running",
+                  "pid": 48213,
+                  "exitCode": null,
+                  "restarts": 0,
+                  "startedAt": 1796489280000,
+                  "updatedAt": 1796487600000,
+                  "log": "/Users/me/.maocode/processes/terminal:0c8cd44f-c9f8-46d7-a17b-6a8fa95cd830:p228.log",
+                  "note": null,
+                  "terminal": true
+                },
+                {
+                  "name": "terminal:0c8cd44f-c9f8-46d7-a17b-6a8fa95cd830:p9",
+                  "command": "/bin/zsh -l",
+                  "cwd": "/Users/me/dev/maocode-threads/thread-410c9f",
+                  "thread": "0c8cd44f-c9f8-46d7-a17b-6a8fa95cd830",
+                  "env": {},
+                  "ports": {},
+                  "restart": {
+                    "policy": "never",
+                    "maxRestarts": 3
+                  },
+                  "status": "failed",
+                  "pid": null,
+                  "exitCode": 1,
+                  "restarts": 0,
+                  "startedAt": 1796487600000,
+                  "updatedAt": 1796488500000,
+                  "log": "/Users/me/.maocode/processes/terminal:0c8cd44f-c9f8-46d7-a17b-6a8fa95cd830:p9.log",
+                  "note": "Exited with code 1.",
+                  "terminal": true
+                },
+                {
+                  "name": "terminal:f10d4d36-c38d-4a53-a916-89fc1dea0f62:p9",
+                  "command": "/bin/zsh -l",
+                  "cwd": "/Users/me/dev/maocode-threads/thread-410c9f",
+                  "thread": "f10d4d36-c38d-4a53-a916-89fc1dea0f62",
+                  "env": {},
+                  "ports": {},
+                  "restart": {
+                    "policy": "never",
+                    "maxRestarts": 3
+                  },
+                  "status": "failed",
+                  "pid": null,
+                  "exitCode": 1,
+                  "restarts": 0,
+                  "startedAt": 1796487600000,
+                  "updatedAt": 1796485800000,
+                  "log": "/Users/me/.maocode/processes/terminal:f10d4d36-c38d-4a53-a916-89fc1dea0f62:p9.log",
+                  "note": "Exited with code 1.",
+                  "terminal": true
+                },
+                {
+                  "name": "lint",
+                  "command": "pnpm run lint",
+                  "cwd": "/Users/me/dev/maocode-threads/thread-410c9f",
+                  "thread": "feacbe19-08f6-406e-b17e-1124f680b466",
+                  "env": {},
+                  "ports": {},
+                  "restart": {
+                    "policy": "never",
+                    "maxRestarts": 3
+                  },
+                  "status": "failed",
+                  "pid": null,
+                  "exitCode": 2,
+                  "restarts": 0,
+                  "startedAt": 1796487600000,
+                  "updatedAt": 1796484600000,
+                  "log": "/Users/me/.maocode/processes/lint.log",
+                  "note": "Exited with code 2.",
+                  "terminal": false
+                },
+                {
+                  "name": "build",
+                  "command": "pnpm run build",
+                  "cwd": "/Users/me/dev/maocode-threads/thread-410c9f",
+                  "thread": null,
+                  "env": {},
+                  "ports": {},
+                  "restart": {
+                    "policy": "never",
+                    "maxRestarts": 3
+                  },
+                  "status": "exited",
+                  "pid": null,
+                  "exitCode": 0,
+                  "restarts": 0,
+                  "startedAt": 1796487600000,
+                  "updatedAt": 1796482800000,
+                  "log": "/Users/me/.maocode/processes/build.log",
+                  "note": "Exited with code 0.",
+                  "terminal": false
+                }
+              ]
+            }
+          },
+          {
+            "operation": "threads.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "threads": [
+                  {
+                    "id": "0c8cd44f-c9f8-46d7-a17b-6a8fa95cd830",
+                    "title": "Fix the flaky login test"
+                  },
+                  {
+                    "id": "feacbe19-08f6-406e-b17e-1124f680b466",
+                    "title": "gq56 health hint width"
+                  },
+                  {
+                    "id": "f10d4d36-c38d-4a53-a916-89fc1dea0f62",
+                    "title": "dogfood d-web: what colour is the focus ring"
+                  }
+                ],
+                "next": null,
+                "empty": []
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
     "plugin": "reviews",
     "file": "plugins/reviews/ui/scenes.ts",
     "scenes": [
@@ -5088,6 +5579,297 @@
                 ],
                 "truncated": false,
                 "note": null
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "plugin": "runs",
+    "file": "plugins/runs/ui/scenes.ts",
+    "scenes": [
+      {
+        "id": "runs-empty",
+        "label": "No run recorded yet",
+        "state": "empty",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "runs.list",
+            "reply": {
+              "ok": true,
+              "output": []
+            }
+          }
+        ]
+      },
+      {
+        "id": "runs-loading",
+        "label": "Reading the runs",
+        "state": "loading",
+        "viewport": "desktop",
+        "fixtures": []
+      },
+      {
+        "id": "runs-error",
+        "label": "The read failed",
+        "state": "error",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "runs.list",
+            "reply": {
+              "ok": false,
+              "error": "RunStoreError: database is locked — check the SQLite file"
+            }
+          }
+        ]
+      },
+      {
+        "id": "runs-populated",
+        "label": "An afternoon: two running (one quiet for 40 minutes), one waiting for approval, one failed, three done",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "runs.list",
+            "reply": {
+              "ok": true,
+              "output": [
+                {
+                  "runId": "3b6d30d8-e9a6-4d4f-9704-bf0389a7dca0",
+                  "kind": "agent.turn",
+                  "threadId": "th-login",
+                  "state": "running",
+                  "reason": null,
+                  "pendingApproval": null,
+                  "pendingWait": null,
+                  "createdAt": 1796489640000,
+                  "updatedAt": 1796489940000
+                },
+                {
+                  "runId": "faad3d2e-eb7a-4e22-b801-29e5bfb6da1c",
+                  "kind": "agent.external.vibe",
+                  "threadId": "th-dweb",
+                  "state": "running",
+                  "reason": null,
+                  "pendingApproval": null,
+                  "pendingWait": null,
+                  "createdAt": 1796486880000,
+                  "updatedAt": 1796487540000
+                },
+                {
+                  "runId": "integration:8737c177-5dc9-4b40-bde8-724a5563bf87:1",
+                  "kind": "integrations.batch",
+                  "threadId": "th-land",
+                  "state": "waitingApproval",
+                  "reason": null,
+                  "pendingApproval": {
+                    "key": "land-push",
+                    "reason": "push to main@origin"
+                  },
+                  "pendingWait": null,
+                  "createdAt": 1796488200000,
+                  "updatedAt": 1796489280000
+                },
+                {
+                  "runId": "c41f0e92-7a1d-4c55-9a0e-58d2b6f1a7c3",
+                  "kind": "agent.turn",
+                  "threadId": "th-gq56",
+                  "state": "failed",
+                  "reason": "ProviderError: 529 overloaded — the model provider is at capacity\n    at retry (agent-loop.ts:88)",
+                  "pendingApproval": null,
+                  "pendingWait": null,
+                  "createdAt": 1796484300000,
+                  "updatedAt": 1796484420000
+                },
+                {
+                  "runId": "9e2b77c1-0d43-4f8e-b1c2-6a7d5e3f2b10",
+                  "kind": "agent.turn",
+                  "threadId": "th-login",
+                  "state": "completed",
+                  "reason": null,
+                  "pendingApproval": null,
+                  "pendingWait": null,
+                  "createdAt": 1796481600000,
+                  "updatedAt": 1796482020000
+                },
+                {
+                  "runId": "watchtower-weekly:2026-12-05",
+                  "kind": "watchtower.weekly",
+                  "threadId": null,
+                  "state": "completed",
+                  "reason": null,
+                  "pendingApproval": null,
+                  "pendingWait": null,
+                  "createdAt": 1796472000000,
+                  "updatedAt": 1796472180000
+                },
+                {
+                  "runId": "5d8a1e44-2b6c-4a90-8f17-3c9e0d2a6b58",
+                  "kind": "agent.external.vibe",
+                  "threadId": "th-dweb",
+                  "state": "cancelled",
+                  "reason": null,
+                  "pendingApproval": null,
+                  "pendingWait": null,
+                  "createdAt": 1796468400000,
+                  "updatedAt": 1796468880000
+                }
+              ]
+            }
+          },
+          {
+            "operation": "threads.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "threads": [
+                  {
+                    "id": "th-login",
+                    "title": "Fix the flaky login test"
+                  },
+                  {
+                    "id": "th-dweb",
+                    "title": "dogfood d-web: what colour is the focus ring"
+                  },
+                  {
+                    "id": "th-gq56",
+                    "title": "gq56 health hint width"
+                  },
+                  {
+                    "id": "th-land",
+                    "title": "Land the round-28 integrated line"
+                  }
+                ],
+                "next": null,
+                "empty": []
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "runs-phone",
+        "label": "The same afternoon on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "runs.list",
+            "reply": {
+              "ok": true,
+              "output": [
+                {
+                  "runId": "3b6d30d8-e9a6-4d4f-9704-bf0389a7dca0",
+                  "kind": "agent.turn",
+                  "threadId": "th-login",
+                  "state": "running",
+                  "reason": null,
+                  "pendingApproval": null,
+                  "pendingWait": null,
+                  "createdAt": 1796489640000,
+                  "updatedAt": 1796489940000
+                },
+                {
+                  "runId": "faad3d2e-eb7a-4e22-b801-29e5bfb6da1c",
+                  "kind": "agent.external.vibe",
+                  "threadId": "th-dweb",
+                  "state": "running",
+                  "reason": null,
+                  "pendingApproval": null,
+                  "pendingWait": null,
+                  "createdAt": 1796486880000,
+                  "updatedAt": 1796487540000
+                },
+                {
+                  "runId": "integration:8737c177-5dc9-4b40-bde8-724a5563bf87:1",
+                  "kind": "integrations.batch",
+                  "threadId": "th-land",
+                  "state": "waitingApproval",
+                  "reason": null,
+                  "pendingApproval": {
+                    "key": "land-push",
+                    "reason": "push to main@origin"
+                  },
+                  "pendingWait": null,
+                  "createdAt": 1796488200000,
+                  "updatedAt": 1796489280000
+                },
+                {
+                  "runId": "c41f0e92-7a1d-4c55-9a0e-58d2b6f1a7c3",
+                  "kind": "agent.turn",
+                  "threadId": "th-gq56",
+                  "state": "failed",
+                  "reason": "ProviderError: 529 overloaded — the model provider is at capacity\n    at retry (agent-loop.ts:88)",
+                  "pendingApproval": null,
+                  "pendingWait": null,
+                  "createdAt": 1796484300000,
+                  "updatedAt": 1796484420000
+                },
+                {
+                  "runId": "9e2b77c1-0d43-4f8e-b1c2-6a7d5e3f2b10",
+                  "kind": "agent.turn",
+                  "threadId": "th-login",
+                  "state": "completed",
+                  "reason": null,
+                  "pendingApproval": null,
+                  "pendingWait": null,
+                  "createdAt": 1796481600000,
+                  "updatedAt": 1796482020000
+                },
+                {
+                  "runId": "watchtower-weekly:2026-12-05",
+                  "kind": "watchtower.weekly",
+                  "threadId": null,
+                  "state": "completed",
+                  "reason": null,
+                  "pendingApproval": null,
+                  "pendingWait": null,
+                  "createdAt": 1796472000000,
+                  "updatedAt": 1796472180000
+                },
+                {
+                  "runId": "5d8a1e44-2b6c-4a90-8f17-3c9e0d2a6b58",
+                  "kind": "agent.external.vibe",
+                  "threadId": "th-dweb",
+                  "state": "cancelled",
+                  "reason": null,
+                  "pendingApproval": null,
+                  "pendingWait": null,
+                  "createdAt": 1796468400000,
+                  "updatedAt": 1796468880000
+                }
+              ]
+            }
+          },
+          {
+            "operation": "threads.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "threads": [
+                  {
+                    "id": "th-login",
+                    "title": "Fix the flaky login test"
+                  },
+                  {
+                    "id": "th-dweb",
+                    "title": "dogfood d-web: what colour is the focus ring"
+                  },
+                  {
+                    "id": "th-gq56",
+                    "title": "gq56 health hint width"
+                  },
+                  {
+                    "id": "th-land",
+                    "title": "Land the round-28 integrated line"
+                  }
+                ],
+                "next": null,
+                "empty": []
               }
             }
           }
@@ -5532,6 +6314,317 @@
     ]
   },
   {
+    "plugin": "server-clients",
+    "file": "plugins/server-clients/ui/scenes.ts",
+    "scenes": [
+      {
+        "id": "server-clients-empty",
+        "label": "Nobody connected",
+        "state": "empty",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "server.clients",
+            "reply": {
+              "ok": true,
+              "output": {
+                "serving": true,
+                "hint": null,
+                "clients": [],
+                "remote": 0,
+                "activeTurns": 0,
+                "threadTitles": {}
+              }
+            }
+          },
+          {
+            "operation": "server.history",
+            "reply": {
+              "ok": true,
+              "output": {
+                "sessions": []
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "server-clients-loading",
+        "label": "Reading the clients",
+        "state": "loading",
+        "viewport": "desktop",
+        "fixtures": []
+      },
+      {
+        "id": "server-clients-error",
+        "label": "The token lacks @admin",
+        "state": "error",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "server.clients",
+            "reply": {
+              "ok": false,
+              "error": "OperationDenied: server.clients needs @admin"
+            }
+          }
+        ]
+      },
+      {
+        "id": "server-clients-populated",
+        "label": "This browser, a phone login and a paired laptop",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "server.clients",
+            "reply": {
+              "ok": true,
+              "output": {
+                "serving": true,
+                "hint": null,
+                "clients": [
+                  {
+                    "id": "c1",
+                    "transport": "websocket",
+                    "participant": {
+                      "id": "owner",
+                      "kind": "human",
+                      "installation": null
+                    },
+                    "via": "token",
+                    "client": {
+                      "kind": "web",
+                      "name": "maocode web",
+                      "platform": "MacIntel"
+                    },
+                    "remoteAddress": "127.0.0.1",
+                    "remote": false,
+                    "openedAt": 1766000000000,
+                    "lastSeenAt": 1766000000000,
+                    "closedAt": null,
+                    "calls": 4,
+                    "inFlight": [],
+                    "self": true,
+                    "login": "web-mac"
+                  },
+                  {
+                    "id": "c2",
+                    "transport": "websocket",
+                    "participant": {
+                      "id": "owner",
+                      "kind": "human",
+                      "installation": null
+                    },
+                    "via": "token",
+                    "client": {
+                      "kind": "web",
+                      "name": "maocode web",
+                      "platform": "iPhone"
+                    },
+                    "remoteAddress": "100.64.0.12",
+                    "remote": true,
+                    "openedAt": 1766000000000,
+                    "lastSeenAt": 1766000000000,
+                    "closedAt": null,
+                    "calls": 4,
+                    "inFlight": [],
+                    "self": false,
+                    "login": "web-iphone"
+                  },
+                  {
+                    "id": "relay:did:laptop:web",
+                    "transport": "relay",
+                    "participant": {
+                      "id": "owner",
+                      "kind": "human",
+                      "installation": null
+                    },
+                    "via": "device",
+                    "client": {
+                      "kind": "web",
+                      "name": "maocode web",
+                      "host": "laptop"
+                    },
+                    "remoteAddress": "relay:did:laptop",
+                    "remote": true,
+                    "openedAt": 1766000000000,
+                    "lastSeenAt": 1766000000000,
+                    "closedAt": null,
+                    "calls": 4,
+                    "inFlight": [],
+                    "self": false,
+                    "login": null
+                  }
+                ],
+                "remote": 2,
+                "activeTurns": 0,
+                "threadTitles": {}
+              }
+            }
+          },
+          {
+            "operation": "server.history",
+            "reply": {
+              "ok": true,
+              "output": {
+                "sessions": [
+                  {
+                    "id": "c0",
+                    "transport": "websocket",
+                    "participant": {
+                      "id": "remote-cli",
+                      "kind": "human",
+                      "installation": null
+                    },
+                    "via": "token",
+                    "client": {
+                      "kind": "cli",
+                      "name": "mao",
+                      "host": "cachyos"
+                    },
+                    "remoteAddress": "100.64.0.9",
+                    "remote": true,
+                    "openedAt": 1765996400000,
+                    "lastSeenAt": 1765997000000,
+                    "closedAt": 1765997000000,
+                    "calls": 3
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "server-clients-phone",
+        "label": "The same on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "server.clients",
+            "reply": {
+              "ok": true,
+              "output": {
+                "serving": true,
+                "hint": null,
+                "clients": [
+                  {
+                    "id": "c1",
+                    "transport": "websocket",
+                    "participant": {
+                      "id": "owner",
+                      "kind": "human",
+                      "installation": null
+                    },
+                    "via": "token",
+                    "client": {
+                      "kind": "web",
+                      "name": "maocode web",
+                      "platform": "MacIntel"
+                    },
+                    "remoteAddress": "127.0.0.1",
+                    "remote": false,
+                    "openedAt": 1766000000000,
+                    "lastSeenAt": 1766000000000,
+                    "closedAt": null,
+                    "calls": 4,
+                    "inFlight": [],
+                    "self": true,
+                    "login": "web-mac"
+                  },
+                  {
+                    "id": "c2",
+                    "transport": "websocket",
+                    "participant": {
+                      "id": "owner",
+                      "kind": "human",
+                      "installation": null
+                    },
+                    "via": "token",
+                    "client": {
+                      "kind": "web",
+                      "name": "maocode web",
+                      "platform": "iPhone"
+                    },
+                    "remoteAddress": "100.64.0.12",
+                    "remote": true,
+                    "openedAt": 1766000000000,
+                    "lastSeenAt": 1766000000000,
+                    "closedAt": null,
+                    "calls": 4,
+                    "inFlight": [],
+                    "self": false,
+                    "login": "web-iphone"
+                  },
+                  {
+                    "id": "relay:did:laptop:web",
+                    "transport": "relay",
+                    "participant": {
+                      "id": "owner",
+                      "kind": "human",
+                      "installation": null
+                    },
+                    "via": "device",
+                    "client": {
+                      "kind": "web",
+                      "name": "maocode web",
+                      "host": "laptop"
+                    },
+                    "remoteAddress": "relay:did:laptop",
+                    "remote": true,
+                    "openedAt": 1766000000000,
+                    "lastSeenAt": 1766000000000,
+                    "closedAt": null,
+                    "calls": 4,
+                    "inFlight": [],
+                    "self": false,
+                    "login": null
+                  }
+                ],
+                "remote": 2,
+                "activeTurns": 0,
+                "threadTitles": {}
+              }
+            }
+          },
+          {
+            "operation": "server.history",
+            "reply": {
+              "ok": true,
+              "output": {
+                "sessions": [
+                  {
+                    "id": "c0",
+                    "transport": "websocket",
+                    "participant": {
+                      "id": "remote-cli",
+                      "kind": "human",
+                      "installation": null
+                    },
+                    "via": "token",
+                    "client": {
+                      "kind": "cli",
+                      "name": "mao",
+                      "host": "cachyos"
+                    },
+                    "remoteAddress": "100.64.0.9",
+                    "remote": true,
+                    "openedAt": 1765996400000,
+                    "lastSeenAt": 1765997000000,
+                    "closedAt": 1765997000000,
+                    "calls": 3
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
     "plugin": "side-chat",
     "file": "plugins/side-chat/ui/scenes.ts",
     "scenes": [
@@ -5851,6 +6944,507 @@
     ]
   },
   {
+    "plugin": "thread-notify",
+    "file": "plugins/thread-notify/ui/scenes.ts",
+    "scenes": [
+      {
+        "id": "thread-notify-empty",
+        "label": "A thread that listens to none and that none listens to",
+        "state": "empty",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "threads.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "threads": [
+                  {
+                    "id": "th-lead",
+                    "title": "Lead — maocode roadmap",
+                    "project": "/Users/me/dev/maocode",
+                    "createdBy": {
+                      "id": "owner",
+                      "kind": "human",
+                      "installation": null
+                    },
+                    "createdAt": 1796482800000,
+                    "updatedAt": 1796490000000,
+                    "archivedAt": null,
+                    "forkedFrom": null,
+                    "importedFrom": null
+                  },
+                  {
+                    "id": "th-dweb",
+                    "title": "dogfood d-web: what colour is the focus ring",
+                    "project": "/Users/me/dev/maocode",
+                    "createdBy": {
+                      "id": "owner",
+                      "kind": "human",
+                      "installation": null
+                    },
+                    "createdAt": 1796479200000,
+                    "updatedAt": 1796489400000,
+                    "archivedAt": null,
+                    "forkedFrom": null,
+                    "importedFrom": null
+                  },
+                  {
+                    "id": "th-phone",
+                    "title": "dogfood d-phone: the composer on a 390 px screen",
+                    "project": "/Users/me/dev/maocode",
+                    "createdBy": {
+                      "id": "owner",
+                      "kind": "human",
+                      "installation": null
+                    },
+                    "createdAt": 1796475600000,
+                    "updatedAt": 1796488800000,
+                    "archivedAt": null,
+                    "forkedFrom": null,
+                    "importedFrom": null
+                  },
+                  {
+                    "id": "th-login",
+                    "title": "Fix the flaky login test",
+                    "project": "/Users/me/dev/maocode",
+                    "createdBy": {
+                      "id": "owner",
+                      "kind": "human",
+                      "installation": null
+                    },
+                    "createdAt": 1796472000000,
+                    "updatedAt": 1796488200000,
+                    "archivedAt": null,
+                    "forkedFrom": null,
+                    "importedFrom": null
+                  },
+                  {
+                    "id": "th-review",
+                    "title": "Overnight reviewer",
+                    "project": "/Users/me/dev/maocode",
+                    "createdBy": {
+                      "id": "owner",
+                      "kind": "human",
+                      "installation": null
+                    },
+                    "createdAt": 1796468400000,
+                    "updatedAt": 1796487600000,
+                    "archivedAt": null,
+                    "forkedFrom": null,
+                    "importedFrom": null
+                  }
+                ],
+                "next": null,
+                "empty": []
+              }
+            }
+          },
+          {
+            "operation": "threads.subscriptions",
+            "reply": {
+              "ok": true,
+              "output": {
+                "thread": "th-lead",
+                "watching": [],
+                "watchers": []
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "thread-notify-loading",
+        "label": "Reading the threads",
+        "state": "loading",
+        "viewport": "desktop",
+        "fixtures": []
+      },
+      {
+        "id": "thread-notify-error",
+        "label": "The read was refused",
+        "state": "error",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "threads.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "threads": [
+                  {
+                    "id": "th-lead",
+                    "title": "Lead — maocode roadmap",
+                    "project": "/Users/me/dev/maocode",
+                    "createdBy": {
+                      "id": "owner",
+                      "kind": "human",
+                      "installation": null
+                    },
+                    "createdAt": 1796482800000,
+                    "updatedAt": 1796490000000,
+                    "archivedAt": null,
+                    "forkedFrom": null,
+                    "importedFrom": null
+                  },
+                  {
+                    "id": "th-dweb",
+                    "title": "dogfood d-web: what colour is the focus ring",
+                    "project": "/Users/me/dev/maocode",
+                    "createdBy": {
+                      "id": "owner",
+                      "kind": "human",
+                      "installation": null
+                    },
+                    "createdAt": 1796479200000,
+                    "updatedAt": 1796489400000,
+                    "archivedAt": null,
+                    "forkedFrom": null,
+                    "importedFrom": null
+                  },
+                  {
+                    "id": "th-phone",
+                    "title": "dogfood d-phone: the composer on a 390 px screen",
+                    "project": "/Users/me/dev/maocode",
+                    "createdBy": {
+                      "id": "owner",
+                      "kind": "human",
+                      "installation": null
+                    },
+                    "createdAt": 1796475600000,
+                    "updatedAt": 1796488800000,
+                    "archivedAt": null,
+                    "forkedFrom": null,
+                    "importedFrom": null
+                  },
+                  {
+                    "id": "th-login",
+                    "title": "Fix the flaky login test",
+                    "project": "/Users/me/dev/maocode",
+                    "createdBy": {
+                      "id": "owner",
+                      "kind": "human",
+                      "installation": null
+                    },
+                    "createdAt": 1796472000000,
+                    "updatedAt": 1796488200000,
+                    "archivedAt": null,
+                    "forkedFrom": null,
+                    "importedFrom": null
+                  },
+                  {
+                    "id": "th-review",
+                    "title": "Overnight reviewer",
+                    "project": "/Users/me/dev/maocode",
+                    "createdBy": {
+                      "id": "owner",
+                      "kind": "human",
+                      "installation": null
+                    },
+                    "createdAt": 1796468400000,
+                    "updatedAt": 1796487600000,
+                    "archivedAt": null,
+                    "forkedFrom": null,
+                    "importedFrom": null
+                  }
+                ],
+                "next": null,
+                "empty": []
+              }
+            }
+          },
+          {
+            "operation": "threads.subscriptions",
+            "reply": {
+              "ok": false,
+              "error": "ThreadNotifyStorageFailed: the subscriptions table is locked — try again in a moment"
+            }
+          }
+        ]
+      },
+      {
+        "id": "thread-notify-populated",
+        "label": "A lead listening to three workers, one muted, and heard by the overnight reviewer",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "threads.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "threads": [
+                  {
+                    "id": "th-lead",
+                    "title": "Lead — maocode roadmap",
+                    "project": "/Users/me/dev/maocode",
+                    "createdBy": {
+                      "id": "owner",
+                      "kind": "human",
+                      "installation": null
+                    },
+                    "createdAt": 1796482800000,
+                    "updatedAt": 1796490000000,
+                    "archivedAt": null,
+                    "forkedFrom": null,
+                    "importedFrom": null
+                  },
+                  {
+                    "id": "th-dweb",
+                    "title": "dogfood d-web: what colour is the focus ring",
+                    "project": "/Users/me/dev/maocode",
+                    "createdBy": {
+                      "id": "owner",
+                      "kind": "human",
+                      "installation": null
+                    },
+                    "createdAt": 1796479200000,
+                    "updatedAt": 1796489400000,
+                    "archivedAt": null,
+                    "forkedFrom": null,
+                    "importedFrom": null
+                  },
+                  {
+                    "id": "th-phone",
+                    "title": "dogfood d-phone: the composer on a 390 px screen",
+                    "project": "/Users/me/dev/maocode",
+                    "createdBy": {
+                      "id": "owner",
+                      "kind": "human",
+                      "installation": null
+                    },
+                    "createdAt": 1796475600000,
+                    "updatedAt": 1796488800000,
+                    "archivedAt": null,
+                    "forkedFrom": null,
+                    "importedFrom": null
+                  },
+                  {
+                    "id": "th-login",
+                    "title": "Fix the flaky login test",
+                    "project": "/Users/me/dev/maocode",
+                    "createdBy": {
+                      "id": "owner",
+                      "kind": "human",
+                      "installation": null
+                    },
+                    "createdAt": 1796472000000,
+                    "updatedAt": 1796488200000,
+                    "archivedAt": null,
+                    "forkedFrom": null,
+                    "importedFrom": null
+                  },
+                  {
+                    "id": "th-review",
+                    "title": "Overnight reviewer",
+                    "project": "/Users/me/dev/maocode",
+                    "createdBy": {
+                      "id": "owner",
+                      "kind": "human",
+                      "installation": null
+                    },
+                    "createdAt": 1796468400000,
+                    "updatedAt": 1796487600000,
+                    "archivedAt": null,
+                    "forkedFrom": null,
+                    "importedFrom": null
+                  }
+                ],
+                "next": null,
+                "empty": []
+              }
+            }
+          },
+          {
+            "operation": "threads.subscriptions",
+            "reply": {
+              "ok": true,
+              "output": {
+                "thread": "th-lead",
+                "watching": [
+                  {
+                    "thread": "th-dweb",
+                    "title": "dogfood d-web: what colour is the focus ring",
+                    "muted": false,
+                    "source": "create",
+                    "since": 1796479200000,
+                    "events": ["turn", "question", "goal"]
+                  },
+                  {
+                    "thread": "th-phone",
+                    "title": "dogfood d-phone: the composer on a 390 px screen",
+                    "muted": false,
+                    "source": "prompt",
+                    "since": 1796487600000,
+                    "events": ["turn", "question", "goal"]
+                  },
+                  {
+                    "thread": "th-login",
+                    "title": "Fix the flaky login test",
+                    "muted": true,
+                    "source": "create",
+                    "since": 1796396400000,
+                    "events": ["turn", "question", "goal"]
+                  }
+                ],
+                "watchers": [
+                  {
+                    "thread": "th-review",
+                    "title": "Overnight reviewer",
+                    "muted": false,
+                    "source": "prompt",
+                    "since": 1796472000000,
+                    "events": ["turn", "question", "goal"]
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "thread-notify-phone",
+        "label": "The same lead on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "threads.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "threads": [
+                  {
+                    "id": "th-lead",
+                    "title": "Lead — maocode roadmap",
+                    "project": "/Users/me/dev/maocode",
+                    "createdBy": {
+                      "id": "owner",
+                      "kind": "human",
+                      "installation": null
+                    },
+                    "createdAt": 1796482800000,
+                    "updatedAt": 1796490000000,
+                    "archivedAt": null,
+                    "forkedFrom": null,
+                    "importedFrom": null
+                  },
+                  {
+                    "id": "th-dweb",
+                    "title": "dogfood d-web: what colour is the focus ring",
+                    "project": "/Users/me/dev/maocode",
+                    "createdBy": {
+                      "id": "owner",
+                      "kind": "human",
+                      "installation": null
+                    },
+                    "createdAt": 1796479200000,
+                    "updatedAt": 1796489400000,
+                    "archivedAt": null,
+                    "forkedFrom": null,
+                    "importedFrom": null
+                  },
+                  {
+                    "id": "th-phone",
+                    "title": "dogfood d-phone: the composer on a 390 px screen",
+                    "project": "/Users/me/dev/maocode",
+                    "createdBy": {
+                      "id": "owner",
+                      "kind": "human",
+                      "installation": null
+                    },
+                    "createdAt": 1796475600000,
+                    "updatedAt": 1796488800000,
+                    "archivedAt": null,
+                    "forkedFrom": null,
+                    "importedFrom": null
+                  },
+                  {
+                    "id": "th-login",
+                    "title": "Fix the flaky login test",
+                    "project": "/Users/me/dev/maocode",
+                    "createdBy": {
+                      "id": "owner",
+                      "kind": "human",
+                      "installation": null
+                    },
+                    "createdAt": 1796472000000,
+                    "updatedAt": 1796488200000,
+                    "archivedAt": null,
+                    "forkedFrom": null,
+                    "importedFrom": null
+                  },
+                  {
+                    "id": "th-review",
+                    "title": "Overnight reviewer",
+                    "project": "/Users/me/dev/maocode",
+                    "createdBy": {
+                      "id": "owner",
+                      "kind": "human",
+                      "installation": null
+                    },
+                    "createdAt": 1796468400000,
+                    "updatedAt": 1796487600000,
+                    "archivedAt": null,
+                    "forkedFrom": null,
+                    "importedFrom": null
+                  }
+                ],
+                "next": null,
+                "empty": []
+              }
+            }
+          },
+          {
+            "operation": "threads.subscriptions",
+            "reply": {
+              "ok": true,
+              "output": {
+                "thread": "th-lead",
+                "watching": [
+                  {
+                    "thread": "th-dweb",
+                    "title": "dogfood d-web: what colour is the focus ring",
+                    "muted": false,
+                    "source": "create",
+                    "since": 1796479200000,
+                    "events": ["turn", "question", "goal"]
+                  },
+                  {
+                    "thread": "th-phone",
+                    "title": "dogfood d-phone: the composer on a 390 px screen",
+                    "muted": false,
+                    "source": "prompt",
+                    "since": 1796487600000,
+                    "events": ["turn", "question", "goal"]
+                  },
+                  {
+                    "thread": "th-login",
+                    "title": "Fix the flaky login test",
+                    "muted": true,
+                    "source": "create",
+                    "since": 1796396400000,
+                    "events": ["turn", "question", "goal"]
+                  }
+                ],
+                "watchers": [
+                  {
+                    "thread": "th-review",
+                    "title": "Overnight reviewer",
+                    "muted": false,
+                    "source": "prompt",
+                    "since": 1796472000000,
+                    "events": ["turn", "question", "goal"]
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
     "plugin": "triggers",
     "file": "plugins/triggers/ui/scenes.ts",
     "scenes": [
@@ -6065,6 +7659,30 @@
             }
           },
           {
+            "operation": "watchtower.sources",
+            "reply": {
+              "ok": true,
+              "output": [
+                {
+                  "source": {
+                    "id": "opencode",
+                    "name": "opencode"
+                  },
+                  "lastScanAt": null,
+                  "lastHead": null
+                },
+                {
+                  "source": {
+                    "id": "t3code",
+                    "name": "t3code"
+                  },
+                  "lastScanAt": null,
+                  "lastHead": null
+                }
+              ]
+            }
+          },
+          {
             "operation": "tui.pair",
             "reply": {
               "ok": true,
@@ -6106,6 +7724,20 @@
         "fixtures": [
           {
             "operation": "watchtower.featuremap",
+            "reply": {
+              "ok": false,
+              "error": "WatchtowerFailure: the catalog is unreadable — run `mao watchtower scan` to rebuild it"
+            }
+          },
+          {
+            "operation": "watchtower.sources",
+            "reply": {
+              "ok": false,
+              "error": "WatchtowerFailure: the catalog is unreadable — run `mao watchtower scan` to rebuild it"
+            }
+          },
+          {
+            "operation": "watchtower.diff",
             "reply": {
               "ok": false,
               "error": "WatchtowerFailure: the catalog is unreadable — run `mao watchtower scan` to rebuild it"
@@ -6245,6 +7877,438 @@
                   }
                 ]
               }
+            }
+          },
+          {
+            "operation": "watchtower.sources",
+            "reply": {
+              "ok": true,
+              "output": [
+                {
+                  "source": {
+                    "id": "opencode",
+                    "name": "opencode"
+                  },
+                  "lastScanAt": 4000000000000,
+                  "lastHead": "b135b59e2960"
+                },
+                {
+                  "source": {
+                    "id": "t3code",
+                    "name": "t3code"
+                  },
+                  "lastScanAt": null,
+                  "lastHead": null
+                }
+              ]
+            }
+          },
+          {
+            "operation": "tui.pair",
+            "reply": {
+              "ok": true,
+              "output": {
+                "_tag": "Opened",
+                "pairing": "33333333-4444-5555-6666-777777777777",
+                "expiresAt": 1795478700000,
+                "participant": "owner"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "watchtower-phone",
+        "label": "The watch list as it reads after a week: seven changes in four projects, one stale scan, 21 projects never scanned",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "watchtower.featuremap",
+            "reply": {
+              "ok": true,
+              "output": {
+                "at": 1795478400000,
+                "scanId": null,
+                "curatedAt": "2026-11-24",
+                "projects": [
+                  {
+                    "id": "opencode",
+                    "name": "opencode",
+                    "cohort": "Harnesses",
+                    "head": "b135b59e2960",
+                    "scannedAt": 4000000000000
+                  },
+                  {
+                    "id": "t3code",
+                    "name": "t3code",
+                    "cohort": "Harnesses",
+                    "head": null,
+                    "scannedAt": null
+                  }
+                ],
+                "rows": [
+                  {
+                    "id": "f-remote-attach",
+                    "group": "UI/CLI",
+                    "name": "attach a terminal to a running server",
+                    "priority": 1,
+                    "ours": {
+                      "status": "no",
+                      "origin": "curated",
+                      "evidence": [],
+                      "review": null
+                    },
+                    "cells": {
+                      "opencode": {
+                        "status": "yes",
+                        "origin": "curated",
+                        "evidence": [],
+                        "review": null
+                      },
+                      "t3code": {
+                        "status": "no",
+                        "origin": "curated",
+                        "evidence": [],
+                        "review": null
+                      }
+                    }
+                  },
+                  {
+                    "id": "f-undo-window",
+                    "group": "agent loop",
+                    "name": "a configurable undo window before a write applies",
+                    "priority": 2,
+                    "ours": {
+                      "status": "no",
+                      "origin": "curated",
+                      "evidence": [],
+                      "review": null
+                    },
+                    "cells": {
+                      "opencode": {
+                        "status": "yes",
+                        "origin": "curated",
+                        "evidence": [],
+                        "review": null
+                      },
+                      "t3code": {
+                        "status": "no",
+                        "origin": "curated",
+                        "evidence": [],
+                        "review": null
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "watchtower.diff",
+            "reply": {
+              "ok": true,
+              "output": {
+                "sinceReportId": "rep-1",
+                "sinceAt": 1795478400000,
+                "sources": [
+                  {
+                    "sourceId": "t3code",
+                    "fromHead": "1a2b3c4d5e6f",
+                    "toHead": "9f2c41ab77e0",
+                    "commits": [
+                      {
+                        "hash": "9f2c41ab77e0aa",
+                        "at": "2026-12-04T07:40:00.000Z",
+                        "author": "upstream",
+                        "subject": "feat(mcp): serve signed-in MCP servers to every CLI agent"
+                      },
+                      {
+                        "hash": "8e1b30aa66d0bb",
+                        "at": "2026-12-03T16:12:00.000Z",
+                        "author": "upstream",
+                        "subject": "fix(diff): review the files a stopped turn changed"
+                      }
+                    ],
+                    "featuresAdded": ["MCP gateway for CLI agents"],
+                    "featuresRemoved": []
+                  },
+                  {
+                    "sourceId": "opencode",
+                    "fromHead": "aaaaaaa1111",
+                    "toHead": "b135b59e2960",
+                    "commits": [
+                      {
+                        "hash": "b135b59e2960aa",
+                        "at": "2026-12-04T03:15:00.000Z",
+                        "author": "upstream",
+                        "subject": "feat(mcp): keep tools listed and reconnect on the next call"
+                      },
+                      {
+                        "hash": "a024a48d1850bb",
+                        "at": "2026-12-02T11:02:00.000Z",
+                        "author": "upstream",
+                        "subject": "feat(palette): jump to a session by pasting its id"
+                      }
+                    ],
+                    "featuresAdded": [],
+                    "featuresRemoved": []
+                  },
+                  {
+                    "sourceId": "claude-code",
+                    "fromHead": "3c0d9b8a2a10",
+                    "toHead": "4d1e0c9a3b21",
+                    "commits": [
+                      {
+                        "hash": "4d1e0c9a3b21cc",
+                        "at": "2026-12-03T21:30:00.000Z",
+                        "author": "upstream",
+                        "subject": "Interrupt hook event says who stopped the turn"
+                      },
+                      {
+                        "hash": "3c0d9b8a2a10dd",
+                        "at": "2026-12-02T09:45:00.000Z",
+                        "author": "upstream",
+                        "subject": "/code-review follows folder-level REVIEW.md files"
+                      }
+                    ],
+                    "featuresAdded": [],
+                    "featuresRemoved": []
+                  },
+                  {
+                    "sourceId": "codex",
+                    "fromHead": "66aa8d00b3e1",
+                    "toHead": "77ab9e10c4f2",
+                    "commits": [
+                      {
+                        "hash": "77ab9e10c4f2ee",
+                        "at": "2026-12-02T14:20:00.000Z",
+                        "author": "upstream",
+                        "subject": "hooks: onFailure block makes a failing PreToolUse hook stop the tool"
+                      }
+                    ],
+                    "featuresAdded": [],
+                    "featuresRemoved": []
+                  }
+                ],
+                "statusChanges": []
+              }
+            }
+          },
+          {
+            "operation": "watchtower.sources",
+            "reply": {
+              "ok": true,
+              "output": [
+                {
+                  "source": {
+                    "id": "t3code",
+                    "name": "t3code"
+                  },
+                  "lastScanAt": 1796374800000,
+                  "lastHead": "9f2c41ab77e0"
+                },
+                {
+                  "source": {
+                    "id": "opencode",
+                    "name": "OpenCode"
+                  },
+                  "lastScanAt": 1796374800000,
+                  "lastHead": "b135b59e2960"
+                },
+                {
+                  "source": {
+                    "id": "claude-code",
+                    "name": "Claude Code"
+                  },
+                  "lastScanAt": 1796374800000,
+                  "lastHead": "4d1e0c9a3b21"
+                },
+                {
+                  "source": {
+                    "id": "codex",
+                    "name": "Codex"
+                  },
+                  "lastScanAt": 1796288400000,
+                  "lastHead": "77ab9e10c4f2"
+                },
+                {
+                  "source": {
+                    "id": "dsh",
+                    "name": "DSH"
+                  },
+                  "lastScanAt": 1792486800000,
+                  "lastHead": "0c3d5e7f9a1b"
+                },
+                {
+                  "source": {
+                    "id": "dshfiles",
+                    "name": "dshfiles"
+                  },
+                  "lastScanAt": null,
+                  "lastHead": null
+                },
+                {
+                  "source": {
+                    "id": "pi",
+                    "name": "pi"
+                  },
+                  "lastScanAt": null,
+                  "lastHead": null
+                },
+                {
+                  "source": {
+                    "id": "goose",
+                    "name": "Goose"
+                  },
+                  "lastScanAt": null,
+                  "lastHead": null
+                },
+                {
+                  "source": {
+                    "id": "paperclip",
+                    "name": "Paperclip"
+                  },
+                  "lastScanAt": null,
+                  "lastHead": null
+                },
+                {
+                  "source": {
+                    "id": "gas-city",
+                    "name": "Gas City"
+                  },
+                  "lastScanAt": null,
+                  "lastHead": null
+                },
+                {
+                  "source": {
+                    "id": "symphony",
+                    "name": "Symphony"
+                  },
+                  "lastScanAt": null,
+                  "lastHead": null
+                },
+                {
+                  "source": {
+                    "id": "multica",
+                    "name": "Multica"
+                  },
+                  "lastScanAt": null,
+                  "lastHead": null
+                },
+                {
+                  "source": {
+                    "id": "vibe-kanban",
+                    "name": "Vibe Kanban"
+                  },
+                  "lastScanAt": null,
+                  "lastHead": null
+                },
+                {
+                  "source": {
+                    "id": "temporal-agent-kit",
+                    "name": "Temporal Agent Kit"
+                  },
+                  "lastScanAt": null,
+                  "lastHead": null
+                },
+                {
+                  "source": {
+                    "id": "paseo",
+                    "name": "Paseo"
+                  },
+                  "lastScanAt": null,
+                  "lastHead": null
+                },
+                {
+                  "source": {
+                    "id": "cmux",
+                    "name": "cmux"
+                  },
+                  "lastScanAt": null,
+                  "lastHead": null
+                },
+                {
+                  "source": {
+                    "id": "emdash",
+                    "name": "Emdash"
+                  },
+                  "lastScanAt": null,
+                  "lastHead": null
+                },
+                {
+                  "source": {
+                    "id": "happier",
+                    "name": "Happier"
+                  },
+                  "lastScanAt": null,
+                  "lastHead": null
+                },
+                {
+                  "source": {
+                    "id": "orca",
+                    "name": "Orca"
+                  },
+                  "lastScanAt": null,
+                  "lastHead": null
+                },
+                {
+                  "source": {
+                    "id": "paradev",
+                    "name": "Paradev"
+                  },
+                  "lastScanAt": null,
+                  "lastHead": null
+                },
+                {
+                  "source": {
+                    "id": "devlanes",
+                    "name": "devlanes"
+                  },
+                  "lastScanAt": null,
+                  "lastHead": null
+                },
+                {
+                  "source": {
+                    "id": "conductor",
+                    "name": "Conductor"
+                  },
+                  "lastScanAt": null,
+                  "lastHead": null
+                },
+                {
+                  "source": {
+                    "id": "cursor",
+                    "name": "Cursor"
+                  },
+                  "lastScanAt": null,
+                  "lastHead": null
+                },
+                {
+                  "source": {
+                    "id": "zed-agent",
+                    "name": "Zed agent"
+                  },
+                  "lastScanAt": null,
+                  "lastHead": null
+                },
+                {
+                  "source": {
+                    "id": "amp",
+                    "name": "Amp"
+                  },
+                  "lastScanAt": null,
+                  "lastHead": null
+                },
+                {
+                  "source": {
+                    "id": "factory",
+                    "name": "Factory"
+                  },
+                  "lastScanAt": null,
+                  "lastHead": null
+                }
+              ]
             }
           },
           {

@@ -74,7 +74,7 @@
         {
           "kind": "unit",
           "file": "plugins/server-clients/test/clients-ui.test.ts",
-          "test": "the chip says \"2 remote clients \u00b7 1 turn running\", and its list names each session, opens the thread of a call and the Clients panel"
+          "test": "the chip says \"2 remote clients · 1 turn running\", and its list names each session, opens the thread of a call and the Clients panel"
         },
         {
           "kind": "unit",
@@ -97,6 +97,45 @@
           "phone": "plugins/server-clients/artifacts/server-clients-phone-02-history.png"
         }
       ]
+    },
+    {
+      "id": "revoke",
+      "title": "Disconnect a session, or revoke the device or browser login behind it",
+      "summary": "Disconnect closes a session's live sockets and nothing else. Revoke ends the credential behind it, a paired device or a browser login, after an alert-dialog confirm; the browser asking is signed out only when the person confirms that explicitly.",
+      "surfaces": ["web"],
+      "operations": ["clients.disconnect", "clients.revoke"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/server-clients/test/server-clients.test.ts",
+          "test": "revoke ends the browser login behind a token session, and refuses the browser asking unless it opts in"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/server-clients/test/clients-ui.test.ts",
+          "test": "Revoke… ends another browser’s login after the alert dialog, and signing this browser out needs its own confirm"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/server-clients.system.test.ts",
+          "test": "a remote mao shows live in the chip, the Clients panel folds its sessions into one device row, and it moves to Seen before once gone, at 1280 and 390 px"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/server-clients/artifacts/server-clients-desktop-04-revoke-login.png",
+          "phone": "plugins/server-clients/artifacts/server-clients-phone-04-revoke-login.png"
+        }
+      ],
+      "evidence": {
+        "web": {
+          "scenes": ["server-clients-populated", "server-clients-phone"],
+          "screenshots": [
+            "plugins/server-clients/artifacts/server-clients-desktop-04-revoke-login.png",
+            "plugins/server-clients/artifacts/server-clients-phone-04-revoke-login.png"
+          ],
+          "recordings": []
+        }
+      }
     }
   ]
 }

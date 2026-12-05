@@ -320,6 +320,76 @@ describe('server clients web surface on Effect UI', () => {
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
 
+  // Owner-decided (2026-12-05): Revoke also ends a browser login (web.revoke), like GitHub's "Revoke session"; the browser
+  // holding this page is signed out only through its own, explicit confirm.
+  it.live('Revoke… ends another browser’s login after the alert dialog, and signing this browser out needs its own confirm', () =>
+    Effect.gen(function* () {
+      const ended: Array<{ readonly id: string }> = []
+      const webRevoke = defineOperation({
+        id: 'web.revoke',
+        kind: 'mutation',
+        input: Schema.Struct({ id: Schema.String, confirm: Schema.Literal(true) }),
+        output: Schema.Struct({ id: Schema.String }),
+      })
+      const web = definePlugin({
+        id: 'web-fixture',
+        version: '1.0.0',
+        operations: [webRevoke],
+        setup: Effect.succeed([
+          contribute(webRevoke).impl({
+            name: 'record',
+            strength: 'default',
+            run: input => Effect.sync(() => (ended.push({ id: input.id }), { id: input.id })),
+          }),
+        ]),
+      })
+      const registry = yield* makeConnectionRegistry()
+      const kernel = yield* makeKernel([makeServerClientsPlugin({ panel: false }), web]).pipe(Effect.provideService(ServerConnections, registry))
+      registry.open({
+        id: 'c8',
+        transport: 'websocket',
+        participant: { id: 'alice', kind: 'human' },
+        client: { kind: 'web', name: 'maocode web', host: 'pixel' },
+        remoteAddress: '100.64.0.8',
+        login: 'web-pixel',
+      })
+      const here = registry.open({
+        id: 'here',
+        transport: 'websocket',
+        participant: { id: 'alice', kind: 'human' },
+        client: { kind: 'web', name: 'maocode web', host: 'mac' },
+        remoteAddress: '127.0.0.1',
+        login: 'web-mac',
+      })
+      // The page's own calls travel on its socket, so the server knows which browser is asking.
+      here.started({ requestId: 'page', operation: 'server.clients', kind: 'invoke', input: {} })
+      const fromHere: InvokeById = (operation, input) => kernel.invokeEncoded(operation, input).pipe(withInvocation({ ...alice, correlationId: 'here:page' }))
+      const surface = yield* surfaceOf(fromHere)
+      const shown = yield* surface.mount(panel, {})
+
+      const pixel = yield* appeared(shown, '[data-device-group="live"] [data-server-device]', /maocode web on pixel/u)
+      click(yield* appeared(pixel, '[data-client-revoke]', 'Revoke…'))
+      const dialog = yield* appeared(shown, '[role="alertdialog"][data-client-revoke-confirm]', /signs it out/u)
+      assert.deepStrictEqual(ended, [], 'nothing is revoked before the confirm')
+      click(yield* appeared(dialog, '[data-client-revoke-button]', 'Revoke login'))
+      yield* Effect.sync(() => ended.length).pipe(
+        Effect.repeat({ until: count => count === 1, schedule: Schedule.spaced(Duration.millis(10)) }),
+        Effect.timeout(Duration.seconds(5)),
+      )
+      assert.deepStrictEqual(ended, [{ id: 'web-pixel' }])
+
+      const mine = yield* appeared(shown, '[data-device-group="live"] [data-server-device]', /maocode web on mac/u)
+      click(yield* appeared(mine, '[data-client-revoke]', 'Revoke…'))
+      const own = yield* appeared(shown, '[role="alertdialog"][data-client-revoke-confirm]', /the browser you are using/u)
+      click(yield* appeared(own, '[data-client-revoke-button]', 'Sign out this browser'))
+      yield* Effect.sync(() => ended.length).pipe(
+        Effect.repeat({ until: count => count === 2, schedule: Schedule.spaced(Duration.millis(10)) }),
+        Effect.timeout(Duration.seconds(5)),
+      )
+      assert.deepStrictEqual(ended, [{ id: 'web-pixel' }, { id: 'web-mac' }])
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
   it.live('a denied panel says how to recover instead of showing an empty list', () =>
     Effect.gen(function* () {
       const asked = yield* Deferred.make<void>()

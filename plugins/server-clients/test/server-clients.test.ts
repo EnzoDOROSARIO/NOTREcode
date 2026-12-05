@@ -500,18 +500,83 @@ describe('clients.disconnect and clients.revoke', () => {
       registry.open({ id: 'c1', transport: 'websocket', participant: person('alice'), remoteAddress: '100.64.0.9' })
 
       const preview = yield* kernel.invoke(clientsRevoke, { session: 'relay:did:mac:web' }).pipe(withInvocation(as('root')))
-      assert.deepStrictEqual(preview, { session: 'relay:did:mac:web', device: 'did:mac', revoked: false })
+      assert.deepStrictEqual(preview, { session: 'relay:did:mac:web', kind: 'device', target: 'did:mac', revoked: false })
       assert.deepStrictEqual(revoked, [], 'a call without confirm changes nothing')
 
       const refused = yield* Effect.flip(kernel.invoke(clientsRevoke, { session: 'relay:did:mac:web', confirm: true }).pipe(withInvocation(agent)))
       assert.deepInclude(refused, { reason: 'not-a-person' })
 
       const done = yield* kernel.invoke(clientsRevoke, { session: 'relay:did:mac:web', confirm: true }).pipe(withInvocation(as('root')))
-      assert.deepStrictEqual(done, { session: 'relay:did:mac:web', device: 'did:mac', revoked: true })
+      assert.deepStrictEqual(done, { session: 'relay:did:mac:web', kind: 'device', target: 'did:mac', revoked: true })
       assert.deepStrictEqual(revoked, ['did:mac'])
 
       const token = yield* Effect.flip(kernel.invoke(clientsRevoke, { session: 'c1', confirm: true }).pipe(withInvocation(as('root'))))
-      assert.deepInclude(token, { reason: 'not-a-device' })
+      assert.deepInclude(token, { reason: 'not-revocable' })
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  /** web-auth's revoke, as a recorder: which browser login it was asked to end. */
+  const loginsEnded: Array<string> = []
+  const webRevoke = defineOperation({
+    id: 'web.revoke',
+    kind: 'mutation',
+    input: Schema.Struct({ id: Schema.String, confirm: Schema.Literal(true) }),
+    output: Schema.Struct({ id: Schema.String }),
+  })
+  const webFixture = definePlugin({
+    id: 'web-fixture',
+    version: '1.0.0',
+    operations: [webRevoke],
+    setup: Effect.succeed([
+      contribute(webRevoke).impl({ name: 'record', strength: 'default', run: input => Effect.sync(() => (loginsEnded.push(input.id), { id: input.id })) }),
+    ]),
+  })
+
+  it.effect('revoke ends the browser login behind a token session, and refuses the browser asking unless it opts in', () =>
+    Effect.gen(function* () {
+      const registry = yield* makeConnectionRegistry()
+      const kernel = yield* makeKernelWithBus([makeServerClientsPlugin(), webFixture]).pipe(Effect.provideService(ServerConnections, registry))
+      const ended: Array<string> = []
+      registry.open({
+        id: 'c1',
+        transport: 'websocket',
+        participant: person('alice'),
+        remoteAddress: '100.64.0.9',
+        login: 'web-phone',
+        disconnect: () => void ended.push('c1'),
+      })
+      const here = registry.open({ id: 'c2', transport: 'websocket', participant: person('alice'), remoteAddress: '127.0.0.1', login: 'web-mac' })
+      registry.open({ id: 'c3', transport: 'websocket', participant: person('alice'), remoteAddress: '127.0.0.1', login: 'web-mac' })
+      here.started({ requestId: 'f1', operation: 'clients.revoke', kind: 'invoke', input: {} })
+      const fromHere = as('root', 'c2:f1')
+
+      const live = yield* kernel.invoke(serverClients, {}).pipe(withInvocation(fromHere))
+      assert.deepStrictEqual(
+        live.clients.map(each => [each.id, each.login]),
+        [
+          ['c1', 'web-phone'],
+          ['c2', 'web-mac'],
+          ['c3', 'web-mac'],
+        ],
+      )
+
+      const preview = yield* kernel.invoke(clientsRevoke, { session: 'c1' }).pipe(withInvocation(fromHere))
+      assert.deepStrictEqual(preview, { session: 'c1', kind: 'login', target: 'web-phone', revoked: false })
+      assert.deepStrictEqual(loginsEnded, [], 'a preview ends nothing')
+
+      const done = yield* kernel.invoke(clientsRevoke, { session: 'c1', confirm: true }).pipe(withInvocation(fromHere))
+      assert.deepStrictEqual(done, { session: 'c1', kind: 'login', target: 'web-phone', revoked: true })
+      assert.deepStrictEqual(loginsEnded, ['web-phone'])
+      assert.deepStrictEqual(ended, ['c1'], 'its open socket closes at once')
+
+      // Another tab of the browser asking is still this browser: its login is the caller's own.
+      const self = yield* Effect.flip(kernel.invoke(clientsRevoke, { session: 'c3', confirm: true }).pipe(withInvocation(fromHere)))
+      assert.deepInclude(self, { _tag: 'ClientActionRefused', reason: 'current-browser' })
+      assert.deepStrictEqual(loginsEnded, ['web-phone'], 'the asking browser is never signed out by accident')
+
+      const signedOut = yield* kernel.invoke(clientsRevoke, { session: 'c3', confirm: true, self: true }).pipe(withInvocation(fromHere))
+      assert.deepStrictEqual(signedOut, { session: 'c3', kind: 'login', target: 'web-mac', revoked: true })
+      assert.deepStrictEqual(loginsEnded, ['web-phone', 'web-mac'])
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
 })
