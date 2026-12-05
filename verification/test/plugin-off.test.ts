@@ -16,7 +16,7 @@ import {
  * means, and how each surface is judged. The process half is `plugin-off.system.test.ts` and the periodic `plugins/any-off`.
  */
 describe('the any-plugin-off matrix', () => {
-  it('derives the defaults, every enabled built-in, the core pairs, the core ones by hand and every built-in at once', () => {
+  it('derives the defaults, every enabled built-in, the core pairs, the core ones by hand, every built-in at once and each one turned off live', () => {
     const rows = matrixRows(['threads', 'activity', 'config', 'web-auth'])
     expect(rows.map(row => row.id)).toEqual([
       'baseline',
@@ -32,9 +32,15 @@ describe('the any-plugin-off matrix', () => {
       'raw:config',
       'optional-off',
       'all-off',
+      'live:threads',
+      'live:activity',
+      'live:config',
+      'live:web-auth',
     ])
-    expect(rows.at(-2)).toEqual({ id: 'optional-off', off: ['activity'], raw: true })
-    expect(rows.at(-1)?.off).toEqual(['threads', 'activity', 'config', 'web-auth'])
+    expect(rows.find(row => row.id === 'optional-off')).toEqual({ id: 'optional-off', off: ['activity'], raw: true })
+    expect(rows.find(row => row.id === 'all-off')?.off).toEqual(['threads', 'activity', 'config', 'web-auth'])
+    // A live row boots the defaults and turns its plugin off through the running server (`plugins.disable`, make-before-break).
+    expect(rows.at(-1)).toEqual({ id: 'live:web-auth', off: ['web-auth'], live: true })
   })
 
   it('reads the dependents a refusal names, and none from any other sentence', () => {

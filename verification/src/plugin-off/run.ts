@@ -51,7 +51,10 @@ export const runMatrix = Effect.fn('plugin-off run matrix')(function* (options: 
   const only = options.only
   const rows: ReadonlyArray<Row> = only === undefined ? all : all.filter(row => only.includes(row.id))
   // `all-off` already names every built-in and a raw row takes no closure: neither needs a probe.
-  const graph = yield* dependentsGraph({ ...options, ids: rows.filter(row => row.id !== 'all-off' && row.raw !== true).flatMap(row => row.off) })
+  const graph = yield* dependentsGraph({
+    ...options,
+    ids: rows.filter(row => row.id !== 'all-off' && row.raw !== true && row.live !== true).flatMap(row => row.off),
+  })
   const baselineFails = yield* baselineDoctorFails(options)
   const browser = yield* launchBrowser
   return yield* Effect.forEach(

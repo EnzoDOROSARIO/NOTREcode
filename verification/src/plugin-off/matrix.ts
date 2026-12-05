@@ -29,7 +29,7 @@ export interface Outcome {
 }
 
 export interface Row {
-  /** `baseline`, `off:<id>`, `off:<a>+<b>`, `raw:<id>`, `optional-off` or `all-off`. */
+  /** `baseline`, `off:<id>`, `off:<a>+<b>`, `raw:<id>`, `optional-off`, `all-off` or `live:<id>`. */
   readonly id: string
   /** The built-ins the person asked to turn off. */
   readonly off: ReadonlyArray<string>
@@ -38,6 +38,11 @@ export interface Row {
    * whether a `requires` edge is a real dependency (the dependent breaks) or one that could be optional (it still works).
    */
   readonly raw?: true
+  /**
+   * `live` rows boot the defaults and turn `off` off through the running server (`plugins.disable` with its dependents,
+   * make-before-break), then read the page that server serves: the path a person takes from the Plugins page.
+   */
+  readonly live?: true
 }
 
 /**
@@ -48,7 +53,8 @@ const corePairIds = ['threads', 'agent-loop', 'web-app', 'web-auth', 'docklayout
 
 /**
  * Every configuration of the full matrix: the defaults, each enabled built-in alone, the core pairs, each core plugin off
- * by hand with its dependents left on, every built-in but the core ones (by hand, so a core plugin that requires an optional one shows it), and every built-in.
+ * by hand with its dependents left on, every built-in but the core ones (by hand, so a core plugin that requires an optional one shows it), every built-in,
+ * and each enabled built-in turned off while the server runs.
  */
 export const matrixRows = (enabledIds: ReadonlyArray<string>): ReadonlyArray<Row> => {
   const singles = enabledIds.map(id => ({ id: `off:${id}`, off: [id] }))
@@ -56,7 +62,8 @@ export const matrixRows = (enabledIds: ReadonlyArray<string>): ReadonlyArray<Row
   const pairs = core.flatMap((first, index) => core.slice(index + 1).map(second => ({ id: `off:${first}+${second}`, off: [first, second] })))
   const raw = core.map(id => ({ id: `raw:${id}`, off: [id], raw: true as const }))
   const optional = { id: 'optional-off', off: enabledIds.filter(id => !core.includes(id)), raw: true as const }
-  return [{ id: 'baseline', off: [] }, ...singles, ...pairs, ...raw, optional, { id: 'all-off', off: [...enabledIds] }]
+  const live = enabledIds.map(id => ({ id: `live:${id}`, off: [id], live: true as const }))
+  return [{ id: 'baseline', off: [] }, ...singles, ...pairs, ...raw, optional, { id: 'all-off', off: [...enabledIds] }, ...live]
 }
 
 /**

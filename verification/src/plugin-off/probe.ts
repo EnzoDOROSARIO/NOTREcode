@@ -186,7 +186,7 @@ const serve = Effect.fn('plugin-off serve')(function* (options: { readonly binar
   if (Option.isNone(bound)) {
     const code = yield* handle.exitCode.pipe(Effect.timeoutOption('2 seconds'), Effect.orElseSucceed(Option.none))
     const run = { exitCode: Option.getOrElse(Option.map(code, Number), () => -1), stdout: '', stderr: yield* Ref.get(stderr) }
-    return { outcome: judgeCommand(run), url: Option.none<string>(), link: Option.none<string>() }
+    return { outcome: judgeCommand(run), url: Option.none<string>(), link: Option.none<string>(), token: '' }
   }
   const token = (yield* fs.readFileString(path.join(options.install.home, 'secrets', 'SERVER_OWNER')).pipe(Effect.orElseSucceed(() => ''))).trim()
   const link = yield* HttpClient.execute(
@@ -197,7 +197,26 @@ const serve = Effect.fn('plugin-off serve')(function* (options: { readonly binar
     Effect.provide(FetchHttpClient.layer),
     Effect.orElseSucceed(() => Option.none<string>()),
   )
-  return { outcome: { verdict: 'ok', note: `bound ${bound.value}` } satisfies Outcome, url: bound, link }
+  return { outcome: { verdict: 'ok', note: `bound ${bound.value}` } satisfies Outcome, url: bound, link, token }
+})
+
+/**
+ * A live row's change: `plugins.disable` with its dependents on the running server, as the Plugins page sends it. `ok`
+ * when the server answered and still binds; its refusal is judged like any command's (a hint is `guided`).
+ */
+const disableLive = Effect.fn('plugin-off disable live')(function* (options: { readonly url: string; readonly token: string; readonly id: string }) {
+  const answer = yield* HttpClient.execute(
+    HttpClientRequest.post(`${options.url}/invoke/plugins.disable`).pipe(
+      HttpClientRequest.bearerToken(options.token),
+      HttpClientRequest.bodyText(JSON.stringify({ id: options.id, withDependents: true }), 'application/json'),
+    ),
+  ).pipe(
+    Effect.flatMap(response => Effect.map(response.text, text => ({ status: response.status, text }))),
+    Effect.provide(FetchHttpClient.layer),
+    Effect.orElseSucceed(() => ({ status: 0, text: 'the server did not answer' })),
+  )
+  if (answer.status === 200) return { verdict: 'ok', note: `live disable of ${options.id} answered` } satisfies Outcome
+  return judgeCommand({ exitCode: 1, stdout: '', stderr: answer.text })
 })
 
 /** A terminal escape sequence (colour, cursor), built from its code so the source holds no control character. */
@@ -350,7 +369,7 @@ export const probeRow = (options: {
   Effect.gen(function* () {
     const closure = options.row.raw === true ? [...options.row.off] : closureOf(options.row.off, options.graph)
     const name = options.row.id.replaceAll(/[^a-z0-9-]+/gu, '_')
-    const at = yield* install({ root: options.root, name, config: rowConfig(closure) })
+    const at = yield* install({ root: options.root, name, config: rowConfig(options.row.live === true ? [] : closure) })
     const binaries = options.binaries
     // Listing processes (the page's rail, the TUI) starts a detached supervisor that keeps writing under the home: stop it
     // when the row ends, or it outlives the row and the scratch removal races it.
@@ -369,10 +388,13 @@ export const probeRow = (options: {
         const served = yield* serve({ binaries, install: at })
         const url = served.url
         if (Option.isNone(url)) return { serve: served.outcome, web: { verdict: 'broken', note: 'no server to load' } satisfies Outcome }
+        const [target] = options.row.off
+        const changed =
+          options.row.live === true && target !== undefined ? yield* disableLive({ url: url.value, token: served.token, id: target }) : served.outcome
         const reading = yield* readPage({ browser: options.browser, target: Option.getOrElse(served.link, () => url.value) })
         const page = judgePage(reading)
         const linkNote = Option.isNone(served.link) ? ' (no login link: web.login is not served)' : ''
-        return { serve: served.outcome, web: { ...page, note: `${page.note}${linkNote}` } }
+        return { serve: changed, web: { ...page, note: `${page.note}${linkNote}` } }
       }),
     )
     const mcp = yield* mcpTools({ binaries, install: at })
