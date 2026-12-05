@@ -187,6 +187,10 @@ const metricsOf = (page: Page, selector: string) =>
       })),
   )
 
+/** A 160 × 96 PNG with a transparent margin: an added screenshot the change set holds as a binary file. */
+const shotPng =
+  'iVBORw0KGgoAAAANSUhEUgAAAKAAAABgCAYAAACaJ3mZAAAA5ElEQVR42u3ZQQkAIBBFwY1jCIMZ0RAm8aIdBBF1Bn6CfbeNAAAAAAAAAAAAAAAAADgtlTbszQnQBChAAQrQBChAAQrQBChAAQrQBChAAQrQBOhQAhSgCdAEKEAToAlQgCZAE6AATYAmQAGaAE2AAjQBmgAFaAI0AQrQBGgCFKAJ0AQoQBOgCVCAJkAToAAFKEAToAAFKEAToAAFKEAToAAFeF+AvWZbnAAFKEABClCAAhSgAAUoQAEKUIACFKAABShAAQrQfEIEaAI0AQrQBGgCFKB9ESAAAAAAAAAAAAAAAABbTRmg13r8Gi4MAAAAAElFTkSuQmCC'
+
 describe('web: review island', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
@@ -448,6 +452,53 @@ describe('web: review island', () => {
           assert.deepStrictEqual(pageErrors, [], 'no page errors: the panel reflows and writes from inside its pane')
         }).pipe(Effect.scoped),
       // Boots the dev server and Chromium, then drives both viewports: one pane narrowing, the other a whole phone.
+      180_000,
+    )
+
+    // GitHub's image diff and DSH's image-preview: a changed image is drawn where a binary placeholder was (VISION 5.17).
+    it.effect(
+      'draws an added image from the thread workspace instead of a binary note, inside the pane',
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const project = yield* makeProject
+          const { paths, open, pageErrors } = yield* openSession(script, { devArgs: ['--project', project] })
+
+          for (const viewport of viewports) {
+            const page = yield* open(viewport)
+            const title = `Review image (${viewport.name})`
+            const { workspace } = yield* fixture({ page, project, title })
+            yield* fs.makeDirectory(path.join(workspace, 'artifacts'), { recursive: true })
+            yield* fs.writeFile(
+              path.join(workspace, 'artifacts', 'shot.png'),
+              Uint8Array.from(atob(shotPng), char => char.charCodeAt(0)),
+            )
+            yield* openThread(page, viewport, title)
+            yield* openFromPalette(page, 'Open Review')
+            yield* seeAttached(page, '[data-file="artifacts/shot.png"][data-binary="true"]')
+            yield* clickSelector(page, '[data-file="artifacts/shot.png"]')
+            yield* seeAttached(page, '[data-review-image="artifacts/shot.png"]')
+            const drawn = yield* Effect.promise(() =>
+              page.locator('[data-review-image]').evaluate(element => (element instanceof HTMLImageElement ? element.naturalWidth : 0)),
+            )
+            assert.strictEqual(drawn, 160, 'the image decodes at its own width')
+            yield* seeText(page, '[data-review-image-size]', 'B')
+            const image = yield* boxOf(page, '[data-review-image]')
+            const pane = yield* boxOf(page, '[data-review-panel]')
+            assert.isAtMost(image.x + image.width, pane.x + pane.width + 1, 'the image stays inside the pane')
+            // A binary that is not an image keeps its note.
+            yield* clickSelector(page, '[data-file="binary.bin"]')
+            yield* seeText(page, '[data-review-no-hunks]', 'Binary file')
+            yield* clickSelector(page, '[data-file="artifacts/shot.png"]')
+            yield* seeAttached(page, '[data-review-image="artifacts/shot.png"]')
+            yield* paths.shoot(page, `${viewport.name}-review-panel-04-image.png`)
+            yield* Effect.promise(() => page.close())
+          }
+
+          assert.deepStrictEqual(pageErrors, [], 'no page errors: the panel reads and draws the image')
+        }).pipe(Effect.scoped),
+      // Boots the dev server and Chromium, then drives both viewports.
       180_000,
     )
   })

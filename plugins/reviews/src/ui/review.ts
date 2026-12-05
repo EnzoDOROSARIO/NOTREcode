@@ -12,6 +12,7 @@ import { describeError } from '@maocode/web-plugin/errors'
 import { KernelClient } from '@maocode/web-plugin/client'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { TextKit } from '@maocode/runtime-contracts/text'
+import { fsReadImage } from '@maocode/tools-core/contracts'
 
 /**
  * The Review panel (`plans/ui-parity.md`): one thread's whole change set — `reviews.threadDiff` against the base its
@@ -54,6 +55,10 @@ export const ReviewMessage = UiSchema.TaggedEnum({
   MarkedViewed: {},
   /** The mark was not written: the files go back to what they were, and the reason shows. */
   ViewedFailed: { message: Schema.String, paths: Schema.Array(Schema.String), viewed: Schema.Boolean },
+  /** A changed image of the thread workspace, read for the file shown: a data URL the panel draws as it is. */
+  ImageLoaded: { path: Schema.String, src: Schema.String, bytes: Schema.Int },
+  /** The image could not be read (too large, gone since the diff): the file keeps its binary note and says why. */
+  ImageFailed: { path: Schema.String, message: Schema.String },
 })
 
 /** The parameters this panel reads: the thread whose change set it shows. */
@@ -108,6 +113,37 @@ class Comment extends Command.Service<Comment>()('review-island/Comment', {
     }),
   )
 }
+
+/**
+ * `fs.readImage` in the thread's workspace: the changed image as the agent left it, drawn instead of a binary placeholder
+ * as GitHub's image diff and DSH's image-preview do. The read is the tools plugin's, so it refuses what it always refuses
+ * (paths outside the workspace, other types, files over its size limit).
+ */
+export class LoadImage extends Command.Service<LoadImage>()('review-island/LoadImage', {
+  args: { threadId: Schema.String, path: Schema.String },
+  success: ReviewMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return (input: { readonly threadId: string; readonly path: string }) =>
+        client.invoke(fsReadImage, { path: input.path, thread: input.threadId }).pipe(
+          Effect.match({
+            onSuccess: image => ReviewMessage.ImageLoaded({ path: input.path, src: `data:${image.mediaType};base64,${image.base64}`, bytes: image.bytes }),
+            onFailure: error => ReviewMessage.ImageFailed({ path: input.path, message: describeError(error) }),
+          }),
+        )
+    }),
+  )
+}
+
+/** The file types `fs.readImage` draws, by extension. */
+const imagePath = /\.(png|jpe?g|webp|gif)$/i
+
+/** A file whose new version is an image the workspace still holds: added, modified or renamed, never deleted. */
+const isDrawnImage = (file: { readonly path: string; readonly status: DiffFile['status']; readonly binary: boolean }): boolean =>
+  file.binary && file.status !== 'deleted' && imagePath.test(file.path)
 
 /** A file to mark: its path and the version of its change the reviewer saw. */
 const ViewedTarget = Schema.Struct({ path: Schema.String, fingerprint: Schema.String })
@@ -421,6 +457,29 @@ const styles = {
     fontSize: 'xs',
   }),
   commentHead: css.class({ color: 'fg-muted', fontVariantNumeric: 'tabular-nums' }),
+  /** GitHub's image diff: the image on a quiet checkerboard, so a transparent PNG reads, never wider than the pane. */
+  imageFrame: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'flex-start',
+    gap: 0.5,
+    minWidth: 0,
+    margin: 0,
+  }),
+  image: css.class({
+    display: 'block',
+    maxWidth: '100%',
+    maxHeight: '70vh',
+    height: 'auto',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'sm',
+    backgroundColor: 'bg-muted',
+    backgroundImage: 'repeating-conic-gradient(var(--mao-color-bg-hover) 0% 25%, transparent 0% 50%)',
+    backgroundSize: '16px 16px',
+  }),
+  imageMeta: css.class({ color: 'fg-subtle', fontFamily: 'mono', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
   commentBody: css.class({ margin: 0, color: 'fg', fontSize: 'sm', overflowWrap: 'anywhere' }),
 }
 
@@ -451,6 +510,8 @@ const ReviewModel = Schema.Struct({
   note: Schema.String,
   error: Schema.String,
   busy: Schema.Boolean,
+  /** The changed image of the file shown, once read; `src` is `''` while the read is out. */
+  image: Schema.NullOr(Schema.Struct({ path: Schema.String, src: Schema.String, bytes: Schema.Int, error: Schema.String })),
 })
 
 type ReviewModel = typeof ReviewModel.Type
@@ -752,6 +813,20 @@ export const RevealHunk = Mount.make('ReviewRevealHunk', { args: { hunk: Schema.
   }).pipe(Effect.as(Component.noop)),
 )
 
+/** A changed image as the workspace holds it, with its size; a failed read keeps the file's place and says why. */
+const imageView = ReviewDef.fragment((h, model: ReviewModel, file: FileRow) => {
+  const image = model.image?.path === file.path ? model.image : null
+  if (image !== null && image.error !== '')
+    return h.p.attr('data-review-image-note', '').class(classes(styles.folderName, truncate)).children(`Image not drawn: ${image.error}`)
+  if (image === null || image.src === '') return h.p.attr('data-review-image-note', '').class(styles.imageMeta).children('Reading the image…')
+  return h.figure
+    .class(styles.imageFrame)
+    .children(
+      h.img.attr('data-review-image', file.path).attr('src', image.src).attr('alt', file.path).class(styles.image),
+      h.figcaption.attr('data-review-image-size', '').class(styles.imageMeta).children(TextKit.bytes(image.bytes)),
+    )
+})
+
 /** The diff of the selected file: a unified/split toggle, then its hunks in the order `n` walks them. */
 const diffView = ReviewDef.fragment((h, model: ReviewModel, diff: ThreadDiff, file: FileRow) =>
   h.div
@@ -789,19 +864,21 @@ const diffView = ReviewDef.fragment((h, model: ReviewModel, diff: ThreadDiff, fi
               .children('Split'),
           ),
       ),
-      file.hunks.length === 0
-        ? h.p
-            .attr('data-review-no-hunks', '')
-            .class(classes(styles.folderName, truncate))
-            .children(file.binary ? 'Binary file: no line to comment on.' : 'No line change in this file.')
-        : h.div
-            .attr('data-review-hunks', '')
-            .attr('role', 'group')
-            .attr('aria-label', 'Diff hunks')
-            .attr('tabindex', '0')
-            .class(styles.hunks)
-            .onMount(RevealHunk({ hunk: model.hunk, reveal: model.reveal }).pipe(Mount.map(() => Component.noop)))
-            .children(...file.hunks.map((hunk, index) => hunkView(h, model, file, hunk, index, diff))),
+      file.hunks.length === 0 && isDrawnImage(file)
+        ? imageView(h, model, file)
+        : file.hunks.length === 0
+          ? h.p
+              .attr('data-review-no-hunks', '')
+              .class(classes(styles.folderName, truncate))
+              .children(file.binary ? 'Binary file: no line to comment on.' : 'No line change in this file.')
+          : h.div
+              .attr('data-review-hunks', '')
+              .attr('role', 'group')
+              .attr('aria-label', 'Diff hunks')
+              .attr('tabindex', '0')
+              .class(styles.hunks)
+              .onMount(RevealHunk({ hunk: model.hunk, reveal: model.reveal }).pipe(Mount.map(() => Component.noop)))
+              .children(...file.hunks.map((hunk, index) => hunkView(h, model, file, hunk, index, diff))),
       ...strandedComments(diff, file).map(comment => commentView(h, comment)),
     ),
 )
@@ -832,21 +909,49 @@ const panelKey = (input: { readonly key: string; readonly shift: boolean; readon
   return undefined
 }
 
+/**
+ * The image state for the file about to be shown, and the read it needs: a drawn image already held for that path stays,
+ * any other image file starts a read, and a file that is not an image drops what was held.
+ */
+const imageFor = (input: { readonly threadId: string; readonly diff: ThreadDiff; readonly path: string; readonly held: ReviewModel['image'] }) => {
+  const file = input.diff.files.find(known => known.path === input.path)
+  if (file === undefined || file.hunks.length > 0 || !isDrawnImage(file)) return { image: null, reads: [] }
+  if (input.held?.path === file.path && input.held.src !== '') return { image: input.held, reads: [] }
+  return { image: { path: file.path, src: '', bytes: 0, error: '' }, reads: [LoadImage.make({ threadId: input.threadId, path: file.path })] }
+}
+
 /** The panel's one line for a state without a diff: no thread, or a workspace the change set cannot be read from. */
 const noteView = ReviewDef.fragment((h, id: string, text: string) => h.p.attr('data-review-note', id).class(settingsNote).children(text))
 
 export const ReviewNoDeps = ReviewDef.make({
   init: $ =>
-    $.set({ threadId: '', diff: null, file: '', layout: 'unified', hunk: 0, reveal: 0, editing: null, draft: '', note: '', error: '', busy: false }).run(
-      LoadThreadDiff.make(),
-    ),
+    $.set({
+      threadId: '',
+      diff: null,
+      file: '',
+      layout: 'unified',
+      hunk: 0,
+      reveal: 0,
+      editing: null,
+      draft: '',
+      note: '',
+      error: '',
+      busy: false,
+      image: null,
+    }).run(LoadThreadDiff.make()),
   update: {
     Loaded: ($, { diff }) => {
       const file = diff.files.some(known => known.path === $.model.file) ? $.model.file : (diff.files[0]?.path ?? '')
-      return $.evolve({ threadId: diff.threadId, diff, file, hunk: 0, editing: null, draft: '', note: '', error: '', busy: false })
+      const { image, reads } = imageFor({ threadId: diff.threadId, diff, path: file, held: $.model.image })
+      return $.evolve({ threadId: diff.threadId, diff, file, hunk: 0, editing: null, draft: '', note: '', error: '', busy: false, image }).run(...reads)
     },
     Refused: ($, { hint }) => $.evolve({ diff: null, note: hint, error: '', busy: false }),
-    SelectedFile: ($, { path }) => $.evolve({ file: path, hunk: 0, editing: null, draft: '' }),
+    SelectedFile: ($, { path }) => {
+      const diff = $.model.diff
+      if (diff === null) return $.evolve({ file: path, hunk: 0, editing: null, draft: '' })
+      const { image, reads } = imageFor({ threadId: $.model.threadId, diff, path, held: $.model.image })
+      return $.evolve({ file: path, hunk: 0, editing: null, draft: '', image }).run(...reads)
+    },
     ToggledLayout: ($, { layout }) => $.evolve({ layout }),
     MovedHunk: ($, { delta }) => {
       const count = $.model.diff?.files.find(file => file.path === $.model.file)?.hunks.length ?? 0
@@ -876,9 +981,13 @@ export const ReviewNoDeps = ReviewDef.make({
       // Marking the file shown viewed moves on to the next one left to read, as GitHub collapses it and scrolls on.
       const shown = nextUnviewed(next.files, path)
       if (shown === path) return $.evolve({ diff: next, error: '' }).run(mark)
-      return $.evolve({ diff: next, error: '', file: shown, hunk: 0, editing: null, draft: '' }).run(mark)
+      const { image, reads } = imageFor({ threadId: $.model.threadId, diff: next, path: shown, held: $.model.image })
+      return $.evolve({ diff: next, error: '', file: shown, hunk: 0, editing: null, draft: '', image }).run(mark, ...reads)
     },
     MarkedViewed: $ => $.evolve({}),
+    // A read that answers after the reviewer moved to another file is dropped: only the file shown holds an image.
+    ImageLoaded: ($, { path, src, bytes }) => ($.model.image?.path === path ? $.evolve({ image: { path, src, bytes, error: '' } }) : $.evolve({})),
+    ImageFailed: ($, { path, message }) => ($.model.image?.path === path ? $.evolve({ image: { path, src: '', bytes: 0, error: message } }) : $.evolve({})),
     ViewedFailed: ($, { message, paths, viewed }) => {
       const diff = $.model.diff
       if (diff === null) return $.evolve({ error: message })
@@ -938,6 +1047,6 @@ export const ReviewNoDeps = ReviewDef.make({
 export const ReviewEvents = IslandEvents
 
 /** Review on Effect UI: its Commands read and write through the page's connection, provided by the island. */
-export const Review = ReviewNoDeps.pipe(Component.provide([LoadThreadDiff.layer, Comment.layer, MarkViewed.layer], { local: true }))
+export const Review = ReviewNoDeps.pipe(Component.provide([LoadThreadDiff.layer, Comment.layer, MarkViewed.layer, LoadImage.layer], { local: true }))
 
 export default { component: Review, events: ReviewEvents } satisfies IslandModule

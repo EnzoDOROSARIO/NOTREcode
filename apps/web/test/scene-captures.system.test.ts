@@ -85,6 +85,7 @@ describe('the scene captures', () => {
           'scene-reviews-thread-diff-error-1280-dark.png',
           'scene-reviews-thread-diff-1280-dark.png',
           'scene-reviews-thread-diff-phone-390-dark.png',
+          'scene-reviews-changed-image-1280-dark.png',
           'scene-skills-empty-1280-dark.png',
           'scene-skills-loading-1280-dark.png',
           'scene-skills-error-1280-dark.png',

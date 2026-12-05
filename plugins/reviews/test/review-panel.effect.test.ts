@@ -3,7 +3,7 @@ import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import type { ThreadDiff } from '../src/thread-diff.ts'
-import Island, { Review, ReviewNoDeps, ReviewMessage, LoadThreadDiff, MarkViewed, RevealHunk } from '../src/ui/review.ts'
+import Island, { Review, ReviewNoDeps, ReviewMessage, LoadImage, LoadThreadDiff, MarkViewed, RevealHunk } from '../src/ui/review.ts'
 import { reviewPanel } from '../src/ui-metadata.ts'
 
 /**
@@ -126,6 +126,68 @@ describe('Viewed files in the Review panel', () => {
         .toHaveText('boom')
         .expect(Locator.attr('data-review-progress'))
         .toHaveText('1/2 viewed')
+    }),
+  )
+})
+
+const imageFile = (path: string, status: 'added' | 'deleted'): ThreadDiff['files'][number] => ({
+  path,
+  oldPath: null,
+  status,
+  additions: 0,
+  deletions: 0,
+  binary: true,
+  fingerprint: `f-${path}`,
+  viewed: false,
+  hunks: [],
+})
+
+const withImages: ThreadDiff = {
+  threadId: 't1',
+  base: 'abc',
+  source: 'jj',
+  files: [imageFile('shot.png', 'added'), fileOf('a.ts', 'fa', false), imageFile('old.gif', 'deleted')],
+  stats: { files: 3, additions: 1, deletions: 0, binary: 2 },
+  repos: [],
+  comments: [],
+  truncated: false,
+  note: null,
+}
+
+// GitHub and DSH's image-preview draw a changed image where a binary placeholder would be (VISION 5.17).
+describe('Changed images in the Review panel', () => {
+  it.effect('an added image is read from the thread workspace and drawn; a text file reads none', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ReviewNoDeps, {})
+      s.resolve(LoadThreadDiff, ReviewMessage.Loaded({ diff: withImages }))
+        .expectExact(LoadImage.make({ threadId: 't1', path: 'shot.png' }))
+        .resolve(LoadImage, ReviewMessage.ImageLoaded({ path: 'shot.png', src: 'data:image/png;base64,iVBO', bytes: 2048 }))
+        .expect(Locator.attr('data-review-image', 'shot.png'))
+        .toHaveAttribute('src', 'data:image/png;base64,iVBO')
+        .expect(Locator.attr('data-review-image-size'))
+        .toHaveText('2.0 KiB')
+        .click(Locator.attr('data-file', 'a.ts'))
+        .expectMount(RevealHunk({ hunk: 0, reveal: 0 }))
+        .expect(Locator.attr('data-review-image'))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('a deleted image keeps the binary note, and a failed read says why without an alert', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ReviewNoDeps, {})
+      s.resolve(LoadThreadDiff, ReviewMessage.Loaded({ diff: withImages }))
+        .expectExact(LoadImage.make({ threadId: 't1', path: 'shot.png' }))
+        .resolve(LoadImage, ReviewMessage.ImageFailed({ path: 'shot.png', message: 'shot.png is over the size limit' }))
+        .expect(Locator.attr('data-review-image-note'))
+        .toHaveText('Image not drawn: shot.png is over the size limit')
+        .expect(HtmlLocator.role('alert'))
+        .toBeAbsent()
+        .click(Locator.attr('data-file', 'old.gif'))
+        .expect(Locator.attr('data-review-no-hunks'))
+        .toHaveText('Binary file: no line to comment on.')
+        .expect(Locator.attr('data-review-image'))
+        .toBeAbsent()
     }),
   )
 })

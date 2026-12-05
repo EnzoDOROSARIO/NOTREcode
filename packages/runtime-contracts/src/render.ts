@@ -1,4 +1,5 @@
 import { Option, Schema } from 'effect'
+import { TextKit } from './text.ts'
 
 /**
  * How a channel shows an exposed operation's result as text: the CLI's generated commands, the TUI and the web palette
@@ -139,19 +140,6 @@ const text = (value: unknown): string => {
 
 const truthy = (value: unknown) => !isEmpty(value) && value !== false && value !== 0
 
-const byteUnits = ['B', 'KiB', 'MiB', 'GiB', 'TiB'] as const
-
-/** `1.5 KiB`, `17.5 GiB`: one decimal past bytes, binary units as Activity Monitor and htop print memory. */
-const binaryBytes = (value: number): string => {
-  let scaled = value
-  let unit = 0
-  while (Math.abs(scaled) >= 1024 && unit < byteUnits.length - 1) {
-    scaled /= 1024
-    unit += 1
-  }
-  return unit === 0 ? `${scaled} B` : `${scaled.toFixed(1)} ${byteUnits[unit]}`
-}
-
 /** Applies one `|format[:arg]`; the result is still a value, so formats chain. */
 const format = (value: Json | undefined, spec: string): Json | undefined => {
   const colon = spec.indexOf(':')
@@ -165,7 +153,7 @@ const format = (value: Json | undefined, spec: string): Json | undefined => {
     case 'dollars':
       return typeof value === 'number' ? `$${(value / 1_000_000).toFixed(2)}` : value
     case 'bytes':
-      return typeof value === 'number' ? binaryBytes(value) : value
+      return typeof value === 'number' ? TextKit.bytes(value) : value
     case 'join':
       return (
         asArray(value)

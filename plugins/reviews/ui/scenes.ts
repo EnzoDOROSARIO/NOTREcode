@@ -110,6 +110,18 @@ const changeSet = {
 
 const answer = { ok: true as const, output: changeSet }
 
+/** The same change set opened on its added image: the panel reads it through `fs.readImage` and draws it. */
+const imageFirst = { ...changeSet, files: [...changeSet.files.slice(2), ...changeSet.files.slice(0, 2)] }
+
+/** A 160 × 96 PNG with a transparent margin, as `fs.readImage` answers it. */
+const logo = {
+  path: 'assets/logo.png',
+  mediaType: 'image/png' as const,
+  bytes: 285,
+  base64:
+    'iVBORw0KGgoAAAANSUhEUgAAAKAAAABgCAYAAACaJ3mZAAAA5ElEQVR42u3ZQQkAIBBFwY1jCIMZ0RAm8aIdBBF1Bn6CfbeNAAAAAAAAAAAAAAAAADgtlTbszQnQBChAAQrQBChAAQrQBChAAQrQBChAAQrQBOhQAhSgCdAEKEAToAlQgCZAE6AATYAmQAGaAE2AAjQBmgAFaAI0AQrQBGgCFKAJ0AQoQBOgCVCAJkAToAAFKEAToAAFKEAToAAFKEAToAAFeF+AvWZbnAAFKEABClCAAhSgAAUoQAEKUIACFKAABShAAQrQfEIEaAI0AQrQBGgCFKB9ESAAAAAAAAAAAAAAAABbTRmg13r8Gi4MAAAAAElFTkSuQmCC',
+}
+
 /** A thread with no workspace yet: the panel says what to run instead of drawing an empty diff. */
 const empty = {
   threadId: 'thread-review-scene',
@@ -156,6 +168,16 @@ export default defineScenes({
       state: 'phone',
       viewport: 'phone',
       fixtures: [{ operation: 'reviews.threadDiff', reply: answer }],
+    },
+    {
+      id: 'reviews-changed-image',
+      label: 'An added image drawn from the thread workspace instead of a binary placeholder',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: [
+        { operation: 'reviews.threadDiff', reply: { ok: true, output: imageFirst } },
+        { operation: 'fs.readImage', reply: { ok: true, output: logo } },
+      ],
     },
   ],
 })

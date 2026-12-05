@@ -161,6 +161,38 @@
       ]
     },
     {
+      "id": "changed-images",
+      "title": "See a changed image in the review instead of a binary placeholder",
+      "summary": "The Review panel draws an added, modified or renamed PNG, JPEG, WebP or GIF as the thread workspace holds it, on a checkerboard with its size, through fs.readImage in that thread's workspace; a deleted image and any other binary keep the binary note, and an image too large to read says why.",
+      "surfaces": ["web"],
+      "evidence": {
+        "web": {
+          "scenes": ["reviews-changed-image"],
+          "screenshots": ["apps/web/artifacts/desktop-review-panel-04-image.png", "apps/web/artifacts/phone-review-panel-04-image.png"],
+          "recordings": []
+        }
+      },
+      "operations": ["reviews.threadDiff", "fs.readImage"],
+      "settings": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/reviews/test/review-panel.effect.test.ts",
+          "test": "an added image is read from the thread workspace and drawn; a text file reads none"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/review-panel.system.test.ts",
+          "test": "draws an added image from the thread workspace instead of a binary note, inside the pane"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/desktop-review-panel-04-image.png",
+          "phone": "apps/web/artifacts/phone-review-panel-04-image.png"
+        }
+      ]
+    },
+    {
       "id": "agent-reviewer",
       "title": "A reviewer agent goes first, and its quotes are checked",
       "summary": "In the `agent` and `agent-then-human` modes a reviewer agent reads the change and submits a verdict before a person sees it. Every quote in its verdict must be an exact substring of the cited file: a hallucinated quote is refused with a hint and does not decide the review.",

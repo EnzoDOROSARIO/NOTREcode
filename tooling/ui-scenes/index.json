@@ -5583,6 +5583,173 @@
             }
           }
         ]
+      },
+      {
+        "id": "reviews-changed-image",
+        "label": "An added image drawn from the thread workspace instead of a binary placeholder",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "reviews.threadDiff",
+            "reply": {
+              "ok": true,
+              "output": {
+                "threadId": "thread-review-scene",
+                "base": "abcdef0123456789",
+                "source": "jj",
+                "files": [
+                  {
+                    "path": "assets/logo.png",
+                    "oldPath": null,
+                    "status": "added",
+                    "additions": 0,
+                    "deletions": 0,
+                    "binary": true,
+                    "fingerprint": "v3",
+                    "viewed": false,
+                    "hunks": []
+                  },
+                  {
+                    "path": "src/app.ts",
+                    "oldPath": null,
+                    "status": "modified",
+                    "additions": 3,
+                    "deletions": 1,
+                    "binary": false,
+                    "fingerprint": "v1",
+                    "viewed": false,
+                    "hunks": [
+                      {
+                        "header": "@@ -1,4 +1,5 @@",
+                        "oldStart": 1,
+                        "oldLines": 4,
+                        "newStart": 1,
+                        "newLines": 5,
+                        "lines": [
+                          {
+                            "kind": "context",
+                            "text": "import { Effect } from 'effect'",
+                            "oldLine": 1,
+                            "newLine": 1
+                          },
+                          {
+                            "kind": "context",
+                            "text": "import { read } from './read.ts'",
+                            "oldLine": 2,
+                            "newLine": 2
+                          },
+                          {
+                            "kind": "delete",
+                            "text": "const answer = read()",
+                            "oldLine": 3,
+                            "newLine": null
+                          },
+                          {
+                            "kind": "add",
+                            "text": "const answer = read()",
+                            "oldLine": null,
+                            "newLine": 3
+                          },
+                          {
+                            "kind": "add",
+                            "text": "const retry = Effect.retry(answer)",
+                            "oldLine": null,
+                            "newLine": 4
+                          },
+                          {
+                            "kind": "context",
+                            "text": "",
+                            "oldLine": 4,
+                            "newLine": 5
+                          }
+                        ]
+                      },
+                      {
+                        "header": "@@ -38,3 +39,4 @@",
+                        "oldStart": 38,
+                        "oldLines": 3,
+                        "newStart": 39,
+                        "newLines": 4,
+                        "lines": [
+                          {
+                            "kind": "context",
+                            "text": "export const run = () => {",
+                            "oldLine": 38,
+                            "newLine": 39
+                          },
+                          {
+                            "kind": "add",
+                            "text": "  const budget = 3",
+                            "oldLine": null,
+                            "newLine": 40
+                          },
+                          {
+                            "kind": "context",
+                            "text": "  return budget",
+                            "oldLine": 39,
+                            "newLine": 41
+                          },
+                          {
+                            "kind": "context",
+                            "text": "}",
+                            "oldLine": 40,
+                            "newLine": 42
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "path": "src/lib/read.ts",
+                    "oldPath": "src/lib/load.ts",
+                    "status": "renamed",
+                    "additions": 0,
+                    "deletions": 0,
+                    "binary": false,
+                    "fingerprint": "v2",
+                    "viewed": true,
+                    "hunks": []
+                  }
+                ],
+                "stats": {
+                  "files": 3,
+                  "additions": 3,
+                  "deletions": 1,
+                  "binary": 1
+                },
+                "repos": [],
+                "comments": [
+                  {
+                    "id": "comment-1",
+                    "file": "src/app.ts",
+                    "line": 4,
+                    "side": "new",
+                    "hunk": 0,
+                    "body": "Name the budget this retries under.",
+                    "author": "you",
+                    "at": 1766000000000,
+                    "delivered": false
+                  }
+                ],
+                "truncated": false,
+                "note": null
+              }
+            }
+          },
+          {
+            "operation": "fs.readImage",
+            "reply": {
+              "ok": true,
+              "output": {
+                "path": "assets/logo.png",
+                "mediaType": "image/png",
+                "bytes": 285,
+                "base64": "iVBORw0KGgoAAAANSUhEUgAAAKAAAABgCAYAAACaJ3mZAAAA5ElEQVR42u3ZQQkAIBBFwY1jCIMZ0RAm8aIdBBF1Bn6CfbeNAAAAAAAAAAAAAAAAADgtlTbszQnQBChAAQrQBChAAQrQBChAAQrQBChAAQrQBOhQAhSgCdAEKEAToAlQgCZAE6AATYAmQAGaAE2AAjQBmgAFaAI0AQrQBGgCFKAJ0AQoQBOgCVCAJkAToAAFKEAToAAFKEAToAAFKEAToAAFeF+AvWZbnAAFKEABClCAAhSgAAUoQAEKUIACFKAABShAAQrQfEIEaAI0AQrQBGgCFKB9ESAAAAAAAAAAAAAAAABbTRmg13r8Gi4MAAAAAElFTkSuQmCC"
+              }
+            }
+          }
+        ]
       }
     ]
   },

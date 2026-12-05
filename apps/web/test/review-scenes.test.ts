@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
 import { ThreadDiff, reviewsThreadComment, reviewsThreadDiff } from '@maocode/reviews/thread-diff'
+import { fsReadImage } from '@maocode/tools-core/contracts'
 import { Effect, Exit, Option, Schema } from 'effect'
 import scenes from '../../../plugins/reviews/ui/scenes.ts'
 import { SceneIndex } from '../../../tooling/ui-scenes/discovery.ts'
@@ -42,9 +43,11 @@ describe('Review scenes', () => {
         'reviews-thread-diff-error error desktop',
         'reviews-thread-diff populated desktop',
         'reviews-thread-diff-phone phone phone',
+        'reviews-changed-image populated desktop',
       ],
     )
     assert.deepStrictEqual(SceneIndex.ids([{ file: 'plugins/reviews/ui/scenes.ts', scenes }]), [
+      'reviews-changed-image',
       'reviews-thread-diff',
       'reviews-thread-diff-empty',
       'reviews-thread-diff-error',
@@ -66,6 +69,15 @@ describe('Review scenes', () => {
     )
     // The island reads the answer straight into its Loaded message: the same shape, by construction.
     assert.strictEqual(Schema.decodeUnknownSync(ThreadDiff)(diff).files.length, 3)
+  })
+
+  it('the image scene opens on the added image and answers fs.readImage with a PNG the panel draws', () => {
+    const kernel = kernelFor('reviews-changed-image')
+    const diff = answerOf(kernel.client.invoke(reviewsThreadDiff, diffInput))
+    assert.strictEqual(diff.files[0]?.path, 'assets/logo.png')
+    const image = answerOf(kernel.client.invoke(fsReadImage, { path: 'assets/logo.png', thread: 'thread-review-scene' }))
+    assert.strictEqual(image.mediaType, 'image/png')
+    assert.strictEqual(atob(image.base64).slice(1, 4), 'PNG')
   })
 
   it('the empty scene says which command creates the workspace instead of drawing an empty diff', () => {

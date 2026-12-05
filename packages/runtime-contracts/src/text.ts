@@ -1,5 +1,7 @@
 const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const
 
+const byteUnits = ['B', 'KiB', 'MiB', 'GiB', 'TiB'] as const
+
 const missing = (at: number | null | undefined): at is null | undefined => at === null || at === undefined || !Number.isFinite(at)
 
 const twoDigits = (value: number): string => String(value).padStart(2, '0')
@@ -58,5 +60,16 @@ export class TextKit {
     if (options.text.length <= options.max) return options.text
     if (options.max <= 0) return ''
     return `${options.text.slice(0, options.max - 1)}…`
+  }
+
+  /** `512 B`, `1.5 KiB`, `17.5 GiB`: one decimal past bytes, binary units as Activity Monitor and htop print sizes. */
+  static readonly bytes = (value: number): string => {
+    let scaled = value
+    let unit = 0
+    while (Math.abs(scaled) >= 1024 && unit < byteUnits.length - 1) {
+      scaled /= 1024
+      unit += 1
+    }
+    return unit === 0 ? `${scaled} B` : `${scaled.toFixed(1)} ${byteUnits[unit]}`
   }
 }
