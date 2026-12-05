@@ -199,6 +199,12 @@ export class RunStates {
 
 const Signalled = Schema.Struct({ recorded: Schema.Boolean, run: RunSummary })
 
+/** Who answered an approval wait, when: the winner's own answer or the decision the loser reads back. */
+const AnswerDecision = Schema.Struct({ kind: Schema.Literals(['approve', 'reject']), by: Schema.String, at: Schema.Number })
+
+/** `decision` is null only when the wait was never answered (a settled run with no approval in it). */
+const Answered = Schema.Struct({ recorded: Schema.Boolean, run: RunSummary, decision: Schema.NullOr(AnswerDecision) })
+
 const rePin = Schema.optionalKey(Schema.Boolean)
 
 export const runsStart = defineOperation({
@@ -267,7 +273,7 @@ export const runsApprove = defineOperation({
   description:
     'Approves the approval a run waits for and resumes it. Recorded once per wait, so a repeated delivery returns `recorded: false`. Without `runId`, answers the only run waiting for approval. The approver is the calling participant. Runs only when the user asked.',
   input: Schema.Struct({ runId: Schema.optionalKey(Schema.String), approval: approvalKey }),
-  output: Signalled,
+  output: Answered,
   error: RunError,
 })
 
@@ -277,7 +283,7 @@ export const runsReject = defineOperation({
   description:
     'Rejects the approval a run waits for. A body that asked to handle rejections gets `{ _tag: "Rejected", by, reason? }` and continues; otherwise the run fails with the reason and runs.retry asks again. Idempotent. Runs only when the user asked.',
   input: Schema.Struct({ runId: Schema.String, approval: approvalKey, reason: Schema.optionalKey(Schema.String) }),
-  output: Signalled,
+  output: Answered,
   error: RunError,
 })
 

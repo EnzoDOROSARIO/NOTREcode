@@ -349,13 +349,32 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     _tag: 'Tool',
     operation: 'runs.approve',
     cli: { positional: [runArgument] },
-    render: { _tag: 'Text', lines: ['{recorded|yes:approved}{recorded|no:already answered}\t{run.state}'] },
+    // One answer wins: the loser reads who answered instead of a bare "already answered" it cannot act on.
+    render: {
+      _tag: 'Text',
+      lines: [
+        { when: '{recorded|yes:won}', lines: ['approved\t{run.state}'] },
+        {
+          when: '{recorded|no:lost}',
+          lines: ['already {decision.kind|map:approve=approved,reject=rejected} by {decision.by|default:someone} — nothing changed.\t{run.state}'],
+        },
+      ],
+    },
   },
   {
     _tag: 'Tool',
     operation: 'runs.reject',
     cli: { positional: [runArgument] },
-    render: { _tag: 'Text', lines: ['{recorded|yes:rejected}{recorded|no:already answered}\t{run.state}'] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        { when: '{recorded|yes:won}', lines: ['rejected\t{run.state}'] },
+        {
+          when: '{recorded|no:lost}',
+          lines: ['already {decision.kind|map:approve=approved,reject=rejected} by {decision.by|default:someone} — nothing changed.\t{run.state}'],
+        },
+      ],
+    },
   },
   { _tag: 'Tool', operation: 'runs.cancel', cli: { positional: [runArgument] }, render: { _tag: 'Text', lines: ['cancelled\t{run.state}'] } },
   {

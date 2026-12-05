@@ -970,7 +970,22 @@ const makeEngine = (options: {
 
   const caller = Effect.map(Effect.service(CurrentInvocation), invocation => invocation.participant.id)
 
-  /** Approve and reject target the pending wait; the signal id names the wait, so a redelivery is recorded once. */
+  /**
+   * The answer a wait already recorded, if any: the journaled decision a loser reads back. `key` names the wait when the
+   * caller gave one; without it the run's latest approval wait (`approvalRequests`) is the one an answer can land on.
+   */
+  const answerDecision = (runId: string, key: string | undefined, request: number) =>
+    Effect.map(journal.answerSignals(runId), rows => {
+      const match = rows.findLast(row => (key === undefined ? row.signal_id.endsWith(`:${request}`) : row.payload.key === key))
+      return match === undefined
+        ? null
+        : { kind: match.kind === 'reject' ? ('reject' as const) : ('approve' as const), by: match.payload.by, at: match.received_at }
+    })
+
+  /**
+   * Approve and reject target the pending wait; one signal id names the wait for both kinds (`answer:<key>:<n>`), so the
+   * first answer wins and every later one is idempotent on the approval (D6) and reports the winning decision.
+   */
   const answer = (input: { readonly runId: string; readonly approval?: string; readonly kind: 'approve' | 'reject'; readonly reason?: string }) =>
     Effect.gen(function* () {
       const kernel = yield* Kernel
@@ -979,8 +994,10 @@ const makeEngine = (options: {
       const key = input.approval ?? view.pendingApproval?.key
       const pending = view.state === 'waitingApproval' && key !== undefined && view.pendingApproval?.key === key
       if (!pending) {
+        const decided = yield* answerDecision(input.runId, key, view.approvalRequests)
         const settled = key !== undefined && Option.isSome(yield* journal.findActivity(input.runId, key))
-        if (settled || RunLifecycle.isFinal(view.state) || view.state === 'failed') return { recorded: false, run: summary(row) }
+        if (decided !== null) return { recorded: false, run: summary(row), decision: decided }
+        if (settled || RunLifecycle.isFinal(view.state) || view.state === 'failed') return { recorded: false, run: summary(row), decision: null }
         return yield* conflict(
           input.runId,
           view.state,
@@ -1003,11 +1020,13 @@ const makeEngine = (options: {
       const payload = input.reason === undefined ? { key, by } : { key, by, reason: input.reason }
       const recorded = yield* journal.recordSignal({
         runId: input.runId,
-        signalId: `${input.kind}:${key}:${view.approvalRequests}`,
+        signalId: `answer:${key}:${view.approvalRequests}`,
         kind: input.kind,
         payload,
       })
-      return { recorded, run: yield* kick(input.runId) }
+      if (recorded) return { recorded, run: yield* kick(input.runId), decision: { kind: input.kind, by, at: yield* Clock.currentTimeMillis } }
+      const decision = yield* answerDecision(input.runId, key, view.approvalRequests)
+      return { recorded, run: yield* kick(input.runId), decision }
     })
 
   const watch = (input: { readonly runId?: string; readonly after?: number; readonly fromNow?: boolean }) =>

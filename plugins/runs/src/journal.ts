@@ -805,6 +805,15 @@ export const makeJournal = (options: { readonly onEvent: Effect.Effect<void> }) 
           ),
         ),
 
+      /** The approval answers of one run: the recorded decision a late answer reads back. */
+      answerSignals: (runId: string) =>
+        query('answerSignals')(
+          Effect.flatMap(
+            sql`SELECT signal_id, kind, payload, received_at, consumed_at FROM run_signals WHERE run_id = ${runId} AND kind IN ('approve', 'reject') ORDER BY received_at, signal_id`,
+            decodeSignalHistory,
+          ),
+        ),
+
       consumeSignal: (options: { readonly runId: string; readonly epoch: number; readonly signalId: string }) =>
         query('consumeSignal')(
           Effect.flatMap(

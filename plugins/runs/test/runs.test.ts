@@ -701,3 +701,92 @@ describe('runs.list filters by the word the approval prompts use', () => {
     }).pipe(Effect.provide(platform)),
   )
 })
+
+describe('approval race', () => {
+  it.live('an approve and a reject on one wait: the first answer wins and the loser learns who won', () =>
+    Effect.gen(function* () {
+      const { db, file } = yield* scratch
+      yield* restart({
+        db,
+        use: session =>
+          Effect.gen(function* () {
+            const parked = yield* session.kernel.invoke(runsStart, lines(file, 'deploy'))
+            assert.strictEqual(parked.state, 'waitingApproval')
+            const [approved, rejected] = yield* Effect.all(
+              [
+                session.kernel.invoke(runsApprove, { runId: 'run-1' }).pipe(withInvocation(human('alice'))),
+                session.kernel.invoke(runsReject, { runId: 'run-1', reason: 'not on a friday' }).pipe(withInvocation(human('bob'))),
+              ],
+              { concurrency: 'unbounded' },
+            )
+            assert.strictEqual(Number(approved.recorded) + Number(rejected.recorded), 1, 'exactly one answer is recorded')
+            const winner = approved.recorded
+              ? { kind: 'approve' as const, by: 'alice', result: approved }
+              : { kind: 'reject' as const, by: 'bob', result: rejected }
+            const loser = approved.recorded ? rejected : approved
+            assert.isFalse(loser.recorded, 'the second answer changes nothing')
+            assert.deepInclude(loser.decision, { kind: winner.kind, by: winner.by }, 'the loser learns which answer won')
+            const final = yield* session.kernel.invoke(runsGet, { runId: 'run-1' })
+            assert.strictEqual(
+              final.state,
+              winner.kind === 'approve' ? 'completed' : 'failed',
+              'the run follows the winner, not whichever signal the driver read first',
+            )
+            assert.deepStrictEqual(
+              yield* fileLines(file),
+              winner.kind === 'approve' ? ['run-1/line:deploy\tdeploy'] : ['run-1/line:approval\tapproval'],
+              'the side effect matches the winning decision',
+            )
+          }),
+      })
+    }).pipe(Effect.provide(platform)),
+  )
+
+  it.live('two approvals on one wait: one is recorded and the other names the winner', () =>
+    Effect.gen(function* () {
+      const { db, file } = yield* scratch
+      yield* restart({
+        db,
+        use: session =>
+          Effect.gen(function* () {
+            yield* session.kernel.invoke(runsStart, lines(file, 'deploy'))
+            const [alice, bob] = yield* Effect.all(
+              [
+                session.kernel.invoke(runsApprove, { runId: 'run-1' }).pipe(withInvocation(human('alice'))),
+                session.kernel.invoke(runsApprove, { runId: 'run-1' }).pipe(withInvocation(human('bob'))),
+              ],
+              { concurrency: 'unbounded' },
+            )
+            assert.strictEqual(Number(alice.recorded) + Number(bob.recorded), 1, 'the approval id is answered once')
+            const winner = alice.recorded ? alice : bob
+            const loser = alice.recorded ? bob : alice
+            assert.isTrue(winner.recorded)
+            assert.isFalse(loser.recorded)
+            assert.deepInclude(loser.decision, { kind: 'approve', by: winner.recorded && alice.recorded ? 'alice' : 'bob' })
+          }),
+      })
+    }).pipe(Effect.provide(platform)),
+  )
+
+  it.live('a late approve on a run that moved on reports the journaled decision', () =>
+    Effect.gen(function* () {
+      const { db, file } = yield* scratch
+      yield* restart({
+        db,
+        use: session =>
+          Effect.gen(function* () {
+            yield* session.kernel.invoke(runsStart, lines(file, 'deploy'))
+            const first = yield* session.kernel.invoke(runsApprove, { runId: 'run-1' }).pipe(withInvocation(human('alice')))
+            assert.isTrue(first.recorded)
+            assert.deepInclude(first.decision, { kind: 'approve', by: 'alice' })
+            const late = yield* session.kernel.invoke(runsApprove, { runId: 'run-1' }).pipe(withInvocation(human('bob')))
+            assert.isFalse(late.recorded)
+            assert.deepInclude(late.decision, { kind: 'approve', by: 'alice' }, 'the settled path keeps the winner')
+            const contradicted = yield* session.kernel.invoke(runsReject, { runId: 'run-1', approval: 'approval:1', reason: 'again' })
+            assert.isFalse(contradicted.recorded)
+            assert.deepInclude(contradicted.decision, { kind: 'approve', by: 'alice' })
+          }),
+      })
+    }).pipe(Effect.provide(platform)),
+  )
+})
