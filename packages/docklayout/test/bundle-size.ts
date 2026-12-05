@@ -181,7 +181,12 @@ const pureCalls = [
  * Both run on every open and every body event, so they cannot load lazily. The budget is the Linux estimate (+~50 B)
  * plus ~0.05 %.
  */
-export const layoutBudgets = { eagerGzipBytes: 31_270 } as const
+/*
+ * 31 270 → 31 460 on 2026-12-05 for the combined r20–r21 PoC line (the preview panel's own params and kind retarget,
+ * measured apart above, on the r20 line's layout): 31 363 B on this Mac at the line's tip
+ * (`node packages/docklayout/test/print-bundle-size.ts`), ~100 B above for the Linux lander.
+ */
+export const layoutBudgets = { eagerGzipBytes: 31_460 } as const
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(

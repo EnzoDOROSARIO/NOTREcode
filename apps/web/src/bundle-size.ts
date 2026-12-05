@@ -624,7 +624,18 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * `theme-painter.ts` and per-theme chunks; what stays is the cached rules painted before the page connects (`theme.ts`,
  * +224) and the theme command's paint step and motion choice (`theme-part.ts`, +225).
  */
-export const webBudgets = { entryGzipBytes: 59_700, initialGzipBytes: 320_340 } as const
+/*
+ * Entry 59 700 → 60 370 and initial 320 340 → 322 150 on 2026-12-05 for the combined r20–r21 PoC line (catch-up and the
+ * thread view landing on its "Since you left" line, the row action panel with curated row actions, inspect, the price
+ * tag, the preview panel and contributed themes): measured at the line's tip with `node apps/web/src/bundle-size.ts` on
+ * this Mac, entry 60 265 and initial 322 051 B gz; each budget sits ~100 B above for the Linux lander. The row action
+ * panel measured apart: main 59 025 / ~316 380 → 59 531 / 316 862, its row lookup and long press a lazy chunk
+ * (`shell/row-press.ts`, 809 B gz); the lookup in the entry cost 290 B more, and a lazy chunk importing the shell model
+ * split the model into a shared initial chunk (+2.4 kB). Each other stack's own measurement and what it tried first is
+ * in the comments above; the plugins' islands (recap row, inspect card, price chip, preview panel, theme painter) load
+ * lazily.
+ */
+export const webBudgets = { entryGzipBytes: 60_370, initialGzipBytes: 322_150 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>
