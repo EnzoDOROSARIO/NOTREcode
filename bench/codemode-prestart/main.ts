@@ -10,7 +10,11 @@
 //   3. back-to-back  prestart on, no wait: what a burst gets while the refill is still booting
 //   4. idle memory   the waiting child, one sample per second (macOS `footprint`, RSS elsewhere)
 //
-// Run: node bench/codemode-prestart/main.ts [--backend process|psychoscript] [--runs 20] [--warmup 2] [--gap-ms 500] [--memory-seconds 5] [--json]
+// Run: node bench/codemode-prestart/main.ts [--backend process|psychoscript] [--workload trivial|agent] [--runs 20] [--warmup 2] [--gap-ms 500] [--memory-seconds 5] [--json]
+//
+// `--workload agent` swaps `return 1` for an agent-ish program: ten sequential operation calls (`files.read`, answered
+// by the host with a small file body) whose results the program folds into one value, so the rows include ten
+// call/reply round trips over the child's pipes.
 //
 // `--backend psychoscript` runs the same rows with the interpreter inside the child; its cold row includes the import.
 //
@@ -31,6 +35,7 @@ interface Options {
   readonly gapMs: number
   readonly json: boolean
   readonly backend: 'process' | 'psychoscript'
+  readonly workload: 'trivial' | 'agent'
 }
 
 const parse = (args: ReadonlyArray<string>): Options => {
@@ -46,6 +51,7 @@ const parse = (args: ReadonlyArray<string>): Options => {
     gapMs: value('--gap-ms', 500, 0),
     json: args.includes('--json'),
     backend: args.includes('psychoscript') ? 'psychoscript' : 'process',
+    workload: args.includes('agent') ? 'agent' : 'trivial',
   }
 }
 
@@ -56,12 +62,20 @@ const summarise = (samples: ReadonlyArray<number>) => {
   return { median: percentile(sorted, 0.5), p95: percentile(sorted, 0.95), min: sorted[0] ?? 0, max: sorted.at(-1) ?? 0 }
 }
 
-const answer: CallReply = { ok: true, value: null }
+const answer: CallReply = { ok: true, value: { text: 'export const value = 1\n'.repeat(40) } }
 
-const launch = (sandbox: Sandbox) =>
+const workloads = {
+  trivial: { code: 'return 1', operations: [] },
+  agent: {
+    code: 'let bytes = 0\nfor (let index = 0; index < 10; index++) {\n  const file = await api.files.read({ path: "src/file-" + index + ".ts" })\n  bytes += file.text.length\n}\nreturn bytes',
+    operations: ['files.read'],
+  },
+} as const
+
+const launch = (sandbox: Sandbox, workload: Options['workload']) =>
   Effect.gen(function* () {
     const started = yield* Clock.currentTimeNanos
-    const outcome = yield* sandbox.execute({ code: 'return 1', operations: [], limits: defaultLimits, call: () => Effect.succeed(answer) })
+    const outcome = yield* sandbox.execute({ ...workloads[workload], limits: defaultLimits, call: () => Effect.succeed(answer) })
     const millis = Number((yield* Clock.currentTimeNanos) - started) / 1e6
     if (!outcome.ok) return yield* Effect.fail(new Error(`the trivial program failed: ${JSON.stringify(outcome.error)}`))
     return millis
@@ -75,12 +89,12 @@ const measure = (options: Options, sandbox: Sandbox, before: Effect.Effect<unkno
   Effect.gen(function* () {
     for (let index = 0; index < options.warmup; index++) {
       yield* before
-      yield* launch(sandbox)
+      yield* launch(sandbox, options.workload)
     }
     const samples: Array<number> = []
     for (let index = 0; index < options.runs; index++) {
       yield* before
-      samples.push(yield* launch(sandbox))
+      samples.push(yield* launch(sandbox, options.workload))
     }
     return samples
   })
@@ -114,6 +128,7 @@ const program = Effect.gen(function* () {
       JSON.stringify({
         host: where,
         backend: options.backend,
+        workload: options.workload,
         runs: options.runs,
         warmup: options.warmup,
         launchMs: summaries,
@@ -124,7 +139,7 @@ const program = Effect.gen(function* () {
     return
   }
   yield* Effect.log(
-    `${where.platform}/${where.arch}, Node ${where.node}, load average ${where.load}, backend ${options.backend}: ${options.runs} programs per row, ${options.warmup} warmup, ${options.gapMs} ms gap`,
+    `${where.platform}/${where.arch}, Node ${where.node}, load average ${where.load}, backend ${options.backend}, workload ${options.workload}: ${options.runs} programs per row, ${options.warmup} warmup, ${options.gapMs} ms gap`,
   )
   for (const [name, samples] of Object.entries(rows)) {
     const summary = summarise(samples)
