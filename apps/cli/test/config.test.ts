@@ -260,6 +260,32 @@ describe('mao config', () => {
     90_000,
   )
 
+  live(
+    'keeps a digit-only value as text for a string setting, so a Discord id survives unquoted, and still a number for a port',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const dirs = yield* scratch
+        const id = '400055537120706571'
+        const guild = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['config', 'set', 'chat-bridge.discordGuild', id] })
+        assert.isTrue(guild.success, guild.output)
+        const port = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['config', 'set', 'server.port', '9090'] })
+        assert.isTrue(port.success, port.output)
+        const written = decode(
+          Schema.Struct({
+            server: Schema.Struct({ port: Schema.Number }),
+            plugins: Schema.Struct({ builtin: Schema.Struct({ 'chat-bridge': Schema.Struct({ config: Schema.Struct({ discordGuild: Schema.String }) }) }) }),
+          }),
+          yield* fs.readFileString(path.join(dirs.home, 'config.json')),
+        )
+        assert.strictEqual(written.plugins.builtin['chat-bridge'].config.discordGuild, id, 'every digit kept, as a string')
+        assert.strictEqual(written.server.port, 9090)
+      }),
+    // Two one-shot commands, each booting the runtime on a temp home.
+    30_000,
+  )
+
   live('--json failures are one envelope on stderr with a stable code', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch

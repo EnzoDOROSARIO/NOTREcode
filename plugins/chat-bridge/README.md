@@ -31,8 +31,8 @@ the channel, and the Message Content intent switched on in the developer portal 
 ```sh
 mao secrets set DISCORD_BOT_TOKEN                               # masked prompt; never a flag
 mao plugins enable chat-bridge
-mao config set chat-bridge.discordGuild '"<server id>"'         # quoted: a Discord id is a string, not a number
-mao config set chat-bridge.discordChannel '"<channel id>"'
+mao config set chat-bridge.discordGuild <server id>
+mao config set chat-bridge.discordChannel <channel id>
 # restart `mao serve`: the Gateway listener starts with the server
 mao bridge status --remote                                      # discord: ready as <bot>
 mao bridge bind --thread <thread id> --name "<name>" --remote   # prints the Discord thread link
@@ -45,8 +45,8 @@ The owner's live install (`mao serve :7351`, `~/fleet/mao-live`), on cachyos:
 ```sh
 mao-live secrets set DISCORD_BOT_TOKEN
 mao-live plugins enable chat-bridge
-mao-live config set chat-bridge.discordGuild '"400055537120706571"'
-mao-live config set chat-bridge.discordChannel '"1578827168488628244"'
+mao-live config set chat-bridge.discordGuild 400055537120706571
+mao-live config set chat-bridge.discordChannel 1578827168488628244
 # restart mao-live's `mao serve` so the listener starts, then:
 mao-live bridge status --remote
 mao-live bridge bind --thread <thread id> --remote

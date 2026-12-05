@@ -13,6 +13,6 @@ The chat bridge mirrors one maocode thread into one Discord thread: the thread's
 
 ## Key settings
 
-1. `chat-bridge.discordGuild`, `chat-bridge.discordChannel`: the Discord server and the text channel mirrors open in (quoted, `'"<id>"'`).
+1. `chat-bridge.discordGuild`, `chat-bridge.discordChannel`: the Discord server and the text channel mirrors open in.
 2. `chat-bridge.discordToken`: the bot token as a secret reference (default `secret:DISCORD_BOT_TOKEN`; store it with `mao secrets set DISCORD_BOT_TOKEN`).
 3. `chat-bridge.enabled`: load the plugin at all (default off).

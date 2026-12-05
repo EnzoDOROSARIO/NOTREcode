@@ -25,6 +25,9 @@ import { ConfigDocument, type FileLayer, type Layers, type ProfileLayer, resolve
 import type { ConfigStoreShape, ConfigTarget, JsonObject } from './store.ts'
 import { TextKit } from '@maocode/runtime-contracts/text'
 
+/** A whole number written as text, as `mao config set` sends one. */
+const isDigitString = Schema.is(Schema.String.check(Schema.isPattern(/^-?\d+$/u)))
+
 export interface ConfigServiceOptions {
   readonly registry: SettingsRegistry
   readonly store: ConfigStoreShape
@@ -329,26 +332,36 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
       yield* ensureHuman(definition.info.key, scope)
       const before = yield* readTarget(target)
       const previous = ConfigDocument.getAt(before, definition.info.path)
-      const after =
-        input.value === undefined ? ConfigDocument.unsetAt(before, definition.info.path) : ConfigDocument.setAt(before, definition.info.path, input.value)
-      yield* writeValidated(target, after).pipe(
+      const documentWith = (value: Schema.Json | undefined) =>
+        value === undefined ? ConfigDocument.unsetAt(before, definition.info.path) : ConfigDocument.setAt(before, definition.info.path, value)
+      // A digit-only string (the CLI keeps one as text so a long id keeps every digit) is the number when the setting
+      // refuses the string: `server.port 8080` stays a port.
+      const asNumber = isDigitString(input.value) ? Number(input.value) : undefined
+      const value: Schema.Json | undefined = yield* writeValidated(target, documentWith(input.value)).pipe(
+        Effect.as(input.value),
+        Effect.catchTag('ConfigValueInvalid', error =>
+          asNumber === undefined || !Number.isSafeInteger(asNumber)
+            ? Effect.fail(error)
+            : // The setting wants a number: its refusal (a range, a minimum) is the one that says what to fix.
+              writeValidated(target, documentWith(asNumber)).pipe(Effect.as(asNumber)),
+        ),
         Effect.mapError(error =>
           error._tag === 'ConfigValueInvalid'
             ? new ConfigValueInvalid({ key: definition.info.key, message: `${definition.info.key}: ${error.message}`, hint: error.hint })
             : error,
         ),
       )
-      yield* PubSub.publish(changes, { key: definition.info.key, scope, value: input.value ?? null })
-      const applied = ConfigDocument.sameJson(previous, input.value) ? null : yield* applyAfter([scope])
+      yield* PubSub.publish(changes, { key: definition.info.key, scope, value: value ?? null })
+      const applied = ConfigDocument.sameJson(previous, value) ? null : yield* applyAfter([scope])
       const effective = resolveSetting(definition, yield* readLayers(whereOf(target, input)))
       const result: SetResult = {
         key: definition.info.key,
         scope,
         location: store.location(target),
         previous: previous ?? null,
-        value: input.value ?? null,
+        value: value ?? null,
         apply: definition.info.apply,
-        restartRequired: definition.info.apply === 'restart' && scope !== 'thread' && !ConfigDocument.sameJson(previous, input.value),
+        restartRequired: definition.info.apply === 'restart' && scope !== 'thread' && !ConfigDocument.sameJson(previous, value),
         effective,
         note: effective.note,
         live: applied,

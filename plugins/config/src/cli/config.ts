@@ -36,7 +36,12 @@ const whereOf = (options: Where) => ({
 const show = (value: Schema.Json) => (typeof value === 'string' ? value : JSON.stringify(value))
 
 /** A value on the command line: JSON when it parses (`8080`, `true`, `["a"]`, `{"id":"me"}`), the plain string otherwise. */
-const parseValue = (text: string): Schema.Json => Option.getOrElse(Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))(text), () => text)
+/**
+ * A digit-only value stays text: parsing `400055537120706571` as JSON would round a Discord id to a different number.
+ * `config.set` reads it as a number when the setting refuses a string (`server.port 8080`).
+ */
+const parseValue = (text: string): Schema.Json =>
+  /^-?\d+$/u.test(text) ? text : Option.getOrElse(Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))(text), () => text)
 
 const sourceLabel = (setting: EffectiveSetting) => (setting.modified ? setting.source : 'default')
 
@@ -206,7 +211,7 @@ const writeSetting = (options: Where & { readonly key: string; readonly value: s
     yield* render(
       result,
       Effect.gen(function* () {
-        yield* out.line(`${result.key} = ${show(value)}  [${result.scope}: ${result.location}]`)
+        yield* out.line(`${result.key} = ${show(result.value)}  [${result.scope}: ${result.location}]`)
         if (result.effective.source !== result.scope) yield* out.status(`effective value is ${show(result.effective.value)} from ${result.effective.source}.`)
         if (result.note !== null) yield* out.status(result.note)
         yield* out.status(restartLine(result).trim())
