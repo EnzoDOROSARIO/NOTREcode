@@ -42,7 +42,16 @@ const context: PaletteContext = {
   pluginsLoaded: false,
 }
 
-const props = (seed: Partial<PaletteProps> = {}): PaletteProps => ({ query: '', tool: '', error: '', context, object: null, objectOnly: false, ...seed })
+const props = (seed: Partial<PaletteProps> = {}): PaletteProps => ({
+  query: '',
+  tool: '',
+  error: '',
+  context,
+  object: null,
+  objectOnly: false,
+  sheet: false,
+  ...seed,
+})
 
 const notesAdd: PaletteTool = {
   operation: 'notes.add',
@@ -144,6 +153,25 @@ describe('the palette lists and runs', () => {
             'the resting palette lists actions only',
           )
         })
+    }),
+  )
+
+  // A phone's row-actions sheet listed its actions under a focused query field, so the keyboard opened over the sheet
+  // (dogfood 2026-12-05 d-phone #4): there the rows are the choices, and the field waits for a tap.
+  it.effect('a phone sheet opens without focusing its query field', () =>
+    Effect.gen(function* () {
+      yield* loadShellActions
+      const row = { kind: 'thread', id: 't1', label: 'Fix the tests' }
+      const s = yield* Story.make(PaletteNoDeps, props({ object: row, objectOnly: true, sheet: true }))
+      s.expectHas(LoadTools)
+        .check(current =>
+          assert.notInclude(
+            current.pending.map(pending => pending.command.name),
+            HtmlCommand.Focus.name,
+          ),
+        )
+        .resolve(LoadTools, PaletteMessage.ToolsLoaded({ tools: [notesAdd] }))
+        .resolve(ReadScopes, found(''))
     }),
   )
 

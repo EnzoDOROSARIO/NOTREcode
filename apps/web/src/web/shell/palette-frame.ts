@@ -41,6 +41,8 @@ const styles = {
 export interface PaletteFrameInputs<M, R> {
   readonly palette: PaletteState
   readonly context: PaletteContext
+  /** A phone draws a row's actions as a bottom sheet. */
+  readonly phone: boolean
   readonly onClose: M
   readonly onRan: (command: PaletteCommand) => M
   /** Plugin controls (`palette.actions`), drawn under the rows; omitted when nothing is contributed. */
@@ -76,6 +78,7 @@ export const paletteFrame = <M, R>(h: Html.H<M>, inputs: PaletteFrameInputs<M, R
                   context: inputs.context,
                   object: inputs.palette.object,
                   objectOnly: inputs.palette.objectOnly,
+                  sheet: inputs.palette.objectOnly && inputs.phone,
                 },
                 onEmit: event => (event._tag === 'Closed' ? inputs.onClose : inputs.onRan(event.command)),
               }),

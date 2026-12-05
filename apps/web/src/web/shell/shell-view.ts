@@ -683,6 +683,7 @@ export const makeShellView = (options: ShellViewOptions) => {
                 paletteFrame(h, {
                   palette: model.palette,
                   context,
+                  phone: model.panels.phone,
                   onClose: ShellMessage.ClosedPalette(),
                   onRan: command => ShellMessage.PaletteCommandRan({ command }),
                   pluginActions: filled(shellSlots.palette) ? slot(h, model, { name: shellSlots.palette, input: context, key: 'palette' }) : null,

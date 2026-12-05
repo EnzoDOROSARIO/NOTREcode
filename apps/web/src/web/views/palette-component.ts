@@ -42,6 +42,8 @@ export const PaletteProps = Schema.Struct({
   object: Schema.NullOr(RowObject),
   /** Its actions are the whole list (Mod+.): the body opens on their page. */
   objectOnly: Schema.Boolean,
+  /** Drawn as a phone's bottom sheet: the rows are the choices, so the query field waits for a tap instead of opening the keyboard. */
+  sheet: Schema.Boolean,
 })
 export type PaletteProps = typeof PaletteProps.Type
 
@@ -590,8 +592,8 @@ export const PaletteNoDeps = PaletteDef.make({
     const opened = seeded.evolve({ asked: rows.asked })
     const reads = [LoadTools.make(), ...(loadedShellActions() === undefined ? [LoadActions.make()] : []), ...rows.commands]
     const search = [ReadScopes.make({ query: query.trim(), threadId: $.props.context.threadId })]
-    // A form opened by a command takes its own focus as it mounts; the rows start in the query field.
-    return $.props.tool === ''
+    // A form opened by a command takes its own focus as it mounts; the rows start in the query field, except on a sheet.
+    return $.props.tool === '' && !$.props.sheet
       ? opened.run(
           ...reads,
           ...search,
