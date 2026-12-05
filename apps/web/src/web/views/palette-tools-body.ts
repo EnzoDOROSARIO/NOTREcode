@@ -323,4 +323,4 @@ const answer = (client: TransportClient, request: PaletteAction) =>
   })
 
 /** The generated actions: their fields, the input a form stands for, the call and its answer. */
-export const PaletteTools = { list, formOf, fieldError, inputOf, setValue, unsetValue, pickOptions, readPicks, run, isDestructive, answer, failureOf }
+export const PaletteTools = { list, formOf, valueOf, fieldError, inputOf, setValue, unsetValue, pickOptions, readPicks, run, isDestructive, answer, failureOf }

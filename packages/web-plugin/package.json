@@ -45,6 +45,7 @@
     "./markdown": "./src/markdown.ts",
     "./markdown-blocks": "./src/markdown-blocks.ts",
     "./inline-refs": "./src/inline-refs.ts",
+    "./operation-form": "./src/operation-form.ts",
     "./settings-form": "./src/settings-form.ts"
   },
   "dependencies": {

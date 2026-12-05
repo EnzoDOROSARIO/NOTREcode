@@ -1,6 +1,6 @@
 import { Component } from '@effect/ui'
 import { IslandParams } from '@maocode/web-plugin'
-import { pageSettingsForm } from '@maocode/web-plugin/page-sources'
+import { pageOperationForm, pageSettingsForm } from '@maocode/web-plugin/page-sources'
 import type { Panel } from '@maocode/docklayout/tree'
 import { Layer } from 'effect'
 import type { IslandEntry } from '../effect-ui/islands.ts'
@@ -14,6 +14,8 @@ const loadConfig = () => import('../views/config-component.ts').then(module => m
 export const ConfigChild = Component.lazy('Config', loadConfig)
 // Settings' one renderer, for a plugin's view that shows a plugin's settings (the plugin panel's Settings tab).
 pageSettingsForm.provide(loadConfig)
+// The palette's operation form, for a plugin's view that asks a person for a call's input (the Policies tester).
+pageOperationForm.provide(() => import('../views/operation-form-component.ts').then(module => module.OperationFormLive))
 export const PluginManagerChild = Component.lazy('PluginManager', () => import('../views/plugin-manager-component.ts').then(module => module.PluginManager))
 export const PluginsChild = Component.lazy('Plugins', () => import('../views/plugins-component.ts').then(module => module.Plugins))
 export const ShortcutsChild = Component.lazy('Shortcuts', () => import('../views/shortcuts-component.ts').then(module => module.Shortcuts))

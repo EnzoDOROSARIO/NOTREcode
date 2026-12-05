@@ -1,6 +1,7 @@
 import { Stream } from 'effect'
 import type { KernelClient } from './client.ts'
 import type { IslandModule, IslandParams } from './island.ts'
+import type { OperationFormComponent } from './operation-form.ts'
 import type { SettingsFormComponent } from './settings-form.ts'
 
 /**
@@ -69,5 +70,18 @@ export const pageSettingsForm = {
   load: () => settingsForm(),
   provide: (load: typeof settingsForm): void => {
     settingsForm = load
+  },
+}
+
+/**
+ * The palette's operation form (`operation-form.ts`), named by the shell at boot like the settings form: one form for an
+ * operation's input wherever a view asks a person for one.
+ */
+let operationForm = (): Promise<OperationFormComponent> => Promise.reject(new Error('operation form'))
+
+export const pageOperationForm = {
+  load: () => operationForm(),
+  provide: (load: typeof operationForm): void => {
+    operationForm = load
   },
 }
