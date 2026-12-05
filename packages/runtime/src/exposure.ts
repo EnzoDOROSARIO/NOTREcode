@@ -124,6 +124,8 @@ export const clientOperations: ReadonlyArray<string> = [
   'usage.requests',
   // Observe › Usage › Overview: every chart of one window in one read.
   'usage.dashboard',
+  // Observe › Usage › Tools: calls, failures and p50/p95 per operation from the stored spans: ids and counts, never a payload.
+  'analytics.operations',
   'decisions.recent',
   // The run inspector (tracing plugin) and background failures (health). `traces.list` and `traces.get` are @admin:
   // a stored span carries tool inputs, paths and payloads, so it is not a default client read (rule 11).

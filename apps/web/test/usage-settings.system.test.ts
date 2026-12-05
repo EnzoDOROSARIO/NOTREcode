@@ -31,16 +31,13 @@ describe('usage in a tab and in Settings', () => {
           yield* openUsage(page)
           yield* Effect.promise(() => page.locator('#open-settings').click())
           yield* Effect.promise(() => page.getByRole('dialog').getByRole('tab', { name: 'Usage', exact: true }).click())
-          // Nothing was recorded in this session, so the chart names the first step and draws no bar.
-          yield* Effect.promise(() => page.getByRole('dialog').getByText('No model call recorded per provider in this window yet.').waitFor({ timeout: 0 }))
+          // Nothing was recorded in this session, so the page names the first step and draws no chart.
+          yield* Effect.promise(() => page.getByRole('dialog').getByText('No model call in this window').waitFor({ timeout: 0 }))
           yield* paths.shoot(page, 'desktop-usage-settings-01-both.png')
           // The panel behind the dialog still draws its own Usage view.
           // It mounts on its own schedule: wait for it instead of counting at once (counting raced it, 2 runs in 6).
           yield* Effect.promise(() =>
-            page
-              .locator('[data-wb-body] #usage')
-              .getByText('No model call recorded per provider in this window yet.')
-              .waitFor({ state: 'attached', timeout: 0 }),
+            page.locator('[data-wb-body] #usage').getByText('No model call in this window').waitFor({ state: 'attached', timeout: 0 }),
           )
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
           yield* Effect.promise(() => page.close())
@@ -93,9 +90,7 @@ describe('Settings › Usage while its island chunk loads', () => {
             // The settled panel is asserted on the desktop pass; the phone pass pays the same first open to observe the
             // busy line the finding is about.
             if (viewport === desktop)
-              yield* Effect.promise(() =>
-                page.getByRole('dialog').getByText('No model call recorded per provider in this window yet.').waitFor({ timeout: 30_000 }),
-              )
+              yield* Effect.promise(() => page.getByRole('dialog').getByText('No model call in this window').waitFor({ timeout: 30_000 }))
             assert.deepStrictEqual(pageErrors, [], 'no page errors')
             yield* Effect.promise(() => page.close())
           }

@@ -23,6 +23,7 @@ not a decision: decisions go to a status-tagged row in `plans/*.md`, adopt / ada
 | [panel-audit-2026-12-05.md](panel-audit-2026-12-05.md)                           | Which panel kinds hit the replicate-best red flags, ranked, and what Problems, Running elsewhere, Operations and Plugin copied       |
 | [marketplace-2026-12-05.md](marketplace-2026-12-05.md)                           | How VS Code, Raycast, Obsidian and JetBrains present plugins, how Linear onboards, and every way a plugin can be published           |
 | [host-performance-2026-12-05.md](host-performance-2026-12-05.md)                 | How btop, htop, Activity Monitor, Stats and Grafana show a machine, and what a host dashboard that attributes load to maocode takes  |
+| [usage-panel-2026-12-05.md](usage-panel-2026-12-05.md)                           | The Usage panel against dshfiles, OpenAI, Anthropic, Vercel and Cursor: anatomy, what to copy, what to skip                          |
 
 The distilled checklist agents apply while building UI is the `ux-patterns` skill
 ([.agents/skills/ux-patterns/SKILL.md](../../.agents/skills/ux-patterns/SKILL.md)); the multiplayer research feeds

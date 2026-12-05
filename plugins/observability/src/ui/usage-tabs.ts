@@ -1,0 +1,487 @@
+import type { Html } from '@effect/ui/html'
+import { css } from '@maocode/design/css'
+import { panelClasses, PanelParts } from '@maocode/web-plugin/panel'
+import { BrandMarks } from '@maocode/web-plugin/provider-icon'
+import { SelectField } from '@maocode/web-plugin/select-field'
+import type { UsageDashboard, UsageEntry } from '../contracts.ts'
+import { UsageFormat } from './usage-format.ts'
+import { type OperationRow, type QuotaAccount, UsageMessage, type UsageModel, type UsageMsg } from './usage-model.ts'
+import { UsageParts } from './usage-parts.ts'
+
+/** The filter bar every tab shares, and the Requests, Tools and Quota tabs. */
+
+const styles = {
+  bar: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }),
+  dates: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.5, color: 'fg-subtle', fontSize: 'sm' }),
+  date: css.class({
+    boxSizing: 'border-box',
+    height: '32px',
+    paddingInline: 1,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'md',
+    backgroundColor: 'bg',
+    color: 'fg',
+    font: 'inherit',
+    fontSize: 'sm',
+    phone: { height: '44px' },
+  }),
+  search: css.class({
+    boxSizing: 'border-box',
+    flex: '1 1 220px',
+    minWidth: 0,
+    maxWidth: '360px',
+    height: '32px',
+    paddingInline: 1.25,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'md',
+    backgroundColor: 'bg',
+    color: 'fg',
+    font: 'inherit',
+    fontSize: 'sm',
+    phone: { height: '44px', maxWidth: 'none', fontSize: 'base' },
+  }),
+  scroll: css.class({ overflowX: 'auto', minWidth: 0 }),
+  table: css.class({ width: '100%', borderCollapse: 'collapse', fontSize: 'sm' }),
+  th: css.class({
+    paddingBlock: 0.75,
+    paddingInline: 0.75,
+    textAlign: 'left',
+    color: 'fg-subtle',
+    fontSize: 'xs',
+    fontWeight: 'medium',
+    whiteSpace: 'nowrap',
+    borderBottomWidth: '1px',
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'border',
+  }),
+  thNumber: css.class({ textAlign: 'right' }),
+  td: css.class({
+    paddingBlock: 0.75,
+    paddingInline: 0.75,
+    borderBottomWidth: '1px',
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'border',
+    verticalAlign: 'top',
+  }),
+  sub: css.class({ display: 'block', color: 'fg-subtle', fontSize: 'xs', whiteSpace: 'nowrap' }),
+  cellText: css.class({ maxWidth: '20ch', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  status: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.5, whiteSpace: 'nowrap' }),
+  dot: css.class({ width: '8px', height: '8px', borderRadius: 'full', flex: 'none', backgroundColor: 'currentColor' }),
+  ok: css.class({ color: 'success-ink' }),
+  failed: css.class({ color: 'danger-ink' }),
+  aborted: css.class({ color: 'warning-ink' }),
+  more: css.class({ alignSelf: 'center' }),
+  tiles: css.class({ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 2 }),
+  tile: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, minWidth: 0 }),
+  tileLabel: css.class({ color: 'fg-muted', fontSize: 'sm' }),
+  tileValue: css.class({
+    fontSize: 'xl',
+    fontWeight: 'semibold',
+    fontVariantNumeric: 'tabular-nums',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  }),
+  meterTrack: css.class({ display: 'block', height: '6px', minWidth: '48px', borderRadius: 'sm', backgroundColor: 'bg-muted', overflow: 'hidden' }),
+  meterFill: css.class({ display: 'block', height: '100%', borderRadius: 'sm', backgroundColor: 'accent' }),
+  meterHot: css.class({ backgroundColor: 'warning' }),
+  meterFull: css.class({ backgroundColor: 'danger' }),
+  accounts: css.class({ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 300px), 1fr))', gap: 2 }),
+  account: css.class({ display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0 }),
+  accountHead: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }),
+  accountName: css.class({
+    margin: 0,
+    fontSize: 'md',
+    fontWeight: 'semibold',
+    minWidth: 0,
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  }),
+  windows: css.class({ display: 'flex', flexDirection: 'column', gap: 1, margin: 0, padding: 0, listStyle: 'none' }),
+  window: css.class({ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', rowGap: 0.5, columnGap: 1, fontSize: 'sm' }),
+  windowMeter: css.class({ gridColumn: '1 / -1' }),
+  spent: css.class({ margin: 0, paddingTop: 1, borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border', fontSize: 'sm', color: 'fg-muted' }),
+}
+
+const rangeOptions = [
+  { value: 'today', label: 'Today' },
+  { value: '7d', label: '7 d' },
+  { value: '30d', label: '30 d' },
+  { value: '1y', label: '1 y' },
+  { value: 'custom', label: 'Custom' },
+] as const
+
+/** The select needs a value for "not chosen": `auto` and `all` stand for the empty filter. */
+const grainOptions = [
+  { value: 'auto', label: 'Auto grain' },
+  { value: 'hour', label: 'Hourly' },
+  { value: 'day', label: 'Daily' },
+  { value: 'week', label: 'Weekly' },
+  { value: 'month', label: 'Monthly' },
+] as const
+
+const purposeOptions = [
+  { value: 'all', label: 'All purposes' },
+  { value: 'agent', label: 'Agent' },
+  { value: 'compaction', label: 'Compaction' },
+  { value: 'summary', label: 'Turn summary' },
+  { value: 'other', label: 'Other side calls' },
+] as const
+
+const pick = <V extends string>(options: ReadonlyArray<{ readonly value: V }>, value: string, fallback: V): V =>
+  options.find(option => option.value === value)?.value ?? fallback
+
+/** The range, Custom's two days, then Grain and Group (Overview only) and Purpose: dshfiles' one-row filter bar. */
+const filterBar = (h: Html.H<UsageMsg>, model: UsageModel) =>
+  h.div
+    .attr('id', 'usage-filters')
+    .attr('role', 'toolbar')
+    .attr('aria-label', 'Usage filters')
+    .class(styles.bar)
+    .children(
+      UsageParts.segmented(h, {
+        label: 'Time range',
+        value: model.filters.range,
+        options: rangeOptions,
+        marker: 'data-usage-range',
+        onPick: range => UsageMessage.ChoseRange({ range }),
+      }),
+      model.filters.range === 'custom'
+        ? h.span.class(styles.dates).children(
+            h.input
+              .attr('id', 'usage-from')
+              .attr('type', 'date')
+              .attr('aria-label', 'First day')
+              .class(styles.date)
+              .value(model.filters.from)
+              .on('input', ({ value }) => UsageMessage.ChoseDay({ edge: 'from', value })),
+            '–',
+            h.input
+              .attr('id', 'usage-to')
+              .attr('type', 'date')
+              .attr('aria-label', 'Last day')
+              .class(styles.date)
+              .value(model.filters.to)
+              .on('input', ({ value }) => UsageMessage.ChoseDay({ edge: 'to', value })),
+          )
+        : null,
+      model.tab === 'overview'
+        ? SelectField(h, {
+            key: 'grain',
+            props: { id: 'usage-grain', label: 'Grain', value: model.filters.grain === '' ? 'auto' : model.filters.grain, options: grainOptions },
+            onEmit: ({ value }) => {
+              const grain = pick(grainOptions, value, 'auto')
+              return UsageMessage.ChoseGrain({ grain: grain === 'auto' ? '' : grain })
+            },
+          })
+        : null,
+      model.tab === 'overview'
+        ? SelectField(h, {
+            key: 'group',
+            props: {
+              id: 'usage-group',
+              label: 'Group',
+              value: model.filters.group,
+              options: (['model', 'provider', 'account', 'project', 'purpose'] as const).map(group => ({
+                value: group,
+                label: `By ${UsageParts.dimensionLabels[group].toLowerCase()}`,
+              })),
+            },
+            onEmit: ({ value }) =>
+              UsageMessage.ChoseGroup({ group: value === 'provider' || value === 'account' || value === 'project' || value === 'purpose' ? value : 'model' }),
+          })
+        : null,
+      model.tab === 'tools'
+        ? null
+        : SelectField(h, {
+            key: 'purpose',
+            props: { id: 'usage-purpose', label: 'Purpose', value: model.filters.purpose === '' ? 'all' : model.filters.purpose, options: purposeOptions },
+            onEmit: ({ value }) => {
+              const purpose = pick(purposeOptions, value, 'all')
+              return UsageMessage.ChosePurpose({ purpose: purpose === 'all' ? '' : purpose })
+            },
+          }),
+    )
+
+/** A call's status, and the finish or failure reason under it (`tool-calls`, `rate-limited`). */
+const outcomeOf = (entry: UsageEntry) =>
+  entry.outcome === 'succeeded'
+    ? { label: 'OK', tone: styles.ok }
+    : entry.outcome === 'failed'
+      ? { label: 'Failed', tone: styles.failed }
+      : { label: 'Aborted', tone: styles.aborted }
+
+const head = (h: Html.H<UsageMsg>, label: string, text = false) =>
+  h.th
+    .attr('scope', 'col')
+    .class(styles.th, text ? '' : styles.thNumber)
+    .children(label)
+const num = (h: Html.H<UsageMsg>, value: string) => h.td.class(styles.td, UsageParts.partStyles.number).children(value)
+
+/** dshfiles' request log: status chips with counts, search, and one row per call; a row's thread opens it. */
+const requestsTab = (h: Html.H<UsageMsg>, model: UsageModel, requests: ReadonlyArray<UsageEntry>) => {
+  const outcomes = model.outcomes
+  const matching = model.requestFilters.outcome === '' ? model.requestsTotal : outcomes[model.requestFilters.outcome]
+  const chips = [
+    { value: '', label: `All ${UsageFormat.count(model.requestsTotal)}` },
+    { value: 'succeeded', label: `OK ${UsageFormat.count(outcomes.succeeded)}` },
+    { value: 'failed', label: `Failed ${UsageFormat.count(outcomes.failed)}` },
+    { value: 'aborted', label: `Aborted ${UsageFormat.count(outcomes.aborted)}` },
+  ] as const
+  return h.div
+    .attr('id', 'usage-requests')
+    .class(panelClasses.section)
+    .children(
+      h.div.class(styles.bar).children(
+        UsageParts.segmented(h, {
+          label: 'Status',
+          value: model.requestFilters.outcome,
+          options: chips,
+          marker: 'data-usage-outcome',
+          onPick: outcome => UsageMessage.ChoseOutcome({ outcome }),
+        }),
+        h.input
+          .attr('id', 'usage-search')
+          .attr('type', 'search')
+          .attr('aria-label', 'Search requests')
+          .attr('placeholder', 'Search model, provider, account or project')
+          .class(styles.search)
+          .value(model.requestFilters.search)
+          .on('input', ({ value }) => UsageMessage.TypedSearch({ search: value })),
+      ),
+      requests.length === 0
+        ? PanelParts.empty(h, { title: 'No request matches', text: 'Change the range, the status or the search.' })
+        : h.div.class(styles.scroll).children(
+            h.table
+              .attr('id', 'usage-requests-table')
+              .class(styles.table)
+              .children(
+                h.thead(
+                  h.tr.children(
+                    head(h, 'Model', true),
+                    head(h, 'When'),
+                    head(h, 'Thread', true),
+                    head(h, 'Input'),
+                    head(h, 'Cache read'),
+                    head(h, 'Output'),
+                    head(h, 'Cost'),
+                    head(h, 'Duration'),
+                    head(h, 'TTFT'),
+                    head(h, 'Status', true),
+                  ),
+                ),
+                h.tbody(
+                  requests.map((entry, index) => {
+                    const status = outcomeOf(entry)
+                    const thread = entry.thread
+                    return h.tr
+                      .key(`${entry.at}-${index}`)
+                      .attr('data-part', 'usage-request')
+                      .attr('data-outcome', entry.outcome)
+                      .children(
+                        h.td
+                          .class(styles.td)
+                          .children(
+                            h.span
+                              .class(UsageParts.partStyles.named)
+                              .children(UsageParts.markOf(h, 'model', entry.model), h.span.class(styles.cellText).children(entry.model)),
+                            h.span.class(styles.sub).children(`${entry.account ?? entry.provider} · ${UsageParts.nameOf('purpose', entry.purpose)}`),
+                          ),
+                        h.td
+                          .class(styles.td, UsageParts.partStyles.number, UsageParts.partStyles.muted)
+                          .attr('data-tip', new Date(entry.at).toLocaleString())
+                          .children(UsageFormat.ago(entry.at, model.now)),
+                        h.td.class(styles.td).children(
+                          thread === undefined
+                            ? h.span.class(UsageParts.partStyles.muted).children('–')
+                            : h.button
+                                .attr('type', 'button')
+                                .class(UsageParts.partStyles.link, styles.cellText)
+                                .on('click', UsageMessage.OpenedThread({ threadId: thread, title: UsageParts.threadName(model, thread) }))
+                                .children(UsageParts.threadName(model, thread)),
+                          entry.project === null ? null : h.span.class(styles.sub).children(UsageParts.nameOf('project', entry.project)),
+                        ),
+                        num(h, UsageFormat.tokens(Math.max(0, entry.inputTokens - entry.cachedTokens))),
+                        num(h, UsageFormat.tokens(entry.cachedTokens)),
+                        num(h, UsageFormat.tokens(entry.outputTokens)),
+                        num(h, `${entry.measured ? '' : '≈'}${UsageFormat.money(entry.costMicros)}`),
+                        num(h, UsageFormat.duration(entry.durationMs)),
+                        num(h, UsageFormat.duration(entry.ttftMs)),
+                        h.td
+                          .class(styles.td)
+                          .children(
+                            h.span.class(styles.status, status.tone).children(h.span.attr('aria-hidden', 'true').class(styles.dot), status.label),
+                            entry.reason === null ? null : h.span.class(styles.sub).children(entry.reason),
+                          ),
+                      )
+                  }),
+                ),
+              ),
+          ),
+      requests.length < matching
+        ? h.button
+            .attr('type', 'button')
+            .attr('id', 'usage-requests-more')
+            .class(panelClasses.chip, styles.more)
+            .on('click', UsageMessage.ShowMoreRequests())
+            .children(model.requestsLoading ? 'Loading…' : `Show more (${UsageFormat.count(matching - requests.length)} left)`)
+        : null,
+    )
+}
+
+const statTile = (h: Html.H<UsageMsg>, label: string, value: string) =>
+  h.div.class(styles.tile).children(h.span.class(styles.tileLabel).children(label), h.span.class(styles.tileValue).attr('data-tip', value).children(value))
+
+/** Tools: every operation agents and the page called in the window, from the trace store, busiest first. */
+const toolsTab = (h: Html.H<UsageMsg>, operations: ReadonlyArray<OperationRow>) => {
+  const calls = operations.reduce((total, row) => total + row.calls, 0)
+  const failures = operations.reduce((total, row) => total + row.failures, 0)
+  const busiest = operations[0]
+  const largest = Math.max(1, ...operations.map(row => row.calls))
+  return h.div
+    .attr('id', 'usage-tools')
+    .class(panelClasses.section)
+    .children(
+      UsageParts.card(
+        h,
+        { id: 'usage-tools-totals', title: 'Operations and tools', note: 'From the stored traces: what agents, the page and plugins called' },
+        h.div
+          .class(styles.tiles)
+          .children(
+            statTile(h, 'Calls', UsageFormat.count(calls)),
+            statTile(h, 'Success rate', calls === 0 ? '–' : UsageFormat.percent(calls - failures, calls)),
+            statTile(h, 'Failures', UsageFormat.count(failures)),
+            statTile(h, 'Busiest', busiest?.operationId ?? '–'),
+          ),
+      ),
+      operations.length === 0
+        ? PanelParts.empty(h, { title: 'No operation traced in this window', text: 'Tracing stores spans while the tracing plugin is on.' })
+        : h.div.class(styles.scroll).children(
+            h.table
+              .attr('id', 'usage-tools-table')
+              .class(styles.table)
+              .children(
+                h.thead(
+                  h.tr.children(
+                    head(h, 'Operation', true),
+                    head(h, 'Plugin', true),
+                    head(h, 'Calls'),
+                    head(h, ''),
+                    head(h, 'Failures'),
+                    head(h, 'p50'),
+                    head(h, 'p95'),
+                  ),
+                ),
+                h.tbody(
+                  operations.map(row =>
+                    h.tr
+                      .key(row.operationId)
+                      .attr('data-part', 'usage-tool')
+                      .children(
+                        h.td.class(styles.td).children(h.span.class(styles.cellText).children(row.operationId)),
+                        h.td.class(styles.td, UsageParts.partStyles.muted).children(row.plugin ?? '–'),
+                        num(h, UsageFormat.count(row.calls)),
+                        h.td
+                          .class(styles.td)
+                          .children(
+                            h.span.class(styles.meterTrack).children(h.span.class(styles.meterFill).style({ width: `${(row.calls / largest) * 100}%` })),
+                          ),
+                        num(h, row.failures === 0 ? '–' : `${UsageFormat.count(row.failures)} · ${UsageFormat.percent(row.failures, row.calls)}`),
+                        num(h, UsageFormat.duration(row.p50Ms)),
+                        num(h, UsageFormat.duration(row.p95Ms)),
+                      ),
+                  ),
+                ),
+              ),
+          ),
+    )
+}
+
+const resetIn = (at: number | null, now: number) => {
+  if (at === null) return ''
+  const minutes = Math.max(0, Math.round((at - now) / 60_000))
+  if (minutes < 60) return `resets in ${minutes}m`
+  if (minutes < 2_880) return `resets in ${Math.round(minutes / 60)}h`
+  return `resets in ${Math.round(minutes / 1_440)}d`
+}
+
+const stateNotes = { unreported: 'This CLI reports no quota', unknown: 'Quota could not be read', never: 'Quota not read yet' } as const
+
+/** Quota: each account's plan windows beside what it cost in the window (dshfiles' Quota › Accounts). */
+const quotaTab = (h: Html.H<UsageMsg>, model: UsageModel, accounts: ReadonlyArray<QuotaAccount>, dashboard: UsageDashboard | null) =>
+  accounts.length === 0
+    ? PanelParts.empty(h, {
+        title: 'No AI account yet',
+        text: 'Add a subscription or an API key in AI accounts; its limits show here.',
+      })
+    : h.div
+        .attr('id', 'usage-quota')
+        .class(styles.accounts)
+        .children(
+          accounts.map(account => {
+            const spent = dashboard?.shares.account.find(share => share.key === account.id)
+            const brand = BrandMarks.of({ kind: account.kind, provider: account.provider })
+            return h.section
+              .key(account.id)
+              .attr('data-part', 'usage-account')
+              .attr('data-account', account.id)
+              .class(UsageParts.partStyles.card, styles.account)
+              .children(
+                h.div
+                  .class(styles.accountHead)
+                  .children(
+                    brand === null ? null : BrandMarks.mark(h, { brand, size: 'md' }),
+                    h.h2.class(styles.accountName).children(account.name),
+                    h.span.class(panelClasses.chip).children(account.plan ?? account.kind),
+                    account.enabled ? null : h.span.class(panelClasses.chip).children('Disabled'),
+                  ),
+                account.state === 'known' && account.windows.length > 0
+                  ? h.ul.class(styles.windows).children(
+                      account.windows.map(window =>
+                        h.li
+                          .key(window.id)
+                          .class(styles.window)
+                          .children(
+                            h.span.children(window.label),
+                            h.span
+                              .class(UsageParts.partStyles.number, UsageParts.partStyles.muted)
+                              .children(`${Math.round(window.usedPercent)}% · ${resetIn(window.resetsAt, model.now)}`),
+                            h.span
+                              .class(styles.meterTrack, styles.windowMeter)
+                              .attr('role', 'meter')
+                              .attr('aria-label', `${window.label}: ${Math.round(window.usedPercent)}% used`)
+                              .attr('aria-valuenow', String(Math.round(window.usedPercent)))
+                              .attr('aria-valuemin', '0')
+                              .attr('aria-valuemax', '100')
+                              .children(
+                                h.span
+                                  .class(styles.meterFill, window.usedPercent >= 100 ? styles.meterFull : window.usedPercent >= 80 ? styles.meterHot : '')
+                                  .style({ width: `${Math.min(100, window.usedPercent)}%` }),
+                              ),
+                          ),
+                      ),
+                    )
+                  : h.p.class(panelClasses.note).children(account.state === 'known' ? 'No limit window reported' : stateNotes[account.state]),
+                h.p
+                  .class(styles.spent)
+                  .children(
+                    spent === undefined
+                      ? 'No request in this window'
+                      : `${UsageFormat.money(spent.costMicros)} · ${UsageFormat.count(spent.requests)} requests · ${UsageFormat.tokens(spent.tokens)} UsageFormat.tokens in this window`,
+                  ),
+              )
+          }),
+        )
+
+/** The filter bar and the Requests, Tools and Quota tabs. */
+export class UsageTabs {
+  static readonly filterBar = filterBar
+  static readonly requestsTab = requestsTab
+  static readonly toolsTab = toolsTab
+  static readonly quotaTab = quotaTab
+}

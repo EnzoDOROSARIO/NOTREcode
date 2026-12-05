@@ -118,7 +118,7 @@
     {
       "id": "usage",
       "title": "What the agents cost, and who spent it",
-      "summary": "usage.record stores every model call's tokens, cache reads and micro-dollars against the participant, thread, account and project from the caller's scope (the thread's own project when the caller names none), with measured false when a provider only estimated; usage.report groups by participant, thread, model, provider, account or project, over a time range (from inclusive, to exclusive), filters on any of those, counts the estimated calls and refuses negative or fractional counts at the boundary. Settings \u203a Usage and `mao usage` draw the same records as charts across all four owner-asked breakdowns. Budgets read the same records.",
+      "summary": "usage.record stores every model call's tokens, cache reads and micro-dollars against the participant, thread, account and project from the caller's scope (the thread's own project when the caller names none), with measured false when a provider only estimated; usage.report groups by participant, thread, model, provider, account or project, over a time range (from inclusive, to exclusive), filters on any of those, counts the estimated calls and refuses negative or fractional counts at the boundary. Observe \u203a Usage (panel and Settings section, after dshfiles' Usage page) draws usage.dashboard's overview (totals against the previous period, usage over time, where it went, the distribution table, a daily calendar, tokens, cache hit, requests and failures, latency percentiles, top threads), usage.requests' log, each account's quota and the traced operations, with range, grain, group and purpose in the URL. Budgets read the same records.",
       "surfaces": ["web", "cli", "agent", "mcp"],
       "operations": ["usage.record", "usage.report", "usage.requests", "usage.dashboard"],
       "settings": ["usage.config"],
@@ -160,8 +160,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/usage-island-desktop-02-settings-rows.png",
-          "phone": "apps/web/artifacts/usage-island-phone-02-settings-rows.png"
+          "desktop": "apps/web/artifacts/usage-panel/desktop-01-overview.png",
+          "phone": "apps/web/artifacts/usage-panel/phone-01-overview.png"
         },
         {
           "kind": "unit",
@@ -181,17 +181,17 @@
         {
           "kind": "unit",
           "file": "plugins/observability/test/ui-usage.effect.test.ts",
-          "test": "draws the provider breakdown the store answered, largest first"
+          "test": "draws the totals against the previous week, the charts, the table, the calendar and the costliest threads"
         },
         {
           "kind": "unit",
           "file": "plugins/observability/test/ui-usage.effect.test.ts",
-          "test": "breaks the same rows down by account and names the account that paid"
+          "test": "“Where it went” splits the same window by account and by purpose without another read"
         },
         {
           "kind": "unit",
           "file": "plugins/observability/test/ui-usage.effect.test.ts",
-          "test": "breaks the same rows down by project, and a row with no project says so instead of inventing one"
+          "test": "lists each call with its status, counts every outcome, and narrows to the failures"
         },
         {
           "kind": "unit",

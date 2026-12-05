@@ -6,7 +6,8 @@ import { bootModel } from './fixtures/shell-root.ts'
 import { PageUrl } from '../src/web/url-state.ts'
 import { ListUrl, LoadThreadsPage, ReadClock, ThreadListMessage, ThreadListNoDeps } from '@maocode/threads/ui/thread-list'
 import { BacklogMessage, BacklogNoDeps, boardUrl, LoadBoard, viewFromUrl } from '@maocode/backlog/ui/board'
-import { LoadUsage, UsageMessage, UsageNoDeps, usageUrl } from '@maocode/observability/ui/usage'
+import { foldDashboard } from '@maocode/observability'
+import { LoadDashboard, UsageMessage, UsageNoDeps, usageUrl } from '@maocode/observability/ui/usage'
 import { SettingsSectionsMessage, type SettingsSectionsModel, SettingsSectionsPart } from '../src/web/shell/settings-sections-part.ts'
 import { LoadPlugins, PluginManagerMessage, PluginManagerNoDeps } from '../src/web/views/plugin-manager-component.ts'
 import { DiscoverMessage, DiscoverNoDeps, LoadCatalog, LoadSteps } from '../src/web/views/discover-component.ts'
@@ -137,12 +138,12 @@ const board = (): Surface => {
   }
 }
 
-/** Settings › Usage: the window its chart covers. */
+/** Settings › Usage: the window its charts cover. */
 const usage = (): Surface => {
   let choose = () => {}
   let readUrl = () => {}
   let chosen = () => ''
-  const loaded = (by: 'provider' | 'account', range: '7d' | '30d') => UsageMessage.SucceededLoadUsage({ by, range, groups: [], titles: {}, now: 0 })
+  const loaded = (key: string) => UsageMessage.LoadedDashboard({ key, dashboard: foldDashboard({ from: 0, to: 86_400_000 }, []), titles: {}, now: 0 })
   return {
     surface: 'Settings › Usage',
     key: 'p.usage.range',
@@ -150,24 +151,23 @@ const usage = (): Surface => {
     placement: { _tag: 'section', value: 'plugin:usage' },
     open: () =>
       Effect.gen(function* () {
-        let chart = yield* Story.make(UsageNoDeps, {})
-        chart = chart
-          .resolve(usageUrl.reading, Effect.runSync(usageUrl.read))
-          .resolve(LoadUsage, loaded(parameter('p.usage.by') === 'account' ? 'account' : 'provider', parameter('p.usage.range') === '30d' ? '30d' : '7d'))
+        let page = yield* Story.make(UsageNoDeps, {})
+        page = page.resolve(usageUrl.reading, Effect.runSync(usageUrl.read))
+        page = page.resolve(LoadDashboard, loaded(page.model.dashboardKey))
         choose = () => {
-          chart = chart.send(UsageMessage.ChoseRange({ range: '30d' }))
+          page = page.send(UsageMessage.ChoseRange({ range: '30d' }))
           Effect.runSync(usageUrl.write({ range: '30d' }, 'push'))
-          chart = chart.resolve(usageUrl.writing, undefined).resolve(LoadUsage, loaded('provider', '30d'))
+          page = page.resolve(usageUrl.writing, undefined)
+          page = page.resolve(LoadDashboard, loaded(page.model.dashboardKey))
         }
-        // The chart asks again only when the address bar names a different window or breakdown.
+        // The page asks again only when the address bar names a different window.
         readUrl = () => {
-          const by = parameter('p.usage.by') === 'account' ? 'account' : 'provider'
           const range = parameter('p.usage.range') === '30d' ? '30d' : '7d'
-          const asked = by !== chart.model.by || range !== chart.model.range
-          chart = chart.send(UsageMessage.UrlState({ by, range }))
-          if (asked) chart = chart.resolve(LoadUsage, loaded(by, range))
+          const asked = range !== page.model.filters.range
+          page = page.send(UsageMessage.UrlState({ tab: 'overview', filters: { ...page.model.filters, range }, requests: page.model.requestFilters }))
+          if (asked) page = page.resolve(LoadDashboard, loaded(page.model.dashboardKey))
         }
-        chosen = () => (chart.model.range === '7d' ? '' : chart.model.range)
+        chosen = () => (page.model.filters.range === '7d' ? '' : page.model.filters.range)
       }),
     choose: () => Effect.sync(choose),
     readUrl: () => Effect.sync(readUrl),

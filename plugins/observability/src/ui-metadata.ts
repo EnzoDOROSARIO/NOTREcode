@@ -1,6 +1,6 @@
 import type { UiContribution } from '@maocode/runtime-contracts/ui'
 
-/** Usage as a panel: tokens and cost by model, account and thread. `rail: true` gives it a tab in the left rail. */
+/** Usage as a panel: cost, tokens, requests and limits. `rail: true` gives it a tab in the left rail. */
 export const usagePanel = {
   _tag: 'PanelKind',
   plugin: 'usage',
@@ -9,7 +9,7 @@ export const usagePanel = {
   icon: 'chart',
   multiple: false,
   rail: true,
-  description: 'Tokens and cost by model, account and thread',
+  description: 'Cost, tokens, requests and limits by model, account and project',
   source: { _tag: 'Island', module: '@maocode/observability/ui/usage' },
 } satisfies UiContribution
 
@@ -22,8 +22,8 @@ export const usageSettingsSection = {
   group: 'harness',
   category: 'data',
   icon: 'chart',
-  keywords: 'tokens cost spend model account thread chart',
-  description: 'Tokens and cost by model, account and thread.',
+  keywords: 'tokens cost spend model account project thread chart quota requests latency cache',
+  description: 'Cost, tokens, requests and limits by model, account and project.',
   source: { _tag: 'Island', module: '@maocode/observability/ui/usage' },
 } satisfies UiContribution
 

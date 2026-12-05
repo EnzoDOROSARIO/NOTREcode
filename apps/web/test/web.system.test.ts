@@ -146,17 +146,13 @@ describe('maocode web app', () => {
             // A phone pushes the picked section's panel over the list: Back returns to the list before the next section.
             if (phone(viewport)) yield* Effect.promise(() => page.locator('#settings-section-back').click())
             yield* click(page, 'tab', 'Usage')
-            // The chart opens on the provider breakdown and draws the real rows the turns recorded.
+            // The overview draws the real rows the turns recorded, by model, and the request log lists each call.
             yield* seeAttached(page, '#usage-chart')
-            // A phone draws the same breakdown as a table first; its toggle hands the chart back.
-            if (phone(viewport)) yield* Effect.promise(() => page.locator('#usage-chart-toggle').click())
-            yield* seeText(page, '#usage-by-provider', 'Provider')
-            yield* seeText(page, '#usage-chart', 'scripted')
-            // A link's breakdown is a click away, and the chart follows it: model, then project.
-            yield* Effect.promise(() => page.getByRole('dialog').locator('#usage-by-model').click())
-            yield* seeText(page, '#usage-chart', 'scripted/alt')
-            yield* Effect.promise(() => page.getByRole('dialog').locator('#usage-by-project').click())
-            yield* seeText(page, '#usage-chart', 'No project')
+            yield* seeText(page, '#usage-table', 'scripted/')
+            yield* Effect.promise(() => page.getByRole('dialog').locator('#usage-tab-requests').click())
+            yield* seeText(page, '#usage-requests-table', 'scripted/')
+            yield* Effect.promise(() => page.getByRole('dialog').locator('#usage-tab-overview').click())
+            yield* seeAttached(page, '#usage-chart')
             yield* shoot('06-settings')
             yield* press(page, '#usage', 'Escape')
             yield* Effect.promise(() => page.close())

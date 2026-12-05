@@ -6,7 +6,8 @@ import { bootModel } from './fixtures/shell-root.ts'
 import { Story } from '@effect/ui/testing'
 import { Effect } from 'effect'
 import { LoadThreadsPage, ReadClock, SearchThreads, ThreadListMessage, ThreadListNoDeps } from '@maocode/threads/ui/thread-list'
-import { LoadUsage, UsageMessage, UsageNoDeps, usageUrl } from '@maocode/observability/ui/usage'
+import { foldDashboard } from '@maocode/observability'
+import { LoadDashboard, UsageMessage, UsageNoDeps, UsageUrl, usageUrl } from '@maocode/observability/ui/usage'
 import { DiscoverMessage, DiscoverNoDeps, LoadCatalog, LoadSteps } from '../src/web/views/discover-component.ts'
 import { LoadPluginDetail, LoadPlugins, PluginManagerMessage, PluginManagerNoDeps } from '../src/web/views/plugin-manager-component.ts'
 import { PageUrl } from '../src/web/url-state.ts'
@@ -67,26 +68,31 @@ describe('a view writes the choice it owns to the URL', () => {
     }),
   )
 
-  it.effect('the usage chart, and Back moving its window and breakdown', () =>
+  it.effect('the usage page, and Back moving its window and group', () =>
     Effect.gen(function* () {
-      const chart = yield* Story.make(UsageNoDeps, {})
-      const loaded = (by: 'provider' | 'account', range: '7d' | '30d') => UsageMessage.SucceededLoadUsage({ by, range, groups: [], titles: {}, now: 0 })
-      chart.resolve(usageUrl.reading, usageUrl.defaults).resolve(LoadUsage, loaded('provider', '7d'))
-      chart.send(UsageMessage.ChoseRange({ range: '30d' })).expectHas(usageUrl.save({ range: '30d' }, 'push'))
+      const page = yield* Story.make(UsageNoDeps, {})
+      const loaded = (key: string) => UsageMessage.LoadedDashboard({ key, dashboard: foldDashboard({ from: 0, to: 86_400_000 }, []), titles: {}, now: 0 })
+      page.resolve(usageUrl.reading, usageUrl.defaults)
+      page.resolve(LoadDashboard, loaded(page.model.dashboardKey))
+      page.send(UsageMessage.ChoseRange({ range: '30d' }))
+      page.expectHas(UsageUrl.save({ tab: 'overview', filters: page.model.filters, requests: page.model.requestFilters, mode: 'push' }))
       Effect.runSync(usageUrl.write({ range: '30d' }, 'push'))
-      chart.resolve(usageUrl.writing, undefined).resolve(LoadUsage, loaded('provider', '30d'))
+      page.resolve(usageUrl.writing, undefined)
+      page.resolve(LoadDashboard, loaded(page.model.dashboardKey))
       assert.include(search(), 'p.usage.range=30d')
-      chart.send(UsageMessage.ChoseBreakdown({ by: 'account' })).expectHas(usageUrl.save({ by: 'account' }, 'push'))
-      Effect.runSync(usageUrl.write({ by: 'account' }, 'push'))
-      chart.resolve(usageUrl.writing, undefined).resolve(LoadUsage, loaded('account', '30d'))
-      assert.include(search(), 'p.usage.by=account')
+      page.send(UsageMessage.ChoseGroup({ group: 'account' }))
+      page.expectHas(UsageUrl.save({ tab: 'overview', filters: page.model.filters, requests: page.model.requestFilters, mode: 'push' }))
+      Effect.runSync(usageUrl.write({ group: 'account' }, 'push'))
+      page.resolve(usageUrl.writing, undefined)
+      page.resolve(LoadDashboard, loaded(page.model.dashboardKey))
+      assert.include(search(), 'p.usage.group=account')
 
-      // Back: the address bar names the last window again, and the chart follows it without another choice.
+      // Back: the address bar names the last window again, and the page follows it without another choice.
       globalThis.history.replaceState(null, '', '/?p.usage.range=30d')
-      chart.send(UsageMessage.UrlState({ by: 'provider', range: '30d' }))
-      assert.strictEqual(chart.model.by, 'provider')
-      assert.strictEqual(chart.model.range, '30d')
-      chart.resolve(LoadUsage, loaded('provider', '30d'))
+      page.send(UsageMessage.UrlState({ tab: 'overview', filters: { ...page.model.filters, group: 'model' }, requests: page.model.requestFilters }))
+      assert.strictEqual(page.model.filters.group, 'model')
+      assert.strictEqual(page.model.filters.range, '30d')
+      page.resolve(LoadDashboard, loaded(page.model.dashboardKey))
     }),
   )
 

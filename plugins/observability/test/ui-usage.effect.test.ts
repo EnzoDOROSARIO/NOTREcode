@@ -1,216 +1,234 @@
 // @vitest-environment happy-dom
+import { SqliteClient } from '@effect/sql-sqlite-node'
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape, makeKernel } from '@maocode/kernel'
-import { sqlUsageStore, usagePlugin, usageRecord, usageReport, type UsageRecordInput } from '@maocode/observability'
-import { SqliteClient } from '@effect/sql-sqlite-node'
+import { type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
+import { agent } from '@maocode/kernel-test/invocation'
+import { sqlUsageStore, usageDashboard, usagePlugin, type UsageRecordInput, usageRecord, usageRequests } from '@maocode/observability'
 import { Effect, Layer } from 'effect'
-import { LoadUsage, UsageEvents, UsageMessage, UsageNoDeps, usageUrl } from '../src/ui/usage.ts'
+import { TestClock } from 'effect/testing'
+import { LoadDashboard, LoadRequests, UsageEvents, UsageMessage, UsageNoDeps, UsageUrl, usageUrl } from '../src/ui/usage.ts'
+import { defaultFilters } from '../src/ui/usage-model.ts'
 
 /**
- * Settings › Usage (owner ask O2, `plugins/observability/README.md`): the breakdowns the owner asked for — provider, account,
- * model, project — drawn from the aggregation the store really answers, inside the window the island asked for.
- *
- * The store is real: `usage.record` writes rows through the usage plugin into SQLite on a temp file, and this test builds
- * each screen from the report `usage.report` answers there. No fixture stands in for a number, so a break in the
- * aggregation, in migration 003 or in the view fails here.
+ * Observe › Usage after dshfiles' Usage page (owner round 28, `docs/research/usage-panel-2026-12-05.md`). The store is
+ * real: `usage.record` writes rows into SQLite, and each screen is built from what `usage.dashboard` and
+ * `usage.requests` answer there. No fixture stands in for a number.
  */
 
-/** A record write over a real kernel. */
+const day = 86_400_000
+/** A fixed "now" on the test clock, mid-afternoon, so the window holds whole days. */
+const now = 1_766_000_000_000
+
 const call = (overrides: Partial<UsageRecordInput>): UsageRecordInput => ({
   provider: 'anthropic',
   model: 'anthropic/opus',
-  inputTokens: 100,
-  outputTokens: 10,
-  cachedTokens: 0,
-  costMicros: 1_000_000,
+  inputTokens: 1_000,
+  outputTokens: 100,
+  cachedTokens: 600,
+  cacheWriteTokens: 100,
+  costMicros: 2_000_000,
   measured: true,
+  purpose: 'agent',
   ...overrides,
 })
 
-/**
- * The real SQLite usage store, in memory and migrated when it builds. A test provides it around its whole body: the
- * store's connection lives in that scope, so a kernel built outside it would answer no read at all.
- */
 const store = Layer.orDie(sqlUsageStore.pipe(Layer.provide(SqliteClient.layer({ filename: ':memory:' }))))
 
 /**
- * A kernel over that store. Call it inside a body the `store` layer wraps.
- * SAFETY: `makeKernel` builds the runner's full kernel; these tests drive only `usage.record` and `usage.report`, the
- * two operations it carries here, which is the whole `KernelShape` surface they read.
+ * A kernel over that store.
+ * SAFETY: `makeKernel` builds the runner's full kernel; these tests drive only the usage operations it carries.
  */
 const realKernel = Effect.map(makeKernel([usagePlugin]), kernel => kernel as KernelShape)
 
-/** Two providers, two accounts, two projects, one estimated call. */
-const seed = (kernel: KernelShape) =>
+const recordAt = (kernel: KernelShape, at: number, input: Partial<UsageRecordInput> & { readonly thread?: string }) =>
   Effect.gen(function* () {
-    yield* kernel.invoke(
-      usageRecord,
-      call({ provider: 'anthropic', model: 'anthropic/opus', account: 'claude-work', project: '/src/maocode', costMicros: 3_000_000 }),
-    )
-    yield* kernel.invoke(
-      usageRecord,
-      call({ provider: 'anthropic', model: 'anthropic/haiku', account: 'claude-work', project: '/src/maocode', costMicros: 1_000_000, measured: false }),
-    )
-    yield* kernel.invoke(usageRecord, call({ provider: 'openai', model: 'openai/gpt', account: 'openai-api', project: '/src/web', costMicros: 500_000 }))
+    yield* TestClock.setTime(at)
+    yield* kernel
+      .invoke(usageRecord, call(input))
+      .pipe(withInvocation(agent('agent:a', { scope: input.thread === undefined ? {} : { thread: input.thread }, correlationId: 'c' })))
   })
 
-/** The screen the island draws for one breakdown, from the report the real store answers. */
-const screenOf = (kernel: KernelShape, by: 'provider' | 'account' | 'model' | 'project') =>
-  Effect.map(kernel.invoke(usageReport, { groupBy: by }), report =>
-    UsageMessage.SucceededLoadUsage({ by, range: '7d', groups: report.groups, titles: {}, now: 1_766_000_000_000 }),
+/** Two models, two accounts, two threads, a compaction and a failure in this window; one cheaper call the week before. */
+const seed = (kernel: KernelShape) =>
+  Effect.gen(function* () {
+    yield* recordAt(kernel, now - 9 * day, { costMicros: 1_000_000 })
+    yield* recordAt(kernel, now - 2 * day, { thread: 't1', account: 'claude-work', project: '/src/maocode', ttftMs: 400, durationMs: 4_000 })
+    yield* recordAt(kernel, now - day, { thread: 't1', account: 'claude-work', project: '/src/maocode', ttftMs: 600, durationMs: 6_000 })
+    yield* recordAt(kernel, now - day, {
+      thread: 't2',
+      model: 'openai/gpt',
+      provider: 'openai',
+      account: 'openai-api',
+      project: '/src/web',
+      costMicros: 500_000,
+      purpose: 'compaction',
+    })
+    yield* recordAt(kernel, now - 3_600_000, {
+      thread: 't2',
+      model: 'openai/gpt',
+      provider: 'openai',
+      outcome: 'failed',
+      reason: 'rate-limited',
+      inputTokens: 0,
+      outputTokens: 0,
+      cachedTokens: 0,
+      cacheWriteTokens: 0,
+      costMicros: 0,
+    })
+  })
+
+const dashboardOf = (kernel: KernelShape) =>
+  Effect.map(
+    kernel.invoke(usageDashboard, {
+      ...UsageUrl.windowOf(defaultFilters, now),
+      grain: 'day',
+      group: 'model',
+      utcOffsetMinutes: -new Date(now).getTimezoneOffset(),
+    }),
+    dashboard =>
+      UsageMessage.LoadedDashboard({
+        key: UsageUrl.dashboardKey(defaultFilters),
+        dashboard,
+        titles: { t1: 'Port the usage page', t2: 'Fix the web build' },
+        now,
+      }),
   )
 
-describe('Usage charts over the real aggregation', () => {
-  it.effect('draws the provider breakdown the store answered, largest first', () =>
+describe('Usage overview over the real store', () => {
+  it.effect('draws the totals against the previous week, the charts, the table, the calendar and the costliest threads', () =>
     Effect.gen(function* () {
+      globalThis.history.replaceState(null, '', '/')
       const kernel = yield* realKernel
       yield* seed(kernel)
       const s = yield* HtmlScene.make(UsageNoDeps, {})
       s.resolve(usageUrl.reading, usageUrl.defaults)
-        .resolve(LoadUsage, yield* screenOf(kernel, 'provider'))
+        .expect(Locator.attr('data-usage-loading', ''))
+        .toExist()
+        .resolve(LoadDashboard, yield* dashboardOf(kernel))
+        .expect(Locator.attr('id', 'usage-total-cost'))
+        // $4.50 this week against $1.00 the week before.
+        .toHaveText('Cost$4.50↑ 350%vs previous period')
+        .expect(Locator.attr('id', 'usage-total-requests'))
+        .toHaveText('Requests4↑ 300%vs previous period')
         .expect(Locator.attr('id', 'usage-chart'))
         .toExist()
-        .expect(Locator.text('anthropic'))
+        .expect(Locator.attr('id', 'usage-where-map'))
         .toExist()
-        .expect(Locator.text('openai'))
+        .expect(Locator.attr('id', 'usage-calendar-grid'))
         .toExist()
-        // The whole window's cost is the total the island draws above the chart.
-        .expect(Locator.attr('id', 'usage-total'))
-        .toHaveText('$4.5000 3 calls · 1 estimated')
-      // The init read is acknowledged by the resolve above; the rest of the screen asserts on what it drew.
+        .expect(Locator.attr('id', 'usage-tokens-chart'))
+        .toExist()
+        .expect(Locator.attr('id', 'usage-latency-chart'))
+        .toExist()
+        // Costliest first: opus's $4.00 above gpt's $0.50, each with its share of the window.
+        .expect(Locator.attr('data-key', 'anthropic/opus'))
+        .toExist()
+        .expect(Locator.text('Port the usage page'))
+        .toExist()
+        .click(HtmlLocator.role('button', { name: /Port the usage page/ }))
+        .emitted(UsageEvents.RunCommand({ command: 'thread.open', input: { threadId: 't1', title: 'Port the usage page' } }))
     }).pipe(Effect.provide(store)),
   )
 
-  it.effect('breaks the same rows down by account and names the account that paid', () =>
+  it.effect('“Where it went” splits the same window by account and by purpose without another read', () =>
     Effect.gen(function* () {
+      globalThis.history.replaceState(null, '', '/')
       const kernel = yield* realKernel
       yield* seed(kernel)
-      const s = yield* HtmlScene.make(UsageNoDeps, {})
-      s.resolve(usageUrl.reading, usageUrl.defaults)
-        .resolve(LoadUsage, yield* screenOf(kernel, 'account'))
-        .expect(Locator.text('claude-work'))
-        .toExist()
-        .expect(Locator.text('openai-api'))
-        .toExist()
-        .expect(Locator.attr('id', 'usage-by-account'))
-        .toHaveAttribute('aria-pressed', 'true')
-    }).pipe(Effect.provide(store)),
-  )
-
-  it.effect('breaks the same rows down by project, and a row with no project says so instead of inventing one', () =>
-    Effect.gen(function* () {
-      const kernel = yield* realKernel
-      yield* seed(kernel)
-      yield* kernel.invoke(usageRecord, call({ provider: 'scripted', model: 'scripted/default', costMicros: 7 }))
-      const s = yield* HtmlScene.make(UsageNoDeps, {})
-      s.resolve(usageUrl.reading, usageUrl.defaults)
-        .resolve(LoadUsage, yield* screenOf(kernel, 'project'))
-        .expect(Locator.text('/src/maocode'))
-        .toExist()
-        .expect(Locator.text('/src/web'))
-        .toExist()
-        .expect(Locator.text('No project'))
-        .toExist()
-    }).pipe(Effect.provide(store)),
-  )
-
-  it.effect('breaks the same rows down by model, so a fallback shows the model that answered', () =>
-    Effect.gen(function* () {
-      const kernel = yield* realKernel
-      yield* seed(kernel)
-      const s = yield* HtmlScene.make(UsageNoDeps, {})
-      s.resolve(usageUrl.reading, usageUrl.defaults)
-        .resolve(LoadUsage, yield* screenOf(kernel, 'model'))
-        .expect(Locator.text('anthropic/opus'))
-        .toExist()
-        .expect(Locator.text('anthropic/haiku'))
-        .toExist()
-        .expect(Locator.text('openai/gpt'))
-        .toExist()
-    }).pipe(Effect.provide(store)),
-  )
-
-  it.effect('with nothing recorded it names the first step and draws no bar', () =>
-    Effect.gen(function* () {
-      const kernel = yield* realKernel
-      const s = yield* HtmlScene.make(UsageNoDeps, {})
-      s.resolve(usageUrl.reading, usageUrl.defaults)
-        .resolve(LoadUsage, yield* screenOf(kernel, 'provider'))
-        .expect(Locator.attr('id', 'usage-chart'))
-        .toBeAbsent()
-        .expect(Locator.text('No model call recorded per provider in this window yet. A model call records it.'))
-        .toExist()
-        .click(HtmlLocator.role('button', { name: 'Start a thread' }))
-        .emitted(UsageEvents.RunCommand({ command: 'thread.new', input: {} }))
-    }).pipe(Effect.provide(store)),
-  )
-
-  it.effect('while the read is in flight it says it is reading, and claims nothing yet', () =>
-    Effect.gen(function* () {
-      const kernel = yield* realKernel
-      const s = yield* HtmlScene.make(UsageNoDeps, {})
-      // The init already ran the read; nothing has resolved it, so the chart is neither empty nor drawn.
-      s.expect(Locator.attr('id', 'usage-loading'))
-        .toExist()
-        .resolve(usageUrl.reading, usageUrl.defaults)
-        .expect(Locator.attr('id', 'usage-loading'))
-        .toExist()
-        .expect(Locator.attr('id', 'usage-chart'))
-        .toBeAbsent()
-        .expect(Locator.attr('id', 'usage-empty'))
-        .toBeAbsent()
-        .resolve(LoadUsage, yield* screenOf(kernel, 'provider'))
-        .expect(Locator.attr('id', 'usage-loading'))
-        .toBeAbsent()
-    }).pipe(Effect.provide(store)),
-  )
-
-  it.effect('choosing a breakdown writes it to the URL and reads that dimension', () =>
-    Effect.gen(function* () {
-      const kernel = yield* realKernel
-      yield* seed(kernel)
-      const s = yield* HtmlScene.make(UsageNoDeps, {})
-      // The URL names nothing, so the island opens on the default breakdown and chain its click behind it.
-      s.resolve(usageUrl.reading, usageUrl.defaults)
-        .expectExact(LoadUsage.make({ by: 'provider', range: '7d' }))
-        .resolve(LoadUsage, yield* screenOf(kernel, 'provider'))
-        .click(Locator.attr('id', 'usage-by-project'))
-        // The click reads the other dimension and writes it to this chart's URL state, as a history entry.
-        .expectExact(usageUrl.save({ by: 'project' }, 'push'), LoadUsage.make({ by: 'project', range: '7d' }))
-        .resolve(usageUrl.writing, undefined)
-        .resolve(LoadUsage, yield* screenOf(kernel, 'project'))
-        .expect(Locator.text('/src/maocode'))
-        .toExist()
-    }).pipe(Effect.provide(store)),
-  )
-
-  it.effect('the breakdown and the window a link names are the ones it opens on', () =>
-    Effect.gen(function* () {
-      const kernel = yield* realKernel
-      const s = yield* HtmlScene.make(UsageNoDeps, {})
-      s.resolve(usageUrl.reading, { by: 'account', range: 'all' })
-        .expect(Locator.attr('id', 'usage-by-account'))
-        .toHaveAttribute('aria-pressed', 'true')
-        .expect(Locator.attr('id', 'usage-range-all'))
-        .toHaveAttribute('aria-pressed', 'true')
-        .expectExact(LoadUsage.make({ by: 'account', range: 'all' }))
-        .resolve(LoadUsage, yield* screenOf(kernel, 'account'))
-    }).pipe(Effect.provide(store)),
-  )
-
-  it.effect('story: a finished turn reads the breakdown on screen again', () =>
-    Effect.gen(function* () {
-      const kernel = yield* realKernel
       const s = yield* Story.make(UsageNoDeps, {})
-      // The chart also watches the address bar, so Back and Forward are the same two choices again.
-      assert.deepStrictEqual(s.subscriptions, ['usageUrl', 'turns'])
-      // The init's own read comes first; a turn finishing while it is in flight is one switched read, not a queue.
-      s.resolve(usageUrl.reading, usageUrl.defaults).resolve(LoadUsage, yield* screenOf(kernel, 'provider'))
-      s.send(UsageMessage.TurnFinished()).expectExact(LoadUsage.make({ by: 'provider', range: '7d' }))
-      // Settled: the turn's read is the last work this story leaves open.
-      s.resolve(LoadUsage, yield* screenOf(kernel, 'provider'))
+      s.resolve(usageUrl.reading, usageUrl.defaults)
+      s.resolve(LoadDashboard, yield* dashboardOf(kernel))
+      s.send(UsageMessage.ChoseShare({ share: 'purpose' }))
+      const purposes = s.model.dashboard?.shares.purpose.map(share => [share.key, share.costMicros])
+      assert.deepStrictEqual(purposes, [
+        ['agent', 4_000_000],
+        ['compaction', 500_000],
+      ])
+      assert.strictEqual(s.model.share, 'purpose')
+    }).pipe(Effect.provide(store)),
+  )
+
+  it.effect('a link names the tab, range, group and purpose it opens on, and a choice writes them back', () =>
+    Effect.gen(function* () {
+      globalThis.history.replaceState(null, '', '/?p.usage.tab=requests&p.usage.range=30d&p.usage.purpose=agent&p.usage.outcome=failed')
+      const s = yield* Story.make(UsageNoDeps, {})
+      s.resolve(usageUrl.reading, Effect.runSync(usageUrl.read))
+      assert.deepStrictEqual(
+        [s.model.tab, s.model.filters.range, s.model.filters.purpose, s.model.requestFilters.outcome],
+        ['requests', '30d', 'agent', 'failed'],
+      )
+      // The page's write as its Command runs it: this view's values, under this panel's names.
+      const written = () => {
+        const view = { tab: s.model.tab, filters: s.model.filters, requests: s.model.requestFilters }
+        s.expectHas(UsageUrl.save({ ...view, mode: 'push' }))
+        Effect.runSync(usageUrl.write(UsageUrl.valuesOf(view), 'push'))
+        s.resolve(usageUrl.writing, undefined)
+      }
+      s.send(UsageMessage.ChoseGroup({ group: 'project' }))
+      written()
+      assert.include(globalThis.location.search, 'p.usage.group=project')
+      s.send(UsageMessage.ChoseRange({ range: '7d' }))
+      written()
+      assert.notInclude(globalThis.location.search, 'p.usage.range=', 'the default range is never written')
+      // Each choice switched the one read in flight: settle the last.
+      s.resolve(LoadRequests, UsageMessage.FailedLoad({ part: 'requests', key: 'settled', message: '' }))
+      globalThis.history.replaceState(null, '', '/')
+    }),
+  )
+
+  it.effect('an answer to an older filter set is dropped, never drawn over the newer one', () =>
+    Effect.gen(function* () {
+      globalThis.history.replaceState(null, '', '/')
+      const kernel = yield* realKernel
+      yield* seed(kernel)
+      const s = yield* Story.make(UsageNoDeps, {})
+      s.resolve(usageUrl.reading, usageUrl.defaults)
+      const stale = yield* dashboardOf(kernel)
+      s.send(UsageMessage.ChoseRange({ range: '30d' }))
+      s.resolve(usageUrl.writing, undefined)
+      s.send(stale)
+      assert.isNull(s.model.dashboard, 'the 7-day answer arrived after the person chose 30 days')
+      s.resolve(LoadDashboard, UsageMessage.FailedLoad({ part: 'dashboard', key: 'settled', message: '' }))
+      globalThis.history.replaceState(null, '', '/')
+    }).pipe(Effect.provide(store)),
+  )
+})
+
+describe('Usage requests over the real store', () => {
+  it.effect('lists each call with its status, counts every outcome, and narrows to the failures', () =>
+    Effect.gen(function* () {
+      globalThis.history.replaceState(null, '', '/?p.usage.tab=requests')
+      const kernel = yield* realKernel
+      yield* seed(kernel)
+      const page = yield* kernel.invoke(usageRequests, { ...UsageUrl.windowOf(defaultFilters, now), limit: 50, offset: 0 })
+      const requests = { outcome: '', search: '' } as const
+      const s = yield* HtmlScene.make(UsageNoDeps, {})
+      s.resolve(usageUrl.reading, Effect.runSync(usageUrl.read))
+        .resolve(
+          LoadRequests,
+          UsageMessage.LoadedRequests({
+            key: UsageUrl.requestsKey(defaultFilters, requests, 0),
+            ...page,
+            titles: { t2: 'Fix the web build' },
+            append: false,
+            now,
+          }),
+        )
+        .expect(Locator.attr('data-usage-outcome', ''))
+        .toHaveText('All 4')
+        .expect(Locator.attr('data-usage-outcome', 'failed'))
+        .toHaveText('Failed 1')
+        .expect(Locator.attr('data-outcome', 'failed'))
+        .toExist()
+        .expect(Locator.text('rate-limited'))
+        .toExist()
+      assert.deepStrictEqual(
+        page.requests.map(entry => entry.outcome),
+        ['failed', 'succeeded', 'succeeded', 'succeeded'],
+      )
+      globalThis.history.replaceState(null, '', '/')
     }).pipe(Effect.provide(store)),
   )
 })
