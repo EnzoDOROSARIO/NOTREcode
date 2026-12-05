@@ -173,6 +173,14 @@ const pureCalls = [
  * popovers on the kit's Popover, measured apart above): 31 171 B on this Mac at the line's tip
  * (`node packages/docklayout/test/print-bundle-size.ts`), ~100 B above for the Linux lander.
  */
+/*
+ * Raised 30 640 → 30 740 on 2026-12-05 for the preview panel (owner r21 item 9): a body keeps its own params
+ * (`IslandEvents.ParamsChanged`) and a kind that `retargets` merges an opener's params and counts the reopen. Measured
+ * with `node packages/docklayout/test/print-bundle-size.ts` and the bundle-budget test on this Mac: main 30 539 B, this
+ * change 30 674 B (+135 B; +240 B before the title and params events shared one decode and the open path one branch).
+ * Both run on every open and every body event, so they cannot load lazily. The budget is the Linux estimate (+~50 B)
+ * plus ~0.05 %.
+ */
 export const layoutBudgets = { eagerGzipBytes: 31_270 } as const
 
 const gzipBytes = (text: string) =>

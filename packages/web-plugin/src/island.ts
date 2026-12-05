@@ -27,6 +27,11 @@ export const IslandEvents = UiSchema.TaggedEnum({
   },
   TitleChanged: { title: Schema.String },
   /**
+   * The panel's own params, merged over the ones it has and kept with the layout, so a reload opens it where it was (a
+   * preview's address). The body mounts again with them: send it for state worth a remount, not for every keystroke.
+   */
+  ParamsChanged: { params: Schema.Record(Schema.String, Schema.Json) },
+  /**
    * A press on a row that stands for a panel (a thread list row): past the drag threshold the page drags it over its
    * drop targets, as a tab drag does, and a drop opens `kind` with `params` there.
    */

@@ -117,6 +117,50 @@ describe('layout update', () => {
     expect(current().layout.panels.p9).toBeUndefined()
   })
 
+  it('lets a body change its own params: merged over the ones it has and saved with the layout', async () => {
+    const { send, current, issued } = await setup()
+    send(LayoutMessage.OpenedPanel({ kind: 'notes', params: { topic: 'a', url: 'http://localhost:1' } }))
+    const changed = (params: Record<string, string | ReadonlyArray<string>>) =>
+      LayoutMessage.BodyEmitted({ instance: 'p0', body: 'notes', event: { _tag: 'ParamsChanged', params } })
+    send(changed({ url: 'http://localhost:2', back: ['http://localhost:1'] }))
+    expect(current().layout.panels.p0?.params).toEqual({ topic: 'a', url: 'http://localhost:2', back: ['http://localhost:1'] })
+    const before = current()
+    send(changed({ url: 'http://localhost:2' }))
+    expect(current(), 'the same params change nothing').toBe(before)
+    send(LayoutMessage.SaveDue({ revision: current().revision }))
+    const save = issued().find(command => 'name' in command && command.name === SaveLayout.key)
+    expect(save).toMatchObject({ args: { document: { layout: { panels: { p0: { params: { url: 'http://localhost:2' } } } } } } })
+    send(LayoutMessage.BodyEmitted({ instance: 'p9', body: 'notes', event: { _tag: 'ParamsChanged', params: { url: 'x' } } }))
+    expect(current().layout.panels.p9, 'a panel that closed meanwhile has nothing to change').toBeUndefined()
+  })
+
+  it('gives an open panel of a retargeting kind the opener params and counts the reopen, so its body mounts again', async () => {
+    const { registry, send, current } = await setup()
+    registry.registerKind({ id: 'browser', title: 'Browser', params: ['threadId'], retargets: true })
+    send(LayoutMessage.OpenedPanel({ kind: 'browser', params: { threadId: 't1', url: 'http://localhost:1', width: 'phone' } }))
+    send(LayoutMessage.OpenedPanel({ kind: 'notes', params: {} }))
+    send(LayoutMessage.OpenedPanel({ kind: 'browser', params: { threadId: 't1', url: 'http://localhost:2' } }))
+    const browsers = Object.values(current().layout.panels).filter(panel => panel.kind === 'browser')
+    expect(browsers.map(panel => panel.params)).toEqual([{ threadId: 't1', url: 'http://localhost:2', width: 'phone', reopened: 1 }])
+    expect(current().layout.groups[current().layout.active ?? '']?.active, 'the retargeted panel is shown').toBe(browsers[0]?.id)
+    send(LayoutMessage.OpenedPanel({ kind: 'browser', params: { threadId: 't1' } }))
+    expect(current().layout.panels[browsers[0]?.id ?? '']?.params, 'a reopen with nothing new still mounts it again (a reload)').toEqual({
+      threadId: 't1',
+      url: 'http://localhost:2',
+      width: 'phone',
+      reopened: 2,
+    })
+    registry.registerKind({ id: 'plain', title: 'Plain', params: ['threadId'] })
+    send(LayoutMessage.OpenedPanel({ kind: 'plain', params: { threadId: 't1', topic: 'a' } }))
+    send(LayoutMessage.OpenedPanel({ kind: 'plain', params: { threadId: 't1', topic: 'b' } }))
+    expect(
+      Object.values(current().layout.panels)
+        .filter(panel => panel.kind === 'plain')
+        .map(panel => panel.params),
+      'a kind that does not declare it takes the new params as they are: no merge, no reopen count',
+    ).toEqual([{ threadId: 't1', topic: 'b' }])
+  })
+
   it('keys a kind that declares params by its first param, or the param its instanceKey names', async () => {
     const { registry, send, current } = await setup()
     registry.registerKind({ id: 'per-thread', title: 'Per thread', params: ['threadId'] })

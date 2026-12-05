@@ -40,10 +40,10 @@ const panelRequestOf = <R>(body: Body<R>, event: Schema.Json): PanelRequest | un
   return decoded.beside === true ? { kind: decoded.kind, params: decoded.params, beside: true } : { kind: decoded.kind, params: decoded.params }
 }
 
-/** The title a body names its own panel with (`IslandEvents.TitleChanged`), or `undefined` for any other event. */
-const panelTitleOf = (event: Schema.Json): string | undefined => {
+/** A body naming its own panel (`IslandEvents.TitleChanged`) or keeping its params (`ParamsChanged`); else `undefined`. */
+const panelChangeOf = (event: Schema.Json) => {
   const decoded = Option.getOrUndefined(decodeIslandEvent(event))
-  return decoded?._tag === 'TitleChanged' ? decoded.title : undefined
+  return decoded?._tag === 'TitleChanged' || decoded?._tag === 'ParamsChanged' ? decoded : undefined
 }
 
 /**
@@ -134,7 +134,7 @@ export interface Registry<R = never> {
 /** What a body's events and a kind's params mean to the layout: navigation, a title, an instance key. */
 export class Bodies {
   static readonly panelRequestOf = panelRequestOf
-  static readonly panelTitleOf = panelTitleOf
+  static readonly panelChangeOf = panelChangeOf
   static readonly instanceKeyOf = instanceKeyOf
 }
 

@@ -555,7 +555,10 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
     return keyCommand(Layouts.focusGroup(layout, { group }), action)
   }
 
-  /** Opening a kind that is single-instance, or an instance whose key is already open, focuses the open panel. */
+  /**
+   * Opening a kind that is single-instance, or an instance whose key is already open, focuses the open panel; a kind that
+   * `retargets` also gives it the opener's params.
+   */
   const open = (opened: LayoutModel, message: Opened): LayoutStep => {
     // Chosen from a group's menu: the menu closes like after any of its actions.
     const model = opened.menu === null ? opened : { ...opened, menu: null }
@@ -567,9 +570,13 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
         : Layouts.movePanel(model.layout, { panel: existing.id, to: message.to })
     if (existing !== undefined) {
       // An open naming params goes there, as a Linear link navigates the open view: the palette's Backlog row opens the
-      // one board on its item. An open with none only shows the panel as it is.
-      const retarget = Object.keys(message.params).length > 0 && JSON.stringify(existing.params) !== JSON.stringify(message.params)
-      const shown = retarget ? Layouts.retargetPanel(moved, { panel: existing.id, params: message.params }) : moved
+      // one board on its item; one with none only shows the panel. A kind that `retargets` merges them over its own and
+      // counts the reopen, so even an open naming nothing new mounts it again (a preview's Reload).
+      const merges = registry.kind(existing.kind)?.retargets === true
+      const reopened = Number(existing.params['reopened'] ?? 0) + 1
+      const params = merges ? { ...existing.params, ...message.params, reopened } : message.params
+      const retarget = merges || (Object.keys(params).length > 0 && JSON.stringify(existing.params) !== JSON.stringify(params))
+      const shown = retarget ? Layouts.retargetPanel(moved, { panel: existing.id, params }) : moved
       return commit(model, Layouts.activatePanel(shown, { panel: existing.id }), [FocusSelector.make({ selector: tabSelector(existing.id, model.phone) })])
     }
     const into = openTarget(model)
@@ -934,19 +941,18 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
           Object.keys(model.failed).map(key => LoadBody.make({ key })),
         )
       case 'BodyEmitted': {
-        // A body naming its own tab: the panel keeps the title with the layout, and the kind's comes back with `''`.
-        const title = Bodies.panelTitleOf(message.event)
-        const panel = model.layout.panels[message.instance]
-        if (title !== undefined)
-          return panel === undefined || (panel.title ?? '') === title
+        // A body naming its own tab (`''` gives the kind's back) or keeping its own state in its params, merged over the
+        // ones it has: both are kept with the layout.
+        const own = Bodies.panelChangeOf(message.event)
+        if (own !== undefined) {
+          const panel = model.layout.panels[message.instance]
+          if (panel === undefined) return step(model)
+          const params = own._tag === 'ParamsChanged' ? { ...panel.params, ...own.params } : panel.params
+          const title = own._tag === 'TitleChanged' ? own.title : (panel.title ?? '')
+          return title === (panel.title ?? '') && JSON.stringify(params) === JSON.stringify(panel.params)
             ? step(model)
-            : commit(
-                model,
-                Layouts.retargetPanel(
-                  model.layout,
-                  title === '' ? { panel: panel.id, params: panel.params } : { panel: panel.id, params: panel.params, title },
-                ),
-              )
+            : commit(model, Layouts.retargetPanel(model.layout, title === '' ? { panel: panel.id, params } : { panel: panel.id, params, title }))
+        }
         const body = registry.loaded(message.body)
         // A body's event may ask for layout navigation (an island opening a thread); every other event is its own.
         const request = body === undefined ? undefined : Bodies.panelRequestOf(body, message.event)

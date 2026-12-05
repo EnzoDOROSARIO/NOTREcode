@@ -353,6 +353,12 @@ export const UiContribution = Schema.Union([
      * first of `params`. A panel whose value is empty or missing always opens a new tab.
      */
     instanceKey: Schema.optionalKey(PanelParam),
+    /**
+     * `true`: opening an instance that is already open merges the opener's params over its own and counts the reopen in
+     * its `reopened` param, so its body mounts again even when nothing else changed (a browser told to load an address,
+     * or to reload the one it shows). Default: an open naming params replaces the open panel's, one naming none focuses it.
+     */
+    retargets: Schema.optionalKey(Schema.Boolean),
     opensIn: Schema.optionalKey(PanelPlacement),
     /** The palette row's words, when they are not `Open <title>`. */
     paletteLabel: Schema.optionalKey(Schema.NonEmptyString),
