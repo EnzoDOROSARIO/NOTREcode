@@ -190,7 +190,7 @@ const MoveFocus = Command.make('MoveFocus', { args: { selector: Schema.String } 
 const ReturnFocus = Command.make('ReturnFocus', { args: { launcher: Schema.String, fallback: Schema.String } }, ({ launcher, fallback }) =>
   Effect.sync(() => {
     const opened = launcher === '' ? null : document.getElementById(launcher)
-    const element = opened ?? document.querySelector(fallback)
+    const element = opened ?? (fallback === '' ? null : document.querySelector(fallback))
     if (element instanceof HTMLElement) element.focus()
     return ShellMessage.MovedFocus()
   }),
@@ -246,14 +246,17 @@ const openThreadFrom = (model: ShellModel, threadId: string, title: string): She
   }
 }
 
-const focusComposer = (model: ShellModel) => MoveFocus.make({ selector: ShellRead.inCurrent(model, '#message-draft') })
+/**
+ * Where the caret goes when nothing else asks for it: the current composer on a wide screen, nowhere on a phone, whose
+ * keyboard would rise unasked over the thread just picked or the sheet just closed (dogfood 2026-12-05 d-phone #5).
+ */
+const composerFallback = (model: ShellModel) => (model.panels.phone ? '' : ShellRead.inCurrent(model, '#message-draft'))
+const focusComposer = (model: ShellModel): ReadonlyArray<ShellCommand> => (model.panels.phone ? [] : [MoveFocus.make({ selector: composerFallback(model) })])
 const focusChip = (model: ShellModel) => MoveFocus.make({ selector: ShellRead.inCurrent(model, '#model-chip') })
 
 /** Cancel or Escape: the focus goes back to the control the palette was opened from, and only then to the composer. */
 const closePalette = (model: ShellModel): ShellStep =>
-  step({ ...model, palette: paletteInitial, paletteFocus: '' }, [
-    ReturnFocus.make({ launcher: model.paletteFocus, fallback: ShellRead.inCurrent(model, '#message-draft') }),
-  ])
+  step({ ...model, palette: paletteInitial, paletteFocus: '' }, [ReturnFocus.make({ launcher: model.paletteFocus, fallback: composerFallback(model) })])
 
 /** Opens the palette over the page, remembering what had the focus: `from` is that control's id (`''` for a command). */
 const openPalette = (model: ShellModel, from: string): ShellModel => ({
@@ -712,7 +715,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       case 'PaletteTyped':
         return step({ ...model, palette: Palette.seeded(model.palette, { query: message.value }) })
       case 'PaletteAnswered':
-        return step({ ...model, palette: paletteInitial, paletteRequest: null }, [focusComposer(model)])
+        return step({ ...model, palette: paletteInitial, paletteRequest: null }, focusComposer(model))
       // A refused approval, rejection, interrupt or resume reopens the palette with the reason.
       case 'PaletteFailed':
         return step({ ...model, palette: Palette.seeded(model.palette, { error: message.message }), paletteRequest: null })
@@ -750,7 +753,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         )
         return ran.model.palette.open
           ? ran
-          : step({ ...ran.model, palette: { ...ran.model.palette, object: null, objectOnly: false } }, [...ran.commands, focusComposer(model)])
+          : step({ ...ran.model, palette: { ...ran.model.palette, object: null, objectOnly: false } }, [...ran.commands, ...focusComposer(model)])
       }
       // A control's press keeps the focus where it was (a dialog it opens gives it back there); the phone's menu holding the
       // control makes way for what it opened.
@@ -790,10 +793,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         const shortcuts = ChromeParts.shortcutsUpdate(model.shortcuts, message.message)
         // The sheet closing gives the focus back the way the palette does: to what `?` was pressed on, else the composer.
         const closing = model.shortcuts.open && !shortcuts.open
-        return step(
-          { ...model, shortcuts },
-          closing ? [ReturnFocus.make({ launcher: model.shortcuts.from, fallback: ShellRead.inCurrent(model, '#message-draft') })] : [],
-        )
+        return step({ ...model, shortcuts }, closing ? [ReturnFocus.make({ launcher: model.shortcuts.from, fallback: composerFallback(model) })] : [])
       }
       case 'GotThemeMessage': {
         const next = ThemePart.update(model.theme, message.message)
@@ -930,7 +930,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
           palette: Palette.seeded(model.palette, { tool: action.operation, objectOnly: model.palette.object !== null }),
         })
       case 'Page':
-        return step({ ...model, palette: paletteInitial, pageRun: { id: pageCommandId(action.name), input: action.input } }, [focusComposer(model)])
+        return step({ ...model, palette: paletteInitial, pageRun: { id: pageCommandId(action.name), input: action.input } }, focusComposer(model))
       case 'Approve':
       case 'Reject':
       case 'Interrupt':
@@ -942,10 +942,12 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       case 'NewThread': {
         const fresh = ShellRead.focusedUrlState(model).thread === ''
         const opened = openThreadFrom(model, '', '')
-        return step({ ...opened, sidebarOpen: false, threadPanelRequest: { threadId: '', title: '', newTab: !fresh, panel: '' } }, [focusComposer(model)])
+        return step({ ...opened, sidebarOpen: false, threadPanelRequest: { threadId: '', title: '', newTab: !fresh, panel: '' } }, [
+          MoveFocus.make({ selector: ShellRead.inCurrent(model, '#message-draft') }),
+        ])
       }
       case 'SwitchThread':
-        return step(openThreadFrom(model, action.threadId, action.title), [focusComposer(model)])
+        return step(openThreadFrom(model, action.threadId, action.title), focusComposer(model))
       case 'ChangeModel':
         return step({ ...model, palette: paletteInitial, picker: pickerOpened(model.picker) }, [MoveFocus.make({ selector: '#picker-search' })])
     }
