@@ -1,7 +1,9 @@
+import type { ContributedScreen } from '@maocode/cli-plugin/tui'
 import type { ToolDescriptor } from '@maocode/mcp/contracts'
 import { rankByLabel } from './fuzzy.ts'
 import type { Row } from './lists.ts'
 import type { Model } from './model.ts'
+import { contributedScreens } from './screens.gen.ts'
 import { ScreenRegistry } from './screens/index.ts'
 
 /** What a slash command does in the TUI. The names follow the REPL's (`apps/cli/src/command-table.ts` `replCommands`). */
@@ -177,6 +179,15 @@ const parse = (model: Model, text: string): { readonly row: SlashRow; readonly a
   return row === undefined ? 'unknown' : { row, argument: (match?.[2] ?? '').trim() }
 }
 
+/**
+ * The plugin screen a typed word names when this connection does not offer it: declared, but the server does not expose
+ * every operation it works on, so neither `/` nor the palette has its row.
+ */
+const hiddenScreen = (model: Model, word: string): ContributedScreen | undefined => {
+  const offered = new Set(ScreenRegistry.entries(model).map(entry => entry.id))
+  return contributedScreens.find(screen => !offered.has(screen.screen) && (screen.slash === word || screen.screen === word))
+}
+
 /** The composer's slash commands: the completion list, its rows and parsing a typed command. */
 export class Slash {
   static readonly rows = rows
@@ -184,4 +195,5 @@ export class Slash {
   static readonly queryOf = queryOf
   static readonly parse = parse
   static readonly needsThread = needsThread
+  static readonly hiddenScreen = hiddenScreen
 }

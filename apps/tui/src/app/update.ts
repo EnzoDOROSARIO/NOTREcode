@@ -207,14 +207,22 @@ const sending = (model: Model, cleared: Model): Model => ({
   drafts: DraftHistory.sending(cleared.drafts, { thread: model.selected, text: model.composer.text, caret: model.composer.caret, pastes: model.pastes }),
 })
 
+/** Why a typed `/word` names no command; a screen this server hides names the operation it lacks and who serves it. */
+const unknownNotice = (model: Model, typed: string): string => {
+  const word = (typed.split(/\s/u)[0] ?? '').replace(/^\//u, '')
+  const hidden = Slash.hiddenScreen(model, word)
+  if (hidden === undefined) return `unknown command /${word}: type / for the list, or // to send a message starting with /`
+  const missing = hidden.operations.find(operation => !(model.tools ?? []).some(tool => tool.operation === operation)) ?? hidden.operations[0]
+  return `unknown command /${word}: this server does not expose ${missing}, which its screen needs; \`mao ops describe ${missing}\` names the plugin that serves it, or // sends it as a message.`
+}
+
 /** Enter in the composer: a new thread, a new turn on an idle thread, or a steer of the running one. */
 const submit = (model: Model, mode: SteerMode): Next => {
   const typed = Pastes.expand(model.composer.text, model.pastes).trim()
   if (typed === '') return model.question === null ? stay(model) : stay({ ...model, notice: 'pick an option with a digit, or type an answer' })
   if (model.connection !== 'ready') return stay(model)
   const command = Slash.parse(model, typed)
-  if (command === 'unknown')
-    return stay({ ...model, notice: `unknown command ${typed.split(/\s/u)[0] ?? ''}: type / for the list, or // to send a message starting with /` })
+  if (command === 'unknown') return stay({ ...model, notice: unknownNotice(model, typed) })
   if (command !== 'not-a-command') return runSlash({ ...model, composer: emptyField }, command.row, command.argument)
   const text = typed.startsWith('//') ? typed.slice(1) : typed
   if (model.question !== null) return answerQuestion(model, model.questionPick, text)

@@ -285,6 +285,18 @@ describe('slash commands in the composer', () => {
     tui.press('return')
     assert.deepInclude(tui.commands, { _tag: 'SendAndRun', thread: 't1', text: '/etc/hosts is odd', agent: null, model: null })
   })
+
+  it('a screen this connection does not offer names the terminal command that says why', () => {
+    // A remote server offers a plugin screen only when it exposes every operation the screen works on, so typing the
+    // name of a screen it hides answered `unknown command /federation` with no next step. The registry still declares
+    // the screen, so the notice names the operation the server lacks and the command that names its plugin.
+    const remote = drive(base({ channel: 'remote', place: 'remote', tools: [] }))
+    remote.type('/federation')
+    remote.press('escape', 'return')
+    assert.include(remote.model.notice, 'unknown command /federation')
+    assert.include(remote.model.notice, 'does not expose shares.list', 'the notice names the operation the server lacks')
+    assert.include(remote.model.notice, 'mao ops describe shares.list', 'the notice names the command that says which plugin serves it')
+  })
 })
 
 describe('mouse (SGR 1006 reports)', () => {
