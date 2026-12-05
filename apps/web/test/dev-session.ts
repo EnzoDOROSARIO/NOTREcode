@@ -391,43 +391,39 @@ export const openThreads = (page: Page, viewport: Viewport) =>
 /** The app's controls (Board, Settings, theme): a phone's Menu drawer, a wide screen's rail foot (nothing to open). */
 export const openMenu = (page: Page, viewport: Viewport) => (isPhone(viewport) ? click(page, 'button', 'Menu') : Effect.void)
 
-/** True when the Settings dialog is drawn within `timeout`; a late one answers false instead of failing. */
-const settingsWithin = (page: Page, timeout: number) =>
+/** True once `locator` is attached within `timeout`; a late one answers false instead of failing. */
+const attachedWithin = (locator: Locator, timeout: number) =>
   Effect.promise(() =>
-    page
-      .getByRole('dialog')
-      .waitFor({ timeout })
-      .then(
-        () => true,
-        () => false,
-      ),
+    locator.waitFor({ state: 'attached', timeout }).then(
+      () => true,
+      () => false,
+    ),
   )
 
 /**
  * The Settings dialog, from the app's controls. The strip those controls live in re-renders as the plugin list and the
  * install prompt arrive (`Board`, `Install`, `Notifications`, `Pair WebMCP` appear and push `Settings` sideways), so a
- * click meant for `Settings` can land on the control next door and open nothing: click again when the dialog stays
- * shut, and let the caller's deadline bound the last wait.
+ * click meant for `Settings` can land on the control next door and open nothing. The control itself says whether the
+ * press reached the shell: `aria-busy` while the dialog's code loads on its first open, `aria-expanded` once it is open.
+ * Only a press the control never saw is repeated; a reached one waits for the dialog, however long its code takes.
  */
 export const openSettings = (page: Page, viewport: Viewport) =>
   Effect.gen(function* () {
-    yield* openMenu(page, viewport)
     // The session asks for the dialog (`MAOCODE_WEB_SETTINGS_OPENS_IN=overlay`); a press before the page read it opens a tab.
-    yield* Effect.promise(() => page.locator('#open-settings[data-opens-in="overlay"]').first().waitFor({ state: 'attached', timeout: 20_000 }))
+    yield* waitStep({ page, step: 'Settings opens as a dialog', locator: page.locator('#open-settings[data-opens-in="overlay"]').first(), state: 'attached' })
+    const pressed = page.locator('#open-settings[aria-busy="true"], #open-settings[aria-expanded="true"]').first()
     for (let attempt = 0; attempt < 3; attempt += 1) {
-      // A dialog that opened late covers the control: that click fails, and the wait below reports the dialog instead.
-      const clicked = yield* Effect.promise(() =>
+      // A press that missed may have closed the phone's menu: open it again, never toggle it shut.
+      if (isPhone(viewport) && (yield* Effect.promise(() => page.locator('#open-settings:visible').count())) === 0) yield* openMenu(page, viewport)
+      yield* Effect.promise(() =>
         page
-          .getByRole('button', { name: 'Settings', exact: true })
+          .locator('#open-settings:visible')
           .click({ timeout: 5_000 })
-          .then(
-            () => true,
-            () => false,
-          ),
+          .catch(() => undefined),
       )
-      if (yield* settingsWithin(page, clicked ? 1_500 : 5_000)) return
+      if (yield* attachedWithin(pressed, 5_000)) break
     }
-    yield* Effect.promise(() => page.getByRole('dialog').waitFor())
+    yield* waitStep({ page, step: 'the Settings dialog draws', locator: page.getByRole('dialog') })
   })
 
 /** A Settings section, scoped to the dialog: `Usage` and `Traces` also name the rail's tabs behind it. */

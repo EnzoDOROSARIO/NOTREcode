@@ -351,6 +351,8 @@ const footControls = (h: FootH, model: ShellModel, options: { readonly compact: 
       // Where it opens (`web.settingsOpensIn`): a dialog over the page is a popup, a tab is not.
       .attr('aria-haspopup', model.settingsOpensIn === 'overlay' ? 'dialog' : undefined)
       .attr('aria-expanded', model.settingsOpensIn === 'overlay' ? String(model.settings.isOpen) : undefined)
+      // The first press loads the dialog's code before it draws: the control says it is on its way.
+      .attr('aria-busy', model.settingsOpening ? 'true' : undefined)
       .attr('data-opens-in', model.settingsOpensIn),
   // The dot is the readiness hook (`#connection[data-status]`) and a glance, not an announcement: the status strip
   // under the panel header is the one place that says it in words (WW6).
