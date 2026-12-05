@@ -200,50 +200,52 @@ describe('server clients web surface on Effect UI', () => {
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
 
+  // Owner round 29 (r29-img6): History listed every one-call socket a browser left behind, dozens of identical rows. A
+  // person thinks in devices, the way GitHub's Sessions, Google's "Your devices" and Tailscale's Machines list them: one
+  // row per device, the live ones first, past sessions folded into the row's count until it is expanded.
   it.live(
-    'the panel lists who, what client, where and the in-flight calls, two instances keep their own tab, and History reads closed sessions',
+    'the panel shows one row per device, live first, folds closed sessions into the count, and two instances expand on their own',
     () =>
       Effect.gen(function* () {
         const registry = yield* makeConnectionRegistry()
         const kernel = yield* kernelOn(registry)
-        const { first, second } = openRemoteSessions(registry)
+        openRemoteSessions(registry)
+        const phone = { kind: 'web' as const, name: 'maocode web', platform: 'iPhone' }
+        for (const id of ['p1', 'p2', 'p3', 'p4', 'p5'])
+          registry.open({ id, transport: 'websocket', participant: { id: 'alice', kind: 'human' }, client: phone, remoteAddress: '100.77.226.15' }).close()
+        yield* kernel
+          .invokeEncoded('server.history', { limit: 50 })
+          .pipe(
+            withInvocation(alice),
+            Effect.repeat({ until: answer => closedOf(answer).length === 5, schedule: Schedule.spaced(Duration.millis(10)) }),
+            Effect.timeout(Duration.seconds(5)),
+          )
         const surface = yield* surfaceOf(asOwner(kernel))
         const one = yield* surface.mount(panel, {})
         const two = yield* surface.mount(panel, {})
-        yield* appeared(one, '[data-server-clients-state="count"]', '3 connected · 2 remote · 1 running')
-        yield* appeared(two, '[data-server-clients-state="count"]', '3 connected · 2 remote · 1 running')
-        const aliceRow = yield* appeared(one, '[data-server-client="relay-a"]')
-        assert.include(aliceRow.textContent, 'maocode web as alice')
-        assert.include(aliceRow.textContent, 'mac-studio')
-        assert.strictEqual(aliceRow.querySelector('[data-call]')?.textContent, 'agent.run · thread t1')
-        const pageRow = yield* appeared(one, '[data-server-client="web"]')
-        assert.include(pageRow.textContent, '127.0.0.1', 'a client that did not say what it is shows its address')
+        yield* appeared(one, '[data-server-clients-state="count"]', '3 devices connected · 1 turn running')
+        const device = yield* appeared(one, '[data-device-group="recent"] [data-server-device]', /maocode web on iPhone/u)
+        assert.include(device.textContent, '5 sessions', 'five closed sockets of one phone are one row with a count')
+        assert.include(device.textContent, '100.77.226.15')
+        assert.lengthOf(one.querySelectorAll('[data-device-group="recent"] [data-server-device]'), 1)
+        assert.isNull(one.querySelector('[data-server-session]'), 'no single session is listed until a device is expanded')
 
-        // A closed session is in the history the tab reads, once the plugin's queue wrote its row.
-        first.close()
-        second.close()
-        yield* kernel.invokeEncoded('server.history', { limit: 50 }).pipe(
-          withInvocation(alice),
-          Effect.repeat({
-            until: answer => closedOf(answer).length === 2,
-            schedule: Schedule.spaced(Duration.millis(10)),
-          }),
-          Effect.timeout(Duration.seconds(5)),
-        )
+        const live = [...one.querySelectorAll('[data-device-group="live"] [data-server-device]')].map(row => row.textContent ?? '')
+        assert.lengthOf(live, 3, 'the live devices come first, one row each')
+        const studio = live.find(text => text.includes('mac-studio')) ?? ''
+        assert.include(studio, 'maocode web')
+        assert.include(studio, 'Running a turn', 'what a live device does, in words')
 
-        // Switching one instance to History leaves the other on the live tab (rule 7).
-        // Each tab is itself a 44 px target: the track around it is not what a thumb or pointer hits.
-        for (const tab of one.querySelectorAll<HTMLElement>('button[role="tab"]'))
-          assert.isAtLeast(Number.parseFloat(tab.style.minHeight), 44, `the ${tab.textContent} tab is a 44 px target`)
-        click(yield* appeared(one, 'button[role="tab"]', 'History'))
-        yield* appeared(one, '[data-server-clients-panel="history"] [data-server-client="relay-b"]')
-        const closed = [...one.querySelectorAll('[data-server-client]')]
-          .filter(row => row.textContent?.includes(' · closed'))
-          .map(row => row.getAttribute('data-server-client'))
-        assert.deepStrictEqual(closed.sort(), ['relay-a', 'relay-b'], 'both closed remote sessions are in the history tab; the open page session is not closed')
-        assert.isNotNull(two.querySelector('[data-server-clients-panel="live"]'), 'the untouched instance still shows the live list')
+        const toggle = device.querySelector('button[aria-expanded]')
+        assert.isNotNull(toggle)
+        for (const button of one.querySelectorAll<HTMLElement>('button[aria-expanded]'))
+          assert.match(button.style.minHeight, /^clamp\(28px, .*44px\)$/u, 'each disclosure is a pointer target, lifted to 44 px on a phone')
+        if (toggle !== null) click(toggle)
+        yield* appeared(one, '[data-server-device] [data-server-session="p5"]')
+        assert.lengthOf(one.querySelectorAll('[data-server-session]'), 5)
+        assert.isNull(two.querySelector('[data-server-session]'), 'the other instance stays folded (rule 7)')
       }).pipe(Effect.scoped, Effect.provide(database)),
-    // SQLite writes through the plugin's queue, so the history tab waits for the rows a close records.
+    // SQLite writes through the plugin's queue, so the history waits for the rows a close records.
     15_000,
   )
 

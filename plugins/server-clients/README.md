@@ -79,21 +79,26 @@ Both are Effect UI modules on the plugin UI API (the API presence's watching chi
    It renders nothing for a process that serves no server or a token without `@admin` — a denial is not an error in the
    status bar — and stops asking in those cases. Otherwise it asks `server.clients` on a timer (`pollMillis`, default 3 s;
    plugin UI modules have no stream invoke, so the `server.activity` subscription serves CLI and agent followers).
-2. `ui/clients-panel.js` (`PanelKind` `server-clients.clients`, "Clients"): one row per session with who, the client's
-   name and host plus the address it comes from, since when, and the in-flight operations with the thread each touches;
-   a History tab reads `server.history`, and two instances keep their own tab. A denied token gets the recovery line
+2. `ui/clients-panel.js` (`PanelKind` `server-clients.clients`, "Clients"): one row per device, after GitHub's Sessions,
+   Google's "Your devices" and Tailscale's Machines. A device is the sessions sharing a participant, a client, a
+   platform and a host (or address), so a browser's reconnects and a CLI's one-shot calls fold into one row. "Connected
+   now" comes first (a live dot, "This browser", since when, the threads it holds open by title, running a turn or
+   watching); "Seen before" follows newest first ("last seen 3m ago · 48 sessions · 52 calls"). A disclosure lists the
+   sessions a row folds; an address outside loopback, a private range or the tailnet reads in the warning colour.
+   `server.history` is read on open, on Refresh and when a live session closes; two instances keep their own
+   disclosures. A denied token gets the recovery line
    `Add "@admin" to server.expose for this token, or run mao server clients on the server.` instead of an empty list.
-3. Phone: rows stack, every control is a 44 px target, nothing scrolls sideways at 390 px; the tabs, Refresh and the
-   chip are keyboard-operable. On a phone the panel opens from the layout's panel action (`page.layout.open`), because
+3. Phone: rows stack, every control is a 44 px target, nothing scrolls sideways at 390 px; the disclosures, Refresh and
+   the chip are keyboard-operable. On a phone the panel opens from the layout's panel action (`page.layout.open`), because
    the phone layout has no panel chooser in v1: the status-bar chip's list is the phone's touch path.
 
 Every image below was captured by the system test against a real `mao serve` and a real remote `mao` call:
 `MAOCODE_SCREENSHOTS=1 pnpm exec vitest run apps/web/test/server-clients.system.test.ts`.
 
-![The Clients panel listing the page's own session and the remote mao call, with the chip in the status bar](artifacts/server-clients-desktop-01-live.png)
-![The History tab listing the closed remote session](artifacts/server-clients-desktop-02-history.png)
+![The Clients panel: this browser and the remote mao as two connected devices, the CLI's sessions expanded](artifacts/server-clients-desktop-01-live.png)
+![The remote mao under Seen before once it stopped](artifacts/server-clients-desktop-02-history.png)
 ![The Clients panel at 390 px](artifacts/server-clients-phone-01-live.png)
-![The History tab at 390 px](artifacts/server-clients-phone-02-history.png)
+![Seen before at 390 px](artifacts/server-clients-phone-02-history.png)
 
 ## Tests
 
@@ -107,7 +112,8 @@ with a `runtime.info` fixture standing in for the runtime's owner participant.
 
 `plugins/server-clients/test/ui.test.ts` loads both web bodies through the layout registry against the real plugin and a
 real `ConnectionRegistry`: the chip hidden with nothing remote, then `2 remote · 1 running` and its list, hidden and
-silent when a denial comes back; the panel's rows, its own History tab per instance, and the recovery line when the
+silent when a denial comes back; the panel's device rows (live first, closed sessions folded into one count), its own disclosures per instance, and the recovery line when the
 token lacks `@admin`. `apps/web/test/server-clients.system.test.ts` is the cross-process proof: a real `mao serve` on a
 scratch home, a real `mao ops watch server.activity --remote-url http://<lan-ip>:<port>` from another home, the page
-pointed at that server, and the chip, the live row and the closed history row asserted at 1280 and 390 px.
+pointed at that server, and the chip, the live device row with its folded sessions and the same device under "Seen before" asserted at 1280
+and 390 px.

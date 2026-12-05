@@ -13,8 +13,9 @@ import { writeScreenshotReported } from './screenshot-write.ts'
  * The `server-clients` web surface on the real thing: a real `mao serve` process tracks its connections, a real `mao`
  * command from another home calls it over this machine's own address (`--remote-url http://<lan-ip>:<port>`, so the
  * server records a remote session, not loopback), and the page — served by the dev Vite server, pointed at that server
- * — shows it live: the status-bar chip counts it, the Clients panel lists who, what client, where, since when and the
- * calls in flight, and a History tab reads the closed session. `MAOCODE_SCREENSHOTS=1` writes
+ * — shows it live: the status-bar chip counts it, and the Clients panel folds the CLI's one-shot calls and its live watcher
+ * into one device row (who, what client, where, since when, what it runs), expandable to its sessions, that moves to
+ * "Seen before" once the watcher stops. `MAOCODE_SCREENSHOTS=1` writes
  * `plugins/server-clients/artifacts/server-clients-{desktop,phone}-0{1,2}-*.png`.
  */
 
@@ -139,16 +140,17 @@ const pointAtServer = (page: Page, wsUrl: string) =>
   })
 
 /**
- * The panel draws every control as a 44 px target, and so does the chip on a touch screen (on a desktop it is one of the
- * status bar's 20 px items, as DSH's are); neither scrolls sideways at 390 px.
+ * On a touch screen every control of the panel and the chip is a 44 px target; on a desktop the panel keeps DSH's
+ * density (a 28 px disclosure, a 32 px Refresh). Neither scrolls sideways at 390 px.
  */
 const assertTargets = (page: Page, viewport: Viewport) =>
   Effect.promise(async () => {
+    const least = viewport.touch === true ? 44 : 28
     for (const control of await page.locator(viewport.touch === true ? `${chip} button, ${panel} button` : `${panel} button`).all()) {
       const box = await control.boundingBox()
       assert.isNotNull(box)
-      assert.isAtLeast(box.height, 44, 'a control is a 44 px target')
-      assert.isAtLeast(box.width, 44, 'a control is a 44 px target')
+      assert.isAtLeast(box.height, least, `a control is a ${least} px target`)
+      assert.isAtLeast(box.width, least, `a control is a ${least} px target`)
     }
     const overflow = await page.evaluate(() => {
       const target = (selector: string) => {
@@ -169,6 +171,24 @@ const shoot = (page: Page, name: string) =>
     yield* fs.makeDirectory(directory, { recursive: true })
     const bytes = yield* Effect.promise(() => page.screenshot({ fullPage: true, animations: 'disabled' }))
     yield* writeScreenshotReported({ file: `${directory}/${name}`, bytes })
+  })
+
+/** Refresh by keyboard until `locator` is drawn: the history row of a closed session is written just after it closes. */
+const refreshUntil = (page: Page, locator: ReturnType<Page['locator']>, what: string) =>
+  Effect.gen(function* () {
+    const refreshed = Effect.promise(async () => {
+      await page.getByRole('button', { name: 'Refresh', exact: true }).focus()
+      await page.keyboard.press('Enter')
+      return locator
+        .first()
+        .waitFor({ timeout: 2_000 })
+        .then(
+          () => true,
+          () => false,
+        )
+    })
+    const seen = yield* refreshed.pipe(Effect.repeat({ until: drawn => drawn }), Effect.timeoutOption('60 seconds'))
+    if (Option.isNone(seen)) return yield* Effect.die(new Error(`${what} never reached the panel`))
   })
 
 /** A click on a control, by keyboard: focus it, press Enter. */
@@ -197,7 +217,7 @@ const openClientsPanel = (page: Page, viewport: Viewport) =>
 describe('web: server clients', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'a remote mao call shows live in the chip and the Clients panel, and its closed session reads in History, at 1280 and 390 px',
+      'a remote mao shows live in the chip, the Clients panel folds its sessions into one device row, and it moves to Seen before once gone, at 1280 and 390 px',
       () =>
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
@@ -259,6 +279,13 @@ describe('web: server clients', () => {
             yield* seeAttached(page, hiddenChip)
             assert.strictEqual(yield* Effect.promise(() => page.locator(chip).count()), 0, 'no chip while nothing remote is connected')
 
+            // A watcher that stops, then one that stays: two sessions of one device, the shape a reconnecting browser
+            // leaves behind. (One-shot HTTP calls share one keyed session that idles out later, so they would not close.)
+            const earlier = yield* watchServer({ home: cliHome, url: remoteUrl, env: remoteEnv })
+            yield* seeText(page, chip, '1 remote client')
+            yield* earlier.kill()
+            yield* earlier.exitCode
+            yield* seeAttached(page, hiddenChip)
             const watcher = yield* watchServer({ home: cliHome, url: remoteUrl, env: remoteEnv })
             yield* Effect.addFinalizer(() => watcher.kill().pipe(Effect.ignore))
             yield* seeText(page, chip, '1 remote client')
@@ -273,44 +300,27 @@ describe('web: server clients', () => {
 
             yield* openClientsPanel(page, viewport)
             yield* seeAttached(page, panel)
-            yield* seeText(page, panel, 'remote-cli')
-            yield* seeText(page, panel, 'mao')
-            yield* seeText(page, panel, host)
-            yield* seeText(page, panel, address)
-            yield* seeText(page, panel, 'server.activity')
+            const device = page.locator('[data-device-group="live"] [data-server-device]', { hasText: 'remote-cli' })
+            yield* refreshUntil(page, device.filter({ hasText: /earlier session/u }), "the stopped watcher's history row")
+            yield* seeText(page, '[data-device-group="live"]', `mao on ${host}`)
+            yield* seeText(page, '[data-device-group="live"]', address)
+            yield* seeText(page, '[data-device-group="live"]', 'live update')
+            assert.strictEqual(yield* Effect.promise(() => device.count()), 1, "the CLI's sessions are one device row")
+            // Keyboard: the row's disclosure lists the sessions it folds.
+            yield* pressControl(device.locator('button[aria-expanded]'))
+            yield* seeAttached(page, '[data-server-device] [data-server-session]:first-child')
             yield* assertTargets(page, viewport)
             yield* shoot(page, `server-clients-${viewport.name}-01-live.png`)
 
-            // Keyboard: History is a real tab, selected with Enter.
-            yield* pressControl(page.getByRole('tab', { name: 'History', exact: true }))
-            yield* Effect.promise(() => page.locator(`${panel}[data-server-clients-panel="history"]`).waitFor({ timeout: 0 }))
-
-            // The watcher stops: its session closes, the chip hides, and Refresh reads the closed row once it is recorded.
+            // The watcher stops: its session closes, the chip hides, and the device moves to "Seen before".
             yield* watcher.kill()
             yield* watcher.exitCode
-            // A phone draws one panel at a time: the chip lives in the Threads panel, so look at it before History.
+            // A phone draws one panel at a time: the chip lives in the Threads panel, so look at it there.
             if (viewport.width < 768) yield* Effect.promise(() => page.locator('[data-wb-switch]', { hasText: /^Threads$/u }).click())
             yield* seeAttached(page, hiddenChip)
-            if (viewport.width < 768) {
-              // Switching panels on a phone mounts the Clients panel again, on its first tab: History is chosen anew.
-              yield* Effect.promise(() => page.locator('[data-wb-switch]', { hasText: /^Clients$/u }).click())
-              yield* pressControl(page.getByRole('tab', { name: 'History', exact: true }))
-              yield* Effect.promise(() => page.locator(`${panel}[data-server-clients-panel="history"]`).waitFor({ timeout: 0 }))
-            }
-            // The chip hides on the live close and the history row is written after it: Refresh until the row is drawn.
-            const closedRow = page.locator(panel, { hasText: 'closed' })
-            const refreshed = Effect.promise(async () => {
-              await page.getByRole('button', { name: 'Refresh', exact: true }).focus()
-              await page.keyboard.press('Enter')
-              return closedRow.waitFor({ timeout: 2_000 }).then(
-                () => true,
-                () => false,
-              )
-            })
-            const seen = yield* refreshed.pipe(Effect.repeat({ until: drawn => drawn }), Effect.timeoutOption('60 seconds'))
-            if (Option.isNone(seen)) return yield* Effect.die(new Error('the closed session never reached the history tab'))
-            yield* seeText(page, panel, 'closed')
-            yield* seeText(page, panel, 'remote-cli')
+            if (viewport.width < 768) yield* Effect.promise(() => page.locator('[data-wb-switch]', { hasText: /^Clients$/u }).click())
+            yield* refreshUntil(page, page.locator('[data-device-group="recent"] [data-server-device]', { hasText: 'remote-cli' }), 'the stopped device')
+            yield* seeText(page, '[data-device-group="recent"]', 'last seen')
             yield* assertTargets(page, viewport)
             yield* shoot(page, `server-clients-${viewport.name}-02-history.png`)
             yield* Effect.promise(() => page.close())

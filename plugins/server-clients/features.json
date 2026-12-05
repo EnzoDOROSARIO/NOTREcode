@@ -66,7 +66,7 @@
     {
       "id": "panel",
       "title": "Watch it from the status bar and the Clients panel",
-      "summary": "A status-bar chip counts the remote sessions and the turns running, and opens the list of sessions; a Clients panel lists who, what client, where, since when and the calls in flight, with a History tab for past sessions. Both hide themselves when the caller's token lacks @admin or the process serves no server.",
+      "summary": "A status-bar chip counts the remote sessions and the turns running, and opens the list of sessions; a Clients panel lists one row per device (live ones first, with the threads each holds open; then the devices seen before), folding every session of a device into its count until the row is expanded. Both hide themselves when the caller's token lacks @admin or the process serves no server.",
       "surfaces": ["web"],
       "operations": ["server.clients", "server.history"],
       "settings": ["plugins.builtin.server-clients.config.panel"],
@@ -79,12 +79,12 @@
         {
           "kind": "unit",
           "file": "plugins/server-clients/test/clients-ui.test.ts",
-          "test": "the panel lists who, what client, where and the in-flight calls, two instances keep their own tab, and History reads closed sessions"
+          "test": "the panel shows one row per device, live first, folds closed sessions into the count, and two instances expand on their own"
         },
         {
           "kind": "system",
           "file": "apps/web/test/server-clients.system.test.ts",
-          "test": "a remote mao call shows live in the chip and the Clients panel, and its closed session reads in History, at 1280 and 390 px"
+          "test": "a remote mao shows live in the chip, the Clients panel folds its sessions into one device row, and it moves to Seen before once gone, at 1280 and 390 px"
         },
         {
           "kind": "screenshot",

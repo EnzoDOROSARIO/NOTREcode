@@ -1,12 +1,16 @@
-// The Clients panel ("server-clients.clients"): one row per session of this installation's server, who is behind it,
-// what client it says it is, where it comes from, since when, and the calls it runs in flight with the thread each
-// touches; a History tab reads the rows past sessions left. It asks server.clients on a timer and stops asking when the
-// caller's token lacks @admin or this process serves no server, showing how to recover instead.
+// The Clients panel ("server-clients.clients"): one row per device that spoke to this installation's server, the way
+// GitHub's Sessions, Google's "Your devices" and Tailscale's Machines list them. Devices connected now come first, with
+// what each one does in the threads it holds open; devices seen before follow, newest first, each session folded into
+// the row's count until the row is expanded. It asks server.clients on a timer, re-reads server.history when a session
+// closes, and stops asking when the caller's token lacks @admin or this process serves no server, saying how to recover.
 export default api => effectUi(api)
 
-/** One in-memory query on the server per tick; the panel stops while its History tab shows. */
+/** One in-memory query on the server per tick. */
 const pollMillis = 5_000
-const historyLimit = 50
+/** The most `server.history` answers: enough to fold a day of a reconnecting browser into its device. */
+const historyLimit = 200
+/** Sessions an expanded device lists, newest first. */
+const sessionsShown = 50
 const denied = 'Add "@admin" to server.expose for this token, or run mao server clients on the server.'
 
 /** The answer's shapes, the two calls, and what each message does: `{ state, run }`, `run` the calls to start. */
@@ -63,16 +67,18 @@ const sessionsOf = api => {
     clients: Schema.Array(Session),
     remote: Schema.Number,
     activeTurns: Schema.Number,
+    threadTitles: Schema.optional(Schema.Record(Schema.String, Schema.String)),
   })
   const History = Schema.Struct({ sessions: Schema.Array(HistorySession) })
   const decodeView = Schema.decodeUnknownOption(View)
   const decodeHistory = Schema.decodeUnknownOption(History)
 
   const State = Schema.Struct({
-    tab: Schema.Literals(['live', 'history']),
     live: Schema.NullOr(View),
     history: Schema.NullOr(Schema.Array(HistorySession)),
     error: Schema.NullOr(Schema.String),
+    /** Device keys whose sessions this instance lists. */
+    expanded: Schema.Array(Schema.String),
   })
 
   const failureOf = error => {
@@ -101,64 +107,173 @@ const sessionsOf = api => {
       onFailure: error => ({ failed: failureOf(error) }),
     })
 
-  const whoOf = session => session.client?.name ?? session.client?.kind ?? session.participant.id
-  /** Both facts when the client named its host: the address still says where the call really comes from. */
-  const whereOf = session => [session.client?.host, session.remoteAddress].filter(Boolean).join(' · ') || 'unknown address'
   const age = millis => {
     const seconds = Math.max(0, Math.round(millis / 1000))
-    return seconds < 60 ? `${seconds}s ago` : seconds < 3_600 ? `${Math.floor(seconds / 60)}m ago` : `${Math.floor(seconds / 3_600)}h ago`
+    return seconds < 60
+      ? `${seconds}s`
+      : seconds < 3_600
+        ? `${Math.floor(seconds / 60)}m`
+        : seconds < 86_400
+          ? `${Math.floor(seconds / 3_600)}h`
+          : `${Math.floor(seconds / 86_400)}d`
   }
-  const when = millis => {
-    const iso = new Date(millis).toISOString()
-    return { iso, label: age(Date.now() - millis) }
-  }
-  const callsOf = session => session.inFlight.map(call => (call.thread === null ? call.operation : `${call.operation} · thread ${call.thread}`))
-  const countOf = view => `${view.clients.length} connected · ${view.remote} remote · ${view.activeTurns} running`
+  const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`
 
-  const started = () => ({ tab: 'live', live: null, history: null, error: null })
+  const started = () => ({ live: null, history: null, error: null, expanded: [] })
 
   const messageFields = {
     Seen: { view: View },
     HistorySeen: { sessions: Schema.Array(HistorySession) },
     Failed: { message: Schema.String },
-    TabSelected: { tab: Schema.Literals(['live', 'history']) },
     Refreshed: {},
+    Toggled: { device: Schema.String },
   }
+
+  const liveIds = view => new Set(view === null ? [] : view.clients.map(session => session.id))
 
   const transition = (state, message) => {
     switch (message._tag) {
-      case 'Seen':
+      case 'Seen': {
+        // A session that closed since the last answer left a history row: read it so the device's count follows.
+        const before = liveIds(state.live)
+        const now = liveIds(message.view)
+        const closed = state.live !== null && [...before].some(id => !now.has(id))
         return {
           state: { ...state, live: message.view, error: null },
-          run: message.view.serving && state.tab === 'live' ? [{ _tag: 'Poll', delayMillis: pollMillis }] : [],
+          run: [...(message.view.serving ? [{ _tag: 'Poll', delayMillis: pollMillis }] : []), ...(closed ? [{ _tag: 'History' }] : [])],
         }
+      }
       case 'HistorySeen':
         return { state: { ...state, history: message.sessions, error: null }, run: [] }
       case 'Failed':
         return { state: { ...state, error: message.message }, run: [] }
-      case 'TabSelected':
-        if (message.tab === state.tab) return { state, run: [] }
-        return {
-          state: { ...state, tab: message.tab, error: null },
-          run: message.tab === 'history' && state.history === null ? [{ _tag: 'History' }] : message.tab === 'live' ? [{ _tag: 'Live' }] : [],
-        }
       case 'Refreshed':
-        return { state: { ...state, error: null }, run: state.tab === 'history' ? [{ _tag: 'History' }] : [{ _tag: 'Live' }] }
+        return { state: { ...state, error: null }, run: [{ _tag: 'Live' }, { _tag: 'History' }] }
+      case 'Toggled': {
+        const open = state.expanded.includes(message.device)
+        return {
+          state: { ...state, expanded: open ? state.expanded.filter(key => key !== message.device) : [...state.expanded, message.device] },
+          run: [],
+        }
+      }
     }
   }
 
+  return { State, askLive, askHistory, started, transition, messageFields, age, plural }
+}
+
+/** `MacIntel` → `Mac`: the friendly device name Google's device list shows, from what a browser reports. */
+const platformName = platform => {
+  if (platform === undefined || platform === '') return ''
+  if (/iphone/iu.test(platform)) return 'iPhone'
+  if (/ipad/iu.test(platform)) return 'iPad'
+  if (/^mac|darwin/iu.test(platform)) return 'Mac'
+  if (/^win/iu.test(platform)) return 'Windows'
+  if (/android/iu.test(platform)) return 'Android'
+  if (/linux/iu.test(platform)) return 'Linux'
+  return platform
+}
+
+/**
+ * An address a person should look at twice: neither loopback, a private LAN range, the tailnet's 100.64.0.0/10 nor a
+ * relay channel. Tailscale's admin shows these the same way, as the one detail in another colour.
+ */
+const unexpectedAddress = address => {
+  if (address === null || address.startsWith('relay:')) return false
+  if (address === '::1' || address.startsWith('127.') || address.startsWith('::ffff:127.')) return false
+  const ip = address.replace(/^::ffff:/u, '')
+  const [a, b] = ip.split('.').map(Number)
+  if (Number.isNaN(a) || Number.isNaN(b)) return !/^f[cd]|^fe80/iu.test(ip)
+  return !(a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127))
+}
+
+const shortId = id => id.slice(0, 8)
+
+/** One device: the sessions that share who, which client, from which machine. Keyed so a reconnect lands on the same row. */
+const deviceKeyOf = session =>
+  [
+    session.participant.id,
+    session.client?.kind ?? session.transport,
+    session.client?.name ?? '',
+    platformName(session.client?.platform),
+    session.client?.host ?? session.remoteAddress ?? '',
+  ].join('|')
+
+/**
+ * Folds the live answer and the history rows into devices: live sessions win over their own history row, devices with a
+ * live session come first (the one holding this page on top), the rest newest first.
+ */
+const devicesOf = (live, history) => {
+  const liveSessions = live === null ? [] : live.clients
+  const known = new Set(liveSessions.map(session => session.id))
+  const past = (history ?? []).filter(session => !known.has(session.id))
+  const devices = new Map()
+  for (const session of [
+    ...liveSessions.map(session => ({ ...session, live: true })),
+    ...past.map(session => ({ ...session, live: false, inFlight: [], self: false })),
+  ]) {
+    const key = deviceKeyOf(session)
+    const device = devices.get(key) ?? { key, sample: session, sessions: [] }
+    device.sessions.push(session)
+    devices.set(key, device)
+  }
+  const lastOf = session => session.closedAt ?? session.lastSeenAt
+  return [...devices.values()]
+    .map(device => {
+      const sessions = device.sessions.toSorted((left, right) => right.openedAt - left.openedAt)
+      const open = sessions.filter(session => session.live)
+      return {
+        key: device.key,
+        sample: device.sample,
+        sessions,
+        open,
+        live: open.length > 0,
+        self: open.some(session => session.self),
+        since: open.length === 0 ? null : Math.min(...open.map(session => session.openedAt)),
+        lastSeen: Math.max(...sessions.map(lastOf)),
+        calls: sessions.reduce((sum, session) => sum + session.calls, 0),
+      }
+    })
+    .toSorted((left, right) => Number(right.live) - Number(left.live) || Number(right.self) - Number(left.self) || right.lastSeen - left.lastSeen)
+}
+
+/** What the open sessions of a device do: each thread they hold, by title, running a turn or watched; other streams counted. */
+const activityOf = (device, titles) => {
+  const calls = device.open.flatMap(session => session.inFlight)
+  const ids = [...new Set(calls.flatMap(call => (call.thread === null ? [] : [call.thread])))]
   return {
-    State,
-    askLive,
-    askHistory,
-    started,
-    transition,
-    messageFields,
-    whoOf,
-    whereOf,
-    when,
-    callsOf,
-    countOf,
+    threads: ids.map(id => ({
+      id,
+      title: titles[id] || shortId(id),
+      running: calls.some(call => call.thread === id && call.operation === 'agent.run'),
+    })),
+    others: calls.filter(call => call.thread === null).length,
+  }
+}
+
+/** The words of a device row: a friendly name first, then who, where and how as the quiet line. */
+const deviceText = (device, sessions) => {
+  const session = device.sample
+  // A client that never said what it is (a script over HTTP, an old `mao`) is named by how it connects.
+  const client = session.client?.name ?? session.client?.kind ?? `${session.transport === 'http' ? 'HTTP' : session.transport} client`
+  const platform = platformName(session.client?.platform)
+  const host = session.client?.host
+  return {
+    name: host !== undefined ? `${client} on ${host}` : platform !== '' ? `${client} on ${platform}` : client,
+    who: session.participant.id === '' ? '' : `as ${session.participant.id}`,
+    address: session.remoteAddress ?? 'unknown address',
+    how: `${session.transport} via ${session.via}`,
+    when: device.live ? `connected ${sessions.age(Date.now() - (device.since ?? Date.now()))}` : `last seen ${sessions.age(Date.now() - device.lastSeen)} ago`,
+    count: device.live
+      ? [
+          device.open.length > 1 ? sessions.plural(device.open.length, 'connection', 'connections') : '',
+          device.sessions.length > device.open.length
+            ? sessions.plural(device.sessions.length - device.open.length, 'earlier session', 'earlier sessions')
+            : '',
+        ]
+          .filter(Boolean)
+          .join(' · ')
+      : `${sessions.plural(device.sessions.length, 'session', 'sessions')} · ${sessions.plural(device.calls, 'call', 'calls')}`,
   }
 }
 
@@ -180,24 +295,10 @@ const headerStyle = { display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start
 const headingStyle = { display: 'flex', flexDirection: 'column', gap: '4px', minWidth: '0', flex: '1 1 320px' }
 const titleStyle = { margin: '0', fontSize: '20px', fontWeight: '600', lineHeight: '1.3', color: 'var(--mao-color-fg)' }
 const subtitleStyle = { margin: '0', color: 'var(--mao-color-fg-muted)', fontSize: '13px' }
-const toolbarStyle = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }
-const segmentedStyle = { display: 'inline-flex', gap: '2px', padding: '2px', borderRadius: '6px', background: 'var(--mao-color-bg-muted)' }
-// An inline style has no phone rule: each tab stays a 44 px target everywhere.
-const tabStyle = selected => ({
-  minHeight: '44px',
-  minWidth: '44px',
-  padding: '0 12px',
-  border: '0',
-  borderRadius: '6px',
-  background: selected ? 'var(--mao-color-bg-active)' : 'transparent',
-  color: selected ? 'var(--mao-color-fg)' : 'var(--mao-color-fg-muted)',
-  font: 'inherit',
-  fontSize: '13px',
-  fontWeight: '500',
-  cursor: 'pointer',
-})
+// An inline style has no media rule: 44 px under a 600 px wide viewport (a finger), the desktop height above it.
+const touchHeight = desktop => `clamp(${desktop}px, calc(44px - (100vw - 599px) * 1000), 44px)`
 const refreshStyle = {
-  minHeight: '44px',
+  minHeight: touchHeight(32),
   padding: '0 12px',
   border: '1px solid var(--mao-color-border-strong)',
   borderRadius: '6px',
@@ -208,6 +309,8 @@ const refreshStyle = {
   fontWeight: '500',
   cursor: 'pointer',
 }
+const sectionStyle = { display: 'flex', flexDirection: 'column', gap: '8px', minWidth: '0' }
+const sectionHeadStyle = { margin: '0', color: 'var(--mao-color-fg-muted)', fontSize: '12px', fontWeight: '600' }
 const listStyle = {
   display: 'flex',
   flexDirection: 'column',
@@ -220,20 +323,72 @@ const listStyle = {
   background: 'var(--mao-color-bg-raised)',
   overflow: 'hidden',
 }
+// Tailscale's Machines row: a status dot, the name over one quiet line, the time on the right.
 const rowStyle = first => ({
-  display: 'flex',
-  flexDirection: 'column',
-  gap: '4px',
-  minHeight: '44px',
-  padding: '12px 16px',
+  display: 'grid',
+  gridTemplateColumns: '8px minmax(0, 1fr) auto',
+  columnGap: '12px',
+  rowGap: '2px',
+  alignItems: 'baseline',
+  padding: '10px 16px',
   borderTop: first ? '0' : '1px solid var(--mao-color-border)',
   minWidth: '0',
 })
-const headStyle = { display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', gap: '2px 12px', minWidth: '0' }
-const mainStyle = { minWidth: '0', fontWeight: '500', overflowWrap: 'anywhere' }
-const metaStyle = { color: 'var(--mao-color-fg-muted)', fontSize: '12px', overflowWrap: 'anywhere' }
-const callsStyle = { display: 'flex', flexWrap: 'wrap', gap: '4px', minWidth: '0' }
-const callStyle = { padding: '2px 6px', borderRadius: '4px', background: 'var(--mao-color-bg-muted)', color: 'var(--mao-color-fg-muted)', fontSize: '12px' }
+const dotStyle = live => ({
+  width: '8px',
+  height: '8px',
+  borderRadius: '50%',
+  alignSelf: 'center',
+  background: live ? 'var(--mao-color-success, var(--mao-color-accent))' : 'transparent',
+  boxShadow: live ? 'none' : 'inset 0 0 0 1px var(--mao-color-fg-subtle)',
+})
+const nameStyle = { display: 'flex', alignItems: 'center', gap: '6px', minWidth: '0', fontWeight: '500', overflowWrap: 'anywhere' }
+const badgeStyle = {
+  flex: 'none',
+  padding: '0 6px',
+  borderRadius: '4px',
+  background: 'var(--mao-color-bg-active)',
+  color: 'var(--mao-color-fg-muted)',
+  fontSize: '11px',
+  fontWeight: '500',
+}
+const whenStyle = { color: 'var(--mao-color-fg-subtle)', fontSize: '12px', whiteSpace: 'nowrap' }
+const metaStyle = { gridColumn: '2 / 4', color: 'var(--mao-color-fg-muted)', fontSize: '12px', overflowWrap: 'anywhere' }
+const warnStyle = { color: 'var(--mao-color-warning-ink, var(--mao-color-warning))' }
+const wideStyle = { gridColumn: '2 / 4', minWidth: '0' }
+const threadsStyle = { display: 'flex', flexDirection: 'column', margin: '2px 0 0', padding: '0', listStyle: 'none', minWidth: '0' }
+const threadStyle = { display: 'flex', alignItems: 'center', gap: '8px', minWidth: '0', fontSize: '12px', minHeight: '20px' }
+const threadDotStyle = running => ({
+  flex: 'none',
+  width: '6px',
+  height: '6px',
+  borderRadius: '50%',
+  background: running ? 'var(--mao-color-accent)' : 'var(--mao-color-fg-subtle)',
+})
+const threadTitleStyle = { flex: '1 1 auto', minWidth: '0', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }
+const threadStateStyle = { flex: 'none', color: 'var(--mao-color-fg-subtle)' }
+const toggleStyle = {
+  justifySelf: 'start',
+  minHeight: touchHeight(28),
+  margin: '0 -6px',
+  padding: '0 6px',
+  border: '0',
+  borderRadius: '4px',
+  background: 'transparent',
+  color: 'var(--mao-color-fg-muted)',
+  font: 'inherit',
+  fontSize: '12px',
+  cursor: 'pointer',
+}
+const sessionsStyle = {
+  display: 'flex',
+  flexDirection: 'column',
+  margin: '4px 0 0',
+  padding: '0 0 0 10px',
+  listStyle: 'none',
+  borderLeft: '1px solid var(--mao-color-border)',
+}
+const sessionStyle = { display: 'flex', flexWrap: 'wrap', gap: '0 8px', color: 'var(--mao-color-fg-muted)', fontSize: '12px', lineHeight: '20px' }
 const noticeStyle = {
   margin: '0',
   padding: '32px 24px',
@@ -251,17 +406,6 @@ const errorStyle = {
   color: 'var(--mao-color-danger-ink)',
   overflowWrap: 'anywhere',
 }
-
-/**
- * What a session row says: who it speaks for, when it opened (and whether it closed), where from, and on the live tab
- * the calls it runs. A History row carries no calls in flight, only its count.
- */
-const rowOf = (session, sessions, past) => ({
-  who: `${sessions.whoOf(session)}${session.participant.id === '' ? '' : ` as ${session.participant.id}`}${session.self ? ' · this session' : ''}`,
-  opened: `${sessions.when(session.openedAt).label}${session.closedAt === null ? '' : ' · closed'}`,
-  where: `${session.transport} · via ${session.via} · ${sessions.whereOf(session)}`,
-  calls: past ? [] : sessions.callsOf(session),
-})
 
 const effectUi = api => {
   const { Schema, Effect } = api
@@ -286,27 +430,112 @@ const effectUi = api => {
     return $.set(next.state).run(...next.run.map(commandOf))
   }
 
-  const sessionRow = (h, session, past, index) => {
-    const row = rowOf(session, sessions, past)
-    return h.li
+  const sessionLine = (h, session) =>
+    h.li
       .key(session.id)
-      .attr('data-server-client', session.id)
-      .attr('transport', session.transport)
+      .attr('data-server-session', session.id)
+      .style(sessionStyle)
+      .children(
+        [
+          `opened ${sessions.age(Date.now() - session.openedAt)} ago`,
+          session.live ? 'open' : `lasted ${sessions.age((session.closedAt ?? session.lastSeenAt) - session.openedAt)}`,
+          sessions.plural(session.calls, 'call', 'calls'),
+        ].join(' · '),
+      )
+
+  const deviceRow = (h, device, titles, expanded, index) => {
+    const text = deviceText(device, sessions)
+    const activity = activityOf(device, titles)
+    const open = expanded.includes(device.key)
+    const warn = unexpectedAddress(device.sample.remoteAddress)
+    const shown = device.sessions.slice(0, sessionsShown)
+    return h.li
+      .key(device.key)
+      .attr('data-server-device', device.key)
       .style(rowStyle(index === 0))
       .children(
-        h.div.style(headStyle).children(h.span.style(mainStyle).children(row.who), h.span.style(metaStyle).children(row.opened)),
-        h.span.style(metaStyle).children(row.where),
-        ...(past
-          ? [h.span.style(metaStyle).children(`${session.calls} calls`)]
-          : row.calls.length === 0
-            ? []
-            : [h.div.style(callsStyle).children(...row.calls.map(call => h.span.attr('data-call', '').style(callStyle).children(call)))]),
+        h.span.attr('aria-hidden', 'true').style(dotStyle(device.live)),
+        h.span.style(nameStyle).children(h.span.children(text.name), ...(device.self ? [h.span.style(badgeStyle).children('This browser')] : [])),
+        h.span.style(whenStyle).children(text.when),
+        h.span
+          .style(metaStyle)
+          .children(
+            ...(text.who === '' ? [] : [h.span.children(`${text.who} · `)]),
+            (warn ? h.span.style(warnStyle).attr('data-address-warning', '').attr('data-tip', 'Not a private, tailnet or loopback address') : h.span).children(
+              text.address,
+            ),
+            h.span.children(` · ${text.how}`),
+          ),
+        ...(activity.threads.length === 0 && activity.others === 0
+          ? []
+          : [
+              h.div.style(wideStyle).children(
+                h.ul
+                  .attr('aria-label', 'Threads open')
+                  .style(threadsStyle)
+                  .children(
+                    ...activity.threads.map(thread =>
+                      h.li
+                        .key(thread.id)
+                        .attr('data-call-thread', thread.id)
+                        .style(threadStyle)
+                        .children(
+                          h.span.attr('aria-hidden', 'true').style(threadDotStyle(thread.running)),
+                          h.span.style(threadTitleStyle).attr('data-tip', thread.title).attr('data-tip-when', 'cut').children(thread.title),
+                          h.span.style(threadStateStyle).children(thread.running ? 'Running a turn' : 'Watching'),
+                        ),
+                    ),
+                    ...(activity.others === 0
+                      ? []
+                      : [
+                          h.li
+                            .style({ ...threadStyle, color: 'var(--mao-color-fg-subtle)' })
+                            .children(sessions.plural(activity.others, 'live update', 'live updates')),
+                        ]),
+                  ),
+              ),
+            ]),
+        ...(text.count === ''
+          ? []
+          : [
+              h.div.style(wideStyle).children(
+                h.button
+                  .attr('type', 'button')
+                  .attr('aria-expanded', open ? 'true' : 'false')
+                  .on('click', Message.Toggled({ device: device.key }))
+                  .style(toggleStyle)
+                  .children(`${open ? '▾' : '▸'} ${text.count}`),
+                ...(open
+                  ? [
+                      h.ul
+                        .attr('aria-label', 'Sessions')
+                        .style(sessionsStyle)
+                        .children(
+                          ...shown.map(session => sessionLine(h, session)),
+                          ...(device.sessions.length > shown.length
+                            ? [h.li.style(sessionStyle).children(`${device.sessions.length - shown.length} older · mao server history`)]
+                            : []),
+                        ),
+                    ]
+                  : []),
+              ),
+            ]),
       )
   }
 
+  const group = (h, name, label, devices, titles, expanded) =>
+    h.section
+      .attr('data-device-group', name)
+      .attr('aria-label', label)
+      .style(sectionStyle)
+      .children(
+        h.h2.style(sectionHeadStyle).children(`${label} · ${devices.length}`),
+        h.ul.style(listStyle).children(...devices.map((device, index) => deviceRow(h, device, titles, expanded, index))),
+      )
+
   const Panel = api.html.Html.component({ name: 'ServerClientsPanel', model: sessions.State, message: Message, events: Events }).make({
-    init: $ => $.set(sessions.started()).run(LoadLive.make()),
-    update: { Seen: step, HistorySeen: step, Failed: step, TabSelected: step, Refreshed: step },
+    init: $ => $.set(sessions.started()).run(LoadLive.make(), LoadHistory.make()),
+    update: { Seen: step, HistorySeen: step, Failed: step, Refreshed: step, Toggled: step },
     view: (h, state) => {
       const children = [
         h.header
@@ -317,59 +546,26 @@ const effectUi = api => {
               .style(headingStyle)
               .children(
                 h.h1.style(titleStyle).children('Clients'),
-                h.p.style(subtitleStyle).children('Who is connected to this installation\u2019s server, and what each one runs.'),
+                h.p.style(subtitleStyle).children('Devices connected to this installation\u2019s server, and the ones seen before.'),
               ),
             h.button.attr('type', 'button').on('click', Message.Refreshed()).style(refreshStyle).children('Refresh'),
           ),
-        h.div.style(toolbarStyle).children(
-          h.div
-            .attr('role', 'tablist')
-            .attr('aria-label', 'Sessions')
-            .style(segmentedStyle)
-            .children(
-              h.button
-                .attr('type', 'button')
-                .attr('role', 'tab')
-                .attr('aria-selected', state.tab === 'live' ? 'true' : 'false')
-                .on('click', Message.TabSelected({ tab: 'live' }))
-                .style(tabStyle(state.tab === 'live'))
-                .children('Live'),
-              h.button
-                .attr('type', 'button')
-                .attr('role', 'tab')
-                .attr('aria-selected', state.tab === 'history' ? 'true' : 'false')
-                .on('click', Message.TabSelected({ tab: 'history' }))
-                .style(tabStyle(state.tab === 'history'))
-                .children('History'),
-            ),
-        ),
       ]
       const root = () =>
         h.div
-          .attr('data-server-clients-panel', state.tab)
+          .attr('data-server-clients-panel', '')
           .style(rootStyle)
           .children(...children)
       if (state.error !== null) {
         children.push(h.p.attr('role', 'status').attr('data-server-clients-state', 'error').style(errorStyle).children(state.error))
         return root()
       }
-      if (state.tab === 'history') {
-        const past = state.history
-        if (past === null) children.push(h.p.attr('role', 'status').style(noticeStyle).children('Loading history…'))
-        else if (past.length === 0)
-          children.push(h.p.attr('role', 'status').attr('data-server-clients-state', 'empty').style(noticeStyle).children('No session recorded yet.'))
-        else
-          children.push(
-            h.ul
-              .attr('aria-label', 'Client history')
-              .style(listStyle)
-              .children(...past.map((session, index) => sessionRow(h, session, true, index))),
-          )
+      const live = state.live
+      if (live === null) {
+        children.push(h.p.attr('role', 'status').style(noticeStyle).children('Loading clients…'))
         return root()
       }
-      const live = state.live
-      if (live === null) children.push(h.p.attr('role', 'status').style(noticeStyle).children('Loading clients…'))
-      else if (!live.serving)
+      if (!live.serving && (state.history === null || state.history.length === 0)) {
         children.push(
           h.p
             .attr('role', 'status')
@@ -377,17 +573,29 @@ const effectUi = api => {
             .style(noticeStyle)
             .children(live.hint ?? 'No server runs in this process.'),
         )
-      else {
-        children.push(h.p.attr('data-server-clients-state', 'count').style(subtitleStyle).children(sessions.countOf(live)))
-        children.push(
-          live.clients.length === 0
-            ? h.p.attr('role', 'status').attr('data-server-clients-state', 'empty').style(noticeStyle).children('Nobody is connected.')
-            : h.ul
-                .attr('aria-label', 'Connected clients')
-                .style(listStyle)
-                .children(...live.clients.map((session, index) => sessionRow(h, session, false, index))),
-        )
+        return root()
       }
+      const devices = devicesOf(live.serving ? live : null, state.history)
+      const now = devices.filter(device => device.live)
+      const before = devices.filter(device => !device.live)
+      const titles = live.threadTitles ?? {}
+      children.push(
+        h.p
+          .attr('data-server-clients-state', 'count')
+          .style(subtitleStyle)
+          .children(
+            [
+              live.serving ? `${sessions.plural(now.length, 'device', 'devices')} connected` : 'No server runs in this process',
+              live.activeTurns > 0 ? `${sessions.plural(live.activeTurns, 'turn', 'turns')} running` : '',
+            ]
+              .filter(Boolean)
+              .join(' · '),
+          ),
+      )
+      if (now.length === 0 && before.length === 0)
+        children.push(h.p.attr('role', 'status').attr('data-server-clients-state', 'empty').style(noticeStyle).children('Nobody connected yet.'))
+      if (now.length > 0) children.push(group(h, 'live', 'Connected now', now, titles, state.expanded))
+      if (before.length > 0) children.push(group(h, 'recent', 'Seen before', before, titles, state.expanded))
       return root()
     },
   })
