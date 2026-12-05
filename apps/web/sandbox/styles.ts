@@ -128,7 +128,7 @@ export const styles = {
   link: css.class({
     boxSizing: 'border-box',
     flex: 1,
-    minInlineSize: 0,
+    minWidth: 0,
     minBlockSize: '44px',
     paddingBlock: 0.5,
     paddingInline: 2,
@@ -146,6 +146,9 @@ export const styles = {
   frame: css.class({
     boxSizing: 'border-box',
     inlineSize: '100%',
+    // A flex item grows to its content by default: a scene wider than the stage (a board's columns) scrolls inside its
+    // own island instead of pushing the frame, and the page, sideways.
+    minWidth: 0,
     alignSelf: 'flex-start',
     paddingBlock: 4,
     paddingInline: 4,

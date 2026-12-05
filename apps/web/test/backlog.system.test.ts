@@ -136,11 +136,15 @@ describe('web: backlog board', () => {
               })
               await page.goBack()
               await page.goForward()
-              await page.waitForFunction(() => document.querySelector('#backlog-filter')?.textContent?.startsWith('Needs attention') === true, {
+              // The filter is the Display strip's Needs attention box (Linear's display options), checked from the URL.
+              await page.locator('#backlog-display-toggle').click()
+              await page.waitForFunction(() => document.querySelector<HTMLInputElement>('#backlog-display #backlog-attention')?.checked === true, undefined, {
                 timeout: 5000,
               })
+              await page.locator('#backlog-display #backlog-attention').click()
+              await page.waitForFunction(() => !location.search.includes('p.backlog.board.filter'), undefined, { timeout: 5000 })
+              await page.locator('#backlog-display-toggle').click()
             })
-            yield* pickOption(page, 'backlog-filter', 'all')
             assert.notInclude(page.url(), 'p.backlog.board.filter', 'the default filter leaves the address bar')
             // The board is one page: one heading, and the item capture is its one primary action. An empty column still
             // draws, and says its name rather than counting nothing: a zero badge is noise on a board a person reads
@@ -180,9 +184,10 @@ describe('web: backlog board', () => {
             yield* press(page, '#backlog-new', 'Enter')
             yield* seeAttached(page, cardIn('todo', title))
 
-            // Keyboard: → moves the focused card one column.
+            // Keyboard: `s` on the focused card opens its Status menu (Linear's), and a status moves it there.
             yield* Effect.promise(() => page.locator(cardIn('todo', title)).focus())
-            yield* Effect.promise(() => page.keyboard.press('ArrowRight'))
+            yield* Effect.promise(() => page.keyboard.press('s'))
+            yield* Effect.promise(() => page.locator('#backlog-menu-doing').click())
             yield* seeAttached(page, cardIn('doing', title))
             yield* Effect.promise(() => page.locator('#backlog-column-doing').scrollIntoViewIfNeeded())
             yield* shoot('01-board')
@@ -261,12 +266,12 @@ describe('web: backlog board', () => {
             assert.deepStrictEqual(overflow.offenders, [], 'no header or sheet element reaches past the board')
             assert.isAtMost(overflow.content, overflow.view, 'the page does not pan sideways')
 
-            // The keyboard still moves a card to its neighbour, and the destination reveals it: an empty column holds
+            // Shift+→ still moves a card to its neighbour column, and the destination reveals it: an empty column holds
             // exactly the card that arrived, and the card names the column it moved to.
             yield* Effect.promise(() => page.locator('#backlog-sheet-close').click())
             yield* Effect.promise(() => page.locator('#backlog-sheet').waitFor({ state: 'detached', timeout: 0 }))
             yield* Effect.promise(() => page.locator(cardIn('todo', longTitle)).focus())
-            yield* pressKey(page, 'ArrowRight')
+            yield* pressKey(page, 'Shift+ArrowRight')
             yield* seeCard(page, cardIn('doing', longTitle))
             const moved = (yield* Effect.promise(() =>
               page.locator('#backlog-column-doing button').evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label') ?? '')),
@@ -275,7 +280,7 @@ describe('web: backlog board', () => {
             assert.include(moved[0], `${longTitle}, doing.`, 'the card names the column it moved to')
 
             // Keyboard: ↑ / ↓ move the caret between the cards of one column, and Enter opens the one it reached. No
-            // card changes column — → and ← are the keys that do that, and the ends of a column are boundaries. Both
+            // card changes column — Shift+→ and Shift+← are the keys that do that, and the ends of a column are boundaries. Both
             // viewports share the session, so the pass counts the cards it finds and adds its own on top.
             const cardsIn = () => Promise.all(['todo', 'doing', 'done'].map(column => page.locator(`#backlog-column-${column} button`).count()))
             const [beforeTodo = 0, beforeDoing = 0, beforeDone = 0] = yield* Effect.promise(cardsIn)

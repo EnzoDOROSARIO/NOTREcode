@@ -20,7 +20,7 @@ type OrderBy = typeof OrderBy.Type
 const DisplayProperty = Schema.Literals(['id', 'priority', 'assignee', 'labels', 'estimate', 'due', 'subs'])
 type DisplayProperty = typeof DisplayProperty.Type
 
-const BoardView = Schema.Struct({
+export const BoardView = Schema.Struct({
   layout: Layout,
   group: GroupBy,
   order: OrderBy,
@@ -39,7 +39,7 @@ const BoardView = Schema.Struct({
   statuses: Schema.Array(Schema.String),
   search: Schema.String,
 })
-type BoardView = typeof BoardView.Type
+export type BoardView = typeof BoardView.Type
 
 const defaultProps: ReadonlyArray<DisplayProperty> = ['id', 'priority', 'assignee', 'labels', 'estimate', 'due', 'subs']
 
@@ -141,7 +141,7 @@ const comparator = (view: BoardView) => {
 }
 
 /** One group: its key (what a drop into it sets), its heading, its items in order, and their estimate total. */
-interface Group {
+export interface Group {
   readonly key: string
   readonly title: string
   readonly items: ReadonlyArray<Item>

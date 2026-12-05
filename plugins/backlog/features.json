@@ -70,7 +70,7 @@
         {
           "kind": "unit",
           "file": "plugins/backlog/test/board-ui.effect.test.ts",
-          "test": "scene: → moves the focused card one column, and a move to done while its review waits asks first"
+          "test": "scene: Shift+→ moves the focused card one column, and a move to done while its review waits asks first"
         },
         {
           "kind": "system",
@@ -118,6 +118,36 @@
           "file": "plugins/backlog/test/dependencies.test.ts",
           "test": "parentWhenChildrenDone done closes the parent; dropped children leave it alone; a done item cannot be split"
         }
+      ]
+    },
+    {
+      "id": "linear-views",
+      "title": "Board, list and feed views, Linear's way",
+      "summary": "The board shows the same items as a board, a list or a feed, grouped by status, priority, assignee, label or parent and ordered by hand or by a property, every option in the URL. j/k move, x and Shift pick, s/p/a/l/Shift+E/Shift+D set a property on the picked items, Space peeks; a drag between groups sets that group's value.",
+      "surfaces": ["web"],
+      "operations": ["backlog.list", "backlog.update", "backlog.reorder"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/backlog/test/board-view.test.ts",
+          "test": "a plain board writes no parameter, and a link with every option reads back the same view"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/backlog/test/board-ui.effect.test.ts",
+          "test": "j moves the caret, x and Shift+j pick, and p then 1 sets urgent on every picked item"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/backlog/test/board-ui.effect.test.ts",
+          "test": "grouped by priority, a drop on a card sets the group's priority and places it above that card"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/backlog-desktop-08-list-by-priority.png",
+          "phone": "apps/web/artifacts/backlog-phone-08-list.png"
+        },
+        { "kind": "screenshot", "desktop": "apps/web/artifacts/backlog-desktop-07-keyboard-menu.png", "phone": "apps/web/artifacts/backlog-phone-07-picks.png" }
       ]
     },
     {

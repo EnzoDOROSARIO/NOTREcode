@@ -45,6 +45,9 @@ const item = (input: {
   readonly external?: Item['external']
   readonly links?: Item['links']
   readonly revision?: number
+  readonly estimate?: number
+  readonly dueOn?: string
+  readonly parent?: string
 }): Item => ({
   id: input.id,
   title: input.title,
@@ -53,15 +56,15 @@ const item = (input: {
   priority: input.priority,
   tags: [...(input.tags ?? [])],
   assignee: input.claim === undefined || input.claim === null ? null : input.claim.holder,
-  parent: null,
+  parent: input.parent ?? null,
   attention: input.attention ?? 'none',
   attentionNote: input.attentionNote ?? null,
   links: [...(input.links ?? [])],
   claim: input.claim ?? null,
   external: input.external ?? null,
   budgetMicros: null,
-  estimate: null,
-  dueOn: null,
+  estimate: input.estimate ?? null,
+  dueOn: input.dueOn ?? null,
   rank: 0,
   revision: input.revision ?? 1,
   createdBy: person,
@@ -79,6 +82,20 @@ const claimed = item({
   claim: { holder: agent, at: now - 2 * hour, until: now + hour },
   links: [{ type: 'thread' as const, target: 't1', relation: 'attempt' as const, at: now - 2 * hour }],
   revision: 3,
+  estimate: 5,
+  dueOn: '2025-12-20',
+})
+
+/** Two sub-items of the claimed one: the card reads 1/2 sub. */
+const firstChild = item({ id: 'c1h8', title: 'Parse the scene id from the query', status: 'done', priority: 'high', parent: 'k3f9', estimate: 2 })
+const secondChild = item({
+  id: 'c2h9',
+  title: 'Scroll the picked scene into view',
+  status: 'todo',
+  priority: 'medium',
+  parent: 'k3f9',
+  estimate: 3,
+  tags: ['sandbox'],
 })
 
 const blocked = item({
@@ -86,6 +103,8 @@ const blocked = item({
   title: 'Price the fixture before the capture runs',
   status: 'todo',
   priority: 'urgent',
+  tags: ['capture'],
+  estimate: 1,
   attention: 'blocked',
   attentionNote: 'the run failed: the fixture does not match its output',
   links: [{ type: 'run' as const, target: 'run-scene-1', relation: 'attempt' as const, at: now - hour }],
@@ -131,14 +150,14 @@ export default defineScenes({
       label: 'One item per state: claimed, blocked, in review, mirrored and done',
       state: 'populated',
       viewport: 'desktop',
-      fixtures: [{ operation: 'backlog.list', reply: board([claimed, blocked, inReview, mirrored, shipped]) }],
+      fixtures: [{ operation: 'backlog.list', reply: board([claimed, blocked, inReview, mirrored, shipped, firstChild, secondChild]) }],
     },
     {
       id: 'backlog-phone',
       label: 'The board on a phone',
       state: 'phone',
       viewport: 'phone',
-      fixtures: [{ operation: 'backlog.list', reply: board([claimed, blocked, inReview, mirrored, shipped]) }],
+      fixtures: [{ operation: 'backlog.list', reply: board([claimed, blocked, inReview, mirrored, shipped, firstChild, secondChild]) }],
     },
   ],
 })

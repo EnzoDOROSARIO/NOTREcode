@@ -5,7 +5,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { SelectField, SelectFieldEvents } from '@maocode/web-plugin/select-field'
 import { Effect, Schema } from 'effect'
 import { Column, Item, type ItemDetail } from '../src/contracts.ts'
-import { AskAccept, BacklogMessage, BacklogNoDeps, CreateItem, LoadBoard, LoadItem, MoveItem } from '../src/ui/board.ts'
+import { AskAccept, BacklogMessage, BacklogNoDeps, CreateItem, LoadBoard, LoadItem, MoveItem, WriteItems } from '../src/ui/board.ts'
 import scenes from '../ui/scenes.ts'
 
 /**
@@ -145,14 +145,11 @@ describe('the backlog board on Effect UI', () => {
         .expect(Locator.attr('id', 'backlog-column-doing'))
         .toHaveAttribute('aria-label', 'In progress, 1 items')
         .expect(Locator.attr('id', 'backlog-card-k3f9'))
-        .toHaveAttribute(
-          'aria-label',
-          'b:k3f9 Open a scene by its URL in the viewer, doing. Up and down move between cards; left and right move this one to another column.',
-        )
+        .toHaveAttribute('aria-label', 'b:k3f9 Open a scene by its URL in the viewer, doing. j and k move between items, x picks, s sets the status.')
         .expect(Locator.attr('id', 'backlog-card-m7p2'))
         .toHaveAttribute(
           'aria-label',
-          'b:m7p2 Price the fixture before the capture runs, todo, needs blocked. Up and down move between cards; left and right move this one to another column.',
+          'b:m7p2 Price the fixture before the capture runs, todo, needs blocked. j and k move between items, x picks, s sets the status.',
         )
         // A mirrored item carries the tracker's key, and the sheet opens on the item the board holds.
         .expect(Locator.text('MAO-142'))
@@ -175,15 +172,15 @@ describe('the backlog board on Effect UI', () => {
     }),
   )
 
-  it.effect('scene: → moves the focused card one column, and a move to done while its review waits asks first', () =>
+  it.effect('scene: Shift+→ moves the focused card one column, and a move to done while its review waits asks first', () =>
     Effect.gen(function* () {
       const held = item({ id: 'x2ct', title: 'Fix login', status: 'todo', attention: 'review' })
       const s = yield* HtmlScene.make(BacklogNoDeps, {})
       s.resolve(LoadBoard, loaded({ columns: [todo, doing, done], items: [held] }))
-        .keydown(Locator.attr('id', 'backlog-card-x2ct'), 'ArrowRight')
+        .keydown(Locator.attr('id', 'backlog-card-x2ct'), 'ArrowRight', { shift: true })
         .expectExact(MoveItem.make({ id: 'x2ct', status: 'doing', acceptReview: false }))
         .resolve(MoveItem, loaded({ columns: [todo, doing, done], items: [{ ...held, status: 'doing' }] }))
-        .keydown(Locator.attr('id', 'backlog-card-x2ct'), 'ArrowRight')
+        .keydown(Locator.attr('id', 'backlog-card-x2ct'), 'ArrowRight', { shift: true })
         // The review is still pending: a person is asked in the page dialog before it is accepted; the card has not moved.
         .expectExact(AskAccept.make({ id: 'x2ct', title: 'Fix login' }))
         .resolve(AskAccept, BacklogMessage.AcceptConfirmed())
@@ -191,6 +188,20 @@ describe('the backlog board on Effect UI', () => {
         .resolve(MoveItem, loaded({ columns: [todo, doing, done], items: [{ ...held, status: 'done' }] }))
         .expect(Locator.attr('id', 'backlog-card-x2ct'))
         .toExist()
+    }),
+  )
+
+  it.effect('a card dragged to done while its review waits asks first, on a manually ordered board too', () =>
+    Effect.gen(function* () {
+      const held = item({ id: 'x2ct', title: 'Fix login', status: 'doing', attention: 'review' })
+      const s = yield* HtmlScene.make(BacklogNoDeps, {})
+      s.resolve(LoadBoard, loaded({ columns: [todo, doing, done], items: [held] }))
+      s.fire(Locator.attr('id', 'backlog-card-x2ct'), 'dragstart')
+        .drop(Locator.attr('id', 'backlog-column-done'), { data: { 'application/x-maocode-backlog': 'x2ct' } })
+        .expectExact(AskAccept.make({ id: 'x2ct', title: 'Fix login' }))
+        .resolve(AskAccept, BacklogMessage.AcceptConfirmed())
+        .expectExact(MoveItem.make({ id: 'x2ct', status: 'done', acceptReview: true }))
+        .resolve(MoveItem, loaded({ columns: [todo, doing, done], items: [{ ...held, status: 'done' }] }))
     }),
   )
 
@@ -212,7 +223,8 @@ describe('the backlog board on Effect UI', () => {
       s.keydown(cardAt('a1'), 'ArrowUp').expectNone()
       s.keydown(cardAt('c3'), 'ArrowDown').expectNone()
       // A filtered-out card is skipped: with only the cards a person has to answer shown, c3 follows a1.
-      s.childEmit(SelectField, 'backlog-filter', SelectFieldEvents.Changed({ value: 'attention' }))
+      s.click(Locator.attr('id', 'backlog-display-toggle'))
+        .click(Locator.attr('id', 'backlog-attention'))
         .keydown(cardAt('a1'), 'ArrowDown')
         .check(scene => assert.deepStrictEqual(refsAsked(scene), ['BacklogCard-c3']))
         .resolve(HtmlCommand.Focus, { found: true })
@@ -265,6 +277,104 @@ describe('the backlog board on Effect UI', () => {
         .expect(Locator.attr('id', 'backlog-sheet'))
         .toExist()
       second.expectNone().expect(Locator.attr('id', 'backlog-sheet')).toBeAbsent()
+    }),
+  )
+})
+
+/** Linear's keyboard, selection, grouping and drag (docs/research/linear-board.md L1–L9). */
+describe('the board as Linear does it', () => {
+  const three = [
+    item({ id: 'a1', title: 'First', status: 'todo', priority: 'low' }),
+    item({ id: 'b2', title: 'Second', status: 'todo', estimate: 3 }),
+    item({ id: 'c3', title: 'Third', status: 'doing' }),
+  ]
+
+  it.effect('j moves the caret, x and Shift+j pick, and p then 1 sets urgent on every picked item', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(BacklogNoDeps, {})
+      s.resolve(LoadBoard, loaded({ columns: [todo, doing, done], items: three }))
+        .keydown(board, 'j')
+        .resolve(HtmlCommand.Focus, { found: true })
+        .keydown(cardAt('a1'), 'x')
+        .keydown(cardAt('a1'), 'j', { shift: true })
+        .resolve(HtmlCommand.Focus, { found: true })
+        .expect(Locator.attr('id', 'backlog-picks'))
+        .toHaveAttribute('aria-label', '2 picked')
+        .keydown(cardAt('b2'), 'p')
+        .expect(Locator.attr('id', 'backlog-picks'))
+        .toHaveAttribute('aria-label', 'Priority for 2 items')
+        .keydown(cardAt('b2'), '1')
+        .expectExact(
+          WriteItems.make({
+            writes: [
+              { id: 'a1', change: { _tag: 'Priority', priority: 'urgent' } },
+              { id: 'b2', change: { _tag: 'Priority', priority: 'urgent' } },
+            ],
+            reorder: null,
+          }),
+        )
+        .resolve(WriteItems, loaded({ columns: [todo, doing, done], items: three }))
+        // The pick survives the write, so the next shortcut acts on the same items.
+        .expect(Locator.attr('id', 'backlog-picks'))
+        .toHaveAttribute('aria-label', '2 picked')
+    }),
+  )
+
+  it.effect('l toggles a typed label on the caret item, and Escape closes a menu before anything else', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(BacklogNoDeps, {})
+      s.resolve(LoadBoard, loaded({ columns: [todo, doing], items: three }))
+        .keydown(cardAt('b2'), 'l')
+        .resolve(HtmlCommand.Focus, { found: true })
+        .type(Locator.attr('id', 'backlog-menu-field'), 'web')
+        .click(Locator.attr('id', 'backlog-menu-apply'))
+        .expectExact(WriteItems.make({ writes: [{ id: 'b2', change: { _tag: 'Labels', tags: ['web'] } }], reorder: null }))
+        .resolve(WriteItems, loaded({ columns: [todo, doing], items: three }))
+      const closed = yield* HtmlScene.make(BacklogNoDeps, {})
+      closed
+        .resolve(LoadBoard, loaded({ columns: [todo, doing], items: three }))
+        .keydown(cardAt('b2'), 's')
+        .expect(Locator.attr('id', 'backlog-menu-doing'))
+        .toExist()
+        .keydown(board, 'Escape')
+        .expect(Locator.attr('id', 'backlog-picks'))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect("grouped by priority, a drop on a card sets the group's priority and places it above that card", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(BacklogNoDeps, {})
+      s.resolve(LoadBoard, loaded({ columns: [todo, doing], items: three }))
+        .click(Locator.attr('id', 'backlog-display-toggle'))
+        .childEmit(SelectField, 'backlog-group', SelectFieldEvents.Changed({ value: 'priority' }))
+        .expect(Locator.attr('id', 'backlog-column-low'))
+        .toHaveAttribute('aria-label', 'Low, 1 items')
+      s.fire(cardAt('b2'), 'dragstart')
+        .drop(cardAt('a1'), { data: { 'application/x-maocode-backlog': 'b2' }, y: 2, height: 40 })
+        .expectExact(WriteItems.make({ writes: [{ id: 'b2', change: { _tag: 'Priority', priority: 'low' } }], reorder: { ids: ['b2'], after: null } }))
+        .resolve(WriteItems, loaded({ columns: [todo, doing], items: three }))
+    }),
+  )
+
+  it.effect('Cmd+B switches to the list, Space peeks the caret item and Space again closes it', () =>
+    Effect.gen(function* () {
+      const shown = item({ id: 'b2', title: 'Second', status: 'todo', estimate: 3, dueOn: '2026-12-24' })
+      const s = yield* HtmlScene.make(BacklogNoDeps, {})
+      s.resolve(LoadBoard, loaded({ columns: [todo, doing], items: [three[0], shown, three[2]].flatMap(each => (each === undefined ? [] : [each])) }))
+        .keydown(board, 'b', { meta: true })
+        .expect(Locator.attr('id', 'backlog-layout-list'))
+        .toHaveAttribute('aria-pressed', 'true')
+        .keydown(cardAt('b2'), ' ')
+        .expectExact(LoadItem.make({ id: 'b2' }))
+        .resolve(LoadItem, BacklogMessage.LoadedDetail({ detail: detail(shown) }))
+        .expect(Locator.text('3 pt'))
+        .toExist()
+        .expect(Locator.text('2026-12-24'))
+        .toExist()
+        .keydown(cardAt('b2'), ' ')
+        .expect(Locator.attr('id', 'backlog-sheet'))
+        .toBeAbsent()
     }),
   )
 })

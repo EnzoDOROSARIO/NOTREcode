@@ -5,7 +5,7 @@ import { Effect, type Scope } from 'effect'
 import { bootModel } from './fixtures/shell-root.ts'
 import { PageUrl } from '../src/web/url-state.ts'
 import { ListUrl, LoadThreadsPage, ReadClock, ThreadListMessage, ThreadListNoDeps } from '@maocode/threads/ui/thread-list'
-import { BacklogMessage, BacklogNoDeps, LoadBoard, urlFilter } from '@maocode/backlog/ui/board'
+import { BacklogMessage, BacklogNoDeps, LoadBoard, urlView } from '@maocode/backlog/ui/board'
 import { LoadUsage, UsageMessage, UsageNoDeps } from '@maocode/observability/ui/usage'
 import { SettingsSectionsMessage, type SettingsSectionsModel, SettingsSectionsPart } from '../src/web/shell/settings-sections-part.ts'
 import { LoadPlugins, PluginManagerMessage, PluginManagerNoDeps } from '../src/web/views/plugin-manager-component.ts'
@@ -113,20 +113,20 @@ const board = (): Surface => {
   let chosen = () => ''
   return {
     surface: 'the board',
-    key: 'p.backlog.board.filter',
-    pick: 'attention',
+    key: 'p.backlog.board.group',
+    pick: 'priority',
     placement: { _tag: 'page' },
     open: () =>
       Effect.gen(function* () {
         let panel = yield* Story.make(BacklogNoDeps, {})
         panel = panel.resolve(LoadBoard, BacklogMessage.Loaded({ columns: [], items: [] }))
         choose = () => {
-          panel = panel.send(BacklogMessage.Filtered({ filter: 'attention' }))
+          panel = panel.send(BacklogMessage.Viewed({ view: { ...panel.model.view, group: 'priority' } }))
         }
         readUrl = () => {
-          panel = panel.send(BacklogMessage.UrlFilterChanged({ filter: urlFilter() }))
+          panel = panel.send(BacklogMessage.UrlViewChanged({ view: urlView() }))
         }
-        chosen = () => (panel.model.filter === 'all' ? '' : panel.model.filter)
+        chosen = () => (panel.model.view.group === 'status' ? '' : panel.model.view.group)
       }),
     choose: () => Effect.sync(choose),
     readUrl: () => Effect.sync(readUrl),
