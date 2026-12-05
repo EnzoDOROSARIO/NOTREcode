@@ -341,6 +341,9 @@ describe('generated palette actions', () => {
     assert.deepStrictEqual(operations('reviews.requestChanges'), ['tool:reviews.requestChanges'])
     assert.deepStrictEqual(operations('usage report'), ['tool:usage.report'])
     assert.deepStrictEqual(operations('quota'), ['tool:accounts.quota'])
+    // A query of punctuation only (the `/` or `@` a slash-command reflex types) names no operation (dogfood 2026-12-05
+    // d-web #5: `/` listed all 457).
+    for (const query of ['/', '@', '#', '!', '/ @']) assert.deepStrictEqual(operations(query), [], query)
   })
 
   it('prefers thread actions for a focused thread, but keeps explicit operation ids searchable', () => {

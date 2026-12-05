@@ -98,6 +98,8 @@ const toolRows = (tools: ReadonlyArray<PaletteTool>): ReadonlyArray<PaletteRow> 
  */
 const rankTools = (rows: ReadonlyArray<PaletteRow>, query: string, inThread: boolean): ReadonlyArray<PaletteRow> => {
   const normalized = readableWords(query).toLowerCase()
+  // A query with no letter or digit (`/`, `@`) has no word to start one: `wordsStart` would pass every row.
+  if (!/[a-z0-9]/u.test(normalized)) return []
   const rank = (row: PaletteRow) => {
     if (row.keywords.toLowerCase() === normalized) return 3
     if (!wordsStart(normalized, `${row.label} ${row.keywords}`)) return 0
