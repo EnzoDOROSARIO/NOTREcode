@@ -2161,6 +2161,10 @@ importers:
       pele:
         specifier: 1.8.0
         version: 1.8.0
+    devDependencies:
+      happy-dom:
+        specifier: 'catalog:'
+        version: 21.0.4
 
   plugins/acp:
     dependencies:

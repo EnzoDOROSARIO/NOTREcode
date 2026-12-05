@@ -183,6 +183,11 @@ export default definePlugin({
    - `api.focusedThread`: the page's focused thread, `current()` (`''` for none) and `switches(thread => message)`, each
      later focus as a message for a subscription. Page chrome such as the status bar passes no thread in its input, so a
      thread switch keeps its items mounted: an item that shows the focused thread's state follows `switches`.
+   - `api.urlState`: the panel's shareable filter, sort and search in the address bar. `api.urlState.make({ plugin,
+     fields: { q: api.Schema.String }, defaults: { q: '' } })` declares them once; `read` (an Effect of this panel's
+     values), `write(values, 'push' | 'replace')` and `changes` (Back and Forward) keep each panel's values under its
+     own names (`p.<plugin>.<panel>.q`), so two panels of one kind keep their own. An island imports the same
+     `PanelUrl` from `@maocode/web-plugin/url-state`.
 
    Return `{ component, events }` — the component and its events schema, `api.ui.UiSchema.TaggedEnum({})` when it emits
    none — and the page mounts it as an island: one per panel instance or slot item, each with its own model, and each

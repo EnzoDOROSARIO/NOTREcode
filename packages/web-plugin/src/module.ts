@@ -4,6 +4,7 @@
  */
 import type { focusedThread } from './focused-thread.ts'
 import type { IslandParams } from './island.ts'
+import type { PanelUrl } from './url-state.ts'
 
 export interface PluginModuleEffectUi {
   /** `@effect/ui`: `Component`, `Command`, `UiSchema`, the message and event unions a component is made of. */
@@ -26,12 +27,29 @@ export interface PluginModuleEffectUi {
    * subscription. A status bar item follows it instead of a slot input, so a thread switch keeps the item mounted.
    */
   readonly focusedThread: typeof focusedThread
+  /**
+   * The page's typed URL state for a panel's shareable filter, sort and search: `api.urlState.make({ plugin, fields,
+   * defaults })` declares them once; `read`, `write` and `changes` keep this panel's values under its own names.
+   */
+  readonly urlState: typeof PanelUrl
 }
 
 /**
  * The namespaces a module draws with, fetched on first use, so a page that opens no plugin module downloads none of them.
  */
 export const loadPluginModuleEffectUi = (): Promise<PluginModuleEffectUi> =>
-  Promise.all([import('@effect/ui'), import('@effect/ui/html'), import('./module-kit.ts'), import('./island.ts'), import('./focused-thread.ts')]).then(
-    ([ui, html, kit, island, focused]) => ({ ui, html, kit, params: island.IslandParams, focusedThread: focused.focusedThread }),
-  )
+  Promise.all([
+    import('@effect/ui'),
+    import('@effect/ui/html'),
+    import('./module-kit.ts'),
+    import('./island.ts'),
+    import('./focused-thread.ts'),
+    import('./url-state.ts'),
+  ]).then(([ui, html, kit, island, focused, url]) => ({
+    ui,
+    html,
+    kit,
+    params: island.IslandParams,
+    focusedThread: focused.focusedThread,
+    urlState: url.PanelUrl,
+  }))
