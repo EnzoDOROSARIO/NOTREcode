@@ -8,7 +8,7 @@ import { agent } from '@maocode/kernel-test/invocation'
 import { sqlUsageStore, usageDashboard, usagePlugin, type UsageRecordInput, usageRecord, usageRequests } from '@maocode/observability'
 import { Effect, Layer } from 'effect'
 import { TestClock } from 'effect/testing'
-import { LoadDashboard, LoadRequests, UsageEvents, UsageMessage, UsageNoDeps, UsageUrl, usageUrl } from '../src/ui/usage.ts'
+import { LoadDashboard, LoadQuota, LoadRequests, UsageEvents, UsageMessage, UsageNoDeps, UsageUrl, usageUrl } from '../src/ui/usage.ts'
 import { defaultFilters } from '../src/ui/usage-model.ts'
 
 /**
@@ -197,6 +197,20 @@ describe('Usage overview over the real store', () => {
 })
 
 describe('Usage requests over the real store', () => {
+  it.effect('Quota with no AI account offers the AI accounts panel', () =>
+    Effect.gen(function* () {
+      globalThis.history.replaceState(null, '', '/?p.usage.tab=quota')
+      const s = yield* HtmlScene.make(UsageNoDeps, {})
+      s.resolve(usageUrl.reading, Effect.runSync(usageUrl.read))
+        .resolve(LoadQuota, UsageMessage.LoadedQuota({ accounts: [] }))
+        .resolve(LoadDashboard, yield* dashboardOf(yield* realKernel))
+        .expect(Locator.text('No AI account yet'))
+        .toExist()
+        .click(HtmlLocator.role('button', { name: 'Open AI accounts' }))
+        .emitted(UsageEvents.OpenPanel({ kind: 'ai-accounts', params: {} }))
+    }).pipe(Effect.provide(store)),
+  )
+
   it.effect('lists each call with its status, counts every outcome, and narrows to the failures', () =>
     Effect.gen(function* () {
       globalThis.history.replaceState(null, '', '/?p.usage.tab=requests')

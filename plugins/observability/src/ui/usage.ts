@@ -273,6 +273,7 @@ export const UsageNoDeps = UsageDef.make({
     },
     OpenedThread: ($, { threadId, title }) => $.emit(UsageEvents.RunCommand({ command: 'thread.open', input: { threadId, title } })),
     ClickedStartThread: $ => $.emit(UsageEvents.RunCommand({ command: 'thread.new', input: {} })),
+    ClickedOpenAccounts: $ => $.emit(UsageEvents.OpenPanel({ kind: 'ai-accounts', params: {} })),
     LoadedDashboard: ($, { key, dashboard, titles, now }) =>
       key === $.model.dashboardKey ? $.evolve({ dashboard, titles, now, dashboardLoading: false, dashboardError: '' }) : $,
     LoadedRequests: ($, { key, requests, total, outcomes, titles, append, now }) =>

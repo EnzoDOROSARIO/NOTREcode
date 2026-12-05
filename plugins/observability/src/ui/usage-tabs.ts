@@ -418,6 +418,7 @@ const quotaTab = (h: Html.H<UsageMsg>, model: UsageModel, accounts: ReadonlyArra
     ? PanelParts.empty(h, {
         title: 'No AI account yet',
         text: 'Add a subscription or an API key in AI accounts; its limits show here.',
+        action: { label: 'Open AI accounts', onPress: UsageMessage.ClickedOpenAccounts() },
       })
     : h.div
         .attr('id', 'usage-quota')

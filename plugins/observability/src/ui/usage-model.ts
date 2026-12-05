@@ -204,6 +204,8 @@ export const UsageMessage = UiSchema.TaggedEnum({
   OpenedThread: { threadId: Schema.String, title: Schema.String },
   Retried: {},
   ClickedStartThread: {},
+  /** Quota's empty state: the AI accounts panel adds the account whose limits this tab shows. */
+  ClickedOpenAccounts: {},
   LoadedDashboard: { key: Schema.String, dashboard: UsageDashboard, titles: Schema.Record(Schema.String, Schema.String), now: Schema.Number },
   LoadedRequests: {
     key: Schema.String,
