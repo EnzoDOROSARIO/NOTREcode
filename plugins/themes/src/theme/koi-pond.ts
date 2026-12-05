@@ -1,14 +1,15 @@
 import { defineThemeDecoration } from '@maocode/web-plugin/theme-decoration'
 
 /**
- * The Koi Pond theme's picture: koipond's Natural look (`../vendor/koipond`, MIT, see its NOTICE.md), the koi under teal
- * water, one centred picture covering the area behind the conversation (tiled, its rounded corners showed at every
- * seam), under the scene's glass (dshfiles `scene-catalog.ts`: #176068 at 10 %). The image is an asset of its own,
- * fetched the first time the theme shows.
+ * The Koi Pond theme: koipond's Natural look (`../vendor/koipond`, MIT, see its NOTICE.md), the koi under teal water,
+ * one centred picture covering the area behind the conversation, under the scene's glass (dshfiles `scene-catalog.ts`:
+ * #176068 at 10 %). The picture is an asset of its own, fetched the first time the theme shows. With motion on, the koi
+ * swim: `pond-motion.ts` (a chunk of its own, with three.js only in its worker) draws the pond over the picture, as
+ * dshfiles' pond stage does.
  */
 const still = new URL('../vendor/koipond/look-natural.webp', import.meta.url).href
 
-export default defineThemeDecoration(({ host }) => {
+export default defineThemeDecoration(({ host, moving }) => {
   const picture = document.createElement('div')
   picture.dataset['themeScene'] = 'koi-pond'
   Object.assign(picture.style, {
@@ -22,7 +23,22 @@ export default defineThemeDecoration(({ host }) => {
   const glass = document.createElement('div')
   Object.assign(glass.style, { position: 'absolute', inset: '0', backgroundColor: '#176068', opacity: '0.1' })
   host.append(picture, glass)
+  let live = true
+  let stopMotion: (() => void) | undefined
+  if (moving)
+    void import('./pond-motion.ts').then(motion => {
+      if (!live) return
+      stopMotion = motion.animatePond({
+        host,
+        before: glass,
+        onCanvas: drawing => {
+          picture.style.visibility = drawing ? 'hidden' : 'visible'
+        },
+      })
+    })
   return () => {
+    live = false
+    stopMotion?.()
     picture.remove()
     glass.remove()
   }

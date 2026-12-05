@@ -23,6 +23,23 @@ the person turns motion on (`web.theme.motion`, off by default) and the system d
 scene then shows its resting picture (its own reduced-motion rules applied always), the night sky its stars at full
 brightness.
 
+With motion on, the resting picture shows first and a lazy chunk takes over, as dshfiles' scene and pond stages do:
+
+1. A scene (`theme/scene-motion.ts`) is compiled once from its SVG (each moving part a picture, each CSS animation a
+   track) and a worker draws it on an `OffscreenCanvas` (`vendor/dshfiles-stage/worker.ts`, 3.8 kB gz).
+2. Koi Pond (`theme/pond-motion.ts`) runs koipond's WebGL2 water, fish and pads in a worker with three.js
+   (`vendor/dshfiles-stage/pond-worker.ts`, 151 kB gz), on a canvas bounded to ~0.9 megapixels. Without hardware WebGL2
+   the still picture stays.
+
+Both draw at most 30 frames a second (`theme/motion-gate.ts`), and none while the tab is hidden or unfocused or the
+system asks for reduced motion. The page's main thread only compiles a scene once; entry and initial chunks carry none
+of it.
+
+Measured 2026-12-05 on an M4 MacBook (headless Chromium, ANGLE Metal, 1280×800 @2x, 10 s trace): Snow Pines draws at
+30 fps from a 60 Hz worker loop, p95 frame 0.3 ms, worker 0.4 % of a core, GPU process 2.5 %, page main thread under
+20 ms of work; Koi Pond draws at 28 fps, p95 frame 5.8 ms, worker 13 % of a core, GPU process 33 %; a hidden tab or
+reduced motion draws no frame.
+
 ## Provenance
 
 1. Colours: generated from dshfiles @ `637e0b47` (MIT) by `scripts/port-dshfiles.ts`
@@ -30,8 +47,10 @@ brightness.
    `provenance` names its source and licence.
 2. Scenes: Claude Code `theme-examples` @ `893173fb`, Apache-2.0, unchanged under `src/vendor/theme-examples`
    (`NOTICE.md`, `LICENSE`).
-3. Koi Pond's picture: [koipond](https://github.com/Himanshu-Sangshetti/koipond) @ `c651e3f4`, MIT, under
-   `src/vendor/koipond` (`NOTICE.md`, `LICENSE`).
+3. Koi Pond: [koipond](https://github.com/Himanshu-Sangshetti/koipond) @ `c651e3f4`, MIT, its picture and renderer
+   under `src/vendor/koipond` (`NOTICE.md`, `LICENSE`), with three.js 0.170.0 (MIT) in its worker.
+4. The scene compiler, scene worker and pond worker: dshfiles `ui-styles` @ `407c8cf6`, MIT, under
+   `src/vendor/dshfiles-stage` (`NOTICE.md`).
 
 ## Tests
 

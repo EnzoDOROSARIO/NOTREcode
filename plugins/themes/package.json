@@ -15,12 +15,14 @@
     "@maocode/kernel": "workspace:*",
     "@maocode/runtime-contracts": "workspace:*",
     "@maocode/web-plugin": "workspace:*",
-    "effect": "catalog:"
+    "effect": "catalog:",
+    "three": "0.170.0"
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
-    "@maocode/design": "workspace:*"
+    "@maocode/design": "workspace:*",
+    "@types/three": "0.170.0"
   },
   "maocode": {
     "id": "themes"

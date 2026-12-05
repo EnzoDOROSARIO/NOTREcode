@@ -4,8 +4,9 @@ import { defineThemeDecoration } from '@maocode/web-plugin/theme-decoration'
  * Claude Code's `theme-examples` scenes (vendored unchanged under `../vendor/theme-examples`, Apache-2.0, see its
  * NOTICE.md) behind the conversation, as dshfiles' ui-styles paints them: the scene as an image, so its own `<style>`
  * never reaches the page, under the glass tint each scene was drawn with (dshfiles `plugin-ui/src/theme/scene-catalog.ts`).
- * Each builder is a chunk of its own, loaded the first time its scene shows. At rest the scene's reduced-motion rules
- * apply unconditionally (dshfiles `SceneCatalog.resting`), so the picture holds still and nothing repaints per frame.
+ * Each builder is a chunk of its own, loaded the first time its scene shows. The resting picture (the scene's
+ * reduced-motion rules applied always, dshfiles `SceneCatalog.resting`) shows first; with motion on, `scene-motion.ts`
+ * (a chunk of its own) compiles the scene and a worker draws it moving on a canvas over it, as dshfiles' scene stage does.
  */
 const scenes = {
   'honu-lagoon': { glass: ['#e6fbff', 0.42], build: () => import('../vendor/theme-examples/honu-lagoon.ts').then(module => module.honuLagoonSvg()) },
@@ -60,6 +61,7 @@ export default defineThemeDecoration(({ host, name, moving }) => {
   if (!isScene(name)) return () => undefined
   const scene = scenes[name]
   let live = true
+  let stopMotion: (() => void) | undefined
   const picture = document.createElement('img')
   picture.alt = ''
   picture.decoding = 'async'
@@ -73,11 +75,30 @@ export default defineThemeDecoration(({ host, name, moving }) => {
   void sceneSvg(name).then(svg => {
     if (svg === undefined) return
     if (!live) return
-    picture.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(moving ? svg : resting(svg))}`
+    picture.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(resting(svg))}`
     host.append(picture, glass)
+    if (!moving) return
+    void import('./scene-motion.ts')
+      .then(motion =>
+        motion.animateScene({
+          host,
+          before: glass,
+          name,
+          svg,
+          isLive: () => live,
+          onDrawn: () => {
+            picture.style.visibility = 'hidden'
+          },
+        }),
+      )
+      .then(stop => {
+        if (live) stopMotion = stop
+        else stop?.()
+      })
   })
   return () => {
     live = false
+    stopMotion?.()
     picture.remove()
     glass.remove()
   }

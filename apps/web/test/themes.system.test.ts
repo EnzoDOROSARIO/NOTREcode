@@ -108,13 +108,19 @@ describe('Settings › Appearance themes', () => {
           yield* seeAttached(page, `${panel} #setting-web-theme--motion[aria-checked="true"]`)
           yield* seeAttached(page, '#mao-theme-decoration img[data-theme-scene="night-reef"][src*="%40media%20all"]')
 
-          // A system with no such request: once the choice is saved, a reload paints the scene moving.
+          // A system with no such request: once the choice is saved, a reload paints the scene moving, on a canvas a worker
+          // draws over the resting picture (dshfiles' scene stage), and the picture under it stops painting.
           yield* Effect.promise(() => page.waitForFunction(() => localStorage.getItem('maocode.theme')?.includes('"motion":true') === true))
           yield* seeAttached(page, '#theme-switch[data-theme-saved="true"]')
           yield* Effect.promise(() => page.emulateMedia({ reducedMotion: 'no-preference' }))
           yield* Effect.promise(() => page.reload())
           yield* Effect.promise(() => page.waitForFunction(() => document.documentElement.dataset['theme'] === 'night-reef'))
-          yield* seeAttached(page, '#mao-theme-decoration img[data-theme-scene="night-reef"]:not([src*="%40media%20all"])')
+          yield* seeAttached(page, '#mao-theme-decoration canvas[data-theme-scene-canvas="night-reef"]')
+          yield* Effect.promise(() =>
+            page.waitForFunction(
+              () => document.querySelector<HTMLElement>('#mao-theme-decoration img[data-theme-scene="night-reef"]')?.style.visibility === 'hidden',
+            ),
+          )
           yield* Effect.promise(() => page.emulateMedia({ reducedMotion: 'reduce' }))
 
           // Dracula draws its night sky; a built-in theme then takes the decoration down.

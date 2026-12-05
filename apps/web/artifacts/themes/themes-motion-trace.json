@@ -1,0 +1,97 @@
+{
+  "measured": "2026-12-05, M4 MacBook, headless Chromium (ANGLE Metal), 10 s CDP trace each, scratch instance",
+  "runs": {
+    "snow-moving": {
+      "viewport": "1280x800",
+      "workerFrame": {
+        "count": 601,
+        "fps": 60.1,
+        "p50Ms": 0.15,
+        "p95Ms": 0.3,
+        "maxMs": 0.35
+      },
+      "threads": [
+        {
+          "thread": "CrGpuMain",
+          "busyMs": 252,
+          "cpuPct": 2.5
+        },
+        {
+          "thread": "VizCompositorThread",
+          "busyMs": 79,
+          "cpuPct": 0.8
+        },
+        {
+          "thread": "DedicatedWorker thread",
+          "busyMs": 38,
+          "cpuPct": 0.4
+        }
+      ],
+      "mainLongTasksOver50ms": 0
+    },
+    "snow-hidden": {
+      "viewport": "1280x800",
+      "workerFrame": {
+        "count": 0,
+        "fps": 0,
+        "p50Ms": 0,
+        "p95Ms": 0,
+        "maxMs": 0
+      },
+      "threads": [],
+      "mainLongTasksOver50ms": 0
+    },
+    "snow-reduced": {
+      "viewport": "1280x800",
+      "workerFrame": {
+        "count": 0,
+        "fps": 0,
+        "p50Ms": 0,
+        "p95Ms": 0,
+        "maxMs": 0
+      },
+      "threads": [],
+      "mainLongTasksOver50ms": 0
+    },
+    "koi-moving": {
+      "viewport": "1280x800",
+      "workerFrame": {
+        "count": 277,
+        "fps": 27.7,
+        "p50Ms": 4.42,
+        "p95Ms": 5.75,
+        "maxMs": 6.49
+      },
+      "threads": [
+        {
+          "thread": "CrGpuMain",
+          "busyMs": 3287,
+          "cpuPct": 32.9
+        },
+        {
+          "thread": "DedicatedWorker thread",
+          "busyMs": 1329,
+          "cpuPct": 13.3
+        },
+        {
+          "thread": "VizCompositorThread",
+          "busyMs": 77,
+          "cpuPct": 0.8
+        }
+      ],
+      "mainLongTasksOver50ms": 0
+    },
+    "koi-still": {
+      "viewport": "1280x800",
+      "workerFrame": {
+        "count": 0,
+        "fps": 0,
+        "p50Ms": 0,
+        "p95Ms": 0,
+        "maxMs": 0
+      },
+      "threads": [],
+      "mainLongTasksOver50ms": 0
+    }
+  }
+}
