@@ -64,8 +64,9 @@ const overflowOf = (page: Page) =>
   })
 
 /**
- * The traps inside `root` that paint one of the work-state colours (amber or red, ink or wash) as text, fill or edge.
- * Backlog status is a neutral shape and a word: a card is not a failed run, so it must not borrow the run palette.
+ * The elements inside `root` that paint one of the work-state colours (amber or red, ink or wash) as text, fill or edge,
+ * each prefixed `mark:` when it sits in the card's attention mark. Only that diamond is amber (DESIGN.md: attention); the
+ * rest of a card is not a failed run, so it must not borrow the run palette.
  */
 const workStatePaint = (page: Page, root: string) =>
   page.evaluate(selector => {
@@ -91,7 +92,8 @@ const workStatePaint = (page: Page, root: string) =>
     for (const element of [card, ...card.querySelectorAll('*')]) {
       const style = window.getComputedStyle(element)
       for (const property of properties)
-        if (banned.includes(style.getPropertyValue(property).toLowerCase())) offenders.push(`${element.tagName.toLowerCase()}#${element.id} ${property}`)
+        if (banned.includes(style.getPropertyValue(property).toLowerCase()))
+          offenders.push(`${element.closest('[data-mark="attention"]') === null ? '' : 'mark:'}${element.tagName.toLowerCase()}#${element.id} ${property}`)
     }
     return offenders
   }, root)
@@ -157,15 +159,14 @@ describe('web: backlog board', () => {
               await page.locator('#backlog-display-toggle').click()
             })
             assert.notInclude(page.url(), 'p.backlog.board.filter', 'the default filter leaves the address bar')
-            // The board is one page: one heading, and the item capture is its one primary action. An empty column still
-            // draws, and says its name rather than counting nothing: a zero badge is noise on a board a person reads
-            // at a glance, and the column keeps its place as a drop destination.
+            // The board is one page: one heading, and New is its one primary action. An empty column still draws, its name
+            // and a 0 count (Linear's column header, owner round 26), and keeps its place as a drop destination.
             assert.deepStrictEqual(
               yield* Effect.promise(() => page.locator('#backlog h1, #backlog h2').evaluateAll(nodes => nodes.map(node => (node.textContent ?? '').trim()))),
               ['Board'],
               'the board has one heading',
             )
-            // Every column with nothing in it draws its name and nothing else: a zero badge is a count of nothing.
+            // Every column with nothing in it draws its name and counts 0.
             const emptyColumns = yield* Effect.promise(() =>
               page.evaluate(() =>
                 [...document.querySelectorAll('#backlog section[id^="backlog-column-"]')]
@@ -174,11 +175,13 @@ describe('web: backlog board', () => {
                     id: section.id,
                     name: (section.getAttribute('aria-label') ?? '').replace(/, \d+ items$/, ''),
                     head: (section.querySelector('h3')?.textContent ?? '').trim(),
+                    count: (section.querySelector('h3')?.nextElementSibling?.textContent ?? '').trim(),
                   })),
               ),
             )
             assert.isNotEmpty(emptyColumns, 'a board with a few items still has a column with nothing in it')
-            for (const column of emptyColumns) assert.strictEqual(column.head, column.name, `the empty ${column.name} column draws its name and no zero count`)
+            for (const column of emptyColumns)
+              assert.deepStrictEqual([column.head, column.count], [column.name, '0'], `the empty ${column.name} column draws its name and counts 0`)
             if (!phone(viewport)) {
               // A card dropped on an empty column lands: the column is a legal target with nothing in it.
               const empty = emptyColumns[0]
@@ -230,9 +233,15 @@ describe('web: backlog board', () => {
             yield* Effect.promise(() => page.locator('#backlog-start').click())
             yield* seeAttached(page, cardIn('review', title))
             yield* seeText(page, '#backlog-attention', 'review')
-            // A card waiting on a person is not a failed run: its mark is a neutral shape and the word is beside it, so
-            // no part of the card borrows the run palette's amber or red.
-            assert.deepStrictEqual(yield* Effect.promise(() => workStatePaint(page, cardsOf('review'))), [], 'the waiting card paints no work-state colour')
+            // A card waiting on a person is not a failed run: only its attention diamond is amber (the word is in the
+            // sheet), and no other part of the card borrows the run palette's amber or red.
+            const paint = yield* Effect.promise(() => workStatePaint(page, cardsOf('review')))
+            assert.deepStrictEqual(
+              paint.filter(entry => !entry.startsWith('mark:')),
+              [],
+              'the waiting card paints no work-state colour outside its mark',
+            )
+            assert.isNotEmpty(paint, 'the waiting card’s attention diamond is amber')
             yield* shoot('03-in-review')
 
             if (!phone(viewport)) {

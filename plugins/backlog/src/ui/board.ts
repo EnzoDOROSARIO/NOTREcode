@@ -1251,6 +1251,8 @@ const BacklogModel = Schema.Struct({
   confirming: Schema.NullOr(Schema.Struct({ id: Schema.String, status: Schema.String })),
   menu: Schema.NullOr(MenuKind),
   menuText: Schema.String,
+  /** The groups this panel folded: its own state, so two boards fold apart (plugin rule 7). */
+  folded: Schema.Array(Schema.String),
   /** The Display popover is open. */
   display: Schema.Boolean,
   /** The overflow menu (Reconcile) is open. */
@@ -1307,7 +1309,7 @@ const writeAll = (board: BacklogModel, writes: ReadonlyArray<ItemWrite>, reorder
 }
 
 /** What the board draws now: the groups of the board and list layouts. */
-const groupsOf = (board: BacklogModel) => BoardViews.groups(board.view, board.columns, board.items)
+const groupsOf = (board: BacklogModel) => BoardViews.groups(board.view, board.columns, board.items, board.folded)
 
 /** Every drawn item id, top to bottom then left to right, once. */
 const shownIds = (board: BacklogModel) => [...new Set(groupsOf(board).flatMap(group => group.items.map(item => item.id)))]
@@ -1813,9 +1815,9 @@ const addInGroup = (h: Html.H<BacklogMessage>, model: BacklogModel, group: Group
     .on('click', () => BacklogMessage.CaptureOpened({ status: model.view.group === 'status' ? group.key : '' }))
     .children(h.span.class(iconMasks.plus).children())
 
-// An empty group says its name and its quiet "No items" row, not a count of nothing.
+// Every group counts its items, an empty one 0, as Linear's column headers do.
 const groupCounts = (h: Html.H<BacklogMessage>, model: BacklogModel, group: Group) => [
-  ...(group.items.length === 0 ? [] : [h.span.class(styles.count).children(String(group.items.length))]),
+  h.span.class(styles.count).children(String(group.items.length)),
   ...(group.estimate === 0 || !shows(model, 'estimate') ? [] : [h.span.class(styles.count).attr('title', 'Points').children(`· ${group.estimate} pt`)]),
 ]
 
@@ -2777,6 +2779,7 @@ export const BacklogNoDeps = BacklogDef.make({
       confirming: null,
       menu: null,
       menuText: '',
+      folded: [],
       display: false,
       overflow: false,
       dump: '',
@@ -2818,7 +2821,7 @@ export const BacklogNoDeps = BacklogDef.make({
     },
     FiltersCleared: $ =>
       step($, writeView($.model, { ...$.model.view, attention: false, priorities: [], assignees: [], labels: [], statuses: [], search: '' })),
-    GroupToggled: ($, { key }) => step($, writeView($.model, { ...$.model.view, hidden: toggled($.model.view.hidden, key) })),
+    GroupToggled: ($, { key }) => $.evolve({ folded: toggled($.model.folded, key) }),
     CaptureOpened: ($, { status }) => step($, openCapture($.model, status)),
     CaptureClosed: $ => $.evolve({ capture: null }).run(focusNew),
     CardMenu: ($, { id }) => $.evolve({ caret: id, picked: [id], menu: null, menuText: '' }),

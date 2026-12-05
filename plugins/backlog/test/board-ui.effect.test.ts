@@ -576,4 +576,16 @@ describe('the board as Linear draws it, and the feed as dshfiles does', () => {
         .resolve(LoadItem, BacklogMessage.LoadedDetail({ detail: detail(shown) }))
     }),
   )
+
+  // Writing-plugins rule 7: a folded column is the panel's own, so a second board keeps it open.
+  it.effect('two boards fold their columns apart: folding Done in one leaves the other open', () =>
+    Effect.gen(function* () {
+      const first = yield* HtmlScene.make(BacklogNoDeps, {})
+      const second = yield* HtmlScene.make(BacklogNoDeps, {})
+      first.resolve(LoadBoard, loaded({ columns: [todo, doing, done], items: [parent, ...children] }))
+      second.resolve(LoadBoard, loaded({ columns: [todo, doing, done], items: [parent, ...children] }))
+      first.click(Locator.attr('id', 'backlog-fold-done')).expect(cardAt('c1')).toBeAbsent()
+      second.expect(Locator.attr('id', 'backlog-fold-done')).toHaveAttribute('aria-expanded', 'true').expect(cardAt('c1')).toExist()
+    }),
+  )
 })

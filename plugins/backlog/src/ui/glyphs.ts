@@ -117,11 +117,11 @@ const mark = {
   wand: css.class(glyph, {
     maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15 4V2M15 10V8M11 6h2M17 6h2M3 21l12-12'/%3E%3C/svg%3E")`,
   }),
-  // A card waiting on a person is not a failed run: its mark is a neutral shape, with the word beside it or in its title.
+  // Attention (DESIGN.md jobs for colour): the diamond is amber, and the word beside it or in its title says why.
   diamond: css.class(glyph, {
     width: '10px',
     height: '10px',
-    color: 'fg-muted',
+    color: 'warning',
     maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M5 .8L9.2 5 5 9.2.8 5z'/%3E%3C/svg%3E")`,
   }),
 }

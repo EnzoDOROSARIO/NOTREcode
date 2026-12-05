@@ -59,7 +59,6 @@ describe('board view', () => {
       attention: true,
       labels: ['web'],
       search: 'bug',
-      hidden: ['done', 'dropped'],
     }
     assert.deepStrictEqual(BoardViews.fromParams(BoardViews.toParams(view)), view)
     assert.deepStrictEqual(
@@ -170,7 +169,7 @@ describe('board view', () => {
   })
 
   it('a collapsed group is marked and keeps its items for its count; the others are untouched', () => {
-    const groups = BoardViews.groups({ ...BoardViews.defaultView, hidden: ['doing'] }, columns, items)
+    const groups = BoardViews.groups(BoardViews.defaultView, columns, items, ['doing'])
     assert.deepStrictEqual(
       groups.map(group => [group.key, group.collapsed, group.items.length]),
       [

@@ -38,8 +38,6 @@ export const BoardView = Schema.Struct({
   labels: Schema.Array(Schema.String),
   statuses: Schema.Array(Schema.String),
   search: Schema.String,
-  /** Collapsed groups (Linear's hidden columns): drawn as their header and count only. */
-  hidden: Schema.Array(Schema.String),
 })
 export type BoardView = typeof BoardView.Type
 
@@ -59,26 +57,10 @@ const defaultView: BoardView = {
   labels: [],
   statuses: [],
   search: '',
-  hidden: [],
 }
 
 /** The URL parameters a view is written as (`p.backlog.board.<name>`): every one optional, absent means the default. */
-const viewParamNames = [
-  'layout',
-  'group',
-  'order',
-  'desc',
-  'props',
-  'empty',
-  'subs',
-  'filter',
-  'priority',
-  'assignee',
-  'label',
-  'status',
-  'q',
-  'hidden',
-] as const
+const viewParamNames = ['layout', 'group', 'order', 'desc', 'props', 'empty', 'subs', 'filter', 'priority', 'assignee', 'label', 'status', 'q'] as const
 type ViewParams = Partial<Record<(typeof viewParamNames)[number], string>>
 
 const list = (text: string | undefined) =>
@@ -106,7 +88,6 @@ const viewFromParams = (params: ViewParams): BoardView => ({
   labels: list(params.label),
   statuses: list(params.status),
   search: params.q ?? '',
-  hidden: list(params.hidden),
 })
 
 /** The parameters a view writes; a default writes '' (the URL drops it), so a plain board keeps a clean address. */
@@ -125,7 +106,6 @@ const viewToParams = (view: BoardView) =>
     label: view.labels.join(','),
     status: view.statuses.join(','),
     q: view.search,
-    hidden: view.hidden.join(','),
   }) satisfies Required<ViewParams>
 
 const priorityOrder: ReadonlyArray<Priority> = ['urgent', 'high', 'medium', 'low', 'none']
@@ -206,13 +186,19 @@ const groupKeys = (view: BoardView, columns: ReadonlyArray<Column>, all: Readonl
  * with their "No …" group last. An item with several labels sits in each of its labels' groups, as in Linear. A status
  * board keeps every column (each takes a drop); otherwise an empty group is drawn only with `empty`.
  */
-const viewGroups = (view: BoardView, columns: ReadonlyArray<Column>, items: ReadonlyArray<Item>): ReadonlyArray<Group> => {
+const viewGroups = (
+  view: BoardView,
+  columns: ReadonlyArray<Column>,
+  items: ReadonlyArray<Item>,
+  /** The groups this panel folded (Linear's hidden columns): a panel's own state, never the link's (plugin rule 7). */
+  folded: ReadonlyArray<string> = [],
+): ReadonlyArray<Group> => {
   const shown = items.filter(item => matches(view, item)).toSorted(comparator(view))
   const keepEmpty = view.empty || (view.group === 'status' && view.layout === 'board')
   return groupKeys(view, columns, items).flatMap(({ key, title }) => {
     const inGroup = shown.filter(item => keysOf(view.group, item).includes(key))
     if (inGroup.length === 0 && !keepEmpty) return []
-    return [{ key, title, items: inGroup, estimate: inGroup.reduce((sum, item) => sum + (item.estimate ?? 0), 0), collapsed: view.hidden.includes(key) }]
+    return [{ key, title, items: inGroup, estimate: inGroup.reduce((sum, item) => sum + (item.estimate ?? 0), 0), collapsed: folded.includes(key) }]
   })
 }
 
