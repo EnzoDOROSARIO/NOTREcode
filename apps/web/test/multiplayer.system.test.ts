@@ -245,7 +245,7 @@ describe('web: multiplayer presence and follow', () => {
               url: serve.url,
               token: ownerToken,
               operation: 'invites.create',
-              body: { thread: thread.id, role: 'viewer', target: 'anyone', maxUses: 1 },
+              body: { thread: thread.id, role: 'viewer', target: 'person', name: 'Bea' },
             }),
           )
           const desktop = viewports[0] ?? { name: 'desktop', width: 1280, height: 800 }
@@ -293,7 +293,11 @@ describe('web: multiplayer presence and follow', () => {
             yield* Effect.promise(() => chip.click())
             const row = owner.locator('button[data-follow^="guest:"]').first()
             yield* Effect.promise(() => row.waitFor({ state: 'visible', timeout: 30_000 }))
-            assert.include(yield* Effect.promise(() => row.innerText()), '· message ', 'the row says where the viewer is')
+            const said = yield* Effect.promise(() => row.innerText())
+            assert.include(said, '· message ', 'the row says where the viewer is')
+            // A guest invited by name reads as that name, never as its `guest:inv_…` id.
+            assert.include(said, 'Bea')
+            assert.notInclude(said, 'guest:')
             yield* Effect.promise(() => owner.locator('#presence-share-where').waitFor({ state: 'attached', timeout: 30_000 }))
             if (viewport.touch === true) {
               const box = yield* Effect.promise(() => row.boundingBox())
@@ -317,7 +321,9 @@ describe('web: multiplayer presence and follow', () => {
                   )
                 }),
             )
-            assert.include(yield* Effect.promise(() => owner.locator('#follow-bar').innerText()), 'Following')
+            const following = yield* Effect.promise(() => owner.locator('#follow-bar').innerText())
+            assert.include(following, 'Following')
+            assert.notInclude(following, 'guest:', 'the bar names the guest, not its id')
             yield* shoot(owner, `multiplayer-${viewport.name}-02-following.png`)
 
             // The owner's own key stops following, with a way back.
