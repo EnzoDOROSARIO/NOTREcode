@@ -69,14 +69,28 @@ const sameBytes = (left: Uint8Array, right: Uint8Array) => left.length === right
 
 class SetupRefused extends Data.TaggedError('SetupRefused')<{ readonly message: string }> {}
 
-/** What missed in one run: why the turn stopped or did not run, else its end state and each scorer under 1. */
-const detailOf = (options: {
+interface RunOutcome {
   readonly turn: { readonly stopped: TurnStop | null; readonly outputMicros: number; readonly stderr: string }
   readonly state: string | undefined
   readonly missed: ReadonlyArray<string>
   readonly budgetMicros: number
+  readonly costMicros: number
   readonly timeoutSeconds: number
-}) => {
+}
+
+/**
+ * What missed in one run, and how far it ended over its budget: the budgets plugin reserves a call at the output earlier
+ * calls wrote, not at the output ceiling, so the last call can land past the cap.
+ */
+const detailOf = (options: RunOutcome) => {
+  const overshoot = options.costMicros - options.budgetMicros
+  const missed = missedOf(options)
+  if (overshoot <= 0) return missed
+  return [missed, `ended ${overshoot} µ$ over the run's budget of ${options.budgetMicros} µ$`].filter(part => part !== '').join('; ')
+}
+
+/** Why the turn stopped or did not run, else its end state and each scorer under 1. */
+const missedOf = (options: RunOutcome) => {
   if (options.turn.stopped === 'budget')
     return `the turn was stopped: its streamed output (${options.turn.outputMicros} µ$ at the configuration's price) would pass the run's budget of ${options.budgetMicros} µ$`
   if (options.turn.stopped === 'timeout') return `the turn was stopped: it timed out after ${options.timeoutSeconds} s`
@@ -524,7 +538,8 @@ export const makeRunner = (services: RunnerServices) => {
         const judgeCostMicros = (yield* input.judge.spent) - judgedBefore
         const missed = scored.lines.filter(line => line.score < 1).map(line => `${line.label}: ${line.reason}`)
         const state = Option.match(summary, { onNone: () => undefined, onSome: value => value.state })
-        const detail = detailOf({ turn, state, missed, budgetMicros: input.budgetMicros, timeoutSeconds: input.timeoutSeconds })
+        const cost = recordedCost({ usage, stopped: turn.stopped, estimateMicros: turn.estimateMicros })
+        const detail = detailOf({ turn, state, missed, budgetMicros: input.budgetMicros, costMicros: cost.costMicros, timeoutSeconds: input.timeoutSeconds })
         const ended = yield* Clock.currentTimeMillis
         const result: EvalResult = {
           evalId: input.evalId,
@@ -545,7 +560,7 @@ export const makeRunner = (services: RunnerServices) => {
           scores: scored.lines,
           detail,
           ...usage,
-          ...recordedCost({ usage, stopped: turn.stopped, estimateMicros: turn.estimateMicros }),
+          ...cost,
           judgeModel: judgesOf(cell.task) > 0 ? input.judge.model : null,
           judgeCostMicros,
           toolCalls: turn.lines.filter(line => Option.isSome(decodeToolCall(line))).length,

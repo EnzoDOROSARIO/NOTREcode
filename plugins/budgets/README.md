@@ -82,8 +82,11 @@ who gets an alert for an installation or project budget; a scoped budget always 
    it, before the run is driven: a delegated child's calls count against its coordinator's root, a run a trigger started
    (and its children) against the trigger. Spend recorded before a link moves with it.
 3. **Refuse before spending.** The `admit` guard estimates the next call: a model call's prompt at four characters per
-   token plus its bounded output (`maxOutputTokens` of the request, else the config's), at the model's `models.list`
-   price. A call that would go over is refused (or asked) with the spend, the estimate and the three recovery commands;
+   token plus the largest output an earlier call to the same model wrote in this process, at the model's `models.list`
+   price. The output ceiling (`maxOutputTokens` of the request, else the config's) bounds that expectation and is
+   reserved in full only on a model's first call: reserving it every time refused the last calls of runs that would
+   have ended well under a tight cap. A call that writes more than expected can land past the limit by at most its
+   ceiling; the pause alert records the overshoot, and the next call is refused. A call that would go over is refused (or asked) with the spend, the estimate and the three recovery commands;
    nothing reaches the provider and nothing is recorded. Starting a turn, a code program or a trigger fire adds nothing
    itself, so it is refused only once the budget is spent, and it never uses an override: the model call it leads to does.
 4. **Running totals, validated by correctness.** Totals per subject and window are cached and bumped by each recorded

@@ -15,7 +15,7 @@ export interface EngineOptions {
   readonly store: Store
   /** Budgets from `plugins.builtin.budgets.config.budgets`; stored ones with the same id shadow them. */
   readonly configured: ReadonlyArray<Budget>
-  /** Bound on output tokens a model call is estimated at when the request sets no `maxOutputTokens`. */
+  /** Output ceiling of a model call whose request sets no `maxOutputTokens`; reserved only until a call to the model was seen. */
   readonly maxOutputTokens: number
   /** How long cached totals, definitions and prices are trusted before they are read again (another process may write). */
   readonly cacheMillis: number
@@ -132,6 +132,8 @@ export const makeEngine = (options: EngineOptions) => {
   /** Running totals per subject and window, valid while the ledger's newest sequence number is `seq`. */
   const totalsCache = new Map<string, { seq: number; totals: Totals }>()
   const quotas = new Map<string, ReadonlyArray<QuotaWindowLite>>()
+  /** The largest output, in tokens, a call to each model wrote in this process: what the next call is reserved at. */
+  const observedOutput = new Map<string, number>()
   let quotasSeeded = false
   let definitions: DefinitionsCache = { loadedAt: -Infinity, entries: [], fingerprint: '' }
   let prices: PricesCache = {
@@ -442,8 +444,11 @@ export const makeEngine = (options: EngineOptions) => {
     })
 
   /**
-   * What the next call would add, before it runs. A model call: its prompt at four characters per token plus its
-   * bounded output, at the model's price. Anything else (starting a turn, a code program, a trigger fire) adds nothing
+   * What the next call would add, before it runs. A model call: its prompt at four characters per token plus the output
+   * earlier calls to the model wrote (their largest), at the model's price. The output ceiling (`maxOutputTokens`) is only
+   * a bound: reserving it on every call refused the last calls of runs that would have ended well under a tight cap.
+   * Until a call to the model was seen, the ceiling stands. A call that writes more than expected lands past the limit
+   * by at most its ceiling; the overshoot is recorded in the pause alert, and the next call is refused. Anything else (starting a turn, a code program, a trigger fire) adds nothing
    * itself and is refused only once the budget is spent.
    */
   const estimate = (budget: Budget, operationId: string, input: Schema.Json) =>
@@ -455,7 +460,8 @@ export const makeEngine = (options: EngineOptions) => {
       if (budget.metric !== 'costMicros' && budget.metric !== 'tokens') return 0
       const characters = (request.value.system?.length ?? 0) + JSON.stringify(request.value.messages).length + JSON.stringify(request.value.tools ?? []).length
       const inputTokens = Math.ceil(characters / charactersPerToken)
-      const outputTokens = request.value.maxOutputTokens ?? options.maxOutputTokens
+      const ceiling = request.value.maxOutputTokens ?? options.maxOutputTokens
+      const outputTokens = Math.min(ceiling, observedOutput.get(request.value.model) ?? ceiling)
       if (budget.metric === 'tokens') return inputTokens + outputTokens
       const price = yield* priceOf(request.value.model)
       return price === undefined ? 0 : Math.ceil((inputTokens * price.input + outputTokens * price.output) / 1_000_000)
@@ -584,7 +590,9 @@ export const makeEngine = (options: EngineOptions) => {
       if (percent >= pauseAt) {
         if (!(yield* claim('pause'))) return
         yield* claim('alert')
-        const reason = `${describeSpend(budget, key, spent)} (${percent}%)`
+        const overshoot = spent - budget.limit
+        yield* Effect.annotateCurrentSpan({ budget: budget.id, overshoot: Math.max(0, overshoot) })
+        const reason = `${describeSpend(budget, key, spent)} (${percent}%)${overshoot > 0 ? `, ${overshoot}${BudgetWindows.unit(budget)} over its limit` : ''}`
         const paused = yield* pauseRuns({ budget, key, span, current: input.current, reason })
         yield* notify({
           budget,
@@ -617,6 +625,8 @@ export const makeEngine = (options: EngineOptions) => {
       const invocation = yield* CurrentInvocation
       const attribution = yield* attribute({ invocation, thread: entry.thread, participant: entry.participant })
       const tokens = entry.inputTokens + entry.outputTokens
+      if (observedOutput.size > 1_000) observedOutput.clear()
+      observedOutput.set(entry.model, Math.max(observedOutput.get(entry.model) ?? 0, entry.outputTokens))
       const seq = yield* store.record({
         at: entry.at,
         runId: attribution.runId,

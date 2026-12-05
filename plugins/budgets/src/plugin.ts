@@ -27,7 +27,7 @@ export interface BudgetsOptions {
   readonly budgets?: ReadonlyArray<Budget>
   /** Operations the admit guard checks. Default: model calls, agent turns (native and external), code-mode programs and trigger fires. */
   readonly operations?: ReadonlyArray<string>
-  /** Output tokens a model call is estimated at when its request sets no `maxOutputTokens`. Default 4096. */
+  /** Output ceiling of a model call whose request sets no `maxOutputTokens`: what its first call to a model is reserved at; later calls reserve the largest output seen. Default 4096. */
   readonly maxOutputTokens?: number
   /** How long cached totals, definitions and prices are trusted before they are read again. Default 5000 ms. */
   readonly cacheMillis?: number

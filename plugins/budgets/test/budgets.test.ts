@@ -38,7 +38,7 @@ describe('budgets', () => {
         {
           // Spends 500, 800 (81 %), 100 (87 %), then 300 once overridden.
           turns: [
-            { text: ['one'], usage: usage(400, 100) },
+            { text: ['one'], usage: usage(300, 200) },
             { text: ['two'], usage: usage(700, 100) },
             { text: ['three'], usage: usage(50, 50) },
             { text: ['four'], usage: usage(200, 100) },
@@ -62,11 +62,12 @@ describe('budgets', () => {
           assert.strictEqual(yield* call(ask('second')), 'two')
           assert.strictEqual(yield* call(ask('third')), 'three')
 
-          // 1400 spent; a call bounded at 500 output tokens is estimated over 1600 and refused before the provider runs.
+          // 1400 spent; a call expected to write 200 output tokens, like the largest earlier one, is estimated over 1600 and
+          // refused before the provider runs.
           const refused = yield* Effect.flip(call(ask('fourth', 500)))
           assert.strictEqual(refused._tag, 'OperationDenied')
           const reason = refused._tag === 'OperationDenied' ? refused.reason : ''
-          assert.include(reason, `budget thread-cost (thread ${thread.id}): 1400µ$ of 1600µ$ spent in this day; this call needs about 5`)
+          assert.include(reason, `budget thread-cost (thread ${thread.id}): 1400µ$ of 1600µ$ spent in this day; this call needs about 2`)
           assert.include(reason, 'mao budgets override thread-cost')
           const recorded = yield* kernel.invoke(usageReport, { groupBy: 'thread', thread: thread.id })
           assert.strictEqual(recorded.groups[0]?.calls, 3, 'the refused call recorded no usage')
@@ -88,6 +89,45 @@ describe('budgets', () => {
         }).pipe(Effect.provideService(CurrentInvocation, alice)),
       ),
     // Boots the local runtime (SQLite, every built-in).
+    15_000,
+  )
+
+  it.live(
+    'a call is reserved at the output earlier calls produced, not at the output ceiling, and the overshoot is recorded',
+    () =>
+      session(
+        {
+          // Each call spends 1 050 of 5 000. Reserving the 4 096-token ceiling would refuse the fourth call with 1 850 left.
+          turns: [
+            { text: ['one'], usage: usage(1_000, 50) },
+            { text: ['two'], usage: usage(1_000, 50) },
+            { text: ['three'], usage: usage(1_000, 50) },
+            { text: ['four'], usage: usage(1_000, 50) },
+            { text: ['five'], usage: usage(100, 1_000) },
+          ],
+          budgets: { budgets: [{ id: 'run-cap', scope: 'installation', metric: 'costMicros', window: 'day', limit: 5_000 }] },
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const call = (request: ModelRequest) =>
+            kernel.stream(modelsInvoke, request).pipe(
+              Stream.flatMap(part => (part._tag === 'TextDelta' ? Stream.make(part.delta) : Stream.empty)),
+              Stream.mkString,
+            )
+          assert.strictEqual(yield* call(ask('first')), 'one')
+          assert.strictEqual(yield* call(ask('second')), 'two')
+          assert.strictEqual(yield* call(ask('third')), 'three')
+          assert.strictEqual(yield* call(ask('fourth')), 'four', 'reserved at the 50 output tokens earlier calls wrote')
+          // 4 200 spent: the fifth call fits its expectation, then writes 20× more and ends 300 over the cap.
+          assert.strictEqual(yield* call(ask('fifth')), 'five')
+          const [status] = yield* kernel.invoke(budgetsStatus, { id: 'run-cap' })
+          assert.deepInclude(status, { spent: 5_300, remaining: 0, state: 'exhausted' })
+          const notifications = (yield* kernel.invoke(inboxList, { status: 'all' })).items.filter(item => item.notification?.producer === 'budgets')
+          assert.include(notifications[0]?.body ?? '', '300µ$ over its limit')
+          const refused = yield* Effect.flip(call(ask('sixth')))
+          assert.strictEqual(refused._tag, 'OperationDenied')
+        }).pipe(Effect.provideService(CurrentInvocation, alice)),
+      ),
     15_000,
   )
 
