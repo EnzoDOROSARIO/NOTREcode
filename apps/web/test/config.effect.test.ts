@@ -11,6 +11,7 @@ import { pageSlots } from '@maocode/web-plugin/page-sources'
 import { Effect, Schema } from 'effect'
 import type { PluginDetail } from '@maocode/plugin-manager/contracts'
 import {
+  ConfigEvents,
   ConfigMessage,
   ConfigNoDeps,
   ConfigureOutside,
@@ -23,6 +24,7 @@ import {
   SetConfigValue,
   UnsetConfigValue,
 } from '../src/web/views/config-component.ts'
+import { WebTheme } from '../src/web/theme.ts'
 
 /** The JSON Schema `config.schema` sends for an Effect Schema (the registry uses `toJsonSchemaDocument(...).schema`). */
 const jsonOf = (schema: Schema.Top): Schema.Json =>
@@ -614,6 +616,24 @@ describe('Settings › Config on Effect UI', () => {
         .click(segment('Flat'))
         .expectExact(SetConfigValue.make({ key: 'x.surface', value: { mode: 'flat' } }))
         .resolve(SetConfigValue, ConfigMessage.Refused({ key: 'x.surface', message: 'scene' }))
+    }),
+  )
+
+  it.effect('scene: the frame rate offers Auto, which takes the cap back out so each decoration draws at its own', () =>
+    Effect.gen(function* () {
+      const theme = info({ key: 'web.theme', jsonSchema: jsonOf(WebTheme) })
+      const segment = (name: string) => Locator.inside(Locator.attr('id', fieldId('web.theme', ['fps'])), HtmlLocator.role('button', { name }))
+      const s = yield* HtmlScene.make(ConfigNoDeps, every)
+      s.resolve(
+        LoadConfig,
+        loaded({ infos: [theme], values: [setting({ key: 'web.theme', value: { mode: 'dark', name: 'night-reef', motion: true, fps: 15 } })] }),
+      )
+        .expect(segment('15'))
+        .toHaveAttribute('aria-pressed', 'true')
+        .click(segment('Auto'))
+        .emitted(ConfigEvents.ThemeChose({ fps: null }))
+        .expect(segment('Auto'))
+        .toHaveAttribute('aria-pressed', 'true')
     }),
   )
 

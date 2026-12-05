@@ -45,6 +45,8 @@ interface FieldContext<Msg> {
   readonly placeholderOf?: ((path: ReadonlyArray<string>) => string | undefined) | undefined
   /** The known ids a declared source listed; `undefined` while unread or when it failed, and the list stays free text. */
   readonly sourceOf?: ((source: SettingSource) => ReadonlyArray<SourceItem> | undefined) | undefined
+  /** What an optional choice's way back to its default reads (`Auto`); it then sits in the row as one more choice. */
+  readonly unsetLabel?: string | undefined
   readonly events: FieldEvents<Msg>
 }
 
@@ -134,11 +136,13 @@ const control = <Msg>(
     case 'enum': {
       const shown = display(value)
       const chosen = shape.options.some(option => display(option) === shown) ? shown : ''
-      const choices = [...(optional ? [unsetOption] : []), ...shape.options.map(option => ({ value: display(option), label: optionLabel(shape, option) }))]
+      const unset = context.unsetLabel === undefined ? unsetOption : { ...unsetOption, label: context.unsetLabel }
+      const choices = [...(optional ? [unset] : []), ...shape.options.map(option => ({ value: display(option), label: optionLabel(shape, option) }))]
+      const limit = segmentedLimit.choices + (context.unsetLabel === undefined ? 0 : 1)
       const pick = (picked: string) => (picked === '' ? context.events.unset(path) : context.events.committed(path, picked))
       // Linear's and Raycast's settings: a few short choices are all on show as one segmented control; more, or longer
       // ones that would wrap in a group's column or on a phone, open a select.
-      if (choices.length <= segmentedLimit.choices && choices.reduce((sum, choice) => sum + choice.label.length, 0) <= segmentedLimit.characters)
+      if (choices.length <= limit && choices.reduce((sum, choice) => sum + choice.label.length, 0) <= segmentedLimit.characters)
         return h.div
           .attr('id', context.idOf(path))
           .attr('data-setting-choice', context.key)
@@ -146,7 +150,7 @@ const control = <Msg>(
       return h.div.class(styles.select).children(
         SelectField(h, {
           key: context.idOf(path),
-          props: { id: context.idOf(path), label, value: chosen, placeholder: unsetOption.label, wide: true, options: choices },
+          props: { id: context.idOf(path), label, value: chosen, placeholder: unset.label, wide: true, options: choices },
           onEmit: event => pick(event.value),
         }),
       )
@@ -666,6 +670,7 @@ export const shapeControl = <Msg>(options: {
   readonly draftOf: (path: ReadonlyArray<string>) => string | undefined
   readonly placeholderOf?: ((path: ReadonlyArray<string>) => string | undefined) | undefined
   readonly sourceOf?: ((source: SettingSource) => ReadonlyArray<SourceItem> | undefined) | undefined
+  readonly unsetLabel?: string | undefined
   readonly events: FieldEvents<Msg>
 }): Control<Msg> =>
   control(
@@ -679,6 +684,7 @@ export const shapeControl = <Msg>(options: {
       draftOf: options.draftOf,
       placeholderOf: options.placeholderOf,
       sourceOf: options.sourceOf,
+      unsetLabel: options.unsetLabel,
       events: options.events,
     },
     options.shape,

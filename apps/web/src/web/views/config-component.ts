@@ -1079,6 +1079,8 @@ const appearanceView = ConfigDef.fragment((h, model: ConfigModel, info: SettingI
                     path: ['fps'],
                     key: info.key,
                     label: 'Frame rate',
+                    optional: true,
+                    unsetLabel: 'Auto',
                     invalid: model.errors[info.key] !== undefined,
                     idOf: path => fieldId(info.key, path),
                     draftOf: path => model.drafts[draftKey(info.key, path)],
