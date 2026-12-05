@@ -271,7 +271,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 21. ✓ In the terminal UI, Escape closes dialogs, `/` commands autocomplete, and mouse clicks and scrolling work (on by default, `tui.mouse`). Real terminals are not driven in CI yet.
 22. ✓ Opening a panel that is already open focuses it, and never crashes the app.
 23. ✓ Zen mode hides everything but the thread and the composer, and leaving restores the same layout.
-24. ○ A keyboard shortcut sheet, with layered shortcuts (chords and sequences). missing: the sheet exists (a `?` overlay that lists the shortcuts the shell answers, opened from the rail or the palette); chords and sequences are not built.
+24. ◐ A keyboard shortcut sheet, with layered shortcuts (chords and sequences). The sheet is a `?` overlay opened from the rail or the palette, and two-key sequences are built: G then N starts a thread, G then S opens Settings. missing: chords.
 25. ○ Each thread shows which machine its agent runs on, and the user can pick another.
 26. ○ A processes view: dev servers, background jobs and their logs, per thread.
 27. ✓ One line under each finished turn summarizes it (commands run and which failed, files edited), and each tool call shows when it started and how long it took. Checked in a real browser at desktop and phone widths, light and dark.
@@ -337,38 +337,38 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 79. ○ Folded, the sidebar keeps its head row (toggle, back, forward, new thread, palette) over the stage, and the rail's foot is a slot each plugin fills with its own control. missing: all of it.
 80. ✓ Above the composer, each running process and each subagent of the thread has its own row: what it runs, how long, its last output or step, and ways to open it and stop it.
 81. ○ Every web UI piece is drawn by the plugin that owns its data, through slots and operations, never hard-wired into the shell. missing: an audit and its fixes.
-82. ○ A side area holds two panels stacked, and a tab dropped on its top or bottom half splits it. missing: all of it.
+82. ✓ A side area holds two panels stacked, and a tab dropped on its top or bottom half splits it.
 83. ○ The AI accounts, Agent directory and Agent toolkit panels work like DSH's, each drawn by the plugin that owns it. missing: all of it.
 84. ○ Settings work like DSH's: a tab by default with All, harness and plugin sections, search, a Modified filter and inherit or override marks; plugins draw their own sections and share parts (a provider card, a model picker) other pages reuse. missing: all of it.
 85. ✓ The Version control panel works like DSH's: one header row and landmark row, empty revisions hidden by default (the current one kept), more rows on scroll, a revision opening with its files' line counts and each patch read when opened, the right-click menu's writes and drag and drop of bookmarks, tags and revisions.
 86. ◐ A new tab opens a list of the views this page can open, from a plugin other plugins offer views to by declaring them; without it a new tab is a new thread. missing: descriptions for most plugin views.
 87. ✓ The thread header names the account and the model the thread runs on.
-88. ○ Every panel opens and draws something useful, proven by a test that opens them all, and every panel shares one look: header, toolbar, rows and empty states. missing: all of it.
-89. ○ A rail item shows a count when something waits there, and a wait that needs a person is also a notification. missing: all of it.
+88. ◐ Every panel opens and draws something useful, proven by a test that opens them all, and every panel shares one look: header, toolbar, rows and empty states. A test opens, draws and closes every registered panel on desktop and phone. missing: one shared look (header, toolbar, rows and empty states) across panels.
+89. ✓ A rail item shows a count when something waits there, and a wait that needs a person is also a notification.
 90. ○ The status bar offers the update with the number of new revisions, opening what changed and how to update. missing: all of it.
-91. ○ Selected text in a thread can be annotated from a button beside the selection, on a phone too; the annotations ride with the next message and each quote leads back to its text. missing: all of it.
+91. ✓ Selected text in a thread can be annotated from a button beside the selection, on a phone too; the annotations ride with the next message and each quote leads back to its text.
 92. ○ A thread with a goal shows it above the composer with edit, pause and delete, and any banner there shows its full text without editing. missing: all of it.
 93. ○ Long user messages fold to a few lines with Show all, every message and tool call can show its time, and a long thread loads older messages as the person scrolls up. missing: all of it.
 94. ◐ The left rail groups its views into folders the person makes by dragging one view onto another, as phone apps do, with a view to organize them, and its add button offers views without squeezing a page into the rail. missing: folders on a phone.
 95. ○ The composer shows each @ reference as a chip with the thread, skill, agent or file it names, and sent messages show the same chips. missing: all of it.
 96. ○ The thread header names the effort too, and lists every account and model the thread used with when; the bell opens a notification center like Linear's. missing: all of it.
-97. ○ Agents can fetch a public X post with its media, quotes and thread, and read the timing and key frames of a video or GIF animation. missing: all of it.
+97. ✓ Agents can fetch a public X post with its media, quotes and thread, and read the timing and key frames of a video or GIF animation.
 98. ○ The Version control panel matches DSH's look, and every move it makes in the history asks first in a card under the row. missing: the look and the inline confirms.
 99. ○ Images in a thread offer Copy image, Download and Show in Finder on right click, and sent messages show their quotes, references and thumbnails as the composer did. missing: all of it.
 100. ○ The version control view works on a plain git repository and is named for what it shows, not for jj. missing: all of it.
 101. ○ A new thread can start in any project folder, picked like t3code does. missing: all of it.
 102. ○ A working thread shows a spinner on its tab, and losing the server shows one calm bar. missing: all of it.
-103. ○ Every panel looks right wherever it is docked: sidebar, right dock, stacked half or centre. missing: all of it.
+103. ✓ Every panel looks right wherever it is docked: sidebar, right dock, stacked half or centre.
 104. ✓ Typing in any field never reloads the page or loses the caret, proven by a test that types into every field of Settings, every panel and the composer.
 105. ✓ The version control graph finds the repository from the thread's own folder, a worktree, a workspace or the root.
 106. ✓ A WebMCP pairing lasts while its tab is open, with no countdown.
-107. ○ A terminal panel runs a real shell that survives page reloads and server restarts, docks at the bottom, and sends a selection to the composer. missing: all of it.
+107. ◐ A terminal panel runs a real shell that survives page reloads and server restarts, docks at the bottom, and sends a selection to the composer. missing: a test that restarts the server under an open terminal.
 108. ○ The page never sends the same read twice at once, groups the calls it makes together, and fetches what a hover or idle time predicts. missing: all of it.
 109. ○ Point at something on the page, say what to change, and an agent edits the code and the page shows the result. missing: everything past pairing the owner's tab on load.
-110. ○ A thread opens on its "Since you left" line, and a quiet row says what happened since; the row is the catch-up plugin, off by default. missing: one to-the-end control instead of two, J scoped to its panel through a page command, and a test with two panels on one thread.
+110. ◐ A thread opens on its "Since you left" line, and a quiet row says what happened since; the row is the catch-up plugin, off by default. missing: one to-the-end control instead of two, J scoped to its panel through a page command, and a test with two panels on one thread.
 111. ○ A focused row offers a short list of actions its plugin chose, Mod+. lists them alone and ⌘K lists them first. missing: a palette focus trap after an action closes the row's tab, human titles for the main actions, and a second kind proven in the browser.
-112. ○ Alt+click any item, or long-press it on a phone, says which plugin and setting put it there, and hides it or turns its plugin off through the Plugins page with Undo; the plugin is off by default. missing: what an item reads, the shell's own items as data, and the terminal UI.
-113. ○ The composer quotes the next turn before Send, warns when the account's window would run out at this pace or a budget pass 80 %, and holds a thread's first Send once; the plugin is off by default. missing: a price on Best-of and workflow launches, and a calm warning instead of the error line.
+112. ◐ Alt+click any item, or long-press it on a phone, says which plugin and setting put it there, and hides it or turns its plugin off through the Plugins page with Undo; the plugin is off by default. missing: what an item reads, the shell's own items as data, and the terminal UI.
+113. ◐ The composer quotes the next turn before Send, warns when the account's window would run out at this pace or a budget pass 80 %, and holds a thread's first Send once; the plugin is off by default. missing: a price on Best-of and workflow launches, and a calm warning instead of the error line.
 
 ## 11. Distribution: federation, fleet, relay and pools
 
