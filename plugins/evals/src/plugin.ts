@@ -3,7 +3,7 @@ import { migrate } from '@maocode/storage'
 import { Effect, FileSystem, Path } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
-import { evalsEstimate, evalsResults, evalsRun, evalsTasks, operations } from './contracts.ts'
+import { evalsEstimate, evalsHistory, evalsNew, evalsResults, evalsRun, evalsTasks, operations } from './contracts.ts'
 import { exposures } from './exposures.ts'
 import type { EvalsOptions } from './options.ts'
 import { makeRunner } from './runner.ts'
@@ -31,7 +31,9 @@ export const evalsPlugin = (options: EvalsOptions = {}) =>
         spawner: yield* ChildProcessSpawner.ChildProcessSpawner,
       })
       return [
-        contribute(evalsTasks).impl({ name: 'builtin', strength: 'default', run: () => Effect.succeed(runner.tasks) }),
+        contribute(evalsTasks).impl({ name: 'files', strength: 'default', run: () => runner.tasks }),
+        contribute(evalsNew).impl({ name: 'files', strength: 'default', run: runner.create }),
+        contribute(evalsHistory).impl({ name: 'sqlite', strength: 'default', run: runner.history }),
         contribute(evalsEstimate).impl({ name: 'builtin', strength: 'default', run: runner.estimate }),
         contribute(evalsRun).impl({ name: 'cli', strength: 'default', run: runner.run }),
         contribute(evalsResults).impl({ name: 'sqlite', strength: 'default', run: runner.read }),

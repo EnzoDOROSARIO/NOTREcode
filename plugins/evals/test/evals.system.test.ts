@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { withConfigBuiltin } from '@maocode/config/builtin'
 import { evalsBuiltin, type EvalsOptions } from '@maocode/evals/builtin'
-import { evalsEstimate, evalsResults, evalsRun, evalsTasks, type EvalTask } from '@maocode/evals/contracts'
+import { evalsEstimate, evalsHistory, evalsNew, evalsResults, evalsRun, evalsTasks, type EvalTask } from '@maocode/evals/contracts'
 import { evalsPlugin } from '@maocode/evals'
 import { Host } from '@maocode/host'
 import { Kernel } from '@maocode/kernel'
@@ -37,7 +37,10 @@ const session = <A, E>(
       description: 'Models with a priced scripted provider.',
       enabledByDefault: true,
       config: Schema.Struct({}),
-      plugins: () => [modelsPlugin(), scriptedModels({ turns: options.judgeTurns ?? [], price: { inputPerMillion: 1_000_000, outputPerMillion: 1_000_000 } })],
+      plugins: () => [
+        modelsPlugin(),
+        scriptedModels({ turns: options.judgeTurns ?? [], repeat: true, price: { inputPerMillion: 1_000_000, outputPerMillion: 1_000_000 } }),
+      ],
     })
     const entries = [
       ...builtinPlugins.filter(entry => entry.id !== 'evals' && entry.id !== 'models'),
@@ -74,8 +77,12 @@ describe('evals', () => {
             const kernel = yield* Kernel
             const tasks = yield* kernel.invoke(evalsTasks, {})
             assert.deepStrictEqual(
-              tasks.map(task => task.id),
-              ['create-file', 'bump-version', 'fix-typo'],
+              tasks.tasks.map(entry => [entry.task.id, entry.source]),
+              [
+                ['create-file', 'built-in'],
+                ['bump-version', 'built-in'],
+                ['fix-typo', 'built-in'],
+              ],
             )
 
             const plan = { configs: [{ label: 'executor', preset: 'executor' }], dry: true, budgetMicros: 1 }
@@ -280,6 +287,54 @@ describe('evals', () => {
             assert.deepInclude(ran.summary[0], { config: 'planner', runs: 1, passed: 1 })
             const stored = yield* kernel.invoke(evalsResults, {})
             assert.deepStrictEqual(stored.results, ran.results, 'scores and the judge read back from the table')
+          }),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    timeout,
+  )
+
+  it.live(
+    'scaffolds a task file with evals.new that runs dry at once, and records the task and role hashes the history compares by',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        yield* session(
+          { home: dirs.home, evals: { scratchRoot: dirs.runs, tasks: [] }, judgeTurns: [{ text: ['{"score": 0.9, "reason": "a short usage section"}'] }] },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const created = yield* kernel.invoke(evalsNew, { name: 'usage-docs' })
+            assert.match(created.file, /evals\/usage-docs\.eval\.json$/, 'no project is open: it goes to the installation')
+            const again = yield* Effect.flip(kernel.invoke(evalsNew, { name: 'usage-docs' }))
+            assert.strictEqual(again._tag, 'EvalRefused', 'an existing task file is never overwritten')
+
+            const listed = yield* kernel.invoke(evalsTasks, {})
+            assert.deepStrictEqual(
+              listed.tasks.map(entry => [entry.task.id, entry.source]),
+              [['usage-docs', created.file]],
+            )
+            const hash = listed.tasks[0]?.hash ?? ''
+            const judge = { model: 'scripted/default', budgetMicros: 1_000_000 }
+            const plan = { configs: [{ label: 'exec', template: 'executor' }], dry: true, budgetMicros: 1, judge }
+            const shown = yield* kernel.invoke(evalsEstimate, plan)
+            assert.deepStrictEqual(shown.refusals, [])
+            const ran = yield* kernel.invoke(evalsRun, { ...plan, acceptTotalMicros: shown.totalMicros })
+            assert.deepInclude(ran.results[0], { task: 'usage-docs', pass: true, role: 'executor', taskHash: hash, skillHash: null })
+            assert.match(ran.results[0]?.roleHash ?? '', /^[0-9a-f]{64}$/)
+
+            // An edited task file is a new hash: the history keeps both, so a changed task never compares as the same one.
+            yield* fs.writeFileString(created.file, (yield* fs.readFileString(created.file)).replace('"threshold": 0.8', '"threshold": 0.7'))
+            const rerun = yield* kernel.invoke(evalsRun, { ...plan, acceptTotalMicros: shown.totalMicros })
+            const history = yield* kernel.invoke(evalsHistory, { task: 'usage-docs' })
+            assert.deepStrictEqual(
+              history.map(row => [row.evalId, row.config, row.passed, row.runs]),
+              [
+                [rerun.evalId, 'exec', 1, 1],
+                [ran.evalId, 'exec', 1, 1],
+              ],
+            )
+            assert.notStrictEqual(history[0]?.taskHash, history[1]?.taskHash)
+            assert.strictEqual(history[0]?.roleHash, history[1]?.roleHash, 'the role did not change')
           }),
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

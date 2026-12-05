@@ -1,6 +1,6 @@
 import { whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
-import { evalsEstimate, evalsResults, evalsRun, evalsTasks } from './contracts.ts'
+import { evalsEstimate, evalsHistory, evalsNew, evalsResults, evalsRun, evalsTasks } from './contracts.ts'
 
 const summaryLines = {
   each: 'summary',
@@ -18,7 +18,39 @@ export const exposures = whenLoaded(
   exposeTools({
     name: 'evals',
     entries: [
-      { _tag: 'Tool', operation: evalsTasks.id, render: { _tag: 'Text', lines: [{ each: '', lines: ['{id}\t{title}'], empty: 'no eval tasks' }] } },
+      {
+        _tag: 'Tool',
+        operation: evalsTasks.id,
+        render: {
+          _tag: 'Text',
+          lines: [
+            { each: 'tasks', lines: ['{task.id}\t{task.title}\t{source}'], empty: 'no eval tasks: mao evals new <name> writes one' },
+            { each: 'skipped', lines: ['skipped {file}: {reason}'] },
+          ],
+        },
+      },
+      {
+        _tag: 'Tool',
+        operation: evalsNew.id,
+        cli: { path: ['evals', 'new'], positional: ['name'] },
+        render: { _tag: 'Text', lines: ['wrote {file}', { status: 'edit it, then: mao evals estimate --tasks {id} …' }] },
+      },
+      {
+        _tag: 'Tool',
+        operation: evalsHistory.id,
+        render: {
+          _tag: 'Text',
+          lines: [
+            {
+              each: '',
+              lines: [
+                '{evalId}\t{task}\t{config}\tscore {score|fixed:2}\t{passed}/{runs} passed\t{costMicros} µ$\t{millis} ms\t{model}\ttask {taskHash|head:8} role {roleHash|head:8}',
+              ],
+              empty: 'no eval has run yet: mao evals estimate, then mao evals run',
+            },
+          ],
+        },
+      },
       {
         _tag: 'Tool',
         operation: evalsEstimate.id,

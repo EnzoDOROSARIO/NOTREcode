@@ -87,6 +87,23 @@ export const EvalTask = Schema.Struct({
 })
 export type EvalTask = typeof EvalTask.Type
 
+/** A task as listed: where it came from and the content hash a stored row is compared by. */
+export const EvalTaskEntry = Schema.Struct({ task: EvalTask, source: Schema.String, hash: Schema.String })
+export type EvalTaskEntry = typeof EvalTaskEntry.Type
+
+/** A task file that did not load, and why. */
+export const SkippedFile = Schema.Struct({ file: Schema.String, reason: Schema.String })
+
+/** One scorer's verdict on a run: what it checked, 0 to 1, its weight, and why (empty when it passed). */
+export const ScoreLine = Schema.Struct({
+  type: Schema.String,
+  label: Schema.String,
+  score: Schema.Number,
+  weight: Schema.Number,
+  reason: Schema.String,
+})
+export type ScoreLine = typeof ScoreLine.Type
+
 /**
  * One subscription account a run signs in with: the official CLI's own credential file, copied into each run's private
  * profile and removed with it. The copy is the CLI's file as is (never read for a token); when the CLI rotated it during

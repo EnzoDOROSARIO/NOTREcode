@@ -2,7 +2,7 @@ import type { Migration } from '@maocode/storage'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { EvalFailure, EvalResult } from './contracts.ts'
-import { ScoreLine } from './scorers.ts'
+import { ScoreLine } from './options.ts'
 
 export const migrations: ReadonlyArray<Migration> = [
   {
@@ -48,6 +48,19 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    id: '003-evals-hashes',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(
+        Effect.all([
+          sql`ALTER TABLE evals_results ADD COLUMN role TEXT`,
+          sql`ALTER TABLE evals_results ADD COLUMN task_hash TEXT NOT NULL DEFAULT ''`,
+          sql`ALTER TABLE evals_results ADD COLUMN role_hash TEXT`,
+          sql`ALTER TABLE evals_results ADD COLUMN skill_hash TEXT`,
+        ]),
+      ),
+    ),
+  },
 ]
 
 const Row = Schema.Struct({
@@ -71,11 +84,36 @@ const Row = Schema.Struct({
   scores: Schema.fromJsonString(Schema.Array(ScoreLine)),
   judge_model: Schema.NullOr(Schema.String),
   judge_cost_micros: Schema.Number,
+  role: Schema.NullOr(Schema.String),
+  task_hash: Schema.String,
+  role_hash: Schema.NullOr(Schema.String),
+  skill_hash: Schema.NullOr(Schema.String),
 })
 const encodeScores = Schema.encodeSync(Schema.fromJsonString(Schema.Array(ScoreLine)))
 const decodeRows = Schema.decodeUnknownEffect(Schema.Array(Row))
 const decodeNewest = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ eval_id: Schema.String })))
 const asResult = Schema.decodeUnknownEffect(EvalResult)
+const decodeHistory = Schema.decodeUnknownEffect(
+  Schema.Array(
+    Schema.Struct({
+      eval_id: Schema.String,
+      at: Schema.Number,
+      task: Schema.String,
+      config: Schema.String,
+      model: Schema.NullOr(Schema.String),
+      role: Schema.NullOr(Schema.String),
+      task_hash: Schema.String,
+      role_hash: Schema.NullOr(Schema.String),
+      skill_hash: Schema.NullOr(Schema.String),
+      dry: Schema.Number,
+      runs: Schema.Number,
+      passed: Schema.Number,
+      score: Schema.Number,
+      cost_micros: Schema.Number,
+      millis: Schema.Number,
+    }),
+  ),
+)
 
 const storageFailure = (cause: { readonly message: string }) =>
   new EvalFailure({
@@ -87,11 +125,14 @@ const storageFailure = (cause: { readonly message: string }) =>
 export const makeStore = (sql: SqlClient.SqlClient) => {
   const record = (result: EvalResult, seq: number) =>
     sql`INSERT INTO evals_results (eval_id, seq, at, task, config, model, preset, attempt, dry, pass, detail, cost_micros, input_tokens, output_tokens, millis, budget_micros,
-                                   score, threshold, scores, judge_model, judge_cost_micros)
+                                   score, threshold, scores, judge_model, judge_cost_micros, role, task_hash, role_hash, skill_hash)
         VALUES (${result.evalId}, ${seq}, ${result.at}, ${result.task}, ${result.config}, ${result.model}, ${result.preset}, ${result.attempt},
                 ${result.dry ? 1 : 0}, ${result.pass ? 1 : 0}, ${result.detail}, ${result.costMicros}, ${result.inputTokens}, ${result.outputTokens},
                 ${result.millis}, ${result.budgetMicros}, ${result.score}, ${result.threshold}, ${encodeScores(result.scores)}, ${result.judgeModel},
-                ${result.judgeCostMicros})`.pipe(Effect.asVoid, Effect.mapError(storageFailure))
+                ${result.judgeCostMicros}, ${result.role}, ${result.taskHash}, ${result.roleHash}, ${result.skillHash})`.pipe(
+      Effect.asVoid,
+      Effect.mapError(storageFailure),
+    )
 
   const newest = sql`SELECT eval_id FROM evals_results ORDER BY at DESC, seq DESC LIMIT 1`.pipe(
     Effect.flatMap(decodeNewest),
@@ -111,6 +152,10 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
             config: row.config,
             model: row.model,
             preset: row.preset,
+            role: row.role,
+            taskHash: row.task_hash,
+            roleHash: row.role_hash,
+            skillHash: row.skill_hash,
             attempt: row.attempt,
             dry: row.dry === 1,
             pass: row.pass === 1,
@@ -131,5 +176,38 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
       Effect.mapError(storageFailure),
     )
 
-  return { record, newest, results }
+  /** One line per eval, task and configuration, newest eval first: what `evals.history` compares. */
+  const history = (input: { readonly task: string | null; readonly limit: number }) =>
+    sql`SELECT eval_id, MIN(at) AS at, task, config, MAX(model) AS model, MAX(role) AS role, MAX(task_hash) AS task_hash, MAX(role_hash) AS role_hash,
+               MAX(skill_hash) AS skill_hash, MAX(dry) AS dry, COUNT(*) AS runs, SUM(pass) AS passed, AVG(score) AS score,
+               SUM(cost_micros) AS cost_micros, SUM(millis) AS millis
+        FROM evals_results
+        WHERE ${input.task === null ? sql`1 = 1` : sql`task = ${input.task}`}
+        GROUP BY eval_id, task, config
+        ORDER BY MIN(at) DESC, task, config
+        LIMIT ${input.limit}`.pipe(
+      Effect.flatMap(decodeHistory),
+      Effect.map(rows =>
+        rows.map(row => ({
+          evalId: row.eval_id,
+          at: row.at,
+          task: row.task,
+          config: row.config,
+          model: row.model,
+          role: row.role,
+          taskHash: row.task_hash,
+          roleHash: row.role_hash,
+          skillHash: row.skill_hash,
+          dry: row.dry === 1,
+          runs: row.runs,
+          passed: row.passed,
+          score: row.score,
+          costMicros: row.cost_micros,
+          millis: row.millis,
+        })),
+      ),
+      Effect.mapError(storageFailure),
+    )
+
+  return { record, newest, results, history }
 }

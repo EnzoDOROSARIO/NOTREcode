@@ -3,10 +3,10 @@
   "features": [
     {
       "id": "run",
-      "title": "Run deterministic tasks under several agent configurations, isolated and cost-gated",
-      "summary": "evals.estimate shows one estimate per run and the total before anything starts; evals.run refuses a plan above the accepted total or a run above its hard budget, runs each task under each configuration in its own scratch home and workspace (removed afterwards, the budget held in that home), checks the files it left and stores pass, cost, tokens and time; evals.results reads the table back. Dry runs replay scripted transcripts at zero tokens.",
+      "title": "Run eval tasks under several agent configurations, isolated, cost-gated and scored",
+      "summary": "evals.estimate shows one estimate per run and the total before anything starts; evals.run refuses a plan above the accepted total or a run above its hard budget, runs each task under each configuration in its own scratch home and workspace (removed afterwards, the budget held in that home), grades what it left with weighted scorers (file, command and JSON Schema checks, a judge model on its own budget) and stores score, pass, cost, tokens, time and the task, role and skill hashes; evals.results and evals.history read them back. evals.new writes a task file (`.maocode/evals/<name>.eval.json`) that runs dry at once. Dry runs replay scripted transcripts at zero tokens.",
       "surfaces": ["cli", "agent", "mcp"],
-      "operations": ["evals.tasks", "evals.estimate", "evals.run", "evals.results"],
+      "operations": ["evals.tasks", "evals.new", "evals.estimate", "evals.run", "evals.results", "evals.history"],
       "settings": [],
       "proof": [
         {
@@ -18,6 +18,16 @@
           "kind": "system",
           "file": "plugins/evals/test/evals.system.test.ts",
           "test": "scores a run whose files differ as failed, and refuses a plan above the accepted total or an unpriced real run"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/evals/test/evals.system.test.ts",
+          "test": "grades a run with weighted scorers and a judge on its own budget, and records the judge model and its spend"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/evals/test/evals.system.test.ts",
+          "test": "scaffolds a task file with evals.new that runs dry at once, and records the task and role hashes the history compares by"
         },
         {
           "kind": "cli",

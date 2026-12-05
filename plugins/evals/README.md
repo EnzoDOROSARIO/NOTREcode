@@ -9,10 +9,12 @@ passes as often as Terra at a fifth of the cost" is a row in a table with a comm
 
 | Operation        | Kind     | What it does                                                                                                                |
 | ---------------- | -------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `evals.tasks`    | query    | The task set: prompt, starting files, expected files, token guess.                                                          |
+| `evals.tasks`    | query    | The task set (built in, then task files) with each task's source and content hash, and the files skipped with why.          |
+| `evals.new`      | mutation | Writes `<name>.eval.json` to edit: a task that runs dry at once (`mao evals new <name>`).                                   |
 | `evals.estimate` | query    | One estimate per run (task × configuration × repeat), the total, and why `evals.run` would refuse the plan. Spends nothing. |
 | `evals.run`      | mutation | Runs the plan and stores one row per run: pass, detail, cost, tokens, time.                                                 |
 | `evals.results`  | query    | The stored table of one eval (default: the newest), with totals per configuration.                                          |
+| `evals.history`  | query    | Every stored eval, one row per task × configuration, with the task, role and skill hashes runs compare by.                  |
 
 ## Isolation and cost
 
@@ -50,6 +52,35 @@ gets no maocode system prompt or tools (`agent-runtimes`); its preset therefore 
 | `create-file`  | Create `hello.txt` with exact contents.                |
 | `bump-version` | Bump `package.json` from 1.0.0 to 1.1.0, nothing else. |
 | `fix-typo`     | Fix the first word of `README.md`, nothing else.       |
+
+## Task files
+
+A task is a data file, `<name>.eval.json`, in a project's `.maocode/evals/` (versioned with the roles and skills it
+tests; loaded once the project is trusted, `mao trust`) or in `<home>/evals/`. A project's file replaces an
+installation's or a built-in task of the same id. `mao evals new <name>` writes one that runs dry at once:
+
+```json
+{
+  "title": "Fix the bug the failing test shows",
+  "prompt": ["`node --test` fails.", "Fix the source, not the test."],
+  "fixture": "fixtures/fix-failing-test",
+  "role": "executor",
+  "scorers": [
+    { "type": "command", "run": "node --test", "weight": 3 },
+    { "type": "judge", "rubric": "The fix is in the source and minimal.", "files": ["src/cart.js"] }
+  ],
+  "threshold": 0.8,
+  "tokenGuess": { "input": 40000, "output": 3000 },
+  "script": [{ "text": ["Fixed."] }]
+}
+```
+
+`prompt` and `rubric` take a string or lines. `fixture` is a directory beside the file whose files start the workspace
+(`files` adds or replaces single files). `role` names the role template under test when a configuration names none;
+`skill` names a skill whose instructions open the prompt. Each row records the task's content hash (fixture included),
+the role's (brief and preset) and the skill's, beside the model: `evals.history` lines up runs of the same task, and a
+changed hash says the task, role or skill changed between them. Why data, not an `.eval.ts`: every channel (the web
+panel, an agent, a remote worker) lists, hashes and writes it without running code, like triggers and compositions.
 
 ## Scorers
 

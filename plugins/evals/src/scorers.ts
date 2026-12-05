@@ -1,16 +1,6 @@
 import { Duration, Effect, type FileSystem, JsonSchema, Option, type Path, Schema, SchemaRepresentation, Stream } from 'effect'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
-import type { EvalTask, Scorer } from './options.ts'
-
-/** One scorer's verdict on a run: what it checked, 0 to 1, its weight, and why (empty when it passed). */
-export const ScoreLine = Schema.Struct({
-  type: Schema.String,
-  label: Schema.String,
-  score: Schema.Number,
-  weight: Schema.Number,
-  reason: Schema.String,
-})
-export type ScoreLine = typeof ScoreLine.Type
+import type { EvalTask, ScoreLine, Scorer } from './options.ts'
 
 /** What a judge is asked and answers; the runner binds it to a model and a budget. */
 interface JudgeRequest {

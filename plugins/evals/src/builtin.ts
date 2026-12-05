@@ -5,7 +5,7 @@ export { EvalsOptions }
 /**
  * The `evals` built-in entry, as data (the runtime builds it with its own `builtin()`, `builtin-entries.gen.ts`). Off by
  * default: a real eval spends tokens, money and machine time, so it ships off until someone turns it on (`mao plugins
- * enable evals`). It adds four operations and one table; a run starts maocode in a scratch home of its own.
+ * enable evals`). It adds six operations and one table; a run starts maocode in a scratch home of its own.
  */
 export const evalsBuiltin = {
   id: 'evals',
@@ -18,7 +18,7 @@ export const evalsBuiltin = {
     name: 'Evals',
     area: 'advanced' as const,
     requires: { plugins: ['models'] },
-    capabilities: { operations: ['evals.tasks', 'evals.estimate', 'evals.run', 'evals.results'] },
+    capabilities: { operations: ['evals.*'], access: { operations: ['runtime.info', 'agents.templates', 'agentPresets.show', 'skills.get'] } },
   },
   // The plugin stays lazily imported: a boot never evaluates it until the entry is enabled.
   load: async (config: EvalsOptions) => {

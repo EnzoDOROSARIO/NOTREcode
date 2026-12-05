@@ -1,12 +1,14 @@
 import { Kernel } from '@maocode/kernel'
 import { modelsList } from '@maocode/models/contracts'
 import { Clock, Data, Effect, FileSystem, Option, Path, Random, Schema, Stream } from 'effect'
+import * as Digest from 'effect/crypto/Digest'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { type EvalConfig, EvalFailure, EvalRefused, type EvalResult, type evalsEstimate, type evalsRun } from './contracts.ts'
+import { type EvalConfig, EvalFailure, EvalRefused, type EvalResult, type evalsEstimate, type evalsNew, type evalsRun } from './contracts.ts'
 import { judgeGuessMicros, makeJudge } from './judge.ts'
 import type { EvalAccount, EvalsOptions, EvalTask } from './options.ts'
 import { type Judge, makeScorers } from './scorers.ts'
 import type { makeStore } from './store.ts'
+import { loadTaskFiles, scaffoldOf } from './task-files.ts'
 import { builtinTasks } from './tasks.ts'
 
 type Plan = typeof evalsEstimate.input.Type
@@ -55,14 +57,28 @@ class SetupRefused extends Data.TaggedError('SetupRefused')<{ readonly message: 
 
 interface RunCell {
   readonly task: EvalTask
+  readonly taskHash: string
   readonly config: EvalConfig
   readonly attempt: number
+  /** The role template under test (the configuration's, else the task's) and its content hash. */
+  readonly role: string | null
+  readonly roleHash: string | null
   /** The role template's brief, which opens the prompt: the one channel every agent, a CLI included, reads. */
   readonly brief: string | null
+  /** The skill under test's instructions, which follow the brief, and their hash. */
+  readonly skill: string | null
+  readonly skillHash: string | null
   /** The configuration's preset, else its template's. */
   readonly preset: string | undefined
   readonly estimateMicros: number | null
 }
+
+/** What evals reads of `runtime.info`: where the installation and the open project are, and whether it is trusted. */
+const decodeWhere = Schema.decodeUnknownEffect(
+  Schema.Struct({ home: Schema.String, project: Schema.NullOr(Schema.String), trust: Schema.NullOr(Schema.Struct({ status: Schema.String })) }),
+)
+const decodeSkill = Schema.decodeUnknownEffect(Schema.Struct({ instructions: Schema.String }))
+const encodeJson = Schema.encodeUnknownSync(Schema.fromJsonString(Schema.Json))
 
 /** What a run reads of `agents.templates`: called by id, so evals needs no dependency on the agents plugin. */
 const decodeTemplates = Schema.decodeUnknownEffect(
@@ -90,11 +106,68 @@ export const makeRunner = (services: RunnerServices) => {
   const options = services.options
   const fs = services.fs
   const path = services.path
-  const tasks = options.tasks ?? builtinTasks
   const cli = options.cli ?? { command: 'mao', args: [] }
+
+  const sha256 = (text: string) =>
+    Effect.gen(function* () {
+      const digest = yield* Digest.Digest
+      return yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(text))
+    }).pipe(Effect.provide(Digest.layerWebCrypto))
+
+  /** The installation's home and the open project (`runtime.info`); a project's task files load only once it is trusted. */
+  const where = Effect.gen(function* () {
+    const kernel = yield* Kernel
+    const info = yield* kernel.invokeEncoded('runtime.info', {}).pipe(Effect.flatMap(decodeWhere), Effect.option)
+    return Option.match(info, {
+      onNone: () => ({ home: null, project: null, trusted: false }),
+      onSome: read => ({ home: read.home, project: read.project, trusted: read.trust?.status === 'trusted' }),
+    })
+  })
+
+  /** The task set: built in (or the `tasks` setting), then `<home>/evals`, then a trusted project's `.maocode/evals`. */
+  const loadTasks = Effect.gen(function* () {
+    const at = yield* where
+    const directories = [
+      ...(at.home === null ? [] : [path.join(at.home, 'evals')]),
+      ...(at.project === null || !at.trusted ? [] : [path.join(at.project, '.maocode', 'evals')]),
+    ]
+    const loaded = yield* loadTaskFiles({ fs, path, directories, builtin: options.tasks ?? builtinTasks })
+    const projectEvals = at.project === null ? null : path.join(at.project, '.maocode', 'evals')
+    // A task runs commands in its scorers, so a project's tasks wait for trust; say so rather than list nothing.
+    if (projectEvals === null || at.trusted || !(yield* fs.exists(projectEvals).pipe(Effect.orElseSucceed(() => false)))) return loaded
+    return {
+      ...loaded,
+      skipped: [...loaded.skipped, { file: projectEvals, reason: 'the project is not trusted, so its tasks do not load: `mao trust` loads them' }],
+    }
+  })
+
+  const create = Effect.fn('evals new')(function* (input: typeof evalsNew.input.Type) {
+    const at = yield* where
+    const place = input.where ?? (at.project === null ? 'installation' : 'project')
+    if (place === 'project' && at.project === null)
+      return yield* new EvalRefused({
+        message: 'no project is open, so there is no .maocode/evals to write to',
+        hint: 'Run it inside the project, or write it to the installation: `mao evals new <name> --where installation`.',
+      })
+    const root = place === 'project' ? at.project : at.home
+    if (root === null)
+      return yield* new EvalRefused({ message: 'this installation has no home directory', hint: 'Set MAOCODE_HOME, or write it to the project.' })
+    const directory = place === 'project' ? path.join(root, '.maocode', 'evals') : path.join(root, 'evals')
+    const file = path.join(directory, `${input.name}.eval.json`)
+    if (yield* fs.exists(file).pipe(Effect.orElseSucceed(() => false)))
+      return yield* new EvalRefused({ message: `${file} exists already`, hint: 'Edit that file, or pick another name.' })
+    yield* fs.makeDirectory(directory, { recursive: true }).pipe(
+      Effect.andThen(fs.writeFileString(file, scaffoldOf(input.name))),
+      Effect.mapError(error => new EvalFailure({ message: `could not write ${file}: ${error.message}`, hint: 'Check the directory is writable, then retry.' })),
+    )
+    return { id: input.name, file }
+  })
 
   const plan = Effect.fn('eval plan')(function* (input: Plan) {
     const kernel = yield* Kernel
+    const entries = (yield* loadTasks).tasks
+    const tasks = entries.map(entry => entry.task)
+    const hashOf = (task: EvalTask) => entries.find(entry => entry.task === task)?.hash ?? ''
     const chosen = input.tasks === undefined ? tasks : input.tasks.map(id => tasks.find(task => task.id === id))
     const missing = (input.tasks ?? []).filter(id => !tasks.some(task => task.id === id))
     if (missing.length > 0)
@@ -115,13 +188,46 @@ export const makeRunner = (services: RunnerServices) => {
           )
         : []
     const roleOf = (config: EvalConfig, task: EvalTask) => templates.find(template => template.id === (config.template ?? task.role))
+    // A role's hash covers its brief and its preset as it resolves, so an edited preset shows as a changed role.
+    const roleHashes = new Map(
+      yield* Effect.forEach(templates, template =>
+        Effect.gen(function* () {
+          const preset =
+            template.preset === null ? null : yield* kernel.invokeEncoded('agentPresets.show', { id: template.preset }).pipe(Effect.orElseSucceed(() => null))
+          return [template.id, yield* sha256(encodeJson({ id: template.id, instructions: template.instructions, preset }))] as const
+        }),
+      ),
+    )
+    const skillNames = [...new Set(chosen.flatMap(task => task?.skill ?? []))]
+    const skillReads = yield* Effect.forEach(skillNames, name =>
+      kernel.invokeEncoded('skills.get', { name }).pipe(
+        Effect.flatMap(decodeSkill),
+        Effect.flatMap(read => Effect.map(sha256(read.instructions), hash => [name, { instructions: read.instructions, hash }] as const)),
+        Effect.option,
+      ),
+    )
+    const skills = new Map(skillReads.flatMap(read => Option.toArray(read)))
+    for (const name of skillNames)
+      if (!skills.has(name)) refusals.push(`no skill is called ${name}: \`mao skills list\` lists them (the skills plugin must be on)`)
     const cells = chosen.flatMap(task =>
       task === undefined
         ? []
         : input.configs.flatMap(config =>
             Array.from({ length: input.repeats ?? 1 }, (_, attempt): RunCell => {
               const role = roleOf(config, task)
-              const shape = { task, config, attempt, brief: role?.instructions ?? null, preset: config.preset ?? role?.preset ?? undefined }
+              const skill = task.skill === undefined ? undefined : skills.get(task.skill)
+              const shape = {
+                task,
+                taskHash: hashOf(task),
+                config,
+                attempt,
+                role: role?.id ?? null,
+                roleHash: role === undefined ? null : (roleHashes.get(role.id) ?? null),
+                brief: role?.instructions ?? null,
+                skill: skill?.instructions ?? null,
+                skillHash: skill?.hash ?? null,
+                preset: config.preset ?? role?.preset ?? undefined,
+              }
               if (dry) return { ...shape, estimateMicros: 0 }
               const price = config.price ?? listed.find(model => model.id === config.model)?.price ?? null
               return { ...shape, estimateMicros: price === null ? null : priced(task.tokenGuess, price) }
@@ -304,7 +410,8 @@ export const makeRunner = (services: RunnerServices) => {
         }).pipe(Effect.catchTag('SetupRefused', error => Effect.succeed(error.message)))
         const model = input.dry || cell.config.model === undefined ? [] : ['--model', cell.config.model]
         const agent = input.dry || cell.config.agent === undefined ? [] : ['--agent', cell.config.agent]
-        const prompt = [cell.brief ?? '', cell.task.prompt].filter(part => part !== '').join('\n\n')
+        const skill = cell.skill === null ? '' : `Follow this skill:\n\n${cell.skill}`
+        const prompt = [cell.brief ?? '', skill, cell.task.prompt].filter(part => part !== '').join('\n\n')
         const turn =
           refused === null ? yield* mao(['chat', prompt, '--yes', '--json', ...agent, ...model], place) : { stdout: '', stderr: refused, exitCode: 1 }
         const summary = yield* decodeSummary(turn.stdout).pipe(Effect.option)
@@ -340,6 +447,10 @@ export const makeRunner = (services: RunnerServices) => {
           config: cell.config.label,
           model: cell.config.model ?? null,
           preset: cell.preset ?? null,
+          role: cell.role,
+          taskHash: cell.taskHash,
+          roleHash: cell.roleHash,
+          skillHash: cell.skillHash,
           attempt: cell.attempt,
           dry: input.dry,
           pass: state === 'completed' && scored.pass,
@@ -425,5 +536,7 @@ export const makeRunner = (services: RunnerServices) => {
     return { evalId, results, summary: summarize(results) }
   })
 
-  return { tasks, estimate, run, read }
+  const history = (input: { readonly task?: string; readonly limit?: number }) => services.store.history({ task: input.task ?? null, limit: input.limit ?? 50 })
+
+  return { tasks: loadTasks, create, estimate, run, read, history }
 }

@@ -1,9 +1,8 @@
 import { defineOperation } from '@maocode/kernel'
 import { Schema } from 'effect'
-import { EvalTask } from './options.ts'
-import { ScoreLine } from './scorers.ts'
+import { type EvalTask, EvalTaskEntry, ScoreLine, SkippedFile } from './options.ts'
 
-export { EvalTask }
+export type { EvalTask }
 
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 
@@ -90,6 +89,12 @@ export const EvalResult = Schema.Struct({
   config: Schema.String,
   model: Schema.NullOr(Schema.String),
   preset: Schema.NullOr(Schema.String),
+  /** The role template the run opened its prompt with, if any. */
+  role: Schema.NullOr(Schema.String),
+  /** Content hashes: two rows compare when their task hashes match; a different role or skill hash means it changed. */
+  taskHash: Schema.String,
+  roleHash: Schema.NullOr(Schema.String),
+  skillHash: Schema.NullOr(Schema.String),
   attempt: Count,
   dry: Schema.Boolean,
   /** The turn completed and its weighted score reached the threshold. */
@@ -133,9 +138,63 @@ export class EvalFailure extends Schema.TaggedError<EvalFailure>()('EvalFailure'
 export const evalsTasks = defineOperation({
   id: 'evals.tasks',
   kind: 'query',
-  description: 'The eval tasks this install has: each one’s prompt, starting files, scorers, pass threshold and token guess. Read-only.',
+  description:
+    'The eval tasks this install has — built in, `<home>/evals/*.eval.json`, then a trusted project’s `.maocode/evals/*.eval.json` — each with its prompt, starting files, scorers, threshold, source file and content hash, and the files skipped with why. Read-only.',
   input: Schema.Struct({}),
-  output: Schema.Array(EvalTask),
+  output: Schema.Struct({ tasks: Schema.Array(EvalTaskEntry), skipped: Schema.Array(SkippedFile) }),
+})
+
+const TaskName = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,47}$/)).annotate({
+  description: 'The task id and file name: lower case, digits and dashes (`fix-failing-test`).',
+})
+
+export const evalsNew = defineOperation({
+  id: 'evals.new',
+  kind: 'mutation',
+  description:
+    'Writes a new eval task file `<name>.eval.json` to edit: a prompt, starting files, deterministic scorers, a judge rubric, a threshold and a script that runs it dry at once. In the open project’s `.maocode/evals/` by default, else `<home>/evals/`. Refused when the file exists. Runs only when the user asked.',
+  input: Schema.Struct({
+    name: TaskName,
+    where: Schema.optionalKey(
+      Schema.Literals(['project', 'installation']).annotate({
+        description: '`project` (`.maocode/evals/`, versioned with the project) or `installation` (`<home>/evals/`). Default: the project when one is open.',
+      }),
+    ),
+  }),
+  output: Schema.Struct({ id: Schema.String, file: Schema.String }),
+  error: Schema.Union([EvalRefused, EvalFailure]),
+})
+
+/** One eval × task × configuration of the stored history: the line two runs of the same task compare by. */
+const EvalHistoryRow = Schema.Struct({
+  evalId: Schema.String,
+  at: Count,
+  task: Schema.String,
+  config: Schema.String,
+  model: Schema.NullOr(Schema.String),
+  role: Schema.NullOr(Schema.String),
+  taskHash: Schema.String,
+  roleHash: Schema.NullOr(Schema.String),
+  skillHash: Schema.NullOr(Schema.String),
+  dry: Schema.Boolean,
+  runs: Count,
+  passed: Count,
+  score: Schema.Number,
+  costMicros: Count,
+  millis: Count,
+})
+
+export const evalsHistory = defineOperation({
+  id: 'evals.history',
+  kind: 'query',
+  description:
+    'Every stored eval, newest first, one row per task and configuration: score, passes, cost, time, the model, and the task, role and skill content hashes, so runs of the same task compare and a changed role or skill shows. Read-only.',
+  input: Schema.Struct({
+    task: Schema.optionalKey(Schema.String.annotate({ description: 'One task id; omitted: every task.' })),
+    limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 500 })).annotate({ description: 'Rows at most. Default 50.' })),
+  }),
+  output: Schema.Array(EvalHistoryRow),
+  error: EvalFailure,
 })
 
 export const evalsEstimate = defineOperation({
@@ -170,4 +229,4 @@ export const evalsResults = defineOperation({
   error: EvalFailure,
 })
 
-export const operations = [evalsTasks, evalsEstimate, evalsRun, evalsResults] as const
+export const operations = [evalsTasks, evalsNew, evalsEstimate, evalsRun, evalsResults, evalsHistory] as const
