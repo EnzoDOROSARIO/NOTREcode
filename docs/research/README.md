@@ -5,22 +5,23 @@ not a decision: decisions go to a status-tagged row in `plans/*.md`, adopt / ada
 [plans/15-inspiration.md](../../plans/15-inspiration.md), and reusable rules to `.agents/skills/`. Name a note
 `<topic>-<yyyy-mm-dd>.md`; sources are cited as links, fetched pages are quoted as data.
 
-| Note                                                               | Question it answers                                                                                                                  |
-| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
-| [ux-patterns-2026-12-05.md](ux-patterns-2026-12-05.md)             | Which concrete UX patterns make 14 non-harness apps (Linear, Figma, Raycast, Superhuman…) feel good                                  |
-| [inspiring-ui-2026-12-05.md](inspiring-ui-2026-12-05.md)           | Which UI ideas from those apps translate to maocode or open a new use case, with value and cost                                      |
-| [chat-patterns-2026-12-05.md](chat-patterns-2026-12-05.md)         | Which messaging and chat UX (Slack, Zulip, Telegram, Linear, Discord…) translates to threads                                         |
-| [beyond-watchtower-2026-12-05.md](beyond-watchtower-2026-12-05.md) | Which software outside the watchtower list and the usual UX darlings has ideas worth taking                                          |
-| [watchtower-2026-12-05.md](watchtower-2026-12-05.md)               | What t3code, OpenCode, Claude Code, Codex, pi and DSH shipped since 2026-11-28 that maocode lacks, ranked, with plan-row coverage    |
-| [linear-board.md](linear-board.md)                                 | Which of Linear's board and list views, display options, keyboard, selection, peek, sub-issues and triage the backlog board takes    |
-| [backlog-open-and-compose-2026-12-05.md](backlog-open-and-compose-2026-12-05.md) | How Linear opens an issue (page, peek) without moving the board, and which composer the backlog writes with (DSH's) |
-| [synthesis-2026-12-05.md](synthesis-2026-12-05.md)                 | What no harness has yet, what they all miss, which unwritten rules maocode already follows, and which PoCs to build                  |
-| [psychoscript-2026-12-05.md](psychoscript-2026-12-05.md)           | Whether psychoscript (a confined JS interpreter) should back code mode, with startup and 10-call numbers on this Mac                 |
-| [conformance-2026-12-05.md](conformance-2026-12-05.md)             | Which VISION ✓/◐ lines, PRINCIPLES rules, golden rules and `DECIDED` plan rows the code actually holds, and which side should change |
-| [dogfood-2026-12-05-d-phone.md](dogfood-2026-12-05-d-phone.md)     | What breaks on the live install at 390 px with touch: long press, sheets, focus, palette, composer, settings, rail                   |
-| [fleet-and-clients-2026-12-05.md](fleet-and-clients-2026-12-05.md) | How dshfiles, Tailscale, Buildkite and Fly show a fleet of machines, and how presence lists name where a client is                   |
-| [web-chrome-r28-2026-12-05.md](web-chrome-r28-2026-12-05.md)       | URL leftovers, filter bar, rail glyphs, panel names, palette matching and why operation forms moved under `>`                        |
-| [panel-audit-2026-12-05.md](panel-audit-2026-12-05.md)             | Which panel kinds hit the replicate-best red flags, ranked, and what Problems, Running elsewhere, Operations and Plugin copied       |
+| Note                                                                             | Question it answers                                                                                                                  |
+| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| [ux-patterns-2026-12-05.md](ux-patterns-2026-12-05.md)                           | Which concrete UX patterns make 14 non-harness apps (Linear, Figma, Raycast, Superhuman…) feel good                                  |
+| [inspiring-ui-2026-12-05.md](inspiring-ui-2026-12-05.md)                         | Which UI ideas from those apps translate to maocode or open a new use case, with value and cost                                      |
+| [chat-patterns-2026-12-05.md](chat-patterns-2026-12-05.md)                       | Which messaging and chat UX (Slack, Zulip, Telegram, Linear, Discord…) translates to threads                                         |
+| [beyond-watchtower-2026-12-05.md](beyond-watchtower-2026-12-05.md)               | Which software outside the watchtower list and the usual UX darlings has ideas worth taking                                          |
+| [watchtower-2026-12-05.md](watchtower-2026-12-05.md)                             | What t3code, OpenCode, Claude Code, Codex, pi and DSH shipped since 2026-11-28 that maocode lacks, ranked, with plan-row coverage    |
+| [linear-board.md](linear-board.md)                                               | Which of Linear's board and list views, display options, keyboard, selection, peek, sub-issues and triage the backlog board takes    |
+| [backlog-open-and-compose-2026-12-05.md](backlog-open-and-compose-2026-12-05.md) | How Linear opens an issue (page, peek) without moving the board, and which composer the backlog writes with (DSH's)                  |
+| [synthesis-2026-12-05.md](synthesis-2026-12-05.md)                               | What no harness has yet, what they all miss, which unwritten rules maocode already follows, and which PoCs to build                  |
+| [psychoscript-2026-12-05.md](psychoscript-2026-12-05.md)                         | Whether psychoscript (a confined JS interpreter) should back code mode, with startup and 10-call numbers on this Mac                 |
+| [conformance-2026-12-05.md](conformance-2026-12-05.md)                           | Which VISION ✓/◐ lines, PRINCIPLES rules, golden rules and `DECIDED` plan rows the code actually holds, and which side should change |
+| [dogfood-2026-12-05-d-phone.md](dogfood-2026-12-05-d-phone.md)                   | What breaks on the live install at 390 px with touch: long press, sheets, focus, palette, composer, settings, rail                   |
+| [fleet-and-clients-2026-12-05.md](fleet-and-clients-2026-12-05.md)               | How dshfiles, Tailscale, Buildkite and Fly show a fleet of machines, and how presence lists name where a client is                   |
+| [web-chrome-r28-2026-12-05.md](web-chrome-r28-2026-12-05.md)                     | URL leftovers, filter bar, rail glyphs, panel names, palette matching and why operation forms moved under `>`                        |
+| [panel-audit-2026-12-05.md](panel-audit-2026-12-05.md)                           | Which panel kinds hit the replicate-best red flags, ranked, and what Problems, Running elsewhere, Operations and Plugin copied       |
+| [marketplace-2026-12-05.md](marketplace-2026-12-05.md)                           | How VS Code, Raycast, Obsidian and JetBrains present plugins, how Linear onboards, and every way a plugin can be published           |
 
 The distilled checklist agents apply while building UI is the `ux-patterns` skill
 ([.agents/skills/ux-patterns/SKILL.md](../../.agents/skills/ux-patterns/SKILL.md)); the multiplayer research feeds
