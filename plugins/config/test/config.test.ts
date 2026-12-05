@@ -205,6 +205,11 @@ describe('set and unset', () => {
       const unknown = yield* Effect.flip(fixture.service.set({ key: 'sever.port', value: 1 }))
       assert.strictEqual(unknown._tag, 'ConfigKeyUnknown')
       assert.include(unknown.hint, 'server.port')
+      // A field of an object setting (`fleet.listen.host` of `fleet.listen`) names the setting that holds it, never a
+      // namesake elsewhere (dogfood 2026-12-05 evening: `fleet.listen.host` suggested `server.host`).
+      const field = yield* Effect.flip(fixture.service.set({ key: 'participant.id', value: 'me' }))
+      assert.strictEqual(field._tag, 'ConfigKeyUnknown')
+      assert.strictEqual(field._tag === 'ConfigKeyUnknown' ? field.suggestions[0] : undefined, 'participant')
 
       const unset = yield* fixture.service.unset({ key: 'runs.pollIntervalMillis' })
       assert.deepInclude(unset, { previous: 250, value: null })

@@ -447,14 +447,16 @@ const searchScore = (info: Pick<SettingInfo, 'key' | 'plugin' | 'description'>, 
 }
 
 /**
- * Keys close to a mistyped one, nearest first: the same last segment, then the same prefix, then a key that merely
- * contains the last segment (`imports` contains `port`, which is not what `sever.port` meant).
+ * Keys close to a mistyped one, nearest first: the object setting the key is a field of (`fleet.listen` for
+ * `fleet.listen.host`, set whole), the same last segment, then the same prefix, then a key that merely contains the last
+ * segment (`imports` contains `port`, which is not what `sever.port` meant).
  */
 const suggestKeys = (registry: SettingsRegistry, key: string): ReadonlyArray<string> => {
   const last = fold(key.split('.').at(-1) ?? key)
   const head = fold(key.split('.')[0] ?? key)
   const rank = (candidate: string) => {
     const folded = fold(candidate)
+    if (fold(key).startsWith(`${folded}.`)) return -1
     if (fold(candidate.split('.').at(-1) ?? candidate) === last) return 0
     if (folded.startsWith(`${head}.`)) return 1
     return folded.includes(last) ? 2 : undefined
