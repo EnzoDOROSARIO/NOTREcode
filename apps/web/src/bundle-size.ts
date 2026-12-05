@@ -743,7 +743,16 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * (+529). It cannot be a lazy chunk: it runs exactly when the old build's chunks are gone. Tried first, measured: the
  * Effect.callback/fork version (62 908) rewritten as plain DOM code behind one Effect.promise (62 804). ~100 B above.
  */
-export const webBudgets = { entryGzipBytes: 62_900, initialGzipBytes: 321_140 } as const
+/*
+ * Entry 62 900 → 63 530 and initial 321 140 → 321 800 on 2026-12-05 for panel header actions (owner round 29 #1, a demo
+ * awaiting approval): `PanelKind.actions` in the contract, the layout drawing them in the strip, the sidebar bar and the
+ * phone row, and the shell mapping a kind's actions to page commands, all on the first paint. Measured on this Mac with
+ * `node apps/web/src/bundle-size.ts`: entry 62 220 → 62 872 (+652) on its first base; on main@origin vxqnrqxl, with the
+ * build-skew raise below it, entry 63 429 and initial 321 704 B gz. Tried first: keeping the
+ * shell's `ShellMessage` out of the shared module, which had split `shell-model` into its own initial chunk (+2 456).
+ * ~100 B above the measurement.
+ */
+export const webBudgets = { entryGzipBytes: 63_530, initialGzipBytes: 321_800 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

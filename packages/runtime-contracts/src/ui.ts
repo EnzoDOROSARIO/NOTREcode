@@ -388,6 +388,22 @@ const ThemeEntry = Schema.TaggedStruct('Theme', {
   dark: Schema.optionalKey(ThemeSchemeColors),
 }).check(Schema.makeFilter(theme => (theme.light === undefined && theme.dark === undefined ? 'a theme paints light, dark or both' : undefined)))
 
+/**
+ * One action a panel's view offers as a whole (VS Code's view title actions, JetBrains' tool window toolbar): the page
+ * command it runs with `input`, its title (the button's name and tip) and an icon the page knows. The frame round the
+ * panel draws the `primary` ones as icon buttons, in this order, as many as its bar holds (two in a sidebar), and folds
+ * the rest into the bar's ⋯ menu; one whose command cannot run now stays drawn, dimmed, its tip saying why.
+ */
+const PanelAction = Schema.Struct({
+  id: Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,31}$/u)),
+  title: Schema.NonEmptyString,
+  icon: Schema.optionalKey(Schema.String),
+  command: Schema.String.check(Schema.isPattern(/^page(\.[a-z][a-z0-9]*){2,}$/)),
+  input: Schema.optionalKey(JsonObject),
+  primary: Schema.optionalKey(Schema.Boolean),
+})
+export type PanelAction = typeof PanelAction.Type
+
 /** A UI contribution as data: what `ui.contributions` lists, so the TUI and the palette can reflect it too. */
 export const UiContribution = Schema.Union([
   ThemeEntry,
@@ -437,6 +453,8 @@ export const UiContribution = Schema.Union([
     newTab: Schema.optionalKey(Schema.Boolean),
     /** How many things wait in this view, drawn as a pill on its rail item, its tab and its launcher row. */
     badge: Schema.optionalKey(PanelBadge),
+    /** What the view offers as a whole, drawn in the frame round it (its sidebar bar, its strip's end); at most eight. */
+    actions: Schema.optionalKey(Schema.Array(PanelAction).check(Schema.isMaxLength(8))),
     source: UiSource,
   }).check(
     Schema.makeFilter(kind =>

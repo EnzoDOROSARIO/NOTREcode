@@ -7,6 +7,7 @@ import type { IslandEntry } from './effect-ui/islands.ts'
 import { islands } from './effect-ui/islands.ts'
 import { ShortcutsMessage } from './shell/chrome-parts.ts'
 import { pageRegistry as registry } from './shell/page-registry.ts'
+import { PanelActions } from './shell/panel-actions.ts'
 import { SettingsSectionsMessage } from './shell/settings-sections-part.ts'
 import { ShellLayout, shellKinds } from './shell/shell-layout.ts'
 import type { ShellMessage, ShellMessages, ShellModel } from './shell/shell-model.ts'
@@ -437,9 +438,7 @@ const filledValue = (value: Schema.Json, values: { readonly threadId: string; re
 const filled = (template: JsonObject, values: { readonly threadId: string; readonly input: JsonObject }): JsonObject =>
   Object.fromEntries(Object.entries(template).flatMap(([key, value]) => filledValue(value, values).map(filledWith => [key, filledWith])))
 
-/** Whether a command acts on the focused thread: it says so, or its run names `{threadId}`. */
-const actsOnThread = (command: PageCommand): boolean =>
-  command.needsThread === true || Object.values(command.run._tag === 'OpenPanel' ? (command.run.params ?? {}) : command.run.input).includes('{threadId}')
+const actsOnThread = PanelActions.actsOnThread
 
 const runContributed = (call: ActionCall, command: PageCommand, input: JsonObject): ReadonlyArray<ShellMessage> | string => {
   const threadId = focusedThreadId(call.model)

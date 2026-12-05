@@ -202,7 +202,13 @@ const pureCalls = [
  * 31 760 → 31 740 on 2026-12-05: owner round 28's five lines stacked measure 31 583 B on this Mac at the line's tip;
  * Linux (cachyos) reads ~59 B above this Mac, so the budget is that estimate plus ~100 B.
  */
-export const layoutBudgets = { eagerGzipBytes: 31_740 } as const
+/*
+ * 31 740 → 32 120 on 2026-12-05 for panel header actions (owner round 29 #1, a demo awaiting approval): the strip, the
+ * sidebar bar and the phone row draw a kind's declared actions and fold the rest into their ⋯, on the first render, so
+ * none of it can load lazily. Measured on this Mac: 31 606 B before, 31 976 B after (+370 B); the budget is that plus
+ * Linux's ~59 B and ~85 B.
+ */
+export const layoutBudgets = { eagerGzipBytes: 32_120 } as const
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(
