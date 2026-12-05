@@ -468,4 +468,87 @@ describe('a plugin frame on the Effect UI registry', () => {
       expect(yield* themed).toMatchObject({ type: 'mao.theme', theme: { scheme: 'dark', name: 'nord' } })
     }).pipe(Effect.scoped, Effect.provide(services)),
   )
+
+  // Golden rule 7 for a frame: its view choice (Operations' Table | Graph) is the panel's own URL state, declared as data
+  // on its source. The page decodes what the frame asks to keep with that declaration, takes it only from that panel's
+  // sandboxed frame, writes it under that panel's names (a default left out), and hands it back on the next load.
+  it.effect("keeps a frame's declared view state in the address bar per panel, refusing what its declaration does not allow", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const root = yield* fs.makeTempDirectoryScoped()
+      yield* fs.makeDirectory(path.join(root, 'ui'), { recursive: true })
+      yield* fs.writeFileString(path.join(root, 'ui', 'ops.html'), '<!doctype html><p>ops</p>')
+      globalThis.history.replaceState(null, '', '/')
+      yield* Effect.addFinalizer(() => Effect.sync(() => globalThis.history.replaceState(null, '', '/')))
+      const graph = definePlugin({
+        id: 'graph',
+        version: '1.0.0',
+        setup: Effect.succeed([
+          contributeUi({
+            plugin: 'graph',
+            entries: [
+              {
+                _tag: 'PanelKind',
+                plugin: 'graph',
+                id: 'graph.ops',
+                title: 'Ops',
+                source: { _tag: 'Frame', path: 'ui/ops.html', url: { view: ['table', 'graph'] } },
+              },
+            ],
+          }),
+        ]),
+      })
+      const kernel = yield* makeKernel([exposureBase, layoutPlugin({ uiRoots: { graph: root } }), graph])
+      const entries = yield* kernel.invoke(uiContributions, {})
+      const layout = openEach([{ kind: 'graph.ops' }, { kind: 'graph.ops' }])
+      const [first, second] = Object.keys(layout.panels)
+      const frames = (element: HTMLElement) =>
+        Effect.gen(function* () {
+          yield* appeared(element, 'iframe[data-wb-frame="Ops"]')
+          return [...element.querySelectorAll('iframe[data-wb-frame="Ops"]')].flatMap(frame => {
+            if (!(frame instanceof HTMLIFrameElement)) return []
+            frame.setAttribute('srcdoc', '<p>ops</p>')
+            return frame.contentWindow === null ? [] : [frame.contentWindow]
+          })
+        })
+      const draw = Effect.gen(function* () {
+        const registry = createRegistry<IslandParams>()
+        PluginUi.registerContributions({ registry, entries, builtins: {}, invoke: (operation, input) => kernel.invoke(operation, input) })
+        return yield* frames(yield* mounted({ registry, defaultDocument: () => ({ version: documentVersion, layout, states: {} }) }))
+      })
+      const initOf = (frameWindow: Window) =>
+        Effect.callback<unknown>(resume => {
+          const onAnswer = (event: MessageEvent) => {
+            if (typeof event.data !== 'object' || event.data === null || event.data.type !== 'mao.init') return
+            frameWindow.removeEventListener('message', onAnswer)
+            resume(Effect.succeed(event.data))
+          }
+          frameWindow.addEventListener('message', onAnswer)
+          window.dispatchEvent(new MessageEvent('message', { data: { type: 'mao.ready' }, source: frameWindow }))
+          return Effect.sync(() => frameWindow.removeEventListener('message', onAnswer))
+        })
+      const keep = (frameWindow: Window, values: Schema.Json, origin = 'null') =>
+        window.dispatchEvent(new MessageEvent('message', { data: { type: 'mao.url', values }, source: frameWindow, origin }))
+      const viewOf = (panel: string | undefined) => new URLSearchParams(globalThis.location.search).get(`p.graph.${panel}.view`)
+
+      const [a, b] = yield* draw
+      if (a === undefined || b === undefined) return expect.fail('two Ops frames')
+      expect(yield* initOf(a)).toMatchObject({ type: 'mao.init', url: { view: 'table' } })
+      keep(a, { view: 'sideways' })
+      keep(a, { view: 'graph', extra: 'x' })
+      keep(b, { view: 'graph' }, 'https://elsewhere.example')
+      expect(globalThis.location.search).toBe('')
+      keep(a, { view: 'graph' })
+      expect(viewOf(first)).toBe('graph')
+      expect(viewOf(second)).toBeNull()
+
+      const [again, other] = yield* draw
+      if (again === undefined || other === undefined) return expect.fail('two Ops frames after the reload')
+      expect(yield* initOf(again)).toMatchObject({ url: { view: 'graph' } })
+      expect(yield* initOf(other)).toMatchObject({ url: { view: 'table' } })
+      keep(again, { view: 'table' })
+      expect(viewOf(first)).toBeNull()
+    }).pipe(Effect.scoped, Effect.provide(services)),
+  )
 })

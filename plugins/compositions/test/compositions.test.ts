@@ -158,7 +158,7 @@ describe('operations browser panel', () => {
         description: 'Every operation, what implements it and contributes to it.',
         icon: 'plan',
         multiple: false,
-        source: { _tag: 'Frame', path: 'ui/operations.html' },
+        source: { _tag: 'Frame', path: 'ui/operations.html', url: { view: ['table', 'graph'] } },
       })
       const frame = yield* kernel.invoke(uiModule, { plugin: 'compositions', path: 'ui/operations.html' })
       assert.strictEqual(frame.contentType, 'text/html')

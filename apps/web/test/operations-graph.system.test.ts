@@ -6,7 +6,7 @@ import { platform } from './dev-session.ts'
 /**
  * The Operations frame's Graph view (owner round 30), drawn by the frame's own files in a sandboxed iframe whose host
  * answers the frame protocol the way the page does (`mao.init`, `mao.invoke` → `mao.result`) with a realistic plan:
- * Table | Graph per operation, the graph's script fetched only when Graph is picked, phases as columns at 1280 px and
+ * Table | Graph for the panel (kept by the page as `mao.url`), the graph's script fetched only when Graph is picked, phases as columns at 1280 px and
  * stacked at 390 px, one tab stop with arrow keys, and a card opening its plugin's page (`mao.open`).
  * `MAOCODE_SCREENSHOTS=1` writes `apps/web/artifacts/operations-graph-<viewport>.png`.
  */
@@ -84,6 +84,11 @@ const reply = data => frame.contentWindow.postMessage(data, '*')
 frame.addEventListener('load', () => reply({ type: 'mao.init', input: {}, theme }))
 addEventListener('message', event => {
   const data = event.data
+  if (data.type === 'mao.url') {
+    const kept = document.createElement('data')
+    kept.value = data.values.view
+    return document.body.append(kept)
+  }
   if (data.type === 'mao.open') {
     const opened = document.createElement('output')
     opened.dataset.kind = data.kind
@@ -168,9 +173,12 @@ describe('Operations frame: the plan as a graph', () => {
             assert.strictEqual(yield* Effect.promise(() => graph.locator('.node[data-state="wins"] .node-name').textContent()), 'snapshot')
             assert.strictEqual(yield* Effect.promise(() => graph.locator('.lane[data-phase="admit"] .lane-note').textContent()), 'Deny > Ask > Defer > Allow')
 
-            // The other operation stays a table: the choice is per operation.
+            // The choice is the panel's view, which the page keeps in the address bar: the next plan opens as a graph too.
+            assert.deepStrictEqual(yield* Effect.promise(() => page.locator('body > data').evaluateAll(kept => kept.map(each => each.getAttribute('value')))), [
+              'graph',
+            ])
             yield* Effect.promise(() => frame.locator('li[data-operation="agent.children"] > button.op').click())
-            yield* Effect.promise(() => frame.locator('li[data-operation="agent.children"] table').waitFor())
+            yield* Effect.promise(() => frame.locator('li[data-operation="agent.children"] .graph').waitFor())
 
             if (screenshots) {
               yield* fs.makeDirectory(artifacts, { recursive: true })

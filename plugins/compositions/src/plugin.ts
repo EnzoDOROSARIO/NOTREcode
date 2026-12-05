@@ -760,7 +760,7 @@ export const compositionsPlugin = <R = never>(options: CompositionsPluginOptions
               description: 'Every operation, what implements it and contributes to it.',
               icon: 'plan',
               multiple: false,
-              source: { _tag: 'Frame', path: 'ui/operations.html' },
+              source: { _tag: 'Frame', path: 'ui/operations.html', url: { view: ['table', 'graph'] } },
             },
             // Proposals, their diff and a person's decision: an Effect UI island, loaded when the panel is opened.
             compositionsPanel,

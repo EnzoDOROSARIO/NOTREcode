@@ -27,7 +27,10 @@ const text = (tag, content, className) => {
   if (className) element.className = className
   return element
 }
-const state = { loaded: [], kind: '', only: '', open: new Set(), plans: new Map(), expanded: new Set(), graphs: new Set(), graph: 'idle' }
+// `view` is the panel's Table | Graph choice: the page keeps it in the address bar for this panel (`mao.url`), so a
+// reload or a link reopens each Operations panel as it was.
+const state = { loaded: [], kind: '', only: '', open: new Set(), plans: new Map(), expanded: new Set(), view: 'table', graph: 'idle' }
+const views = new Set(['table', 'graph'])
 const filters = () => ({ query: filter.value, kind: state.kind, only: state.only })
 const filtering = () => filter.value.trim() !== '' || state.kind !== '' || state.only !== ''
 
@@ -67,6 +70,7 @@ const loadGraph = () => {
 }
 
 const graphView = plan => {
+  if (state.graph === 'idle') loadGraph()
   if (state.graph === 'ready') return globalThis.operationsGraph.draw(plan, { open: openPlugin })
   if (state.graph !== 'failed') return text('p', 'Drawing the graph…', 'muted')
   const box = document.createElement('div')
@@ -104,7 +108,7 @@ const planView = operation => {
     box.append(text('p', 'Nothing implements this operation.', 'unresolved'))
     return box
   }
-  const graphed = state.graphs.has(operation)
+  const graphed = state.view === 'graph'
   const toggle = document.createElement('div')
   toggle.className = 'segmented'
   toggle.setAttribute('role', 'group')
@@ -117,10 +121,8 @@ const planView = operation => {
     ],
     graphed ? 'graph' : 'table',
     value => {
-      if (value === 'graph') {
-        state.graphs.add(operation)
-        loadGraph()
-      } else state.graphs.delete(operation)
+      state.view = value
+      parent.postMessage({ type: 'mao.url', values: { view: value } }, '*')
       render()
       toggle.ownerDocument.querySelector(`li[data-operation="${CSS.escape(operation)}"] .plan-head button[data-value="${value}"]`)?.focus()
     },
@@ -280,6 +282,11 @@ addEventListener('keydown', event => {
 addEventListener('message', event => {
   const data = event.data
   if (data?.type === 'mao.init' || data?.type === 'mao.theme') paint(data.theme)
+  const view = data?.type === 'mao.init' ? data.url?.view : data?.type === 'mao.url' ? data.values?.view : undefined
+  if (views.has(view) && view !== state.view) {
+    state.view = view
+    if (data.type === 'mao.url') render()
+  }
   if (data?.type === 'mao.init') load()
   if (data?.type !== 'mao.result') return
   const waiter = pending.get(data.id)

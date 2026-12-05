@@ -41,6 +41,11 @@ const FrameRequest = Schema.Union([
     params: Schema.Record(Schema.String, Schema.String),
     beside: Schema.optionalKey(Schema.Boolean),
   }),
+  /**
+   * Keep these view values in the address bar for this panel (a Table | Graph pick). The page decodes `values` again with
+   * the frame's own `url` declaration and drops what it does not allow.
+   */
+  Schema.Struct({ type: Schema.Literal('mao.url'), values: Schema.Record(Schema.String, Schema.String) }),
 ])
 
 /**
@@ -48,7 +53,15 @@ const FrameRequest = Schema.Union([
  * answer to one call — the operation's output, or the failure in the words a frame can show and the one step it names.
  */
 export const FrameReply = Schema.Union([
-  Schema.Struct({ type: Schema.Literal('mao.init'), input: Schema.Record(Schema.String, Schema.String), theme: FrameTheme }),
+  Schema.Struct({
+    type: Schema.Literal('mao.init'),
+    input: Schema.Record(Schema.String, Schema.String),
+    theme: FrameTheme,
+    /** The view values the address bar carries for this panel, every declared field filled in; absent when it declares none. */
+    url: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+  }),
+  /** Back or Forward moved the address bar: the panel's view values now. */
+  Schema.Struct({ type: Schema.Literal('mao.url'), values: Schema.Record(Schema.String, Schema.String) }),
   Schema.Struct({ type: Schema.Literal('mao.theme'), theme: FrameTheme }),
   Schema.Struct({ type: Schema.Literal('mao.result'), id: Schema.String, ok: Schema.Literal(true), output: Schema.Json }),
   Schema.Struct({

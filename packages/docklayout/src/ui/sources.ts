@@ -5,6 +5,7 @@ import { defineOperation } from '@maocode/kernel'
 import { type IslandModule, IslandParams } from '@maocode/web-plugin'
 import type { PluginModuleEffectUi } from '@maocode/web-plugin/module'
 import { PluginUrl } from '@maocode/web-plugin/url'
+import { PanelUrl } from '@maocode/web-plugin/url-state'
 import type { DialogBusy, DialogDecision, DialogHost, DialogRequest } from '@maocode/ui-control/dialog'
 import { Effect, Layer, Option, Queue, Schema, Stream } from 'effect'
 import { settingControlSlot, type UiContribution, uiModule, UiModuleUnavailable, type UiSource } from '@maocode/runtime-contracts/ui'
@@ -249,10 +250,40 @@ const FrameMessage = UiSchema.TaggedEnum({ AskedOpen: OpenRequest })
 /** The island event the layout already opens a panel for (`IslandEvents.OpenPanel`). */
 const FrameEvents = UiSchema.TaggedEnum({ OpenPanel: OpenRequest })
 
+/** A frame source's `url` declaration: each field's allowed words, the first its default. */
+type FrameUrlDeclaration = Readonly<Record<string, readonly [string, ...Array<string>]>>
+
+/**
+ * A frame's declared view state as the page keeps it: the panel's `PanelUrl` under the frame's plugin, and the Schema a
+ * `mao.url` request's values must pass (only declared fields, only their words; any other field refuses the request).
+ */
+const frameUrl = (plugin: string, declared: FrameUrlDeclaration) => {
+  const words = Object.entries(declared)
+  const url = PanelUrl.make({
+    plugin,
+    fields: Object.fromEntries(words.map(([name, allowed]) => [name, Schema.Literals(allowed)])),
+    defaults: Object.fromEntries(words.map(([name, allowed]) => [name, allowed[0]])),
+  })
+  const decode = Schema.decodeUnknownOption(
+    Schema.Struct(Object.fromEntries(words.map(([name, allowed]) => [name, Schema.optionalKey(Schema.Literals(allowed))]))),
+    {
+      onExcessProperty: 'error',
+    },
+  )
+  return { url, decode }
+}
+
+/**
+ * A sandboxed iframe has an opaque origin (`allow-scripts` without `allow-same-origin`): its messages say `null`. A
+ * message from this panel's own frame window with any other origin is the frame navigated away, and is not its own.
+ */
+const sandboxOrigin = 'null'
+
 /**
  * A sandboxed iframe as a body. The frame gets `{ type: 'mao.init', input, theme }` once loaded (its input is the
  * panel's params or the slot's input) and answers its own `mao.invoke` requests with `mao.result`; a call outside its
- * grants is refused in the page, before any network.
+ * grants is refused in the page, before any network. A source declaring `url` gets that panel's view values with
+ * `mao.init` (and again on Back or Forward, as `mao.url`), and its `mao.url` requests keep them in the address bar.
  */
 const frameBody = (options: {
   readonly src: string
@@ -263,9 +294,11 @@ const frameBody = (options: {
   /** The plugin the frame belongs to: its questions are asked in this plugin's name. */
   readonly plugin: string
   readonly dialogs?: DialogHost | undefined
+  readonly url?: FrameUrlDeclaration | undefined
 }): Body<IslandParams> => {
   const call = invokeById(options.invoke, options.invokeById)
   const dialog = dialogApi(options.plugin, options.dialogs)
+  const kept = options.url === undefined ? undefined : frameUrl(options.plugin, options.url)
   const Bridge = Mount.makeStream('LayoutFrameBridge', { args: {} }, (frame: HTMLIFrameElement) =>
     Stream.callback<typeof FrameMessage.Type, never, IslandParams>(queue =>
       Effect.gen(function* () {
@@ -274,12 +307,40 @@ const frameBody = (options: {
         // clock) rather than on the default runtime a bare `runFork` would use.
         const services = yield* Effect.context<never>()
         const reply = (data: FrameReply) => frame.contentWindow?.postMessage(encodeFrameReply(data), '*')
+        // What a reload or a link left for this panel, read (and claimed from a panel-less link) as it opens.
+        let values: Readonly<Record<string, string>> | undefined = kept === undefined ? undefined : yield* kept.url.open
+        const init = (): FrameReply =>
+          values === undefined ? { type: 'mao.init', input, theme: pageTheme() } : { type: 'mao.init', input, theme: pageTheme(), url: values }
+        if (kept !== undefined)
+          yield* kept.url.changes.pipe(
+            Stream.runForEach(next =>
+              Effect.sync(() => {
+                values = next
+                reply({ type: 'mao.url', values: next })
+              }),
+            ),
+            Effect.forkScoped,
+          )
         const onMessage = (event: MessageEvent) => {
           if (event.source !== frame.contentWindow) return
           const message = decodeFrameRequest(event.data)
           if (Option.isNone(message)) return
           // A frame that loaded before this listener asks for its input instead of waiting for a load event.
-          if (message.value.type === 'mao.ready') return reply({ type: 'mao.init', input, theme: pageTheme() })
+          if (message.value.type === 'mao.ready') return reply(init())
+          if (message.value.type === 'mao.url') {
+            const asked = kept === undefined || event.origin !== sandboxOrigin ? Option.none() : kept.decode(message.value.values)
+            if (kept === undefined || Option.isNone(asked)) return
+            // The values a later `mao.ready` hands back are the address bar's, read after the write.
+            Effect.runForkWith(services)(
+              kept.url.write(asked.value, 'push').pipe(
+                Effect.andThen(kept.url.read),
+                Effect.map(next => {
+                  values = next
+                }),
+              ),
+            )
+            return
+          }
           // A question needs no operation grant: it runs nothing, and the answer is a person's (or the host's refusal).
           if (message.value.type === 'mao.ask') {
             const { id, request } = message.value
@@ -322,7 +383,7 @@ const frameBody = (options: {
             ),
           )
         }
-        const onLoad = () => reply({ type: 'mao.init', input, theme: pageTheme() })
+        const onLoad = () => reply(init())
         const scheme = globalThis.matchMedia('(prefers-color-scheme: dark)')
         const onScheme = () => reply({ type: 'mao.theme', theme: pageTheme() })
         // The shell repaints by setting `data-scheme` / `data-theme`: the frame follows once the page has.
@@ -441,6 +502,7 @@ const registerContributions = <R>(options: {
             invokeById: options.invokeById,
             plugin: entry.plugin,
             dialogs: options.dialogs,
+            url: source.url,
           }),
         )
     }

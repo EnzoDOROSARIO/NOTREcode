@@ -93,11 +93,22 @@ export const settingControlSlot = (format: string) => `setting.control:${format}
  * that talks only through `postMessage` kernel calls filtered by the plugin's grants (isolated plugins). `Island`: a
  * bundled plugin's Effect UI component, loaded from its `./ui/*` package export when drawn.
  */
+/** A panel param's name, as its body reads it from `IslandParams` and a link or `page.panel.open` passes it: `threadId`. */
+export const PanelParam = Schema.String.check(Schema.isPattern(/^[a-z][a-zA-Z0-9]{0,39}$/))
+
 const sources = [
   Schema.TaggedStruct('Builtin', { id: Schema.NonEmptyString }),
   Schema.TaggedStruct('Module', { path: Schema.NonEmptyString }),
   Schema.TaggedStruct('Island', { module: Schema.NonEmptyString }),
-  Schema.TaggedStruct('Frame', { path: Schema.NonEmptyString }),
+  Schema.TaggedStruct('Frame', {
+    path: Schema.NonEmptyString,
+    /**
+     * The view state a frame keeps in the address bar, each panel under its own names (`{ view: ['table', 'graph'] }`):
+     * each field's allowed words, the first its default, which a link leaves out. The page sends the values with
+     * `mao.init` and keeps the ones a `mao.url` asks for only when these words allow them.
+     */
+    url: Schema.optionalKey(Schema.Record(PanelParam, Schema.NonEmptyArray(Schema.NonEmptyString))),
+  }),
 ] as const
 export const UiSource = Schema.Union(sources)
 export type UiSource = typeof UiSource.Type
@@ -121,9 +132,6 @@ const Ordering = {
   /** The id of another item in the same slot this item stands in for. */
   replace: Schema.optional(Schema.NonEmptyString),
 }
-
-/** A panel param's name, as its body reads it from `IslandParams` and a link or `page.panel.open` passes it: `threadId`. */
-export const PanelParam = Schema.String.check(Schema.isPattern(/^[a-z][a-zA-Z0-9]{0,39}$/))
 
 /**
  * Where a panel opens when the palette or `page.panel.open` opens it: `main`, a tab in the focused main group (the
