@@ -111,6 +111,21 @@ const describeFailure = (error: { readonly _tag: string }): string => {
 /** Characters per token for estimates, the same rule the models plugin uses when a provider reports none. */
 const charactersPerToken = 4
 
+/** How far a `windows` rule has come: the windows it has passed, of how many it covers, and the latest reset time. */
+interface WindowProgress {
+  readonly seen: number
+  readonly of: number
+  readonly resetsAt: number | null
+}
+
+/** A rule's period end: its own `until`, the end its `windows` count computes once known (earliest wins), or null. */
+const untilOf = (budget: Budget, progress: WindowProgress | null): number | null => {
+  const computed = progress !== null && progress.seen >= progress.of - 1 ? progress.resetsAt : null
+  const explicit = budget.until ?? null
+  if (computed === null) return explicit
+  return explicit === null ? computed : Math.min(explicit, computed)
+}
+
 export const makeEngine = (options: EngineOptions) => {
   const store = options.store
   const links = new Map<string, RunLink | null>()
@@ -149,13 +164,19 @@ export const makeEngine = (options: EngineOptions) => {
     yield* invalidateDefinitions
     return true
   })
-  /** The rules that hold now: enabled, and inside their `from`/`until` period when they name one. */
+  /** The rules that hold now: enabled, inside their `from`/`until` period, and with windows left to cover. */
   const active = Effect.gen(function* () {
     const all = yield* entries
     const now = yield* Clock.currentTimeMillis
-    return all
-      .map(entry => entry.budget)
-      .filter(budget => budget.enabled !== false && (budget.from === undefined || now >= budget.from) && (budget.until === undefined || now < budget.until))
+    const inside = all.map(entry => entry.budget).filter(budget => budget.enabled !== false && (budget.from === undefined || now >= budget.from))
+    return yield* Effect.filter(inside, budget =>
+      Effect.gen(function* () {
+        const progress = yield* progressOf(budget)
+        const until = untilOf(budget, progress)
+        if (until !== null && now >= until) return false
+        return progress === null || progress.seen < progress.of
+      }),
+    )
   })
 
   /** A run's place in its tree, or `null` when the id is not a run (a CLI call's correlation id). Cached. */
@@ -331,6 +352,21 @@ export const makeEngine = (options: EngineOptions) => {
           resetsSeen: baseline.resetsSeen + 1,
         })
       else yield* writeBaseline({ ...baseline, resetsAt: resetsAt ?? baseline.resetsAt, lastUsed: usedPercent })
+    })
+
+  /** How many provider windows a `windows` rule has passed since `from`: the one current at `from` counts as the first. */
+  const progressOf = (budget: Budget) =>
+    Effect.gen(function* () {
+      const of = budget.windows
+      if (of === undefined) return null
+      yield* seedQuotas
+      const from = budget.from ?? 0
+      const found = (yield* Effect.forEach(quotaWindowsFor(budget), window => store.baseline({ budgetId: budget.id, from, windowId: window.id }))).flatMap(
+        Option.toArray,
+      )
+      if (found.length === 0) return { seen: 0, of, resetsAt: null }
+      const latest = found.reduce((left, right) => (right.resetsSeen > left.resetsSeen ? right : left))
+      return { seen: latest.resetsSeen, of, resetsAt: latest.resetsAt }
     })
 
   /** The share a `quotaShare` rule spent: what it carried across resets, plus the window's own spend since its baseline. */
@@ -705,6 +741,7 @@ export const makeEngine = (options: EngineOptions) => {
     Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis
       const { spent, span, unknown } = yield* spentFor(budget, key)
+      const progress = yield* progressOf(budget)
       const overrides = yield* store.overrides(budget.id)
       const held = yield* store.holds({ budgetId: budget.id, subject: key })
       const percent = budget.limit === 0 ? (spent > 0 ? 100 : 0) : Math.floor((spent * 100) / budget.limit)
@@ -722,8 +759,8 @@ export const makeEngine = (options: EngineOptions) => {
         windowStart: span.start,
         windowEnd: span.end,
         forecast: quotaMetric(budget) ? null : BudgetWindows.forecast({ spent, span, now }),
-        until: budget.until ?? null,
-        windows: null,
+        until: untilOf(budget, progress),
+        windows: progress === null ? null : { seen: progress.seen, of: progress.of },
         overrides: (overrides.get(key) ?? 0) + (overrides.get(installationKey) ?? 0),
         held: held.map(row => row.held),
       }

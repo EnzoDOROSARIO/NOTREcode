@@ -292,4 +292,73 @@ describe('budget definitions', () => {
     // Two kernels over one SQLite file, one migration each, and five quota readings.
     10_000,
   )
+
+  it.live(
+    'windows N ends a quota rule at its Nth reset: the window current at from counts as the first',
+    () =>
+      Effect.gen(function* () {
+        const R1 = 4_102_444_800_000
+        const hour = 3_600_000
+        const kernel = yield* kernelWith([
+          {
+            id: 'next-two',
+            scope: 'installation',
+            metric: 'quotaPercent',
+            window: 'total',
+            account: 'cc-a',
+            quotaWindow: 'session',
+            limit: 50,
+            windows: 2,
+            from: 1_000_000,
+          },
+        ])
+        yield* kernel.invoke(accountsAdd, { id: 'cc-a', kind: 'claude' })
+        const observe = (usedPercent: number, resetsAt: number) =>
+          kernel.invoke(accountsObserveRateLimits, { account: 'cc-a', windows: [{ id: 'five_hour', usedPercent, resetsAt, status: 'allowed' }] })
+        const status = () => Effect.map(kernel.invoke(budgetsStatus, {}), statuses => statuses[0])
+
+        // The first window counts, and it has not ended yet: the rule holds at 60 % of its 50 % limit.
+        yield* observe(60, R1)
+        assert.deepInclude(yield* status(), { id: 'next-two', until: null, windows: { seen: 0, of: 2 } })
+        assert.strictEqual((yield* Effect.flip(kernel.invoke(echo, { text: 'over' })))._tag, 'OperationDenied')
+
+        // One reset: the second window is the last, so its end (the next reset) becomes the rule's `until`.
+        yield* observe(10, R1 + 5 * hour)
+        assert.deepInclude(yield* status(), { until: R1 + 5 * hour, windows: { seen: 1, of: 2 } })
+        assert.strictEqual(yield* kernel.invoke(echo, { text: 'second window' }), 'second window')
+
+        // The second reset: the two windows the rule covered are spent, so it stops holding and leaves the status.
+        yield* observe(70, R1 + 10 * hour)
+        assert.deepStrictEqual(yield* kernel.invoke(budgetsStatus, {}), [])
+        assert.strictEqual(yield* kernel.invoke(echo, { text: 'after the second reset' }), 'after the second reset')
+      }).pipe(Effect.scoped),
+    // Three quota readings in one kernel.
+    10_000,
+  )
+
+  it.live(
+    'windows 1 knows its end from the first reading',
+    () =>
+      Effect.gen(function* () {
+        const R1 = 4_102_444_800_000
+        const kernel = yield* kernelWith([
+          {
+            id: 'next-one',
+            scope: 'installation',
+            metric: 'quotaPercent',
+            window: 'total',
+            account: 'cc-a',
+            quotaWindow: 'session',
+            limit: 50,
+            windows: 1,
+            from: 1_000_000,
+          },
+        ])
+        yield* kernel.invoke(accountsAdd, { id: 'cc-a', kind: 'claude' })
+        yield* kernel.invoke(accountsObserveRateLimits, { account: 'cc-a', windows: [{ id: 'five_hour', usedPercent: 60, resetsAt: R1, status: 'allowed' }] })
+        const [found] = yield* kernel.invoke(budgetsStatus, {})
+        assert.deepInclude(found, { id: 'next-one', until: R1, windows: { seen: 0, of: 1 } })
+      }).pipe(Effect.scoped),
+    5_000,
+  )
 })
