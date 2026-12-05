@@ -1,13 +1,13 @@
 import { Effect, Schema } from 'effect'
 import type { SqlClient } from 'effect/sql'
-import { ThreadNotifyStorageFailed } from './contracts.ts'
+import { allThreadEvents, ThreadEvent, ThreadNotifyStorageFailed } from './contracts.ts'
 import type { WatchEdge } from './watch-model.ts'
 
 const EdgeRow = Schema.Struct({ subscriber_thread: Schema.String, target_thread: Schema.String })
 const decodeEdges = Schema.decodeUnknownEffect(Schema.Array(EdgeRow))
 const InsertedRow = Schema.Struct({ subscriber_thread: Schema.String })
 const decodeInserted = Schema.decodeUnknownEffect(Schema.Array(InsertedRow))
-const WakeRow = Schema.Struct({ subscriber_thread: Schema.String, muted: Schema.Int })
+const WakeRow = Schema.Struct({ subscriber_thread: Schema.String, muted: Schema.Int, events: Schema.String })
 const decodeWakes = Schema.decodeUnknownEffect(Schema.Array(WakeRow))
 const WatchRow = Schema.Struct({
   subscriber_thread: Schema.String,
@@ -15,6 +15,7 @@ const WatchRow = Schema.Struct({
   created_at: Schema.Int,
   source: Schema.String,
   muted: Schema.Int,
+  events: Schema.String,
 })
 const decodeWatches = Schema.decodeUnknownEffect(Schema.Array(WatchRow))
 const MuteRow = Schema.Struct({ muted: Schema.Int })
@@ -26,19 +27,27 @@ export interface WatchRecord {
   readonly muted: boolean
   readonly source: string
   readonly since: number
+  readonly events: ReadonlyArray<ThreadEvent>
 }
 
 /** A watch as the wake path reads it: who hears a turn end, and whether that subscriber is woken for it. */
 interface Wake {
   readonly subscriber: string
   readonly muted: boolean
+  readonly events: ReadonlyArray<ThreadEvent>
 }
+
+const isThreadEvent = Schema.is(ThreadEvent)
+
+/** The `events` column: the event names, comma separated; a name this build does not know is skipped. */
+const eventsOf = (text: string): ReadonlyArray<ThreadEvent> => text.split(',').filter(isThreadEvent)
 
 const recordOf = (row: typeof WatchRow.Type, watching: boolean): WatchRecord => ({
   thread: watching ? row.target_thread : row.subscriber_thread,
   muted: row.muted !== 0,
   source: row.source,
   since: row.created_at,
+  events: eventsOf(row.events),
 })
 
 const failure = (what: string) => (cause: unknown) =>
@@ -52,8 +61,16 @@ export interface WatchStore {
     readonly subscriber: string
     readonly target: string
     readonly by: string
-    readonly source: 'create' | 'prompt'
+    readonly source: 'create' | 'prompt' | 'manual'
     readonly at: number
+    /** Default every event. */
+    readonly events?: ReadonlyArray<ThreadEvent>
+  }) => Effect.Effect<boolean, ThreadNotifyStorageFailed>
+  /** Replace what one recorded edge reports; false when the pair was not recorded. */
+  readonly setEvents: (input: {
+    readonly subscriber: string
+    readonly target: string
+    readonly events: ReadonlyArray<ThreadEvent>
   }) => Effect.Effect<boolean, ThreadNotifyStorageFailed>
   /** The threads that hear `target`'s turn ends, oldest first, each with whether it is woken for them. */
   readonly wakesOf: (target: string) => Effect.Effect<ReadonlyArray<Wake>, ThreadNotifyStorageFailed>
@@ -95,15 +112,15 @@ export const makeWatchStore = (sql: SqlClient.SqlClient): WatchStore => ({
   ),
   wakesOf: (target: string) =>
     Effect.flatMap(
-      sql`SELECT subscriber_thread, muted FROM thread_turn_watches WHERE target_thread = ${target} ORDER BY created_at, subscriber_thread`,
+      sql`SELECT subscriber_thread, muted, events FROM thread_turn_watches WHERE target_thread = ${target} ORDER BY created_at, subscriber_thread`,
       decodeWakes,
     ).pipe(
-      Effect.map(rows => rows.map(row => ({ subscriber: row.subscriber_thread, muted: row.muted !== 0 }))),
+      Effect.map(rows => rows.map(row => ({ subscriber: row.subscriber_thread, muted: row.muted !== 0, events: eventsOf(row.events) }))),
       Effect.mapError(failure('read subscriptions')),
     ),
   watchingOf: (subscriber: string) =>
     Effect.flatMap(
-      sql`SELECT subscriber_thread, target_thread, created_at, source, muted FROM thread_turn_watches WHERE subscriber_thread = ${subscriber} ORDER BY created_at, target_thread`,
+      sql`SELECT subscriber_thread, target_thread, created_at, source, muted, events FROM thread_turn_watches WHERE subscriber_thread = ${subscriber} ORDER BY created_at, target_thread`,
       decodeWatches,
     ).pipe(
       Effect.map(rows => rows.map(row => recordOf(row, true))),
@@ -111,7 +128,7 @@ export const makeWatchStore = (sql: SqlClient.SqlClient): WatchStore => ({
     ),
   watchersOf: (target: string) =>
     Effect.flatMap(
-      sql`SELECT subscriber_thread, target_thread, created_at, source, muted FROM thread_turn_watches WHERE target_thread = ${target} ORDER BY created_at, subscriber_thread`,
+      sql`SELECT subscriber_thread, target_thread, created_at, source, muted, events FROM thread_turn_watches WHERE target_thread = ${target} ORDER BY created_at, subscriber_thread`,
       decodeWatches,
     ).pipe(
       Effect.map(rows => rows.map(row => recordOf(row, false))),
@@ -133,14 +150,24 @@ export const makeWatchStore = (sql: SqlClient.SqlClient): WatchStore => ({
     }).pipe(Effect.mapError(failure('mute a turn-end subscription'))),
   subscribe: input =>
     Effect.flatMap(
-      sql`INSERT INTO thread_turn_watches (subscriber_thread, target_thread, created_at, created_by, source)
-          VALUES (${input.subscriber}, ${input.target}, ${input.at}, ${input.by}, ${input.source})
+      sql`INSERT INTO thread_turn_watches (subscriber_thread, target_thread, created_at, created_by, source, events)
+          VALUES (${input.subscriber}, ${input.target}, ${input.at}, ${input.by}, ${input.source}, ${(input.events ?? allThreadEvents).join(',')})
           ON CONFLICT (subscriber_thread, target_thread) DO NOTHING
           RETURNING subscriber_thread`,
       decodeInserted,
     ).pipe(
       Effect.map(rows => rows.length > 0),
       Effect.mapError(failure('record a turn-end subscription')),
+    ),
+  setEvents: input =>
+    Effect.flatMap(
+      sql`UPDATE thread_turn_watches SET events = ${input.events.join(',')}
+          WHERE subscriber_thread = ${input.subscriber} AND target_thread = ${input.target}
+          RETURNING subscriber_thread`,
+      decodeInserted,
+    ).pipe(
+      Effect.map(rows => rows.length > 0),
+      Effect.mapError(failure('change a subscription’s events')),
     ),
   unsubscribe: input =>
     sql`DELETE FROM thread_turn_watches WHERE subscriber_thread = ${input.subscriber} AND target_thread = ${input.target}`.pipe(

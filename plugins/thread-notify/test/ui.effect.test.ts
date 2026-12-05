@@ -6,9 +6,10 @@ import { uiContributions } from '@maocode/runtime-contracts/ui'
 import { Kernel } from '@maocode/kernel'
 import type { ScriptedTurn } from '@maocode/models'
 import type { ModelRequest } from '@maocode/models/contracts'
+import { SelectField, SelectFieldEvents } from '@maocode/web-plugin/select-field'
 import { Effect } from 'effect'
 import type { SubscriptionEntry } from '../src/contracts.ts'
-import { LoadSubscriptions, LoadThreads, SetMuted, StopWatch, SubscriptionsMessage, SubscriptionsNoDeps } from '../src/ui/subscriptions.ts'
+import { LoadSubscriptions, LoadThreads, SetMuted, StopWatch, Subscribe, SubscriptionsMessage, SubscriptionsNoDeps } from '../src/ui/subscriptions.ts'
 import { scratch, session } from './harness.ts'
 
 /**
@@ -47,12 +48,13 @@ const entry = (thread: string, over: Partial<SubscriptionEntry> = {}): Subscript
   muted: false,
   source: 'create',
   since: 1_700_000_000_000,
+  events: ['turn', 'question', 'goal'],
   ...over,
 })
 
 /** The threads the picker offers, newest first. */
-const threadsLoaded = (threads: ReadonlyArray<{ id: string; title: string }>, bound = '') =>
-  SubscriptionsMessage.ThreadsLoaded({ threads: [...threads], bound })
+const threadsLoaded = (threads: ReadonlyArray<{ id: string; title: string }>, opened = '') =>
+  SubscriptionsMessage.ThreadsLoaded({ threads: [...threads], opened })
 
 /** The picker's way to another thread: open it, then press that thread's row. */
 const pick = (id: string) => [Locator.attr('data-subscriptions-pick'), Locator.attr('data-subscriptions-choice', id)] as const
@@ -127,6 +129,39 @@ describe('Subscriptions on Effect UI', () => {
         .expectExact(StopWatch.make({ subscriber: 't3', target: 't1' }))
         .resolve(StopWatch, SubscriptionsMessage.Changed())
         .resolve(LoadSubscriptions, loaded('t1', [], []))
+    }),
+  )
+
+  // Owner-approved (2026-12-05): Subscriptions… in a thread's ⋯ opens the panel on that thread (Slack's channel menu
+  // opens that channel's notification settings), and "Hear another thread" subscribes it with the events it chooses.
+  it.effect('scene: opened on a thread it reads that one, and Hear another thread subscribes it to the chosen events', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(SubscriptionsNoDeps, {})
+      const three = [...threads, { id: 't3', title: 'Lead' }]
+      s.resolve(LoadThreads, threadsLoaded(three, 't2'))
+        .expectExact(LoadSubscriptions.make({ thread: 't2' }))
+        .resolve(LoadSubscriptions, loaded('t2', [], []))
+        // The picked thread and the ones it already hears are not offered; Subscribe waits for a pick.
+        .expect(Locator.attr('data-action', 'subscribe'))
+        .toBeDisabled()
+        .childEmit(SelectField, 'target', SelectFieldEvents.Changed({ value: 't3' }))
+        .click(Locator.attr('data-event-toggle', 'question'))
+        .expect(Locator.attr('data-event-toggle', 'question'))
+        .toHaveAttribute('aria-pressed', 'false')
+        .click(Locator.attr('data-event-toggle', 'goal'))
+        .click(Locator.attr('data-action', 'subscribe'))
+        .expectExact(Subscribe.make({ subscriber: 't2', target: 't3', events: ['turn'] }))
+        .resolve(Subscribe, SubscriptionsMessage.Changed())
+        .resolve(LoadSubscriptions, loaded('t2', [entry('t3', { title: 'Lead', source: 'manual', events: ['turn'] })], []))
+        .expect(inPair('t2:t3', Locator.attr('data-events', 'turn')))
+        .toHaveText('turns')
+        // A refusal (a pair that would wake two threads forever) is said as the server says it.
+        .childEmit(SelectField, 'target', SelectFieldEvents.Changed({ value: 't1' }))
+        .click(Locator.attr('data-action', 'subscribe'))
+        .expectExact(Subscribe.make({ subscriber: 't2', target: 't1', events: ['turn'] }))
+        .resolve(Subscribe, SubscriptionsMessage.Failed({ message: 'thread t2 would watch t1, which already reaches it' }))
+        .expect(Locator.attr('id', 'subscriptions-error'))
+        .toHaveText(/already reaches it/u)
     }),
   )
 

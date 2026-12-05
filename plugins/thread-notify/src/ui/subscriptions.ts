@@ -8,10 +8,11 @@ import { KernelClient } from '@maocode/web-plugin/client'
 import { classes, phoneTargets } from '@maocode/web-plugin/design'
 import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
 import { describeError } from '@maocode/web-plugin/errors'
+import { SelectField } from '@maocode/web-plugin/select-field'
 import { TextKit } from '@maocode/runtime-contracts/text'
-import { threadsList } from '@maocode/threads/contracts'
+import { threadsGet, threadsList } from '@maocode/threads/contracts'
 import { Clock, Effect, Schema } from 'effect'
-import { SubscriptionEntry, threadsMute, threadsSubscriptions, threadsUnsubscribe } from '../contracts.ts'
+import { allThreadEvents, SubscriptionEntry, ThreadEvent, threadsMute, threadsSubscribe, threadsSubscriptions, threadsUnsubscribe } from '../contracts.ts'
 
 /**
  * The Subscriptions panel (VISION collaboration §27), rebuilt after Linear's issue subscribers and GitHub's notification
@@ -22,6 +23,10 @@ import { SubscriptionEntry, threadsMute, threadsSubscriptions, threadsUnsubscrib
  * state, never two empty boxes. Each row has the other thread's title, whether it wakes,
  * and the two things a person does to one: mute the wake (`threads.mute`) or stop it for good (`threads.unsubscribe`).
  * `threads.subscriptions` is the read; until now those were the CLI, the MCP tools and the TUI screen only.
+ *
+ * Opened from a thread's ⋯ (Subscriptions…, its `thread` param) it starts on that thread, the way Slack's channel menu
+ * opens that channel's notification settings. "Hear another thread" subscribes the picked thread to one more
+ * (`threads.subscribe`), with the events it hears as toggles: turns, questions, goals.
  *
  * It writes only behind a press a person makes: Mute/Unmute runs on the click, Stop asks for a second press because a
  * stopped subscription is gone — the panel's own confirmation, not a person's approval.
@@ -37,8 +42,8 @@ const threadWindow = 50
 const ThreadChoice = Schema.Struct({ id: Schema.String, title: Schema.String })
 
 export const SubscriptionsMessage = UiSchema.TaggedEnum({
-  /** `bound`: the thread the panel was opened on (its `threadId` param), `''` when none. */
-  ThreadsLoaded: { threads: Schema.Array(ThreadChoice), bound: Schema.String },
+  /** The picker's threads, and the one the panel was opened on (`''`: the newest). */
+  ThreadsLoaded: { threads: Schema.Array(ThreadChoice), opened: Schema.String },
   PickedThread: { id: Schema.String },
   ToggledPicker: {},
   TypedSearch: { value: Schema.String },
@@ -48,6 +53,9 @@ export const SubscriptionsMessage = UiSchema.TaggedEnum({
   ClickedStop: { subscriber: Schema.String, target: Schema.String },
   /** A write landed: the panel reads the pair again, so a row shows the state it is in now. */
   Changed: {},
+  PickedTarget: { id: Schema.String },
+  ToggledEvent: { event: ThreadEvent },
+  ClickedSubscribe: {},
   Failed: { message: Schema.String },
 })
 
@@ -60,11 +68,20 @@ export class LoadThreads extends Command.Service<LoadThreads>()('subscriptions-i
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
-      const bound = (yield* IslandParams).threadId ?? ''
+      const opened = (yield* IslandParams)['thread'] ?? ''
+      // The thread a menu opened the panel on joins the picker when it is not among the newest.
+      const withOpened = (threads: ReadonlyArray<typeof ThreadChoice.Type>) =>
+        opened === '' || threads.some(thread => thread.id === opened)
+          ? Effect.succeed(threads)
+          : client.invoke(threadsGet, { thread: opened }).pipe(
+              Effect.map(found => [{ id: opened, title: found.title }, ...threads]),
+              Effect.orElseSucceed(() => threads),
+            )
       return () =>
         client.invoke(threadsList, { limit: threadWindow }).pipe(
+          Effect.flatMap(page => withOpened(page.threads.map(thread => ({ id: thread.id, title: thread.title })))),
           Effect.match({
-            onSuccess: page => SubscriptionsMessage.ThreadsLoaded({ threads: page.threads.map(thread => ({ id: thread.id, title: thread.title })), bound }),
+            onSuccess: threads => SubscriptionsMessage.ThreadsLoaded({ threads, opened }),
             onFailure: error => SubscriptionsMessage.Failed({ message: `Could not read the threads: ${describeError(error)}` }),
           }),
         )
@@ -131,6 +148,30 @@ export class StopWatch extends Command.Service<StopWatch>()('subscriptions-islan
     }),
   )
 }
+
+/** `threads.subscribe`: the picked thread hears `target`'s chosen events. */
+export class Subscribe extends Command.Service<Subscribe>()('subscriptions-island/Subscribe', {
+  args: { subscriber: Schema.String, target: Schema.String, events: Schema.Array(ThreadEvent) },
+  success: SubscriptionsMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ subscriber, target, events }: { readonly subscriber: string; readonly target: string; readonly events: ReadonlyArray<ThreadEvent> }) => {
+        const [first, ...rest] = events
+        if (first === undefined) return Effect.succeed(SubscriptionsMessage.Failed({ message: 'Pick at least one event to hear.' }))
+        return client.invoke(threadsSubscribe, { threadId: target, subscriberThreadId: subscriber, events: [first, ...rest] }).pipe(
+          Effect.match({
+            onSuccess: () => SubscriptionsMessage.Changed(),
+            onFailure: error => SubscriptionsMessage.Failed({ message: describeError(error) }),
+          }),
+        )
+      }
+    }),
+  )
+}
+
+const eventLabels = { turn: 'Turns', question: 'Questions', goal: 'Goals' } as const satisfies Record<ThreadEvent, string>
 
 const styles = {
   /** The list item is a frame only: the row inside carries the padding and the separator. */
@@ -207,6 +248,12 @@ const styles = {
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
     phone: { minHeight: '44px' },
   }),
+  field: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0, fontSize: 'sm', color: 'fg-muted' }),
+  form: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', gap: 1, minWidth: 0 }),
+  grow: css.class({ flex: '1 1 220px', minWidth: 0 }),
+  toggles: css.class({ display: 'flex', flexWrap: 'wrap', gap: 0.5 }),
+  // A pressed event toggle reads as chosen: the accent ring and ink on the quiet button.
+  toggle: css.class({ '&[aria-pressed="true"]': { borderColor: 'accent', color: 'accent-ink' } }),
 }
 
 const SubscriptionsModel = Schema.Struct({
@@ -230,6 +277,10 @@ const SubscriptionsModel = Schema.Struct({
   /** False until the pair answers once: no empty state before the read. */
   read: Schema.Boolean,
   now: Schema.Int,
+  /** The thread "Hear another thread" would subscribe the picked one to; `''` while none is picked. */
+  target: Schema.String,
+  /** The events it would hear. */
+  events: Schema.Array(ThreadEvent),
 })
 
 type SubscriptionsModel = typeof SubscriptionsModel.Type
@@ -264,6 +315,7 @@ const rowView = SubscriptionsDef.fragment((h, model: SubscriptionsModel, subscri
               .attr('data-state', entry.muted ? 'muted' : 'wakes')
               .class(entry.muted ? panelClasses.chip : panelClasses.chipSuccess)
               .children(entry.muted ? 'muted' : 'wakes'),
+            h.span.attr('data-events', entry.events.join(',')).children(entry.events.map(event => eventLabels[event].toLowerCase()).join(', ')),
             h.span.children(
               `${sourceOf(entry.source)} · ${model.now === 0 ? TextKit.timestamp({ at: entry.since }) : TextKit.age({ now: model.now, at: entry.since, style: 'detail' })}`,
             ),
@@ -364,6 +416,61 @@ const pickerView = SubscriptionsDef.fragment((h, model: SubscriptionsModel) => {
   )
 })
 
+/**
+ * "Hear another thread": the thread to hear (any offered one but the picked thread and those it already hears), the
+ * events as toggles, then Subscribe. The server refuses a pair that would wake two threads forever and says why.
+ */
+const hearForm = SubscriptionsDef.fragment((h, model: SubscriptionsModel) => {
+  const heard = new Set(model.watching.map(entry => entry.thread))
+  const choices = model.threads.filter(choice => choice.id !== model.thread && !heard.has(choice.id))
+  return h.section
+    .attr('id', 'subscriptions-hear')
+    .class(panelClasses.section)
+    .children(
+      h.h2.class(panelClasses.sectionTitle).children('Hear another thread'),
+      h.div.class(styles.form).children(
+        h.label.class(classes(styles.field, styles.grow)).children(
+          'Thread to hear',
+          SelectField(h, {
+            key: 'target',
+            props: {
+              id: 'subscriptions-target',
+              label: 'Thread to hear',
+              value: model.target,
+              disabled: choices.length === 0,
+              wide: true,
+              options: [
+                { value: '', label: choices.length === 0 ? 'No other thread' : 'Pick a thread' },
+                ...choices.map(choice => ({ value: choice.id, label: choice.title === '' ? choice.id : choice.title })),
+              ],
+            },
+            onEmit: ({ value }) => SubscriptionsMessage.PickedTarget({ id: value }),
+          }),
+        ),
+        h.div
+          .attr('role', 'group')
+          .attr('aria-label', 'Events to hear')
+          .class(styles.toggles)
+          .children(
+            ...allThreadEvents.map(event =>
+              Button(h, { props: { type: 'button' }, onPress: SubscriptionsMessage.ToggledEvent({ event }) })
+                .attr('data-event-toggle', event)
+                .attr('aria-pressed', String(model.events.includes(event)))
+                .class(classes(buttonClasses.secondarySm, styles.toggle))
+                .children(eventLabels[event]),
+            ),
+          ),
+        Button(h, {
+          props: { type: 'button', disabled: model.busy || model.target === '' || model.events.length === 0 },
+          onPress: SubscriptionsMessage.ClickedSubscribe(),
+        })
+          .attr('data-action', 'subscribe')
+          .class(buttonClasses.primarySm)
+          .children('Subscribe'),
+      ),
+    )
+})
+
 export const SubscriptionsNoDeps = SubscriptionsDef.make({
   init: $ =>
     $.set({
@@ -378,12 +485,14 @@ export const SubscriptionsNoDeps = SubscriptionsDef.make({
       search: '',
       read: false,
       now: 0,
+      target: '',
+      events: [...allThreadEvents],
     }).run(LoadThreads.make()),
   update: {
     // The panel opens on the newest thread and reads it; a pick a person already made survives a later answer.
-    ThreadsLoaded: ($, { threads, bound }) => {
-      const thread =
-        $.model.thread !== null && threads.some(choice => choice.id === $.model.thread) ? $.model.thread : bound !== '' ? bound : (threads[0]?.id ?? null)
+    ThreadsLoaded: ($, { threads, opened }) => {
+      const kept = $.model.thread !== null && threads.some(choice => choice.id === $.model.thread) ? $.model.thread : null
+      const thread = kept ?? (threads.some(choice => choice.id === opened) ? opened : (threads[0]?.id ?? null))
       const next = $.evolve({ threads, thread, armed: null, error: '' })
       return thread === null ? next : next.run(LoadSubscriptions.make({ thread }))
     },
@@ -391,7 +500,7 @@ export const SubscriptionsNoDeps = SubscriptionsDef.make({
     PickedThread: ($, { id }) =>
       id === $.model.thread
         ? $.evolve({ armed: null, picking: false, search: '' })
-        : $.evolve({ thread: id, watching: [], watchers: [], armed: null, error: '', picking: false, search: '', read: false }).run(
+        : $.evolve({ thread: id, watching: [], watchers: [], armed: null, error: '', target: '', picking: false, search: '', read: false }).run(
             LoadSubscriptions.make({ thread: id }),
           ),
     ToggledPicker: $ => $.evolve({ picking: !$.model.picking, search: '' }),
@@ -411,6 +520,18 @@ export const SubscriptionsNoDeps = SubscriptionsDef.make({
       return thread === null ? $.evolve({ busy: false }) : $.evolve({ armed: null, busy: false }).run(LoadSubscriptions.make({ thread }))
     },
     Failed: ($, { message }) => $.evolve({ armed: null, busy: false, error: message }),
+    PickedTarget: ($, { id }) => $.evolve({ target: id }),
+    ToggledEvent: ($, { event }) =>
+      $.evolve({
+        events: $.model.events.includes(event)
+          ? $.model.events.filter(each => each !== event)
+          : allThreadEvents.filter(each => each === event || $.model.events.includes(each)),
+      }),
+    ClickedSubscribe: $ => {
+      const thread = $.model.thread
+      if ($.model.busy || thread === null || $.model.target === '' || $.model.events.length === 0) return $.evolve({})
+      return $.evolve({ busy: true, error: '', target: '' }).run(Subscribe.make({ subscriber: thread, target: $.model.target, events: $.model.events }))
+    },
   },
   view: (h, model) =>
     h.section
@@ -422,6 +543,7 @@ export const SubscriptionsNoDeps = SubscriptionsDef.make({
         PanelParts.header(h, { title: 'Subscriptions', count: model.read ? model.watching.length + model.watchers.length : undefined }),
         model.error === '' ? h.p.attr('id', 'subscriptions-error') : PanelParts.error(h, { message: model.error, id: 'subscriptions-error' }),
         pickerView(h, model),
+        model.error === '' && model.thread !== null && model.read ? hearForm(h, model) : null,
         // A read that failed knows nothing about the pair: the alert says why, and no empty state claims there is none.
         model.error !== '' || model.thread === null || !model.read
           ? []
@@ -443,6 +565,8 @@ export const SubscriptionsNoDeps = SubscriptionsDef.make({
 export const SubscriptionsEvents = IslandEvents
 
 /** Subscriptions on Effect UI: its reads and writes go through the page's connection. */
-export const Subscriptions = SubscriptionsNoDeps.pipe(Component.provide([LoadThreads.layer, LoadSubscriptions.layer, SetMuted.layer, StopWatch.layer]))
+export const Subscriptions = SubscriptionsNoDeps.pipe(
+  Component.provide([LoadThreads.layer, LoadSubscriptions.layer, SetMuted.layer, StopWatch.layer, Subscribe.layer]),
+)
 
 export default { component: Subscriptions, events: SubscriptionsEvents } satisfies IslandModule

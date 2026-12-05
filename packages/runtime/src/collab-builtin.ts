@@ -79,7 +79,7 @@ export const collabBuiltins = (): ReadonlyArray<BuiltinPlugin> => [
       tags: ['agents'],
       area: 'models',
       requires: { plugins: ['threads', 'runs', 'agent-loop'] },
-      capabilities: { operations: ['threads.unsubscribe'] },
+      capabilities: { operations: ['threads.subscribe', 'threads.unsubscribe'] },
     },
     load: async config => [(await loadPlugin('@maocode/thread-notify')).threadNotifyPlugin(config)],
   }),

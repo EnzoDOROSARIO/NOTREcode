@@ -13,6 +13,29 @@ export class ThreadNotifyStorageFailed extends Schema.TaggedError<ThreadNotifySt
   hint: Schema.String,
 }) {}
 
+/** What a subscription reports: a turn's end, a question the thread asks, its goal stopping. */
+export const ThreadEvent = Schema.Literals(['turn', 'question', 'goal'])
+export type ThreadEvent = typeof ThreadEvent.Type
+
+/** Every event: what a subscription recorded by `threads.create` or `messages.send { watch: true }` hears. */
+export const allThreadEvents: ReadonlyArray<ThreadEvent> = ['turn', 'question', 'goal']
+
+export const threadsSubscribe = defineOperation({
+  id: 'threads.subscribe',
+  kind: 'mutation',
+  description:
+    'Make one thread hear another: each chosen event of `threadId` (a turn ending, a question it asks, its goal stopping) posts a notice into the subscriber and wakes it. Defaults the subscriber to the calling thread; a person passes `subscriberThreadId`. A pair that would make two threads wake each other forever, or a thread hearing itself, is refused. Subscribing again replaces the events and keeps the mute. Runs only when the user asked.',
+  input: Schema.Struct({
+    threadId: Schema.NonEmptyString.annotate({ description: 'The thread to hear.' }),
+    subscriberThreadId: Schema.optionalKey(Schema.NonEmptyString).annotate({
+      description: 'The thread that hears it; defaults to the calling thread’s scope.',
+    }),
+    events: Schema.optionalKey(Schema.NonEmptyArray(ThreadEvent).annotate({ description: 'Which events it hears: turn, question, goal. Default all three.' })),
+  }),
+  output: Schema.Struct({ subscribed: Schema.Boolean, events: Schema.Array(ThreadEvent) }),
+  error: Schema.Union([ThreadWatchRefused, ThreadNotifyStorageFailed]),
+})
+
 export const threadsUnsubscribe = defineOperation({
   id: 'threads.unsubscribe',
   kind: 'mutation',
@@ -36,8 +59,10 @@ export const SubscriptionEntry = Schema.Struct({
   title: Schema.NullOr(Schema.String),
   /** A muted subscription still records each turn's notice in the subscriber, and starts no turn to read it. */
   muted: Schema.Boolean,
-  /** `create` when `threads.create` recorded it, `prompt` when `messages.send { watch: true }` did. */
+  /** `create` when `threads.create` recorded it, `prompt` when `messages.send { watch: true }` did, `manual` for `threads.subscribe`. */
   source: Schema.String,
+  /** The events it reports. */
+  events: Schema.Array(ThreadEvent),
   /** When it was recorded, in epoch milliseconds. */
   since: Schema.Int,
 })
@@ -75,4 +100,4 @@ export const threadsMute = defineOperation({
   error: Schema.Union([ThreadWatchRefused, ThreadNotifyStorageFailed]),
 })
 
-export const operations = [threadsSubscriptions, threadsMute, threadsUnsubscribe] as const
+export const operations = [threadsSubscriptions, threadsMute, threadsSubscribe, threadsUnsubscribe] as const

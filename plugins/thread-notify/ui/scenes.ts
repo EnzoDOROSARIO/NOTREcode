@@ -1,5 +1,5 @@
 import { defineScenes } from '../../../tooling/ui-scenes/contracts.ts'
-import type { SubscriptionEntry } from '../src/contracts.ts'
+import { allThreadEvents, type SubscriptionEntry } from '../src/contracts.ts'
 
 /**
  * The Subscriptions panel's scenes (`plugins/thread-notify/src/ui/subscriptions.ts`, owner round 29 item 8): a thread
@@ -40,6 +40,7 @@ const entry = (thread: string, title: string | null, over: Partial<SubscriptionE
   muted: false,
   source: 'create',
   since: at - 3 * hour,
+  events: allThreadEvents,
   ...over,
 })
 

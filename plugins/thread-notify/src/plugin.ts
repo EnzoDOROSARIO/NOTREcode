@@ -9,9 +9,18 @@ import { type Migration, migrate } from '@maocode/storage'
 import { messagesList, messagesSend, threadsCreate, threadsGet } from '@maocode/threads/contracts'
 import { Cause, Clock, Effect, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { operations, type SubscriptionEntry, ThreadWatchRefused, threadsMute, threadsSubscriptions, threadsUnsubscribe } from './contracts.ts'
+import {
+  allThreadEvents,
+  operations,
+  type SubscriptionEntry,
+  ThreadWatchRefused,
+  threadsMute,
+  threadsSubscribe,
+  threadsSubscriptions,
+  threadsUnsubscribe,
+} from './contracts.ts'
 import { makeWatchStore, type WatchRecord } from './store.ts'
-import { subscriptionsPanel } from './ui-metadata.ts'
+import { subscriptionsCommand, subscriptionsPanel } from './ui-metadata.ts'
 import { defaultPreviewChars, notifyGoalExtension, notifyQuestionExtension, type NotifyTurnData, notifyTurnExtension, WatchModel } from './watch-model.ts'
 
 export interface ThreadNotifyOptions {
@@ -61,6 +70,14 @@ const migrations: ReadonlyArray<Migration> = [
     id: '002-thread-notify-mute',
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => sql`ALTER TABLE thread_turn_watches ADD COLUMN muted INTEGER NOT NULL DEFAULT 0`),
   },
+  {
+    /** Which events a watch reports (`threads.subscribe`): every one for the watches recorded before the choice existed. */
+    id: '003-thread-notify-events',
+    run: Effect.flatMap(
+      Effect.service(SqlClient.SqlClient),
+      sql => sql`ALTER TABLE thread_turn_watches ADD COLUMN events TEXT NOT NULL DEFAULT 'turn,question,goal'`,
+    ),
+  },
 ]
 
 /** A turn's messages are read newest first, bounded: the answer this turn posted is in the last few. */
@@ -85,7 +102,7 @@ const notifierInvocation = (subscriber: string, runId: string): Invocation => ({
  * loads when the panel is first opened — the Subscriptions panel (`ui/subscriptions.ts`) lists both directions and
  * mutes or stops one pair.
  */
-const subscriptionsUi = contributeUi({ plugin: 'thread-notify', entries: [subscriptionsPanel] })
+const subscriptionsUi = contributeUi({ plugin: 'thread-notify', entries: [subscriptionsPanel, subscriptionsCommand] })
 
 /**
  * Turns of threads an agent created or asked to watch report back to the creator: each `agent.turn` run end sends one
@@ -200,7 +217,14 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
           // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one title lookup per listed subscription
           for (const record of records) {
             const thread = yield* kernel.invoke(threadsGet, { thread: record.thread }).pipe(Effect.orElseSucceed(() => null))
-            entries.push({ thread: record.thread, title: thread?.title ?? null, muted: record.muted, source: record.source, since: record.since })
+            entries.push({
+              thread: record.thread,
+              title: thread?.title ?? null,
+              muted: record.muted,
+              source: record.source,
+              since: record.since,
+              events: [...record.events],
+            })
           }
           return entries
         })
@@ -227,6 +251,37 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
             const invocation = yield* CurrentInvocation
             const subscriber = yield* readableThread(invocation, input.thread)
             return yield* store.mute({ subscriber, target: input.target, muted: input.muted })
+          }),
+      })
+
+      /**
+       * A subscription a person or an agent asks for by name: the same loop guard as the ones `threads.create` and a
+       * watched prompt record, so two threads never wake each other forever. A pair already recorded gets the new events
+       * and keeps its mute.
+       */
+      const subscribe = contribute(threadsSubscribe).impl({
+        name: 'thread-notify',
+        run: input =>
+          Effect.gen(function* () {
+            const invocation = yield* CurrentInvocation
+            const subscriber = yield* readableThread(invocation, input.subscriberThreadId)
+            const events = [...new Set(input.events ?? allThreadEvents)]
+            const refusal = WatchModel.refusalOf({ subscriber, target: input.threadId, edges: yield* store.edges })
+            const recorded = (yield* store.edges).some(edge => edge.subscriber === subscriber && edge.target === input.threadId)
+            if (refusal !== undefined && !recorded) return yield* new ThreadWatchRefused({ message: refusal.message, hint: refusal.hint })
+            if (recorded) {
+              yield* store.setEvents({ subscriber, target: input.threadId, events })
+              return { subscribed: false, events }
+            }
+            const subscribed = yield* store.subscribe({
+              subscriber,
+              target: input.threadId,
+              by: invocation.participant.id,
+              source: 'manual',
+              at: yield* Clock.currentTimeMillis,
+              events,
+            })
+            return { subscribed, events }
           }),
       })
 
@@ -270,6 +325,14 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
                 '{muted|yes:muted}{muted|no:waking} the subscription to {target}',
                 { when: '{changed|no:yes}', lines: ['that thread is not watching it, so nothing changed'] },
               ],
+            },
+          },
+          {
+            _tag: 'Tool',
+            operation: threadsSubscribe.id,
+            render: {
+              _tag: 'Text',
+              lines: ['{subscribed|yes:now hears}{subscribed|no:still hears} that thread: {events|join}'],
             },
           },
           {
@@ -362,7 +425,7 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
           const notice = yield* noticeOf(kernel, runId)
           if (notice === null) return
           // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one notice per subscriber, in recorded order
-          for (const { subscriber, muted } of notice.wakes) {
+          for (const { subscriber, muted } of notice.wakes.filter(wake => wake.events.includes('turn'))) {
             const data: NotifyTurnData = { runId, target: notice.target, subscriber, status: notice.run.state }
             yield* deliver(kernel, {
               key: runId,
@@ -385,6 +448,8 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
 
       /** One event of a target thread that is not a turn end (a question, a goal stop), told to each live subscriber once. */
       const reportEvent = (input: {
+        /** The subscriptions that chose this event hear it; the others stay quiet. */
+        readonly event: 'question' | 'goal'
         readonly key: string
         readonly target: string
         readonly kind: string
@@ -393,7 +458,7 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
       }) =>
         Effect.gen(function* () {
           const kernel = yield* handle.ready
-          const wakes = yield* store.wakesOf(input.target)
+          const wakes = (yield* store.wakesOf(input.target)).filter(wake => wake.events.includes(input.event))
           if (wakes.length === 0) return
           const targetThread = yield* kernel.invoke(threadsGet, { thread: input.target }).pipe(Effect.catchTag('ThreadNotFound', () => Effect.succeed(null)))
           if (targetThread === null || targetThread.archivedAt !== null) return
@@ -425,6 +490,7 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
               const target = event.input.threadId ?? invocation.scope.thread
               if (target === undefined) return
               yield* reportEvent({
+                event: 'question',
                 key: `question:${invocation.correlationId}:${target}:${event.input.question}`.slice(0, 400),
                 target,
                 kind: notifyQuestionExtension,
@@ -447,6 +513,7 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
         goal.phase === 'active'
           ? Effect.void
           : reportEvent({
+              event: 'goal',
               key: `goal:${goal.id}:${goal.revision}`,
               target: goal.threadId,
               kind: notifyGoalExtension,
@@ -514,6 +581,7 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
         promptEdge,
         subscriptions,
         mute,
+        subscribe,
         unsubscribe,
         subscriptionsUi,
         whenLoaded(exposures),

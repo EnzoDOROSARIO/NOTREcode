@@ -1,4 +1,6 @@
+import { PageCommands } from '@maocode/runtime-contracts/page-commands'
 import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import { Schema } from 'effect'
 
 /**
  * The Subscriptions panel as data (`plans/work/plugin-ui.md` §7): the palette opens it, and the shell loads its code
@@ -15,5 +17,24 @@ export const subscriptionsPanel = {
   description: 'Which threads hear a thread finish.',
   icon: 'now',
   multiple: true,
+  // The thread it opens on, when a link or the thread's ⋯ names one; bare, it opens on the newest thread.
+  params: ['thread'],
   source: { _tag: 'Island', module: '@maocode/thread-notify/ui/subscriptions' },
+} satisfies UiContribution
+
+/**
+ * Subscriptions… in a thread's ⋯ menu (owner-approved 2026-12-05): the panel bound to that thread, the way Slack's
+ * channel menu opens its notification settings for that one channel. Also a palette row and a WebMCP tool.
+ */
+export const subscriptionsCommand = {
+  _tag: 'PageCommand',
+  plugin: 'thread-notify',
+  id: 'page.threadnotify.subscriptions',
+  title: 'Subscriptions…',
+  description: 'Open the Subscriptions panel on one thread: what it hears, who hears it, and subscribing it to another thread.',
+  input: PageCommands.input(Schema.Struct({ threadId: Schema.NonEmptyString })),
+  authority: 'any',
+  readOnly: true,
+  menu: 'thread',
+  run: { _tag: 'OpenPanel', kind: 'subscriptions', params: { thread: '{input.threadId}' } },
 } satisfies UiContribution
