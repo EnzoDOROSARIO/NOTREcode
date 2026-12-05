@@ -330,7 +330,19 @@ not asked** (the Flash planner's question).
 | after | 1.00, 3 905 µ$, 96k in, 49 s | 1.00, 2 118 µ$, 55k in, 30 s | 0.91, 3 191 µ$, 55k in, 55 s | **9 214 µ$ (−43 %), 133 s (−39 %)** |
 
 The Flash planner on `plan-lockout` went from 0.97 to 0.93 at 4 043 → 3 063 µ$: within one run's noise, so no claim either
-way. The Sol planner was not rerun after its brief changed (it would have passed the 1 $ budget): unverified.
+way. The Sol planner was rerun after its brief changed (eval `mxae2efa-j6lm`, one run each; no score fell within 0.05 of its
+threshold, so none was repeated). Estimate printed and accepted first: 277 845 µ$ under a 300 000 µ$ cap. Measured
+API-equivalent: 310 750 µ$ plus 739 µ$ for the judge. That is 12 % over the estimate and 4 % over the cap: a CLI turn is
+not stopped by the budget (§8).
+
+| planner (Sol, Codex CLI) | plan-lockout | fix-failing-test |
+| ------------------------ | ------------ | ---------------- |
+| before | 0.93 ✓, 56k/0.9k tok, 62 s | 0.29 ✗ (plans, does not edit), 77k/0.7k tok, 51 s |
+| after | 0.96 ✓, 56k/0.9k tok, 65 s | 0.29 ✗ (plans, does not edit), 80k/1.6k tok, 60 s |
+
+Reading: the plan score rose by 0.03. That is inside one run's noise, so it does not prove the brief helped. The judge no
+longer marks the tests down for missing calls and expectations; it notes only that the README chunk's test would not fail
+first. On the bug task the planner still plans instead of fixing, as its role says.
 
 ### Open
 
