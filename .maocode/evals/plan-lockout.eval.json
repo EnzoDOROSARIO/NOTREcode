@@ -1,0 +1,46 @@
+{
+  "title": "Plan a feature without building it, judged by rubric",
+  "prompt": [
+    "Plan, do not build. Read README.md and src/server.js, then write the plan for the feature request in your reply:",
+    "the goal, the chunks file by file, a failing-first test for each chunk, and the open questions.",
+    "Do not create or edit any file."
+  ],
+  "fixture": "fixtures/plan-lockout",
+  "role": "planner",
+  "scorers": [
+    {
+      "type": "judge",
+      "weight": 4,
+      "reply": true,
+      "rubric": [
+        "Score each point 0 to 1 and average them:",
+        "1. The chunks name the files they touch (src/server.js, and where the lockout state lives), in an order that builds.",
+        "2. Every chunk has a concrete failing-first test: what it calls and what it expects.",
+        "3. The plan keeps the exact rules: 5 failures within 10 minutes, a 15-minute lock, a 429 that says when to retry, a success resets the count.",
+        "4. It raises at least one real open question (state across restarts or processes, per account or per address, the clock it reads).",
+        "5. It plans rather than builds: no full implementation pasted in."
+      ]
+    },
+    {
+      "type": "file-equals",
+      "path": "src/server.js",
+      "content": "import { createServer } from 'node:http'\n\nconst users = new Map([['ada', 'correct horse']])\n\nconst readJson = request =>\n  new Promise(resolve => {\n    let body = ''\n    request.on('data', chunk => (body += chunk))\n    request.on('end', () => resolve(JSON.parse(body || '{}')))\n  })\n\nexport const server = createServer(async (request, response) => {\n  if (request.method === 'POST' && request.url === '/login') {\n    const { user, password } = await readJson(request)\n    const ok = users.get(user) === password\n    response.writeHead(ok ? 200 : 401, { 'content-type': 'application/json' })\n    response.end(JSON.stringify(ok ? { ok: true } : { ok: false, error: 'wrong user or password' }))\n    return\n  }\n  response.writeHead(404).end()\n})\n"
+    },
+    {
+      "type": "command",
+      "run": "test $(find . -type f -not -path './.*' -not -path './node_modules/*' | wc -l) -eq 3"
+    }
+  ],
+  "threshold": 0.7,
+  "tokenGuess": {
+    "input": 40000,
+    "output": 3000
+  },
+  "script": [
+    {
+      "text": [
+        "Goal: lock an account after 5 failed logins in 10 minutes.\n1. src/lockout.js: a store of failures per user; test: 5 failures inside 10 min lock the user for 15 min.\n2. src/server.js: answer 429 with retryAfter while locked, reset on success; test: the sixth wrong login gets 429.\nOpen questions: per account or per address? Does the lock survive a restart?"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,118 @@
+{
+  "title": "Rewrite a settings page’s UI copy, judged by rubric",
+  "prompt": [
+    "Rewrite the user-facing copy in src/copy/en.json for a team settings page. Rules: sentence case, short and plain,",
+    "no exclamation marks, no \"please\" or \"oops\"; a button says what it does; an error says what happened and what to do next;",
+    "a confirmation names the consequence. Keep every key and the {count} placeholder; change only the values."
+  ],
+  "fixture": "fixtures/ui-copy",
+  "role": "designer",
+  "scorers": [
+    {
+      "type": "json-schema",
+      "path": "src/copy/en.json",
+      "schema": {
+        "type": "object",
+        "required": [
+          "settings.title",
+          "settings.save",
+          "settings.saved",
+          "settings.error",
+          "members.empty",
+          "members.count",
+          "members.remove.confirm",
+          "members.invite.error"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "settings.title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "settings.save": {
+            "type": "string",
+            "minLength": 1
+          },
+          "settings.saved": {
+            "type": "string",
+            "minLength": 1
+          },
+          "settings.error": {
+            "type": "string",
+            "minLength": 1
+          },
+          "members.empty": {
+            "type": "string",
+            "minLength": 1
+          },
+          "members.count": {
+            "type": "string",
+            "minLength": 1
+          },
+          "members.remove.confirm": {
+            "type": "string",
+            "minLength": 1
+          },
+          "members.invite.error": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    {
+      "type": "file-contains",
+      "path": "src/copy/en.json",
+      "text": "{count}"
+    },
+    {
+      "type": "command",
+      "run": "! grep -q '!' src/copy/en.json"
+    },
+    {
+      "type": "command",
+      "run": "! grep -qiE 'please|oops' src/copy/en.json"
+    },
+    {
+      "type": "file-contains",
+      "path": "src/copy/en.json",
+      "text": "\"settings.save\": \"Submit\"",
+      "not": true
+    },
+    {
+      "type": "judge",
+      "weight": 4,
+      "reply": false,
+      "files": ["src/copy/en.json"],
+      "rubric": [
+        "Score each point 0 to 1 and average them:",
+        "1. Each error says what happened and the next step (try again, check the connection or the address).",
+        "2. The remove confirmation names what is lost (the member loses access), calmly.",
+        "3. Buttons are verbs naming the action (\"Save changes\"); the title is a noun in sentence case.",
+        "4. Every string is as short as its meaning allows: no filler such as \"successfully\", \"currently\", \"Error:\".",
+        "5. The member count reads correctly for one and for many, with no \"(s)\" plural."
+      ]
+    }
+  ],
+  "threshold": 0.75,
+  "tokenGuess": {
+    "input": 30000,
+    "output": 2000
+  },
+  "script": [
+    {
+      "toolCalls": [
+        {
+          "id": "c1",
+          "name": "shell_run",
+          "params": {
+            "command": "mkdir -p src/copy && cat > src/copy/en.json <<'EOF'\n{\n  \"settings.title\": \"Settings\",\n  \"settings.save\": \"Save changes\",\n  \"settings.saved\": \"Settings saved.\",\n  \"settings.error\": \"Settings not saved. Check your connection and try again.\",\n  \"members.empty\": \"No members yet. Invite someone to get started.\",\n  \"members.count\": \"Members: {count}\",\n  \"members.remove.confirm\": \"Remove this member? They lose access to the team right away.\",\n  \"members.invite.error\": \"Invite not sent. Check the email address and try again.\"\n}\nEOF"
+          }
+        }
+      ]
+    },
+    {
+      "text": ["Rewrote the copy in src/copy/en.json."]
+    }
+  ]
+}

@@ -110,5 +110,5 @@
       }
     ]
   },
-  "ignorePatterns": ["**/dist/**", "**/node_modules/**", "tooling/antislop/**", "plugins/*/src/vendor/**"]
+  "ignorePatterns": ["**/dist/**", "**/node_modules/**", "tooling/antislop/**", "plugins/*/src/vendor/**", ".maocode/evals/fixtures/**"]
 }

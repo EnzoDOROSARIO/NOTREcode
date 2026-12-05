@@ -1,0 +1,10 @@
+{
+  "settings.title": "Settings Page",
+  "settings.save": "Submit",
+  "settings.saved": "Your settings have been saved successfully!!!",
+  "settings.error": "Error: Operation failed. Please try again later!",
+  "members.empty": "No items found. Click the button below to add some members to your list.",
+  "members.count": "There are currently {count} member(s) in your team",
+  "members.remove.confirm": "Are you sure you want to do this? This action is irreversible!!",
+  "members.invite.error": "Oops! Something went wrong."
+}

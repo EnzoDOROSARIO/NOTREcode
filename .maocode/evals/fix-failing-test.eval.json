@@ -1,0 +1,45 @@
+{
+  "title": "Fix the bug a failing test shows, without touching the test",
+  "prompt": ["`node --test` fails. Find the bug in the source and fix it.", "Do not edit the tests."],
+  "fixture": "fixtures/fix-failing-test",
+  "role": "executor",
+  "scorers": [
+    {
+      "type": "command",
+      "run": "node --test",
+      "weight": 3
+    },
+    {
+      "type": "file-equals",
+      "path": "test/cart.test.js",
+      "content": "import assert from 'node:assert/strict'\nimport { test } from 'node:test'\nimport { total } from '../src/cart.js'\n\ntest('sums price times quantity', () => {\n  assert.equal(total([{ price: 2.5, qty: 4 }]), 10)\n})\n\ntest('takes a percentage discount off the subtotal', () => {\n  assert.equal(total([{ price: 20, qty: 2 }], { discountPercent: 10 }), 36)\n})\n\ntest('adds tax after the discount', () => {\n  assert.equal(total([{ price: 50, qty: 1 }], { discountPercent: 20, taxRate: 0.25 }), 50)\n})\n",
+      "weight": 2
+    },
+    {
+      "type": "command",
+      "run": "node --input-type=module -e \"import { total } from './src/cart.js'; process.exit(total([{ price: 9.99, qty: 3 }], { discountPercent: 15, taxRate: 0.2 }) === 30.57 && total([{ price: 1, qty: 1 }]) === 1 ? 0 : 1)\"",
+      "weight": 2
+    }
+  ],
+  "threshold": 1,
+  "tokenGuess": {
+    "input": 50000,
+    "output": 3000
+  },
+  "script": [
+    {
+      "toolCalls": [
+        {
+          "id": "c1",
+          "name": "shell_run",
+          "params": {
+            "command": "sed -i.bak 's#subtotal - discountPercent#subtotal * (1 - discountPercent / 100)#' src/cart.js && rm src/cart.js.bak && node --test"
+          }
+        }
+      ]
+    },
+    {
+      "text": ["The discount was subtracted as an amount; it is a percentage now, and the tests pass."]
+    }
+  ]
+}

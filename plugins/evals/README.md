@@ -53,6 +53,12 @@ gets no maocode system prompt or tools (`agent-runtimes`); its preset therefore 
 | `bump-version` | Bump `package.json` from 1.0.0 to 1.1.0, nothing else. |
 | `fix-typo`     | Fix the first word of `README.md`, nothing else.       |
 
+This repository's own tasks, the ones that compare maocode's roles, live in [`.maocode/evals/`](../../.maocode/evals):
+`refactor-split-module` (a multi-file refactor its tests guard), `fix-failing-test` (a bug a failing test shows, plus
+a held-out check), `plan-lockout` (a plan judged by rubric, no file may change) and `ui-copy` (copy rules checked by
+JSON Schema and greps, then judged by rubric). `project-tasks.test.ts` proves each one's starting files fail its
+checks and its scripted solution passes them.
+
 ## Task files
 
 A task is a data file, `<name>.eval.json`, in a project's `.maocode/evals/` (versioned with the roles and skills it

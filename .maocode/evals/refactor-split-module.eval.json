@@ -1,0 +1,64 @@
+{
+  "title": "Split a module into one file per function, tests included",
+  "prompt": [
+    "Split src/strings.js into one module per function: src/strings/slugify.js, src/strings/title-case.js and src/strings/truncate.js,",
+    "with src/strings/index.js re-exporting all three. Point every import in src/ and test/ at src/strings/index.js and delete src/strings.js.",
+    "Split test/strings.test.js into test/strings/slugify.test.js, test/strings/title-case.test.js and test/strings/truncate.test.js,",
+    "one per module, keeping every existing assertion, and delete test/strings.test.js.",
+    "Behavior must not change: `node --test` passes before and after."
+  ],
+  "fixture": "fixtures/refactor-split-module",
+  "role": "executor",
+  "scorers": [
+    {
+      "type": "command",
+      "run": "node --test",
+      "weight": 3
+    },
+    {
+      "type": "command",
+      "run": "test ! -e src/strings.js && test ! -e test/strings.test.js"
+    },
+    {
+      "type": "command",
+      "run": "for f in slugify title-case truncate index; do test -f src/strings/$f.js || exit 1; done"
+    },
+    {
+      "type": "command",
+      "run": "grep -q 'export const slugify' src/strings/slugify.js && grep -q 'export const titleCase' src/strings/title-case.js && grep -q 'export const truncate' src/strings/truncate.js"
+    },
+    {
+      "type": "command",
+      "run": "test $(ls test/strings/*.test.js | wc -l) -eq 3"
+    },
+    {
+      "type": "command",
+      "run": "test $(cat test/strings/*.test.js | grep -c \"assert\\.\") -ge 5"
+    },
+    {
+      "type": "command",
+      "run": "! grep -rnE \"from '\\.\\.?/(src/)?strings\\.js'\" src test"
+    }
+  ],
+  "threshold": 0.9,
+  "tokenGuess": {
+    "input": 80000,
+    "output": 5000
+  },
+  "script": [
+    {
+      "toolCalls": [
+        {
+          "id": "c1",
+          "name": "shell_run",
+          "params": {
+            "command": "set -e\nmkdir -p src/strings && cat > src/strings/slugify.js <<'EOF'\nexport const slugify = text =>\n  text\n    .toLowerCase()\n    .trim()\n    .replace(/[^a-z0-9]+/g, '-')\n    .replace(/^-+|-+$/g, '')\nEOF\nmkdir -p src/strings && cat > src/strings/title-case.js <<'EOF'\nexport const titleCase = text => text.replace(/\\b\\w/g, letter => letter.toUpperCase())\nEOF\nmkdir -p src/strings && cat > src/strings/truncate.js <<'EOF'\nexport const truncate = (text, max) => (text.length <= max ? text : `${text.slice(0, Math.max(0, max - 1))}…`)\nEOF\nmkdir -p src/strings && cat > src/strings/index.js <<'EOF'\nexport { slugify } from './slugify.js'\nexport { titleCase } from './title-case.js'\nexport { truncate } from './truncate.js'\nEOF\nmkdir -p test/strings && cat > test/strings/slugify.test.js <<'EOF'\nimport assert from 'node:assert/strict'\nimport { test } from 'node:test'\nimport { slugify } from '../../src/strings/index.js'\n\ntest('slugify lowercases and dashes words', () => {\n  assert.equal(slugify('  Hello, World! '), 'hello-world')\n  assert.equal(slugify('Already-slugged'), 'already-slugged')\n})\nEOF\nmkdir -p test/strings && cat > test/strings/title-case.test.js <<'EOF'\nimport assert from 'node:assert/strict'\nimport { test } from 'node:test'\nimport { titleCase } from '../../src/strings/index.js'\n\ntest('titleCase capitalizes each word', () => {\n  assert.equal(titleCase('the quick fox'), 'The Quick Fox')\n})\nEOF\nmkdir -p test/strings && cat > test/strings/truncate.test.js <<'EOF'\nimport assert from 'node:assert/strict'\nimport { test } from 'node:test'\nimport { truncate } from '../../src/strings/index.js'\n\ntest('truncate keeps short text and cuts long text with an ellipsis', () => {\n  assert.equal(truncate('short', 10), 'short')\n  assert.equal(truncate('a longer sentence', 8), 'a longe…')\n})\nEOF\nsed -i.bak \"s#'./strings.js'#'./strings/index.js'#\" src/app.js src/card.js && rm src/*.bak\nrm src/strings.js test/strings.test.js"
+          }
+        }
+      ]
+    },
+    {
+      "text": ["Split src/strings.js into src/strings/, moved the tests, and `node --test` passes."]
+    }
+  ]
+}

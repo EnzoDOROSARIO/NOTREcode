@@ -9,6 +9,7 @@
     "**/pnpm-lock.yaml",
     "tooling/antislop/**",
     "plugins/*/src/vendor/**",
+    ".maocode/evals/fixtures/**",
     "apps/cli/src/exposed/builtin-operations.gen.ts",
     "verification/features/generated.json",
     "packages/sdk/src/generated/**",
