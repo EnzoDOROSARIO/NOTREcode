@@ -8,9 +8,18 @@ description: Get outside ideas on something of ours that is weak — a screen, a
 A reviewer shown "our X" improves X a little. A reviewer shown the need proposes what the best software does.
 So never show our version; describe the need.
 
-## 1. Write the neutral description
+## 1. Look at the current state yourself
 
-A short product description, as if for a product that does not exist yet:
+This skill is the asker's job: when the owner says "this sucks, improve it", you do the rephrasing, he does not.
+
+1. Open the thing as it is today: a screenshot at 1280 and 390 of the screen, or a run of the command or flow,
+   with realistic data. Read the owner's complaint next to it.
+2. Write down for yourself what it shows, what a person does with it, and what goes wrong. This stays private:
+   it feeds the description below, it is never sent.
+
+## 2. Write the neutral description
+
+From that, a short product description, as if for a product that does not exist yet:
 
 1. Who the person is and what they are trying to get done, in their words.
 2. What data or capabilities exist, and the constraints that matter (phone and desktop, keyboard, offline, what
@@ -19,7 +28,7 @@ A short product description, as if for a product that does not exist yet:
    never as our screen's flaws.
 4. Never include our names, labels, screenshots, code, file paths or "our/the current" anything.
 
-## 2. Ask
+## 3. Ask
 
 1. Questions, numbered:
    1. Which 2–4 products solve this, or something close enough to adapt, with the best UX? Why those?
@@ -33,7 +42,7 @@ A short product description, as if for a product that does not exist yet:
       validate or debate.
 4. Keep working on whatever the answers do not block. For a structured multi-model debate use `ask-council`.
 
-## 3. Use the answers
+## 4. Use the answers
 
 1. Merge them with your own research table (element → best product → copy, adapt or skip).
 2. Record the decision, who agreed and who disagreed, in the research doc or the plan.
