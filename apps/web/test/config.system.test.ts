@@ -60,6 +60,32 @@ describe('Settings > General', () => {
             yield* seeAttached(page, `${row('runs.pollIntervalMillis')}[data-modified="false"]`)
             yield* shoot('01-general')
 
+            // Owner r26: General names which maocode runs (About) and offers no switch for the web plugin it is drawn by.
+            yield* seeAttached(page, '#config-version')
+            assert.strictEqual(yield* count(page, row('web.enabled'), ''), 0, 'no Web enabled inside the web UI')
+            yield* Effect.promise(() => page.locator('#config-version').scrollIntoViewIfNeeded())
+            yield* shoot('04-about')
+            yield* Effect.promise(() => page.locator(row('web.statusChips')).scrollIntoViewIfNeeded())
+            yield* shoot('05-status-chips')
+            // A list with a declared source picks from the operations the registry lists, no free text.
+            yield* fill(page, '#config-search', 'guard checks')
+            yield* seeAttached(page, `${row('budgets.operations')} [data-setting-source]`)
+            yield* shoot('06-source-list')
+            yield* fill(page, '#config-search', '')
+            yield* seeAttached(page, '[data-settings-section-panel="general"] #config-count[aria-busy="false"]')
+            // Settings › Plugins: tag chips over the list, and a plugin's sheet draws Settings' own rows.
+            yield* settingsTab(page, 'Plugins')
+            yield* seeAttached(page, '#plugin-tags')
+            yield* shoot('07-plugin-tags')
+            yield* Effect.promise(() => page.locator('#plugin-list button[aria-label="threads details"]').click())
+            yield* seeAttached(page, '#plugin-config [data-key="threads.settleAfterHours"]')
+            yield* Effect.promise(() => page.locator('#plugin-config').scrollIntoViewIfNeeded())
+            yield* shoot('08-plugin-settings')
+            yield* settingsTab(page, 'General')
+            yield* seeAttached(page, '[data-settings-section-panel="general"] #config-count[aria-busy="false"]')
+            yield* Effect.promise(() => page.locator('#config-group-runs').click())
+            yield* seeAttached(page, '#config-group-runs[aria-expanded="true"]')
+
             // A number field from the Schema: committed on change, written by config.set, marked modified with its source.
             yield* fill(page, '#setting-runs-pollIntervalMillis', '250')
             yield* commit(page, '#setting-runs-pollIntervalMillis')
