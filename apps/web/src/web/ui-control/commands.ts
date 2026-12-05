@@ -80,6 +80,9 @@ const specs = {
   // The new-thread page's start bar: its `where` and `host` rows.
   'composer.where': { affects: [`items.${WebItems.where}`] },
   'composer.host': { affects: [`items.${WebItems.host}`, `items.${WebItems.folder}`] },
+  // Clone a repository… and Add a machine…: the page's `adding` row while the form is open.
+  'composer.clone': { affects: [`items.${WebItems.adding}`] },
+  'composer.machine.add': { affects: [`items.${WebItems.adding}`] },
   // A plain chat's folder (threads.setProject): the thread's own folder chip reads the thread again.
   'thread.folder': { affects: ['thread.folder'], when: focused },
   'thread.folder.pick': { affects: [Overlays], when: focused },

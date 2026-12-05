@@ -119,6 +119,12 @@ const StartVcs = Schema.NullOr(Schema.Literals(['jj', 'git', 'multi']))
  */
 const Start = Schema.Struct({ mode: StartMode, base: Schema.String, host: Schema.String, vcs: StartVcs })
 
+/**
+ * The add flow open over the new-thread page (owner round 21): Clone a repository… into `parent` from `source`, or Add a
+ * machine…. `null` while none is.
+ */
+const AddFlow = Schema.Struct({ flow: Schema.Literals(['clone', 'machine']), source: Schema.String, parent: Schema.String })
+
 /** A thread that started on a paired server: the link that opens it there, signed in. */
 const Elsewhere = Schema.Struct({ host: Schema.String, threadId: Schema.String, link: Schema.String })
 
@@ -213,6 +219,7 @@ export const ThreadViewModel = Schema.Struct({
   elsewhere: Schema.NullOr(Elsewhere),
   /** Bumped when this thread got its folder (`threads.setProject`): its folder chip reads the thread again. */
   folderSet: Schema.Number,
+  adding: Schema.NullOr(AddFlow),
 })
 export type ThreadViewModel = typeof ThreadViewModel.Type
 
@@ -228,6 +235,10 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   ChoseWhere: { mode: StartMode, base: Schema.String },
   /** The start bar's Runs on pick (`page.composer.host`): `''` is this machine, else a paired server's name. */
   ChoseHost: { host: Schema.String },
+  /** Clone a repository… or Add a machine… opened (`page.composer.clone`, `page.composer.machine.add`). */
+  OpenedAdd: { flow: Schema.Literals(['clone', 'machine']), source: Schema.String, parent: Schema.String },
+  /** The add flow closed: `result` is the cloned folder or the paired machine's name, `''` when cancelled. */
+  ClosedAdd: { result: Schema.String },
   /** What the chosen folder can start from on the chosen host, with the pick remembered for it. */
   LoadedStart: { project: Schema.String, host: Schema.String, vcs: StartVcs, base: Schema.String, mode: StartMode },
   /** A plain chat's folder picked (its folder chip, `page.thread.folder`): `threads.setProject`. */
@@ -922,6 +933,19 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
             commands: [KeepStart.make({ project: '', host: message.host })],
           }
         : only(model)
+    // Only a thread that does not exist yet picks where it runs, so only the new-thread page adds a folder or a machine.
+    case 'OpenedAdd':
+      return only(model.threadId === '' ? { ...model, adding: { flow: message.flow, source: message.source, parent: message.parent } } : model)
+    // A cloned folder is picked on the machine it was cloned on; a paired machine is picked and starts from its own folder.
+    case 'ClosedAdd': {
+      const flow = model.adding?.flow
+      const closed = { ...model, adding: null }
+      if (message.result === '' || flow === undefined) return only(closed)
+      return update(
+        closed,
+        flow === 'clone' ? ThreadViewMessage.ChoseFolder({ project: message.result }) : ThreadViewMessage.ChoseHost({ host: message.result }),
+      )
+    }
     // An answer for a folder or host the page has left since is dropped.
     case 'LoadedStart':
       return only(
@@ -1335,6 +1359,7 @@ const emptyModel: ThreadViewModel = {
   start: { mode: 'folder', base: '', host: '', vcs: null },
   elsewhere: null,
   folderSet: 0,
+  adding: null,
 }
 
 /** A fresh view with the New thread page's kept draft, and its open-time read of who this page is and the default agent. */

@@ -593,6 +593,13 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * 314 557. xterm.js (83 kB gz) stays a lazy chunk (`/@xterm/` in vite-config's lazyOnly); the growth is the layout's
  * bottom-dock ops and view a restored layout draws at boot, and the terminal icon.
  */
+/*
+ * Initial 314 080 → 314 300 on 2026-12-05 (owner round 21: Clone a repository… and Add a machine…), measured with
+ * `pnpm exec vitest run apps/web/test/bundle-budget.test.ts` on this Mac: 314 224 B gz (main passes under 314 080; entry
+ * 57 183, under its budget). Both forms are lazy chunks (`clone-dialog.ts`, `add-machine-dialog.ts`); what the page keeps
+ * is the two typed page commands (`page.composer.clone`, `page.composer.machine.add`), the new-thread view's add-flow state
+ * and its snapshot row. Tried first: shorter command descriptions and refusals (−12 B gz).
+ */
 export const webBudgets = { entryGzipBytes: 59_130, initialGzipBytes: 316_380 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */

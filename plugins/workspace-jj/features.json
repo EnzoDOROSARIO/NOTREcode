@@ -415,6 +415,39 @@
           "phone": "apps/web/artifacts/new-thread-r13/phone-02-where-sheet.png"
         }
       ]
+    },
+    {
+      "id": "clone-repository",
+      "title": "Clone a repository as a new project",
+      "summary": "The new-thread page's folder picker offers Clone a repository… (or Clone <url> for a pasted address): a clone URL or a GitHub owner/repo, the new folder and jj or git, then the clone's own progress, and the cloned folder becomes a known project and the page's folder, here or on a paired server. Try `mao projects clone owner/repo ~/dev/repo --vcs jj`.",
+      "surfaces": ["web", "cli", "agent"],
+      "operations": ["projects.clone", "projects.cloneProgress"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/workspace-jj/test/clone.system.test.ts",
+          "test": "clones a repository with jj into a new folder and adds it to the known projects"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/workspace-jj/test/clone.system.test.ts",
+          "test": "refuses a folder that exists, and a failed clone leaves no folder behind"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace-jj/test/clone-dialog.effect.test.ts",
+          "test": "names the folder after the repository, clones it with jj on the chosen machine and hands back the folder"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/r21-clone-dialog-desktop.png",
+          "phone": "apps/web/artifacts/r21-clone-dialog-phone.png"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/projects-clone.txt"
+        }
+      ]
     }
   ]
 }

@@ -282,6 +282,14 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
     value: 'max(24px, env(safe-area-inset-bottom))',
     count: 1,
   },
+  // The Add a machine sheet on a phone sits on the home bar, like the page dialog: its steps keep clear of it.
+  {
+    file: 'src/web/views/add-machine-dialog.ts',
+    recipe: 'styles.popup.phone',
+    property: 'paddingBottom',
+    value: 'max(16px, env(safe-area-inset-bottom))',
+    count: 1,
+  },
   {
     file: 'src/web/shell/thread/thread-panel-part.ts',
     recipe: 'styles.composerColumn',

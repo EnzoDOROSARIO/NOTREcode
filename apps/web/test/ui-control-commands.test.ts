@@ -131,10 +131,13 @@ describe('the web command catalog', () => {
     // Both lists are written out here on purpose: the tools an agent may drive are a decision a person reviews, so a new
     // one fails this case until it is named, and a tool that loses its command cannot slip out of the comparison.
     const shellTools = [
+      // Clone a repository… and Add a machine… open their forms; cloning and pairing stay the person's press.
+      'composer.clone',
       // The new-thread page's folder: where a thread will run, chosen before anything is sent.
       'composer.folder',
       // Where it works (in the folder or a new workspace) and the machine it runs on: also chosen before anything is sent.
       'composer.host',
+      'composer.machine.add',
       // ↑ recall walks the thread's own earlier messages into the box: like composer.reuse, nothing is sent.
       'composer.recall',
       'composer.removeattachment',

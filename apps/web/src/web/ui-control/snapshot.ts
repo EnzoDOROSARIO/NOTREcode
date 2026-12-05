@@ -56,6 +56,8 @@ interface WebThreadTab {
     readonly project: string
     /** Where the new thread works and the machine it runs on: the `where` and `host` rows of the new-thread page. */
     readonly start: { readonly mode: string; readonly base: string; readonly host: string }
+    /** Clone a repository… or Add a machine…, while open: the `adding` row of the new-thread page. */
+    readonly adding: { readonly flow: string } | null
   }
   readonly reviewCard: { readonly review: { readonly id: string; readonly status: string } | null }
   readonly runControl: { readonly runId: string; readonly pendingApproval: { readonly key: string } | null }
@@ -103,6 +105,8 @@ export class WebItems {
   static readonly dialogChoices = 'dialog.choices'
   /** The image gallery: one row named by the open image's attachment uri, while it is open (`page.thread.image.*`). */
   static readonly gallery = 'gallery'
+  /** The new-thread page's add flow: one row, `clone` or `machine`, while it is open (`page.composer.clone`, `.addMachine`). */
+  static readonly adding = 'adding'
 }
 
 /** The timeline row that reads the page before the loaded ones (`page.timeline.earlier`). */
@@ -176,6 +180,7 @@ const threadRows = (tab: WebThreadTab | undefined): ReadonlyArray<UiListItem> =>
           marked(WebItems.host, threadView.start.host === '' ? 'local' : threadView.start.host, true),
         ]
       : []),
+    ...(threadView.adding === null ? [] : rows(WebItems.adding, [threadView.adding.flow])),
     // The reasoning effort the next turn asks for: one row, `default` while the provider decides.
     marked(WebItems.effort, threadView.effort === '' ? 'default' : threadView.effort, true),
     // The column's width: one row named by its px, `default` until the handle moved.

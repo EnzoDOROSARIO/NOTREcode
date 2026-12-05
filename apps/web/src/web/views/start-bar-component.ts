@@ -53,6 +53,8 @@ export const StartBarEvents = UiSchema.TaggedEnum({
   /** An existing workspace or worktree: the thread works in that checkout, as if it were the chosen folder. */
   ChoseFolder: { project: Schema.String },
   ChoseHost: { host: Schema.String },
+  /** Add a machine…: the page opens the guided pairing (`page.composer.machine.add`). */
+  RequestedAddMachine: {},
 })
 
 /** Which bookmarks or branches the menu offers to start from: the local ones, or the remotes' (GitHub's branch picker). */
@@ -264,6 +266,7 @@ const styles = {
   label: css.class({ flex: 1, minWidth: 0 }),
   check: css.class({ flex: 'none', color: 'fg-muted' }),
   spacer: css.class({ flex: 'none', width: '16px' }),
+  separator: css.class({ height: '1px', marginBlock: 0.5, backgroundColor: 'border' }),
   lead: css.class({ marginTop: 0.25 }),
   note: css.class({ margin: 0, paddingInline: 1.25, paddingBlock: 0.75, color: 'fg-subtle', fontSize: 'xs' }),
   error: css.class({ margin: 0, paddingInline: 1.25, paddingBlock: 0.75, color: 'danger-ink', fontSize: 'sm' }),
@@ -355,6 +358,9 @@ const hostRows = (model: StartBarModel, props: typeof StartBarProps.Type): Reado
   ...model.hosts.map(name => ({ value: `host:${name}`, label: name, section: 'Runs on', selected: props.host === name })),
 ]
 
+/** The Runs on menu's last row (Linear's and Raycast's "Add…" at a list's foot): never a host name, which is `host:<name>`. */
+const addMachineValue = 'add-machine'
+
 /** What a Works row picks: in the folder, or a new workspace from the row's base. */
 const whereChoice = (input: { readonly value: string; readonly base: string }) => {
   if (input.value === 'mode:folder') return { mode: 'folder' as const, base: input.base }
@@ -389,6 +395,7 @@ export const StartBarNoDeps = StartBarDef.make({
     Typed: ($, { value }) => $.evolve({ query: value }),
     FilteredRefs: ($, { refs }) => $.evolve({ refs }),
     Picked: ($, { value }) => {
+      if (value === addMachineValue) return $.evolve({ hostOpen: false }).emit(StartBarEvents.RequestedAddMachine())
       if (value.startsWith('host:'))
         return $.evolve({ hostOpen: false })
           .run(HtmlCommand.focus(HostChip, () => StartBarMessage.Focused()))
@@ -572,7 +579,7 @@ export const StartBarNoDeps = StartBarDef.make({
           id: `${props.id}-host-menu`,
           triggerId: `${props.id}-host`,
           anchor: `${props.id}-host`,
-          items: hosts.map(row => ({ value: row.value, label: row.label })),
+          items: [...hosts.map(row => ({ value: row.value, label: row.label })), { value: addMachineValue, label: 'Add a machine…' }],
           side: 'top',
           align: 'start',
           sideOffset: 4,
@@ -610,7 +617,15 @@ export const StartBarNoDeps = StartBarDef.make({
                       ),
                   ),
                 ),
-                model.hosts.length === 0 ? h.p.class(styles.note).children('Pair a server with mao servers add <name> <url> --code <code>') : null,
+                menu.separator(h.div.class(styles.separator)),
+                menu
+                  .item({ element: h.div, value: addMachineValue })
+                  .class(styles.entry)
+                  .attr('data-host-option', addMachineValue)
+                  .children(
+                    h.span.class(classes(iconMasks.plus, styles.check)).attr('aria-hidden', 'true'),
+                    h.span.class(classes(styles.label, truncate)).children('Add a machine…'),
+                  ),
               ),
           ),
       })

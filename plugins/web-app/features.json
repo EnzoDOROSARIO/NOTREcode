@@ -170,7 +170,7 @@
     {
       "id": "server-start",
       "title": "Start a new thread on a paired server",
-      "summary": "The new-thread page's Runs on chip lists the paired servers (`mao servers add`); on one, the folder chip browses that server's folders and sending starts the thread there (in its own workspace when asked), runs it, and offers the signed-in link that opens it. The token stays on this server. Try `mao web start <server> \"<title>\" --text \"…\"`.",
+      "summary": "The new-thread page's Runs on chip lists the paired servers and ends with Add a machine…; on one, the folder chip browses that server's folders and sending starts the thread there (in its own workspace when asked), runs it, and offers the signed-in link that opens it. The token stays on this server. Try `mao web start <server> \"<title>\" --text \"…\"`.",
       "surfaces": ["web"],
       "operations": ["web.serverInvoke", "web.serverStart"],
       "proof": [
@@ -193,6 +193,39 @@
           "kind": "screenshot",
           "desktop": "apps/web/artifacts/new-thread-r13/desktop-01-empty-page.png",
           "phone": "apps/web/artifacts/new-thread-r13/phone-01-empty-page.png"
+        }
+      ]
+    },
+    {
+      "id": "add-machine",
+      "title": "Add a machine from the Runs on menu",
+      "summary": "Runs on › Add a machine… pairs another `mao serve` without a terminal here: paste its address or the link `mao web login` printed, Test connection reads its health without spending the code, name it, and Add machine stores the token server-side and picks the machine. Try `mao servers check <url>`, then `mao servers add <name> <link>`.",
+      "surfaces": ["web", "cli", "agent"],
+      "operations": ["servers.check", "servers.add"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/web-app/test/servers-pairing.test.ts",
+          "test": "add redeems the link, stores the token as a reference and records the server; the token is never answered"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/web-app/test/servers-pairing.test.ts",
+          "test": "check reads /health only, says the link carries its code and names the pairing after the host"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/add-machine-dialog.effect.test.ts",
+          "test": "a pasted pairing link is tested, named after its host and paired without asking for a code"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/r21-add-machine-dialog-desktop.png",
+          "phone": "apps/web/artifacts/r21-add-machine-dialog-phone.png"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/servers-check.txt"
         }
       ]
     }

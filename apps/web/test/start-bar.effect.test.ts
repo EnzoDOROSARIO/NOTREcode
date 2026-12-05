@@ -115,4 +115,26 @@ describe('the new-thread start bar', () => {
       assert.isFalse(s.model.whereOpen)
     }),
   )
+
+  it.effect('Runs on ends with Add a machine…, which hands the page the guided pairing instead of a CLI hint', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(StartBarNoDeps, { id: 'thread-start', project: '', host: '', mode: 'folder', base: '' })
+      s.resolve(LoadHosts, StartBarMessage.LoadedHosts({ hosts: [] }))
+      s.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: null, now })).emitted(
+        StartBarEvents.Loaded({ project: '', host: '', vcs: null, base: '', mode: 'folder' }),
+      )
+      s.click(Locator.attr('data-start-host', 'local'))
+      s.expect(Locator.attr('data-host-option', 'add-machine')).toHaveText(/Add a machine…/u)
+      s.expect(Locator.text('mao servers add')).toBeAbsent()
+      // The kit's menu turns a press on that row into its pick, as it does for a machine's row.
+      const story = yield* Story.make(StartBarNoDeps, { id: 'thread-start', project: '', host: '', mode: 'folder', base: '' })
+      story.resolve(LoadHosts, StartBarMessage.LoadedHosts({ hosts: [] }))
+      story
+        .resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: null, now }))
+        .emitted(StartBarEvents.Loaded({ project: '', host: '', vcs: null, base: '', mode: 'folder' }))
+      story.send(StartBarMessage.ToggledHost({ open: true }))
+      story.send(StartBarMessage.Picked({ value: 'add-machine' })).emitted(StartBarEvents.RequestedAddMachine())
+      assert.isFalse(story.model.hostOpen)
+    }),
+  )
 })

@@ -69,4 +69,24 @@ describe('the folder picker', () => {
       assert.include(s.model.error, 'does not exist')
     }),
   )
+
+  it.effect('Clone a repository…: the new-thread chip offers it beside Browse, and a pasted URL offers to clone it, beside the latest project', () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(ProjectPickerNoDeps, { id: 'thread-folder', mode: 'choose', project: '', threadId: '' })
+      const known = { path: `${home}/dev/acme-app`, name: 'acme-app', addedAt: 1, lastUsedAt: 1, threads: 0 }
+      s.resolve(LoadProjects, PickerMessage.Loaded({ projects: [known], server: '', home }))
+      s.send(PickerMessage.Toggled({ open: true }))
+        .expectExact(LoadProjects.make({ host: '' }))
+        .resolve(LoadProjects, PickerMessage.Loaded({ projects: [known], server: '', home }))
+      s.send(PickerMessage.Picked({ value: 'clone' })).emitted(ProjectPickerEvents.RequestedClone({ source: '', parent: '~/dev' }))
+      assert.isFalse(s.model.open)
+      s.send(PickerMessage.Toggled({ open: true }))
+        .expectExact(LoadProjects.make({ host: '' }))
+        .resolve(LoadProjects, PickerMessage.Loaded({ projects: [known], server: '', home }))
+      s.send(PickerMessage.Typed({ value: 'https://github.com/effect-ts/effect' }))
+      s.send(PickerMessage.Picked({ value: 'clone' })).emitted(
+        ProjectPickerEvents.RequestedClone({ source: 'https://github.com/effect-ts/effect', parent: '~/dev' }),
+      )
+    }),
+  )
 })

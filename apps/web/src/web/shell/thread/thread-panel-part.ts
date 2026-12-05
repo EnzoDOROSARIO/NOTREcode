@@ -29,6 +29,9 @@ const ColumnHandle = Component.lazy('ColumnHandle', () => import('../../views/co
 const MeterLine = Component.lazy('MeterLine', () => import('../../views/meter-line-component.ts').then(module => module.MeterLine))
 const ProjectPicker = Component.lazy('ProjectPicker', () => import('@maocode/threads/project-picker').then(module => module.ProjectPicker))
 const StartBar = Component.lazy('StartBar', () => import('../../views/start-bar-component.ts').then(module => module.StartBar))
+// The add flows load with their first open: the page's own chunk stays the picker and the start bar.
+const CloneDialog = Component.lazy('CloneDialog', () => import('@maocode/workspace-jj/clone-dialog').then(module => module.CloneDialog))
+const AddMachineDialog = Component.lazy('AddMachineDialog', () => import('../../views/add-machine-dialog.ts').then(module => module.AddMachineDialog))
 const TurnRail = Component.lazy('TurnRail', () => import('../../views/turn-rail-component.ts').then(module => module.TurnRail))
 const ThreadContext = Component.lazy('ThreadContext', () => import('../../views/thread-context-component.ts').then(module => module.ThreadContext))
 
@@ -995,14 +998,15 @@ const folderChip = <M>(
           host: model.threadView.start.host,
         },
         // A new thread picks where it will run; a plain chat gets the folder it needs (`threads.setProject`).
-        onEmit: event =>
-          event._tag !== 'Chose'
-            ? undefined
-            : toThreadView(
-                model.threadView.threadId === ''
-                  ? ThreadViewMessage.ChoseFolder({ project: event.project })
-                  : ThreadViewMessage.SetFolder({ project: event.project }),
-              ),
+        onEmit: event => {
+          if (event._tag === 'RequestedClone') return toThreadView(ThreadViewMessage.OpenedAdd({ flow: 'clone', source: event.source, parent: event.parent }))
+          if (event._tag !== 'Chose') return undefined
+          return toThreadView(
+            model.threadView.threadId === ''
+              ? ThreadViewMessage.ChoseFolder({ project: event.project })
+              : ThreadViewMessage.SetFolder({ project: event.project }),
+          )
+        },
       }),
     )
 
@@ -1027,10 +1031,30 @@ const startBar = <M>(h: Html.H<M>, model: ThreadPanelModel, panel: string, toThr
               return toThreadView(ThreadViewMessage.ChoseFolder({ project: event.project }))
             case 'ChoseHost':
               return toThreadView(ThreadViewMessage.ChoseHost({ host: event.host }))
+            case 'RequestedAddMachine':
+              return toThreadView(ThreadViewMessage.OpenedAdd({ flow: 'machine', source: '', parent: '' }))
           }
         },
       }),
+      addFlow(h, model, panel, toThreadView),
     )
+}
+
+/** Clone a repository… or Add a machine…, over the new-thread page while open; closing picks what it added. */
+const addFlow = <M>(h: Html.H<M>, model: ThreadPanelModel, panel: string, toThreadView: (message: ThreadViewMessage) => M) => {
+  const adding = model.threadView.adding
+  if (adding === null) return null
+  return adding.flow === 'clone'
+    ? CloneDialog(h, {
+        key: `clone:${panel}`,
+        props: { id: scopedId('thread-clone'), host: model.threadView.start.host, parent: adding.parent, source: adding.source },
+        onEmit: event => toThreadView(ThreadViewMessage.ClosedAdd({ result: event.path })),
+      })
+    : AddMachineDialog(h, {
+        key: `machine:${panel}`,
+        props: { id: scopedId('thread-add-machine') },
+        onEmit: event => toThreadView(ThreadViewMessage.ClosedAdd({ result: event.name })),
+      })
 }
 
 /** A width the reader chose overrides the column's default measure, for the transcript and the composer alike. */

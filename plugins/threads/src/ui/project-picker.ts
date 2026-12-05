@@ -45,6 +45,8 @@ const PickerProps = Schema.Struct({
 export const ProjectPickerEvents = UiSchema.TaggedEnum({
   Chose: { project: Schema.String },
   Added: { path: Schema.String },
+  /** Clone a repository…: the page opens the clone dialog (`page.composer.clone`), into `parent`, with what was typed. */
+  RequestedClone: { source: Schema.String, parent: Schema.String },
 })
 
 export const PickerMessage = UiSchema.TaggedEnum({
@@ -60,10 +62,22 @@ export const PickerMessage = UiSchema.TaggedEnum({
 
 /** Item values: what a pick does is in its prefix, so a folder name can never be mistaken for an action. */
 const noFolderValue = 'none'
+const cloneValue = 'clone'
 const pick = (path: string) => `pick:${path}`
 const open = (path: string) => `open:${path}`
 
 const isTypedPath = (query: string) => query.startsWith('/') || query.startsWith('~')
+
+/** A pasted clone address (t3code's Git URL source): the picker offers to clone it instead of searching for it. */
+const isCloneAddress = (query: string) => /^(?:https?:\/\/|ssh:\/\/|git@)\S+$/u.test(query)
+
+/** Where a clone goes: beside the most recent project (`~/dev/app` → `~/dev`), else the home folder. */
+const cloneParent = (model: { readonly projects: ReadonlyArray<KnownProject>; readonly home: string }) => {
+  const recent = model.projects[0]?.path
+  if (recent === undefined) return '~'
+  const parent = recent.slice(0, Math.max(recent.lastIndexOf('/'), 1))
+  return tilde(parent, model.home)
+}
 
 /**
  * t3code's browse: a typed path is a folder and a name being typed in it (`~/dev/mao` → `~/dev/` and `mao`). The folder
@@ -337,13 +351,19 @@ const rowsOf = (model: PickerModel, mode: typeof PickerMode.Type, forThread: boo
       mode === 'choose' && model.server !== '' && !model.projects.some(project => project.path === model.server)
         ? [{ value: pick(model.server), label: nameOf(model.server), detail: 'server folder', icon: iconMasks.folder, section: 'Recent projects' }]
         : []
+    // Only the new-thread page clones: the dialog is the page's, and a thread that exists never moves.
+    const clone =
+      mode === 'choose' && !forThread ? [{ value: cloneValue, label: 'Clone a repository…', detail: '', icon: iconMasks.branch, section: 'Browse' }] : []
     return [
       ...none,
       ...known,
       ...server,
       { value: open(model.home === '' ? '~' : model.home), label: 'Browse folders…', detail: '~', icon: iconMasks.search, section: 'Browse' },
+      ...clone,
     ]
   }
+  if (mode === 'choose' && !forThread && isCloneAddress(query))
+    return [{ value: cloneValue, label: `Clone ${query}`, detail: '', icon: iconMasks.branch, section: 'Clone a repository' }]
   if (isTypedPath(query) && browse !== null) {
     // The open folder's own row keeps the value of the row that opened it: the highlight stays on it, so Enter, Enter
     // opens a folder and then takes it.
@@ -395,7 +415,9 @@ export const ProjectPickerNoDeps = PickerDef.make({
     Typed: ($, { value }) => {
       const next = $.evolve({ query: value, error: '' })
       const request = browseRequest(value.trim())
-      return request === '' || request === $.model.browsed ? next : next.run(BrowseFolders.make({ query: request, host: $.props.host ?? '' }))
+      // A pasted clone address is no folder name: the picker offers to clone it, and reads nothing.
+      if (request === '' || request === $.model.browsed || isCloneAddress(value.trim())) return next
+      return next.run(BrowseFolders.make({ query: request, host: $.props.host ?? '' }))
     },
     Browsed: ($, { query, result, error }) => (query === browseRequest($.model.query.trim()) ? $.evolve({ browse: result, browsed: query, error }) : $),
     Picked: ($, { value }) => {
@@ -408,6 +430,10 @@ export const ProjectPickerNoDeps = PickerDef.make({
         return $.evolve({ query, error: '' }).run(BrowseFolders.make({ query, host: $.props.host ?? '' }))
       }
       if (value === noFolderValue) return $.evolve({ open: false }).emit(ProjectPickerEvents.Chose({ project: '' }))
+      if (value === cloneValue) {
+        const typed = $.model.query.trim()
+        return $.evolve({ open: false }).emit(ProjectPickerEvents.RequestedClone({ source: isCloneAddress(typed) ? typed : '', parent: cloneParent($.model) }))
+      }
       if (!value.startsWith('pick:') && !opensOpenFolder) return $
       const path = value.slice(value.indexOf(':') + 1)
       const known = $.model.projects.some(project => project.path === path)

@@ -879,6 +879,39 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     },
   }),
   action({
+    name: 'composer.clone',
+    webmcpLocal: true,
+    title: 'Clone a repository',
+    description:
+      "Opens the new-thread page's Clone a repository… form (projects.clone on its machine), prefilled with `source`. Cloning stays the person's press.",
+    input: Schema.Struct({
+      source: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(2048)).annotate({ description: 'A clone URL or GitHub owner/repo.' })),
+    }),
+    run: call => {
+      const thread = currentThread(call.model)
+      if (typeof thread === 'string') return thread
+      if (thread.threadView.threadId !== '') return 'Open a new thread first: page.thread.new.'
+      return toThreadView(call, [ThreadViewMessage.OpenedAdd({ flow: 'clone', source: call.input.source ?? '', parent: '~' })])
+    },
+    palette: query =>
+      query.threadId === '' ? [{ label: 'Clone a repository…', keywords: 'git clone github url remote project add new', input: {}, onQuery: true }] : [],
+  }),
+  action({
+    name: 'composer.machine.add',
+    webmcpLocal: true,
+    title: 'Add a machine',
+    description: "Opens the new-thread page's Add a machine… form (servers.check, then servers.add). Pairing stays the person's press.",
+    input: Schema.Struct({}),
+    run: call => {
+      const thread = currentThread(call.model)
+      if (typeof thread === 'string') return thread
+      if (thread.threadView.threadId !== '') return 'Open a new thread first: page.thread.new.'
+      return toThreadView(call, [ThreadViewMessage.OpenedAdd({ flow: 'machine', source: '', parent: '' })])
+    },
+    palette: query =>
+      query.threadId === '' ? [{ label: 'Add a machine…', keywords: 'pair server remote host runs on mao serve', input: {}, onQuery: true }] : [],
+  }),
+  action({
     name: 'composer.starter',
     webmcpLocal: true,
     title: 'Choose a starter task',
