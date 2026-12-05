@@ -30,6 +30,7 @@ interface Row {
   readonly createdAt?: number
   readonly updatedAt?: number
   readonly lastUsedAt?: number
+  readonly scopes?: ReadonlyArray<'global' | 'project' | 'local'>
 }
 
 /** The page's clock in these tests: a row's times are drawn relative to it. */
@@ -58,6 +59,8 @@ const vapid: Row = {
 const RemoveInput = Schema.Struct({ alias: Schema.String, confirm: Schema.Literal(true) })
 
 /** What `secrets.set` takes from the page: the alias and the pasted value, and `replace` only over a stored key. */
+const RevealInput = Schema.Struct({ alias: Schema.String })
+
 const SetInput = Schema.Struct({ alias: Schema.String, value: Schema.String, replace: Schema.optionalKey(Schema.Literal(true)) })
 
 /** A reference nothing stores yet: the config writes it, the environment does not hold it. */
@@ -72,26 +75,35 @@ const brave: Row = {
  * The two calls this section makes, answered from a list of rows: a removal empties the row's backend (the alias stays
  * referenced by the config that wrote it) and names the store it came from.
  */
-const server = (initial: ReadonlyArray<Row>) => {
+const server = (initial: ReadonlyArray<Row>, paired: ReadonlyArray<Row> = []) => {
   const rows = [...initial]
   const calls: Array<{ readonly operation: string; readonly input: unknown }> = []
+  const listOf = (listed: ReadonlyArray<Row>) => ({
+    secrets: listed.map(row => ({
+      alias: row.alias,
+      variable: row.variable,
+      state: row.store === null ? 'missing' : 'set',
+      store: row.store,
+      scopes: [...(row.scopes ?? ['global'])],
+      uses: row.uses.map(use => ({ source: use.source, where: use.where })),
+      createdAt: row.createdAt ?? null,
+      updatedAt: row.updatedAt ?? null,
+      lastUsedAt: row.lastUsedAt ?? null,
+    })),
+    problems: [],
+  })
   const invoke = (operation: string, input: Schema.Json): Effect.Effect<Schema.Json, unknown> =>
     Effect.sync(() => {
       calls.push({ operation, input })
-      if (operation === 'secrets.list')
-        return {
-          secrets: rows.map(row => ({
-            alias: row.alias,
-            variable: row.variable,
-            state: row.store === null ? 'missing' : 'set',
-            store: row.store,
-            uses: row.uses,
-            createdAt: row.createdAt ?? null,
-            updatedAt: row.updatedAt ?? null,
-            lastUsedAt: row.lastUsedAt ?? null,
-          })),
-          problems: [],
-        }
+      if (operation === 'secrets.list') return listOf(rows)
+      if (operation === 'web.servers') return { servers: [{ name: 'worker-b', url: 'http://worker-b.tail1234.ts.net:7397' }] }
+      if (operation === 'projects.list') return { projects: [{ path: '/srv/app', name: 'app', addedAt: null, lastUsedAt: 0, threads: 0 }] }
+      if (operation === 'runtime.info') return { project: null }
+      if (operation === 'web.serverInvoke') return listOf(paired)
+      if (operation === 'secrets.reveal') {
+        const asked = Option.getOrThrow(Schema.decodeUnknownOption(RevealInput)(input))
+        return { alias: asked.alias, value, store: 'keychain' }
+      }
       if (operation === 'secrets.set') {
         const asked = Option.getOrThrow(Schema.decodeUnknownOption(SetInput)(input))
         const index = rows.findIndex(row => row.alias === asked.alias)
@@ -113,6 +125,10 @@ const server = (initial: ReadonlyArray<Row>) => {
     })
   return { calls, invoke }
 }
+
+/** The calls that read or change a secret: the menus' own reads (`web.servers`, `projects.list`) left out. */
+const secretCalls = (calls: ReadonlyArray<{ readonly operation: string }>) =>
+  calls.map(call => call.operation).filter(operation => operation.startsWith('secrets.'))
 
 /** What a module is handed: the namespaces it draws with, and the calls it makes. */
 interface SecretsApi {
@@ -204,11 +220,7 @@ describe('Settings › Secrets on the plugin UI API', () => {
         Effect.gen(function* () {
           const root = yield* section(api.invoke)
           yield* TestHost.settle
-          assert.deepStrictEqual(
-            api.calls.map(call => call.operation),
-            ['secrets.list'],
-            'the section reads once, at mount',
-          )
+          assert.deepStrictEqual(secretCalls(api.calls), ['secrets.list'], 'the section reads once, at mount')
           assert.strictEqual(one(root, Locator.attr('data-secret-alias', 'ANTHROPIC_API_KEY')) === undefined, false)
           assert.strictEqual(rowOf(root, 'ANTHROPIC_API_KEY')['data-secret-store'], 'keychain')
           assert.strictEqual(rowOf(root, 'VAPID')['data-secret-store'], 'env')
@@ -267,19 +279,12 @@ describe('Settings › Secrets on the plugin UI API', () => {
           Locator.fire(root.get(Locator.attr('data-secret-remove', 'ANTHROPIC_API_KEY')), 'click')
           yield* TestHost.settle
           // Asked, not removed: one read so far, and the question names the alias and the backend it would leave.
-          assert.deepStrictEqual(
-            api.calls.map(call => call.operation),
-            ['secrets.list'],
-          )
+          assert.deepStrictEqual(secretCalls(api.calls), ['secrets.list'])
           assert.include(root.text(), 'Remove the stored key for secret:ANTHROPIC_API_KEY from keychain?')
           assert.isDefined(one(root, Locator.attr('data-secret-alias', 'ANTHROPIC_API_KEY')))
           Locator.fire(root.get(Locator.attr('data-secret-keep', 'ANTHROPIC_API_KEY')), 'click')
           yield* TestHost.settle
-          assert.deepStrictEqual(
-            api.calls.map(call => call.operation),
-            ['secrets.list'],
-            'saying no sends nothing',
-          )
+          assert.deepStrictEqual(secretCalls(api.calls), ['secrets.list'], 'saying no sends nothing')
           assert.notInclude(root.text(), 'Remove the stored key for')
           assert.isDefined(one(root, Locator.attr('data-secret-remove', 'ANTHROPIC_API_KEY')))
         }).pipe(Effect.provide(TestHost.layer())),
@@ -299,15 +304,16 @@ describe('Settings › Secrets on the plugin UI API', () => {
           Locator.fire(root.get(Locator.attr('data-secret-remove-confirmed', 'ANTHROPIC_API_KEY')), 'click')
           yield* TestHost.settle
           assert.deepStrictEqual(
-            api.calls.map(call => call.operation),
+            secretCalls(api.calls),
             ['secrets.list', 'secrets.remove', 'secrets.list'],
             'the removal is followed by the read that shows what is left',
           )
-          assert.deepStrictEqual(api.calls[1]?.input, { alias: 'ANTHROPIC_API_KEY', confirm: true })
+          assert.deepStrictEqual(api.calls.find(call => call.operation === 'secrets.remove')?.input, { alias: 'ANTHROPIC_API_KEY', confirm: true })
           // The alias is still referenced by the config that wrote it: the row stays, and says nothing resolves it now.
           assert.strictEqual(rowOf(root, 'ANTHROPIC_API_KEY')['data-secret-store'], '')
           assert.include(root.text(), 'Missing')
-          assert.isUndefined(one(root, Locator.attr('data-secret-remove', 'ANTHROPIC_API_KEY')))
+          // Nothing is stored any more: Delete stays in its column, disabled, and says why.
+          assert.strictEqual(root.get(Locator.attr('data-secret-remove', 'ANTHROPIC_API_KEY')).attrs?.['disabled'], '')
           // The environment's alias was never touched, and can still be removed.
           assert.isDefined(one(root, Locator.attr('data-secret-remove', 'VAPID')))
         }).pipe(Effect.provide(TestHost.layer())),
@@ -349,11 +355,8 @@ describe('Settings › Secrets on the plugin UI API', () => {
           yield* TestHost.settle
           Locator.fire(root.get(Locator.attr('data-secret-save')), 'click')
           yield* TestHost.settle
-          assert.deepStrictEqual(
-            api.calls.map(call => call.operation),
-            ['secrets.list', 'secrets.set', 'secrets.list'],
-          )
-          assert.deepStrictEqual(api.calls[1]?.input, { alias: 'BRAVE', value })
+          assert.deepStrictEqual(secretCalls(api.calls), ['secrets.list', 'secrets.set', 'secrets.list'])
+          assert.deepStrictEqual(api.calls.find(call => call.operation === 'secrets.set')?.input, { alias: 'BRAVE', value })
           assert.strictEqual(rowOf(root, 'BRAVE')['data-secret-state'], 'set')
           assert.isFalse(
             strings(root.container).some(text => text.includes(value)),
@@ -378,12 +381,150 @@ describe('Settings › Secrets on the plugin UI API', () => {
           yield* TestHost.settle
           Locator.fire(root.get(Locator.attr('data-secret-save')), 'click')
           yield* TestHost.settle
-          assert.deepStrictEqual(api.calls[1], { operation: 'secrets.set', input: { alias: 'GITHUB', value } })
+          assert.deepStrictEqual(
+            api.calls.find(call => call.operation === 'secrets.set'),
+            { operation: 'secrets.set', input: { alias: 'GITHUB', value } },
+          )
           assert.strictEqual(rowOf(root, 'GITHUB')['data-secret-state'], 'set')
           // Stored, not yet referenced: the row says so instead of pointing at a mapping that does not name it.
           const github = strings(root.get(Locator.attr('data-secret-alias', 'GITHUB'))).join(' ')
           assert.include(github, 'Not used by a setting')
           assert.notInclude(github, 'secrets mapping')
+        }).pipe(Effect.provide(TestHost.layer())),
+      )
+    }),
+  )
+  it.effect('a table: Name sorts both ways, and the scope filter keeps the aliases a config layer names', () =>
+    Effect.gen(function* () {
+      const api = server([
+        { ...anthropic, scopes: ['local'] },
+        { ...brave, scopes: ['global', 'project'] },
+        { ...vapid, scopes: ['global'] },
+      ])
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const root = yield* section(api.invoke)
+          yield* TestHost.settle
+          const aliases = () => Locator.all(root.container, Locator.attr('data-secret-alias')).map(row => row.attrs['data-secret-alias'])
+          assert.deepStrictEqual(aliases(), ['ANTHROPIC_API_KEY', 'BRAVE', 'VAPID'])
+          Locator.fire(root.get(Locator.attr('data-secrets-sort')), 'click')
+          yield* TestHost.settle
+          assert.deepStrictEqual(aliases(), ['VAPID', 'BRAVE', 'ANTHROPIC_API_KEY'])
+          Locator.fire(root.get(Locator.attr('data-secrets-scope', 'project')), 'click')
+          yield* TestHost.settle
+          assert.deepStrictEqual(aliases(), ['BRAVE'])
+          assert.strictEqual(root.get(Locator.attr('data-secrets-scope', 'project')).attrs?.['aria-pressed'], 'true')
+          Locator.fire(root.get(Locator.attr('data-secrets-scope', 'local')), 'click')
+          yield* TestHost.settle
+          assert.deepStrictEqual(aliases(), ['ANTHROPIC_API_KEY'])
+          // The scope and the store are named under the alias, as dshfiles' Name cell does.
+          assert.include(strings(root.get(Locator.attr('data-secret-alias', 'ANTHROPIC_API_KEY'))).join(' '), 'local')
+          Locator.fire(root.get(Locator.attr('data-secrets-filter')), 'input', { value: 'nothing-like-it' })
+          yield* TestHost.settle
+          Locator.fire(root.get(Locator.attr('data-secrets-clear')), 'click')
+          yield* TestHost.settle
+          assert.deepStrictEqual(aliases(), ['VAPID', 'BRAVE', 'ANTHROPIC_API_KEY'], 'Clear filters drops the filter and the scope')
+        }).pipe(Effect.provide(TestHost.layer())),
+      )
+    }),
+  )
+
+  it.effect('reveals a value only when asked, through secrets.reveal, and hides it again after 15 seconds', () =>
+    Effect.gen(function* () {
+      const api = server([anthropic, brave])
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const root = yield* section(api.invoke)
+          yield* TestHost.settle
+          assert.isFalse(
+            strings(root.container).some(text => text.includes(value)),
+            'masked until asked',
+          )
+          // A missing value has nothing to reveal: its cell offers to set it.
+          assert.isUndefined(one(root, Locator.attr('data-secret-reveal', 'BRAVE')))
+          Locator.fire(root.get(Locator.attr('data-secret-reveal', 'ANTHROPIC_API_KEY')), 'click')
+          yield* TestHost.settle
+          assert.deepStrictEqual(api.calls.find(call => call.operation === 'secrets.reveal')?.input, { alias: 'ANTHROPIC_API_KEY' })
+          assert.include(strings(root.get(Locator.attr('data-secret-revealed', 'ANTHROPIC_API_KEY'))).join(' '), value)
+          yield* TestClock.adjust('14 seconds')
+          yield* TestHost.settle
+          assert.isDefined(one(root, Locator.attr('data-secret-revealed', 'ANTHROPIC_API_KEY')))
+          yield* TestClock.adjust('1 second')
+          yield* TestHost.settle
+          assert.isUndefined(one(root, Locator.attr('data-secret-revealed')))
+          assert.isFalse(
+            strings(root.container).some(text => text.includes(value)),
+            'hidden again',
+          )
+        }).pipe(Effect.provide(TestHost.layer())),
+      )
+    }),
+  )
+
+  it.effect('Copy reveals through the same person-only call and never draws the value', () =>
+    Effect.gen(function* () {
+      const api = server([anthropic])
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const root = yield* section(api.invoke)
+          yield* TestHost.settle
+          Locator.fire(root.get(Locator.attr('data-secret-copy', 'ANTHROPIC_API_KEY')), 'click')
+          yield* TestHost.settle
+          assert.deepStrictEqual(secretCalls(api.calls), ['secrets.list', 'secrets.reveal'])
+          assert.isFalse(
+            strings(root.container).some(text => text.includes(value)),
+            'copying never draws the value',
+          )
+          // No browser here: no clipboard, and the page says how to copy instead.
+          assert.include(root.text(), 'Reveal the value and copy it by hand')
+        }).pipe(Effect.provide(TestHost.layer())),
+      )
+    }),
+  )
+
+  it.effect('reads a paired server through web.serverInvoke, and offers no reveal, copy or edit there', () =>
+    Effect.gen(function* () {
+      const api = server([anthropic], [{ ...vapid, store: 'keychain' }])
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const root = yield* section(api.invoke)
+          yield* TestHost.settle
+          Locator.fire(root.get(Locator.attr('data-secrets-host')), 'click')
+          yield* TestHost.settle
+          Locator.fire(root.get(Locator.attr('data-secrets-host-option', 'worker-b')), 'click')
+          yield* TestHost.settle
+          assert.deepStrictEqual(api.calls.find(call => call.operation === 'web.serverInvoke')?.input, {
+            server: 'worker-b',
+            operation: 'secrets.list',
+            input: {},
+          })
+          assert.isDefined(one(root, Locator.attr('data-secret-alias', 'VAPID')))
+          assert.isUndefined(one(root, Locator.attr('data-secret-alias', 'ANTHROPIC_API_KEY')))
+          assert.isUndefined(one(root, Locator.attr('data-secret-reveal')))
+          assert.strictEqual(root.get(Locator.attr('data-secret-copy', 'VAPID')).attrs?.['disabled'], '')
+          assert.strictEqual(root.get(Locator.attr('data-secret-replace', 'VAPID')).attrs?.['disabled'], '')
+          assert.strictEqual(root.get(Locator.attr('data-secret-remove', 'VAPID')).attrs?.['disabled'], '')
+        }).pipe(Effect.provide(TestHost.layer())),
+      )
+    }),
+  )
+
+  it.effect('reads the project folder the person picks', () =>
+    Effect.gen(function* () {
+      const api = server([vapid])
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const root = yield* section(api.invoke)
+          yield* TestHost.settle
+          Locator.fire(root.get(Locator.attr('data-secrets-project')), 'click')
+          yield* TestHost.settle
+          Locator.fire(root.get(Locator.attr('data-secrets-project-option', '/srv/app')), 'click')
+          yield* TestHost.settle
+          assert.deepStrictEqual(
+            api.calls.filter(call => call.operation === 'secrets.list').map(call => call.input),
+            [{}, { project: '/srv/app' }],
+          )
+          assert.include(strings(root.get(Locator.attr('data-secrets-project'))).join(' '), 'app')
         }).pipe(Effect.provide(TestHost.layer())),
       )
     }),

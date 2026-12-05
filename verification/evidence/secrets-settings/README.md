@@ -1,44 +1,22 @@
-# Settings › Secrets on the plugin UI API — evidence
+# Settings › Secrets — evidence
 
-Captured 2026-11-29 on one scripted scratch instance (`node verification/src/scratch/main.ts`, `--evidence
-verification/evidence/secrets-settings`), commit `2b20f12f`. One `up` … one `down` covers both cells; no provider, no
-tokens, no `~/.maocode`.
+Captured 2026-12-05 on one scripted scratch instance (`node verification/src/scratch/main.ts up --evidence
+verification/evidence/secrets-settings`); no provider, no tokens, no `~/.maocode`. The earlier list shots
+(`secrets-settings-*`, `secrets-times-*`) drew the list this table replaced and were removed with it.
 
-| File                           | Viewport and pixels | Scheme / theme    | Seed                     | Actions                                                                 | `--expect`                     |
-| ------------------------------ | ------------------- | ----------------- | ------------------------ | ----------------------------------------------------------------------- | ------------------------------ |
-| `secrets-settings-desktop.png` | 1280×800            | light / `default` | default scripted replies | `--select '#open-settings'`, `--role 'tab:Secrets'`                     | `MAOCODE_SECRET_WEB_DEV_TOKEN` |
-| `secrets-settings-phone.png`   | 390×844, touch      | light / `default` | default scripted replies | `--phone-tap Menu`, `--select '#open-settings'`, `--role 'tab:Secrets'` | `MAOCODE_SECRET_WEB_DEV_TOKEN` |
+Fixture: `secret-stores.writeTo` = `file`; four demo keys stored with `printf %s <demo> | mao secrets set <ALIAS>`
+(`BRAVE_API_KEY`, `GH_APPROVE_TOKEN`, `OPENCODE_GO_MANU`, `VAPID`); the scratch project's `.maocode/config.json`
+references `secret:GH_APPROVE_TOKEN`, a home profile `work` references `secret:OPENCODE_GO_MANU`; the folder is
+registered with `mao projects add`. For the reveal shot the scratch token was made the installation's owner token
+(`server.tokens[0].token` = `secret:SERVER_OWNER`, mapped to the scratch token's variable): the scratch's own
+`WEB_DEV_TOKEN` is not the owner, so `secrets.reveal` refuses it, as it refuses any non-owner credential.
 
-Fixture: a fresh scratch home whose server env holds `MAOCODE_SECRET_WEB_DEV_TOKEN=<demo value>`, so the one alias the
-installation references (`server.tokens[0].token`) reads as set. The row draws the alias, the variable it reads, `Set`,
-`in env`, the document that writes it and the `Remove` button — and never the value, which is the point of the page:
-the screenshots carry no part of it.
+| File                                | Viewport   | Actions (after `--phone-tap Menu` on the phone)                               | `--expect`                 |
+| ----------------------------------- | ---------- | ----------------------------------------------------------------------------- | -------------------------- |
+| `secrets-table-{desktop,phone}.png` | 1280 / 390 | `--select '#open-settings'`, `--role 'tab:Secrets'`                           | `BRAVE_API_KEY`            |
+| `secrets-project-desktop.png`       | 1280       | the same, then the project menu, the scratch project, and the Project scope   | `GH_APPROVE_TOKEN`         |
+| `secrets-reveal-desktop.png`        | 1280       | the same as the table, then `--select '[data-secret-reveal="BRAVE_API_KEY"]'` | `demo-BRAVE_API_KEY-value` |
 
-Limits, stated rather than faked:
-
-- The `Remove` question (`Remove the stored key for secret:WEB_DEV_TOKEN from env?`) is proven by
-  `packages/runtime/test/secrets-ui.test.ts` (`asks before it removes a stored key, and keeps it when the person says
-  no`), not by a second screenshot: opening the section twice leaves the dialog on the section, so a `--role
-  'tab:Secrets'` step matches nothing there.
-- A dark cell is not captured. One cell state only (`light / default`): run `mao config set web.theme
-  '{"mode":"dark","name":"default"}'` on the same instance and re-shoot for the pair.
-- `cli.txt` records the `mao secrets` reads: the _CLI's_ environment has no demo value, so it reports the alias as
-  missing while the page (connected to the server that has it) shows `Set`. Two environments, one answer each; a real
-  installation sets the variable on the server.
-
-## Times (2026-12-05)
-
-Captured 2026-12-05 on one scripted scratch instance, before `fix(secrets): say a stored key is not used yet…` (the
-`secrets-times-*` rows for `ANTHROPIC_API_KEY` still read "Used through the secrets mapping"; that fix is proven by
-`packages/runtime/test/secrets-ui.test.ts`). Fixture: a fresh home, `secret-stores.writeTo` = `file`, two keys stored
-with `printf %s <demo> | mao secrets set TYPESAFE_API_KEY` and `… ANTHROPIC_API_KEY`, and `decide.jev` =
-`{"enabled":false,"credential":"secret:TYPESAFE_API_KEY"}`. `WEB_DEV_TOKEN` comes from the server's environment, and its
-"Used 1m ago" is the server resolving the owner token for the page: a real `secrets.used` record, not a fixture.
-
-| File                                | Viewport       | Actions (after `--phone-tap Menu` on the phone)     | `--expect`   |
-| ----------------------------------- | -------------- | --------------------------------------------------- | ------------ |
-| `secrets-times-{desktop,phone}.png` | 1280×800 / 390 | `--select '#open-settings'`, `--role 'tab:Secrets'` | `Never used` |
-
-The picker these rows were shot with was folded into the secrets plugin's one `secret-ref` control (golden rule 15):
-its store, uses and times per row are proven by `packages/runtime/test/secret-control-ui.test.ts`; screenshots of the
-control's list are not re-shot yet. Light only.
+Proven by tests, not shots: the 15 s auto-hide, Copy (never draws the value), a paired server's read-only list and the
+field picker (`packages/runtime/test/secrets-ui.test.ts`, `secret-control-ui.test.ts`); refusing an agent and a paired
+device (`secrets-catalog.test.ts`). Light only; no picker or paired-server screenshot.

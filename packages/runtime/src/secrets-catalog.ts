@@ -304,7 +304,8 @@ const settingControl = {
   id: 'secrets.reference',
   format: secretReferenceFormat,
   title: 'Secret',
-  source: { _tag: 'Module', path: 'ui/secret-control.js' },
+  // The section's own module: handed a `setting`, it draws the same list as a picker.
+  source: { _tag: 'Module', path: 'ui/secrets.js' },
 } as const
 
 /**

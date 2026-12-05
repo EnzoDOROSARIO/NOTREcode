@@ -13,7 +13,8 @@ import { environment, platform, scratch } from './harness.ts'
 /**
  * The secrets plugin's control for every `secret:ALIAS` field (owner r18 #4, PP3 `SettingControl`): the field shows
  * whether its alias is Set or Missing, picks an existing alias, or creates a new one through `secrets.set`, and never a
- * value. The pick reaches the settings form as `SettingChanged`.
+ * value. The pick reaches the settings form as `SettingChanged`. It is Settings › Secrets' own module, drawn as a picker
+ * when the form hands it a `setting`, so both read and act on the one list.
  */
 
 /** The value a new secret is stored with: it must never reach the control's text or attributes. */
@@ -47,7 +48,8 @@ const server = (initial: ReadonlyArray<Row>) => {
             state: row.set ? 'set' : 'missing',
             store: row.set ? 'env' : null,
             uses: row.uses ?? [],
-            createdAt: row.updatedAt ?? null,
+            // Stored a day before its last replacement, so the row says Updated.
+            createdAt: row.updatedAt === undefined ? null : row.updatedAt - 24 * 60 * minute,
             updatedAt: row.updatedAt ?? null,
             lastUsedAt: row.lastUsedAt ?? null,
           })),
@@ -100,10 +102,10 @@ const strings = (node: TestHost.TestNode): ReadonlyArray<string> =>
 const control = (invoke: ReturnType<typeof server>['invoke'], current: Schema.Json) =>
   Effect.gen(function* () {
     yield* TestClock.setTime(now)
-    const module: unknown = yield* Effect.promise(() => import(new URL('../ui/secret-control.js', import.meta.url).href))
-    if (!isFactory(module)) return yield* Effect.die(new Error('ui/secret-control.js has no default export'))
+    const module: unknown = yield* Effect.promise(() => import(new URL('../ui/secrets.js', import.meta.url).href))
+    if (!isFactory(module)) return yield* Effect.die(new Error('ui/secrets.js has no default export'))
     const answered = yield* Effect.exit(Effect.sync(() => module.default({ Schema, Effect, ui: Ui, html: HtmlModule, invoke, params: Params })))
-    if (!Exit.isSuccess(answered) || !isIsland(answered.value)) return yield* Effect.die(new Error('ui/secret-control.js answered no island'))
+    if (!Exit.isSuccess(answered) || !isIsland(answered.value)) return yield* Effect.die(new Error('ui/secrets.js answered no island'))
     const params = { setting: 'inbox.webPush.vapidKey', label: 'Vapid key', value: JSON.stringify(current) }
     return yield* TestHost.mount(answered.value.component, {}).pipe(Effect.provideService(Params, Params.of(params)))
   })
@@ -132,7 +134,7 @@ describe('the secrets plugin’s control for secret:ALIAS fields', () => {
               id: 'secrets.reference',
               format: 'secret-ref',
               title: 'Secret',
-              source: { _tag: 'Module', path: 'ui/secret-control.js' },
+              source: { _tag: 'Module', path: 'ui/secrets.js' },
             })
           }),
         })
