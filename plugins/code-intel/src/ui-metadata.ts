@@ -4,7 +4,9 @@
  * plugin still loads code-intel.
  *
  * `multiple: true`: two Problems panels are two views of their own — each keeps its own thread, its own file groups and
- * its own Refresh (writing plugins, rule 7).
+ * its own Refresh (writing plugins, rule 7). `params: ['threadId']`: the kind shows one thread, so the palette and
+ * `page.panel.open` fill it from the focused thread and offer the kind only while one is focused, and the launcher and the
+ * rail `+` leave it out (owner round 28: it opened with no thread).
  */
 import type { UiContribution } from '@maocode/runtime-contracts/ui'
 
@@ -17,8 +19,9 @@ export const problemsPanel = {
   plugin: 'code-intel',
   id: 'problems',
   title: 'Problems',
-  description: 'Type and lint problems of the open project.',
+  description: 'Type and lint problems in the files the focused thread changed.',
   icon: 'alert',
   multiple: true,
+  params: ['threadId'],
   source: { _tag: 'Island', module: '@maocode/code-intel/ui/problems' },
 } satisfies UiContribution

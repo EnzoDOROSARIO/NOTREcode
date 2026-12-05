@@ -7,12 +7,12 @@ import { fill, openSession, platform, press, pressKey, seeVisible, text, type Vi
 /**
  * The Problems panel on the real dev app, at 1280 and 390 px: a thread writes two files, one with an error and one with a
  * warning, and the panel — opened from the palette — draws the diagnostics the language server answered for them, grouped
- * by file, without a typecheck anywhere.
+ * by file, without a typecheck anywhere. The palette offers the panel only while a thread is in view, and binds it to that
+ * thread (owner round 28: it used to open with no thread).
  *
  * The language server is `plugins/code-intel/test/fixtures/fake-lsp.mjs`, the fixture the code-intel tests use, spawned by
  * `code-intel.servers` on the session's own home. Its root is a scratch project, so nothing here touches the checkout. The
- * panel is pointed at the thread through its own URL parameter (`?p.problems.threadId=<thread>`, `PluginUrl`), which is
- * what makes a link to one thread's problems shareable.
+ * page opens on the thread (`?thread=<thread>`), so the palette's Open Problems binds the panel to it.
  *
  * Screenshots under `apps/web/artifacts/` (desktop and phone) with `MAOCODE_SCREENSHOTS=1`.
  */
@@ -190,17 +190,18 @@ describe('Problems panel', () => {
 
           for (const viewport of viewports) {
             const page = yield* open(viewport)
-            yield* Effect.promise(() => page.goto(`${origin}/?p.problems.threadId=${encodeURIComponent(thread)}`))
+            // The thread in view: the palette offers Problems only bound to a focused thread, and fills it in.
+            yield* Effect.promise(() => page.goto(`${origin}/?thread=${encodeURIComponent(thread)}`))
             yield* Effect.promise(() => page.locator('#connection[data-status="connected"]').waitFor({ state: 'attached', timeout: 60_000 }))
 
             yield* openProblems(page)
-            // One group per file the thread wrote, each row with its position, the shared severity word and the message.
+            // One folding group per file the thread wrote, each row with its severity, its message and its position.
             yield* seeVisible(page, '[data-problems-file="src/a.ts"]', 60_000)
             yield* seeVisible(page, inFile('src/a.ts', 'error'), 60_000)
             yield* seeVisible(page, inFile('src/b.ts', 'warning'), 60_000)
-            assert.strictEqual(yield* lineOf(page, inFile('src/a.ts', 'error')), '1:1 error boom here')
-            assert.strictEqual(yield* lineOf(page, inFile('src/b.ts', 'warning')), '1:3 warning warning here')
-            assert.match(yield* lineOf(page, '#problems-scope'), /^2 problem\(s\) in 2 of 2 file\(s\)/u)
+            assert.strictEqual(yield* lineOf(page, inFile('src/a.ts', 'error')), 'error: boom here Ln 1, Col 1')
+            assert.strictEqual(yield* lineOf(page, inFile('src/b.ts', 'warning')), 'warning: warning here Ln 1, Col 3')
+            assert.strictEqual(yield* lineOf(page, '#problems-panel [data-panel-count]'), '2')
             yield* paths.shoot(page, `${viewport.name}-problems-01-grouped.png`)
 
             if (viewport.touch === true) yield* seeTouchTarget(page, '[data-problems-action="refresh"]')
@@ -210,8 +211,8 @@ describe('Problems panel', () => {
 
             // Refresh re-reads: the rows leave while the read runs and come back, without a reload.
             yield* clickOn(page, '[data-problems-action="refresh"]')
-            yield* seeLine(page, inFile('src/a.ts', 'error'), '2:1 error boom here')
-            assert.strictEqual(yield* lineOf(page, inFile('src/a.ts', 'error')), '2:1 error boom here')
+            yield* seeLine(page, inFile('src/a.ts', 'error'), 'Ln 2, Col 1')
+            assert.strictEqual(yield* lineOf(page, inFile('src/a.ts', 'error')), 'error: boom here Ln 2, Col 1')
             yield* paths.shoot(page, `${viewport.name}-problems-02-refreshed.png`)
 
             // Back to what the turn wrote: the next viewport starts from the same workspace, not from the rewrite.

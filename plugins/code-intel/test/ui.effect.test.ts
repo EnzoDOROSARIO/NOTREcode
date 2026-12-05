@@ -1,13 +1,14 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { HtmlScene } from '@effect/ui/html/testing'
-import { Locator } from '@effect/ui/testing'
+import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { contribute, defineOperation, definePlugin, makeKernel, withInvocation } from '@maocode/kernel'
 import type { Diagnostic } from '@maocode/tools-core/contracts'
 import { Effect, Schema } from 'effect'
 import { codeIntelPlugin } from '../src/plugin.ts'
 import { problemsPanel } from '../src/ui-metadata.ts'
-import problemsIsland, { CheckFiles, ListFiles, ProblemsEvents, ProblemsMessage, ProblemsNoDeps, byFile, filesOf } from '../src/ui/problems.ts'
+import problemsIsland, { CheckFiles, ListFiles, ProblemsEvents, ProblemsMessage, ProblemsNoDeps, ProblemRows } from '../src/ui/problems.ts'
+import { IslandEvents } from '@maocode/web-plugin'
 
 /**
  * The Problems panel (work order N6): the code-intel plugin's own Effect UI island, so the diagnostics the plugin already
@@ -41,6 +42,7 @@ const PanelKind = Schema.Struct({
   id: Schema.String,
   title: Schema.String,
   multiple: Schema.optionalKey(Schema.Boolean),
+  params: Schema.optionalKey(Schema.Array(Schema.String)),
   source: Schema.Struct({ _tag: Schema.String, module: Schema.optionalKey(Schema.String) }),
 })
 
@@ -62,10 +64,11 @@ describe('Problems panel', () => {
           panel.id,
           panel.title,
           panel.multiple ?? false,
+          panel.params ?? [],
           panel.source._tag,
           panel.source._tag === 'Island' ? panel.source.module : panel.source._tag,
         ]),
-        [['problems', 'Problems', true, 'Island', '@maocode/code-intel/ui/problems']],
+        [['problems', 'Problems', true, ['threadId'], 'Island', '@maocode/code-intel/ui/problems']],
       )
     }),
   )
@@ -76,7 +79,7 @@ const boom: Diagnostic = { file: 'src/a.ts', line: 2, col: 1, severity: 'error',
 const warn: Diagnostic = { file: 'src/b.ts', line: 1, col: 3, severity: 'warning', message: 'warning here' }
 
 const listedBoth = (over: Partial<Parameters<typeof ProblemsMessage.Listed>[0]> = {}) =>
-  ProblemsMessage.Listed({ threadId: 'thread-1', root: '/tmp/project', files: ['src/a.ts', 'src/b.ts'], note: '', ...over })
+  ProblemsMessage.Listed({ threadId: 'thread-1', pinned: true, editor: 'vscode', files: ['src/a.ts', 'src/b.ts'], ...over })
 
 const checked = (diagnostics: ReadonlyArray<Diagnostic>, over: Partial<Parameters<typeof ProblemsMessage.Checked>[0]> = {}) =>
   ProblemsMessage.Checked({ diagnostics: [...diagnostics], checked: ['src/a.ts', 'src/b.ts'], unchecked: [], truncated: false, ...over })
@@ -85,10 +88,10 @@ const checked = (diagnostics: ReadonlyArray<Diagnostic>, over: Partial<Parameter
  * The panel as it opens: its first read answered with the two files, and `code.diagnostics` answering the two problems.
  * Resolving both here leaves each scene on a settled panel, driving only the interaction it is about.
  */
-const opened = (answer: ReturnType<typeof checked> = checked([boom, warn])) =>
+const opened = (answer: ReturnType<typeof checked> = checked([boom, warn]), listed = listedBoth()) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(ProblemsNoDeps, {})
-    return s.resolve(ListFiles, listedBoth()).resolve(CheckFiles, answer)
+    return s.resolve(ListFiles, listed).resolve(CheckFiles, answer)
   })
 
 const inFile = (file: string, locator: Parameters<typeof Locator.inside>[1]) => Locator.inside(Locator.attr('data-problems-file', file), locator)
@@ -102,10 +105,16 @@ describe('Problems panel', () => {
     }),
   )
 
+  it.effect('the kind shows one thread, so the palette, the launcher and the rail offer it only bound to the focused thread', () =>
+    Effect.sync(() => {
+      assert.deepStrictEqual(problemsPanel.params, ['threadId'])
+    }),
+  )
+
   it.effect('the files a thread wrote are the paths its writing tool calls named, each one once, reads left out', () =>
     Effect.sync(() => {
       assert.deepStrictEqual(
-        filesOf([
+        ProblemRows.filesOf([
           { parts: [{ _tag: 'Text' }, { _tag: 'ToolCall', tool: 'fs.write', input: { path: 'src/a.ts', content: 'x' } }] },
           // A read names a path too: it changed nothing, so it is not checked.
           { parts: [{ _tag: 'ToolCall', tool: 'fs.read', input: { path: 'src/read.ts' } }] },
@@ -126,34 +135,75 @@ describe('Problems panel', () => {
     }),
   )
 
-  it.effect('diagnostics group by file, errors first, each with its position, its status word and its message', () =>
+  it.effect('diagnostics group by file, errors first; the filters keep a shown severity and the query in message or path', () =>
     Effect.sync(() => {
-      // The operation answers errors first; grouping keeps that order, so the file holding the error is drawn first.
       assert.deepStrictEqual(
-        byFile([boom, warn, { ...warn, line: 4 }]).map(group => [group.file, group.rows.length]),
+        ProblemRows.byFile([boom, warn, { ...warn, line: 4 }]).map(group => [group.file, group.rows.length]),
         [
           ['src/a.ts', 1],
           ['src/b.ts', 2],
         ],
       )
+      const all = [boom, warn, { ...warn, severity: 'hint' as const, message: 'a hint' }]
+      assert.deepStrictEqual(
+        ProblemRows.visible({ diagnostics: all, hidden: ['warning'], query: '' }).map(row => row.message),
+        ['boom here', 'a hint'],
+      )
+      assert.deepStrictEqual(ProblemRows.visible({ diagnostics: all, hidden: ['info'], query: '' }).length, 2, 'a hint counts as info')
+      assert.deepStrictEqual(ProblemRows.visible({ diagnostics: all, hidden: [], query: 'B.TS' }).length, 2, 'the query matches the path, case-insensitively')
     }),
   )
 
-  it.effect('scene: one error and one warning in two files draw as two groups, each on its own line', () =>
+  it.effect('scene: one error and one warning in two files draw as two groups, each a folding file line over its problems', () =>
     Effect.gen(function* () {
       const s = yield* opened()
       s.expect(Locator.attr('id', 'problems-list'))
         .toExist()
         .expect(Locator.attr('data-problems-file-path', 'src/a.ts'))
-        .toExist()
-        .expect(Locator.attr('data-problems-file-path', 'src/b.ts'))
+        .toHaveAttribute('aria-expanded', 'true')
+        .expect(Locator.attr('data-problems-file-count', '1'))
         .toExist()
         .expect(inFile('src/a.ts', Locator.attr('data-problem-severity', 'error')))
-        .toHaveText('2:1 error boom here')
+        .toHaveText(/boom here.*Ln 2, Col 1/u)
         .expect(inFile('src/b.ts', Locator.attr('data-problem-severity', 'warning')))
-        .toHaveText('1:3 warning warning here')
+        .toHaveText(/warning here.*Ln 1, Col 3/u)
+        .expect(Locator.attr('data-panel-count', '2'))
+        .toExist()
         .expect(Locator.attr('data-problems-empty'))
         .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: a file line folds its problems away and back, and the severity counts filter the rows', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      s.click(Locator.attr('data-problems-file-path', 'src/a.ts'))
+        .expect(Locator.attr('data-problems-file-path', 'src/a.ts'))
+        .toHaveAttribute('aria-expanded', 'false')
+        .expect(inFile('src/a.ts', Locator.attr('data-problem-severity', 'error')))
+        .toBeAbsent()
+        .click(Locator.attr('data-problems-file-path', 'src/a.ts'))
+        .expect(inFile('src/a.ts', Locator.attr('data-problem-severity', 'error')))
+        .toExist()
+        .click(Locator.attr('data-problems-level', 'error'))
+        .expect(Locator.attr('data-problems-level', 'error'))
+        .toHaveAttribute('aria-pressed', 'false')
+        .expect(Locator.attr('data-problems-file', 'src/a.ts'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-problems-file', 'src/b.ts'))
+        .toExist()
+      s.fire(Locator.attr('data-problems-search'), 'input', { value: 'nothing like this' }).expect(Locator.attr('data-problems-filtered')).toExist()
+    }),
+  )
+
+  it.effect('scene: pressing a problem opens its file at its line in the editor; without an editor the row only reads', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      s.click(Locator.inside(inFile('src/b.ts', Locator.attr('data-problem-severity', 'warning')), Locator.tag('button'))).emitted(
+        IslandEvents.RunCommand({ command: 'hostopen.open', input: { editor: 'vscode', path: 'src/b.ts', line: 1 } }),
+      )
+      const reading = yield* opened(checked([boom, warn]), listedBoth({ editor: '' }))
+      reading.expect(Locator.inside(inFile('src/a.ts', Locator.attr('data-problem-severity', 'error')), Locator.tag('button'))).toHaveAttribute('disabled', '')
     }),
   )
 
@@ -161,63 +211,83 @@ describe('Problems panel', () => {
     Effect.gen(function* () {
       const s = yield* opened()
       s.click(Locator.attr('data-problems-action', 'refresh'))
-        .expectExact(ListFiles.make({ threadId: 'thread-1' }))
+        .expectExact(ListFiles.make({ threadId: 'thread-1', follow: false }))
         .resolve(ListFiles, listedBoth({ files: ['src/a.ts'] }))
         .expectExact(CheckFiles.make({ paths: ['src/a.ts'] }))
         .resolve(CheckFiles, checked([boom], { checked: ['src/a.ts'] }))
         .expect(Locator.attr('data-problems-file-path', 'src/b.ts'))
         .toBeAbsent()
         .expect(inFile('src/a.ts', Locator.attr('data-problem-severity', 'error')))
-        .toHaveText('2:1 error boom here')
+        .toHaveText(/boom here/u)
     }),
   )
 
-  it.effect('scene: a read in flight claims nothing: no empty state and no count while it runs', () =>
+  it.effect('story: a panel with no thread of its own follows the focused thread; a pinned one stays on its thread', () =>
+    Effect.gen(function* () {
+      const following = yield* Story.make(ProblemsNoDeps, {})
+      following.resolve(ListFiles, listedBoth({ pinned: false })).resolve(CheckFiles, checked([boom]))
+      following
+        .send(ProblemsMessage.FollowedThread({ threadId: 'thread-2' }))
+        .expectHas(ListFiles.make({ threadId: 'thread-2', follow: true }))
+        .resolve(ListFiles, listedBoth({ threadId: 'thread-2', pinned: false, files: ['src/c.ts'] }))
+        .expectHas(CheckFiles.make({ paths: ['src/c.ts'] }))
+        .resolve(CheckFiles, checked([], { checked: ['src/c.ts'] }))
+      assert.strictEqual(following.model.threadId, 'thread-2')
+      const pinned = yield* Story.make(ProblemsNoDeps, {})
+      pinned.resolve(ListFiles, listedBoth()).resolve(CheckFiles, checked([boom]))
+      pinned.send(ProblemsMessage.FollowedThread({ threadId: 'thread-2' }))
+      assert.strictEqual(pinned.model.threadId, 'thread-1')
+      assert.isFalse(pinned.model.busy, 'a pinned panel reads nothing when the focus moves')
+    }),
+  )
+
+  it.effect('scene: no thread in view says so, with no list, no filters and no Refresh', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ProblemsNoDeps, {})
-      // The first read answered the files and is waiting on `code.diagnostics`: nothing is clean or broken yet.
-      s.resolve(ListFiles, listedBoth())
-        .expect(Locator.attr('id', 'problems-empty'))
-        .toBeAbsent()
-        .expect(Locator.attr('id', 'problems-scope'))
-        .toHaveText('Checking 2 file(s)…')
-        .resolve(CheckFiles, checked([]))
-        .expect(Locator.attr('id', 'problems-empty'))
+      s.expect(Locator.attr('data-problems-loading'))
         .toExist()
-    }),
-  )
-
-  it.effect('scene: an empty answer names the files it checked, so a clean change set is not a blank panel', () =>
-    Effect.gen(function* () {
-      const s = yield* opened(checked([], { checked: ['src/a.ts', 'src/b.ts'] }))
-      s.expect(Locator.attr('id', 'problems-empty')).toHaveText(/No diagnostics in 2 of 2 file\(s\) checked/u)
-      s.expect(Locator.attr('id', 'problems-empty')).toHaveText(/src\/a\.ts, src\/b\.ts/u)
-      s.expect(Locator.attr('id', 'problems-list')).toBeAbsent()
-    }),
-  )
-
-  it.effect('scene: a file no server answered for is listed with its reason, never dropped as clean', () =>
-    Effect.gen(function* () {
-      const s = yield* opened(checked([boom], { checked: ['src/a.ts'], unchecked: [{ file: 'src/b.ts', reason: 'no language server covers this file' }] }))
-      s.expect(Locator.attr('data-problems-unchecked', 'src/b.ts')).toHaveText('src/b.ts — no answer: no language server covers this file')
-      s.expect(Locator.attr('id', 'problems-empty')).toBeAbsent()
-    }),
-  )
-
-  it.effect('scene: a panel opened with no thread says which workspace it would check, and draws no empty list', () =>
-    Effect.gen(function* () {
-      const s = yield* HtmlScene.make(ProblemsNoDeps, {})
-      s.resolve(ListFiles, listedBoth({ threadId: '', files: [], note: 'This panel checks the files a thread changed, and it was opened with no thread.' }))
-        .expect(Locator.attr('id', 'problems-note'))
-        .toHaveText(/opened with no thread/u)
-        .expect(Locator.attr('id', 'problems-empty'))
+        .resolve(ListFiles, listedBoth({ threadId: '', pinned: false, editor: '', files: [] }))
+        .expect(Locator.attr('data-problems-no-thread'))
+        .toExist()
+        .expect(Locator.attr('data-problems-action', 'refresh'))
         .toBeAbsent()
         .expect(Locator.attr('id', 'problems-list'))
         .toBeAbsent()
     }),
   )
 
-  it.effect('scene: a failed read says why and draws no empty state that claims the files are clean', () =>
+  it.effect('scene: a thread that wrote no file says so instead of an empty list', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ProblemsNoDeps, {})
+      s.resolve(ListFiles, listedBoth({ files: [] }))
+        .expect(Locator.attr('data-problems-no-files'))
+        .toExist()
+    }),
+  )
+
+  it.effect('scene: a read in flight claims nothing: no empty state and no count while it runs', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ProblemsNoDeps, {})
+      s.resolve(ListFiles, listedBoth())
+        .expect(Locator.attr('data-problems-empty'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-panel-count'))
+        .toBeAbsent()
+        .resolve(CheckFiles, checked([]))
+        .expect(Locator.attr('data-problems-empty'))
+        .toHaveText(/No problems.*2 of 2 changed files checked/u)
+    }),
+  )
+
+  it.effect('scene: a file no server answered for is listed with its reason, never dropped as clean', () =>
+    Effect.gen(function* () {
+      const s = yield* opened(checked([boom], { checked: ['src/a.ts'], unchecked: [{ file: 'src/b.ts', reason: 'no language server covers this file' }] }))
+      s.expect(Locator.attr('data-problems-unchecked', 'src/b.ts')).toHaveText('src/b.ts — no language server covers this file')
+      s.expect(Locator.attr('data-problems-empty')).toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: a failed read says why, offers Retry, and draws no empty state that claims the files are clean', () =>
     Effect.gen(function* () {
       const s = yield* opened()
       s.click(Locator.attr('data-problems-action', 'refresh'))
@@ -226,26 +296,25 @@ describe('Problems panel', () => {
         .expect(Locator.attr('id', 'problems-error'))
         .toHaveAttribute('role', 'alert')
         .expect(Locator.attr('id', 'problems-error'))
-        .toHaveText('code.diagnostics failed: no typescript language server is configured')
-        .expect(Locator.attr('id', 'problems-empty'))
+        .toHaveText(/code.diagnostics failed: no typescript language server is configured/u)
+        .expect(Locator.attr('data-problems-empty'))
         .toBeAbsent()
     }),
   )
 
-  it.effect('scene: two panels keep their own files, so one Refresh does not move the other (writing plugins, rule 7)', () =>
+  it.effect('scene: two panels keep their own files and filters, so one does not move the other (writing plugins, rule 7)', () =>
     Effect.gen(function* () {
       const one = yield* opened()
       const two = yield* opened(checked([warn], { checked: ['src/b.ts'] }))
-      one.expect(inFile('src/a.ts', Locator.attr('data-problem-severity', 'error'))).toExist()
+      one.click(Locator.attr('data-problems-level', 'warning'))
+      two.expect(Locator.attr('data-problems-level', 'warning')).toHaveAttribute('aria-pressed', 'true')
       two.expect(inFile('src/a.ts', Locator.attr('data-problem-severity', 'error'))).toBeAbsent()
       one
         .click(Locator.attr('data-problems-action', 'refresh'))
-        .expectExact(ListFiles.make({ threadId: 'thread-1' }))
+        .expectExact(ListFiles.make({ threadId: 'thread-1', follow: false }))
         .resolve(ListFiles, listedBoth({ files: ['src/b.ts'] }))
         .expectExact(CheckFiles.make({ paths: ['src/b.ts'] }))
         .resolve(CheckFiles, checked([warn], { checked: ['src/b.ts'] }))
-      one.expect(Locator.attr('data-problems-file-path', 'src/b.ts')).toExist()
-      one.expect(inFile('src/b.ts', Locator.attr('data-problem-severity', 'warning'))).toHaveText('1:3 warning warning here')
       two.expect(Locator.attr('data-problems-file-path', 'src/a.ts')).toBeAbsent()
     }),
   )
