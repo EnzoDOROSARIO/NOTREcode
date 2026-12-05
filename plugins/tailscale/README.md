@@ -33,6 +33,23 @@ A Tailscale that is missing, logged out or not running answers one typed error w
 While the plugin is enabled, `mao doctor` adds a `tailscale` finding: ok with how many machines answered, or the same
 hint as a warning. A one-shot command never fails because Tailscale is missing unless it asked for a Tailscale feature.
 
+## Serve this maocode on the tailnet (`tailscale.serve.status`, `.start`, `.stop`)
+
+`mao tailscale serve status` shows every HTTPS port the tailnet serves, what its `/` handler proxies, and whether that
+is this installation's `mao serve` (`mine`). It also says whether a Funnel is on: read-only information, because this
+plugin never runs `funnel`.
+
+`mao tailscale serve start` publishes this `mao serve` port on the HTTPS port asked for (default
+`tailscale.serveHttpsPort`, 443) with `tailscale serve --bg --yes --https=<p> http://127.0.0.1:<server.port>`, and answers
+the `https://…ts.net` URL. Two rules hold: a port that already proxies another target is refused, with the retry at
+`:8444` named, because this plugin never replaces somebody else's entry; and already serving ours is success, without a
+second command. `mao tailscale serve stop` removes only the entry whose `/` proxies this port — an entry proxying
+another target is refused with the command to remove it by hand, and no entry is not an error.
+
+A started entry persists in tailscaled like `mao servers add` persists a server: it belongs to the person, and
+`serve.status` keeps showing it. `server.port` is read per call, so restarting `mao serve` on another port is seen
+without reloading the plugin.
+
 ## Settings
 
 1. `tailscale.binary`: the program to run instead of `tailscale` from `PATH`.

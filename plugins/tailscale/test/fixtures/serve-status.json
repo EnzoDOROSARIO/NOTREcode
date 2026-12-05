@@ -1,0 +1,8 @@
+{
+  "TCP": { "443": { "HTTPS": true }, "8444": { "HTTPS": true } },
+  "Web": {
+    "box-a.tail0000.ts.net:443": { "Handlers": { "/": { "Proxy": "http://127.0.0.1:3443" } } },
+    "box-a.tail0000.ts.net:8444": { "Handlers": { "/": { "Proxy": "http://127.0.0.1:7340" } } }
+  },
+  "AllowFunnel": { "box-a.tail0000.ts.net:443": false }
+}

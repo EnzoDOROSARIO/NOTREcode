@@ -1,9 +1,11 @@
 import { contribute, contributeEach, definePlugin, type EachContribution } from '@maocode/kernel'
-import { Effect } from 'effect'
+import { resolveSetting } from '@maocode/runtime-contracts/config-resolve'
+import { Effect, Option, Schema } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { makeTailscaleCli } from './cli.ts'
-import { type Machine, TailscaleUnavailable, tailscaleMachines } from './contracts.ts'
+import { type Machine, TailscaleUnavailable, tailscaleMachines, tailscaleServeStart, tailscaleServeStatus, tailscaleServeStop } from './contracts.ts'
 import { resolveTailscaleSettings, TailscaleOptions } from './options.ts'
+import { makeServe } from './serve.ts'
 import { decodeTailnetStatus, type Tailnet } from './status.ts'
 
 /** One doctor finding, as much of it as this plugin reads and writes back (the runtime's own shape, by id). */
@@ -35,7 +37,7 @@ export const makeTailscalePlugin = (options: TailscaleOptions = {}) =>
   definePlugin({
     id: 'tailscale',
     version: '0.1.0',
-    operations: [tailscaleMachines],
+    operations: [tailscaleMachines, tailscaleServeStatus, tailscaleServeStart, tailscaleServeStop],
     setup: Effect.gen(function* () {
       const settings = resolveTailscaleSettings(options)
       const cli = makeTailscaleCli({ binary: settings.binary })
@@ -88,6 +90,21 @@ export const makeTailscalePlugin = (options: TailscaleOptions = {}) =>
         }),
       })
 
-      return [contribute(tailscaleMachines).impl({ name: 'tailscale-cli', run: () => machines }), doctorFinding]
+      // The `mao serve` port, read per call: a restart on another port is seen without reloading the plugin.
+      const serverPort = resolveSetting({ key: 'server.port', schema: Schema.Int }).pipe(Effect.map(Option.getOrUndefined))
+      const serve = makeServe({
+        runCli,
+        settings,
+        serverPort,
+        self: Effect.flatMap(tailnet, status => Effect.succeed(status.self)),
+      })
+
+      return [
+        contribute(tailscaleMachines).impl({ name: 'tailscale-cli', run: () => machines }),
+        contribute(tailscaleServeStatus).impl({ name: 'tailscale-cli', run: () => serve.status() }),
+        contribute(tailscaleServeStart).impl({ name: 'tailscale-cli', run: input => serve.start(input) }),
+        contribute(tailscaleServeStop).impl({ name: 'tailscale-cli', run: input => serve.stop(input) }),
+        doctorFinding,
+      ]
     }),
   })

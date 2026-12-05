@@ -24,7 +24,7 @@ export const tailscaleBuiltin = {
   load: async (config: TailscaleOptions) => {
     const { makeTailscalePlugin } = await import('./plugin.ts')
     const plugin = makeTailscalePlugin(config)
-    const { tailscaleMachines } = await import('./contracts.ts')
+    const { tailscaleMachines, tailscaleServeStart, tailscaleServeStatus, tailscaleServeStop } = await import('./contracts.ts')
     const exposure = whenLoaded(
       exposeTools({
         name: 'tailscale',
@@ -46,6 +46,38 @@ export const tailscaleBuiltin = {
               empty: 'no other machine is on this tailnet',
               after: ['[[tailnet {tailnet}]]', { status: 'this machine: {self.name} · {self.address}' }],
             },
+          },
+          {
+            _tag: 'Tool',
+            operation: tailscaleServeStatus.id,
+            title: 'Tailnet serve',
+            cli: { capabilities: [] },
+            render: {
+              _tag: 'Table',
+              rows: 'entries',
+              columns: [
+                { label: 'PORT', value: '{httpsPort}' },
+                { label: 'URL', value: '{url}' },
+                { label: 'PROXIES', value: '{target}' },
+                { label: 'OURS', value: '{mine|map:true=yes,false=no}' },
+              ],
+              empty: 'nothing is served on this tailnet',
+              after: ['{funnelOn|map:true=Funnel is on (read-only here),false=no Funnel}'],
+            },
+          },
+          {
+            _tag: 'Tool',
+            operation: tailscaleServeStart.id,
+            title: 'Turn on HTTPS on your tailnet',
+            cli: { capabilities: [] },
+            render: { _tag: 'Text', lines: ['{url}'] },
+          },
+          {
+            _tag: 'Tool',
+            operation: tailscaleServeStop.id,
+            title: 'Stop serving maocode on the tailnet',
+            cli: { capabilities: [] },
+            render: { _tag: 'Text', lines: ['{stopped|map:true=stopped,false=it was not serving}'] },
           },
         ],
       }),

@@ -29,6 +29,45 @@
           "recording": "plugins/tailscale/evidence/mao-tailscale-machines.txt"
         }
       ]
+    },
+    {
+      "id": "serve-on-tailnet",
+      "title": "Serve this maocode over HTTPS on the tailnet",
+      "summary": "tailscale.serve.status lists every HTTPS port the tailnet serves, what its / handler proxies and whether that is this installation's mao serve, plus whether a Funnel is on (read-only). tailscale.serve.start publishes this mao serve port with `tailscale serve --bg --yes --https=<p> http://127.0.0.1:<server.port>` and answers the ts.net URL; a port already proxying another target is refused with the retry port named, and already serving ours is success. tailscale.serve.stop removes only the entry proxying this port; another target is refused with the command to remove it by hand. `server.port` is read per call. The plugin never runs funnel.",
+      "surfaces": ["server", "cli"],
+      "operations": ["tailscale.serve.status", "tailscale.serve.start", "tailscale.serve.stop"],
+      "settings": ["tailscale.serveHttpsPort"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/tailscale/test/serve.test.ts",
+          "test": "reports every HTTPS entry and marks the one that proxies this maoserve port"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/tailscale/test/serve.test.ts",
+          "test": "start refuses an HTTPS port that already proxies another target and changes nothing"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/tailscale/test/serve.test.ts",
+          "test": "start runs `serve --bg --yes --https=<p> http://127.0.0.1:<server.port>` and answers the ts.net URL"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/tailscale/test/serve.test.ts",
+          "test": "stop removes only our entry, and refuses an entry that proxies another target"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/tailscale/test/serve.test.ts",
+          "test": "never runs funnel: every recorded command stays inside status, serve and file cp"
+        },
+        {
+          "kind": "cli",
+          "recording": "plugins/tailscale/evidence/mao-tailscale-serve.txt"
+        }
+      ]
     }
   ]
 }
