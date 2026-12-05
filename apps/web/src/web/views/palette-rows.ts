@@ -144,6 +144,9 @@ const objectKeys: ReadonlyArray<ReadonlyArray<string>> = [['Enter'], ['Mod', 'En
 /** One row's heading: its kind and its first line (`Thread: Fix the login`). */
 const objectHeading = (kind: RowKind, object: RowObject) => (object.label === '' ? `${kind.title} ${object.id}` : `${kind.title}: ${object.label}`)
 
+/** Under the row's heading (`Thread: Fix login`) an action reads as its verb: `threads.setProject` → Set Project. */
+const verbOf = (tool: PaletteTool) => tool.title ?? ToolCatalog.title({ ...tool, operation: tool.operation.split('.').slice(1).join('.') || tool.operation })
+
 /**
  * A focused row's actions as palette rows (`row-actions.ts`): each opens its operation's form, where the shell's reseed
  * keeps the row so the form fills its id. The first two carry the keys that run them from the list.
@@ -156,7 +159,7 @@ const objectRows = (input: { readonly kind: RowKind; readonly object: RowObject;
     return [
       {
         key: `object:${action.operation}`,
-        label: ToolCatalog.title(tool),
+        label: verbOf(tool),
         description: toolDescription(tool),
         keywords: readableWords(action.operation),
         action: { _tag: 'OpenTool', operation: action.operation },

@@ -1,17 +1,19 @@
 import { describe, expect, it } from '@effect/vitest'
-import { backlogGet, backlogMove } from '@maocode/backlog/contracts'
+import { backlogClaim, backlogComment, backlogDone, backlogGet, backlogMove, backlogRelease, backlogStart, backlogUpdate } from '@maocode/backlog/contracts'
 import { backlogItemRowKind } from '@maocode/backlog/ui-metadata'
 import { inboxGet } from '@maocode/inbox/contracts'
 import type { AnyOperation } from '@maocode/kernel'
 import { UiContribution } from '@maocode/runtime-contracts/ui'
-import { pluginsInfo, pluginsUpdate } from '@maocode/plugin-manager/contracts'
+import { pluginsConfigure, pluginsInfo, pluginsPermissions, pluginsRemove, pluginsUpdate } from '@maocode/plugin-manager/contracts'
 import { pluginRowKind } from '@maocode/plugin-manager/ui-metadata'
-import { runsCancel, runsRetry } from '@maocode/runs/contracts'
+import { runsCancel, runsFork, runsGet, runsPause, runsResume, runsRetry, runsTimeline } from '@maocode/runs/contracts'
+import { pluginsDisable, pluginsEnable } from '@maocode/runtime/plugin-switch-contracts'
 import { runRowKind } from '@maocode/runs/ui-metadata'
-import { threadsArchive, threadsFork, threadsRename } from '@maocode/threads/contracts'
+import { threadsArchive, threadsDiff, threadsExport, threadsFork, threadsRename, threadsSetProject, threadsUnarchive } from '@maocode/threads/contracts'
 import { threadRowKind } from '@maocode/threads/ui-metadata'
 import { Schema } from 'effect'
 import type { PaletteTool } from '../src/web/views/palette-tools.ts'
+import { PaletteRows } from '../src/web/views/palette-rows.ts'
 import { rowActions } from '../src/web/views/row-actions.ts'
 
 /**
@@ -55,8 +57,10 @@ describe('row actions', () => {
   it('an operation that takes the id but is not on the curated list is not an action', () => {
     // `inbox.get` takes a required `id` like `backlog.get`: only the backlog's own list names it.
     expect(rowActions({ kind: backlogItemRowKind, tools }).map(action => action.operation)).toEqual(['backlog.get', 'backlog.move'])
-    // `plugins.update` is on the list but names a plugin only optionally (no id updates them all): not an action on one plugin.
-    expect(rowActions({ kind: pluginRowKind, tools }).map(action => action.operation)).toEqual(['plugins.info'])
+    // `plugins.update` names a plugin only optionally (no id updates them all): not an action on one plugin, even listed.
+    expect(rowActions({ kind: { ...pluginRowKind, rowActions: ['plugins.info', 'plugins.update'] }, tools }).map(action => action.operation)).toEqual([
+      'plugins.info',
+    ])
     expect(rowActions({ kind: { ...threadRowKind, rowActions: ['threads.fork'] }, tools }).map(action => action.operation)).toEqual(['threads.fork'])
   })
 
@@ -65,6 +69,55 @@ describe('row actions', () => {
     for (const kind of [threadRowKind, runRowKind, backlogItemRowKind, pluginRowKind]) expect(decode(kind)._tag).toBe('Success')
     const nine = Array.from({ length: 9 }, (_, index) => `threads.op${String(index)}`)
     expect(decode({ ...threadRowKind, rowActions: nine })._tag).toBe('Failure')
+  })
+
+  it('every curated action of every kind takes that row: none is listed and never shown', () => {
+    const every = [
+      threadsArchive,
+      threadsFork,
+      threadsRename,
+      threadsUnarchive,
+      threadsExport,
+      threadsSetProject,
+      threadsDiff,
+      runsCancel,
+      runsRetry,
+      runsPause,
+      runsResume,
+      runsGet,
+      runsTimeline,
+      runsFork,
+      backlogGet,
+      backlogClaim,
+      backlogStart,
+      backlogDone,
+      backlogMove,
+      backlogComment,
+      backlogUpdate,
+      backlogRelease,
+      pluginsInfo,
+      pluginsDisable,
+      pluginsEnable,
+      pluginsConfigure,
+      pluginsUpdate,
+      pluginsPermissions,
+      pluginsRemove,
+    ].map(described)
+    for (const kind of [threadRowKind, runRowKind, backlogItemRowKind, pluginRowKind])
+      expect(
+        rowActions({ kind, tools: every }).map(action => action.operation),
+        kind.kind,
+      ).toEqual(kind.rowActions)
+  })
+
+  it("under the row's own heading an action reads as its verb, not its plugin's name again", () => {
+    const rows = PaletteRows.objectRows({ kind: threadRowKind, object: { kind: 'thread', id: 't1', label: 'Fix login' }, tools })
+    expect(rows.map(row => [row.group, row.label])).toEqual([
+      ['Thread: Fix login', 'Archive'],
+      ['Thread: Fix login', 'Fork'],
+      ['Thread: Fix login', 'Rename'],
+    ])
+    expect(rows[0]?.keywords).toContain('archive')
   })
 
   it('a kind no exposed operation takes has no actions', () => {

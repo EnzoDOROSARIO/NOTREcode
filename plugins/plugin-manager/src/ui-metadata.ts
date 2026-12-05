@@ -82,5 +82,5 @@ export const pluginRowKind = {
   title: 'Plugin',
   attribute: 'data-plugin',
   fields: ['id'],
-  rowActions: ['plugins.info', 'plugins.disable', 'plugins.enable', 'plugins.configure', 'plugins.update', 'plugins.permissions', 'plugins.remove'],
+  rowActions: ['plugins.info', 'plugins.disable', 'plugins.enable', 'plugins.configure', 'plugins.remove'],
 } satisfies UiContribution
