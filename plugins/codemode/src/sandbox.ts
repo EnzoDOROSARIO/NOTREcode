@@ -1,9 +1,9 @@
 import { Host } from '@maocode/host'
 import type { ApprovalRequired } from '@maocode/kernel'
-import { Deferred, Duration, Effect, Exit, Option, Path, Queue, Schema, Scope, Semaphore, Stream } from 'effect'
+import { Deferred, Duration, Effect, Exit, FileSystem, Option, Path, Queue, Schema, Scope, Semaphore, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import type { ChildProcessHandle } from 'effect/process/ChildProcessSpawner'
-import { ProgramError, SandboxUnavailable } from './contracts.ts'
+import { type CodemodeBackend, ProgramError, SandboxUnavailable } from './contracts.ts'
 import { type IdleChild, makePrestart } from './prestart.ts'
 
 export interface ResolvedLimits {
@@ -78,6 +78,34 @@ const refuse = (operationId: string, tag: string, message: string): CallReply =>
 /** The sandbox runner, resolved next to this module: the parent only ever passes its path to `node`. */
 const runnerUrl = new URL('./sandbox-runner.ts', import.meta.url)
 
+/** What a psychoscript child may read, and the entry it imports. */
+interface PsychoscriptFiles {
+  readonly entry: string
+  readonly reads: ReadonlyArray<string>
+}
+
+/**
+ * psychoscript and its one dependency, acorn, as real paths: the permission model checks the link a resolution walks
+ * through and the file it lands on, so the child gets read access to both and nothing else of `node_modules`.
+ */
+const resolvePsychoscript = (options: { readonly fs: FileSystem.FileSystem; readonly path: Path.Path; readonly runner: string }) =>
+  Effect.gen(function* () {
+    const link = options.path.join(options.path.dirname(options.runner), '..', 'node_modules', 'psychoscript')
+    const root = yield* options.fs.realPath(link)
+    const acornLink = options.path.join(options.path.dirname(root), 'acorn')
+    const acorn = yield* options.fs.realPath(acornLink)
+    const entry = yield* options.path.toFileUrl(options.path.join(root, 'dist', 'index.js'))
+    return { entry: entry.href, reads: [root, acornLink, acorn] } satisfies PsychoscriptFiles
+  }).pipe(
+    Effect.mapError(
+      error =>
+        new SandboxUnavailable({
+          message: `the psychoscript backend is not installed next to the codemode plugin: ${error.message}`,
+          hint: 'Run `pnpm install` in the maocode checkout, or set codemode.backend to process.',
+        }),
+    ),
+  )
+
 const keepTail = (limit: number) => {
   let text = ''
   return {
@@ -95,6 +123,11 @@ export interface SandboxOptions {
   readonly wrapper?: ReadonlyArray<string>
   /** Keep one child started and idle, so the next program skips the process start. Off by default. */
   readonly prestart?: boolean
+  /**
+   * What runs the program inside the child: `process` a V8 context with TypeScript stripped (the default), `psychoscript`
+   * the psychoscript interpreter, plain JavaScript only. Both answer the same `ProgramRequest` with the same outcome.
+   */
+  readonly backend?: CodemodeBackend
   /** Limits the pre-started child is spawned with: the command line (heap) is fixed there. `execute` still applies each request's own limits. */
   readonly limits?: ResolvedLimits
 }
@@ -111,15 +144,19 @@ export const makeSandbox = (options: SandboxOptions = {}) =>
     const runner = yield* path.fromFileUrl(runnerUrl)
     const node = options.nodePath ?? (yield* Host).execPath
     const wrapper = options.wrapper ?? []
+    const backend = options.backend ?? 'process'
+    const psychoscript = backend === 'psychoscript' ? yield* Effect.cached(resolvePsychoscript({ fs: yield* FileSystem.FileSystem, path, runner })) : undefined
 
-    const commandFor = (limits: ResolvedLimits) => {
+    const commandFor = (limits: ResolvedLimits, interpreter: PsychoscriptFiles | undefined) => {
+      const reads = interpreter === undefined ? [runner] : [runner, ...interpreter.reads]
       const nodeArgs = [
         '--permission',
-        `--allow-fs-read=${runner}`,
+        ...reads.map(read => `--allow-fs-read=${read}`),
         '--disallow-code-generation-from-strings',
         '--no-warnings',
         `--max-old-space-size=${limits.maxMemoryMb}`,
         runner,
+        ...(interpreter === undefined ? [] : ['psychoscript', interpreter.entry]),
       ]
       const [program, ...prefix] = wrapper
       return program === undefined ? { command: node, args: nodeArgs } : { command: program, args: [...prefix, node, ...nodeArgs] }
@@ -128,7 +165,7 @@ export const makeSandbox = (options: SandboxOptions = {}) =>
     /** One sandbox child, started but not yet given a program: the same command `execute` would spawn. */
     const spawnChild = (limits: ResolvedLimits) =>
       Effect.gen(function* () {
-        const { command, args } = commandFor(limits)
+        const { command, args } = commandFor(limits, psychoscript === undefined ? undefined : yield* psychoscript)
         return yield* spawner.spawn(ChildProcess.make(command, args, { env: {}, extendEnv: false, forceKillAfter: '1 second' })).pipe(
           Effect.mapError(
             error =>
@@ -258,7 +295,7 @@ export const makeSandbox = (options: SandboxOptions = {}) =>
             const scope = idle.value.scope
             yield* Effect.addFinalizer(() => Scope.close(scope, Exit.void))
           }
-          yield* Effect.annotateCurrentSpan({ 'codemode.prestarted': Option.isSome(idle) })
+          yield* Effect.annotateCurrentSpan({ 'codemode.prestarted': Option.isSome(idle), 'codemode.backend': backend })
           return yield* runOn(handle, request)
         }),
       ).pipe(Effect.withSpan('sandbox run'))

@@ -76,4 +76,38 @@ describe('tool modes', () => {
     // Three turns on a fresh runtime with SQLite files.
     10_000,
   )
+
+  it.live(
+    'the prompt asks for TypeScript on the process backend and for plain JavaScript on psychoscript',
+    () =>
+      Effect.gen(function* () {
+        const systemOf = (backend: 'process' | 'psychoscript') =>
+          Effect.gen(function* () {
+            const dirs = yield* scratch
+            let system = ''
+            yield* session(
+              {
+                home: dirs.home,
+                workspace: dirs.workspace,
+                agentLoop: { agents: [{ id: 'coder', model, tools }] },
+                codemode: { agents: { coder: 'codemode' }, backend },
+                turns: [
+                  request => {
+                    system = request.system ?? ''
+                    return { text: ['ok'] }
+                  },
+                ],
+              },
+              Effect.asVoid(turn('coder')),
+            )
+            return system
+          })
+        const typed = yield* systemOf('process')
+        assert.include(typed, 'write the body of an async TypeScript function')
+        const plain = yield* systemOf('psychoscript')
+        assert.include(plain, 'write the body of an async plain JavaScript function (no type annotations')
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Two turns, each on a fresh runtime with SQLite files.
+    10_000,
+  )
 })

@@ -3,7 +3,7 @@ import { contribute, CurrentInvocation, Kernel } from '@maocode/kernel'
 import { type ModelRequest, modelsInvoke, type ToolSpec } from '@maocode/models/contracts'
 import { Effect, Option, Stream } from 'effect'
 import { agentIdOf } from './allowlist.ts'
-import { codeApi, codeRun, type ToolMode } from './contracts.ts'
+import { codeApi, type CodemodeBackend, codeRun, type ToolMode } from './contracts.ts'
 import { declarationsCache } from './declarations.ts'
 
 const runTool = toolNameOf(codeRun.id)
@@ -16,11 +16,15 @@ const marker = '# Code mode'
 const deferredNote =
   'Tools not declared here are found with `api.tools.search({ query })`; call a match as `api.<namespace>.<name>(input)` by its id (`backlog.list` → `api.backlog.list`), and read its input schema first with `api.tools.describe({ operations: [id] })`.'
 
-const codemodePrompt = (declarations: string, options: { readonly deferred?: boolean } = {}) =>
+/** The language a program is written in: psychoscript takes plain JavaScript, so the declarations are a reference only. */
+const languageOf = (backend: CodemodeBackend) =>
+  backend === 'psychoscript' ? 'plain JavaScript function (no type annotations: the declarations below are only a reference)' : 'TypeScript function'
+
+const codemodePrompt = (declarations: string, options: { readonly deferred?: boolean; readonly backend: CodemodeBackend }) =>
   [
     marker,
     '',
-    `Work through \`${runTool}\`: write the body of an async TypeScript function that calls \`api.<namespace>.<name>(input)\` as declared below. One program can make many calls: loop, branch, run independent calls with \`Promise.all\`, and filter or aggregate in code so only what you need comes back. \`return\` the result (JSON); \`console.log\` output comes back too, bounded. A failed call throws \`OperationError\` (\`tag\`, \`operationId\`, \`data\` with the hint); catch it to carry on. The program runs in a sandbox: no imports, timers, files, network or processes except through \`api\`. Every call keeps your permissions; a call that needs approval pauses the program until the user answers, and calls that already completed are not repeated when it resumes.`,
+    `Work through \`${runTool}\`: write the body of an async ${languageOf(options.backend)} that calls \`api.<namespace>.<name>(input)\` as declared below. One program can make many calls: loop, branch, run independent calls with \`Promise.all\`, and filter or aggregate in code so only what you need comes back. \`return\` the result (JSON); \`console.log\` output comes back too, bounded. A failed call throws \`OperationError\` (\`tag\`, \`operationId\`, \`data\` with the hint); catch it to carry on. The program runs in a sandbox: no imports, timers, files, network or processes except through \`api\`. Every call keeps your permissions; a call that needs approval pauses the program until the user answers, and calls that already completed are not repeated when it resumes.`,
     ...(options.deferred === true ? ['', deferredNote] : []),
     '',
     '```ts',
@@ -39,6 +43,8 @@ export const toolModeContribution = (settings: {
   readonly agents: Readonly<Record<string, ToolMode>>
   /** A thread's own tool mode (`codemode.toolMode` set with `config.set --thread`); it wins over the agent's and the default. */
   readonly threadMode?: ((thread: string) => Effect.Effect<Option.Option<ToolMode>, never, Kernel>) | undefined
+  /** The sandbox backend `code.run` uses, which decides the language the prompt asks for. */
+  readonly backend: CodemodeBackend
 }) => {
   const declarations = declarationsCache()
   const warned = new Set<string>()
@@ -65,7 +71,7 @@ export const toolModeContribution = (settings: {
       const names = new Set(others.map(tool => tool.name))
       const operations = (yield* kernel.operations).filter(operation => names.has(toolNameOf(operation.id)))
       const api = declarations((yield* kernel.generation).id, operations)
-      const system = [request.system, codemodePrompt(api.text, { deferred: names.has(toolNameOf('tools.search')) })]
+      const system = [request.system, codemodePrompt(api.text, { deferred: names.has(toolNameOf('tools.search')), backend: settings.backend })]
         .filter(part => part !== undefined && part.length > 0)
         .join('\n\n---\n\n')
       const offered: ReadonlyArray<ToolSpec> = mode === 'codemode' ? [run] : [...others, run]

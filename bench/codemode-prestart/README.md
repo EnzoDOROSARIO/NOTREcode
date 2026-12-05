@@ -39,6 +39,24 @@ back-to-back  median 17.9 ms   p95 85.5   min 3.4   max 87.9
 idle child    footprint median 39 MB (min 39, max 39)   RSS median 78.6 MB (min 66.3, max 78.6), 5 samples
 ```
 
+## The psychoscript backend
+
+`--backend psychoscript` runs the same rows with the interpreter inside the child (`codemode.backend`). The child
+imports psychoscript and runs one throwaway program through the prelude when it starts, so a pre-started child has paid
+both before its program arrives; a cold child pays them inside the program's time. Same machine, load average 24–28:
+
+| row          | 500 ms gap, median (p95)      | 2000 ms gap, median (p95)  |
+| ------------ | ----------------------------- | -------------------------- |
+| cold         | 619.7 ms (1063.7)             | 545.1 ms (1736.8)          |
+| prestarted   | 19.7 ms (145.4)               | 28.5 ms (35.7)             |
+| back-to-back | 450.0 ms (1386.5)             | 634.8 ms (1109.6)          |
+| idle child   | 61 MB footprint, 103.4 MB RSS | 59 MB footprint, 89 MB RSS |
+
+Before the boot-time warm-up run, `prestarted` was 116.1 ms median (500 ms gap) and 136.0 ms (2000 ms gap): the first
+run in a fresh process compiles psychoscript's own code. Read it as: psychoscript wants `codemode.prestart` on, and
+then a program costs about what it costs on the `process` backend, for ≈15–20 MB more idle memory. At a 500 ms gap
+under this load the refill (boot + import + warm-up) does not always finish, which the p95 shows.
+
 ## Reading it
 
 1. A pre-started program skips the boot: ≈90–135 ms → ≈8–13 ms median on this machine. What is left is the start

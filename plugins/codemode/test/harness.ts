@@ -22,7 +22,10 @@ const withSetupServices = <Rest, A>(plugin: Plugin<Rest | A>, services: Layer.La
   })
 
 export const codemode = (settings: CodemodeSettings = {}) =>
-  withSetupServices<SqlClient.SqlClient | Path.Path, ChildProcessSpawner.ChildProcessSpawner>(codemodePlugin(settings), NodeServices.layer)
+  withSetupServices<SqlClient.SqlClient | Path.Path, ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem>(
+    codemodePlugin(settings),
+    NodeServices.layer,
+  )
 
 export const mathAdd = defineOperation({
   id: 'math.add',

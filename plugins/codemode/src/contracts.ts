@@ -25,6 +25,13 @@ const CodemodeLimits = Schema.Struct({
   maxTransferBytes: Schema.optionalKey(PositiveCount),
 })
 
+/**
+ * What runs a program inside the sandbox child: `process` a V8 context per program with TypeScript types stripped (the
+ * default), `psychoscript` the psychoscript interpreter (plain JavaScript only, no network by construction).
+ */
+export const CodemodeBackend = Schema.Literals(['process', 'psychoscript'])
+export type CodemodeBackend = typeof CodemodeBackend.Type
+
 export const CodemodeSettings = Schema.Struct({
   /** Tool mode of agents without an entry in `agents`. Default `tools`: code mode is opt-in per agent. */
   toolMode: Schema.optionalKey(ToolMode).annotate({
@@ -49,6 +56,11 @@ export const CodemodeSettings = Schema.Struct({
     description:
       'Keep one sandbox process started and idle, so the next program skips the process start (about 90 ms). Costs one idle Node process while code mode is loaded. Default off.',
   }),
+  /** What runs a program inside the sandbox child. Default `process`. */
+  backend: Schema.optionalKey(CodemodeBackend).annotate({
+    description:
+      'What runs a program inside the sandbox process: `process` (a fresh V8 context, TypeScript types stripped) or `psychoscript` (the psychoscript interpreter, plain JavaScript only, nothing to reach but `api`). Default `process`.',
+  }),
   /** Paused programs older than this are dropped from the replay journal. Default 7 days. */
   journalRetentionMs: Schema.optionalKey(PositiveCount).annotate({
     description: 'Paused programs older than this are dropped from the replay journal. Default 7 days.',
@@ -59,7 +71,7 @@ export type CodemodeSettings = typeof CodemodeSettings.Type
 export const CodeRunInput = Schema.Struct({
   code: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(65_536)).annotate({
     description:
-      'The body of an async TypeScript function. Call operations through `api.<namespace>.<name>(input)` (see code.api), `return` the value you want back, use console.log for notes. No imports, no timers, no file, network or process access except through `api`.',
+      'The body of an async function, in JavaScript (TypeScript types are accepted on the default `process` backend). Call operations through `api.<namespace>.<name>(input)` (see code.api), `return` the value you want back, use console.log for notes. No imports, no timers, no file, network or process access except through `api`.',
   }),
   timeoutMs: Schema.optionalKey(PositiveCount.annotate({ description: 'Lower the wall-time limit for this program; never raises it.' })),
 })

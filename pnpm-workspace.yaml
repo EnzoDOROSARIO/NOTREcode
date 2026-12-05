@@ -89,6 +89,7 @@ minimumReleaseAgeExclude:
   - workerd@1.20261123.1
   - wrangler@4.167.0
   - xstate@6.0.0-beta.5
+  - psychoscript@0.12.0
 
 patchedDependencies:
   yumcss@0.0.0: patches/yumcss@0.0.0.patch

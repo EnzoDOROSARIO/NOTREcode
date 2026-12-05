@@ -143,6 +143,36 @@
           "test": "closing the owner scope kills the idle child"
         }
       ]
+    },
+    {
+      "id": "psychoscript-backend",
+      "title": "Programs can run in the psychoscript interpreter",
+      "summary": "`codemode.backend: psychoscript` runs each program in the psychoscript interpreter inside the same sandbox child, plain JavaScript only, with the same api, logs, limits, errors and approvals as the default `process` backend. Default `process`.",
+      "surfaces": ["agent"],
+      "operations": ["code.run"],
+      "settings": ["codemode.backend"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/codemode/test/backends.system.test.ts",
+          "test": "a program reaches no process, network, timers or code generation"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/codemode/test/backends.system.test.ts",
+          "test": "a program calls operations, runs calls in parallel and catches an operation error"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/codemode/test/backends.system.test.ts",
+          "test": "an approval Ask parks the program and the approved re-run replays the completed call"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/codemode/test/backends.system.test.ts",
+          "test": "process strips TypeScript types; psychoscript takes plain JavaScript and names the line of a type annotation"
+        }
+      ]
     }
   ]
 }

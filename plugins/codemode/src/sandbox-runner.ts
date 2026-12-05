@@ -7,6 +7,11 @@
  * string-only bridge: `{t:'call'}` lines on stdout, answered by `{t:'reply'}` lines on stdin. See the README's threat
  * model for what this does and does not stop.
  *
+ * With the `psychoscript` backend the parent adds `psychoscript <entry url>` to the command line and read access to
+ * the psychoscript and acorn packages: the program then runs in that interpreter instead of a V8 context, plain
+ * JavaScript only, and reaches the same bridge through two host functions. The interpreter is imported when the child
+ * starts, so a pre-started child has paid for it before its program arrives. psychoscript never runs in the server.
+ *
  * This file runs alone in that child and is never imported by the parent (a test checks it). It is the second of the
  * two `node:*` adapters in the repository: V8 contexts and TypeScript stripping exist only as Node built-ins and have
  * no Effect equivalent.
@@ -15,6 +20,7 @@
 import { stripTypeScriptTypes } from 'node:module'
 // oxlint-disable-next-line no-restricted-imports -- sandbox child only: V8 contexts have no Effect equivalent
 import { createContext, Script } from 'node:vm'
+import type * as Psychoscript from 'psychoscript'
 
 /** A JSON value: the only payload the bridge carries, in both directions. */
 type Json = null | boolean | number | string | ReadonlyArray<Json> | { readonly [key: string]: Json }
@@ -53,6 +59,9 @@ const write = (text: string, then?: () => void) => stdout.write(`${text}\n`, the
 
 // A promise the program forgot to await may reject after the program settled; that must not crash the child.
 host.on('unhandledRejection', () => undefined)
+
+// Started before anything is deleted below and before the program arrives: the import is most of this backend's start.
+const psychoscript: Promise<typeof Psychoscript> | undefined = host.argv[2] === 'psychoscript' ? import(host.argv[3] ?? '') : undefined
 
 // Defense in depth: nothing in the program's context references these, and code generation is off, so they should be
 // unreachable anyway. Removing them means a future escape into this realm finds no process, network or module loader.
@@ -242,7 +251,138 @@ const begin = (message: StartMessage): Bridge | undefined => {
   return bridge
 }
 
-let bridge: Bridge | undefined
+/**
+ * Runs before the program, in psychoscript itself, so the program sees the same `api`, `console` and `OperationError`
+ * as in a V8 context: `__call` and `__log` are the only host functions, and a call's failure is rethrown here as an
+ * `OperationError`. The program's own body runs in an inner async function, so its top-level names shadow these.
+ */
+const psychoPrelude = [
+  "const OperationError = class OperationError extends Error { constructor(failure) { super(failure.message); this.name = 'OperationError'; this.tag = failure.tag; this.operationId = failure.operationId; this.data = failure.data } }",
+  "const console = (() => { const shown = values => values.map(value => { if (typeof value === 'string') return value; if (value instanceof Error) return value.name + ': ' + value.message; try { const text = JSON.stringify(value); return text === undefined ? String(value) : text } catch (error) { return String(value) } }).join(' '); const at = level => (...values) => { __log((level === 'log' ? '' : level + ': ') + shown(values)) }; return Object.freeze({ log: at('log'), info: at('info'), warn: at('warn'), error: at('error'), debug: at('debug') }) })()",
+  "const api = (() => { const api = {}; for (const operationId of __operations) { const dot = operationId.indexOf('.'); const namespace = dot < 0 ? operationId : operationId.slice(0, dot); const method = dot < 0 ? 'call' : operationId.slice(dot + 1); const methods = api[namespace] ?? {}; methods[method] = async input => { const reply = await __call(operationId, input === undefined ? {} : input); if (reply.ok) return reply.value; throw new OperationError(reply.error) }; api[namespace] = methods } for (const methods of Object.values(api)) Object.freeze(methods); return Object.freeze(api) })()",
+  'try {',
+  'return { ok: true, value: await (async () => {',
+]
+const psychoEpilogue = [
+  '})() }',
+  "} catch (error) { const isError = typeof error === 'object' && error !== null; return { ok: false, error: { name: isError && typeof error.name === 'string' ? error.name : 'Error', message: isError && typeof error.message === 'string' ? error.message : String(error), stack: isError && typeof error.stack === 'string' ? error.stack : '', tag: error instanceof OperationError ? error.tag : null } } }",
+]
+
+/** psychoscript's diagnostic kinds that mean the source never ran. */
+const syntaxKinds = new Set(['ParseError', 'UnsupportedSyntax'])
+
+/**
+ * One throwaway run through the prelude, an `api` call, a log line and a caught error, before any program arrives: the
+ * first run in a fresh process compiles psychoscript's own code lazily, and a pre-started child should pay that while
+ * it idles. It uses its own runtime and host functions that reach nothing; the program gets a new runtime.
+ */
+const warmUp = (module: typeof Psychoscript) => {
+  const runtime = module.Runtime.make({
+    globals: () => ({
+      __call: module.Host.fn(() => Promise.resolve({ ok: true, value: { n: 1 } }), { type: 'async' }),
+      __log: module.Host.fn(() => undefined),
+    }),
+    reuse: false,
+  })
+  const sample =
+    "const reply = await api.warm.up({ n: 1 })\nconsole.log('warm', reply)\ntry { throw new TypeError('warm') } catch (error) { return [reply.n, error.name] }"
+  return runtime.execute([...psychoPrelude, sample, ...psychoEpilogue].join('\n'), { bindings: { __operations: ['warm.up'] } }).then(() => module)
+}
+
+const isRecord = (value: Json | undefined): value is { readonly [key: string]: Json } => typeof value === 'object' && value !== null && !Array.isArray(value)
+
+const beginPsychoscript = (message: StartMessage, loading: Promise<typeof Psychoscript>) => {
+  const pending = new Map<number, (reply: ReplyMessage) => void>()
+  const codeLines = message.code.split('\n').length
+  // A program line from the prelude's numbering, or null for a frame in the prelude or the epilogue.
+  const programLine = (line: number) => {
+    const own = line - psychoPrelude.length
+    return own >= 1 && own <= codeLines ? own : null
+  }
+  const lineOfStack = (stack: string) => {
+    for (const match of stack.matchAll(/<program>:(\d+):\d+/g)) {
+      const line = programLine(Number(match[1]))
+      if (line !== null) return line
+    }
+    return null
+  }
+  let nextId = 0
+  let logBytes = 0
+  let truncated = false
+
+  const done = (text: string) => write(text, () => exit(0))
+  const failWith = (error: { name: string; message: string; line: number | null; tag: string | null }) =>
+    done(JSON.stringify({ t: 'done', ok: false, error, truncated }))
+
+  const run = async () => {
+    const { Host, Runtime } = await loading
+    const call = Host.fn(
+      ([operationId, input]) =>
+        new Promise<ReplyMessage>(resolve => {
+          const id = ++nextId
+          pending.set(id, resolve)
+          write(JSON.stringify({ t: 'call', id, operationId, input }))
+        }).then(reply => (reply.ok ? { ok: true, value: reply.value } : { ok: false, error: reply.error })),
+      { type: 'async' },
+    )
+    const log = Host.fn(([line]) => {
+      if (truncated || typeof line !== 'string') return
+      const room = message.limits.maxLogBytes - logBytes
+      if (line.length + 1 > room) {
+        truncated = true
+        if (room > 1) write(JSON.stringify({ t: 'log', line: line.slice(0, room - 1) }))
+        logBytes = message.limits.maxLogBytes
+        return
+      }
+      logBytes += line.length + 1
+      write(JSON.stringify({ t: 'log', line }))
+    })
+    const runtime = Runtime.make({ globals: () => ({ __call: call, __log: log }), limits: { maxValueDepth: 128 }, reuse: false })
+    const source = [...psychoPrelude, message.code, ...psychoEpilogue].join('\n')
+    const result = await runtime.execute(source, { bindings: { __operations: [...message.operations] } })
+    if (!result.ok) {
+      const diagnostic = result.error
+      const firstLine = diagnostic.message.split('\n')[0] ?? diagnostic.message
+      const named = /^([A-Za-z]*Error): (.*)$/s.exec(firstLine)
+      const line = diagnostic.location === undefined ? null : programLine(diagnostic.location.line)
+      if (syntaxKinds.has(diagnostic.kind)) return failWith({ name: 'SyntaxError', message: named?.[2] ?? firstLine, line, tag: null })
+      return failWith({ name: named?.[1] ?? diagnostic.kind, message: named?.[2] ?? firstLine, line, tag: null })
+    }
+    const envelope = result.value
+    if (isRecord(envelope) && envelope.ok === false && isRecord(envelope.error)) {
+      const error = envelope.error
+      return failWith({
+        name: typeof error.name === 'string' ? error.name : 'Error',
+        message: typeof error.message === 'string' ? error.message : '',
+        line: lineOfStack(typeof error.stack === 'string' ? error.stack : ''),
+        tag: typeof error.tag === 'string' ? error.tag : null,
+      })
+    }
+    const value = isRecord(envelope) && envelope.ok === true ? envelope.value : envelope
+    let text = JSON.stringify(value) ?? 'null'
+    if (text.length > message.limits.maxResultBytes) {
+      truncated = true
+      text = JSON.stringify(`${text.slice(0, message.limits.maxResultBytes)}… [result truncated]`)
+    }
+    done(`{"t":"done","ok":true,"value":${text},"truncated":${truncated}}`)
+  }
+  run().catch(error => failWith({ name: 'SandboxCrashed', message: error instanceof Error ? error.message : String(error), line: null, tag: null }))
+
+  return (line: string) => {
+    // oxlint-disable-next-line maocode/no-direct-json-parse -- the child is spawned with read access to its runner and psychoscript only, so it cannot import a Schema.
+    const reply: ReplyMessage = JSON.parse(line)
+    const resolve = pending.get(reply.id)
+    if (resolve === undefined) return
+    pending.delete(reply.id)
+    resolve(reply)
+  }
+}
+
+// Warmed while the child idles, so a pre-started child has paid the import and the first run's compile.
+const psychoscriptReady = psychoscript?.then(warmUp)
+
+/** Where reply lines go once the program started: the V8 bridge or the psychoscript run. */
+let receive: ((line: string) => void) | undefined
 let buffered = ''
 stdin.setEncoding('utf8')
 stdin.on('data', (chunk: string) => {
@@ -250,12 +390,13 @@ stdin.on('data', (chunk: string) => {
   for (let newline = buffered.indexOf('\n'); newline >= 0; newline = buffered.indexOf('\n')) {
     const line = buffered.slice(0, newline)
     buffered = buffered.slice(newline + 1)
-    if (bridge !== undefined) {
-      bridge.receive(line)
+    if (receive !== undefined) {
+      receive(line)
       continue
     }
     // oxlint-disable-next-line maocode/no-direct-json-parse -- the child is spawned with --allow-fs-read of this file only, so it cannot import a Schema.
     const message: StartMessage = JSON.parse(line)
-    bridge = begin(message)
+    if (psychoscriptReady === undefined) receive = begin(message)?.receive ?? (() => undefined)
+    else receive = beginPsychoscript(message, psychoscriptReady)
   }
 })

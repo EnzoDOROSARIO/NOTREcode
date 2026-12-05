@@ -247,7 +247,10 @@ const runOne = (task: EvalTask, mode: EvalMode, attempt: number, options: EvalOp
         Layer.mergeAll(NodeServices.layer, Workspace.layer(workspaceRoot), ShellJobs.layer),
       )
       const codemodeSettings = { agents: { eval: mode } }
-      const codemode = withSetupServices<RuntimeServices, ChildProcessSpawner.ChildProcessSpawner>(codemodePlugin(codemodeSettings), NodeServices.layer)
+      const codemode = withSetupServices<RuntimeServices, ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem>(
+        codemodePlugin(codemodeSettings),
+        NodeServices.layer,
+      )
       const entry = (id: string, plugins: ReadonlyArray<Plugin<RuntimeServices>>) =>
         builtin({ id, description: id, enabledByDefault: true, config: NoConfig, plugins: () => plugins })
       const runtime = local({

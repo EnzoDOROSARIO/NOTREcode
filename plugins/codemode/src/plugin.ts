@@ -25,7 +25,13 @@ export const codemodePlugin = (settings: CodemodeSettings = {}, options: Codemod
     operations: codemodeOperations,
     setup: Effect.gen(function* () {
       const limits = { ...defaultLimits, ...settings.limits }
-      const sandbox = yield* makeSandbox({ ...options, wrapper: settings.wrapper ?? [], prestart: settings.prestart ?? false, limits })
+      const sandbox = yield* makeSandbox({
+        ...options,
+        wrapper: settings.wrapper ?? [],
+        prestart: settings.prestart ?? false,
+        backend: settings.backend ?? 'process',
+        limits,
+      })
       const journal = yield* makeJournal({ retentionMs: settings.journalRetentionMs ?? 7 * 24 * 60 * 60 * 1000 })
       // Resuming a parked program issues the grant for its pending call; without the issuer it stays parked.
       const approvals = Option.getOrUndefined(yield* claimApprovalIssuer)
@@ -59,5 +65,12 @@ export const codemodeToolModePlugin = (
   definePlugin({
     id: 'codemode-tool-mode',
     version: '0.1.0',
-    setup: Effect.sync(() => [toolModeContribution({ toolMode: settings.toolMode ?? 'tools', agents: settings.agents ?? {}, threadMode: options.threadMode })]),
+    setup: Effect.sync(() => [
+      toolModeContribution({
+        toolMode: settings.toolMode ?? 'tools',
+        agents: settings.agents ?? {},
+        threadMode: options.threadMode,
+        backend: settings.backend ?? 'process',
+      }),
+    ]),
   })

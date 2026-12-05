@@ -118,6 +118,12 @@ Each slice is one revision with a failing-first test; nothing changes for a user
 5. **workerd.** The same backend inside a Durable Object closes plans/15 PI1 / row 18 without QuickJS.
 6. **Default flip** only after `evals/` and a week of opt-in use show no regressions.
 
+Landed 2026-12-05 (slices 2–4, owner-decided): `codemode.backend: 'process' | 'psychoscript'`, psychoscript only inside
+the sandbox child (never the server process), plain JavaScript programs, behind the one `ProgramRequest → ProgramOutcome`
+contract; `test/backends.system.test.ts` runs the same cases on both. The warm child is `codemode.prestart`, one
+single-use child at a time; numbers in `bench/codemode-prestart/README.md`. Open decisions 1 and 2 are answered by that
+change: plain JavaScript, child placement only.
+
 ## Open decisions
 
 1. TypeScript stripping for the psychoscript backend: prompt for plain JS (OpenCode's choice: TS declarations, JS

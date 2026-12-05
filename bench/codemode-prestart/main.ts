@@ -10,7 +10,9 @@
 //   3. back-to-back  prestart on, no wait: what a burst gets while the refill is still booting
 //   4. idle memory   the waiting child, one sample per second (macOS `footprint`, RSS elsewhere)
 //
-// Run: node bench/codemode-prestart/main.ts [--runs 20] [--warmup 2] [--gap-ms 500] [--memory-seconds 5] [--json]
+// Run: node bench/codemode-prestart/main.ts [--backend process|psychoscript] [--runs 20] [--warmup 2] [--gap-ms 500] [--memory-seconds 5] [--json]
+//
+// `--backend psychoscript` runs the same rows with the interpreter inside the child; its cold row includes the import.
 //
 // This is a bench, not a test: it never asserts on time, and the numbers are the machine's (see the README).
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
@@ -28,6 +30,7 @@ interface Options {
   readonly memorySeconds: number
   readonly gapMs: number
   readonly json: boolean
+  readonly backend: 'process' | 'psychoscript'
 }
 
 const parse = (args: ReadonlyArray<string>): Options => {
@@ -42,6 +45,7 @@ const parse = (args: ReadonlyArray<string>): Options => {
     memorySeconds: value('--memory-seconds', 5, 1),
     gapMs: value('--gap-ms', 500, 0),
     json: args.includes('--json'),
+    backend: args.includes('psychoscript') ? 'psychoscript' : 'process',
   }
 }
 
@@ -84,8 +88,8 @@ const measure = (options: Options, sandbox: Sandbox, before: Effect.Effect<unkno
 const program = Effect.gen(function* () {
   const options = parse(yield* (yield* Stdio.Stdio).args)
   const host = yield* Host
-  const cold = yield* makeSandbox()
-  const warm = yield* makeSandbox({ prestart: true })
+  const cold = yield* makeSandbox({ backend: options.backend })
+  const warm = yield* makeSandbox({ prestart: true, backend: options.backend })
 
   const rows = {
     cold: yield* measure(options, cold, Effect.void),
@@ -106,11 +110,21 @@ const program = Effect.gen(function* () {
 
   if (options.json) {
     const summaries = Object.fromEntries(Object.entries(rows).map(([name, samples]) => [name, summarise(samples)]))
-    yield* Effect.log(JSON.stringify({ host: where, runs: options.runs, warmup: options.warmup, launchMs: summaries, idleMemory: memory, samples: rows }))
+    yield* Effect.log(
+      JSON.stringify({
+        host: where,
+        backend: options.backend,
+        runs: options.runs,
+        warmup: options.warmup,
+        launchMs: summaries,
+        idleMemory: memory,
+        samples: rows,
+      }),
+    )
     return
   }
   yield* Effect.log(
-    `${where.platform}/${where.arch}, Node ${where.node}, load average ${where.load}: ${options.runs} programs per row, ${options.warmup} warmup, ${options.gapMs} ms gap`,
+    `${where.platform}/${where.arch}, Node ${where.node}, load average ${where.load}, backend ${options.backend}: ${options.runs} programs per row, ${options.warmup} warmup, ${options.gapMs} ms gap`,
   )
   for (const [name, samples] of Object.entries(rows)) {
     const summary = summarise(samples)
