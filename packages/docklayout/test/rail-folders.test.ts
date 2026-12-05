@@ -60,7 +60,7 @@ const folded = () => {
 const restore = (layout: Layout) => LayoutMessage.Restored({ document: { version: documentVersion, layout, states: {} }, notice: '' })
 
 describe('rail folders', () => {
-  it.effect('draws a folder tile named after its first view with its views’ counts summed, and opens it in place', () =>
+  it.effect('draws a folder tile named after its first view with its views’ counts as one mixed pill, and opens it in place', () =>
     Effect.gen(function* () {
       yield* Effect.promise(RailPopoversChunk.fetch)
       const { layout, folder, panelOf } = folded()
@@ -75,8 +75,8 @@ describe('rail folders', () => {
         .toHaveText('Thread')
         .expect(Locator.inside(tile, Locator.attr('data-wb-badge', folder)))
         .toHaveText('5')
-        .expect(Locator.attr('data-wb-badge', folder))
-        .toHaveAttribute('data-tone', 'danger')
+        .expect(Locator.inside(tile, Locator.attr('data-wb-badge-dot', 'danger')))
+        .toExist()
         .click(tile)
         .mounted(RailPopoversChunk.mount, LayoutMessage.LoadedBody({ key: RailPopoversChunk.key }))
         .expect(tile)

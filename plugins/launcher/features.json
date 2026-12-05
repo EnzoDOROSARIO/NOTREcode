@@ -102,7 +102,7 @@
         {
           "kind": "unit",
           "file": "packages/docklayout/test/rail-folders.test.ts",
-          "test": "draws a folder tile named after its first view with its views’ counts summed, and opens it in place"
+          "test": "draws a folder tile named after its first view with its views’ counts as one mixed pill, and opens it in place"
         },
         {
           "kind": "unit",

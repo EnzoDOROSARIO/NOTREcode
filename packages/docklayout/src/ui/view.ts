@@ -1663,19 +1663,28 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       return first === undefined ? 'Folder' : titleOf(first)
     }
 
-    /** The folder's views' counts summed onto its tile, in the most urgent tone among them. */
+    /**
+     * The folder's views' counts on its tile (owner round 31; macOS Dock folders, iOS folders): one counting view lends its
+     * pill and tone; several draw one neutral pill, a dot per view in its tone (most urgent first), then the total.
+     */
     const folderBadge = (folder: RailFolder, members: ReadonlyArray<Panel>): Out => {
       const counts = members.flatMap(panel => {
         const badge = inputs.badge?.(panel)
         return badge === undefined || badge.count <= 0 ? [] : [badge]
       })
       const count = counts.reduce((sum, badge) => sum + badge.count, 0)
-      if (count === 0) return null
-      return h.span
-        .class(CountBadge.pill, styles.railBadge)
-        .attr('data-wb-badge', folder.id)
-        .attr('data-tone', counts.some(badge => badge.tone === 'danger') ? 'danger' : 'accent')
-        .children(CountBadge.text(count))
+      const [only] = counts
+      if (only === undefined) return null
+      const pill = h.span.class(CountBadge.pill, styles.railBadge).attr('data-wb-badge', folder.id)
+      if (counts.length === 1) return pill.attr('data-tone', only.tone).children(CountBadge.text(count))
+      const tones = counts.map(badge => badge.tone).toSorted((a, b) => (a === b ? 0 : a === 'danger' ? -1 : 1))
+      return pill
+        .attr('data-mixed', '')
+        .attr('aria-label', `${count} in ${counts.length} views`)
+        .children(
+          ...tones.slice(0, CountBadge.dotsShown).map(tone => h.span.class(CountBadge.dot).attr('data-wb-badge-dot', tone).attr('aria-hidden', 'true')),
+          CountBadge.text(count),
+        )
     }
 
     /** A rail popover: drawn in the top layer beside its anchor, its contents from the lazy chunk once loaded. */
@@ -1746,7 +1755,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         .attr('aria-controls', `wb-folder-popover-${folder.id}`)
         .attr('data-fold-target', String(foldTarget))
         .attr('tabindex', '0')
-        .attr('data-tip', `${title} (${members.length})`)
+        .attr('data-tip', `${title} · ${members.length} views`)
         .attr('data-tip-side', side === 'left' ? 'right' : 'left')
         .on('click', toggle)
         .on('dblclick', wrap(LayoutMessage.RenamingFolder({ folder: folder.id })))

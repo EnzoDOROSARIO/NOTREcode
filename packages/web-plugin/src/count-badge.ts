@@ -24,7 +24,27 @@ const pill = css.class({
   fontVariantNumeric: 'tabular-nums',
   pointerEvents: 'none',
   '&[data-tone="danger"]': { backgroundColor: 'danger' },
+  // Several views counting at once (a rail folder): a neutral pill, their tones as the stacked dots before the total.
+  '&[data-mixed]': { gap: 0.25, backgroundColor: 'fg', color: 'bg' },
 })
+
+/** One counting view's tone inside a mixed pill: overlapping dots (macOS's stacked tags), ringed in the pill's text colour. */
+const dot = css.class({
+  flex: 'none',
+  width: '6px',
+  height: '6px',
+  marginInlineEnd: '-3px',
+  borderRadius: 'full',
+  backgroundColor: 'accent',
+  outlineWidth: '1px',
+  outlineStyle: 'solid',
+  outlineColor: 'currentColor',
+  '&:last-of-type': { marginInlineEnd: 0 },
+  '&[data-wb-badge-dot="danger"]': { backgroundColor: 'danger' },
+})
+
+/** The dots and the total a mixed pill holds; three dots at most, so the pill stays inside a 60 px rail item. */
+const dotsShown = 3
 
 /** A pill's text: the count, `99+` past 99. */
 const text = (count: number): string => (count > 99 ? '99+' : String(count))
@@ -32,4 +52,6 @@ const text = (count: number): string => (count > 99 ? '99+' : String(count))
 export class CountBadge {
   static readonly pill = pill
   static readonly text = text
+  static readonly dot = dot
+  static readonly dotsShown = dotsShown
 }
