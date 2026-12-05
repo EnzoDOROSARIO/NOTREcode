@@ -390,9 +390,10 @@ const ThemeEntry = Schema.TaggedStruct('Theme', {
 
 /**
  * One action a panel's view offers as a whole (VS Code's view title actions, JetBrains' tool window toolbar): the page
- * command it runs with `input`, its title (the button's name and tip) and an icon the page knows. The frame round the
- * panel draws the `primary` ones as icon buttons, in this order, as many as its bar holds (two in a sidebar), and folds
- * the rest into the bar's ⋯ menu; one whose command cannot run now stays drawn, dimmed, its tip saying why.
+ * command it runs with `input`, its title (the button's name and tip) and an icon the page knows. Where the panel sits
+ * picks the bar: the view's own title row in the main area and on a phone, the sidebar's title bar in a sidebar. The bar
+ * draws the `primary` ones as icon buttons, in this order, as many as it holds (two in a sidebar), and folds the rest
+ * into its ⋯ menu; one whose command cannot run now stays drawn, dimmed, its tip saying why.
  */
 const PanelAction = Schema.Struct({
   id: Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,31}$/u)),
@@ -453,7 +454,7 @@ export const UiContribution = Schema.Union([
     newTab: Schema.optionalKey(Schema.Boolean),
     /** How many things wait in this view, drawn as a pill on its rail item, its tab and its launcher row. */
     badge: Schema.optionalKey(PanelBadge),
-    /** What the view offers as a whole, drawn in the frame round it (its sidebar bar, its strip's end); at most eight. */
+    /** What the view offers as a whole, drawn by the frame on its title row, or its sidebar's bar in a sidebar; at most eight. */
     actions: Schema.optionalKey(Schema.Array(PanelAction).check(Schema.isMaxLength(8))),
     source: UiSource,
   }).check(

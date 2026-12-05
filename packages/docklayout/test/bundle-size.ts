@@ -208,7 +208,13 @@ const pureCalls = [
  * none of it can load lazily. Measured on this Mac: 31 606 B before, 31 976 B after (+370 B); the budget is that plus
  * Linux's ~59 B and ~85 B.
  */
-export const layoutBudgets = { eagerGzipBytes: 32_120 } as const
+/*
+ * 32 120 → 32 300 on 2026-12-05 for the title-row layout of panel header actions (owner round 29, the mix of both
+ * layouts): the cluster on the view's own title row in the main area and on a phone, picked by where the panel sits,
+ * drawn on the first render. The phone row's copy it replaces is gone. Measured on this Mac with
+ * `node packages/docklayout/test/print-bundle-size.ts`: 32 036 → 32 235 B gz (+199); the budget is that plus ~65 B.
+ */
+export const layoutBudgets = { eagerGzipBytes: 32_300 } as const
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(

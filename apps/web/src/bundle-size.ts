@@ -752,7 +752,13 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * shell's `ShellMessage` out of the shared module, which had split `shell-model` into its own initial chunk (+2 456).
  * ~100 B above the measurement.
  */
-export const webBudgets = { entryGzipBytes: 63_530, initialGzipBytes: 321_800 } as const
+/*
+ * Entry 63 530 → 63 660 and initial 321 800 → 321 940 on 2026-12-05 for the title-row layout of panel header actions
+ * (owner round 29, the mix): the layout draws the cluster on the view's title row and the shared panel header keeps room
+ * for it, both on the first paint. Measured on this Mac with `node apps/web/src/bundle-size.ts`: entry 63 430 → 63 593
+ * (+163), initial 321 715 → 321 873 (+158) B gz. ~65 B above the measurement.
+ */
+export const webBudgets = { entryGzipBytes: 63_660, initialGzipBytes: 321_940 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

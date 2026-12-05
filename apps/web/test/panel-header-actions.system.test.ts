@@ -5,9 +5,10 @@ import { invokeOperation, jj } from '@maocode/kernel-test/child'
 import { fill, openSession, platform, pressKey, type Viewport } from './dev-session.ts'
 
 /**
- * A view's own actions in the frame round it (owner round 29, a demo before approval): the Processes kind declares New
- * terminal and Open preview as primary and Show machine load as folded, and the frame draws them at the end of its strip in the centre, in
- * its title bar when it sits in a sidebar (where the view's own header is dropped), and in the phone's switcher row.
+ * A view's own actions in the frame round it (owner round 29: a mix of both layouts). The Processes kind declares New
+ * terminal and Open preview as primary and Show machine load as folded; the frame draws that one declaration in the
+ * view's own title row in the main area and on a phone (B), and in the sidebar's title bar when the panel sits in a
+ * sidebar, where the view's own header is dropped (A). Moving the panel switches between them and keeps the panel.
  * Three real processes seed the list. Screenshots under `apps/web/artifacts/panel-header-actions/` with
  * `MAOCODE_SCREENSHOTS=1`.
  */
@@ -58,10 +59,30 @@ const makeProject = Effect.gen(function* () {
 
 const actionsIn = (page: Page, scope: string) => Effect.promise(() => page.locator(`${scope} [data-wb-panel-action]`).count())
 
+const attrsOf = (page: Page, selector: string, attribute: string) =>
+  Effect.promise(() => page.locator(selector).evaluateAll((nodes, name) => nodes.map(node => node.getAttribute(name) ?? ''), attribute))
+
+/** Every action a person reaches from one bar: its drawn buttons, then the items its ⋯ opens with. */
+const reachable = (page: Page, options: { readonly scope: string; readonly menu: string }) =>
+  Effect.gen(function* () {
+    const drawn = yield* attrsOf(page, `${options.scope} [data-wb-panel-action]`, 'data-wb-panel-action')
+    yield* Effect.promise(() => page.locator(`${options.scope} ${options.menu}`).first().click())
+    yield* see(page, `${options.scope} [data-wb-panel-action-item]`)
+    const folded = yield* attrsOf(page, `${options.scope} [data-wb-panel-action-item]`, 'data-wb-panel-action-item')
+    yield* pressKey(page, 'Escape')
+    return { drawn, all: [...drawn, ...folded] }
+  })
+
+/** The panel a body draws: the move keeps the panel (its id and params), only the frame round it changes. */
+const bodyOf = (page: Page, scope: string) => Effect.promise(() => page.locator(`${scope} [data-wb-body]`).first().getAttribute('data-wb-body'))
+
+/** The title row's cluster (layout B): the view's own header, where the panel sits in the main area or on a phone. */
+const titleRow = '[data-wb-title-actions]'
+
 describe('web: panel header actions', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'draws the Processes view’s declared actions in its strip, its sidebar bar and the phone row, and New terminal opens one',
+      'one declaration: the title row in the main area and on a phone, the sidebar bar in a sidebar, the same commands in both',
       () =>
         Effect.gen(function* () {
           const { paths, open, pageErrors } = yield* openSession(script)
@@ -84,20 +105,44 @@ describe('web: panel header actions', () => {
             }
             yield* openFromPalette(page, 'Open Processes')
             yield* see(page, '[data-process="web-dev"]')
-            yield* shoot('center')
             if (viewport.name === 'phone') {
-              assert.strictEqual(yield* actionsIn(page, '[data-wb-phone-actions]'), 1, 'the phone row draws the first primary')
+              // A phone draws the view alone: its title row carries the actions, the switcher row stays the tabs'.
+              yield* see(page, `${titleRow} [data-wb-panel-action]`)
+              assert.strictEqual(yield* actionsIn(page, titleRow), 2, 'the phone title row draws both primaries')
+              assert.strictEqual(yield* actionsIn(page, '[data-wb-phone-actions]'), 0, 'the switcher row draws none')
+              yield* shoot('center')
+              const phone = yield* reachable(page, { scope: titleRow, menu: '[data-wb-menu="panel-actions"]' })
+              assert.deepStrictEqual(phone.all, ['terminal', 'preview', 'host'])
             } else {
-              assert.strictEqual(yield* actionsIn(page, '[data-wb-center] [data-active-group="true"]'), 2, 'the strip draws the two primaries')
+              // B: in the main area the view keeps its own header, and the actions sit in its title row, not the strip.
+              yield* see(page, `[data-wb-center] ${titleRow} [data-wb-panel-action]`)
+              assert.strictEqual(yield* actionsIn(page, `[data-wb-center] ${titleRow}`), 2, 'the title row draws the two primaries')
+              assert.strictEqual(yield* actionsIn(page, '[data-wb-center]'), 2, 'nothing else draws them in the main area')
               // The thread's preview needs a thread: it stays in its place, dimmed, saying why.
-              const preview = page.locator('[data-wb-center] [data-wb-panel-action="preview"]').first()
+              const preview = page.locator(`[data-wb-center] ${titleRow} [data-wb-panel-action="preview"]`).first()
               assert.strictEqual(yield* Effect.promise(() => preview.getAttribute('aria-disabled')), 'true')
-              // The group menu's Move to left sidebar: the view's own header is dropped there, its actions are not.
+              const panel = yield* bodyOf(page, '[data-wb-center] [data-active-group="true"]')
+              yield* shoot('center')
+              const center = yield* reachable(page, { scope: `[data-wb-center] ${titleRow}`, menu: '[data-wb-menu="panel-actions"]' })
+              yield* Effect.promise(() => page.locator(`[data-wb-center] ${titleRow} [data-wb-menu="panel-actions"]`).first().click())
+              yield* shoot('center-menu')
+              yield* pressKey(page, 'Escape')
+              // A: moved into a sidebar, the view's header is dropped and the sidebar's own bar takes the same actions.
               yield* Effect.promise(() => page.locator('[data-wb-center] [data-active-group="true"] [data-wb-menu]').first().click())
               yield* Effect.promise(() => page.locator('[data-wb-action="toLeft"]').first().click())
               yield* see(page, '[data-wb-dock="left"] [data-process="web-dev"]')
-              yield* shoot('sidebar')
               assert.strictEqual(yield* actionsIn(page, '[data-wb-dock="left"]'), 2, 'the sidebar bar draws the two primaries')
+              assert.strictEqual(yield* Effect.promise(() => page.locator(titleRow).count()), 0, 'no title row cluster in a sidebar')
+              assert.strictEqual(yield* bodyOf(page, '[data-wb-dock="left"]'), panel, 'the move keeps the panel')
+              yield* shoot('sidebar')
+              const sidebar = yield* reachable(page, { scope: '[data-wb-dock="left"]', menu: '[data-wb-menu]' })
+              assert.deepStrictEqual(center.drawn, sidebar.drawn, 'the same primaries, in the same order')
+              assert.deepStrictEqual(center.all, ['terminal', 'preview', 'host'])
+              assert.deepStrictEqual(
+                sidebar.all.filter(id => center.all.includes(id)),
+                center.all,
+                'the same commands are reachable',
+              )
               yield* Effect.promise(() => page.locator('[data-wb-dock="left"] [data-wb-menu]').first().click())
               yield* see(page, '[data-wb-dock="left"] [data-wb-panel-action-item="host"]')
               yield* shoot('sidebar-menu')
@@ -110,8 +155,16 @@ describe('web: panel header actions', () => {
                   .waitFor({ timeout: 15_000 }),
               )
               yield* shoot('terminal-opened')
-              // The phone pass reuses this layout: the terminal leaves, so the phone shows Processes.
               yield* Effect.promise(() => page.getByRole('button', { name: 'Close Terminal' }).first().click())
+              // Back to the main area: the same panel, its title row again with the same commands.
+              yield* Effect.promise(() => page.locator('[data-wb-dock="left"] [data-wb-menu]').first().click())
+              yield* Effect.promise(() => page.locator('[data-wb-dock="left"] [data-wb-action="toMain"]').first().click())
+              yield* see(page, `[data-wb-center] ${titleRow} [data-wb-panel-action]`)
+              assert.strictEqual(yield* bodyOf(page, '[data-wb-center] [data-active-group="true"]'), panel)
+              assert.deepStrictEqual(
+                (yield* reachable(page, { scope: `[data-wb-center] ${titleRow}`, menu: '[data-wb-menu="panel-actions"]' })).all,
+                center.all,
+              )
             }
             // The last page leaves the installation clean: the supervisor stops with its processes.
             if (viewport === viewports.at(-1)) yield* invokeOperation({ server, token, operation: 'processes.shutdown', input: { confirm: true } })

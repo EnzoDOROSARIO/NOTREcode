@@ -612,7 +612,7 @@ export const makeShellView = (options: ShellViewOptions) => {
                 badge: panel => PanelBadgeCounts.badgeOf({ counts: model.badges, kind: registry.kind(panel.kind) }),
                 // A thread whose turn runs shows DSH's spinner in its tab, from the run its panel already follows.
                 busy: panel => panel.kind === shellKinds.thread && model.threads[panel.id]?.threadView.busy === true,
-                // The view's own actions, as its kind declares them, in its sidebar bar or at the end of its strip.
+                // The view's own actions, as its kind declares them, on its title row or in its sidebar's bar.
                 panelActions: panel =>
                   PanelActions.of({ registry, panel, threadId: ShellRead.currentThreadId(model), run: command => ShellMessage.PressedCommand({ command }) }),
                 // A thread tab's Edit title: the field in place of its title (`tab-menu.ts`).

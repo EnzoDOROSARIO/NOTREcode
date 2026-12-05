@@ -13,10 +13,11 @@ import { makeLayoutView, type PanelHeaderAction } from '../src/ui/view.ts'
 import { emptyDocument, registerDemoKinds } from './ui-host.ts'
 
 /**
- * A view's own actions in the frame round it (owner round 29, VS Code's view title actions): the host names them per
- * panel, the layout draws the primary ones as icon buttons in a sidebar's title bar (two at most) and at the end of a
- * strip (three at most), and folds every other one into that bar's ⋯ menu. A disabled one stays drawn with its reason as
- * its tip, so the bar never jumps. A panel naming none draws none.
+ * A view's own actions in the frame round it (owner round 29, a mix of both layouts): the host names them per panel and
+ * where the panel sits picks the bar. In the main area and on a phone the view's own title row (three primaries at most,
+ * two on a phone, Linear's view header); in a sidebar, whose bar replaces the view's header, that bar (two at most, VS
+ * Code's view title actions). Every other one folds into that bar's ⋯ menu. A disabled one stays drawn with its reason
+ * as its tip, so the bar never jumps. A panel naming none draws none.
  */
 
 /** `p0` (thread t1) in the centre and `p2` (thread t3) in the left sidebar; t2 names no actions. */
@@ -86,29 +87,36 @@ const host = (options: { readonly phone?: boolean } = {}) => {
 }
 
 const inline = (scope: Locator.Locator, id?: string) => Locator.inside(scope, Locator.attr('data-wb-panel-action', id))
-const strip = Locator.attr('data-wb-group', 'g1')
+const strip = Locator.inside(Locator.attr('data-wb-group', 'g1'), Locator.attr('data-wb-strip', 'g1'))
+const title = Locator.attr('data-wb-title-actions', 'p0')
 const dock = Locator.attr('data-wb-dock', 'left')
 
 describe('panel header actions', () => {
-  it.effect('draws a panel’s primary actions in its strip and its sidebar bar, and folds the rest into ⋯', () =>
+  it.effect('draws a panel’s primary actions in its title row in the main area and in its sidebar bar, and folds the rest into ⋯', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(host(), {})
       s.resolve(LoadLayout, LayoutMessage.Restored({ document: { version: documentVersion, layout: arranged(), states: {} }, notice: '' }))
-        // The centre strip fits three primaries; the sidebar's bar two.
-        .expect(inline(strip))
+        // The main area's title row fits three primaries, the strip draws none; the sidebar's bar two.
+        .expect(inline(title))
         .toHaveCount(3)
+        .expect(inline(strip))
+        .toHaveCount(0)
+        .expect(Locator.attr('data-wb-body', 'p0'))
+        .toHaveAttribute('data-wb-title-room', '4')
         .expect(inline(dock))
         .toHaveCount(2)
-        .expect(inline(strip, 'start'))
+        .expect(inline(title, 'start'))
         .toHaveAttribute('aria-label', 'Start a process')
-        .expect(inline(strip, 'start'))
+        .expect(inline(title, 'start'))
         .toHaveAttribute('data-tip', 'Start a process')
         // Disabled, it stays in its place and says why.
-        .expect(inline(strip, 'preview'))
+        .expect(inline(title, 'preview'))
         .toHaveAttribute('aria-disabled', 'true')
-        .expect(inline(strip, 'preview'))
+        .expect(inline(title, 'preview'))
         .toHaveAttribute('data-tip', 'Focus a thread first')
-        .expect(inline(strip, 'restart'))
+        .expect(inline(title, 'restart'))
+        .toBeAbsent()
+        .expect(Locator.inside(dock, Locator.attr('data-wb-title-actions')))
         .toBeAbsent()
         .expect(inline(dock, 'extra'))
         .toBeAbsent()
@@ -119,11 +127,10 @@ describe('panel header actions', () => {
         .toExist()
         .expect(Locator.inside(dock, Locator.attr('data-wb-panel-action-item', 'restart')))
         .toExist()
-        .click(Locator.inside(strip, Locator.attr('data-wb-menu', 'g1')))
-        .resolve(LoadPresets, LayoutMessage.LoadedPresets({ presets: [] }))
-        .expect(Locator.inside(strip, Locator.attr('data-wb-panel-action-item', 'restart')))
+        .click(Locator.inside(title, Locator.attr('data-wb-menu', 'panel-actions')))
+        .expect(Locator.inside(title, Locator.attr('data-wb-panel-action-item', 'restart')))
         .toExist()
-        .expect(Locator.inside(strip, Locator.attr('data-wb-panel-action-item', 'start')))
+        .expect(Locator.inside(title, Locator.attr('data-wb-panel-action-item', 'start')))
         .toBeAbsent()
     }),
   )
@@ -135,27 +142,28 @@ describe('panel header actions', () => {
       s.resolve(LoadLayout, LayoutMessage.Restored({ document: { version: documentVersion, layout: withPlain, states: {} }, notice: '' }))
         .expect(inline(Locator.attr('data-wb-group', 'g5')))
         .toHaveCount(0)
-        .click(inline(strip, 'preview'))
+        .click(inline(title, 'preview'))
         .expect(Locator.attr('data-wb-tab', 'p0'))
         .toExist()
-        .click(inline(strip, 'start'))
+        .click(inline(title, 'start'))
         .resolve(FocusSelector, LayoutMessage.FocusedElement())
         .expect(Locator.attr('data-wb-tab', 'p0'))
         .toBeAbsent()
     }),
   )
 
-  it.effect('on a phone, draws the shown view’s first primary in the switcher row and the rest behind its ⋯', () =>
+  it.effect('on a phone, draws the shown view’s first two primaries in its title row and the rest behind its ⋯', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(host({ phone: true }), {})
-      const row = Locator.attr('data-wb-phone-actions')
       s.resolve(LoadLayout, LayoutMessage.Restored({ document: { version: documentVersion, layout: arranged(), states: {} }, notice: '' }))
-        .expect(inline(row))
-        .toHaveCount(1)
-        .click(Locator.inside(row, Locator.attr('data-wb-menu', 'phone-actions')))
-        .expect(Locator.inside(row, Locator.attr('data-wb-panel-action-item', 'restart')))
+        .expect(inline(title))
+        .toHaveCount(2)
+        .expect(Locator.inside(Locator.attr('data-wb-switcher'), Locator.attr('data-wb-panel-action')))
+        .toBeAbsent()
+        .click(Locator.inside(title, Locator.attr('data-wb-menu', 'panel-actions')))
+        .expect(Locator.inside(title, Locator.attr('data-wb-panel-action-item', 'restart')))
         .toExist()
-        .expect(Locator.inside(row, Locator.attr('data-wb-panel-action-item', 'preview')))
+        .expect(Locator.inside(title, Locator.attr('data-wb-panel-action-item', 'extra')))
         .toExist()
     }),
   )

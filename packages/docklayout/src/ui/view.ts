@@ -216,6 +216,28 @@ const styles = {
   actions: css.class({ position: 'relative', display: 'flex', alignItems: 'center', gap: 0.25, paddingInline: 0.5, flex: '0 0 auto' }),
   // A panel action that cannot run now: dimmed in its place, its tip says why.
   actionDisabled: css.class({ opacity: 0.45, cursor: 'default' }),
+  // Layout B: a zero-height band stuck to the body's top, so the view's actions sit on its own title row (the shared
+  // panel page's inset, `@maocode/web-plugin/panel`, which reserves their width) without pushing the view down.
+  titleActions: css.class({ position: 'sticky', top: 0, zIndex: 2, height: 0, display: 'flex', justifyContent: 'flex-end', pointerEvents: 'none' }),
+  titleActionsRow: css.class({
+    position: 'relative',
+    display: 'flex',
+    alignItems: 'center',
+    gap: 0.25,
+    marginTop: 3,
+    marginRight: 3,
+    pointerEvents: 'auto',
+    height: 'fit-content',
+    paneNarrow: { marginTop: 1.75, marginRight: 1.5 },
+    phone: { marginTop: 1, marginRight: 1.5 },
+    // Beside an xl title and inside the view, so the view's own 28 px control floor holds; 44 px on touch as everywhere.
+    '& > button': {
+      minWidth: '28px',
+      minHeight: '28px',
+      touch: { minWidth: '44px', minHeight: '44px' },
+      phone: { minWidth: '44px', minHeight: '44px' },
+    },
+  }),
   menu: css.class({
     position: 'absolute',
     top: '100%',
@@ -379,8 +401,6 @@ const styles = {
   switchLead: css.class({ display: 'flex', alignItems: 'center', flex: '0 0 auto' }),
   // The phone switcher's + is a touch target like the switcher's tabs (the rail's own + is a 28 px desktop control).
   switchMore: css.class({ position: 'relative', '& [data-wb-rail-add]': { minWidth: '44px', minHeight: '44px' } }),
-  // The shown view's own actions on a phone: one row of 44 px buttons, never wrapping under the tabs.
-  switchActions: css.class({ position: 'relative', display: 'flex', alignItems: 'center', flex: '0 0 auto' }),
   // `relative`: a panel's frame fills the body it sits in (`sources.ts`), on a phone as in a group.
   phoneBody: css.class({
     position: 'relative',
@@ -639,8 +659,6 @@ const pathKey = (path: ReadonlyArray<number>) => path.join('.')
 
 /** A phone's "More panels" menu: `tabs:phone` never collides with a group's `tabs:<group>` (group ids are `g<n>`). */
 const phoneTabList = 'tabs:phone'
-/** The phone's menu of the shown view's actions its row has no room for. */
-const phoneActions = 'actions:phone'
 
 /** Where a dragged tab would be inserted relative to the tab at `position`: before it, after the last tab, or neither. */
 const insertionAt = (options: { readonly target: DropTarget | null; readonly group: string; readonly position: number; readonly count: number }) => {
@@ -827,10 +845,11 @@ export interface PanelHeaderAction<M> {
 }
 
 /**
- * How many primary actions a bar draws before it folds the rest into its ⋯: a sidebar's title bar is narrow, and a
- * phone's switcher row at 390 px squeezes the shown tab's name to its icon past one (measured, owner round 29).
+ * How many primary actions a bar draws before it folds the rest into its ⋯. Where the panel sits picks the bar, not a
+ * setting (owner round 29, a mix of both layouts): in the main area and on a phone the view's own title row (B,
+ * Linear's view header), in a sidebar, whose bar replaces the view's header, that bar (A, VS Code's view title).
  */
-const actionBudget = { strip: 3, dock: 2, phone: 1 } as const
+const actionBudget = { title: 3, dock: 2, phone: 2 } as const
 
 /** What the shell gives the layout view (`ViewInputs` on Foldkit), typed for Effect UI; `wrap` lifts the layout's messages. */
 export interface LayoutViewInputs<M, RV = never> {
@@ -1137,6 +1156,47 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
           ),
       )
 
+    /**
+     * Layout B: the shown view's actions on its own title row, with a ⋯ for the rest; the body it heads says how many
+     * buttons the row keeps room for (`data-wb-title-room`, read by the shared panel header).
+     */
+    const titleActionsOf = (panel: Panel, budget: number) => {
+      const actions = actionsOf(panel, budget)
+      const slots = actions.shown.length + (actions.folded.length === 0 ? 0 : 1)
+      const menuKey = `actions:${panel.id}`
+      const view: Out =
+        slots === 0
+          ? null
+          : h.div.class(styles.titleActions).children(
+              h.div
+                .class(styles.titleActionsRow)
+                .attr('data-wb-title-actions', panel.id)
+                .children(
+                  actions.shown.map(actionButton),
+                  actions.folded.length === 0
+                    ? null
+                    : h.button
+                        .attr('type', 'button')
+                        .class(styles.iconButton)
+                        .attr('aria-label', `More ${titleOf(panel)} actions`)
+                        .attr('aria-haspopup', 'menu')
+                        .attr('aria-expanded', String(model.menu === menuKey))
+                        .attr('data-wb-menu', 'panel-actions')
+                        .attr('data-tip', 'More actions')
+                        .on('click', wrap(LayoutMessage.ToggledMenu({ menu: menuKey })))
+                        .children(glyph('more')),
+                  model.menu === menuKey
+                    ? h.div
+                        .attr('role', 'menu')
+                        .class(styles.menu)
+                        .attr('aria-label', `${titleOf(panel)} actions`)
+                        .children(actionItems(actions.folded))
+                    : null,
+                ),
+            )
+      return { view, room: slots === 0 ? undefined : String(slots) }
+    }
+
     const menuIcon = (icon: MenuGlyph) => h.span.class(styles.icon, menuGlyph, menuGlyphs[icon]).attr('aria-hidden', 'true').attr('data-wb-menu-icon', icon)
 
     const menuItem = (options: {
@@ -1201,7 +1261,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       menuItem({ label: 'Reset layout', message: LayoutMessage.ResetLayout(), data: ['data-wb-reset', ''], icon: 'reset' }),
     ]
 
-    const groupMenu = (group: Group, floating: boolean, folded: ReadonlyArray<PanelHeaderAction<M>>): ReadonlyArray<Out> => {
+    const groupMenu = (group: Group, floating: boolean): ReadonlyArray<Out> => {
       const menuKey = `menu:${group.id}`
       const tabsKey = `tabs:${group.id}`
       const open = model.menu
@@ -1209,7 +1269,6 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       const items: ReadonlyArray<Out> =
         open === menuKey
           ? [
-              ...actionItems(folded),
               ...groupActions
                 .filter(item => item.floating === undefined || item.floating === floating)
                 .filter(item => item.action !== 'toBottom' || Layouts.bottomOf(model.layout).group !== group.id)
@@ -1313,7 +1372,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
     ): Out => {
       const panel = model.layout.panels[group.active]
       const floating = placement.floating
-      const panelActions = actionsOf(panel, actionBudget.strip)
+      const titleRow = panel === undefined ? undefined : titleActionsOf(panel, actionBudget.title)
       const header = h.div
         .class(styles.header)
         .style(leftOverhang > 0 && floating === undefined && group.id === topLeftGroup ? { paddingLeft: `${leftOverhang}px` } : {})
@@ -1360,8 +1419,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
               .class(styles.actions)
               .on('pointerdown', focusOnly(group.id))
               .children(
-                panelActions.shown.map(actionButton),
-                groupMenu(group, floating !== undefined, panelActions.folded),
+                groupMenu(group, floating !== undefined),
                 placement.bottom === undefined
                   ? null
                   : h.button
@@ -1382,6 +1440,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
             .class(styles.body)
             .attr('aria-labelledby', `wb-tab-${group.active}`)
             .attr('data-wb-body', group.active)
+            .attr('data-wb-title-room', titleRow?.room)
             // A panel page's header grip starts the tab gesture; a tile marked `data-grip="<kind>"` is a panel source (PP1).
             .on('pointerdown', pointer => {
               const kind = document.elementFromPoint(pointer.x, pointer.y)?.closest('[data-grip]')?.getAttribute('data-grip')
@@ -1390,7 +1449,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
                 ? wrap(LayoutMessage.PressedTab({ panel: group.active, x: pointer.x, y: pointer.y, button: pointer.button }))
                 : wrap(LayoutMessage.PressedSource({ source: { kind, params: {} }, x: pointer.x, y: pointer.y }))
             })
-            .children(panel === undefined ? null : keyedBody(panel), overlayFor(group)),
+            .children(titleRow?.view ?? null, panel === undefined ? null : keyedBody(panel), overlayFor(group)),
         )
     }
 
@@ -2022,8 +2081,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       const panelIds = panels.map(panel => panel.id)
       const current = Layouts.activePanel(model.layout) ?? panels[0]
       const lead = inputs.phoneLead?.(current) ?? null
-      const panelActions = actionsOf(current, actionBudget.phone)
-      const hasActions = panelActions.shown.length + panelActions.folded.length > 0
+      const titleRow = current === undefined ? undefined : titleActionsOf(current, actionBudget.phone)
       const shownAt = Math.max(
         0,
         panels.findIndex(panel => panel.id === current?.id),
@@ -2038,7 +2096,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
           h.div.class(styles.phone).children(
             // One panel needs no switcher (the row would only push the panel's own header down), unless the shell has
             // a lead control for it: a panel without the shell's own chrome (Usage) still gets the way back.
-            panels.length < 2 && lead === null && !hasActions
+            panels.length < 2 && lead === null
               ? null
               : h.div
                   .class(styles.switcher)
@@ -2102,29 +2160,6 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
                             )
                         }),
                       ),
-                    // The shown view's own actions, after its tabs: its primaries, then its ⋯ for the rest.
-                    hasActions
-                      ? h.div
-                          .class(styles.switchActions)
-                          .attr('data-wb-phone-actions', '')
-                          .children(
-                            panelActions.shown.map(actionButton),
-                            panelActions.folded.length === 0
-                              ? null
-                              : h.button
-                                  .attr('type', 'button')
-                                  .class(styles.iconButton)
-                                  .attr('aria-label', 'More actions')
-                                  .attr('aria-haspopup', 'menu')
-                                  .attr('aria-expanded', String(model.menu === phoneActions))
-                                  .attr('data-wb-menu', 'phone-actions')
-                                  .on('click', wrap(LayoutMessage.ToggledMenu({ menu: phoneActions })))
-                                  .children(glyph('more')),
-                            model.menu === phoneActions
-                              ? h.div.attr('role', 'menu').class(styles.menu).attr('aria-label', 'More actions').children(actionItems(panelActions.folded))
-                              : null,
-                          )
-                      : null,
                     Layouts.docksOf(model.layout).left.group === null ? null : h.div.class(styles.switchMore).children(railAddButton('left')),
                     panels.length < 2
                       ? null
@@ -2160,7 +2195,8 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
                   .class(styles.phoneBody)
                   .attr('data-wb-body', current.id)
                   .attr('aria-label', titleOf(current))
-                  .children(keyedBody(current)),
+                  .attr('data-wb-title-room', titleRow?.room)
+                  .children(titleRow?.view ?? null, keyedBody(current)),
           ),
           notice(),
         )

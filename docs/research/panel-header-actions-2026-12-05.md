@@ -18,14 +18,15 @@ panels have header slots").
 
 ## Table
 
-| Element                                      | Best                                                   | maocode before                                                         | Verdict                                                                                                                                |
-| -------------------------------------------- | ------------------------------------------------------ | ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| Actions declared as data, drawn by the frame | VS Code `menus`                                        | Each view hand-draws `PanelParts.header` actions; nothing in a sidebar | Copy: `PanelKind.actions` (title, icon, page command, input, `primary`)                                                                |
-| Inline vs overflow                           | VS Code `navigation` group                             | —                                                                      | Copy: `primary` inline in declared order up to the bar's budget (strip 3, sidebar 2, phone 1), rest first in the bar's `⋯`             |
-| Visibility                                   | JetBrains / Linear (always)                            | —                                                                      | Copy always-visible; skip VS Code's hover reveal (touch, discoverability; the lead agreed)                                             |
-| Disabled                                     | VS Code `enablement`                                   | —                                                                      | Adapt: drawn dimmed in place, tip says why (no layout jump)                                                                            |
-| Placement in the centre                      | VS Code editor title (strip end) vs Linear (title row) | —                                                                      | Built: strip end. Alternative shown: title row                                                                                         |
-| Placement on a phone                         | —                                                      | —                                                                      | Built: the switcher row; measured it squeezes the shown tab's name to its icon even at one action, so the title row reads better there |
+| Element                                      | Best                                                   | maocode before                                                         | Verdict                                                                                                                    |
+| -------------------------------------------- | ------------------------------------------------------ | ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| Actions declared as data, drawn by the frame | VS Code `menus`                                        | Each view hand-draws `PanelParts.header` actions; nothing in a sidebar | Copy: `PanelKind.actions` (title, icon, page command, input, `primary`)                                                    |
+| Inline vs overflow                           | VS Code `navigation` group                             | —                                                                      | Copy: `primary` inline in declared order up to the bar's budget (strip 3, sidebar 2, phone 1), rest first in the bar's `⋯` |
+| Visibility                                   | JetBrains / Linear (always)                            | —                                                                      | Copy always-visible; skip VS Code's hover reveal (touch, discoverability; the lead agreed)                                 |
+| Disabled                                     | VS Code `enablement`                                   | —                                                                      | Adapt: drawn dimmed in place, tip says why (no layout jump)                                                                |
+| Placement in the centre                      | VS Code editor title (strip end) vs Linear (title row) | —                                                                      | Built: the view's own title row (Linear), three primaries                                                                  |
+| Placement in a sidebar                       | VS Code view title                                     | —                                                                      | Built: the sidebar's title bar (the view's header is dropped there), two primaries                                         |
+| Placement on a phone                         | —                                                      | —                                                                      | Built: the title row, two 44 px primaries; the switcher row squeezed the shown tab's name to its icon even at one action   |
 
 ## Decision and opinions
 
@@ -33,18 +34,22 @@ panels have header slots").
    visible, `primary` decides inline, a disabled action stays visible with its reason; no hover variant. Idea: every view
    action gets a palette row and an optional key scoped to the focused panel (VS Code `when: focusedView`), shown in its
    tip. Not built in the demo.
-2. The owner decides before anything lands (golden rule from the lead).
+2. The owner liked both layouts; decided with the maocode lead (2026-12-05): a mix. One declaration (same actions,
+   order, `primary`, ⋯ overflow) feeds both: (B) the view's own title row in the main area and on a phone, (A) the
+   sidebar's title bar when the panel sits in a sidebar. The frame picks from where the panel sits now, not a setting.
 
 ## Demo
 
 Processes declares New terminal and Open preview (primary) and Show machine load (folded). Screenshots under
-`apps/web/artifacts/panel-header-actions/`: `before-*` without the declaration, `desktop-center`, `desktop-sidebar`,
-`desktop-sidebar-menu`, `desktop-terminal-opened`, `phone-center`; `*-alt-title-row` is a picture of the alternative made
-by moving the drawn buttons into the view's title row in the page, not shipped code.
+`apps/web/artifacts/panel-header-actions/`: `before-*` without the declaration, `desktop-center` and `desktop-center-menu`
+(B), `desktop-sidebar` and `desktop-sidebar-menu` (A), `desktop-terminal-opened`, `phone-center` (B).
 
 ## Gaps
 
 1. `processes.start` is not exposed to the palette, so a header "Start a process" cannot open its form
    (`page.palette.tool` opens forms of exposed operations only); the view's own Start card stays the way.
-2. The phone switcher row loses the shown tab's name with any action in it.
-3. No palette row or key per action yet (the lead's idea).
+2. In the main area the title-row cluster sits at the pane's inset, not the page's: a view on the 880 px lane in a pane
+   wider than ~930 px ends its title ~50 px left of the buttons. The frame cannot tell a lane page from a 1200 px one.
+3. Moving a panel between a sidebar and the main area mounts its view again (Effect UI cannot move a keyed subtree to
+   another parent): the panel, its params and its URL state stay, its unsaved in-memory state (a typed field) does not.
+4. No palette row or key per action yet (the lead's idea).

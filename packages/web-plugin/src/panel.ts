@@ -140,6 +140,13 @@ export const panelClasses = {
     minWidth: 0,
     paddingTop: 1,
     paddingBottom: 1,
+    // The frame's actions for this view sit on this row in the main area and on a phone (`data-wb-title-room`, how many
+    // buttons, set by the layout on the body): the header and its own actions end before them. 28 px buttons 2 apart,
+    // 44 px on touch, and a gap.
+    '[data-wb-title-room="1"] &': { maxWidth: 'calc(100% - 38px)', touch: { maxWidth: 'calc(100% - 54px)' }, phone: { maxWidth: 'calc(100% - 54px)' } },
+    '[data-wb-title-room="2"] &': { maxWidth: 'calc(100% - 68px)', touch: { maxWidth: 'calc(100% - 100px)' }, phone: { maxWidth: 'calc(100% - 100px)' } },
+    '[data-wb-title-room="3"] &': { maxWidth: 'calc(100% - 98px)', touch: { maxWidth: 'calc(100% - 146px)' }, phone: { maxWidth: 'calc(100% - 146px)' } },
+    '[data-wb-title-room="4"] &': { maxWidth: 'calc(100% - 128px)', touch: { maxWidth: 'calc(100% - 192px)' }, phone: { maxWidth: 'calc(100% - 192px)' } },
     backgroundColor: 'bg',
     // A side dock paints the sidebar's surface, so a header stuck there wears it too.
     '[data-wb-dock] &': { backgroundColor: 'bg-sidebar' },
