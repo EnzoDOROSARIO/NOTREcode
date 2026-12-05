@@ -1,5 +1,5 @@
 import type { RowKind } from '@maocode/runtime-contracts/ui'
-import { Duration, Effect, Stream } from 'effect'
+import { Duration, Effect, Queue, Stream } from 'effect'
 import type { RowObject } from '../views/row-object.ts'
 
 /**
@@ -65,31 +65,48 @@ const swallowRelease = () => {
   }, 1_000)
 }
 
+/** The pointer events a press reads, on one queue in arrival order; listening starts with the stream, before any press. */
+const pointerTypes = ['pointerdown', 'pointerup', 'pointercancel', 'pointermove'] as const
+const pointerEvents = Stream.callback<PointerEvent>(queue =>
+  Effect.acquireRelease(
+    Effect.sync(() => {
+      const offer = (event: PointerEvent) => Queue.offerUnsafe(queue, event)
+      for (const type of pointerTypes) document.addEventListener(type, offer)
+      return offer
+    }),
+    offer => Effect.sync(() => pointerTypes.forEach(type => document.removeEventListener(type, offer))),
+  ),
+)
+
 /**
  * A finger resting on a row a plugin's `RowKind` names opens its actions as a sheet (Mod+. has no key on a phone): the
  * phone's long press, as iOS opens a list row's menu. A lift, a cancel or a drag past the slop before then is a tap or
- * a scroll, left to the row.
+ * a scroll, left to the row. The release listeners exist before the press: a lift in the same moment as the touch
+ * still ends it.
  */
 export const longPress = (lookup: RowLookup): Stream.Stream<RowPressed> =>
-  Stream.fromEventListener<PointerEvent>(document, 'pointerdown').pipe(
-    Stream.switchMap(start => {
-      const row = start.pointerType === 'touch' ? rowAt(lookup, start.target) : undefined
-      if (row === undefined) return Stream.empty
-      const released = Stream.mergeAll(
-        [
-          Stream.fromEventListener<PointerEvent>(document, 'pointerup'),
-          Stream.fromEventListener<PointerEvent>(document, 'pointercancel'),
-          Stream.fromEventListener<PointerEvent>(document, 'pointermove').pipe(
-            Stream.filter(move => Math.hypot(move.clientX - start.clientX, move.clientY - start.clientY) > longPressSlop),
-          ),
-        ],
-        { concurrency: 'unbounded' },
-      ).pipe(Stream.runHead, Effect.as(false))
-      const held = Effect.sleep(Duration.millis(longPressMs)).pipe(Effect.as(true))
-      const from = start.target instanceof HTMLElement ? start.target.id : ''
-      return Stream.fromEffect(Effect.raceFirst(held, released)).pipe(
-        Stream.flatMap(fired => (fired ? Stream.make({ row, from }) : Stream.empty)),
-        Stream.tap(() => Effect.sync(swallowRelease)),
-      )
-    }),
-  )
+  Stream.suspend(() => {
+    let start: PointerEvent | undefined
+    const ends = (event: PointerEvent) => {
+      if (event.type === 'pointerdown') {
+        start = event
+        return true
+      }
+      if (start === undefined) return false
+      if (event.type === 'pointermove' && Math.hypot(event.clientX - start.clientX, event.clientY - start.clientY) <= longPressSlop) return false
+      start = undefined
+      return true
+    }
+    return pointerEvents.pipe(
+      Stream.filter(ends),
+      Stream.switchMap(event => {
+        const row = event.type === 'pointerdown' && event.pointerType === 'touch' ? rowAt(lookup, event.target) : undefined
+        if (row === undefined) return Stream.empty
+        const from = event.target instanceof HTMLElement ? event.target.id : ''
+        return Stream.fromEffect(Effect.sleep(Duration.millis(longPressMs))).pipe(
+          Stream.map(() => ({ row, from })),
+          Stream.tap(() => Effect.sync(swallowRelease)),
+        )
+      }),
+    )
+  })
