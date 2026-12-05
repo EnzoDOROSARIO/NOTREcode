@@ -233,7 +233,16 @@ const frameSrc = (plugin: string, path: string): string =>
     .join('/')}`
 
 /** The frame fills its slot like any view; its page draws its own content. */
-const frameClass = css.class({ display: 'block', width: '100%', minHeight: '420px', border: '0', colorScheme: 'normal' })
+// A panel's frame fills its pane (owner round 28: the Operations list stopped at 420 px and the rest of the pane stayed
+// blank); the frame scrolls its own document. Elsewhere it keeps its 420 px floor.
+const frameClass = css.class({
+  display: 'block',
+  width: '100%',
+  minHeight: '420px',
+  border: '0',
+  colorScheme: 'normal',
+  '[data-wb-body] &': { position: 'absolute', inset: 0, height: '100%', minHeight: 0 },
+})
 
 const FrameMessage = UiSchema.TaggedEnum({ Bridged: {} })
 const FrameEvents = UiSchema.TaggedEnum({})

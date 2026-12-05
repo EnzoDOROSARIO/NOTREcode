@@ -1,3 +1,7 @@
+// The Operations frame, laid out as an API reference (Swagger UI, Stripe's API docs): one folding section per namespace
+// with its count, one line per operation with its kind as a method badge, its name, its description and who implements
+// it, and the plan opening inline under the line it belongs to. `operations-view.js` decides what is listed.
+const { group, counts, extended } = globalThis.operationsView
 const pending = new Map()
 let seq = 0
 const invoke = (operation, input) =>
@@ -7,9 +11,10 @@ const invoke = (operation, input) =>
     parent.postMessage({ type: 'mao.invoke', id, operation, input }, '*')
   })
 const list = document.getElementById('operations')
-const detail = document.getElementById('detail')
 const count = document.getElementById('count')
 const filter = document.getElementById('filter')
+const kinds = document.getElementById('kinds')
+const only = document.getElementById('only')
 /** The page's design tokens, sent with `mao.init` and again as `mao.theme`: the frame paints in the page's colours. */
 const paint = theme => {
   if (theme === undefined || theme === null) return
@@ -22,78 +27,192 @@ const text = (tag, content, className) => {
   if (className) element.className = className
   return element
 }
+const state = { loaded: [], kind: '', only: '', open: new Set(), plans: new Map(), expanded: new Set() }
+const filters = () => ({ query: filter.value, kind: state.kind, only: state.only })
+const filtering = () => filter.value.trim() !== '' || state.kind !== '' || state.only !== ''
+
+const segmented = (element, options, value, pick) => {
+  element.replaceChildren(
+    ...options.map(option => {
+      const button = text('button', option.label)
+      button.type = 'button'
+      button.setAttribute('aria-pressed', String(option.value === value))
+      button.dataset.value = option.value
+      button.addEventListener('click', () => pick(option.value))
+      return button
+    }),
+  )
+}
+
+const badgeWords = { query: 'Query', mutation: 'Mutation', stream: 'Stream', subscription: 'Sub' }
+
+const planView = operation => {
+  const plan = state.plans.get(operation)
+  const box = document.createElement('div')
+  box.className = 'plan'
+  if (plan === undefined) {
+    box.append(text('p', 'Reading the plan…', 'muted'))
+    return box
+  }
+  if (plan.error !== undefined) {
+    const retry = text('button', 'Retry')
+    retry.type = 'button'
+    retry.addEventListener('click', () => explain(operation))
+    box.append(text('p', plan.error, 'unresolved'), retry)
+    return box
+  }
+  const facts = text('p', `Generation ${plan.generation} · ${plan.direct ? 'compiles to its implementation' : `${plan.steps.length} steps`}`, 'muted')
+  box.append(facts)
+  if (plan.steps.length === 0) {
+    box.append(text('p', 'Nothing implements this operation.', 'unresolved'))
+    return box
+  }
+  const table = document.createElement('table')
+  const head = document.createElement('tr')
+  head.append(text('th', 'Phase'), text('th', 'Contribution'), text('th', 'Placed by'))
+  table.append(head)
+  for (const step of plan.steps) {
+    const line = document.createElement('tr')
+    line.append(text('td', step.phase, 'phase'), text('td', step.contribution, 'mono'), text('td', step.placedBy.join(', '), 'muted'))
+    table.append(line)
+  }
+  box.append(table)
+  box.append(text('p', `Winning implementation: ${plan.impl.winner}`, 'muted'))
+  for (const lost of plan.impl.shadowed) box.append(text('p', `Shadowed ${lost.contribution}: ${lost.lostBecause}`, 'muted'))
+  for (const skipped of plan.skipped) box.append(text('p', `Skipped ${skipped.contribution}: ${skipped.why}`, 'muted'))
+  return box
+}
+
 const row = operation => {
   const item = document.createElement('li')
+  item.dataset.operation = operation.id
   const button = document.createElement('button')
   button.type = 'button'
-  const meta = document.createElement('div')
-  meta.className = 'meta'
-  meta.append(
-    text('span', operation.kind),
-    text('span', operation.implementedBy ?? 'no implementation', operation.unresolved === null ? '' : 'unresolved'),
-    text('span', `${operation.contributions} contribution${operation.contributions === 1 ? '' : 's'}${operation.direct ? ' · direct' : ''}`),
+  button.className = 'op'
+  const open = state.open.has(operation.id)
+  button.setAttribute('aria-expanded', String(open))
+  button.title = operation.id
+  const aside = document.createElement('span')
+  aside.className = 'aside'
+  if (operation.unresolved !== null) aside.append(text('span', 'unresolved', 'unresolved'))
+  else aside.append(text('span', operation.implementedBy ?? '', 'muted'))
+  if (extended(operation)) aside.append(text('span', `+${operation.contributions - 1}`, 'chip'))
+  button.append(
+    text('span', badgeWords[operation.kind] ?? operation.kind, `badge ${operation.kind}`),
+    text('span', operation.name, 'name'),
+    text('span', operation.description, 'desc'),
+    aside,
   )
-  button.append(text('div', operation.id, 'id'), meta)
-  if (operation.unresolved !== null) button.append(text('div', operation.unresolved, 'unresolved'))
-  button.addEventListener('click', () => explain(operation.id))
+  button.addEventListener('click', () => {
+    if (state.open.has(operation.id)) state.open.delete(operation.id)
+    else {
+      state.open.add(operation.id)
+      if (!state.plans.has(operation.id)) explain(operation.id)
+    }
+    render()
+  })
   item.append(button)
+  if (open) item.append(planView(operation.id))
   return item
 }
-const matching = operation => {
-  const wanted = filter.value.trim().toLowerCase()
-  if (wanted === '') return true
-  return [operation.id, operation.kind, operation.implementedBy ?? '', operation.unresolved ?? ''].some(field => field.toLowerCase().includes(wanted))
-}
-let loaded = []
-const render = () => {
-  const shown = loaded.filter(matching)
-  count.textContent = shown.length === loaded.length ? `${loaded.length} operations` : `${shown.length} of ${loaded.length} operations`
-  list.replaceChildren(...(shown.length === 0 ? [text('li', 'No operation matches.', 'empty')] : shown.map(operation => row(operation))))
-}
-const failure = (message, retry) => {
-  const retryButton = document.createElement('button')
-  retryButton.type = 'button'
-  retryButton.append(text('span', 'Retry'))
-  retryButton.addEventListener('click', retry)
-  detail.replaceChildren(text('p', message, 'unresolved'), retryButton)
-  detail.hidden = false
-}
-const renderPlan = plan => {
-  const heading = text('h2', `${plan.operationId} · generation ${plan.generation}${plan.direct ? ' · direct' : ''}`)
-  const close = document.createElement('button')
-  close.type = 'button'
-  close.append(text('span', 'Close'))
-  close.addEventListener('click', () => {
-    detail.hidden = true
-    detail.replaceChildren()
+
+const section = entry => {
+  const open = filtering() || state.expanded.has(entry.namespace)
+  const wrap = document.createElement('section')
+  wrap.className = 'group'
+  wrap.dataset.namespace = entry.namespace
+  const head = document.createElement('button')
+  head.type = 'button'
+  head.className = 'group-head'
+  head.setAttribute('aria-expanded', String(open))
+  head.append(text('span', '', 'chevron'), text('span', entry.namespace, 'namespace'), text('span', String(entry.rows.length), 'count'))
+  head.addEventListener('click', () => {
+    if (filtering()) return
+    if (state.expanded.has(entry.namespace)) state.expanded.delete(entry.namespace)
+    else state.expanded.add(entry.namespace)
+    render()
   })
-  const steps = document.createElement('ol')
-  steps.className = 'steps'
-  for (const step of plan.steps) steps.append(text('li', `${step.phase} · ${step.contribution} · ${step.placedBy.join(', ')}`))
-  detail.replaceChildren(heading)
-  if (steps.children.length === 0) detail.append(text('p', 'This operation has no plan: nothing implements it.', 'unresolved'))
-  else detail.append(steps)
-  detail.append(text('p', `winning implementation: ${plan.impl.winner}`, 'meta'))
-  for (const lost of plan.impl.shadowed) detail.append(text('p', `shadowed ${lost.contribution}: ${lost.lostBecause}`, 'meta'))
-  for (const skipped of plan.skipped) detail.append(text('p', `skipped ${skipped.contribution}: ${skipped.why}`, 'meta'))
-  detail.append(close)
-  detail.hidden = false
+  wrap.append(head)
+  if (open) {
+    const rows = document.createElement('ol')
+    rows.className = 'ops'
+    rows.append(...entry.rows.map(row))
+    wrap.append(rows)
+  }
+  return wrap
 }
+
+const render = () => {
+  const total = counts(state.loaded)
+  segmented(
+    kinds,
+    [
+      { value: '', label: `All ${total.all}` },
+      { value: 'query', label: `Queries ${total.query}` },
+      { value: 'mutation', label: `Mutations ${total.mutation}` },
+      { value: 'stream', label: `Streams ${total.stream}` },
+      { value: 'subscription', label: `Subscriptions ${total.subscription}` },
+    ].filter(option => option.value === '' || total[option.value] > 0),
+    state.kind,
+    value => {
+      state.kind = value
+      render()
+    },
+  )
+  segmented(
+    only,
+    [
+      { value: '', label: 'Any' },
+      { value: 'extended', label: `Extended ${total.extended}` },
+      { value: 'unresolved', label: `Unresolved ${total.unresolved}` },
+    ].filter(option => option.value !== 'unresolved' || total.unresolved > 0),
+    state.only,
+    value => {
+      state.only = value
+      render()
+    },
+  )
+  const groups = group(state.loaded, filters())
+  const shown = groups.reduce((sum, entry) => sum + entry.rows.length, 0)
+  count.textContent = String(shown)
+  list.replaceChildren(...(groups.length === 0 ? [text('p', 'No operation matches the filters.', 'empty')] : groups.map(section)))
+}
+
+const failure = (message, retry) => {
+  const retryButton = text('button', 'Retry')
+  retryButton.type = 'button'
+  retryButton.addEventListener('click', retry)
+  const box = document.createElement('div')
+  box.className = 'error'
+  box.setAttribute('role', 'alert')
+  box.append(text('p', message), retryButton)
+  list.replaceChildren(box)
+}
+
 const explain = operation =>
-  invoke('operations.explain', { operation }).then(renderPlan, error => failure(`${operation}: ${error.message}`, () => explain(operation)))
+  invoke('operations.explain', { operation }).then(
+    plan => {
+      state.plans.set(operation, plan)
+      render()
+    },
+    error => {
+      state.plans.set(operation, { error: `${operation}: ${error.message}` })
+      render()
+    },
+  )
 const load = () =>
   invoke('operations.list', {}).then(
     listing => {
-      loaded = listing.operations
+      state.loaded = listing.operations
       render()
     },
     error => failure(error.message, load),
   )
 filter.addEventListener('input', render)
 addEventListener('keydown', event => {
-  if (event.key !== 'Escape' || detail.hidden) return
-  detail.hidden = true
-  detail.replaceChildren()
+  if (event.key !== 'Escape' || state.open.size === 0) return
+  state.open.clear()
+  render()
 })
 addEventListener('message', event => {
   const data = event.data

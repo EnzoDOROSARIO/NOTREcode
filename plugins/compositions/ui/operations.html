@@ -37,15 +37,40 @@
         margin: 0 auto;
         padding: 24px;
       }
+      .page-header {
+        display: flex;
+        align-items: baseline;
+        gap: 8px;
+      }
       .page-header h1 {
         margin: 0;
         font-size: 20px;
         font-weight: 600;
         line-height: 1.3;
       }
-      .page-header p {
-        margin: 4px 0 0;
-        color: var(--muted);
+      #count {
+        color: var(--subtle);
+        font-size: 13px;
+        font-variant-numeric: tabular-nums;
+      }
+      .bar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+      }
+      input {
+        box-sizing: border-box;
+        flex: 1 1 240px;
+        max-width: 420px;
+        height: 32px;
+        min-width: 0;
+        padding: 0 10px;
+        border: 1px solid var(--border-strong);
+        border-radius: 6px;
+        background: var(--raised);
+        color: inherit;
+        font: inherit;
         font-size: 13px;
       }
       .segmented {
@@ -55,12 +80,10 @@
         padding: 2px;
         border-radius: 6px;
         background: var(--tint);
-        width: fit-content;
       }
       .segmented button {
-        min-height: 40px;
-        min-width: 44px;
-        padding: 0 12px;
+        min-height: 28px;
+        padding: 0 10px;
         border: 0;
         border-radius: 6px;
         background: transparent;
@@ -68,158 +91,238 @@
         font: inherit;
         font-size: 13px;
         font-weight: 500;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
         cursor: pointer;
+      }
+      .segmented button:hover {
+        background: var(--hover);
+        color: var(--fg);
       }
       .segmented button[aria-pressed='true'] {
         background: var(--active);
         color: var(--fg);
       }
-      ol.list {
-        list-style: none;
-        margin: 0;
-        padding: 0;
+      #operations {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .group {
         border: 1px solid var(--border);
         border-radius: 8px;
         background: var(--raised);
         overflow: hidden;
       }
-      ol.list > li {
-        padding: 12px 16px;
-        overflow-wrap: anywhere;
+      button {
+        font: inherit;
+        color: inherit;
       }
-      ol.list > li + li {
-        border-top: 1px solid var(--border);
+      .group-head {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        box-sizing: border-box;
+        width: 100%;
+        min-height: 36px;
+        padding: 0 12px;
+        border: 0;
+        background: none;
+        text-align: start;
+        cursor: pointer;
       }
-      ol.list > li:hover {
+      .group-head:hover,
+      .op:hover {
         background: var(--hover);
       }
-      ol.list:has(> li.empty) {
-        border-style: dashed;
-        border-color: var(--border-strong);
-        background: none;
+      .chevron {
+        width: 0;
+        height: 0;
+        border-block: 4px solid transparent;
+        border-inline-start: 5px solid var(--subtle);
+        transition: transform 120ms ease-out;
       }
-      ol.list > li.empty {
-        padding: 32px 24px;
-        color: var(--muted);
-        text-align: center;
+      .group-head[aria-expanded='true'] .chevron {
+        transform: rotate(90deg);
       }
-      ol.list > li.empty:hover {
-        background: none;
+      .namespace {
+        font-weight: 600;
       }
-      .meta {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 4px 8px;
-        color: var(--muted);
-        font-size: 12px;
-      }
-      .state {
-        display: inline-flex;
-        align-items: center;
-        height: 20px;
+      .count,
+      .chip {
+        min-width: 18px;
         padding: 0 6px;
         border-radius: 4px;
         background: var(--tint);
         color: var(--muted);
+        font-size: 11px;
         font-weight: 500;
+        line-height: 18px;
+        text-align: center;
+        font-variant-numeric: tabular-nums;
       }
-      @media (max-width: 480px) {
-        main {
-          padding: 16px 12px;
-        }
-      }
-      .bar {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: 8px 12px;
-      }
-      input {
-        box-sizing: border-box;
-        flex: 1 1 240px;
-        max-width: 420px;
-        min-height: 36px;
-        min-width: 0;
-        padding: 0 10px;
-        border: 1px solid var(--border-strong);
-        border-radius: 6px;
-        background: var(--raised);
-        color: inherit;
-        font: inherit;
-      }
-      .count {
-        color: var(--subtle);
-        font-size: 12px;
-      }
-      ol.list > li:has(> button) {
+      ol.ops {
+        list-style: none;
+        margin: 0;
         padding: 0;
+        border-top: 1px solid var(--border);
       }
-      ol.list button {
-        display: flex;
-        flex-direction: column;
-        gap: 4px;
+      ol.ops > li + li {
+        border-top: 1px solid var(--border);
+      }
+      .op {
+        display: grid;
+        grid-template-columns: 76px minmax(120px, max-content) minmax(0, 1fr) auto;
+        align-items: center;
+        gap: 12px;
         box-sizing: border-box;
-        min-height: 44px;
         width: 100%;
-        padding: 10px 16px;
+        min-height: 36px;
+        padding: 0 12px;
         border: 0;
         background: none;
-        color: inherit;
-        font: inherit;
         text-align: start;
         cursor: pointer;
       }
-      .id {
-        font-weight: 500;
+      .op[aria-expanded='true'] {
+        background: var(--tint);
+      }
+      .badge {
+        box-sizing: border-box;
+        padding: 0 6px;
+        border-radius: 4px;
+        font-size: 11px;
+        font-weight: 600;
+        line-height: 20px;
+        text-align: center;
+        color: var(--mao-color-fg, CanvasText);
+        background: var(--tint);
+      }
+      .badge.query {
+        color: var(--mao-color-accent-ink, #1d4ed8);
+        background: var(--mao-color-accent-subtle, color-mix(in srgb, #1d4ed8 12%, transparent));
+      }
+      .badge.mutation {
+        color: var(--mao-color-warning-ink, #a15c07);
+        background: var(--mao-color-warning-subtle, color-mix(in srgb, #a15c07 12%, transparent));
+      }
+      .badge.stream,
+      .badge.subscription {
+        color: var(--mao-color-success-ink, #067647);
+        background: var(--mao-color-success-subtle, color-mix(in srgb, #067647 12%, transparent));
+      }
+      .name {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 13px;
+        white-space: nowrap;
+      }
+      .desc {
+        overflow: hidden;
+        color: var(--muted);
+        font-size: 13px;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .aside {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 12px;
+        white-space: nowrap;
+      }
+      .muted {
+        color: var(--muted);
+      }
+      .mono {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
         overflow-wrap: anywhere;
       }
       .unresolved {
         color: var(--danger);
       }
-      section {
+      .plan {
         display: flex;
         flex-direction: column;
         gap: 6px;
-        padding: 16px;
-        border: 1px solid var(--border);
-        border-radius: 8px;
-        background: var(--raised);
+        padding: 10px 12px 12px 100px;
+        border-top: 1px solid var(--border);
+        font-size: 12px;
       }
-      section[hidden] {
-        display: none;
-      }
-      section h2 {
-        margin: 0;
-        font-size: 14px;
-        font-weight: 600;
-        overflow-wrap: anywhere;
-      }
-      section p {
+      .plan p {
         margin: 0;
       }
-      section > button {
+      .plan table {
+        border-collapse: collapse;
+        width: 100%;
+      }
+      .plan th {
+        color: var(--subtle);
+        font-weight: 500;
+        text-align: start;
+      }
+      .plan th,
+      .plan td {
+        padding: 4px 12px 4px 0;
+        border-bottom: 1px solid var(--border);
+        vertical-align: top;
+      }
+      .phase {
+        white-space: nowrap;
+      }
+      .plan button,
+      .error button {
         align-self: flex-start;
-        min-height: 36px;
+        min-height: 28px;
         padding: 0 12px;
         border: 1px solid var(--border-strong);
         border-radius: 6px;
         background: var(--raised);
-        color: inherit;
-        font: inherit;
         cursor: pointer;
       }
-      ol.steps {
-        display: grid;
-        gap: 4px;
+      .empty {
         margin: 0;
-        padding-inline-start: 20px;
-        font-size: 12px;
-        overflow-wrap: anywhere;
+        padding: 32px 24px;
+        border: 1px dashed var(--border-strong);
+        border-radius: 8px;
+        color: var(--muted);
+        text-align: center;
+      }
+      .error {
+        padding: 12px 16px;
+        border-radius: 8px;
+        background: var(--mao-color-danger-subtle, color-mix(in srgb, #b42318 10%, transparent));
+        color: var(--danger);
+      }
+      .error p {
+        margin: 0 0 8px;
+      }
+      button:focus-visible,
+      input:focus-visible {
+        outline: 2px solid var(--mao-color-focus, Highlight);
+        outline-offset: -2px;
       }
       @media (max-width: 480px) {
+        main {
+          padding: 16px 12px;
+        }
         input,
-        section > button {
+        .segmented button,
+        .group-head,
+        .op {
           min-height: 44px;
+        }
+        input {
+          max-width: none;
+          font-size: 16px;
+        }
+        .op {
+          grid-template-columns: 76px minmax(0, 1fr) auto;
+        }
+        .desc {
+          display: none;
+        }
+        .plan {
+          padding-inline-start: 12px;
         }
       }
     </style>
@@ -228,15 +331,16 @@
     <main>
       <header class="page-header" data-panel-header>
         <h1>Operations</h1>
-        <p>Every operation of this installation, what implements it and what contributes to it; open one for its plan.</p>
+        <span id="count"></span>
       </header>
       <div class="bar">
-        <input id="filter" type="search" placeholder="Filter operations" aria-label="Filter operations" autocomplete="off" />
-        <span class="count" id="count"></span>
+        <input id="filter" type="search" placeholder="Filter by name or description" aria-label="Filter operations" autocomplete="off" />
+        <div class="segmented" id="kinds" role="group" aria-label="Kind"></div>
+        <div class="segmented" id="only" role="group" aria-label="Extended or unresolved"></div>
       </div>
-      <section id="detail" hidden aria-live="polite"></section>
-      <ol class="list" id="operations" aria-live="polite"></ol>
+      <div id="operations" aria-live="polite"></div>
     </main>
+    <script src="operations-view.js"></script>
     <script src="operations.js"></script>
   </body>
 </html>
