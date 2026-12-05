@@ -119,9 +119,10 @@ const paneRecipes: ReadonlyArray<string> = [
 /** Measured on the tree this guard landed against, per recipe: only the ported recipes are scanned. */
 const paneStyleBaseline = {
   // The one literal left in the batch: the header's run dot pulses on `animation: 'pulse 1.4s …'`, which is a shorthand
-  // the token types cannot catch. The eight viewport layouts are the header's phone row and its wide end alignment, its
-  // title on a wide screen, the column paddings and the composer row's phone gap; a dock pane at 360 px never sees them.
-  'src/web/shell/thread/thread-panel-part.ts': row(1, 8),
+  // the token types cannot catch. The nine viewport layouts are the header's phone row and its wide end alignment, its
+  // title on a wide screen and its width on a phone (the title is drawn on a phone only), the column paddings and the
+  // composer row's phone gap; a dock pane at 360 px never sees them.
+  'src/web/shell/thread/thread-panel-part.ts': row(1, 9),
   '../../plugins/inbox/src/ui/notifications.ts': row(0, 0),
   'src/web/views/status-marks.ts': row(0, 0),
 }
