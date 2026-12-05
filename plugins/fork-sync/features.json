@@ -1,0 +1,79 @@
+{
+  "plugin": "fork-sync",
+  "features": [
+    {
+      "id": "fork-sync",
+      "title": "Run maocode from a fork and sync it with upstream",
+      "summary": "fork.status says whether the checkout maocode runs from is a fork, a clone of upstream or a local checkout, how far it is ahead of and behind upstream as last fetched, the releases and the changelog upstream landed since they met, and whether a sync is due (a release, a security fix or enough user-visible changes). Settings › General › Fork shows it; the status bar's Upstream · N draws only while a sync is due. fork.preview merges in memory and lists the files that would conflict; fork.sync merges (git) or rebases the working copy (jj), refuses local edits and conflicts with the commands to sync by hand, and only a person may run it.",
+      "surfaces": ["web", "cli", "agent", "mcp"],
+      "evidence": {
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["apps/cli/artifacts/fork-sync.txt"]
+        }
+      },
+      "operations": ["fork.status", "fork.fetch", "fork.preview", "fork.sync"],
+      "settings": [
+        "fork-sync.checkout",
+        "fork-sync.upstreamRemote",
+        "fork-sync.upstreamUrl",
+        "fork-sync.branch",
+        "fork-sync.suggestOnRelease",
+        "fork-sync.suggestOnSecurity",
+        "fork-sync.suggestAfterChanges"
+      ],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/fork-sync/test/fork-rules.test.ts",
+          "test": "suggests a sync after a release, a security fix or enough user-visible changes"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/fork-sync/test/fork-sync.system.test.ts",
+          "test": "reads a fork, fetches upstream, shows its changelog and why to sync, previews, then merges it in"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/fork-sync/test/fork-ui.effect.test.ts",
+          "test": "says what the checkout is, how far from upstream, why to sync, and the changelog by kind"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/fork-sync.system.test.ts",
+          "test": "the status bar says a sync is due and why, and Settings › Fork shows the fork against upstream with its changelog"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/fork-sync/desktop-settings.png",
+          "phone": "apps/web/artifacts/fork-sync/phone-settings.png"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/fork-sync.txt"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/fork-sync/test/fork-sync.system.test.ts",
+          "test": "reports the files that would conflict and refuses to sync over them, leaving the checkout as it was"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/fork-sync/test/fork-sync.system.test.ts",
+          "test": "rebases the working copy of a jj fork onto upstream"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/fork-sync/test/fork-kernel.test.ts",
+          "test": "refuses a sync an agent asks for, naming who may, and lets an agent read the status"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/fork-sync/test/fork-ui.effect.test.ts",
+          "test": "fetches, previews, then syncs only after the person confirms"
+        }
+      ]
+    }
+  ]
+}

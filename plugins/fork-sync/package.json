@@ -1,0 +1,27 @@
+{
+  "name": "@maocode/fork-sync",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./builtin": "./src/builtin.ts",
+    "./contracts": "./src/contracts.ts",
+    "./ui/fork-card": "./src/ui/fork-card.ts",
+    "./ui/fork-chip": "./src/ui/fork-chip.ts"
+  },
+  "dependencies": {
+    "@effect/ui": "catalog:",
+    "@effect/ui-kit": "catalog:",
+    "@maocode/design": "workspace:*",
+    "@maocode/kernel": "workspace:*",
+    "@maocode/mcp": "workspace:*",
+    "@maocode/runtime-contracts": "workspace:*",
+    "@maocode/web-plugin": "workspace:*",
+    "effect": "catalog:"
+  },
+  "maocode": {
+    "id": "fork-sync"
+  }
+}

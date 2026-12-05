@@ -1,0 +1,30 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe, it } from '@effect/vitest'
+import { makeKernel, withInvocation } from '@maocode/kernel'
+import { agent } from '@maocode/kernel-test/invocation'
+import { Effect } from 'effect'
+import { forkStatus, forkSync } from '../src/contracts.ts'
+import { forkSyncPlugin } from '../src/index.ts'
+
+/**
+ * Owner round 26 (item 5): syncing rewrites the checkout the server runs from, so only a person may ask for it (golden
+ * rule 12); an agent reads the fork's status like anyone else.
+ */
+const asAgent = withInvocation(agent('agent:builder', { scope: { thread: 'th-1' }, correlationId: 'turn-1' }))
+
+describe('fork-sync through the kernel', () => {
+  it.effect('refuses a sync an agent asks for, naming who may, and lets an agent read the status', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([forkSyncPlugin({ checkout: '/nonexistent/maocode' })])
+      const refused = yield* Effect.flip(kernel.invoke(forkSync, { confirm: true }).pipe(asAgent))
+      assert.include(refused.message, 'only a person can sync the maocode fork')
+      assert.include(refused._tag === 'ForkSyncFailed' ? refused.hint : '', 'mao fork sync --yes')
+      // A person gets past the guard: here the checkout is missing, which the engine says.
+      const missing = yield* Effect.flip(kernel.invoke(forkSync, { confirm: true }))
+      assert.include(missing.message, 'does not run from a checkout')
+      const status = yield* kernel.invoke(forkStatus, {}).pipe(asAgent)
+      assert.strictEqual(status.kind, 'none')
+      assert.include(status.next ?? '', '/nonexistent/maocode does not exist')
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+})

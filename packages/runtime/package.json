@@ -59,6 +59,7 @@
     "@maocode/external-hooks": "workspace:*",
     "@maocode/federation": "workspace:*",
     "@maocode/fleet": "workspace:*",
+    "@maocode/fork-sync": "workspace:*",
     "@maocode/goals": "workspace:*",
     "@maocode/handoff": "workspace:*",
     "@maocode/host": "workspace:*",

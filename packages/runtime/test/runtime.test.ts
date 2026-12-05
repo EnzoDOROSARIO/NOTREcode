@@ -128,6 +128,7 @@ describe('local profile', () => {
               'agents',
               'agent-toolkit',
               'timestamps',
+              'fork-sync',
               'annotations',
               'keep-awake',
               'starters',

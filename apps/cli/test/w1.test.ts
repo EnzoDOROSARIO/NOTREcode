@@ -69,6 +69,7 @@ describe.concurrent('W1 wiring', () => {
           'agents',
           'agent-toolkit',
           'timestamps',
+          'fork-sync',
           'annotations',
           'keep-awake',
           'starters',

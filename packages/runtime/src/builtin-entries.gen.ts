@@ -6,6 +6,7 @@ import { annotationsBuiltin } from '@maocode/annotations/builtin'
 import { catchUpBuiltin } from '@maocode/catch-up/builtin'
 import { dropBuiltin } from '@maocode/drop/builtin'
 import { evalsBuiltin } from '@maocode/evals/builtin'
+import { forkSyncBuiltin } from '@maocode/fork-sync/builtin'
 import { inspectBuiltin } from '@maocode/inspect/builtin'
 import { themesBuiltin } from '@maocode/themes/builtin'
 import { timestampsBuiltin } from '@maocode/timestamps/builtin'
@@ -31,6 +32,7 @@ export type CarriedPackages = {
   readonly '@maocode/catch-up': typeof import('@maocode/catch-up')
   readonly '@maocode/drop': typeof import('@maocode/drop')
   readonly '@maocode/evals': typeof import('@maocode/evals')
+  readonly '@maocode/fork-sync': typeof import('@maocode/fork-sync')
   readonly '@maocode/inspect': typeof import('@maocode/inspect')
   readonly '@maocode/themes': typeof import('@maocode/themes')
   readonly '@maocode/timestamps': typeof import('@maocode/timestamps')
@@ -49,6 +51,7 @@ export const pluginBuiltinEntries = {
   '@maocode/catch-up': () => builtin(catchUpBuiltin),
   '@maocode/drop': () => builtin(dropBuiltin),
   '@maocode/evals': () => builtin(evalsBuiltin),
+  '@maocode/fork-sync': () => builtin(forkSyncBuiltin),
   '@maocode/inspect': () => builtin(inspectBuiltin),
   '@maocode/themes': () => builtin(themesBuiltin),
   '@maocode/timestamps': () => builtin(timestampsBuiltin),

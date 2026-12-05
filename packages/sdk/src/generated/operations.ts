@@ -77,6 +77,10 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "envelopes.revoke",
   "events.publish",
   "events.recent",
+  "fork.fetch",
+  "fork.preview",
+  "fork.status",
+  "fork.sync",
   "goals.block",
   "goals.complete",
   "goals.create",
@@ -432,6 +436,11 @@ export type Scope2 = { readonly operations: ReadonlyArray<string>; readonly path
 export type UsesItem = { readonly operationId: string; readonly runId: string; readonly at: number | "Infinity" | "-Infinity" | "NaN" }
 export type EnvelopesCreateOutput = { readonly id: string; readonly threadId: string; readonly runId: string | null; readonly scope: Scope2; readonly approvedBy: string; readonly createdAt: number | "Infinity" | "-Infinity" | "NaN"; readonly expiresAt: number | "Infinity" | "-Infinity" | "NaN"; readonly revokedAt: number | "Infinity" | "-Infinity" | "NaN" | null; readonly uses: ReadonlyArray<UsesItem> }
 export type EventsPublishOutput = { readonly seq: number; readonly at: number; readonly source: string; readonly type: string; readonly subject: string | null; readonly data: unknown }
+export type Checkout = { readonly directory: string; readonly vcs: "git" | "jj"; readonly head: string }
+export type Upstream = { readonly remote: string; readonly url: string; readonly branch: string; readonly present: boolean }
+export type ChangesItem2 = { readonly commit: string; readonly short: string; readonly subject: string; readonly author: string; readonly at: number; readonly kind: "security" | "feat" | "fix" | "perf" | "other"; readonly visible: boolean }
+export type ReasonsItem = { readonly kind: "release" | "security" | "changes"; readonly text: string }
+export type ForkFetchOutput = { readonly kind: "fork" | "clone" | "local" | "none"; readonly checkout: Checkout | null; readonly remotes: ReadonlyArray<{ readonly name: string; readonly url: string }>; readonly upstream: Upstream; readonly fetched: boolean; readonly ahead: number; readonly behind: number; readonly base: string | null; readonly releases: ReadonlyArray<string>; readonly changes: ReadonlyArray<ChangesItem2>; readonly userVisible: number; readonly due: boolean; readonly reasons: ReadonlyArray<ReasonsItem>; readonly next: string | null; readonly commands: ReadonlyArray<string> }
 export type Reason = { readonly code: "stalled" | "budget" | "cancelled" | "round-limit" | "reported" | "user"; readonly message: string }
 export type Goal = { readonly id: string; readonly threadId: string; readonly objective: string; readonly phase: "active" | "paused" | "blocked" | "complete"; readonly revision: number; readonly rounds: number; readonly maxRounds: number; readonly idleRounds: number; readonly blockReports: number; readonly reason: Reason | null; readonly evidence: string | null; readonly triggerId: string; readonly budgetId: string | null; readonly owner: string; readonly createdBy: string; readonly createdAt: number; readonly updatedAt: number }
 export type GoalsExtendInput = { readonly id?: string; readonly threadId?: string; readonly rounds: number; readonly justification: string }
@@ -451,9 +460,9 @@ export type ActionsItem = { readonly id: string; readonly label: string; readonl
 export type Notification = { readonly producer: string; readonly kind: string; readonly kindVersion: number; readonly eventId: string; readonly severity: "blocking" | "failed" | "ready" | "info"; readonly subject: Subject; readonly actions: ReadonlyArray<ActionsItem>; readonly groupKey: string }
 export type InboxGetOutput = { readonly id: string; readonly participant: Participant; readonly thread: string | null; readonly runId: string | null; readonly kind: "needsApproval" | "failed" | "mentioned" | "finished" | "notification"; readonly needsYou: boolean; readonly title: string; readonly body: string; readonly url: string | null; readonly source: { readonly kind: string; readonly id: string } | null; readonly status: "unread" | "read"; readonly createdAt: number; readonly updatedAt: number; readonly notification: Notification | null; readonly seenAt: number | null; readonly archivedAt: number | null; readonly snooze: { readonly _tag: "Until"; readonly at: number } | { readonly _tag: "UntilChange" } | null; readonly expiresAt: number | null; readonly resolvedAt: number | null; readonly resolution: "resolved" | "expired" | null }
 export type SkippedItem2 = { readonly path: string; readonly reason: string }
-export type Checkout = { readonly directory: string; readonly vcs: "git" | "jj"; readonly remote: string; readonly branch: string; readonly head: string }
+export type Checkout2 = { readonly directory: string; readonly vcs: "git" | "jj"; readonly remote: string; readonly branch: string; readonly head: string }
 export type IncomingItem = { readonly commit: string; readonly short: string; readonly subject: string; readonly author: string; readonly at: number }
-export type InstallationFetchUpdatesOutput = { readonly checkout: Checkout | null; readonly behind: number; readonly ahead: number; readonly incoming: ReadonlyArray<IncomingItem>; readonly files: number; readonly installs: boolean; readonly fetchedAt: number | null; readonly canApply: boolean; readonly blocked: string | null; readonly commands: ReadonlyArray<string>; readonly unavailable: string | null }
+export type InstallationFetchUpdatesOutput = { readonly checkout: Checkout2 | null; readonly behind: number; readonly ahead: number; readonly incoming: ReadonlyArray<IncomingItem>; readonly files: number; readonly installs: boolean; readonly fetchedAt: number | null; readonly canApply: boolean; readonly blocked: string | null; readonly commands: ReadonlyArray<string>; readonly unavailable: string | null }
 export type Database = { readonly target: string; readonly action: "add" | "change" | "unchanged"; readonly migrations: number; readonly atRestart: boolean }
 export type FilesItem = { readonly path: string; readonly action: "add" | "change" | "unchanged" }
 export type InstallationRestoreOutput = { readonly archive: string; readonly home: string; readonly fresh: boolean; readonly createdAt: number; readonly sourceHome: string; readonly verified: boolean; readonly database: Database; readonly files: ReadonlyArray<FilesItem>; readonly skipped: ReadonlyArray<SkippedItem2>; readonly excluded: ReadonlyArray<string>; readonly applied: boolean; readonly next: string }
@@ -714,6 +723,10 @@ export interface ExposedOperations {
   readonly "envelopes.revoke": { readonly kind: "mutation"; readonly input: { readonly envelopeId: string }; readonly output: EnvelopesCreateOutput }
   readonly "events.publish": { readonly kind: "mutation"; readonly input: { readonly source: string; readonly type: string; readonly subject?: string; readonly data?: unknown }; readonly output: EventsPublishOutput }
   readonly "events.recent": { readonly kind: "query"; readonly input: { readonly sources?: ReadonlyArray<string>; readonly types?: ReadonlyArray<string>; readonly after?: number; readonly limit?: number }; readonly output: ReadonlyArray<EventsPublishOutput> }
+  readonly "fork.fetch": { readonly kind: "mutation"; readonly input: unknown; readonly output: ForkFetchOutput }
+  readonly "fork.preview": { readonly kind: "query"; readonly input: unknown; readonly output: { readonly method: "up-to-date" | "fast-forward" | "merge" | "rebase"; readonly ahead: number; readonly behind: number; readonly files: number; readonly installs: boolean; readonly conflicts: ReadonlyArray<string>; readonly blocked: string | null; readonly plan: ReadonlyArray<string> } }
+  readonly "fork.status": { readonly kind: "query"; readonly input: unknown; readonly output: ForkFetchOutput }
+  readonly "fork.sync": { readonly kind: "mutation"; readonly input: { readonly confirm: true }; readonly output: { readonly method: "up-to-date" | "fast-forward" | "merge" | "rebase"; readonly from: string; readonly to: string; readonly count: number; readonly next: ReadonlyArray<string>; readonly status: ForkFetchOutput } }
   readonly "goals.block": { readonly kind: "mutation"; readonly input: { readonly id?: string; readonly threadId?: string; readonly reason: string }; readonly output: { readonly goal: Goal; readonly blocked: boolean; readonly reports: number; readonly needed: number; readonly note: string } }
   readonly "goals.complete": { readonly kind: "mutation"; readonly input: { readonly id?: string; readonly threadId?: string; readonly evidence: string }; readonly output: Goal }
   readonly "goals.create": { readonly kind: "mutation"; readonly input: { readonly id?: string; readonly threadId?: string; readonly objective: string; readonly maxRounds?: number; readonly maxCostMicros?: number; readonly start?: boolean }; readonly output: Goal }

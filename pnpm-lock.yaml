@@ -959,6 +959,9 @@ importers:
       '@maocode/drop':
         specifier: workspace:*
         version: link:../../plugins/drop
+      '@maocode/fork-sync':
+        specifier: workspace:*
+        version: link:../../plugins/fork-sync
       '@maocode/goals':
         specifier: workspace:*
         version: link:../../plugins/goals
@@ -1791,6 +1794,9 @@ importers:
       '@maocode/fleet':
         specifier: workspace:*
         version: link:../../plugins/fleet
+      '@maocode/fork-sync':
+        specifier: workspace:*
+        version: link:../../plugins/fork-sync
       '@maocode/goals':
         specifier: workspace:*
         version: link:../../plugins/goals
@@ -4579,6 +4585,60 @@ importers:
       '@maocode/triggers':
         specifier: workspace:*
         version: link:../../triggers
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.7
+
+  plugins/fork-sync:
+    dependencies:
+      '@effect/ui':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(effect@4.1.7)
+      '@effect/ui-kit':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(effect@4.1.7))(effect@4.1.7)
+      '@maocode/design':
+        specifier: workspace:*
+        version: link:../../packages/design
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@maocode/mcp':
+        specifier: workspace:*
+        version: link:../mcp
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
+      '@maocode/web-plugin':
+        specifier: workspace:*
+        version: link:../../packages/web-plugin
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.7
+
+  plugins/fork-sync/test:
+    devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.7(effect@4.1.7)(redis@6.3.1)
+      '@effect/ui':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(effect@4.1.7)
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@maocode/fork-sync':
+        specifier: workspace:*
+        version: link:..
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../../packages/kernel
+      '@maocode/kernel-test':
+        specifier: workspace:*
+        version: link:../../../packages/kernel/test
+      '@maocode/web-plugin':
+        specifier: workspace:*
+        version: link:../../../packages/web-plugin
       effect:
         specifier: 'catalog:'
         version: 4.1.7
