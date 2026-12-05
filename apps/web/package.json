@@ -31,6 +31,7 @@
     "@maocode/budgets": "workspace:*",
     "@maocode/capability-builtins": "workspace:*",
     "@maocode/catch-up": "workspace:*",
+    "@maocode/chat-bridge": "workspace:*",
     "@maocode/checkpoints": "workspace:*",
     "@maocode/code-intel": "workspace:*",
     "@maocode/compositions": "workspace:*",

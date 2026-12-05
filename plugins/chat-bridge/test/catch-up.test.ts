@@ -1,4 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
+import { uiContributions } from '@maocode/runtime-contracts/ui'
 import { runsList } from '@maocode/runs/contracts'
 import { threadsCreate } from '@maocode/threads/contracts'
 import { Effect } from 'effect'
@@ -8,6 +9,20 @@ import { messagesOf, serving, session, textOf } from './harness.ts'
 const say = (id: string, text: string, authorId = 'discord-owner') => ({ id, place: 'place-1', guild: 'guild-1', authorId, authorName: authorId, text })
 
 describe('Discord catch-up', () => {
+  it.live(
+    'contributes its pause and catch-up row to the thread composer dock',
+    () =>
+      session({}, ({ kernel }) =>
+        Effect.gen(function* () {
+          const entries = yield* kernel.invoke(uiContributions, { slot: 'thread.composer.dock' })
+          assert.include(
+            entries.map(entry => entry.plugin),
+            'chat-bridge',
+          )
+        }),
+      ),
+    20_000,
+  )
   it.live(
     'records missed messages in order and offers exactly one turn for allowed authors',
     () =>

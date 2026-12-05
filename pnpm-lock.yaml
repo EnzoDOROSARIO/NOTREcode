@@ -926,6 +926,9 @@ importers:
       '@maocode/catch-up':
         specifier: workspace:*
         version: link:../../plugins/catch-up
+      '@maocode/chat-bridge':
+        specifier: workspace:*
+        version: link:../../plugins/chat-bridge
       '@maocode/checkpoints':
         specifier: workspace:*
         version: link:../../plugins/checkpoints
@@ -3596,9 +3599,18 @@ importers:
 
   plugins/chat-bridge:
     dependencies:
+      '@effect/ui':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(effect@4.1.7)
+      '@effect/ui-kit':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(effect@4.1.7))(effect@4.1.7)
       '@maocode/agent-loop':
         specifier: workspace:*
         version: link:../agent-loop
+      '@maocode/design':
+        specifier: workspace:*
+        version: link:../../packages/design
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -3608,12 +3620,18 @@ importers:
       '@maocode/models':
         specifier: workspace:*
         version: link:../models
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
       '@maocode/storage':
         specifier: workspace:*
         version: link:../../packages/storage
       '@maocode/threads':
         specifier: workspace:*
         version: link:../threads
+      '@maocode/web-plugin':
+        specifier: workspace:*
+        version: link:../../packages/web-plugin
       effect:
         specifier: 'catalog:'
         version: 4.1.7

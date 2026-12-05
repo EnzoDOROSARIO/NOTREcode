@@ -2,6 +2,7 @@ import { contribute, CurrentInvocation, definePlugin, type Invocation, KernelHan
 import { agentRun, agentsList } from '@maocode/agent-loop/contracts'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { modelsList } from '@maocode/models/contracts'
+import { contributeUi } from '@maocode/runtime-contracts/ui'
 import { migrate } from '@maocode/storage'
 import { type Message, messagesSend, ModelChanges, threadsCreate, threadsGet } from '@maocode/threads/contracts'
 import { Cause, Clock, Duration, Effect, Queue, Ref, Semaphore, Stream } from 'effect'
@@ -695,6 +696,19 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           ),
       })
 
-      return [mirrorOut, bind, bindings, unbind, status, route, move, pause, resume, threadState, catchUp, serve, whenLoaded(exposures)]
+      const threadCard = contributeUi({
+        plugin: 'chat-bridge',
+        entries: [
+          {
+            _tag: 'SlotItem',
+            plugin: 'chat-bridge',
+            slot: 'thread.composer.dock',
+            id: 'chat-bridge.thread-card',
+            title: 'Discord bridge',
+            source: { _tag: 'Island', module: '@maocode/chat-bridge/ui/thread-card' },
+          },
+        ],
+      })
+      return [mirrorOut, bind, bindings, unbind, status, route, move, pause, resume, threadState, catchUp, serve, threadCard, whenLoaded(exposures)]
     }),
   })
