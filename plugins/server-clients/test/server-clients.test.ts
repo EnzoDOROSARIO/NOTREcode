@@ -230,7 +230,7 @@ describe('server clients', () => {
           transport: 'relay',
           participant: person('alice'),
           remoteAddress: 'relay:did:a',
-          client: { kind: 'web', name: 'safari', host: 'mac' },
+          client: { kind: 'web', name: 'safari', host: 'mac', platform: 'MacIntel' },
         })
         const inbox = yield* eventually(kernel.invoke(inboxList, {}).pipe(withInvocation(as('root'))), view => view.items.length === 1)
         assert.deepInclude(inbox.items[0], { title: 'New remote client', body: 'safari on mac as alice' })
@@ -246,6 +246,8 @@ describe('server clients', () => {
         })
         const history = yield* eventually(kernel.invoke(serverHistory, {}), view => view.sessions.length === 2)
         assert.deepStrictEqual(history.sessions.map(session => session.id).sort(), ['a', 'b'])
+        // The Clients panel names a device after its platform ("maocode web on Mac"): a closed session keeps it.
+        assert.strictEqual(history.sessions.find(session => session.id === 'a')?.client?.platform, 'MacIntel')
         assert.lengthOf((yield* kernel.invoke(inboxList, {}).pipe(withInvocation(as('root')))).items, 1, 'the second session is not news')
       }).pipe(Effect.scoped, Effect.provide(database)),
     10_000,

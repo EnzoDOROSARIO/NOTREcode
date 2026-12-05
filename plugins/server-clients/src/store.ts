@@ -56,6 +56,11 @@ const migrations: ReadonlyArray<Migration> = [
       }),
     ),
   },
+  {
+    id: '003-server-client-platform',
+    // The device list names a browser after its platform ("maocode web on Mac"); a closed session must keep it.
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.asVoid(sql`ALTER TABLE server_client_sessions ADD COLUMN client_platform TEXT`)),
+  },
 ]
 
 /** A session as the transport announced it, flattened for the row. */
@@ -82,6 +87,7 @@ const HistoryRow = Schema.Struct({
   client_kind: Schema.NullOr(Schema.String),
   client_name: Schema.NullOr(Schema.String),
   client_version: Schema.NullOr(Schema.String),
+  client_platform: Schema.NullOr(Schema.String),
   host: Schema.NullOr(Schema.String),
   os_user: Schema.NullOr(Schema.String),
   remote_address: Schema.NullOr(Schema.String),
@@ -109,6 +115,7 @@ const clientOf = (row: HistoryRow): ClientInfo | null => {
     ['version', row.client_version],
     ['host', row.host],
     ['user', row.os_user],
+    ['platform', row.client_platform],
   ] as const
   const decoded = Schema.decodeUnknownOption(ClientInfo)(Object.fromEntries(pairs.filter(([, value]) => value !== null)))
   return Option.isSome(decoded) ? decoded.value : null
@@ -140,10 +147,10 @@ export const makeSessionStore = Effect.fn('server clients store open')(function*
     run(
       Effect.as(
         sql`INSERT OR REPLACE INTO server_client_sessions
-          (id, transport, participant, participant_kind, installation, via, client_kind, client_name, client_version, host, os_user, remote_address, remote, opened_at, last_seen_at, closed_at, calls)
+          (id, transport, participant, participant_kind, installation, via, client_kind, client_name, client_version, client_platform, host, os_user, remote_address, remote, opened_at, last_seen_at, closed_at, calls)
           VALUES (${session.id}, ${session.transport}, ${session.participant.id}, ${session.participant.kind}, ${session.participant.installation},
             ${session.via}, ${session.client?.kind ?? null}, ${session.client?.name ?? null}, ${session.client?.version ?? null},
-            ${session.client?.host ?? null}, ${session.client?.user ?? null}, ${session.remoteAddress}, ${session.remote ? 1 : 0},
+            ${session.client?.platform ?? null}, ${session.client?.host ?? null}, ${session.client?.user ?? null}, ${session.remoteAddress}, ${session.remote ? 1 : 0},
             ${session.openedAt}, ${session.lastSeenAt}, ${null}, ${session.calls})`,
         undefined,
       ),
@@ -164,7 +171,7 @@ export const makeSessionStore = Effect.fn('server clients store open')(function*
 
   const history = (options: { readonly limit: number; readonly participant: string | undefined }) => {
     const columns =
-      'id, transport, participant, participant_kind, installation, via, client_kind, client_name, client_version, host, os_user, remote_address, remote, opened_at, last_seen_at, closed_at, calls'
+      'id, transport, participant, participant_kind, installation, via, client_kind, client_name, client_version, client_platform, host, os_user, remote_address, remote, opened_at, last_seen_at, closed_at, calls'
     return run(
       Effect.flatMap(
         options.participant === undefined
