@@ -289,6 +289,100 @@ export const chatBridgeRoute = defineOperation({
   error: errors,
 })
 
+/** What a top-level post in a channel does: open a mirrored thread and a turn, or track the links it carries. */
+export const ChatChannelMode = Schema.Literals(['threads', 'links'])
+export type ChatChannelMode = typeof ChatChannelMode.Type
+
+/** A channel the bridge listens in for top-level posts: the configured one, or one a person added. */
+export const ChatChannel = Schema.Struct({
+  channel: Schema.String,
+  guild: Schema.String,
+  /** The channel's and its server's names when it was added; the ids for the configured channel nobody set up here. */
+  name: Schema.String,
+  guildName: Schema.String,
+  /** The agent profile its new threads' turns run as; `null` is `chat-bridge.profile`. A binding's `/profile` wins. */
+  profile: Schema.NullOr(Schema.String),
+  mode: ChatChannelMode,
+  /** The repository its threads work in (and links mode records into); `null` is the server's own project. */
+  project: Schema.NullOr(Schema.String),
+  /** True for `chat-bridge.discordChannel`: it is removed in the configuration, not here. */
+  configured: Schema.Boolean,
+  addedBy: Schema.NullOr(Schema.String),
+  addedAt: Schema.NullOr(Schema.Int),
+})
+export type ChatChannel = typeof ChatChannel.Type
+
+export const chatBridgeChannelsList = defineOperation({
+  id: 'chatBridge.channels.list',
+  kind: 'query',
+  description:
+    'The chat channels the bridge listens in for new posts (the configured one and every added one), each with its agent profile, mode and project. Read-only.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({ channels: Schema.Array(ChatChannel) }),
+  error: ChatBridgeStorageFailed,
+})
+
+export const chatBridgeChannelsAvailable = defineOperation({
+  id: 'chatBridge.channels.available',
+  kind: 'query',
+  description:
+    'Every chat channel the bot can view and post in, across its servers, read from the platform now, each saying whether the bridge already listens there: what `chatBridge.channels.add` accepts. Read-only.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({ channels: Schema.Array(Schema.Struct({ ...ChatChannelOption.fields, added: Schema.Boolean })) }),
+  error: errors,
+})
+
+const channelSettings = {
+  profile: Schema.optionalKey(
+    Schema.String.annotate({ description: 'An agent profile id from `mao agents list`; empty clears it back to chat-bridge.profile.' }),
+  ),
+  mode: Schema.optionalKey(
+    ChatChannelMode.annotate({ description: '`threads`: a post opens a mirrored thread and a turn; `links`: each link in a post is researched and tracked.' }),
+  ),
+}
+
+export const chatBridgeChannelsAdd = defineOperation({
+  id: 'chatBridge.channels.add',
+  kind: 'mutation',
+  description:
+    'Let the bot listen in more chat channels: a post there by someone chat-bridge.prompters allows opens a mirrored thread (or, in links mode, tracks its links). Only channels `chatBridge.channels.available` lists are accepted, all or none; one already added is left as it is. Runs only when the user asked.',
+  input: Schema.Struct({
+    channels: Schema.Array(Schema.NonEmptyString).check(Schema.isMinLength(1)).annotate({ description: 'The Discord channel ids to add.' }),
+    ...channelSettings,
+  }),
+  output: Schema.Struct({ channels: Schema.Array(ChatChannel), added: Schema.Int.annotate({ description: 'How many were new.' }) }),
+  error: errors,
+})
+
+export const chatBridgeChannelsRemove = defineOperation({
+  id: 'chatBridge.channels.remove',
+  kind: 'mutation',
+  description:
+    'Stop listening for new posts in chat channels a person added; mirrors already open there keep running. Without `confirm: true` it only previews which channels it would remove. Runs only when the user asked.',
+  input: Schema.Struct({
+    channels: Schema.Array(Schema.NonEmptyString).check(Schema.isMinLength(1)).annotate({ description: 'The Discord channel ids to remove.' }),
+    confirm: Schema.optionalKey(Schema.Boolean.annotate({ description: 'True removes them; absent or false previews.' })),
+  }),
+  output: Schema.Struct({ channels: Schema.Array(ChatChannel), removed: Schema.Boolean }),
+  error: errors,
+})
+
+export const chatBridgeChannelsSet = defineOperation({
+  id: 'chatBridge.channels.set',
+  kind: 'mutation',
+  description:
+    'Change one listened chat channel: the agent profile its new threads run as, its mode (`threads` or `links`) and the project its threads work in. An omitted field keeps its value; an empty string clears it. Runs only when the user asked.',
+  input: Schema.Struct({
+    channel: Schema.NonEmptyString.annotate({ description: 'A channel id from `mao chat-bridge channels list`.' }),
+    ...channelSettings,
+    project: Schema.optionalKey(
+      Schema.String.annotate({ description: 'An absolute path to the repository its threads work in and links are recorded in; empty clears it.' }),
+    ),
+  }),
+  output: Schema.Struct({ channel: ChatChannel }),
+  error: errors,
+})
+
 const pauseTarget = {
   thread: Schema.optionalKey(Schema.NonEmptyString.annotate({ description: 'One mirrored maocode thread.' })),
   channel: Schema.optionalKey(Schema.NonEmptyString.annotate({ description: 'Every mirror in this chat channel id.' })),
@@ -354,6 +448,11 @@ export const operations = [
   chatBridgeThread,
   chatBridgeCatchUp,
   chatBridgeTakeover,
+  chatBridgeChannelsList,
+  chatBridgeChannelsAvailable,
+  chatBridgeChannelsAdd,
+  chatBridgeChannelsRemove,
+  chatBridgeChannelsSet,
   chatBridgeServe,
 ] as const
 

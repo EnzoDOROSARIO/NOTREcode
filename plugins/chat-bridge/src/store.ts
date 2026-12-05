@@ -1,7 +1,16 @@
 import { type Migration } from '@maocode/storage'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { type ChatBinding, ChatBridgeStorageFailed, ChatCatchUpOffer, ChatEffort, type ChatPause, type ChatRoute } from './contracts.ts'
+import {
+  type ChatBinding,
+  ChatBridgeStorageFailed,
+  ChatCatchUpOffer,
+  type ChatChannel,
+  ChatChannelMode,
+  ChatEffort,
+  type ChatPause,
+  type ChatRoute,
+} from './contracts.ts'
 
 export const migrations: ReadonlyArray<Migration> = [
   {
@@ -65,6 +74,23 @@ export const migrations: ReadonlyArray<Migration> = [
       ).pipe(Effect.asVoid),
     ),
   },
+  {
+    /** The channels a person added or set up, with each one's profile, mode and project; the configured one has a row once set. */
+    id: '005-chat-bridge-channels',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      sql`CREATE TABLE chat_channels (
+        channel TEXT PRIMARY KEY,
+        guild TEXT NOT NULL,
+        name TEXT NOT NULL,
+        guild_name TEXT NOT NULL,
+        profile TEXT,
+        mode TEXT NOT NULL DEFAULT 'threads',
+        project TEXT,
+        added_by TEXT,
+        added_at INTEGER
+      )`.pipe(Effect.asVoid),
+    ),
+  },
 ]
 
 const BindingRow = Schema.Struct({
@@ -94,6 +120,33 @@ const PauseRow = Schema.Struct({
   until: Schema.NullOr(Schema.Int),
 })
 const decodePauses = Schema.decodeUnknownEffect(Schema.Array(PauseRow))
+const ChannelRow = Schema.Struct({
+  channel: Schema.String,
+  guild: Schema.String,
+  name: Schema.String,
+  guild_name: Schema.String,
+  profile: Schema.NullOr(Schema.String),
+  mode: ChatChannelMode,
+  project: Schema.NullOr(Schema.String),
+  added_by: Schema.NullOr(Schema.String),
+  added_at: Schema.NullOr(Schema.Int),
+})
+const decodeChannels = Schema.decodeUnknownEffect(Schema.Array(ChannelRow))
+
+/** One stored channel row, before the plugin says whether it is the configured one. */
+export type StoredChannel = Omit<ChatChannel, 'configured'>
+
+const channelOf = (row: typeof ChannelRow.Type): StoredChannel => ({
+  channel: row.channel,
+  guild: row.guild,
+  name: row.name,
+  guildName: row.guild_name,
+  profile: row.profile,
+  mode: row.mode,
+  project: row.project,
+  addedBy: row.added_by,
+  addedAt: row.added_at,
+})
 
 const pauseOf = (row: typeof PauseRow.Type): ChatPause => ({
   scope: row.scope,
@@ -202,6 +255,35 @@ export const makeBridgeStore = (sql: SqlClient.SqlClient) => {
         AND paused_at = ${pause.pausedAt} AND until IS ${pause.until} RETURNING scope`.pipe(
         Effect.map(rows => rows.length > 0),
         Effect.mapError(failure('end the chat pause')),
+      ),
+    channels: sql`SELECT * FROM chat_channels ORDER BY added_at, rowid`.pipe(
+      Effect.flatMap(decodeChannels),
+      Effect.map(rows => rows.map(channelOf)),
+      Effect.mapError(failure('read the chat channels')),
+    ),
+    /** Add channels, all in one transaction; one already there keeps its row. The answer is how many were new. */
+    addChannels: (channels: ReadonlyArray<StoredChannel>) =>
+      Effect.forEach(channels, channel =>
+        sql`INSERT INTO chat_channels (channel, guild, name, guild_name, profile, mode, project, added_by, added_at)
+            VALUES (${channel.channel}, ${channel.guild}, ${channel.name}, ${channel.guildName}, ${channel.profile}, ${channel.mode}, ${channel.project}, ${channel.addedBy}, ${channel.addedAt})
+            ON CONFLICT (channel) DO NOTHING RETURNING channel`.pipe(Effect.map(rows => rows.length)),
+      ).pipe(
+        Effect.map(counts => counts.reduce((all, count) => all + count, 0)),
+        sql.withTransaction,
+        Effect.mapError(failure('add the chat channels')),
+      ),
+    /** Write one channel's settings, creating its row (the configured channel's first change). */
+    putChannel: (channel: StoredChannel) =>
+      sql`INSERT INTO chat_channels (channel, guild, name, guild_name, profile, mode, project, added_by, added_at)
+          VALUES (${channel.channel}, ${channel.guild}, ${channel.name}, ${channel.guildName}, ${channel.profile}, ${channel.mode}, ${channel.project}, ${channel.addedBy}, ${channel.addedAt})
+          ON CONFLICT (channel) DO UPDATE SET profile = excluded.profile, mode = excluded.mode, project = excluded.project`.pipe(
+        Effect.asVoid,
+        Effect.mapError(failure('save the chat channel')),
+      ),
+    removeChannels: (channels: ReadonlyArray<string>) =>
+      Effect.forEach(channels, channel => sql`DELETE FROM chat_channels WHERE channel = ${channel}`, { discard: true }).pipe(
+        sql.withTransaction,
+        Effect.mapError(failure('remove the chat channels')),
       ),
     /** Claim one relay: false when this message was already relayed (a replay, a second observer). */
     claim: (key: string, at: number) =>

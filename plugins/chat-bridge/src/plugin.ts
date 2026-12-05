@@ -16,6 +16,12 @@ import {
   chatBridgeBind,
   chatBridgeBindings,
   chatBridgeCatchUp,
+  type ChatChannel,
+  chatBridgeChannelsAdd,
+  chatBridgeChannelsAvailable,
+  chatBridgeChannelsList,
+  chatBridgeChannelsRemove,
+  chatBridgeChannelsSet,
   chatBridgeThread,
   chatBridgeMove,
   chatBridgePause,
@@ -32,7 +38,7 @@ import {
   operations,
 } from './contracts.ts'
 import { ChatPauses } from './pause.ts'
-import { makeBridgeStore, migrations } from './store.ts'
+import { makeBridgeStore, migrations, type StoredChannel } from './store.ts'
 
 export interface ChatBridgeOptions {
   /** The platform mirrors open on; `unconfiguredAdapter` when the installation named none. */
@@ -246,11 +252,47 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           return binding
         })
 
-      /** The channels a top-level post may open a mirror in: the configured one, and every channel a mirror lives in. */
+      /** The channels the bridge listens in: the configured one first (its row once someone set it up), then every added one. */
+      const listChannels = Effect.gen(function* () {
+        const connection = yield* adapter.connection
+        const rows = yield* store.channels
+        const withFlag = (row: StoredChannel): ChatChannel => ({
+          channel: row.channel,
+          guild: row.guild,
+          name: row.name,
+          guildName: row.guildName,
+          profile: row.profile,
+          mode: row.mode,
+          project: row.project,
+          configured: row.channel === connection.channel,
+          addedBy: row.addedBy,
+          addedAt: row.addedAt,
+        })
+        const listed = rows.map(withFlag)
+        const configured = listed.find(each => each.configured)
+        const rest = listed.filter(each => !each.configured)
+        if (configured !== undefined) return [configured, ...rest]
+        if (connection.channel === null) return rest
+        const fallback: ChatChannel = {
+          channel: connection.channel,
+          guild: connection.guild ?? '',
+          name: connection.channel,
+          guildName: connection.guild ?? '',
+          profile: null,
+          mode: 'threads',
+          project: null,
+          configured: true,
+          addedBy: null,
+          addedAt: null,
+        }
+        return [fallback, ...rest]
+      })
+      const channelNamed = (channel: string) => Effect.map(listChannels, channels => channels.find(each => each.channel === channel))
+
+      /** The channels a top-level post may open a mirror in: every listed one, and every channel a mirror lives in. */
       const boundChannels = Effect.gen(function* () {
-        const configured = (yield* adapter.connection).channel
         const channels = new Set((yield* store.all).map(binding => binding.channel))
-        if (configured !== null) channels.add(configured)
+        for (const listed of yield* listChannels) channels.add(listed.channel)
         return channels
       })
 
@@ -267,8 +309,9 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           if (!(yield* store.claim(`in:${adapter.platform}:${inbound.id}`, yield* Clock.currentTimeMillis))) return undefined
           const kernel = yield* handle.ready
           const title = (text.split('\n')[0] ?? text).slice(0, 80)
+          const project = (yield* channelNamed(inbound.place))?.project ?? null
           const thread = yield* kernel
-            .invoke(threadsCreate, { title })
+            .invoke(threadsCreate, project === null ? { title } : { title, project })
             .pipe(withInvocation({ participant: bridgeParticipant, scope: {}, correlationId: `chat:${inbound.id}` }))
           return yield* openMirror({
             thread: thread.id,
@@ -286,10 +329,12 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
         scope: { thread: binding.thread },
         correlationId: `chat:${id}`,
       })
+      /** The profile a channel's threads run as when their binding picked none. */
+      const profileOf = (channel: string) => Effect.map(channelNamed(channel), listed => listed?.profile ?? defaultProfile)
       const runTurn = (binding: ChatBinding) =>
         Effect.gen(function* () {
           const kernel = yield* handle.ready
-          const run: OwnerTurn = { threadId: binding.thread, agent: binding.route.agent ?? defaultProfile }
+          const run: OwnerTurn = { threadId: binding.thread, agent: binding.route.agent ?? (yield* profileOf(binding.channel)) }
           if (binding.route.model !== null) run.model = binding.route.model
           if (binding.route.effort !== null) run.reasoningEffort = binding.route.effort
           return yield* kernel.invoke(agentRun, run)
@@ -436,7 +481,11 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
             return { _tag: 'Reply', text: 'Only the people this installation lets prompt here (`chat-bridge.prompters`) set what its turns run on.' } as const
           const changed = yield* changeRoute({ thread: binding.thread, [fieldOf[command.name]]: command.value })
           const set =
-            command.name === 'model' ? changed.route.model : command.name === 'effort' ? changed.route.effort : (changed.route.agent ?? defaultProfile)
+            command.name === 'model'
+              ? changed.route.model
+              : command.name === 'effort'
+                ? changed.route.effort
+                : (changed.route.agent ?? (yield* profileOf(binding.channel)))
           return { _tag: 'Reply', text: `Next turns here use ${set ?? 'the thread default'}.` } as const
         }).pipe(
           Effect.catchTag('ChatBridgeRefused', error => Effect.succeed({ _tag: 'Reply', text: `${error.message}. ${error.hint}` } as const)),
@@ -643,6 +692,129 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           }),
       })
 
+      const refusedProfile = (profile: string | undefined) =>
+        Effect.gen(function* () {
+          if (profile === undefined || profile === '') return undefined
+          const profiles = (yield* routeChoices).profile
+          if (profiles.includes(profile)) return undefined
+          return new ChatBridgeRefused({
+            message: `${profile} is not an agent profile here`,
+            hint: `Pick one of: ${profiles.join(', ') || 'none configured'}.`,
+          })
+        })
+
+      const channelsList = contribute(chatBridgeChannelsList).impl({ name: 'chat-bridge', run: () => Effect.map(listChannels, channels => ({ channels })) })
+
+      const channelsAvailable = contribute(chatBridgeChannelsAvailable).impl({
+        name: 'chat-bridge',
+        run: () =>
+          Effect.gen(function* () {
+            const listed = new Set((yield* listChannels).map(each => each.channel))
+            const visible = yield* adapter.channels
+            return {
+              channels: visible.map(each => ({
+                channel: each.channel,
+                name: each.name,
+                guild: each.guild,
+                guildName: each.guildName,
+                added: listed.has(each.channel),
+              })),
+            }
+          }),
+      })
+
+      const channelsAdd = contribute(chatBridgeChannelsAdd).impl({
+        name: 'chat-bridge',
+        run: input =>
+          Effect.gen(function* () {
+            const profileRefusal = yield* refusedProfile(input.profile)
+            if (profileRefusal !== undefined) return yield* profileRefusal
+            const visible = yield* adapter.channels
+            const unknown = input.channels.filter(id => !visible.some(each => each.channel === id))
+            if (unknown.length > 0)
+              return yield* new ChatBridgeRefused({
+                message: `the bot cannot view or post in ${unknown.join(', ')}`,
+                hint: `Invite the bot to that server and give it View Channel and Send Messages there, then pick from \`mao chat-bridge channels available\`.`,
+              })
+            const addedBy = (yield* CurrentInvocation).participant.id
+            const addedAt = yield* Clock.currentTimeMillis
+            const picked = visible.filter(each => input.channels.includes(each.channel))
+            const added = yield* store.addChannels(
+              picked.map(each => ({
+                channel: each.channel,
+                guild: each.guild,
+                name: each.name,
+                guildName: each.guildName,
+                profile: input.profile === undefined || input.profile === '' ? null : input.profile,
+                mode: input.mode ?? 'threads',
+                project: null,
+                addedBy,
+                addedAt,
+              })),
+            )
+            yield* Effect.forEach(new Set(picked.map(each => each.guild)), adapter.admitGuild, { discard: true })
+            return { channels: yield* listChannels, added }
+          }),
+      })
+
+      const channelsRemove = contribute(chatBridgeChannelsRemove).impl({
+        name: 'chat-bridge',
+        run: input =>
+          Effect.gen(function* () {
+            const listed = yield* listChannels
+            const unknown = input.channels.filter(id => !listed.some(each => each.channel === id))
+            if (unknown.length > 0)
+              return yield* new ChatBridgeRefused({
+                message: `the bridge does not listen in ${unknown.join(', ')}`,
+                hint: 'Pick channels from `mao chat-bridge channels list`.',
+              })
+            const targets = listed.filter(each => input.channels.includes(each.channel))
+            if (targets.some(each => each.configured))
+              return yield* new ChatBridgeRefused({
+                message: 'the configured channel is not removed here',
+                hint: 'Change it with `mao config set chat-bridge.discordChannel <channel id>`.',
+              })
+            if (input.confirm !== true) return { channels: targets, removed: false }
+            yield* store.removeChannels(input.channels)
+            return { channels: targets, removed: true }
+          }),
+      })
+
+      const channelsSet = contribute(chatBridgeChannelsSet).impl({
+        name: 'chat-bridge',
+        run: input =>
+          Effect.gen(function* () {
+            const current = yield* channelNamed(input.channel)
+            if (current === undefined)
+              return yield* new ChatBridgeRefused({
+                message: `the bridge does not listen in ${input.channel}`,
+                hint: `Add it first with \`mao chat-bridge channels add --channels ${input.channel}\`.`,
+              })
+            const profileRefusal = yield* refusedProfile(input.profile)
+            if (profileRefusal !== undefined) return yield* profileRefusal
+            if (input.project !== undefined && input.project !== '' && !input.project.startsWith('/'))
+              return yield* new ChatBridgeRefused({
+                message: `${input.project} is not an absolute path`,
+                hint: 'Pass the repository’s full path, such as `/home/me/dev/maocode`.',
+              })
+            const cleared = (value: string | undefined, before: string | null) => (value === undefined ? before : value === '' ? null : value)
+            const next: ChatChannel = {
+              channel: current.channel,
+              guild: current.guild,
+              name: current.name,
+              guildName: current.guildName,
+              profile: cleared(input.profile, current.profile),
+              mode: input.mode ?? current.mode,
+              project: cleared(input.project, current.project),
+              configured: current.configured,
+              addedBy: current.addedBy,
+              addedAt: current.addedAt,
+            }
+            yield* store.putChannel(next)
+            return { channel: next }
+          }),
+      })
+
       const exposures = exposeTools({
         name: 'chat-bridge',
         entries: [
@@ -668,6 +840,46 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
             _tag: 'Tool',
             operation: chatBridgeResume.id,
             render: { _tag: 'Text', lines: ['[[resumed {resumed.scope} {resumed.target|default:everything} · ]]{mirrors} mirrors told'] },
+          },
+          {
+            _tag: 'Tool',
+            operation: chatBridgeChannelsList.id,
+            render: {
+              _tag: 'Text',
+              lines: [
+                {
+                  each: 'channels',
+                  empty: 'no channel is listened in',
+                  lines: ['#{name} ({guildName}) · {channel} · {mode} · profile {profile|default:default}[[ · {project}]]{configured|yes: · configured}'],
+                },
+              ],
+            },
+          },
+          {
+            _tag: 'Tool',
+            operation: chatBridgeChannelsAvailable.id,
+            render: {
+              _tag: 'Text',
+              lines: [{ each: 'channels', empty: 'the bot can post in no channel yet', lines: ['{added|yes:✓ }#{name} ({guildName}) · {channel}'] }],
+            },
+          },
+          {
+            _tag: 'Tool',
+            operation: chatBridgeChannelsAdd.id,
+            render: { _tag: 'Text', lines: ['added {added} · listening in:', { each: 'channels', lines: ['#{name} ({guildName}) · {mode}'] }] },
+          },
+          {
+            _tag: 'Tool',
+            operation: chatBridgeChannelsRemove.id,
+            render: {
+              _tag: 'Text',
+              lines: ['{removed|yes:removed}{removed|no:would remove (pass --confirm)}:', { each: 'channels', lines: ['#{name} ({guildName})'] }],
+            },
+          },
+          {
+            _tag: 'Tool',
+            operation: chatBridgeChannelsSet.id,
+            render: { _tag: 'Text', lines: ['#{channel.name} · {channel.mode} · profile {channel.profile|default:default}[[ · {channel.project}]]'] },
           },
           { _tag: 'Tool', operation: chatBridgeThread.id },
           { _tag: 'Tool', operation: chatBridgeCatchUp.id },
@@ -723,7 +935,9 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
         run: () =>
           Stream.unwrap(
             Effect.gen(function* () {
-              const guilds = [...new Set((yield* store.all.pipe(Effect.orElseSucceed(() => []))).map(binding => binding.guild))]
+              const mirrored = (yield* store.all.pipe(Effect.orElseSucceed(() => []))).map(binding => binding.guild)
+              const listed = (yield* store.channels.pipe(Effect.orElseSucceed(() => []))).map(channel => channel.guild)
+              const guilds = [...new Set([...mirrored, ...listed])]
               yield* adapter.listen({ guilds, ready: recoverAll, message: relayIn, command: answerCommand })
               yield* Effect.forkScoped(pauseTimer)
               return Stream.concat(Stream.fromEffect(adapter.connection), Stream.never)
@@ -758,6 +972,11 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
         resume,
         threadState,
         catchUp,
+        channelsList,
+        channelsAvailable,
+        channelsAdd,
+        channelsRemove,
+        channelsSet,
         serve,
         threadCard,
         whenLoaded(exposures),

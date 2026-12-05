@@ -697,6 +697,12 @@ export const adminOperations: ReadonlyArray<string> = [
   'chatBridge.thread',
   'chatBridge.catchUp',
   'chatBridge.takeover',
+  // Which channels the bot listens in, and what the bot can see in its servers: channel and server names of other people's spaces.
+  'chatBridge.channels.list',
+  'chatBridge.channels.available',
+  'chatBridge.channels.add',
+  'chatBridge.channels.remove',
+  'chatBridge.channels.set',
   'team.create',
   'team.list',
   'team.invite',
