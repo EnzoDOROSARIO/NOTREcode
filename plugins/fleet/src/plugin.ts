@@ -767,7 +767,8 @@ export const fleetPlugin = (options: FleetOptions) =>
           })
         // Placement and the slot it needs are decided together, synchronously on the coordinator before this call hashes
         // any workspace: two calls cannot both take the last free slot while neither has dispatched a frame yet.
-        const thread = (yield* CurrentInvocation).scope.thread
+        // A call made inside a thread keeps that thread; a CLI call carries none, so the thread it names is the label.
+        const thread = (yield* CurrentInvocation).scope.thread ?? input.thread
         const decided: CommandDecision = yield* Effect.gen(function* () {
           if (mode === 'local') return localDecision('forced', 'caller asked for local placement')
           if (input.workerId !== undefined) {

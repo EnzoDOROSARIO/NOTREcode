@@ -1,7 +1,7 @@
 import { type AnyOperation, makeKernel } from '@maocode/kernel'
 import { kebab } from '@maocode/runtime-contracts/kebab'
 import { operationsExplain } from '@maocode/runtime'
-import { Effect, Schema, Stream } from 'effect'
+import { Config, Effect, Option, Schema, Stream } from 'effect'
 import { withCaller } from '../caller.ts'
 import { contractsPlugin } from '../contracts.ts'
 import { cliErrors, type CliFailure } from '../errors.ts'
@@ -170,6 +170,29 @@ const parseInput = (options: OpsCallOptions) =>
     )
   })
 
+const InputObject = Schema.Record(Schema.String, Schema.Json)
+const TopLevelProperties = Schema.Struct({ properties: Schema.Record(Schema.String, Schema.Unknown) })
+
+/** Mutations whose `thread` only labels or scopes the call, so filling it from the turn cannot act on that thread. */
+const threadLabelMutations: ReadonlySet<string> = new Set(['fleet.run'])
+
+/**
+ * Inside an agent turn `MAO_THREAD_ID` is the default thread: a query, or a mutation whose `thread` is only a label,
+ * whose input declares a top-level `thread` the JSON leaves out gets it, so `mao op run --remote fleet.run '…'` from a
+ * turn's shell is attributed to that turn's thread. Any other mutation (archive, remove, integrate…) keeps a missing
+ * `thread` missing, so a raw call can never act on the turn's own thread by omission. The registry is read only when the
+ * variable is set.
+ */
+const withTurnThread = Effect.fn('ops turn thread fill')(function* (operationId: string, input: Schema.Json) {
+  const thread = yield* Config.option(Config.String('MAO_THREAD_ID')).pipe(Effect.orElseSucceed(() => Option.none<string>()))
+  const object = Schema.decodeUnknownOption(InputObject)(input)
+  if (Option.isNone(thread) || Option.isNone(object) || 'thread' in object.value) return input
+  const operation = (yield* registry).find(candidate => candidate.id === operationId)
+  if (operation === undefined || (operation.kind !== 'query' && !threadLabelMutations.has(operation.id))) return input
+  const declared = Schema.decodeUnknownOption(TopLevelProperties)(Schema.toJsonSchemaDocument(operation.input).schema)
+  return Option.isSome(declared) && 'thread' in declared.value.properties ? { ...object.value, thread: thread.value } : input
+})
+
 /** The kernel says `UnknownOperation` when the id names nothing; a typo deserves the ids it probably meant. */
 const unknownOperation = (error: CliFailure) => error.code === 'not_found' && error.message.includes('UnknownOperation')
 
@@ -211,7 +234,7 @@ const run = (options: OpsCallOptions & { readonly target: RemoteTarget }) =>
   withCaller(options.target, {}, caller =>
     Effect.gen(function* () {
       const out = yield* Output
-      const input = yield* parseInput(options)
+      const input = yield* withTurnThread(options.operation, yield* parseInput(options))
       const output = yield* caller
         .invokeEncoded(options.operation, input)
         .pipe(Effect.catchIf(unknownOperation, error => suggestStreaming(options.operation, error)))
@@ -224,7 +247,7 @@ const watch = (options: OpsCallOptions & { readonly target: RemoteTarget }) =>
   withCaller(options.target, {}, caller =>
     Effect.gen(function* () {
       const out = yield* Output
-      const input = yield* parseInput(options)
+      const input = yield* withTurnThread(options.operation, yield* parseInput(options))
       yield* caller
         .streamEncoded(options.operation, input)
         .pipe(Stream.runForEach(element => Effect.flatMap(formats.compactJson(element), text => out.line(text))))

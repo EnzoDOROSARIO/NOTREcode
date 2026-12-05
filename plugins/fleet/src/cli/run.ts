@@ -1,5 +1,5 @@
 import { defineCliCommand, failure, Output, render, Server } from '@maocode/cli-plugin'
-import { Effect, Schema } from 'effect'
+import { Config, Effect, Option, Schema } from 'effect'
 import { fleetRun, type FleetRunInput } from '../contracts.ts'
 import { onFleet } from './fleet.ts'
 
@@ -19,6 +19,7 @@ interface AskedRun {
   timeoutMs?: number
   workerId?: string
   workspace?: string
+  thread?: string
 }
 
 /**
@@ -33,6 +34,7 @@ const inputOf = (options: {
   readonly timeoutMs: number | undefined
   readonly workerId: string | undefined
   readonly workspace: string | undefined
+  readonly thread: string | undefined
 }): FleetRunInput => {
   const asked: AskedRun = { command: options.command.join(' ') }
   if (options.cwd !== undefined) asked.cwd = options.cwd
@@ -41,6 +43,7 @@ const inputOf = (options: {
   if (options.timeoutMs !== undefined) asked.timeoutMs = options.timeoutMs
   if (options.workerId !== undefined) asked.workerId = options.workerId
   if (options.workspace !== undefined) asked.workspace = options.workspace
+  if (options.thread !== undefined) asked.thread = options.thread
   return asked
 }
 
@@ -86,6 +89,8 @@ export const fleetRunCommand = defineCliCommand({
       const out = yield* Output
       const command = args.command ?? []
       if (command.length === 0) return yield* failure('mao fleet run needs a command', 'Run `mao fleet run -- <command>`, e.g. `mao fleet run -- pnpm test`.')
+      // Inside a turn the host that runs it shows the turn's thread: the call itself reaches the coordinator with none.
+      const thread = yield* Config.option(Config.String('MAO_THREAD_ID')).pipe(Effect.orElseSucceed(() => Option.none<string>()))
       const answer = yield* onFleet(
         server.invoke(
           fleetRun,
@@ -97,6 +102,7 @@ export const fleetRunCommand = defineCliCommand({
             timeoutMs: flags.timeout,
             workerId: flags.worker,
             workspace: flags.workspace,
+            thread: Option.getOrUndefined(thread),
           }),
         ),
       )

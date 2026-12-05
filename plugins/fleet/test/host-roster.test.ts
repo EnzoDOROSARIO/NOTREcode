@@ -132,6 +132,22 @@ describe('fleet host roster', () => {
           assert.deepStrictEqual(hostOf(yield* cluster.kernel.invoke(fleetHosts, {}), 'worker-1').threads, ['thread-a'])
           yield* Fiber.join(running)
 
+          // A CLI call reaches the coordinator with no thread scope (`mao op run --remote` from a turn's shell): the thread it
+          // names is the label; a call that carries a scope keeps the scope's.
+          const fromCli = yield* cluster.kernel.invoke(fleetRun, { command: 'sleep 1', placement: 'remote', thread: 'thread-cli' }).pipe(Effect.forkScoped)
+          while ((yield* PubSub.take(reserved))._tag !== 'SlotReserved') yield* Effect.void
+          assert.deepStrictEqual(hostOf(yield* cluster.kernel.invoke(fleetHosts, {}), 'worker-1').threads, ['thread-cli'])
+          yield* Fiber.join(fromCli)
+          const scoped = yield* cluster.kernel
+            .invoke(fleetRun, { command: 'sleep 1', placement: 'remote', thread: 'thread-cli' })
+            .pipe(
+              Effect.provideService(CurrentInvocation, { participant: { id: 'local', kind: 'human' }, scope: { thread: 'thread-a' }, correlationId: 'c' }),
+              Effect.forkScoped,
+            )
+          while ((yield* PubSub.take(reserved))._tag !== 'SlotReserved') yield* Effect.void
+          assert.deepStrictEqual(hostOf(yield* cluster.kernel.invoke(fleetHosts, {}), 'worker-1').threads, ['thread-a'])
+          yield* Fiber.join(scoped)
+
           yield* cluster.coordinator.drain('worker-1', 5_000)
           const gone = hostOf(yield* cluster.kernel.invoke(fleetHosts, {}), 'worker-1')
           assert.deepInclude(gone, { connected: false, status: 'offline', threads: [] })

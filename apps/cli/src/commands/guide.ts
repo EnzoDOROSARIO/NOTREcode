@@ -151,7 +151,8 @@ press it twice to leave (or Ctrl-D, /exit). History lives in $MAOCODE_HOME/histo
 and runs are durable, \`mao runs list\` shows a turn you left running.`,
   env: `Inside an agent turn, every shell command gets MAO_THREAD_ID, MAO_RUN_ID, MAO_PROJECT, MAO_WORKSPACE, MAO_HOME and
 MAO_CLI, so a nested \`$MAO_CLI threads show\` targets the turn's thread without flags. Commands that take a thread or
-run id default to MAO_THREAD_ID / MAO_RUN_ID; MAO_PROJECT is the project when MAOCODE_PROJECT is unset.
+run id default to MAO_THREAD_ID / MAO_RUN_ID, and \`mao ops run\` fills a \`thread\` a query or \`fleet.run\` leaves out (never
+another mutation's); MAO_PROJECT is the project when MAOCODE_PROJECT is unset.
 MAOCODE_HOME and MAOCODE_PROJECT override the installation home and project.`,
   completions: `\`mao completions bash|zsh|fish\` prints a small script that asks \`mao __complete <words…>\` for candidates,
 so operation ids, thread ids, run ids and enum values stay live. Install: \`mao completions zsh > ~/.zfunc/_mao\`

@@ -346,6 +346,57 @@ describe.concurrent('guide and context', () => {
     // Three CLI runs, measured alone at load 37: 3.1 s.
     15_000,
   )
+
+  // The r28 fleet report: `mao op run --remote fleet.run` from a turn's shell reached the Fleet panel as "Busy" with no
+  // thread, because the raw call never read MAO_THREAD_ID the way every generated command does.
+  live(
+    'ops run fills a thread field the input leaves out from MAO_THREAD_ID, and a thread the input names wins',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const decodeThread = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ id: Schema.String, title: Schema.String })))
+        const first = decodeThread((yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'new', 'from the turn', '--json'] })).stdout)
+        const second = decodeThread((yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'new', 'named one', '--json'] })).stdout)
+        const filled = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['ops', 'run', 'threads.get', '{}'], env: { MAO_THREAD_ID: first.id } })
+        assert.isTrue(filled.success, filled.output)
+        assert.strictEqual(decodeThread(filled.stdout).id, first.id)
+        const named = yield* runCliIn({
+          home: dirs.home,
+          project: dirs.project,
+          args: ['ops', 'run', 'threads.get', JSON.stringify({ thread: second.id })],
+          env: { MAO_THREAD_ID: first.id },
+        })
+        assert.strictEqual(decodeThread(named.stdout).id, second.id)
+      }),
+    // Four CLI runs.
+    15_000,
+  )
+
+  // Only queries and label-only mutations take the turn's thread: a raw mutation that omits `thread` must never act on the
+  // turn's own thread.
+  live(
+    'ops run leaves a mutation without a thread unfilled, so it cannot archive the turn thread',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const Thread = Schema.fromJsonString(Schema.Struct({ id: Schema.String, archivedAt: Schema.NullOr(Schema.Number) }))
+        const turn = Schema.decodeUnknownSync(Thread)(
+          (yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'new', 'the turn', '--json'] })).stdout,
+        )
+        const archive = yield* runCliIn({
+          home: dirs.home,
+          project: dirs.project,
+          args: ['ops', 'run', 'threads.archive', '{}'],
+          env: { MAO_THREAD_ID: turn.id },
+        })
+        assert.isFalse(archive.success, archive.output)
+        const after = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['ops', 'run', 'threads.get', JSON.stringify({ thread: turn.id })] })
+        assert.isTrue(after.success, after.output)
+        assert.isNull(Schema.decodeUnknownSync(Thread)(after.stdout).archivedAt, 'the turn thread is not archived')
+      }),
+    // Three CLI runs.
+    15_000,
+  )
 })
 
 describe.concurrent('threads search, export, import, fork', () => {

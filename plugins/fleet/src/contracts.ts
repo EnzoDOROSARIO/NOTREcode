@@ -408,6 +408,12 @@ export const FleetRunInput = Schema.Struct({
     }),
   ),
   workspace: Schema.optional(Schema.String.annotate({ description: "Workspace root to snapshot. Default: the calling thread's `workspace.root`." })),
+  thread: Schema.optional(
+    Schema.String.annotate({
+      description:
+        "The thread this command works for, shown on the host that runs it (the Fleet panel's Working on). A label only, it grants nothing; a call made inside a thread keeps that thread. The CLI fills it from $MAO_THREAD_ID.",
+    }),
+  ),
 })
 export type FleetRunInput = typeof FleetRunInput.Type
 
