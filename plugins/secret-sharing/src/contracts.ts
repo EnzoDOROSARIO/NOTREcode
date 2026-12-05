@@ -1,0 +1,224 @@
+import { defineOperation } from '@maocode/kernel'
+import { Schema } from 'effect'
+
+/**
+ * Sharing a `secret:ALIAS` with another of the owner's machines, one run at a time. A grant is secret × machine ×
+ * scope; a person approves it; a worker resolves it per run over the signed peer channel and gets an envelope only its
+ * run key opens; every resolution leaves an audit row without the value. See `plans/work/secret-sharing-plan.md`.
+ */
+
+const Alias = Schema.String.check(Schema.isPattern(/^[A-Za-z_][A-Za-z0-9_]*$/), Schema.isMaxLength(120))
+const Id = Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(200))
+/** The run kind a grant allows: `fleet`, `bridge`, `agent` or a plugin id. Matched exactly. */
+const Scope = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9.-]*$/), Schema.isMaxLength(64))
+const Note = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(500))
+const Base64UrlText = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]+$/), Schema.isMaxLength(200))
+const Millis = Schema.Int
+
+const sharingFailureReasons = [
+  'not-owner',
+  'agent-refused',
+  'unknown-grant',
+  'no-grant',
+  'not-owner-rooted',
+  'unknown-secret',
+  'lease-ended',
+  'owner-refused',
+  'owner-unreachable',
+  'invalid',
+  'storage',
+] as const
+
+export class SharingFailure extends Schema.TaggedError<SharingFailure>()('SharingFailure', {
+  reason: Schema.Literals(sharingFailureReasons),
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+export const GrantState = Schema.Literals(['proposed', 'active', 'revoked'])
+export type GrantState = typeof GrantState.Type
+
+export const Grant = Schema.Struct({
+  id: Id,
+  secret: Alias,
+  /** The machine's installation key (`did:key:…`), the identity its signed peer requests carry. */
+  machine: Id,
+  /** What a person calls the machine (`cachyos`); the key is what is checked. */
+  machineLabel: Schema.NullOr(Schema.String),
+  scope: Scope,
+  state: GrantState,
+  note: Schema.NullOr(Schema.String),
+  proposedBy: Schema.String,
+  createdAt: Millis,
+  approvedAt: Schema.NullOr(Millis),
+  approvedBy: Schema.NullOr(Schema.String),
+  revokedAt: Schema.NullOr(Millis),
+  lastUsedAt: Schema.NullOr(Millis),
+})
+export type Grant = typeof Grant.Type
+
+export const AuditEntry = Schema.Struct({
+  id: Schema.Int,
+  secret: Schema.String,
+  machine: Schema.String,
+  scope: Schema.String,
+  run: Schema.String,
+  lease: Schema.NullOr(Schema.String),
+  outcome: Schema.Literals(['granted', 'refused']),
+  reason: Schema.NullOr(Schema.String),
+  at: Millis,
+})
+export type AuditEntry = typeof AuditEntry.Type
+
+/** An envelope sealed to the run's own key: drop's sealing (X25519, HKDF-SHA-256, AES-256-GCM), header as AAD. */
+export const SealedSecret = Schema.Struct({
+  secret: Alias,
+  envelope: Schema.Struct({
+    v: Schema.Literal(1),
+    ephemeral: Base64UrlText,
+    salt: Base64UrlText,
+    nonce: Base64UrlText,
+    ciphertext: Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]+$/), Schema.isMaxLength(20_000)),
+    header: Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]+$/), Schema.isMaxLength(1_000)),
+  }),
+})
+export type SealedSecret = typeof SealedSecret.Type
+
+export const secretsGrantsList = defineOperation({
+  id: 'secrets.grants.list',
+  kind: 'query',
+  description:
+    'Every secret grant this installation holds: which secret, which machine, which run kind (scope), whether it is proposed, active or revoked, who approved it and when it was last used. Never a value. Filter by `secret`, `machine` or `state`. Read-only.',
+  input: Schema.Struct({
+    secret: Schema.optionalKey(Alias),
+    machine: Schema.optionalKey(Id),
+    state: Schema.optionalKey(GrantState),
+  }),
+  output: Schema.Struct({ grants: Schema.Array(Grant) }),
+  error: SharingFailure,
+})
+
+export const secretsGrantsPropose = defineOperation({
+  id: 'secrets.grants.propose',
+  kind: 'mutation',
+  description:
+    'Propose sharing one `secret:ALIAS` with one machine (its installation key, `did:key:…`) for one run kind (`scope`: `fleet`, `bridge`, `agent`, a plugin id). The grant waits as `proposed` until a person who owns this installation approves it (`secrets.grants.approve`); proposing the same grant twice answers the existing one. Runs only when the user asked.',
+  input: Schema.Struct({
+    secret: Alias,
+    machine: Id,
+    scope: Scope,
+    machineLabel: Schema.optionalKey(Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(120))),
+    note: Schema.optionalKey(Note),
+  }),
+  output: Schema.Struct({ grant: Grant }),
+  error: SharingFailure,
+})
+
+export const secretsGrantsApprove = defineOperation({
+  id: 'secrets.grants.approve',
+  kind: 'mutation',
+  description:
+    'Approve a proposed secret grant, so that machine may resolve that secret for runs of that kind. Human-only: the installation owner decides, and an agent is refused with the command the person runs. Runs only when the user asked.',
+  input: Schema.Struct({ id: Id }),
+  output: Schema.Struct({ grant: Grant }),
+  error: SharingFailure,
+})
+
+export const secretsGrantsRevoke = defineOperation({
+  id: 'secrets.grants.revoke',
+  kind: 'mutation',
+  description:
+    'Revoke a secret grant: the machine can no longer resolve the secret, and the leases its running processes hold end, so those processes stop at their next lease check. Without `confirm: true` it answers what it would revoke and changes nothing. Human-only. Runs only when the user asked.',
+  input: Schema.Struct({ id: Id, confirm: Schema.optionalKey(Schema.Boolean) }),
+  output: Schema.Struct({ grant: Grant, leases: Schema.Int, applied: Schema.Boolean }),
+  error: SharingFailure,
+})
+
+export const secretsAudit = defineOperation({
+  id: 'secrets.audit',
+  kind: 'query',
+  description:
+    'Every secret resolution another machine asked for, newest first: secret, machine, run kind, run, lease, granted or refused and why, and when. Never a value, its length or a hash. Read-only.',
+  input: Schema.Struct({
+    secret: Schema.optionalKey(Alias),
+    machine: Schema.optionalKey(Id),
+    limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 500 }))),
+  }),
+  output: Schema.Struct({ entries: Schema.Array(AuditEntry) }),
+  error: SharingFailure,
+})
+
+const RunIdentity = Schema.Struct({
+  id: Id,
+  /** The participant the run is rooted at, on the machine that runs it: what the owner-rooted check reads. */
+  owner: Id,
+})
+
+export const secretsShareResolve = defineOperation({
+  id: 'secrets.share.resolve',
+  kind: 'mutation',
+  description:
+    'Peer-facing: another machine resolves secrets for one of its runs. Checks an active grant for each secret, the calling machine (from its signed request) and the run kind, and that the run is rooted at this installation’s owner; answers each value sealed to the run key in `key` and one lease, and records an audit row per secret. Internal: only the peer channel calls it.',
+  input: Schema.Struct({
+    secrets: Schema.Array(Alias).check(Schema.isMinLength(1), Schema.isMaxLength(20)),
+    scope: Scope,
+    run: RunIdentity,
+    /** The run's ephemeral X25519 public key, base64url: only that run's process memory can open the answer. */
+    key: Base64UrlText,
+  }),
+  output: Schema.Struct({ lease: Id, expiresAt: Millis, sealed: Schema.Array(SealedSecret) }),
+  error: SharingFailure,
+})
+
+export const secretsShareLease = defineOperation({
+  id: 'secrets.share.lease',
+  kind: 'query',
+  description:
+    'Peer-facing: whether one lease the calling machine holds is still live. A revoked grant ends its leases, and the worker stops the process that holds one. Internal: only the peer channel calls it. Read-only.',
+  input: Schema.Struct({ lease: Id }),
+  output: Schema.Struct({ live: Schema.Boolean }),
+  error: SharingFailure,
+})
+
+const SecretBinding = Schema.Struct({
+  secret: Alias,
+  /** The environment variable the process reads it from; the alias by default. */
+  env: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[A-Za-z_][A-Za-z0-9_]*$/), Schema.isMaxLength(120))),
+})
+
+export const secretsRun = defineOperation({
+  id: 'secrets.run',
+  kind: 'mutation',
+  description:
+    'Run one program with secrets another machine shares with this one, as `op run` does: the values are resolved for this run from the owner installation at `owner` (its URL), held in memory, put in the program’s environment only, and masked in its stdout and stderr. Waits while the owner is unreachable (never a cached value); stops the program when its lease ends. Runs only when the user asked.',
+  input: Schema.Struct({
+    owner: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(500)),
+    scope: Scope,
+    secrets: Schema.Array(SecretBinding).check(Schema.isMinLength(1), Schema.isMaxLength(20)),
+    command: Schema.Array(Schema.String).check(Schema.isMinLength(1)),
+    cwd: Schema.optionalKey(Schema.String),
+    /** How long to wait for an unreachable owner before giving up, in milliseconds. */
+    waitMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 86_400_000 }))),
+  }),
+  output: Schema.Struct({
+    exitCode: Schema.NullOr(Schema.Int),
+    stdout: Schema.String,
+    stderr: Schema.String,
+    lease: Schema.String,
+    /** How many times the owner could not be reached before it answered. */
+    waited: Schema.Int,
+    stoppedBy: Schema.NullOr(Schema.Literals(['lease-ended'])),
+  }),
+  error: SharingFailure,
+})
+
+export const sharingOperations = [
+  secretsGrantsList,
+  secretsGrantsPropose,
+  secretsGrantsApprove,
+  secretsGrantsRevoke,
+  secretsAudit,
+  secretsShareResolve,
+  secretsShareLease,
+  secretsRun,
+] as const

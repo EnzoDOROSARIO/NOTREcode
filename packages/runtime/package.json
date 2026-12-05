@@ -97,6 +97,7 @@
     "@maocode/reviews": "workspace:*",
     "@maocode/runs": "workspace:*",
     "@maocode/runtime-contracts": "workspace:*",
+    "@maocode/secret-sharing": "workspace:*",
     "@maocode/secret-stores": "workspace:*",
     "@maocode/secret-vaults": "workspace:*",
     "@maocode/self-improve": "workspace:*",

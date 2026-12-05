@@ -1926,6 +1926,9 @@ importers:
       '@maocode/runtime-contracts':
         specifier: workspace:*
         version: link:../runtime-contracts
+      '@maocode/secret-sharing':
+        specifier: workspace:*
+        version: link:../../plugins/secret-sharing
       '@maocode/secret-stores':
         specifier: workspace:*
         version: link:../../plugins/secret-stores
@@ -6729,6 +6732,37 @@ importers:
       '@maocode/kernel-test':
         specifier: workspace:*
         version: link:../../packages/kernel/test
+
+  plugins/secret-sharing:
+    dependencies:
+      '@maocode/drop':
+        specifier: workspace:*
+        version: link:../drop
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@maocode/mcp':
+        specifier: workspace:*
+        version: link:../mcp
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
+      '@maocode/storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.7
+    devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.7(effect@4.1.7)(redis@6.3.1)
+      '@maocode/federation':
+        specifier: workspace:*
+        version: link:../federation
+      '@maocode/storage-sqlite':
+        specifier: workspace:*
+        version: link:../storage-sqlite
 
   plugins/secret-stores:
     dependencies:

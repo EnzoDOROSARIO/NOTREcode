@@ -1,0 +1,77 @@
+{
+  "plugin": "secret-sharing",
+  "features": [
+    {
+      "id": "grants",
+      "title": "Grants a person approves",
+      "summary": "A grant names one secret, one machine and one kind of run. Anyone may propose it; only a person who owns the installation approves it, and an agent is refused with the command the person runs.",
+      "surfaces": ["agent", "server"],
+      "operations": ["secrets.grants.propose", "secrets.grants.approve", "secrets.grants.list"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/secret-sharing/test/sharing.test.ts",
+          "test": "an agent may propose a grant, only a person approves it"
+        }
+      ]
+    },
+    {
+      "id": "run",
+      "title": "Run a program with a shared secret, masked",
+      "summary": "`secrets.run` resolves the run's secrets from the owner machine over the signed peer channel, sealed to a key only that run holds, puts them in the program's environment only and masks them in its output; every resolution leaves an audit row without the value.",
+      "surfaces": ["agent", "server"],
+      "operations": ["secrets.run", "secrets.share.resolve", "secrets.audit"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/secret-sharing/test/sharing.test.ts",
+          "test": "a granted run gets the value in its environment only, masked in its output, and leaves an audit row without it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/secret-sharing/test/sharing.test.ts",
+          "test": "no grant for that run kind: refused at once with the command that proposes one, and audited"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/secret-sharing/test/mask.test.ts",
+          "test": "masks a value split across chunks, so no prefix and suffix pair leaks"
+        }
+      ]
+    },
+    {
+      "id": "revoke",
+      "title": "Revoke a grant and stop the processes that hold it",
+      "summary": "Revoking previews first; with confirm it drops the grant and ends its leases, and the worker stops the program at its next lease check.",
+      "surfaces": ["agent", "server"],
+      "operations": ["secrets.grants.revoke", "secrets.share.lease"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/secret-sharing/test/sharing.test.ts",
+          "test": "revoking a grant previews first, then ends the lease and stops the running process"
+        }
+      ]
+    },
+    {
+      "id": "offline-owner",
+      "title": "Wait for the owner machine, never a cached value",
+      "summary": "An unreachable owner machine is retried until the wait runs out, with 'waiting for owner machine'; a refusal fails at once.",
+      "surfaces": ["server"],
+      "operations": ["secrets.run"],
+      "settings": ["secret-sharing.retryMs", "secret-sharing.waitMs"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/secret-sharing/test/sharing.test.ts",
+          "test": "retries while the owner is unreachable, then answers how often it waited"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/secret-sharing/test/sharing.test.ts",
+          "test": "gives up after the wait with \"waiting for owner machine\", never a cached value"
+        }
+      ]
+    }
+  ]
+}
