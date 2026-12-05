@@ -5,10 +5,11 @@ import { Mentions, type MentionSpan } from '@maocode/runtime-contracts/mention-t
 import { ToolViews } from '@maocode/runtime-contracts/tool-view'
 import { Html } from '@effect/ui/html'
 import { PreviewCard, type PreviewCardTriggerElement } from '@effect/ui-kit'
-import { Clock, Effect, Queue, Schema, Stream } from 'effect'
+import { Clock, Effect, Schema, Stream } from 'effect'
 import { classes, phoneTargets, srOnly, truncate } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { registryVersions, slotItems } from '@maocode/web-plugin/slot-items'
+import { ReachEdge } from '@maocode/web-plugin/reach-edge'
 import { Format } from '../format.ts'
 import { iconMasks, isMask } from '@maocode/web-plugin/icons'
 import { pageRegistry } from '../shell/page-registry.ts'
@@ -125,32 +126,13 @@ export const TimelineEvents = UiSchema.TaggedEnum({
   OpenedPanel: { kind: Schema.String, params: Schema.Record(Schema.String, Schema.String) },
 })
 
-/**
- * The page before the loaded rows, read as the reader nears the top: an observer on the "Show earlier messages" row
- * inside the thread's scroll box. The box scrolls from its end (column-reverse), so rows drawn above keep the one
- * under the reader's eye where it was. The row is keyed by the oldest row it sits above, so each page mounts a fresh
- * observer, which reports at once when the page that arrived still leaves the row in reach.
- */
-export const ReachTop = Mount.makeStream('TimelineReachTop', { args: {} }, (row: Element) =>
-  Stream.callback<void>(queue =>
-    Effect.acquireRelease(
-      Effect.sync(() => {
-        const observer = new IntersectionObserver(
-          entries => {
-            if (entries.some(entry => entry.isIntersecting)) Queue.offerUnsafe(queue, undefined)
-          },
-          { root: row.closest('[id^="thread-scroll"]'), rootMargin: '600px 0px 0px 0px' },
-        )
-        observer.observe(row)
-        return observer
-      }),
-      observer => Effect.sync(() => observer.disconnect()),
-    ).pipe(Effect.andThen(Effect.never)),
-  ),
-)
-
 /** One mount value for every draw: a fresh one each render would observe again. */
-const reachTop = ReachTop({}).pipe(Mount.map(() => TimelineMessage.ShowedEarlier()))
+/**
+ * The page before the loaded rows, read as the reader nears the top (`ReachEdge`'s shared read-ahead): the box scrolls from
+ * its end (column-reverse), so rows drawn above keep the one under the reader's eye where it was. The row is keyed by the
+ * oldest row it sits above, so each page mounts a fresh observer.
+ */
+const reachTop = ReachEdge({ edge: 'start' }).pipe(Mount.map(() => TimelineMessage.ShowedEarlier()))
 
 /** The references' hover cards and clicks (`mention-card.ts`), loaded with the first timeline and bound on its root. */
 export const MentionCards = Mount.makeStream('TimelineMentionCards', { args: {} }, (root: Element) =>

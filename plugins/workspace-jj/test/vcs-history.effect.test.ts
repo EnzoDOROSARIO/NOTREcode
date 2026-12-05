@@ -1,3 +1,4 @@
+import { ReachEdge } from '@maocode/web-plugin/reach-edge'
 import { HtmlCommand } from '@effect/ui/html'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
@@ -8,7 +9,6 @@ import { vcsHistoryPanel } from '../src/ui-metadata.ts'
 import VcsHistoryIsland, {
   LoadLog,
   LoadRoots,
-  ReachEnd,
   ReadPatch,
   RunRewrite,
   ReadOpening,
@@ -320,7 +320,7 @@ describe('VCS graph on Effect UI', () => {
       s.expect(Locator.attr('data-vcs-action', 'empty')).toHaveAttribute('aria-pressed', 'false')
       // A cut-short view ends on a sentinel: its coming into view reads the next page, once until it answers.
       s.expect(Locator.attr('data-vcs-more')).toExist()
-      s.mounted(ReachEnd, undefined)
+      s.mounted(ReachEdge, undefined)
       s.expectExact(LoadLog.make({ ...follows, revset: '', hideEmpty: false, limit: 400 }))
       s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
       s.expect(Locator.attr('data-vcs-more')).toBeAbsent()

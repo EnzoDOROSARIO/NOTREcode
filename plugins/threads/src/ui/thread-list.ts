@@ -21,6 +21,7 @@ import { css } from '@maocode/design/css'
 import { shellChannel, ShellSnapshot, threadOrderChannel } from '@maocode/web-plugin/shell-channel'
 import { pageSlots, pageTurns } from '@maocode/web-plugin/page-sources'
 import { registryVersions, slotItems } from '@maocode/web-plugin/slot-items'
+import { ReachEdge } from '@maocode/web-plugin/reach-edge'
 import { describeError } from '@maocode/web-plugin/errors'
 import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
 import { iconMasks } from '@maocode/web-plugin/icons'
@@ -624,24 +625,8 @@ export class ReadClock extends Command.Service<ReadClock>()('thread-list-island/
   static readonly layer = this.toLayer(Effect.succeed(() => Effect.map(Clock.currentTimeMillis, now => ThreadListMessage.Ticked({ now }))))
 }
 
-/** The sentinel after the last row: reaching it loads the next page with the cursor `threads.list` returned. */
-const ReachedEnd = Mount.makeStream('ThreadListReachedEnd', { args: {} }, (element: Element) =>
-  Stream.callback<void>(queue =>
-    Effect.acquireRelease(
-      Effect.sync(() => {
-        const observer = new IntersectionObserver(
-          entries => {
-            if (entries.some(entry => entry.isIntersecting)) Queue.offerUnsafe(queue, undefined)
-          },
-          { root: element.closest('.thread-list'), rootMargin: '200px' },
-        )
-        observer.observe(element)
-        return observer
-      }),
-      observer => Effect.sync(() => observer.disconnect()),
-    ),
-  ),
-)
+/** The sentinel after the last row: nearing it (`ReachEdge`'s shared read-ahead) loads the page after the cursor `threads.list` returned. */
+const reachEnd = ReachEdge({ edge: 'end' }).pipe(Mount.map(() => ThreadListMessage.ReachedEnd()))
 
 const withTitle = (threads: ReadonlyArray<Thread>, threadId: string, title: string): ReadonlyArray<Thread> =>
   threads.map(thread => (thread.id === threadId ? { ...thread, title } : thread))
@@ -2664,11 +2649,13 @@ const makeThreadList = (compact: boolean) =>
             ...(model.next === null
               ? []
               : [
+                  // Keyed by the cursor: each page mounts a fresh observer, which reports at once while the end is still in reach.
                   h.li
+                    .key(`threads-more:${model.next}`)
                     .attr('id', 'threads-more')
                     .class(styles.sentinel)
                     .attr('aria-hidden', 'true')
-                    .onMount(ReachedEnd({}).pipe(Mount.map(() => ThreadListMessage.ReachedEnd())))
+                    .onMount(reachEnd)
                     .children(h.span.children(model.loadingMore ? 'Loading…' : ''), h.span.class(srOnly).children('Load more threads')),
                 ]),
           )

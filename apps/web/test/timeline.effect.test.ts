@@ -5,7 +5,8 @@ import { describe, it } from '@effect/vitest'
 import { PreviewCard, PreviewCardEvents } from '@effect/ui-kit'
 import { Effect } from 'effect'
 import type { Item } from '../src/web/timeline.ts'
-import { CopyMessage, MentionCards, ReachTop, RevealQuote, Timeline, TimelineEvents, TimelineMessage } from '../src/web/views/timeline-component.ts'
+import { ReachEdge } from '@maocode/web-plugin/reach-edge'
+import { CopyMessage, MentionCards, RevealQuote, Timeline, TimelineEvents, TimelineMessage } from '../src/web/views/timeline-component.ts'
 import { type TimelineFacts, timelineChannels } from '../src/web/views/timeline-facts.ts'
 import { pageRegistry } from '../src/web/shell/page-registry.ts'
 
@@ -169,14 +170,16 @@ describe('the timeline draws the rows the thread view publishes', () => {
       const s = yield* opened('t-other', { scope: 't-other', earlier: true })
       s.expect(Locator.attr('id', 'messages--t-other')).toExist()
       s.expect(Locator.attr('id', 'messages')).toBeAbsent()
-      s.expectMount(ReachTop({})).click(Locator.attr('id', 'timeline-earlier--t-other')).emitted(TimelineEvents.ShowedEarlier())
+      s.expectMount(ReachEdge({ edge: 'start' }))
+        .click(Locator.attr('id', 'timeline-earlier--t-other'))
+        .emitted(TimelineEvents.ShowedEarlier())
     }),
   )
 
   it.effect('nearing the top reads the page before, with no press', () =>
     Effect.gen(function* () {
       const s = yield* opened('t-reach', { earlier: true })
-      s.mounted(ReachTop, undefined).emitted(TimelineEvents.ShowedEarlier())
+      s.mounted(ReachEdge, undefined).emitted(TimelineEvents.ShowedEarlier())
     }),
   )
 

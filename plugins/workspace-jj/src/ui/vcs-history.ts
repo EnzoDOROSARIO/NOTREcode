@@ -4,6 +4,7 @@ import { Button, Menu } from '@effect/ui-kit'
 import { css } from '@maocode/design/css'
 import { IslandEvents, IslandInstance, type IslandModule, IslandParams, PluginUrl } from '@maocode/web-plugin'
 import { FocusedThread } from '@maocode/web-plugin/focused-thread'
+import { ReachEdge } from '@maocode/web-plugin/reach-edge'
 import { PluginUrlState } from '@maocode/web-plugin/url-state'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { KernelClient } from '@maocode/web-plugin/client'
@@ -11,7 +12,7 @@ import { inlineError, phoneTargets, settingsNote, srOnly, truncate } from '@maoc
 import { describeError } from '@maocode/web-plugin/errors'
 import { SelectField } from '@maocode/web-plugin/select-field'
 import { headerChip } from '@maocode/web-plugin/header-chip'
-import { Clock, Effect, Layer, Option, Queue, Schema, Stream } from 'effect'
+import { Clock, Effect, Layer, Option, Schema, Stream } from 'effect'
 import { projectsList } from '@maocode/threads/projects'
 import { workspaceRoot } from '@maocode/tools-core/contracts'
 import { workspacesList } from '../contracts.ts'
@@ -790,24 +791,8 @@ const VcsHistoryModel = Schema.Struct({
 })
 type VcsHistoryModel = typeof VcsHistoryModel.Type
 
-/** Says when the list's end scrolls into view: an observer on the end of the list, inside its scroll box. */
-export const ReachEnd = Mount.makeStream('VcsReachEnd', { args: {} }, (node: Element) =>
-  Stream.callback<void>(queue =>
-    Effect.acquireRelease(
-      Effect.sync(() => {
-        const observer = new IntersectionObserver(entries => {
-          if (entries.some(entry => entry.isIntersecting)) Queue.offerUnsafe(queue, undefined)
-        })
-        observer.observe(node)
-        return observer
-      }),
-      observer => Effect.sync(() => observer.disconnect()),
-    ).pipe(Effect.andThen(Effect.never)),
-  ),
-)
-
-/** One mount value for every draw: a fresh one each render would observe again. */
-const reachEnd = ReachEnd({}).pipe(Mount.map(() => VcsHistoryMessage.ReachedEnd()))
+/** One mount value for every draw: a fresh one each render would observe again. `ReachEdge` reads ahead of the end. */
+const reachEnd = ReachEdge({ edge: 'end' }).pipe(Mount.map(() => VcsHistoryMessage.ReachedEnd()))
 
 const VcsHistoryDef = Html.component({ name: 'VcsHistory', model: VcsHistoryModel, message: VcsHistoryMessage, events: IslandEvents })
 
@@ -1805,9 +1790,10 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
                 revisions.length === 0
                   ? h.li.class(styles.status).children(model.query === '' ? 'No revisions in this view' : 'No revision matches the search')
                   : [],
-                // The list's end asks for the next page as it scrolls into view; at the cap it says how to narrow the view.
+                // The list's end asks for the next page two screens ahead; keyed by the rows drawn, each page observes afresh.
+                // At the cap it says how to narrow the view.
                 log.truncated && model.limit < mostRevisions
-                  ? h.li.key('more').attr('data-vcs-more', '').class(styles.sentinel).onMount(reachEnd)
+                  ? h.li.key(`more:${revisions.length}`).attr('data-vcs-more', '').class(styles.sentinel).onMount(reachEnd)
                   : log.truncated
                     ? h.li.class(`${styles.status} ${truncate}`).children('Older revisions are not listed: narrow the view with Filter')
                     : [],

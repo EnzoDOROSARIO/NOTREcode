@@ -37,7 +37,8 @@
     "./host-call": "./src/host-call.ts",
     "./slot-items": "./src/slot-items.ts",
     "./folder-picker": "./src/folder-picker.ts",
-    "./page-sources": "./src/page-sources.ts"
+    "./page-sources": "./src/page-sources.ts",
+    "./reach-edge": "./src/reach-edge.ts"
   },
   "dependencies": {
     "@effect/ui": "catalog:",
