@@ -154,7 +154,7 @@ describe('the first-run card', () => {
             // One session per viewport: each round trip starts on the fresh installation home its own dev app created.
             yield* Effect.scoped(
               Effect.gen(function* () {
-                const { home, open, pageErrors, paths } = yield* openSession('[]')
+                const { home, open, pageErrors, paths } = yield* openSession('[]', { env: { MAOCODE_SCRIPTED_MODEL: undefined } })
                 const page = yield* open(viewport)
                 yield* allSteps(page)
                 yield* roundTrip({ page, home, viewport, shoot: paths.shoot })

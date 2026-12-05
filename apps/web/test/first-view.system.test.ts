@@ -64,7 +64,8 @@ const pristineInstallation = (name: string) =>
       OPENCODE_CONFIG_DIR: path.join(loginHome, '.config', 'opencode'),
       XDG_DATA_HOME: path.join(loginHome, '.local', 'share'),
     }
-    const session = yield* openSession('[]', { env })
+    // A fresh home has no model: the scripted one would connect it and complete the card's required steps.
+    const session = yield* openSession('[]', { env: { ...env, MAOCODE_SCRIPTED_MODEL: undefined } })
     return { ...session, env, loginHome }
   })
 
@@ -136,6 +137,8 @@ describe('the first screen', () => {
               CLAUDE_CONFIG_DIR: path.join(home, '.claude'),
               OPENCODE_CONFIG_DIR: path.join(home, '.config', 'opencode'),
               XDG_DATA_HOME: path.join(home, '.local', 'share'),
+              // A fresh home has no model: the scripted one would connect it and complete the card's required steps.
+              MAOCODE_SCRIPTED_MODEL: undefined,
             },
           })
 

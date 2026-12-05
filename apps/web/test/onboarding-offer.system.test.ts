@@ -97,7 +97,7 @@ describe('the first-run card', () => {
       'keeps a skipped step skipped across a reload, and offers it again after the reverse',
       () =>
         Effect.gen(function* () {
-          const { home, open, pageErrors } = yield* openSession('[]')
+          const { home, open, pageErrors } = yield* openSession('[]', { env: { MAOCODE_SCRIPTED_MODEL: undefined } })
           const page = yield* open(desktop)
           yield* allSteps(page)
           yield* expectStep(page, 'todo')

@@ -227,8 +227,10 @@ describe('Settings > Plugins and the first-run screen', () => {
             yield* pressKey(page, 's')
             yield* Effect.promise(() => page.getByRole('dialog').waitFor())
             yield* settingsTab(page, 'Plugins')
-            // Settings kept its place on the inbox sheet: back to the list first.
-            yield* click(page, 'button', 'Back to plugins')
+            // A phone's Settings section opens where the address left it (the inbox sheet, `plugin=inbox`); the desktop
+            // dialog keeps its list. Either way the list comes next.
+            yield* seeAttached(page, '#plugin-back, #plugin-list li[data-plugin="members"]')
+            if ((yield* Effect.promise(() => page.locator('#plugin-back').count())) > 0) yield* click(page, 'button', 'Back to plugins')
             yield* Effect.promise(() => page.locator('#plugin-list li[data-plugin="members"] button[aria-label$=" details"]').click())
             yield* Effect.promise(() => page.locator('#plugin-open-panel').click())
             yield* Effect.promise(() => page.keyboard.press('Escape'))
