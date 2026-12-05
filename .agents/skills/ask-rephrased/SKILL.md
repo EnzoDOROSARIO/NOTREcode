@@ -35,14 +35,21 @@ From that, a short product description, as if for a product that does not exist 
    2. What exactly to copy from each, and what to skip.
    3. The usual way to make this kind of thing good, step by step.
    4. One idea we would not think of.
-2. State your current default so the answer can disagree with it.
+2. Never state your default in round 1: it anchors the answer. Exception: a yes/no validation of something
+   already decided (by the owner) may name it, labeled as decided. Batch several questions per round.
 3. Send it to:
    1. one or more fresh agents with no repository context (different models give different references);
    2. the other lead, if there is one (`dshx_comm_send`, `intent: request`, one correlation id per topic), to
       validate or debate.
 4. Keep working on whatever the answers do not block. For a structured multi-model debate use `ask-council`.
 
-## 4. Use the answers
+## 4. Round 2: show your default
+
+1. First record each round-1 answer as it came (research doc or plan), so the critique can't rewrite it.
+2. Then send your default and ask: "what would you change in this default, and what in your own answer do you
+   now drop?" Both sides move explicitly.
+
+## 5. Use the answers
 
 1. Merge them with your own research table (element → best product → copy, adapt or skip).
 2. Record the decision, who agreed and who disagreed, in the research doc or the plan.
