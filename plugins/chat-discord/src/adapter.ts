@@ -1,8 +1,9 @@
 import { type ChatAdapter, ChatAdapterFailed, chatCommandNames, type ChatConnection } from '@maocode/chat-bridge/contracts'
-import { Effect, type Redacted, Ref, Stream, SubscriptionRef } from 'effect'
+import { Duration, Effect, Queue, type Redacted, Ref, Stream, SubscriptionRef } from 'effect'
 import type { HttpClient } from 'effect/http'
 import type { Socket } from 'effect/socket'
 import { gatewaySocket, runGateway } from './gateway.ts'
+import { type BridgeInstance, describeHolder, type GuardVerdict, type LockHolder, makeGuard } from './guard.ts'
 import { makeDiscordRest, type SlashCommand } from './rest.ts'
 
 export interface DiscordAdapterOptions {
@@ -15,7 +16,16 @@ export interface DiscordAdapterOptions {
   readonly socket?: Socket.Socket
   /** Defaults to Discord's REST root. */
   readonly baseUrl?: string
+  /** This maocode server, as the single-listener lock names it. */
+  readonly instance: BridgeInstance
+  /** The lock's lease and how often its holder renews it (and a standby server looks again). */
+  readonly lease?: { readonly ttlMs: number; readonly renewMs: number }
 }
+
+/** A crashed holder frees the bot after 90 s; a holder renews every 30 s, so two missed renewals still hold. */
+const defaultLease = { ttlMs: 90_000, renewMs: 30_000 }
+
+const standbyHint = 'Stop that server, or run `mao chat-bridge takeover` on this one (a person runs it) to listen from here.'
 
 /**
  * Discord as a chat-bridge platform: a mirror is a public thread in the configured channel, a post is one message with
@@ -85,6 +95,77 @@ export const discordAdapter = Effect.fn('discord adapter make')(function* (
       added => (added ? register(guildId) : Effect.void),
     )
   const failed = (error: { readonly message: string; readonly hint: string }) => new ChatAdapterFailed({ message: error.message, hint: error.hint })
+  const lease = options.lease ?? defaultLease
+  const guard = yield* makeGuard({ rest, channelId: options.channelId, instance: options.instance, ttlMs: lease.ttlMs })
+  /** A takeover wakes a server waiting in standby at once instead of at its next look. */
+  const wake = yield* Queue.sliding<void>(1)
+  const pause = Effect.raceFirst(Effect.sleep(Duration.millis(lease.renewMs)), Queue.take(wake))
+  const standby = (holder: LockHolder) =>
+    SubscriptionRef.update(connection, current => ({
+      ...current,
+      state: 'standby' as const,
+      bot: null,
+      problem: `another maocode server listens to this bot: ${describeHolder(holder)}`,
+      hint: standbyHint,
+    }))
+  /** The holder's renewals while it listens; ends with the server that took the lease over. */
+  const keepLease = (held: Ref.Ref<string>) =>
+    Effect.gen(function* () {
+      // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one renewal per period, in order
+      while (true) {
+        yield* Effect.sleep(Duration.millis(lease.renewMs))
+        const verdict = yield* guard
+          .renew(yield* Ref.get(held))
+          .pipe(
+            Effect.catchTag('DiscordRequestFailed', error => Effect.as(Effect.logWarning(`the chat-bridge lock was not renewed: ${error.message}`), undefined)),
+          )
+        if (verdict === undefined) continue
+        if (verdict._tag === 'Standby') return verdict.holder
+        yield* Ref.set(held, verdict.messageId)
+      }
+    })
+  /**
+   * Listen only while this server holds the lock: wait in standby while another live server holds it, stop listening
+   * when a takeover moves it, and drop the lock on a clean stop so the next server need not wait out the lease.
+   */
+  const guarded = <E>(gateway: Effect.Effect<void, E>) =>
+    Effect.gen(function* () {
+      // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one lock decision at a time
+      while (true) {
+        const verdict: GuardVerdict | undefined = yield* guard.acquire(false).pipe(
+          Effect.catchTag('DiscordRequestFailed', error =>
+            Effect.as(
+              SubscriptionRef.update(connection, current => ({
+                ...current,
+                state: 'connecting' as const,
+                problem: `the chat-bridge lock in channel ${options.channelId} could not be read: ${error.message}`,
+                hint: `${error.hint} The bot also needs Read Message History there: it is how two servers on one bot agree which one listens.`,
+              })),
+              undefined,
+            ),
+          ),
+        )
+        if (verdict === undefined) {
+          yield* pause
+          continue
+        }
+        if (verdict._tag === 'Standby') {
+          yield* standby(verdict.holder)
+          yield* pause
+          continue
+        }
+        yield* SubscriptionRef.update(connection, current => ({ ...current, state: 'connecting' as const, problem: null, hint: null }))
+        const held = yield* Ref.make(verdict.messageId)
+        const listening = gateway.pipe(
+          Effect.catch(error => Effect.logWarning(`the Discord Gateway stopped: ${String(error)}`)),
+          Effect.as(undefined),
+        )
+        const outcome = yield* Effect.raceFirst(listening, keepLease(held)).pipe(Effect.onInterrupt(() => Effect.flatMap(Ref.get(held), guard.release)))
+        // The gateway ended for good (a refused token or intent): its state says why; the lock goes with it.
+        if (outcome === undefined) return yield* Effect.flatMap(Ref.get(held), guard.release)
+        yield* standby(outcome)
+      }
+    })
   return {
     platform: 'discord',
     openThread: input => {
@@ -146,12 +227,18 @@ export const discordAdapter = Effect.fn('discord adapter make')(function* (
                 Effect.logWarning(`the Discord bridge stopped: ${error.message}; ${error.hint}`),
               ),
             ),
+            guarded,
             Effect.forkScoped,
             Effect.asVoid,
           ),
         ),
       ),
     owners,
+    takeover: guard.takeover.pipe(
+      Effect.tap(() => Queue.offer(wake, undefined)),
+      Effect.map(taken => ({ previous: taken.previous })),
+      Effect.mapError(failed),
+    ),
     connection: SubscriptionRef.get(connection),
     connectionChanges: SubscriptionRef.changes(connection),
   }

@@ -4,7 +4,7 @@ import { Effect, Queue, Redacted, Schema } from 'effect'
 import { FetchHttpClient } from 'effect/http'
 import { discordAdapter } from '../src/adapter.ts'
 import { fakeGateway } from './fake-gateway.ts'
-import { fakeDiscord } from './fake-rest.ts'
+import { fakeChannel, fakeDiscord, testInstance } from './fake-rest.ts'
 
 /** A Discord application command or autocomplete interaction as the Gateway dispatches it. */
 const interaction = (input: { readonly type: 2 | 4; readonly name: string; readonly value: string; readonly user?: string }) => ({
@@ -20,11 +20,12 @@ const interaction = (input: { readonly type: 2 | 4; readonly name: string; reado
 
 const connected = Effect.gen(function* () {
   const gateway = yield* fakeGateway
-  const discord = yield* fakeDiscord([])
+  const discord = yield* fakeDiscord([], fakeChannel())
   const adapter = yield* discordAdapter({
     token: Redacted.make('test-bot-token'),
     guildId: 'guild-1',
     channelId: 'channel-1',
+    instance: testInstance(),
     socket: gateway.socket,
     baseUrl: discord.baseUrl,
   }).pipe(Effect.provide(FetchHttpClient.layer))

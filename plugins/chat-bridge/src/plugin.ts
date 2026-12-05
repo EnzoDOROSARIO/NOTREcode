@@ -1,4 +1,4 @@
-import { contribute, CurrentInvocation, definePlugin, type Invocation, KernelHandle, whenLoaded, withInvocation } from '@maocode/kernel'
+import { contribute, CurrentInvocation, definePlugin, type Invocation, KernelHandle, Verdict, whenLoaded, withInvocation } from '@maocode/kernel'
 import { agentRun, agentsList } from '@maocode/agent-loop/contracts'
 import { discordReplyProfile } from '@maocode/agent-loop/settings'
 import { exposeTools } from '@maocode/mcp/contracts'
@@ -27,6 +27,7 @@ import {
   type ChatInbound,
   chatInboundExtension,
   chatBridgeStatus,
+  chatBridgeTakeover,
   chatBridgeUnbind,
   operations,
 } from './contracts.ts'
@@ -622,6 +623,26 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           }),
       })
 
+      const takeoverPersonOnly = contribute(chatBridgeTakeover).admit({
+        name: 'person-only',
+        guard: () =>
+          Effect.map(Effect.service(CurrentInvocation), invocation =>
+            invocation.participant.kind === 'human'
+              ? Verdict.allow
+              : Verdict.deny('only a person moves the chat bot to another server; ask the user to run `mao chat-bridge takeover --confirm`'),
+          ),
+      })
+
+      const takeover = contribute(chatBridgeTakeover).impl({
+        name: 'chat-bridge',
+        run: input =>
+          Effect.gen(function* () {
+            if (input.confirm !== true) return { connection: yield* adapter.connection, taken: false, previous: null }
+            const taken = yield* adapter.takeover
+            return { connection: yield* adapter.connection, taken: true, previous: taken.previous }
+          }),
+      })
+
       const exposures = exposeTools({
         name: 'chat-bridge',
         entries: [
@@ -677,6 +698,17 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           },
           {
             _tag: 'Tool',
+            operation: chatBridgeTakeover.id,
+            render: {
+              _tag: 'Text',
+              lines: [
+                '{taken|yes:this server listens to the bot now}{taken|no:would make this server listen to the bot (pass --confirm)}[[ (was {previous})]]',
+                '{connection.platform}: {connection.state}[[ · {connection.problem}]]',
+              ],
+            },
+          },
+          {
+            _tag: 'Tool',
             operation: chatBridgeUnbind.id,
             render: {
               _tag: 'Text',
@@ -712,6 +744,23 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           },
         ],
       })
-      return [mirrorOut, bind, bindings, unbind, status, route, move, pause, resume, threadState, catchUp, serve, threadCard, whenLoaded(exposures)]
+      return [
+        mirrorOut,
+        bind,
+        bindings,
+        unbind,
+        status,
+        route,
+        move,
+        takeoverPersonOnly,
+        takeover,
+        pause,
+        resume,
+        threadState,
+        catchUp,
+        serve,
+        threadCard,
+        whenLoaded(exposures),
+      ]
     }),
   })

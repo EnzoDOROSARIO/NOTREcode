@@ -22,7 +22,8 @@ export class ChatBridgeStorageFailed extends Schema.TaggedError<ChatBridgeStorag
 /** A connector's state as `chatBridge.status` reports it: no ids of people, no message text, never a credential. */
 export const ChatConnection = Schema.Struct({
   platform: Schema.String,
-  state: Schema.Literals(['connecting', 'ready', 'refused', 'unconfigured']),
+  /** `standby`: another maocode server holds this bot's single-listener lock, so this one does not listen. */
+  state: Schema.Literals(['connecting', 'ready', 'standby', 'refused', 'unconfigured']),
   /** The bot's own name once the platform accepted it. */
   bot: Schema.NullOr(Schema.String),
   /** Where new mirrors open: the server and channel ids the installation configured. */
@@ -98,6 +99,8 @@ export interface ChatAdapter {
   readonly connection: Effect.Effect<ChatConnection>
   /** The platform accounts that own this bot (Discord: the application's owner or team): who `owner` means. */
   readonly owners: Effect.Effect<ReadonlyArray<string>>
+  /** Make this server the one that listens, whichever held the bot; `previous` names the server that did. */
+  readonly takeover: Effect.Effect<{ readonly previous: string | null }, ChatAdapterFailed>
 }
 
 /** An adapter for an installation that enabled the bridge without configuring a platform: every call says how to. */
@@ -111,6 +114,7 @@ export const unconfiguredAdapter = (input: { readonly problem: string; readonly 
     history: () => Stream.fromEffect(refused),
     listen: () => Effect.void,
     owners: Effect.succeed([]),
+    takeover: refused,
     connection: Effect.succeed({ platform: 'none', state: 'unconfigured', bot: null, guild: null, channel: null, problem: input.problem, hint }),
   }
 }
@@ -298,6 +302,18 @@ export const chatBridgeResume = defineOperation({
   error: errors,
 })
 
+export const chatBridgeTakeover = defineOperation({
+  id: 'chatBridge.takeover',
+  kind: 'mutation',
+  description:
+    'Make this maocode server the one that listens to the chat bot. Only one server per bot listens: the others wait in standby (`chatBridge.status` names the holder). This rewrites the bot’s lock so the holder stops listening at its next renewal and this one starts. Without `confirm: true` it only previews. Only a person runs it.',
+  input: Schema.Struct({
+    confirm: Schema.optionalKey(Schema.Boolean.annotate({ description: 'True takes the bot over; absent or false previews who holds it.' })),
+  }),
+  output: Schema.Struct({ connection: ChatConnection, taken: Schema.Boolean, previous: Schema.NullOr(Schema.String) }),
+  error: errors,
+})
+
 /**
  * The listener: hold the chat platform connection and add people's replies to their mirrored threads until interrupted.
  * Internal: `mao serve` runs it, so a one-shot CLI call never opens a second connection.
@@ -322,6 +338,7 @@ export const operations = [
   chatBridgeResume,
   chatBridgeThread,
   chatBridgeCatchUp,
+  chatBridgeTakeover,
   chatBridgeServe,
 ] as const
 

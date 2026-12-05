@@ -64,6 +64,26 @@ mao chat-bridge status --remote                                      # discord: 
 mao chat-bridge bind --thread <thread id> --name "<name>" --remote   # prints the Discord thread link
 ```
 
+### One server per bot
+
+Discord lets any number of Gateway sessions identify with one bot token and sends each the same events (sharding splits
+servers between sessions, it does not elect one; no API lists a bot's live sessions), so two maocode servers on one bot
+both answer every message. On 2026-12-05 a crashed helper's scratch server did exactly that to the owner. The bridge
+therefore keeps a lease in Discord, where every machine sees it: one message the bot writes in the configured channel
+(`🔒 maocode chat-bridge lock · held by <host> (<home>) · … until <time>`). The server that holds it listens and
+renews it every 30 s; any other server on the same bot stays out of the Gateway and reports `standby` in `mao chat-bridge
+status`, naming the holder's host and home. A lock not renewed for 90 s (its holder crashed) is free, a clean stop
+deletes it, and when two servers start together the older lock wins. To move the listener on purpose, a person runs, on
+the server that should listen:
+
+```sh
+mao chat-bridge takeover            # preview: who holds the bot
+mao chat-bridge takeover --confirm  # this server listens now; the old holder stops at its next renewal (≤ 30 s)
+```
+
+An agent is refused (`person-only`). The lock needs Read Message History in the channel: without it the bridge does not
+listen and its status names the permission.
+
 ### On mao-live (cachyos)
 
 The owner's live install (`mao serve :7351`, `~/fleet/mao-live`), on cachyos:
@@ -91,3 +111,7 @@ mao-live chat-bridge bind --thread <thread id> --remote
 4. `plugins/chat-bridge/test/pause.test.ts`: a paused thread records but runs and posts nothing until resumed; channel
    and everything pauses, a timed pause ending on its own while a channel pause holds, refusals with their repair.
 5. Live, 2026-12-05, scratch home and scripted model against the owner's server: [artifacts](artifacts/).
+6. `plugins/chat-discord/test/single-listener.test.ts` and `plugins/chat-bridge/test/takeover.test.ts`: two servers on
+   one bot share one fake channel; the second waits in standby naming the holder and `mao chat-bridge takeover`, a
+   takeover moves the listener and the old holder stops, an expired lease is reclaimed, a clean stop deletes the lock,
+   and an agent's takeover is refused.

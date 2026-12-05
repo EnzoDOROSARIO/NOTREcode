@@ -31,6 +31,7 @@ const recordingAdapter = Effect.gen(function* () {
   const inbound = yield* Queue.unbounded<ChatInbound>()
   const commands = yield* Queue.unbounded<{ readonly command: ChatCommand; readonly answer: Deferred.Deferred<ChatCommandAnswer> }>()
   let listeners = 0
+  let takeovers = 0
   const adapter: ChatAdapter = {
     platform: 'discord',
     openThread: input =>
@@ -73,6 +74,10 @@ const recordingAdapter = Effect.gen(function* () {
         )
       }),
     owners: Effect.succeed(['discord-owner']),
+    takeover: Effect.sync(() => {
+      takeovers++
+      return { previous: 'other-host (/scratch/other)' }
+    }),
     connection: Effect.succeed({ platform: 'discord', state: 'ready', bot: 'maobot', guild: 'guild-1', channel: 'channel-1', problem: null, hint: null }),
   }
   return {
@@ -80,6 +85,7 @@ const recordingAdapter = Effect.gen(function* () {
     opened,
     posts,
     listeners: () => listeners,
+    takeovers: () => takeovers,
     listenedGuilds: () => listenedGuilds,
     nextPost: Queue.take(posted).pipe(Effect.timeout('6 seconds')),
     historyReads,

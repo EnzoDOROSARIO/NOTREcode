@@ -53,6 +53,10 @@ $S gc --dry-run                          # lists instances whose owner died or l
    by its setting's Schema (`chat-bridge.discordGuild=400055537120706571` stays text, `server.port=8123` is a number).
    An unknown key or an invalid value is refused by key before anything starts; no value is printed. With the bot token
    above: `$S up --pass-env secret:DISCORD_BOT_TOKEN --config chat-bridge.enabled=true --config chat-bridge.discordGuild=…`.
+   Only one server listens per bot (the lock in [chat-bridge's README](../../../plugins/chat-bridge/README.md#one-server-per-bot)):
+   while the owner's server holds it, the scratch one reports `standby` naming that holder and never answers. Ask the
+   owner to run `$S mao -- chat-bridge takeover --confirm` (person-only). Their server waits in standby meanwhile and
+   takes the bot back by itself: within 30 s of `down` (a clean stop deletes the lock), or 90 s after a crash.
 4. `shot` waits for the live connection and for `--expect` to be **visible** before shooting; on failure it saves
    `<name>-<viewport>-failed.png`: look at it first. `--click <text>` clicks that exact text first, which is how a
    screenshot opens a thread's timeline (click its sidebar row) rather than the new-thread page.

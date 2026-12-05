@@ -1,8 +1,10 @@
 import { ChatBridgeConfig, unconfiguredHint } from '@maocode/chat-bridge/config'
+import { Host } from '@maocode/host'
 import { definePlugin } from '@maocode/kernel'
 import { Effect } from 'effect'
 import { FetchHttpClient } from 'effect/http'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
+import { PluginControl } from './plugin-control.ts'
 import { loadPlugin } from './plugin-loaders.gen.ts'
 import { Secrets } from './secrets.ts'
 
@@ -52,8 +54,11 @@ export const chatBridgeBuiltin = (): BuiltinPlugin =>
                   hint: 'Store the Discord bot token with `mao secrets set DISCORD_BOT_TOKEN`, then restart `mao serve`.',
                 }),
               }).setup
+            const host = yield* Host
+            // One server per installation home: host and home name it in the bot's single-listener lock.
+            const instance = { host: (yield* host.hostname) ?? 'unknown host', home: (yield* PluginControl).home, id: String(host.pid) }
             const adapter = yield* discord
-              .discordAdapter({ token: token.value, guildId: guild, channelId: channel })
+              .discordAdapter({ token: token.value, guildId: guild, channelId: channel, instance })
               .pipe(Effect.provide(FetchHttpClient.layer))
             return yield* chatBridgePlugin({
               adapter,

@@ -3,16 +3,19 @@ import type { ChatInbound } from '@maocode/chat-bridge/contracts'
 import { Effect, Option, Queue, Redacted, Stream } from 'effect'
 import { FetchHttpClient } from 'effect/http'
 import { discordAdapter } from '../src/adapter.ts'
+import { fakeChannel, fakeDiscord, testInstance } from './fake-rest.ts'
 import { fakeGateway, messageCreate } from './fake-gateway.ts'
 
 const adapterOn = Effect.gen(function* () {
   const gateway = yield* fakeGateway
+  const discord = yield* fakeDiscord([], fakeChannel())
   const adapter = yield* discordAdapter({
     token: Redacted.make('test-bot-token'),
     guildId: 'guild-1',
     channelId: 'channel-1',
+    instance: testInstance(),
     socket: gateway.socket,
-    baseUrl: 'http://127.0.0.1:9',
+    baseUrl: discord.baseUrl,
   }).pipe(Effect.provide(FetchHttpClient.layer))
   const inbound = yield* Queue.unbounded<ChatInbound>()
   yield* adapter.listen({

@@ -61,6 +61,10 @@ const Created = Schema.Struct({ id: Schema.String })
 const decodeCreated = Schema.decodeUnknownEffect(Created)
 const decodeHistory = Schema.decodeUnknownEffect(Schema.Array(DiscordMessagePayload))
 const historyPageSize = 100
+const ChannelMessage = Schema.Struct({ id: Schema.String, author: Schema.Struct({ id: Schema.String }), content: Schema.String })
+export type ChannelMessage = typeof ChannelMessage.Type
+const decodeMessages = Schema.decodeUnknownEffect(Schema.Array(ChannelMessage))
+
 const Application = Schema.Struct({
   owner: Schema.Struct({ id: Schema.String }),
   team: Schema.optionalKey(Schema.NullOr(Schema.Struct({ members: Schema.Array(Schema.Struct({ user: Schema.Struct({ id: Schema.String }) })) }))),
@@ -227,6 +231,28 @@ export const makeDiscordRest = Effect.fn('discord rest make')(function* (options
         ),
         'answer the slash command',
       ).pipe(Effect.asVoid),
+    /** The bot's own user id. */
+    me: call(HttpClientRequest.get('/users/@me'), 'read the bot user').pipe(
+      Effect.flatMap(value => decodeCreated(value).pipe(Effect.mapError(() => missingId('read the bot user')))),
+      Effect.map(user => user.id),
+    ),
+    /** The newest messages of a channel, newest first (needs Read Message History). */
+    recentMessages: (channelId: string) =>
+      call(
+        HttpClientRequest.get(`/channels/${channelId}/messages`).pipe(HttpClientRequest.setUrlParam('limit', String(historyPageSize))),
+        'read a Discord channel',
+      ).pipe(Effect.flatMap(value => decodeMessages(value).pipe(Effect.mapError(() => missingId('read a Discord channel'))))),
+    /** Replace the text of one of the bot's own messages. */
+    edit: (input: { readonly channelId: string; readonly messageId: string; readonly content: string }) =>
+      call(
+        HttpClientRequest.patch(`/channels/${input.channelId}/messages/${input.messageId}`).pipe(
+          HttpClientRequest.bodyJsonUnsafe({ content: clip(input.content, maxContent), allowed_mentions: { parse: [] } }),
+        ),
+        'edit a Discord message',
+      ).pipe(Effect.asVoid),
+    /** Delete one of the bot's own messages. */
+    remove: (input: { readonly channelId: string; readonly messageId: string }) =>
+      call(HttpClientRequest.delete(`/channels/${input.channelId}/messages/${input.messageId}`), 'delete a Discord message').pipe(Effect.asVoid),
     /** A thread's new name, after the maocode thread was renamed or the mirror is closed. */
     rename: (input: { readonly channelId: string; readonly name: string }) =>
       call(

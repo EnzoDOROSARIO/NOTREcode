@@ -4,18 +4,19 @@ import { Effect, Queue, Redacted } from 'effect'
 import { FetchHttpClient } from 'effect/http'
 import { discordAdapter } from '../src/adapter.ts'
 import { fakeGateway, messageCreate } from './fake-gateway.ts'
-import { fakeDiscord } from './fake-rest.ts'
+import { fakeChannel, fakeDiscord, testInstance } from './fake-rest.ts'
 
 describe('discord mirrors in several servers', () => {
   it.live('listens in every server a mirror lives in, registers the commands there, and drops the rest', () =>
     Effect.scoped(
       Effect.gen(function* () {
         const gateway = yield* fakeGateway
-        const discord = yield* fakeDiscord([])
+        const discord = yield* fakeDiscord([], fakeChannel())
         const adapter = yield* discordAdapter({
           token: Redacted.make('test-bot-token'),
           guildId: 'guild-1',
           channelId: 'channel-1',
+          instance: testInstance(),
           socket: gateway.socket,
           baseUrl: discord.baseUrl,
         }).pipe(Effect.provide(FetchHttpClient.layer))
