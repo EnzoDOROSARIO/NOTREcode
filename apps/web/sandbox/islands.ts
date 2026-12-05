@@ -182,6 +182,13 @@ const drawn = {
         })
       }),
   },
+  watchtower: {
+    draw: ({ element, client }: SceneDraw) =>
+      Effect.gen(function* () {
+        const module = yield* loading(() => import('@maocode/watchtower/ui/watchtower'))
+        yield* mountIsland({ component: module.Watchtower, events: module.WatchtowerEvents, props: {}, element, layer: kernelLayer(client), onEvent: () => {} })
+      }),
+  },
 }
 
 /**

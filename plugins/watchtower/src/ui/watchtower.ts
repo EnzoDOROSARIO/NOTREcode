@@ -5,9 +5,10 @@ import { css } from '@maocode/design/css'
 import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { KernelClient } from '@maocode/web-plugin/client'
-import { inlineError, settingsNote, settingsPanel } from '@maocode/web-plugin/design'
+import { classes } from '@maocode/web-plugin/design'
 import { describeError } from '@maocode/web-plugin/errors'
-import { Effect, Schema } from 'effect'
+import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
+import { Clock, Effect, Schema } from 'effect'
 import {
   type FeatureMap,
   type FeatureRow,
@@ -23,11 +24,12 @@ import { Comparison } from '../render.ts'
 import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
- * The Watchtower panel (`plans/work/plugin-ui.md` chunk JJ3): the projects watchtower watches with when each was last
- * scanned (`watchtower.sources`), the “they have, we don’t” gaps of the current feature map
- * (`watchtower.featuremap`), what changed since the last recorded report (`watchtower.diff`), and **Scan now**
- * (`watchtower.scan`, a person’s action). An Effect UI island: it reads through the page’s connection, so the same
- * kernel checks apply as every other call.
+ * The Watchtower panel, rebuilt after Feedly / Readwise Reader, GitHub's releases feed and Renovate's dependency dashboard
+ * (docs/research/panels-r29b-2026-12-05.md): what is new leads, as one feed of commits and newly detected features
+ * grouped by day, newest first, each named by its project, with a chip per project that narrows it (`watchtower.diff`);
+ * a short attention strip says what needs a person (projects never scanned, folded into one line; scans older than 30
+ * days) like Renovate's dashboard; the “they have, we don’t” gaps follow (`watchtower.featuremap`); the watched sources
+ * come last, folded (`watchtower.sources`). **Scan now** (`watchtower.scan`) is the header's one action.
  *
  * No timer lives here: the `watchtower.weekly` run kind is the scheduler, so an idle page costs nothing. The panel never
  * offers `watchtower.report`, which writes files (`writeTo`); the report stays a CLI or agent action, and the panel reads
@@ -56,8 +58,11 @@ export type GapRow = typeof GapRow.Type
 /** Features in “they have, we don’t” the panel lists before the report's tail takes over. */
 const gapLimit = 8
 
-/** Commits the panel names per project before it counts the rest. */
-const commitLimit = 3
+/** How old a scan may be before the project needs attention: a month of another project's work unread. */
+const staleAfter = 30 * 86_400_000
+
+/** Attention rows shown before “Show all”: the strip is a nudge, never a second list (Renovate keeps it short). */
+const attentionLimit = 3
 
 export const WatchtowerMessage = UiSchema.TaggedEnum({
   Loaded: {
@@ -67,10 +72,15 @@ export const WatchtowerMessage = UiSchema.TaggedEnum({
     sources: Schema.Array(SourceDiff),
     /** What a read that was refused said, so one denied call still leaves the other two sections drawn. */
     error: Schema.String,
+    /** When the read answered: what “30 days ago” and “today” are measured from. */
+    now: Schema.Int,
   },
   ClickedScan: {},
   Scanned: { sources: Schema.Int },
   Failed: { message: Schema.String },
+  /** A project chip over the feed: `''` is every project. */
+  PickedProject: { id: Schema.String },
+  ToggledAttention: {},
 })
 
 /**
@@ -99,7 +109,8 @@ export class LoadOverview extends Command.Service<LoadOverview>()('watchtower-is
             gaps: map._tag === 'Success' ? gapsOf(map.success) : [],
             sinceAt: diff._tag === 'Success' ? diff.success.sinceAt : null,
             sources: diff._tag === 'Success' ? [...diff.success.sources] : [],
-            error: failures.join(' · '),
+            error: [...new Set(failures)].join(' · '),
+            now: yield* Clock.currentTimeMillis,
           })
         })
     }),
@@ -138,24 +149,75 @@ const gapsOf = (map: FeatureMap): ReadonlyArray<GapRow> =>
     }))
 
 const styles = {
-  heading: css.class({ margin: 0, fontSize: 'sm', fontWeight: 'medium', color: 'fg-muted' }),
-  list: css.class({ margin: 0, padding: 0, borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'lg', listStyle: 'none' }),
-  row: css.class({
-    display: 'flex',
-    flexWrap: 'wrap',
-    alignItems: 'baseline',
-    justifyContent: 'space-between',
-    gap: 1,
-    paddingBlock: 1.25,
-    paddingInline: 1.75,
-    '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
+  dayHead: css.class({
+    margin: 0,
+    paddingBlock: 0.75,
+    paddingInline: 2,
+    fontSize: 'xs',
+    fontWeight: 'medium',
+    color: 'fg-subtle',
+    backgroundColor: 'bg-muted',
+    phone: { paddingInline: 1.5 },
   }),
-  name: css.class({ fontWeight: 'medium', fontSize: 'md', overflowWrap: 'anywhere' }),
-  facts: css.class({ color: 'fg-muted', fontSize: 'sm', fontVariantNumeric: 'tabular-nums' }),
-  gap: css.class({ paddingBlock: 0.75, fontSize: 'sm', overflowWrap: 'anywhere' }),
-  changes: css.class({ display: 'flex', flexDirection: 'column', gap: 1.5 }),
-  change: css.class({ margin: 0, fontSize: 'sm', color: 'fg', overflowWrap: 'anywhere' }),
-  actions: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1.5 }),
+  item: css.class({ minHeight: '40px', paddingBlock: 1 }),
+  project: css.class({ flex: 'none', fontWeight: 'medium', fontSize: 'sm', color: 'fg' }),
+  // On a phone the subject takes its own line under the project and the hash, like a mail list's preview line.
+  subject: css.class({
+    minWidth: 0,
+    flex: '1 1 0',
+    fontSize: 'sm',
+    color: 'fg',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+    phone: { order: 3, whiteSpace: 'normal', flexBasis: '100%' },
+  }),
+  aside: css.class({ phone: { marginLeft: 'auto' } }),
+  attention: css.class({ minHeight: '40px', paddingBlock: 1, fontSize: 'sm' }),
+  mark: css.class({ display: 'inline-block', flex: 'none', width: '8px', height: '8px', borderRadius: 'round' }),
+  markWarning: css.class({ backgroundColor: 'warning' }),
+  markMuted: css.class({ backgroundColor: 'fg-subtle' }),
+  disclosure: css.class({ display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0 }),
+  summary: css.class({
+    cursor: 'pointer',
+    fontSize: 'md',
+    fontWeight: 'medium',
+    color: 'fg',
+    width: 'fit-content',
+    minHeight: '28px',
+    phone: { minHeight: '44px' },
+  }),
+  chip: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 0.5,
+    minHeight: '28px',
+    paddingInline: 1,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'md',
+    backgroundColor: 'bg-raised',
+    color: 'fg-muted',
+    font: 'inherit',
+    fontSize: 'sm',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+    '&[aria-pressed="true"]': { backgroundColor: 'bg-active', color: 'fg', borderColor: 'border-strong' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
+    phone: { minHeight: '44px' },
+  }),
+  chipCount: css.class({ color: 'fg-subtle', fontVariantNumeric: 'tabular-nums' }),
+  link: css.class({
+    border: 0,
+    padding: 0,
+    backgroundColor: 'transparent',
+    color: 'accent-ink',
+    font: 'inherit',
+    fontSize: 'sm',
+    cursor: 'pointer',
+    _hover: { textDecoration: 'underline' },
+  }),
 }
 
 /** `2026-11-29` in UTC: the same day in every reader's browser. */
@@ -172,6 +234,11 @@ const WatchtowerModel = Schema.Struct({
   notice: Schema.String,
   error: Schema.String,
   busy: Schema.Boolean,
+  now: Schema.Int,
+  /** The project the feed is narrowed to, this instance's own; `''` is every project. */
+  project: Schema.String,
+  /** Whether the attention strip shows every row or the first few. */
+  allAttention: Schema.Boolean,
 })
 
 type WatchtowerModel = typeof WatchtowerModel.Type
@@ -182,113 +249,308 @@ const WatchtowerDef = Html.component({ name: 'Watchtower', model: WatchtowerMode
 const scanFacts = (row: WatchSourceRow): string =>
   row.lastScanAt === null ? 'never scanned' : `scanned ${day(row.lastScanAt)}${row.lastHead === null ? '' : ` at ${row.lastHead.slice(0, 7)}`}`
 
-/** The sources list: every watched project, oldest scan first in the order the configuration names them. */
-const sourcesView = WatchtowerDef.fragment((h, model: WatchtowerModel) =>
-  model.rows.length === 0
-    ? h.p.attr('id', 'watchtower-sources-empty').class(settingsNote).children('No project is watched yet: add one in Settings › Watchtower, then Scan now.')
-    : h.ul
-        .attr('id', 'watchtower-sources')
-        .class(styles.list)
+/** One line of the feed: a commit, or a feature the scan detected anew, with the project that shipped it. */
+type FeedItem =
+  | { readonly _tag: 'commit'; readonly key: string; readonly sourceId: string; readonly at: number; readonly subject: string; readonly hash: string }
+  | { readonly _tag: 'feature'; readonly key: string; readonly sourceId: string; readonly at: number; readonly feature: string }
+
+/** Every change of the diff as one reverse-chronological feed; a new feature is dated by the newest commit of its project. */
+const feedOf = (model: WatchtowerModel): ReadonlyArray<FeedItem> =>
+  model.changes
+    .flatMap((change): ReadonlyArray<FeedItem> => {
+      const commits = change.commits.map(commit => ({
+        _tag: 'commit' as const,
+        key: commit.hash,
+        sourceId: change.sourceId,
+        at: Date.parse(commit.at),
+        subject: commit.subject,
+        hash: commit.hash,
+      }))
+      const newest = commits.reduce((latest, commit) => Math.max(latest, commit.at), model.sinceAt ?? 0)
+      const scanned = model.rows.find(row => row.source.id === change.sourceId)?.lastScanAt ?? null
+      const at = commits.length === 0 ? (scanned ?? newest) : newest
+      return [
+        ...change.featuresAdded.map(feature => ({ _tag: 'feature' as const, key: `${change.sourceId}:${feature}`, sourceId: change.sourceId, at, feature })),
+        ...commits,
+      ]
+    })
+    .toSorted((a, b) => b.at - a.at)
+
+const nameOf = (model: WatchtowerModel, sourceId: string): string => model.rows.find(row => row.source.id === sourceId)?.source.name ?? sourceId
+
+/** A day heading in the reader's words: Today, Yesterday, then the date. */
+const dayLabel = (now: number, at: number): string => {
+  if (day(at) === day(now)) return 'Today'
+  if (day(at) === day(now - 86_400_000)) return 'Yesterday'
+  const date = new Date(at)
+  const label = `${months[date.getUTCMonth()] ?? ''} ${date.getUTCDate()}`
+  return date.getUTCFullYear() === new Date(now).getUTCFullYear() ? label : `${label}, ${date.getUTCFullYear()}`
+}
+
+const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const
+
+/** What needs a person: projects never scanned (one line), then each scan older than a month. */
+const attentionOf = (model: WatchtowerModel) => {
+  const never = model.rows.filter(row => row.lastScanAt === null)
+  const stale = model.rows.filter(row => row.lastScanAt !== null && model.now - row.lastScanAt > staleAfter)
+  return { never, stale }
+}
+
+const attentionView = WatchtowerDef.fragment((h, model: WatchtowerModel) => {
+  const { never, stale } = attentionOf(model)
+  if (never.length === 0 && stale.length === 0) return null
+  const names = never.map(row => row.source.name)
+  const shownNames = names.slice(0, 6)
+  const rows = [
+    ...(never.length === 0
+      ? []
+      : [
+          h.li
+            .key('never')
+            .attr('data-attention', 'never')
+            .class(classes(panelClasses.row, styles.attention))
+            .children(
+              h.span.attr('aria-hidden', 'true').class(classes(styles.mark, styles.markMuted)),
+              h.div
+                .class(panelClasses.rowMain)
+                .children(
+                  h.span.class(panelClasses.rowTitle).children(`${TextKit.plural({ count: never.length, one: 'project' })} never scanned`),
+                  h.span
+                    .class(panelClasses.rowMeta)
+                    .children(`${shownNames.join(', ')}${names.length > shownNames.length ? ` +${names.length - shownNames.length}` : ''}`),
+                ),
+            ),
+        ]),
+    ...stale.map(row =>
+      h.li
+        .key(`stale:${row.source.id}`)
+        .attr('data-attention', `stale:${row.source.id}`)
+        .class(classes(panelClasses.row, styles.attention))
         .children(
-          ...model.rows.map(row =>
+          h.span.attr('aria-hidden', 'true').class(classes(styles.mark, styles.markWarning)),
+          h.span
+            .class(panelClasses.rowTitle)
+            .children(`${row.source.name} — last scanned ${TextKit.age({ now: model.now, at: row.lastScanAt ?? 0, style: 'detail' })}`),
+        ),
+    ),
+  ]
+  const shown = model.allAttention ? rows : rows.slice(0, attentionLimit)
+  return h.section
+    .attr('data-watchtower-attention', '')
+    .class(panelClasses.section)
+    .children(
+      h.div.class(panelClasses.sectionHead).children(
+        h.h2.class(panelClasses.sectionTitle).children('Needs attention'),
+        rows.length > attentionLimit
+          ? h.button
+              .attr('type', 'button')
+              .attr('data-attention-all', '')
+              .class(styles.link)
+              .on('click', () => WatchtowerMessage.ToggledAttention())
+              .children(model.allAttention ? 'Show less' : `Show all ${rows.length}`)
+          : [],
+      ),
+      h.ul.class(panelClasses.list).children(...shown),
+    )
+})
+
+/** The feed: one chip per project that has news, then the items grouped by day, newest first. */
+const feedView = WatchtowerDef.fragment((h, model: WatchtowerModel) => {
+  const all = feedOf(model)
+  const items = model.project === '' ? all : all.filter(item => item.sourceId === model.project)
+  const projects = [...new Set(all.map(item => item.sourceId))]
+  const scannedAny = model.rows.some(row => row.lastScanAt !== null)
+  const heading = h.div
+    .class(panelClasses.sectionHead)
+    .children(
+      h.h2.class(panelClasses.sectionTitle).children('What’s new'),
+      model.sinceAt === null ? [] : h.span.class(panelClasses.note).children(`since the report of ${day(model.sinceAt)}`),
+    )
+  if (all.length === 0)
+    return h.section.class(panelClasses.section).children(
+      heading,
+      h.div.attr('data-feed-empty', '').children(
+        scannedAny
+          ? PanelParts.empty(h, {
+              icon: panelIcons.check,
+              title: model.sinceAt === null ? 'Nothing new in the last scan' : `Nothing new since ${day(model.sinceAt)}`,
+            })
+          : PanelParts.empty(h, {
+              icon: panelIcons.search,
+              title: 'Nothing scanned yet',
+              text: 'A scan reads each watched project once, read-only.',
+              action: model.busy ? undefined : { label: 'Scan now', onPress: WatchtowerMessage.ClickedScan() },
+            }),
+      ),
+    )
+  const groups: Array<{ day: string; label: string; items: Array<FeedItem> }> = []
+  for (const item of items) {
+    const key = day(item.at)
+    const last = groups.at(-1)
+    if (last !== undefined && last.day === key) last.items.push(item)
+    else groups.push({ day: key, label: dayLabel(model.now, item.at), items: [item] })
+  }
+  const chip = (id: string, label: string, count: number) =>
+    h.button
+      .key(id === '' ? '(all)' : id)
+      .attr('type', 'button')
+      .attr('data-feed-project', id === '' ? 'all' : id)
+      .attr('aria-pressed', String(model.project === id))
+      .class(styles.chip)
+      .on('click', () => WatchtowerMessage.PickedProject({ id }))
+      .children(label, h.span.class(styles.chipCount).children(String(count)))
+  return h.section
+    .attr('data-watchtower-feed', '')
+    .class(panelClasses.section)
+    .children(
+      heading,
+      projects.length < 2
+        ? []
+        : h.div
+            .attr('role', 'group')
+            .attr('aria-label', 'Project')
+            .class(panelClasses.chips)
+            .children(chip('', 'All', all.length), ...projects.map(id => chip(id, nameOf(model, id), all.filter(item => item.sourceId === id).length))),
+      h.ul
+        .attr('id', 'watchtower-feed')
+        .class(panelClasses.list)
+        .children(
+          ...groups.flatMap(group => [
+            h.li.key(`day:${group.day}`).attr('data-feed-day', group.day).class(styles.dayHead).children(group.label),
+            ...group.items.map(item =>
+              item._tag === 'commit'
+                ? h.li
+                    .key(item.key)
+                    .attr('data-feed-item', item.hash.slice(0, 8))
+                    .class(classes(panelClasses.row, styles.item))
+                    .children(
+                      h.span.class(styles.project).children(nameOf(model, item.sourceId)),
+                      h.span.class(styles.subject).attr('data-tip', item.subject).attr('data-tip-when', 'cut').children(item.subject),
+                      h.span.class(classes(panelClasses.rowAside, styles.aside)).children(h.span.class(panelClasses.mono).children(item.hash.slice(0, 7))),
+                    )
+                : h.li
+                    .key(item.key)
+                    .attr('data-feed-feature', item.key)
+                    .class(classes(panelClasses.row, styles.item))
+                    .children(
+                      h.span.class(styles.project).children(nameOf(model, item.sourceId)),
+                      h.span.class(panelClasses.chipAccent).children('New feature'),
+                      h.span.class(styles.subject).children(item.feature),
+                    ),
+            ),
+          ]),
+        ),
+    )
+})
+
+/** The gaps: what a watched project has, which projects lead, and what maocode has instead. */
+const gapsView = WatchtowerDef.fragment((h, model: WatchtowerModel) =>
+  model.gaps.length === 0
+    ? h.p.attr('id', 'watchtower-gaps-empty').class(panelClasses.note).children('Nothing: every feature a watched project has, maocode has too.')
+    : h.ul
+        .attr('id', 'watchtower-gaps')
+        .class(panelClasses.list)
+        .children(
+          ...model.gaps.map(gap =>
             h.li
-              .key(row.source.id)
-              .attr('data-source', row.source.id)
-              .class(styles.row)
+              .key(gap.id)
+              .attr('data-gap', gap.id)
+              .class(classes(panelClasses.row, styles.item))
               .children(
-                h.span.class(styles.name).children(row.source.name),
-                h.span.attr('data-source-scan', row.source.id).class(styles.facts).children(scanFacts(row)),
+                h.div
+                  .class(panelClasses.rowMain)
+                  .children(
+                    h.span.class(panelClasses.rowTitle).children(gap.name),
+                    h.span.class(panelClasses.rowMeta).children(`${gap.group} · ${gap.projects.join(', ')}`),
+                  ),
+                h.span
+                  .class(gap.ours === 'partial' ? panelClasses.chipWarning : panelClasses.chip)
+                  .children(gap.ours === 'partial' ? 'partial here' : 'missing here'),
               ),
           ),
         ),
 )
 
-/** The gaps: what a watched project has, what maocode has instead, and which projects lead. */
-const gapsView = WatchtowerDef.fragment((h, model: WatchtowerModel) =>
-  model.gaps.length === 0
-    ? h.p.attr('id', 'watchtower-gaps-empty').class(settingsNote).children('Nothing: every feature a watched project has, maocode has too.')
-    : h.ul
-        .attr('id', 'watchtower-gaps')
-        .class(styles.list)
-        .children(
-          ...model.gaps.map((gap, index) =>
-            h.li
-              .key(gap.id)
-              .attr('data-gap', gap.id)
-              .class(styles.gap)
-              // Ranked like `mao watchtower report`: the most important gap a person could close first.
-              .children(`${index + 1}. ${gap.name} (${gap.group}) — they: ${gap.projects.join(', ')}; maocode: ${gap.ours}`),
-          ),
-        ),
-)
-
-/** One project's changes since the last report: how many commits, their subjects, and the features detected anew. */
-const changeText = (change: SourceDiff): string => {
-  if (change.commits.length === 0 && change.featuresAdded.length === 0) return 'No new commits since the last report.'
-  const subjects = change.commits.slice(0, commitLimit).map(commit => commit.subject)
-  const rest = change.commits.length - subjects.length
-  const parts = [
-    change.commits.length === 0 ? 'No new commit(s)' : `${change.commits.length} new commit(s)${subjects.length === 0 ? '' : `: ${subjects.join(', ')}`}`,
-    ...(rest > 0 ? [`+${rest} more`] : []),
-    ...(change.featuresAdded.length === 0 ? [] : [`new: ${change.featuresAdded.join(', ')}`]),
-  ]
-  return parts.join(' · ')
-}
-
-/** The changes since the last report; before the first report everything scanned counts as new. */
-const changesView = WatchtowerDef.fragment((h, model: WatchtowerModel) => {
-  if (!model.loaded) return []
-  if (model.sinceAt === null)
+/** The watched sources, folded: the scanned ones with their last read; the never-scanned ones are the attention line. */
+const sourcesView = WatchtowerDef.fragment((h, model: WatchtowerModel) => {
+  const scanned = model.rows.filter(row => row.lastScanAt !== null).toSorted((a, b) => (b.lastScanAt ?? 0) - (a.lastScanAt ?? 0))
+  if (model.rows.length === 0)
     return h.p
-      .attr('id', 'watchtower-changes-empty')
-      .class(settingsNote)
-      .children('No report recorded yet: everything scanned so far counts as new. Run mao watchtower report in a terminal, or let the weekly run record one.')
-  if (model.changes.length === 0) return h.p.attr('id', 'watchtower-changes-none').class(settingsNote).children('Nothing scanned since the last report.')
-  return h.div
-    .attr('id', 'watchtower-changes')
-    .class(styles.changes)
+      .attr('id', 'watchtower-sources-empty')
+      .class(panelClasses.note)
+      .children('No project is watched yet: add one in Settings › Watchtower, then Scan now.')
+  return h.details
+    .attr('data-watchtower-sources', '')
+    .class(styles.disclosure)
     .children(
-      h.p.class(settingsNote).children(`Since the report recorded on ${day(model.sinceAt)}:`),
-      ...model.changes.map(change => h.p.key(change.sourceId).attr('data-change', change.sourceId).class(styles.change).children(changeText(change))),
+      h.summary.class(styles.summary).children(`Sources · ${model.rows.length} watched, ${scanned.length} scanned`),
+      scanned.length === 0
+        ? []
+        : h.ul
+            .attr('id', 'watchtower-sources')
+            .class(panelClasses.list)
+            .children(
+              ...scanned.map(row =>
+                h.li
+                  .key(row.source.id)
+                  .attr('data-source', row.source.id)
+                  .class(classes(panelClasses.row, styles.item))
+                  .children(
+                    h.span.class(styles.subject).children(row.source.name),
+                    h.span.attr('data-source-scan', row.source.id).class(panelClasses.rowAside).children(scanFacts(row)),
+                  ),
+              ),
+            ),
     )
 })
 
 export const WatchtowerNoDeps = WatchtowerDef.make({
   // One read at mount: the panel has no timer, so an idle page costs nothing and the weekly run is the scheduler.
-  init: $ => $.set({ rows: [], gaps: [], sinceAt: null, changes: [], loaded: false, notice: '', error: '', busy: false }).run(LoadOverview.make()),
+  init: $ =>
+    $.set({ rows: [], gaps: [], sinceAt: null, changes: [], loaded: false, notice: '', error: '', busy: false, now: 0, project: '', allAttention: false }).run(
+      LoadOverview.make(),
+    ),
   update: {
-    Loaded: ($, { rows, gaps, sinceAt, sources, error }) => $.evolve({ rows, gaps, sinceAt, changes: sources, loaded: true, busy: false, error }),
+    Loaded: ($, { rows, gaps, sinceAt, sources, error, now }) => $.evolve({ rows, gaps, sinceAt, changes: sources, loaded: true, busy: false, error, now }),
     ClickedScan: $ => $.evolve({ busy: true, notice: '', error: '' }).run(ScanNow.make()),
     Scanned: ($, { sources }) =>
       $.evolve({ busy: false, error: '', notice: `Scanned ${TextKit.plural({ count: sources, one: 'source' })}.` }).run(LoadOverview.make()),
     Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
+    PickedProject: ($, { id }) => $.evolve({ project: $.model.project === id ? '' : id }),
+    ToggledAttention: $ => $.evolve({ allAttention: !$.model.allAttention }),
   },
   view: (h, model) =>
     h.section
       .attr('id', 'watchtower-panel')
+      .attr('data-panel-page', '')
       .attr('aria-busy', String(model.busy))
-      .class(settingsPanel)
+      .class(panelClasses.pageLane)
       .children(
-        model.error === ''
-          ? h.p.attr('id', 'watchtower-error')
-          : h.p.attr('id', 'watchtower-error').attr('role', 'alert').class(inlineError).children(model.error),
+        PanelParts.header(h, {
+          title: 'Watchtower',
+          count: model.loaded ? feedOf(model).length : undefined,
+          actions: [
+            Button(h, { props: { type: 'button', disabled: model.busy }, onPress: WatchtowerMessage.ClickedScan() })
+              .attr('data-action', 'scan')
+              .class(buttonClasses.primarySm)
+              .children('Scan now'),
+          ],
+        }),
+        model.error === '' ? h.p.attr('id', 'watchtower-error') : PanelParts.error(h, { message: model.error, id: 'watchtower-error' }),
         model.notice === ''
           ? h.p.attr('id', 'watchtower-notice')
-          : h.p.attr('id', 'watchtower-notice').attr('role', 'status').attr('data-watchtower-notice', '').class(settingsNote).children(model.notice),
-        // The action sits with the heading it acts on, so it is above the list a person scrolls to read.
-        h.div.class(styles.actions).children(
-          h.h3.class(styles.heading).children('Sources'),
-          Button(h, { props: { type: 'button', disabled: model.busy }, onPress: WatchtowerMessage.ClickedScan() })
-            .attr('data-action', 'scan')
-            .class(buttonClasses.primarySm)
-            .children('Scan now'),
-          h.span.class(settingsNote).children('Fetches each project read-only and records a snapshot. The weekly run does this on its own.'),
-        ),
-        sourcesView(h, model),
-        h.h3.class(styles.heading).children('They have, we don’t'),
-        gapsView(h, model),
-        h.h3.class(styles.heading).children('Since the last report'),
-        changesView(h, model),
+          : h.p.attr('id', 'watchtower-notice').attr('role', 'status').attr('data-watchtower-notice', '').class(panelClasses.notice).children(model.notice),
+        // A refused read knows nothing: the alert says why, and no empty state claims there is nothing new or no gap.
+        !model.loaded
+          ? PanelParts.loading(h, { label: 'Reading the watched projects' })
+          : model.error !== '' && model.rows.length === 0 && model.changes.length === 0 && model.gaps.length === 0
+            ? []
+            : [
+                attentionView(h, model),
+                feedView(h, model),
+                h.section.class(panelClasses.section).children(h.h2.class(panelClasses.sectionTitle).children('They have, we don’t'), gapsView(h, model)),
+                sourcesView(h, model),
+              ],
       ),
 })
 

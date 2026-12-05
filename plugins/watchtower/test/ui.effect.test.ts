@@ -25,9 +25,13 @@ import { database } from './harness.ts'
 
 const source = (id: string, name: string, over: Partial<Source> = {}): Source => ({ id, name, ...over })
 
+/** 2025-11-30T10:53:20Z: the moment every scanned row in these scenes was read. */
+const scannedAt = 1_764_500_000_000
+const day = 86_400_000
+
 const watched = (id: string, name: string, over: Partial<WatchSourceRow> = {}): WatchSourceRow => ({
   source: source(id, name),
-  lastScanAt: 1_764_500_000_000,
+  lastScanAt: scannedAt,
   lastHead: 'a1b2c3d4e5f6a7b8c9d0',
   ...over,
 })
@@ -41,13 +45,13 @@ const gap = (id: string, name: string, over: Partial<GapRow> = {}): GapRow => ({
   ...over,
 })
 
-const change = (sourceId: string, subjects: ReadonlyArray<string>, over: Partial<SourceDiff> = {}): SourceDiff => ({
+const change = (sourceId: string, subjects: ReadonlyArray<string>, over: Partial<SourceDiff> & { readonly at?: string } = {}): SourceDiff => ({
   sourceId,
   fromHead: '1111111111111111',
   toHead: '2222222222222222',
   commits: subjects.map((subject, index) => ({
-    hash: `${'abcdef0123456789'.slice(0, 7)}${index}`.slice(0, 40),
-    at: '2026-11-28T09:00:00.000Z',
+    hash: `${sourceId.slice(0, 3)}def0${index}${'0123456789abcdef'.repeat(2)}`.slice(0, 40),
+    at: over.at ?? '2025-11-29T09:00:00.000Z',
     author: 'Someone',
     subject,
   })),
@@ -66,8 +70,9 @@ const loaded = (
     sinceAt: number | null
     sources: ReadonlyArray<SourceDiff>
     error: string
+    now: number
   }> = {},
-) => WatchtowerMessage.Loaded({ rows: [], gaps: [], sinceAt: null, sources: [], error: '', ...over })
+) => WatchtowerMessage.Loaded({ rows: [], gaps: [], sinceAt: null, sources: [], error: '', now: scannedAt + day, ...over })
 
 const chip = Locator.attr('data-watchtower', 'chip')
 
@@ -103,16 +108,85 @@ describe('the Watchtower panel', () => {
     }),
   )
 
-  it.effect('scene: two sources, one never scanned, and the panel says which one', () =>
+  it.effect('scene: the never-scanned projects fold into one attention line, and only scanned ones get a row', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(WatchtowerNoDeps, {})
-      s.resolve(LoadOverview, loaded({ rows: [watched('alpha', 'Alpha'), watched('beta', 'Beta', { lastScanAt: null, lastHead: null })] }))
-        .expect(Locator.attr('data-source', 'alpha'))
-        .toExist()
+      s.resolve(
+        LoadOverview,
+        loaded({
+          rows: [
+            watched('alpha', 'Alpha'),
+            watched('beta', 'Beta', { lastScanAt: null, lastHead: null }),
+            watched('gamma', 'Gamma', { lastScanAt: null, lastHead: null }),
+          ],
+        }),
+      )
+        .expect(Locator.attr('data-attention', 'never'))
+        .toHaveText(/2 projects never scanned/)
+        .expect(Locator.attr('data-attention', 'never'))
+        .toHaveText(/Beta, Gamma/)
         .expect(Locator.attr('data-source-scan', 'alpha'))
         .toHaveText('scanned 2025-11-30 at a1b2c3d')
-        .expect(Locator.attr('data-source-scan', 'beta'))
-        .toHaveText('never scanned')
+        // A project nothing read has no row of its own: the wall of "never scanned" is one line.
+        .expect(Locator.attr('data-source', 'beta'))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: a project scanned more than 30 days ago needs attention, a fresh one does not', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(WatchtowerNoDeps, {})
+      s.resolve(LoadOverview, loaded({ rows: [watched('alpha', 'Alpha'), watched('beta', 'Beta', { lastScanAt: scannedAt - 40 * day })] }))
+        .expect(Locator.attr('data-attention', 'stale:beta'))
+        .toHaveText(/Beta.*last scanned/)
+        .expect(Locator.attr('data-attention', 'stale:alpha'))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: what is new leads, one feed of commits grouped by day, newest first, named by project', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(WatchtowerNoDeps, {})
+      s.resolve(
+        LoadOverview,
+        loaded({
+          rows: [watched('alpha', 'Alpha'), watched('beta', 'Beta')],
+          sinceAt: scannedAt - 7 * day,
+          sources: [
+            change('alpha', ['Worktrees per session'], { at: '2025-11-27T09:00:00.000Z', featuresAdded: ['worktrees'] }),
+            change('beta', ['Compaction keeps 20% free'], { at: '2025-11-29T18:00:00.000Z' }),
+          ],
+        }),
+      )
+        .expect(Locator.attr('data-feed-day', '2025-11-29'))
+        .toExist()
+        .expect(Locator.attr('data-feed-item', 'betdef00'))
+        .toHaveText(/Beta.*Compaction keeps 20% free/)
+        .expect(Locator.attr('data-feed-item', 'alpdef00'))
+        .toHaveText(/Alpha.*Worktrees per session/)
+        .expect(Locator.attr('data-feed-feature', 'alpha:worktrees'))
+        .toHaveText(/worktrees/)
+        .expect(Locator.attr('data-panel-count', '3'))
+        .toExist()
+    }),
+  )
+
+  it.effect('scene: a project chip narrows the feed to that project, in this panel alone', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(WatchtowerNoDeps, {})
+      s.resolve(
+        LoadOverview,
+        loaded({
+          rows: [watched('alpha', 'Alpha'), watched('beta', 'Beta')],
+          sinceAt: scannedAt - 7 * day,
+          sources: [change('alpha', ['Worktrees per session']), change('beta', ['Compaction keeps 20% free'])],
+        }),
+      )
+        .click(Locator.attr('data-feed-project', 'beta'))
+        .expect(Locator.attr('data-feed-item', 'alpdef00'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-feed-item', 'betdef00'))
+        .toExist()
     }),
   )
 
@@ -121,37 +195,18 @@ describe('the Watchtower panel', () => {
       const s = yield* HtmlScene.make(WatchtowerNoDeps, {})
       s.resolve(LoadOverview, loaded({ gaps: [gap('subagents', 'Subagents'), gap('tui', 'TUI', { ours: 'partial', projects: ['Alpha', 'Beta'] })] }))
         .expect(Locator.attr('data-gap', 'subagents'))
-        .toHaveText('1. Subagents (agent loop) — they: Alpha; maocode: no')
+        .toHaveText(/Subagents.*agent loop.*Alpha/)
         .expect(Locator.attr('data-gap', 'tui'))
-        .toHaveText('2. TUI (agent loop) — they: Alpha, Beta; maocode: partial')
+        .toHaveText(/TUI.*Alpha.*Beta.*partial/)
     }),
   )
 
-  it.effect('scene: nothing new since the last report says so, and no gap says there is none', () =>
+  it.effect('scene: nothing scanned yet offers the scan as the one next step', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(WatchtowerNoDeps, {})
-      s.resolve(LoadOverview, loaded())
-        .expect(Locator.text('Nothing: every feature a watched project has, maocode has too.'))
-        .toExist()
-        .expect(Locator.text('No report recorded yet: everything scanned so far counts as new.'))
-        .toExist()
-    }),
-  )
-
-  it.effect('scene: the changes since the last report name each project and its new commits', () =>
-    Effect.gen(function* () {
-      const s = yield* HtmlScene.make(WatchtowerNoDeps, {})
-      s.resolve(
-        LoadOverview,
-        loaded({
-          sinceAt: 1_764_500_000_000,
-          sources: [change('alpha', ['Worktrees per session', 'Compaction keeps 20% free'], { featuresAdded: ['worktrees'] }), change('beta', [])],
-        }),
-      )
-        .expect(Locator.attr('data-change', 'alpha'))
-        .toHaveText(/2 new commit\(s\): Worktrees per session, Compaction keeps 20% free · new: worktrees/)
-        .expect(Locator.attr('data-change', 'beta'))
-        .toHaveText('No new commits since the last report.')
+      s.resolve(LoadOverview, loaded({ rows: [watched('beta', 'Beta', { lastScanAt: null, lastHead: null })] }))
+        .expect(Locator.attr('data-feed-empty'))
+        .toHaveText(/Nothing scanned yet/)
     }),
   )
 

@@ -5,7 +5,7 @@ import { fill, openSession, platform, pressKey, seeAttached, seeVisible, text, t
 
 /**
  * The Watchtower panel on the real dev app, at 1280 and 390 px: the palette opens the plugin-contributed kind, the panel
- * lists every watched project with its last scan (`watchtower.sources`), says which ones were never scanned, offers
+ * folds the watched projects nothing scanned yet into one attention line (`watchtower.sources`), offers
  * **Scan now**, and draws no status chip while nothing is new (`watchtower.diff`).
  *
  * The panel is not scanned here: `watchtower.scan` fetches the watched repositories, and a test never touches the
@@ -45,12 +45,13 @@ const openWatchtower = (page: Page) =>
     yield* seeAttached(page, '#watchtower-panel')
   })
 
-/** One watched project's row is drawn with the last scan it recorded, or that it has none. */
-const seeScan = (page: Page, id: string, expected: string) =>
+/** The projects nothing scanned yet: one attention line that counts and names them, never a row each. */
+const seeNeverScanned = (page: Page) =>
   Effect.gen(function* () {
-    yield* seeVisible(page, `[data-source="${id}"]`)
-    const shown = yield* text(page, `[data-source-scan="${id}"]`)
-    assert.strictEqual(shown, expected, `the panel says when ${id} was last scanned`)
+    yield* seeVisible(page, '[data-attention="never"]')
+    const shown = yield* text(page, '[data-attention="never"]')
+    assert.match(shown, /\d+ projects never scanned/u, 'the never-scanned projects are counted on one line')
+    assert.include(shown, 't3code', 'the line names the projects it folds')
   })
 
 describe('Watchtower panel', () => {
@@ -69,11 +70,11 @@ describe('Watchtower panel', () => {
 
             yield* openWatchtower(page)
 
-            // A fresh installation has never scanned: every watched project says so, and the default sources are listed.
-            yield* seeScan(page, 't3code', 'never scanned')
-            yield* seeScan(page, 'opencode', 'never scanned')
-            const watched = yield* Effect.promise(() => page.locator('[data-source]').count())
-            assert.isAtLeast(watched, 20, `the panel lists the watched projects (drew ${watched})`)
+            // A fresh installation has never scanned: one attention line folds the watched projects, and the feed offers
+            // the scan as its next step instead of a wall of rows.
+            yield* seeNeverScanned(page)
+            assert.isTrue(yield* absent(page, '[data-source]'), 'a project nothing read has no row of its own')
+            yield* seeVisible(page, '[data-feed-empty]')
 
             // The person's scan is one control, and nothing scans on its own: a page with no timer.
             yield* seeVisible(page, scan)
@@ -89,7 +90,7 @@ describe('Watchtower panel', () => {
 
             // The gaps and the changes are the panel's other two sections: a watched project with no scan has no gaps
             // yet, and the panel says what that means instead of drawing an empty box.
-            yield* seeVisible(page, '#watchtower-sources')
+            yield* seeVisible(page, '[data-watchtower-sources]')
             yield* Effect.promise(() => page.locator('#watchtower-gaps, #watchtower-gaps-empty').first().scrollIntoViewIfNeeded())
             yield* shoot('02-gaps')
             yield* Effect.promise(() => page.locator('#watchtower-gaps, #watchtower-gaps-empty').first().isVisible())

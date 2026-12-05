@@ -81,7 +81,106 @@ const lease = {
   },
 }
 
+/** One storage failure every read of the error scene meets: the panel says it once. */
+const catalogUnreadable = { ok: false as const, error: 'WatchtowerFailure: the catalog is unreadable — run `mao watchtower scan` to rebuild it' }
+
 const nothing = diff({ sources: [], statusChanges: [] })
+
+/** What `watchtower.sources` answers for the web panel: one row per watched project and its last scan, if any. */
+const watchedRow = (input: { readonly id: string; readonly name: string; readonly at: number | null; readonly head?: string }) => ({
+  source: { id: input.id, name: input.name },
+  lastScanAt: input.at,
+  lastHead: input.at === null ? null : (input.head ?? 'b135b59e2960'),
+})
+
+const sourcesOf = (rows: ReadonlyArray<ReturnType<typeof watchedRow>>) => ({ ok: true as const, output: [...rows] })
+
+/** 2026-12-04T09:00:00Z: when the realistic scene's last scan ran. */
+const scannedAt = 1_796_374_800_000
+const dayMillis = 86_400_000
+
+/** The owner's watch list as it really reads: four projects scanned this week, one a month and a half ago, the rest never. */
+const neverScanned = [
+  ['dshfiles', 'dshfiles'],
+  ['pi', 'pi'],
+  ['goose', 'Goose'],
+  ['paperclip', 'Paperclip'],
+  ['gas-city', 'Gas City'],
+  ['symphony', 'Symphony'],
+  ['multica', 'Multica'],
+  ['vibe-kanban', 'Vibe Kanban'],
+  ['temporal-agent-kit', 'Temporal Agent Kit'],
+  ['paseo', 'Paseo'],
+  ['cmux', 'cmux'],
+  ['emdash', 'Emdash'],
+  ['happier', 'Happier'],
+  ['orca', 'Orca'],
+  ['paradev', 'Paradev'],
+  ['devlanes', 'devlanes'],
+  ['conductor', 'Conductor'],
+  ['cursor', 'Cursor'],
+  ['zed-agent', 'Zed agent'],
+  ['amp', 'Amp'],
+  ['factory', 'Factory'],
+] as const
+
+const realisticSources = [
+  watchedRow({ id: 't3code', name: 't3code', at: scannedAt, head: '9f2c41ab77e0' }),
+  watchedRow({ id: 'opencode', name: 'OpenCode', at: scannedAt, head: 'b135b59e2960' }),
+  watchedRow({ id: 'claude-code', name: 'Claude Code', at: scannedAt, head: '4d1e0c9a3b21' }),
+  watchedRow({ id: 'codex', name: 'Codex', at: scannedAt - dayMillis, head: '77ab9e10c4f2' }),
+  watchedRow({ id: 'dsh', name: 'DSH', at: scannedAt - 45 * dayMillis, head: '0c3d5e7f9a1b' }),
+  ...neverScanned.map(([id, name]) => watchedRow({ id, name, at: null })),
+]
+
+const commitOn = (hash: string, at: string, subject: string) => ({ hash, at, author: 'upstream', subject })
+
+const realisticDiff = diff({
+  sources: [
+    {
+      sourceId: 't3code',
+      fromHead: '1a2b3c4d5e6f',
+      toHead: '9f2c41ab77e0',
+      commits: [
+        commitOn('9f2c41ab77e0aa', '2026-12-04T07:40:00.000Z', 'feat(mcp): serve signed-in MCP servers to every CLI agent'),
+        commitOn('8e1b30aa66d0bb', '2026-12-03T16:12:00.000Z', 'fix(diff): review the files a stopped turn changed'),
+      ],
+      featuresAdded: ['MCP gateway for CLI agents'],
+      featuresRemoved: [],
+    },
+    {
+      sourceId: 'opencode',
+      fromHead: 'aaaaaaa1111',
+      toHead: 'b135b59e2960',
+      commits: [
+        commitOn('b135b59e2960aa', '2026-12-04T03:15:00.000Z', 'feat(mcp): keep tools listed and reconnect on the next call'),
+        commitOn('a024a48d1850bb', '2026-12-02T11:02:00.000Z', 'feat(palette): jump to a session by pasting its id'),
+      ],
+      featuresAdded: [],
+      featuresRemoved: [],
+    },
+    {
+      sourceId: 'claude-code',
+      fromHead: '3c0d9b8a2a10',
+      toHead: '4d1e0c9a3b21',
+      commits: [
+        commitOn('4d1e0c9a3b21cc', '2026-12-03T21:30:00.000Z', 'Interrupt hook event says who stopped the turn'),
+        commitOn('3c0d9b8a2a10dd', '2026-12-02T09:45:00.000Z', '/code-review follows folder-level REVIEW.md files'),
+      ],
+      featuresAdded: [],
+      featuresRemoved: [],
+    },
+    {
+      sourceId: 'codex',
+      fromHead: '66aa8d00b3e1',
+      toHead: '77ab9e10c4f2',
+      commits: [commitOn('77ab9e10c4f2ee', '2026-12-02T14:20:00.000Z', 'hooks: onFailure block makes a failing PreToolUse hook stop the tool')],
+      featuresAdded: [],
+      featuresRemoved: [],
+    },
+  ],
+  statusChanges: [],
+})
 
 export default defineScenes({
   plugin: 'watchtower',
@@ -106,6 +205,10 @@ export default defineScenes({
           },
         },
         { operation: 'watchtower.diff', reply: { ok: true, output: { ...nothing, sinceReportId: null, sinceAt: null } } },
+        {
+          operation: 'watchtower.sources',
+          reply: sourcesOf([watchedRow({ id: 'opencode', name: 'opencode', at: null }), watchedRow({ id: 't3code', name: 't3code', at: null })]),
+        },
         { operation: 'tui.pair', reply: lease },
       ],
     },
@@ -122,10 +225,9 @@ export default defineScenes({
       state: 'error',
       viewport: 'desktop',
       fixtures: [
-        {
-          operation: 'watchtower.featuremap',
-          reply: { ok: false, error: 'WatchtowerFailure: the catalog is unreadable — run `mao watchtower scan` to rebuild it' },
-        },
+        { operation: 'watchtower.featuremap', reply: catalogUnreadable },
+        { operation: 'watchtower.sources', reply: catalogUnreadable },
+        { operation: 'watchtower.diff', reply: catalogUnreadable },
         { operation: 'tui.pair', reply: lease },
       ],
     },
@@ -155,6 +257,22 @@ export default defineScenes({
             }),
           },
         },
+        {
+          operation: 'watchtower.sources',
+          reply: sourcesOf([watchedRow({ id: 'opencode', name: 'opencode', at: justNow }), watchedRow({ id: 't3code', name: 't3code', at: null })]),
+        },
+        { operation: 'tui.pair', reply: lease },
+      ],
+    },
+    {
+      id: 'watchtower-phone',
+      label: 'The watch list as it reads after a week: seven changes in four projects, one stale scan, 21 projects never scanned',
+      state: 'phone',
+      viewport: 'phone',
+      fixtures: [
+        { operation: 'watchtower.featuremap', reply: { ok: true, output: featureMap({ projects, rows }) } },
+        { operation: 'watchtower.diff', reply: { ok: true, output: realisticDiff } },
+        { operation: 'watchtower.sources', reply: sourcesOf(realisticSources) },
         { operation: 'tui.pair', reply: lease },
       ],
     },
