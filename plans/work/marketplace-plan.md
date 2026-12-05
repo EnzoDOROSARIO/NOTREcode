@@ -29,7 +29,7 @@ Status tags as in [plans/README.md](../README.md). Rows marked `OPEN` wait for t
 | M3    | `plugins.install` source forms (D5)                                                                     | `plugins/plugin-manager/test/sources.test.ts`                       | slice 2     |
 | M4    | `mao plugins publish` for GitHub (D6)                                                                   | `plugins/plugin-manager/test/publish.test.ts`, CLI recording       | slice 2     |
 | M5    | `mao plugins discover` reads `plugins.catalog`; drop the docs-projection read and `embedded-catalog.ts` | CLI recording                                                      | not started |
-| M6    | Onboarding order (D10) in `mao setup` and the web first run                                            | setup-walk test, first-run screenshots                             | not started |
+| M6    | Onboarding order (D10) in `mao setup` and the web first run                                            | `packages/capability-builtins/test/onboarding-import-dsh.test.ts`, `apps/cli/artifacts/setup-import-dsh.txt` | import-dsh step landed; Linear-style one-question screens, theme and ⌘K steps open |
 | M7    | Second catalog source (D7) and `--registry` pass-through (D8)                                          | after the owner decides                                            | blocked     |
 
 Resume here: M1.

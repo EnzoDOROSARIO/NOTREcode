@@ -23,6 +23,7 @@ import { Accounts } from '@maocode/ai-accounts/ui/accounts'
 /** What a first run must decide before maocode can answer, in the order the report already sorts them. */
 const essentialKeys: ReadonlySet<string> = new Set([
   'harness/trust',
+  'ai-accounts/import-dsh',
   'ai-accounts/adopt-logins',
   'harness/model-source',
   'harness/default-model',

@@ -519,6 +519,20 @@ const aiAccountsEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
       capabilities: { operations: ['accounts.*'], permissions: ['fs', 'process'] },
       onboarding: [
         {
+          // First, like Raycast's import from the launcher you used before (plans/work/marketplace-plan.md D10): the
+          // accounts a DSH user already signed in come over on the same CLI homes, with no second sign-in.
+          id: 'import-dsh',
+          title: 'Bring your accounts over from DSH',
+          hint: 'Each DSH account becomes a maocode account on the same official CLI home or secret: nothing is copied and nothing signs in again. No DSH on this machine? Skip this step.',
+          // Done when the preview has no account left to attach: an imported row reads as held, not as one to import.
+          check: { operation: 'accounts.importFrom', input: { source: 'dsh' }, path: 'counts.home', anyOf: [0] },
+          action: { operation: 'accounts.importFrom', input: { source: 'dsh', apply: true }, label: 'Import from DSH' },
+          command: 'mao accounts import-from dsh --apply',
+          optional: true,
+          // Creating accounts is the owner's decision: unattended setup leaves it, like adopting a login.
+          unattended: 'leave',
+        },
+        {
           id: 'adopt-logins',
           title: 'Use the CLI logins already on this machine',
           // One hint for both states: it may not claim a profile exists before the check looked, and on a machine with

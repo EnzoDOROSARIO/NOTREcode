@@ -1,0 +1,5 @@
+$ mao plugins onboarding ai-accounts
+setup:
+  ◻ Bring your accounts over from DSH (optional) — Each DSH account becomes a maocode account on the same official CLI home or secret: nothing is copied and nothing signs in again. No DSH on this machine? Skip this step.
+  ◻ Use the CLI logins already on this machine (optional) — Adopt a Claude Code, Codex, OpenCode, Copilot or Vibe login as an account: maocode runs the official CLI on its own profile and never reads its tokens. If none is listed, sign in to one of those CLIs, then check again.
+run `mao setup` to go through them

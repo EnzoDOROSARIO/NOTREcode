@@ -522,6 +522,14 @@ const dshHomeOf = Effect.fn('dsh accounts home')(function* (given: string | unde
   return yield* failed('the DSH home could not be worked out', 'Pass --from <dir> (or set DSH_HOME) to name the DSH home whose accounts you mean.')
 })
 
+const nothingToImport = (file: string): ImportResult => ({
+  source: file,
+  applied: false,
+  rows: [],
+  counts: { rows: 0, home: 0, secret: 0, skipped: 0, conflict: 0, imported: 0 },
+  hint: `No DSH home on this machine (${file} is absent): nothing to import. Pass --from <dir> if DSH lives elsewhere.`,
+})
+
 /** `accounts.importFrom { source: 'dsh' }`: person-only, then the DSH home, then a preview or, with `apply`, the accounts. */
 export const importFromDsh = Effect.fn('accounts import-from dsh')(function* (input: {
   readonly from?: string | undefined
@@ -532,6 +540,13 @@ export const importFromDsh = Effect.fn('accounts import-from dsh')(function* (in
   // Before the store is read and before any account changes: this names homes on this machine.
   yield* personOnly
   const dshHome = yield* dshHomeOf(input.from)
+  // No DSH on this machine is nothing to bring over, not a failure: setup and doctor ask this preview on every run. A
+  // home the caller named still fails when it holds no store, since that names a mistake.
+  if (input.from === undefined) {
+    const fs = yield* FileSystem.FileSystem
+    const file = storePath(yield* Path.Path, dshHome)
+    if (!(yield* fs.exists(file).pipe(Effect.orElseSucceed(() => false)))) return nothingToImport(file)
+  }
   const userHome = Option.getOrNull(Option.filter(yield* variable('HOME'), each => each.trim().startsWith('/')))
   return yield* importAccounts({
     dshHome,

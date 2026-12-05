@@ -284,6 +284,7 @@ const commandOf = (plugin: string, step: OnboardingStep, action: ResolvedAction 
  */
 const essentialOrder: ReadonlyArray<string> = [
   'harness/trust',
+  'ai-accounts/import-dsh',
   'ai-accounts/adopt-logins',
   'ai-accounts/agent-runtimes',
   'harness/model-source',
