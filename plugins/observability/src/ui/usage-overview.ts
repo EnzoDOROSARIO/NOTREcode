@@ -362,7 +362,7 @@ const chartsCards = (h: Html.H<UsageMsg>, dashboard: UsageDashboard) => {
     ),
     UsageParts.card(
       h,
-      { id: 'usage-cache', title: 'Cache hit ratio', note: `${cacheHit(dashboard.totals)} of input UsageFormat.tokens read from the cache` },
+      { id: 'usage-cache', title: 'Cache hit ratio', note: `${cacheHit(dashboard.totals)} of input tokens read from the cache` },
       UsageCharts.lineChart(h, {
         id: 'usage-cache-chart',
         label: 'Cache hit ratio over time',
@@ -402,7 +402,7 @@ const chartsCards = (h: Html.H<UsageMsg>, dashboard: UsageDashboard) => {
     ),
     UsageParts.card(
       h,
-      { id: 'usage-latency', title: 'Latency percentiles', note: 'Time to first token and UsageFormat.duration, answered calls' },
+      { id: 'usage-latency', title: 'Latency percentiles', note: 'Time to first token and duration, answered calls' },
       UsageCharts.lineChart(h, {
         id: 'usage-latency-chart',
         label: 'Latency percentiles over time',

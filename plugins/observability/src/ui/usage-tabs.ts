@@ -473,7 +473,7 @@ const quotaTab = (h: Html.H<UsageMsg>, model: UsageModel, accounts: ReadonlyArra
                   .children(
                     spent === undefined
                       ? 'No request in this window'
-                      : `${UsageFormat.money(spent.costMicros)} · ${UsageFormat.count(spent.requests)} requests · ${UsageFormat.tokens(spent.tokens)} UsageFormat.tokens in this window`,
+                      : `${UsageFormat.money(spent.costMicros)} · ${UsageFormat.count(spent.requests)} requests · ${UsageFormat.tokens(spent.tokens)} tokens in this window`,
                   ),
               )
           }),

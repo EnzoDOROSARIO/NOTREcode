@@ -122,6 +122,13 @@ describe('Usage overview over the real store', () => {
         .toExist()
         .expect(Locator.attr('id', 'usage-latency-chart'))
         .toExist()
+        // The section notes read as words: a formatter's name never lands in the copy.
+        .expect(Locator.text('of input tokens read from the cache'))
+        .toExist()
+        .expect(Locator.text('Time to first token and duration, answered calls'))
+        .toExist()
+        .expect(Locator.text('UsageFormat.'))
+        .toBeAbsent()
         // Costliest first: opus's $4.00 above gpt's $0.50, each with its share of the window.
         .expect(Locator.attr('data-key', 'anthropic/opus'))
         .toExist()
