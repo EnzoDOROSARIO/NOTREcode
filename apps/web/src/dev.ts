@@ -1,7 +1,7 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Account } from '@maocode/models'
-import { Runtime, server, withLocalParticipant } from '@maocode/runtime'
+import { OwnerTokens, Runtime, server, withLocalParticipant } from '@maocode/runtime'
 import { Config, ConfigProvider, Console, Context, Effect, FileSystem, Layer, Option, Path, Schema, Stdio } from 'effect'
 import { Command, Flag } from 'effect/cli'
 import { createServer, loadEnv } from 'vite'
@@ -114,6 +114,8 @@ const devConfig = (options: {
   readonly allowUnenforcedNetwork?: boolean | undefined
   /** `web.settingsOpensIn`: the browser suites written against the Settings dialog keep it (`overlay`). */
   readonly settingsOpensIn?: string | undefined
+  /** `MAOCODE_WEB_OWNER=1`: the page holds the owner's authority, as `mao serve` on loopback gives it (owner-only views). */
+  readonly owner?: boolean | undefined
 }) => {
   // `federation` is installation config, not a built-in: `MAOCODE_WEB_ENABLE=federation` sets `federation.enabled`, with a
   // `publicUrl` standing in for the fixed address federation wants (the dev transport binds port 0; no peer dials it).
@@ -136,6 +138,8 @@ const devConfig = (options: {
       host: '127.0.0.1',
       port: options.serverPort,
       tokens: [
+        // The owner's credential row `mao serve` mints: its participant is the dev page's, so that page is the owner.
+        ...(options.owner === true ? [{ token: OwnerTokens.reference, participant: { ...devParticipant } }] : []),
         { token: 'secret:WEB_DEV_TOKEN', participant: { ...devParticipant } },
         ...(options.secondParticipant === undefined
           ? []
@@ -212,6 +216,8 @@ export const startDev = Effect.fn('web dev start')(function* (options: DevOption
   const webmcpReads = Option.getOrUndefined(yield* Config.option(Config.String('MAOCODE_WEB_WEBMCP_READS'))) === '1'
   // `MAOCODE_WEB_SETTINGS_OPENS_IN=overlay`: Settings opens as the dialog over the page instead of a tab.
   const settingsOpensIn = Option.getOrUndefined(yield* Config.option(Config.Literals(['tab', 'overlay'], 'MAOCODE_WEB_SETTINGS_OPENS_IN')))
+  // `MAOCODE_WEB_OWNER=1`: the page speaks as the installation owner (a terminal, approvals), as on `mao serve` at this machine.
+  const owner = Option.getOrUndefined(yield* Config.option(Config.String('MAOCODE_WEB_OWNER'))) === '1'
   if ((secondParticipant === undefined) !== (secondToken === undefined))
     return yield* Effect.die('MAOCODE_WEB_SECOND_PARTICIPANT and MAOCODE_WEB_SECOND_TOKEN go together')
   yield* fs.writeFileString(
@@ -228,6 +234,7 @@ export const startDev = Effect.fn('web dev start')(function* (options: DevOption
         webmcpReads,
         allowUnenforcedNetwork,
         settingsOpensIn,
+        owner,
       }),
       null,
       2,
@@ -244,6 +251,7 @@ export const startDev = Effect.fn('web dev start')(function* (options: DevOption
   ])
   if (safe) environment.set('MAOCODE_SAFE', '1')
   if (secondToken !== undefined) environment.set('MAOCODE_SECRET_WEB_SECOND_TOKEN', secondToken)
+  if (owner) environment.set(`MAOCODE_SECRET_${OwnerTokens.alias}`, `owner-${crypto.randomUUID()}`)
   if (options.profile !== undefined) environment.set('MAOCODE_PROFILE', options.profile)
   const devEnvironment = ConfigProvider.layerAdd(ConfigProvider.fromEnvRecord(Object.fromEntries(environment)), { asPrimary: true })
   const scripted = yield* loadScriptedTurns

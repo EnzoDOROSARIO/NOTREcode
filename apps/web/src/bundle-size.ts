@@ -587,6 +587,12 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * `vendor` naming its two Effect packages instead of taking all of `node_modules` (`vite-config.ts`: the old test pulled
  * the editor's 110 packages, 2.5 MB gz, into the page; the new one builds main byte-identical, 313 745).
  */
+/*
+ * Initial raised 314 080 → 314 600 on 2026-12-05 for the terminal (bottom dock + terminal plugin), measured with
+ * `node apps/web/src/bundle-size.ts` on this Mac: main@origin 3985880f entry 57 182 / initial 313 745, after 57 703 /
+ * 314 557. xterm.js (83 kB gz) stays a lazy chunk (`/@xterm/` in vite-config's lazyOnly); the growth is the layout's
+ * bottom-dock ops and view a restored layout draws at boot, and the terminal icon.
+ */
 export const webBudgets = { entryGzipBytes: 59_130, initialGzipBytes: 316_380 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */

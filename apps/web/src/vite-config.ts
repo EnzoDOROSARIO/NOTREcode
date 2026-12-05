@@ -145,6 +145,8 @@ const lazyEffect = [
   '/effect/dist/SchemaRepresentation.js',
   '/effect/dist/internal/schema/fromJsonSchemaDocument.js',
   '/effect/dist/internal/schema/toJsonSchemaDocument.js',
+  // The terminal panel's emulator (`plugins/terminal`, xterm.js and its fit addon): fetched when a terminal mounts.
+  '/@xterm/',
 ]
 const vendorModule = (id: string) => vendorPackages.some(path => id.includes(path)) && !lazyEffect.some(path => id.includes(path))
 

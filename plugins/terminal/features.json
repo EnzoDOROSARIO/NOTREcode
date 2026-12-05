@@ -5,7 +5,7 @@
       "id": "terminal-panel",
       "title": "A terminal for the thread that survives reloads and restarts",
       "summary": "Opening Terminal from the palette opens a login shell in the thread's workspace in the bottom panel. The processes supervisor owns the shell, so reloading the page or restarting the server reopens the same shell with its screen replayed; it lists and stops like any process. Only the installation owner can open, read or type into one. Selecting output and pressing Add to chat (⌘⇧E) quotes it into the thread's next message.",
-      "surfaces": ["web", "cli", "agent", "mcp"],
+      "surfaces": ["web", "agent", "mcp"],
       "operations": ["terminal.open", "terminal.list", "terminal.input", "terminal.resize", "terminal.follow", "terminal.close"],
       "proof": [
         {
@@ -22,6 +22,21 @@
           "kind": "system",
           "file": "plugins/terminal/test/terminal.system.test.ts",
           "test": "opens a shell for a panel key, types into it, follows its screen, finds it again by key and closes it"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/terminal-panel.system.test.ts",
+          "test": "opens a shell for the thread in the bottom dock, runs typed commands, survives a reload and quotes a selection into the message"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/desktop-terminal-01-shell.png",
+          "phone": "apps/web/artifacts/phone-terminal-01-shell.png"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/desktop-terminal-03-sent.png",
+          "phone": "apps/web/artifacts/phone-terminal-03-sent.png"
         }
       ]
     }
