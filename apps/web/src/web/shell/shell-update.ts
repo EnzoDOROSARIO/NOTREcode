@@ -258,6 +258,7 @@ const closePalette = (model: ShellModel): ShellStep =>
 /** Opens the palette over the page, remembering what had the focus: `from` is that control's id (`''` for a command). */
 const openPalette = (model: ShellModel, from: string): ShellModel => ({
   ...model,
+  sidebarOpen: false,
   picker: pickerInitial,
   palette: Palette.seeded(model.palette, {}),
   paletteFocus: from,

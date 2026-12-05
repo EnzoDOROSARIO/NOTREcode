@@ -70,6 +70,15 @@ export const sidebarView = (h: Html.H<ShellMessage>, model: ShellModel, foot: Vi
           id: 'drawer-new-thread',
           className: shellStyles.settingsButton,
         }).attr('data-drawer-row', 'new-thread'),
+        // A phone has no ⌘K and no sidebar head: the palette's way in is a menu row, as Linear's phone app keeps search in its menu.
+        ShellChrome.button(h, {
+          label: 'Command palette',
+          icon: 'command',
+          variant: 'ghost',
+          onClick: ShellMessage.OpenedPalette({ from: '' }),
+          id: 'drawer-palette',
+          className: shellStyles.settingsButton,
+        }).attr('data-drawer-row', 'palette'),
         drawerThreads(h, model),
         foot,
       ),
