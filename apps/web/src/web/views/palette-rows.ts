@@ -227,8 +227,11 @@ export class PaletteRows {
     if (tab.startsWith('page:')) return actionsOf(tab)
     // ⌘K on a row: its curated actions (eight at most) lead Everything, as This thread leads, the query ranking them too.
     const leading = query === '' ? object : fuzzyRank(object, query, row => `${row.label} ${row.keywords}`)
-    const actions = actionsOf()
-    // Linear's contextual commands first: what the focused thread can do now leads, whatever the query ranks.
+    // A contextual row leads, so a query earns it by its words, not by letters scattered over its label (owner round 28:
+    // "settings" spelled across "this thread into its … integrate … ship" put Land first). Raycast and Linear rank their
+    // contextual commands only among what the query names.
+    const actions = actionsOf().filter(row => row.group !== groups.context || query === '' || wordsStart(query, `${row.label} ${row.keywords}`))
+    // Linear's contextual commands first: what the focused thread can do now leads the rows the query names.
     const ordered = [...actions.filter(row => row.group === groups.context), ...actions.filter(row => row.group !== groups.context)]
     // Everything offers the operations meant for people; `>` lists every one, plumbing included, for power users.
     const offered = (input.tools ?? []).filter(tool => tab === commandsOnly || ToolCatalog.forPeople(tool))

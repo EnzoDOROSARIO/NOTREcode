@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { PaletteScope } from '@maocode/runtime-contracts/ui'
+import { landCommand } from '@maocode/workspace-jj/ui-metadata'
 import { pageActions, shellActions } from '../src/web/shell-actions.ts'
 import { pageRegistry } from '../src/web/shell/page-registry.ts'
 import type { PaletteContext } from '../src/web/views/palette.ts'
@@ -79,6 +80,21 @@ describe('command palette rows', () => {
       remove()
     }
     assert.notInclude(labels(), 'Open Processes')
+  })
+
+  it('lists a This thread row for a query only when the query’s words start its own (owner round 28 #8)', () => {
+    const groupsOf = (query: string) =>
+      PaletteRows.rows({ query, context, actions: pageActions() }).flatMap(row => (row.group === 'This thread' ? [row.label] : []))
+    const remove = pageRegistry.registerPageCommand(landCommand)
+    try {
+      assert.include(groupsOf(''), 'Land this thread into its base', 'at rest the thread’s commands lead')
+      // "settings" spells s…e…t…t…i…n…g…s across "this thread into its … integrate … ship": letters, not words.
+      assert.deepStrictEqual(groupsOf('settings'), [])
+      assert.deepStrictEqual(groupsOf('land'), ['Land this thread into its base'])
+      assert.strictEqual(PaletteRows.rows({ query: 'settings', context, actions: pageActions() })[0]?.label, 'Open settings')
+    } finally {
+      remove()
+    }
   })
 
   it('finds a panel by the words its kind declares, not only its title (dogfood 2026-12-04 #10)', () => {
