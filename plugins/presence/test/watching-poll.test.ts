@@ -24,6 +24,7 @@ const watcher = (participant: string) => ({
   session: 's',
   name: null,
   runId: null,
+  focus: null,
   source: 'lease',
   since: 0,
   seenAt: 0,

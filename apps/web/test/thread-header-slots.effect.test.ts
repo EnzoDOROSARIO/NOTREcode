@@ -15,7 +15,16 @@ const services = Layer.provideMerge(temporaryDatabase('thread-header-slots.db'),
 
 const watching = { slot: 'thread.header.actions', id: 'presence.watching', module: 'ui/watching.js' }
 
-const watcher = (participant: string, name: string) => ({ participant, kind: 'human', via: 'web', name, runId: null, ageMillis: 1000, stale: false })
+const watcher = (participant: string, name: string) => ({
+  participant,
+  kind: 'human',
+  via: 'web',
+  name,
+  runId: null,
+  focus: null,
+  ageMillis: 1000,
+  stale: false,
+})
 
 describe('the thread header bodies on Effect UI', () => {
   it.effect('the watching chip counts the others and opens who they are', () =>

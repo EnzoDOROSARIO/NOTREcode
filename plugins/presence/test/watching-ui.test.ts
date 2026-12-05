@@ -40,6 +40,7 @@ const watcher = (participant: string) => ({
   session: 's',
   name: null,
   runId: null,
+  focus: null,
   source: 'lease',
   since: 0,
   seenAt: 0,
@@ -122,6 +123,114 @@ describe('the watching chip on Effect UI', () => {
       setVisibility('visible')
       yield* next('presence.watch')
       assert.strictEqual(yield* watchers, 1, 'showing the tab watched again')
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+})
+
+/** A click as a person makes it: `appeared` answers an `Element`, and only an `HTMLElement` can be clicked. */
+const press = (element: Element) => {
+  if (element instanceof HTMLElement) element.click()
+}
+
+describe('the watching chip says where everyone is (M1)', () => {
+  const placed = (participant: string, focus: { readonly panel: string; readonly anchor: string | null } | null, stale = false) => ({
+    ...watcher(participant),
+    focus,
+    stale,
+  })
+
+  const placedView = {
+    ...fakeView,
+    watching: 4,
+    watchers: [
+      watcher('alice'),
+      placed('bob', { panel: 'thread', anchor: '12' }),
+      placed('carol', { panel: 'thread', anchor: '9' }, true),
+      placed('run:r1', { panel: 'edit', anchor: 'foo.ts' }),
+    ],
+  }
+
+  it.live('the chip title and the popover rows read where each person and agent is, and a stale one is faded', () =>
+    Effect.gen(function* () {
+      const chip = yield* chipOf(() => Effect.succeed(placedView))
+      const shown = yield* chip.mount(watching, { threadId: 't1' })
+      const button = yield* appeared(shown, '[data-presence="watching"] button')
+      const title = button.getAttribute('aria-label') ?? ''
+      assert.include(title, 'bob · message 12')
+      assert.include(title, 'agent r1 · edit · foo.ts')
+      press(button)
+      yield* appeared(shown, '[aria-label="Watching this thread"] li')
+      const rows = [...shown.querySelectorAll('[aria-label="Watching this thread"] li')]
+      const rowOf = (text: string) => rows.find(element => (element.textContent ?? '').includes(text))
+      assert.include(rowOf('bob')?.textContent ?? '', 'bob · message 12')
+      assert.include(rowOf('agent r1')?.textContent ?? '', 'agent r1 · edit · foo.ts')
+      assert.strictEqual(rowOf('bob')?.getAttribute('style')?.includes('opacity:0.6'), false, 'the live row is not faded')
+      assert.strictEqual(rowOf('carol')?.getAttribute('style')?.includes('opacity:0.6'), true, 'a stale watcher is faded')
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  it.live('the popover offers Hide where I am and writes the caller’s server preference', () =>
+    Effect.gen(function* () {
+      const calls: Array<{ readonly operation: string; readonly input: unknown }> = []
+      const chip = yield* chipOf((operation, input) => {
+        calls.push({ operation, input })
+        if (operation === 'presence.visibility') return Effect.succeed({ where: true })
+        if (operation === 'presence.setVisibility') return Effect.succeed(input)
+        return Effect.succeed(placedView)
+      })
+      const shown = yield* chip.mount(watching, { threadId: 't1' })
+      const button = yield* appeared(shown, '[data-presence="watching"] button')
+      press(button)
+      const toggle = yield* appeared(shown, '#presence-share-where')
+      assert.strictEqual(toggle.getAttribute('aria-checked'), 'false', 'sharing is the default, so the switch is off')
+      press(toggle)
+      yield* appeared(shown, '#presence-share-where[aria-checked="true"]')
+      const write = calls.find(call => call.operation === 'presence.setVisibility')
+      assert.deepInclude(write?.input, { where: false }, 'hiding is what the switch turns on')
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  it.live('a heartbeat carries the topmost visible message of the thread as the focus', () =>
+    Effect.gen(function* () {
+      const scroller = document.createElement('div')
+      scroller.id = 'thread-scroll'
+      const topRow = document.createElement('div')
+      topRow.setAttribute('data-message-id', 'm-1')
+      const nextRow = document.createElement('div')
+      nextRow.setAttribute('data-message-id', 'm-2')
+      scroller.append(topRow, nextRow)
+      document.body.append(scroller)
+      const rect = (top: number, bottom: number) => new DOMRect(0, top, 100, bottom - top)
+      const original = Element.prototype.getBoundingClientRect
+      Element.prototype.getBoundingClientRect = function () {
+        if (this === scroller) return rect(0, 400)
+        if (this === topRow) return rect(-40, 4)
+        if (this === nextRow) return rect(120, 180)
+        return original.call(this)
+      }
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          Element.prototype.getBoundingClientRect = original
+          scroller.remove()
+        }),
+      )
+      const answered = yield* Queue.unbounded<{ readonly operation: string; readonly input: unknown }>()
+      const chip = yield* chipOf((operation, input) => {
+        Queue.offerUnsafe(answered, { operation, input })
+        return Effect.succeed({ ...placedView, heartbeatMillis: 10 })
+      })
+      yield* chip.mount(watching, { threadId: 't1' })
+      const first = yield* Queue.take(answered)
+      assert.strictEqual(first.operation, 'presence.watch')
+      assert.deepInclude(first.input, { focus: { panel: 'thread', anchor: 'm-1' } }, 'the row under the top edge is where the reader is')
+
+      // Hiding the tab leaves at once and heartbeats nothing more; showing it again heartbeats the place again.
+      setVisibility('hidden')
+      const left = yield* Queue.take(answered).pipe(Effect.repeat({ until: taken => taken.operation === 'presence.leave' }))
+      assert.strictEqual(left.operation, 'presence.leave')
+      setVisibility('visible')
+      const again = yield* Queue.take(answered).pipe(Effect.repeat({ until: taken => taken.operation === 'presence.watch' }))
+      assert.deepInclude(again.input, { focus: { panel: 'thread', anchor: 'm-1' } })
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
 })
