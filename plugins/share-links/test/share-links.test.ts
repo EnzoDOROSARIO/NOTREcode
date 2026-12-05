@@ -1,8 +1,9 @@
 import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape, withInvocation } from '@maocode/kernel'
+import { contribute, definePlugin, type KernelShape, withInvocation } from '@maocode/kernel'
 import { human } from '@maocode/kernel-test/invocation'
+import { makePresencePlugin, presenceChanged, presenceLeave, presenceList, presenceSetVisibility, presenceVisibility, presenceWatch } from '@maocode/presence'
 import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { type MessagePart, messagesSend, threadsArchive, threadsCreate, threadsPurge } from '@maocode/threads/contracts'
 import { threadsPlugin } from '@maocode/threads'
@@ -293,5 +294,39 @@ describe('share links', () => {
       yield* TestClock.adjust('61 seconds')
       assert.strictEqual((yield* open(kernel, { token: link.token })).status, 200)
     }),
+  )
+})
+
+describe('share pages and presence (D1: never share-link viewers)', () => {
+  it.effect('opening a share snapshot or live page invokes no presence operation, so a viewer is never listed as watching', () =>
+    Effect.gen(function* () {
+      const filename = yield* databaseFile
+      yield* TestClock.setTime(1_000_000)
+      let calls = 0
+      const count = () => Effect.sync(() => (calls += 1))
+      const observed = { name: 'presence-calls', tap: count }
+      const counter = definePlugin({
+        id: 'presence-counter',
+        version: '1.0.0',
+        setup: Effect.succeed([
+          contribute(presenceWatch).observe(observed),
+          contribute(presenceList).observe(observed),
+          contribute(presenceLeave).observe(observed),
+          contribute(presenceChanged).observe(observed),
+          contribute(presenceSetVisibility).observe(observed),
+          contribute(presenceVisibility).observe(observed),
+        ]),
+      })
+      yield* Effect.gen(function* () {
+        const kernel = yield* makeKernelWithBus([threadsPlugin, makePresencePlugin(), shareLinksPlugin({ passphraseIterations: 1_000 }), counter])
+        const thread = yield* createThread(kernel)
+        yield* post(kernel, thread.id, [text('shared text')])
+        const snapshot = yield* createLink(kernel, { thread: thread.id, mode: 'snapshot' })
+        const live = yield* createLink(kernel, { thread: thread.id, mode: 'live' })
+        assert.strictEqual((yield* open(kernel, { token: snapshot.token })).status, 200)
+        assert.strictEqual((yield* open(kernel, { token: live.token })).status, 200)
+        assert.strictEqual(calls, 0, 'a share page reads the thread as its creator and never asks who watches it')
+      }).pipe(Effect.provide(SqlitePlatform.node({ filename })))
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })

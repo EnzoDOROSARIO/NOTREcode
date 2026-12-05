@@ -18,6 +18,9 @@ const guest = [
   'presence.list',
   'presence.watch',
   'presence.leave',
+  // The guest's own "hide where I am" preference: the watching chip reads and writes it, never another participant's.
+  'presence.visibility',
+  'presence.setVisibility',
   'participants.get',
   'participants.resolve',
   'participants.set',

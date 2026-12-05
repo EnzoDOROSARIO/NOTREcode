@@ -28,6 +28,17 @@ export type WatchVia = typeof WatchVia.Type
 const Session = Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(100))
 const DisplayName = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(80))
 
+/**
+ * Where a watcher is inside the thread its lease watches: the panel kind and the message or tool call it is on. Scoped
+ * to that thread, so the thread's read right is the one gate (D1); non-thread panels publish nothing in M1.
+ */
+const Focus = Schema.Struct({
+  panel: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(40)).annotate({ description: 'The panel kind: `thread`, `plans`, `files`.' }),
+  anchor: Schema.NullOr(Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(200))).annotate({
+    description: 'The message or tool-call id the watcher is on; null when it is only in the panel.',
+  }),
+})
+
 export const Watcher = Schema.Struct({
   /** The participant id the kernel saw for the heartbeat (never taken from the input), or `run:<id>` for a run. */
   participant: Schema.String,
@@ -38,6 +49,8 @@ export const Watcher = Schema.Struct({
   name: Schema.NullOr(Schema.String),
   /** The agent run holding the thread, for `agent` watchers. */
   runId: Schema.NullOr(Schema.String),
+  /** Where the watcher is in this thread; null when it publishes none or hid it (`presence.setVisibility`). */
+  focus: Schema.NullOr(Focus),
   /** `lease`: a heartbeat; `subscription`: an open `messages.watch` in this process (threads plugin); `run`: an active run. */
   source: Schema.Literals(['lease', 'subscription', 'run']),
   since: Millis,
@@ -91,6 +104,8 @@ export const presenceWatch = defineOperation({
     session: Schema.optionalKey(Session),
     name: Schema.optionalKey(DisplayName),
     runId: Schema.optionalKey(Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(200))),
+    /** Where the caller is in this thread; omit to keep the last focus, null to clear it. A change announces itself. */
+    focus: Schema.optionalKey(Schema.NullOr(Focus)),
   }),
   output: Schema.Struct({
     ...PresenceView.fields,
@@ -126,11 +141,34 @@ export const presenceChanged = defineOperation({
   id: 'presence.changed',
   kind: 'subscription',
   description:
-    'Follow who watches a thread: the current view first, then a new view each time a watcher joins, leaves or expires (a renewed heartbeat sends nothing). Ends with PresenceDenied when the caller loses read access. Readers of the thread only.',
+    'Follow who watches a thread: the current view first, then a new view each time a watcher joins, leaves, expires or moves (its focus changes). Ends with PresenceDenied when the caller loses read access. Readers of the thread only.',
   input: Schema.Struct({ thread: ThreadRef }),
   output: PresenceView,
   error: PresenceError,
   onGenerationChange: 'restart',
 })
 
-export const operations = [presenceWatch, presenceList, presenceLeave, presenceChanged]
+const Visibility = Schema.Struct({
+  where: Schema.Boolean.annotate({ description: 'False hides where the caller is in every thread it watches; the caller still shows as watching.' }),
+})
+
+export const presenceSetVisibility = defineOperation({
+  id: 'presence.setVisibility',
+  kind: 'mutation',
+  description:
+    'Show or hide where the caller is in the threads it watches: with `where: false` everyone else still sees it watching, but not the panel, message or tool call it is on. Stored per participant on the server, so it holds across tabs and devices. Runs only when the user asked.',
+  input: Visibility,
+  output: Visibility,
+  error: PresenceError,
+})
+
+export const presenceVisibility = defineOperation({
+  id: 'presence.visibility',
+  kind: 'query',
+  description: 'Whether the caller shares where it is in a thread (sharing is the default). Read-only.',
+  input: Schema.Struct({}),
+  output: Visibility,
+  error: PresenceError,
+})
+
+export const operations = [presenceWatch, presenceList, presenceLeave, presenceChanged, presenceSetVisibility, presenceVisibility]

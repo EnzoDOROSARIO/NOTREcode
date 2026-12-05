@@ -22,6 +22,7 @@
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@maocode/events-bus": "workspace:*",
-    "@maocode/kernel-test": "workspace:*"
+    "@maocode/kernel-test": "workspace:*",
+    "@maocode/presence": "workspace:*"
   }
 }

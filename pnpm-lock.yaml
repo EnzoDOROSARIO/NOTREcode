@@ -6829,6 +6829,9 @@ importers:
       '@maocode/kernel-test':
         specifier: workspace:*
         version: link:../../packages/kernel/test
+      '@maocode/presence':
+        specifier: workspace:*
+        version: link:../presence
 
   plugins/side-chat:
     dependencies:

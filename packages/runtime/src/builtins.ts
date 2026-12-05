@@ -801,7 +801,7 @@ export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
       tags: ['collaboration'],
       area: 'general',
       name: 'Presence',
-      capabilities: { operations: ['presence.watch', 'presence.list', 'presence.leave', 'presence.changed'] },
+      capabilities: { operations: ['presence.watch', 'presence.list', 'presence.leave', 'presence.changed', 'presence.visibility', 'presence.setVisibility'] },
     },
     load: async config => [(await loadPlugin('@maocode/presence')).makePresencePlugin(config)],
   }),

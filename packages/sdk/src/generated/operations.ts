@@ -243,6 +243,8 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "plugins.whatsNewAck",
   "presence.leave",
   "presence.list",
+  "presence.setVisibility",
+  "presence.visibility",
   "presence.watch",
   "presets.apply",
   "presets.install",
@@ -567,7 +569,8 @@ export type Installation = { readonly enabled: boolean | null; readonly config: 
 export type NotesItem = { readonly plugin: string; readonly version: string; readonly date: string; readonly lines: readonly [string, ...ReadonlyArray<string>] }
 export type ReadItem = { readonly plugin: string; readonly through: string | null }
 export type PluginsWhatsNewOutput = { readonly notes: ReadonlyArray<NotesItem>; readonly read: ReadonlyArray<ReadItem> }
-export type WatchersItem = { readonly participant: string; readonly kind: "human" | "device" | "agent" | "peer" | "service"; readonly via: "web" | "cli" | "tui" | "mcp" | "agent" | "peer" | "other"; readonly session: string; readonly name: string | null; readonly runId: string | null; readonly source: "lease" | "subscription" | "run"; readonly since: number; readonly seenAt: number; readonly ageMillis: number; readonly stale: boolean }
+export type Focus = { readonly panel: string; readonly anchor: string | null }
+export type WatchersItem = { readonly participant: string; readonly kind: "human" | "device" | "agent" | "peer" | "service"; readonly via: "web" | "cli" | "tui" | "mcp" | "agent" | "peer" | "other"; readonly session: string; readonly name: string | null; readonly runId: string | null; readonly focus: Focus | null; readonly source: "lease" | "subscription" | "run"; readonly since: number; readonly seenAt: number; readonly ageMillis: number; readonly stale: boolean }
 export type ProjectsAddOutput = { readonly path: string; readonly name: string; readonly addedAt: number | null; readonly lastUsedAt: number; readonly threads: number }
 export type OptionsItem = { readonly label: string; readonly description?: string; readonly preview?: string }
 export type Answer = { readonly selected: ReadonlyArray<string>; readonly custom: string | null; readonly by: string; readonly at: number }
@@ -895,7 +898,9 @@ export interface ExposedOperations {
   readonly "plugins.whatsNewAck": { readonly kind: "mutation"; readonly input: { readonly through: string }; readonly output: PluginsWhatsNewOutput }
   readonly "presence.leave": { readonly kind: "mutation"; readonly input: { readonly thread?: string; readonly session?: string }; readonly output: { readonly thread: string; readonly left: boolean } }
   readonly "presence.list": { readonly kind: "query"; readonly input: { readonly thread?: string }; readonly output: { readonly thread: string; readonly state: "attended" | "unattended"; readonly watching: number; readonly watchers: ReadonlyArray<WatchersItem>; readonly heartbeatMillis: number; readonly ttlMillis: number } }
-  readonly "presence.watch": { readonly kind: "mutation"; readonly input: { readonly thread?: string; readonly via?: "web" | "cli" | "tui" | "mcp" | "agent" | "peer" | "other"; readonly session?: string; readonly name?: string; readonly runId?: string }; readonly output: { readonly thread: string; readonly state: "attended" | "unattended"; readonly watching: number; readonly watchers: ReadonlyArray<WatchersItem>; readonly heartbeatMillis: number; readonly ttlMillis: number; readonly joined: boolean; readonly self: { readonly participant: string; readonly session: string } } }
+  readonly "presence.setVisibility": { readonly kind: "mutation"; readonly input: { readonly where: boolean }; readonly output: { readonly where: boolean } }
+  readonly "presence.visibility": { readonly kind: "query"; readonly input: unknown; readonly output: { readonly where: boolean } }
+  readonly "presence.watch": { readonly kind: "mutation"; readonly input: { readonly thread?: string; readonly via?: "web" | "cli" | "tui" | "mcp" | "agent" | "peer" | "other"; readonly session?: string; readonly name?: string; readonly runId?: string; readonly focus?: Focus | null }; readonly output: { readonly thread: string; readonly state: "attended" | "unattended"; readonly watching: number; readonly watchers: ReadonlyArray<WatchersItem>; readonly heartbeatMillis: number; readonly ttlMillis: number; readonly joined: boolean; readonly self: { readonly participant: string; readonly session: string } } }
   readonly "presets.apply": { readonly kind: "mutation"; readonly input: { readonly name: string; readonly scope?: "installation" | "project"; readonly choices?: ReadonlyArray<ChoicesItem>; readonly token?: string; readonly confirm: true }; readonly output: PacksInstallOutput }
   readonly "presets.install": { readonly kind: "mutation"; readonly input: { readonly name: string; readonly scope?: "installation" | "project"; readonly token?: string; readonly confirm: true }; readonly output: PacksInstallOutput }
   readonly "presets.installPreview": { readonly kind: "query"; readonly input: { readonly name: string; readonly scope?: "installation" | "project"; readonly apply?: boolean }; readonly output: { readonly preset: { readonly name: string; readonly version: string; readonly description: string; readonly plugins: ReadonlyArray<string>; readonly token: string }; readonly items: ReadonlyArray<ItemsItem>; readonly skipped: ReadonlyArray<ItemsItem>; readonly warnings: ReadonlyArray<string> } }

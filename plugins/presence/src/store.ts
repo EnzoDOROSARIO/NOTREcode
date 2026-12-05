@@ -4,8 +4,9 @@ import { SqlClient } from 'effect/sql'
 import { PresenceStorageFailure, WatcherKind, WatchVia } from './contracts.ts'
 
 /**
- * One row per (thread, participant, session), renewed in place by each heartbeat. `expires_at` is checked at read
- * time and expired rows are deleted by the reads and heartbeats that see them: there is no timer.
+ * One row per (thread, participant, session), renewed in place by each heartbeat.
+ * `expires_at` is checked at read time and expired rows are deleted by the reads and heartbeats that see them: there is
+ * no timer. `presence_prefs` holds what a participant shares: hiding *where* it is never hides *who* is watching.
  */
 const migrations: ReadonlyArray<Migration> = [
   {
@@ -29,6 +30,17 @@ const migrations: ReadonlyArray<Migration> = [
       }),
     ),
   },
+  {
+    // A step of its own: installations that ran 001 keep their table and its live leases.
+    id: '002-presence-focus',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.gen(function* () {
+        yield* sql`ALTER TABLE presence_leases ADD COLUMN focus_panel TEXT`
+        yield* sql`ALTER TABLE presence_leases ADD COLUMN focus_anchor TEXT`
+        yield* sql`CREATE TABLE presence_prefs (participant TEXT PRIMARY KEY, share_where INTEGER NOT NULL)`
+      }),
+    ),
+  },
 ]
 
 const LeaseRow = Schema.Struct({
@@ -38,12 +50,19 @@ const LeaseRow = Schema.Struct({
   via: WatchVia,
   name: Schema.NullOr(Schema.String),
   run_id: Schema.NullOr(Schema.String),
+  focus_panel: Schema.NullOr(Schema.String),
+  focus_anchor: Schema.NullOr(Schema.String),
   since: Schema.Number,
   seen_at: Schema.Number,
 })
 export type LeaseRow = typeof LeaseRow.Type
 const decodeLeases = Schema.decodeUnknownEffect(Schema.Array(LeaseRow))
 const decodeThreads = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ thread: Schema.String })))
+const decodeFocus = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ focus_panel: Schema.NullOr(Schema.String), focus_anchor: Schema.NullOr(Schema.String) })),
+)
+const decodeHidden = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ participant: Schema.String })))
+const decodeWhere = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ share_where: Schema.Number })))
 
 const storageFailure = (cause: { readonly message: string }) =>
   new PresenceStorageFailure({
@@ -59,6 +78,8 @@ export interface Heartbeat {
   readonly via: WatchVia
   readonly name: string | null
   readonly runId: string | null
+  /** Omit to keep the stored focus, null to clear it. */
+  readonly focus: { readonly panel: string; readonly anchor: string | null } | null | undefined
   readonly now: number
   readonly expiresAt: number
 }
@@ -83,22 +104,40 @@ export const makeLeaseStore = Effect.fn('presence store open')(function* (sql: S
       ]),
     )
 
-  /** Inserts or renews; a renewal of an expired row starts a new lease. Returns whether this heartbeat started one. */
+  /**
+   * Inserts or renews; a renewal of an expired row starts a new lease. Returns whether this heartbeat started one and
+   * whether it moved the stored focus: a focus change is a presence change, a plain renewal is not.
+   */
   const beat = (heartbeat: Heartbeat) =>
     run(
       sql.withTransaction(
         Effect.gen(function* () {
-          const renewed = yield* sql`UPDATE presence_leases
-            SET kind = ${heartbeat.kind}, via = ${heartbeat.via}, name = ${heartbeat.name}, run_id = ${heartbeat.runId},
-                seen_at = ${heartbeat.now}, expires_at = ${heartbeat.expiresAt}
-            WHERE thread = ${heartbeat.thread} AND participant = ${heartbeat.participant} AND session = ${heartbeat.session}
-              AND expires_at > ${heartbeat.now}
-            RETURNING thread`
-          if (renewed.length > 0) return false
+          // The focus before this heartbeat decides whether it changed, and an omitted focus keeps it.
+          const before = yield* Effect.flatMap(
+            sql`SELECT focus_panel, focus_anchor FROM presence_leases
+              WHERE thread = ${heartbeat.thread} AND participant = ${heartbeat.participant} AND session = ${heartbeat.session}
+                AND expires_at > ${heartbeat.now}`,
+            decodeFocus,
+          )
+          const renewed = before.length > 0
+          const previous = renewed ? (before[0] ?? null) : null
+          const kept = previous === null || previous.focus_panel === null ? null : { panel: previous.focus_panel, anchor: previous.focus_anchor }
+          const focus = heartbeat.focus === undefined ? kept : heartbeat.focus
+          const panel = focus === null ? null : focus.panel
+          const anchor = focus === null ? null : focus.anchor
+          const changed = renewed && ((previous?.focus_panel ?? null) !== panel || (previous?.focus_anchor ?? null) !== anchor)
+          if (renewed) {
+            yield* sql`UPDATE presence_leases
+              SET kind = ${heartbeat.kind}, via = ${heartbeat.via}, name = ${heartbeat.name}, run_id = ${heartbeat.runId},
+                  focus_panel = ${panel}, focus_anchor = ${anchor}, seen_at = ${heartbeat.now}, expires_at = ${heartbeat.expiresAt}
+              WHERE thread = ${heartbeat.thread} AND participant = ${heartbeat.participant} AND session = ${heartbeat.session}
+                AND expires_at > ${heartbeat.now}`
+            return { joined: false, focusChanged: changed }
+          }
 
-          yield* sql`INSERT OR REPLACE INTO presence_leases (thread, participant, session, kind, via, name, run_id, since, seen_at, expires_at)
-            VALUES (${heartbeat.thread}, ${heartbeat.participant}, ${heartbeat.session}, ${heartbeat.kind}, ${heartbeat.via}, ${heartbeat.name}, ${heartbeat.runId}, ${heartbeat.now}, ${heartbeat.now}, ${heartbeat.expiresAt})`
-          return true
+          yield* sql`INSERT OR REPLACE INTO presence_leases (thread, participant, session, kind, via, name, run_id, focus_panel, focus_anchor, since, seen_at, expires_at)
+            VALUES (${heartbeat.thread}, ${heartbeat.participant}, ${heartbeat.session}, ${heartbeat.kind}, ${heartbeat.via}, ${heartbeat.name}, ${heartbeat.runId}, ${panel}, ${anchor}, ${heartbeat.now}, ${heartbeat.now}, ${heartbeat.expiresAt})`
+          return { joined: true, focusChanged: false }
         }),
       ),
     )
@@ -107,10 +146,34 @@ export const makeLeaseStore = Effect.fn('presence store open')(function* (sql: S
   const live = (options: { readonly thread: string; readonly now: number; readonly limit: number }) =>
     run(
       Effect.flatMap(
-        sql`SELECT participant, session, kind, via, name, run_id, since, seen_at FROM presence_leases
+        sql`SELECT participant, session, kind, via, name, run_id, focus_panel, focus_anchor, since, seen_at FROM presence_leases
           WHERE thread = ${options.thread} AND expires_at > ${options.now} ORDER BY seen_at DESC LIMIT ${options.limit}`,
         decodeLeases,
       ),
+    )
+
+  /** The participants that hid where they are: their leases stay, their focus reads as null. */
+  const hidden = (participants: ReadonlyArray<string>) =>
+    run(
+      Effect.map(
+        Effect.flatMap(sql`SELECT participant FROM presence_prefs WHERE share_where = 0`, decodeHidden),
+        rows => new Set(rows.flatMap(row => (participants.includes(row.participant) ? [row.participant] : []))),
+      ),
+    )
+
+  /** Whether a participant shares where it is; sharing is the default. */
+  const sharesWhere = (participant: string) =>
+    run(
+      Effect.map(
+        Effect.flatMap(sql`SELECT share_where FROM presence_prefs WHERE participant = ${participant}`, decodeWhere),
+        rows => rows[0]?.share_where !== 0,
+      ),
+    )
+
+  const setSharesWhere = (options: { readonly participant: string; readonly where: boolean }) =>
+    run(
+      sql`INSERT INTO presence_prefs (participant, share_where) VALUES (${options.participant}, ${options.where ? 1 : 0})
+        ON CONFLICT (participant) DO UPDATE SET share_where = excluded.share_where`,
     )
 
   const leave = (options: { readonly thread: string; readonly participant: string; readonly session: string }) =>
@@ -121,7 +184,7 @@ export const makeLeaseStore = Effect.fn('presence store open')(function* (sql: S
       ),
     )
 
-  return { expire, sweep, beat, live, leave }
+  return { expire, sweep, beat, live, leave, hidden, sharesWhere, setSharesWhere }
 })
 
 export type LeaseStore = Effect.Success<ReturnType<typeof makeLeaseStore>>

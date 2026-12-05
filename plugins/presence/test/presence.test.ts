@@ -9,7 +9,8 @@ import { toolsExposed } from '@maocode/mcp/contracts'
 import { makeMembersPlugin } from '@maocode/members'
 import { membersAdd, orgsCreate, threadsUnshare } from '@maocode/members/contracts'
 import { makeParticipantsPlugin, participantsSetFor } from '@maocode/participants'
-import { makePresencePlugin, presenceChanged, presenceLeave, presenceList, presenceWatch } from '@maocode/presence'
+import { makePresencePlugin, presenceChanged, presenceLeave, presenceList, presenceSetVisibility, presenceVisibility, presenceWatch } from '@maocode/presence'
+import { migrate } from '@maocode/storage'
 import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { threadsPlugin } from '@maocode/threads'
 import { messagesSend, messagesWatch, threadsCreate } from '@maocode/threads/contracts'
@@ -208,6 +209,7 @@ describe('presence leases', () => {
           session: 'r1',
           name: 'agent.turn',
           runId: 'r1',
+          focus: null,
           source: 'run',
           since: 1_000,
           seenAt: 4_000,
@@ -344,7 +346,7 @@ describe('presence on private threads (members loaded)', () => {
       yield* kernel.invoke(membersAdd, { org: 'acme', participant: 'alice', role: 'member' }).pipe(withInvocation(root))
       yield* kernel.invoke(membersAdd, { org: 'acme', participant: 'bob', role: 'member' }).pipe(withInvocation(root))
       const thread = yield* kernel.invoke(threadsCreate, { title: 'Secret' }).pipe(withInvocation(alice))
-      yield* kernel.invoke(presenceWatch, { thread: thread.id }).pipe(withInvocation(alice))
+      yield* kernel.invoke(presenceWatch, { thread: thread.id, focus: { panel: 'thread', anchor: 'msg-1' } }).pipe(withInvocation(alice))
       assert.strictEqual((yield* kernel.invoke(presenceList, { thread: thread.id }).pipe(withInvocation(bob))).watching, 1, 'shared: bob sees alice')
 
       yield* kernel.invoke(threadsUnshare, { thread: thread.id }).pipe(withInvocation(alice))
@@ -434,6 +436,97 @@ describe('presence names', () => {
       const bare = yield* makeKernelWithBus([makePresencePlugin()])
       const alone = yield* bare.invoke(presenceWatch, { thread: 't2', via: 'cli' }).pipe(withInvocation(bob))
       assert.isNull(alone.watchers[0]?.name ?? null, 'a server without participants keeps the raw id')
+    }).pipe(Effect.provide(database)),
+  )
+})
+
+describe('presence focus: where each watcher is (M1)', () => {
+  it.effect('a heartbeat publishes the panel and anchor, and a focus change alone is announced', () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(10_000)
+      const kernel = yield* makeKernelWithBus([makePresencePlugin()])
+      const views = yield* Queue.unbounded<{ readonly watching: number; readonly focus: unknown }>()
+      yield* kernel.stream(presenceChanged, { thread: 't1' }).pipe(
+        Stream.runForEach(view =>
+          Queue.offer(views, { watching: view.watching, focus: view.watchers.find(watcher => watcher.participant === 'alice')?.focus ?? null }),
+        ),
+        Effect.forkScoped,
+      )
+      assert.deepStrictEqual(yield* Queue.take(views), { watching: 0, focus: null })
+      yield* kernel.invoke(presenceWatch, { thread: 't1', via: 'web', focus: { panel: 'thread', anchor: 'msg-12' } }).pipe(withInvocation(alice))
+      assert.deepStrictEqual(yield* Queue.take(views), { watching: 1, focus: { panel: 'thread', anchor: 'msg-12' } })
+      const seen = yield* kernel.invoke(presenceList, { thread: 't1' }).pipe(withInvocation(bob))
+      assert.deepStrictEqual(seen.watchers[0]?.focus, { panel: 'thread', anchor: 'msg-12' }, 'a reader sees where the watcher is')
+
+      // A renewal that moves the focus is a change; the same focus again is not.
+      yield* kernel.invoke(presenceWatch, { thread: 't1', via: 'web', focus: { panel: 'thread', anchor: 'msg-40' } }).pipe(withInvocation(alice))
+      assert.deepStrictEqual(yield* Queue.take(views), { watching: 1, focus: { panel: 'thread', anchor: 'msg-40' } })
+      yield* kernel.invoke(presenceWatch, { thread: 't1', via: 'web', focus: { panel: 'thread', anchor: 'msg-40' } }).pipe(withInvocation(alice))
+      yield* kernel.invoke(presenceWatch, { thread: 't1' }).pipe(withInvocation(bob))
+      assert.deepStrictEqual(yield* Queue.take(views), { watching: 2, focus: { panel: 'thread', anchor: 'msg-40' } }, 'the identical focus sent nothing')
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  it.effect('hiding where you are keeps you listed and drops the focus of every session; visibility reads it back', () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(10_000)
+      const kernel = yield* makeKernelWithBus([makePresencePlugin()])
+      const focus = { panel: 'thread', anchor: 'msg-7' }
+      yield* kernel.invoke(presenceWatch, { thread: 't1', via: 'web', session: 'tab-a', focus }).pipe(withInvocation(alice))
+      yield* kernel.invoke(presenceWatch, { thread: 't1', via: 'web', session: 'tab-b', focus }).pipe(withInvocation(alice))
+      assert.isTrue((yield* kernel.invoke(presenceVisibility, {}).pipe(withInvocation(bob))).where, 'sharing is the default')
+
+      const hidden = yield* kernel.invoke(presenceSetVisibility, { where: false }).pipe(withInvocation(alice))
+      assert.deepStrictEqual(hidden, { where: false })
+      assert.deepStrictEqual(yield* kernel.invoke(presenceVisibility, {}).pipe(withInvocation(alice)), { where: false })
+      const seen = yield* kernel.invoke(presenceList, { thread: 't1' }).pipe(withInvocation(bob))
+      assert.deepStrictEqual(
+        seen.watchers.filter(watcher => watcher.participant === 'alice').map(watcher => watcher.focus),
+        [null, null],
+        'every session of alice hides where, and no other participant is affected',
+      )
+      assert.strictEqual(seen.watching, 1, 'alice is still listed: hiding is about where, not who')
+      assert.strictEqual(seen.state, 'attended', 'the inbox’s attended logic keeps working')
+
+      yield* kernel.invoke(presenceSetVisibility, { where: true }).pipe(withInvocation(alice))
+      const shown = yield* kernel.invoke(presenceList, { thread: 't1' }).pipe(withInvocation(bob))
+      assert.deepStrictEqual(
+        shown.watchers.filter(watcher => watcher.participant === 'alice').map(watcher => watcher.focus),
+        [focus, focus],
+      )
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('a database whose leases table predates focus gains it, and its live leases survive', () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(10_000)
+      const sql = yield* SqlClient.SqlClient
+      // The table as the first presence release created it, with a lease in it.
+      yield* migrate({
+        plugin: 'presence',
+        migrations: [
+          {
+            id: '001-presence-leases',
+            run: Effect.gen(function* () {
+              yield* sql`CREATE TABLE presence_leases (thread TEXT NOT NULL, participant TEXT NOT NULL, session TEXT NOT NULL, kind TEXT NOT NULL,
+                via TEXT NOT NULL, name TEXT, run_id TEXT, since INTEGER NOT NULL, seen_at INTEGER NOT NULL, expires_at INTEGER NOT NULL,
+                PRIMARY KEY (thread, participant, session))`
+              yield* sql`CREATE INDEX presence_leases_expiry ON presence_leases (expires_at)`
+            }),
+          },
+        ],
+      })
+      yield* sql`INSERT INTO presence_leases VALUES ('t1', 'bob', 'default', 'human', 'cli', NULL, NULL, 9000, 9000, 99000)`
+      const kernel = yield* makeKernelWithBus([makePresencePlugin()])
+      const seen = yield* kernel.invoke(presenceWatch, { thread: 't1', via: 'web', focus: { panel: 'thread', anchor: 'msg-3' } }).pipe(withInvocation(alice))
+      assert.deepStrictEqual(
+        seen.watchers.map(watcher => [watcher.participant, watcher.focus]),
+        [
+          ['alice', { panel: 'thread', anchor: 'msg-3' }],
+          ['bob', null],
+        ],
+      )
+      yield* kernel.invoke(presenceSetVisibility, { where: false }).pipe(withInvocation(alice))
     }).pipe(Effect.provide(database)),
   )
 })

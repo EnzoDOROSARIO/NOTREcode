@@ -13,6 +13,8 @@ import {
   presenceLeave,
   presenceList,
   type PresenceView,
+  presenceSetVisibility,
+  presenceVisibility,
   presenceWatch,
   type Watcher,
   type WatcherKind,
@@ -95,6 +97,20 @@ const exposures = exposeTools({
       render: { _tag: 'Text', lines: [{ status: '{left|yes:left}{left|no:was not watching} {thread}' }] },
     },
     {
+      _tag: 'Tool',
+      operation: presenceSetVisibility.id,
+      title: 'Show or hide where you are in the threads you watch',
+      cli: { capabilities: [] },
+      render: { _tag: 'Text', lines: ['where you are: {where|yes:shared}{where|no:hidden}'] },
+    },
+    {
+      _tag: 'Tool',
+      operation: presenceVisibility.id,
+      title: 'Whether you share where you are',
+      cli: { capabilities: [] },
+      render: { _tag: 'Text', lines: ['where you are: {where|yes:shared}{where|no:hidden}'] },
+    },
+    {
       _tag: 'Internal',
       operation: presenceChanged.id,
       reason: 'subscription: the thread header chip and live clients follow it; presence.list is the exposed read and tools are unary calls',
@@ -117,6 +133,7 @@ const leaseWatcher = (row: LeaseRow, options: { readonly now: number; readonly s
     session: row.session,
     name: row.name,
     runId: row.run_id,
+    focus: row.focus_panel === null ? null : { panel: row.focus_panel, anchor: row.focus_anchor },
     source: 'lease',
     since: row.since,
     seenAt: row.seen_at,
@@ -253,6 +270,7 @@ const makePresence = (options: {
           session: run.runId,
           name: run.kind,
           runId: run.runId,
+          focus: null,
           source: 'run',
           since: run.createdAt,
           seenAt: run.updatedAt,
@@ -270,6 +288,7 @@ const makePresence = (options: {
         session: 'subscription',
         name: null,
         runId: null,
+        focus: null,
         source: 'subscription',
         since: now,
         seenAt: now,
@@ -279,11 +298,14 @@ const makePresence = (options: {
       // A stale lease whose holder still has the view open is shown once, as that subscription.
       const shownLeases = leases.filter(lease => !lease.stale || !subscribedIds.has(lease.participant))
       const all = yield* withNames([...shownLeases, ...fromSubscriptions, ...fromRuns])
+      // Hiding where is per participant and per server, and it never hides who: the lease and its kind stay listed.
+      const hidden = yield* store.hidden([...new Set(all.map(watcher => watcher.participant))])
+      const masked = all.map(watcher => (watcher.focus !== null && hidden.has(watcher.participant) ? { ...watcher, focus: null } : watcher))
       return {
         thread,
-        state: all.some(watcher => !watcher.stale && peopleKinds.has(watcher.kind)) ? 'attended' : 'unattended',
-        watching: new Set(all.map(watcher => watcher.participant)).size,
-        watchers: all.slice(0, settings.maxWatchers),
+        state: masked.some(watcher => !watcher.stale && peopleKinds.has(watcher.kind)) ? 'attended' : 'unattended',
+        watching: new Set(masked.map(watcher => watcher.participant)).size,
+        watchers: masked.slice(0, settings.maxWatchers),
         heartbeatMillis: settings.heartbeatMillis,
         ttlMillis: settings.ttlMillis,
       } satisfies PresenceView
@@ -315,11 +337,13 @@ const makePresence = (options: {
         via: input.via ?? (kind === 'agent' ? 'agent' : kind === 'peer' ? 'peer' : 'other'),
         name: input.name ?? null,
         runId: input.runId ?? null,
+        focus: input.focus,
         now,
         expiresAt: now + settings.ttlMillis,
       })
-      if (joined) yield* announce(thread)
-      return { ...(yield* read(thread, now, threadsLoaded)), joined, self: { participant: participant.id, session } }
+      // A join and a move are presence changes; a plain renewal is not.
+      if (joined.joined || joined.focusChanged) yield* announce(thread)
+      return { ...(yield* read(thread, now, threadsLoaded)), joined: joined.joined, self: { participant: participant.id, session } }
     })
 
   const leave = (input: typeof presenceLeave.input.Type) =>
@@ -330,6 +354,20 @@ const makePresence = (options: {
       const left = yield* store.leave({ thread, participant: participant.id, session: input.session ?? defaultSession })
       if (left) yield* announce(thread)
       return { thread, left }
+    })
+
+  /** The caller's "hide where I am" preference, server-side so it holds across tabs and devices. */
+  const visibility = () =>
+    Effect.gen(function* () {
+      const participant = (yield* CurrentInvocation).participant
+      return { where: yield* store.sharesWhere(participant.id) }
+    })
+
+  const setVisibility = (input: { readonly where: boolean }) =>
+    Effect.gen(function* () {
+      const participant = (yield* CurrentInvocation).participant
+      yield* store.setSharesWhere({ participant: participant.id, where: input.where })
+      return { where: input.where }
     })
 
   /**
@@ -351,7 +389,7 @@ const makePresence = (options: {
       }),
     )
 
-  return { list, watch, leave, changed, threadOf }
+  return { list, watch, leave, changed, threadOf, visibility, setVisibility }
 }
 
 /** Presence leases, the "N watching" chip in the thread header and the bus notices for live followers. */
@@ -391,6 +429,8 @@ export const makePresencePlugin = (options: PresenceOptions = {}) =>
         contribute(presenceList).impl({ name: 'sqlite', strength: 'default', run: input => Effect.flatMap(presence.threadOf(input.thread), presence.list) }),
         contribute(presenceLeave).impl({ name: 'sqlite', strength: 'default', run: presence.leave }),
         contribute(presenceChanged).impl({ name: 'sqlite', strength: 'default', run: input => presence.changed(input.thread) }),
+        contribute(presenceVisibility).impl({ name: 'sqlite', strength: 'default', run: presence.visibility }),
+        contribute(presenceSetVisibility).impl({ name: 'sqlite', strength: 'default', run: presence.setVisibility }),
         whenLoaded(exposures),
         ...ui,
       ]

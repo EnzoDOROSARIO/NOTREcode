@@ -48,6 +48,9 @@ export const clientOperations: ReadonlyArray<string> = [
   'presence.list',
   'presence.watch',
   'presence.leave',
+  // Where the caller is and whether it shares it: its own preference only, never another participant's.
+  'presence.visibility',
+  'presence.setVisibility',
   // Participant profiles: a client names every author, watcher and device it already lists, and edits only its own
   // name, color and avatar. Editing another identity and listing every profile stay @admin.
   'participants.get',
@@ -868,6 +871,8 @@ export const guestOperations: ReadonlyArray<string> = [
   'presence.list',
   'presence.watch',
   'presence.leave',
+  'presence.visibility',
+  'presence.setVisibility',
   'participants.get',
   'participants.resolve',
   'participants.set',
