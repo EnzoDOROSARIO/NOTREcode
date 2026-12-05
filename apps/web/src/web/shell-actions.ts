@@ -1606,6 +1606,22 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     description: 'Puts a thread\'s ID (`what: "id"`) or its link on this page (`"link"`) on the clipboard, as a thread tab\'s Copy › does.',
     input: Schema.Struct({ threadId: ThreadId, what: Schema.Literals(['id', 'link']) }),
     run: call => [call.m.ActedOnThread({ threadId: call.input.threadId, act: { _tag: 'Copy', what: call.input.what } })],
+    // Linear's ⌘K Copy issue ID / Copy issue URL: about the focused thread, and only when asked for.
+    palette: query => {
+      if (query.threadId === '') return []
+      const copyRow = (what: 'id' | 'link', label: string, keywords: string) => ({
+        key: what,
+        label,
+        keywords,
+        input: { threadId: query.threadId, what },
+        onQuery: true,
+        contextual: true,
+      })
+      return [
+        copyRow('id', 'Copy thread ID', 'copy id identifier clipboard'),
+        copyRow('link', 'Copy thread link', 'copy link url address share deep clipboard'),
+      ]
+    },
   }),
   action({
     name: 'thread.mention',
@@ -1852,7 +1868,6 @@ export const paletteless = {
   'thread.rename': 'a thread tab’s Edit title (page.tab.rename, listed) and the thread list’s Rename run it',
   'panel.rename': 'a rail item’s or a tab’s Rename (page.tab.rename, listed) runs it',
   'thread.mark': 'it needs a thread id: a thread tab’s Change status › and the thread list’s row menu run it',
-  'thread.copy': 'it needs a thread id: a thread tab’s Copy › runs it',
   'thread.mention': 'it needs a thread id: a thread tab’s @Mention thread runs it, and the message box completes `@thread:`',
   'palette.open': 'the palette is open already',
   'dialog.answer': 'a question in the page dialog holds the focus: its own buttons answer it, and the palette cannot open over it',

@@ -227,6 +227,54 @@ describe('command palette rows', () => {
     assert.deepStrictEqual(rows[0]?.action, { _tag: 'Page', name: 'thread.open', input: { threadId: 't2' } })
   })
 
+  it('puts the row a pasted id or link names first, as Linear’s ⌘K jumps to a pasted issue (watchtower gap 8)', () => {
+    // An id that also spells Approve pending tool call: the named thread still leads, ready for Enter.
+    const byId = rowsOf({ query: 'approve', scoped: threadRow('approve', 'Fix login'), context })
+    assert.strictEqual(byId[0]?.key, 'scope:threads.threads:approve')
+    assert.include(
+      byId.map(row => row.key),
+      'action:approval.approve',
+    )
+    // The Messages tab reads the same search: its hit for the named thread would open it twice.
+    const messagesScope: PaletteScope = { ...threadsScope, id: 'threads.messages', title: 'Messages', prefix: 'm', rank: 20 }
+    const both: ScopedRows = {
+      scopes: [threadsScope, messagesScope],
+      rows: {
+        [threadsScope.id]: [{ target: 't2', label: 'Other thread', detail: '', state: '' }],
+        [messagesScope.id]: [
+          { target: 't2', label: 'Other thread', detail: '', state: '' },
+          { target: 't3', label: 'mentions t2', detail: '', state: '' },
+        ],
+      },
+    }
+    const byLink = rowsOf({ query: 'http://127.0.0.1:7340/?thread=t2&panel=p1', scoped: both, context })
+    assert.strictEqual(byLink[0]?.key, 'scope:threads.threads:t2')
+    assert.deepStrictEqual(
+      byLink.filter(row => row.key.startsWith('scope:')).map(row => row.key),
+      ['scope:threads.threads:t2', 'scope:threads.messages:t3'],
+    )
+    assert.notStrictEqual(
+      rowsOf({ query: 'approve', scoped: threadRow('t2', 'approve the plan'), context })[0]?.key,
+      'scope:threads.threads:t2',
+      'a text match keeps its place after the actions',
+    )
+  })
+
+  it('copies the focused thread’s ID or link from the palette, as Linear’s ⌘K copies an issue ID or URL', () => {
+    const copies = (query: string, threadId: string) =>
+      rowsOf({ query, context: { ...context, threadId } })
+        .filter(row => row.key.startsWith('action:thread.copy'))
+        .map(row => [row.label, row.group, row.action])
+    assert.deepStrictEqual(copies('copy link', 't1'), [
+      ['Copy thread link', 'This thread', { _tag: 'Page', name: 'thread.copy', input: { threadId: 't1', what: 'link' } }],
+    ])
+    assert.deepStrictEqual(copies('copy id', 't1'), [
+      ['Copy thread ID', 'This thread', { _tag: 'Page', name: 'thread.copy', input: { threadId: 't1', what: 'id' } }],
+    ])
+    assert.deepStrictEqual(copies('', 't1'), [], 'asked for, never at rest')
+    assert.deepStrictEqual(copies('copy link', ''), [], 'no thread focused: nothing to copy')
+  })
+
   it('lists one scope alone in its tab, and the commands alone for `>`', () => {
     const scoped = threadRow('t2', 'Other thread')
     assert.deepStrictEqual(

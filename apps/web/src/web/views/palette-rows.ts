@@ -254,6 +254,17 @@ export class PaletteRows {
     // one row that opens the operations a query names, as VS Code's Quick Open keeps commands behind `>`.
     const tools = query === '' ? [] : rankTools(toolRows(input.tools ?? []), query, input.context.threadId !== '')
     if (tab === commandsOnly) return [...ordered, ...tools]
+    // A pasted id, or a link that carries one, names a row: it leads, once, as Linear's ⌘K jumps to a pasted issue; the
+    // other tabs' rows that open the same target (the Messages hit of that thread) step aside.
+    const linked = new Set([query, ...(URL.parse(query)?.searchParams.values() ?? [])])
+    const namer = query === '' ? undefined : scoped.scopes.find(scope => (scoped.rows[scope.id] ?? []).some(row => linked.has(row.target)))
+    const named = namer === undefined ? undefined : (scoped.rows[namer.id] ?? []).find(row => linked.has(row.target))
+    if (namer !== undefined && named !== undefined) {
+      const rest = scoped.scopes.flatMap(scope =>
+        scopeRows(scope, (scoped.rows[scope.id] ?? []).filter(row => row.target !== named.target).slice(0, everythingPerScope), scope.title),
+      )
+      return [...scopeRows(namer, [named], namer.title), ...leading, ...ordered, ...tools, ...rest]
+    }
     const scopes = scoped.scopes.flatMap(scope => listed(scope, everythingPerScope))
     if (query !== '') return [...leading, ...ordered, ...scopes, ...operationsRow(query, tools.length)]
     const context = ordered.filter(row => row.group === groups.context)
