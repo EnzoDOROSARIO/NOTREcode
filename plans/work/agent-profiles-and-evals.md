@@ -423,5 +423,35 @@ tokens than code mode (the declarations' share). It does not match the best of b
 | `codemode.toolMode: hybrid` (tools + `code_run`, a batching note, no typed API) | DECIDED (2026-12-05) | Built and measured above; the cheapest way to offer code mode next to tools. |
 | `hybrid` as the default tool mode | REJECTED (2026-12-05) | +18 % cost over `tools` across the six tasks; `tools` stays the default. |
 | Switch to code mode when a turn's plan shows many reads | DEFERRED (2026-12-05) | No plan exists before a turn's first model call; a classifier call costs more than the note it would replace. |
-| A stronger note (edits never in `code_run`) re-measured on all six tasks | OPEN | The edit tasks are where hybrid loses; one more eval of 12 hybrid runs (≈ 45 000 µ$) would say whether wording fixes it. |
+| A stronger note (edits never in `code_run`) re-measured on all six tasks | DONE (2026-12-05) | Below: the edit gap closed; 36 993 µ$ spent. |
 | Is psychoscript the weak part? `team-credits` under `process`, `psychoscript` and a new `quickjs` backend (eval `mxau5muf-bgcr`, estimate 55 800 µ$ printed first, spent 17 529 µ$) | DONE (2026-12-05) | 6/6 pass; 2 941 / 2 381 / 3 443 µ$ mean, inside model variance; a pre-started program starts in 9–15 ms on each. `quickjs` stays opt-in; numbers in the codemode README. |
+
+### Hybrid with a stricter note (fourth eval)
+
+The note and `code_run`'s description now say: only batch independent reads or queries in `code_run`, never edit files
+inside it. Same six tasks (hashes identical to `mxas4cda-c0qa`), shell denied, Flash, two repeats, `hybrid` only; the
+`tools` and `codemode` columns are reused from `mxas4cda-c0qa`. Account `opencode-go_mathias` by `secret:` reference
+(the third eval used `opencode-go-alex`). One `evals run` per task (`mxay7z01-p5d8`, `mxay9bqc-3m6b`,
+`mxayak0d-89m7`, `mxaybxbz-9g5s`, `mxaye7j9-ss3t`, `mxayg8ka-tz2w`); estimates printed first (105 900 µ$ in all),
+11 000 µ$ cap per run, stopping before 80 000 µ$; spent 36 993 µ$.
+
+| Task (2 runs each) | tools (reused) | codemode (reused) | hybrid, first note | hybrid, strict |
+| ------------------ | -------------- | ----------------- | ------------------ | -------------- |
+| team-credits | 4 274 µ$, 9.0 calls | 3 296 µ$, 4.0 calls | 3 510 µ$, 5.5 calls | 4 322 µ$, 9.5 calls |
+| orders-summary | 3 656 µ$, 19.0 calls | 3 311 µ$, 4.0 calls | 3 195 µ$, 5.5 calls | 2 517 µ$, 5.5 calls |
+| rename-across-files | 4 447 µ$, 35.0 calls | 6 473 µ$, 17.0 calls | 4 408 µ$, 22.0 calls | 2 904 µ$, 11.0 calls |
+| license-headers | 3 805 µ$, 27.0 calls | 5 656 µ$, 11.5 calls | 6 129 µ$, 18.0 calls | 3 814 µ$, 18.5 calls |
+| todo-report | 1 589 µ$, 6.5 calls | 3 643 µ$, 6.0 calls | 3 680 µ$, 6.5 calls | 2 579 µ$, 7.0 calls |
+| fix-pagination | 1 936 µ$, 7.0 calls | 1 785 µ$, 5.0 calls | 2 413 µ$, 8.5 calls | 2 362 µ$, 7.5 calls |
+| **total (12/12 pass each)** | **39 411 µ$, 0.92 M in** | **48 326 µ$, 1.46 M in** | **46 666 µ$, 1.08 M in** | **36 993 µ$, 0.97 M in** |
+
+Reading: the edit gap is closed (`license-headers` at tools' cost, was +61 %; `rename-across-files` cheapest of all).
+In total strict hybrid is 6 % under tools (inside the ≈10 % noise, so it matches) and 23 % under code mode; the sum of
+the cheaper of tools and code mode per task is 18 233 µ$ against its 18 498, 1.5 % apart. It still loses on
+`todo-report` (+62 % over tools) and batches less on `team-credits`. It matches the best of both in total.
+
+| Item | Status | Why |
+| ---- | ------ | --- |
+| `hybrid` note: only batch independent reads or queries in `code_run`, never edit files inside it | DECIDED (2026-12-05) | Closed the edit gap in the fourth eval at no loss elsewhere in total. |
+| `hybrid` as codemode's default `toolMode` (code mode itself stays an opt-in plugin) | CANDIDATE (2026-12-05) | Proposed for the owner: strict hybrid matches the best of tools and code mode in total (−6 % against tools, −1.5 % from the per-task best of both); two repeats on one model, and `todo-report` still +62 %. Supersedes the REJECTED row above if accepted. |
+| A call-heavy model (not Flash) on strict hybrid | OPEN | Same gap as the row above: Flash batches on its own. |
