@@ -29,6 +29,7 @@ not a decision: decisions go to a status-tagged row in `plans/*.md`, adopt / ada
 | [operations-graph-2026-12-05.md](operations-graph-2026-12-05.md)                 | How an operation's plan reads as a node view (GitHub Actions graph, DevTools Styles), from two fresh agents in two rounds                                          |
 | [rail-r31-2026-12-05.md](rail-r31-2026-12-05.md)                                 | The rail's density, folder badges, in-folder reorder, folder icons and top/foot sections (VS Code activity bar, macOS Dock, iOS folders, Arc)                      |
 | [policies-workspaces-2026-12-05.md](policies-workspaces-2026-12-05.md)           | How Cloudflare, Tailscale and GitHub lay out rules and test them, how VS Code and lazyjj list a workspace's changes, and how phone tab switchers open a tab's menu |
+| [chrome-r29-2026-12-05.md](chrome-r29-2026-12-05.md)                             | Palette width, tooltip timing, inline rename, the view picker, Host by thread, Add a machine: references, verdicts, the lead's answer                              |
 
 The distilled checklist agents apply while building UI is the `ux-patterns` skill
 ([.agents/skills/ux-patterns/SKILL.md](../../.agents/skills/ux-patterns/SKILL.md)); the multiplayer research feeds
