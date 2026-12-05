@@ -146,6 +146,13 @@ const drawn = {
         yield* mountIsland({ component: module.Skills, events: module.SkillsEvents, props: {}, element, layer: kernelLayer(client), onEvent: () => {} })
       }),
   },
+  'secret-sharing': {
+    draw: ({ element, client }: SceneDraw) =>
+      Effect.gen(function* () {
+        const module = yield* loading(() => import('@maocode/secret-sharing/ui/secrets'))
+        yield* mountIsland({ component: module.Secrets, events: module.SecretsEvents, props: {}, element, layer: kernelLayer(client), onEvent: () => {} })
+      }),
+  },
   evals: {
     draw: ({ element, client }: SceneDraw) =>
       Effect.gen(function* () {

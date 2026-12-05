@@ -2886,6 +2886,7 @@
                   "passed": 1,
                   "score": 1,
                   "costMicros": 5301,
+                  "costEstimated": false,
                   "millis": 75000
                 },
                 {
@@ -2903,6 +2904,7 @@
                   "passed": 1,
                   "score": 1,
                   "costMicros": 5301,
+                  "costEstimated": false,
                   "millis": 75000
                 },
                 {
@@ -2920,6 +2922,7 @@
                   "passed": 0,
                   "score": 0.42,
                   "costMicros": 5301,
+                  "costEstimated": true,
                   "millis": 75000
                 },
                 {
@@ -2937,6 +2940,7 @@
                   "passed": 1,
                   "score": 0.86,
                   "costMicros": 5301,
+                  "costEstimated": false,
                   "millis": 75000
                 }
               ]
@@ -3029,6 +3033,7 @@
                   "passed": 1,
                   "score": 1,
                   "costMicros": 5301,
+                  "costEstimated": false,
                   "millis": 75000
                 },
                 {
@@ -3046,6 +3051,7 @@
                   "passed": 1,
                   "score": 1,
                   "costMicros": 5301,
+                  "costEstimated": false,
                   "millis": 75000
                 },
                 {
@@ -3063,6 +3069,7 @@
                   "passed": 0,
                   "score": 0.42,
                   "costMicros": 5301,
+                  "costEstimated": true,
                   "millis": 75000
                 },
                 {
@@ -3080,6 +3087,7 @@
                   "passed": 1,
                   "score": 0.86,
                   "costMicros": 5301,
+                  "costEstimated": false,
                   "millis": 75000
                 }
               ]
@@ -5080,6 +5088,442 @@
                 ],
                 "truncated": false,
                 "note": null
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "plugin": "secret-sharing",
+    "file": "plugins/secret-sharing/ui/scenes.ts",
+    "scenes": [
+      {
+        "id": "secret-sharing-empty",
+        "label": "No secret yet",
+        "state": "empty",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "secrets.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "secrets": [],
+                "problems": []
+              }
+            }
+          },
+          {
+            "operation": "secrets.grants.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "grants": []
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "secret-sharing-loading",
+        "label": "Reading the secrets",
+        "state": "loading",
+        "viewport": "desktop",
+        "fixtures": []
+      },
+      {
+        "id": "secret-sharing-error",
+        "label": "Secret sharing is off",
+        "state": "error",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "secrets.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "secrets": [
+                  {
+                    "alias": "DISCORD_TOKEN",
+                    "variable": "MAOCODE_SECRET_DISCORD_TOKEN",
+                    "state": "set",
+                    "store": "keychain",
+                    "scopes": ["global"],
+                    "uses": [
+                      {
+                        "source": "config",
+                        "where": "models.accounts.discord_token"
+                      }
+                    ],
+                    "createdAt": null,
+                    "updatedAt": null,
+                    "lastUsedAt": null
+                  },
+                  {
+                    "alias": "HETZNER_TOKEN",
+                    "variable": "MAOCODE_SECRET_HETZNER_TOKEN",
+                    "state": "set",
+                    "store": "keychain",
+                    "scopes": ["global"],
+                    "uses": [
+                      {
+                        "source": "config",
+                        "where": "models.accounts.hetzner_token"
+                      }
+                    ],
+                    "createdAt": null,
+                    "updatedAt": null,
+                    "lastUsedAt": null
+                  },
+                  {
+                    "alias": "OPENAI_API_KEY",
+                    "variable": "MAOCODE_SECRET_OPENAI_API_KEY",
+                    "state": "set",
+                    "store": "file",
+                    "scopes": ["global"],
+                    "uses": [
+                      {
+                        "source": "config",
+                        "where": "models.accounts.openai_api_key"
+                      }
+                    ],
+                    "createdAt": null,
+                    "updatedAt": null,
+                    "lastUsedAt": null
+                  },
+                  {
+                    "alias": "GITHUB_TOKEN",
+                    "variable": "MAOCODE_SECRET_GITHUB_TOKEN",
+                    "state": "missing",
+                    "store": null,
+                    "scopes": ["global"],
+                    "uses": [
+                      {
+                        "source": "config",
+                        "where": "models.accounts.github_token"
+                      }
+                    ],
+                    "createdAt": null,
+                    "updatedAt": null,
+                    "lastUsedAt": null
+                  }
+                ],
+                "problems": []
+              }
+            }
+          },
+          {
+            "operation": "secrets.grants.list",
+            "reply": {
+              "ok": false,
+              "error": "ResolutionError: secrets.grants.list is not registered"
+            }
+          }
+        ]
+      },
+      {
+        "id": "secret-sharing-populated",
+        "label": "Shared with two machines, one grant waiting",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "secrets.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "secrets": [
+                  {
+                    "alias": "DISCORD_TOKEN",
+                    "variable": "MAOCODE_SECRET_DISCORD_TOKEN",
+                    "state": "set",
+                    "store": "keychain",
+                    "scopes": ["global"],
+                    "uses": [
+                      {
+                        "source": "config",
+                        "where": "models.accounts.discord_token"
+                      }
+                    ],
+                    "createdAt": null,
+                    "updatedAt": null,
+                    "lastUsedAt": null
+                  },
+                  {
+                    "alias": "HETZNER_TOKEN",
+                    "variable": "MAOCODE_SECRET_HETZNER_TOKEN",
+                    "state": "set",
+                    "store": "keychain",
+                    "scopes": ["global"],
+                    "uses": [
+                      {
+                        "source": "config",
+                        "where": "models.accounts.hetzner_token"
+                      }
+                    ],
+                    "createdAt": null,
+                    "updatedAt": null,
+                    "lastUsedAt": null
+                  },
+                  {
+                    "alias": "OPENAI_API_KEY",
+                    "variable": "MAOCODE_SECRET_OPENAI_API_KEY",
+                    "state": "set",
+                    "store": "file",
+                    "scopes": ["global"],
+                    "uses": [
+                      {
+                        "source": "config",
+                        "where": "models.accounts.openai_api_key"
+                      }
+                    ],
+                    "createdAt": null,
+                    "updatedAt": null,
+                    "lastUsedAt": null
+                  },
+                  {
+                    "alias": "GITHUB_TOKEN",
+                    "variable": "MAOCODE_SECRET_GITHUB_TOKEN",
+                    "state": "missing",
+                    "store": null,
+                    "scopes": ["global"],
+                    "uses": [
+                      {
+                        "source": "config",
+                        "where": "models.accounts.github_token"
+                      }
+                    ],
+                    "createdAt": null,
+                    "updatedAt": null,
+                    "lastUsedAt": null
+                  }
+                ],
+                "problems": []
+              }
+            }
+          },
+          {
+            "operation": "secrets.grants.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "grants": [
+                  {
+                    "id": "sgr_discordbridge",
+                    "secret": "DISCORD_TOKEN",
+                    "machine": "did:key:z6MkhqYWyttFkKKoCiFn718qpMzfEmnMrQKgtppHrFnw3dQP",
+                    "machineLabel": "cachyos",
+                    "scope": "bridge",
+                    "state": "active",
+                    "note": null,
+                    "proposedBy": "local",
+                    "createdAt": 1766000000000,
+                    "approvedAt": 1766000000000,
+                    "approvedBy": "local",
+                    "revokedAt": null,
+                    "lastUsedAt": null
+                  },
+                  {
+                    "id": "sgr_discordagent",
+                    "secret": "DISCORD_TOKEN",
+                    "machine": "did:key:z6MkoQ7Dmkae9AjRkJ1fq1iAxgunjTi4wLog8jZ5HEJP4551",
+                    "machineLabel": "m1-perso",
+                    "scope": "agent",
+                    "state": "active",
+                    "note": null,
+                    "proposedBy": "local",
+                    "createdAt": 1766000000000,
+                    "approvedAt": 1766000000000,
+                    "approvedBy": "local",
+                    "revokedAt": null,
+                    "lastUsedAt": null
+                  },
+                  {
+                    "id": "sgr_hetznerfleet",
+                    "secret": "HETZNER_TOKEN",
+                    "machine": "did:key:z6MkhqYWyttFkKKoCiFn718qpMzfEmnMrQKgtppHrFnw3dQP",
+                    "machineLabel": "cachyos",
+                    "scope": "fleet",
+                    "state": "active",
+                    "note": null,
+                    "proposedBy": "local",
+                    "createdAt": 1766000000000,
+                    "approvedAt": 1766000000000,
+                    "approvedBy": "local",
+                    "revokedAt": null,
+                    "lastUsedAt": null
+                  },
+                  {
+                    "id": "sgr_openaifleet",
+                    "secret": "OPENAI_API_KEY",
+                    "machine": "did:key:z6MkhqYWyttFkKKoCiFn718qpMzfEmnMrQKgtppHrFnw3dQP",
+                    "machineLabel": "cachyos",
+                    "scope": "fleet",
+                    "state": "proposed",
+                    "note": "the eval worker on cachyos needs it for nightly runs",
+                    "proposedBy": "claude",
+                    "createdAt": 1766000000000,
+                    "approvedAt": null,
+                    "approvedBy": null,
+                    "revokedAt": null,
+                    "lastUsedAt": null
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "secret-sharing-phone",
+        "label": "The same on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "secrets.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "secrets": [
+                  {
+                    "alias": "DISCORD_TOKEN",
+                    "variable": "MAOCODE_SECRET_DISCORD_TOKEN",
+                    "state": "set",
+                    "store": "keychain",
+                    "scopes": ["global"],
+                    "uses": [
+                      {
+                        "source": "config",
+                        "where": "models.accounts.discord_token"
+                      }
+                    ],
+                    "createdAt": null,
+                    "updatedAt": null,
+                    "lastUsedAt": null
+                  },
+                  {
+                    "alias": "HETZNER_TOKEN",
+                    "variable": "MAOCODE_SECRET_HETZNER_TOKEN",
+                    "state": "set",
+                    "store": "keychain",
+                    "scopes": ["global"],
+                    "uses": [
+                      {
+                        "source": "config",
+                        "where": "models.accounts.hetzner_token"
+                      }
+                    ],
+                    "createdAt": null,
+                    "updatedAt": null,
+                    "lastUsedAt": null
+                  },
+                  {
+                    "alias": "OPENAI_API_KEY",
+                    "variable": "MAOCODE_SECRET_OPENAI_API_KEY",
+                    "state": "set",
+                    "store": "file",
+                    "scopes": ["global"],
+                    "uses": [
+                      {
+                        "source": "config",
+                        "where": "models.accounts.openai_api_key"
+                      }
+                    ],
+                    "createdAt": null,
+                    "updatedAt": null,
+                    "lastUsedAt": null
+                  },
+                  {
+                    "alias": "GITHUB_TOKEN",
+                    "variable": "MAOCODE_SECRET_GITHUB_TOKEN",
+                    "state": "missing",
+                    "store": null,
+                    "scopes": ["global"],
+                    "uses": [
+                      {
+                        "source": "config",
+                        "where": "models.accounts.github_token"
+                      }
+                    ],
+                    "createdAt": null,
+                    "updatedAt": null,
+                    "lastUsedAt": null
+                  }
+                ],
+                "problems": []
+              }
+            }
+          },
+          {
+            "operation": "secrets.grants.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "grants": [
+                  {
+                    "id": "sgr_discordbridge",
+                    "secret": "DISCORD_TOKEN",
+                    "machine": "did:key:z6MkhqYWyttFkKKoCiFn718qpMzfEmnMrQKgtppHrFnw3dQP",
+                    "machineLabel": "cachyos",
+                    "scope": "bridge",
+                    "state": "active",
+                    "note": null,
+                    "proposedBy": "local",
+                    "createdAt": 1766000000000,
+                    "approvedAt": 1766000000000,
+                    "approvedBy": "local",
+                    "revokedAt": null,
+                    "lastUsedAt": null
+                  },
+                  {
+                    "id": "sgr_discordagent",
+                    "secret": "DISCORD_TOKEN",
+                    "machine": "did:key:z6MkoQ7Dmkae9AjRkJ1fq1iAxgunjTi4wLog8jZ5HEJP4551",
+                    "machineLabel": "m1-perso",
+                    "scope": "agent",
+                    "state": "active",
+                    "note": null,
+                    "proposedBy": "local",
+                    "createdAt": 1766000000000,
+                    "approvedAt": 1766000000000,
+                    "approvedBy": "local",
+                    "revokedAt": null,
+                    "lastUsedAt": null
+                  },
+                  {
+                    "id": "sgr_hetznerfleet",
+                    "secret": "HETZNER_TOKEN",
+                    "machine": "did:key:z6MkhqYWyttFkKKoCiFn718qpMzfEmnMrQKgtppHrFnw3dQP",
+                    "machineLabel": "cachyos",
+                    "scope": "fleet",
+                    "state": "active",
+                    "note": null,
+                    "proposedBy": "local",
+                    "createdAt": 1766000000000,
+                    "approvedAt": 1766000000000,
+                    "approvedBy": "local",
+                    "revokedAt": null,
+                    "lastUsedAt": null
+                  },
+                  {
+                    "id": "sgr_openaifleet",
+                    "secret": "OPENAI_API_KEY",
+                    "machine": "did:key:z6MkhqYWyttFkKKoCiFn718qpMzfEmnMrQKgtppHrFnw3dQP",
+                    "machineLabel": "cachyos",
+                    "scope": "fleet",
+                    "state": "proposed",
+                    "note": "the eval worker on cachyos needs it for nightly runs",
+                    "proposedBy": "claude",
+                    "createdAt": 1766000000000,
+                    "approvedAt": null,
+                    "approvedBy": null,
+                    "revokedAt": null,
+                    "lastUsedAt": null
+                  }
+                ]
               }
             }
           }

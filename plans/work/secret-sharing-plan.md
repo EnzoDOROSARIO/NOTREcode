@@ -42,6 +42,6 @@ for good). None of them answers "this run, on that machine, may read this key, a
 | S2    | `plugins/secret-sharing`: tables (grants, leases, audit), `secrets.grants.{list,propose,approve,revoke}`, `secrets.share.resolve`, `secrets.share.lease`, `secrets.audit` | `test/sharing.test.ts`: approve human-only, resolve checks grant + owner + machine, audit has no value, revoke ends leases; rotate in place is unverified | done |
 | S3    | Worker side: masking stream, `secrets.run` (ephemeral key, waits for an offline owner, env only, `[redacted:ALIAS]` output, lease re-check)             | `test/mask.test.ts`, `test/run.test.ts`                   | done |
 | S4    | CLI through exposure (`mao secrets grants …`, `mao secrets run`), built-in entry                                                             | built-in pinned lists, `regen --check`                    | done |
-| S5    | Web Secrets page: aliases with a "Shared with" column, a grant dialog (secret, machine, scope), pending proposals with Approve              | page test + 1280 and 390 screenshots                       | open    |
+| S5    | Web Secrets page: aliases with a "Shared with" column, a grant dialog (secret, machine, scope), pending proposals with Approve              | page test + 1280 and 390 screenshots                       | done |
 
-**Resume here:** S5 (web Secrets page); then the deferred rows (fleet `RunStream`, chat bridge, slice 2).
+**Resume here:** slice 1 is done; next are the deferred rows (fleet `RunStream`, chat bridge, inbox card) and slice 2 (persistent grants). Research: `docs/research/secret-sharing-2026-12-05.md`.

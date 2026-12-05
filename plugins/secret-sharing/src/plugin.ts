@@ -20,6 +20,7 @@ import { makeRun } from './run.ts'
 import type { SecretSharingOptions } from './settings.ts'
 import { makeSharing } from './sharing.ts'
 import { makeSharingStore } from './store.ts'
+import { secretsPanel } from './ui-metadata.ts'
 
 export interface SecretSharingPluginOptions extends SecretSharingOptions {
   /** The clock grants and leases are stamped with; tests pass their own. */
@@ -77,6 +78,16 @@ export const makeSecretSharingPlugin = (options: SecretSharingPluginOptions = {}
             phase: 'finalize',
             name: 'secret-sharing-peer',
             map: (entries: ReadonlyArray<unknown>) => Effect.succeed([...entries, { operation: secretsShareResolve.id }, { operation: secretsShareLease.id }]),
+          }),
+        }),
+        // The Secrets page, selected by id so the plugin never depends on the layout package.
+        contributeEach({
+          select: operation => operation.id === 'ui.contributions',
+          build: () => ({
+            phase: 'finalize',
+            name: 'ui-secret-sharing',
+            map: (entries: ReadonlyArray<unknown>, input: { readonly slot?: string | undefined }) =>
+              Effect.succeed(input.slot === undefined ? [...entries, secretsPanel] : entries),
           }),
         }),
       ]

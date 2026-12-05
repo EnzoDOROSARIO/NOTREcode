@@ -655,6 +655,15 @@ export const adminOperations: ReadonlyArray<string> = [
   'secrets.set',
   'secrets.remove',
   'secrets.backends',
+  // Secret sharing: which machine may read which key, approving and revoking that, the audit of every read, and running
+  // a program with a shared key are the owner's decisions. `secrets.share.*` is in no group: only the federation
+  // allowlist reaches it.
+  'secrets.grants.list',
+  'secrets.grants.propose',
+  'secrets.grants.approve',
+  'secrets.grants.revoke',
+  'secrets.audit',
+  'secrets.run',
   'leftovers.list',
   // Deleting a space or a page removes every body under it (owned drafts) and the media they hold. An owner decision,
   // like every destructive family; the page and space reads and edits stay @default.

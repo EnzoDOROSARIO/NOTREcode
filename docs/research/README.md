@@ -7,6 +7,7 @@ not a decision: decisions go to a status-tagged row in `plans/*.md`, adopt / ada
 
 | Note                                                                             | Question it answers                                                                                                                                                |
 | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| [secret-sharing-2026-12-05.md](secret-sharing-2026-12-05.md)                     | Which secrets UI (GitHub org secrets, Vercel env, Infisical, 1Password) the Secrets page and grants copy, element by element              |
 | [ux-patterns-2026-12-05.md](ux-patterns-2026-12-05.md)                           | Which concrete UX patterns make 14 non-harness apps (Linear, Figma, Raycast, Superhuman…) feel good                                                                |
 | [inspiring-ui-2026-12-05.md](inspiring-ui-2026-12-05.md)                         | Which UI ideas from those apps translate to maocode or open a new use case, with value and cost                                                                    |
 | [chat-patterns-2026-12-05.md](chat-patterns-2026-12-05.md)                       | Which messaging and chat UX (Slack, Zulip, Telegram, Linear, Discord…) translates to threads                                                                       |

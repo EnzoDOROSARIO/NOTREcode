@@ -72,6 +72,53 @@
           "test": "gives up after the wait with \"waiting for owner machine\", never a cached value"
         }
       ]
+    },
+    {
+      "id": "page",
+      "title": "The Secrets page: who each secret is shared with",
+      "summary": "One row per alias with a Shared with column (machine and run kind, each with a stop control), a share form that proposes and approves in one decision, approval cards for grants an agent or machine proposed, and a stop that previews how many running processes end before it revokes.",
+      "surfaces": ["web"],
+      "operations": ["secrets.grants.list", "secrets.grants.propose", "secrets.grants.approve", "secrets.grants.revoke"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/secret-sharing/test/ui.effect.test.ts",
+          "test": "scene: each alias has a row, its machines in the Shared with column, and Not shared otherwise"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/secret-sharing/test/ui.effect.test.ts",
+          "test": "scene: stopping a share previews how many running processes stop, then revokes on confirm"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/secret-sharing/test/secrets-scenes-ui.test.ts",
+          "test": "populated: one row per alias, its machines, and the grant an agent proposed waiting for approval"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/secret-sharing/artifacts/secrets-desktop.png",
+          "phone": "plugins/secret-sharing/artifacts/secrets-phone.png"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/secret-sharing/artifacts/secrets-share-desktop.png",
+          "phone": "plugins/secret-sharing/artifacts/secrets-share-phone.png"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/secret-sharing/artifacts/secrets-stop-desktop.png",
+          "phone": "plugins/secret-sharing/artifacts/secrets-stop-phone.png"
+        }
+      ],
+      "evidence": {
+        "web": {
+          "scenes": ["secret-sharing-populated", "secret-sharing-phone"],
+          "screenshots": ["plugins/secret-sharing/artifacts/secrets-desktop.png", "plugins/secret-sharing/artifacts/secrets-phone.png"],
+          "recordings": []
+        }
+      },
+      "evidenceVersion": 1
     }
   ]
 }

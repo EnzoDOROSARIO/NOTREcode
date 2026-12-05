@@ -1064,6 +1064,9 @@ importers:
       '@maocode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
+      '@maocode/secret-sharing':
+        specifier: workspace:*
+        version: link:../../plugins/secret-sharing
       '@maocode/self-improve':
         specifier: workspace:*
         version: link:../../plugins/self-improve
@@ -6735,6 +6738,15 @@ importers:
 
   plugins/secret-sharing:
     dependencies:
+      '@effect/ui':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(effect@4.1.7)
+      '@effect/ui-kit':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(effect@4.1.7))(effect@4.1.7)
+      '@maocode/design':
+        specifier: workspace:*
+        version: link:../../packages/design
       '@maocode/drop':
         specifier: workspace:*
         version: link:../drop
@@ -6750,6 +6762,9 @@ importers:
       '@maocode/storage':
         specifier: workspace:*
         version: link:../../packages/storage
+      '@maocode/web-plugin':
+        specifier: workspace:*
+        version: link:../../packages/web-plugin
       effect:
         specifier: 'catalog:'
         version: 4.1.7
@@ -6763,6 +6778,9 @@ importers:
       '@maocode/storage-sqlite':
         specifier: workspace:*
         version: link:../storage-sqlite
+      happy-dom:
+        specifier: 'catalog:'
+        version: 21.0.4
 
   plugins/secret-stores:
     dependencies:
