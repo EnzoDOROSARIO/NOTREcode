@@ -19,6 +19,7 @@ import { followWebSettings } from '../web-settings.ts'
 import { ChromeParts } from './chrome-parts.ts'
 import { PanelBadgeCounts } from './panel-badges.ts'
 import type { ShellRegistry } from './shell-layout.ts'
+import { ownsAltArrows } from './alt-arrows.ts'
 import { editable, sequenceIdle, sequenceStep } from './key-sequence.ts'
 import { RegionLayout, ShellMessage, type ShellMessages, type ShellModel } from './shell-model.ts'
 import { type Place, ShellRead } from './shell-read.ts'
@@ -90,11 +91,6 @@ const presetDue = (profile: string, layout: string): boolean => {
 const once = (message: ShellMessage | null) => (message === null ? Stream.empty : Stream.make(message))
 
 const isMod = (event: KeyboardEvent) => event.metaKey || event.ctrlKey
-
-/** A control that answers Alt+↑/↓ itself (a queued message moves with them) or a multi-line field, whose caret they move. */
-const ownsAltArrows = (target: EventTarget | null): boolean =>
-  target instanceof HTMLElement &&
-  (target.isContentEditable || target instanceof HTMLTextAreaElement || target.closest('[aria-keyshortcuts*="Alt+ArrowUp"]') !== null)
 
 /** The row lookup and the long press (`row-press.ts`), fetched as the page subscribes; a key before then names no row. */
 let rowPress: typeof import('./row-press.ts') | undefined
