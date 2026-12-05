@@ -58,10 +58,16 @@ export const EvalsOptions = Schema.Struct({
     description: 'The accounts every real eval run signs in with: each run gets its own copy of the credentials, never the original.',
   }),
   /** Replaces the built-in task set whole. */
-  tasks: Schema.optionalKey(Schema.Array(EvalTask)),
+  tasks: Schema.optionalKey(Schema.Array(EvalTask)).annotate({
+    description: 'The tasks every eval runs, replacing the built-in set whole. Unset: the built-in tasks.',
+  }),
   /** How a run starts maocode in its scratch home: `mao` on PATH by default. */
-  cli: Schema.optionalKey(Schema.Struct({ command: Schema.NonEmptyString, args: Schema.Array(Schema.String) })),
+  cli: Schema.optionalKey(Schema.Struct({ command: Schema.NonEmptyString, args: Schema.Array(Schema.String) })).annotate({
+    description: 'The command and arguments a run starts maocode with in its scratch home. Default: `mao` on PATH.',
+  }),
   /** Where runs make their scratch directories; default: the system temporary directory. */
-  scratchRoot: Schema.optionalKey(Schema.NonEmptyString),
+  scratchRoot: Schema.optionalKey(Schema.NonEmptyString).annotate({
+    description: 'The directory runs make their scratch homes and workspaces in. Default: the system temporary directory.',
+  }),
 })
 export type EvalsOptions = typeof EvalsOptions.Type

@@ -45,7 +45,11 @@ export type AgentTemplate = typeof AgentTemplate.Type
 
 /** `plugins.builtin.agents.config`: templates replace the built-in ones whole; slots fill the routes templates leave open. */
 export const AgentsOptions = Schema.Struct({
-  templates: Schema.optionalKey(Schema.Array(AgentTemplate)),
-  slots: Schema.optionalKey(Schema.Record(Schema.String, SlotRoute)),
+  templates: Schema.optionalKey(Schema.Array(AgentTemplate)).annotate({
+    description: 'Roles to create agents from (`mao agents templates`), replacing the built-in ones whole.',
+  }),
+  slots: Schema.optionalKey(Schema.Record(Schema.String, SlotRoute)).annotate({
+    description: 'The model (and paying account) each named slot of a template route stands for: `slots.<name>`.',
+  }),
 })
 export type AgentsOptions = typeof AgentsOptions.Type
