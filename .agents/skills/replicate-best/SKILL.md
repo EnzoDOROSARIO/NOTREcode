@@ -1,6 +1,6 @@
 ---
 name: replicate-best
-description: Build a feature by finding the software that already solved it best, studying exactly how, and replicating it in maocode before adding anything of our own. Research real products (DSH/dshfiles first, then the leaders of that category), write down what each does with screenshots and measurements, pick what to copy, build it, and compare side by side until it holds up. Use for every new panel, page, dashboard, flow or redesign, and whenever the owner says "look at existing software", "replicate", "get inspired" or "this is bad".
+description: Build a feature by finding the software that already solved it best, studying exactly how, and replicating it in maocode before adding anything of our own. Research the products with the best UX for that need, whoever makes them, write down what each does with screenshots and measurements, pick what to copy, build it, and compare side by side until it holds up. Use for every new panel, page, dashboard, flow or redesign, and whenever the owner says "look at existing software", "replicate", "get inspired" or "this is bad".
 ---
 
 # Replicate the best
@@ -10,9 +10,9 @@ had skipped this step; the work that landed first time had done it.
 
 ## 1. Find the references (before any code)
 
-1. DSH and dshfiles first (`~/dev/dshfiles`, the DSH GUI read-only): the owner uses them daily and compares
-   against them.
-2. Then the two to four best products for this exact need, not generic UX darlings. Examples:
+1. Pick the two to four products with the best UX for this exact need, or whose interface adapts well to it,
+   whoever makes them. No source gets priority: DSH and dshfiles are candidates like any other.
+2. Prefer the leaders of that category over generic UX darlings. Examples:
    1. board, issues, triage: Linear (then Jira, Height, Plane);
    2. command palette: Raycast, VS Code, Linear;
    3. host performance: Activity Monitor, btop, htop, Stats, Grafana node dashboards;
