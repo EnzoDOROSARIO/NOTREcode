@@ -59,6 +59,10 @@ the lead, not new work.
 | 10.102 | ○ tab spinner, bar    | docklayout `busy` tab and the one reconnect bar (M6)                                                 |
 | 10.84  | ○ Settings like DSH   | Modified filter, sections, search (G6, R13-A); check what is still missing before rewriting          |
 
+Rewritten 2026-12-06 after checking each against code and tests: 13 rows are `✓`; 10.84, 10.93 and 10.98 are `◐`
+with what is still missing (inherit or override marks and the shared model picker; no fold for a message without line
+breaks; graph lanes through expanded details and a drag label).
+
 ## Notes from the two builds
 
 1. The scene viewer draws the Review island squeezed into a narrow right column at 1280

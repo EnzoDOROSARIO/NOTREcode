@@ -64,7 +64,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 13. ✓ A calm first run. The first screen fits the window and the composer is always visible. Finished setup steps stay visible but folded. There is never more than one prompt at a time.
 14. ✓ An empty thread offers three starter tasks for the current project. Picking one puts it in the composer without sending it.
 15. ✓ Every empty view offers one next action.
-16. ○ "What's new" lists plugin changes since the user's last visit, in user terms.
+16. ✓ "What's new" lists plugin changes since the user's last visit, in user terms.
 17. ✓ Settings open in a dialog that can expand to the whole window or open as a tab, then be docked, split or moved like any other panel, and the sections are a vertical, grouped list (General, Agents & models, Plugins, Data, Advanced) with one panel at a time, a filter once there are more than eight, and a phone Back control, so no section hides behind a tab strip at 1280 px or 390 px.
 18. ✗ Each setting has a control for its type (switch, choice, number with its bounds, text, secret reference, list, key–value list, a group of fields, a list of groups, a choice between kinds, an on/off switch for a value that may be off), the value is checked before it is sent, and Settings and the plugin manager share the same controls. A setting marked deprecated says so with its removal date. missing: nothing; rejected with line 10: the owner removed setting deprecation, so the deprecation marking (annotation, diff stale list, CLI and settings-view text) was deleted as dead code. The per-type controls stand as built.
 19. ✓ Setup asks for a usable model before anything else and never ends "complete" while no model can answer; a step whose action did not take effect prints the value its check saw instead of the static hint.
@@ -240,14 +240,14 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 9. ○ CPU, disk and concurrency budgets.
 10. ✗ Using a subscription by extracting its token (rejected).
 11. ✗ Toggling a provider's extra usage from maocode (rejected for now).
-12. ○ Each model route has a default reasoning effort, so a turn does not pick one every time.
+12. ✓ Each model route has a default reasoning effort, so a turn does not pick one every time.
 13. ◐ Each account's sign-in state and quota come from its official CLI where available. A bound Vibe turn may use a signed-in profile whose CLI does not report quota; an unknown read or reported exhaustion still refuses. missing: a second real Copilot and Vibe login and a CLI-reported Vibe quota window.
 
 14. ◐ Mistral Vibe runs use the CLI's browser sign-in and never spend API credit: every turn and every sign-in helper run under the CLI's own stored sign-in (`VIBE_CLI_OIDC_ENABLED=1`, with no API-key fallback), the CLI's home is pinned for adopted default profiles too, and an API key is read only for an account explicitly set to kind api. Mistral account cards read both buckets and name the one they cannot read. missing: measure the billing bucket of a consented live subscription turn.
 15. ✓ Usage charts break the same records down by provider, account, model and project, over a window (last 24 h, 7 days, 30 days or all time), in Settings › Usage: one bar per group with its cost, and the first step when nothing was recorded. Accounts and projects are attributed by the recorder, so a chart never guesses one. missing: hourly buckets, the machine dimension and each account's live quota on the chart are deferred.
 
 16. ○ Quota-aware scheduling picks available model capacity and avoids exhausted accounts. missing: scheduling against current quota across accounts and machines.
-17. ○ Model-provider failures retry and switch routes on 5xx responses. missing: provider-aware retry and route switching on server errors.
+17. ✓ Model-provider failures retry and switch routes on 5xx responses.
 
 ## 10. Interfaces
 
@@ -276,7 +276,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 23. ✓ Zen mode hides everything but the thread and the composer, and leaving restores the same layout.
 24. ◐ A keyboard shortcut sheet, with layered shortcuts (chords and sequences). The sheet is a `?` overlay opened from the rail or the palette, and two-key sequences are built: G then N starts a thread, G then S opens Settings. missing: chords.
 25. ○ Each thread shows which machine its agent runs on, and the user can pick another.
-26. ○ A processes view: dev servers, background jobs and their logs, per thread.
+26. ✓ A processes view: dev servers, background jobs and their logs, per thread.
 27. ✓ One line under each finished turn summarizes it (commands run and which failed, files edited), and each tool call shows when it started and how long it took. Checked in a real browser at desktop and phone widths, light and dark.
 28. ✓ `mao serve` serves the whole web UI itself: the page and its transport on one port, a one-time login link printed at startup and scannable as a QR code, revocable sessions, a link minted for another machine, and a fresh home that needs no configuration edit. One home serves once: a second `mao serve` on the same home refuses before booting, naming the running server's pid and address, how to open it and how to stop it, a lock left by a dead process is replaced, an unreadable lock fails closed, and another home still serves.
 29. ✓ Every command guides instead of dead-ending: a bare command prints its help and exits 2, a mistyped command, subcommand or global flag suggests the right one, a failed call names its cause and its next step (in the text an MCP agent reads too), and a hint names the `mao config set` command rather than JSON to hand-edit.
@@ -342,25 +342,25 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 81. ○ Every web UI piece is drawn by the plugin that owns its data, through slots and operations, never hard-wired into the shell. missing: an audit and its fixes.
 82. ✓ A side area holds two panels stacked, and a tab dropped on its top or bottom half splits it.
 83. ○ The AI accounts, Agent directory and Agent toolkit panels work like DSH's, each drawn by the plugin that owns it. missing: all of it.
-84. ○ Settings work like DSH's: a tab by default with All, harness and plugin sections, search, a Modified filter and inherit or override marks; plugins draw their own sections and share parts (a provider card, a model picker) other pages reuse. missing: all of it.
+84. ◐ Settings work like DSH's: a tab by default with All, harness and plugin sections, search, a Modified filter and inherit or override marks; plugins draw their own sections and share parts (a provider card, a model picker) other pages reuse. missing: inherit or override marks per setting, and plugin settings forms do not use the shared model picker yet.
 85. ✓ The Version control panel works like DSH's: one header row and landmark row, empty revisions hidden by default (the current one kept), more rows on scroll, a revision opening with its files' line counts and each patch read when opened, the right-click menu's writes and drag and drop of bookmarks, tags and revisions.
 86. ◐ A new tab opens a list of the views this page can open, from a plugin other plugins offer views to by declaring them; without it a new tab is a new thread. missing: descriptions for most plugin views.
 87. ✓ The thread header names the account and the model the thread runs on.
 88. ◐ Every panel opens and draws something useful, proven by a test that opens them all, and every panel shares one look: header, toolbar, rows and empty states. A test opens, draws and closes every registered panel on desktop and phone. missing: one shared look (header, toolbar, rows and empty states) across panels.
 89. ✓ A rail item shows a count when something waits there, and a wait that needs a person is also a notification.
-90. ○ The status bar offers the update with the number of new revisions, opening what changed and how to update. missing: all of it.
+90. ✓ The status bar offers the update with the number of new revisions, opening what changed and how to update.
 91. ✓ Selected text in a thread can be annotated from a button beside the selection, on a phone too; the annotations ride with the next message and each quote leads back to its text.
-92. ○ A thread with a goal shows it above the composer with edit, pause and delete, and any banner there shows its full text without editing. missing: all of it.
-93. ○ Long user messages fold to a few lines with Show all, every message and tool call can show its time, and a long thread loads older messages as the person scrolls up. missing: all of it.
+92. ✓ A thread with a goal shows it above the composer with edit, pause and delete, and any banner there shows its full text without editing.
+93. ◐ Long user messages fold to a few lines with Show all, every message and tool call can show its time, and a long thread loads older messages as the person scrolls up. missing: a long message with no line breaks does not fold.
 94. ◐ The left rail groups its views into folders the person makes by dragging one view onto another, as phone apps do, with a view to organize them, and its add button offers views without squeezing a page into the rail. missing: folders on a phone.
-95. ○ The composer shows each @ reference as a chip with the thread, skill, agent or file it names, and sent messages show the same chips. missing: all of it.
-96. ○ The thread header names the effort too, and lists every account and model the thread used with when; the bell opens a notification center like Linear's. missing: all of it.
+95. ✓ The composer shows each @ reference as a chip with the thread, skill, agent or file it names, and sent messages show the same chips.
+96. ✓ The thread header names the effort too, and lists every account and model the thread used with when; the bell opens a notification center like Linear's.
 97. ✓ Agents can fetch a public X post with its media, quotes and thread, and read the timing and key frames of a video or GIF animation.
-98. ○ The Version control panel matches DSH's look, and every move it makes in the history asks first in a card under the row. missing: the look and the inline confirms.
-99. ○ Images in a thread offer Copy image, Download and Show in Finder on right click, and sent messages show their quotes, references and thumbnails as the composer did. missing: all of it.
-100. ○ The version control view works on a plain git repository and is named for what it shows, not for jj. missing: all of it.
-101. ○ A new thread can start in any project folder, picked like t3code does. missing: all of it.
-102. ○ A working thread shows a spinner on its tab, and losing the server shows one calm bar. missing: all of it.
+98. ◐ The Version control panel matches DSH's look, and every move it makes in the history asks first in a card under the row. missing: graph lanes through expanded details and a "Rebase here" label while dragging.
+99. ✓ Images in a thread offer Copy image, Download and Show in Finder on right click, and sent messages show their quotes, references and thumbnails as the composer did.
+100. ✓ The version control view works on a plain git repository and is named for what it shows, not for jj.
+101. ✓ A new thread can start in any project folder, picked like t3code does.
+102. ✓ A working thread shows a spinner on its tab, and losing the server shows one calm bar.
 103. ✓ Every panel looks right wherever it is docked: sidebar, right dock, stacked half or centre.
 104. ✓ Typing in any field never reloads the page or loses the caret, proven by a test that types into every field of Settings, every panel and the composer.
 105. ✓ The version control graph finds the repository from the thread's own folder, a worktree, a workspace or the root.
@@ -448,7 +448,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 13. ◐ Paste a provider key once and refer to it as `secret:ALIAS` on every channel. New keys can go to the local file store, macOS Keychain or Linux Secret Service; opt-in vault plugins read `secret`, `op`, `bw`, `pass` and Doppler without writing to them, and the Keychain, Secret Service and `pass` paths have live proof. missing: Windows Credential Manager, whose row reports unsupported, and live proof for `op`, `bw` and Doppler.
 14. ✓ Every credential has a ceiling: a call outside the grant a token or session was issued for is refused at the door, and an invited guest is handed one named group and nothing else.
 15. ◐ A headless run never loosens approvals on its own: it keeps `ask`, and a turn that needs an approval with nobody at a terminal stops at once and names the explicit opt-in for this run or this thread. missing: a persistent per-project opt-in that loosens the mode (deferred).
-16. ○ Sign-in is off by default when the server only listens on this machine. missing: the default; today it is switched off by hand.
+16. ✓ Sign-in is off by default when the server only listens on this machine.
 
 ## 14. Observability and self-improvement
 
