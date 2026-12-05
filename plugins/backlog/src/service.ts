@@ -571,15 +571,25 @@ export const makeBacklog = (options: BacklogOptions) =>
      */
     const entry = (id: string, outcome: TriageEntry['outcome'], reason: string): TriageEntry => ({ id, outcome, reason })
 
+    /** A suggestion the person turned down stays down until the item changes: the dismissal is still its last activity. */
+    const dismissalText = 'triage: suggestion dismissed'
+    const dismissed = (item: Item) => Effect.map(store.activity(item.id), activity => activity.at(-1)?.text === dismissalText)
+
     const triage = (input: typeof backlogTriage.input.Type) =>
       Effect.gen(function* () {
         const actor = yield* caller
         const all = yield* store.all()
+        const mode = input.mode ?? 'apply'
         const inInbox = (item: Item) => board.columns.find(column => column.id === item.status)?.category === 'backlog'
         const chosen = input.ids === undefined ? all.filter(inInbox) : yield* Effect.forEach(input.ids, raw => load(raw))
         return yield* Effect.forEach(chosen, item =>
           Effect.gen(function* () {
             if (!inInbox(item)) return entry(item.id, 'skipped', `in ${item.status}, not the inbox`)
+            if (mode === 'dismiss') {
+              yield* serialized(Effect.flatMap(load(item.id), latest => commit(latest, { actor, kind: 'attention', text: dismissalText })))
+              return entry(item.id, 'skipped', 'suggestion dismissed')
+            }
+            if (mode === 'preview' && (yield* dismissed(item))) return entry(item.id, 'skipped', 'suggestion dismissed')
             const key = Capture.titleKey(item.title)
             const twin = all.find(
               other =>
@@ -590,6 +600,7 @@ export const makeBacklog = (options: BacklogOptions) =>
             )
             if (twin !== undefined) {
               const reason = `possible duplicate of b:${twin.id}`
+              if (mode === 'preview') return entry(item.id, 'duplicate', reason)
               yield* serialized(
                 Effect.gen(function* () {
                   const latest = yield* load(item.id)
@@ -604,9 +615,10 @@ export const makeBacklog = (options: BacklogOptions) =>
             }
             const work = !item.tags.some(tag => tag === 'note' || tag === 'idea' || tag === 'question')
             const prioritised = work && item.priority !== 'none'
-            const judged = !prioritised && triageMode === 'decide' && !item.tags.includes('note') && (yield* judgedActionable(item))
+            const judged = !prioritised && mode === 'apply' && triageMode === 'decide' && !item.tags.includes('note') && (yield* judgedActionable(item))
             if (!prioritised && !judged) return entry(item.id, 'kept', work ? 'no priority yet' : 'a note, idea or question stays in the inbox')
             const reason = prioritised ? `a ${item.priority} ${item.tags.includes('bug') ? 'bug' : 'task'}` : 'the judge read it as actionable work'
+            if (mode === 'preview') return entry(item.id, 'accepted', reason)
             yield* moveTo({ id: item.id, status: board.columnFor('todo') })
             return entry(item.id, 'accepted', reason)
           }),

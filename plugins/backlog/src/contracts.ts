@@ -378,9 +378,13 @@ export type TriageEntry = typeof TriageEntry.Type
 export const backlogTriage = defineOperation({
   id: 'backlog.triage',
   kind: 'mutation',
-  description: `Triage inbox items, Linear's way. ${userAsked} A suspected duplicate (an open item with the same title) is linked and flagged needs-input, never closed; a prioritised bug or task moves to the todo column; anything else stays in the inbox. With the board's \`triage\` setting on \`decide\`, the judge (decide.ask) is asked whether a kept item is actionable work and accepts it when it is. Items outside the inbox are skipped. Default: every inbox item.`,
+  description: `Triage inbox items, Linear's way. ${userAsked} A suspected duplicate (an open item with the same title) is linked and flagged needs-input, never closed; a prioritised bug or task moves to the todo column; anything else stays in the inbox. With the board's \`triage\` setting on \`decide\`, the judge (decide.ask) is asked whether a kept item is actionable work and accepts it when it is. Items outside the inbox are skipped. Default: every inbox item. \`mode: preview\` answers what the rules would do and writes nothing (the board's inline suggestions); \`mode: dismiss\` turns those suggestions down, recorded on the item, until the item changes again.`,
   input: Schema.Struct({
     ids: Schema.optionalKey(Schema.Array(Schema.String).check(Schema.isMaxLength(200))),
+    mode: Schema.optionalKey(Schema.Literals(['apply', 'preview', 'dismiss'])).annotate({
+      description:
+        'apply (default) makes the moves and flags; preview only reports them, by the rules alone, so it spends nothing; dismiss records that the person turned the suggestion down.',
+    }),
   }),
   output: Schema.Array(TriageEntry),
   error: WriteError,

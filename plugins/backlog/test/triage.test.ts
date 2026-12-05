@@ -61,6 +61,48 @@ describe('capture and triage', () => {
     }),
   )
 
+  live('a preview suggests without writing, a dismissed suggestion stays dismissed until the item changes, and apply still writes', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* session(
+        { home: dirs.home, workspace: dirs.workspace },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const [bug, idea] = yield* kernel.invoke(backlogCapture, { text: '- bug: login fails !2\n- idea: dark board' })
+          assert.isDefined(bug)
+          assert.isDefined(idea)
+          const preview = yield* kernel.invoke(backlogTriage, { mode: 'preview' })
+          assert.deepStrictEqual(
+            preview.map(entry => [entry.id, entry.outcome, entry.reason]),
+            [
+              [bug.id, 'accepted', 'a high bug'],
+              [idea.id, 'kept', 'a note, idea or question stays in the inbox'],
+            ],
+          )
+          assert.strictEqual((yield* kernel.invoke(backlogGet, { id: bug.id })).item.status, 'inbox', 'a preview writes nothing')
+          const dismissed = yield* kernel.invoke(backlogTriage, { ids: [bug.id], mode: 'dismiss' })
+          assert.deepStrictEqual(
+            dismissed.map(entry => [entry.id, entry.outcome]),
+            [[bug.id, 'skipped']],
+          )
+          const after = yield* kernel.invoke(backlogTriage, { ids: [bug.id], mode: 'preview' })
+          assert.deepStrictEqual(
+            after.map(entry => [entry.outcome, entry.reason]),
+            [['skipped', 'suggestion dismissed']],
+          )
+          assert.strictEqual((yield* kernel.invoke(backlogGet, { id: bug.id })).item.status, 'inbox', 'a dismissal leaves the item where it was')
+          const applied = yield* kernel.invoke(backlogTriage, { ids: [bug.id] })
+          assert.deepStrictEqual(
+            applied.map(entry => entry.outcome),
+            ['accepted'],
+            'an explicit apply still accepts: the dismissal silences suggestions, not the person',
+          )
+          assert.strictEqual((yield* kernel.invoke(backlogGet, { id: bug.id })).item.status, 'todo')
+        }),
+      )
+    }),
+  )
+
   live('with triage on decide, the judge accepts an actionable capture the rules would keep; capture triages on its own', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
