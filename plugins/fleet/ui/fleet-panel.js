@@ -233,6 +233,12 @@ const hostsOf = api => {
 /** The command for the machine being set up: the enrollment's, naming that machine so it joins under its own name. */
 const joinCommand = join => (join.machine === null ? join.command : `${join.command} --id ${join.machine}`)
 
+/** The loopback host a join command names, or null: another machine dialling it reaches itself, never this coordinator. */
+const loopbackHost = command => {
+  const host = /ws:\/\/(\[[^\]]+\]|[^:/\s]+)/u.exec(command)?.[1] ?? ''
+  return host === 'localhost' || host === '[::1]' || host.startsWith('127.') ? host : null
+}
+
 const ago = millis => {
   const seconds = Math.max(0, Math.round((Date.now() - millis) / 1000))
   if (seconds < 60) return 'now'
@@ -758,6 +764,17 @@ const effectUi = api => {
                   .style(copyButtonStyle)
                   .children(h.span.attr('aria-hidden', 'true').style(glyphStyle(state.join.copied ? checkIcon : copyIcon))),
               ),
+              ...(loopbackHost(state.join.command) === null
+                ? []
+                : [
+                    h.p
+                      .attr('role', 'note')
+                      .attr('data-fleet-join-loopback', '')
+                      .style(errorStyle)
+                      .children(
+                        `Only this machine can reach ${loopbackHost(state.join.command)}: run mao config set fleet.listen '{"host":"<this machine's tailnet address>","port":0}' here, then add the machine again.`,
+                      ),
+                  ]),
               h.div.style(fieldStyle).children(
                 h.span
                   .attr('data-fleet-join-expiry', '')

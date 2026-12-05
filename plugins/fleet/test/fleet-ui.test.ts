@@ -119,6 +119,9 @@ describe('fleet web surface', () => {
 
           click(yield* see(one, '[data-fleet-add]'))
           const command = (yield* see(one, '[data-fleet-join] pre', /^mao worker join ws:\/\/\S+ --token [0-9a-f]+$/u)).textContent
+          // A coordinator on loopback hands the other machine an address only this one reaches: the panel says so and
+          // names the setting that fixes it (dogfood 2026-12-05 evening).
+          yield* see(one, '[data-fleet-join-loopback]', /Only this machine can reach 127\.0\.0\.1.*mao config set fleet\.listen/u)
           // GitHub's and Tailscale's discrete copy icon in the command's corner: it copies the command and says so.
           click(yield* see(one, '[data-fleet-join-copy][aria-label="Copy the command"]'))
           yield* see(one, '[data-fleet-join-copy][aria-label="Copied"]')
