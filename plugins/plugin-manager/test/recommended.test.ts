@@ -36,6 +36,12 @@ describe('the recommended plugins step', () => {
             const offered = before.choices.map(choice => choice.id)
             assert.include(offered, 'backlog')
             assert.isTrue(before.choices.every(choice => choice.kind === 'builtin' && choice.install === null))
+            // A plugin offered by name, never by id: the thread browser reads as Browser.
+            assert.deepStrictEqual(
+              before.choices.filter(choice => choice.name === choice.id).map(choice => choice.id),
+              [],
+            )
+            assert.strictEqual(before.choices.find(choice => choice.id === 'agent-browser')?.name, 'Browser')
 
             const status = yield* kernel.invoke(onboardingStatus, {})
             const step = status.steps.find(each => each.plugin === 'harness' && each.id === 'recommended-plugins')

@@ -101,7 +101,13 @@ export const agentBrowserBuiltin = (): BuiltinPlugin =>
       'A browser per thread: agents open a page, read it as roles, names and refs, click and fill it, and read its console, requests and screenshots, in a fresh Chromium profile this machine starts.',
     enabledByDefault: false,
     config: AgentBrowserConfig,
-    manifest: { tags: ['agents'], area: 'models', requires: { plugins: ['threads'] }, capabilities: { operations: ['browser.*'], permissions: ['process'] } },
+    manifest: {
+      name: 'Browser',
+      tags: ['agents'],
+      area: 'models',
+      requires: { plugins: ['threads'] },
+      capabilities: { operations: ['browser.*'], permissions: ['process'] },
+    },
     load: async config => {
       // Imported lazily: a boot with the entry off never evaluates the plugin, its driver or its sidecar.
       const { browserPlugin } = await loadPlugin('@maocode/agent-browser')
