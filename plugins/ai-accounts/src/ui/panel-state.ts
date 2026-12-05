@@ -5,6 +5,7 @@ import { askPerson } from '@maocode/web-plugin/ask-person'
 import { KernelClient } from '@maocode/web-plugin/client'
 import { PageDialog } from '@maocode/web-plugin/dialog'
 import { describeError } from '@maocode/web-plugin/errors'
+import { PanelUrl } from '@maocode/web-plugin/url-state'
 import { Effect, Schema } from 'effect'
 import { accountsAdopt, accountsDisable, accountsEnable, accountsList, accountsQuota, accountsRemove, accountsStatus, AccountView } from '../contracts.ts'
 import {
@@ -28,6 +29,12 @@ import { AccountRule, RuleWords } from './rule-words.ts'
 
 const Tab = Schema.Literals(['models', 'settings', 'usage'])
 type Tab = typeof Tab.Type
+
+/**
+ * This panel's shareable state: its account search (`p.ai-accounts.<panel>.q`). The tab is not: picking an account
+ * starts it on Models again.
+ */
+export const accountsUrl = PanelUrl.make({ plugin: 'ai-accounts', fields: { q: Schema.String }, defaults: { q: '' } })
 
 /** The ⋯ menu open now: whose (`account:<id>`, `header`, `model:<id>`, `bulk`, `list`) and where it was pressed. */
 const OpenMenu = Schema.Struct({ target: Schema.String, x: Schema.Number, y: Schema.Number })
@@ -76,6 +83,8 @@ export const PanelMessage = UiSchema.TaggedEnum({
   Failed: { message: Schema.String },
   Selected: { target: Schema.String },
   PressedBack: {},
+  /** This panel's URL state, as it opened or as Back and Forward left it. */
+  ReadUrl: { q: Schema.String },
   TypedQuery: { value: Schema.String },
   TypedModelQuery: { value: Schema.String },
   PickedTab: { tab: Tab },

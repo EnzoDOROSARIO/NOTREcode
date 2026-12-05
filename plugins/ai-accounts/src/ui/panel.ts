@@ -1,16 +1,17 @@
-import { Component } from '@effect/ui'
+import { Component, Subscription } from '@effect/ui'
 import { Menu } from '@effect/ui-kit'
 import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { inlineError } from '@maocode/web-plugin/design'
 import { PageDialog } from '@maocode/web-plugin/dialog'
 import { headerChip } from '@maocode/web-plugin/header-chip'
-import { Layer } from 'effect'
+import { Layer, Stream } from 'effect'
 import type { AccountView } from '../contracts.ts'
 import type { AccountModelSettingsChange } from '../panel-contracts.ts'
 import { AccountDetail } from './panel-detail.ts'
 import { modelsTab } from './panel-models.ts'
 import {
+  accountsUrl,
   ChangeSettings,
   LoadAccounts,
   LoadRules,
@@ -121,7 +122,11 @@ const matches = (view: AccountView, query: string) => {
 }
 
 export const AiAccountsPanelNoDeps = PanelDef.make({
-  init: $ => $.set(initial).run(LoadAccounts.make()),
+  init: $ =>
+    $.set(initial).run(
+      LoadAccounts.make(),
+      accountsUrl.load(values => PanelMessage.ReadUrl(values)),
+    ),
   update: {
     Loaded: ($, { accounts, recovery, focus }) => {
       const next = $.evolve({ accounts, recovery, loaded: true, busy: false, checking: '' })
@@ -147,7 +152,8 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
       return account === '' ? next : next.run(LoadSettings.make({ account }))
     },
     PressedBack: $ => $.evolve({ showDetail: false }),
-    TypedQuery: ($, { value }) => $.evolve({ query: value }),
+    ReadUrl: ($, { q }) => $.evolve({ query: q }),
+    TypedQuery: ($, { value }) => $.evolve({ query: value }).run(accountsUrl.save({ q: value })),
     TypedModelQuery: ($, { value }) => $.evolve({ modelQuery: value }),
     PickedTab: ($, { tab }) => (tab === 'usage' ? $.evolve({ tab }).run(LoadRules.make()) : $.evolve({ tab })),
     OpenedMenu: ($, { target, x, y }) => $.evolve({ menu: { target, x, y } }),
@@ -218,6 +224,7 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
       return closed.evolve({ ...selection(`account:${added}`, true), notice: `Added ${name}.`, error: '' }).run(LoadAccounts.make())
     },
   },
+  subscriptions: () => [Subscription.make('accountsUrl', accountsUrl.changes.pipe(Stream.map(values => PanelMessage.ReadUrl(values))))],
   view: (h, model) => {
     const shownAccounts = model.accounts.filter(view => matches(view, model.query))
     const selectedAccount = model.accounts.find(view => `account:${view.account.id}` === model.selected)

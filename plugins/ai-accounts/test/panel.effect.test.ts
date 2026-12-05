@@ -9,7 +9,7 @@ import { type AccountView, noLocalProfile } from '../src/contracts.ts'
 import type { AccountModelRow, AccountModelSettings } from '../src/panel-contracts.ts'
 import { AddAccountEvents } from '../src/ui/add-account.ts'
 import { AddAccountChild, AiAccountsPanelNoDeps } from '../src/ui/panel.ts'
-import { ChangeSettings, LoadAccounts, LoadRules, LoadSettings, PanelMessage, WriteAccount } from '../src/ui/panel-state.ts'
+import { accountsUrl, ChangeSettings, LoadAccounts, LoadRules, LoadSettings, PanelMessage, WriteAccount } from '../src/ui/panel-state.ts'
 
 /**
  * DSH's AI accounts panel on Effect UI (owner round 7, r7-img3): the list of accounts (only real ones), the
@@ -77,17 +77,20 @@ const loaded = (focus = '') =>
     focus,
   })
 
+/** A panel opened on a URL that names none of its state. */
+const fresh = () => Effect.map(HtmlScene.make(AiAccountsPanelNoDeps, {}), s => s.resolve(accountsUrl.reading, accountsUrl.defaults))
+
 /** A panel with its first read answered and the first account's models loaded. */
 const opened = () =>
   Effect.gen(function* () {
-    const s = yield* HtmlScene.make(AiAccountsPanelNoDeps, {})
+    const s = yield* fresh()
     return s.resolve(LoadAccounts, loaded()).resolve(LoadSettings, PanelMessage.LoadedSettings({ settings: settingsOf('work') }))
   })
 
 describe('AI accounts panel', () => {
   it.effect('scene: the list draws each account and no built-in provider, the first selected, its models read', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(AiAccountsPanelNoDeps, {})
+      const s = yield* fresh()
       s.resolve(LoadAccounts, loaded())
         .expectExact(LoadSettings.make({ account: 'work' }))
         .expect(Locator.attr('data-accounts-count', ''))
@@ -180,7 +183,7 @@ describe('AI accounts panel', () => {
 
   it.effect('scene: opened on an account (the route chip), it starts on that account with its detail showing', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(AiAccountsPanelNoDeps, {})
+      const s = yield* fresh()
       s.resolve(LoadAccounts, loaded('home'))
         .expectExact(LoadSettings.make({ account: 'home' }))
         .expect(Locator.attr('data-account-card', 'home'))
@@ -202,7 +205,7 @@ describe('AI accounts panel', () => {
         ...vibe,
         auth: { account: 'vibe-dsh', state: 'unknown', method: noLocalProfile, detail: 'No Vibe profile for this account on this machine.', checkedAt: 1 },
       }
-      const s = yield* HtmlScene.make(AiAccountsPanelNoDeps, {})
+      const s = yield* fresh()
       s.resolve(LoadAccounts, PanelMessage.Loaded({ accounts: [absent], recovery: [], focus: '' }))
         .resolve(LoadSettings, PanelMessage.LoadedSettings({ settings: settingsOf('vibe-dsh') }))
         .expect(Locator.inside(Locator.attr('data-detail-head', 'vibe-dsh'), Locator.attr('data-status', 'No local profile')))
@@ -233,7 +236,7 @@ describe('AI accounts panel', () => {
           checkedAt: 1_767_225_660_000,
         },
       }
-      const s = yield* HtmlScene.make(AiAccountsPanelNoDeps, {})
+      const s = yield* fresh()
       s.resolve(LoadAccounts, PanelMessage.Loaded({ accounts: [before], recovery: [], focus: '' }))
         .resolve(LoadSettings, PanelMessage.LoadedSettings({ settings: settingsOf('vibe-1') }))
         .expect(Locator.attr('data-detail-head', 'vibe-1'))
@@ -265,7 +268,7 @@ describe('AI accounts panel', () => {
 
   it.effect('scene: a failed read says why', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(AiAccountsPanelNoDeps, {})
+      const s = yield* fresh()
       s.resolve(LoadAccounts, PanelMessage.Failed({ message: 'accounts.list failed: the store is locked' }))
         .expect(Locator.attr('data-panel-error', ''))
         .toHaveText('accounts.list failed: the store is locked')
@@ -274,7 +277,7 @@ describe('AI accounts panel', () => {
 
   it.effect('scene: no account yet: the empty list and the header both open the add-account dialog', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(AiAccountsPanelNoDeps, {})
+      const s = yield* fresh()
       s.resolve(LoadAccounts, PanelMessage.Loaded({ accounts: [], recovery: [], focus: '' }))
         .expect(Locator.attr('data-accounts-empty', ''))
         .toHaveText(/No accounts yet/)
@@ -319,6 +322,7 @@ describe('AI accounts panel', () => {
         .click(Locator.attr('data-tab', 'usage'))
         .resolve(LoadRules, PanelMessage.LoadedRules({ rules: [] }))
         .type(Locator.attr('data-account-search', ''), 'home')
+        .resolve(accountsUrl.writing, undefined)
       one.expect(Locator.attr('data-account-card', 'home')).toHaveAttribute('aria-current', 'true')
       one.expect(Locator.attr('data-tab-panel', 'usage')).toExist()
       one.expect(Locator.attr('data-account-card', 'work')).toBeAbsent()
@@ -362,6 +366,19 @@ describe('AI accounts panel', () => {
         .expect(Locator.attr('data-part', 'account-rules'))
         .toBeAbsent()
         .expect(Locator.attr('data-usage-budgets', ''))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: a link opens the panel on its search', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(AiAccountsPanelNoDeps, {})
+      s.resolve(accountsUrl.reading, { q: 'work' })
+        .resolve(LoadAccounts, loaded())
+        .resolve(LoadSettings, PanelMessage.LoadedSettings({ settings: settingsOf('work') }))
+        .expect(Locator.attr('data-account-search', ''))
+        .toHaveValue('work')
+        .expect(Locator.attr('data-account-card', 'home'))
         .toBeAbsent()
     }),
   )
