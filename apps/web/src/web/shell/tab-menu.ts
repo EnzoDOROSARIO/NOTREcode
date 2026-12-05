@@ -77,7 +77,7 @@ const view = (h: H, model: ShellModel, options: { readonly chips: (panel: string
   const fromHeader = facts.threadId !== '' && facts.anchor !== `wb-tab-${facts.panel}`
   return TabMenuChild(h, {
     key: 'tab-menu',
-    props: { facts, submenu: model.tabSubmenu },
+    props: { facts, submenu: model.tabSubmenu, header: fromHeader },
     slots: fromHeader ? { chips: options.chips(facts.panel, facts.threadId) } : {},
     onEmit: event => {
       switch (event._tag) {

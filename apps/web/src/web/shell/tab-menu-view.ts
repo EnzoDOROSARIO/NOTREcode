@@ -1,7 +1,7 @@
-import { type Component, UiSchema } from '@effect/ui'
+import { type Component, Mount, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Menu } from '@effect/ui-kit'
-import { Schema } from 'effect'
+import { Effect, Schema } from 'effect'
 import { classes, truncate } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { iconMasks } from '@maocode/web-plugin/icons'
@@ -42,10 +42,42 @@ const TabMenuProps = Schema.Struct({
   facts: TabFacts,
   /** The open submenu's row value, `''` for none. */
   submenu: Schema.String,
+  /** Opened from the thread's ⋯ in its header, with the header chips that did not fit (the `chips` slot). */
+  header: Schema.Boolean,
 })
 
 const TabMenuEvents = UiSchema.TaggedEnum({ Ran: { command: PaletteCommand }, Closed: {}, ToggledSubmenu: { value: Schema.String } })
 const TabMenuMessage = UiSchema.TaggedEnum({ Picked: { value: Schema.String }, Closed: {}, ToggledSubmenu: { value: Schema.String } })
+
+/**
+ * Tab and Shift+Tab inside the thread's ⋯: the header chips it carries are controls of their own, so the keys go round
+ * them and back to the first entry, where the arrows take over (a kit menu closes on Tab, which left the chips to a
+ * pointer). Listened for on the document before the kit's own listener, which skips a key already handled, and before
+ * a chip's own key handler, which would otherwise take the key from the popup's. A menu with no chip closes on Tab.
+ */
+const TabKeys = Mount.make('TabMenuTabKeys', { args: {} }, (chipRow: HTMLElement) =>
+  Effect.acquireRelease(
+    Effect.sync(() => {
+      const listener = (event: KeyboardEvent) => {
+        const node = chipRow.closest<HTMLElement>('[data-tab-menu]')
+        if (event.key !== 'Tab' || event.altKey || event.ctrlKey || event.metaKey || node === null || !node.contains(document.activeElement)) return
+        const chips = [
+          ...node.querySelectorAll<HTMLElement>('[data-tab-menu-chips] :is(button, a[href], input, [tabindex]):not([disabled], [tabindex="-1"])'),
+        ].filter(element => element.getClientRects().length > 0)
+        const entry = node.querySelector<HTMLElement>('[data-tab-menu-item]:not([data-disabled])')
+        if (chips.length === 0 || entry === null) return
+        event.preventDefault()
+        const stops = [...chips, entry]
+        const at = stops.findIndex(stop => stop === document.activeElement || stop.contains(document.activeElement))
+        const from = at === -1 ? stops.length - 1 : at
+        stops[(from + (event.shiftKey ? -1 : 1) + stops.length) % stops.length]?.focus({ focusVisible: true })
+      }
+      document.addEventListener('keydown', listener, true)
+      return listener
+    }),
+    listener => Effect.sync(() => document.removeEventListener('keydown', listener, true)),
+  ).pipe(Effect.andThen(Effect.never)),
+)
 
 interface Entry {
   readonly value: string
@@ -285,6 +317,7 @@ export const TabMenuView = TabMenuDef.make({
     const row = (menu: MenuParts, entry: Entry) => (entry.entries === undefined ? item(menu, entry) : submenu(menu, entry, entry.entries))
     const sections = sectionsOf(props.facts)
     const anchor = props.facts.anchor
+    const chipRow = h.div.class(styles.chips).attr('data-tab-menu-chips', '')
     return Menu(h, {
       key: 'tab-menu',
       // The shell gives the focus back itself (to the tab, or to what the entry opened, an edited title's field), so the
@@ -298,7 +331,7 @@ export const TabMenuView = TabMenuDef.make({
             .attr('aria-label', 'Tab actions')
             .attr('data-tab-menu', props.facts.panel)
             .children(
-              h.div.class(styles.chips).attr('data-tab-menu-chips', '').children(h.slots.chips),
+              (props.header ? chipRow.onMount(TabKeys({})) : chipRow).children(h.slots.chips),
               ...sections.flatMap((section, index) => [
                 ...(index === 0 ? [] : [menu.separator(h.div.class(styles.separator))]),
                 ...section.map(entry => row(menu, entry)),

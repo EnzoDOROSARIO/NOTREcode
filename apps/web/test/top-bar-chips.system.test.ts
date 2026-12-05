@@ -296,6 +296,17 @@ describe("web: DSH's top bar chips", () => {
               assert.isAtLeast(Math.round(header.title.width), 200, `the title reads (${Math.round(header.title.width)} px)`)
               assert.isBelow(Math.abs(header.title.top - header.menu.top), 12, 'the title and the ⋯ share the line')
               yield* Effect.promise(() => threadMenu.click())
+              // The keyboard reaches the chips: Tab goes to the first, the menu stays open, Shift+Tab comes back round.
+              yield* seeAttached(page, '[data-tab-menu-chips] #plan-progress')
+              yield* Effect.promise(() => page.keyboard.press('Tab'))
+              yield* Effect.promise(() =>
+                page.waitForFunction(() => document.activeElement?.closest('[data-tab-menu-chips]') !== null, undefined, { timeout: 5_000 }),
+              )
+              yield* seeAttached(page, '[data-tab-menu-item="pin"]')
+              yield* Effect.promise(() => page.keyboard.press('Shift+Tab'))
+              yield* Effect.promise(() =>
+                page.waitForFunction(() => document.activeElement?.closest('[data-tab-menu]') !== null, undefined, { timeout: 5_000 }),
+              )
             }
 
             // Every chip from its own plugin's read, with the fixture's numbers.
