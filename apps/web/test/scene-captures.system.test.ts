@@ -5,7 +5,7 @@ import { Effect, FileSystem, Option, Path } from 'effect'
 import { SceneIndex } from '../../../tooling/ui-scenes/discovery.ts'
 import { sceneIsland } from '../sandbox/islands.ts'
 import { sandboxIndex, serveSandbox } from '../sandbox/serve.ts'
-import { captureFile, captureLink, capturing, capturePicture, captureViewport, captureScheme, sceneReady } from './scene-captures.ts'
+import { captureFile, captureLink, capturing, capturePicture, captureViewport, captureScheme, islandShows, sceneReady } from './scene-captures.ts'
 import { writeScreenshot } from './screenshot-write.ts'
 
 /**
@@ -35,63 +35,19 @@ describe('the scene captures', () => {
       Effect.gen(function* () {
         const path = yield* Path.Path
         const index = yield* SceneIndex.discover(path.resolve(import.meta.dirname, '../../..'))
-        const files = yield* Effect.forEach(
-          index.flatMap(entry => entry.scenes.scenes),
-          scene => captureFile({ root: appRoot(path), scene: scene.id, viewport: scene.viewport === 'phone' ? '390' : '1280', scheme: captureScheme }),
+        const scenes = index.flatMap(entry => entry.scenes.scenes)
+        const files = yield* Effect.forEach(scenes, scene =>
+          captureFile({ root: appRoot(path), scene: scene.id, viewport: scene.viewport === 'phone' ? '390' : '1280', scheme: captureScheme }),
         )
         const names = files.map(file => path.basename(file))
-        assert.deepStrictEqual(names, [
-          'scene-activity-empty-1280-dark.png',
-          'scene-activity-loading-1280-dark.png',
-          'scene-activity-error-1280-dark.png',
-          'scene-activity-populated-1280-dark.png',
-          'scene-activity-phone-390-dark.png',
-          'scene-backlog-empty-1280-dark.png',
-          'scene-backlog-loading-1280-dark.png',
-          'scene-backlog-error-1280-dark.png',
-          'scene-backlog-populated-1280-dark.png',
-          'scene-backlog-phone-390-dark.png',
-          'scene-budgets-empty-1280-dark.png',
-          'scene-budgets-loading-1280-dark.png',
-          'scene-budgets-error-1280-dark.png',
-          'scene-budgets-populated-1280-dark.png',
-          'scene-budgets-phone-390-dark.png',
-          'scene-checkpoints-empty-1280-dark.png',
-          'scene-checkpoints-loading-1280-dark.png',
-          'scene-checkpoints-error-1280-dark.png',
-          'scene-checkpoints-populated-1280-dark.png',
-          'scene-checkpoints-phone-390-dark.png',
-          'scene-config-empty-1280-dark.png',
-          'scene-config-loading-1280-dark.png',
-          'scene-config-error-1280-dark.png',
-          'scene-config-populated-1280-dark.png',
-          'scene-health-empty-1280-dark.png',
-          'scene-health-loading-1280-dark.png',
-          'scene-health-error-1280-dark.png',
-          'scene-health-populated-1280-dark.png',
-          'scene-health-phone-390-dark.png',
-          'scene-inbox-empty-1280-dark.png',
-          'scene-inbox-loading-1280-dark.png',
-          'scene-inbox-error-1280-dark.png',
-          'scene-inbox-populated-1280-dark.png',
-          'scene-inbox-phone-390-dark.png',
-          'scene-portals-empty-1280-dark.png',
-          'scene-portals-loading-1280-dark.png',
-          'scene-portals-error-1280-dark.png',
-          'scene-portals-populated-1280-dark.png',
-          'scene-portals-phone-390-dark.png',
-          'scene-reviews-thread-diff-empty-1280-dark.png',
-          'scene-reviews-thread-diff-loading-1280-dark.png',
-          'scene-reviews-thread-diff-error-1280-dark.png',
-          'scene-reviews-thread-diff-1280-dark.png',
-          'scene-reviews-thread-diff-phone-390-dark.png',
-          'scene-reviews-changed-image-1280-dark.png',
-          'scene-skills-empty-1280-dark.png',
-          'scene-skills-loading-1280-dark.png',
-          'scene-skills-error-1280-dark.png',
-          'scene-skills-populated-1280-dark.png',
-          'scene-skills-phone-390-dark.png',
-        ])
+        // Derived from the index, not pinned: a pinned list went stale at 50 names while plugins declared 111 scenes, and
+        // every new scene failed this test for a reason that had nothing to do with its picture.
+        assert.deepStrictEqual(
+          names,
+          scenes.map(scene => `scene-${scene.id}-${scene.viewport === 'phone' ? 390 : 1280}-dark.png`),
+        )
+        assert.include(names, 'scene-health-loading-1280-dark.png')
+        assert.include(names, 'scene-health-phone-390-dark.png')
         assert.strictEqual(new Set(names).size, names.length, 'two scenes never share a capture')
         for (const file of files) assert.strictEqual(path.dirname(file), path.join(appRoot(path), 'artifacts'))
       }),
@@ -219,7 +175,11 @@ describe('the scene captures', () => {
         Effect.gen(function* () {
           const pages = yield* serveSandbox()
           const index = yield* sandboxIndex()
-          const phone = index.flatMap(entry => entry.scenes.scenes).filter(scene => scene.viewport === 'phone')
+          // Only a plugin the viewer mounts draws an island to measure: a terminal or unwired plugin's phone scene has none.
+          const phone = index
+            .filter(entry => sceneIsland(entry.scenes.plugin) !== undefined)
+            .flatMap(entry => entry.scenes.scenes)
+            .filter(scene => scene.viewport === 'phone')
           assert.isAtLeast(phone.length, 2, 'the index declares more than one phone scene')
           const browser = yield* Effect.acquireRelease(
             Effect.promise(() => chromium.launch()),
@@ -235,6 +195,15 @@ describe('the scene captures', () => {
               (page: Page) => Effect.promise(() => page.close()),
             )
             yield* sceneReady(page, found)
+            // An island a phone hides on purpose has no box: its picture is the empty frame it leaves, edge to edge.
+            if (!(yield* Effect.promise(() => islandShows(page)))) {
+              const hidden = pictureSize(yield* capturePicture(page, '390'))
+              const frame = yield* Effect.promise(() => page.locator('#scene-frame').boundingBox())
+              assert.isNotNull(frame, `${found.id}: the page draws the frame a hidden island leaves`)
+              assert.isAtMost(Math.abs(hidden.width - frame.width), 1, `${found.id}: the picture is the frame's ${frame.width} px width`)
+              assert.isAtMost(Math.abs(hidden.height - frame.height), 1, `${found.id}: the picture is the frame's ${frame.height} px height`)
+              continue
+            }
             // The island the plugin mounted into the frame: its own box is what the picture has to be.
             const box = yield* Effect.promise(() => page.locator('#scene-frame [data-scene-island]').boundingBox())
             assert.isNotNull(box, `${found.id}: the page marks the island whose box the picture has to be`)

@@ -61,14 +61,24 @@ export const matrixFile = (options: { readonly root: string; readonly cell: Matr
     path.join(options.root, 'artifacts', matrixDirectory, `scene-${options.cell.scene}-${options.cell.viewport}-${options.cell.scheme}.png`),
   )
 
+/** Whether the mounted island shows: it is marked once mounted, so asking earlier reads a frame that has not drawn it yet. */
+export const islandShows = async (page: Page) => {
+  await page.locator('#scene-frame[data-scene-mount="mounted"]').waitFor({ state: 'attached' })
+  return page.locator('#scene-frame [data-scene-island]').isVisible()
+}
+
 /**
  * The picture of one scene. At 390 px the island is the picture, so the frame is scrolled into view and the PNG is clipped
  * to its box: a 295-px island is a 390 × 295 picture, and an island taller than the screen keeps every row instead of
  * losing the ones below the fold. A 1280 capture is the page — the list and the frame together — unchanged.
+ *
+ * An island a phone hides on purpose (the Open in editor button: a phone is never the server's screen) has no box to
+ * clip to, so its picture is the empty frame it leaves: waiting for a hidden island to scroll into view never ends.
  */
 export const capturePicture = (page: Page, viewport: '1280' | '390') =>
   Effect.promise(async () => {
     if (viewport === '1280') return page.screenshot({ animations: 'disabled' })
+    if (!(await islandShows(page))) return page.locator('#scene-frame').screenshot({ animations: 'disabled' })
     const island = page.locator('#scene-frame [data-scene-island]')
     await island.scrollIntoViewIfNeeded()
     const box = await island.boundingBox()
