@@ -188,6 +188,9 @@ describe('server profile over loopback', () => {
               'secrets.set',
               'server.clients',
               'server.history',
+              'servers.add',
+              'servers.check',
+              'servers.suggest',
               'skills.import',
               'skills.importable',
               'skills.remove',
@@ -206,8 +209,10 @@ describe('server profile over loopback', () => {
               'web.login',
               'web.open',
               'web.revoke',
+              'web.serverStart',
               'web.servers',
               'web.sessions',
+              'webmcp.pairings',
             ]
             const verdicts = new Map(
               yield* Effect.forEach(
