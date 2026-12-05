@@ -7,7 +7,7 @@ import type { EffectiveSetting, PluginSettings } from '@maocode/config/contracts
 import { builtinPlugins } from '@maocode/runtime'
 import { Effect } from 'effect'
 import { describeError } from '../src/web/errors.ts'
-import { ConfigMessage, ConfigNoDeps, LoadConfig, SetConfigValue } from '../src/web/views/config-component.ts'
+import { ConfigMessage, ConfigNoDeps, LoadConfig, LoadSource, SetConfigValue } from '../src/web/views/config-component.ts'
 
 /**
  * Settings › General read the way a person reads it: a group heading says what the plugin is, and a value the runtime
@@ -42,6 +42,9 @@ const panel = Effect.gen(function* () {
   return { plugins: registry.plugins, settings: saved(1000), saved: (value: number | null) => saved(value), refusal }
 })
 
+/** The real registry's lists that declare their known ids (the status bar's chips, the budget's operations): read once, answered unreadable here. */
+const unread = ConfigMessage.LoadedSource({ key: 'none', items: null })
+
 const loaded = (data: { readonly plugins: ReadonlyArray<PluginSettings>; readonly settings: ReadonlyArray<EffectiveSetting> }) =>
   ConfigMessage.Loaded({ plugins: data.plugins, settings: data.settings, themes: [] })
 
@@ -54,6 +57,8 @@ describe('Settings › General: plugin titles and a refusal in the field', () =>
 
       const s = yield* HtmlScene.make(ConfigNoDeps, { plugin: '', query: '', modifiedOnly: false })
       s.resolve(LoadConfig, loaded(data))
+        .resolve(LoadSource, unread)
+        .resolve(LoadSource, unread)
         // A group starts closed: its head is what a person presses to reach the fields.
         .click(Locator.attr('id', 'config-group-runs'))
         .change(field, '250')
@@ -79,6 +84,8 @@ describe('Settings › General: plugin titles and a refusal in the field', () =>
       const data = yield* panel
       const s = yield* HtmlScene.make(ConfigNoDeps, { plugin: '', query: '', modifiedOnly: false })
       s.resolve(LoadConfig, loaded(data))
+        .resolve(LoadSource, unread)
+        .resolve(LoadSource, unread)
         // A group starts closed: its head is what a person presses to reach the fields.
         .click(Locator.attr('id', 'config-group-runs'))
         .change(field, '250')
@@ -103,7 +110,11 @@ describe('Settings › General: plugin titles and a refusal in the field', () =>
       assert.strictEqual(runs?.title, 'Runs')
 
       const s = yield* HtmlScene.make(ConfigNoDeps, { plugin: '', query: '', modifiedOnly: false })
-      s.resolve(LoadConfig, loaded(data)).expect(Locator.attr('id', 'config-group-runs-title')).toHaveText('Runs')
+      s.resolve(LoadConfig, loaded(data))
+        .resolve(LoadSource, unread)
+        .resolve(LoadSource, unread)
+        .expect(Locator.attr('id', 'config-group-runs-title'))
+        .toHaveText('Runs')
       const heading = Locator.textOf(s.get(Locator.attr('id', 'config-group-runs-title')))
       assert.notStrictEqual(heading, 'runs', 'a heading is not the raw plugin id')
       assert.include(Locator.textOf(s.get(Locator.attr('data-plugin', 'runs'))), runs?.description ?? '<no description>')

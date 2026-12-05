@@ -27,7 +27,8 @@ import { KernelClient } from '../kernel-client.ts'
 import { buttonClasses } from '../ui/button-classes.ts'
 import { SettingsGroups } from '../settings-groups.ts'
 import { descriptionNodes, fieldId, shapeControl } from './setting-controls.ts'
-import { type Shape, SettingShape } from './setting-shape.ts'
+import { type Shape, SettingShape, type SourceItem } from './setting-shape.ts'
+import { SettingSource } from '@maocode/runtime-contracts/settings'
 import { TextKit } from '@maocode/runtime-contracts/text'
 import { uiContributions } from '@maocode/runtime-contracts/ui'
 import { ThemeCard, ThemeCards } from './theme-cards.ts'
@@ -85,6 +86,8 @@ export const ConfigMessage = UiSchema.TaggedEnum({
   ChoseTheme: ThemeChoice,
   /** A plugin the settings registry does not list (installed, or a plugin file): its rows, read from `plugins.info`. */
   LoadedOutside: { plugin: PluginSettings, settings: Schema.Array(EffectiveSetting) },
+  /** The ids a setting's declared source lists (`x-source`); `null`: it could not be read, and the list stays free text. */
+  LoadedSource: { key: Schema.String, items: Schema.NullOr(Schema.Array(Schema.Struct({ id: Schema.String, label: Schema.String }))) },
 })
 export type ConfigMessage = typeof ConfigMessage.Type
 
@@ -257,6 +260,23 @@ export const outsideRows = (detail: PluginDetail) => {
   }
 }
 
+/** One declared source's query (`x-source`), by id: the ids a setting's list may hold. */
+export class LoadSource extends Command.Service<LoadSource>()('config-island/LoadSource', {
+  args: { source: SettingSource },
+  success: ConfigMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ source }: { readonly source: SettingSource }) =>
+        client.invokeById(source.operation, source.input ?? {}).pipe(
+          Effect.map(answer => ConfigMessage.LoadedSource({ key: SettingShape.sourceKey(source), items: [...SettingShape.sourceItems(source, answer)] })),
+          Effect.orElseSucceed(() => ConfigMessage.LoadedSource({ key: SettingShape.sourceKey(source), items: null })),
+        )
+    }),
+  )
+}
+
 export class LoadOutside extends Command.Service<LoadOutside>()('config-island/LoadOutside', {
   args: { id: Schema.String },
   success: ConfigMessage,
@@ -296,6 +316,8 @@ const ConfigModel = Schema.Struct({
   outside: Schema.Array(Schema.String),
   /** Which maocode this is, for General's About; `null` until read. */
   version: Schema.NullOr(InstallationVersion),
+  /** The ids each declared source listed, by source; `null`: unreadable, so its lists stay free text. */
+  sources: Schema.Record(Schema.String, Schema.NullOr(Schema.Array(Schema.Struct({ id: Schema.String, label: Schema.String })))),
   settings: Schema.Array(EffectiveSetting),
   /** The themes Appearance offers: the built-in ones, then the contributed ones. */
   themes: Schema.Array(ThemeCard),
@@ -318,7 +340,7 @@ const ConfigModel = Schema.Struct({
 type ConfigModel = typeof ConfigModel.Type
 
 /** The Commands the panel runs, and the services their layers provide at mount. */
-type ConfigService = LoadConfig | SetConfigValue | UnsetConfigValue | ExportConfig | ImportConfig | LoadOutside | ConfigureOutside
+type ConfigService = LoadConfig | SetConfigValue | UnsetConfigValue | ExportConfig | ImportConfig | LoadOutside | ConfigureOutside | LoadSource
 
 /** A step the panel takes: the Model it holds, and the one Command it runs when the step writes something. */
 interface ConfigStep {
@@ -345,6 +367,41 @@ const shapeFor = (info: SettingInfo): Shape => {
   shapes.set(info, shape)
   return shape
 }
+
+/** Every source a shape declares, nested ones too. */
+const sourcesIn = (shape: Shape): ReadonlyArray<SettingSource> => {
+  switch (shape.kind) {
+    case 'list':
+      return [...(shape.source === undefined ? [] : [shape.source]), ...sourcesIn(shape.item)]
+    case 'object':
+      return [...(shape.source === undefined ? [] : [shape.source]), ...shape.fields.flatMap(field => sourcesIn(field.shape))]
+    case 'nullable':
+      return sourcesIn(shape.inner)
+    case 'record':
+      return sourcesIn(shape.value)
+    case 'union':
+      return shape.variants.flatMap(variant => sourcesIn(variant.shape))
+    default:
+      return []
+  }
+}
+
+/** The sources these settings declare that nobody asked for yet, by key: one read each. */
+const unaskedSources = (plugins: ReadonlyArray<PluginSettings>, sources: ConfigModel['sources']): ReadonlyMap<string, SettingSource> => {
+  const asked = new Map<string, SettingSource>()
+  for (const info of plugins.flatMap(plugin => plugin.settings))
+    for (const source of sourcesIn(shapeFor(info))) {
+      const key = SettingShape.sourceKey(source)
+      if (!(key in sources) && !asked.has(key)) asked.set(key, source)
+    }
+  return asked
+}
+
+/** The ids a source listed, for the controls: `undefined` until read or when unreadable. */
+const sourceOf =
+  (model: ConfigModel) =>
+  (source: SettingSource): ReadonlyArray<SourceItem> | undefined =>
+    model.sources[SettingShape.sourceKey(source)] ?? undefined
 
 const withoutKey = <A>(record: { readonly [key: string]: A }, key: string) => Object.fromEntries(Object.entries(record).filter(([name]) => name !== key))
 const withoutPrefix = <A>(record: { readonly [key: string]: A }, prefix: string) =>
@@ -793,6 +850,7 @@ const rowView = ConfigDef.fragment((h, model: ConfigModel, info: SettingInfo, se
           invalid: model.errors[info.key] !== undefined,
           // With no default of its own, an unset setting reads Default, and picking Default unsets it again.
           optional: !info.hasDefault,
+          sourceOf: sourceOf(model),
           idOf: path => fieldId(info.key, path),
           draftOf: path => model.drafts[draftKey(info.key, path)],
           events: {
@@ -1080,6 +1138,7 @@ export const ConfigNoDeps = ConfigDef.make({
       plugins: [],
       outside: [],
       version: null,
+      sources: {},
       settings: [],
       themes: ThemeCards.of([]),
       expanded: [],
@@ -1099,9 +1158,12 @@ export const ConfigNoDeps = ConfigDef.make({
       const listed = new Set(plugins.map(plugin => plugin.id))
       const outside = $.model.outside.filter(id => !listed.has(id))
       const asked = $.props.plugin
+      // A declared source is read once per form; until it answers its lists stay free text.
+      const unasked = unaskedSources(plugins, $.model.sources)
       const next = $.evolve({
         plugins: [...plugins, ...$.model.plugins.filter(plugin => outside.includes(plugin.id))],
         outside,
+        sources: { ...$.model.sources, ...Object.fromEntries([...unasked.keys()].map(key => [key, null])) },
         version: version ?? $.model.version,
         settings: [...settings, ...$.model.settings.filter(setting => outside.includes(setting.plugin))],
         themes,
@@ -1117,8 +1179,10 @@ export const ConfigNoDeps = ConfigDef.make({
           ),
         ),
       })
-      return asked === '' || listed.has(asked) || outside.includes(asked) ? next : next.run(LoadOutside.make({ id: asked }))
+      const reads = [...unasked.values()].map(source => LoadSource.make({ source }))
+      return next.run(...(asked === '' || listed.has(asked) || outside.includes(asked) ? reads : [...reads, LoadOutside.make({ id: asked })]))
     },
+    LoadedSource: ($, { key, items }) => $.evolve({ sources: { ...$.model.sources, [key]: items } }),
     LoadedOutside: ($, { plugin, settings }) =>
       $.model.plugins.some(entry => entry.id === plugin.id && !$.model.outside.includes(plugin.id))
         ? $
@@ -1288,5 +1352,6 @@ export const Config = ConfigNoDeps.pipe(
     ImportConfig.layer,
     LoadOutside.layer,
     ConfigureOutside.layer,
+    LoadSource.layer,
   ]),
 )

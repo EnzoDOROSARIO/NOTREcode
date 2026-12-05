@@ -128,7 +128,7 @@ export interface BuiltinPlugin {
 
 export { builtin } from './builtin.ts'
 import { builtin } from './builtin.ts'
-import { settingUnitKey } from './settings.ts'
+import { settingSourceKey, settingUnitKey } from './settings.ts'
 import { pluginBuiltinEntries } from './builtin-entries.gen.ts'
 import { loadPlugin } from './plugin-loaders.gen.ts'
 
@@ -229,6 +229,7 @@ const BudgetsConfig = Schema.Struct({
   /** Operations the guard checks before they run. Default: models.invoke, agent.run, code.run, triggers.admit. */
   operations: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)).annotate({
     description: 'Operations the guard checks before they run. Default: models.invoke, agent.run, code.run, triggers.admit.',
+    [settingSourceKey]: { operation: 'operations.list', path: 'operations', id: 'id' },
   }),
   /** Output tokens a model call is estimated at when its request sets none. Default 4096. */
   maxOutputTokens: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1_000_000 }))).annotate({

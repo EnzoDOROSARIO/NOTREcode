@@ -18,6 +18,7 @@ import {
   ImportConfig,
   LoadConfig,
   LoadOutside,
+  LoadSource,
   outsideRows,
   SetConfigValue,
   UnsetConfigValue,
@@ -383,6 +384,96 @@ describe('Settings › Config on Effect UI', () => {
         )
         .expect(Locator.attr('id', 'config-version'))
         .toBeAbsent()
+    }),
+  )
+
+  /**
+   * Owner r26 #7 (golden rule 16): the status bar's chips were three free-text "Add…" lists. Their Schema declares the
+   * query that lists the chips, so the form draws every known chip once, in order, with Pinned and Hidden per row.
+   */
+  it.effect('scene: an object with a declared source is one row per known id, ordered, with a toggle per flag', () =>
+    Effect.gen(function* () {
+      const source = { operation: 'accounts.list', id: 'account.id', label: 'account.displayName', order: 'order', flags: ['pinned', 'hidden'] }
+      const chips = info({
+        key: 'web.statusChips',
+        plugin: 'web',
+        jsonSchema: {
+          ...Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Json))(
+            jsonOf(
+              Schema.Struct({
+                order: Schema.Array(Schema.String),
+                pinned: Schema.Array(Schema.String),
+                hidden: Schema.Array(Schema.String),
+                shortNames: Schema.Boolean,
+              }),
+            ),
+          ),
+          'x-source': source,
+        },
+      })
+      const value = { order: ['codex'], pinned: ['codex'], hidden: [], shortNames: true }
+      const plugins = [{ id: 'web', title: 'Web', description: '', settings: [chips] }]
+      const s = yield* HtmlScene.make(ConfigNoDeps, { ...every, plugin: 'web' })
+      s.resolve(LoadConfig, ConfigMessage.Loaded({ plugins, settings: [setting({ key: 'web.statusChips', plugin: 'web', value })], themes: [] }))
+        .expectExact(LoadSource.make({ source }))
+        .resolve(
+          LoadSource,
+          ConfigMessage.LoadedSource({
+            key: JSON.stringify(['accounts.list', null]),
+            items: [
+              { id: 'claude', label: 'Claude work' },
+              { id: 'codex', label: 'Codex' },
+            ],
+          }),
+        )
+        // Every known chip once: the ordered one first, then the rest as the accounts list them; no free-text field left.
+        .expect(Locator.attr('data-setting-pick'))
+        .toHaveCount(2)
+        .expect(Locator.inside(Locator.attr('data-setting-source', 'web.statusChips'), Locator.attr('placeholder', 'Add…')))
+        .toBeAbsent()
+        .expect(Locator.attr('data-pick-flag', 'codex/pinned'))
+        .toHaveAttribute('aria-pressed', 'true')
+        .click(Locator.attr('data-pick-flag', 'claude/hidden'))
+        .expectExact(SetConfigValue.make({ key: 'web.statusChips', value: { ...value, hidden: ['claude'] } }))
+        .resolve(SetConfigValue, ConfigMessage.Refused({ key: 'web.statusChips', message: 'scene' }))
+        .click(Locator.attr('data-pick-up', 'claude'))
+        .expectExact(SetConfigValue.make({ key: 'web.statusChips', value: { ...value, hidden: ['claude'], order: ['claude', 'codex'] } }))
+        .resolve(SetConfigValue, ConfigMessage.Refused({ key: 'web.statusChips', message: 'scene' }))
+    }),
+  )
+
+  it.effect('scene: a list with a declared source picks from the ids not chosen yet; an unreadable source keeps free text', () =>
+    Effect.gen(function* () {
+      const source = { operation: 'operations.list', path: 'operations', id: 'id' }
+      const ops = info({ key: 'budgets.operations', plugin: 'budgets', jsonSchema: { type: 'array', items: { type: 'string' }, 'x-source': source } })
+      const plugins = [{ id: 'budgets', title: 'Budgets', description: '', settings: [ops] }]
+      const loadedOps = ConfigMessage.Loaded({
+        plugins,
+        settings: [setting({ key: 'budgets.operations', plugin: 'budgets', value: ['agent.run'] })],
+        themes: [],
+      })
+      const s = yield* HtmlScene.make(ConfigNoDeps, { ...every, plugin: 'budgets' })
+      s.resolve(LoadConfig, loadedOps)
+        .resolve(
+          LoadSource,
+          ConfigMessage.LoadedSource({
+            key: JSON.stringify(['operations.list', null]),
+            items: ['agent.run', 'models.invoke', 'code.run'].map(id => ({ id, label: id })),
+          }),
+        )
+        .expect(Locator.attr('data-setting-pick', 'agent.run'))
+        .toExist()
+      const options = selectProps(s.get(row('budgets.operations')), fieldId('budgets.operations', ['$add']))?.options.map(option => option.value)
+      assert.deepStrictEqual(options, ['models.invoke', 'code.run'])
+      s.click(HtmlLocator.role('button', { name: 'Remove agent.run' }))
+        .expectExact(SetConfigValue.make({ key: 'budgets.operations', value: [] }))
+        .resolve(SetConfigValue, ConfigMessage.Refused({ key: 'budgets.operations', message: 'scene' }))
+      const unreadable = yield* HtmlScene.make(ConfigNoDeps, { ...every, plugin: 'budgets' })
+      unreadable
+        .resolve(LoadConfig, loadedOps)
+        .resolve(LoadSource, ConfigMessage.LoadedSource({ key: JSON.stringify(['operations.list', null]), items: null }))
+        .expect(Locator.attr('data-setting-token', 'agent.run'))
+        .toExist()
     }),
   )
 

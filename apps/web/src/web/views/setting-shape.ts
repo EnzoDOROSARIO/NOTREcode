@@ -1,4 +1,5 @@
 import { secretReferenceFormat } from '@maocode/runtime-contracts/secret-reference'
+import { SettingSource, settingSourceKey } from '@maocode/runtime-contracts/settings'
 import { Option, Schema } from 'effect'
 
 /**
@@ -23,9 +24,19 @@ export type Shape =
       readonly unit?: string
     }
   | { readonly kind: 'string'; readonly secret: boolean }
-  | { readonly kind: 'list'; readonly item: Shape }
+  | {
+      readonly kind: 'list'
+      readonly item: Shape
+      /** The query listing the ids the list may hold (`x-source`): a person picks them and drags them into order. */
+      readonly source?: SettingSource
+    }
   | { readonly kind: 'record'; readonly value: Shape }
-  | { readonly kind: 'object'; readonly fields: ReadonlyArray<ObjectField> }
+  | {
+      readonly kind: 'object'
+      readonly fields: ReadonlyArray<ObjectField>
+      /** The query listing the ids its `order` and `flags` lists name (`x-source`): one row per id, toggles per flag. */
+      readonly source?: SettingSource
+    }
   | { readonly kind: 'nullable'; readonly inner: Shape }
   | { readonly kind: 'union'; readonly tag: string | undefined; readonly variants: ReadonlyArray<Variant> }
   | { readonly kind: 'json' }
@@ -190,6 +201,34 @@ const withAllOf = (object: JsonObject): JsonObject => {
   return Object.assign({}, rest, ...members)
 }
 
+/** The `x-source` a list or an object declares, when it is one the form can read. */
+const sourceOf = (object: JsonObject): SettingSource | undefined => Option.getOrUndefined(Schema.decodeUnknownOption(SettingSource)(object[settingSourceKey]))
+
+/** A source's identity: two settings naming the same query share one read. */
+const sourceKey = (source: SettingSource): string => JSON.stringify([source.operation, source.input ?? null])
+
+/** One known id, and the name a person reads for it. */
+export interface SourceItem {
+  readonly id: string
+  readonly label: string
+}
+
+/** The value at dotted `path` inside `value`; an empty path is the value itself. */
+const valueAtPath = (value: Schema.Json, path: string | undefined): Schema.Json | undefined =>
+  (path ?? '')
+    .split('.')
+    .filter(part => part !== '')
+    .reduce<Schema.Json | undefined>((current, part) => asObject(current)?.[part], value)
+
+/** The known ids a source's answer lists: text items as they are, objects by its `id` and `label` paths. */
+const sourceItems = (source: SettingSource, answer: Schema.Json): ReadonlyArray<SourceItem> =>
+  asArray(valueAtPath(answer, source.path)).flatMap(item => {
+    const id = typeof item === 'string' ? item : valueAtPath(item, source.id ?? 'id')
+    if (typeof id !== 'string' || id === '') return []
+    const label = source.label === undefined ? undefined : valueAtPath(item, source.label)
+    return [{ id, label: typeof label === 'string' && label !== '' ? label : id }]
+  })
+
 const shapeOf = (schema: Schema.Json, options: { readonly secret: boolean } = { secret: false }): Shape => {
   const read = asObject(schema)
   if (read === undefined) return { kind: 'json' }
@@ -216,14 +255,16 @@ const shapeOf = (schema: Schema.Json, options: { readonly secret: boolean } = { 
   // A reference says so in its own schema; a secret setting's flag reaches its root text only, never the plain text
   // beside a reference (a token's participant id and scope, r18-img4).
   if (type === 'string') return { kind: 'string', secret: options.secret || isReference(object) }
+  const source = sourceOf(object)
   if (type === 'array') {
     const item = shapeOf(object['items'] ?? {}, options)
-    return item.kind === 'json' ? { kind: 'json' } : { kind: 'list', item }
+    if (item.kind === 'json') return { kind: 'json' }
+    return source === undefined || item.kind !== 'string' ? { kind: 'list', item } : { kind: 'list', item, source }
   }
   const properties = asObject(object['properties'])
   if (properties !== undefined && Object.keys(properties).length > 0) {
     const required = new Set(asArray(object['required']).filter(name => typeof name === 'string'))
-    return {
+    const shape = {
       kind: 'object',
       fields: Object.entries(properties).map(([name, field]) => {
         const read = asObject(field)
@@ -242,7 +283,8 @@ const shapeOf = (schema: Schema.Json, options: { readonly secret: boolean } = { 
         } satisfies ObjectField
         return fallback === undefined ? entry : { ...entry, default: fallback }
       }),
-    }
+    } satisfies Shape
+    return source === undefined ? shape : { ...shape, source }
   }
   // A record whose keys carry a pattern names its value under that pattern (`secrets`: ALIAS → variable).
   const patterned = Object.values(asObject(object['patternProperties']) ?? {})
@@ -509,6 +551,8 @@ const removeAt = (value: Schema.Json, key: string): Schema.Json =>
 /** Reading a setting's shape from its JSON Schema and editing a value of that shape. */
 export class SettingShape {
   static readonly of = shapeOf
+  static readonly sourceItems = sourceItems
+  static readonly sourceKey = sourceKey
   static readonly isWide = isWide
   static readonly defaultFor = defaultFor
   static readonly at = shapeAt

@@ -1,6 +1,8 @@
 import type { View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { secretReferenceFormat } from '@maocode/runtime-contracts/secret-reference'
+import type { SettingSource } from '@maocode/runtime-contracts/settings'
+import { gripGlyph } from '@maocode/web-plugin/grip'
 import { settingControlSlot } from '@maocode/runtime-contracts/ui'
 import { pageSlots } from '@maocode/web-plugin/page-sources'
 import { PanelParts } from '@maocode/web-plugin/panel'
@@ -9,7 +11,7 @@ import { SelectField } from '@maocode/web-plugin/select-field'
 import type { Schema } from 'effect'
 import { SettingsGroups } from '../settings-groups.ts'
 import { fieldId, styles } from './setting-styles.ts'
-import { type Shape, SettingShape } from './setting-shape.ts'
+import { type Shape, SettingShape, type SourceItem } from './setting-shape.ts'
 
 const { defaultFor, display, getIn, isWide, listEntries, recordEntries, removeAt, renameKey, setIn, variantIndex } = SettingShape
 
@@ -41,6 +43,8 @@ interface FieldContext<Msg> {
   readonly draftOf: (path: ReadonlyArray<string>) => string | undefined
   /** What an empty text field shows: the value the field takes when left empty (the palette's operation forms). */
   readonly placeholderOf?: ((path: ReadonlyArray<string>) => string | undefined) | undefined
+  /** The known ids a declared source listed; `undefined` while unread or when it failed, and the list stays free text. */
+  readonly sourceOf?: ((source: SettingSource) => ReadonlyArray<SourceItem> | undefined) | undefined
   readonly events: FieldEvents<Msg>
 }
 
@@ -198,8 +202,12 @@ const control = <Msg>(
         .class(styles.nullable)
         .children(switchView(context, [...path, '$on'], on, `${label} on`, on ? 'On' : 'Off'), on ? control(context, shape.inner, path, label, optional) : [])
     }
-    case 'object':
-      return objectView(context, shape, path, label)
+    case 'object': {
+      const known = shape.source === undefined ? undefined : context.sourceOf?.(shape.source)
+      return shape.source === undefined || known === undefined
+        ? objectView(context, shape, path, label)
+        : sourceTable(context, shape, shape.source, known, path, label)
+    }
     case 'union': {
       const index = variantIndex(shape, value)
       const chosen = shape.variants[index]
@@ -232,6 +240,8 @@ const control = <Msg>(
     }
     case 'list': {
       const items = listEntries(value)
+      const known = shape.source === undefined ? undefined : context.sourceOf?.(shape.source)
+      if (known !== undefined) return sourceList(context, path, label, items, known)
       if (shape.item.kind === 'string' && !shape.item.secret) return tokenList(context, path, label, items)
       const itemLabel = (index: number) => `${label} item ${index + 1}`
       return h.div
@@ -390,6 +400,215 @@ const tokenList = <Msg>(context: FieldContext<Msg>, path: ReadonlyArray<string>,
     )
 }
 
+const dragType = 'application/x-maocode-setting-pick'
+
+const textsOf = (value: Schema.Json): ReadonlyArray<string> => listEntries(value).flatMap(item => (typeof item === 'string' ? [item] : []))
+
+/** `ids` with `id` moved to `index` (clamped): what a drag, a move button or Alt+arrow asks for. */
+const moved = (ids: ReadonlyArray<string>, id: string, index: number): ReadonlyArray<string> => {
+  const rest = ids.filter(each => each !== id)
+  const at = Math.min(Math.max(index, 0), rest.length)
+  return [...rest.slice(0, at), id, ...rest.slice(at)]
+}
+
+/**
+ * One row of a list of known ids: the grip a mouse drags (Linear's, Notion's), its name with the id beside it when they
+ * differ, the row's own toggles, then Move up / Move down for a keyboard (Alt+↑/↓ on the row) and a finger.
+ */
+const pickRow = <Msg>(
+  context: FieldContext<Msg>,
+  row: {
+    readonly item: SourceItem
+    readonly ids: ReadonlyArray<string>
+    readonly reorder: (ids: ReadonlyArray<string>) => Msg
+    readonly label: string
+    readonly flags?: ReadonlyArray<{ readonly name: string; readonly on: boolean; readonly toggle: Msg }>
+    readonly remove?: Msg
+  },
+): Control<Msg> => {
+  const h = context.h
+  const index = row.ids.indexOf(row.item.id)
+  const move = (step: 1 | -1) => row.reorder(moved(row.ids, row.item.id, index + step))
+  return h.li
+    .key(row.item.id)
+    .class(styles.pick)
+    .attr('tabindex', '0')
+    .attr('data-setting-pick', row.item.id)
+    .attr('aria-label', `${row.item.label}, ${index + 1} of ${row.ids.length}`)
+    .attr('data-flag-hidden', String(row.flags?.some(flag => flag.name === 'hidden' && flag.on) === true))
+    .draggable({ [dragType]: row.item.id }, { effectAllowed: 'move' })
+    .dropTarget({ accepts: [dragType], dropEffect: 'move' })
+    .on('drop', drop => {
+      const id = drop.data[dragType]
+      if (id === undefined || id === row.item.id) return undefined
+      const after = drop.height > 0 && drop.y / drop.height >= 0.5
+      const target = row.ids.filter(each => each !== id).indexOf(row.item.id) + (after ? 1 : 0)
+      return row.reorder(moved(row.ids, id, target))
+    })
+    .on(
+      'keydown',
+      key => {
+        if (!key.alt) return undefined
+        if (key.key === 'ArrowUp' && index > 0) return move(-1)
+        if (key.key === 'ArrowDown' && index < row.ids.length - 1) return move(1)
+        return undefined
+      },
+      { preventDefault: false },
+    )
+    .children(
+      h.span.class(gripGlyph, styles.pickGrip).attr('aria-hidden', 'true'),
+      h.span
+        .class(styles.pickName)
+        .attr('data-pick-name', row.item.id)
+        .children(row.item.label, row.item.label === row.item.id ? [] : h.span.class(styles.pickId).children(row.item.id)),
+      (row.flags ?? []).map(flag =>
+        h.button
+          .key(flag.name)
+          .attr('type', 'button')
+          .class(styles.pickFlag)
+          .attr('aria-pressed', String(flag.on))
+          .attr('data-pick-flag', `${row.item.id}/${flag.name}`)
+          .attr('aria-label', `${SettingsGroups.labelOf(flag.name)} ${row.item.label}`)
+          .on('click', () => flag.toggle)
+          .children(SettingsGroups.labelOf(flag.name)),
+      ),
+      h.button
+        .attr('type', 'button')
+        .class(styles.pickMove)
+        .attr('aria-label', `Move ${row.item.label} up`)
+        .attr('data-pick-up', row.item.id)
+        .attr('disabled', index <= 0 ? '' : undefined)
+        .on('click', () => move(-1))
+        .children('↑'),
+      h.button
+        .attr('type', 'button')
+        .class(styles.pickMove)
+        .attr('aria-label', `Move ${row.item.label} down`)
+        .attr('data-pick-down', row.item.id)
+        .attr('disabled', index >= row.ids.length - 1 ? '' : undefined)
+        .on('click', () => move(1))
+        .children('↓'),
+      row.remove === undefined
+        ? []
+        : h.button
+            .attr('type', 'button')
+            .class(styles.tokenRemove)
+            .attr('aria-label', `Remove ${row.item.label}`)
+            .on('click', () => row.remove)
+            .children('×'),
+    )
+}
+
+/**
+ * An object whose `order` and `flags` lists name ids of a declared source (the status bar's chips): every known id as a
+ * row, in the person's order then the source's, with a toggle per flag (Pinned, Hidden), dragged or moved into order.
+ * Its other fields (Short names) follow as usual. An id the value names that the source no longer lists keeps its row.
+ */
+const sourceTable = <Msg>(
+  context: FieldContext<Msg>,
+  shape: Extract<Shape, { readonly kind: 'object' }>,
+  source: SettingSource,
+  known: ReadonlyArray<SourceItem>,
+  path: ReadonlyArray<string>,
+  label: string,
+): Control<Msg> => {
+  const h = context.h
+  const value = getIn(context.root, path)
+  const orderField = source.order
+  const flags = source.flags ?? []
+  const ordered = orderField === undefined ? [] : textsOf(getIn(value, [orderField]))
+  const named = new Map(known.map(item => [item.id, item] as const))
+  const flagged = flags.flatMap(flag => textsOf(getIn(value, [flag])))
+  const ids = [...new Set([...ordered, ...known.map(item => item.id), ...flagged])]
+  const items = ids.map(id => named.get(id) ?? { id, label: id })
+  const rest = shape.fields.filter(field => field.name !== orderField && !flags.includes(field.name))
+  return h.div
+    .class(styles.nullable)
+    .attr('data-setting-source', context.key)
+    .children(
+      items.length === 0
+        ? h.p.class(styles.empty).children('None yet')
+        : h.ul
+            .class(styles.picks)
+            .attr('aria-label', label)
+            .children(
+              items.map(item =>
+                pickRow(context, {
+                  item,
+                  ids,
+                  label,
+                  reorder: next => context.events.set(orderField === undefined ? path : [...path, orderField], [...next]),
+                  flags: flags.map(flag => {
+                    const on = textsOf(getIn(value, [flag])).includes(item.id)
+                    const list = textsOf(getIn(value, [flag]))
+                    return {
+                      name: flag,
+                      on,
+                      toggle: context.events.set([...path, flag], on ? list.filter(id => id !== item.id) : [...list, item.id]),
+                    }
+                  }),
+                }),
+              ),
+            ),
+      rest.length === 0 ? [] : objectView(context, { kind: 'object', fields: rest }, path, label),
+    )
+}
+
+/** A list of ids from a declared source: the chosen ones in order (dragged or moved), each removable, then Add… with the rest. */
+const sourceList = <Msg>(
+  context: FieldContext<Msg>,
+  path: ReadonlyArray<string>,
+  label: string,
+  items: ReadonlyArray<Schema.Json>,
+  known: ReadonlyArray<SourceItem>,
+): Control<Msg> => {
+  const h = context.h
+  const ids = items.flatMap(item => (typeof item === 'string' ? [item] : []))
+  const named = new Map(known.map(item => [item.id, item] as const))
+  const left = known.filter(item => !ids.includes(item.id))
+  return h.div
+    .class(styles.nullable)
+    .attr('data-setting-list', context.key)
+    .attr('data-setting-source', context.key)
+    .children(
+      ids.length === 0
+        ? h.p.class(styles.empty).children('None')
+        : h.ul
+            .class(styles.picks)
+            .attr('aria-label', label)
+            .children(
+              ids.map(id =>
+                pickRow(context, {
+                  item: named.get(id) ?? { id, label: id },
+                  ids,
+                  label,
+                  reorder: next => context.events.set(path, [...next]),
+                  remove: context.events.set(
+                    path,
+                    ids.filter(each => each !== id),
+                  ),
+                }),
+              ),
+            ),
+      left.length === 0
+        ? []
+        : h.div.class(styles.pickAdd).children(
+            SelectField(h, {
+              key: context.idOf([...path, '$add']),
+              props: {
+                id: context.idOf([...path, '$add']),
+                label: `Add to ${label}`,
+                value: '',
+                placeholder: 'Add…',
+                wide: true,
+                options: left.map(item => ({ value: item.id, label: item.label === item.id ? item.id : `${item.label} · ${item.id}` })),
+              },
+              onEmit: event => context.events.set(path, event.value === '' ? ids : [...ids, event.value]),
+            }),
+          ),
+    )
+}
+
 /** A struct's fields, each with its name, its description and its own control; `omit` leaves out the field a union uses as its tag. */
 const objectView = <Msg>(
   context: FieldContext<Msg>,
@@ -446,6 +665,7 @@ export const shapeControl = <Msg>(options: {
   readonly idOf: (path: ReadonlyArray<string>) => string
   readonly draftOf: (path: ReadonlyArray<string>) => string | undefined
   readonly placeholderOf?: ((path: ReadonlyArray<string>) => string | undefined) | undefined
+  readonly sourceOf?: ((source: SettingSource) => ReadonlyArray<SourceItem> | undefined) | undefined
   readonly events: FieldEvents<Msg>
 }): Control<Msg> =>
   control(
@@ -458,6 +678,7 @@ export const shapeControl = <Msg>(options: {
       idOf: options.idOf,
       draftOf: options.draftOf,
       placeholderOf: options.placeholderOf,
+      sourceOf: options.sourceOf,
       events: options.events,
     },
     options.shape,

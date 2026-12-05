@@ -47,3 +47,18 @@ describe('a plugin group says when a surface must not offer its switch (owner r2
     assert.strictEqual(plugins.find(each => each.id === 'fixture-described')?.hosts, undefined)
   })
 })
+
+describe('a setting keeps the source its Schema declares (owner r26 #7)', () => {
+  it('carries x-source into the JSON Schema the form reads', () => {
+    const source = { operation: 'operations.list', path: 'operations', id: 'id' }
+    const listing = builtin({
+      id: 'fixture-source',
+      description: 'x',
+      enabledByDefault: true,
+      config: Schema.Struct({ operations: Schema.optionalKey(Schema.Array(Schema.String)).annotate({ 'x-source': source }) }),
+      plugins: () => [],
+    })
+    const setting = SettingsCatalog.make({ builtins: [listing] }).settings.find(each => each.info.key === 'fixture-source.operations')
+    assert.deepStrictEqual(setting?.info.jsonSchema['x-source'], source)
+  })
+})

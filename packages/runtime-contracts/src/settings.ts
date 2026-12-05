@@ -144,6 +144,30 @@ export const runtimeSettings: RuntimeSettingTable = {
  */
 export const settingUnitKey = 'x-unit'
 
+/**
+ * The annotation key a setting names the known ids it may hold with (golden rule 16): a query whose answer lists them.
+ * A list of strings with one is a list a person picks from the known ids and drags into order; an object with one is a
+ * table of every known id, ordered by its `order` list, with a toggle per row for each of its `flags` lists (the status
+ * bar's chips: order, pinned, hidden). A list nobody declares a source for stays free text.
+ */
+export const settingSourceKey = 'x-source'
+
+export const SettingSource = Schema.Struct({
+  operation: Schema.NonEmptyString,
+  input: Schema.optionalKey(Schema.Json),
+  /** Where the list sits in the answer, as dotted keys (`operations`); absent: the answer is the list. */
+  path: Schema.optionalKey(Schema.String),
+  /** An item's id inside it, as dotted keys (`account.id`); absent: `id`, or the item itself when it is text. */
+  id: Schema.optionalKey(Schema.String),
+  /** The name a person reads, as dotted keys (`account.displayName`); absent: the id. */
+  label: Schema.optionalKey(Schema.String),
+  /** An object only: the list field holding the ids in the order the person set. */
+  order: Schema.optionalKey(Schema.String),
+  /** An object only: the list fields each naming the ids a row's toggle turns on (`pinned`, `hidden`). */
+  flags: Schema.optionalKey(Schema.Array(Schema.String)),
+})
+export type SettingSource = typeof SettingSource.Type
+
 /** The runtime key a path in the effective config belongs to: `server.port` for `['server', 'port']`, `secrets` for `['secrets', 'X']`. */
 export const runtimeSettingOf = (path: ReadonlyArray<string>): string | undefined => {
   for (let length = path.length; length > 0; length--) {

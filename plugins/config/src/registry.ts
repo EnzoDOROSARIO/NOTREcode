@@ -1,5 +1,5 @@
 import { type BuiltinPlugin, InstallationConfigFile, runtimeSettings } from '@maocode/runtime'
-import { settingUnitKey } from '@maocode/runtime/schemas'
+import { settingSourceKey, settingUnitKey } from '@maocode/runtime/schemas'
 import { Schema } from 'effect'
 import type { ConfigScope, PluginSettings, SettingInfo } from './contracts.ts'
 
@@ -36,7 +36,9 @@ const JsonSchemaRecord = Schema.Record(Schema.String, Schema.Json)
 
 /** `Schema.toJsonSchemaDocument` output as plain JSON, so it can travel in an operation's output. */
 const jsonSchemaOf = (schema: Schema.Top): JsonSchema =>
-  Schema.decodeUnknownSync(JsonSchemaRecord)(Schema.toJsonSchemaDocument(schema, { includeAnnotationKey: key => key === settingUnitKey }).schema)
+  Schema.decodeUnknownSync(JsonSchemaRecord)(
+    Schema.toJsonSchemaDocument(schema, { includeAnnotationKey: key => key === settingUnitKey || key === settingSourceKey }).schema,
+  )
 
 const isObject = (value: Schema.Json | undefined): value is JsonSchema => typeof value === 'object' && value !== null && !Array.isArray(value)
 

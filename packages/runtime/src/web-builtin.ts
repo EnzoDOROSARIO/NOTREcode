@@ -1,3 +1,4 @@
+import { settingSourceKey } from './settings.ts'
 import { Schema } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 
@@ -69,6 +70,8 @@ const WebConfig = Schema.Struct({
       description:
         "The status bar's chips (an AI account's id for the account chips): their order, the pinned ones drawn first, the hidden ones, and whether a chip shows its short name. Set from a chip's menu; other open pages follow within a minute.",
       default: { order: [], pinned: [], hidden: [], shortNames: true },
+      // The chips the status bar has are the AI accounts: Settings lists them to drag into order, pin and hide.
+      [settingSourceKey]: { operation: 'accounts.list', id: 'account.id', label: 'account.displayName', order: 'order', flags: ['pinned', 'hidden'] },
     }),
   ),
 })
