@@ -564,16 +564,24 @@ const stateMatches = (state: DiscoverModel['state'], entry: MarketEntry) => {
   return !isOn(entry) && entry.status !== 'available'
 }
 
-/** The index's line above the grid: said only when it did not answer, with the fetch again. */
+/**
+ * The index's line above the grid: said only when it did not answer, with the fetch again. One that never answered is
+ * a quiet line, since the built-in plugins below are all there is to lose; `mao plugins discover` still names its address and setting.
+ */
 const indexNote = (h: Html.H<DiscoverMessage>, index: MarketIndexStatus | null) => {
   if (index === null || (index.state !== 'stale' && index.state !== 'unreachable')) return null
+  const unreachable = index.state === 'unreachable'
   return h.div
     .attr('id', 'discover-index')
     .attr('role', 'status')
     .class(styles.indexNote)
     .children(
-      h.span.children(index.detail ?? `The public plugin index is ${index.state}.`),
-      h.button.attr('type', 'button').class(buttonClasses.ghostSm).on('click', DiscoverMessage.Refreshed()).children('Refresh'),
+      h.span.children(unreachable ? 'More plugins could not load. Try again later.' : (index.detail ?? 'Showing the plugins fetched earlier.')),
+      h.button
+        .attr('type', 'button')
+        .class(buttonClasses.ghostSm)
+        .on('click', DiscoverMessage.Refreshed())
+        .children(unreachable ? 'Retry' : 'Refresh'),
     )
 }
 

@@ -370,4 +370,30 @@ describe('Discover marketplace', () => {
         .toBeAbsent()
     }),
   )
+
+  it.effect('a catalog that never answered is one quiet line to retry later, never the address or a config key', () =>
+    Effect.gen(function* () {
+      const s = yield* scene()
+      s.resolve(
+        LoadCatalog,
+        DiscoverMessage.CatalogLoaded({
+          entries: catalog,
+          index: {
+            url: 'https://example.test/maocode.plugins.json',
+            state: 'unreachable',
+            fetchedAt: null,
+            releases: 0,
+            detail: 'https://example.test/maocode.plugins.json did not answer. Check the address in plugins.builtin.plugin-manager.config.index.url.',
+          },
+        }),
+      )
+        .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
+        .expect(Locator.inside(Locator.attr('id', 'discover-index'), Locator.text('More plugins could not load. Try again later.')))
+        .toExist()
+        .expect(Locator.text('https://example.test/maocode.plugins.json did not answer.', { exact: false }))
+        .toBeAbsent()
+        .expect(HtmlLocator.role('button', { name: 'Retry' }))
+        .toExist()
+    }),
+  )
 })
