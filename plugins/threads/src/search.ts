@@ -86,13 +86,14 @@ export class ThreadSearch {
   }
 
   /**
-   * The query as an FTS5 OR expression: BM25 then ranks entries matching more words first. Undefined when the query
-   * has no word at all (punctuation only), which searches nothing.
+   * The query as an FTS5 OR expression of prefix phrases, so a word still being typed (`logi`) finds `login`: search
+   * as you type, like the LIKE fallback's substrings. BM25 then ranks entries matching more words first. Undefined when
+   * the query has no word at all (punctuation only), which searches nothing.
    */
   static ftsMatchExpression(terms: ReadonlyArray<string>): string | undefined {
     const words = [...new Set(terms.flatMap(term => [term, ...wordsOf(term)]))].slice(0, maxQueryWords)
     if (words.length === 0) return undefined
-    return words.map(word => `"${word.replaceAll('"', '""')}"`).join(' OR ')
+    return words.map(word => `"${word.replaceAll('"', '""')}"*`).join(' OR ')
   }
 
   static likePattern(term: string): string {

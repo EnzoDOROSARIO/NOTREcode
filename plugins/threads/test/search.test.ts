@@ -34,7 +34,7 @@ const seed = (kernel: KernelShape): Effect.Effect<Scenario, unknown> =>
 
 const assertSearch = (kernel: KernelShape) =>
   Effect.gen(function* () {
-    const { login, docs } = yield* seed(kernel)
+    const { login, docs, tools } = yield* seed(kernel)
     const hits = (yield* kernel.invoke(threadsSearch, { query: 'login' })).hits
     assert.deepStrictEqual(
       hits.map(hit => hit.thread.id),
@@ -52,6 +52,16 @@ const assertSearch = (kernel: KernelShape) =>
     assert.deepStrictEqual(
       (yield* kernel.invoke(threadsSearch, { query: 'Fix' })).hits.map(hit => hit.thread.id),
       [login],
+    )
+    // Search as you type (dogfood 2026-12-05 d-phone #2): a word still being typed matches the words it starts.
+    assert.deepStrictEqual(
+      (yield* kernel.invoke(threadsSearch, { query: 'logi' })).hits.map(hit => hit.thread.id),
+      [login, docs],
+      'a partial word finds the words it starts',
+    )
+    assert.deepStrictEqual(
+      (yield* kernel.invoke(threadsSearch, { query: 'investig' })).hits.map(hit => hit.thread.id),
+      [tools],
     )
     assert.deepStrictEqual(
       (yield* kernel.invoke(threadsSearch, { query: 'login', project: 'docs' })).hits.map(hit => hit.thread.id),
