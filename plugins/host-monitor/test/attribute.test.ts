@@ -75,6 +75,30 @@ describe('attributeOwners', () => {
   })
 })
 
+describe('threadUsage', () => {
+  it('sums what each thread started, its harness CLIs and their children included, heaviest first (Chrome’s task manager per tab)', () => {
+    const rows = [
+      ...machine,
+      row(703, 700, '/bin/sh -c pnpm test --watch'),
+      row(704, 703, '/Users/me/.local/bin/codex exec'),
+      row(705, 704, 'node /repo/node_modules/vitest/vitest.mjs'),
+    ].map(each => ({ ...each, cpuPercent: each.pid >= 703 ? 20 : 1, memoryBytes: 100 }))
+    const owners = HostOwners.attribute({
+      rows,
+      selfPid: 812,
+      supervised: [
+        { pid: 701, name: 'dev', thread: 'thread-a' },
+        { pid: 703, name: 'tests', thread: 'thread-b' },
+      ],
+    })
+    assert.deepStrictEqual(owners.get(704), { kind: 'harness', label: 'codex', thread: 'thread-b' }, 'a CLI a thread’s process started is that thread’s')
+    assert.deepStrictEqual(HostOwners.threads({ rows, owners }), [
+      { thread: 'thread-b', processes: 3, cpuPercent: 60, memoryBytes: 300 },
+      { thread: 'thread-a', processes: 2, cpuPercent: 2, memoryBytes: 200 },
+    ])
+  })
+})
+
 describe('ownerUsage', () => {
   it('sums each owner once and folds every other installation’s mao process into one row', () => {
     const rows = [...machine, row(1000, 500, 'mao serve :7341'), row(1001, 1000, '/Users/me/.local/bin/claude'), row(1100, 1, 'mao tui')].map(each => ({

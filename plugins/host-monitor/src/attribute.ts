@@ -1,4 +1,4 @@
-import type { OwnerUsage } from './contracts.ts'
+import type { OwnerUsage, ThreadUsage } from './contracts.ts'
 import { HostParse, type PsRow } from './parse.ts'
 
 /**
@@ -69,7 +69,8 @@ const attributeOwners = (options: {
     // A harness CLI or a test run is named only under this installation's server or supervisor: the person's own
     // `claude` is theirs, and one under a worker or another `mao` process belongs to that process.
     const harnessOrTest = parent === undefined || parent.kind === 'worker' || parent.kind === 'mao' ? undefined : classify(row.command)
-    if (harnessOrTest !== undefined) return harnessOrTest
+    // A CLI a thread's process started is that thread's: its cost belongs on the thread's row.
+    if (harnessOrTest !== undefined) return { ...harnessOrTest, thread: parent?.thread ?? null }
     const title = titled(row.command)
     // A `mao` child of something maocode owns (a plugin child of the server) belongs to that owner, not to itself.
     if (title !== undefined && (title.kind !== 'mao' || parent === undefined)) return title
@@ -121,6 +122,26 @@ const ownerUsage = (options: { readonly rows: ReadonlyArray<PsRow>; readonly own
 }
 
 /**
+ * What each thread causes (Chrome's task manager: one row per tab, the sum of its processes), heaviest first: every
+ * process whose owner names the thread that started it. A process no starter tied to a thread is left out (unknown).
+ */
+const threadUsage = (options: { readonly rows: ReadonlyArray<PsRow>; readonly owners: ReadonlyMap<number, ProcessOwner> }) => {
+  const usage = new Map<string, Omit<ThreadUsage, 'title'>>()
+  for (const row of options.rows) {
+    const thread = options.owners.get(row.pid)?.thread ?? null
+    if (thread === null) continue
+    const sum = usage.get(thread)
+    usage.set(thread, {
+      thread,
+      processes: (sum?.processes ?? 0) + 1,
+      cpuPercent: (sum?.cpuPercent ?? 0) + row.cpuPercent,
+      memoryBytes: (sum?.memoryBytes ?? 0) + row.memoryBytes,
+    })
+  }
+  return [...usage.values()].sort((left, right) => right.cpuPercent - left.cpuPercent || right.memoryBytes - left.memoryBytes)
+}
+
+/**
  * What a person may end from the dashboard: what this server started (its children, harness CLIs, test runs) and what
  * the supervisor runs for a thread. Never the server or a supervisor, and never a worker or another `mao` process: their
  * title says maocode, not which installation, so ending one could stop somebody else's work.
@@ -129,4 +150,4 @@ const endable: ReadonlySet<OwnerKind> = new Set(['supervised', 'harness', 'test'
 
 const killable = (owner: ProcessOwner | undefined): boolean => owner !== undefined && endable.has(owner.kind)
 
-export const HostOwners = { attribute: attributeOwners, usage: ownerUsage, killable }
+export const HostOwners = { attribute: attributeOwners, usage: ownerUsage, threads: threadUsage, killable }

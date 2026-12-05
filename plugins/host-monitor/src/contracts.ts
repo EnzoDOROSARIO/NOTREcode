@@ -45,6 +45,17 @@ export const OwnerUsage = Schema.Struct({
 })
 export type OwnerUsage = typeof OwnerUsage.Type
 
+/** What one thread causes: every process its calls started (supervised processes, terminals, the CLIs they run). */
+export const ThreadUsage = Schema.Struct({
+  thread: Schema.String,
+  /** The thread's title, when the threads plugin answers for it; null otherwise (unknown, not untitled). */
+  title: Schema.NullOr(Schema.String),
+  processes: Schema.Int,
+  cpuPercent: measured,
+  memoryBytes: measured,
+})
+export type ThreadUsage = typeof ThreadUsage.Type
+
 export const HostMetrics = Schema.Struct({
   host: Schema.Struct({
     name: Schema.String,
@@ -65,6 +76,8 @@ export const HostMetrics = Schema.Struct({
   history: Schema.Array(HostSample),
   /** What maocode causes, heaviest CPU first. */
   maocode: Schema.Array(OwnerUsage),
+  /** The same, per thread that started it, heaviest CPU first; processes no starter tied to a thread are left out. */
+  threads: Schema.Array(ThreadUsage),
   /** The probes that did not answer, each with what would make it answer. */
   unavailable: Schema.Array(Schema.Struct({ probe: Schema.String, reason: Schema.String, hint: Schema.String })),
 })
@@ -97,7 +110,9 @@ const HostField = Schema.NonEmptyString.annotate({
 
 export const HostProcessesInput = Schema.Struct({
   host: Schema.optionalKey(HostField),
-  scope: Schema.optionalKey(ProcessScope).annotate({ description: '`all` (default) lists every process; `maocode` only the ones maocode owns.' }),
+  scope: Schema.optionalKey(ProcessScope).annotate({
+    description: '`maocode` lists only the processes maocode owns, `all` every process. Default: the `host-monitor.processScope` setting (`maocode`).',
+  }),
   sort: Schema.optionalKey(ProcessSort).annotate({ description: 'Heaviest first by `cpu` (default), `memory` or `time`; `name` and `pid` ascending.' }),
   query: Schema.optionalKey(Schema.String).annotate({ description: 'Keeps the processes whose name, command or owner contains it, ignoring case.' }),
   limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 2000 }))).annotate({
@@ -108,6 +123,8 @@ export type HostProcessesInput = typeof HostProcessesInput.Type
 
 export const HostProcesses = Schema.Struct({
   at: Schema.Int,
+  /** The scope the list was cut to: the one asked for, else the setting's. */
+  scope: ProcessScope,
   /** How many processes matched before `limit`. */
   matched: Schema.Int,
   processes: Schema.Array(HostProcess),
@@ -130,7 +147,7 @@ export const hostMetrics = defineOperation({
   id: 'host.metrics',
   kind: 'query',
   description:
-    'The machine maocode runs on, now and over the last readings: CPU, memory, load against its cores, the home volume and network rates, plus what maocode causes there (the server, supervised processes, harness CLIs, test runs, workers), heaviest first. `host` reads a paired installation instead. Read-only.',
+    'The machine maocode runs on, now and over the last readings: CPU, memory, load against its cores, the home volume and network rates, plus what maocode causes there (the server, supervised processes, harness CLIs, test runs, workers) and per thread, heaviest first. `host` reads a paired installation instead. Read-only.',
   input: Schema.Struct({ host: Schema.optionalKey(HostField) }),
   output: HostMetrics,
   error: HostMonitorFailure,

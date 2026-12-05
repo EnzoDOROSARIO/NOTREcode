@@ -202,6 +202,7 @@ export const makeSampler = Effect.fn('host sampler make')(function* (options: Sa
         network,
         history: points,
         maocode,
+        threads: HostOwners.threads({ rows, owners }).map(usage => ({ ...usage, title: null })),
         unavailable: failures,
       },
     }

@@ -35,7 +35,7 @@ const rowLimit = 200
 const ownerRows = 20
 
 export const HostMessage = UiSchema.TaggedEnum({
-  Loaded: { metrics: HostMetrics, processes: Schema.Array(HostProcess), matched: Schema.Int },
+  Loaded: { metrics: HostMetrics, processes: Schema.Array(HostProcess), matched: Schema.Int, scope: ProcessScope },
   Failed: { message: Schema.String },
   PickedScope: { value: Schema.String },
   PickedSort: { value: ProcessSort },
@@ -50,16 +50,21 @@ export const HostMessage = UiSchema.TaggedEnum({
 })
 type HostMessage = typeof HostMessage.Type
 
-const ViewInput = Schema.Struct({ scope: ProcessScope, sort: ProcessSort, query: Schema.String })
+/** `scope: null` asks for the setting's scope (`host-monitor.processScope`): the answer says which it was. */
+const ViewInput = Schema.Struct({ scope: Schema.NullOr(ProcessScope), sort: ProcessSort, query: Schema.String })
 type ViewInput = typeof ViewInput.Type
+
+/** The table's ask: a scope only once the person picked one, else the setting's. */
+const processesAsk = (input: ViewInput) => {
+  const ask = { sort: input.sort, query: input.query, limit: rowLimit }
+  return input.scope === null ? ask : { ...ask, scope: input.scope }
+}
 
 /** One reading: the machine and the processes, read together so the table and the tiles never disagree on the moment. */
 const read = (client: KernelClient['Service'], input: ViewInput) =>
-  Effect.all([client.invoke(hostMetrics, {}), client.invoke(hostProcesses, { scope: input.scope, sort: input.sort, query: input.query, limit: rowLimit })], {
-    concurrency: 'unbounded',
-  }).pipe(
+  Effect.all([client.invoke(hostMetrics, {}), client.invoke(hostProcesses, processesAsk(input))], { concurrency: 'unbounded' }).pipe(
     Effect.match({
-      onSuccess: ([metrics, listed]) => HostMessage.Loaded({ metrics, processes: listed.processes, matched: listed.matched }),
+      onSuccess: ([metrics, listed]) => HostMessage.Loaded({ metrics, processes: listed.processes, matched: listed.matched, scope: listed.scope }),
       onFailure: error => HostMessage.Failed({ message: describeError(error) }),
     }),
   )
@@ -102,7 +107,8 @@ const HostModel = Schema.Struct({
   matched: Schema.Int,
   error: Schema.String,
   notice: Schema.String,
-  scope: ProcessScope,
+  /** Null until the first answer says which scope the setting picked. */
+  scope: Schema.NullOr(ProcessScope),
   sort: ProcessSort,
   query: Schema.String,
   paused: Schema.Boolean,
@@ -343,6 +349,8 @@ const styles = {
     phone: { gridTemplateColumns: '96px minmax(0, 1fr) 56px 72px', minHeight: '44px', paddingInline: 1.25 },
   }),
   ownerCount: css.class({ phone: { display: 'none' } }),
+  /** A thread row is named by its title alone: no owner chip column. */
+  threadRow: css.class({ gridTemplateColumns: 'minmax(0, 1fr) 64px 80px 40px', phone: { gridTemplateColumns: 'minmax(0, 1fr) 56px 72px' } }),
   summary: css.class({ display: 'flex', flexDirection: 'column', gap: 0.75 }),
 }
 
@@ -505,6 +513,41 @@ const maocodeView = HostDef.fragment((h, metrics: HostMetrics) => {
     )
 })
 
+/**
+ * Chrome's task manager, one row per tab: what each thread costs, its processes and the CLIs they run summed; a row
+ * filters the table to that thread's processes. Heaviest first; nothing when no thread runs a process here.
+ */
+const threadsView = HostDef.fragment((h, metrics: HostMetrics) =>
+  metrics.threads.length === 0
+    ? null
+    : h.section
+        .attr('data-host-threads', String(metrics.threads.length))
+        .class(panelClasses.section)
+        .children(
+          h.div.class(panelClasses.sectionHead).children(h.h2.class(panelClasses.sectionTitle).children('By thread')),
+          h.div.class(styles.table).children(
+            ...metrics.threads.slice(0, ownerRows).map(usage =>
+              h.button
+                .key(usage.thread)
+                .attr('type', 'button')
+                .attr('data-thread-row', usage.thread)
+                .attr('aria-label', `Show the processes of ${usage.title ?? usage.thread}`)
+                .class(classes(styles.ownerRow, styles.threadRow))
+                .on('click', () => HostMessage.ClickedOwner({ label: usage.thread }))
+                .children(
+                  h.span
+                    .class(truncate)
+                    .attr('data-tip', usage.thread)
+                    .children(usage.title ?? usage.thread),
+                  h.span.class(styles.number).children(percent(usage.cpuPercent)),
+                  h.span.class(styles.number).children(bytes(usage.memoryBytes)),
+                  h.span.class(classes(styles.number, styles.ownerCount)).children(String(usage.processes)),
+                ),
+            ),
+          ),
+        ),
+)
+
 const columns: ReadonlyArray<{
   readonly sort: typeof ProcessSort.Type | undefined
   readonly label: string
@@ -597,7 +640,7 @@ const processesView = HostDef.fragment((h, model: HostModel) =>
           .on('input', ({ value }) => HostMessage.Typed({ value })),
         PanelParts.segmented(h, {
           label: 'Which processes',
-          value: model.scope,
+          value: model.scope ?? 'maocode',
           options: [
             { value: 'maocode', label: 'maocode' },
             { value: 'all', label: 'All' },
@@ -658,15 +701,15 @@ export const HostNoDeps = HostDef.make({
       matched: 0,
       error: '',
       notice: '',
-      scope: 'all',
+      scope: null,
       sort: 'cpu',
       query: '',
       paused: false,
       confirming: 0,
       busy: false,
-    }).run(LoadHost.make({ scope: 'all', sort: 'cpu', query: '' })),
+    }).run(LoadHost.make({ scope: null, sort: 'cpu', query: '' })),
   update: {
-    Loaded: ($, { metrics, processes, matched }) => $.evolve({ metrics, processes, matched, error: '' }),
+    Loaded: ($, { metrics, processes, matched, scope }) => $.evolve({ metrics, processes, matched, scope, error: '' }),
     Failed: ($, { message }) => $.evolve({ error: message }),
     PickedScope: ($, { value }) => {
       const scope = value === 'maocode' ? 'maocode' : 'all'
@@ -731,6 +774,7 @@ export const HostNoDeps = HostDef.make({
                     .attr('data-host-unavailable', '')
                     .class(panelClasses.note)
                     .children(model.metrics.unavailable.map(entry => `${entry.probe}: ${entry.reason}. ${entry.hint}`).join(' ')),
+              threadsView(h, model.metrics),
               maocodeView(h, model.metrics),
               processesView(h, model),
             ],

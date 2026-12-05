@@ -47,9 +47,17 @@ describe('web: Host panel', () => {
       'opens from the palette, draws the machine and what maocode runs on it, and asks before ending a process',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors, home } = yield* openSession(JSON.stringify([]))
-          // A supervised process the panel names by its owner: what a thread's `pnpm dev` is.
-          yield* maoCli(home, ['processes', 'start', '--name', 'web-dev', '--command', 'sleep 600'])
+          const { paths, open, pageErrors, home } = yield* openSession(JSON.stringify([{ text: ['On it.'] }]))
+          // A thread with a supervised process: the panel names the process by its owner and sums it under the thread.
+          const first = yield* open(viewports[0] ?? { name: 'desktop', width: 1280, height: 800 })
+          yield* seeAttached(first, '#message-draft')
+          yield* Effect.promise(() => first.locator('#message-draft').first().fill('Fix the flaky land queue'))
+          yield* pressKey(first, 'Enter')
+          yield* seeText(first, '#messages', 'On it.')
+          yield* Effect.promise(() => first.waitForURL(url => (url.searchParams.get('thread') ?? '') !== '', { timeout: 10_000 }))
+          const thread = new URL(first.url()).searchParams.get('thread') ?? ''
+          yield* Effect.promise(() => first.close())
+          yield* maoCli(home, ['processes', 'start', '--name', 'web-dev', '--command', 'sleep 600', '--thread', thread])
 
           for (const viewport of viewports) {
             const page = yield* open(viewport)
@@ -60,6 +68,9 @@ describe('web: Host panel', () => {
             yield* seeText(page, '#host-panel [data-host-tile="network"]', '/s')
             yield* seeAttached(page, '#host-panel [data-owner-row="web-dev"]')
             yield* seeAttached(page, '#host-panel [data-owner-row="maocode server"]')
+            // Chrome's task manager per tab: the thread's row, by its title, sums what it started.
+            yield* seeText(page, `#host-panel [data-thread-row="${thread}"]`, 'Fix the flaky land queue')
+            yield* seeAttached(page, '#host-panel [data-host-scope="maocode"][aria-pressed="true"]')
             yield* shoot('01-panel')
             if (viewport.name === 'desktop') {
               yield* Effect.promise(() => page.locator('#host-panel [data-owner-row="web-dev"]').click())

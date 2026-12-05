@@ -35,6 +35,11 @@ const metrics = {
       { owner: { kind: 'test', label: 'vitest', thread: null }, processes: 4, cpuPercent: 8.2, memoryBytes: 0.6 * gib },
       { owner: { kind: 'supervised', label: 'web-dev', thread: 'th_web' }, processes: 2, cpuPercent: 3.1, memoryBytes: 0.3 * gib },
     ],
+    threads: [
+      { thread: 'th_land', title: 'Fix the flaky land queue', processes: 5, cpuPercent: 61.2, memoryBytes: 1.2 * gib },
+      { thread: 'th_tests', title: 'Port the usage page from dshfiles', processes: 4, cpuPercent: 8.2, memoryBytes: 0.6 * gib },
+      { thread: 'th_web', title: 'Plan the fleet view', processes: 2, cpuPercent: 3.1, memoryBytes: 0.3 * gib },
+    ],
     unavailable: [],
   },
 }
@@ -55,6 +60,7 @@ const processes = {
   ok: true as const,
   output: {
     at: 1765999910000,
+    scope: 'maocode' as const,
     matched: 5,
     processes: [
       row(900, 'claude', 58.3, 0.5 * gib, { kind: 'harness', label: 'claude', thread: null }),
@@ -75,8 +81,8 @@ export default defineScenes({
       state: 'empty',
       viewport: 'desktop',
       fixtures: [
-        { operation: 'host.metrics', reply: { ok: true, output: { ...metrics.output, maocode: [] } } },
-        { operation: 'host.processes', reply: { ok: true, output: { at: 1765999910000, matched: 0, processes: [] } } },
+        { operation: 'host.metrics', reply: { ok: true, output: { ...metrics.output, maocode: [], threads: [] } } },
+        { operation: 'host.processes', reply: { ok: true, output: { at: 1765999910000, scope: 'maocode', matched: 0, processes: [] } } },
       ],
     },
     { id: 'host-monitor-loading', label: 'Reading this machine', state: 'loading', viewport: 'desktop', fixtures: [] },

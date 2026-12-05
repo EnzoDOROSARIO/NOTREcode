@@ -4,6 +4,7 @@ import { contributeUi } from '@maocode/runtime-contracts/ui'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Config, Effect, FileSystem, Option, Schema } from 'effect'
 import {
+  type HostMetrics,
   HostMonitorFailure,
   type HostProcess,
   type HostProcesses,
@@ -14,6 +15,7 @@ import {
   KillRefused,
   peersHostMetrics,
   peersHostProcesses,
+  type ProcessScope,
 } from './contracts.ts'
 import { processRows, makeSampler, type Reading } from './sampler.ts'
 import { hostMonitorUi } from './ui-metadata.ts'
@@ -31,6 +33,8 @@ export interface HostMonitorOptions {
   readonly historySize?: number | undefined
   /** The volume the Disk tile shows. Default the installation home (`MAOCODE_HOME`, else `HOME`). */
   readonly diskPath?: string | undefined
+  /** The processes `host.processes` lists when the caller names no scope. Default `maocode`: what maocode runs. */
+  readonly processScope?: ProcessScope | undefined
 }
 
 /** `mao://<key>/host/<name>`: a paired installation's host resource, the one a grant covers. */
@@ -54,12 +58,16 @@ const matches = (row: HostProcess, query: string): boolean => {
   return `${row.name} ${row.command} ${owner} ${row.pid}`.toLowerCase().includes(needle)
 }
 
-/** The `host.processes` answer a reading gives: filtered, sorted, cut to `limit`. */
-const listProcesses = (reading: Reading, input: HostProcessesInput): HostProcesses => {
-  const rows = processRows(reading).filter(row => (input.scope !== 'maocode' || row.owner !== null) && matches(row, input.query ?? ''))
+/** The `host.processes` answer a reading gives: filtered, sorted, cut to `limit`; no scope asked takes the setting's. */
+const listProcesses = (reading: Reading, input: HostProcessesInput, defaultScope: ProcessScope): HostProcesses => {
+  const scope = input.scope ?? defaultScope
+  const rows = processRows(reading).filter(row => (scope !== 'maocode' || row.owner !== null) && matches(row, input.query ?? ''))
   const sorted = rows.toSorted(sorters[input.sort ?? 'cpu'])
-  return { at: reading.at, matched: rows.length, processes: sorted.slice(0, input.limit ?? 200) }
+  return { at: reading.at, scope, matched: rows.length, processes: sorted.slice(0, input.limit ?? 200) }
 }
+
+const ThreadTitle = Schema.Struct({ title: Schema.String })
+const decodeTitle = Schema.decodeUnknownOption(ThreadTitle)
 
 const invalidHost = (host: string) =>
   new HostMonitorFailure({
@@ -136,22 +144,47 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
         })
 
       const refuse = (pid: number, reason: KillRefused['reason'], message: string, hint: string) => new KillRefused({ pid, reason, message, hint })
+      const defaultScope = options.processScope ?? 'maocode'
+
+      // Each thread's title through the threads plugin when it is loaded, so a row reads as the conversation, not its id.
+      const titled = (metrics: HostMetrics) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threads = yield* Effect.forEach(
+            metrics.threads,
+            usage =>
+              kernel.invokeEncoded('threads.get', { thread: usage.thread }).pipe(
+                Effect.option,
+                Effect.map(answer => ({
+                  ...usage,
+                  title: Option.getOrNull(Option.flatMap(answer, raw => Option.map(decodeTitle(raw), found => found.title))),
+                })),
+              ),
+            { concurrency: 4 },
+          )
+          return { ...metrics, threads }
+        })
 
       return [
         contribute(hostMetrics).impl({
           name: 'sample',
           run: input =>
-            input.host === undefined ? Effect.map(sampler.current, reading => reading.metrics) : remote(input.host, peersHostMetrics, { host: input.host }),
+            input.host === undefined
+              ? Effect.flatMap(sampler.current, reading => titled(reading.metrics))
+              : remote(input.host, peersHostMetrics, { host: input.host }),
         }),
         contribute(hostProcesses).impl({
           name: 'sample',
           run: input =>
             input.host === undefined
-              ? Effect.map(sampler.current, reading => listProcesses(reading, input))
+              ? Effect.map(sampler.current, reading => listProcesses(reading, input, defaultScope))
               : remote(input.host, peersHostProcesses, { ...input, host: input.host }),
         }),
-        contribute(peersHostMetrics).impl({ name: 'sample', run: () => Effect.map(sampler.current, reading => reading.metrics) }),
-        contribute(peersHostProcesses).impl({ name: 'sample', run: input => Effect.map(sampler.current, reading => listProcesses(reading, input)) }),
+        contribute(peersHostMetrics).impl({ name: 'sample', run: () => Effect.flatMap(sampler.current, reading => titled(reading.metrics)) }),
+        contribute(peersHostProcesses).impl({
+          name: 'sample',
+          run: input => Effect.map(sampler.current, reading => listProcesses(reading, input, defaultScope)),
+        }),
         contribute(hostKill).impl({
           name: 'terminate',
           run: input =>

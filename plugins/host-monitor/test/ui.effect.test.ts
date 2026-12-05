@@ -31,6 +31,10 @@ const metrics: HostMetrics = {
     { owner: { kind: 'server', label: 'maocode server', thread: null }, processes: 1, cpuPercent: 12.4, memoryBytes: 0.4 * gib },
     { owner: { kind: 'supervised', label: 'dev', thread: 'th_web' }, processes: 2, cpuPercent: 3.1, memoryBytes: 0.3 * gib },
   ],
+  threads: [
+    { thread: 'th_api', title: 'Fix the flaky land queue', processes: 4, cpuPercent: 48.6, memoryBytes: 1.1 * gib },
+    { thread: 'th_web', title: null, processes: 2, cpuPercent: 3.1, memoryBytes: 0.3 * gib },
+  ],
   unavailable: [],
 }
 
@@ -49,11 +53,11 @@ const claude = process({ pid: 900, name: 'claude', cpuPercent: 58.3, owner: { ki
 const server = process({ pid: 812, name: 'mao serve :7340', command: 'mao serve :7340', owner: { kind: 'server', label: 'maocode server', thread: null } })
 const zed = process({ pid: 501, name: 'zed', cpuPercent: 4.2 })
 
-const loaded = HostMessage.Loaded({ metrics, processes: [claude, server, zed], matched: 3 })
+const loaded = HostMessage.Loaded({ metrics, processes: [claude, server, zed], matched: 3, scope: 'maocode' })
 
 const opened = Effect.gen(function* () {
   const s = yield* HtmlScene.make(HostNoDeps, {})
-  return s.resolve(LoadHost, loaded)
+  return s.expectExact(LoadHost.make({ scope: null, sort: 'cpu', query: '' })).resolve(LoadHost, loaded)
 })
 
 const inProcess = (pid: number, inner: Parameters<typeof Locator.inside>[1]) => Locator.inside(Locator.attr('data-host-process', String(pid)), inner)
@@ -95,16 +99,32 @@ describe('Host panel', () => {
     Effect.gen(function* () {
       const s = yield* opened
       s.click(Locator.attr('data-host-sort', 'memory'))
-        .expectExact(LoadHost.make({ scope: 'all', sort: 'memory', query: '' }))
-        .resolve(LoadHost, loaded)
-        .click(Locator.attr('data-host-scope', 'maocode'))
         .expectExact(LoadHost.make({ scope: 'maocode', sort: 'memory', query: '' }))
         .resolve(LoadHost, loaded)
+        .click(Locator.attr('data-host-scope', 'all'))
+        .expectExact(LoadHost.make({ scope: 'all', sort: 'memory', query: '' }))
+        .resolve(LoadHost, HostMessage.Loaded({ metrics, processes: [claude, server, zed], matched: 3, scope: 'all' }))
         .click(Locator.attr('data-owner-row', 'dev'))
         .expectExact(LoadHost.make({ scope: 'maocode', sort: 'memory', query: 'dev' }))
-        .resolve(LoadHost, HostMessage.Loaded({ metrics, processes: [], matched: 0 }))
+        .resolve(LoadHost, HostMessage.Loaded({ metrics, processes: [], matched: 0, scope: 'maocode' }))
         .expect(Locator.attr('data-host-empty', ''))
         .toHaveText('No process matches “dev”')
+    }),
+  )
+
+  it.effect('scene: opens on the setting’s scope and leads with what each thread costs; a thread row filters the table to it', () =>
+    Effect.gen(function* () {
+      const s = yield* opened
+      s.expect(Locator.attr('data-host-scope', 'maocode'))
+        .toHaveAttribute('aria-pressed', 'true')
+        .expect(Locator.attr('data-thread-row', 'th_api'))
+        .toHaveText(/Fix the flaky land queue49%1\.1 GB4/)
+        // No title known: the id stands in, never an empty row.
+        .expect(Locator.attr('data-thread-row', 'th_web'))
+        .toHaveText(/th_web/)
+        .click(Locator.attr('data-thread-row', 'th_api'))
+        .expectExact(LoadHost.make({ scope: 'maocode', sort: 'cpu', query: 'th_api' }))
+        .resolve(LoadHost, HostMessage.Loaded({ metrics, processes: [claude], matched: 1, scope: 'maocode' }))
     }),
   )
 
@@ -122,7 +142,7 @@ describe('Host panel', () => {
         .click(Locator.attr('data-end-confirm-button', ''))
         .expectExact(EndProcess.make({ pid: 900 }))
         .resolve(EndProcess, HostMessage.Ended({ pid: 900, name: 'claude' }))
-        .expectExact(LoadHost.make({ scope: 'all', sort: 'cpu', query: '' }))
+        .expectExact(LoadHost.make({ scope: 'maocode', sort: 'cpu', query: '' }))
         .expect(Locator.attr('id', 'host-notice'))
         .toHaveText('Ended claude (900).')
         .resolve(LoadHost, loaded)

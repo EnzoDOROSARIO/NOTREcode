@@ -12,6 +12,9 @@ const HostMonitorConfig = Schema.Struct({
   diskPath: Schema.optionalKey(Schema.NonEmptyString).annotate({
     description: 'The folder whose volume the Disk tile shows. Default the installation home.',
   }),
+  processScope: Schema.optionalKey(Schema.Literals(['maocode', 'all'])).annotate({
+    description: 'Which processes the Host panel and `mao host processes` list first: `maocode` (default) only what maocode runs, `all` every process.',
+  }),
 })
 type HostMonitorConfig = typeof HostMonitorConfig.Type
 
