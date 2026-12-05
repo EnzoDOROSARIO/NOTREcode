@@ -301,6 +301,7 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "server.history",
   "servers.add",
   "servers.check",
+  "servers.suggest",
   "skills.add",
   "skills.get",
   "skills.import",
@@ -950,6 +951,7 @@ export interface ExposedOperations {
   readonly "server.history": { readonly kind: "query"; readonly input: { readonly limit?: number; readonly participant?: string }; readonly output: { readonly sessions: ReadonlyArray<{ readonly id: string; readonly transport: "websocket" | "relay" | "http"; readonly participant: Participant3; readonly via: "token" | "device" | "peer"; readonly client: Client | null; readonly remoteAddress: string | null; readonly remote: boolean; readonly openedAt: number; readonly lastSeenAt: number; readonly closedAt: number | null; readonly calls: number }> } }
   readonly "servers.add": { readonly kind: "mutation"; readonly input: { readonly name: string; readonly url: string; readonly code?: string; readonly replace?: boolean }; readonly output: { readonly name: string; readonly url: string; readonly reference: string } }
   readonly "servers.check": { readonly kind: "query"; readonly input: { readonly url: string }; readonly output: { readonly url: string; readonly code: boolean; readonly name: string } }
+  readonly "servers.suggest": { readonly kind: "query"; readonly input: unknown; readonly output: { readonly machines: ReadonlyArray<{ readonly name: string; readonly url: string; readonly source: string; readonly online: boolean; readonly os: string | null }>; readonly notes: ReadonlyArray<{ readonly source: string; readonly message: string }> } }
   readonly "skills.add": { readonly kind: "mutation"; readonly input: { readonly name: string; readonly files: { readonly [key: string]: string }; readonly pack?: string; readonly replace?: boolean }; readonly output: SkillsAddOutput }
   readonly "skills.get": { readonly kind: "query"; readonly input: { readonly name: string; readonly files?: boolean }; readonly output: { readonly name: string; readonly description: string; readonly origin: "installed" | "project"; readonly path: string; readonly files: ReadonlyArray<string>; readonly pack: string | null; readonly instructions: string; readonly contents: { readonly [key: string]: string } | null } }
   readonly "skills.import": { readonly kind: "mutation"; readonly input: { readonly source: "claude" | "codex" | "opencode" | "pi"; readonly names: ReadonlyArray<string>; readonly mode: "copy" | "link"; readonly replace?: boolean }; readonly output: ReadonlyArray<SkillsAddOutput> }

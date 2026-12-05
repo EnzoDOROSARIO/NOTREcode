@@ -7117,6 +7117,9 @@ importers:
       '@maocode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
+      '@maocode/web-app':
+        specifier: workspace:*
+        version: link:../web-app
       effect:
         specifier: 'catalog:'
         version: 4.1.7
@@ -7138,6 +7141,9 @@ importers:
       '@maocode/tailscale':
         specifier: workspace:*
         version: link:..
+      '@maocode/web-app':
+        specifier: workspace:*
+        version: link:../../web-app
       effect:
         specifier: 'catalog:'
         version: 4.1.7

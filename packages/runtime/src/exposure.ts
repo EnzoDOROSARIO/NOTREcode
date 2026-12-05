@@ -583,6 +583,8 @@ export const adminOperations: ReadonlyArray<string> = [
   // Pairing another machine (the Runs on menu's Add a machine…): a health read, then a code redeemed into a stored token.
   'servers.check',
   'servers.add',
+  // The machines it offers (a tailnet's peer names and addresses): the same reach as pairing them.
+  'servers.suggest',
   // The sign-in request family: listing asks who wants in (addresses and clients), approving signs a browser in as the
   // caller, denying refuses one. Never a client read (rule 11); `web.requestAccess`/`web.requestStatus` are pre-auth and
   // in no group at all.

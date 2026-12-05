@@ -124,4 +124,27 @@ export const serversAdd = defineOperation({
   error: WebServerFailure,
 })
 
-export const operations = [webServers, webOpen, webServerInvoke, webServerStart, serversCheck, serversAdd] as const
+/** One machine Add a machine… offers before anything is typed: picking it fills the address and the name. */
+const SuggestedMachine = Schema.Struct({
+  name: Schema.String,
+  /** The address `servers.check` is asked, `http://box-a.tail0000.ts.net:7340`. */
+  url: Schema.String,
+  /** The plugin that knows this machine (`tailscale`). */
+  source: Schema.String,
+  online: Schema.Boolean,
+  os: Schema.NullOr(Schema.String),
+})
+
+export const serversSuggest = defineOperation({
+  id: 'servers.suggest',
+  kind: 'query',
+  description:
+    'Machines worth pairing that a plugin knows about (a tailnet’s peers, for one), with the address to test, and one note per source that could not answer, carrying its next step. Answers nothing until a plugin contributes. Probes nothing and stores nothing. Read-only.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({
+    machines: Schema.Array(SuggestedMachine),
+    notes: Schema.Array(Schema.Struct({ source: Schema.String, message: Schema.String })),
+  }),
+})
+
+export const operations = [webServers, webOpen, webServerInvoke, webServerStart, serversCheck, serversAdd, serversSuggest] as const

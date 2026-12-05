@@ -4,7 +4,7 @@ import type { WebServer } from '@maocode/runtime-contracts/servers'
 import { contributeUi } from '@maocode/runtime-contracts/ui'
 import { Effect, Layer, Option, Schema } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from 'effect/http'
-import { serversAdd, serversCheck, WebServerFailure, webOpen, webServerInvoke, webServers, webServerStart } from './contracts.ts'
+import { serversAdd, serversCheck, serversSuggest, WebServerFailure, webOpen, webServerInvoke, webServers, webServerStart } from './contracts.ts'
 import { addServer, checkServer } from './pairing.ts'
 import { WebAppOptions, type WebAppOptions as WebAppSettings } from './settings.ts'
 import { copyUrlCommand, copyUrlLauncher } from './ui-metadata.ts'
@@ -78,6 +78,23 @@ const exposures = exposeTools({
       cli: { positional: ['url'], capabilities: [] },
       render: { _tag: 'Text', lines: ['{url} answers as a maocode server; pair it as {name}'] },
     },
+    {
+      _tag: 'Tool',
+      operation: serversSuggest.id,
+      cli: { capabilities: [] },
+      render: {
+        _tag: 'Table',
+        rows: 'machines',
+        columns: [
+          { label: 'name', value: '{name}' },
+          { label: 'url', value: '{url}' },
+          { label: 'os', value: '{os}' },
+          { label: 'online', value: '{online|map:true=yes,false=no}' },
+          { label: 'from', value: '{source}' },
+        ],
+        empty: 'no machine to suggest: enable a plugin that knows some, such as `mao plugins enable tailscale`.',
+      },
+    },
     // The hand-written `mao servers add` (package.json `replaces`) takes the generated command's place: it confirms and prints.
     { _tag: 'Tool', operation: serversAdd.id, render: { _tag: 'Text', lines: ['paired {name} · {url}'] } },
     {
@@ -97,7 +114,7 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
   definePlugin({
     id: 'web-app',
     version: '0.1.0',
-    operations: [webServers, webOpen, webServerInvoke, webServerStart, serversCheck, serversAdd],
+    operations: [webServers, webOpen, webServerInvoke, webServerStart, serversCheck, serversAdd, serversSuggest],
     setup: Effect.gen(function* () {
       const settings = yield* Schema.decodeUnknownEffect(WebAppOptions)(options)
       const servers = settings.servers ?? []
@@ -257,6 +274,8 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
           strength: 'default',
           run: input => addServer(input).pipe(Effect.provide(options.http ?? FetchHttpClient.layer)),
         }),
+        // The seam a plugin that knows machines wraps: on its own, nothing to suggest.
+        contribute(serversSuggest).impl({ name: 'none', strength: 'default', run: () => Effect.succeed({ machines: [], notes: [] }) }),
         whenLoaded(exposures),
         contributeUi({ plugin: 'web-app', entries: [copyUrlCommand, copyUrlLauncher] }),
       ]

@@ -900,13 +900,18 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     name: 'composer.machine.add',
     webmcpLocal: true,
     title: 'Add a machine',
-    description: "Opens the new-thread page's Add a machine… form (servers.check, then servers.add). Pairing stays the person's press.",
-    input: Schema.Struct({}),
+    description:
+      "Opens the new-thread page's Add a machine… form (servers.check, then servers.add), listing the machines servers.suggest offers; with `url` (one of them, or any address) it fills the address and tests it. Pairing stays the person's press.",
+    input: Schema.Struct({
+      url: Schema.optionalKey(
+        Schema.String.check(Schema.isMaxLength(4096)).annotate({ description: 'An address to fill and test, such as a servers.suggest url.' }),
+      ),
+    }),
     run: call => {
       const thread = currentThread(call.model)
       if (typeof thread === 'string') return thread
       if (thread.threadView.threadId !== '') return 'Open a new thread first: page.thread.new.'
-      return toThreadView(call, [ThreadViewMessage.OpenedAdd({ flow: 'machine', source: '', parent: '' })])
+      return toThreadView(call, [ThreadViewMessage.OpenedAdd({ flow: 'machine', source: call.input.url ?? '', parent: '' })])
     },
     palette: query =>
       query.threadId === '' ? [{ label: 'Add a machine…', keywords: 'pair server remote host runs on mao serve', input: {}, onQuery: true }] : [],

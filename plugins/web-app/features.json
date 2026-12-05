@@ -199,9 +199,9 @@
     {
       "id": "add-machine",
       "title": "Add a machine from the Runs on menu",
-      "summary": "Runs on › Add a machine… pairs another `mao serve` without a terminal here: paste its address or the link `mao web login` printed, Test connection reads its health without spending the code, name it, and Add machine stores the token server-side and picks the machine. Try `mao servers check <url>`, then `mao servers add <name> <link>`.",
+      "summary": "Runs on › Add a machine… pairs another `mao serve` without a terminal here: paste its address or the link `mao web login` printed, Test connection reads its health without spending the code, name it, and Add machine stores the token server-side and picks the machine. Try `mao servers check <url>`, then `mao servers add <name> <link>`. Machines a plugin suggests (servers.suggest; a tailnet's computers with tailscale on) are rows above the address, online first: a pick fills the address and the name and runs Test connection, and `page.composer.machine.add { url }` does the same.",
       "surfaces": ["web", "cli", "agent"],
-      "operations": ["servers.check", "servers.add"],
+      "operations": ["servers.check", "servers.add", "servers.suggest"],
       "proof": [
         {
           "kind": "unit",
@@ -226,6 +226,35 @@
         {
           "kind": "cli",
           "recording": "apps/cli/artifacts/servers-check.txt"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/add-machine-dialog.effect.test.ts",
+          "test": "pressing a tailnet row fills address and name and tests the connection"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/add-machine-suggestions-desktop.png",
+          "phone": "apps/web/artifacts/add-machine-suggestions-phone.png"
+        }
+      ]
+    },
+    {
+      "id": "machine-suggestions",
+      "title": "Suggested machines in Add a machine…",
+      "summary": "servers.suggest is the seam Add a machine… reads for machines worth pairing: on its own it answers none, and a plugin that knows machines (tailscale) wraps it, appending its machines and one note per source that could not answer.",
+      "surfaces": ["server", "agent"],
+      "operations": ["servers.suggest"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/web-app/test/servers-suggest.test.ts",
+          "test": "with no contributor, `servers.suggest` answers no machines and no notes"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/web-app/test/servers-suggest.test.ts",
+          "test": "a contributor appends its machines and notes after what came before it"
         }
       ]
     }

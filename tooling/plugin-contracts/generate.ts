@@ -80,7 +80,7 @@ export const contractModules: ReadonlyArray<ContractModule> = [
   { package: '@maocode/compute-microvm', subpath: 'contracts' },
   { package: '@maocode/watchtower', subpath: 'contracts', array: 'watchtowerOperations' },
   { package: '@maocode/webmcp', subpath: 'contracts' },
-  { package: '@maocode/web-app', subpath: 'contracts', values: ['serversCheck', 'serversAdd'] },
+  { package: '@maocode/web-app', subpath: 'contracts', values: ['serversCheck', 'serversAdd', 'serversSuggest'] },
   { package: '@maocode/sessions', subpath: 'contracts' },
   { package: '@maocode/sessions', subpath: 'settings-contracts' },
   { package: '@maocode/triggers', subpath: 'contracts' },

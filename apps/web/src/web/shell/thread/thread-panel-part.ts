@@ -1130,7 +1130,7 @@ const addFlow = <M>(h: Html.H<M>, model: ThreadPanelModel, panel: string, toThre
       })
     : AddMachineDialog(h, {
         key: `machine:${panel}`,
-        props: { id: scopedId('thread-add-machine') },
+        props: { id: scopedId('thread-add-machine'), address: adding.source },
         onEmit: event => toThreadView(ThreadViewMessage.ClosedAdd({ result: event.name })),
       })
 }

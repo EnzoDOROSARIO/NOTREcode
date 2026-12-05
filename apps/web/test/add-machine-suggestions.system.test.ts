@@ -1,0 +1,82 @@
+import { assert, describe, it } from '@effect/vitest'
+import { Effect, FileSystem, Path } from 'effect'
+import { openSession, platform, seeAttached, type Viewport, webmcpBrowser } from './dev-session.ts'
+import { pairedTools } from './paired-page.ts'
+
+/**
+ * Add a machine… with the tailscale built-in on: the dialog lists the tailnet's computers (web-app's `servers.suggest`,
+ * which tailscale wraps) and a pick fills the address and tests it. A fake `tailscale` first on the dev process's PATH
+ * answers `status --json` with synthetic peers (`box-b.tail0000.ts.net`), never the owner's tailnet.
+ */
+const viewports: ReadonlyArray<Viewport> = [
+  { name: 'desktop', width: 1280, height: 800 },
+  { name: 'phone', width: 390, height: 844, touch: true },
+]
+
+const peer = (id: string, name: string, os: string, online: boolean, ip: string) => ({
+  ID: id,
+  HostName: name,
+  DNSName: `${name}.tail0000.ts.net.`,
+  OS: os,
+  TailscaleIPs: [ip],
+  Online: online,
+  LastSeen: '2026-12-04T09:30:00Z',
+})
+
+const status = JSON.stringify({
+  BackendState: 'Running',
+  Self: peer('self', 'box-a', 'macOS', true, '100.64.0.1'),
+  CurrentTailnet: { Name: 'tail0000.ts.net', MagicDNSSuffix: 'tail0000.ts.net' },
+  Peer: {
+    linux: peer('linux', 'box-b', 'linux', true, '100.64.0.2'),
+    windows: peer('windows', 'studio-pc', 'windows', false, '100.64.0.3'),
+    phone: peer('phone', 'phone-a', 'iOS', true, '100.64.0.4'),
+  },
+})
+
+const fakeTailscaleOnPath = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const bin = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-fake-tailscale-' })
+  yield* fs.writeFileString(path.join(bin, 'status.json'), status)
+  const program = path.join(bin, 'tailscale')
+  yield* fs.writeFileString(program, ['#!/bin/sh', `[ "$*" = 'status --json' ] && exec /bin/cat '${path.join(bin, 'status.json')}'`, 'exit 0', ''].join('\n'))
+  yield* fs.chmod(program, 0o755)
+  return bin
+})
+
+describe('web: Add a machine… suggestions', () => {
+  it.layer(platform, { excludeTestServices: true })(it => {
+    it.effect(
+      'lists the tailnet computers, online first, and a pick fills the address and tests it',
+      () =>
+        Effect.gen(function* () {
+          const bin = yield* fakeTailscaleOnPath
+          const { paths, open, pageErrors } = yield* openSession('[]', {
+            browserArgs: webmcpBrowser,
+            env: { MAOCODE_WEB_ENABLE: 'tailscale', PATH: `${bin}:${globalThis.process?.env.PATH ?? ''}` },
+          })
+          for (const viewport of viewports) {
+            const page = yield* open(viewport)
+            const { call } = yield* pairedTools(page, viewport)
+            const opened = yield* call('page.composer.machine.add')
+            assert.isFalse(opened.isError, opened.content[0]?.text ?? '')
+            yield* seeAttached(page, '[data-machine-suggestion="http://box-b.tail0000.ts.net:7340"][data-online="true"]')
+            yield* seeAttached(page, '[data-machine-suggestion="http://studio-pc.tail0000.ts.net:7340"][data-online="false"]')
+            const rows = yield* Effect.promise(() =>
+              page.locator('[data-machine-suggestion]').evaluateAll(nodes => nodes.map(node => node.getAttribute('data-machine-suggestion'))),
+            )
+            assert.deepStrictEqual(rows, ['http://box-b.tail0000.ts.net:7340', 'http://studio-pc.tail0000.ts.net:7340'], 'phones are not offered')
+            yield* paths.shoot(page, `add-machine-suggestions-${viewport.name}.png`)
+            yield* Effect.promise(() => page.locator('[data-machine-suggestion="http://box-b.tail0000.ts.net:7340"]').click())
+            // Nothing serves box-b in this run: the pick ran Test connection, which is either still trying or has said so.
+            yield* seeAttached(page, '[data-machine-error], [data-machine-test][disabled]')
+            assert.strictEqual(yield* Effect.promise(() => page.locator('[data-machine-address]').inputValue()), 'http://box-b.tail0000.ts.net:7340')
+            yield* Effect.promise(() => page.close())
+          }
+          assert.deepStrictEqual(pageErrors, [])
+        }).pipe(Effect.scoped),
+      120_000,
+    )
+  })
+})

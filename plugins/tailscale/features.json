@@ -28,7 +28,14 @@
           "kind": "cli",
           "recording": "plugins/tailscale/evidence/mao-tailscale-machines.txt"
         }
-      ]
+      ],
+      "evidence": {
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["plugins/tailscale/evidence/mao-tailscale-machines.txt"]
+        }
+      }
     },
     {
       "id": "serve-on-tailnet",
@@ -66,6 +73,28 @@
         {
           "kind": "cli",
           "recording": "plugins/tailscale/evidence/mao-tailscale-serve.txt"
+        }
+      ],
+      "evidence": {
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["plugins/tailscale/evidence/mao-tailscale-serve.txt"]
+        }
+      }
+    },
+    {
+      "id": "tailnet-add-machine",
+      "title": "Offer this tailnet's computers in Add a machine…",
+      "summary": "While the plugin is on, Add a machine… lists this tailnet's computers (macOS, Linux, Windows; phones left out), online first, through web-app's generic servers.suggest, which this plugin wraps. Picking one fills `http://<name>.<tailnet>.ts.net:7340` (`tailscale.maoPort`) and its name and runs Test connection. A missing or logged-out Tailscale is one note with its fix, never a failure. `mao servers suggest` prints the same list.",
+      "surfaces": ["server", "agent"],
+      "operations": ["servers.suggest"],
+      "settings": ["tailscale.maoPort"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/tailscale/test/suggest.test.ts",
+          "test": "tailscale appends online macOS/Linux/Windows peers as `http://<dnsName>:7340`, phones left out, and a missing binary becomes one note, not a failure"
         }
       ]
     }

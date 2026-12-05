@@ -7,6 +7,7 @@ import { type Machine, TailscaleUnavailable, tailscaleMachines, tailscaleServeSt
 import { resolveTailscaleSettings, TailscaleOptions } from './options.ts'
 import { makeServe } from './serve.ts'
 import { decodeTailnetStatus, type Tailnet } from './status.ts'
+import { suggestMachines } from './suggest.ts'
 
 /** One doctor finding, as much of it as this plugin reads and writes back (the runtime's own shape, by id). */
 interface DoctorFindingView {
@@ -105,6 +106,7 @@ export const makeTailscalePlugin = (options: TailscaleOptions = {}) =>
         contribute(tailscaleServeStart).impl({ name: 'tailscale-cli', run: input => serve.start(input) }),
         contribute(tailscaleServeStop).impl({ name: 'tailscale-cli', run: input => serve.stop(input) }),
         doctorFinding,
+        suggestMachines({ machines: Effect.map(tailnet, status => status.machines), maoPort: settings.maoPort }),
       ]
     }),
   })

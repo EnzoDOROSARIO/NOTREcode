@@ -330,6 +330,7 @@ secrets.remove
 secrets.set
 servers.add
 servers.check
+servers.suggest
 sessions.enable
 sessions.import
 sessions.importRecent

@@ -1,7 +1,7 @@
 import { Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { AddMachineDialogNoDeps, AddMachineEvents, AddMachineMessage, Pair, Test } from '../src/web/views/add-machine-dialog.ts'
+import { AddMachineDialogNoDeps, AddMachineEvents, AddMachineMessage, Pair, Suggest, Test } from '../src/web/views/add-machine-dialog.ts'
 
 /**
  * Add a machine… as data (`views/add-machine-dialog.ts`): the address is tested first (`servers.check`, nothing spent),
@@ -13,7 +13,8 @@ describe('Add a machine…', () => {
 
   it.effect('a pasted pairing link is tested, named after its host and paired without asking for a code', () =>
     Effect.gen(function* () {
-      const s = yield* Story.make(AddMachineDialogNoDeps, { id: 'machine' })
+      const s = yield* Story.make(AddMachineDialogNoDeps, { id: 'machine', address: '' })
+      s.resolve(Suggest, AddMachineMessage.Suggested({ machines: [], notes: [] }))
       s.send(AddMachineMessage.TypedAddress({ value: link }))
       s.send(AddMachineMessage.PressedTest()).expectExact(Test.make({ url: link }))
       s.resolve(Test, AddMachineMessage.Tested({ result: { url: 'http://box.tail1234.ts.net:7340', code: true, name: 'box' }, error: '' }))
@@ -25,7 +26,8 @@ describe('Add a machine…', () => {
 
   it.effect('a bare address asks for its one-time code; a refused test or pairing stays open with the reason', () =>
     Effect.gen(function* () {
-      const s = yield* Story.make(AddMachineDialogNoDeps, { id: 'machine' })
+      const s = yield* Story.make(AddMachineDialogNoDeps, { id: 'machine', address: '' })
+      s.resolve(Suggest, AddMachineMessage.Suggested({ machines: [], notes: [] }))
       s.send(AddMachineMessage.TypedAddress({ value: 'http://box:9' }))
       s.send(AddMachineMessage.PressedTest()).expectExact(Test.make({ url: 'http://box:9' }))
       s.resolve(Test, AddMachineMessage.Tested({ result: null, error: 'WebServerFailure: could not reach http://box:9' }))
@@ -41,6 +43,46 @@ describe('Add a machine…', () => {
       s.resolve(Pair, AddMachineMessage.Paired({ name: '', error: 'WebServerFailure: refused the code' }))
       assert.include(s.model.error, 'refused the code')
       s.send(AddMachineMessage.PressedClose()).emitted(AddMachineEvents.Closed({ name: '' }))
+    }),
+  )
+
+  const tailnet = {
+    machines: [
+      { name: 'box-b', url: 'http://box-b.tail0000.ts.net:7340', source: 'tailscale', online: true, os: 'linux' },
+      { name: 'box-c', url: 'http://box-c.tail0000.ts.net:7340', source: 'tailscale', online: false, os: 'windows' },
+    ],
+    notes: [],
+  }
+
+  it.effect('pressing a tailnet row fills address and name and tests the connection', () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(AddMachineDialogNoDeps, { id: 'machine', address: '' })
+      s.resolve(Suggest, AddMachineMessage.Suggested(tailnet))
+      assert.deepStrictEqual(
+        s.model.suggestions.map(machine => machine.name),
+        ['box-b', 'box-c'],
+      )
+      s.send(AddMachineMessage.PickedSuggestion({ url: 'http://box-b.tail0000.ts.net:7340', name: 'box-b' })).expectExact(
+        Test.make({ url: 'http://box-b.tail0000.ts.net:7340' }),
+      )
+      assert.strictEqual(s.model.address, 'http://box-b.tail0000.ts.net:7340')
+      assert.strictEqual(s.model.name, 'box-b')
+      s.resolve(Test, AddMachineMessage.Tested({ result: { url: 'http://box-b.tail0000.ts.net:7340', code: false, name: 'box-b' }, error: '' }))
+      assert.strictEqual(s.model.name, 'box-b', 'the picked name is kept')
+    }),
+  )
+
+  it.effect('a source that cannot answer shows its note; opened with an address, the dialog tests it at once', () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(AddMachineDialogNoDeps, { id: 'machine', address: '' })
+      s.resolve(Suggest, AddMachineMessage.Suggested({ machines: [], notes: [{ source: 'tailscale', message: 'Tailscale is not installed here.' }] }))
+      assert.deepStrictEqual(s.model.notes, ['Tailscale is not installed here.'])
+      const opened = yield* Story.make(AddMachineDialogNoDeps, { id: 'machine', address: 'http://box-b.tail0000.ts.net:7340' })
+      assert.strictEqual(opened.model.address, 'http://box-b.tail0000.ts.net:7340')
+      assert.strictEqual(opened.model.busy, 'testing')
+      opened.resolve(Suggest, AddMachineMessage.Suggested({ machines: [], notes: [] }))
+      opened.resolve(Test, AddMachineMessage.Tested({ result: { url: 'http://box-b.tail0000.ts.net:7340', code: false, name: 'box-b' }, error: '' }))
+      assert.strictEqual(opened.model.name, 'box-b')
     }),
   )
 })

@@ -15,6 +15,7 @@
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
     "@maocode/runtime-contracts": "workspace:*",
+    "@maocode/web-app": "workspace:*",
     "effect": "catalog:"
   },
   "maocode": {

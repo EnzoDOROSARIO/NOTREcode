@@ -13,6 +13,13 @@ export interface ContractRow {
   readonly operations: () => Promise<ReadonlyArray<AnyOperation>>
 }
 
+/** The `@maocode/web-app/contracts` exports `mao ops` lists one by one, kept off the row that names them. */
+const webAppContractsValues = (module: typeof import('@maocode/web-app/contracts')): ReadonlyArray<AnyOperation> => [
+  module.serversCheck,
+  module.serversAdd,
+  module.serversSuggest,
+]
+
 /** The `@maocode/ai-accounts/contracts` exports `mao ops` lists one by one, kept off the row that names them. */
 const aiAccountsContractsValues = (module: typeof import('@maocode/ai-accounts/contracts')): ReadonlyArray<AnyOperation> => [
   module.accountsList,
@@ -70,7 +77,7 @@ export const contractRows: ReadonlyArray<ContractRow> = [
   { package: '@maocode/compute-microvm', operations: () => import('@maocode/compute-microvm/contracts').then(module => module.operations) },
   { package: '@maocode/watchtower', operations: () => import('@maocode/watchtower/contracts').then(module => module.watchtowerOperations) },
   { package: '@maocode/webmcp', operations: () => import('@maocode/webmcp/contracts').then(module => module.operations) },
-  { package: '@maocode/web-app', operations: () => import('@maocode/web-app/contracts').then(module => [module.serversCheck, module.serversAdd]) },
+  { package: '@maocode/web-app', operations: () => import('@maocode/web-app/contracts').then(module => webAppContractsValues(module)) },
   { package: '@maocode/sessions', operations: () => import('@maocode/sessions/contracts').then(module => module.operations) },
   { package: '@maocode/sessions', operations: () => import('@maocode/sessions/settings-contracts').then(module => module.operations) },
   { package: '@maocode/triggers', operations: () => import('@maocode/triggers/contracts').then(module => module.operations) },
