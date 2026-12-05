@@ -7,6 +7,7 @@ import { catchUpBuiltin } from '@maocode/catch-up/builtin'
 import { dropBuiltin } from '@maocode/drop/builtin'
 import { evalsBuiltin } from '@maocode/evals/builtin'
 import { inspectBuiltin } from '@maocode/inspect/builtin'
+import { priceTagBuiltin } from '@maocode/price-tag/builtin'
 import { timestampsBuiltin } from '@maocode/timestamps/builtin'
 import { tweetContextBuiltin } from '@maocode/tweet-context/builtin'
 import { webmcpBuiltin } from '@maocode/webmcp/builtin'
@@ -31,6 +32,7 @@ export type CarriedPackages = {
   readonly '@maocode/drop': typeof import('@maocode/drop')
   readonly '@maocode/evals': typeof import('@maocode/evals')
   readonly '@maocode/inspect': typeof import('@maocode/inspect')
+  readonly '@maocode/price-tag': typeof import('@maocode/price-tag')
   readonly '@maocode/timestamps': typeof import('@maocode/timestamps')
   readonly '@maocode/tweet-context': typeof import('@maocode/tweet-context')
   readonly '@maocode/webmcp': typeof import('@maocode/webmcp')
@@ -48,6 +50,7 @@ export const pluginBuiltinEntries = {
   '@maocode/drop': () => builtin(dropBuiltin),
   '@maocode/evals': () => builtin(evalsBuiltin),
   '@maocode/inspect': () => builtin(inspectBuiltin),
+  '@maocode/price-tag': () => builtin(priceTagBuiltin),
   '@maocode/timestamps': () => builtin(timestampsBuiltin),
   '@maocode/tweet-context': () => builtin(tweetContextBuiltin),
   '@maocode/webmcp': () => builtin(webmcpBuiltin),

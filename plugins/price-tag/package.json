@@ -1,0 +1,28 @@
+{
+  "name": "@maocode/price-tag",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./builtin": "./src/builtin.ts",
+    "./contracts": "./src/contracts.ts",
+    "./ui-metadata": "./src/ui-metadata.ts",
+    "./ui/chip": "./src/ui/chip.ts",
+    "./ui/meter": "./src/ui/meter.ts"
+  },
+  "dependencies": {
+    "@effect/ui": "catalog:",
+    "@maocode/design": "workspace:*",
+    "@maocode/kernel": "workspace:*",
+    "@maocode/mcp": "workspace:*",
+    "@maocode/runtime-contracts": "workspace:*",
+    "@maocode/threads": "workspace:*",
+    "@maocode/web-plugin": "workspace:*",
+    "effect": "catalog:"
+  },
+  "maocode": {
+    "id": "price-tag"
+  }
+}

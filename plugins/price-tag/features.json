@@ -1,0 +1,35 @@
+{
+  "plugin": "price-tag",
+  "features": [
+    {
+      "id": "next-turn-quote",
+      "title": "See what the next turn will cost before sending it",
+      "summary": "usage.quote estimates the next agent turn on a thread as ranges: tokens from the context now plus the draft, an output range and calls per turn from the thread's recorded calls, the model's price (models.list), the share of the paying account's current quota window calibrated on what the window already took, and every budget the thread counts against; fanout multiplies it for a Best-of. The composer shows it as a quiet chip (the meter line on a phone) with `?` for an unknown price or share; past half the window or a budget's 80 % mark it takes the warning colour and the first Send holds with the reason, the next Send sends. Off by default; spends no tokens.",
+      "surfaces": ["web"],
+      "operations": ["usage.quote"],
+      "settings": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/price-tag/test/quote.test.ts",
+          "test": "prices the next turn from the prompt, the thread calls per turn and its output range"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/price-tag/test/quote.test.ts",
+          "test": "still answers with every plugin it reads off: no price, no window, assumed ranges"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/price-tag.system.test.ts",
+          "test": "quotes the next turn, reads $? without a price, warns past a budget mark and makes Send ask once"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/poc-2026-12-05/price-tag/03-warning-desktop.png",
+          "phone": "apps/web/artifacts/poc-2026-12-05/price-tag/03-warning-phone.png"
+        }
+      ]
+    }
+  ]
+}
