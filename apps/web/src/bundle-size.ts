@@ -608,7 +608,15 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * lazy kit import. Tried first, measured: the kit barrel as a namespace (317 890), the deep `@effect/ui-kit/Popover`
  * import (317 356, and the dev server then loads Effect UI twice), and no kit at all (316 372).
  */
-export const webBudgets = { entryGzipBytes: 59_130, initialGzipBytes: 317_060 } as const
+/*
+ * Entry 59 130 → 59 700 and initial 317 060 → 320 340 on 2026-12-05 for the combined r20 line (DSH account import,
+ * effect 4.1.7 and the Vite 8.4 / Rolldown 1.3 bumps, secret times, palette prefixes, attachments, whiteboard, page.pick,
+ * the bottom dock and terminal, review viewed marks, the chrome, add-flows, Linear board and popover-forms stacks):
+ * measured at the line's tip on this Mac, entry 59 604 and initial 320 240 B gz; each budget sits ~100 B above for the
+ * Linux lander. Each stack's own measurement and what it tried first is in the comments above; the new panels
+ * (whiteboard, terminal, board views) load lazily.
+ */
+export const webBudgets = { entryGzipBytes: 59_700, initialGzipBytes: 320_340 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

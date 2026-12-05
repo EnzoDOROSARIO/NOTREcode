@@ -168,7 +168,12 @@ const pureCalls = [
  * first frame or answer the first drag, so they cannot load lazily; a shorter grip SVG and dropping a dock-only class
  * were tried first.
  */
-export const layoutBudgets = { eagerGzipBytes: 31_400 } as const
+/*
+ * 31 400 → 31 270 on 2026-12-05 for the combined r20 line (the bottom dock, the rail drop zones and grip, and the rail's
+ * popovers on the kit's Popover, measured apart above): 31 171 B on this Mac at the line's tip
+ * (`node packages/docklayout/test/print-bundle-size.ts`), ~100 B above for the Linux lander.
+ */
+export const layoutBudgets = { eagerGzipBytes: 31_270 } as const
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(
