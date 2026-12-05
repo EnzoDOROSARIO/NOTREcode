@@ -87,11 +87,17 @@ Status tags follow [README.md](README.md#status-legend). A row that needs more t
 
 ## Runtimes
 
-| Item                                  | Status   | Why                                                                           | Source      | Date       |
-| ------------------------------------- | -------- | ----------------------------------------------------------------------------- | ----------- | ---------- |
-| C0: one real Mistral Vibe turn        | OPEN     | waits for Vibe 3.x from Nix, then a user sign-in; chunk C waits               | runtimes.md | 2026-11-26 |
-| A second account per Copilot/Vibe     | DEFERRED | one account each until a real second login proves the keychain is not shared  | runtimes.md | 2026-11-26 |
-| Re-record C0 with DeepSeek V4.1 Flash | DEFERRED | user uses only V4.1 Flash through Vibe; the recorded turn used Vibe's default | runtimes.md | 2026-11-26 |
+| Item                                                                 | Status   | Why                                                                                                                   | Source                   | Date       |
+| -------------------------------------------------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------- | ------------------------ | ---------- |
+| C0: one real Mistral Vibe turn                                       | OPEN     | waits for Vibe 3.x from Nix, then a user sign-in; chunk C waits                                                       | runtimes.md              | 2026-11-26 |
+| A second account per Copilot/Vibe                                    | DEFERRED | one account each until a real second login proves the keychain is not shared                                          | runtimes.md              | 2026-11-26 |
+| Re-record C0 with DeepSeek V4.1 Flash                                | DEFERRED | user uses only V4.1 Flash through Vibe; the recorded turn used Vibe's default                                         | runtimes.md              | 2026-11-26 |
+| MCP gateway for OpenCode, Copilot, Vibe, pi and the Codex app-server | DEFERRED | each takes MCP config its own way (env JSON, a config file, thread params); Claude Code and Codex exec came first     | watchtower-2026-12-05 #1 | 2026-12-05 |
+| MCP gateway on a worker turn                                         | DEFERRED | `mao mcp serve` on a worker reaches another installation; needs an HTTP endpoint and a per-turn token like t3code's   | watchtower-2026-12-05 #1 | 2026-12-05 |
+| MCP gateway scoped to the thread                                     | DEFERRED | the gateway caller acts for the owner with no thread scope; t3code binds a token to one thread                        | watchtower-2026-12-05 #1 | 2026-12-05 |
+| A real Claude Code / Codex turn using the gateway                    | OPEN     | the argv is tested against the fake CLI only; a subscription turn proves the CLIs accept it                           | watchtower-2026-12-05 #1 | 2026-12-05 |
+| `mao mcp login` loopback test and CLI recording                      | OPEN     | the operations are tested against a fake provider; the CLI's listener and printed URL are not                         | watchtower-2026-12-05 #4 | 2026-12-05 |
+| MCP OAuth for confidential clients                                   | DEFERRED | public clients with PKCE cover hosted servers; a provider that issues client secrets needs a secret reference for one | watchtower-2026-12-05 #4 | 2026-12-05 |
 
 ## Activity
 
