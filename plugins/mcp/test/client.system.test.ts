@@ -31,7 +31,7 @@ describe('MCP client', () => {
 
           const status = yield* kernel.invoke(mcpServersAdd, { server: fake })
           assert.strictEqual(status.state, 'connected')
-          assert.deepStrictEqual([...status.operations].sort(), ['mcp.fake.add_tool', 'mcp.fake.bump', 'mcp.fake.echo'])
+          assert.deepStrictEqual([...status.operations].sort(), ['mcp.fake.add_tool', 'mcp.fake.bump', 'mcp.fake.echo', 'mcp.fake.exit'])
           assert.deepStrictEqual(status.serverInfo, { name: 'fake', version: '1.0.0' })
 
           const echo = yield* kernel.operation('mcp.fake.echo')
@@ -70,6 +70,27 @@ describe('MCP client', () => {
         }),
       ).pipe(Effect.provide(services())),
     spawnTimeout,
+  )
+
+  it.live(
+    'a server process that exits keeps its tools listed, and the next call reconnects it',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const kernel = yield* makeKernel([mcpPlugin()])
+          yield* kernel.invoke(mcpServersAdd, { server: { name: 'fake', transport: fake.transport } })
+          const lost = yield* Effect.flip(kernel.invokeEncoded('mcp.fake.exit', {}))
+          assert.match(JSON.stringify(lost), /next call reconnects.*check whether exit ran/)
+          assert.isTrue(hasOperation('mcp.fake.echo')(yield* kernel.operations), 'the tools stay listed while the server is down')
+          assert.deepInclude(yield* kernel.invokeEncoded('mcp.fake.echo', { text: 'back' }), { text: 'echo: back' })
+          // A write is sent on the new process too: the dead one was known dead before anything was sent.
+          yield* Effect.flip(kernel.invokeEncoded('mcp.fake.exit', {}))
+          assert.deepInclude(yield* kernel.invokeEncoded('mcp.fake.bump', {}), { text: 'count 1' })
+          const [status] = yield* kernel.invoke(mcpServersList, {})
+          assert.strictEqual(status?.state, 'connected')
+        }),
+      ).pipe(Effect.provide(services())),
+    spawnTimeout * 2,
   )
 
   it.live(

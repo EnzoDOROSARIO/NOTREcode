@@ -24,6 +24,8 @@ interface StdioTransport {
   readonly notifications: Queue.Dequeue<JsonRpcNotification>
   /** A raw request outside the typed client (`resources/subscribe`). */
   readonly request: (method: string, params: JsonObject) => Effect.Effect<JsonRpcResponse, McpClientError.McpClientError>
+  /** Completes with the reason once the server's output closed (it exited) or the transport was shut down. */
+  readonly closed: Effect.Effect<string>
 }
 
 /**
@@ -109,5 +111,9 @@ export const stdioTransport = Effect.fn('mcp stdio connect')(function* (options:
     transport,
     notifications,
     request: (method, params) => exchange({ jsonrpc: '2.0', id: `maocode-${nextRawId++}`, method, params }),
+    closed: Deferred.await(closed).pipe(
+      Effect.flip,
+      Effect.map(error => error.message),
+    ),
   } satisfies StdioTransport
 })

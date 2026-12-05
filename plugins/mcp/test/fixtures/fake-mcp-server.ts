@@ -1,7 +1,7 @@
 /**
  * A real MCP server over stdio, built with Effect's McpServer, for the client tests: `echo` (read-only), `add_tool`
  * (registers a tool at runtime, so the server sends `tools/list_changed`) and `bump` (sends `resources/updated` for
- * `fake://counter` to subscribed sessions). Run with `node fake-mcp-server.ts`.
+ * `fake://counter` to subscribed sessions) and `exit` (the process exits before answering). Run with `node fake-mcp-server.ts`.
  */
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
@@ -66,6 +66,12 @@ const registrations = Layer.effectDiscard(
           yield* server.notifications['notifications/resources/updated']({ uri: 'fake://counter' })
           return textResult(`count ${count}`)
         }),
+    })
+    yield* addTool({
+      name: 'exit',
+      description: 'Exit the server process without answering',
+      properties: {},
+      handle: () => Effect.sync(() => process.exit(0)),
     })
     yield* server.addResource({
       resource: new McpSchema.Resource({ uri: 'fake://counter', name: 'counter', mimeType: 'text/plain' }),

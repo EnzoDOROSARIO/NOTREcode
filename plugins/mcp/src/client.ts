@@ -94,6 +94,16 @@ const contentJson = (content: ReadonlyArray<McpSchema.ContentBlock>) => content.
 const isExpiredSession = (error: McpClientError.McpClientError) =>
   McpClientError.isMcpClientError(error) && Schema.is(McpClientError.ClosedError)(error.reason) && error.reason.sessionExpired === true
 
+/** The transport broke (the process exited, the socket dropped): the server may be fine, the connection is not. */
+const isLostConnection = (error: McpClientError.McpClientError) =>
+  McpClientError.isMcpClientError(error) && (Schema.is(McpClientError.TransportError)(error.reason) || Schema.is(McpClientError.ClosedError)(error.reason))
+
+/** A reconnected server still offers the tool this operation was registered for, with the same input and read-only mark. */
+const sameTool = (fresh: McpSchema.Tool | undefined, bound: McpSchema.Tool): fresh is McpSchema.Tool =>
+  fresh !== undefined &&
+  (fresh.annotations?.readOnlyHint === true) === (bound.annotations?.readOnlyHint === true) &&
+  JSON.stringify(fresh.inputSchema) === JSON.stringify(bound.inputSchema)
+
 const bindTool = (options: { readonly sessions: Sessions; readonly entry: Entry; readonly server: string; readonly tool: McpSchema.Tool }): ToolBinding => {
   const tool = options.tool
   const readOnly = tool.annotations?.readOnlyHint === true
@@ -127,14 +137,34 @@ const bindTool = (options: { readonly sessions: Sessions; readonly entry: Entry;
         })
   const call = (input: Readonly<Record<string, Schema.Json>>) =>
     Effect.gen(function* () {
+      const before = options.entry.live
+      // A connection known to be down reconnects before anything is sent, so even a write is safe to send on the new one.
       const live = yield* options.sessions.current(options.entry)
       if (!live.alive)
         return yield* Effect.fail(
-          failed(`the MCP server ${options.server} is disconnected (${live.error ?? 'closed'}); run mcp.servers.refresh to reconnect it`),
+          failed(`the MCP server ${options.server} is disconnected and reconnecting failed (${live.error ?? 'closed'}); check it with mcp.servers.list`),
+        )
+      if (
+        live !== before &&
+        !sameTool(
+          live.tools.find(each => each.name === tool.name),
+          tool,
+        )
+      )
+        return yield* Effect.fail(
+          unreachable(`the MCP server ${options.server} reconnected but no longer lists ${tool.name} with the same input, so the call was not sent`),
         )
       const first = yield* Effect.result(send(live, tool, input))
       if (first._tag === 'Success') return yield* answer(first.success)
-      if (!isExpiredSession(first.failure)) return yield* Effect.fail(unreachable(first.failure.message))
+      if (!isExpiredSession(first.failure)) {
+        if (!isLostConnection(first.failure)) return yield* Effect.fail(unreachable(first.failure.message))
+        options.entry.stale = true
+        return yield* Effect.fail(
+          failed(
+            `the connection to ${options.server} was lost (${first.failure.message}); the next call reconnects${readOnly ? '' : `, so check whether ${tool.name} ran before asking again`}`,
+          ),
+        )
+      }
       // A write cannot be replayed: the server may have committed it before its session answer was lost.
       if (!readOnly) {
         options.entry.stale = true
@@ -148,7 +178,7 @@ const bindTool = (options: { readonly sessions: Sessions; readonly entry: Entry;
       if (Option.isNone(recovered))
         return yield* Effect.fail(unreachable(`the MCP session for ${options.server} expired and reconnecting failed (${live.error ?? 'no reason given'})`))
       const fresh = recovered.value.tools.find(each => each.name === tool.name)
-      if (fresh === undefined || fresh.annotations?.readOnlyHint !== true || JSON.stringify(fresh.inputSchema) !== JSON.stringify(tool.inputSchema))
+      if (!sameTool(fresh, tool))
         return yield* Effect.fail(
           unreachable(
             `the MCP session for ${options.server} expired and the server no longer lists ${tool.name} with the same read-only input, so the call was not retried`,
@@ -257,6 +287,15 @@ export const makeConnectionPool = (options: PoolOptions) => {
               ),
             ),
         )
+        yield* stdio.closed.pipe(
+          Effect.flatMap(reason =>
+            Effect.sync(() => {
+              live.alive = false
+              live.error = reason
+            }),
+          ),
+          Effect.forkScoped,
+        )
         yield* watchNotifications(config.name, live, stdio.notifications, handle).pipe(
           Effect.onExit(() =>
             Effect.sync(() => {
@@ -321,32 +360,33 @@ export const makeConnectionPool = (options: PoolOptions) => {
    * identity check keeps a late failure from replacing a generation another caller already opened.
    */
   const reconnect = (entry: Entry, expired: Live) =>
-    entry.config.transport._tag === 'Stdio'
-      ? Effect.succeed(Option.none<Live>())
-      : entry.lock.withPermits(1)(
-          Effect.suspend(() => {
-            if (entry.live !== expired) return Effect.succeed(Option.some(entry.live))
-            return Effect.gen(function* () {
-              const opened = yield* entry.reopen
-              if (Option.isNone(opened)) {
-                expired.alive = false
-                expired.error = failures.get(entry.name) ?? 'the reconnect failed'
-                entry.stale = false
-                return Option.none<Live>()
-              }
-              entry.live = opened.value
-              entry.stale = false
-              yield* retire(expired)
-              return Option.some(opened.value)
-            })
-          }),
-        )
+    entry.lock.withPermits(1)(
+      Effect.suspend(() => {
+        if (entry.live !== expired) return Effect.succeed(Option.some(entry.live))
+        return Effect.gen(function* () {
+          const opened = yield* entry.reopen
+          if (Option.isNone(opened)) {
+            expired.alive = false
+            expired.error = failures.get(entry.name) ?? 'the reconnect failed'
+            entry.stale = false
+            return Option.none<Live>()
+          }
+          entry.live = opened.value
+          entry.stale = false
+          yield* retire(expired)
+          return Option.some(opened.value)
+        })
+      }),
+    )
 
-  /** The generation to send on: a session a write confirmed expired reconnects before the next call rides it. */
+  /**
+   * The generation to send on: a connection that closed, or whose last call lost it or saw a write's session expire,
+   * reconnects before the next call rides it (OpenCode 2.4.5: tools stay listed, the next call reconnects).
+   */
   const current = (entry: Entry) =>
     Effect.suspend(() => {
       const live = entry.live
-      return entry.stale ? Effect.map(reconnect(entry, live), () => entry.live) : Effect.succeed(live)
+      return entry.stale || !live.alive ? Effect.map(reconnect(entry, live), () => entry.live) : Effect.succeed(live)
     })
 
   const sessions: Sessions = { current, borrow, reconnect }
@@ -417,7 +457,12 @@ export const makeConnectionPool = (options: PoolOptions) => {
           return true
         })
         .map(tool => bindTool({ sessions, entry: held, server: config.name, tool }))
-      return { status: statusOf(config, held, bindings), bindings } satisfies Lease
+      return {
+        get status() {
+          return statusOf(config, held, bindings)
+        },
+        bindings,
+      } satisfies Lease
     })
 
   /** The next lease of `name` (every server when omitted) opens a new connection; current holders keep theirs until they let go. */
