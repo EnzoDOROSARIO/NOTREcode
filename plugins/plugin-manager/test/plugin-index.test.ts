@@ -21,7 +21,7 @@ const png = Uint8Array.from([
   0x0a, 0x2d, 0xb4, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
 ])
 
-/** A static host for `index.json` and one screenshot; `up` false answers 503, like a host that is down. */
+/** A static host for `maocode.plugins.json` and one screenshot; `up` false answers 503, like a host that is down. */
 const indexHost = Effect.gen(function* () {
   const up = yield* Ref.make(true)
   const body = yield* Ref.make('')
@@ -40,7 +40,7 @@ const indexHost = Effect.gen(function* () {
 const identities = KeyIdentities.layer.pipe(Layer.provide(Signature.layerWebCrypto), Layer.provide(SecureRandom.layerWebCrypto))
 
 /**
- * The public index (plans/work/marketplace-plan.md D7, D12): `plugins.catalog` lists what `index.json` names next to the
+ * The public index (plans/work/marketplace-plan.md D7, D12): `plugins.catalog` lists what `maocode.plugins.json` names next to the
  * installation's plugins, with the source to install from and a signature verdict that is shown, never enforced; a
  * host that stops answering leaves the last copy standing, and a screenshot the index links is served by
  * `plugins.asset`, so the browser never loads a remote URL.
@@ -90,7 +90,7 @@ describe('plugins.catalog with the public index', () => {
         yield* fs.makeDirectory(dirs.home, { recursive: true })
         yield* fs.writeFileString(
           path.join(dirs.home, 'config.json'),
-          JSON.stringify({ plugins: { builtin: { 'plugin-manager': { config: { index: { url: `${host.url}/index.json` } } } } } }),
+          JSON.stringify({ plugins: { builtin: { 'plugin-manager': { config: { index: { url: `${host.url}/maocode.plugins.json` } } } } } }),
         )
         yield* session({
           home: dirs.home,

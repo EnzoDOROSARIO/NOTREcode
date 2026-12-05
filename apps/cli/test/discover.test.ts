@@ -9,7 +9,7 @@ import { type CliResult, recordOutput, runCliIn, scratch, type Scratch } from '.
 /**
  * `mao plugins discover` reads `plugins.catalog` (marketplace-plan D2, chunk M5): the built-ins the build carries, this
  * installation's own switches, and the plugins only the public index lists, each with the one command that comes next.
- * Every case drives the real CLI on a scratch home whose index is a static `index.json` served on a local port, so what
+ * Every case drives the real CLI on a scratch home whose index is a static `maocode.plugins.json` served on a local port, so what
  * it prints is what a person reads and nothing reaches the network.
  */
 
@@ -33,7 +33,7 @@ const index = {
   ],
 }
 
-/** A home whose public index is `index.json` on a local port, with reviews switched off by this installation. */
+/** A home whose public index is `maocode.plugins.json` on a local port, with reviews switched off by this installation. */
 const installation = (dirs: Scratch) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
@@ -46,7 +46,7 @@ const installation = (dirs: Scratch) =>
         plugins: {
           builtin: {
             reviews: { enabled: false },
-            'plugin-manager': { config: { index: { url: `${HttpServer.formatAddress(server.address)}/index.json` } } },
+            'plugin-manager': { config: { index: { url: `${HttpServer.formatAddress(server.address)}/maocode.plugins.json` } } },
           },
         },
       })}\n`,

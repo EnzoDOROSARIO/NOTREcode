@@ -26,7 +26,7 @@ export const pluginManagerBuiltin: BuiltinPlugin = builtin({
           description: 'Read the public plugin index. Default on; off lists only what this installation has.',
         }),
         url: Schema.optionalKey(Schema.NonEmptyString).annotate({
-          description: 'The index.json to read (a static file, usually in a GitHub repo). Default: the maocode plugins index.',
+          description: 'The maocode.plugins.json to read (a static file, usually in a GitHub repo). Default: the maocode plugins index.',
         }),
         maxAgeHours: Schema.optionalKey(Schema.Number.check(Schema.isGreaterThan(0))).annotate({
           description: 'How long a fetched copy answers before the next fetch. Default 6.',

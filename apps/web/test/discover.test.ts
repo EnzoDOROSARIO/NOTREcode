@@ -350,18 +350,18 @@ describe('Discover marketplace', () => {
         DiscoverMessage.CatalogLoaded({
           entries: catalog,
           index: {
-            url: 'https://example.test/index.json',
+            url: 'https://example.test/maocode.plugins.json',
             state: 'stale',
             fetchedAt: 1,
             releases: 4,
-            detail: 'https://example.test/index.json did not answer.',
+            detail: 'https://example.test/maocode.plugins.json did not answer.',
           },
         }),
       )
         .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
         .expect(Locator.attr('id', 'discover-index'))
         .toExist()
-        .expect(Locator.inside(Locator.attr('id', 'discover-index'), Locator.text('https://example.test/index.json did not answer.')))
+        .expect(Locator.inside(Locator.attr('id', 'discover-index'), Locator.text('https://example.test/maocode.plugins.json did not answer.')))
         .toExist()
         .click(HtmlLocator.role('button', { name: 'Refresh' }))
         .expectHas(LoadCatalog)

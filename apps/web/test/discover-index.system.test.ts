@@ -11,7 +11,7 @@ import { fill, openSession, platform, pressKey, seeVisible, type Viewport } from
 
 /**
  * Discover with the public plugin index (marketplace-plan D7, D12), on the real app: the installation points
- * `plugin-manager`'s `index.url` at a static `index.json` served on a local port, and Discover lists its releases next
+ * `plugin-manager`'s `index.url` at a static `maocode.plugins.json` served on a local port, and Discover lists its releases next
  * to the built-ins with the signature verdict on each card (Verified, Unsigned, Signature mismatch), the Not installed
  * segment, and a release page whose screenshot the server fetched. Desktop 1280 and phone 390; screenshots with
  * `MAOCODE_SCREENSHOTS=1`.
@@ -108,7 +108,7 @@ const indexHost = Effect.gen(function* () {
       return HttpServerResponse.text(body, { contentType: 'application/json' })
     }),
   )
-  return { url: `${url}/index.json` }
+  return { url: `${url}/maocode.plugins.json` }
 })
 
 const identities = KeyIdentities.layer.pipe(Layer.provide(Signature.layerWebCrypto), Layer.provide(SecureRandom.layerWebCrypto))

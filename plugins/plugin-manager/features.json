@@ -527,7 +527,7 @@
     {
       "id": "public-index",
       "title": "Plugins from the public index",
-      "summary": "Discover also lists the plugins the public index (a static index.json in a GitHub repo) names, with their features, screenshots and the source to install them from. A signed release shows Verified, an unsigned one Unsigned, a signature that does not hold Signature mismatch; none of them blocks an install. The index is cached for six hours, a host that stops answering leaves the last copy standing, and `index.enabled: false` turns it off.",
+      "summary": "Discover also lists the plugins the public index (a static maocode.plugins.json in a GitHub repo) names, with their features, screenshots and the source to install them from. A signed release shows Verified, an unsigned one Unsigned, a signature that does not hold Signature mismatch; none of them blocks an install. The index is cached for six hours, a host that stops answering leaves the last copy standing, and `index.enabled: false` turns it off.",
       "surfaces": ["cli", "agent"],
       "operations": ["plugins.catalog", "plugins.asset"],
       "settings": ["plugins.builtin.plugin-manager.config.index"],

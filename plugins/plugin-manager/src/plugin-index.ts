@@ -7,17 +7,17 @@ import { type MarketIndexStatus, type MarketSignature, MarketFeature } from './c
 import { Store } from './store.ts'
 
 /**
- * The public plugin index (marketplace-plan D7): one static `index.json` in a GitHub repo, fetched over HTTPS, cached
+ * The public plugin index (marketplace-plan D7): one static `maocode.plugins.json` in a GitHub repo, fetched over HTTPS, cached
  * under the installation home and joined into `plugins.catalog`. A failed fetch answers with the last copy, or with no
  * index at all: Discover never stops on the network. Each release may carry a did:key signature over its id, version,
  * source and integrity (D12); the verdict is shown, never enforced.
  */
 
-const defaultUrl = 'https://raw.githubusercontent.com/astahmer/maocode-plugins/main/index.json'
+const defaultUrl = 'https://raw.githubusercontent.com/astahmer/maocode-plugins/main/maocode.plugins.json'
 
 const IndexScreenshot = Schema.Struct({ desktop: Schema.String, phone: Schema.optionalKey(Schema.String) })
 
-/** One release as `index.json` lists it. */
+/** One release as `maocode.plugins.json` lists it. */
 const IndexRelease = Schema.Struct({
   id: Schema.NonEmptyString,
   name: Schema.NonEmptyString,
@@ -35,6 +35,8 @@ const IndexRelease = Schema.Struct({
   features: Schema.optionalKey(Schema.Array(MarketFeature)),
   screenshots: Schema.optionalKey(Schema.Array(IndexScreenshot)),
   signature: Schema.optionalKey(Schema.Struct({ did: Schema.String, sig: Schema.String })),
+  /** Where the plugin's own `maocode.plugin.json` lives (its repository's raw URL), so a reader can check the index against it. */
+  manifest: Schema.optionalKey(Schema.String),
 })
 type IndexRelease = typeof IndexRelease.Type
 

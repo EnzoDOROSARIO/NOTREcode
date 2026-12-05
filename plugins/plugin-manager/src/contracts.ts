@@ -1119,7 +1119,7 @@ export type MarketSignature = typeof MarketSignature.Type
 
 /**
  * One plugin as the marketplace shows it: what the installation knows about it, what its catalog page says, and what
- * the public index (`index.json`, marketplace-plan D7) says. `kind: 'index'` is a plugin only the index knows:
+ * the public index (`maocode.plugins.json`, marketplace-plan D7) says. `kind: 'index'` is a plugin only the index knows:
  * `status` is then `available` and `install` is the source `plugins.install` takes.
  */
 export const MarketEntry = Schema.Struct({
@@ -1161,7 +1161,7 @@ export const pluginsCatalog = defineOperation({
   id: 'plugins.catalog',
   kind: 'query',
   description:
-    'The marketplace: every plugin this installation can run and every plugin the public index (`index.json`, cached for hours) lists, with its pitch, use cases, feature lines, screenshots, area, tags, whether it is on, the source to install it from and its signature verdict. Built-ins come from the build itself (no docs build needed). An unreachable index is reported in `index`, never an error. `query` keeps the plugins whose name, pitch, features or tags mention every word of it.',
+    'The marketplace: every plugin this installation can run and every plugin the public index (`maocode.plugins.json`, cached for hours) lists, with its pitch, use cases, feature lines, screenshots, area, tags, whether it is on, the source to install it from and its signature verdict. Built-ins come from the build itself (no docs build needed). An unreachable index is reported in `index`, never an error. `query` keeps the plugins whose name, pitch, features or tags mention every word of it.',
   input: Schema.Struct({
     query: Schema.optionalKey(Schema.String.annotate({ description: 'Words to look for in the name, pitch, features and tags; empty: every plugin.' })),
     refresh: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Fetch the public index now instead of using a copy younger than its age.' })),
