@@ -493,6 +493,12 @@ export const UiContribution = Schema.Union([
      * them out, so one setting is never drawn twice. The settings search still finds and edits them.
      */
     draws: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
+    /**
+     * What this section repairs, as the tags an error or an empty state carries (`AgentModelMissing`): a failure or an
+     * empty list naming one draws a button that opens this section (`page.settings.section`), so no view hard-wires
+     * which plugin's page fixes what.
+     */
+    fixes: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
   }),
   /**
    * How the timeline draws one tool's row, as data so the row draws with no chunk: its label and icon, the one line

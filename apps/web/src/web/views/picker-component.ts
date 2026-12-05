@@ -5,6 +5,7 @@ import { accountsList } from '@maocode/ai-accounts/contracts'
 import { configGet, configSet } from '@maocode/config/contracts'
 import { Effect, Schema, Stream } from 'effect'
 import { classes, inlineError, truncate } from '../design/common.ts'
+import { buttonClasses } from '../ui/button-classes.ts'
 import { css } from '../design/css.ts'
 import { iconMasks } from '@maocode/web-plugin/icons'
 import { KernelClient } from '../kernel-client.ts'
@@ -12,6 +13,7 @@ import { adoptDrawn } from './echoes.ts'
 import { overlayStyles } from './overlay-styles.ts'
 import { Picker, type PickerRow } from './picker.ts'
 import { PickerFacts, pickerChannel } from './picker-facts.ts'
+import { SettingsFix, SettingsFixTarget } from './settings-fix.ts'
 import { providerIcon } from '@maocode/web-plugin/provider-icon'
 
 /**
@@ -54,6 +56,9 @@ export const PickerMessage = UiSchema.TaggedEnum({
   ToggledAddFallback: { on: Schema.Boolean },
   RemovedFallback: { model: Schema.String },
   SavedChains: { error: Schema.String },
+  /** The empty list's button: open the Settings section a plugin declares fixes a picker with nothing to run. */
+  PressedFix: { section: Schema.String },
+  FixChanged: { fix: Schema.NullOr(SettingsFixTarget) },
 })
 
 /** What the panel asks the shell to do: the same messages its Foldkit panel sent. */
@@ -74,6 +79,8 @@ const PickerModel = Schema.Struct({
   /** The model whose fallback the next pick adds, `''` when a pick chooses the thread's model. */
   addingFallbackTo: Schema.String,
   error: Schema.String,
+  /** The Settings section a plugin declares fixes a picker with nothing to run (`settings-fix.ts`), while one does. */
+  fix: Schema.NullOr(SettingsFixTarget),
 })
 type PickerModel = typeof PickerModel.Type
 
@@ -115,6 +122,14 @@ export class LoadDetails extends Command.Service<LoadDetails>()('picker/LoadDeta
     }),
   )
 }
+
+/** Opens the section that fixes an empty picker (`settings-fix.ts`); the shell closes the picker as the command runs. */
+export const OpenSettingsFix = Command.make('picker/OpenSettingsFix', { args: { section: Schema.String } }, ({ section }) =>
+  Effect.sync(() => {
+    SettingsFix.open(section)
+    return PickerMessage.Focused()
+  }),
+)
 
 /** Writes `models.fallbacks` (an installation setting, the owner's page): the chains as the picker now has them. */
 export class SaveChains extends Command.Service<SaveChains>()('picker/SaveChains', { args: { chains: Chains }, success: PickerMessage }) {
@@ -324,6 +339,7 @@ const styles = {
     '&[aria-checked="true"]': { backgroundColor: 'bg-raised', color: 'fg', fontWeight: 'medium', boxShadow: 'control' },
     phone: { minHeight: '44px' },
   }),
+  fix: css.class({ alignSelf: 'flex-start', marginInline: 1, marginBottom: 1.25 }),
   addFallback: css.class({
     display: 'inline-flex',
     alignItems: 'center',
@@ -407,12 +423,18 @@ const listed = (model: PickerModel) => {
   return { rows, active }
 }
 
-/** What an empty list says: still loading, nothing matching the search, or no account that can run a model yet. */
-const emptyText = (input: { readonly loading: boolean; readonly query: string }) => {
+/**
+ * What an empty list says: still loading, nothing matching the search, or no account that can run a model yet. With
+ * nothing to run, the button opens the section a plugin declares fixes it; with no such plugin on, the host command.
+ */
+const emptyText = (input: { readonly loading: boolean; readonly query: string; readonly fixable: boolean }) => {
   if (input.loading) return 'Loading…'
   if (input.query.trim() !== '') return 'No models or accounts match.'
-  return 'No model can run yet: add an AI account with `mao accounts add`, or sign one in from the status bar.'
+  return input.fixable ? 'No model can run yet.' : 'No model can run yet: add an AI account with mao accounts add on the host.'
 }
+
+/** The tag an empty picker carries, as the turn that finds no model fails with it. */
+const nothingToRun = 'AgentModelMissing'
 
 /** Whether a model row is what the thread runs. */
 const modelSelected = (row: PickerRow, facts: PickerFacts) =>
@@ -440,12 +462,22 @@ const PickerDef = Html.component({ name: 'Picker', props: PickerProps, model: Pi
 const PickerNoDeps = PickerDef.make({
   init: $ => {
     const facts = pickerChannel.current()
-    const opened = $.set({ facts, query: facts.picker.query, queryEchoes: [], accounts: [], chains: [], addingFallbackTo: '', error: '' }).run(
-      LoadDetails.make(),
-    )
+    const opened = $.set({
+      facts,
+      query: facts.picker.query,
+      queryEchoes: [],
+      accounts: [],
+      chains: [],
+      addingFallbackTo: '',
+      error: '',
+      fix: SettingsFix.for(nothingToRun),
+    }).run(LoadDetails.make())
     return touchScreen() ? opened : opened.run(HtmlCommand.focus(PickerSearch, () => PickerMessage.Focused()))
   },
-  subscriptions: () => [Subscription.make('facts', pickerChannel.changes.pipe(Stream.map(facts => PickerMessage.Received({ facts }))))],
+  subscriptions: () => [
+    Subscription.make('facts', pickerChannel.changes.pipe(Stream.map(facts => PickerMessage.Received({ facts })))),
+    Subscription.make('fix', SettingsFix.changes(nothingToRun).pipe(Stream.map(fix => PickerMessage.FixChanged({ fix })))),
+  ],
   update: {
     Received: ($, { facts }) => {
       const query = adoptDrawn({ drawn: facts.picker.query, field: $.model.query, echoes: $.model.queryEchoes })
@@ -484,10 +516,13 @@ const PickerNoDeps = PickerDef.make({
       return $.evolve({ chains, error: '' }).run(SaveChains.make({ chains }))
     },
     SavedChains: ($, { error }) => $.evolve({ error }),
+    PressedFix: ($, { section }) => $.run(OpenSettingsFix.make({ section })),
+    FixChanged: ($, { fix }) => $.evolve({ fix }),
   },
   view: (h, model) => {
     const picker = model.facts.picker
     const { rows, active } = listed(model)
+    const fix = rows.length === 0 && !picker.loading && model.query.trim() === '' ? model.fix : null
     const accountOf = (id: string) => model.accounts.find(account => account.id === id)
     const firstAccount = (row: PickerRow) => (row.accounts.length === 0 ? undefined : accountOf(row.accounts[0] ?? ''))
     const badge = (row: PickerRow) => {
@@ -706,10 +741,20 @@ const PickerNoDeps = PickerDef.make({
                   h.p
                     .attr('id', 'picker-empty')
                     .class(overlayStyles.empty)
-                    .children(emptyText({ loading: picker.loading, query: model.query })),
+                    .children(emptyText({ loading: picker.loading, query: model.query, fixable: fix !== null })),
                 ]
               : []),
           ),
+        ...(fix === null
+          ? []
+          : [
+              h.button
+                .attr('type', 'button')
+                .attr('id', 'picker-fix')
+                .class(classes(buttonClasses.secondarySm, styles.fix))
+                .on('click', PickerMessage.PressedFix({ section: fix.section }))
+                .children(`Open ${fix.title}`),
+            ]),
         picker.error === '' ? h.p.attr('id', 'picker-error') : h.p.attr('id', 'picker-error').class(inlineError).attr('role', 'alert').children(picker.error),
       ),
       h.div

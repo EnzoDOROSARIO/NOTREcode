@@ -383,7 +383,7 @@ const update = (current: ThreadPanelModel, message: ThreadPanelMessage): ThreadP
     case 'Reminded':
       return message.error === ''
         ? { model: { ...model, reminders: model.reminders + 1 }, commands: [] }
-        : { model: { ...model, threadView: { ...model.threadView, error: `The reminder was not set: ${message.error}` } }, commands: [] }
+        : { model: { ...model, threadView: { ...model.threadView, error: `The reminder was not set: ${message.error}`, errorTag: '' } }, commands: [] }
     case 'OpenedPanel':
       return { model: { ...model, outbox: { _tag: 'OpenPanel', kind: message.kind, params: message.params } }, commands: [] }
     case 'ChangedQueue':
@@ -397,7 +397,7 @@ const update = (current: ThreadPanelModel, message: ThreadPanelMessage): ThreadP
     case 'QueueChanged': {
       const next = { ...model, queue: model.queue + 1 }
       if (message.error !== '')
-        return { model: { ...next, threadView: { ...next.threadView, error: `The queue did not change: ${message.error}` } }, commands: [] }
+        return { model: { ...next, threadView: { ...next.threadView, error: `The queue did not change: ${message.error}`, errorTag: '' } }, commands: [] }
       if (message.edited === null) return { model: next, commands: [] }
       const draft = next.threadView.draft.trim() === '' ? message.edited : `${next.threadView.draft}\n\n${message.edited}`
       return threadViewStepped(next, ThreadViewPart.update(next.threadView, ThreadViewMessage.UpdatedDraft({ value: draft })))

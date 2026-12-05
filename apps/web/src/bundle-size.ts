@@ -694,7 +694,15 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * (one `Decided`, −23 B initial); a `Schema.decodeUnknownEffect` name lookup measured larger and was dropped. ~100 B
  * above the larger of the two.
  */
-export const webBudgets = { entryGzipBytes: 61_150, initialGzipBytes: 323_630 } as const
+/*
+ * Initial 323 630 → 323 820 on 2026-12-05 for the Settings fix beside a failed send (dogfood d-web #3): measured on this
+ * Mac with `node apps/web/src/bundle-size.ts`, main@origin uvtwymqk 323 526 → 323 712 B gz (+186; entry 61 020 →
+ * 61 051). The button, its registry lookup and its subscription load lazily (`settings-fix-component.ts` and
+ * `settings-fix.ts`, shared with the lazy picker); what stays is the thread view keeping the failure's tag in its model,
+ * the lazy component's declaration and the update that drops a tag once other words replace its error. Tried first,
+ * measured on an earlier base: without that update (−33 B), which left a stale fix beside a later notice. ~100 B above.
+ */
+export const webBudgets = { entryGzipBytes: 61_150, initialGzipBytes: 323_820 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

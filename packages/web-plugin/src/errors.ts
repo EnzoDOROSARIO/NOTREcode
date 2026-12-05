@@ -45,7 +45,7 @@ const remedies: ReadonlyMap<string, string> = new Map(
     // run gone
     RunNotFound: 'send a new message, or ⌘K › Traces to see how it ended',
     // model missing
-    AgentModelMissing: 'no model is connected yet — connect one in Settings › Accounts, or run `mao setup` on the host',
+    AgentModelMissing: 'no model is connected yet — add an AI account, or run mao setup on the host',
     // permission denied
     OperationDenied: 'this install does not allow it; ask the owner to expose it, or ⌘K › Traces to see the refusal',
     // budget exceeded

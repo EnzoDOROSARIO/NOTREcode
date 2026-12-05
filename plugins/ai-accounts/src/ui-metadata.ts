@@ -58,6 +58,8 @@ export const accountsSettingsSection = {
   keywords: 'login sign in api key provider claude codex quota',
   description: 'The provider accounts agents run on, and how each signs in.',
   rank: 0,
+  // A turn with no model, and the model picker with nothing to run, are fixed by adding an account here.
+  fixes: ['AgentModelMissing'],
   source: { _tag: 'Island', module: '@maocode/ai-accounts/ui/accounts' },
 } satisfies UiContribution
 

@@ -7,7 +7,8 @@ import { Popover, PopoverEvents } from '@effect/ui-kit'
 import type { AgentInfo } from '@maocode/agent-loop/contracts'
 import type { ModelInfo } from '@maocode/models/contracts'
 import { Effect } from 'effect'
-import { LoadDetails, PickerEvents, PickerMessage, PickerPanel, SaveChains } from '../src/web/views/picker-component.ts'
+import { pageRegistry } from '../src/web/shell/page-registry.ts'
+import { LoadDetails, OpenSettingsFix, PickerEvents, PickerMessage, PickerPanel, SaveChains } from '../src/web/views/picker-component.ts'
 import { type PickerFacts, pickerChannel } from '../src/web/views/picker-facts.ts'
 import { pickerInitial } from '../src/web/views/picker.ts'
 
@@ -81,6 +82,42 @@ describe('the picker draws the shell’s picker state', () => {
       s.resolve(LoadDetails, PickerMessage.LoadedDetails({ accounts: [], chains: [] }))
       s.type(Locator.attr('id', 'picker-search'), 'zzz').emitted(PickerEvents.Typed({ value: 'zzz' }))
       s.expect(Locator.attr('id', 'picker-empty')).toHaveText('No models or accounts match.')
+    }),
+  )
+
+  // Dogfood 2026-12-05 web #2: with no model to run, the empty list named a CLI command and a status bar control that is
+  // not there. The plugin whose Settings section fixes it says so as data (`SettingsSection.fixes`), and the list offers it.
+  it.effect('nothing can run: the section a plugin declares fixes it opens from the empty list', () =>
+    Effect.gen(function* () {
+      const remove = pageRegistry.registerSettingsSection({
+        plugin: 'ai-accounts',
+        id: 'ai-accounts.accounts',
+        title: 'Accounts',
+        group: 'harness',
+        fixes: ['AgentModelMissing'],
+      })
+      yield* Effect.addFinalizer(() => Effect.sync(remove))
+      pickerChannel.publish(facts({ agents: [agent('reviewer', null)], models: [] }))
+      const s = yield* HtmlScene.make(PickerPanel, { scope: '' })
+      s.resolve(HtmlCommand.Focus, { found: true })
+      s.resolve(LoadDetails, PickerMessage.LoadedDetails({ accounts: [], chains: [] }))
+      s.expect(Locator.attr('id', 'picker-empty')).toHaveText('No model can run yet.')
+      s.click(Locator.attr('id', 'picker-fix'))
+      s.expectExact(OpenSettingsFix.make({ section: 'plugin:ai-accounts.accounts' })).resolve(OpenSettingsFix, PickerMessage.Focused())
+    }),
+  )
+
+  it.effect('nothing can run and no plugin fixes it: the empty list names the host command, with no button', () =>
+    Effect.gen(function* () {
+      pickerChannel.publish(facts({ agents: [agent('reviewer', null)], models: [] }))
+      const s = yield* HtmlScene.make(PickerPanel, { scope: '' })
+      s.resolve(HtmlCommand.Focus, { found: true })
+      s.resolve(LoadDetails, PickerMessage.LoadedDetails({ accounts: [], chains: [] }))
+      s.expect(Locator.attr('id', 'picker-empty')).toHaveText('No model can run yet: add an AI account with mao accounts add on the host.')
+      s.expect(Locator.attr('id', 'picker-fix')).toBeAbsent()
+      // The plugins' sections arrive after a picker opened at boot: the fix appears once one declares it.
+      s.subscription('fix', PickerMessage.FixChanged({ fix: { section: 'plugin:ai-accounts.accounts', title: 'Accounts' } }))
+      s.expect(Locator.attr('id', 'picker-fix')).toHaveText('Open Accounts')
     }),
   )
 

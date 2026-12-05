@@ -15,7 +15,7 @@ import { loadChunk } from '@maocode/web-plugin/chunk-load'
 import { Effect, Layer, Option, Queue, Schema, Stream, type Types } from 'effect'
 import { classes, inlineError } from '../../design/common.ts'
 import { css } from '../../design/css.ts'
-import { describeError } from '../../errors.ts'
+import { describeError, explainError } from '../../errors.ts'
 import { Format } from '../../format.ts'
 import { scopedId } from '../../id-scope.ts'
 import { KernelClient } from '../../kernel-client.ts'
@@ -42,6 +42,7 @@ const Composer = Component.lazy('Composer', () => import('../../views/composer-c
 const ComposerTray = Component.lazy('ComposerTray', () => import('../../views/composer-tray-component.ts').then(module => module.ComposerTray))
 const ImageGallery = Component.lazy('ImageGallery', () => import('../../views/image-gallery-component.ts').then(module => module.ImageGallery))
 const Timeline = Component.lazy('Timeline', () => import('../../views/timeline-component.ts').then(module => module.Timeline))
+const SettingsFix = Component.lazy('SettingsFix', () => import('../../views/settings-fix-component.ts').then(module => module.SettingsFix))
 const ImageMenu = Component.lazy('ImageMenu', () => import('../../views/image-menu-component.ts').then(module => module.ImageMenu))
 
 /**
@@ -151,6 +152,8 @@ export const ThreadViewModel = Schema.Struct({
   runId: Schema.String,
   busy: Schema.Boolean,
   error: Schema.String,
+  /** The wire tag behind a failed call's `error`, while its words show: a Settings section that fixes it draws a button. */
+  errorTag: Schema.String,
   /** The participant this page is signed in as, and the agent choice for this thread: set by the picker. */
   me: Schema.String,
   agent: Schema.Struct({ id: Schema.String, model: Schema.String }),
@@ -326,7 +329,7 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   Interrupt: {},
   Interrupted: {},
   SteerFailed: { message: Schema.String },
-  Failed: { message: Schema.String },
+  Failed: { message: Schema.String, tag: Schema.optionalKey(Schema.String) },
   PickFiles: {},
   GotFiles: { files: Schema.Array(PickedFile) },
   AddedFiles: { items: Schema.Array(Pending), tooLarge: Schema.Array(Schema.String) },
@@ -356,7 +359,10 @@ export type ThreadViewOut =
 
 const idleStep: LiveStep = { runId: '', step: 0, text: '', reasoning: '', calls: [] }
 
-const failed = (error: unknown) => Effect.succeed(ThreadViewMessage.Failed({ message: describeError(error) }))
+const failed = (error: unknown) => {
+  const said = explainError(error)
+  return Effect.succeed(ThreadViewMessage.Failed({ message: said.text, tag: said.tag }))
+}
 
 /** Request options for a kernel call a WebMCP call asked for; none for the user's own. */
 const correlated = (correlationId: string) => (correlationId === '' ? undefined : { correlationId })
@@ -1200,8 +1206,14 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     case 'Interrupted':
       return only({ ...model, busy: false })
     case 'Failed':
-      return only({ ...model, busy: false, error: message.message })
+      return only({ ...model, busy: false, error: message.message, errorTag: message.tag ?? '' })
   }
+}
+
+/** A tag belongs to the words `Failed` drew: any other change of the notice drops it, so no stale fix stays beside it. */
+const updateKeepingTag = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewStep => {
+  const next = update(model, message)
+  return next.model.error === model.error || message._tag === 'Failed' ? next : { ...next, model: { ...next.model, errorTag: '' } }
 }
 
 /**
@@ -1378,6 +1390,7 @@ const emptyModel: ThreadViewModel = {
   runId: '',
   busy: false,
   error: '',
+  errorTag: '',
   me: '',
   agent: { id: '', model: '' },
   effort: '',
@@ -1717,7 +1730,15 @@ const noticesView = <M>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadView
             ),
         ]
       : []),
-    ...(model.error === '' ? [] : [h.p.attr('id', errorId).class(classes(inlineError, noticeStyles.error)).attr('role', 'alert').children(model.error)]),
+    ...(model.error === ''
+      ? []
+      : [
+          h.p
+            .attr('id', errorId)
+            .class(classes(inlineError, noticeStyles.error))
+            .attr('role', 'alert')
+            .children(model.error, model.errorTag === '' ? false : SettingsFix(h, { key: `fix:${model.errorTag}`, props: { need: model.errorTag } })),
+        ]),
     ...(model.elsewhere === null || model.threadId !== ''
       ? []
       : [
@@ -1782,7 +1803,7 @@ const view = <M>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadViewInputs<
 export class ThreadViewPart {
   static readonly layer = layer
   static readonly init = init
-  static readonly update = update
+  static readonly update = updateKeepingTag
   static readonly sendsAlone = sendsAlone
   static readonly subscriptions = subscriptions
   static readonly view = view

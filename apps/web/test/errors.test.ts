@@ -20,7 +20,7 @@ describe('describeError', () => {
       ['TransportError', 'socket closed', 'socket closed — the connection dropped; retry when the dot turns green'],
       ['Disconnected', 'the stream closed', 'the stream closed — the connection dropped; retry when the dot turns green'],
       ['RunNotFound', 'run-1 is gone', 'run-1 is gone — send a new message, or ⌘K › Traces to see how it ended'],
-      ['AgentModelMissing', 'failed', 'no model is connected yet — connect one in Settings › Accounts, or run `mao setup` on the host'],
+      ['AgentModelMissing', 'failed', 'no model is connected yet — add an AI account, or run mao setup on the host'],
       [
         'OperationDenied',
         'accounts.list is not exposed to this caller',
@@ -92,7 +92,7 @@ describe('describeError', () => {
           hint: 'Run `mao setup` to connect a model, or `mao config set agent-loop.defaultModel <provider/model>` (`mao models list` shows the ids); a call may also pass model.',
         }),
       ),
-      'no model is connected yet — connect one in Settings › Accounts, or run `mao setup` on the host',
+      'no model is connected yet — add an AI account, or run mao setup on the host',
     )
   })
 
