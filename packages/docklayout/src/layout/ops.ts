@@ -402,7 +402,23 @@ const openPanel = (
 const closePanel = (layout: Layout, options: { readonly panel: PanelId }): Layout => {
   if (layout.panels[options.panel] === undefined) return layout
   const { [options.panel]: _closed, ...panels } = layout.panels
-  return { ...detach(layout, options.panel), panels }
+  return foldClosedDockView(layout, { ...detach(layout, options.panel), panels }, options.panel)
+}
+
+/**
+ * A sidebar shows nothing in place of the view it showed when that view closes (owner round 33, r33-img1→img2: closing
+ * Terminal showed Processes), as closing a JetBrains tool window hides its area: a dock showing one group folds to its
+ * rail, a stacked half goes away and its other views join the rail of the half that stays, which keeps what it shows.
+ * A tab strip keeps showing the next tab, as an editor's does.
+ */
+const foldClosedDockView = (before: Layout, after: Layout, panel: PanelId): Layout => {
+  const group = groupOf(before, panel)
+  const side = group === undefined ? undefined : dockOf(before, group.id)
+  if (group === undefined || side === undefined || group.active !== panel || group.panels.length < 2) return after
+  const stayed = dockGroups(after, side).find(id => id !== group.id)
+  if (stayed === undefined) return withDock(after, side, { collapsed: true })
+  const merged = (after.groups[group.id]?.panels ?? []).reduce((next, id) => movePanel(next, { panel: id, to: { _tag: 'Center', group: stayed } }), after)
+  return activatePanel(merged, { panel: before.groups[stayed]?.active ?? '' })
 }
 
 /** Closes a group and every tab in it. */
