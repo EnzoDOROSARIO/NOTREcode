@@ -326,8 +326,56 @@ export const PaletteScope = Schema.TaggedStruct('PaletteScope', {
   needsThread: Schema.optionalKey(Schema.Boolean),
 })
 
+const ThemeColor = Schema.String.check(Schema.isPattern(/^#[0-9a-f]{6}$/iu))
+
+/**
+ * One scheme of a theme: an opaque colour per dshfiles role (`plugin-ui/src/theme/theme-definition.ts` `ROLE_GUIDE`, so a
+ * dshfiles theme ports as is; `@maocode/design/theme` places them on the semantic colors and fits text to AA), and an
+ * optional decoration drawn behind the conversation: `module` is a bundled plugin's `./theme/*` export whose `decorate`
+ * mounts the picture `name` names; `moves` says it animates, which the page allows only when the person turned
+ * motion on and the system does not ask for reduced motion.
+ */
+const ThemeSchemeColors = Schema.Struct({
+  colors: Schema.Struct({
+    bg: ThemeColor,
+    panel: ThemeColor,
+    raised: ThemeColor,
+    selected: ThemeColor,
+    line: ThemeColor,
+    border: ThemeColor,
+    borderStrong: ThemeColor,
+    strong: ThemeColor,
+    faint: ThemeColor,
+    muted: ThemeColor,
+    text: ThemeColor,
+    accent: ThemeColor,
+    onAccent: ThemeColor,
+    success: ThemeColor,
+    warning: ThemeColor,
+    danger: ThemeColor,
+    info: ThemeColor,
+  }),
+  decoration: Schema.optionalKey(Schema.Struct({ module: Schema.NonEmptyString, name: Schema.NonEmptyString, moves: Schema.Boolean })),
+})
+
+/**
+ * A theme the web UI offers in Settings › Appearance (dshfiles' gallery): its id is the `web.theme` name that picks it
+ * and the `data-theme` the page paints. A scheme it leaves out keeps the default palette there. `provenance` names where
+ * its colours and pictures come from and under which licence.
+ */
+const ThemeEntry = Schema.TaggedStruct('Theme', {
+  plugin: Schema.NonEmptyString,
+  id: Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,47}$/u)),
+  title: Schema.NonEmptyString,
+  description: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(200))),
+  provenance: Schema.Struct({ source: Schema.NonEmptyString, license: Schema.NonEmptyString }),
+  light: Schema.optionalKey(ThemeSchemeColors),
+  dark: Schema.optionalKey(ThemeSchemeColors),
+}).check(Schema.makeFilter(theme => (theme.light === undefined && theme.dark === undefined ? 'a theme paints light, dark or both' : undefined)))
+
 /** A UI contribution as data: what `ui.contributions` lists, so the TUI and the palette can reflect it too. */
 export const UiContribution = Schema.Union([
+  ThemeEntry,
   Schema.TaggedStruct('PanelKind', {
     plugin: Schema.NonEmptyString,
     id: Schema.NonEmptyString,
@@ -579,6 +627,7 @@ export type PageCommand = Extract<UiContribution, { readonly _tag: 'PageCommand'
 export type SettingsSection = Extract<UiContribution, { readonly _tag: 'SettingsSection' }>
 export type MentionSource = Extract<UiContribution, { readonly _tag: 'MentionSource' }>
 export type RowKind = Extract<UiContribution, { readonly _tag: 'RowKind' }>
+export type ThemeContribution = Extract<UiContribution, { readonly _tag: 'Theme' }>
 export type PaletteScope = typeof PaletteScope.Type
 export type MentionChip = typeof MentionChip.Type
 
@@ -586,7 +635,7 @@ export const uiContributions = defineOperation({
   id: 'ui.contributions',
   kind: 'query',
   description:
-    "The UI plugins contribute: panel kinds (dockable views, with the params they open on and where they open), slot items (named places such as thread.header.actions or statusbar.items) with their order constraints and where their code loads from, tool row views, Settings pages, the composer's `/` commands, its `@` mention sources, the row kinds a list's focused row stands for and typed page commands (`page.<plugin>.<name>`). Plugins add entries with `contributeUi`. Read-only.",
+    "The UI plugins contribute: panel kinds (dockable views, with the params they open on and where they open), slot items (named places such as thread.header.actions or statusbar.items) with their order constraints and where their code loads from, tool row views, Settings pages, the composer's `/` commands, its `@` mention sources, the row kinds a list's focused row stands for, typed page commands (`page.<plugin>.<name>`) and themes (colours per scheme and an optional decoration). Plugins add entries with `contributeUi`. Read-only.",
   input: Schema.Struct({ slot: Schema.optionalKey(SlotName) }),
   output: Schema.Array(UiContribution),
 })

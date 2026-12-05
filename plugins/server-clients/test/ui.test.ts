@@ -25,6 +25,7 @@ describe('server clients web surface', () => {
         entry._tag === 'PageCommand' ||
         entry._tag === 'SettingsSection' ||
         entry._tag === 'MentionSource' ||
+        entry._tag === 'Theme' ||
         entry._tag === 'PaletteScope' ||
         entry._tag === 'SettingControl' ||
         entry._tag === 'RowKind'

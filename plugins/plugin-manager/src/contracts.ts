@@ -371,7 +371,7 @@ export const pluginsDisable = defineOperation({
 /** One piece of UI a plugin contributes, as `ui.contributions` lists it: a panel kind, a slot item, a Settings page… */
 export const PluginUiReach = Schema.Struct({
   plugin: Schema.String,
-  /** `panel`, `slot`, `settings`, `tool-view`, `composer-command`, `mention`, `palette-scope`, `page-command` or `setting-control`. */
+  /** `panel`, `slot`, `settings`, `tool-view`, `composer-command`, `mention`, `palette-scope`, `page-command`, `setting-control` or `theme`. */
   kind: Schema.String,
   id: Schema.String,
   title: Schema.String,

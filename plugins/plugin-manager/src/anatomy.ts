@@ -15,6 +15,7 @@ const uiKinds = {
   PageCommand: 'page-command',
   SettingControl: 'setting-control',
   RowKind: 'row-kind',
+  Theme: 'theme',
 } satisfies Record<UiContribution['_tag'], string>
 
 const titleOf = (contribution: UiContribution): string => {
