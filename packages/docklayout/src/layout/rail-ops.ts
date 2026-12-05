@@ -63,7 +63,10 @@ const apply = (layout: Layout, edit: RailEdit): Layout => {
   switch (edit._tag) {
     case 'Fold': {
       const side = sideOf(layout, edit.onto)
-      return side === undefined ? layout : Layouts.movePanel(layout, { panel: edit.panel, to: { _tag: 'Folder', side, onto: edit.onto } })
+      if (side === undefined) return layout
+      const to =
+        edit.index === undefined ? { _tag: 'Folder' as const, side, onto: edit.onto } : { _tag: 'Folder' as const, side, onto: edit.onto, index: edit.index }
+      return Layouts.movePanel(layout, { panel: edit.panel, to })
     }
     case 'CreateFolder': {
       const dock = Layouts.docksOf(layout)[edit.side]

@@ -65,6 +65,11 @@ export const LayoutModel = Schema.Struct({
   menuText: Schema.String,
   /** The panel zen mode shows alone (not saved: the layout is untouched while it shows, so leaving restores it). */
   zen: Schema.NullOr(Schema.String),
+  /**
+   * The panel a drag just dropped: the browser's click that follows the release (the moved item now under the pointer)
+   * is not a click on it. The next press clears it, since a real click always starts with one.
+   */
+  dropped: Schema.NullOr(Schema.String),
 })
 export type LayoutModel = typeof LayoutModel.Type
 

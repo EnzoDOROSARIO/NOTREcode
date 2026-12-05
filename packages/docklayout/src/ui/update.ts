@@ -441,6 +441,7 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
       recent: [],
       zen: null,
       menuText: '',
+      dropped: null,
     },
     commands: [LoadLayout.make()],
   })
@@ -669,8 +670,11 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
       })
       return step({ ...model, gesture, layout: Layouts.moveFloating(model.layout, { group: context.group, rect }) })
     }
-    // A folder's popover stays open while one of its views is pressed (a click shows it) and closes once it is dragged.
-    const menu = gesture.value === 'dragging' && model.menu?.startsWith(folderMenu) === true ? null : model.menu
+    // A folder's popover stays open while one of its views is pressed (a click shows it) or dragged inside it (a reorder,
+    // iOS's open folder); dragged out of it, the popover makes way so the rail takes the drop.
+    const target = gesture.context.target
+    const insideOpen = target?._tag === 'Folder' && target.index !== undefined && model.menu === `${folderMenu}${target.onto}`
+    const menu = gesture.value === 'dragging' && model.menu?.startsWith(folderMenu) === true && !insideOpen ? null : model.menu
     return step(gesture === model.gesture && menu === model.menu ? model : { ...model, gesture, menu })
   }
 
@@ -680,7 +684,7 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
     const drop = droppedSource(model, LayoutMessage.PointerReleased())
     if (drop !== undefined) return open(next, openingAt(drop))
     if (gesture.value === 'dragging' && gesture.context.panel !== null && gesture.context.target !== null)
-      return placed(next, { panel: gesture.context.panel, to: gesture.context.target, copy: gesture.context.copy })
+      return placed({ ...next, dropped: gesture.context.panel }, { panel: gesture.context.panel, to: gesture.context.target, copy: gesture.context.copy })
     if (gesture.value === 'resizing' || gesture.value === 'movingFloat') return step({ ...next, revision: model.revision + 1 })
     return step(next)
   }
@@ -747,7 +751,12 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
         const inDock = group !== undefined && Layouts.dockOf(model.layout, group.id) !== undefined
         const activated = inDock ? model : commit(model, Layouts.activatePanel(model.layout, { panel: message.panel })).model
         const menu = model.menu?.startsWith(folderMenu) === true ? model.menu : null
-        return step({ ...activated, gesture: stepGesture(model.gesture, { type: 'pressTab', panel: message.panel, x: message.x, y: message.y }), menu })
+        return step({
+          ...activated,
+          gesture: stepGesture(model.gesture, { type: 'pressTab', panel: message.panel, x: message.x, y: message.y }),
+          menu,
+          dropped: null,
+        })
       }
       case 'ActivatedTab':
         return commit({ ...model, menu: null }, Layouts.activatePanel(model.layout, { panel: message.panel }), [
@@ -780,6 +789,7 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
         return open(model, LayoutMessage.OpenedPanel({ kind: newTab.kind, params: newTab.params, to: { _tag: 'Center', group: message.group } }))
       }
       case 'ClickedRail': {
+        if (model.dropped === message.panel) return step({ ...model, dropped: null })
         const group = Layouts.groupOf(model.layout, message.panel)
         const side = group === undefined ? undefined : Layouts.dockOf(model.layout, group.id)
         if (group === undefined || side === undefined) return step(model)

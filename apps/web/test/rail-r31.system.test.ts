@@ -12,6 +12,33 @@ const desktop: Viewport = { name: 'desktop', width: 1280, height: 800, colorSche
 const railItems = '[data-wb-rail="left"] [data-wb-rail-group] > [data-wb-rail-item]'
 const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
 
+const centerOf = (page: Page, selector: string) =>
+  Effect.promise(async () => {
+    const box = await page.locator(selector).first().boundingBox()
+    if (box === null) throw new Error(`${selector} is not drawn`)
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2, width: box.width }
+  })
+
+/** Press, move past the threshold, hold over `to` until `shown` is attached, run `during`, release. */
+const drag = <E, R>(
+  page: Page,
+  from: { readonly x: number; readonly y: number },
+  to: { readonly x: number; readonly y: number },
+  shown: string,
+  during: Effect.Effect<void, E, R>,
+) =>
+  Effect.gen(function* () {
+    yield* Effect.promise(async () => {
+      await page.mouse.move(from.x, from.y)
+      await page.mouse.down()
+      await page.mouse.move(from.x + 8, from.y + 4, { steps: 4 })
+      await page.mouse.move(to.x, to.y, { steps: 12 })
+      await page.locator(shown).first().waitFor({ state: 'attached', timeout: 10_000 })
+    })
+    yield* during
+    yield* Effect.promise(() => page.mouse.up())
+  })
+
 const organize = (page: Page) =>
   Effect.gen(function* () {
     yield* pressKey(page, `${modKey}+k`)
@@ -53,6 +80,42 @@ describe('rail round 31', () => {
           yield* Effect.promise(() => page.setViewportSize({ width: 1280, height: 800 }))
           yield* Effect.promise(() => page.locator(`${gone} [data-rail-remove]`).click())
           yield* seeGone(page, gone)
+
+          // A folder of VCS graph and Usage, opened: dragging VCS graph past Usage inside it keeps it open and reorders.
+          yield* drag(
+            page,
+            yield* centerOf(page, `${railItems}[data-tip="Usage"]`),
+            yield* centerOf(page, `${railItems}[data-tip="VCS graph"]`),
+            `${railItems}[data-fold-target="true"]`,
+            Effect.void,
+          )
+          const tile = '[data-wb-rail="left"] [data-wb-rail-folder]'
+          yield* seeVisible(page, tile, 10_000)
+          yield* Effect.promise(() => page.locator(tile).click())
+          const popover = '[data-wb-folder-popover]'
+          const views = `${popover} [data-wb-folder-view]`
+          yield* seeVisible(page, `${views} >> nth=1`, 30_000)
+          const order = () => Effect.promise(() => page.locator(views).evaluateAll(items => items.map(item => item.textContent?.trim() ?? '')))
+          assert.deepStrictEqual(yield* order(), ['VCS graph', 'Usage'])
+          const last = yield* centerOf(page, `${views} >> nth=1`)
+          yield* drag(
+            page,
+            yield* centerOf(page, `${views} >> nth=0`),
+            { x: last.x + last.width / 2 - 4, y: last.y },
+            `${views}[data-insert="after"]`,
+            Effect.gen(function* () {
+              yield* seeVisible(page, popover)
+              yield* paths.shoot(page, 'rail-r31/desktop-03-folder-reorder-drag.png')
+            }),
+          )
+          yield* Effect.promise(() =>
+            page.waitForFunction(selector => document.querySelector(selector)?.textContent?.trim() === 'Usage', `${popover} [data-wb-folder-view]`, {
+              timeout: 10_000,
+            }),
+          )
+          yield* seeVisible(page, popover)
+          assert.deepStrictEqual(yield* order(), ['Usage', 'VCS graph'])
+          yield* paths.shoot(page, 'rail-r31/desktop-04-folder-reordered.png')
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
       // Justified: one dev process and Chromium.

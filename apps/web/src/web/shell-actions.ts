@@ -1564,9 +1564,16 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: 'Put a view in a rail folder',
     description:
-      'Puts a rail view (`panel`) into a folder, as dropping its icon on another does: `onto` a folder id, or another view (a folder of the two forms, named after that view). Run only when the user asked.',
-    input: Schema.Struct({ panel: Schema.String, onto: Schema.String }),
-    run: call => railEdit(call, { _tag: 'Fold', panel: call.input.panel, onto: call.input.onto }),
+      'Puts a rail view (`panel`) into a folder, as dropping its icon on another does: `onto` a folder id, or another view (a folder of the two forms, named after that view). `index` places it among the folder’s views, as a drag inside the open folder does, and reorders a view already in it. Run only when the user asked.',
+    input: Schema.Struct({
+      panel: Schema.String,
+      onto: Schema.String,
+      index: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({ description: 'A place among the folder’s views, 0 first.' })),
+    }),
+    run: call => {
+      const fold = { _tag: 'Fold' as const, panel: call.input.panel, onto: call.input.onto }
+      return railEdit(call, call.input.index === undefined ? fold : { ...fold, index: call.input.index })
+    },
   }),
   action({
     name: 'rail.folder.remove',

@@ -96,6 +96,10 @@ const styles = {
     touchAction: 'none',
     _hover: { backgroundColor: 'bg-hover', color: 'fg' },
     '&[aria-current="true"]': { backgroundColor: 'bg-active', color: 'fg' },
+    // A reorder inside the open folder: the dragged view fades where it was, a line marks where it lands (a tab strip's).
+    '&[data-dragging="true"]': { opacity: 0.4 },
+    '&[data-insert="before"]::after': { content: '""', position: 'absolute', insetBlock: '6px', left: '-3px', width: '2px', backgroundColor: 'accent' },
+    '&[data-insert="after"]::after': { content: '""', position: 'absolute', insetBlock: '6px', right: '-3px', width: '2px', backgroundColor: 'accent' },
   }),
   note: css.class({ margin: 0, paddingInline: 0.5, color: 'fg-muted', fontSize: 'sm' }),
   foot: css.class({
@@ -212,6 +216,16 @@ interface FolderShown {
 const folderContents = <M, R>(inputs: RailPopoverInputs<M, R>, shown: FolderShown): ReadonlyArray<LayoutChild<M, R>> => {
   const { h, wrap, model, messages: LayoutMessage } = inputs
   const rename = wrap(LayoutMessage.EditedRail({ edit: { _tag: 'RenameFolder', folder: shown.folder.id, name: model.menuText } }))
+  const dragging = model.gesture.value === 'dragging' ? model.gesture.context : undefined
+  const target = dragging?.target
+  const insertAt = target?._tag === 'Folder' && target.onto === shown.folder.id ? target.index : undefined
+  const atOf = (panel: Panel) => shown.folder.panels.indexOf(panel.id)
+  const lastAt = Math.max(-1, ...shown.members.map(atOf))
+  const insert = (panel: Panel) => {
+    if (insertAt === undefined) return undefined
+    if (atOf(panel) === insertAt) return 'before'
+    return insertAt > lastAt && atOf(panel) === lastAt ? 'after' : undefined
+  }
   return [
     h.input
       .attr('id', `wb-folder-name-${shown.folder.id}`)
@@ -229,28 +243,34 @@ const folderContents = <M, R>(inputs: RailPopoverInputs<M, R>, shown: FolderShow
       }),
     shown.members.length === 0
       ? h.p.class(styles.note).attr('data-wb-folder-empty', '').children('Drag a rail icon onto this folder to add it.')
-      : h.div.class(styles.grid).children(
-          shown.members.map(panel =>
-            h.button
-              .key(panel.id)
-              .attr('type', 'button')
-              .class(styles.view)
-              .attr('data-wb-folder-view', panel.id)
-              .attr('aria-current', String(shown.group.active === panel.id && !shown.collapsed))
-              .on('pointerdown', pointer =>
-                wrap(LayoutMessage.PressedTab({ panel: panel.id, x: pointer.x, y: pointer.y, button: pointer.pointerType === 'mouse' ? pointer.button : 0 })),
-              )
-              .on('click', wrap(LayoutMessage.ClickedRail({ panel: panel.id })))
-              .children(
-                h.span
-                  .class(inputs.classes.railIcon)
-                  .attr('aria-hidden', 'true')
-                  .children(h.span.class(inputs.iconOf(panel.kind))),
-                h.span.class(inputs.classes.railLabel).children(inputs.titleOf(panel)),
-                inputs.badgeOf(panel),
-              ),
+      : h.div
+          .class(styles.grid)
+          .attr('data-wb-folder-end', String(shown.folder.panels.length))
+          .children(
+            shown.members.map(panel =>
+              h.button
+                .key(panel.id)
+                .attr('type', 'button')
+                .class(styles.view)
+                .attr('data-wb-folder-view', panel.id)
+                .attr('data-wb-folder-at', String(atOf(panel)))
+                .attr('data-dragging', String(dragging?.panel === panel.id))
+                .attr('data-insert', insert(panel))
+                .attr('aria-current', String(shown.group.active === panel.id && !shown.collapsed))
+                .on('pointerdown', pointer =>
+                  wrap(LayoutMessage.PressedTab({ panel: panel.id, x: pointer.x, y: pointer.y, button: pointer.pointerType === 'mouse' ? pointer.button : 0 })),
+                )
+                .on('click', wrap(LayoutMessage.ClickedRail({ panel: panel.id })))
+                .children(
+                  h.span
+                    .class(inputs.classes.railIcon)
+                    .attr('aria-hidden', 'true')
+                    .children(h.span.class(inputs.iconOf(panel.kind))),
+                  h.span.class(inputs.classes.railLabel).children(inputs.titleOf(panel)),
+                  inputs.badgeOf(panel),
+                ),
+            ),
           ),
-        ),
     h.div.class(styles.foot).children(
       inputs.menuItem({
         label: 'Ungroup',
@@ -460,9 +480,17 @@ const popover = <M, R>(inputs: RailPopoverInputs<M, R>, shown: RailPopoverShown<
           ? []
           : [
               portal.children(
-                parts
-                  .positioner(h.div.class(styles.positioner))
-                  .children(parts.popup(h.div).attr('aria-label', shown.label).attr(shown.data[0], shown.data[1]).class(styles.popup).children(shown.contents)),
+                parts.positioner(h.div.class(styles.positioner)).children(
+                  parts
+                    .popup(h.div)
+                    .attr('aria-label', shown.label)
+                    .attr(shown.data[0], shown.data[1])
+                    .class(styles.popup)
+                    // A click inside that no row takes (between two views, the one a drop just left) is the popover's own,
+                    // never its folder tile's toggle: the popover sits inside the tile.
+                    .on('click', () => undefined)
+                    .children(shown.contents),
+                ),
               ),
             ]),
       )

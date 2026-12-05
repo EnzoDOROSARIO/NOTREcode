@@ -1748,7 +1748,8 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       const menuKey = `folder:${folder.id}`
       const open = model.menu === menuKey
       const target = dragTarget()
-      const foldTarget = target?._tag === 'Folder' && target.side === side && (target.onto === folder.id || folder.panels.includes(target.onto))
+      const foldTarget =
+        target?._tag === 'Folder' && target.index === undefined && target.side === side && (target.onto === folder.id || folder.panels.includes(target.onto))
       const first = group.panels.findIndex(id => folder.panels.includes(id))
       const toggle = wrap(LayoutMessage.ToggledMenu({ menu: menuKey }))
       const collapsed = Layouts.docksOf(model.layout)[side].collapsed
@@ -1994,7 +1995,8 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         .attr('data-side', side)
         .attr('data-wb-dock-side', side)
         .attr('data-wb-rail', side)
-        .attr('data-target', String((target?._tag === 'Dock' || target?._tag === 'Folder') && target.side === side))
+        // A reorder inside an open folder's popover is not a drop on the rail.
+        .attr('data-target', String((target?._tag === 'Dock' || (target?._tag === 'Folder' && target.index === undefined)) && target.side === side))
         .children(
           ...(dock.stack?.edge === 'top' ? stackedItems.toReversed() : []),
           h.div

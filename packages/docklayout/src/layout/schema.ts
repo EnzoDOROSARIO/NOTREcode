@@ -177,8 +177,16 @@ export const DropTarget = Schema.Union([
   Schema.TaggedStruct('Float', { rect: Rect }),
   /** A dock's rail at `index` (created when the dock is empty). */
   Schema.TaggedStruct('Dock', { side: DockSide, index: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) }),
-  /** The centre of a rail item (`onto`: a tab of the dock's group or a folder id): the dragged panel joins it in a folder. */
-  Schema.TaggedStruct('Folder', { side: DockSide, onto: Schema.NonEmptyString }),
+  /**
+   * The centre of a rail item (`onto`: a tab of the dock's group or a folder id): the dragged panel joins it in a folder.
+   * `index` is a place among an open folder's views (a drop inside its popover): a member moves there, a newcomer joins
+   * there; omitted, a newcomer joins at the end.
+   */
+  Schema.TaggedStruct('Folder', {
+    side: DockSide,
+    onto: Schema.NonEmptyString,
+    index: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+  }),
   /**
    * A dock's top or bottom half: a new group stacked on that half (the two share the dock's height equally), the group
    * on that half once two are stacked, the dock's group when it is empty.

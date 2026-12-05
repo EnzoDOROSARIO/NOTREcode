@@ -9,8 +9,11 @@ import { DockSide, PanelId } from './schema.ts'
 const FolderId = Schema.NonEmptyString
 
 export const RailEdit = Schema.Union([
-  /** `panel` joins `onto` (a view or a folder) in a folder, as a drop on a rail item's centre does. */
-  Schema.TaggedStruct('Fold', { panel: PanelId, onto: Schema.NonEmptyString }),
+  /**
+   * `panel` joins `onto` (a view or a folder) in a folder, as a drop on a rail item's centre does; with `index`, at that
+   * place among the folder's views (a drop inside the open folder), which also reorders a view already in it.
+   */
+  Schema.TaggedStruct('Fold', { panel: PanelId, onto: Schema.NonEmptyString, index: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))) }),
   /** A new folder, empty until views are dropped in (DSH's New sidebar folder), or holding `panels`. */
   Schema.TaggedStruct('CreateFolder', { side: DockSide, name: Schema.String, panels: Schema.optionalKey(Schema.Array(PanelId)) }),
   Schema.TaggedStruct('RenameFolder', { folder: FolderId, name: Schema.String }),

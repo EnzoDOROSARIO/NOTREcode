@@ -28,9 +28,34 @@ const nearestEdge = (fx: number, fy: number): { readonly edge: Edge; readonly di
  * Where a tab dragged to (`x`, `y`) would land; `null` outside every target. A tab strip wins over the layout edge
  * band (strips run along the top edge), the band wins over a group's own edges.
  */
+/**
+ * A drop inside an open folder's popover (portaled out of the layout): the place among its views the pointer is at, in
+ * reading order, as each view's `data-wb-folder-at` counts it among the folder's views (hidden ones included).
+ */
+const folderDropAt = (hit: Element, x: number, y: number): DropTarget | null | undefined => {
+  const popover = hit.closest('[data-wb-folder-popover]')
+  const folder = popover?.getAttribute('data-wb-folder-popover')
+  if (popover === null || popover === undefined || folder === null || folder === undefined) return undefined
+  const side = document
+    .querySelector(`[data-wb-rail-folder="${CSS.escape(folder)}"]`)
+    ?.closest('[data-wb-dock-side]')
+    ?.getAttribute('data-wb-dock-side')
+  if (side !== 'left' && side !== 'right') return null
+  const views = [...popover.querySelectorAll('[data-wb-folder-view]')]
+  const next = views.find(view => {
+    const rect = view.getBoundingClientRect()
+    return y < rect.top || (y <= rect.bottom && x < rect.left + rect.width / 2)
+  })
+  const end = Number(popover.querySelector('[data-wb-folder-end]')?.getAttribute('data-wb-folder-end') ?? views.length)
+  const index = Number(next?.getAttribute('data-wb-folder-at') ?? end)
+  return { _tag: 'Folder', side, onto: folder, index: Number.isInteger(index) && index >= 0 ? index : 0 }
+}
+
 const dropTargetAt = (x: number, y: number): DropTarget | null => {
   const root = document.querySelector('[data-wb-root]')
   const hit = document.elementFromPoint(x, y)
+  const inFolder = hit === null ? undefined : folderDropAt(hit, x, y)
+  if (inFolder !== undefined) return inFolder
   if (root === null || hit === null || !root.contains(hit)) return null
   // A dock's rail (or the drop strip of an empty dock): an item's centre folds into it (iOS), its edges insert at its
   // place in the dock's tab order (`data-wb-rail-at`: folders and hidden tabs make it differ from the drawn position).

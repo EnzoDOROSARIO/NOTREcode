@@ -243,9 +243,10 @@ const placeInFolder = (layout: Layout, panel: PanelId, to: Extract<DropTarget, {
   }
   const last = group.panels.findLastIndex(id => folder.panels.includes(id))
   const placed = insertTab(layout, { group: group.id, panel, index: last === -1 ? group.panels.length : last + 1 })
+  const at = to.index ?? folder.panels.length
   return editRail(placed, to.side, current =>
     Rail.withRail(current, {
-      folders: folders.map(each => (each.id === folder.id ? { ...each, panels: [...each.panels, panel] } : each)),
+      folders: folders.map(each => (each.id === folder.id ? { ...each, panels: [...each.panels.slice(0, at), panel, ...each.panels.slice(at)] } : each)),
       hidden: Rail.hiddenOf(current),
     }),
   )
@@ -329,6 +330,27 @@ const targetExists = (layout: Layout, to: DropTarget) => {
   const dock = docksOf(layout)[to.side]
   const group = dock.group === null ? undefined : layout.groups[dock.group]
   return group !== undefined && (group.panels.includes(to.onto) || Rail.foldersOf(dock).some(folder => folder.id === to.onto))
+}
+
+/**
+ * A member dropped at `index` inside its own open folder: it moves to that place among the folder's views (an insertion
+ * slot counted before it leaves, as a tab strip's). `undefined` when the panel is not in that folder.
+ */
+const reorderInFolder = (layout: Layout, panel: PanelId, to: Extract<DropTarget, { _tag: 'Folder' }>): Layout | undefined => {
+  const dock = docksOf(layout)[to.side]
+  const folder = Rail.foldersOf(dock).find(each => each.id === to.onto) ?? Rail.folderOf(dock, to.onto)
+  const from = folder === undefined ? -1 : folder.panels.indexOf(panel)
+  if (folder === undefined || from === -1 || to.index === undefined) return undefined
+  const others = folder.panels.filter(id => id !== panel)
+  const at = Math.min(to.index > from ? to.index - 1 : to.index, others.length)
+  if (at === from) return layout
+  const panels = [...others.slice(0, at), panel, ...others.slice(at)]
+  return editRail(layout, to.side, current =>
+    Rail.withRail(current, {
+      folders: Rail.foldersOf(current).map(each => (each.id === folder.id ? { ...each, panels } : each)),
+      hidden: Rail.hiddenOf(current),
+    }),
+  )
 }
 
 /** A folder drop that would change nothing: the panel onto itself, or onto the folder it is already in. */
@@ -439,6 +461,8 @@ const movePanel = (layout: Layout, options: { readonly panel: PanelId; readonly 
   const source = groupOf(layout, options.panel)
   const to = resolveDock(layout, options.to)
   if (source === undefined || !targetExists(layout, to)) return layout
+  const reordered = to._tag === 'Folder' ? reorderInFolder(layout, options.panel, to) : undefined
+  if (reordered !== undefined) return reordered
   if (to._tag === 'Folder' && alreadyFolded(layout, options.panel, to)) return layout
   // Stacking a dock's only tab above or below itself changes nothing, as splitting a one-tab group off itself.
   if (to._tag === 'DockEdge' && source.panels.length === 1 && dockGroups(layout, to.side).includes(source.id)) return layout
