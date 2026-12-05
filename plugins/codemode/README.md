@@ -234,6 +234,43 @@ configurations, 9 375 µ$ cap) was stopped and discarded: the cap sat below the 
 runs were refused mid-turn (80 598 µ$ spent). One attempt also aborted on cleaning a run's scratch home (`ENOTEMPTY`,
 a supervisor log still written) after its eight rows were stored. Spent in all: **148 338 µ$**.
 
+### Hybrid: tools plus `code_run` for batches (2026-12-05, third eval)
+
+`hybrid` keeps the agent's tools, adds `code_run` and one short note (in the prompt and on `code_run`'s description):
+more than 5 independent reads or queries go in one program, edits and a few reads stay tool calls; no typed API. The
+other option, switching to code mode when a turn's plan shows many reads, was not built: a turn has no plan before its
+first model call, and the note costs one paragraph instead of a second model call. Six tasks (the five above and
+`team-credits`), shell denied (`agent-presets.presets` + `agent-presets.preset: no-shell` in each run's home, where code
+mode and tools differ), three configurations, two repeats, DeepSeek 4.1 Flash on `opencode-go-alex` (DSH key by
+`secret:` reference). Eval `mxas4cda-c0qa`. Budget printed first: estimate 317 700 µ$, accepted exactly, 11 000 µ$
+hard cap per run (396 000 µ$ worst case). Spent **134 403 µ$**. Time is the whole run with setup, on a loaded Mac.
+
+| Config   | Pass  | Score | Cost (µ$) | Time, sum (median per run) | Tool calls | Input tokens |
+| -------- | ----- | ----- | --------- | -------------------------- | ---------- | ------------ |
+| tools    | 12/12 | 1.00  | 39 411    | 809 s (61 s)               | 207        | 0.92 M       |
+| codemode | 12/12 | 1.00  | 48 326    | 875 s (72 s)               | 95         | 1.46 M       |
+| hybrid   | 12/12 | 1.00  | 46 666    | 1 026 s (89 s)             | 132        | 1.08 M       |
+
+Per task, mean of two runs: cost, time, tool calls.
+
+| Task                | tools             | codemode           | hybrid             |
+| ------------------- | ----------------- | ------------------ | ------------------ |
+| team-credits        | 4 274, 36 s, 9.0  | 3 296, 35 s, 4.0   | 3 510, 48 s, 5.5   |
+| orders-summary      | 3 656, 75 s, 19.0 | 3 311, 59 s, 4.0   | 3 195, 95 s, 5.5   |
+| rename-across-files | 4 447, 74 s, 35.0 | 6 473, 108 s, 17.0 | 4 408, 120 s, 22.0 |
+| license-headers     | 3 805, 47 s, 27.0 | 5 656, 67 s, 11.5  | 6 129, 98 s, 18.0  |
+| todo-report         | 1 589, 115 s, 6.5 | 3 643, 94 s, 6.0   | 3 680, 84 s, 6.5   |
+| fix-pagination      | 1 936, 58 s, 7.0  | 1 785, 75 s, 5.0   | 2 413, 67 s, 8.5   |
+
+1. **Hybrid does not match the best of both.** On the read tasks it is as cheap as code mode (`team-credits`,
+   `orders-summary`: 13–18 % under tools) and on `rename-across-files` as cheap as tools, but on edits and small tasks it
+   pays code mode's price (`license-headers` +61 %, `todo-report` +132 % over tools): Flash uses `code_run` once it is
+   offered, note or not. In total it costs 18 % more than tools and 3 % less than code mode.
+2. **Leaving the typed API out works**: hybrid reads 26 % fewer input tokens than code mode for a similar number of
+   programs. That is the part of code mode's overhead the declarations caused.
+3. **Decision**: `toolMode` stays `tools` by default. `hybrid` is the setting to pick for an agent that is mostly reads
+   with no shell; `codemode` has no task here where it beats `hybrid` by more than noise.
+
 ## Tests
 
 `pnpm exec vitest run plugins/codemode` (unit + system):
@@ -241,7 +278,7 @@ a supervisor log still written) after its eight rows were stored. Spent in all: 
 1. `sandbox.system.test.ts`: no `process`/`require`/`fetch`/`Buffer`/timers, `import()` and `eval`/`Function` blocked, the host `Function` reached through `api.x.constructor` blocked, `api` frozen; a static-import breakout is a `SyntaxError`; `while (true) {}` killed at the time limit; a program that hung after logging keeps those logs (`Timeout` with the lines it wrote); log and result caps; a program calling two operations through the typed API and catching a typed operation error; an uncaught error's tag; Ask → park (`ApprovalRequired` on `code.run`, earlier call ran once, asked call not run) → approved re-run replays the earlier call, runs the asked one as the agent → a completed program leaves no journal.
 2. `declarations.system.test.ts`: the generated `.d.ts` for tools-core plus fixtures compiles with tsrs; a program passing a wrong field fails with `'file' does not exist in type 'ReadInput'`.
 3. `agent-loop.system.test.ts`: an agent in `codemode` gets only `code_run` and the API of its allowlist in the prompt; its program parks on `fs.write` (approval mode `ask`), `runs.approve` resumes it, the reads come from the journal (`replayed: true`), the file is written and the model receives the value.
-4. `tool-mode.test.ts`: `tools` hides code mode, `both` offers the tools plus `code_run` with the API, an agent without `code.run` is untouched.
+4. `tool-mode.test.ts`: `tools` hides code mode, `both` offers the tools plus `code_run` with the API, `hybrid` offers the tools plus `code_run` with the batching note and no API, an agent without `code.run` is untouched.
 5. `declarations.test.ts`: namespaces, unions, nulls, tuples, records, quoted keys, recursive `$ref`, reserved words, comment escaping; `code.api` filtering; the runner is never imported.
 6. `wrapper.system.test.ts`: a `wrapper` prefix receives the real `node --permission … sandbox-runner` command line and the program still runs; a wrapper that cannot start fails with `SandboxUnavailable` and its recovery hint. Whether the OS sandbox denies the network is `pnpm run verify:periodic --only codemode/network-isolation` (macOS `sandbox-exec`).
 7. `prestart.system.test.ts`: with `prestart` on, an idle child waits before the first program and a new one replaces it after a claim; the plugin starts no child by default, and with `prestart` on keeps one warm and kills it on unload; off, it starts nothing; pre-started programs share no state; a killed idle child is skipped and the program still runs; closing the owner scope (a sandbox scope, and the kernel setup scope through `makePrestart`) kills the idle child; an idle child exits when its parent's pipe closes (pins the runner behaviour the SIGKILL case relies on).

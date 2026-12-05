@@ -395,3 +395,32 @@ mid-turn, 80 598 µ$ of the total).
 
 Reading: with many reads and no shell, code mode halves cost and cuts calls 8×; with many edits it costs 50–90 % more.
 The warm sandbox changes nothing measurable. Decisions above stand; `codemode.agents` is the switch for read-heavy agents.
+
+### Hybrid: tools plus `code_run` for batches (third eval)
+
+`codemode.toolMode: hybrid` keeps the agent's tools and adds `code_run` with a one-paragraph note (more than 5
+independent reads or queries go in one program; no typed API). Six tasks, `shell.*` denied (`agent-presets.presets` +
+`agent-presets.preset` settings per run home), two repeats, Flash on `opencode-go-alex` (DSH key by `secret:`
+reference). Eval `mxas4cda-c0qa`; estimate 317 700 µ$ printed first and accepted, 11 000 µ$ cap per run (≤ 396 000 µ$);
+spent 134 403 µ$.
+
+| Task (2 runs each) | tools | codemode | hybrid |
+| ------------------ | ----- | -------- | ------ |
+| team-credits | 4 274 µ$, 9.0 calls | 3 296 µ$, 4.0 calls | 3 510 µ$, 5.5 calls |
+| orders-summary | 3 656 µ$, 19.0 calls | 3 311 µ$, 4.0 calls | 3 195 µ$, 5.5 calls |
+| rename-across-files | 4 447 µ$, 35.0 calls | 6 473 µ$, 17.0 calls | 4 408 µ$, 22.0 calls |
+| license-headers | 3 805 µ$, 27.0 calls | 5 656 µ$, 11.5 calls | 6 129 µ$, 18.0 calls |
+| todo-report | 1 589 µ$, 6.5 calls | 3 643 µ$, 6.0 calls | 3 680 µ$, 6.5 calls |
+| fix-pagination | 1 936 µ$, 7.0 calls | 1 785 µ$, 5.0 calls | 2 413 µ$, 8.5 calls |
+| **total (12/12 pass each)** | **39 411 µ$, 0.92 M in** | **48 326 µ$, 1.46 M in** | **46 666 µ$, 1.08 M in** |
+
+Reading: hybrid is as cheap as code mode on reads and as tools on the rename, but on edits and small tasks Flash still
+reaches for `code_run` and pays code mode's price; +18 % over tools in total, −3 % under code mode, 26 % fewer input
+tokens than code mode (the declarations' share). It does not match the best of both.
+
+| Item | Status | Why |
+| ---- | ------ | --- |
+| `codemode.toolMode: hybrid` (tools + `code_run`, a batching note, no typed API) | DECIDED (2026-12-05) | Built and measured above; the cheapest way to offer code mode next to tools. |
+| `hybrid` as the default tool mode | REJECTED (2026-12-05) | +18 % cost over `tools` across the six tasks; `tools` stays the default. |
+| Switch to code mode when a turn's plan shows many reads | DEFERRED (2026-12-05) | No plan exists before a turn's first model call; a classifier call costs more than the note it would replace. |
+| A stronger note (edits never in `code_run`) re-measured on all six tasks | OPEN | The edit tasks are where hybrid loses; one more eval of 12 hybrid runs (≈ 45 000 µ$) would say whether wording fixes it. |
