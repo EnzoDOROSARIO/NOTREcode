@@ -4,7 +4,8 @@ import { fuzzyRank } from '../fuzzy.ts'
 import type { PaletteEntry, PaletteQuery, ShellAction } from '../shell-actions.ts'
 import type { PaletteContext, PaletteRow } from './palette.ts'
 import { PaletteScopes, type ScopeRow } from './palette-scopes.ts'
-import { type PaletteTool, ToolCatalog } from './palette-tools.ts'
+import { ToolCatalog } from './palette-tool-catalog.ts'
+import type { PaletteTool } from './palette-tools.ts'
 
 /**
  * What the palette lists and in which keyboard order, in the palette's own chunk: the page's entry carries none of it.

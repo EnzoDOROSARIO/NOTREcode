@@ -600,7 +600,15 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * is the two typed page commands (`page.composer.clone`, `page.composer.machine.add`), the new-thread view's add-flow state
  * and its snapshot row. Tried first: shorter command descriptions and refusals (−12 B gz).
  */
-export const webBudgets = { entryGzipBytes: 59_130, initialGzipBytes: 316_380 } as const
+/*
+ * Initial 316 380 → 317 060 on 2026-12-05 for plugin modules drawing with the kit's Popover (`api.kit`, owner round 22:
+ * one popover system for every bar chip): measured with `node apps/web/src/bundle-size.ts` on this Mac, main@origin
+ * 316 266 → 316 963 B gz (entry 59 008 → 58 898). The Popover itself stays lazy; what grows the initial load is the
+ * bundler splitting Effect UI's shared `UiSchema` and `HtmlSubscription` out of the page's chunks for the module loader's
+ * lazy kit import. Tried first, measured: the kit barrel as a namespace (317 890), the deep `@effect/ui-kit/Popover`
+ * import (317 356, and the dev server then loads Effect UI twice), and no kit at all (316 372).
+ */
+export const webBudgets = { entryGzipBytes: 59_130, initialGzipBytes: 317_060 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

@@ -17,7 +17,8 @@ import { bindingOf, isApple, keyLabel, shortcutFor, type Shortcut } from './shor
 import { type BoundPaletteRow, WebCommands } from '../ui-control/commands.ts'
 import { WebKeys } from '../ui-control/key-bindings.ts'
 import { PaletteCommand } from '../ui-control/palette-command.ts'
-import { loadedPaletteTools, loadPaletteTools, PaletteTool, PickOption, ToolCatalog, ToolForm, ToolResult } from './palette-tools.ts'
+import { PickOption, ToolCatalog } from './palette-tool-catalog.ts'
+import { loadedPaletteTools, loadPaletteTools, PaletteTool, ToolForm, ToolResult } from './palette-tools.ts'
 import { descriptionNodes, shapeControl } from './setting-controls.ts'
 
 /**

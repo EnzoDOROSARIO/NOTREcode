@@ -11,10 +11,11 @@ export interface PluginModuleEffectUi {
   /** `@effect/ui/html`: `Html`, which builds the component and draws its view. */
   readonly html: typeof import('@effect/ui/html')
   /**
-   * `@effect/ui-kit`: the page's one set of headless parts (`Popover`, `Menu`, `Select`…), so a module's popover keeps the
-   * page's contract (a press outside or Escape closes it, the focus goes back to its trigger) instead of drawing its own.
+   * The page's kit parts a module draws with: `Popover`, the page's one popover, so a module's list keeps the page's
+   * contract (a press outside or Escape closes it, the focus goes back to its trigger) instead of drawing its own. Only
+   * the parts `module-kit.ts` names: the page loads those, not all of the kit.
    */
-  readonly kit: typeof import('@effect/ui-kit')
+  readonly kit: typeof import('./module-kit.ts')
   /**
    * The page's `IslandParams` service: a slot item's input or a panel's params, as text (`{ threadId, callId }`). A
    * module holds no import of its own, so it reads them through this tag in a Command (`api.params.useSync(params => …)`).
@@ -31,6 +32,6 @@ export interface PluginModuleEffectUi {
  * The namespaces a module draws with, fetched on first use, so a page that opens no plugin module downloads none of them.
  */
 export const loadPluginModuleEffectUi = (): Promise<PluginModuleEffectUi> =>
-  Promise.all([import('@effect/ui'), import('@effect/ui/html'), import('@effect/ui-kit'), import('./island.ts'), import('./focused-thread.ts')]).then(
+  Promise.all([import('@effect/ui'), import('@effect/ui/html'), import('./module-kit.ts'), import('./island.ts'), import('./focused-thread.ts')]).then(
     ([ui, html, kit, island, focused]) => ({ ui, html, kit, params: island.IslandParams, focusedThread: focused.focusedThread }),
   )

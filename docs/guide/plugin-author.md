@@ -166,7 +166,7 @@ export default definePlugin({
      the component, its Schema model, its message union and its events union.
    - `api.ui` (`@effect/ui`): `UiSchema.TaggedEnum(...)` for those unions, `Component`, and `Command.Service` for the
      work that calls the kernel.
-   - `api.kit` (`@effect/ui-kit`): the page's headless parts. A list that opens from a chip is `api.kit.Popover`, the
+   - `api.kit.Popover` (`@effect/ui-kit`'s): a list that opens from a chip is this Popover, the
      page's one popover: a press outside or Escape closes it and the focus goes back to the chip
      (`plugins/server-clients/ui/clients-chip.js`).
    - `api.Schema`, `api.Effect`, `api.Option`, `api.invoke(operationId, input)`, `api.toast(...)`: the page's own Effect, so a call is

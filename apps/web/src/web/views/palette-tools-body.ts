@@ -9,7 +9,8 @@ import { runsApprove, runsReject } from '@maocode/runs/contracts'
 import type { PaletteAction } from './palette.ts'
 import { describeError } from '../errors.ts'
 import { SettingsGroups } from '../settings-groups.ts'
-import { type PaletteTool, type PickOption, ToolCatalog, type ToolForm, type ToolResult } from './palette-tools.ts'
+import { type PickOption, ToolCatalog } from './palette-tool-catalog.ts'
+import type { PaletteTool, ToolForm, ToolResult } from './palette-tools.ts'
 import { type Shape, SettingShape } from './setting-shape.ts'
 
 /**

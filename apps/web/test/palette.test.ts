@@ -4,7 +4,8 @@ import { pageActions, shellActions } from '../src/web/shell-actions.ts'
 import { pageRegistry } from '../src/web/shell/page-registry.ts'
 import type { PaletteContext } from '../src/web/views/palette.ts'
 import { commandsOnly, PaletteRows, type ScopedRows } from '../src/web/views/palette-rows.ts'
-import { type PaletteTool, ToolCatalog } from '../src/web/views/palette-tools.ts'
+import { ToolCatalog } from '../src/web/views/palette-tool-catalog.ts'
+import type { PaletteTool } from '../src/web/views/palette-tools.ts'
 import { PaletteTools } from '../src/web/views/palette-tools-body.ts'
 
 /** A plugin's palette tab, as the threads plugin contributes it: recent threads at rest, a search for a query. */
