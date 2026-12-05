@@ -58,7 +58,7 @@ export class LoadProcessRows extends Command.Service<LoadProcessRows>()('process
                   ProcessRowsMessage.Loaded({
                     threadId,
                     rows: processes
-                      .filter(process => process.status === 'running')
+                      .filter(process => process.status === 'running' && !process.terminal)
                       .map(process => ({ name: process.name, command: process.command, startedAt: process.startedAt }))
                       .toSorted((left, right) => left.startedAt - right.startedAt),
                     now,

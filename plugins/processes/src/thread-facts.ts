@@ -13,7 +13,7 @@ export const threadFactsContribution = whenLoaded(
         const processes = yield* kernel.invoke(processesList, {})
         const running = new Map<string, number>()
         for (const process of processes)
-          if (process.status === 'running' && process.thread !== null) running.set(process.thread, (running.get(process.thread) ?? 0) + 1)
+          if (process.status === 'running' && !process.terminal && process.thread !== null) running.set(process.thread, (running.get(process.thread) ?? 0) + 1)
         return { facts: output.facts.map(facts => ({ ...facts, jobs: running.get(facts.thread) ?? 0 })) }
       }).pipe(Effect.orElseSucceed(() => output)),
   }),
