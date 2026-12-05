@@ -12,6 +12,13 @@ export const processesPanel = {
   multiple: false,
   // The processes running now: no stream says when one stops, so the page reads it again every 30 s while visible.
   badge: { operation: 'processes.count', field: 'running' },
+  // The view's own actions in the frame round it (VS Code's view title actions): a terminal and the thread's preview
+  // inline, the machine's load in the bar's ⋯. Each opens a panel; none acts on a process.
+  actions: [
+    { id: 'terminal', title: 'New terminal', icon: 'terminal', command: 'page.panel.open', input: { kind: 'terminal' }, primary: true },
+    { id: 'preview', title: 'Open preview', icon: 'monitor', command: 'page.processes.preview.open', primary: true },
+    { id: 'host', title: 'Show machine load', icon: 'activity', command: 'page.panel.open', input: { kind: 'host' } },
+  ],
   source: { _tag: 'Island', module: '@maocode/processes/ui/processes' },
 } satisfies UiContribution
 

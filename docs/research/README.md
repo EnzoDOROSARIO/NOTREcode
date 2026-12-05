@@ -24,6 +24,7 @@ not a decision: decisions go to a status-tagged row in `plans/*.md`, adopt / ada
 | [marketplace-2026-12-05.md](marketplace-2026-12-05.md)                           | How VS Code, Raycast, Obsidian and JetBrains present plugins, how Linear onboards, and every way a plugin can be published                |
 | [host-performance-2026-12-05.md](host-performance-2026-12-05.md)                 | How btop, htop, Activity Monitor, Stats and Grafana show a machine, and what a host dashboard that attributes load to maocode takes       |
 | [usage-panel-2026-12-05.md](usage-panel-2026-12-05.md)                           | The Usage panel against dshfiles, OpenAI, Anthropic, Vercel and Cursor: anatomy, what to copy, what to skip                               |
+| [panel-header-actions-2026-12-05.md](panel-header-actions-2026-12-05.md)         | A view's own actions in the frame round it, against VS Code, JetBrains, Linear and Figma: placement, overflow, phone                      |
 | [clients-landing-queue-2026-12-05.md](clients-landing-queue-2026-12-05.md)       | Clients as devices (GitHub Sessions, Google devices, Tailscale) and the Landing queue as sections (GitHub merge queue, Mergify, Graphite) |
 | [operations-graph-2026-12-05.md](operations-graph-2026-12-05.md)                 | How an operation's plan reads as a node view (GitHub Actions graph, DevTools Styles), from two fresh agents in two rounds                 |
 
