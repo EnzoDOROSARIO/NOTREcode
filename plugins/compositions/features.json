@@ -92,7 +92,7 @@
     {
       "id": "operations-panel",
       "title": "The operations panel draws the arrangement of an operation",
-      "summary": "The compositions plugin contributes a layout panel: `ui.module` serves its frame, so a person can open Operations in the app and read the arrangement of an operation, its contributions and its versions.",
+      "summary": "The compositions plugin contributes a layout panel: `ui.module` serves its frame, so a person can open Operations in the app and read the arrangement of an operation, its contributions and its versions. Each plan switches between its phase table and a graph: the phases as columns in call order (stacked on a phone or a narrow panel), a card per contribution, the guards' combine rule, the winner marked, shadowed and skipped ones with their reason; arrow keys move between cards and a card opens its plugin's page. The graph's script loads the first time Graph is picked.",
       "surfaces": ["web"],
       "operations": ["compositions.blocks"],
       "proof": [
@@ -105,6 +105,16 @@
           "kind": "screenshot",
           "desktop": "apps/web/artifacts/compositions-desktop-01-operations.png",
           "phone": "apps/web/artifacts/compositions-phone-01-operations.png"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/compositions/test/operations-graph.test.ts",
+          "test": "one lane per phase in call order, its nodes in plan order; a phase nobody contributes to has no lane"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/operations-graph-desktop.png",
+          "phone": "apps/web/artifacts/operations-graph-phone.png"
         }
       ]
     }

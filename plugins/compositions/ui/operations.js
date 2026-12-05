@@ -27,7 +27,7 @@ const text = (tag, content, className) => {
   if (className) element.className = className
   return element
 }
-const state = { loaded: [], kind: '', only: '', open: new Set(), plans: new Map(), expanded: new Set() }
+const state = { loaded: [], kind: '', only: '', open: new Set(), plans: new Map(), expanded: new Set(), graphs: new Set(), graph: 'idle' }
 const filters = () => ({ query: filter.value, kind: state.kind, only: state.only })
 const filtering = () => filter.value.trim() !== '' || state.kind !== '' || state.only !== ''
 
@@ -46,6 +46,40 @@ const segmented = (element, options, value, pick) => {
 
 const badgeWords = { query: 'Query', mutation: 'Mutation', stream: 'Stream', subscription: 'Sub' }
 
+/** A card of the graph opens its plugin's page beside this panel. */
+const openPlugin = plugin => parent.postMessage({ type: 'mao.open', kind: 'plugin', params: { plugin }, beside: true }, '*')
+
+/** The graph's script, fetched the first time someone picks Graph: the table needs none of it. */
+const loadGraph = () => {
+  if (state.graph !== 'idle' && state.graph !== 'failed') return
+  state.graph = 'loading'
+  const script = document.createElement('script')
+  script.src = 'operations-graph.js'
+  script.addEventListener('load', () => {
+    state.graph = 'ready'
+    render()
+  })
+  script.addEventListener('error', () => {
+    state.graph = 'failed'
+    render()
+  })
+  document.head.append(script)
+}
+
+const graphView = plan => {
+  if (state.graph === 'ready') return globalThis.operationsGraph.draw(plan, { open: openPlugin })
+  if (state.graph !== 'failed') return text('p', 'Drawing the graph…', 'muted')
+  const box = document.createElement('div')
+  const retry = text('button', 'Retry')
+  retry.type = 'button'
+  retry.addEventListener('click', () => {
+    loadGraph()
+    render()
+  })
+  box.append(text('p', 'The graph could not load.', 'unresolved'), retry)
+  return box
+}
+
 const planView = operation => {
   const plan = state.plans.get(operation)
   const box = document.createElement('div')
@@ -62,9 +96,38 @@ const planView = operation => {
     return box
   }
   const facts = text('p', `Generation ${plan.generation} · ${plan.direct ? 'compiles to its implementation' : `${plan.steps.length} steps`}`, 'muted')
-  box.append(facts)
+  const header = document.createElement('div')
+  header.className = 'plan-head'
+  header.append(facts)
+  box.append(header)
   if (plan.steps.length === 0) {
     box.append(text('p', 'Nothing implements this operation.', 'unresolved'))
+    return box
+  }
+  const graphed = state.graphs.has(operation)
+  const toggle = document.createElement('div')
+  toggle.className = 'segmented'
+  toggle.setAttribute('role', 'group')
+  toggle.setAttribute('aria-label', 'Show the plan as')
+  segmented(
+    toggle,
+    [
+      { value: 'table', label: 'Table' },
+      { value: 'graph', label: 'Graph' },
+    ],
+    graphed ? 'graph' : 'table',
+    value => {
+      if (value === 'graph') {
+        state.graphs.add(operation)
+        loadGraph()
+      } else state.graphs.delete(operation)
+      render()
+      toggle.ownerDocument.querySelector(`li[data-operation="${CSS.escape(operation)}"] .plan-head button[data-value="${value}"]`)?.focus()
+    },
+  )
+  header.append(toggle)
+  if (graphed) {
+    box.append(graphView(plan))
     return box
   }
   const table = document.createElement('table')
