@@ -91,14 +91,14 @@
   z-index: -1;
   pointer-events: none;
   background-color: color-mix(in srgb, var(--mao-color-bg) 70%, transparent);
-  mask-image: linear-gradient(90deg, transparent 0, #000 32px, #000 calc(100% - 32px), transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0, black 32px, black calc(100% - 32px), transparent 100%);
 }
 /* A new thread is only a composer in the middle (dshfiles' hero fade): its band fades out above and below too. */
 :root[data-decorated] [data-thread-panel][data-thread-empty='true'] [id^='thread-scroll'] > :first-child::before,
 :root[data-decorated] [data-thread-panel][data-thread-empty='true'] > :has(> [data-part='composer-dock'])::before {
   inset: -32px -48px;
   mask-image:
-    linear-gradient(90deg, transparent 0, #000 32px, #000 calc(100% - 32px), transparent 100%),
-    linear-gradient(180deg, transparent 0, #000 32px, #000 calc(100% - 32px), transparent 100%);
+    linear-gradient(90deg, transparent 0, black 32px, black calc(100% - 32px), transparent 100%),
+    linear-gradient(180deg, transparent 0, black 32px, black calc(100% - 32px), transparent 100%);
   mask-composite: intersect;
 }
