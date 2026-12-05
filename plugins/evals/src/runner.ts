@@ -10,7 +10,7 @@ import { type Judge, makeScorers } from './scorers.ts'
 import type { makeStore } from './store.ts'
 import { loadTaskFiles, scaffoldOf } from './task-files.ts'
 import { builtinTasks } from './tasks.ts'
-import { promptMicros, type TurnPrice, type TurnStop, watchTurn } from './turn-guard.ts'
+import { promptMicros, recordedCost, type TurnPrice, type TurnStop, watchTurn } from './turn-guard.ts'
 
 type Plan = typeof evalsEstimate.input.Type
 
@@ -360,16 +360,18 @@ export const makeRunner = (services: RunnerServices) => {
       Effect.gen(function* () {
         const handle = yield* spawnMao(options.args, options.place, '5 seconds')
         const stderr = yield* Effect.forkScoped(Stream.mkString(Stream.decodeText(handle.stderr)))
+        const spentMicros = options.price === null ? 0 : promptMicros(options.prompt, options.price)
         const watched = yield* watchTurn({
           lines: handle.stdout.pipe(Stream.decodeText, Stream.splitLines),
           price: options.price,
-          spentMicros: options.price === null ? 0 : promptMicros(options.prompt, options.price),
+          spentMicros,
           budgetMicros: options.budgetMicros,
           timeoutSeconds: options.timeoutSeconds,
         })
-        if (watched.stopped !== null) return { lines: watched.lines, stderr: '', exitCode: 1, stopped: watched.stopped, outputMicros: watched.outputMicros }
+        const priced = { outputMicros: watched.outputMicros, estimateMicros: spentMicros + watched.outputMicros }
+        if (watched.stopped !== null) return { lines: watched.lines, stderr: '', exitCode: 1, stopped: watched.stopped, ...priced }
         const exitCode = yield* handle.exitCode
-        return { lines: watched.lines, stderr: yield* Fiber.join(stderr), exitCode, stopped: null, outputMicros: watched.outputMicros }
+        return { lines: watched.lines, stderr: yield* Fiber.join(stderr), exitCode, stopped: null, ...priced }
       }),
     ).pipe(Effect.mapError(startFailure), Effect.withSpan('eval turn run'))
 
@@ -492,7 +494,7 @@ export const makeRunner = (services: RunnerServices) => {
                 budgetMicros: input.budgetMicros,
                 timeoutSeconds: input.timeoutSeconds,
               })
-            : { lines: [], stderr: refused, exitCode: 1, stopped: null, outputMicros: 0 }
+            : { lines: [], stderr: refused, exitCode: 1, stopped: null, outputMicros: 0, estimateMicros: 0 }
         const summary = turn.stopped === null ? summaryOf(turn.lines) : Option.none()
         // The home is this run's alone, so its whole usage is the run's, a turn stopped at its time limit included.
         const usage =
@@ -538,6 +540,7 @@ export const makeRunner = (services: RunnerServices) => {
           scores: scored.lines,
           detail,
           ...usage,
+          ...recordedCost({ usage, stopped: turn.stopped, estimateMicros: turn.estimateMicros }),
           judgeModel: judgesOf(cell.task) > 0 ? input.judge.model : null,
           judgeCostMicros,
           millis: ended - started,
@@ -568,6 +571,7 @@ export const makeRunner = (services: RunnerServices) => {
         passed: rows.filter(row => row.pass).length,
         score: rows.length === 0 ? 0 : sum(row => row.score) / rows.length,
         costMicros: sum(row => row.costMicros),
+        costEstimated: rows.some(row => row.costEstimated),
         judgeCostMicros: sum(row => row.judgeCostMicros),
         inputTokens: sum(row => row.inputTokens),
         outputTokens: sum(row => row.outputTokens),

@@ -146,6 +146,13 @@ const drawn = {
         yield* mountIsland({ component: module.Skills, events: module.SkillsEvents, props: {}, element, layer: kernelLayer(client), onEvent: () => {} })
       }),
   },
+  evals: {
+    draw: ({ element, client }: SceneDraw) =>
+      Effect.gen(function* () {
+        const module = yield* loading(() => import('@maocode/evals/ui/evals'))
+        yield* mountIsland({ component: module.Evals, events: module.EvalsEvents, props: {}, element, layer: kernelLayer(client), onEvent: () => {} })
+      }),
+  },
   'host-open': {
     draw: ({ element, client }: SceneDraw) =>
       Effect.gen(function* () {

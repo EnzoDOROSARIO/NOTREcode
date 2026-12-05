@@ -55,6 +55,7 @@ const row = (config: string, passed: number): (typeof evalsHistory.output.Type)[
   passed,
   score: passed === 1 ? 1 : 0.43,
   costMicros: 4_905,
+  costEstimated: false,
   millis: 28_400,
 })
 
@@ -79,6 +80,15 @@ describe('Evals on Effect UI', () => {
         .toHaveText('score 1.00 · 1/1 passed · $0.0049 · 28 s · opencode-go/deepseek-v4.1-flash')
         .expect(Locator.attr('data-eval-result', 'e1/fix-failing-test/cheap-executor'))
         .toHaveText(/fail.*score 0\.43 · 0\/1 passed/)
+    }),
+  )
+
+  it.effect('scene: a cost the runner estimated because the provider reported none reads with a ~', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(EvalsNoDeps, {})
+      s.resolve(LoadEvals, loaded([{ ...row('executor', 0), costEstimated: true }]))
+        .expect(Locator.inside(Locator.attr('data-eval-result', 'e1/fix-failing-test/executor'), Locator.attr('data-eval-facts')))
+        .toHaveText('score 0.43 · 0/1 passed · ~$0.0049 · 28 s · opencode-go/deepseek-v4.1-flash')
     }),
   )
 

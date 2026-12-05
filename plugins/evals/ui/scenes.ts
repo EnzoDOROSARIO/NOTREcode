@@ -56,6 +56,7 @@ const result = (task: string, config: string, passed: number, score: number) => 
   passed,
   score,
   costMicros: 5_301,
+  costEstimated: false,
   millis: 75_000,
 })
 
@@ -64,7 +65,7 @@ const history = {
   output: [
     result('fix-failing-test', 'executor', 1, 1),
     result('fix-failing-test', 'cheap-executor', 1, 1),
-    result('plan-lockout', 'executor', 0, 0.42),
+    { ...result('plan-lockout', 'executor', 0, 0.42), costEstimated: true },
     result('plan-lockout', 'planner', 1, 0.86),
   ],
 }

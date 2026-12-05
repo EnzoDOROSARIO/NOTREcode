@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { promptMicros, watchTurn } from '../src/turn-guard.ts'
+import { promptMicros, recordedCost, watchTurn } from '../src/turn-guard.ts'
 import { Effect, Fiber, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
 
@@ -66,4 +66,17 @@ describe('the CLI turn guard', () => {
       assert.deepStrictEqual(watched.lines, [delta('hi')])
     }),
   )
+
+  it('records the guard’s own estimate, marked, when a stopped turn’s provider reported no usage', () => {
+    const none = { costMicros: 0, inputTokens: 0, outputTokens: 0 }
+    assert.deepStrictEqual(recordedCost({ usage: none, stopped: 'budget', estimateMicros: 1_000 }), { costMicros: 1_000, costEstimated: true })
+    assert.deepStrictEqual(recordedCost({ usage: none, stopped: 'timeout', estimateMicros: 40 }), { costMicros: 40, costEstimated: true })
+  })
+
+  it('keeps the provider’s usage when it reported any, and a turn that ended on its own as reported', () => {
+    const reported = { costMicros: 900, inputTokens: 10, outputTokens: 5 }
+    assert.deepStrictEqual(recordedCost({ usage: reported, stopped: 'budget', estimateMicros: 1_000 }), { costMicros: 900, costEstimated: false })
+    const none = { costMicros: 0, inputTokens: 0, outputTokens: 0 }
+    assert.deepStrictEqual(recordedCost({ usage: none, stopped: null, estimateMicros: 1_000 }), { costMicros: 0, costEstimated: false })
+  })
 })

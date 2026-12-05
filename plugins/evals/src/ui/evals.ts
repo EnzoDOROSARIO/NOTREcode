@@ -133,7 +133,7 @@ const factsOf = (row: HistoryRow) =>
   [
     `score ${row.score.toFixed(2)}`,
     `${row.passed}/${row.runs} passed`,
-    dollars(row.costMicros),
+    `${row.costEstimated ? '~' : ''}${dollars(row.costMicros)}`,
     `${Math.round(row.millis / 1000)} s`,
     row.model ?? 'default model',
     ...(row.dry ? ['dry'] : []),

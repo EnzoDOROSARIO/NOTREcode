@@ -5,12 +5,14 @@ import { evalsEstimate, evalsHistory, evalsNew, evalsResults, evalsRun, evalsTas
 const summaryLines = {
   each: 'summary',
   lines: [
-    '{config}\tscore {score|fixed:2}\t{passed}/{runs} passed\t{costMicros} µ$ (+{judgeCostMicros} µ$ judge)\t{inputTokens} in\t{outputTokens} out\t{millis} ms',
+    '{config}\tscore {score|fixed:2}\t{passed}/{runs} passed\t{costEstimated|yes:~}{costMicros} µ$ (+{judgeCostMicros} µ$ judge)\t{inputTokens} in\t{outputTokens} out\t{millis} ms',
   ],
 }
 const resultLines = {
   each: 'results',
-  lines: ['{task}\t{config}\tscore {score|fixed:2}/{threshold}\tpass {pass}\t{costMicros} µ$\t{inputTokens}/{outputTokens} tokens\t{millis} ms\t{detail}'],
+  lines: [
+    '{task}\t{config}\tscore {score|fixed:2}/{threshold}\tpass {pass}\t{costEstimated|yes:~}{costMicros} µ$\t{inputTokens}/{outputTokens} tokens\t{millis} ms\t{detail}',
+  ],
 }
 
 /** Evals on every channel: agent tools, MCP tools and `mao evals tasks|estimate|run|results`. */
@@ -44,7 +46,7 @@ export const exposures = whenLoaded(
             {
               each: '',
               lines: [
-                '{evalId}\t{task}\t{config}\tscore {score|fixed:2}\t{passed}/{runs} passed\t{costMicros} µ$\t{millis} ms\t{model}\ttask {taskHash|head:8} role {roleHash|head:8}',
+                '{evalId}\t{task}\t{config}\tscore {score|fixed:2}\t{passed}/{runs} passed\t{costEstimated|yes:~}{costMicros} µ$\t{millis} ms\t{model}\ttask {taskHash|head:8} role {roleHash|head:8}',
               ],
               empty: 'no eval has run yet: mao evals estimate, then mao evals run',
             },

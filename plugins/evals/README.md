@@ -25,6 +25,8 @@ passes as often as Terra at a fifth of the cost" is a row in a table with a comm
    agent's turn (Codex, Claude Code) is one call the budgets plugin cannot cut, so the runner also prices the turn's
    streamed output (text and tool-call inputs, at the configuration's API-equivalent `price`) plus its prompt as it
    arrives, and stops the turn once that would pass the budget: the result says `stopped: budget`.
+   A stopped turn whose provider reported no usage records the runner's own estimate (the prompt plus the streamed
+   output at that price) with `costEstimated: true`, shown as `~` before the cost in results and the Evals panel.
 3. **Accepted total** (`acceptTotalMicros`, required): `evals.estimate` shows the total first; a plan estimated above
    what you accepted is refused. A model with no known price cannot be gated, so its real runs are refused.
 4. **Accounts by copy** (`accounts`): a real run signs in to a subscription with a copy of the official CLI's own

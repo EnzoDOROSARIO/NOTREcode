@@ -112,6 +112,8 @@ export const EvalResult = Schema.Struct({
   /** What missed: the run state when it did not complete, and each scorer under 1 with its reason. */
   detail: Schema.String,
   costMicros: Count,
+  /** `costMicros` is the runner's own estimate: the turn was stopped and its provider reported no usage. Shown with `~`. */
+  costEstimated: Schema.Boolean,
   /** The model that graded its judge scorers, and what they spent (outside `costMicros`). */
   judgeModel: Schema.NullOr(Schema.String),
   judgeCostMicros: Count,
@@ -136,6 +138,8 @@ const EvalSummary = Schema.Struct({
   /** The mean score of its runs, 0 to 1. */
   score: Schema.Number,
   costMicros: Count,
+  /** Some run's cost is the runner's estimate. */
+  costEstimated: Schema.Boolean,
   judgeCostMicros: Count,
   inputTokens: Count,
   outputTokens: Count,
@@ -192,6 +196,8 @@ const EvalHistoryRow = Schema.Struct({
   passed: Count,
   score: Schema.Number,
   costMicros: Count,
+  /** Some run's cost is the runner's estimate. */
+  costEstimated: Schema.Boolean,
   millis: Count,
 })
 

@@ -65,3 +65,19 @@ export const watchTurn = Effect.fn('eval turn watch')(function* <E, R>(options: 
   const stopped: TurnStop | null = Option.isNone(finished) ? 'timeout' : over() ? 'budget' : null
   return { lines, stopped, outputMicros: outputMicros() }
 })
+
+/**
+ * The cost a run records. A CLI turn the runner stopped often never reports its usage, so the provider's count reads
+ * 0; then the guard's own estimate (the prompt and the streamed output at the configuration's price) stands in for it,
+ * marked as estimated, instead of a cost that reads as free.
+ */
+export const recordedCost = (options: {
+  readonly usage: { readonly costMicros: number; readonly inputTokens: number; readonly outputTokens: number }
+  readonly stopped: TurnStop | null
+  readonly estimateMicros: number
+}) => {
+  const reported = options.usage.costMicros > 0 || options.usage.inputTokens > 0 || options.usage.outputTokens > 0
+  return options.stopped !== null && !reported
+    ? { costMicros: options.estimateMicros, costEstimated: true }
+    : { costMicros: options.usage.costMicros, costEstimated: false }
+}
