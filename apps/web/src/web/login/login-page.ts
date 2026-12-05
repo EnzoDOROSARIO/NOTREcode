@@ -16,14 +16,18 @@ import { type AccessStatus, AccessStatus as AccessStatusSchema, LoginSession } f
  *
  * Three ways in show it: no session yet (`signin`), a session the server refused (`expired`), and a server whose
  * `server.expose` lacks the `@ui` group the page needs (`exposure`) — the last one names the exact command that fixes it.
+ * When the UI operations are unserved because the plugin serving them is turned off (`plugin-off`), it names
+ * `mao plugins enable <plugin>` instead.
  */
-const LoginMode = Schema.Literals(['signin', 'expired', 'exposure'])
+const LoginMode = Schema.Literals(['signin', 'expired', 'exposure', 'plugin-off'])
 
 const LoginProps = Schema.Struct({
   mode: LoginMode,
   /** What went wrong before this screen appeared: a refused code, or the server's answer to the session. */
   error: Schema.optionalKey(Schema.String),
   hint: Schema.optionalKey(Schema.String),
+  /** `plugin-off`: the turned-off plugin that serves the UI operations. */
+  plugin: Schema.optionalKey(Schema.String),
 })
 type LoginProps = typeof LoginProps.Type
 
@@ -256,6 +260,16 @@ const exposureHint = (h: Html.H<Message>) =>
       h.p.class(styles.lead).children('Then reload this page.'),
     )
 
+const pluginOffHint = (h: Html.H<Message>, plugin: string) =>
+  h.div
+    .attr('id', 'login-plugin-off')
+    .class(styles.field)
+    .children(
+      h.p.class(styles.lead).children(`The web UI needs the ${plugin} plugin, which is turned off. Turn it back on:`),
+      command(h, `mao plugins enable ${plugin}`),
+      h.p.class(styles.lead).children('Then reload this page.'),
+    )
+
 const LoginDef = Html.component({ name: 'Login', props: LoginProps, model: Model, message: Message })
 
 /** The sign-in island. It is mounted in place of the app, so it owns `#app` until a session exists. */
@@ -393,6 +407,8 @@ const Login = LoginDef.make({
     const hint = model.hint === '' ? (h.props.hint ?? '') : model.hint
     const waiting = model.outcome === 'waiting'
     const requestLabel = model.outcome === 'idle' ? 'Request access' : 'Request access again'
+    // Neither a code nor an access request helps while the server serves no UI: those two screens say what does.
+    const signingIn = h.props.mode !== 'exposure' && h.props.mode !== 'plugin-off'
     return h.div
       .attr('id', 'login')
       .class(`${phoneTargets} ${styles.page}`)
@@ -401,7 +417,8 @@ const Login = LoginDef.make({
         h.p.attr('id', 'login-host').class(styles.lead).children(globalThis.location.host),
         h.props.mode === 'expired' && h.p.class(styles.lead).children('This session ended. Sign in again.'),
         h.props.mode === 'exposure' && exposureHint(h),
-        h.props.mode !== 'exposure' &&
+        h.props.mode === 'plugin-off' && pluginOffHint(h, h.props.plugin ?? 'docklayout'),
+        signingIn &&
           waiting &&
           h.div
             .attr('id', 'login-waiting')
@@ -443,7 +460,7 @@ const Login = LoginDef.make({
                 .class(buttonClasses.secondarySm)
                 .children('Ask for a link instead'),
             ),
-        h.props.mode !== 'exposure' &&
+        signingIn &&
           !waiting &&
           h.div.class(styles.request).children(
             h.div.class(styles.field).children(
@@ -462,10 +479,10 @@ const Login = LoginDef.make({
               .class(buttonClasses.primary)
               .children(requestLabel),
           ),
-        h.props.mode !== 'exposure' &&
+        signingIn &&
           !waiting &&
           h.div.class(styles.or).children(h.span.class(styles.rule), h.span.children('or sign in with a link'), h.span.class(styles.rule)),
-        h.props.mode !== 'exposure' &&
+        signingIn &&
           !waiting &&
           h.div.class(styles.field).children(
             h.label.attr('for', 'login-code').class(styles.label).children('Login link or code'),
@@ -477,7 +494,7 @@ const Login = LoginDef.make({
               .value(model.code)
               .on('input', ({ value }) => Message.TypedCode({ value })),
           ),
-        h.props.mode !== 'exposure' &&
+        signingIn &&
           !waiting &&
           Button(h, { props: { type: 'button' }, onPress: Message.Submitted() })
             .attr('id', 'login-submit')

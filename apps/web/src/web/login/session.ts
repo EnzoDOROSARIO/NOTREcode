@@ -1,8 +1,10 @@
 import * as BrowserSocket from '@effect/platform-browser/BrowserSocket'
+import { pluginsList } from '@maocode/runtime/plugin-switch-contracts'
 import { uiContributions } from '@maocode/runtime-contracts/ui'
 import { connect } from '@maocode/transport/client'
 import { LoginStore, type StoredSession } from '@maocode/web-auth/login-store'
 import { Effect, Option, Schema } from 'effect'
+import { disabledPluginServing } from './plugin-off.ts'
 
 /**
  * The served page's credential: `POST /web/login` trades the one-time code a `mao web login` link carries for a browser
@@ -259,12 +261,31 @@ const probe = (token: string): Effect.Effect<SessionProblem> =>
     }),
   )
 
+/**
+ * The sign-in screen for a kept session the probe answered `exposure`: the turned-off plugin that would serve the UI
+ * operations it was refused, when one is off, else the `server.expose` hint. Asked when the probe answered
+ * `exposure`: an unregistered operation is refused like an unexposed one, so `plugins.list` (served by the core runtime
+ * even with the plugin manager off) tells "docklayout is off" from "server.expose lacks @ui".
+ */
+const unservedUi = (token: string): Effect.Effect<{ readonly mode: 'exposure' } | { readonly mode: 'plugin-off'; readonly plugin: string }> =>
+  Effect.scoped(
+    connect(wsOrigin, { token, client: { kind: 'web', name: 'maocode web', platform: navigator.platform.slice(0, 40) } }).pipe(
+      Effect.flatMap(client => client.invoke(pluginsList, {})),
+    ),
+  ).pipe(
+    Effect.provide(BrowserSocket.layerWebSocketConstructor),
+    Effect.map(plugins => disabledPluginServing({ plugins, operationId: uiContributions.id })),
+    Effect.orElseSucceed(() => Option.none<string>()),
+    Effect.map(Option.match({ onNone: () => ({ mode: 'exposure' as const }), onSome: plugin => ({ mode: 'plugin-off' as const, plugin }) })),
+  )
+
 /** The login session this origin keeps, as one boundary: read, write, forget, trade a code for one, prove a kept one. */
 export class LoginSession {
   static readonly stored = LoginStore.stored
   static readonly clear = LoginStore.clear
   static readonly signIn = signIn
   static readonly probe = probe
+  static readonly unservedUi = unservedUi
   static readonly request = requestAccess
   static readonly poll = pollAccess
   static readonly keptRequest = keptRequest

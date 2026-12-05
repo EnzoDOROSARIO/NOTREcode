@@ -70,7 +70,12 @@ const devConnection = () => {
   return kernelClientLayer({ url, token }).pipe(Layer.provide(BrowserSocket.layerWebSocketConstructor), Layer.orDie)
 }
 
-const showLogin = async (props: { readonly mode: 'signin' | 'expired' | 'exposure'; readonly error?: string; readonly hint?: string }) => {
+const showLogin = async (props: {
+  readonly mode: 'signin' | 'expired' | 'exposure' | 'plugin-off'
+  readonly error?: string
+  readonly hint?: string
+  readonly plugin?: string
+}) => {
   const { mountLogin } = await import('./login/login-page.ts')
   mountLogin(props)
 }
@@ -128,7 +133,7 @@ const servedConnection = async () => {
     if (await enterLocal()) return
     return showLogin({ mode: 'expired', error: 'the server no longer accepts this session', hint: 'Run `mao web login` for a fresh link.' })
   }
-  if (problem === 'exposure') return showLogin({ mode: 'exposure' })
+  if (problem === 'exposure') return showLogin(await Effect.runPromise(LoginSession.unservedUi(session.value.token)))
   if (problem === 'unreachable')
     return showLogin({
       mode: 'signin',

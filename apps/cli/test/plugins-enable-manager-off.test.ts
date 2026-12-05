@@ -14,7 +14,9 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, NodeService
 
 const mao = (dirs: Scratch, args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
 
-const Listed = Schema.fromJsonString(Schema.Array(Schema.Struct({ id: Schema.String, kind: Schema.String, status: Schema.String })))
+const Listed = Schema.fromJsonString(
+  Schema.Array(Schema.Struct({ id: Schema.String, kind: Schema.String, status: Schema.String, exposes: Schema.Array(Schema.String) })),
+)
 
 const turnOff = Effect.fn('plugins turnOff')(function* (dirs: Scratch, ids: ReadonlyArray<string>) {
   const fs = yield* FileSystem.FileSystem
@@ -67,5 +69,20 @@ describe('the way back with plugin-manager off', () => {
         assert.strictEqual(yield* statusOf(dirs, 'activity'), 'disabled')
       }),
     180_000,
+  )
+
+  live(
+    'plugin-manager and docklayout off: the list still says docklayout serves ui.*, so the web page can name it',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* turnOff(dirs, ['plugin-manager', 'docklayout'])
+        const listed = yield* mao(dirs, ['plugins', 'list', '--json'])
+        assert.isTrue(listed.success, listed.output)
+        const docklayout = (yield* Schema.decodeUnknownEffect(Listed)(listed.stdout)).find(plugin => plugin.id === 'docklayout')
+        assert.strictEqual(docklayout?.status, 'disabled')
+        assert.include(docklayout?.exposes ?? [], 'ui.*')
+      }),
+    120_000,
   )
 })

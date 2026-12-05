@@ -31,6 +31,8 @@ interface Entry {
   readonly members: ReadonlyArray<string>
   readonly version: string | null
   readonly core: boolean
+  /** The operations its manifest declares: what a client asks to learn which turned-off plugin serves an operation. */
+  readonly declares: ReadonlyArray<string>
 }
 
 const entriesOf = (control: PluginControlShape) =>
@@ -46,6 +48,7 @@ const entriesOf = (control: PluginControlShape) =>
       members: active.members[entry.id] ?? [],
       version: entry.manifest?.version ?? null,
       core: entry.manifest?.core === true,
+      declares: entry.manifest?.capabilities?.operations ?? [],
     }))
     const installed: ReadonlyArray<Entry> = Object.entries(config.plugins.installed).map(([id, settings]) => ({
       id,
@@ -56,6 +59,7 @@ const entriesOf = (control: PluginControlShape) =>
       members: [id],
       version: null,
       core: false,
+      declares: [],
     }))
     return [...builtins, ...installed]
   })
@@ -74,7 +78,7 @@ const summaryOf = (entry: Entry, loaded: ReadonlySet<string>): PluginSummary => 
   status: statusOf(entry, loaded),
   version: entry.version,
   source: entry.section === 'builtin' ? 'builtin' : 'installed',
-  exposes: [],
+  exposes: entry.declares,
   calls: [],
   permissions: [],
   missing: [],
