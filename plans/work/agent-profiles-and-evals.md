@@ -149,7 +149,7 @@ best-of-N batch per case with the matrix as its candidate list, plus isolated ho
 | ---- | ------ | --- |
 | Real-model runs: give each scratch home the accounts its configuration needs (per-account profile copies, never the live profile) | DONE (2026-12-05) | `evals.accounts`: each run copies the CLI's own credential file into a private profile, registers it under the same id, writes a rotated copy back, and drops it with the scratch home. First real eval below (§11). |
 | A template's brief and preset reach a CLI-backed agent | OPEN (gap) | `agent-runtimes` gives an external agent no maocode system prompt and no tools (`infoOf`: `systemPrompt: ''`, `tools: []`), so on a subscription route a role is only its model. Fix: pass the brief as the CLI's system or appended prompt, and map the preset to the CLI's allowed-tools flags where it has them (Claude Code `--append-system-prompt`, `--allowedTools`). Evals put the brief in the prompt until then. |
-| DeepSeek 4.1 Flash configurations in the real eval | BLOCKED | The OpenCode credential files on the Mac (`~/.local/share/opencode`, `bb-ai-accounts/opencode/*`) are stale copies that the gateway refuses; DSH's working Go keys (OGA, OGM) live in DSH's own account store. Second run once the DSH accounts import (`accounts.importFrom { source: 'dsh' }`) can give a scratch home those accounts as references. |
+| DeepSeek 4.1 Flash configurations in the real eval | DONE (2026-12-05) | The OpenCode credential files on the Mac (`~/.local/share/opencode`, `bb-ai-accounts/opencode/*`) are stale copies the gateway refuses; DSH's working Go keys live in DSH's own account store. Run from the DSH accounts import (`accounts.importFrom { source: 'dsh' }`, not landed then): `evals.accounts` registers `opencode-go-alex` in each run by its `secret:` reference, resolved read-only at call time (§11). |
 | Estimates for CLI-backed agents | OPEN | Task token guesses (15–20k in) fit the native loop; a Codex CLI turn read 17–88k (mostly cached), so the uncached API-equivalent upper bound was 2.5× the estimate. A budget does not stop a CLI turn either (no `models.invoke` call). Next: an overhead per agent in the estimate, and the cached tokens in each row. |
 | Reasoning effort as a configuration axis | DEFERRED | `mao chat` has no effort flag; it needs one, or the run sets the agent's effort in its home first. |
 | Rubric scorer (a reviewer grades against a rubric), Pareto front, run-to-run diff, web panel | DEFERRED | The checks scorer and the table answer the first question (pass, cost, time per configuration). |
@@ -178,9 +178,11 @@ Recorded, not built (`CANDIDATE`, the maocode lead's guards, 2026-12-04):
 4. Also candidates, indexed in [31-deferred](../31-deferred.md#agent-roles-and-evals): eval-driven model order inside the
    owner's tier rules, periodic regression evals, a last-run badge, and a content hash per eval run.
 
-## 11. First real eval (2026-12-05, Codex CLI, account `codex-alex2` by copy)
+## 11. First real eval (2026-12-05)
 
-The templates' own fallback routes, because Flash was blocked (§8). Brief in the prompt, preset applied (native
+### Codex CLI, account `codex-alex2` by copy
+
+The templates' own fallback routes, run first while Flash had no account (§8). Brief in the prompt, preset applied (native
 tools only), effort not passed. Hard budget shown first: estimate 72 050 µ$ + 48 000 µ$ API-equivalent, accepted
 exactly; 100 000 µ$ per run. Spent: subscription quota, 0 $ cash.
 
@@ -198,3 +200,19 @@ instruction or preset change was warranted, so nothing was rerun. Codex refuses 
 (`model_not_in_accessible_catalog`; that account offers `gpt-6.1-sol`, `gpt-6-sol`, `gpt-6.1-terra`, `gpt-6-luna`), so
 the planner's Sol routes on `codex-alex2` and `codex-emialex` cannot be called as written (owner decision: 6.1 Sol
 there, or keep 6.2 for API accounts).
+
+### DeepSeek 4.1 Flash, native agent loop, account `opencode-go-alex` by reference
+
+The templates' first route. Brief in the prompt, preset applied (the native loop honours it), effort not passed. Hard
+budget shown first: estimate 19 020 µ$, accepted exactly; 20 000 µ$ per run, held by the budgets plugin in each run's
+home. Spent: 9 410 µ$.
+
+| Config | Tasks | Pass | Cost | Tokens in / out | Time (with ~10 s setup per run) |
+| ------ | ----- | ---- | ---- | --------------- | ------------------------------- |
+| executor (Flash) | 3 | 3/3 | 4 905 µ$ | 143 068 / 2 611 | 83 s (28 s per run) |
+| cheap-executor (Flash) | 3 | 3/3 | 4 505 µ$ | 96 297 / 872 | 70 s (23 s per run) |
+
+Reading: Flash passes every task under both roles at under a cent for six runs, about 2.5× faster than the Codex CLI
+routes. The cheap executor's shorter brief used a third fewer input tokens and a third of the output for the same
+result. Nothing failed, so no brief or preset changed and nothing was rerun; the next eval needs harder tasks (a
+multi-file change, a failing test to fix) to separate the roles.
