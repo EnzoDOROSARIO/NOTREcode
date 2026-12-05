@@ -40,6 +40,8 @@ describe('git thread workspaces', () => {
 
         const status = yield* kernel.invoke(workspacesStatus, { thread: 'g1' })
         assert.include(status.status, 'thread-g1')
+        // An untracked file counts as added, as git status shows it.
+        assert.deepStrictEqual(status.files, [{ path: 'feature.txt', status: 'added', additions: null, deletions: null }])
         assert.deepStrictEqual(status.repos, [])
 
         const diff = yield* kernel.invoke(workspacesDiff, { thread: 'g1' })

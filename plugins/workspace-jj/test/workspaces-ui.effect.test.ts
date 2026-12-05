@@ -4,7 +4,7 @@ import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import type { Revision, Workspace } from '../src/contracts.ts'
 import { Effect } from 'effect'
-import { AskConfirm, Integrate, LoadDiff, LoadWorkspaces, Remove, WorkspacesMessage, WorkspacesNoDeps } from '../src/ui/workspaces.ts'
+import { AskConfirm, CopyPath, Integrate, LoadDiff, LoadWorkspaces, Remove, WorkspacesMessage, WorkspacesNoDeps } from '../src/ui/workspaces.ts'
 
 /**
  * The Workspaces panel (`plans/ui-parity.md` W1): its empty state, its failure alert, one row per recorded workspace
@@ -31,10 +31,27 @@ const revision = (changeId: string, description: string, conflicted = false, emp
   empty,
 })
 
-const row = (thread: string, status: string, revisions: ReadonlyArray<Revision> = [], options?: { readonly name?: string; readonly path?: string }) => ({
+const statusOf = { A: 'added', M: 'modified', D: 'deleted', R: 'renamed' } as const
+
+/** A row as `workspaces.status` and `threads.get` answer it; `changes` is one `M path` line per changed file. */
+const row = (
+  thread: string,
+  changes: string,
+  revisions: ReadonlyArray<Revision> = [],
+  options?: { readonly name?: string; readonly path?: string; readonly title?: string },
+) => ({
   workspace: workspace(thread, options),
-  status,
+  title: options?.title ?? '',
   revisions: [...revisions],
+  files: changes
+    .split('\n')
+    .filter(line => line.trim() !== '')
+    .map(line => ({
+      path: line.slice(2),
+      status: statusOf[line[0] === 'A' || line[0] === 'D' || line[0] === 'R' ? line[0] : 'M'],
+      additions: null,
+      deletions: null,
+    })),
 })
 
 const inRow = (thread: string, locator: Locator.Locator) => Locator.inside(Locator.attr('data-workspace', thread), locator)
@@ -75,18 +92,25 @@ describe('Workspaces on Effect UI', () => {
     }),
   )
 
-  it.effect('scene: a row names its base, its path and its state, and Diff reads the patch', () =>
+  it.effect('scene: a row names its project, base and work, lists its Changes and revisions, and Diff reads the patch', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(WorkspacesNoDeps, {})
-      s.resolve(LoadWorkspaces, WorkspacesMessage.Loaded({ rows: [row('t1', 'M apps/web/src/web/main.ts', [revision('k1', 'Work in progress')])] }))
-        .expect(inRow('t1', Locator.text('jj · base main@origin')))
+      s.resolve(
+        LoadWorkspaces,
+        WorkspacesMessage.Loaded({ rows: [row('t1', 'M apps/web/src/web/main.ts\nA docs/new.md', [revision('k1abcdefgh', 'Work in progress\nbody')])] }),
+      )
+        .expect(inRow('t1', Locator.text('maocode · jj · base main@origin · 1 revision above')))
         .toExist()
-        .expect(inRow('t1', Locator.text('/p/maocode-threads/thread-t1')))
-        .toExist()
-        .expect(inRow('t1', Locator.text('M apps/web/src/web/main.ts')))
-        .toExist()
-        .expect(inRow('t1', Locator.text('jj · base main@origin · 1 revision above')))
-        .toExist()
+        // VS Code's Changes row: the file name, its folder muted, the status letter.
+        .expect(inRow('t1', Locator.attr('data-file')))
+        .toHaveCount(2)
+        .expect(inRow('t1', Locator.attr('data-file', 'apps/web/src/web/main.ts')))
+        .toHaveText(/main\.ts\s*apps\/web\/src\/web\s*M/)
+        .expect(inRow('t1', Locator.attr('data-file-status', 'added')))
+        .toHaveText('A')
+        // lazyjj's revision line: the short change id, the description's first line.
+        .expect(inRow('t1', Locator.attr('data-revision', 'k1abcdefgh')))
+        .toHaveText(/k1abcdef\s*Work in progress$/)
         .click(inRow('t1', button('Diff')))
         .expectExact(LoadDiff.make({ thread: 't1' }))
         .resolve(LoadDiff, WorkspacesMessage.LoadedDiff({ thread: 't1', patch: 'diff --git a/a b/a', truncated: false }))
@@ -211,22 +235,40 @@ describe('Workspaces on Effect UI', () => {
     }),
   )
 
-  it.effect('scene: a row is named by its workspace, and folds its path and state under Details', () =>
+  it.effect('scene: a row is named by its thread title, never by thread-<id> or its absolute path, and copies its path from ⋯', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(WorkspacesNoDeps, {})
-      s.resolve(LoadWorkspaces, WorkspacesMessage.Loaded({ rows: [row('t1', 'Working copy changes:\nM panel.txt', [revision('k1', 'One')])] }))
+      s.resolve(LoadWorkspaces, WorkspacesMessage.Loaded({ rows: [row('t1', 'M panel.txt', [revision('k1', 'One')], { title: 'Fix the login redirect' })] }))
+        .expect(inRow('t1', Locator.attr('data-workspace-title', 't1')))
+        .toHaveText('Fix the login redirect')
         .expect(inRow('t1', Locator.text('thread-t1', { exact: true })))
-        .toExist()
-        .expect(inRow('t1', Locator.text('jj · base main@origin · 1 revision above')))
-        .toExist()
-        // The path and the state are one fold away: the row's head stays a name, a base and a count.
-        .expect(inRow('t1', Locator.attr('data-details', 'false')))
-        .toExist()
-        .click(inRow('t1', Locator.attr('data-action', 'details')))
-        .expect(inRow('t1', Locator.inside(Locator.attr('data-details', 'true'), Locator.text('/p/maocode-threads/thread-t1'))))
-        .toExist()
-        .expect(inRow('t1', Locator.inside(Locator.attr('data-details', 'true'), Locator.text('M panel.txt'))))
-        .toExist()
+        .toBeAbsent()
+        .expect(inRow('t1', Locator.text('/p/maocode-threads/thread-t1')))
+        .toBeAbsent()
+        .click(menu('t1'))
+        .click(inRow('t1', Locator.attr('data-action', 'copy-path')))
+        .expectExact(CopyPath.make({ path: '/p/maocode-threads/thread-t1' }))
+        .resolve(CopyPath, WorkspacesMessage.Copied({ message: 'Copied /p/maocode-threads/thread-t1' }))
+        .expect(Locator.attr('id', 'workspaces-notice'))
+        .toHaveText('Copied /p/maocode-threads/thread-t1')
+    }),
+  )
+
+  it.effect('scene: a long Changes list shows its first files and the rest on request', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(WorkspacesNoDeps, {})
+      const many = Array.from({ length: 9 }, (_, index) => `M src/file-${index}.ts`).join('\n')
+      s.resolve(LoadWorkspaces, WorkspacesMessage.Loaded({ rows: [row('t1', many, [revision('k1', '')])] }))
+        .expect(inRow('t1', Locator.attr('data-file')))
+        .toHaveCount(6)
+        .expect(inRow('t1', Locator.attr('data-action', 'more-files')))
+        .toHaveText('3 more')
+        .click(inRow('t1', Locator.attr('data-action', 'more-files')))
+        .expect(inRow('t1', Locator.attr('data-file')))
+        .toHaveCount(9)
+        // A revision with no description says so instead of drawing an empty line.
+        .expect(inRow('t1', Locator.attr('data-revision', 'k1')))
+        .toHaveText(/no description/)
     }),
   )
 
@@ -297,7 +339,7 @@ describe('Workspaces on Effect UI', () => {
         .resolve(LoadWorkspaces, WorkspacesMessage.Loaded({ rows: [row('t1', 'M one.txt', [revision('k1', 'One')]), row('t2', '', [revision('k2', 'Two')])] }))
         .expect(inRow('t1', Locator.text('1 revision above')))
         .toExist()
-        .expect(inRow('t1', Locator.text('M one.txt')))
+        .expect(inRow('t1', Locator.attr('data-file', 'one.txt')))
         .toExist()
     }),
   )
@@ -310,7 +352,7 @@ describe('Workspaces on Effect UI', () => {
         .toBeAbsent()
         .click(menu('t1'))
         .expect(inRow('t1', HtmlLocator.role('menuitem')))
-        .toHaveCount(1)
+        .toHaveCount(2)
         .expect(removeItem('t1'))
         .toHaveText('Remove')
     }),

@@ -4,6 +4,7 @@ import { projectsList } from '@maocode/threads/projects'
 import { workspaceRoot } from '@maocode/tools-core/contracts'
 import { Clock, Effect, Exit, type FileSystem, Option, type Path, Schema } from 'effect'
 import { GitCommandFailed } from './command-errors.ts'
+import { FileChanges } from './file-changes.ts'
 import type { Git } from './git.ts'
 import type { Jj } from './jj.ts'
 import { layoutGraph } from './vcs-graph.ts'
@@ -200,15 +201,6 @@ const decorations = (text: string) => {
     }
   }
   return { bookmarks, tags, head }
-}
-
-/** Git's status letters (`git diff-tree --name-status`) and jj's (`jj diff --summary`) share their first letter. */
-const statusOf = (letter: string): VcsFileChange['status'] => {
-  if (letter === 'A') return 'added'
-  if (letter === 'D') return 'deleted'
-  if (letter === 'R') return 'renamed'
-  if (letter === 'C') return 'copied'
-  return 'modified'
 }
 
 /** The empty tree's id: a git root commit with this tree changed nothing. */
@@ -486,13 +478,7 @@ export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend }: VcsHis
     const untracked = (yield* gitStatus(root)).filter(entry => entry.code === '??')
     const patch = yield* gitUncommittedPatch(root)
     const files = withCounts(
-      [
-        ...lines(changes).map(line => {
-          const [status = 'M', ...paths] = line.split('\t')
-          return { path: paths.join(' => '), status: statusOf(status.slice(0, 1)) }
-        }),
-        ...untracked.map(entry => ({ path: entry.path, status: statusOf('A') })),
-      ],
+      [...FileChanges.fromGitNameStatus(changes), ...untracked.map(entry => ({ path: entry.path, status: FileChanges.statusOf('A') }))],
       patch,
     )
     return { changeId: workingCopyId, commitId: workingCopyId, description: uncommittedTitle, files }
@@ -516,10 +502,7 @@ export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend }: VcsHis
     if (Option.isNone(decoded)) return yield* notFound(root, `jj printed no revision for ${revision}.`, 'Pick a revision the graph lists, or refresh it.')
     const summary = yield* jj.text(['diff', '--summary', '--color=never', '-r', decoded.value.commitId], { cwd: root, maxOutputBytes: logOutputBytes })
     const patch = yield* jjPatch(root, decoded.value.commitId)
-    const files = withCounts(
-      lines(summary).map(line => ({ path: line.slice(2), status: statusOf(line.slice(0, 1)) })),
-      patch,
-    )
+    const files = withCounts(FileChanges.fromJjSummary(summary), patch)
     return { ...decoded.value, files }
   })
 
@@ -531,13 +514,7 @@ export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend }: VcsHis
       maxOutputBytes: logOutputBytes,
     })
     const patch = yield* gitPatch(root, commitId)
-    const files = withCounts(
-      lines(changes).map(line => {
-        const [status = 'M', ...paths] = line.split('\t')
-        return { path: paths.join(' => '), status: statusOf(status.slice(0, 1)) }
-      }),
-      patch,
-    )
+    const files = withCounts(FileChanges.fromGitNameStatus(changes), patch)
     return { changeId: commitId, commitId, description: body.join('\u001f').trim(), files }
   })
 

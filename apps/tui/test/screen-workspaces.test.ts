@@ -47,6 +47,7 @@ const status = (thread: string) => ({
   workspace: workspaces.find(entry => entry.thread === thread) ?? workspace({ thread, project: '/p/maocode', name: `thread-${thread}`, path: `/p/${thread}` }),
   status: 'The working copy has no changes.',
   revisions: [{ changeId: 'k1abcdefghij', commitId: 'c1abcdefghij', description: 'fix(tui): keep the row on screen', conflicted: false, empty: false }],
+  files: [],
   repos: [],
 })
 

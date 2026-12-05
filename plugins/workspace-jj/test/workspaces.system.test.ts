@@ -89,6 +89,8 @@ describe.concurrent('jj thread workspaces', () => {
           },
         )
         assert.match(status.status, /Working copy/u)
+        // VS Code's Changes list: every file the workspace changed against its base, by status.
+        assert.deepStrictEqual(status.files, [{ path: 'work.txt', status: 'added', additions: null, deletions: null }])
 
         assert.deepStrictEqual(yield* kernel.invoke(workspaceRoot, {}).pipe(withInvocation(asThread('t1'))), { root: workspace.path })
         assert.deepStrictEqual(yield* kernel.invoke(workspaceRoot, {}).pipe(withInvocation(asThread('t2'))), { root: installationRoot })

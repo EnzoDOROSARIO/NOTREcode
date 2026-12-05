@@ -55,6 +55,8 @@ import { runSetupCommands } from './provision.ts'
 import { makeForgeInspection, pullRequestContributions } from './pull-requests.ts'
 import type { RecipeStore, WorkspaceStore } from './store.ts'
 import { withTrailers } from './trailers.ts'
+import { FileChanges } from './file-changes.ts'
+import type { VcsFileChange } from './vcs-contracts.ts'
 import { TextKit } from '@maocode/runtime-contracts/text'
 
 /** A thread has no workspace and the installation has no default one: both ways to find a root are gone. */
@@ -288,6 +290,21 @@ export const workspaceContributions = ({
   }) /** The workspace's own revisions above its base in log order (newest first), for one repository. */
   const revisionsOf = (repo: WorkspaceRepo): Effect.Effect<ReadonlyArray<Revision>, JjCommandFailed | GitCommandFailed> =>
     isGit(repo) ? git.revisions({ cwd: repo.path, base: repo.base }) : jj.log(`(${repo.base})..@`, { cwd: repo.path })
+
+  /** What a repository changed against its base, working copy and untracked files included, as VS Code's Changes list reads it. */
+  const changedFiles = (repo: WorkspaceRepo): Effect.Effect<ReadonlyArray<VcsFileChange>, JjCommandFailed | GitCommandFailed> =>
+    Effect.gen(function* () {
+      const files = isGit(repo)
+        ? [
+            ...FileChanges.fromGitNameStatus(yield* git.text(['diff', '--name-status', '-M', repo.base], { cwd: repo.path })),
+            ...(yield* git.text(['ls-files', '--others', '--exclude-standard'], { cwd: repo.path }))
+              .split('\n')
+              .filter(path => path.trim() !== '')
+              .map(path => ({ path, status: FileChanges.statusOf('A') })),
+          ]
+        : FileChanges.fromJjSummary(yield* jj.text(['diff', '--summary', '--color=never', '--from', repo.base, '--to', '@'], { cwd: repo.path }))
+      return files.map(file => ({ ...file, additions: null, deletions: null }))
+    })
 
   /** The workspace's own non-empty revisions above its base, working-copy edits included, for every repository. */
   const pendingRevisions = (
@@ -865,7 +882,14 @@ export const workspaceContributions = ({
             repo =>
               Effect.gen(function* () {
                 const status = isGit(repo) ? yield* git.status(repo.path) : yield* jj.text(['status'], { cwd: repo.path })
-                return { name: repo.name, vcs: repo.vcs, path: repo.path, status, revisions: yield* revisionsOf(repo) } satisfies WorkspaceRepoStatus
+                return {
+                  name: repo.name,
+                  vcs: repo.vcs,
+                  path: repo.path,
+                  status,
+                  revisions: yield* revisionsOf(repo),
+                  files: yield* changedFiles(repo),
+                } satisfies WorkspaceRepoStatus
               }),
             { concurrency: 1 },
           )
@@ -874,6 +898,7 @@ export const workspaceContributions = ({
             workspace,
             status: multi ? perRepo.map(entry => `## ${entry.name}\n${entry.status}`).join('\n\n') : (perRepo[0]?.status ?? ''),
             revisions: perRepo.flatMap(entry => entry.revisions),
+            files: multi ? perRepo.flatMap(entry => entry.files.map(file => ({ ...file, path: `${entry.name}/${file.path}` }))) : (perRepo[0]?.files ?? []),
             repos: multi ? perRepo : [],
           }
         }),

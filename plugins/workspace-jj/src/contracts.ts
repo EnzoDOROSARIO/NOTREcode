@@ -5,7 +5,7 @@ import { GitCommandFailed, JjCommandFailed } from './command-errors.ts'
 import { threadPullRequestList, threadPullRequestOpen } from './pull-request-contracts.ts'
 import { Trailer } from './trailers.ts'
 import { cloneOperations } from './clone-contracts.ts'
-import { vcsOperations } from './vcs-contracts.ts'
+import { VcsFileChange, vcsOperations } from './vcs-contracts.ts'
 
 export { GitCommandFailed, JjCommandFailed } from './command-errors.ts'
 
@@ -306,6 +306,8 @@ export const WorkspaceRepoStatus = Schema.Struct({
   /** `jj status` or `git status` in that repository's worktree. */
   status: Schema.String,
   revisions: Schema.Array(Revision),
+  /** Every file the workspace changed against its base, working copy included; lines are not counted here. */
+  files: Schema.Array(VcsFileChange),
 })
 export type WorkspaceRepoStatus = typeof WorkspaceRepoStatus.Type
 
@@ -315,6 +317,8 @@ const Status = Schema.Struct({
   status: Schema.String,
   /** Revisions above the workspace's base in log order (newest first); includes empty working-copy commits. */
   revisions: Schema.Array(Revision),
+  /** Every file the workspace changed against its base, working copy included; a member repository's are under its name. */
+  files: Schema.Array(VcsFileChange),
   /** One entry per member repository of a multi-repo workspace; empty for a single-repo project. */
   repos: Schema.Array(WorkspaceRepoStatus),
 })

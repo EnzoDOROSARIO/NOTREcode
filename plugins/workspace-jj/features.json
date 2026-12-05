@@ -26,7 +26,7 @@
         {
           "kind": "unit",
           "file": "plugins/workspace-jj/test/workspaces-ui.effect.test.ts",
-          "test": "scene: a row names its base, its path and its state, and Diff reads the patch"
+          "test": "scene: a row names its project, base and work, lists its Changes and revisions, and Diff reads the patch"
         },
         {
           "kind": "unit",
