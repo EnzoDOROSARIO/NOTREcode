@@ -177,3 +177,6 @@ compose: [apps/cli/README.md](../../apps/cli/README.md#last-known-good-build).
 4. **Source precedence.** Two sources defining the same plugin id are rejected; an override rule (project shadows installation) is undecided.
 5. **Probation passing is not recorded.** An entry is `good` once superseded without condemnation; a separate "survived probation" mark and outcome could be added if a UI needs it.
 6. **History is bounded by `historyLimit`** (default 200 entries; runtime config `plugins.historyLimit`). A commit past it drops the oldest entries except the active one and every entry that refuses content (a condemned version stays refused), then removes the blobs no kept entry references (`test/history-retention.test.ts`). An entry dropped this way can no longer be reverted to.
+
+How each surface (web, TUI, MCP, REPL, `mao serve`, the shared daemon) follows a new generation, and the TUI's code
+swap under `mao tui --hot`: [docs/guide/hot-reload.md](../../docs/guide/hot-reload.md).
