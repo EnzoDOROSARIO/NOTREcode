@@ -58,6 +58,8 @@ const clientsOf = api => {
     /** This process serves no server, or the caller's token is not @admin: hidden for good, no timer running. */
     blocked: Schema.Boolean,
     open: Schema.Boolean,
+    /** Thread titles by id, asked once per id; `''` is a thread that has none or that this caller cannot read. */
+    titles: Schema.Record(Schema.String, Schema.String),
   })
 
   /** A token the page never had @admin for: no point asking again. */
@@ -89,10 +91,29 @@ const clientsOf = api => {
       .join(' · ')
   const namesOf = view => view.clients.map(session => `${whoOf(session)} on ${whereOf(session)}`).join(', ')
 
-  const started = () => ({ view: null, blocked: false, open: false })
+  /** Every thread id a session's calls name, once. */
+  const threadIdsOf = view => [...new Set(view.clients.flatMap(session => session.inFlight.flatMap(call => (call.thread === null ? [] : [call.thread]))))]
+
+  /** One `threads.get` per id: its title, or `''` when it has none or the read is refused (the row keeps the short id). */
+  const askTitles = ids =>
+    Effect.map(
+      Effect.forEach(
+        ids,
+        id =>
+          Effect.match(api.invoke('threads.get', { thread: id }), {
+            onSuccess: output => [id, typeof output?.title === 'string' ? output.title : ''],
+            onFailure: () => [id, ''],
+          }),
+        { concurrency: 4 },
+      ),
+      Object.fromEntries,
+    )
+
+  const started = () => ({ view: null, blocked: false, open: false, titles: {} })
 
   const messageFields = {
     Seen: { view: View },
+    Titled: { titles: Schema.Record(Schema.String, Schema.String) },
     Failed: { denied: Schema.Boolean },
     /** The kit's popover asked to open (a press on the chip) or to close (the chip again, a press outside, Escape). */
     ListOpened: {},
@@ -107,11 +128,14 @@ const clientsOf = api => {
         // Nothing remote and nothing running is not news in the status bar: the chip hides and keeps asking.
         const visible = message.view.serving && (message.view.remote > 0 || message.view.activeTurns > 0)
         const blocked = !message.view.serving
+        const unknown = visible ? threadIdsOf(message.view).filter(id => !(id in state.titles)) : []
         return {
-          state: { view: visible ? message.view : null, blocked, open: blocked ? false : state.open },
-          run: blocked ? [] : [{ delayMillis: pollMillis }],
+          state: { ...state, view: visible ? message.view : null, blocked, open: blocked ? false : state.open },
+          run: blocked ? [] : [{ delayMillis: pollMillis }, ...(unknown.length === 0 ? [] : [{ titles: unknown }])],
         }
       }
+      case 'Titled':
+        return { state: { ...state, titles: { ...state.titles, ...message.titles } }, run: [] }
       case 'Failed':
         return message.denied
           ? { state: { ...state, view: null, blocked: true, open: false }, run: [] }
@@ -124,7 +148,7 @@ const clientsOf = api => {
     }
   }
 
-  return { State, ask, started, transition, messageFields, whoOf, whereOf, sinceOf, countOf, namesOf, plural }
+  return { State, ask, askTitles, started, transition, messageFields, whoOf, whereOf, sinceOf, countOf, namesOf, plural }
 }
 
 // DSH's quiet status segment: 20 px, a hover fill only; the status row lifts it to 44 px wherever the pointer is a finger.
@@ -179,7 +203,36 @@ const badgeStyle = {
 }
 const ageStyle = { marginLeft: 'auto', flex: 'none', color: 'var(--mao-color-fg-subtle)', fontSize: '12px', fontWeight: '400' }
 const metaStyle = { color: 'var(--mao-color-fg-muted)', fontSize: '12px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }
-const threadStyle = { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', minHeight: '28px', fontSize: '12px' }
+// An inline style has no media rule: 44 px under a 600 px wide viewport (a finger), the desktop height above it.
+const touchHeight = desktop => `clamp(${desktop}px, calc(44px - (100vw - 599px) * 1000), 44px)`
+// A thread is one row the whole width of the block, pressed to open it: Live Share's participant list follows on a press.
+const threadStyle = {
+  display: 'flex',
+  alignItems: 'center',
+  gap: '8px',
+  width: '100%',
+  minHeight: touchHeight(28),
+  margin: '0 -6px',
+  padding: '0 6px',
+  border: '0',
+  borderRadius: 'var(--mao-radius-sm, 4px)',
+  background: 'transparent',
+  color: 'var(--mao-color-fg)',
+  font: 'inherit',
+  fontSize: '12px',
+  textAlign: 'left',
+  cursor: 'pointer',
+  boxSizing: 'content-box',
+}
+const dotStyle = running => ({
+  flex: 'none',
+  width: '6px',
+  height: '6px',
+  borderRadius: '50%',
+  background: running ? 'var(--mao-color-accent)' : 'var(--mao-color-fg-subtle)',
+})
+const titleStyle = { flex: '1 1 auto', minWidth: '0', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }
+const stateStyle = { flex: 'none', color: 'var(--mao-color-fg-subtle)' }
 const actionStyle = {
   flex: 'none',
   minHeight: '24px',
@@ -196,7 +249,7 @@ const footStyle = {
   ...actionStyle,
   alignSelf: 'stretch',
   textAlign: 'left',
-  minHeight: '32px',
+  minHeight: touchHeight(32),
   padding: '0 6px',
   borderTop: '1px solid var(--mao-color-border)',
   borderRadius: '0',
@@ -210,10 +263,15 @@ const shortId = id => id.slice(0, 8)
  * live updates it holds — counted, not listed: a page keeps a dozen streams (`runs.watch`, `agent.events`…) that say
  * nothing to the person reading the popover.
  */
-const rowOf = (session, clients) => {
+const rowOf = (session, clients, titles) => {
   const ids = [...new Set(session.inFlight.flatMap(call => (call.thread === null ? [] : [call.thread])))]
-  // A thread is running a turn while one of its calls is `agent.run`; otherwise the session only watches it.
-  const threads = ids.map(id => ({ id, running: session.inFlight.some(call => call.thread === id && call.operation === 'agent.run') }))
+  // A thread is running a turn while one of its calls is `agent.run`; otherwise the session only watches it. A thread
+  // reads as its title; one with none, or that this caller may not read, keeps the short id the CLI prints.
+  const threads = ids.map(id => ({
+    id,
+    title: titles[id] || shortId(id),
+    running: session.inFlight.some(call => call.thread === id && call.operation === 'agent.run'),
+  }))
   const others = session.inFlight.filter(call => call.thread === null).length
   return {
     who: clients.whoOf(session),
@@ -235,7 +293,9 @@ const effectUi = api => {
 
   /** One timer, one ask: the status bar passes the chip no input, so it keeps its own period. */
   class Poll extends api.ui.Command.Service()('server-clients/Poll', { args: { delayMillis: Schema.Number }, success: Message }) {}
+  class Titles extends api.ui.Command.Service()('server-clients/Titles', { args: { ids: Schema.Array(Schema.String) }, success: Message }) {}
   const services = [
+    Titles.toLayer(Effect.succeed(({ ids }) => Effect.map(clients.askTitles(ids), titles => Message.Titled({ titles })))),
     Poll.toLayer(
       Effect.succeed(({ delayMillis }) =>
         Effect.andThen(
@@ -247,7 +307,7 @@ const effectUi = api => {
   ]
   const step = ($, message) => {
     const next = clients.transition($.model, message)
-    return $.set(next.state).run(...next.run.map(run => Poll.make({ delayMillis: run.delayMillis })))
+    return $.set(next.state).run(...next.run.map(run => ('titles' in run ? Titles.make({ ids: run.titles }) : Poll.make({ delayMillis: run.delayMillis }))))
   }
 
   const Chip = api.html.Html.component({ name: 'ServerClientsChip', model: clients.State, message: Message, events: Events }).make({
@@ -257,6 +317,7 @@ const effectUi = api => {
     },
     update: {
       Seen: step,
+      Titled: step,
       Failed: step,
       ListOpened: step,
       Closed: step,
@@ -268,20 +329,24 @@ const effectUi = api => {
       if (state.view === null) return h.span.attr('data-server-clients', 'hidden')
       const count = clients.countOf(state.view)
       const names = clients.namesOf(state.view)
-      const thread = ({ id: threadId, running }) =>
+      const thread = ({ id: threadId, title, running }) =>
         h.li
           .key(threadId)
           .attr('data-call-thread', threadId)
-          .style(threadStyle)
           .children(
-            h.span.style(metaStyle).children(`${running ? 'Running a turn' : 'Watching'} · thread ${shortId(threadId)}`),
             h.button
               .attr('type', 'button')
               .attr('data-open-thread', threadId)
-              .attr('aria-label', `Open thread ${threadId}`)
+              .attr('aria-label', `Open ${title}`)
+              .attr('data-tip', title)
+              .attr('data-tip-when', 'cut')
               .on('click', Message.Opened({ kind: 'thread', threadId }))
-              .style(actionStyle)
-              .children('Open'),
+              .style(threadStyle)
+              .children(
+                h.span.style(dotStyle(running)).attr('aria-hidden', 'true'),
+                h.span.style(titleStyle).children(title),
+                h.span.style(stateStyle).children(running ? 'Running a turn' : 'Watching'),
+              ),
           )
       const list = () =>
         h.div
@@ -295,7 +360,7 @@ const effectUi = api => {
               .style(rowsStyle)
               .children(
                 ...state.view.clients.map(session => {
-                  const row = rowOf(session, clients)
+                  const row = rowOf(session, clients, state.titles)
                   return h.li
                     .key(session.id)
                     .attr('data-server-client', session.id)

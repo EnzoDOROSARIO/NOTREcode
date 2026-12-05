@@ -3,7 +3,10 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { makeKernel, withInvocation } from '@maocode/kernel'
 import { human } from '@maocode/kernel-test/invocation'
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import { makeServerClientsPlugin, ServerConnections } from '@maocode/server-clients'
+import { threadsPlugin } from '@maocode/threads'
+import { threadsCreate } from '@maocode/threads/contracts'
 import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { makeConnectionRegistry } from '@maocode/transport'
 import { Deferred, Duration, Effect, Layer, Option, Schedule, Schema } from 'effect'
@@ -121,10 +124,11 @@ describe('server clients web surface on Effect UI', () => {
       assert.lengthOf(shown.querySelectorAll('[data-server-client]'), 3, 'two remote sessions and the page itself')
       const relay = yield* appeared(shown, '[data-server-client="relay-a"]', / · remote · /u)
       // What a session does, in words: the turn it runs in a thread, not the operation names its streams carry.
-      assert.include(relay.textContent, 'Running a turn · thread t1')
+      // No threads plugin here, so `t1` has no readable title and keeps its id.
+      assert.include(yield* Effect.sync(() => relay.querySelector('[data-call-thread="t1"]')?.textContent), 't1Running a turn')
       assert.notInclude(relay.textContent, 'agent.run')
       // A call that belongs to a thread opens it; the list closes as the shell opens the panel.
-      click(yield* appeared(shown, '[data-open-thread="t1"]', 'Open'))
+      click(yield* appeared(shown, '[data-open-thread="t1"]'))
       yield* appeared(shown, '[data-server-clients="chip"] button[aria-expanded="false"]')
       assert.deepEqual(yield* emitted(1), { _tag: 'OpenPanel', kind: 'thread', params: { threadId: 't1' } })
       click(button)
@@ -155,6 +159,34 @@ describe('server clients web surface on Effect UI', () => {
         Effect.repeat({ until: open => open === null, schedule: Schedule.spaced(Duration.millis(10)) }),
         Effect.timeout(Duration.seconds(5)),
       )
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  // Owner round 28 (r28-img9): the rows read "Watching · thread 6d23cd3a" four times. A person knows a thread by its
+  // title, the way Figma's and Google Docs' presence lists name the page someone is on.
+  it.live('each thread a session holds is named by its title, and a thread nobody can read falls back to its short id', () =>
+    Effect.gen(function* () {
+      const registry = yield* makeConnectionRegistry()
+      const kernel = yield* makeKernelWithBus([threadsPlugin, makeServerClientsPlugin({ panel: false })]).pipe(
+        Effect.provideService(ServerConnections, registry),
+      )
+      const thread = yield* kernel.invoke(threadsCreate, { title: 'Fix the login redirect' }).pipe(withInvocation(alice))
+      const session = registry.open({
+        id: 'relay-a',
+        transport: 'relay',
+        participant: { id: 'alice', kind: 'human' },
+        client: { kind: 'web', name: 'maocode web', host: 'phone' },
+        remoteAddress: 'relay:did:a',
+      })
+      session.started({ requestId: 'w1', operation: 'messages.watch', kind: 'stream', input: { thread: thread.id } })
+      session.started({ requestId: 'w2', operation: 'messages.watch', kind: 'stream', input: { thread: 'gone1234-0000' } })
+      const surface = yield* surfaceOf(asOwner(kernel))
+      const shown = yield* surface.mount(chip, {})
+      click(yield* appeared(shown, '[data-server-clients="chip"] button', '1 remote client'))
+      const titled = yield* appeared(shown, `[data-call-thread="${thread.id}"]`, /Fix the login redirect/u)
+      assert.include(titled.textContent, 'Watching')
+      assert.notInclude(titled.textContent, thread.id.slice(0, 8))
+      yield* appeared(shown, '[data-call-thread="gone1234-0000"]', /^gone1234Watching$/u)
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
 
