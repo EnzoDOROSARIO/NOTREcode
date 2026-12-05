@@ -630,8 +630,10 @@ const styles = {
     overflowX: 'auto',
     overflowY: 'hidden',
     scrollSnapType: 'x proximity',
-    phone: { paddingInline: 1, scrollSnapType: 'x mandatory' },
-    paneNarrow: { paddingInline: 1 },
+    // A column snaps to the padding's edge, not the lane's: without it the snap scrolls the gutter away.
+    scrollPaddingInline: '16px',
+    phone: { paddingInline: 1, scrollPaddingInline: '8px', scrollSnapType: 'x mandatory' },
+    paneNarrow: { paddingInline: 1, scrollPaddingInline: '8px' },
   }),
   column: css.class({
     display: 'flex',

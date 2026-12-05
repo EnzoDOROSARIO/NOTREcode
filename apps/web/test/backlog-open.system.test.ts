@@ -46,6 +46,22 @@ const columnBoxes = (page: Page) =>
     ),
   )
 
+/**
+ * How far the first column sits from the lane's edge, and the lane's own padding: a snapping lane must stop at its
+ * padding, as Linear's board keeps its gutter, never scroll the first column flush to the edge.
+ */
+const gutter = (page: Page) =>
+  Effect.promise(() =>
+    page
+      .locator('[id^="backlog-column-"]')
+      .first()
+      .evaluate(column => {
+        const lane = column.parentElement
+        if (lane === null) throw new Error('a column outside its lane')
+        return { offset: Math.round(column.getBoundingClientRect().left - lane.getBoundingClientRect().left), padding: getComputedStyle(lane).paddingLeft }
+      }),
+  )
+
 const waitFor = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).first().waitFor({ timeout: 15_000 }))
 
 const opened = (browser: Awaited<ReturnType<typeof chromium.launch>>, url: string, viewport: { readonly width: number; readonly height: number }) =>
@@ -72,6 +88,8 @@ describe('a backlog item opens without moving the board', () => {
 
           const desktop = yield* opened(browser, `${url}/?scene=backlog-populated&viewport=1280&scheme=light`, { width: 1280, height: 800 })
           yield* waitFor(desktop, '#backlog [id^="backlog-card-"]')
+          const desktopGutter = yield* gutter(desktop)
+          assert.strictEqual(`${desktopGutter.offset}px`, desktopGutter.padding, 'the board keeps its left gutter')
           // The card in view first: a click scrolls its target into view, which is the browser's move, not the board's.
           yield* Effect.promise(() => desktop.locator('#backlog-card-k3f9').scrollIntoViewIfNeeded())
           const before = yield* columnBoxes(desktop)
@@ -113,6 +131,8 @@ describe('a backlog item opens without moving the board', () => {
           // A phone: the page is the whole screen.
           const phone = yield* opened(browser, `${url}/?scene=backlog-phone&viewport=390&scheme=light`, { width: 390, height: 844 })
           yield* waitFor(phone, '#backlog [id^="backlog-card-"]')
+          const phoneGutter = yield* gutter(phone)
+          assert.strictEqual(`${phoneGutter.offset}px`, phoneGutter.padding, 'a phone keeps the gutter too')
           yield* Effect.promise(() => phone.locator('#backlog-card-k3f9').click())
           yield* waitFor(phone, '#backlog-sheet[data-open="page"] #backlog-comment')
           const sheet = yield* Effect.promise(() => phone.locator('#backlog-sheet').evaluate(node => node.getBoundingClientRect().width))
