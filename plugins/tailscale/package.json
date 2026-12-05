@@ -12,6 +12,7 @@
     "./options": "./src/options.ts"
   },
   "dependencies": {
+    "@maocode/drop": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
     "@maocode/runtime-contracts": "workspace:*",

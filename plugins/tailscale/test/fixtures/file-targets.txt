@@ -1,0 +1,4 @@
+100.64.0.2	box-b	
+100.64.0.3	studio-pc	offline
+100.64.0.4	phone-a	
+not a target line

@@ -50,6 +50,21 @@ A started entry persists in tailscaled like `mao servers add` persists a server:
 `serve.status` keeps showing it. `server.port` is read per call, so restarting `mao serve` on another port is seen
 without reloading the plugin.
 
+## Add a machine… suggestions (wraps `servers.suggest`)
+
+While web-app is loaded, the plugin wraps its `servers.suggest` and appends this tailnet's computers (macOS, Linux,
+Windows, FreeBSD; phones and tablets left out) as `http://<dnsName>:<tailscale.maoPort>`, online first. A missing or
+logged-out Tailscale becomes one note carrying its fix, never a failure. No peer is probed: Test connection does that on
+pick. Proof: `test/suggest.test.ts`, `apps/web/test/add-machine-suggestions.system.test.ts`.
+
+## Taildrop (drop's `taildrop` channel)
+
+While drop is loaded, `drop.targets` gains one `{ kind: 'channel', channel: 'taildrop', address: <host> }` row per line
+of `tailscale file cp --targets` (labelled `<host> · Taildrop`, never secret-capable), and `drop.channel.deliver` for
+`taildrop` runs `tailscale file cp --name <name> - <host>:` with the bytes on stdin (300 s timeout). A text becomes
+`note-<drop id>.txt`. A refused send fails `storage` with the last 400 characters Tailscale printed. Drop authorizes,
+bounds and records the send; see its README. Proof: `test/taildrop.test.ts`.
+
 ## Settings
 
 1. `tailscale.binary`: the program to run instead of `tailscale` from `PATH`.

@@ -97,6 +97,30 @@
           "test": "tailscale appends online macOS/Linux/Windows peers as `http://<dnsName>:7340`, phones left out, and a missing binary becomes one note, not a failure"
         }
       ]
+    },
+    {
+      "id": "taildrop",
+      "title": "Send a drop to a tailnet machine with Taildrop",
+      "summary": "While drop is on, its targets list this tailnet's Taildrop hosts (`<host> · Taildrop`), and a text or file sent to one runs `tailscale file cp` with the bytes on stdin; a text arrives as `note-<id>.txt`. Drop keeps the owner-only rule, the size limits, the safe file name and the audit trail; a refused send says what Tailscale printed and how to check the host. `mao drop send` and the Drops panel pick the targets up with no change.",
+      "surfaces": ["server"],
+      "operations": ["drop.channel.deliver", "drop.targets"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/tailscale/test/taildrop.test.ts",
+          "test": "drop.targets lists `tailscale file cp --targets` hosts as channel `taildrop`"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/tailscale/test/taildrop.test.ts",
+          "test": "a file send pipes the bytes on stdin with `--name`"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/tailscale/test/taildrop.test.ts",
+          "test": "a non-zero exit fails `storage` with the stderr tail (≤ 400 chars)"
+        }
+      ]
     }
   ]
 }
