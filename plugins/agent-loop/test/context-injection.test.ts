@@ -1,12 +1,14 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, it } from '@effect/vitest'
 import { contribute, definePlugin, Kernel, withInvocation } from '@maocode/kernel'
-import { human } from '@maocode/kernel-test/invocation'
+import { agent, human } from '@maocode/kernel-test/invocation'
+import { memoryNote, memorySearch } from '@maocode/memory/contracts'
 import type { ModelRequest } from '@maocode/models/contracts'
 import { messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { Effect, Ref, type Scope } from 'effect'
 import { Conversation } from '../src/history.ts'
 import { agentContextInject, agentRun, type ContextInjection } from '../src/index.ts'
+import { agentPresetsResolve, type PresetOverlay } from '../src/seams.ts'
 import { hasPending } from '../src/turn.ts'
 import { scratch, session } from './harness.ts'
 
@@ -21,6 +23,41 @@ const run = (threadId: string) => Effect.flatMap(Effect.service(Kernel), kernel 
 
 const reminders = (request: ModelRequest) =>
   request.messages.flatMap(message => (message.role === 'user' && message.content.startsWith('<system-reminder>') ? [message.content] : []))
+
+/** The preset the thread runs, through the `agentPresets.resolve` seam: the real presets plugin is tested on its own. */
+const presetSeam = (preset: PresetOverlay | null) =>
+  definePlugin({
+    id: 'fixture-preset',
+    version: '1.0.0',
+    setup: Effect.succeed([
+      contribute(agentPresetsResolve).impl({
+        name: 'fixture',
+        run: input =>
+          Effect.succeed({
+            threadId: input.threadId ?? null,
+            preset,
+            selectedBy: preset === null ? ('none' as const) : ('thread' as const),
+            source: preset === null ? null : 'home',
+          }),
+      }),
+    ]),
+  })
+
+const withMemory = (preset: {
+  readonly id: string
+  readonly name: string
+  readonly instructions: string
+  readonly memory: PresetOverlay['memory']
+}): PresetOverlay => ({
+  id: preset.id,
+  name: preset.name,
+  instructions: preset.instructions,
+  model: null,
+  tools: { allow: null, deny: [] },
+  approvals: 'inherit',
+  memory: preset.memory,
+  maxSteps: null,
+})
 
 live('a memory note reaches the next step once without moving the cached prefix', () =>
   Effect.gen(function* () {
@@ -83,6 +120,97 @@ live('a memory note reaches the next step once without moving the cached prefix'
         assert.deepStrictEqual(Conversation.split(history.entries, 1).head, [], 'a runtime reminder does not start a new real turn')
       }),
     )
+  }),
+)
+
+live('an own-memory preset turn reads its role notes and no other role', () =>
+  Effect.gen(function* () {
+    const dirs = yield* scratch
+    const requests: Array<ModelRequest> = []
+    const record = (request: ModelRequest) => {
+      requests.push(request)
+      return { text: ['done'] }
+    }
+    const scribe = withMemory({ id: 'scribe', name: 'Scribe', instructions: 'You are the scribe.', memory: 'own' })
+    const id = yield* session(
+      {
+        home: dirs.home,
+        workspace: dirs.workspace,
+        memory: {},
+        without: ['reviews'],
+        agentLoop: { defaultModel: 'scripted/default' },
+        plugins: [presetSeam(scribe)],
+        turns: [record],
+      },
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const thread = yield* kernel.invoke(threadsCreate, { title: 'role memory' })
+        const as = withInvocation(human('local', { scope: { thread: thread.id }, correlationId: 'role-memory' }))
+        // Both role notes answer the query; the reviewer's repeats every term, so it ranks first on its own and only
+        // the preset's role boost can put the scribe's note above it.
+        const scribeNote = yield* kernel.invoke(memoryNote, { scope: 'role:scribe', kind: 'feedback', text: 'Role lesson: put a diagram in tables.' }).pipe(as)
+        const reviewNote = yield* kernel
+          .invoke(memoryNote, {
+            scope: 'role:reviewer',
+            kind: 'feedback',
+            text: 'Role lesson: put a diagram in tables. Diagram tables role lesson diagram tables role lesson.',
+          })
+          .pipe(as)
+        yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'Draw the flow.' }] }).pipe(as)
+        yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true }).pipe(as)
+        // The scribe's own memory search names no role; the loop fills it from the thread's own-memory preset.
+        const recall = withInvocation(agent('agent:default', { onBehalfOf: human('local').participant, scope: { thread: thread.id }, correlationId: 'recall' }))
+        const found = yield* kernel.invoke(memorySearch, { query: 'role lesson diagram tables' }).pipe(recall)
+        const own = found.filter(hit => hit.note.scope.startsWith('role:')).map(hit => hit.note.scope)
+        assert.isAbove(own.length, 1, 'the search stays global: both role notes are found')
+        assert.strictEqual(own[0], 'role:scribe', "the thread preset's role ranks first although the reviewer's note matches better")
+        return { scribe: scribeNote.id, reviewer: reviewNote.id }
+      }),
+    )
+    const [first] = requests
+    assert.isDefined(first)
+    assert.include(first.system, `n:${id.scribe}`)
+    assert.notInclude(first.system, `n:${id.reviewer}`, 'the reviewer note stays out of the scribe prompt')
+    assert.include(first.system, 'File lessons about this role with scope role:scribe.')
+    assert.notInclude(first.system, 'role:reviewer')
+  }),
+)
+
+live('a shared-memory preset turn reads neither role note', () =>
+  Effect.gen(function* () {
+    const dirs = yield* scratch
+    const requests: Array<ModelRequest> = []
+    const record = (request: ModelRequest) => {
+      requests.push(request)
+      return { text: ['done'] }
+    }
+    const shared = withMemory({ id: 'scribe', name: 'Scribe', instructions: 'You are the scribe.', memory: 'shared' })
+    const id = yield* session(
+      {
+        home: dirs.home,
+        workspace: dirs.workspace,
+        memory: {},
+        without: ['reviews'],
+        agentLoop: { defaultModel: 'scripted/default' },
+        plugins: [presetSeam(shared)],
+        turns: [record],
+      },
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const thread = yield* kernel.invoke(threadsCreate, { title: 'shared memory' })
+        const as = withInvocation(human('local', { scope: { thread: thread.id }, correlationId: 'shared-memory' }))
+        const scribeNote = yield* kernel.invoke(memoryNote, { scope: 'role:scribe', kind: 'feedback', text: 'Role lesson: put a diagram in tables.' }).pipe(as)
+        const reviewNote = yield* kernel.invoke(memoryNote, { scope: 'role:reviewer', kind: 'feedback', text: 'Role lesson: rank by impact.' }).pipe(as)
+        yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'Draw the flow.' }] }).pipe(as)
+        yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true }).pipe(as)
+        return { scribe: scribeNote.id, reviewer: reviewNote.id }
+      }),
+    )
+    const [first] = requests
+    assert.isDefined(first)
+    assert.notInclude(first.system, `n:${id.scribe}`)
+    assert.notInclude(first.system, `n:${id.reviewer}`)
+    assert.notInclude(first.system, 'File lessons about this role')
   }),
 )
 

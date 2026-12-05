@@ -332,12 +332,15 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
     // installation layers.
     const reasoningEffort = input.reasoningEffort ?? agent.reasoningEffort ?? (yield* ThreadSettings.reasoningEffortFor(input.threadId))
     const cache = deps.settings.promptCache
+    // An `own`-memory preset reads its role's notes; anything else keeps the shared digest it always had.
+    const memoryRole = input.preset?.memory === 'own' ? input.preset.id : undefined
     const promptOptions = {
       threadId: input.threadId,
       agent,
       model: input.model,
       memory: deps.settings.memory,
       project,
+      role: memoryRole,
       mode,
       dropTools: deps.settings.droppedTools(agent, input.model),
       frozen: cache.enabled ? deps.prefixes : undefined,
@@ -366,7 +369,9 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
     const modelStep = (step: number, key: string) =>
       Effect.gen(function* () {
         yield* deps.publish({ _tag: 'StepStarted', ...base, step })
-        const readMemory = yield* Effect.cached(memoryForPrompt({ threadId: input.threadId, project, maxBytes: deps.settings.memory.maxBytes }))
+        const readMemory = yield* Effect.cached(
+          memoryForPrompt({ threadId: input.threadId, project, role: memoryRole, maxBytes: deps.settings.memory.maxBytes }),
+        )
         const options = { ...promptOptions, readMemory }
         let assembled = yield* assemblePrompt(options)
         const window = yield* invoke(modelsLimits, { model: input.model })

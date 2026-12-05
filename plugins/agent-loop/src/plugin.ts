@@ -18,6 +18,7 @@ import { EventBus, EventTopic } from '@maocode/events-bus'
 import { Cause, Deferred, Effect, Option, Schema, Semaphore, Stream } from 'effect'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { modelsRecommend } from '@maocode/models/contracts'
+import { memorySearch } from '@maocode/memory/contracts'
 import { compactThread } from './compaction.ts'
 import { assemblePrompt, threadMessages } from './context.ts'
 import { contextReport } from './context-report.ts'
@@ -540,6 +541,23 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
         }),
         contribute(agentsList).impl({ name: 'configured', strength: 'default', run: () => Effect.forEach(settings.agents, describeAgent) }),
         ...contextInjectionContributions,
+        // An agent running an `own`-memory preset recalls its own role's notes first when it did not name a role itself.
+        whenLoaded(
+          contribute(memorySearch).prepare({
+            name: 'preset-role',
+            map: input =>
+              Effect.gen(function* () {
+                if (input.role !== undefined) return input
+                const invocation = yield* CurrentInvocation
+                const threadId = invocation.scope.thread
+                // A person searching memory names the role themselves; only the agent's own recall is scoped by its preset.
+                if (threadId === undefined || invocation.participant.kind !== 'agent') return input
+                // A broken preset must not break a search: the ranking falls back to every note.
+                const preset = yield* AgentPresets.presetFor(threadId).pipe(Effect.orElseSucceed(() => undefined))
+                return preset?.memory === 'own' ? { ...input, role: preset.id } : input
+              }),
+          }),
+        ),
         contribute(agentStopCheck).impl({ name: 'stop', strength: 'default', run: () => Effect.succeed({ continue: false, reason: null }) }),
         contribute(agentsGet).impl({
           name: 'configured',
@@ -565,6 +583,7 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
                 model,
                 memory: settings.memory,
                 project: thread.project ?? undefined,
+                role: preset?.memory === 'own' ? preset.id : undefined,
                 mode: ThreadSettings.modeFor(settings, overrides),
                 dropTools: settings.droppedTools(agent, model),
                 frozen: settings.promptCache.enabled ? prefixes : undefined,
@@ -618,6 +637,7 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
                 memory: settings.memory,
                 force: input.force ?? false,
                 idempotencyKey: input.idempotencyKey,
+                role: preset?.memory === 'own' ? preset.id : undefined,
                 mode: ThreadSettings.modeFor(settings, overrides),
                 dropTools: settings.droppedTools(agent, model),
                 frozen: settings.promptCache.enabled ? prefixes : undefined,

@@ -10,12 +10,13 @@ const counter = (prefixes: ReturnType<typeof PromptPrefix.frozen>) => {
   let reads = 0
   return {
     reads: () => reads,
-    memory: (input: { readonly threadId: string; readonly agentId?: string; readonly epoch?: number }) =>
+    memory: (input: { readonly threadId: string; readonly agentId?: string; readonly epoch?: number; readonly role?: string | undefined }) =>
       Effect.runSync(
         prefixes.memory({
           threadId: input.threadId,
           agentId: input.agentId ?? 'agent',
           epoch: input.epoch ?? 0,
+          role: input.role,
           read: Effect.sync(() => {
             reads++
             return digest(input.threadId)
@@ -34,6 +35,21 @@ describe('frozen prompt prefixes', () => {
       assert.strictEqual(prefixes.reads(), 1)
       prefixes.memory({ threadId: 'a', epoch: 7 })
       assert.strictEqual(prefixes.reads(), 2)
+    }),
+  )
+
+  it.effect('a role change on the same thread and epoch reads the digest again, so switching preset reloads it', () =>
+    Effect.sync(() => {
+      const prefixes = counter(PromptPrefix.frozen())
+      prefixes.memory({ threadId: 'a', role: 'scribe' })
+      prefixes.memory({ threadId: 'a', role: 'scribe' })
+      assert.strictEqual(prefixes.reads(), 1)
+      prefixes.memory({ threadId: 'a', role: 'reviewer' })
+      assert.strictEqual(prefixes.reads(), 2)
+      prefixes.memory({ threadId: 'a' })
+      assert.strictEqual(prefixes.reads(), 3, 'the shared digest is its own entry')
+      prefixes.memory({ threadId: 'a', role: 'scribe' })
+      assert.strictEqual(prefixes.reads(), 3, "and each role's entry is reused")
     }),
   )
 

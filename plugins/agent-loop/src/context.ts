@@ -111,6 +111,8 @@ export const assemblePrompt = (input: {
   readonly memory: ResolvedMemory
   /** The thread's project; `undefined` lets `memory.digest` default it from the invocation scope. */
   readonly project?: string | undefined
+  /** The preset id an `own`-memory turn reads its `role:<id>` notes for; absent for a shared preset. */
+  readonly role?: string | undefined
   /** Default `build`. `plan` offers queries only and adds the plan-mode block. */
   readonly mode?: AgentMode
   /** Operation ids the model's edit format leaves out. */
@@ -123,7 +125,8 @@ export const assemblePrompt = (input: {
   Effect.gen(function* () {
     const messages = input.messages ?? (yield* threadMessages(input.threadId))
     const instructions = yield* instructionsFor(input.threadId)
-    const readMemory = input.readMemory ?? memoryForPrompt({ threadId: input.threadId, project: input.project, maxBytes: input.memory.maxBytes })
+    const readMemory =
+      input.readMemory ?? memoryForPrompt({ threadId: input.threadId, project: input.project, role: input.role, maxBytes: input.memory.maxBytes })
     const memory = !input.memory.enabled
       ? undefined
       : input.frozen === undefined
@@ -131,6 +134,7 @@ export const assemblePrompt = (input: {
         : yield* input.frozen.memory({
             threadId: input.threadId,
             agentId: input.agent.id,
+            role: input.role,
             epoch: compactionEpoch(messages, input.agent.participantId),
             read: readMemory,
           })

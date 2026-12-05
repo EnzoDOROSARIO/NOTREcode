@@ -16,6 +16,8 @@ export interface FrozenPrefixes {
   readonly memory: <E, R>(input: {
     readonly threadId: string
     readonly agentId: string
+    /** The turn's own-memory role, part of the key so a preset switch reads the block again. */
+    readonly role?: string | undefined
     /** The seq of the thread's latest compaction marker, 0 without one. */
     readonly epoch: number
     readonly read: Effect.Effect<MemoryPrompt | undefined, E, R>
@@ -42,7 +44,8 @@ const makeFrozenPrefixes = (options: { readonly capacity?: number } = {}): Froze
   return {
     memory: input =>
       Effect.suspend(() => {
-        const key = `${input.threadId}/${input.agentId}`
+        // The role is part of the key: the same thread under a shared and an own preset keeps one block each.
+        const key = `${input.threadId}/${input.agentId}/${input.role ?? ''}`
         const kept = frozen.get(key)
         if (kept !== undefined && kept.epoch === input.epoch) {
           touch(key, kept)

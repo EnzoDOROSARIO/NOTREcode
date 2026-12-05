@@ -25,6 +25,8 @@ export interface CompactInput {
   readonly idempotencyKey: string | undefined
   /** The prompt the turn sends, so the estimate the threshold compares is the same one. */
   readonly mode: AgentMode
+  /** The turn's own-memory role; the estimate must count the same memory block the turn sends. */
+  readonly role?: string | undefined
   readonly dropTools: ReadonlyArray<string>
   readonly frozen: FrozenPrefixes | undefined
 }
@@ -144,6 +146,7 @@ export const compactThread = (input: CompactInput) =>
       model: input.model,
       messages,
       memory: input.memory,
+      role: input.role,
       mode: input.mode,
       dropTools: input.dropTools,
       frozen: input.frozen,
