@@ -8,6 +8,7 @@
     "**/node_modules/**",
     "**/pnpm-lock.yaml",
     "tooling/antislop/**",
+    "plugins/*/src/vendor/**",
     "apps/cli/src/exposed/builtin-operations.gen.ts",
     "packages/sdk/src/generated/**",
     "plans/work/[a-z]*.md"

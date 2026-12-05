@@ -137,6 +137,7 @@ describe('built-in plugins', () => {
               'side-chat',
               'leftovers',
               'activity',
+              'themes',
             ])
             assert.isAbove(ids.indexOf('inbox'), ids.indexOf('threads'))
             assert.isAbove(ids.indexOf('inbox'), ids.indexOf('runs'))

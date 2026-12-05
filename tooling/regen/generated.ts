@@ -1,6 +1,6 @@
 import { registryInputs } from '../gate-cache/inputs.ts'
 import { aliasLevelsFile } from './alias-levels.ts'
-import { pluginIslandsFile } from '../plugin-islands/generate.ts'
+import { pluginIslandsFile, themeDecorationsFile } from '../plugin-islands/generate.ts'
 import { surfaceFiles } from '../plugin-surfaces/generate.ts'
 import { pluginLoadersFile } from '../composition/loaders.ts'
 import { contractLoadersFile } from '../plugin-contracts/generate.ts'
@@ -72,7 +72,7 @@ export const generated: ReadonlyArray<Generated> = [
   },
   {
     name: 'plugin-islands',
-    paths: [pluginIslandsFile],
+    paths: [pluginIslandsFile, themeDecorationsFile],
     inputs: ['plugins/*/package.json'],
     regenerate: root => ['node', 'tooling/plugin-islands/main.ts', root],
     verify: root => ['node', 'tooling/plugin-islands/main.ts', root, '--check'],

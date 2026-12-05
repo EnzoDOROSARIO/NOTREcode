@@ -104,6 +104,7 @@
     "@maocode/storage-sqlite": "workspace:*",
     "@maocode/task-collab": "workspace:*",
     "@maocode/team": "workspace:*",
+    "@maocode/themes": "workspace:*",
     "@maocode/thread-notify": "workspace:*",
     "@maocode/threads": "workspace:*",
     "@maocode/timestamps": "workspace:*",

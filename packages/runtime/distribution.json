@@ -95,6 +95,7 @@
     "@maocode/team",
     "@maocode/terminal",
     "@maocode/thread-notify",
+    "@maocode/themes",
     "@maocode/threads",
     "@maocode/timestamps",
     "@maocode/tools-core",
@@ -216,7 +217,8 @@
           "leftovers": {},
           "activity": {},
           "catch-up": {},
-          "price-tag": {}
+          "price-tag": {},
+          "themes": {}
         }
       }
     }

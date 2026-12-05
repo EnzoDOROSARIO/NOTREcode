@@ -1,6 +1,5 @@
 ┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
 │/┌─ Plugins · enabled · ## ─────────────────────────────────────────────────┐ │
-│ │   ● Agent presets        builtin · 0.1.0 · 7 ops                         │ │
 │ │   ● Agents               builtin · 0.1.0 · 6 ops · 1 missing             │ │
 │ │   ● Agent toolkit        builtin · 0.1.0 · 1 op                          │ │
 │ │   ● Timestamps           builtin · 0.1.0 · 0 ops                         │ │
@@ -10,6 +9,7 @@
 │ │   ● side-chat            builtin · 0.1.0 · 3 ops                         │ │
 │ │   ● leftovers            builtin · 0.1.0 · 4 ops                         │ │
 │ │   ● activity             builtin · 0.1.0 · 1 op                          │ │
+│ │   ● Themes               builtin · 0.1.0 · 0 ops                         │ │
 │ │   ● Plugin manager       builtin · 0.1.0 · 35 ops                        │ │
 │ │   ● models               builtin · 1.0.0 · 6 ops                         │ │
 │ │   ● agent-loop           builtin · 0.2.0 · 24 ops                        │ │

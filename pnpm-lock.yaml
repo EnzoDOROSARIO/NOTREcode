@@ -1070,6 +1070,9 @@ importers:
       '@maocode/terminal':
         specifier: workspace:*
         version: link:../../plugins/terminal
+      '@maocode/themes':
+        specifier: workspace:*
+        version: link:../../plugins/themes
       '@maocode/thread-notify':
         specifier: workspace:*
         version: link:../../plugins/thread-notify
@@ -1932,6 +1935,9 @@ importers:
       '@maocode/team':
         specifier: workspace:*
         version: link:../../plugins/team
+      '@maocode/themes':
+        specifier: workspace:*
+        version: link:../../plugins/themes
       '@maocode/thread-notify':
         specifier: workspace:*
         version: link:../../plugins/thread-notify
@@ -7178,6 +7184,31 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(redis@6.3.1)
+
+  plugins/themes:
+    dependencies:
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
+      '@maocode/web-plugin':
+        specifier: workspace:*
+        version: link:../../packages/web-plugin
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.7
+    devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.7(effect@4.1.7)(redis@6.3.1)
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@maocode/design':
+        specifier: workspace:*
+        version: link:../../packages/design
 
   plugins/thread-notify:
     dependencies:

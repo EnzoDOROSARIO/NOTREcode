@@ -1,0 +1,28 @@
+{
+  "name": "@maocode/themes",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./builtin": "./src/builtin.ts",
+    "./theme/scene": "./src/theme/scene.ts",
+    "./theme/night-sky": "./src/theme/night-sky.ts",
+    "./theme/koi-pond": "./src/theme/koi-pond.ts"
+  },
+  "dependencies": {
+    "@maocode/kernel": "workspace:*",
+    "@maocode/runtime-contracts": "workspace:*",
+    "@maocode/web-plugin": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@maocode/design": "workspace:*"
+  },
+  "maocode": {
+    "id": "themes"
+  }
+}

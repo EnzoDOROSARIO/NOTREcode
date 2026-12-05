@@ -134,6 +134,7 @@ describe('local profile', () => {
               'side-chat',
               'leftovers',
               'activity',
+              'themes',
             ],
           })
           assert.isNumber(info.bootMillis)

@@ -1,0 +1,25 @@
+{
+  "plugin": "themes",
+  "features": [
+    {
+      "id": "dshfiles-themes",
+      "title": "Pick any dshfiles theme for the web UI",
+      "summary": "The dshfiles themes, ported: Neutral, Slate blue, Moss and Warm contrast, Dracula with Alucard, and the seventeen gallery themes (Koi Pond, Koi Mosaic, Night Reef, Aurora…). Each is a `Theme` UI contribution: dshfiles' colour roles per scheme fitted to WCAG AA, its provenance and licence, and a decoration behind the conversation that holds still unless motion is on. Turning the plugin off leaves the built-in themes.",
+      "surfaces": ["web"],
+      "operations": [],
+      "settings": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/themes/test/catalog.test.ts",
+          "test": "every text role keeps 4.5:1, and rings and field edges 3:1, in every scheme of every theme"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/themes/test/scenes.test.ts",
+          "test": "every scene is one self-contained SVG with a resting picture under reduced motion"
+        }
+      ]
+    }
+  ]
+}

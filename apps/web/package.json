@@ -79,6 +79,7 @@
     "@maocode/spaces": "workspace:*",
     "@maocode/team": "workspace:*",
     "@maocode/terminal": "workspace:*",
+    "@maocode/themes": "workspace:*",
     "@maocode/thread-notify": "workspace:*",
     "@maocode/threads": "workspace:*",
     "@maocode/timestamps": "workspace:*",
