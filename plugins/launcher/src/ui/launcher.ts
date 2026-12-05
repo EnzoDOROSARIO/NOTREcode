@@ -164,6 +164,8 @@ const styles = {
     _active: { backgroundColor: 'bg-active' },
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
     phone: { minHeight: '56px' },
+    // A sidebar-wide pane gives the text the glyph's room back (Raycast's and VS Code's quick pick list: a 16–20 px icon).
+    paneTight: { gridTemplateColumns: '20px minmax(0, 1fr)', columnGap: 1 },
   }),
   glyph: css.class({
     display: 'inline-flex',
@@ -175,12 +177,19 @@ const styles = {
     borderRadius: 'md',
     backgroundColor: 'bg-muted',
     color: 'fg-muted',
+    paneTight: { width: '20px', height: '20px', backgroundColor: 'transparent' },
   }),
   text: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, minWidth: 0 }),
   // The name and its count pill on one line, the pill right after the name.
   nameRow: css.class({ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0 }),
   name: css.class({ fontSize: 'md', fontWeight: 'medium', lineHeight: 'snug' }),
-  line: css.class({ color: 'fg-muted', fontSize: 'sm', lineHeight: 'snug' }),
+  // One line in a tight pane, as a quick pick's description: the whole text is the row's tooltip.
+  line: css.class({
+    color: 'fg-muted',
+    fontSize: 'sm',
+    lineHeight: 'snug',
+    paneTight: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+  }),
   empty: css.class({ margin: 0, paddingInline: 1, color: 'fg-muted', fontSize: 'sm' }),
 }
 
@@ -224,6 +233,7 @@ const section = Def.fragment((h, options: { readonly key: string; readonly title
                 h.button
                   .attr('type', 'button')
                   .attr('data-launcher-view', view.kind)
+                  .attr('data-tip', view.description ?? undefined)
                   // The layout reads a press on it as a panel source and drags it over its drop targets (PP1); a click
                   // still opens the view in this tab's place.
                   .attr('data-grip', view.kind)
