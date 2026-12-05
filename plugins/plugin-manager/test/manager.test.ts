@@ -148,9 +148,10 @@ describe('plugin manager', () => {
             assert.strictEqual(installed.hint, 'Run mao plugins onboarding greeter to see its setup, or mao plugins update greeter to update it.')
             assert.strictEqual(yield* fs.readFileString(lockFile), lock, 'the lockfile keeps its bytes')
             assert.strictEqual((yield* kernel.generation).id, generation, 'nothing reloaded')
-            // A bare word nobody installed keeps the advice about the forms an install takes.
-            const unknown = yield* Effect.flip(kernel.invoke(pluginsInstall, { source: 'nobody', grant: ['trusted'] }))
-            assert.include(unknown.message, 'nobody is neither a directory, a git URL nor an npm package')
+            // A bare word nobody installed is an npm name (`mao plugins add my-plugin`); one no package can be named keeps the
+            // advice about the forms an install takes.
+            const unknown = yield* Effect.flip(kernel.invoke(pluginsInstall, { source: 'No Such Plugin', grant: ['trusted'] }))
+            assert.include(unknown.message, 'No Such Plugin is neither a directory, a git URL nor an npm package')
             // The id is read only after the directory check: a directory named `greeter` under the project is the source.
             const twin = path.join(dirs.project, 'greeter')
             yield* writeGreeter({ directory: twin })

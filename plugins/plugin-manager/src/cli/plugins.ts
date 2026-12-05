@@ -352,7 +352,8 @@ const installWith = (options: {
 const walkOnboarding = (caller: typeof Caller.Service, plugin: string) => runSteps({ calls: caller, plugin })
 
 const sourceArgument = Schema.String.annotate({
-  description: 'A local directory, a git URL (git+https://…, github:owner/repo, …/repo.git; #ref for a branch, tag or commit) or npm:<package>.',
+  description:
+    'A local directory (./plugin), a git URL (github:owner/repo#tag, git+https://…, …/repo.git), a tarball URL (https://…/plugin.tgz) or an npm package (name, @scope/name, npm:<spec>).',
 })
 
 const grantFlag = Schema.optionalKey(

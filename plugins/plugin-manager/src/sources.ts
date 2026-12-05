@@ -52,11 +52,18 @@ const npmHint = 'Check the package name and version (`npm view <spec> version`),
 /** The bare word an install takes as a plugin id, when no directory, git URL or npm package answered. */
 const installedId = /^[a-z0-9][a-z0-9-]*$/u
 
+/** An npm package as a person types it: `name`, `@scope/name`, either with `@range`. */
+const npmName = /^(?:@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*(?:@[^\s/]+)?$/u
+
+/** A packed package anywhere on the web (a release asset, an R2 or S3 object): `npm pack` reads the URL itself. */
+const tarballUrl = /^https?:\/\/[^\s#?]+\.(?:tgz|tar\.gz)(?:[?#]\S*)?$/u
+
 /**
- * Parses what a person types: `npm:<spec>`, a git URL (`git+…`, `github:owner/repo`, `git@…`, `….git`, `file://…`
- * pointing at a repository) with `#ref`, or a local directory (relative to `cwd`). A bare word that is none of those is
- * refused; `installedHint` says whether it names an already-installed plugin id, so the refusal can point at what acts
- * on that installation instead of the forms an install takes.
+ * Parses what a person types: `npm:<spec>`, a tarball URL, a git URL (`git+…`, `github:owner/repo`, `git@…`, `….git`,
+ * `file://…` pointing at a repository) with `#ref`, a local directory (relative to `cwd`), or a bare npm name (`name`,
+ * `@scope/name`, `name@range`). A bare word that names an already-installed plugin id is refused with what acts on that
+ * installation (`installedHint`), so `mao plugins add backlog` never fetches an npm package of that name; anything else is
+ * refused with the forms an install takes.
  */
 const parseSource = (options: {
   readonly source: string
@@ -72,6 +79,7 @@ const parseSource = (options: {
     const noSubpath = options.path === undefined || options.path === ''
     const subpath = noSubpath ? {} : { path: options.path }
     if (text.startsWith('npm:')) return { _tag: 'Npm', spec: text.slice(4) } satisfies PluginSource
+    if (tarballUrl.test(text)) return { _tag: 'Npm', spec: text } satisfies PluginSource
     const [base = '', ref] = text.split('#')
     const withRef = ref === undefined || ref === '' ? {} : { ref }
     if (base.startsWith('github:')) return { _tag: 'Git', url: `https://github.com/${base.slice(7)}.git`, ...withRef, ...subpath } satisfies PluginSource
@@ -88,9 +96,10 @@ const parseSource = (options: {
         `${text} is already installed`,
         `Run mao plugins onboarding ${text} to see its setup, or mao plugins update ${text} to update it.`,
       )
+    if (noSubpath && npmName.test(text)) return { _tag: 'Npm', spec: text } satisfies PluginSource
     return yield* Store.failed(
       `${text} is neither a directory, a git URL nor an npm package`,
-      'Pass a local directory, a git URL (git+https://…, github:owner/repo, …/repo.git, with #ref for a branch, tag or commit) or npm:<package>.',
+      'Pass a local directory (./plugin), a git URL (github:owner/repo#tag, git+https://…, …/repo.git), a tarball URL (https://…/plugin.tgz) or an npm package (name, @scope/name).',
     )
   })
 
@@ -101,7 +110,7 @@ const describeSource = (source: PluginSource): string => {
     case 'Git':
       return `${source.url}${source.ref === undefined ? '' : `#${source.ref}`}${source.path === undefined ? '' : ` (${source.path})`}`
     case 'Npm':
-      return `npm:${source.spec}`
+      return tarballUrl.test(source.spec) ? source.spec : `npm:${source.spec}`
   }
 }
 
@@ -129,7 +138,8 @@ const fetchSource = (options: { readonly source: PluginSource; readonly stage: s
         return { root: source.path === undefined ? checkout : path.join(checkout, source.path), resolved: { commit } satisfies Resolved }
       }
       case 'Npm': {
-        const spec = options.pin?.version === undefined ? source.spec : `${packageName(source.spec)}@${options.pin.version}`
+        // A tarball URL is its own pin: the lock's integrity proves the bytes did not change.
+        const spec = options.pin?.version === undefined || tarballUrl.test(source.spec) ? source.spec : `${packageName(source.spec)}@${options.pin.version}`
         const packed = yield* runCommand({
           command: 'npm',
           args: ['pack', spec, '--json', '--pack-destination', options.stage],
