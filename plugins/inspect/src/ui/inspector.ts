@@ -682,7 +682,7 @@ const panelView = (h: H, model: Model, pinned: Pinned) => {
           .class(classes(buttonClasses.iconSm, styles.picker))
           .attr('aria-label', model.outlines ? 'Stop picking' : 'Pick an item')
           .attr('aria-pressed', model.outlines ? 'true' : 'false')
-          .attr('title', model.outlines ? 'Stop picking' : 'Pick an item')
+          .attr('data-tip', model.outlines ? 'Stop picking' : 'Pick an item')
           .attr('data-inspect-action', 'picker')
           .on('click', InspectMessage.PressedPicker())
           .children(h.span.class(iconMasks.search).attr('aria-hidden', 'true')),
@@ -690,7 +690,7 @@ const panelView = (h: H, model: Model, pinned: Pinned) => {
           .attr('type', 'button')
           .class(buttonClasses.iconSm)
           .attr('aria-label', 'Close')
-          .attr('title', 'Close · Esc')
+          .attr('data-tip', 'Close · Esc')
           .attr('data-inspect-action', 'close')
           .on('click', InspectMessage.Closed())
           .children(h.span.class(iconMasks.close).attr('aria-hidden', 'true')),
@@ -707,7 +707,7 @@ const panelView = (h: H, model: Model, pinned: Pinned) => {
                   .attr('type', 'button')
                   .class(styles.crumb)
                   .attr('aria-current', crumb.id === pinned.selected ? 'location' : undefined)
-                  .attr('title', `${crumb.regionId} › ${crumb.itemId}`)
+                  .attr('data-tip', `${crumb.regionId} › ${crumb.itemId}`)
                   .on('click', InspectMessage.Selected({ id: crumb.id }))
                   .children(crumb.itemId),
               ),
