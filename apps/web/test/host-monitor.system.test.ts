@@ -35,7 +35,24 @@ const openFromPalette = (page: Page, query: string) =>
           () => false,
         ),
       )
-      if (offered) return yield* Effect.promise(() => row.click())
+      if (offered) {
+        // An open popover (the new thread's folder picker) takes the first click to close itself: click again once.
+        for (let click = 0; click < 2; click++) {
+          if (yield* Effect.promise(() => row.count().then(count => count === 0))) return
+          yield* Effect.promise(() => row.click())
+          const panel = yield* Effect.promise(() =>
+            page
+              .locator('#host-panel')
+              .waitFor({ timeout: 3_000 })
+              .then(
+                () => true,
+                () => false,
+              ),
+          )
+          if (panel) return
+        }
+        return
+      }
       yield* pressKey(page, 'Escape')
     }
     return yield* Effect.die(new Error(`the palette never offered a row for ${query}`))
@@ -58,6 +75,8 @@ describe('web: Host panel', () => {
           const thread = new URL(first.url()).searchParams.get('thread') ?? ''
           yield* Effect.promise(() => first.close())
           yield* maoCli(home, ['processes', 'start', '--name', 'web-dev', '--command', 'sleep 600', '--thread', thread])
+          // A terminal records no thread: its name carries it, and the row reads as the Processes panel names it.
+          yield* maoCli(home, ['processes', 'start', '--name', `terminal:${thread}:p247`, '--command', 'sleep 600'])
 
           for (const viewport of viewports) {
             const page = yield* open(viewport)
@@ -68,6 +87,11 @@ describe('web: Host panel', () => {
             yield* seeText(page, '#host-panel [data-host-tile="network"]', '/s')
             yield* seeAttached(page, '#host-panel [data-owner-row="web-dev"]')
             yield* seeAttached(page, '#host-panel [data-owner-row="maocode server"]')
+            yield* seeText(page, '#host-panel [data-owner-row="Terminal p247"]', 'Terminal p247 · Fix the flaky land queue')
+            // The server's own `ps` sampling is the server's, never a row of its own.
+            assert.strictEqual(yield* Effect.promise(() => page.locator('#host-panel [data-owner-row="ps"]').count()), 0)
+            yield* seeText(page, '#host-panel [data-host-total="owners"]', 'Total')
+            yield* seeText(page, '#host-panel [data-host-total="threads"]', 'Total')
             // Chrome's task manager per tab: the thread's row, by its title, sums what it started.
             yield* seeText(page, `#host-panel [data-thread-row="${thread}"]`, 'Fix the flaky land queue')
             yield* seeAttached(page, '#host-panel [data-host-scope="maocode"][aria-pressed="true"]')

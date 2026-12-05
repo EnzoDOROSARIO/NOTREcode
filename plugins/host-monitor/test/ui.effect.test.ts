@@ -30,6 +30,7 @@ const metrics: HostMetrics = {
     { owner: { kind: 'harness', label: 'claude', thread: null }, processes: 3, cpuPercent: 61.2, memoryBytes: 0.9 * gib },
     { owner: { kind: 'server', label: 'maocode server', thread: null }, processes: 1, cpuPercent: 12.4, memoryBytes: 0.4 * gib },
     { owner: { kind: 'supervised', label: 'dev', thread: 'th_web' }, processes: 2, cpuPercent: 3.1, memoryBytes: 0.3 * gib },
+    { owner: { kind: 'supervised', label: 'Terminal p247', thread: 'th_api' }, processes: 1, cpuPercent: 0.5, memoryBytes: 0.1 * gib },
   ],
   threads: [
     { thread: 'th_api', title: 'Fix the flaky land queue', processes: 4, cpuPercent: 48.6, memoryBytes: 1.1 * gib },
@@ -125,6 +126,21 @@ describe('Host panel', () => {
         .click(Locator.attr('data-thread-row', 'th_api'))
         .expectExact(LoadHost.make({ scope: 'maocode', sort: 'cpu', query: 'th_api' }))
         .resolve(LoadHost, HostMessage.Loaded({ metrics, processes: [claude], matched: 1, scope: 'maocode' }))
+    }),
+  )
+
+  it.effect('scene: each table ends on a totals row, and an owner row names its thread by title', () =>
+    Effect.gen(function* () {
+      const s = yield* opened
+      s.expect(Locator.attr('data-host-total', 'owners'))
+        .toHaveText('Total77%1.7 GB7')
+        .expect(Locator.attr('data-host-total', 'threads'))
+        .toHaveText('Total52%1.4 GB6')
+        .expect(Locator.attr('data-owner-row', 'Terminal p247'))
+        .toHaveText(/Terminal p247 · Fix the flaky land queue/)
+        // No title known: the thread id stands in.
+        .expect(Locator.attr('data-owner-row', 'dev'))
+        .toHaveText(/dev · th_web/)
     }),
   )
 

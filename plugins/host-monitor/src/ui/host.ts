@@ -325,7 +325,8 @@ const styles = {
     fontSize: 'sm',
   }),
   confirmText: css.class({ marginRight: 'auto', minWidth: 0, overflowWrap: 'anywhere' }),
-  ownerRow: css.class({
+  usageRow: css.class({
+    boxSizing: 'border-box',
     display: 'grid',
     gridTemplateColumns: '112px minmax(0, 1fr) 64px 80px 40px',
     alignItems: 'center',
@@ -337,17 +338,23 @@ const styles = {
     borderTopWidth: '1px',
     borderTopStyle: 'solid',
     borderTopColor: 'border',
-    backgroundColor: 'transparent',
     color: 'fg',
     font: 'inherit',
     fontSize: 'sm',
     textAlign: 'left',
-    cursor: 'pointer',
     '&:first-child': { borderTopWidth: 0 },
-    _hover: { backgroundColor: 'bg-hover' },
-    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
     phone: { gridTemplateColumns: '96px minmax(0, 1fr) 56px 72px', minHeight: '44px', paddingInline: 1.25 },
   }),
+  ownerRow: css.class({
+    backgroundColor: 'transparent',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
+  }),
+  /** Activity Monitor's and btop's footer: the column sums, on the table head's muted ground. */
+  totalRow: css.class({ backgroundColor: 'bg-muted', fontWeight: 'medium' }),
+  totalLabel: css.class({ gridColumn: 'span 2' }),
+  totalNumber: css.class({ justifySelf: 'end', textAlign: 'right', fontVariantNumeric: 'tabular-nums', fontSize: 'sm', color: 'fg' }),
   ownerCount: css.class({ phone: { display: 'none' } }),
   /** A thread row is named by its title alone: no owner chip column. */
   threadRow: css.class({ gridTemplateColumns: 'minmax(0, 1fr) 64px 80px 40px', phone: { gridTemplateColumns: 'minmax(0, 1fr) 56px 72px' } }),
@@ -460,12 +467,36 @@ const tilesView = HostDef.fragment((h, metrics: HostMetrics) => {
 const ownerChip = (h: Html.H<HostMessage>, owner: HostOwner) =>
   h.span.attr('data-owner-kind', owner.kind).class(ownerTones[owner.kind]).children(ownerWords[owner.kind])
 
+/** Every row summed, the ones past the shown rows included: what the whole table costs. */
+const totalRow = (
+  h: Html.H<HostMessage>,
+  options: {
+    readonly id: string
+    readonly rows: ReadonlyArray<{ readonly cpuPercent: number; readonly memoryBytes: number; readonly processes: number }>
+    readonly thread: boolean
+  },
+) => {
+  const cpu = options.rows.reduce((sum, usage) => sum + usage.cpuPercent, 0)
+  const memory = options.rows.reduce((sum, usage) => sum + usage.memoryBytes, 0)
+  const processes = options.rows.reduce((sum, usage) => sum + usage.processes, 0)
+  return h.div
+    .attr('data-host-total', options.id)
+    .class(classes(styles.usageRow, styles.totalRow, options.thread && styles.threadRow))
+    .children(
+      h.span.class(options.thread ? false : styles.totalLabel).children('Total'),
+      h.span.class(styles.totalNumber).children(percent(cpu)),
+      h.span.class(styles.totalNumber).children(bytes(memory)),
+      h.span.class(classes(styles.totalNumber, styles.ownerCount)).children(String(processes)),
+    )
+}
+
 /** What maocode causes: its share of the machine over time, then one row per owner; a row filters the table to it. */
 const maocodeView = HostDef.fragment((h, metrics: HostMetrics) => {
   const totalCpu = metrics.maocode.reduce((sum, usage) => sum + usage.cpuPercent, 0)
   const totalMemory = metrics.maocode.reduce((sum, usage) => sum + usage.memoryBytes, 0)
   const processes = metrics.maocode.reduce((sum, usage) => sum + usage.processes, 0)
   const machineShare = Math.min(100, totalCpu / Math.max(1, metrics.host.cores))
+  const titles = new Map(metrics.threads.map(usage => [usage.thread, usage.title ?? usage.thread]))
   return h.section
     .attr('data-host-maocode', '')
     .class(panelClasses.section)
@@ -499,16 +530,21 @@ const maocodeView = HostDef.fragment((h, metrics: HostMetrics) => {
                 .attr('type', 'button')
                 .attr('data-owner-row', usage.owner.label)
                 .attr('aria-label', `Show the processes of ${usage.owner.label}`)
-                .class(styles.ownerRow)
+                .class(classes(styles.usageRow, styles.ownerRow))
                 .on('click', () => HostMessage.ClickedOwner({ label: usage.owner.label }))
                 .children(
                   h.span.children(ownerChip(h, usage.owner)),
-                  h.span.class(truncate).children(usage.owner.thread === null ? usage.owner.label : `${usage.owner.label} · ${usage.owner.thread}`),
+                  h.span
+                    .class(truncate)
+                    .children(
+                      usage.owner.thread === null ? usage.owner.label : `${usage.owner.label} · ${titles.get(usage.owner.thread) ?? usage.owner.thread}`,
+                    ),
                   h.span.class(styles.number).children(percent(usage.cpuPercent)),
                   h.span.class(styles.number).children(bytes(usage.memoryBytes)),
                   h.span.class(classes(styles.number, styles.ownerCount)).children(String(usage.processes)),
                 ),
             ),
+            totalRow(h, { id: 'owners', rows: metrics.maocode, thread: false }),
           ),
     )
 })
@@ -532,7 +568,7 @@ const threadsView = HostDef.fragment((h, metrics: HostMetrics) =>
                 .attr('type', 'button')
                 .attr('data-thread-row', usage.thread)
                 .attr('aria-label', `Show the processes of ${usage.title ?? usage.thread}`)
-                .class(classes(styles.ownerRow, styles.threadRow))
+                .class(classes(styles.usageRow, styles.ownerRow, styles.threadRow))
                 .on('click', () => HostMessage.ClickedOwner({ label: usage.thread }))
                 .children(
                   h.span
@@ -544,6 +580,7 @@ const threadsView = HostDef.fragment((h, metrics: HostMetrics) =>
                   h.span.class(classes(styles.number, styles.ownerCount)).children(String(usage.processes)),
                 ),
             ),
+            totalRow(h, { id: 'threads', rows: metrics.threads, thread: true }),
           ),
         ),
 )

@@ -34,6 +34,7 @@ const metrics = {
       { owner: { kind: 'server', label: 'maocode server', thread: null }, processes: 1, cpuPercent: 12.4, memoryBytes: 0.4 * gib },
       { owner: { kind: 'test', label: 'vitest', thread: null }, processes: 4, cpuPercent: 8.2, memoryBytes: 0.6 * gib },
       { owner: { kind: 'supervised', label: 'web-dev', thread: 'th_web' }, processes: 2, cpuPercent: 3.1, memoryBytes: 0.3 * gib },
+      { owner: { kind: 'supervised', label: 'Terminal p247', thread: 'th_land' }, processes: 1, cpuPercent: 0, memoryBytes: 7.2 * 1024 ** 2 },
     ],
     threads: [
       { thread: 'th_land', title: 'Fix the flaky land queue', processes: 5, cpuPercent: 61.2, memoryBytes: 1.2 * gib },
