@@ -14,6 +14,7 @@ import {
   PaletteNoDeps,
   type PaletteProps,
   paletteRows,
+  ReadPicks,
   ReadScopes,
   RunTool,
 } from '../src/web/views/palette-component.ts'
@@ -106,6 +107,7 @@ const restingRows = () =>
       asked: [],
       queried: {},
       form: null,
+      picks: {},
       result: null,
       running: false,
     },
@@ -336,6 +338,7 @@ describe("the palette's prefixes, from the scopes plugins contribute", () => {
           asked: [],
           queried: {},
           form: null,
+          picks: {},
           result: null,
           running: false,
         },
@@ -371,7 +374,7 @@ describe("the palette's generated forms", () => {
       s.expect(Locator.attr('data-operation', 'notes.add')).toExist()
       s.mounted(FocusFirstField)
       s.submit(Locator.attr('id', 'tool-form'))
-      s.expect(HtmlLocator.role('alert')).toHaveText('fill in text')
+      s.expect(HtmlLocator.role('alert')).toHaveText('Fill in Text.')
       s.type(Locator.attr('id', 'tool-field-text'), 'hello')
       s.submit(Locator.attr('id', 'tool-form'))
       s.expectExact(RunTool.make({ operation: 'notes.add', input: { text: 'hello' } }))
@@ -399,6 +402,71 @@ describe("the palette's generated forms", () => {
         "notes.add — this browser session may not run it. Run `mao tool notes.add '<json>'` on the host, supplying the tool input.",
       )
       s.expect(Locator.attr('id', 'palette-error')).toHaveText('')
+    }),
+  )
+
+  // Owner round 22 (r22-img3, r22-img4): Raycast's arguments and VS Code's quick input. A form of three fields or fewer
+  // asks one at a time, Enter moving on and Escape coming back; an id is picked from the list that names it, the focused
+  // thread first; a description draws its code as code; and the call's answer shows under it.
+  it.effect('a short form asks one field at a time: a picked thread, then the text; Enter moves on, Escape comes back', () =>
+    Effect.gen(function* () {
+      const complete: PaletteTool = {
+        operation: 'goals.complete',
+        kind: 'mutation',
+        title: 'Complete a goal',
+        description: 'Marks the goal complete. Runs only when the user asked.',
+        readOnly: false,
+        destructive: false,
+        inputSchema: {
+          type: 'object',
+          required: ['evidence'],
+          properties: {
+            threadId: { type: 'string', description: 'Defaults to the calling thread.' },
+            evidence: { type: 'string', description: 'Concrete `evidence` that every requirement is met.' },
+          },
+        },
+        outputSchema: {},
+      }
+      yield* loadShellActions
+      yield* loadPaletteTools
+      const s = yield* HtmlScene.make(PaletteNoDeps, props({ tool: 'goals.complete' }))
+      s.resolve(LoadTools, PaletteMessage.ToolsLoaded({ tools: [notesAdd, complete] }))
+      s.resolve(ReadScopes, found(''))
+      s.resolve(
+        ReadPicks,
+        PaletteMessage.PicksRead({
+          field: 'threadId',
+          options: [
+            { value: 't1', label: 'Fix the login' },
+            { value: 't2', label: 'Ship the docs' },
+          ],
+        }),
+      )
+      const field = (name: string) => Locator.attr('data-tool-field', name)
+      // Each step mounts its own field, which takes the focus.
+      s.mounted(FocusFirstField)
+      s.expect(Locator.attr('id', 'tool-step')).toHaveText('1/2')
+      s.expect(field('threadId')).toExist()
+      s.expect(field('evidence')).toBeAbsent()
+      s.expect(field('threadId')).toHaveText(/^Thread/u)
+      s.submit(Locator.attr('id', 'tool-form'))
+      s.mounted(FocusFirstField)
+      s.expect(Locator.attr('id', 'tool-step')).toHaveText('2/2')
+      s.expect(field('evidence')).toHaveText(/Concrete evidence that every requirement is met\./u)
+      s.expect(Locator.text('`evidence`')).toBeAbsent()
+      s.keydown(Locator.attr('id', 'tool-form'), 'Escape')
+      s.mounted(FocusFirstField)
+      s.expect(Locator.attr('id', 'tool-step')).toHaveText('1/2')
+      s.submit(Locator.attr('id', 'tool-form'))
+      s.mounted(FocusFirstField)
+      s.type(Locator.attr('id', 'tool-field-evidence'), 'all checks green')
+      s.submit(Locator.attr('id', 'tool-form'))
+      s.expectExact(RunTool.make({ operation: 'goals.complete', input: { threadId: 't1', evidence: 'all checks green' } }))
+      s.resolve(
+        RunTool,
+        PaletteMessage.ToolAnswered({ result: { operation: 'goals.complete', lines: [{ status: false, text: 'goal done' }], columns: [], rows: [] } }),
+      )
+      s.expect(Locator.attr('id', 'tool-result')).toHaveText('goal done')
     }),
   )
 })

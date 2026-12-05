@@ -1,7 +1,6 @@
 import { agentInterrupt } from '@maocode/agent-loop/contracts'
 import { toolsList } from '@maocode/mcp/contracts'
 import { RenderFormatterOutput, renderedFromFormatter, renderOutput } from '@maocode/runtime-contracts/render'
-import { type FieldSpec, fieldsOf } from '@maocode/runtime-contracts/schema-fields'
 import { PageCommandRuns } from '@maocode/runtime-contracts/ui'
 import { copyText } from '@maocode/web-plugin/clipboard'
 import type { TransportClient } from '@maocode/transport/client'
@@ -9,99 +8,178 @@ import { Effect, Option, Schema } from 'effect'
 import { runsApprove, runsReject } from '@maocode/runs/contracts'
 import type { PaletteAction } from './palette.ts'
 import { describeError } from '../errors.ts'
-import type { PaletteTool, ToolForm, ToolResult } from './palette-tools.ts'
+import { SettingsGroups } from '../settings-groups.ts'
+import { type PaletteTool, type PickOption, ToolCatalog, type ToolForm, type ToolResult } from './palette-tools.ts'
+import { type Shape, SettingShape } from './setting-shape.ts'
 
 /**
  * The generated actions' form and result code, fetched with the palette's first `tools.list` (`palette-tools.ts`):
  * the field derivation and the render specs stay out of the first load.
  */
 
-const JsonObject = Schema.Record(Schema.String, Schema.Unknown)
-type JsonObject = typeof JsonObject.Type
-const asObject = (value: unknown) => Option.getOrUndefined(Schema.decodeUnknownOption(JsonObject)(value))
-const parseJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))
-const toJson = Schema.decodeUnknownOption(Schema.Json)
+type CompletionSource = NonNullable<PaletteTool['complete']>[string]
 
-const setAt = (target: JsonObject, key: ReadonlyArray<string>, value: unknown): JsonObject => {
-  const [head, ...rest] = key
-  if (head === undefined) return target
-  return { ...target, [head]: rest.length === 0 ? value : setAt(asObject(target[head]) ?? {}, rest, value) }
+/** One field of a generated form, as a person reads it. */
+export interface FormField {
+  readonly name: string
+  /** The annotation's title, else the key in words; an id picked from a list is named for what it picks (`Thread`). */
+  readonly label: string
+  /** The description without the sentence that names the default, which is the placeholder instead. */
+  readonly description: string
+  readonly placeholder: string
+  readonly shape: Shape
+  readonly required: boolean
+  /** The list whose rows the field is picked from. */
+  readonly picker: CompletionSource | undefined
 }
 
-/** The fields a tool's form shows; the destructive opt-in is the confirmation checkbox, not a field. */
-const formFields = (tool: PaletteTool) => fieldsOf(tool.inputSchema).filter(field => !field.confirm)
+/** `Defaults to the calling thread.` / `Default 20.`: the value a field takes when left empty, said in its description. */
+const defaultSentence = /(?:^|(?<=[.!?])\s+)Defaults?(?:\s+(?:to|is))?:?\s+([^.]+?)\.(?=\s|$)/u
 
-const confirmKey = (tool: PaletteTool) => fieldsOf(tool.inputSchema).find(field => field.confirm)?.key[0]
+const placeholderOf = (description: string) => {
+  const found = defaultSentence.exec(description)
+  if (found === null) return { description, placeholder: '' }
+  return {
+    description: description.replace(found[0], '').trim(),
+    placeholder: (found[1] ?? '').replaceAll('`', '').trim(),
+  }
+}
+
+const inputShape = (tool: PaletteTool): Extract<Shape, { readonly kind: 'object' }> => {
+  const shape = SettingShape.of(tool.inputSchema)
+  return shape.kind === 'object' ? shape : { kind: 'object', fields: [] }
+}
+
+/** The destructive opt-in: a lone `true` with no default, which the confirmation checkbox sets, never a field. */
+const isConfirm = (shape: Shape) => shape.kind === 'enum' && shape.options.length === 1 && shape.options[0] === true
+
+const confirmKey = (tool: PaletteTool) => inputShape(tool).fields.find(field => field.required && isConfirm(field.shape))?.name
 
 const isDestructive = (tool: PaletteTool) => tool.destructive || confirmKey(tool) !== undefined
 
-/** Why one text value is not a value of a field's type, after the name of what it should have been (`needs an integer`). */
-const scalarOf = (field: FieldSpec, raw: string): { readonly value: unknown } | { readonly reason: string } => {
-  const text = raw.trim()
-  switch (field.type) {
-    case 'integer':
-    case 'number': {
-      const number = Number(text)
-      if (!Number.isFinite(number) || (field.type === 'integer' && !Number.isInteger(number)))
-        return { reason: `needs a${field.type === 'integer' ? 'n integer' : ' number'}` }
-      return { value: number }
-    }
-    case 'boolean':
-      return { value: text === 'true' }
-    case 'json':
-      return Option.match(parseJson(text), { onNone: () => ({ reason: 'is not JSON' }), onSome: value => ({ value }) })
-    case 'string':
-    case 'choice':
-      return { value: raw }
-  }
+/** Raycast's arguments and VS Code's quick input ask this many fields one at a time; more is one form. */
+const stepLimit = 3
+
+/** The fields a tool's form asks, in the schema's order, and whether it asks them one at a time. */
+const formOf = (tool: PaletteTool) => {
+  const fields = inputShape(tool)
+    .fields.filter(field => !(field.required && isConfirm(field.shape)))
+    .map((field): FormField => {
+      const picker = ToolCatalog.pickerOf(tool, field.name)
+      const named = field.title === '' ? SettingsGroups.labelOf(field.name) : field.title
+      const said = placeholderOf(field.description)
+      return {
+        name: field.name,
+        label: picker === undefined ? named : named.replace(/\s+id$/iu, ''),
+        description: said.description,
+        placeholder: said.placeholder,
+        shape: field.shape,
+        required: field.required,
+        picker,
+      }
+    })
+  return { fields, stepped: fields.length > 0 && fields.length <= stepLimit }
 }
 
+const RowRecord = Schema.Record(Schema.String, Schema.Json)
+const asRecord = (value: Schema.Json | undefined) => Option.getOrUndefined(Schema.decodeUnknownOption(RowRecord)(value))
+const Text = Schema.NonEmptyString
+const textOf = (value: Schema.Json | undefined) => Option.getOrUndefined(Schema.decodeUnknownOption(Text)(value))
+
 /**
- * One raw form value as the JSON the operation's schema expects, or the reason it is not. A repeated field is one value
- * per comma or newline, and each of them is checked as a lone value would be: a bad token names the field and the item,
- * so nothing the server would reject is dispatched. An empty token is not a value and keeps the blank-field policy.
+ * The rows a picker offers from its list's answer: the rows at `rows` (a dotted path), else the answer's first list; each
+ * row's `value` field (else `id`, else `name`) to send and its `label` field (else title, name or the value) to read.
  */
-const valueOf = (field: FieldSpec, raw: string): { readonly value: unknown } | { readonly error: string } => {
-  if (!field.repeated) {
-    const scalar = scalarOf(field, raw)
-    return 'reason' in scalar ? { error: `${field.flag} ${scalar.reason}` } : scalar
-  }
-  const items = raw
-    .trim()
-    .split(/[\n,]/u)
-    .map(item => item.trim())
-    .filter(item => item !== '')
-  const values: Array<unknown> = []
-  for (const [index, item] of items.entries()) {
-    const scalar = scalarOf(field, item)
-    if ('reason' in scalar) return { error: `${field.flag} item ${index + 1} ${scalar.reason}` }
-    values.push(scalar.value)
-  }
-  return { value: values }
+const pickOptions = (source: CompletionSource, output: Schema.Json): ReadonlyArray<PickOption> => {
+  const at = (source.rows ?? '')
+    .split('.')
+    .filter(segment => segment !== '')
+    .reduce<Schema.Json | undefined>((value, segment) => asRecord(value)?.[segment], output)
+  const rows = Array.isArray(at) ? at : (Object.values(asRecord(at) ?? {}).find(Array.isArray) ?? [])
+  return rows.flatMap(row => {
+    const record = asRecord(row)
+    if (record === undefined) return []
+    const value = textOf(record[source.value ?? 'id']) ?? textOf(record['name'])
+    if (value === undefined) return []
+    const label = textOf(source.label === undefined ? undefined : record[source.label]) ?? textOf(record['title']) ?? textOf(record['name']) ?? value
+    return [{ value, label }]
+  })
 }
+
+/** A picker's rows, read from its list operation as any client reads it; a list that fails offers none (a text field instead). */
+const readPicks = (client: TransportClient, source: CompletionSource) =>
+  client.invokeById(source.list, {}).pipe(
+    Effect.flatMap(Schema.decodeUnknownEffect(Schema.Json)),
+    Effect.map(output => pickOptions(source, output)),
+    Effect.orElseSucceed((): ReadonlyArray<PickOption> => []),
+  )
+
+const kindWord = (shape: Shape) => (shape.kind === 'json' ? 'is not JSON' : `needs a${shape.kind === 'enum' ? ' choice' : ` ${shape.kind}`}`)
+
+/** The value a form stands for so far: each typed text read by its field's shape, or why one cannot be read. */
+const valueOf = (tool: PaletteTool, form: ToolForm): { readonly value: Schema.Json } | { readonly error: string } => {
+  const shape = inputShape(tool)
+  const labels = new Map(formOf(tool).fields.map(field => [field.name, field.label]))
+  let value: Schema.Json = form.value
+  for (const [key, text] of Object.entries(form.drafts)) {
+    const path = key.split('/')
+    // A word typed after a list's tokens and not yet added with Enter still counts.
+    if (path.at(-1) === '$new') {
+      const list = path.slice(0, -1)
+      if (text.trim() !== '') value = SettingShape.setIn(value, list, [...SettingShape.listEntries(SettingShape.getIn(value, list)), text.trim()])
+      continue
+    }
+    if (text.trim() === '') {
+      value = SettingShape.omitIn(value, path)
+      continue
+    }
+    const field = SettingShape.at(shape, path, value)
+    const read = field === undefined ? Option.some<Schema.Json>(text) : SettingShape.parseText(field, text)
+    // `Retries item 2`: a list's entry is named by its 1-based place, as a person counts them.
+    const item = path.slice(1).find(segment => /^\d+$/u.test(segment))
+    const named = `${labels.get(path[0] ?? '') ?? key}${item === undefined ? '' : ` item ${Number(item) + 1}`}`
+    if (Option.isNone(read)) return { error: `${named} ${field === undefined ? 'is not valid' : kindWord(field)}.` }
+    if (field?.kind === 'number' && field.integer && typeof read.value === 'number' && !Number.isInteger(read.value))
+      return { error: `${named} needs a whole number.` }
+    value = SettingShape.setIn(value, path, read.value)
+  }
+  return { value }
+}
+
+const isEmpty = (value: Schema.Json | undefined) => value === undefined || value === null || value === ''
+
+/** Why one field cannot be left as it is: required and empty, or text its shape cannot read. */
+const fieldError = (tool: PaletteTool, form: ToolForm, name: string): string | undefined => {
+  const read = valueOf(tool, { ...form, drafts: Object.fromEntries(Object.entries(form.drafts).filter(([key]) => key.split('/')[0] === name)) })
+  if ('error' in read) return read.error
+  const field = formOf(tool).fields.find(entry => entry.name === name)
+  return field?.required === true && isEmpty(SettingShape.getIn(read.value, [name])) ? `Fill in ${field.label}.` : undefined
+}
+
+/** The input with a control's value set at `path`; a `$on` path is a nullable value's switch. */
+const setValue = (tool: PaletteTool, root: ToolForm['value'], path: ReadonlyArray<string>, value: Schema.Json) =>
+  recordOf(SettingShape.applyAt({ shape: inputShape(tool), root, path, value }))
+
+/** The input with the value at `path` taken out: an optional field left to its default. */
+const unsetValue = (root: ToolForm['value'], path: ReadonlyArray<string>) => recordOf(SettingShape.omitIn(root, path))
+
+const JsonRecord = Schema.Record(Schema.String, Schema.Json)
+const recordOf = (value: Schema.Json): ToolForm['value'] => Option.getOrElse(Schema.decodeUnknownOption(JsonRecord)(value), () => ({}))
 
 /**
  * The input object a filled form stands for: empty fields are left out, so the schema's defaults apply; a required one
- * left empty, a malformed number or JSON, or an unconfirmed destructive call is an error to show next to the form.
+ * left empty, text a field cannot read, or an unconfirmed destructive call is an error to show next to the form.
  */
 const inputOf = (tool: PaletteTool, form: ToolForm): { readonly input: Schema.Json } | { readonly error: string } => {
-  const fields = formFields(tool)
-  const missing = fields.filter(field => field.required && (form.values[field.flag] ?? '').trim() === '')
-  if (missing.length > 0) return { error: `fill in ${missing.map(field => field.flag).join(', ')}` }
-  if (isDestructive(tool) && !form.confirmed) return { error: 'confirm first: this action destroys or overwrites something' }
-  let input: JsonObject = {}
-  for (const field of fields) {
-    const raw = form.values[field.flag] ?? ''
-    if (raw.trim() === '') continue
-    const parsed = valueOf(field, raw)
-    if ('error' in parsed) return parsed
-    input = setAt(input, field.key, parsed.value)
+  for (const field of formOf(tool).fields) {
+    const error = fieldError(tool, form, field.name)
+    if (error !== undefined) return { error }
   }
+  if (isDestructive(tool) && !form.confirmed) return { error: 'Confirm first: this action destroys or overwrites something.' }
+  const read = valueOf(tool, form)
+  if ('error' in read) return read
   const key = confirmKey(tool)
-  return Option.match(toJson(key === undefined ? input : setAt(input, [key], true)), {
-    onNone: () => ({ error: 'the form does not make a JSON input' }),
-    onSome: json => ({ input: json }),
-  })
+  return { input: key === undefined ? read.value : SettingShape.setIn(read.value, [key], true) }
 }
 
 /**
@@ -234,4 +312,4 @@ const answer = (client: TransportClient, request: PaletteAction) =>
   })
 
 /** The generated actions: their fields, the input a form stands for, the call and its answer. */
-export const PaletteTools = { list, inputOf, run, formFields, isDestructive, answer, failureOf }
+export const PaletteTools = { list, formOf, fieldError, inputOf, setValue, unsetValue, pickOptions, readPicks, run, isDestructive, answer, failureOf }

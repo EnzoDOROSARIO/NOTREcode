@@ -16,6 +16,8 @@ const exposures = exposeTools({
     {
       _tag: 'Tool',
       operation: webmcpPage.id,
+      // A pairing's plumbing: an agent drives it; a person reaches it under the palette's `>` commands.
+      audience: 'agents',
       title: 'What the web UI registers as WebMCP tools',
       cli: { positional: ['origin'], capabilities: [] },
       render: {
@@ -42,6 +44,7 @@ const exposures = exposeTools({
     {
       _tag: 'Tool',
       operation: pageToolsOp.id,
+      audience: 'agents',
       title: 'The tools an open maocode page registered',
       cli: { capabilities: [] },
       render: {
@@ -58,6 +61,7 @@ const exposures = exposeTools({
     {
       _tag: 'Tool',
       operation: pageCallOp.id,
+      audience: 'agents',
       title: 'Call one of the open page’s tools',
       cli: { positional: ['tool'], capabilities: [] },
       render: { _tag: 'Text', lines: ['{text}'] },

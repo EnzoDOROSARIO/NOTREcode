@@ -204,6 +204,8 @@ const runtimeDispatch = (file: string, argument: string) =>
   (file === 'apps/web/src/web/views/onboarding-component.ts' && argument === 'operation') ||
   // The palette's tool forms: `tools.list` names the operation each form runs, by id and JSON in/out.
   (file === 'apps/web/src/web/views/palette-tools-body.ts' && argument === 'operation') ||
+  // A palette form's picker reads the list operation its field's completion source names (`tools.list`, by id).
+  (file === 'apps/web/src/web/views/palette-tools-body.ts' && argument === 'source.list') ||
   // The replay player's transport forwards whichever operation the page calls to the recording; it calls nothing itself.
   (file === 'apps/web/src/web/replay/transport.ts' && argument === 'operation') ||
   // `liveStreams` / `directStreams` key a thread's kept streams; `.stream(key, source)` is not an operation call.

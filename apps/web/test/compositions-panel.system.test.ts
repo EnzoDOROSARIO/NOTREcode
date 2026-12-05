@@ -98,11 +98,22 @@ const propose = (page: Page, reason: string) =>
       value: 'tool:compositions.propose',
       opened: '#tool-form[data-operation="compositions.propose"]',
     })
+    // Three fields, asked one at a time: the reason, the changes (one list entry with its operation and options), and
+    // the optional document, left empty.
     yield* fill(page, '#tool-field-reason', reason)
-    yield* fill(page, '#tool-field-changes', JSON.stringify([{ operation: 'threads.list', options: { proofNote: reason } }]))
+    yield* clickOn(page, '#tool-run')
+    yield* clickOn(page, '[data-setting-add="tool-changes"]')
+    yield* fill(page, '#tool-field-changes-0-operation', 'threads.list')
+    yield* clickOn(page, 'details:has(#tool-field-changes-0-options) > summary')
+    yield* fill(page, '#tool-field-changes-0-options', JSON.stringify({ proofNote: reason }))
+    yield* clickOn(page, '#tool-run')
+    yield* seeWithin(page, '#tool-step', { text: '3/3' })
     yield* clickOn(page, '#tool-run')
     // Its render spec prints the proposal's status: `proposal pr_… (pending) by …`.
     yield* seeWithin(page, '#tool-result', { text: 'pending' })
+    // Back steps through the fields, then to the rows.
+    yield* clickOn(page, '#tool-back')
+    yield* clickOn(page, '#tool-back')
     yield* clickOn(page, '#tool-back')
     yield* detached(page, '#tool-result')
   })

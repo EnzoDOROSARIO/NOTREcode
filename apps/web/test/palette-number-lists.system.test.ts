@@ -4,10 +4,11 @@ import { Effect, FileSystem, Path, Schema } from 'effect'
 import { fill, openSession, platform, seeAttached, text, type Viewport } from './dev-session.ts'
 
 /**
- * The generated form of a repeated numeric field, refused before dispatch: `fieldsOf` spells an array of integers or
- * numbers as one textarea, and every token of it is a value of its own. A bad token names the field and its 1-based
- * item beside the form, and the operation is never called — the scratch query records the input of each call that did
- * reach the server, so a second real query answers what the form dispatched instead of the UI being trusted on its own.
+ * The generated form of a repeated numeric field, refused before dispatch: a list is the Settings list editor (owner
+ * round 22), one number field per item, so a word cannot be typed at all; a fraction in an integer list names the field
+ * and its 1-based item beside the form, and the operation is never called — the scratch query records the input of each
+ * call that did reach the server, so a second real query answers what the form dispatched instead of the UI being trusted
+ * on its own. Two fields are asked one at a time: Next checks the first before the second shows.
  */
 
 const viewports: ReadonlyArray<Viewport> = [
@@ -99,6 +100,15 @@ const resultOf = (page: Page) =>
 
 const back = (page: Page) => Effect.promise(() => page.locator('#tool-back').click())
 
+/** A list's items, each added with the list's Add and typed into its own number field. */
+const addItems = (page: Page, field: string, items: ReadonlyArray<string>) =>
+  Effect.forEach(
+    items,
+    (item, index) =>
+      Effect.promise(() => page.locator(`[data-setting-add="tool-${field}"]`).click()).pipe(Effect.andThen(fill(page, `#tool-field-${field}-${index}`, item))),
+    { discard: true },
+  )
+
 /** What the server has been called with so far: the calls every form refusal must leave untouched. */
 const CallLog = Schema.Struct({ calls: Schema.Array(Schema.String) })
 const callsSoFar = (page: Page) =>
@@ -111,7 +121,7 @@ const callsSoFar = (page: Page) =>
 describe('web: a generated form refuses bad numbers in a repeated field before dispatch', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'names the field and its 1-based item for an integer and a number list, keeps commas, newlines and zero, and calls nothing until the lists parse',
+      'names the field and its 1-based item for a fraction in an integer list, keeps zero, and calls nothing until the lists parse',
       () =>
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
@@ -137,35 +147,32 @@ describe('web: a generated form refuses bad numbers in a repeated field before d
 
             // An integer list: the fraction is not one of its items, and the refusal names the second one.
             yield* runTool(page, 'lab.measure')
-            yield* fill(page, '#tool-field-retries', '1,2.5')
+            yield* addItems(page, 'retries', ['1', '2.5'])
             yield* submit(page)
-            yield* refusedWith(page, 'retries item 2 needs an integer')
+            yield* refusedWith(page, 'Retries item 2 needs a whole number.')
             yield* shoot('01-integer-refused')
 
-            // A number list: the same shape in its own words. The integer list parses now, so only the ratios refuse.
-            yield* fill(page, '#tool-field-retries', '1')
-            yield* fill(page, '#tool-field-ratios', '1,not-a-number')
-            yield* submit(page)
-            yield* refusedWith(page, 'ratios item 2 needs a number')
-            yield* shoot('02-number-refused')
-
-            // Two refusals, no call: the server's own log is as long as it was before the form was filled in.
+            // No call: the server's own log is as long as it was before the form was filled in.
             yield* back(page)
             assert.strictEqual((yield* callsSoFar(page)).length, dispatched, 'a refused form dispatches nothing')
             yield* back(page)
 
-            // Commas, a newline and a zero: every item parses, zero is a value, and the one call carries all of them.
+            // Zero is a value, and the one call carries every item of both lists.
             yield* runTool(page, 'lab.measure')
-            yield* fill(page, '#tool-field-retries', '0, 2\n3')
-            yield* fill(page, '#tool-field-ratios', '0.5,2')
+            yield* addItems(page, 'retries', ['0', '2', '3'])
+            yield* submit(page)
+            yield* seeAttached(page, '[data-tool-field="ratios"]')
+            yield* addItems(page, 'ratios', ['0.5', '2'])
             yield* submit(page)
             assert.deepStrictEqual(yield* resultOf(page), { retries: [0, 2, 3], ratios: [0.5, 2] })
+            yield* shoot('02-parsed-result')
 
+            // Back steps to the first field, then to the rows.
+            yield* back(page)
             yield* back(page)
             const calls = yield* callsSoFar(page)
             assert.strictEqual(calls.length, dispatched + 1, 'the parsed form dispatches exactly once')
             assert.deepStrictEqual(JSON.parse(calls[dispatched] ?? 'null'), { retries: [0, 2, 3], ratios: [0.5, 2] })
-            yield* shoot('03-parsed-result')
             yield* Effect.promise(() => page.close())
           }
           assert.deepStrictEqual(pageErrors, [], 'no page errors')

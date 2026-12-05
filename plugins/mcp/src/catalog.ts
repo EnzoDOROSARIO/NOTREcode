@@ -101,11 +101,12 @@ const describeTool = (operation: AnyOperation, exposure: ToolExposure | undefine
   const kind = operation.kind === 'query' ? 'query' : 'mutation'
   describes?.describe(operation.id)
   // A descriptor carries a title, a render spec, CLI naming or completions only when the exposure sets them.
-  const optional: { -readonly [Key in 'title' | 'render' | 'cli' | 'complete']?: ToolDescriptor[Key] } = {}
+  const optional: { -readonly [Key in 'title' | 'render' | 'cli' | 'complete' | 'audience']?: ToolDescriptor[Key] } = {}
   if (exposure?.title !== undefined) optional.title = exposure.title
   if (exposure?.render !== undefined) optional.render = exposure.render
   if (exposure?.cli !== undefined) optional.cli = exposure.cli
   if (exposure?.complete !== undefined) optional.complete = exposure.complete
+  if (exposure?.audience !== undefined) optional.audience = exposure.audience
   return {
     operation: operation.id,
     kind,

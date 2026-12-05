@@ -3,8 +3,22 @@ import { Effect, Schema } from 'effect'
 import { CliNaming } from '@maocode/runtime-contracts/cli-naming'
 import { RenderSpec } from '@maocode/runtime-contracts/render'
 
-/** Where a field's candidate values come from: the `id` (or `name`) of each row of an exposed list operation's output. */
-export const CompletionSource = Schema.Struct({ list: Schema.NonEmptyString, rows: Schema.optionalKey(Schema.String) })
+/**
+ * Where a field's candidate values come from: the `id` (or `name`) of each row of an exposed list operation's output, or
+ * the row field `value` names; a picker shows the row's `label` field (else its title or name).
+ */
+export const CompletionSource = Schema.Struct({
+  list: Schema.NonEmptyString,
+  rows: Schema.optionalKey(Schema.String),
+  value: Schema.optionalKey(Schema.String),
+  label: Schema.optionalKey(Schema.String),
+})
+
+/**
+ * Who calls a tool: `people` (the default) see it among the palette's operations; `agents` marks plumbing an agent or a
+ * pairing drives (a paired terminal's actions, a page's WebMCP calls), still listed under the palette's `>` commands.
+ */
+export const ToolAudience = Schema.Literals(['people', 'agents'])
 
 /** An operation a plugin offers as a tool to other plugins, agents and MCP callers. */
 export const ToolExposure = Schema.TaggedStruct('Tool', {
@@ -20,6 +34,8 @@ export const ToolExposure = Schema.TaggedStruct('Tool', {
   cli: Schema.optionalKey(CliNaming),
   /** Input field → the exposed list whose rows complete it, and the dotted path to those rows (`backlog.list`, `columns`). */
   complete: Schema.optionalKey(Schema.Record(Schema.String, CompletionSource)),
+  /** `agents` keeps plumbing out of the palette's everyday list; omitted is `people`. */
+  audience: Schema.optionalKey(ToolAudience),
 })
 export type ToolExposure = typeof ToolExposure.Type
 
@@ -71,6 +87,7 @@ export const ToolDescriptor = Schema.Struct({
   render: Schema.optionalKey(RenderSpec),
   cli: Schema.optionalKey(CliNaming),
   complete: Schema.optionalKey(Schema.Record(Schema.String, CompletionSource)),
+  audience: Schema.optionalKey(ToolAudience),
 })
 export type ToolDescriptor = typeof ToolDescriptor.Type
 

@@ -18,6 +18,8 @@ const exposures = exposeTools({
     {
       _tag: 'Tool',
       operation: tuiToolsOp.id,
+      // A pairing's plumbing: an agent drives it; a person reaches it under the palette's `>` commands.
+      audience: 'agents',
       title: 'The actions a paired terminal offers',
       cli: { capabilities: [] },
       render: {
@@ -34,6 +36,7 @@ const exposures = exposeTools({
     {
       _tag: 'Tool',
       operation: tuiCallOp.id,
+      audience: 'agents',
       title: 'Run one action of a paired terminal',
       cli: { positional: ['action'], capabilities: [] },
       render: { _tag: 'Text', lines: ['{text}'] },

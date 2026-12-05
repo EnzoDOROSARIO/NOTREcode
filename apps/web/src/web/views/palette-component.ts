@@ -1,6 +1,5 @@
 import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
 import { Html, HtmlCommand } from '@effect/ui/html'
-import type { FieldSpec } from '@maocode/runtime-contracts/schema-fields'
 import { SelectField } from '@maocode/web-plugin/select-field'
 import { Duration, Effect, Queue, Schema, Stream } from 'effect'
 import { classes, inlineError, truncate } from '../design/common.ts'
@@ -18,7 +17,8 @@ import { bindingOf, isApple, keyLabel, shortcutFor, type Shortcut } from './shor
 import { type BoundPaletteRow, WebCommands } from '../ui-control/commands.ts'
 import { WebKeys } from '../ui-control/key-bindings.ts'
 import { PaletteCommand } from '../ui-control/palette-command.ts'
-import { loadedPaletteTools, loadPaletteTools, PaletteTool, toolFormFor, ToolForm, ToolResult } from './palette-tools.ts'
+import { loadedPaletteTools, loadPaletteTools, PaletteTool, PickOption, ToolCatalog, ToolForm, ToolResult } from './palette-tools.ts'
+import { descriptionNodes, shapeControl } from './setting-controls.ts'
 
 /**
  * The command palette's body as an Effect UI component (`plans/30-effect-ui.md`, phase 3): the query, the rows and the
@@ -55,7 +55,15 @@ export const PaletteMessage = UiSchema.TaggedEnum({
   RowsRead: { name: Schema.String, answer: Schema.Json },
   CommandsChanged: {},
   Failed: { message: Schema.String },
-  ToolEdited: { key: Schema.String, value: Schema.String },
+  /** Text typed in a field, read by the field's shape when the form moves on or runs. */
+  ToolDrafted: { path: Schema.Array(Schema.String), text: Schema.String },
+  /** A value a switch, a select, a picker or a list's Add set. */
+  ToolSet: { path: Schema.Array(Schema.String), value: Schema.Json },
+  ToolUnset: { path: Schema.Array(Schema.String) },
+  /** A picker's rows, from the list its field names. */
+  PicksRead: { field: Schema.String, options: Schema.Array(PickOption) },
+  /** Escape in the form: the step before, or back to the rows from the first one. */
+  ToolEscaped: {},
   ToolConfirmed: {},
   ToolSubmitted: {},
   ToolBack: {},
@@ -135,6 +143,38 @@ export class ReadScopes extends Command.Service<ReadScopes>()('palette/ReadScope
   )
 }
 
+/** A picker's rows: the list operation its field names, read once when the form opens. */
+export class ReadPicks extends Command.Service<ReadPicks>()('palette/ReadPicks', {
+  args: {
+    field: Schema.String,
+    list: Schema.String,
+    rows: Schema.optionalKey(Schema.String),
+    value: Schema.optionalKey(Schema.String),
+    label: Schema.optionalKey(Schema.String),
+  },
+  success: PaletteMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({
+        field,
+        ...source
+      }: {
+        readonly field: string
+        readonly list: string
+        readonly rows?: string
+        readonly value?: string
+        readonly label?: string
+      }) =>
+        loadPaletteTools.pipe(
+          Effect.flatMap(body => body.readPicks(client, source)),
+          Effect.map(options => PaletteMessage.PicksRead({ field, options })),
+        )
+    }),
+  )
+}
+
 /** A generated form's call: the operation by id, its output rendered with the exposure's `render` spec. */
 export class RunTool extends Command.Service<RunTool>()('palette/RunTool', {
   args: { operation: Schema.String, input: Schema.Json },
@@ -159,10 +199,13 @@ export class RunTool extends Command.Service<RunTool>()('palette/RunTool', {
 
 const PaletteInput = Html.ref('PaletteInput', 'input')
 
-/** A form takes the focus on its first field as it appears: the row that opened it was chosen from the query field. */
+/**
+ * A form takes the focus on its first field as it appears, and a step-by-step form on each new step's: the row that
+ * opened it was chosen from the query field.
+ */
 export const FocusFirstField = Mount.make('PaletteFocusFirstField', { args: {} }, (element: Element) =>
   Effect.sync(() => {
-    const target = element.querySelector('input, select, textarea, #tool-run')
+    const target = element.querySelector('[data-tool-field] :is(input, textarea, button), #tool-run')
     if (target instanceof HTMLElement) target.focus()
   }),
 )
@@ -364,36 +407,35 @@ const styles = {
   }),
   hint: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.5 }),
   form: css.class({ display: 'flex', flexDirection: 'column', gap: 1.5, minHeight: 0, padding: 1.75, overflowY: 'auto' }),
+  formHead: css.class({ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 1 }),
   title: css.class({ margin: 0, fontSize: 'base', fontWeight: 'semibold' }),
+  step: css.class({ flex: 'none', color: 'fg-subtle', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
   formDescription: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm' }),
+  fields: css.class({ display: 'flex', flexDirection: 'column', gap: 1.5 }),
   field: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, fontSize: 'sm' }),
-  control: css.class({
-    minHeight: '36px',
-    paddingInline: 1,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
-    borderRadius: 'md',
-    backgroundColor: 'bg',
-    color: 'fg',
-    font: 'inherit',
-    phone: { minHeight: '44px' },
-  }),
+  fieldLabel: css.class({ color: 'fg', fontWeight: 'medium' }),
+  fieldDescription: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs' }),
   confirm: css.class({ display: 'flex', alignItems: 'center', gap: 1, color: 'danger-ink', fontSize: 'sm', phone: { minHeight: '44px' } }),
-  actions: css.class({ display: 'flex', gap: 1 }),
-  button: css.class({
-    minHeight: '36px',
-    paddingInline: 1.5,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border-strong',
+  actions: css.class({ display: 'flex', justifyContent: 'space-between', gap: 1, paddingTop: 0.5 }),
+  // The palette footer's key hints, pressable: Escape and Enter, as Raycast's action bar names them.
+  action: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 0.75,
+    minHeight: '28px',
+    paddingInline: 0.75,
+    border: 0,
     borderRadius: 'md',
-    backgroundColor: 'bg-raised',
-    color: 'fg',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
     font: 'inherit',
+    fontSize: 'sm',
     cursor: 'pointer',
+    _hover: { color: 'fg', backgroundColor: 'bg-hover' },
+    _disabled: { cursor: 'default', opacity: 0.6 },
     phone: { minHeight: '44px', minWidth: '44px' },
   }),
+  primaryAction: css.class({ color: 'fg', fontWeight: 'medium' }),
   output: css.class({ margin: 0, maxHeight: '220px', overflow: 'auto', fontFamily: 'mono', fontSize: 'xs', whiteSpace: 'pre-wrap' }),
   status: css.class({ color: 'fg-muted' }),
   table: css.class({ width: '100%', borderCollapse: 'collapse', fontSize: 'xs', '& th, & td': { paddingInline: 0.75, paddingBlock: 0.5, textAlign: 'left' } }),
@@ -422,6 +464,8 @@ const PaletteModel = Schema.Struct({
   queried: Schema.Record(Schema.String, Schema.Json),
   /** The generated action being filled in; `null` lists the rows. */
   form: Schema.NullOr(ToolForm),
+  /** The pickers' rows of the open form, by field. */
+  picks: Schema.Record(Schema.String, Schema.Array(PickOption)),
   result: Schema.NullOr(ToolResult),
   running: Schema.Boolean,
 })
@@ -475,7 +519,8 @@ const commandChanges = Stream.callback<PaletteMessage>(queue =>
   ).pipe(Effect.andThen(Effect.never)),
 )
 
-const fieldId = (field: FieldSpec) => `tool-field-${field.flag.replace(/[^A-Za-z0-9_-]/gu, '-')}`
+/** A field's element id from its path: `tool-field-due-day`, as tests and WebMCP find it. */
+const fieldId = (path: ReadonlyArray<string>) => `tool-field-${path.join('-').replace(/[^A-Za-z0-9_-]/gu, '-')}`
 
 export const PaletteNoDeps = PaletteDef.make({
   init: $ => {
@@ -493,7 +538,8 @@ export const PaletteNoDeps = PaletteDef.make({
       actionsReady: loadedShellActions() !== undefined,
       asked: [],
       queried: {},
-      form: $.props.tool === '' ? null : toolFormFor($.props.tool),
+      form: $.props.tool === '' ? null : ToolCatalog.formFor($.props.tool),
+      picks: {},
       result: null,
       running: false,
     })
@@ -556,7 +602,23 @@ export const PaletteNoDeps = PaletteDef.make({
             : everything,
       })
     },
-    ToolsLoaded: ($, { tools }) => $.evolve({ tools }),
+    ToolsLoaded: ($, { tools }) => {
+      const loaded = $.evolve({ tools })
+      const form = $.model.form
+      const tool = form === null ? undefined : tools.find(each => each.operation === form.operation)
+      const body = loadedPaletteTools()
+      if (form === null || tool === undefined || body === undefined) return loaded
+      const pickers = body.formOf(tool).fields.flatMap(field => (field.picker === undefined ? [] : [{ field: field.name, ...field.picker }]))
+      // Linear's contextual default: a thread picker starts on the thread the palette was opened from.
+      const focused = $.props.context.threadId
+      const value = pickers.reduce(
+        (seeded, picker) =>
+          picker.list === 'threads.list' && focused !== '' && seeded[picker.field] === undefined ? { ...seeded, [picker.field]: focused } : seeded,
+        form.value,
+      )
+      return loaded.evolve({ form: { ...form, value } }).run(...pickers.map(picker => ReadPicks.make(picker)))
+    },
+    PicksRead: ($, { field, options }) => $.evolve({ picks: { ...$.model.picks, [field]: options } }),
     ActionsLoaded: $ => {
       const ready = $.evolve({ actionsReady: true })
       const rows = rowReads(ready.model, $.props.context)
@@ -571,20 +633,61 @@ export const PaletteNoDeps = PaletteDef.make({
     // A failure while a form is open is that form's own: it stays beside the fields the person filled in.
     Failed: ($, { message }) =>
       $.model.form === null ? $.evolve({ error: message, loading: false }) : $.evolve({ loading: false, form: { ...$.model.form, error: message } }),
-    ToolEdited: ($, { key, value }) =>
-      $.model.form === null ? $ : $.evolve({ form: { ...$.model.form, values: { ...$.model.form.values, [key]: value }, error: '' } }),
+    ToolDrafted: ($, { path, text }) =>
+      $.model.form === null ? $ : $.evolve({ form: { ...$.model.form, drafts: { ...$.model.form.drafts, [path.join('/')]: text }, error: '' } }),
+    ToolSet: ($, { path, value }) => {
+      const form = $.model.form
+      const tool = form === null ? undefined : $.model.tools.find(each => each.operation === form.operation)
+      const body = loadedPaletteTools()
+      if (form === null || tool === undefined || body === undefined) return $
+      const key = path.join('/')
+      const drafts = Object.fromEntries(Object.entries(form.drafts).filter(([draft]) => draft !== key && draft !== `${key}/$new`))
+      const set = { ...form, value: body.setValue(tool, form.value, path, value), drafts, error: '' }
+      // Raycast's dropdown argument: a pick on the field a step asks moves on by itself.
+      const stepped = body.formOf(tool)
+      const asked = stepped.stepped ? stepped.fields[form.step] : undefined
+      const advance = asked !== undefined && asked.picker !== undefined && path.length === 1 && path[0] === asked.name && form.step < stepped.fields.length - 1
+      return $.evolve({ form: advance ? { ...set, step: form.step + 1 } : set })
+    },
+    ToolUnset: ($, { path }) => {
+      const form = $.model.form
+      const body = loadedPaletteTools()
+      if (form === null || body === undefined) return $
+      const key = path.join('/')
+      return $.evolve({
+        form: {
+          ...form,
+          value: body.unsetValue(form.value, path),
+          drafts: Object.fromEntries(Object.entries(form.drafts).filter(([draft]) => draft !== key)),
+          error: '',
+        },
+      })
+    },
     ToolConfirmed: $ => ($.model.form === null ? $ : $.evolve({ form: { ...$.model.form, confirmed: !$.model.form.confirmed, error: '' } })),
     ToolSubmitted: $ => {
       const form = $.model.form
       const tool = form === null ? undefined : $.model.tools.find(each => each.operation === form.operation)
       const body = loadedPaletteTools()
       if (form === null || tool === undefined || body === undefined || $.model.running) return $
+      // VS Code's quick input: Enter on a step that is not the last checks that field and asks the next one.
+      const shape = body.formOf(tool)
+      const asked = shape.stepped && form.step < shape.fields.length - 1 ? shape.fields[form.step] : undefined
+      if (asked !== undefined) {
+        const error = body.fieldError(tool, form, asked.name)
+        return $.evolve({ form: error === undefined ? { ...form, step: form.step + 1, error: '' } : { ...form, error } })
+      }
       const built = body.inputOf(tool, form)
       if ('error' in built) return $.evolve({ form: { ...form, error: built.error } })
       // The previous refusal is about the values just changed: the run clears it before asking again.
       return $.evolve({ running: true, error: '', form: { ...form, error: '' } }).run(RunTool.make({ operation: tool.operation, input: built.input }))
     },
-    ToolBack: $ => $.evolve({ form: null, result: null, error: '' }).run(HtmlCommand.focus(PaletteInput, () => PaletteMessage.Focused())),
+    ToolEscaped: $ => {
+      const form = $.model.form
+      if (form === null) return $
+      if (form.step > 0) return $.evolve({ form: { ...form, step: form.step - 1, error: '' } })
+      return $.evolve({ form: null, picks: {}, result: null, error: '' }).run(HtmlCommand.focus(PaletteInput, () => PaletteMessage.Focused()))
+    },
+    ToolBack: $ => $.evolve({ form: null, picks: {}, result: null, error: '' }).run(HtmlCommand.focus(PaletteInput, () => PaletteMessage.Focused())),
     // The form stays open with its result: the same action can run again with other values.
     ToolAnswered: ($, { result }) => $.evolve({ running: false, result }),
     ToolFailed: ($, { message }) =>
@@ -775,43 +878,46 @@ export const PaletteNoDeps = PaletteDef.make({
           h.span.class(styles.hint).children(h.kbd.class(styles.key).children('Esc'), 'Close'),
         )
 
-    const controlOf = (form: ToolForm, field: FieldSpec) => {
-      const id = fieldId(field)
-      const value = form.values[field.flag] ?? ''
-      if (field.type === 'boolean')
-        return h.input
-          .attr('type', 'checkbox')
-          .attr('id', id)
-          .attr('aria-label', field.flag)
-          .checked(value === 'true')
-          .on('click', PaletteMessage.ToolEdited({ key: field.flag, value: value === 'true' ? '' : 'true' }))
-      if (field.type === 'choice')
+    type FormFields = ReturnType<NonNullable<ReturnType<typeof loadedPaletteTools>>['formOf']>['fields']
+    /** One field the Settings way (`setting-controls.ts`): its control from its schema's shape, or a picker of its list's rows. */
+    const controlOf = (form: ToolForm, field: FormFields[number]) => {
+      const path = [field.name]
+      const picks = model.picks[field.name]
+      if (field.picker !== undefined && picks !== undefined && picks.length > 0) {
+        const value = form.value[field.name]
+        const chosen = typeof value === 'string' ? value : ''
         return SelectField(h, {
-          key: id,
+          key: fieldId(path),
           props: {
-            id,
-            label: field.flag,
-            value,
-            options: [{ value: '', label: '(default)' }, ...field.choices.map(choice => ({ value: choice, label: choice }))],
+            id: fieldId(path),
+            label: field.label,
+            value: chosen,
+            placeholder: field.placeholder === '' ? `Pick a ${field.label.toLowerCase()}` : field.placeholder,
             wide: true,
+            options: [...(field.required ? [] : [{ value: '', label: field.placeholder === '' ? 'None' : field.placeholder }]), ...picks],
           },
-          onEmit: { Changed: ({ value: next }) => PaletteMessage.ToolEdited({ key: field.flag, value: next }) },
+          onEmit: { Changed: ({ value: next }) => (next === '' ? PaletteMessage.ToolUnset({ path }) : PaletteMessage.ToolSet({ path, value: next })) },
         })
-      if (field.type === 'json' || field.repeated)
-        return h.textarea
-          .attr('id', id)
-          .attr('aria-label', field.flag)
-          .class(styles.control)
-          .attr('rows', '2')
-          .value(value)
-          .on('input', ({ value: next }) => PaletteMessage.ToolEdited({ key: field.flag, value: next }))
-      return h.input
-        .attr('type', field.type === 'string' ? 'text' : 'number')
-        .attr('id', id)
-        .attr('aria-label', field.flag)
-        .class(styles.control)
-        .value(value)
-        .on('input', ({ value: next }) => PaletteMessage.ToolEdited({ key: field.flag, value: next }))
+      }
+      return shapeControl({
+        h,
+        shape: field.shape,
+        root: form.value,
+        path,
+        key: `tool-${field.name}`,
+        label: field.label,
+        invalid: false,
+        optional: !field.required,
+        idOf: fieldId,
+        draftOf: at => form.drafts[at.join('/')],
+        placeholderOf: at => (at.length === 1 && at[0] === field.name ? field.placeholder : undefined),
+        events: {
+          edited: (at, text) => PaletteMessage.ToolDrafted({ path: at, text }),
+          committed: (at, text) => PaletteMessage.ToolDrafted({ path: at, text }),
+          set: (at, value) => PaletteMessage.ToolSet({ path: at, value }),
+          unset: at => PaletteMessage.ToolUnset({ path: at }),
+        },
+      })
     }
 
     const resultView = (result: ToolResult) =>
@@ -838,20 +944,62 @@ export const PaletteNoDeps = PaletteDef.make({
               ]),
         )
 
+    /** What an operation does, in its first sentence: the rest is for the agents that read the whole of it. */
+    const summaryOf = (tool: PaletteTool) => tool.description.split(/(?<=\.)\s+|\bRuns only when\b/iu)[0]?.trim() ?? ''
+
+    /**
+     * Raycast's argument form and VS Code's quick input: three fields or fewer are asked one at a time (Enter moves on,
+     * Escape comes back), more are one form the Settings way; Enter runs, the answer shows under it, a refusal with its
+     * hint next to the field that caused it.
+     */
     const formView = (form: ToolForm, tool: PaletteTool) => {
       const body = loadedPaletteTools()
-      const fields = body === undefined ? [] : body.formFields(tool)
+      const shape = body === undefined ? { fields: [], stepped: false } : body.formOf(tool)
+      const step = Math.min(form.step, Math.max(shape.fields.length - 1, 0))
+      const asked = shape.stepped ? shape.fields.slice(step, step + 1) : shape.fields
+      const last = !shape.stepped || step >= shape.fields.length - 1
+      const fieldView = (field: FormFields[number]) =>
+        h.div
+          .key(`field-${field.name}`)
+          .class(styles.field)
+          .attr('data-tool-field', field.name)
+          .children(
+            h.label
+              .class(styles.fieldLabel)
+              .attr('for', fieldId([field.name]))
+              .attr('data-tip', field.name)
+              .children(field.label),
+            ...(field.description === '' ? [] : [h.p.class(styles.fieldDescription).children(...descriptionNodes(h, field.description))]),
+            controlOf(form, field),
+          )
+      const summary = summaryOf(tool)
       return h.form
         .attr('id', 'tool-form')
         .class(styles.form)
         .attr('data-operation', tool.operation)
+        .attr('novalidate', '')
         .on('submit', PaletteMessage.ToolSubmitted())
-        .onMount(FocusFirstField({}).pipe(Mount.map(() => Component.noop)))
+        .on('keydown', ({ key }) => (key === 'Escape' ? PaletteMessage.ToolEscaped() : undefined), { preventDefault: true })
         .children(
-          h.p.class(styles.title).children(tool.title ?? tool.operation),
-          h.p.class(styles.formDescription).children(tool.description),
-          ...fields.map(field => h.label.class(styles.field).children(h.span.children(`${field.flag}${field.required ? ' *' : ''}`), controlOf(form, field))),
-          ...(body !== undefined && body.isDestructive(tool)
+          h.div.class(styles.formHead).children(
+            h.p.class(styles.title).attr('data-tip', tool.operation).children(ToolCatalog.title(tool)),
+            ...(shape.stepped && shape.fields.length > 1
+              ? [
+                  h.span
+                    .attr('id', 'tool-step')
+                    .class(styles.step)
+                    .children(`${step + 1}/${shape.fields.length}`),
+                ]
+              : []),
+          ),
+          ...(summary === '' || summary === tool.operation ? [] : [h.p.class(styles.formDescription).children(...descriptionNodes(h, summary))]),
+          // Each step mounts its own fields, so the focus lands in the field the step asks.
+          h.div
+            .key(`step-${shape.stepped ? step : 'all'}`)
+            .class(styles.fields)
+            .onMount(FocusFirstField({}).pipe(Mount.map(() => Component.noop)))
+            .children(...asked.map(fieldView)),
+          ...(last && body !== undefined && body.isDestructive(tool)
             ? [
                 h.label
                   .class(styles.confirm)
@@ -862,14 +1010,20 @@ export const PaletteNoDeps = PaletteDef.make({
               ]
             : []),
           ...(form.error === '' ? [] : [h.p.class(inlineError).attr('role', 'alert').children(form.error)]),
+          // Raycast's action bar: what Escape and Enter do, as buttons a pointer or a finger can press too.
           h.div.class(styles.actions).children(
             h.button
+              .attr('id', 'tool-back')
+              .class(styles.action)
+              .attr('type', 'button')
+              .on('click', step > 0 && shape.stepped ? PaletteMessage.ToolEscaped() : PaletteMessage.ToolBack())
+              .children(h.kbd.class(classes(styles.key, styles.hideOnPhone)).children('Esc'), 'Back'),
+            h.button
               .attr('id', 'tool-run')
-              .class(styles.button)
+              .class(classes(styles.action, styles.primaryAction))
               .attr('type', 'submit')
               .disabled(model.running)
-              .children(model.running ? 'Running…' : 'Run'),
-            h.button.attr('id', 'tool-back').class(styles.button).attr('type', 'button').on('click', PaletteMessage.ToolBack()).children('Back'),
+              .children(model.running ? 'Running…' : last ? 'Run' : 'Next', h.kbd.class(classes(styles.key, styles.hideOnPhone)).children('↵')),
           ),
           ...(model.result === null || model.result.operation !== tool.operation ? [] : [resultView(model.result)]),
         )
@@ -923,10 +1077,13 @@ export const PaletteNoDeps = PaletteDef.make({
         model.error === ''
           ? h.p.attr('id', 'palette-error').children('')
           : h.p.attr('id', 'palette-error').class(inlineError).attr('role', 'alert').children(model.error),
-        footerView(),
+        // A form names its own keys in its action bar.
+        ...(model.form !== null && chosen !== undefined ? [] : [footerView()]),
       )
   },
 })
 
 /** The palette on Effect UI: its Commands read through the page's connection, provided by the island at mount. */
-export const PaletteBody = PaletteNoDeps.pipe(Component.provide([LoadActions.layer, LoadTools.layer, ReadScopes.layer, RunTool.layer, ReadRows.layer]))
+export const PaletteBody = PaletteNoDeps.pipe(
+  Component.provide([LoadActions.layer, LoadTools.layer, ReadScopes.layer, RunTool.layer, ReadRows.layer, ReadPicks.layer]),
+)

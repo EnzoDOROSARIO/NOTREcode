@@ -4,7 +4,7 @@ import { pageActions, shellActions } from '../src/web/shell-actions.ts'
 import { pageRegistry } from '../src/web/shell/page-registry.ts'
 import type { PaletteContext } from '../src/web/views/palette.ts'
 import { commandsOnly, PaletteRows, type ScopedRows } from '../src/web/views/palette-rows.ts'
-import { type PaletteTool, toolFormFor } from '../src/web/views/palette-tools.ts'
+import { type PaletteTool, ToolCatalog } from '../src/web/views/palette-tools.ts'
 import { PaletteTools } from '../src/web/views/palette-tools-body.ts'
 
 /** A plugin's palette tab, as the threads plugin contributes it: recent threads at rest, a search for a query. */
@@ -312,7 +312,7 @@ describe('generated palette actions', () => {
     assert.isTrue(notes.slice(0, firstTool).every(row => row.key.startsWith('action:')))
     assert.deepStrictEqual(
       notes.slice(firstTool).map(row => row.key),
-      ['tool:notes.add', 'tool:notes.remove', 'scope:threads.threads:t9'],
+      ['tool:notes.add', 'scope:threads.threads:t9'],
     )
     assert.deepStrictEqual(notes[firstTool]?.action, { _tag: 'OpenTool', operation: 'notes.add' })
     assert.notInclude(
@@ -355,17 +355,104 @@ describe('generated palette actions', () => {
     assert.strictEqual(operations('symbol')[0]?.key, 'tool:code.rename')
   })
 
-  it('a filled form becomes the input its schema expects: numbers, lists, nested keys, JSON, booleans; empty fields are left out', () => {
+  // Owner round 22 (r22-img2): "Run one action of a paired terminal" with a bare `pairing *` field is not for people.
+  it('Everything lists the operations meant for people; plumbing and fields nobody can fill wait under `>`', () => {
+    const catalogue = [
+      ...tools,
+      tool(
+        'tui.call',
+        { type: 'object', required: ['pairing', 'action'], properties: { pairing: { type: 'string' }, action: { type: 'string' } } },
+        { title: 'Run one action of a paired terminal', audience: 'agents' },
+      ),
+      tool(
+        'tui.tools',
+        { type: 'object', required: ['pairing'], properties: { pairing: { type: 'string' } } },
+        { title: 'The actions a paired terminal offers' },
+      ),
+      tool('threads.rename', { type: 'object', required: ['threadId', 'title'], properties: { threadId: { type: 'string' }, title: { type: 'string' } } }),
+      tool(
+        'backlog.move',
+        { type: 'object', required: ['id'], properties: { id: { type: 'string' } } },
+        { complete: { id: { list: 'backlog.list', rows: 'items' } } },
+      ),
+    ]
+    const operations = (query: string, scope?: string) =>
+      rowsOf({ query, context, tools: catalogue, scope: scope ?? '' })
+        .filter(row => row.key.startsWith('tool:'))
+        .map(row => row.key)
+    assert.deepStrictEqual(operations('terminal'), [], 'an agent-facing operation and one asking for an id with no list are not offered')
+    assert.deepStrictEqual(operations('terminal', commandsOnly), ['tool:tui.call', 'tool:tui.tools'], '`>` keeps every operation for power users')
+    assert.deepStrictEqual(operations('notes'), ['tool:notes.add'])
+    // An id a list names (a declared completion, or a thread the threads list holds) is a picker, so the row stays.
+    assert.deepStrictEqual(operations('rename'), ['tool:threads.rename'])
+    assert.deepStrictEqual(operations('backlog move'), ['tool:backlog.move'])
+  })
+
+  it('a form names each field for a person: a title, the description, the default as a placeholder, a picker for an id', () => {
+    const complete = tool(
+      'goals.complete',
+      {
+        type: 'object',
+        required: ['evidence'],
+        properties: {
+          threadId: { type: 'string', description: 'Defaults to the calling thread.' },
+          evidence: { type: 'string', description: 'Concrete `evidence` that every requirement is met.' },
+          limit: { type: 'integer', description: 'How many to read. Default 20.' },
+        },
+      },
+      { title: 'Complete a goal' },
+    )
+    const form = PaletteTools.formOf(complete)
+    assert.isTrue(form.stepped, 'three fields or fewer are asked one at a time')
+    assert.deepStrictEqual(
+      form.fields.map(field => ({
+        name: field.name,
+        label: field.label,
+        description: field.description,
+        placeholder: field.placeholder,
+        picker: field.picker?.list,
+      })),
+      [
+        { name: 'threadId', label: 'Thread', description: '', placeholder: 'the calling thread', picker: 'threads.list' },
+        { name: 'evidence', label: 'Evidence', description: 'Concrete `evidence` that every requirement is met.', placeholder: '', picker: undefined },
+        { name: 'limit', label: 'Limit', description: 'How many to read.', placeholder: '20', picker: undefined },
+      ],
+    )
+    assert.isFalse(PaletteTools.formOf(tools[0] ?? complete).stepped, 'more fields are one form')
+  })
+
+  it('a picker lists the rows of its list: their id, and their title or name to read', () => {
+    assert.deepStrictEqual(
+      PaletteTools.pickOptions(
+        { list: 'threads.list', rows: 'threads' },
+        { threads: [{ id: 't1', title: 'Fix the login' }, { id: 't2', name: 'other' }, { nope: 1 }] },
+      ),
+      [
+        { value: 't1', label: 'Fix the login' },
+        { value: 't2', label: 'other' },
+      ],
+    )
+    assert.deepStrictEqual(
+      PaletteTools.pickOptions({ list: 'spaces.list', rows: 'spaces', value: 'slug', label: 'title' }, { spaces: [{ slug: 'docs', title: 'Docs' }] }),
+      [{ value: 'docs', label: 'Docs' }],
+    )
+  })
+
+  it('a filled form becomes the input its schema expects: typed text read by each field’s shape, set values kept, empty text left out', () => {
     const add = tools[0]
     assert.isDefined(add)
     if (add === undefined) return
-    const form = { ...toolFormFor('notes.add'), values: { text: 'hi', limit: '3', tags: 'a, b', 'due.day': '4', extra: '{"x":1}', pinned: 'true', unused: '' } }
+    const form = {
+      ...ToolCatalog.formFor('notes.add'),
+      value: { tags: ['a', 'b'], pinned: true },
+      drafts: { text: 'hi', limit: '3', 'due/day': '4', extra: '{"x":1}', unused: '' },
+    }
     assert.deepStrictEqual(PaletteTools.inputOf(add, form), {
-      input: { text: 'hi', limit: 3, tags: ['a', 'b'], due: { day: 4 }, extra: { x: 1 }, pinned: true },
+      input: { tags: ['a', 'b'], pinned: true, text: 'hi', limit: 3, due: { day: 4 }, extra: { x: 1 } },
     })
-    assert.deepStrictEqual(PaletteTools.inputOf(add, toolFormFor('notes.add')), { error: 'fill in text' })
-    assert.deepStrictEqual(PaletteTools.inputOf(add, { ...form, values: { text: 'hi', limit: '1.5' } }), { error: 'limit needs an integer' })
-    assert.deepStrictEqual(PaletteTools.inputOf(add, { ...form, values: { text: 'hi', extra: '{' } }), { error: 'extra is not JSON' })
+    assert.deepStrictEqual(PaletteTools.inputOf(add, ToolCatalog.formFor('notes.add')), { error: 'Fill in Text.' })
+    assert.deepStrictEqual(PaletteTools.inputOf(add, { ...form, drafts: { text: 'hi', limit: 'many' } }), { error: 'Limit needs a number.' })
+    assert.deepStrictEqual(PaletteTools.inputOf(add, { ...form, drafts: { text: 'hi', extra: '{' } }), { error: 'Extra is not JSON.' })
   })
 
   it('a destructive action runs only once confirmed, and the confirmation sets the opt-in field', () => {
@@ -373,8 +460,8 @@ describe('generated palette actions', () => {
     assert.isDefined(remove)
     if (remove === undefined) return
     assert.isTrue(PaletteTools.isDestructive(remove))
-    const form = { ...toolFormFor('notes.remove'), values: { id: 'n1' } }
-    assert.include(Object.values(PaletteTools.inputOf(remove, form)).join(''), 'confirm first')
+    const form = { ...ToolCatalog.formFor('notes.remove'), drafts: { id: 'n1' } }
+    assert.include(Object.values(PaletteTools.inputOf(remove, form)).join(''), 'Confirm first')
     assert.deepStrictEqual(PaletteTools.inputOf(remove, { ...form, confirmed: true }), { input: { id: 'n1', confirm: true } })
   })
 })

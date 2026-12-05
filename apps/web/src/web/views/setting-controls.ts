@@ -39,6 +39,8 @@ interface FieldContext<Msg> {
   readonly h: Html.H<Msg>
   readonly idOf: (path: ReadonlyArray<string>) => string
   readonly draftOf: (path: ReadonlyArray<string>) => string | undefined
+  /** What an empty text field shows: the value the field takes when left empty (the palette's operation forms). */
+  readonly placeholderOf?: ((path: ReadonlyArray<string>) => string | undefined) | undefined
   readonly events: FieldEvents<Msg>
 }
 
@@ -102,6 +104,7 @@ const textField = <Msg>(context: FieldContext<Msg>, path: ReadonlyArray<string>,
     .attr('id', context.idOf(path))
     .attr('aria-label', label)
     .attr('aria-invalid', String(context.invalid))
+    .attr('placeholder', context.placeholderOf?.(path))
     .value(context.draftOf(path) ?? value)
     .on('input', ({ value: text }) => context.events.edited(path, text))
     .on('change', ({ value: text }) => context.events.committed(path, text))
@@ -442,6 +445,7 @@ export const shapeControl = <Msg>(options: {
   readonly optional?: boolean
   readonly idOf: (path: ReadonlyArray<string>) => string
   readonly draftOf: (path: ReadonlyArray<string>) => string | undefined
+  readonly placeholderOf?: ((path: ReadonlyArray<string>) => string | undefined) | undefined
   readonly events: FieldEvents<Msg>
 }): Control<Msg> =>
   control(
@@ -453,6 +457,7 @@ export const shapeControl = <Msg>(options: {
       invalid: options.invalid,
       idOf: options.idOf,
       draftOf: options.draftOf,
+      placeholderOf: options.placeholderOf,
       events: options.events,
     },
     options.shape,

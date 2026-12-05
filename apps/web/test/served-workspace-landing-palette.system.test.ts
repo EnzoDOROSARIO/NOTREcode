@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { chromium, type Browser, type Page } from '@playwright/test'
+import { chromium, expect, type Browser, type Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { ChildProcess } from 'effect/process'
 import { platform } from './dev-session.ts'
@@ -144,11 +144,44 @@ const openTool = (page: Page, operation: string) =>
     yield* seen(page, `#tool-form[data-operation="${operation}"]`)
   })
 
-const submitForm = (page: Page) => clickOn(page, '#tool-run')
+/** Runs the form: a short form asks one field at a time, so Next moves through the steps left before Run. */
+const submitForm = (page: Page) =>
+  Effect.promise(async () => {
+    for (let pressed = 0; pressed < 4; pressed++) {
+      const step = page.locator('#tool-step')
+      const [at, of] = (await step.count()) === 0 ? ['', ''] : (await step.innerText()).split('/')
+      await page.locator('#tool-run').click()
+      if (at === of) return
+      await expect(step).not.toHaveText(`${at}/${of}`)
+    }
+  })
+
+/** Back to the rows: Escape's button steps back through a short form first. */
 const backOutOfForm = (page: Page) =>
-  Effect.gen(function* () {
-    yield* clickOn(page, '#tool-back')
-    yield* Effect.promise(() => page.locator('#tool-form').first().waitFor({ state: 'detached', timeout: 20_000 }))
+  Effect.promise(async () => {
+    for (let pressed = 0; pressed < 4 && (await page.locator('#tool-form').count()) > 0; pressed++) await page.locator('#tool-back').click()
+    await page.locator('#tool-form').first().waitFor({ state: 'detached', timeout: 20_000 })
+  })
+
+/**
+ * Fills a generated form as a person does: each field in turn (a short form asks one at a time, Next moving on to it),
+ * a thread picked from the threads list, any other field typed.
+ */
+const fillForm = (page: Page, entries: ReadonlyArray<readonly [string, string]>) =>
+  Effect.promise(async () => {
+    for (const [name, value] of entries) {
+      const field = page.locator(`[data-tool-field="${name}"]`)
+      for (let pressed = 0; pressed < 4 && (await field.count()) === 0; pressed++) await page.locator('#tool-run').click()
+      const control = page.locator(`#tool-field-${name}`)
+      if ((await control.evaluate(element => element.tagName)) !== 'BUTTON') {
+        await control.fill(value)
+        continue
+      }
+      await control.click()
+      const option = page.locator(`[data-select-option="tool-field-${name}"][data-value="${value}"]`)
+      await option.click()
+      await option.waitFor({ state: 'hidden', timeout: 5_000 })
+    }
   })
 
 /**
@@ -262,15 +295,17 @@ describe('web: the owner completes the existing workspace-to-queue flow from the
           // `threads.create`, through its generated form: the same input Schema, the same operation as the CLI.
           const title = 'Palette landing proof'
           yield* openTool(page, 'threads.create')
-          yield* fillField(page, '#tool-field-title', title)
+          yield* fillForm(page, [['title', title]])
           yield* submitForm(page)
           const thread = (yield* Schema.decodeUnknownEffect(Schema.fromJsonString(ThreadCreated))(yield* formResult(page))).id
           yield* backOutOfForm(page)
 
           // `workspaces.create`: the required `project` is the absolute path a person types, never a guess.
           yield* openTool(page, 'workspaces.create')
-          yield* fillField(page, '#tool-field-thread', thread)
-          yield* fillField(page, '#tool-field-project', project)
+          yield* fillForm(page, [
+            ['thread', thread],
+            ['project', project],
+          ])
           yield* submitForm(page)
           const workspace = (yield* Schema.decodeUnknownEffect(Schema.fromJsonString(WorkspaceCreated))(yield* formResult(page))).path
           assert.isTrue(yield* fs.exists(workspace), `the workspace exists on disk: ${workspace}`)
@@ -287,22 +322,26 @@ describe('web: the owner completes the existing workspace-to-queue flow from the
 
           // Opening the snapshot form and backing out writes nothing: the form is inert until Run.
           yield* openTool(page, 'workspaces.snapshot')
-          yield* fillField(page, '#tool-field-thread', thread)
-          yield* fillField(page, '#tool-field-message', message)
+          yield* fillForm(page, [
+            ['thread', thread],
+            ['message', message],
+          ])
           yield* shoot(page, 'served-workspace-palette-desktop-02-snapshot-form.png')
           yield* backOutOfForm(page)
           assert.deepStrictEqual(yield* statusOf({ ...owner, thread }), before, 'opening and closing the snapshot form writes nothing')
 
           // The enqueue form, the same way: opening it queues nothing.
           yield* openTool(page, 'integrations.enqueue')
-          yield* fillField(page, '#tool-field-thread', thread)
+          yield* fillForm(page, [['thread', thread]])
           yield* backOutOfForm(page)
           assert.deepStrictEqual(yield* queueOf({ ...owner, thread }), [], 'opening and closing the enqueue form queues nothing')
 
           // The snapshot itself: one revision carrying the typed message, and a fresh empty change above it.
           yield* openTool(page, 'workspaces.snapshot')
-          yield* fillField(page, '#tool-field-thread', thread)
-          yield* fillField(page, '#tool-field-message', message)
+          yield* fillForm(page, [
+            ['thread', thread],
+            ['message', message],
+          ])
           yield* submitForm(page)
           const snapshotLine = yield* formResult(page)
           assert.include(snapshotLine, message, 'the form renders the snapshot it made')
@@ -317,7 +356,7 @@ describe('web: the owner completes the existing workspace-to-queue flow from the
 
           // The enqueue: one entry for this thread, and the queue panel shows it through its own watch.
           yield* openTool(page, 'integrations.enqueue')
-          yield* fillField(page, '#tool-field-thread', thread)
+          yield* fillForm(page, [['thread', thread]])
           yield* submitForm(page)
           assert.isNotEmpty(yield* formResult(page), 'the form renders the entry it queued')
           yield* backOutOfForm(page)
@@ -361,8 +400,10 @@ describe('web: the owner completes the existing workspace-to-queue flow from the
           // The queue may already have landed the entry, so the invariant is that the phone changes nothing at all.
           const beforePhone = yield* statusOf({ ...owner, thread })
           yield* openTool(small, 'workspaces.snapshot')
-          yield* fillField(small, '#tool-field-thread', thread)
-          yield* fillField(small, '#tool-field-message', 'a phone that never submits')
+          yield* fillForm(small, [
+            ['thread', thread],
+            ['message', 'a phone that never submits'],
+          ])
           yield* shoot(small, 'served-workspace-palette-phone-01-snapshot-form.png')
           yield* backOutOfForm(small)
           // The queue lands the entry on its own clock, which can drop the snapshot revision while the phone form is open:

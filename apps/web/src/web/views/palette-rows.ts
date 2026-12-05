@@ -4,7 +4,7 @@ import { fuzzyRank } from '../fuzzy.ts'
 import type { PaletteEntry, PaletteQuery, ShellAction } from '../shell-actions.ts'
 import type { PaletteContext, PaletteRow } from './palette.ts'
 import { PaletteScopes, type ScopeRow } from './palette-scopes.ts'
-import type { PaletteTool } from './palette-tools.ts'
+import { type PaletteTool, ToolCatalog } from './palette-tools.ts'
 
 /**
  * What the palette lists and in which keyboard order, in the palette's own chunk: the page's entry carries none of it.
@@ -71,13 +71,6 @@ const actionRows = (input: {
 const pageOf = (action: string) => `page:${action}`
 
 const readableWords = (id: string) => id.replace(/([a-z0-9])([A-Z])/gu, '$1 $2').replace(/[._-]+/gu, ' ')
-const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
-
-const toolTitle = (operation: string) =>
-  operation
-    .split('.')
-    .map(part => capitalize(readableWords(part)))
-    .join(': ')
 
 const toolDescription = (tool: PaletteTool): string => {
   if (tool.description === tool.operation) return ''
@@ -88,7 +81,7 @@ const toolDescription = (tool: PaletteTool): string => {
 const toolRows = (tools: ReadonlyArray<PaletteTool>): ReadonlyArray<PaletteRow> =>
   tools.map(tool => ({
     key: `tool:${tool.operation}`,
-    label: tool.title ?? toolTitle(tool.operation),
+    label: ToolCatalog.title(tool),
     description: toolDescription(tool),
     keywords: readableWords(tool.operation),
     action: { _tag: 'OpenTool', operation: tool.operation },
@@ -191,7 +184,9 @@ export class PaletteRows {
     const actions = actionsOf()
     // Linear's contextual commands first: what the focused thread can do now leads, whatever the query ranks.
     const ordered = [...actions.filter(row => row.group === groups.context), ...actions.filter(row => row.group !== groups.context)]
-    const tools = query === '' ? [] : rankTools(toolRows(input.tools ?? []), query, input.context.threadId !== '')
+    // Everything offers the operations meant for people; `>` lists every one, plumbing included, for power users.
+    const offered = (input.tools ?? []).filter(tool => tab === commandsOnly || ToolCatalog.forPeople(tool))
+    const tools = query === '' ? [] : rankTools(toolRows(offered), query, input.context.threadId !== '')
     if (tab === commandsOnly) return [...ordered, ...tools]
     const scopes = scoped.scopes.flatMap(scope => listed(scope, everythingPerScope))
     if (query !== '') return [...ordered, ...tools, ...scopes]

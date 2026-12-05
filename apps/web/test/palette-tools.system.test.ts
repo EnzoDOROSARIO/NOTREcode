@@ -57,14 +57,45 @@ describe('web: every exposed operation is a palette action', () => {
             yield* Effect.promise(() => page.locator('#palette-list [data-value="tool:threads.create"]').click())
             yield* seeAttached(page, '#tool-form[data-operation="threads.create"]')
             yield* Effect.promise(() => page.locator('#tool-run').click())
-            yield* seeText(page, '#tool-form [role="alert"]', 'fill in title')
+            yield* seeText(page, '#tool-form [role="alert"]', 'Fill in Title.')
             yield* fill(page, '#tool-field-title', `From the palette (${viewport.name})`)
             yield* Effect.promise(() => page.locator('#tool-run').click())
             yield* seeText(page, '#tool-result', `From the palette (${viewport.name})`)
             yield* Effect.promise(() => page.locator('#tool-result').scrollIntoViewIfNeeded())
             yield* shoot('03-form-result')
 
+            // Owner round 22 (r22-img2..4): plumbing an agent drives is not an everyday row; `>` still lists it.
+            yield* Effect.promise(() => page.locator('#tool-back').click())
+            yield* fill(page, '#palette-input', 'paired terminal')
+            yield* seeAttached(page, '#palette-list')
+            assert.strictEqual(
+              yield* Effect.promise(() => page.locator('#palette-list [data-value="tool:tui.call"]').count()),
+              0,
+              'Everything offers no terminal plumbing',
+            )
+            yield* fill(page, '#palette-input', '> paired terminal')
+            yield* seeAttached(page, '#palette-list [data-value="tool:tui.call"]')
+
+            // A short form asks one field at a time (Raycast's arguments, VS Code's quick input): the thread picked from
+            // the threads list, the focused one first, then the title; Enter moves on and runs, the answer shows below.
+            yield* fill(page, '#palette-input', 'threads rename')
+            yield* Effect.promise(() => page.locator('#palette-list [data-value="tool:threads.rename"]').click())
+            yield* seeAttached(page, '#tool-form[data-operation="threads.rename"] [data-tool-field="thread"]')
+            yield* seeText(page, '#tool-step', '1/2')
+            yield* seeText(page, '#tool-form [data-tool-field="thread"]', `Hello (${viewport.name})`)
+            yield* shoot('04-step-picker')
+            yield* Effect.promise(() => page.locator('#tool-run').click())
+            yield* seeText(page, '#tool-step', '2/2')
+            yield* fill(page, '#tool-field-title', `Renamed (${viewport.name})`)
+            yield* shoot('05-step-text')
+            yield* press(page, '#tool-field-title', 'Enter')
+            yield* seeAttached(page, '#tool-result')
+            yield* shoot('06-step-result')
+
             // A text render spec: the same lines `mao tools list` prints (`runs.kinds` renders a table since e98d80a5f).
+            // Back steps back through the form, then to the rows.
+            yield* Effect.promise(() => page.locator('#tool-back').click())
+            yield* seeText(page, '#tool-step', '1/2')
             yield* Effect.promise(() => page.locator('#tool-back').click())
             yield* fill(page, '#palette-input', 'tools.list')
             yield* Effect.promise(() => page.locator('#palette-list [data-value="tool:tools.list"]').click())
