@@ -119,7 +119,7 @@ describe('Host panel', () => {
       s.expect(Locator.attr('data-host-scope', 'maocode'))
         .toHaveAttribute('aria-pressed', 'true')
         .expect(Locator.attr('data-thread-row', 'th_api'))
-        .toHaveText(/Fix the flaky land queue49%1\.1 GB4/)
+        .toHaveText(/Fix the flaky land queue4\.9%1\.1 GB4/)
         // No title known: the id stands in, never an empty row.
         .expect(Locator.attr('data-thread-row', 'th_web'))
         .toHaveText(/th_web/)
@@ -133,9 +133,10 @@ describe('Host panel', () => {
     Effect.gen(function* () {
       const s = yield* opened
       s.expect(Locator.attr('data-host-total', 'owners'))
-        .toHaveText('Total77%1.7 GB7')
+        // The header's unit, a share of the whole machine: 77 % of one core over 10 cores.
+        .toHaveText('Total7.7%1.7 GB7')
         .expect(Locator.attr('data-host-total', 'threads'))
-        .toHaveText('Total52%1.4 GB6')
+        .toHaveText('Total5.2%1.4 GB6')
         .expect(Locator.attr('data-owner-row', 'Terminal p247'))
         .toHaveText(/Terminal p247 · Fix the flaky land queue/)
         // No title known: the thread id stands in.

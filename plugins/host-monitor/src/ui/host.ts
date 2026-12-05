@@ -467,11 +467,15 @@ const tilesView = HostDef.fragment((h, metrics: HostMetrics) => {
 const ownerChip = (h: Html.H<HostMessage>, owner: HostOwner) =>
   h.span.attr('data-owner-kind', owner.kind).class(ownerTones[owner.kind]).children(ownerWords[owner.kind])
 
+/** CPU as a share of the whole machine, the one unit the summaries use: 131 % of one core on 10 cores is 13 %. */
+const machineShare = (cpuPercent: number, cores: number): number => Math.min(100, cpuPercent / Math.max(1, cores))
+
 /** Every row summed, the ones past the shown rows included: what the whole table costs. */
 const totalRow = (
   h: Html.H<HostMessage>,
   options: {
     readonly id: string
+    readonly cores: number
     readonly rows: ReadonlyArray<{ readonly cpuPercent: number; readonly memoryBytes: number; readonly processes: number }>
     readonly thread: boolean
   },
@@ -484,7 +488,7 @@ const totalRow = (
     .class(classes(styles.usageRow, styles.totalRow, options.thread && styles.threadRow))
     .children(
       h.span.class(options.thread ? false : styles.totalLabel).children('Total'),
-      h.span.class(styles.totalNumber).children(percent(cpu)),
+      h.span.class(styles.totalNumber).children(percent(machineShare(cpu, options.cores))),
       h.span.class(styles.totalNumber).children(bytes(memory)),
       h.span.class(classes(styles.totalNumber, styles.ownerCount)).children(String(processes)),
     )
@@ -495,7 +499,6 @@ const maocodeView = HostDef.fragment((h, metrics: HostMetrics) => {
   const totalCpu = metrics.maocode.reduce((sum, usage) => sum + usage.cpuPercent, 0)
   const totalMemory = metrics.maocode.reduce((sum, usage) => sum + usage.memoryBytes, 0)
   const processes = metrics.maocode.reduce((sum, usage) => sum + usage.processes, 0)
-  const machineShare = Math.min(100, totalCpu / Math.max(1, metrics.host.cores))
   const titles = new Map(metrics.threads.map(usage => [usage.thread, usage.title ?? usage.thread]))
   return h.section
     .attr('data-host-maocode', '')
@@ -507,7 +510,9 @@ const maocodeView = HostDef.fragment((h, metrics: HostMetrics) => {
           h.h2.class(panelClasses.sectionTitle).children('maocode on this machine'),
           h.span
             .class(panelClasses.mono)
-            .children(`${percent(machineShare)} CPU · ${bytes(totalMemory)} · ${processes} ${processes === 1 ? 'process' : 'processes'}`),
+            .children(
+              `${percent(machineShare(totalCpu, metrics.host.cores))} CPU · ${bytes(totalMemory)} · ${processes} ${processes === 1 ? 'process' : 'processes'}`,
+            ),
         ),
       h.div
         .class(styles.summary)
@@ -539,12 +544,12 @@ const maocodeView = HostDef.fragment((h, metrics: HostMetrics) => {
                     .children(
                       usage.owner.thread === null ? usage.owner.label : `${usage.owner.label} · ${titles.get(usage.owner.thread) ?? usage.owner.thread}`,
                     ),
-                  h.span.class(styles.number).children(percent(usage.cpuPercent)),
+                  h.span.class(styles.number).children(percent(machineShare(usage.cpuPercent, metrics.host.cores))),
                   h.span.class(styles.number).children(bytes(usage.memoryBytes)),
                   h.span.class(classes(styles.number, styles.ownerCount)).children(String(usage.processes)),
                 ),
             ),
-            totalRow(h, { id: 'owners', rows: metrics.maocode, thread: false }),
+            totalRow(h, { id: 'owners', cores: metrics.host.cores, rows: metrics.maocode, thread: false }),
           ),
     )
 })
@@ -575,12 +580,12 @@ const threadsView = HostDef.fragment((h, metrics: HostMetrics) =>
                     .class(truncate)
                     .attr('data-tip', usage.thread)
                     .children(usage.title ?? usage.thread),
-                  h.span.class(styles.number).children(percent(usage.cpuPercent)),
+                  h.span.class(styles.number).children(percent(machineShare(usage.cpuPercent, metrics.host.cores))),
                   h.span.class(styles.number).children(bytes(usage.memoryBytes)),
                   h.span.class(classes(styles.number, styles.ownerCount)).children(String(usage.processes)),
                 ),
             ),
-            totalRow(h, { id: 'threads', rows: metrics.threads, thread: true }),
+            totalRow(h, { id: 'threads', cores: metrics.host.cores, rows: metrics.threads, thread: true }),
           ),
         ),
 )
