@@ -1,4 +1,13 @@
-import { type Message, type MessagePart, ModelChanges, modelChangePartKind, quotePartKind, Quotes } from '@maocode/threads/contracts'
+import {
+  Interrupts,
+  interruptPartKind,
+  type Message,
+  type MessagePart,
+  ModelChanges,
+  modelChangePartKind,
+  quotePartKind,
+  Quotes,
+} from '@maocode/threads/contracts'
 import { type CallerShape, type CliFailure, failure, isoTime } from '@maocode/cli-plugin'
 import { Effect, Result, Schema } from 'effect'
 
@@ -26,6 +35,8 @@ const partText = (part: MessagePart): string => {
         return Quotes.of([part])
           .map(quote => (quote.comment === '' ? `[quote “${quote.text}”]` : `[quote “${quote.text}”: ${quote.comment}]`))
           .join(' ')
+      const interrupt = part.kind === interruptPartKind ? Interrupts.decode(part.data) : undefined
+      if (interrupt !== undefined) return `[${Interrupts.describe(interrupt)}]`
       const change = part.kind === modelChangePartKind ? ModelChanges.decode(part.data) : undefined
       return change === undefined ? `[${part.kind}]` : `[${ModelChanges.describe(change)}]`
     }

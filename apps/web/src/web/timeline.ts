@@ -1,4 +1,4 @@
-import { type Message as ThreadMessage, ModelChanges, modelChangePartKind, Quote, Quotes } from '@maocode/threads/contracts'
+import { Interrupts, interruptPartKind, type Message as ThreadMessage, ModelChanges, modelChangePartKind, Quote, Quotes } from '@maocode/threads/contracts'
 import { Option, Schema } from 'effect'
 import type { Json } from 'effect/Schema'
 
@@ -315,6 +315,11 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
       if (part._tag === 'Extension' && part.kind === modelChangePartKind) {
         const change = ModelChanges.decode(part.data)
         if (change !== undefined) items.push({ _tag: 'Notice', key, text: ModelChanges.describe(change) })
+      }
+      if (part._tag === 'Extension' && part.kind === interruptPartKind) {
+        const interrupt = Interrupts.decode(part.data)
+        if (interrupt !== undefined)
+          items.push({ _tag: 'Notice', key, text: Interrupts.describe(interrupt, id => (id === input.me ? 'you' : nameOf(id, input.names))) })
       }
     })
   }

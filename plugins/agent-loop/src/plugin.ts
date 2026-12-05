@@ -57,6 +57,7 @@ import { makeSteering } from './steering.ts'
 import { agentStopCheck } from './seams.ts'
 import { AgentPresets } from './presets.ts'
 import { hasPending, turnBody, TurnInput, TurnOutput } from './turn.ts'
+import { followInterrupts } from './interrupt-notice.ts'
 import { forkTurn } from './turn-fork.ts'
 import { questionOperations } from './question-contracts.ts'
 import { queueOperations } from './queue-contracts.ts'
@@ -391,6 +392,9 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
       // The queue's follower sends a thread's next queued message when its turn completes; it lives as long as the plugin.
       if (queue !== undefined)
         yield* Effect.forkScoped(queue.follow.pipe(Effect.catchCause(cause => Effect.logWarning(`the message queue stopped: ${Cause.pretty(cause)}`))))
+      yield* Effect.forkScoped(
+        followInterrupts(publish).pipe(Effect.catchCause(cause => Effect.logWarning(`the stop notices stopped: ${Cause.pretty(cause)}`))),
+      )
 
       /** A thread whose last turn failed has work nobody finished: auto-archive would hide the failure. */
       const failedTurnHold = whenLoaded(

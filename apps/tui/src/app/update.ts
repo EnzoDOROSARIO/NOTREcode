@@ -122,6 +122,7 @@ const applyAgentEvent = (model: Model, event: AgentEvent): Model => {
     case 'SteerDelivery':
       return { ...model, steers: { ...model.steers, [event.messageId]: { state: event.state, mode: event.mode } } }
     case 'TurnFinished':
+    case 'Interrupted':
       return { ...model, live: emptyLive }
     case 'StepFinished':
     case 'ReasoningDelta':

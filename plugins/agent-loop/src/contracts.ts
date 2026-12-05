@@ -1,7 +1,7 @@
 import { BusLagged } from '@maocode/events-bus'
 import { defineOperation } from '@maocode/kernel'
 import { ModelId, ReasoningEffort } from '@maocode/models/contracts'
-import { RunState } from '@maocode/runs/contracts'
+import { RunState, StoppedBy } from '@maocode/runs/contracts'
 import { MessageAttachmentFailed, ThreadArchived, ThreadNotFound, ThreadsStorageFailure } from '@maocode/threads/contracts'
 import { Schema } from 'effect'
 
@@ -296,6 +296,17 @@ export const AgentEvent = Schema.Union([
   Schema.TaggedStruct('TurnFinished', { ...EventBase, stopReason: Schema.Literals(['stop', 'max-steps', 'interrupted', 'rejected']) }),
   /** A steering message moved: `queued` when posted, `delivered` when a model call's prompt includes it, `applied` once that call answered. */
   Schema.TaggedStruct('SteerDelivery', { ...EventBase, messageId: Schema.String, messageSeq: Count, mode: SteerMode, state: SteerState }),
+  /**
+   * The turn was stopped: cancelled or paused by a person, an agent, its deadline, its parent run or a service (the budget
+   * guard). Published once the thread holds the `agent.interrupt` notice that says the same.
+   */
+  Schema.TaggedStruct('Interrupted', {
+    /** `step` is 0: a stop lands between steps or on a parked turn, not inside one. */
+    ...EventBase,
+    state: Schema.Literals(['cancelled', 'paused']),
+    by: StoppedBy,
+    reason: Schema.NullOr(Schema.String),
+  }),
 ])
 export type AgentEvent = typeof AgentEvent.Type
 

@@ -139,7 +139,7 @@ export interface ResolvedCompaction {
   readonly windowOf: (model: string, catalogWindow: number | null) => number
 }
 
-const participantIdOf = (agentId: string) => `agent:${agentId}`
+export const participantIdOf = (agentId: string) => `agent:${agentId}`
 
 /** Compaction settings with their defaults filled; a thread's own `compaction` goes through it too. */
 const compactionOf = (compactionSettings: CompactionSettings = {}): ResolvedCompaction => {

@@ -1,6 +1,6 @@
 // Ported from apps/web/src/web/timeline.ts (this repository, MIT): the TUI and the web build the same rows from a thread.
 import { ContextReminder } from '@maocode/agent-loop/context-reminder'
-import { type Message as ThreadMessage, ModelChanges, modelChangePartKind } from '@maocode/threads/contracts'
+import { Interrupts, interruptPartKind, type Message as ThreadMessage, ModelChanges, modelChangePartKind } from '@maocode/threads/contracts'
 import { Option, Schema } from 'effect'
 import type { Style } from '../render/style.ts'
 import { Text } from '../render/text.ts'
@@ -170,6 +170,10 @@ const postedItemsOf = (input: TimelineInput, results: Results): ReadonlyArray<It
       if (part._tag === 'Extension' && part.kind === modelChangePartKind) {
         const change = ModelChanges.decode(part.data)
         if (change !== undefined) items.push({ _tag: 'Notice', key, text: ModelChanges.describe(change) })
+      }
+      if (part._tag === 'Extension' && part.kind === interruptPartKind) {
+        const interrupt = Interrupts.decode(part.data)
+        if (interrupt !== undefined) items.push({ _tag: 'Notice', key, text: Interrupts.describe(interrupt) })
       }
     })
   }

@@ -773,6 +773,13 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * import, which turns every rail edit and its tests asynchronous; a shared style instead of the top section's own.
  * ~90 B above the measurement.
  */
+/*
+ * Initial 320 540 → 321 040 on 2026-12-05 for the stop notice (watchtower gap 6): the timeline draws "Stopped by you"
+ * from the `agent.interrupt` part (its Schema and wording in the threads contract the first paint reads) and a stopped
+ * turn clears its waiting calls. Measured on this Mac with `node apps/web/src/bundle-size.ts`: main@origin ykluumzp
+ * initial 320 465 B gz, with the change 320 932 (+467); entry 62 220 → 62 223. Not lazy: the notice is a timeline row
+ * drawn with the messages around it, like the model-change notice. ~100 B above.
+ */
 export const webBudgets = { entryGzipBytes: 65_230, initialGzipBytes: 324_130 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */

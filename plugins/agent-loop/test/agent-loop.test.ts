@@ -599,8 +599,9 @@ describe('agent loop', () => {
           const final = yield* settled(run.runId)
           assert.deepInclude(final, { state: 'cancelled', reason: 'user stopped it' })
           const messages = yield* messagesOf(threadId)
+          // The stop notice (`agent.interrupt`) may land after it: the partial answer is the newest message with text.
           assert.deepStrictEqual(
-            messages.at(-1)?.parts.filter(part => part._tag === 'Text'),
+            messages.findLast(message => message.parts.some(part => part._tag === 'Text'))?.parts.filter(part => part._tag === 'Text'),
             [{ _tag: 'Text', text: 'partial answer' }],
             'the partial text is kept',
           )

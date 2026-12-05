@@ -807,6 +807,14 @@ const onAgentEvent = (model: ThreadViewModel, event: AgentEvent): ThreadViewMode
       return { ...model, toolStatus: { ...model.toolStatus, [event.callId]: 'approval' }, approvalCallId: event.callId }
     case 'TurnFinished':
       return { ...model, busy: false, approvalCallId: '' }
+    case 'Interrupted':
+      // A stopped turn's calls never finish: a call that waited on a person or ran reads as not run, not as still waiting.
+      return {
+        ...model,
+        busy: false,
+        approvalCallId: '',
+        toolStatus: Object.fromEntries(Object.entries(model.toolStatus).filter(([, status]) => status === 'done' || status === 'failed')),
+      }
     case 'SteerDelivery':
       return { ...model, steers: advanceSteer(model.steers, event.messageId, { state: event.state, mode: event.mode }) }
     case 'ReasoningDelta': {

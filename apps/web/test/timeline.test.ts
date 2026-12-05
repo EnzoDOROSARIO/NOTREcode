@@ -302,6 +302,37 @@ describe('timeline model changes', () => {
     ])
   })
 
+  it('draws a stopped turn as a notice that names who stopped it, by display name', () => {
+    const messages = [
+      message(1, me, [{ _tag: 'Text', text: 'Hi' }]),
+      message(2, agent, [
+        { _tag: 'Extension', kind: 'agent.step', data: { runId: 'r1', step: 1, promptThrough: 1 } },
+        { _tag: 'Text', text: 'Half an answer' },
+      ]),
+      message(3, agent, [
+        {
+          _tag: 'Extension',
+          kind: 'agent.interrupt',
+          data: { runId: 'r1', state: 'cancelled', by: { id: 'alice', as: 'person' }, reason: 'wrong branch' },
+        },
+      ]),
+    ]
+    const names = new Map([['alice', { name: 'Alice', kind: 'human' as const, initials: 'A', color: 'cobalt' as const }]])
+    const tags = rows(input({ messages, names })).map(item => (item._tag === 'Notice' ? `notice:${item.text}` : item._tag))
+    assert.deepStrictEqual(tags, ['User', 'Prose', 'TurnEnd', 'notice:Stopped by Alice: wrong branch'])
+    // The reader's own stop reads "you", as Slack says "You" for your own action.
+    const mine = [
+      ...messages.slice(0, 2),
+      message(3, agent, [
+        { _tag: 'Extension', kind: 'agent.interrupt', data: { runId: 'r1', state: 'cancelled', by: { id: me.id, as: 'person' }, reason: null } },
+      ]),
+    ]
+    assert.include(
+      rows(input({ messages: mine })).flatMap(item => (item._tag === 'Notice' ? [item.text] : [])),
+      'Stopped by you',
+    )
+  })
+
   it('draws "Since you left" above the first message someone else posted after the reader last read, once', () => {
     const messages = [
       message(1_000, me, [{ _tag: 'Text', text: 'Do it' }]),

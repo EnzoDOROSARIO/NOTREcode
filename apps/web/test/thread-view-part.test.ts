@@ -258,6 +258,26 @@ describe('thread view messages', () => {
     assert.notInclude(keys(settled), 'run', 'a settled view stops following the run')
   })
 
+  it('a stopped turn gives Send back, and the call it waited on no longer reads as waiting for approval', () => {
+    const parked = {
+      ...threadViewInitial('t1', 'Fix login'),
+      busy: true,
+      runId: 'run-1',
+      approvalCallId: 'call-2',
+      toolStatus: { 'call-1': 'done' as const, 'call-2': 'approval' as const },
+    }
+    const stopped = ThreadViewPart.update(
+      parked,
+      Schema.decodeUnknownSync(ThreadViewMessage)({
+        _tag: 'ReceivedAgentEvent',
+        event: { _tag: 'Interrupted', runId: 'run-1', threadId: 't1', step: 0, state: 'cancelled', by: { id: 'web-dev', as: 'person' }, reason: null },
+      }),
+    ).model
+    assert.isFalse(stopped.busy)
+    assert.strictEqual(stopped.approvalCallId, '')
+    assert.deepStrictEqual(stopped.toolStatus, { 'call-1': 'done' })
+  })
+
   // Dogfood 2026-12-05 web #3: a send with no model said where to fix it in words nobody could press. The failure keeps
   // its wire tag, which a plugin's Settings section names as one it fixes, and only for as long as its words show.
   it('a failed send keeps its error tag while its words show, and drops it when another notice replaces them', () => {
