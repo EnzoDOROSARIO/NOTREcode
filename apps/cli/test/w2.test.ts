@@ -69,6 +69,7 @@ interface AgentInfo {
   readonly id: string
   readonly description: string
   readonly model: string | null
+  readonly systemPrompt: string
   readonly tools: ReadonlyArray<{ operationId: string; available: boolean }>
   readonly approvalMode: string
   readonly isDefault: boolean
