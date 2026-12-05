@@ -19,6 +19,7 @@
   "dependencies": {
     "@effect/platform-node": "catalog:",
     "@maocode/cli-plugin": "workspace:*",
+    "@maocode/docklayout": "workspace:*",
     "@maocode/host": "workspace:*",
     "@maocode/keep-awake": "workspace:*",
     "@maocode/kernel": "workspace:*",

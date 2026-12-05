@@ -1,0 +1,582 @@
+// The Fleet panel ("fleet.hosts"): every machine this coordinator knows, the way dshfiles' Hosts page and Tailscale's
+// Machines list show them — one row per host with a status dot, its name, what it is, what it holds and when it was last
+// seen — and, pressed open, the controls Buildkite's agent page and dshfiles' Edit host carry: the Auto weight, a pause
+// for a while or until resumed, and a note. "Add a machine" issues an enrollment token and shows the one command to run
+// on the other machine. Every control is a fleet.hostSet or fleet.enroll call, so the CLI and agents do the same.
+export default api => effectUi(api)
+
+const pollMillis = 5_000
+/** The join command stays valid ten minutes: long enough to open a terminal on the other machine and paste it. */
+const enrollTtlMs = 10 * 60_000
+const pauses = [
+  { label: '1 hour', minutes: 60 },
+  { label: '8 hours', minutes: 480 },
+  { label: '1 day', minutes: 1_440 },
+  { label: 'Until resumed', minutes: 0 },
+]
+
+const hostsOf = api => {
+  const { Schema, Effect } = api
+  const Host = Schema.Struct({
+    id: Schema.String,
+    connected: Schema.Boolean,
+    status: Schema.Literals(['online', 'busy', 'paused', 'draining', 'offline']),
+    firstSeenAt: Schema.Number,
+    lastSeenAt: Schema.Number,
+    platform: Schema.String,
+    arch: Schema.String,
+    cpus: Schema.Number,
+    slots: Schema.Number,
+    outstanding: Schema.Number,
+    threads: Schema.Array(Schema.String),
+    freeDiskBytes: Schema.NullOr(Schema.Number),
+    freeMemoryBytes: Schema.NullOr(Schema.Number),
+    weight: Schema.Literals([1, 2, 4]),
+    paused: Schema.Boolean,
+    pausedUntil: Schema.NullOr(Schema.Number),
+    note: Schema.String,
+  })
+  const Hosts = Schema.Struct({ hosts: Schema.Array(Host) })
+  const Enrollment = Schema.Struct({ url: Schema.String, token: Schema.String, expiresInMs: Schema.Number })
+  const decodeHosts = Schema.decodeUnknownOption(Hosts)
+  const decodeEnrollment = Schema.decodeUnknownOption(Enrollment)
+
+  const State = Schema.Struct({
+    hosts: Schema.NullOr(Schema.Array(Host)),
+    error: Schema.NullOr(Schema.String),
+    /** The host whose controls are open; one at a time, like a disclosure list. */
+    open: Schema.NullOr(Schema.String),
+    /** The note being edited for the open host. */
+    draft: Schema.String,
+    join: Schema.NullOr(Schema.Struct({ command: Schema.String, expiresAt: Schema.Number })),
+    titles: Schema.Record(Schema.String, Schema.String),
+  })
+
+  const messageOf = error => (typeof error === 'object' && error !== null && 'message' in error ? String(error.message) : String(error))
+  const hintOf = error => (typeof error === 'object' && error !== null && 'hint' in error ? ` ${String(error.hint)}` : '')
+  const failed = error => ({ failed: `${messageOf(error)}.${hintOf(error)}` })
+
+  const askHosts = () =>
+    Effect.match(api.invoke('fleet.hosts', {}), {
+      onSuccess: output => {
+        const decoded = decodeHosts(output)
+        return decoded._tag === 'Some' ? { hosts: decoded.value.hosts } : { failed: 'The fleet answered an unexpected shape; reload the page.' }
+      },
+      onFailure: failed,
+    })
+  const setHost = input =>
+    Effect.match(api.invoke('fleet.hostSet', input), {
+      onSuccess: () => ({ changed: true }),
+      onFailure: failed,
+    })
+  const enroll = () =>
+    Effect.match(api.invoke('fleet.enroll', { ttlMs: enrollTtlMs }), {
+      onSuccess: output => {
+        const decoded = decodeEnrollment(output)
+        return decoded._tag === 'Some'
+          ? { command: `mao worker join ${decoded.value.url} --token ${decoded.value.token}`, expiresAt: Date.now() + decoded.value.expiresInMs }
+          : { failed: 'The coordinator answered an unexpected enrollment; reload the page.' }
+      },
+      onFailure: failed,
+    })
+  const askTitles = ids =>
+    Effect.map(
+      Effect.forEach(
+        ids,
+        id =>
+          Effect.match(api.invoke('threads.get', { thread: id }), {
+            onSuccess: output => [id, typeof output?.title === 'string' ? output.title : ''],
+            onFailure: () => [id, ''],
+          }),
+        { concurrency: 4 },
+      ),
+      Object.fromEntries,
+    )
+
+  const started = () => ({ hosts: null, error: null, open: null, draft: '', join: null, titles: {} })
+
+  const messageFields = {
+    Seen: { hosts: Schema.Array(Host) },
+    Titled: { titles: Schema.Record(Schema.String, Schema.String) },
+    Failed: { message: Schema.String },
+    Toggled: { host: Schema.String },
+    Drafted: { text: Schema.String },
+    Weighted: { host: Schema.String, weight: Schema.Literals([1, 2, 4]) },
+    Paused: { host: Schema.String, minutes: Schema.Number },
+    Resumed: { host: Schema.String },
+    NoteSaved: { host: Schema.String },
+    Changed: {},
+    JoinAsked: {},
+    JoinShown: { command: Schema.String, expiresAt: Schema.Number },
+    JoinClosed: {},
+  }
+
+  const transition = (state, message) => {
+    switch (message._tag) {
+      case 'Seen': {
+        const ids = [...new Set(message.hosts.flatMap(host => host.threads))].filter(id => !(id in state.titles))
+        return {
+          state: { ...state, hosts: message.hosts, error: null },
+          run: [{ _tag: 'Poll' }, ...(ids.length === 0 ? [] : [{ _tag: 'Titles', ids }])],
+        }
+      }
+      case 'Titled':
+        return { state: { ...state, titles: { ...state.titles, ...message.titles } }, run: [] }
+      case 'Failed':
+        return { state: { ...state, error: message.message }, run: [] }
+      case 'Toggled': {
+        const open = state.open === message.host ? null : message.host
+        const note = state.hosts?.find(host => host.id === message.host)?.note ?? ''
+        return { state: { ...state, open, draft: note }, run: [] }
+      }
+      case 'Drafted':
+        return { state: { ...state, draft: message.text }, run: [] }
+      case 'Weighted':
+        return { state, run: [{ _tag: 'Set', input: { host: message.host, weight: message.weight } }] }
+      case 'Paused':
+        return { state, run: [{ _tag: 'Set', input: { host: message.host, pauseMinutes: message.minutes } }] }
+      case 'Resumed':
+        return { state, run: [{ _tag: 'Set', input: { host: message.host, resume: true } }] }
+      case 'NoteSaved':
+        return { state, run: [{ _tag: 'Set', input: { host: message.host, note: state.draft.trim() } }] }
+      case 'Changed':
+        return { state: { ...state, error: null }, run: [{ _tag: 'Load' }] }
+      case 'JoinAsked':
+        return { state, run: [{ _tag: 'Enroll' }] }
+      case 'JoinShown':
+        return { state: { ...state, join: { command: message.command, expiresAt: message.expiresAt }, error: null }, run: [] }
+      case 'JoinClosed':
+        return { state: { ...state, join: null }, run: [] }
+    }
+  }
+
+  return { State, askHosts, setHost, enroll, askTitles, started, transition, messageFields }
+}
+
+const ago = millis => {
+  const seconds = Math.max(0, Math.round((Date.now() - millis) / 1000))
+  if (seconds < 60) return 'now'
+  if (seconds < 3_600) return `${Math.floor(seconds / 60)}m ago`
+  if (seconds < 86_400) return `${Math.floor(seconds / 3_600)}h ago`
+  return `${Math.floor(seconds / 86_400)}d ago`
+}
+const left = until => {
+  const minutes = Math.max(1, Math.round((until - Date.now()) / 60_000))
+  return minutes < 60 ? `${minutes}m left` : minutes < 1_440 ? `${Math.round(minutes / 60)}h left` : `${Math.round(minutes / 1_440)}d left`
+}
+const gb = bytes => `${(bytes / 1024 ** 3).toFixed(bytes < 10 * 1024 ** 3 ? 1 : 0)} GB`
+const plural = (count, one) => `${count} ${one}${count === 1 ? '' : 's'}`
+
+/** The words a row's status dot and badge say. */
+const statusOf = host => {
+  // A pause is a person's decision, so it shows even on a host that is not connected right now.
+  if (host.paused) return { tone: 'warning', label: host.pausedUntil === null ? 'Paused until resumed' : `Paused · ${left(host.pausedUntil)}` }
+  if (host.status === 'draining') return { tone: 'warning', label: 'Draining' }
+  if (host.status === 'offline') return { tone: 'muted', label: host.lastSeenAt === 0 ? 'Never connected' : `Offline · seen ${ago(host.lastSeenAt)}` }
+  if (host.status === 'busy') return { tone: 'accent', label: `Busy · ${host.outstanding}/${host.slots}` }
+  return { tone: 'success', label: 'Online' }
+}
+const toneColor = {
+  success: 'var(--mao-color-success, #2f9e44)',
+  accent: 'var(--mao-color-accent)',
+  warning: 'var(--mao-color-warning, #d9480f)',
+  muted: 'var(--mao-color-fg-subtle)',
+}
+
+/** What the host is and has, in one line: platform, cores, slots, free disk and memory it last reported. */
+const resourcesOf = host =>
+  [
+    host.platform === 'unknown' ? '' : `${host.platform}${host.arch === 'unknown' ? '' : ` ${host.arch}`}`,
+    host.cpus > 0 ? plural(host.cpus, 'cpu') : '',
+    host.slots > 0 ? plural(host.slots, 'slot') : '',
+    host.freeDiskBytes === null ? '' : `${gb(host.freeDiskBytes)} disk free`,
+    host.freeMemoryBytes === null ? '' : `${gb(host.freeMemoryBytes)} memory free`,
+  ]
+    .filter(Boolean)
+    .join(' · ')
+
+const rootStyle = {
+  display: 'flex',
+  flexDirection: 'column',
+  gap: '16px',
+  boxSizing: 'border-box',
+  width: '100%',
+  maxWidth: '960px',
+  minWidth: '0',
+  margin: '0 auto',
+  padding: '24px',
+  color: 'var(--mao-color-fg)',
+  font: 'inherit',
+}
+const headerStyle = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '12px' }
+const titleRowStyle = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', minWidth: '0' }
+const titleStyle = { margin: '0', fontSize: '20px', fontWeight: '600', lineHeight: '1.3' }
+const countStyle = {
+  padding: '2px 6px',
+  borderRadius: '4px',
+  border: '1px solid var(--mao-color-border)',
+  color: 'var(--mao-color-fg-muted)',
+  fontSize: '12px',
+}
+// An inline style has no media rule: this is 44 px under a 600 px wide viewport (a phone's finger) and the desktop's
+// 32 (or 28) above it, so one style keeps DSH's density on a desk and the 44 px target on a phone.
+const touchHeight = desktop => `clamp(${desktop}px, calc(44px - (100vw - 599px) * 1000), 44px)`
+const buttonStyle = primary => ({
+  display: 'inline-flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  minHeight: touchHeight(32),
+  padding: '0 12px',
+  border: primary ? '1px solid transparent' : '1px solid var(--mao-color-border-strong)',
+  borderRadius: '6px',
+  background: primary ? 'var(--mao-color-fg)' : 'var(--mao-color-bg-raised)',
+  color: primary ? 'var(--mao-color-bg)' : 'var(--mao-color-fg)',
+  font: 'inherit',
+  fontSize: '13px',
+  fontWeight: '500',
+  cursor: 'pointer',
+})
+const listStyle = {
+  display: 'flex',
+  flexDirection: 'column',
+  margin: '0',
+  padding: '0',
+  listStyle: 'none',
+  minWidth: '0',
+  border: '1px solid var(--mao-color-border)',
+  borderRadius: '8px',
+  background: 'var(--mao-color-bg-raised)',
+  overflow: 'hidden',
+}
+const itemStyle = first => ({ borderTop: first ? '0' : '1px solid var(--mao-color-border)', minWidth: '0' })
+const rowStyle = {
+  display: 'grid',
+  gridTemplateColumns: '10px minmax(0, 1fr) auto',
+  alignItems: 'start',
+  columnGap: '10px',
+  rowGap: '2px',
+  boxSizing: 'border-box',
+  width: '100%',
+  minHeight: '44px',
+  padding: '10px 16px',
+  border: '0',
+  background: 'transparent',
+  color: 'inherit',
+  font: 'inherit',
+  textAlign: 'left',
+  cursor: 'pointer',
+}
+const dotStyle = tone => ({ width: '8px', height: '8px', marginTop: '6px', borderRadius: '50%', background: toneColor[tone] })
+const mainStyle = { display: 'flex', flexDirection: 'column', gap: '2px', minWidth: '0' }
+const nameRowStyle = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px', minWidth: '0' }
+const nameStyle = { fontWeight: '600', overflowWrap: 'anywhere' }
+const badgeStyle = tone => ({
+  padding: '0 6px',
+  borderRadius: '4px',
+  border: '1px solid var(--mao-color-border)',
+  color: tone === 'warning' ? toneColor.warning : 'var(--mao-color-fg-muted)',
+  fontSize: '12px',
+  lineHeight: '18px',
+  whiteSpace: 'nowrap',
+})
+const metaStyle = { color: 'var(--mao-color-fg-muted)', fontSize: '12px', overflowWrap: 'anywhere' }
+const noteStyle = { color: 'var(--mao-color-fg)', fontSize: '12px', overflowWrap: 'anywhere' }
+const seenStyle = { color: 'var(--mao-color-fg-subtle)', fontSize: '12px', whiteSpace: 'nowrap', marginTop: '2px' }
+const controlsStyle = { display: 'flex', flexDirection: 'column', gap: '12px', padding: '4px 16px 16px 36px', minWidth: '0' }
+const fieldStyle = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', minWidth: '0' }
+const labelStyle = { minWidth: '72px', color: 'var(--mao-color-fg-muted)', fontSize: '12px', fontWeight: '500' }
+const segmentedStyle = { display: 'inline-flex', gap: '2px', padding: '2px', borderRadius: '6px', background: 'var(--mao-color-bg-muted)' }
+const segmentStyle = selected => ({
+  minHeight: touchHeight(28),
+  minWidth: '44px',
+  padding: '0 10px',
+  border: '0',
+  borderRadius: '4px',
+  background: selected ? 'var(--mao-color-bg-raised)' : 'transparent',
+  boxShadow: selected ? '0 0 0 1px var(--mao-color-border)' : 'none',
+  color: selected ? 'var(--mao-color-fg)' : 'var(--mao-color-fg-muted)',
+  font: 'inherit',
+  fontSize: '12px',
+  fontWeight: '500',
+  cursor: 'pointer',
+})
+const noteInputStyle = {
+  flex: '1 1 240px',
+  boxSizing: 'border-box',
+  minWidth: '0',
+  height: touchHeight(32),
+  padding: '6px 8px',
+  border: '1px solid var(--mao-color-border-strong)',
+  borderRadius: '6px',
+  background: 'var(--mao-color-bg)',
+  color: 'var(--mao-color-fg)',
+  font: 'inherit',
+  fontSize: '13px',
+}
+const joinStyle = {
+  display: 'flex',
+  flexDirection: 'column',
+  gap: '8px',
+  padding: '12px 16px',
+  border: '1px solid var(--mao-color-border)',
+  borderRadius: '8px',
+  background: 'var(--mao-color-bg-raised)',
+}
+const codeStyle = {
+  margin: '0',
+  padding: '8px 10px',
+  borderRadius: '6px',
+  background: 'var(--mao-color-bg-muted)',
+  fontFamily: 'var(--mao-font-mono, ui-monospace, monospace)',
+  fontSize: '12px',
+  whiteSpace: 'pre-wrap',
+  wordBreak: 'break-all',
+  userSelect: 'all',
+}
+const noticeStyle = {
+  margin: '0',
+  padding: '32px 24px',
+  border: '1px dashed var(--mao-color-border-strong)',
+  borderRadius: '8px',
+  color: 'var(--mao-color-fg-muted)',
+  textAlign: 'center',
+}
+const errorStyle = {
+  margin: '0',
+  padding: '10px 12px',
+  borderRadius: '6px',
+  background: 'var(--mao-color-danger-subtle)',
+  color: 'var(--mao-color-danger-ink)',
+  overflowWrap: 'anywhere',
+}
+
+const effectUi = api => {
+  const { Schema, Effect } = api
+  const fleet = hostsOf(api)
+  const Message = api.ui.UiSchema.TaggedEnum(fleet.messageFields)
+  const Events = api.ui.UiSchema.TaggedEnum({ OpenPanel: { kind: Schema.String, params: Schema.Record(Schema.String, Schema.Json) } })
+
+  const seenOrFailed = answer => ('hosts' in answer ? Message.Seen({ hosts: answer.hosts }) : Message.Failed({ message: answer.failed }))
+  class Load extends api.ui.Command.Service()('fleet/Load', { args: {}, success: Message }) {}
+  class Poll extends api.ui.Command.Service()('fleet/Poll', { args: {}, success: Message }) {}
+  class SetHost extends api.ui.Command.Service()('fleet/SetHost', { args: { input: Schema.Record(Schema.String, Schema.Json) }, success: Message }) {}
+  class Enroll extends api.ui.Command.Service()('fleet/Enroll', { args: {}, success: Message }) {}
+  class Titles extends api.ui.Command.Service()('fleet/Titles', { args: { ids: Schema.Array(Schema.String) }, success: Message }) {}
+  const services = [
+    Load.toLayer(Effect.succeed(() => Effect.map(fleet.askHosts(), seenOrFailed))),
+    Poll.toLayer(Effect.succeed(() => Effect.andThen(Effect.sleep(pollMillis), Effect.map(fleet.askHosts(), seenOrFailed)))),
+    SetHost.toLayer(
+      Effect.succeed(({ input }) =>
+        Effect.map(fleet.setHost(input), answer => ('changed' in answer ? Message.Changed() : Message.Failed({ message: answer.failed }))),
+      ),
+    ),
+    Enroll.toLayer(
+      Effect.succeed(() =>
+        Effect.map(fleet.enroll(), answer =>
+          'command' in answer ? Message.JoinShown({ command: answer.command, expiresAt: answer.expiresAt }) : Message.Failed({ message: answer.failed }),
+        ),
+      ),
+    ),
+    Titles.toLayer(Effect.succeed(({ ids }) => Effect.map(fleet.askTitles(ids), titles => Message.Titled({ titles })))),
+  ]
+  const commandOf = run => {
+    if (run._tag === 'Poll') return Poll.make()
+    if (run._tag === 'Set') return SetHost.make({ input: run.input })
+    if (run._tag === 'Enroll') return Enroll.make()
+    if (run._tag === 'Titles') return Titles.make({ ids: run.ids })
+    return Load.make()
+  }
+  const step = ($, message) => {
+    const next = fleet.transition($.model, message)
+    return $.set(next.state).run(...next.run.map(commandOf))
+  }
+
+  const controls = (h, host, state) =>
+    h.div
+      .attr('data-fleet-controls', host.id)
+      .attr('id', `fleet-controls-${host.id}`)
+      .style(controlsStyle)
+      .children(
+        h.div.style(fieldStyle).children(
+          h.span.style(labelStyle).children('Auto weight'),
+          h.div
+            .attr('role', 'radiogroup')
+            .attr('aria-label', `Auto weight of ${host.id}`)
+            .style(segmentedStyle)
+            .children(
+              ...[1, 2, 4].map(weight =>
+                h.button
+                  .attr('type', 'button')
+                  .attr('role', 'radio')
+                  .attr('aria-checked', host.weight === weight ? 'true' : 'false')
+                  .attr('data-fleet-weight', String(weight))
+                  .on('click', Message.Weighted({ host: host.id, weight }))
+                  .style(segmentStyle(host.weight === weight))
+                  .children(`×${weight}`),
+              ),
+            ),
+        ),
+        h.div.style(fieldStyle).children(
+          h.span.style(labelStyle).children('Pause'),
+          ...(host.paused
+            ? [
+                h.button
+                  .attr('type', 'button')
+                  .attr('data-fleet-resume', host.id)
+                  .on('click', Message.Resumed({ host: host.id }))
+                  .style(buttonStyle(false))
+                  .children('Resume'),
+              ]
+            : pauses.map(pause =>
+                h.button
+                  .attr('type', 'button')
+                  .attr('data-fleet-pause', String(pause.minutes))
+                  .on('click', Message.Paused({ host: host.id, minutes: pause.minutes }))
+                  .style(buttonStyle(false))
+                  .children(pause.label),
+              )),
+        ),
+        h.div.style(fieldStyle).children(
+          h.span.style(labelStyle).children('Note'),
+          h.input
+            .attr('type', 'text')
+            .attr('aria-label', `Note for ${host.id}`)
+            .attr('data-fleet-note-input', host.id)
+            .attr('placeholder', 'Windows; at most one suite; never lands')
+            .attr('maxlength', '500')
+            .value(state.draft)
+            .on('input', ({ value }) => Message.Drafted({ text: value }))
+            .style(noteInputStyle),
+          h.button
+            .attr('type', 'button')
+            .attr('data-fleet-note-save', host.id)
+            .disabled(state.draft.trim() === host.note)
+            .on('click', Message.NoteSaved({ host: host.id }))
+            .style(buttonStyle(false))
+            .children('Save'),
+        ),
+      )
+
+  const hostRow = (h, host, index, state) => {
+    const status = statusOf(host)
+    const open = state.open === host.id
+    const resources = resourcesOf(host)
+    const working = host.threads.map(id => state.titles[id] || id.slice(0, 8))
+    return h.li
+      .key(host.id)
+      .attr('data-fleet-host', host.id)
+      .attr('data-status', host.status)
+      .style(itemStyle(index === 0))
+      .children(
+        h.button
+          .attr('type', 'button')
+          .attr('aria-expanded', open ? 'true' : 'false')
+          .attr('aria-controls', `fleet-controls-${host.id}`)
+          .on('click', Message.Toggled({ host: host.id }))
+          .style(rowStyle)
+          .children(
+            h.span.attr('aria-hidden', 'true').style(dotStyle(status.tone)),
+            h.span.style(mainStyle).children(
+              h.span
+                .style(nameRowStyle)
+                .children(
+                  h.span.style(nameStyle).children(host.id),
+                  h.span.attr('data-fleet-status', '').style(badgeStyle(status.tone)).children(status.label),
+                  ...(host.weight === 1 ? [] : [h.span.attr('data-fleet-weight-badge', '').style(badgeStyle('muted')).children(`×${host.weight}`)]),
+                ),
+              ...(resources === '' ? [] : [h.span.style(metaStyle).children(resources)]),
+              ...(working.length === 0
+                ? []
+                : [
+                    h.span
+                      .attr('data-fleet-threads', '')
+                      .style(metaStyle)
+                      .children(`Working on ${working.join(', ')}`),
+                  ]),
+              ...(host.note === '' ? [] : [h.span.attr('data-fleet-note', '').style(noteStyle).children(host.note)]),
+            ),
+            h.span.style(seenStyle).children(host.connected ? 'now' : host.lastSeenAt === 0 ? '' : ago(host.lastSeenAt)),
+          ),
+        ...(open ? [controls(h, host, state)] : []),
+      )
+  }
+
+  const Panel = api.html.Html.component({ name: 'FleetPanel', model: fleet.State, message: Message, events: Events }).make({
+    init: $ => $.set(fleet.started()).run(Load.make()),
+    update: {
+      Seen: step,
+      Titled: step,
+      Failed: step,
+      Toggled: step,
+      Drafted: step,
+      Weighted: step,
+      Paused: step,
+      Resumed: step,
+      NoteSaved: step,
+      Changed: step,
+      JoinAsked: step,
+      JoinShown: step,
+      JoinClosed: step,
+    },
+    view: (h, state) => {
+      const hosts = state.hosts ?? []
+      const connected = hosts.filter(host => host.connected).length
+      const paused = hosts.filter(host => host.paused).length
+      const counts = [plural(hosts.length, 'host'), `${connected} connected`, ...(paused === 0 ? [] : [`${paused} paused`])].join(' · ')
+      const children = [
+        h.header
+          .attr('data-panel-header', '')
+          .style(headerStyle)
+          .children(
+            h.div
+              .style(titleRowStyle)
+              .children(
+                h.h1.style(titleStyle).children('Fleet'),
+                ...(state.hosts === null ? [] : [h.span.attr('data-fleet-count', '').style(countStyle).children(counts)]),
+              ),
+            h.button.attr('type', 'button').attr('data-fleet-add', '').on('click', Message.JoinAsked()).style(buttonStyle(true)).children('Add a machine'),
+          ),
+      ]
+      if (state.join !== null)
+        children.push(
+          h.section
+            .attr('aria-label', 'Add a machine')
+            .attr('data-fleet-join', '')
+            .style(joinStyle)
+            .children(
+              h.span.style(metaStyle).children('On the other machine, run:'),
+              h.pre.style(codeStyle).children(state.join.command),
+              h.div
+                .style(fieldStyle)
+                .children(
+                  h.span.style(metaStyle).children(`Valid ${left(state.join.expiresAt).replace(' left', '')} · add --id <name> to name the machine`),
+                  h.button.attr('type', 'button').on('click', Message.JoinClosed()).style(buttonStyle(false)).children('Done'),
+                ),
+            ),
+        )
+      if (state.error !== null) children.push(h.p.attr('role', 'status').attr('data-fleet-state', 'error').style(errorStyle).children(state.error))
+      if (state.hosts === null) children.push(h.p.attr('role', 'status').style(noticeStyle).children('Loading hosts…'))
+      else if (hosts.length === 0)
+        children.push(
+          h.p
+            .attr('role', 'status')
+            .attr('data-fleet-state', 'empty')
+            .style(noticeStyle)
+            .children('No machine has joined yet. Add a machine to run tests and turns on it.'),
+        )
+      else
+        children.push(
+          h.ul
+            .attr('aria-label', 'Hosts')
+            .style(listStyle)
+            .children(...hosts.map((host, index) => hostRow(h, host, index, state))),
+        )
+      return h.div
+        .attr('data-fleet-panel', '')
+        .style(rootStyle)
+        .children(...children)
+    },
+  })
+
+  return { component: Panel.pipe(api.ui.Component.provide(services)), events: Events }
+}

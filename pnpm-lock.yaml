@@ -4570,6 +4570,9 @@ importers:
       '@maocode/cli-plugin':
         specifier: workspace:*
         version: link:../../packages/cli-plugin
+      '@maocode/docklayout':
+        specifier: workspace:*
+        version: link:../../packages/docklayout
       '@maocode/host':
         specifier: workspace:*
         version: link:../../packages/host
@@ -4627,6 +4630,9 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.1.7
+      happy-dom:
+        specifier: 'catalog:'
+        version: 21.0.4
 
   plugins/fork-sync:
     dependencies:

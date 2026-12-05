@@ -12,6 +12,7 @@
     "@maocode/runs": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",
     "@maocode/triggers": "workspace:*",
-    "effect": "catalog:"
+    "effect": "catalog:",
+    "happy-dom": "catalog:"
   }
 }

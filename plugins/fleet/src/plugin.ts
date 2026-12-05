@@ -13,6 +13,8 @@ import { type Exposure, exposeTools } from '@maocode/mcp/contracts'
 import { activity, type RunScope, runKind } from '@maocode/runs/authoring'
 import { runsGet, runsStart } from '@maocode/runs/contracts'
 import { workspaceRoot } from '@maocode/tools-core/contracts'
+import { serveUiFolder } from '@maocode/docklayout/serve-ui'
+import { contributeUi } from '@maocode/runtime-contracts/ui'
 import * as NodeCrypto from '@effect/platform-node/NodeCrypto'
 import { Context, Effect, Exit, FileSystem, Layer, Option, Path, Schema, Scope, Semaphore, Stream } from 'effect'
 import type { Digest, SecureRandom } from 'effect/crypto'
@@ -388,6 +390,43 @@ const fleetExposures: ReadonlyArray<Exposure> = [
   { _tag: 'Internal', operation: fleetAcquire.id, reason: 'on-demand seam fleet.run calls; compute.provision is the user-facing path' },
   { _tag: 'Internal', operation: fleetExec.id, reason: 'agent-runtimes streams a remote turn through it; arbitrary programs are not exposed to clients' },
 ]
+
+/**
+ * The plugin's folder: `ui/` beside `src/` holds the Fleet panel and its status-bar count. A host whose modules are not
+ * files (a bundle, a browser test) has no folder, and the fleet still serves its operations without its UI.
+ */
+const uiRoot = Effect.gen(function* () {
+  const path = yield* Path.Path
+  return path.resolve(yield* path.fromFileUrl(new URL('..', import.meta.url)))
+}).pipe(Effect.orElseSucceed(() => undefined))
+
+/**
+ * The Fleet panel (dshfiles' Hosts page, Tailscale's Machines list) and the status-bar count that opens it. Declared as
+ * data, so a home that disables the fleet has neither and the shell knows nothing about them.
+ */
+const fleetUi = contributeUi({
+  plugin: 'fleet',
+  entries: [
+    {
+      _tag: 'PanelKind',
+      plugin: 'fleet',
+      id: 'fleet.hosts',
+      title: 'Fleet',
+      description: 'The machines this server runs work on: status, resources, weight, pauses and notes.',
+      icon: 'monitor',
+      multiple: true,
+      source: { _tag: 'Module', path: 'ui/fleet-panel.js' },
+    },
+    {
+      _tag: 'SlotItem',
+      plugin: 'fleet',
+      slot: 'statusbar.items',
+      id: 'fleet.count',
+      title: 'Fleet hosts',
+      source: { _tag: 'Module', path: 'ui/fleet-chip.js' },
+    },
+  ],
+})
 
 /** A relative command working directory; `undefined` when it could escape the workspace. */
 const normalizeCwd = (cwd: string) => {
@@ -961,6 +1000,8 @@ export const fleetPlugin = (options: FleetOptions) =>
         ...workerRunLeftovers(coordinator),
         // Exposure marks apply only when the mcp plugin (tools.exposed) is loaded; the run kind only with the runs plugin;
         // the worker source only when the triggers plugin registers its source operation.
+        yield* serveUiFolder({ plugin: 'fleet', root: yield* uiRoot }),
+        fleetUi,
         ...[
           exposeTools({ name: 'fleet', entries: fleetExposures }),
           ...fleetWorkerSource,
