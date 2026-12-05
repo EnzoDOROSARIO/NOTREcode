@@ -193,7 +193,7 @@
       "surfaces": ["web", "cli", "agent", "mcp"],
       "operations": ["web.extend"],
       "settings": ["plugins.builtin.web-auth.config.sessionMaxDays"],
-      "vision": ["10.44"],
+      "vision": ["10.49"],
       "proof": [
         {
           "kind": "unit",
