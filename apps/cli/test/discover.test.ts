@@ -8,8 +8,8 @@ import { type CliResult, recordOutput, runCliIn, scratch, type Scratch } from '.
 
 /**
  * `mao plugins discover` reads `plugins.catalog` (marketplace-plan D2, chunk M5): the built-ins the build carries, this
- * installation's own switches, and the plugins only the public index lists, each with the one command that comes next.
- * Every case drives the real CLI on a scratch home whose index is a static `maocode.plugins.json` served on a local port, so what
+ * installation's own switches, and the plugins only the public catalog lists, each with the one command that comes next.
+ * Every case drives the real CLI on a scratch home whose index is a static `maocode.catalog.json` served on a local port, so what
  * it prints is what a person reads and nothing reaches the network.
  */
 
@@ -33,7 +33,7 @@ const index = {
   ],
 }
 
-/** A home whose public index is `maocode.plugins.json` on a local port, with reviews switched off by this installation. */
+/** A home whose public catalog is `maocode.catalog.json` on a local port, with reviews switched off by this installation. */
 const installation = (dirs: Scratch) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
@@ -46,7 +46,7 @@ const installation = (dirs: Scratch) =>
         plugins: {
           builtin: {
             reviews: { enabled: false },
-            'plugin-manager': { config: { index: { url: `${HttpServer.formatAddress(server.address)}/maocode.plugins.json` } } },
+            'plugin-manager': { config: { catalog: { url: `${HttpServer.formatAddress(server.address)}/maocode.catalog.json` } } },
           },
         },
       })}\n`,
@@ -66,7 +66,7 @@ describe('mao plugins discover', () => {
       for (const line of every.stdout.trimEnd().split('\n')) assert.isAtMost(line.length, 80, `a row fits a pipe's 80 columns: ${line}`)
       assert.match(every.stdout, /^○ reviews +off /mu, `the installation turned reviews off: ${every.stdout.slice(0, 400)}`)
       assert.match(every.stdout, /^\+ linear-sync +get +Your Linear issues/mu)
-      assert.match(every.stderr, /\d+ of \d+ on, 1 in the public index/u)
+      assert.match(every.stderr, /\d+ of \d+ on, 1 in the public catalog/u)
 
       const matched = yield* run(dirs, ['plugins', 'discover', 'linear two-way'])
       assert.isTrue(matched.success, matched.output)
@@ -98,7 +98,7 @@ describe('mao plugins discover', () => {
         name: 'plugins-discover',
         command: 'mao plugins discover (one session: every plugin, a query, a built-in turned off, an index plugin, no match)',
         text: [
-          line('mao plugins discover   # head only; reviews turned off here, linear-sync from the public index', head(every, 6)),
+          line('mao plugins discover   # head only; reviews turned off here, linear-sync from the public catalog', head(every, 6)),
           line('mao plugins discover linear two-way', matched),
           line('mao plugins discover reviews', off),
           line('mao plugins discover linear-sync', remote),
@@ -132,7 +132,7 @@ describe('mao plugins discover', () => {
       const answer = Schema.decodeUnknownSync(Schema.fromJsonString(DiscoverAnswer))(one.stdout)
       assert.deepStrictEqual(answer.entry.next, {
         command: 'mao plugins add npm:maocode-linear-sync@1.2.0',
-        why: 'the public index lists it and this installation does not have it',
+        why: 'the public catalog lists it and this installation does not have it',
       })
     }),
   )

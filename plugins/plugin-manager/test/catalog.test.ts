@@ -25,7 +25,7 @@ describe('plugins.catalog', () => {
         yield* fs.makeDirectory(dirs.home, { recursive: true })
         yield* fs.writeFileString(
           path.join(dirs.home, 'config.json'),
-          JSON.stringify({ plugins: { builtin: { 'plugin-manager': { config: { index: { enabled: false } } } } } }),
+          JSON.stringify({ plugins: { builtin: { 'plugin-manager': { config: { catalog: { enabled: false } } } } } }),
         )
         yield* session({
           home: dirs.home,

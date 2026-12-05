@@ -89,7 +89,7 @@ const indexEntryOf = (indexed: IndexedRelease): MarketEntry => ({
 })
 
 /**
- * Every plugin the installation lists, joined with what the build's catalog and the public index say about it, by id;
+ * Every plugin the installation lists, joined with what the build's catalog and the public catalog say about it, by id;
  * then every release of the index the installation does not have.
  */
 const catalog = (options: {

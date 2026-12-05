@@ -36,7 +36,7 @@ export type PluginOrigin = typeof PluginOrigin.Type
 export const PluginStatusFilter = Schema.Literals(['all', 'on', 'off', 'attention'])
 export type PluginStatusFilter = typeof PluginStatusFilter.Type
 
-/** Discover's state segment: every plugin, the ones on, off, or only in the public index (not installed). */
+/** Discover's state segment: every plugin, the ones on, off, or only in the public catalog (not installed). */
 export const DiscoverStateFilter = Schema.Literals(['all', 'on', 'off', 'available'])
 export type DiscoverStateFilter = typeof DiscoverStateFilter.Type
 

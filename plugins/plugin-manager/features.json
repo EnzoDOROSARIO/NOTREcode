@@ -280,7 +280,7 @@
     {
       "id": "recommended-plugins",
       "title": "Recommended plugins at first run",
-      "summary": "The first run offers the plugins worth having that are off by default (a catalog page says `recommended: yes`, or the public index marks them), one row each with its name and pitch, ticked by default. `mao setup` asks it as a multiple choice and the web first-run card as a checklist; answering turns the ticked ones on, installs the index ones from their source, and the step stays answered even when nothing was ticked. `mao plugins recommended` lists them and `mao plugins apply-recommended <ids>` answers from a terminal.",
+      "summary": "The first run offers the plugins worth having that are off by default (a catalog page says `recommended: yes`, or the public catalog marks them), one row each with its name and pitch, ticked by default. `mao setup` asks it as a multiple choice and the web first-run card as a checklist; answering turns the ticked ones on, installs the index ones from their source, and the step stays answered even when nothing was ticked. `mao plugins recommended` lists them and `mao plugins apply-recommended <ids>` answers from a terminal.",
       "surfaces": ["agent"],
       "operations": ["plugins.recommended", "plugins.applyRecommended"],
       "settings": [],
@@ -536,11 +536,11 @@
     },
     {
       "id": "public-index",
-      "title": "Plugins from the public index",
-      "summary": "Discover also lists the plugins the public index (a static maocode.plugins.json in a GitHub repo) names, with their features, screenshots and the source to install them from. A signed release shows Verified, an unsigned one Unsigned, a signature that does not hold Signature mismatch; none of them blocks an install. The index is cached for six hours, a host that stops answering leaves the last copy standing, and `index.enabled: false` turns it off.",
+      "title": "Plugins from the public catalog",
+      "summary": "Discover also lists the plugins the public catalog (a static maocode.catalog.json in the maocode repository) names, with their features, screenshots and the source to install them from. A signed release shows Verified, an unsigned one Unsigned, a signature that does not hold Signature mismatch; none of them blocks an install. The index is cached for six hours, a host that stops answering leaves the last copy standing, and `index.enabled: false` turns it off.",
       "surfaces": ["cli", "agent"],
       "operations": ["plugins.catalog", "plugins.asset"],
-      "settings": ["plugins.builtin.plugin-manager.config.index"],
+      "settings": ["plugins.builtin.plugin-manager.config.catalog"],
       "proof": [
         {
           "kind": "unit",
@@ -555,7 +555,7 @@
         {
           "kind": "unit",
           "file": "apps/web/test/discover.test.ts",
-          "test": "a plugin from the public index shows its signature verdict and installs from its source, asking for what it needs"
+          "test": "a plugin from the public catalog shows its signature verdict and installs from its source, asking for what it needs"
         },
         {
           "kind": "unit",

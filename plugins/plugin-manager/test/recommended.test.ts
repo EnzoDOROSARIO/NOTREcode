@@ -25,7 +25,7 @@ describe('the recommended plugins step', () => {
         // No public index here: what is offered comes from the build's own catalog pages.
         yield* fs.writeFileString(
           path.join(dirs.home, 'config.json'),
-          JSON.stringify({ plugins: { builtin: { 'plugin-manager': { config: { index: { enabled: false } } } } } }),
+          JSON.stringify({ plugins: { builtin: { 'plugin-manager': { config: { catalog: { enabled: false } } } } } }),
         )
         yield* session({
           home: dirs.home,

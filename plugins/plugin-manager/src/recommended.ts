@@ -4,7 +4,7 @@ import type { makeManager } from './manager.ts'
 
 /**
  * The first run's Recommended plugins step (marketplace-plan D11, Raycast's onboarding): the recommended built-ins that
- * are off here and the public index's recommended plugins this installation does not have, offered once with a toggle
+ * are off here and the public catalog's recommended plugins this installation does not have, offered once with a toggle
  * each. Answering it, even with nothing picked, records the step as answered, so setup does not ask again.
  */
 

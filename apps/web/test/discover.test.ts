@@ -292,7 +292,7 @@ describe('Discover marketplace', () => {
     }),
   )
 
-  it.effect('a plugin from the public index shows its signature verdict and installs from its source, asking for what it needs', () =>
+  it.effect('a plugin from the public catalog shows its signature verdict and installs from its source, asking for what it needs', () =>
     Effect.gen(function* () {
       const linear = entry('linear-sync', {
         name: 'Linear sync',
@@ -350,18 +350,18 @@ describe('Discover marketplace', () => {
         DiscoverMessage.CatalogLoaded({
           entries: catalog,
           index: {
-            url: 'https://example.test/maocode.plugins.json',
+            url: 'https://example.test/maocode.catalog.json',
             state: 'stale',
             fetchedAt: 1,
             releases: 4,
-            detail: 'https://example.test/maocode.plugins.json did not answer.',
+            detail: 'https://example.test/maocode.catalog.json did not answer.',
           },
         }),
       )
         .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
         .expect(Locator.attr('id', 'discover-index'))
         .toExist()
-        .expect(Locator.inside(Locator.attr('id', 'discover-index'), Locator.text('https://example.test/maocode.plugins.json did not answer.')))
+        .expect(Locator.inside(Locator.attr('id', 'discover-index'), Locator.text('https://example.test/maocode.catalog.json did not answer.')))
         .toExist()
         .click(HtmlLocator.role('button', { name: 'Refresh' }))
         .expectHas(LoadCatalog)
@@ -379,18 +379,18 @@ describe('Discover marketplace', () => {
         DiscoverMessage.CatalogLoaded({
           entries: catalog,
           index: {
-            url: 'https://example.test/maocode.plugins.json',
+            url: 'https://example.test/maocode.catalog.json',
             state: 'unreachable',
             fetchedAt: null,
             releases: 0,
-            detail: 'https://example.test/maocode.plugins.json did not answer. Check the address in plugins.builtin.plugin-manager.config.index.url.',
+            detail: 'https://example.test/maocode.catalog.json did not answer. Check the address in plugins.builtin.plugin-manager.config.catalog.url.',
           },
         }),
       )
         .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
         .expect(Locator.inside(Locator.attr('id', 'discover-index'), Locator.text('More plugins could not load. Try again later.')))
         .toExist()
-        .expect(Locator.text('https://example.test/maocode.plugins.json did not answer.', { exact: false }))
+        .expect(Locator.text('https://example.test/maocode.catalog.json did not answer.', { exact: false }))
         .toBeAbsent()
         .expect(HtmlLocator.role('button', { name: 'Retry' }))
         .toExist()

@@ -1,5 +1,5 @@
 $ mao plugins discover (one session: every plugin, a query, a built-in turned off, an index plugin, no match)
-$ mao plugins discover   # head only; reviews turned off here, linear-sync from the public index
+$ mao plugins discover   # head only; reviews turned off here, linear-sync from the public catalog
 ● activity              on   What happened recently, as one timeline: runs, gua…
 ○ advisor               off  Ask a second model for a review or an opinion on t…
 ● agent-plan            on   An agent's step-by-step plan per thread, pinned in…
@@ -7,11 +7,11 @@ $ mao plugins discover   # head only; reviews turned off here, linear-sync from 
 ● agent-toolkit         on   See everything the agent of a thread can use: the…
 ○ agent-browser         off  A browser per thread: one Chromium process this in…
   …
-55 of 104 on, 1 in the public index; `mao plugins discover <id>` for its features and next command
+55 of 104 on, 1 in the public catalog; `mao plugins discover <id>` for its features and next command
 
 $ mao plugins discover linear two-way
 + linear-sync  get  Your Linear issues, mirrored into the backlog both ways.
-1 in the public index; `mao plugins discover <id>` for its features and next command
+1 in the public catalog; `mao plugins discover <id>` for its features and next command
 
 $ mao plugins discover reviews
 ○ reviews · off
@@ -40,7 +40,7 @@ signature unsigned
 features (1)
   mirror  Mirror issues: Two-way sync of titles, states and comments.
 next      mao plugins add npm:maocode-linear-sync@1.2.0
-the public index lists it and this installation does not have it
+the public catalog lists it and this installation does not have it
 
 $ mao plugins discover codegen
 no plugin matches "codegen"

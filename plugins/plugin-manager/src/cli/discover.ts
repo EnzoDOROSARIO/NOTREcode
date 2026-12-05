@@ -6,7 +6,7 @@ import { matchesMarketQuery } from '../market-match.ts'
 /**
  * `mao plugins discover`: the marketplace on the command line. It reads `plugins.catalog`, the one catalog the web
  * Discover page and an agent read too (marketplace-plan D2, chunk M5): every plugin this installation has, joined with
- * what the build's catalog and the public index say, and every plugin only the index lists. A query filters by every word
+ * what the build's catalog and the public catalog say, and every plugin only the catalog lists. A query filters by every word
  * of it; an id prints that plugin's page and the one command that comes next.
  */
 
@@ -21,7 +21,7 @@ const DiscoverRow = Schema.Struct({
   pitch: Schema.String,
   version: Schema.NullOr(Schema.String),
   state: State,
-  /** `builtin`, `installed`, `hot` or `index` (only the public index lists it). */
+  /** `builtin`, `installed`, `hot` or `index` (only the public catalog lists it). */
   kind: Schema.String,
   /** `verified`, `unsigned`, `mismatch`; `null` for what ships with this installation. */
   signature: Schema.NullOr(MarketSignature),
@@ -29,7 +29,7 @@ const DiscoverRow = Schema.Struct({
 })
 type DiscoverRow = typeof DiscoverRow.Type
 
-/** The public index's answer, as `--json` prints it. */
+/** The public catalog's answer, as `--json` prints it. */
 const IndexLine = Schema.Struct({ url: Schema.NullOr(Schema.String), state: Schema.String, releases: Schema.Number, detail: Schema.NullOr(Schema.String) })
 
 /** One plugin's page: its features, use cases, where it comes from and the one command that comes next. */
@@ -44,7 +44,7 @@ const DiscoverDetail = Schema.Struct({
 })
 type DiscoverDetail = typeof DiscoverDetail.Type
 
-/** `--json`, list form: the query it answered, every row it kept, and where the public index stands. */
+/** `--json`, list form: the query it answered, every row it kept, and where the public catalog stands. */
 export const DiscoverListing = Schema.Struct({ query: Schema.String, index: IndexLine, entries: Schema.Array(DiscoverRow) })
 
 /** `--json`, one-plugin form. */
@@ -65,7 +65,7 @@ const rowOf = (entry: MarketEntry): DiscoverRow => ({
 
 /** The command a reader runs next: install it, turn it on, or read what it holds. */
 const nextOf = (entry: MarketEntry) => {
-  if (entry.install !== null) return { command: `mao plugins add ${entry.install}`, why: 'the public index lists it and this installation does not have it' }
+  if (entry.install !== null) return { command: `mao plugins add ${entry.install}`, why: 'the public catalog lists it and this installation does not have it' }
   if (stateOf(entry) === 'off') return { command: `mao plugins enable ${entry.id}`, why: 'this installation has it off' }
   return { command: `mao plugins info ${entry.id}`, why: 'it is on: its settings, requirements and onboarding steps' }
 }
@@ -106,9 +106,9 @@ const rowLines = (row: DiscoverRow, idWidth: number, width: number): ReadonlyArr
 
 /** The index's line under the list: said only when it is not the plain fresh case. */
 const indexNote = (index: MarketIndexStatus) => {
-  if (index.state === 'off') return 'the public index is off (plugins.builtin.plugin-manager.config.index.enabled)'
+  if (index.state === 'off') return 'the public catalog is off (plugins.builtin.plugin-manager.config.catalog.enabled)'
   if (index.state === 'fresh') return index.detail
-  return index.detail ?? `the public index is ${index.state}`
+  return index.detail ?? `the public catalog is ${index.state}`
 }
 
 const listing = (options: { readonly query: string; readonly index: MarketIndexStatus; readonly entries: ReadonlyArray<DiscoverRow> }) =>
@@ -130,7 +130,7 @@ const listing = (options: { readonly query: string; readonly index: MarketIndexS
         const on = options.entries.filter(row => row.state === 'on').length
         const available = options.entries.filter(row => row.state === 'available').length
         const local = options.entries.length - available
-        const counts = [...(local === 0 ? [] : [`${on} of ${local} on`]), ...(available === 0 ? [] : [`${available} in the public index`])].join(', ')
+        const counts = [...(local === 0 ? [] : [`${on} of ${local} on`]), ...(available === 0 ? [] : [`${available} in the public catalog`])].join(', ')
         yield* out.status(`${counts}; \`mao plugins discover <id>\` for its features and next command`)
       }),
     )
@@ -178,7 +178,7 @@ export const discoverCommand = defineCliCommand({
     ),
   }),
   flags: Schema.Struct({
-    refresh: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Fetch the public plugin index now instead of the copy cached for hours.' })),
+    refresh: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Fetch the public plugin catalog now instead of the copy cached for hours.' })),
   }),
   prepare: () => Effect.succeed({ pluginLoad: 'once' as const, value: undefined }),
   run: ({ args, flags }) =>

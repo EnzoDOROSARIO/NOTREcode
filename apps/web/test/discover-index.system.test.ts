@@ -10,8 +10,8 @@ import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { fill, openSession, platform, pressKey, seeVisible, type Viewport } from './dev-session.ts'
 
 /**
- * Discover with the public plugin index (marketplace-plan D7, D12), on the real app: the installation points
- * `plugin-manager`'s `index.url` at a static `maocode.plugins.json` served on a local port, and Discover lists its releases next
+ * Discover with the public plugin catalog (marketplace-plan D7, D12), on the real app: the installation points
+ * `plugin-manager`'s `index.url` at a static `maocode.catalog.json` served on a local port, and Discover lists its releases next
  * to the built-ins with the signature verdict on each card (Verified, Unsigned, Signature mismatch), the Not installed
  * segment, and a release page whose screenshot the server fetched. Desktop 1280 and phone 390; screenshots with
  * `MAOCODE_SCREENSHOTS=1`.
@@ -108,12 +108,12 @@ const indexHost = Effect.gen(function* () {
       return HttpServerResponse.text(body, { contentType: 'application/json' })
     }),
   )
-  return { url: `${url}/maocode.plugins.json` }
+  return { url: `${url}/maocode.catalog.json` }
 })
 
 const identities = KeyIdentities.layer.pipe(Layer.provide(Signature.layerWebCrypto), Layer.provide(SecureRandom.layerWebCrypto))
 
-describe('web: Discover with the public index', () => {
+describe('web: Discover with the public catalog', () => {
   it.layer(Layer.merge(platform, identities), { excludeTestServices: true })(it => {
     it.effect(
       'lists index releases with their signature verdict, filters to Not installed, and opens a release page with its screenshot',
@@ -127,7 +127,7 @@ describe('web: Discover with the public index', () => {
             const shoot = (name: string) => paths.shoot(page, `discover-index-${viewport.name}-${name}.png`)
             if (!configured) {
               const call = yield* door(page)
-              yield* call('plugins.configure', { id: 'plugin-manager', config: { index: { url: index.url } } })
+              yield* call('plugins.configure', { id: 'plugin-manager', config: { catalog: { url: index.url } } })
               configured = true
             }
             yield* openDiscover(page)

@@ -1111,7 +1111,7 @@ export type MarketFeature = typeof MarketFeature.Type
 export const MarketScreenshot = Schema.Struct({ desktop: Schema.String, phone: Schema.NullOr(Schema.String) })
 
 /**
- * What the public index says of a release's signature (marketplace-plan D12): `verified` (its did:key signed the id,
+ * What the public catalog says of a release's signature (marketplace-plan D12): `verified` (its did:key signed the id,
  * version, source and integrity), `unsigned`, or `mismatch` (a signature that does not hold). Shown, never blocking.
  */
 export const MarketSignature = Schema.Literals(['verified', 'unsigned', 'mismatch'])
@@ -1119,7 +1119,7 @@ export type MarketSignature = typeof MarketSignature.Type
 
 /**
  * One plugin as the marketplace shows it: what the installation knows about it, what its catalog page says, and what
- * the public index (`maocode.plugins.json`, marketplace-plan D7) says. `kind: 'index'` is a plugin only the index knows:
+ * the public catalog (`maocode.catalog.json`, marketplace-plan D7) says. `kind: 'index'` is a plugin only the catalog knows:
  * `status` is then `available` and `install` is the source `plugins.install` takes.
  */
 export const MarketEntry = Schema.Struct({
@@ -1143,7 +1143,7 @@ export const MarketEntry = Schema.Struct({
 export type MarketEntry = typeof MarketEntry.Type
 
 /**
- * Where the public index stands for this answer: `fresh` (fetched or cached within its age), `stale` (the fetch failed,
+ * Where the public catalog stands for this answer: `fresh` (fetched or cached within its age), `stale` (the fetch failed,
  * the last copy answered), `unreachable` (the fetch failed and no copy exists), or `off` (no index configured).
  */
 export const MarketIndexStatus = Schema.Struct({
@@ -1161,22 +1161,22 @@ export const pluginsCatalog = defineOperation({
   id: 'plugins.catalog',
   kind: 'query',
   description:
-    'The marketplace: every plugin this installation can run and every plugin the public index (`maocode.plugins.json`, cached for hours) lists, with its pitch, use cases, feature lines, screenshots, area, tags, whether it is on, the source to install it from and its signature verdict. Built-ins come from the build itself (no docs build needed). An unreachable index is reported in `index`, never an error. `query` keeps the plugins whose name, pitch, features or tags mention every word of it.',
+    'The marketplace: every plugin this installation can run and every plugin the public catalog (`maocode.catalog.json`, cached for hours) lists, with its pitch, use cases, feature lines, screenshots, area, tags, whether it is on, the source to install it from and its signature verdict. Built-ins come from the build itself (no docs build needed). An unreachable catalog is reported in `index`, never an error. `query` keeps the plugins whose name, pitch, features or tags mention every word of it.',
   input: Schema.Struct({
     query: Schema.optionalKey(Schema.String.annotate({ description: 'Words to look for in the name, pitch, features and tags; empty: every plugin.' })),
-    refresh: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Fetch the public index now instead of using a copy younger than its age.' })),
+    refresh: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Fetch the public catalog now instead of using a copy younger than its age.' })),
   }),
   output: Schema.Struct({ entries: Schema.Array(MarketEntry), index: MarketIndexStatus }),
   error: PluginManagerError,
 })
 
-/** One plugin the first run offers to turn on (marketplace-plan D11): a built-in that is off, or one only the index lists. */
+/** One plugin the first run offers to turn on (marketplace-plan D11): a built-in that is off, or one only the catalog lists. */
 export const RecommendedPlugin = Schema.Struct({
   id: Schema.String,
   name: Schema.String,
   pitch: Schema.String,
   kind: Schema.Literals(['builtin', 'index']),
-  /** What `plugins.install` takes, for a plugin only the index lists; `null` for a built-in. */
+  /** What `plugins.install` takes, for a plugin only the catalog lists; `null` for a built-in. */
   install: Schema.NullOr(Schema.String),
 })
 
@@ -1184,7 +1184,7 @@ export const pluginsRecommended = defineOperation({
   id: 'plugins.recommended',
   kind: 'query',
   description:
-    "The plugins the first run's Recommended plugins step offers: the built-ins whose catalog page says recommended and that are off here, and the public index's recommended plugins this installation does not have. `decided` is true once the person answered the step (plugins.applyRecommended), or when there is nothing left to offer. Changes nothing.",
+    "The plugins the first run's Recommended plugins step offers: the built-ins whose catalog page says recommended and that are off here, and the public catalog's recommended plugins this installation does not have. `decided` is true once the person answered the step (plugins.applyRecommended), or when there is nothing left to offer. Changes nothing.",
   input: Schema.Struct({}),
   output: Schema.Struct({ decided: Schema.Boolean, choices: Schema.Array(RecommendedPlugin) }),
   error: PluginManagerError,

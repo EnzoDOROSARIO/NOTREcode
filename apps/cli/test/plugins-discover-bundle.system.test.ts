@@ -61,12 +61,12 @@ describe('mao plugins discover from the build', () => {
           const bundle = path.join(dist, 'mao.mjs')
           assert.isTrue(yield* fs.exists(bundle), `apps/cli/build.ts wrote ${bundle}`)
 
-          // A first-time install: a home and a working directory, neither of them the repository. The public index is off,
+          // A first-time install: a home and a working directory, neither of them the repository. The public catalog is off,
           // so what this proves is the catalog inside the bundle, not the network.
           yield* fs.makeDirectory(dirs.home, { recursive: true })
           yield* fs.writeFileString(
             path.join(dirs.home, 'config.json'),
-            JSON.stringify({ plugins: { builtin: { 'plugin-manager': { config: { index: { enabled: false } } } } } }),
+            JSON.stringify({ plugins: { builtin: { 'plugin-manager': { config: { catalog: { enabled: false } } } } } }),
           )
           const env = { MAOCODE_HOME: dirs.home, HOME: dirs.home }
           const bundleCommand = (args: ReadonlyArray<string>) => ['node', bundle, ...args]

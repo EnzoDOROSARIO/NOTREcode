@@ -47,11 +47,11 @@ export const events = IslandEvents
 const shownPairs = 4
 
 export const DiscoverMessage = UiSchema.TaggedEnum({
-  /** `index`: where the public index stands; absent when the answer carries none. */
+  /** `index`: where the public catalog stands; absent when the answer carries none. */
   CatalogLoaded: { entries: Schema.Array(MarketEntry), index: Schema.optionalKey(MarketIndexStatus) },
   CatalogFailed: { message: Schema.String },
   Retried: {},
-  /** Fetch the public index again now, instead of the copy cached for hours. */
+  /** Fetch the public catalog again now, instead of the copy cached for hours. */
   Refreshed: {},
   LoadedSteps: { steps: Schema.Array(OnboardingStepStatus) },
   /** `onboarding.status` refused: the steps' own failure, which leaves the catalog standing. */
@@ -74,7 +74,7 @@ export const DiscoverMessage = UiSchema.TaggedEnum({
   Toggle: { id: Schema.String, enable: Schema.Boolean },
   Toggled: { id: Schema.String, result: ChangeResult },
   FailedWrite: { message: Schema.String },
-  /** Install a plugin only the public index lists, from the source it names, with the permissions granted so far. */
+  /** Install a plugin only the public catalog lists, from the source it names, with the permissions granted so far. */
   Install: { id: Schema.String, source: Schema.String, grant: Schema.Array(Schema.String) },
   /** The plugin asks for permissions: the person allows them, or cancels. */
   AskedGrant: { id: Schema.String, source: Schema.String, missing: Schema.Array(Schema.String) },
@@ -233,7 +233,7 @@ const DiscoverModel = Schema.Struct({
   query: Schema.String,
   tag: Schema.String,
   state: DiscoverStateFilter,
-  /** Where the public index stands; `null` until the catalog answered. */
+  /** Where the public catalog stands; `null` until the catalog answered. */
   index: Schema.NullOr(MarketIndexStatus),
   /** The permissions a plugin being installed asks for, waiting for the person to allow them. */
   grant: Schema.NullOr(Schema.Struct({ id: Schema.String, source: Schema.String, missing: Schema.Array(Schema.String) })),
@@ -484,7 +484,7 @@ const signatureWords = { verified: 'Verified', unsigned: 'Unsigned', mismatch: '
 >
 
 /**
- * The public index's verdict on a release (marketplace-plan D12), like npm's provenance badge: shown, never blocking.
+ * The public catalog's verdict on a release (marketplace-plan D12), like npm's provenance badge: shown, never blocking.
  * Nothing for a built-in or a plugin file, which ship with this installation.
  */
 const signatureBadge = (h: Html.H<DiscoverMessage>, entry: MarketEntry) => {

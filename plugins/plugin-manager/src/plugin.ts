@@ -380,7 +380,7 @@ const exposures = exposeTools({
  */
 export const makePluginManagerPlugin = (options: {
   readonly updates: { readonly checkout?: string | undefined; readonly remote?: string | undefined; readonly branch?: string | undefined }
-  readonly index: { readonly enabled?: boolean | undefined; readonly url?: string | undefined; readonly maxAgeHours?: number | undefined }
+  readonly catalog: { readonly enabled?: boolean | undefined; readonly url?: string | undefined; readonly maxAgeHours?: number | undefined }
 }) =>
   definePlugin({
     id: managerId,
@@ -414,8 +414,8 @@ export const makePluginManagerPlugin = (options: {
       )
       const index = yield* PluginIndex.make({
         home: control.home,
-        url: options.index.enabled === false ? null : (options.index.url ?? PluginIndex.defaultUrl),
-        maxAge: Duration.hours(options.index.maxAgeHours ?? 6),
+        url: options.catalog.enabled === false ? null : (options.catalog.url ?? PluginIndex.defaultUrl),
+        maxAge: Duration.hours(options.catalog.maxAgeHours ?? 6),
         timeout: Duration.seconds(5),
         http,
         identities,

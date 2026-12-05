@@ -7,17 +7,17 @@ import { type MarketIndexStatus, type MarketSignature, MarketFeature } from './c
 import { Store } from './store.ts'
 
 /**
- * The public plugin index (marketplace-plan D7): one static `maocode.plugins.json` in a GitHub repo, fetched over HTTPS, cached
+ * The public plugin catalog (marketplace-plan D7): one static `maocode.catalog.json` in the maocode repository, fetched over HTTPS, cached
  * under the installation home and joined into `plugins.catalog`. A failed fetch answers with the last copy, or with no
  * index at all: Discover never stops on the network. Each release may carry a did:key signature over its id, version,
  * source and integrity (D12); the verdict is shown, never enforced.
  */
 
-const defaultUrl = 'https://raw.githubusercontent.com/astahmer/maocode-plugins/main/maocode.plugins.json'
+const defaultUrl = 'https://raw.githubusercontent.com/astahmer/maocode/main/plugins/plugin-manager/registry/maocode.catalog.json'
 
 const IndexScreenshot = Schema.Struct({ desktop: Schema.String, phone: Schema.optionalKey(Schema.String) })
 
-/** One release as `maocode.plugins.json` lists it. */
+/** One release as `maocode.catalog.json` lists it. */
 const IndexRelease = Schema.Struct({
   id: Schema.NonEmptyString,
   name: Schema.NonEmptyString,
@@ -100,10 +100,23 @@ const parse = Effect.fn('plugin index parse')(function* (identities: KeyIdentiti
   return { releases: checked, skipped: decoded.length - releases.length }
 })
 
+/**
+ * The copy of the default catalog this build carries (the repository file the default URL reads on main): what
+ * Discover lists when the fetch fails and no copy was cached yet, so a first run offline still has the catalog.
+ */
+const bundled = Effect.promise(() => import('../registry/maocode.catalog.json', { with: { type: 'json' } })).pipe(
+  Effect.map(module => JSON.stringify(module.default)),
+)
+
+/** The releases one catalog text lists, signatures checked; `null` when the text is not a catalog. */
+const releasesOf = Effect.fn('plugin catalog releases read')(function* (text: string) {
+  return yield* parse(yield* KeyIdentities, text)
+})
+
 /** A screenshot the index links by URL rather than a file inside a package. */
 const isRemote = (file: string) => /^https?:\/\//u.test(file)
 
-const indexHint = 'Check the address in plugins.builtin.plugin-manager.config.index.url, or turn the index off with index.enabled: false.'
+const indexHint = 'Check the address in plugins.builtin.plugin-manager.config.catalog.url, or turn the catalog off with catalog.enabled: false.'
 
 /** A failed fetch is not retried on every Discover keystroke: the next one waits this long, unless asked to refresh. */
 const retryAfter = Duration.minutes(1)
@@ -136,7 +149,7 @@ const make = Effect.fn('plugin index make')(function* (options: {
 
   const answer = (
     state: MarketIndexStatus['state'],
-    copy: { readonly url: string; readonly fetchedAt: number; readonly text: string },
+    copy: { readonly url: string; readonly fetchedAt: number | null; readonly text: string },
     detail: string | null,
   ) =>
     Effect.gen(function* () {
@@ -148,14 +161,14 @@ const make = Effect.fn('plugin index make')(function* (options: {
             state: 'unreachable' as const,
             fetchedAt: copy.fetchedAt,
             releases: 0,
-            detail: `${copy.url} is not a plugin index (version 1). ${indexHint}`,
+            detail: `${copy.url} is not a plugin catalog (version 1). ${indexHint}`,
           },
           releases: [],
         }
       const skipped =
         parsed.skipped === 0
           ? null
-          : `${parsed.skipped} entr${parsed.skipped === 1 ? 'y is' : 'ies are'} not the shape an index release has and are not listed.`
+          : `${parsed.skipped} entr${parsed.skipped === 1 ? 'y is' : 'ies are'} not the shape a catalog release has and are not listed.`
       return {
         status: {
           url: copy.url,
@@ -189,6 +202,8 @@ const make = Effect.fn('plugin index make')(function* (options: {
     if (!backingOff) yield* Ref.set(lastFailure, now)
     const why = `${url} did not answer.`
     if (usable !== null) return yield* answer('stale', usable, `${why} Showing the copy fetched earlier; Refresh fetches it again.`)
+    if (url === defaultUrl)
+      return yield* answer('stale', { url, fetchedAt: null, text: yield* bundled }, 'Showing the catalog this build carries; Refresh fetches it again.')
     return { status: { url, state: 'unreachable' as const, fetchedAt: null, releases: 0, detail: `${why} ${indexHint}` }, releases: [] } satisfies IndexAnswer
   })
 
@@ -203,7 +218,7 @@ const make = Effect.fn('plugin index make')(function* (options: {
     const named = release?.release.screenshots?.some(pair => pair.desktop === input.file || pair.phone === input.file) === true
     if (!named || !isRemote(input.file))
       return yield* Store.failed(
-        `${input.file} is not a screenshot the plugin index names for ${input.id}`,
+        `${input.file} is not a screenshot the plugin catalog names for ${input.id}`,
         `Ask for one of the files \`mao plugins catalog --query ${input.id}\` lists under screenshots.`,
       )
     const response = yield* client
@@ -226,4 +241,6 @@ export class PluginIndex {
   static readonly signedPayload = signedPayload
   static readonly isRemote = isRemote
   static readonly make = make
+  static readonly bundled = bundled
+  static readonly releasesOf = releasesOf
 }

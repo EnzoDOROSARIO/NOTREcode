@@ -20,19 +20,20 @@ export const pluginManagerBuiltin: BuiltinPlugin = builtin({
         branch: Schema.optionalKey(Schema.NonEmptyString).annotate({ description: 'The branch of that remote it follows. Default main.' }),
       }),
     ).annotate({ description: "Update maocode: the checkout, remote and branch the status bar's Update chip and its panel follow." }),
-    index: Schema.optionalKey(
+    catalog: Schema.optionalKey(
       Schema.Struct({
         enabled: Schema.optionalKey(Schema.Boolean).annotate({
-          description: 'Read the public plugin index. Default on; off lists only what this installation has.',
+          description: 'Read the public plugin catalog. Default on; off lists only what this installation has.',
         }),
         url: Schema.optionalKey(Schema.NonEmptyString).annotate({
-          description: 'The maocode.plugins.json to read (a static file, usually in a GitHub repo). Default: the maocode plugins index.',
+          description:
+            'The maocode.catalog.json to read (a static file). Default: the one in the maocode repository, with the copy this build carries when it cannot be fetched.',
         }),
         maxAgeHours: Schema.optionalKey(Schema.Number.check(Schema.isGreaterThan(0))).annotate({
           description: 'How long a fetched copy answers before the next fetch. Default 6.',
         }),
       }),
-    ).annotate({ description: 'Discover: the public plugin index listed next to the plugins this installation has.' }),
+    ).annotate({ description: 'Discover: the public plugin catalog listed next to the plugins this installation has.' }),
   }),
   manifest: {
     tags: ['ui'],
@@ -41,5 +42,5 @@ export const pluginManagerBuiltin: BuiltinPlugin = builtin({
     name: 'Plugin manager',
     capabilities: { operations: ['plugins.*', 'packs.*', 'onboarding.status'], permissions: ['fs', 'net', 'process'] },
   },
-  load: async config => [(await import('./plugin.ts')).makePluginManagerPlugin({ updates: config.updates ?? {}, index: config.index ?? {} })],
+  load: async config => [(await import('./plugin.ts')).makePluginManagerPlugin({ updates: config.updates ?? {}, catalog: config.catalog ?? {} })],
 })
