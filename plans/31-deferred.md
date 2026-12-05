@@ -80,10 +80,13 @@ Status tags follow [README.md](README.md#status-legend). A row that needs more t
 
 ## Secrets
 
-| Item                                                               | Status   | Why                                                             | Source           | Date       |
-| ------------------------------------------------------------------ | -------- | --------------------------------------------------------------- | ---------------- | ---------- |
-| Windows credential store (`@napi-rs/keyring`)                      | DEFERRED | opt-in plugin, later                                            | secrets-store.md | 2026-11-26 |
-| Vault writes (`secrets.writeTo`: `secret` CLI, `op`, 1Password, …) | DEFERRED | vaults are read-only in v1; the write target is a later setting | secrets-store.md | 2026-11-26 |
+| Item                                                               | Status   | Why                                                             | Source                 | Date       |
+| ------------------------------------------------------------------ | -------- | --------------------------------------------------------------- | ---------------------- | ---------- |
+| Windows credential store (`@napi-rs/keyring`)                      | DEFERRED | opt-in plugin, later                                            | secrets-store.md       | 2026-11-26 |
+| Vault writes (`secrets.writeTo`: `secret` CLI, `op`, 1Password, …) | DEFERRED | vaults are read-only in v1; the write target is a later setting | secrets-store.md       | 2026-11-26 |
+| Persistent secret grant per machine (age at rest, service user)    | DEFERRED | slice 2 of secret sharing, for long-lived services              | secret-sharing-plan.md | 2026-12-05 |
+| Inbox card when a secret grant is proposed                         | DEFERRED | slice 1 shows proposals on the Secrets page and in the CLI      | secret-sharing-plan.md | 2026-12-05 |
+| Fleet `RunStream` and chat bridge resolve through secret sharing   | DEFERRED | wired after slice 1 lands                                       | secret-sharing-plan.md | 2026-12-05 |
 
 ## Runtimes
 
