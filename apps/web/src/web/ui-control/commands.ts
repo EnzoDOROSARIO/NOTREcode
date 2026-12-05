@@ -71,6 +71,8 @@ const specs = {
   'rail.hide': { affects: ['layout.docks'] },
   'rail.reset': { affects: ['layout.docks'] },
   'thread.rename': { affects: [Tabs] },
+  // The person's name for a kind (`web.panelNames`): the rail and the tabs draw it.
+  'panel.rename': { affects: [Tabs, 'kernel'] },
   'thread.mark': { affects: ['items.threads'] },
   'thread.copy': { affects: ['clipboard'] },
   'thread.mention': { affects: [Composer], when: focused },

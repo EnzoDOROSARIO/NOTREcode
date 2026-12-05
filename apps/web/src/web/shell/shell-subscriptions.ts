@@ -272,6 +272,19 @@ const settingsPlacement = followWebSettings(['web.settingsOpensIn']).pipe(
 
 const decodeRegionLayout = Schema.decodeUnknownOption(RegionLayout)
 
+const decodePanelNames = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.String))
+
+/**
+ * `web.panelNames`, followed live: the registry draws each kind under the person's name (the rail, the tabs, the
+ * palette), and the Model holds them so the page draws again. A value that does not decode is no names.
+ */
+const panelNames = (registry: ShellRegistry) =>
+  followWebSettings(['web.panelNames']).pipe(
+    Stream.map(([names]) => Option.getOrElse(decodePanelNames(names ?? {}), () => ({}))),
+    Stream.tap(names => Effect.sync(() => registry.rename(names))),
+    Stream.map(names => ShellMessage.ReceivedPanelNames({ names })),
+  )
+
 /** `web.regions`, followed live: a value that does not decode is the default layout. */
 const regionLayout = followWebSettings(['web.regions']).pipe(
   Stream.map(([layout]) => ShellMessage.ReceivedRegionLayout({ layout: Option.getOrElse(decodeRegionLayout(layout ?? {}), () => ({})) })),
@@ -423,6 +436,7 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
       Subscription.make('threads-leaving', connected, on => (on ? threadsLeaving : Stream.empty)),
       Subscription.make('settings-placement', connected, on => (on ? settingsPlacement : Stream.empty)),
       Subscription.make('region-layout', connected, on => (on ? regionLayout : Stream.empty)),
+      Subscription.make('panel-names', connected, on => (on ? panelNames(options.registry) : Stream.empty)),
       // Read again on every Modified or search start, so a value written outside this page is listed.
       Subscription.make(
         'settings-index',

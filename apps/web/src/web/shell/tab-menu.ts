@@ -1,7 +1,10 @@
 import { Command, Component, Mount, type View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { Layouts, type Panel } from '@maocode/docklayout/tree'
-import { Effect, Schema } from 'effect'
+import { loadChunk } from '@maocode/web-plugin/chunk-load'
+import { toasts } from '@maocode/web-plugin/toast'
+import { Effect, Layer, Schema } from 'effect'
+import { describeError } from '../errors.ts'
 import { css } from '../design/css.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { ShellLayout, shellKinds } from './shell-layout.ts'
@@ -18,6 +21,8 @@ import { ThreadAct } from './thread-tab-act.ts'
 
 /** The menu's key in the layout's `menu`: the tab it is open for. */
 const menuPrefix = 'tab:'
+
+const configContracts = loadChunk(() => import('@maocode/config/contracts'))
 
 /**
  * The tab a layout menu key names, when it is a tab's menu. `tab:<panel>|<element id>` opens it against another control
@@ -52,7 +57,8 @@ const factsOf = (model: ShellModel, panel: Panel, anchor: string): TabFacts | nu
     anchor,
     threadId,
     pinned: panel.pinned === true,
-    editable: threadId !== '' && dock === undefined,
+    // A thread tab's title edits in a strip; any other tab's names its kind, in a strip or a sidebar's header.
+    editable: panel.kind === shellKinds.thread ? threadId !== '' && dock === undefined : true,
     othersClosable: group.panels.some(closable),
     rightClosable: group.panels.slice(group.panels.indexOf(panel.id) + 1).some(closable),
     place: dock ?? (Layouts.isFloating(layout, group.id) ? 'floating' : 'main'),
@@ -169,6 +175,29 @@ class ActOnThread extends Command.Service<ActOnThread>()('shell/ActOnThread', {
   )
 }
 
+/**
+ * Writes the person's panel names (`web.panelNames` through `config.set`); the page follows the change back
+ * (`shell-subscriptions.ts`), so every open page draws it. A failure is a toast saying to try again.
+ */
+class SavePanelNames extends Command.Service<SavePanelNames>()('shell/SavePanelNames', {
+  args: { names: Schema.Record(Schema.String, Schema.String) },
+  success: ShellMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ names }) =>
+        configContracts.pipe(
+          Effect.flatMap(contracts => client.invoke(contracts.configSet, { key: 'web.panelNames', value: names })),
+          Effect.catch(error =>
+            Effect.sync(() => toasts.show({ message: `The panel name was not saved: ${describeError(error)} Rename it again once the server answers.` })),
+          ),
+          Effect.as(ShellMessage.MovedFocus()),
+        )
+    }),
+  )
+}
+
 /** The tab menu: its view, what it reads of a tab, the title field, and the Command its thread entries run. */
 export class TabMenu {
   static readonly view = view
@@ -178,5 +207,6 @@ export class TabMenu {
   static readonly keyFor = keyFor
   static readonly threadIdOf = threadIdOf
   static readonly act = ActOnThread
-  static readonly layer = ActOnThread.layer
+  static readonly saveNames = SavePanelNames
+  static readonly layer = Layer.mergeAll(ActOnThread.layer, SavePanelNames.layer)
 }

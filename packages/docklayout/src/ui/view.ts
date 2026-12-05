@@ -1725,7 +1725,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
               .on('pointerdown', pointer =>
                 pointer.button === 0 ? wrap(LayoutMessage.PressedTab({ panel: shown.id, x: pointer.x, y: pointer.y, button: 0 })) : undefined,
               )
-              .children(h.span.class(gripGlyph).attr('data-grip-glyph', ''), h.span.class(styles.grow).children(title)),
+              .children(h.span.class(gripGlyph).attr('data-grip-glyph', ''), inputs.tabLabel?.(shown) ?? h.span.class(styles.grow).children(title)),
             h.div.class(styles.actions).children(
               h.button
                 .attr('type', 'button')
@@ -1977,33 +1977,37 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
                           const title = titleOf(panel)
                           const shown = current?.id === panel.id
                           const position = panelIds.indexOf(panel.id)
+                          // A field the host draws for the shown tab (its title being edited) takes the button's place: a
+                          // field inside a button would lose its keys to the button's.
+                          const label = shown ? inputs.tabLabel?.(panel) : undefined
                           return h.div
                             .key(panel.id)
                             .class(styles.switchItem)
                             .attr('data-selected', String(shown))
                             .attr('data-before', String(position < shownAt))
                             .children(
-                              h.button
-                                .attr('type', 'button')
-                                .attr('role', 'tab')
-                                .class(styles.switch)
-                                .attr('data-wb-switch', panel.id)
-                                .attr('aria-selected', String(shown))
-                                .attr('aria-label', shown ? undefined : title)
-                                // One tab stop for the whole switcher: the shown panel's item, reached with the arrows.
-                                .attr('tabindex', shown ? '0' : '-1')
-                                .on('click', wrap(LayoutMessage.ActivatedTab({ panel: panel.id })))
-                                .on(
-                                  'keydown',
-                                  key => {
-                                    if (key.ctrl || key.alt || key.meta) return undefined
-                                    const neighbour = tabNeighbour(key.key, panelIds, position)
-                                    if (neighbour !== undefined) return wrap(LayoutMessage.ActivatedTab({ panel: neighbour }))
-                                    return undefined
-                                  },
-                                  { preventDefault: true },
-                                )
-                                .children(iconOf(panel), h.span.class(shown ? styles.tabTitle : styles.hiddenTitle).children(title), badgeOf(panel, 'tab')),
+                              label ??
+                                h.button
+                                  .attr('type', 'button')
+                                  .attr('role', 'tab')
+                                  .class(styles.switch)
+                                  .attr('data-wb-switch', panel.id)
+                                  .attr('aria-selected', String(shown))
+                                  .attr('aria-label', shown ? undefined : title)
+                                  // One tab stop for the whole switcher: the shown panel's item, reached with the arrows.
+                                  .attr('tabindex', shown ? '0' : '-1')
+                                  .on('click', wrap(LayoutMessage.ActivatedTab({ panel: panel.id })))
+                                  .on(
+                                    'keydown',
+                                    key => {
+                                      if (key.ctrl || key.alt || key.meta) return undefined
+                                      const neighbour = tabNeighbour(key.key, panelIds, position)
+                                      if (neighbour !== undefined) return wrap(LayoutMessage.ActivatedTab({ panel: neighbour }))
+                                      return undefined
+                                    },
+                                    { preventDefault: true },
+                                  )
+                                  .children(iconOf(panel), h.span.class(shown ? styles.tabTitle : styles.hiddenTitle).children(title), badgeOf(panel, 'tab')),
                               // Only the shown tab closes from the strip; the others close from More panels or once shown.
                               shown
                                 ? h.button

@@ -24,6 +24,26 @@ describe('contribution order', () => {
 })
 
 describe('registry', () => {
+  it('draws a kind under the name the person gave it, everywhere the kind is read, and its own name once the rename is removed', () => {
+    const registry = createRegistry<IslandParams>()
+    registry.registerKind({ id: 'vcs-history', title: 'VCS graph' })
+    registry.registerKind({ id: 'usage', title: 'Usage' })
+    const before = registry.version()
+    registry.rename({ 'vcs-history': 'VCS', gone: 'Nothing' })
+    expect(registry.kind('vcs-history')?.title).toBe('VCS')
+    expect(registry.kinds().map(kind => kind.title)).toEqual(['VCS', 'Usage'])
+    expect(registry.declaredTitle('vcs-history')).toBe('VCS graph')
+    expect(registry.version()).toBeGreaterThan(before)
+    // A plugin reloaded keeps the person's name over its own.
+    registry.registerKind({ id: 'vcs-history', title: 'Revision graph' })
+    expect(registry.kind('vcs-history')?.title).toBe('VCS')
+    registry.rename({})
+    expect(registry.kind('vcs-history')?.title).toBe('Revision graph')
+    const version = registry.version()
+    registry.rename({})
+    expect(registry.version(), 'the same names twice change nothing').toBe(version)
+  })
+
   it('leaves a hidden slot item out of its slot until it is registered again', () => {
     const registry = createRegistry<IslandParams>()
     const body = () => Promise.resolve(labelBody('plan'))

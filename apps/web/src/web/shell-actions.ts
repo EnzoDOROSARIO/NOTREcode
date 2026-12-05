@@ -1426,12 +1426,15 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: "Edit a tab's title",
     description:
-      "Turns a thread tab's title into a field, as its menu's Edit title does: Enter renames the thread (page.thread.rename), Escape leaves it. To rename a thread outright, run page.thread.rename.",
+      "Turns a tab's title into a field, as its menu's Edit title or Rename does: Enter renames the thread (page.thread.rename) or, for any other tab, its panel kind (page.panel.rename); Escape leaves it. To rename outright, run page.thread.rename or page.panel.rename.",
     input: tabInput,
     run: call => {
       const tab = tabOf(call.model, call.input.panel)
       if (typeof tab === 'string') return tab
-      if (tab.kind !== shellKinds.thread) return `Only a thread tab has a title to edit; ${tab.id} is a ${tab.kind} tab.`
+      // Any other tab's title is its kind's name: shown first, its field renames the kind (page.panel.rename), in a strip
+      // or a sidebar's header. Shown without the tab taking the caret: that later focus would blur the field and close it.
+      if (tab.kind !== shellKinds.thread)
+        return [call.m.GotPanelsMessage({ message: LayoutMessage.ShowedTab({ panel: tab.id }) }), call.m.BeganTabTitle({ panel: tab.id })]
       if ((call.model.threads[tab.id]?.threadView.threadId || ShellLayout.threadOf(tab)) === '')
         return 'The new-thread page has no title yet: send its first message, then edit the title.'
       const group = Object.values(call.model.panels.layout.groups).find(candidate => candidate.panels.includes(tab.id))
@@ -1574,6 +1577,15 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     description: "Renames a thread (`threads.rename`), as a thread tab's Edit title does; every tab and list showing it follows. Run only when the user asked.",
     input: Schema.Struct({ threadId: ThreadId, title: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(200)) }),
     run: call => [call.m.ActedOnThread({ threadId: call.input.threadId, act: { _tag: 'Rename', title: call.input.title.trim() } })],
+  }),
+  action({
+    name: 'panel.rename',
+    webmcpLocal: true,
+    title: 'Rename a panel',
+    description:
+      "Gives a panel kind (`vcs-history`, `usage`… page.state lists the kinds) your own name, shown in the rail, the tabs and the palette (`web.panelNames`), as a rail item's or a tab's Rename does; an empty title gives back the plugin's name. Run only when the user asked.",
+    input: Schema.Struct({ kind: Schema.NonEmptyString, title: Schema.String.check(Schema.isMaxLength(40)) }),
+    run: call => [call.m.RenamedPanel({ kind: call.input.kind, title: call.input.title.trim() })],
   }),
   action({
     name: 'thread.mark',
@@ -1835,6 +1847,7 @@ export const paletteless = {
   'presence.follow': 'it needs a participant: a row of the watching chip in the thread header runs it',
   'presence.unfollow': 'the follow bar’s Stop runs it, and any own key, wheel or press ends following',
   'thread.rename': 'a thread tab’s Edit title (page.tab.rename, listed) and the thread list’s Rename run it',
+  'panel.rename': 'a rail item’s or a tab’s Rename (page.tab.rename, listed) runs it',
   'thread.mark': 'it needs a thread id: a thread tab’s Change status › and the thread list’s row menu run it',
   'thread.copy': 'it needs a thread id: a thread tab’s Copy › runs it',
   'thread.mention': 'it needs a thread id: a thread tab’s @Mention thread runs it, and the message box completes `@thread:`',

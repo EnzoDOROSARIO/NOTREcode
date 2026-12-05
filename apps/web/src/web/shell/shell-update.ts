@@ -16,6 +16,7 @@ import { Palette, paletteInitial } from '../views/palette.ts'
 import { Picker, pickerClosed, pickerInitial, pickerOpened } from '../views/picker.ts'
 import type { RowObject } from '../views/row-object.ts'
 import { ChromeParts, type IslandHostMessage, SettingsDialogMessage } from './chrome-parts.ts'
+import type { Panel } from '@maocode/docklayout/tree'
 import { readLastThreadPanel, RememberLastThreadPanel } from './last-thread.ts'
 import { railToOffer, readRailOffered, RememberRailOffered } from './rail-offers.ts'
 import { SettingsSectionsMessage, SettingsSectionsPart } from './settings-sections-part.ts'
@@ -313,6 +314,10 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
   )
 
   const layout = makeLayoutPart({ registry: options.registry, defaultDocument: ShellLayout.defaultDocument, upgrade: ShellLayout.upgrade })
+
+  /** A tab's title as it draws: the thread's, the panel's own, else its kind's under the person's name. */
+  const shownTitle = (model: ShellModel, panel: Panel): string =>
+    ShellRead.panelTitle(model, panel) ?? panel.title ?? options.registry.kind(panel.kind)?.title ?? panel.kind
 
   /**
    * Matches the live thread panels to the layout's thread tabs: a new tab gets a panel, a closed one loses it, and a
@@ -672,6 +677,14 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         return step({ ...model, settingsIndex: message.index })
       case 'ReceivedRegionLayout':
         return step({ ...model, regionLayout: message.layout })
+      case 'ReceivedPanelNames':
+        return step({ ...model, panelNames: message.names })
+      case 'RenamedPanel': {
+        const { [message.kind]: _previous, ...others } = model.panelNames
+        const declared = options.registry.declaredTitle(message.kind)
+        const names = message.title === '' || message.title === declared ? others : { ...others, [message.kind]: message.title }
+        return step({ ...model, panelNames: names }, [TabMenu.saveNames.make({ names })])
+      }
       case 'OpenedSettingsTab':
         return step(closeSettings(model), [OpenSettingsPanel.make({}), ...loadingSettings()])
       case 'ToggledSettingsSize':
@@ -875,7 +888,10 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         // The caret goes back to the tab first; a command that moves it (a closed tab, an edited title) runs after.
         const closed = layout.layoutUpdate(model.panels, LayoutMessage.ToggledMenu({ menu: null }))
         const ran = runCommand({ ...model, panels: closed.model, tabSubmenu: '' }, message.command)
-        return step(ran.model, [...lifted(closed.commands, toPanels), MoveFocus.make({ selector: `#wb-tab-${message.panel}` }), ...ran.commands])
+        // A title field it opened takes the caret itself: handing it to a rail item after would blur and close the field.
+        const fieldOpened = ran.model.tabTitle !== null && model.tabTitle === null
+        const back = fieldOpened ? [] : [MoveFocus.make({ selector: `#wb-tab-${message.panel}` })]
+        return step(ran.model, [...lifted(closed.commands, toPanels), ...back, ...ran.commands])
       }
       case 'ClosedTabMenu': {
         if (TabMenu.openFor(model.panels.menu) !== message.panel) return step(model)
@@ -892,7 +908,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       case 'BeganTabTitle': {
         const panel = model.panels.layout.panels[message.panel]
         if (panel === undefined) return step(model)
-        return step({ ...model, tabTitle: { panel: panel.id, value: ShellRead.panelTitle(model, panel) ?? panel.title ?? '' } })
+        return step({ ...model, tabTitle: { panel: panel.id, value: shownTitle(model, panel) } })
       }
       case 'TypedTabTitle':
         return model.tabTitle === null ? step(model) : step({ ...model, tabTitle: { ...model.tabTitle, value: message.value } })
@@ -944,7 +960,13 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
     const settled = step({ ...model, tabTitle: null }, [MoveFocus.make({ selector: `#wb-tab-${editing.panel}` })])
     const threadId = panel === undefined ? '' : TabMenu.threadIdOf(model, panel)
     const title = editing.value.trim()
-    if (panel === undefined || threadId === '' || title === '' || title === ShellRead.panelTitle(model, panel)) return settled
+    if (panel === undefined || title === shownTitle(model, panel)) return settled
+    // Any other tab names its kind: the person's name for it (`page.panel.rename`), a blank one gives the plugin's back.
+    if (panel.kind !== shellKinds.thread) {
+      const named = runCommand(settled.model, { id: pageCommandId('panel.rename'), input: { kind: panel.kind, title } })
+      return step(named.model, [...settled.commands, ...named.commands])
+    }
+    if (threadId === '' || title === '') return settled
     const ran = runCommand(settled.model, { id: pageCommandId('thread.rename'), input: { threadId, title } })
     return step(ran.model, [...settled.commands, ...ran.commands])
   }
@@ -1033,6 +1055,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       pluginsLoaded: false,
       settingsExpanded: false,
       regionLayout: {},
+      panelNames: {},
       settingsOpensIn: 'tab',
       settingsRestoring: false,
       settingsIndex: { plugins: [], modified: [] },

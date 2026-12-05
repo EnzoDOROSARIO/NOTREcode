@@ -101,8 +101,16 @@ export interface Registry<R = never> {
    * show this page, such as a read this page's credential is not exposed to.
    */
   readonly hideSlotItem: (key: string) => void
+  /** The kinds, each under the name the person gave it (`rename`), else its plugin's. */
   readonly kinds: () => ReadonlyArray<PanelKind<R>>
   readonly kind: (id: string) => PanelKind<R> | undefined
+  /**
+   * The person's names for kinds (`web.panelNames`), replacing the last ones: every surface reading `kind`/`kinds` (the
+   * rail, the tabs, the palette) draws them. A name for a kind nobody registered waits for it.
+   */
+  readonly rename: (names: Readonly<Record<string, string>>) => void
+  /** A kind's own title, as its plugin declares it, whatever the person renamed it to. */
+  readonly declaredTitle: (id: string) => string | undefined
   /** A slot's items, unordered: `orderContributions` (with the view) applies their `before`/`after`. */
   readonly slotItems: (slot: string) => ReadonlyArray<SlotItem<R>>
   /** How the timeline draws a tool's row (`ToolView`), registered by the plugin that owns the tool. */
@@ -150,6 +158,18 @@ export const createRegistry = <R = never>(): Registry<R> => {
   const hidden = new Set<string>()
   const pending = new Map<string, { readonly loader: () => Promise<Body<R>>; readonly loading: Promise<Body<R> | undefined> }>()
   const listeners = new Set<() => void>()
+  const names = new Map<string, string>()
+  /** One renamed copy per kind registration and name, so a caller comparing kinds by identity sees one per rename. */
+  const renamed = new WeakMap<PanelKind<R>, PanelKind<R>>()
+  const named = (kind: PanelKind<R>): PanelKind<R> => {
+    const name = names.get(kind.id)
+    if (name === undefined || name === kind.title) return kind
+    const known = renamed.get(kind)
+    if (known?.title === name) return known
+    const copy = { ...kind, title: name }
+    renamed.set(kind, copy)
+    return copy
+  }
   let version = 0
   const changed = () => {
     version++
@@ -201,8 +221,19 @@ export const createRegistry = <R = never>(): Registry<R> => {
       hidden.add(key)
       changed()
     },
-    kinds: () => [...kinds.values()],
-    kind: id => kinds.get(id),
+    kinds: () => [...kinds.values()].map(named),
+    kind: id => {
+      const kind = kinds.get(id)
+      return kind === undefined ? undefined : named(kind)
+    },
+    rename: next => {
+      const entries = Object.entries(next)
+      if (entries.length === names.size && entries.every(([id, name]) => names.get(id) === name)) return
+      names.clear()
+      for (const [id, name] of entries) names.set(id, name)
+      changed()
+    },
+    declaredTitle: id => kinds.get(id)?.title,
     slotItems: slot => [...items.values()].filter(item => item.slot === slot && !hidden.has(slotItemKey(item))),
     // A view has no body to load: registering it again replaces the data, and the rows draw it on their next pass.
     registerToolView: view => register(toolViews, view.tool, view),

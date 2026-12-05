@@ -127,7 +127,7 @@ const layoutEntries = (facts: TabFacts): ReadonlyArray<Entry> => {
 const sectionsOf = (facts: TabFacts): ReadonlyArray<ReadonlyArray<Entry>> => [
   [
     { value: facts.pinned ? 'unpin' : 'pin', label: facts.pinned ? 'Unpin tab' : 'Pin tab', icon: 'pin' },
-    ...(facts.editable ? [{ value: 'rename', label: 'Edit title', icon: 'pencil' } satisfies Entry] : []),
+    ...(facts.editable ? [{ value: 'rename', label: facts.threadId === '' ? 'Rename' : 'Edit title', icon: 'pencil' } satisfies Entry] : []),
   ],
   ...(facts.threadId === ''
     ? []

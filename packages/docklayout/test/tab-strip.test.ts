@@ -75,9 +75,9 @@ describe('tab operations', () => {
 
 /**
  * The layout part with its view, the store answered by the scene; `newTab` is what a `+` opens. A marker shows while a
- * tab's menu is open, as the shell draws the menu itself from `menu`.
+ * tab's menu is open, as the shell draws the menu itself from `menu`, and always for the `labelled` tab (a title field).
  */
-const host = () => {
+const host = (options: { readonly phone?: boolean; readonly labelled?: string } = {}) => {
   const registry = createRegistry<IslandParams>()
   registerDemoKinds(registry)
   const part = makeLayoutPart({ registry, defaultDocument: emptyDocument, newTab: { kind: 'thread', params: { threadId: 't9' } } })
@@ -85,7 +85,8 @@ const host = () => {
   const Host = Html.component({ name: 'TabStripHost', model: LayoutModel, message: LayoutMessage }).make({
     init: $ => {
       const started = part.layoutInit()
-      return $.set(started.model).run(...started.commands)
+      const model = options.phone === true ? part.layoutUpdate(started.model, LayoutMessage.ChangedViewport({ phone: true })).model : started.model
+      return $.set(model).run(...started.commands)
     },
     update: ($, message) => {
       const next = part.layoutUpdate($.model, message)
@@ -94,7 +95,8 @@ const host = () => {
     view: (h, model) =>
       view(h, model, {
         wrap: message => message,
-        tabLabel: panel => (model.menu === `tab:${panel.id}` ? h.span.attr('data-menu-open', panel.id).children('menu') : null),
+        tabLabel: panel =>
+          model.menu === `tab:${panel.id}` || options.labelled === panel.id ? h.span.attr('data-menu-open', panel.id).children('menu') : null,
       }),
   })
   return Host
@@ -161,6 +163,19 @@ describe('strip controls', () => {
         .keydown(tab('p0'), 'F10', { shift: true })
         .expect(Locator.attr('data-menu-open'))
         .toBeAbsent()
+    }),
+  )
+
+  it.effect('draws the host’s label for the shown tab on a phone too, in place of its switch', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(host({ phone: true, labelled: 'p0' }), {})
+      s.resolve(LoadLayout, LayoutMessage.Restored({ document: { version: documentVersion, layout: twoGroups(), states: {} }, notice: '' }))
+        .expect(Locator.attr('data-menu-open', 'p0'))
+        .toExist()
+        .expect(Locator.attr('data-wb-switch', 'p0'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-wb-switch', 'p2'))
+        .toExist()
     }),
   )
 })

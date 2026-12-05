@@ -16,6 +16,7 @@ import { ShellMessage, type ShellModel } from '../src/web/shell/shell-model.ts'
 import { ShellRead } from '../src/web/shell/shell-read.ts'
 import { makePlaceWriter } from '../src/web/shell/shell-subscriptions.ts'
 import { makeShellActions, makeShellUpdate, shellCommands } from '../src/web/shell/shell-update.ts'
+import { pageActions } from '../src/web/shell-actions.ts'
 import { LoadThreadsPage, ReadClock, SearchThreads, ThreadListMessage, ThreadListNoDeps } from '@maocode/threads/ui/thread-list'
 // @vitest-environment happy-dom
 
@@ -34,7 +35,8 @@ ShellLayout.registerKinds(registry)
 // Usage and Traces are plugin kinds asking for the rail: once the page's plugin UI loads they join it as p5 and p6.
 registry.registerKind({ id: 'usage', title: 'Usage', multiple: false, rail: true })
 registry.registerKind({ id: 'traces', title: 'Traces', multiple: false, rail: true })
-const shell = makeShellUpdate({ registry, shellActions: makeShellActions(Effect.succeed(() => [])), dialogs: makeDialogHost() })
+const shellActions = makeShellActions(Effect.succeed(pageActions))
+const shell = makeShellUpdate({ registry, shellActions, dialogs: makeDialogHost() })
 
 const search = (): string => globalThis.location.search
 const entries = (): number => globalThis.history.length
@@ -352,6 +354,43 @@ describe('the thread list: a keystroke refines the entry it types into, a sort i
       assert.include(search(), 'p.threads.sort=title', 'the sort is in the address bar')
       assert.strictEqual(entries(), mark + 1, 'and the sort is one entry')
     }),
+  )
+})
+
+describe('a panel kind takes the name the person gives it (owner round 28 #4)', () => {
+  it.effect('a sidebar item’s Rename edits its title in place, and Enter names the kind; the plugin’s own name comes back when cleared', () =>
+    Effect.gen(function* () {
+      fresh()
+      const page = yield* harness
+      const thread = yield* page.withThreadA
+      const shown = yield* page.step(thread, ShellMessage.GotPanelsMessage({ message: LayoutMessage.ActivatedTab({ panel: 'p5' }) }))
+      yield* shellActions.load
+      const loaded = yield* page.step(shown, ShellMessage.LoadedShellActions())
+      const editing = yield* page.step(loaded, ShellMessage.PaletteCommandRan({ command: { id: 'page.tab.rename', input: { panel: 'p5' } } }))
+      assert.deepStrictEqual(editing.tabTitle, { panel: 'p5', value: 'Usage' }, 'a sidebar panel’s title becomes a field holding its name')
+      const typed = yield* page.step(editing, ShellMessage.TypedTabTitle({ value: 'Spend ' }))
+      const named = yield* page.step(typed, ShellMessage.CommittedTabTitle())
+      assert.deepStrictEqual(named.panelNames, { usage: 'Spend' })
+      assert.isNull(named.tabTitle)
+
+      const cleared = yield* page.step(named, ShellMessage.RenamedPanel({ kind: 'usage', title: '' }))
+      assert.deepStrictEqual(cleared.panelNames, {}, 'an empty name gives back the plugin’s')
+      const same = yield* page.step(named, ShellMessage.RenamedPanel({ kind: 'usage', title: 'Usage' }))
+      assert.deepStrictEqual(same.panelNames, {}, 'the plugin’s own name stores nothing')
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('a rail item’s menu Rename leaves the caret to the field: nothing hands it to the rail item after, which would close it', () =>
+    Effect.gen(function* () {
+      fresh()
+      const page = yield* harness
+      yield* shellActions.load
+      const loaded = yield* page.step(yield* page.withThreadA, ShellMessage.LoadedShellActions())
+      const ran = shell.update(loaded, ShellMessage.RanTabMenu({ panel: 'p5', command: { id: 'page.tab.rename', input: { panel: 'p5' } } }))
+      assert.deepStrictEqual(ran.model.tabTitle, { panel: 'p5', value: 'Usage' })
+      const moves = ran.commands.map(command => command.name).filter(name => name === 'MoveFocus' || name === 'FocusSelector')
+      assert.deepStrictEqual(moves, [], 'the field’s own mount focuses it')
+    }).pipe(Effect.scoped),
   )
 })
 

@@ -67,6 +67,13 @@ const WebConfig = Schema.Struct({
       default: {},
     }),
   ),
+  panelNames: Schema.optionalKey(
+    Schema.Record(Schema.String, Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(40))).annotate({
+      description:
+        "Your own name for a panel kind (`vcs-history`: `VCS`), shown in the rail, the tabs and the palette instead of the plugin's. Set from a rail item's or a tab's menu (Rename); remove a key to get the plugin's name back. Every open page follows a change.",
+      default: {},
+    }),
+  ),
   statusChips: Schema.optionalKey(
     Schema.Struct({
       order: Schema.Array(Schema.String),

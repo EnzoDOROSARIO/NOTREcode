@@ -91,6 +91,8 @@ export const ShellModel = Schema.Struct({
   settingsTab: Schema.String,
   /** `web.regions`: the region items a person hid or moved first, by region. */
   regionLayout: RegionLayout,
+  /** The person's names for panel kinds (`web.panelNames`), which the registry draws everywhere a kind is named. */
+  panelNames: Schema.Record(Schema.String, Schema.String),
   /** Where Settings opens (`web.settingsOpensIn`): a tab (the default) or the dialog over the page. */
   settingsOpensIn: Schema.Literals(['tab', 'overlay']),
   /** The boot address names a Settings section: it opens once `web.settingsOpensIn` says where, not before. */
@@ -232,6 +234,9 @@ export const ShellMessage = UiSchema.TaggedEnum({
   OpenedSettings: {},
   ReceivedSettingsPlacement: { opensIn: Schema.Literals(['tab', 'overlay']) },
   ReceivedRegionLayout: { layout: RegionLayout },
+  ReceivedPanelNames: { names: Schema.Record(Schema.String, Schema.String) },
+  /** `page.panel.rename`: the person's name for a panel kind; `''` gives back the plugin's. */
+  RenamedPanel: { kind: Schema.String, title: Schema.String },
   ReceivedSettingsIndex: { index: SettingsIndexSchema },
   /** Settings leaves its dialog and becomes a panel (a tab that splits, moves and docks). */
   OpenedSettingsTab: {},

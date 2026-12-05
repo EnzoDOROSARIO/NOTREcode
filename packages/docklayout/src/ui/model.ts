@@ -109,6 +109,8 @@ export const LayoutMessage = UiSchema.TaggedEnum({
   RequestedNewTab: { group: Schema.String },
   /** Showing a tab focuses it: the click, the keyboard and the palette all land the caret on the tab. */
   ActivatedTab: { panel: Schema.String },
+  /** Shows a tab without moving the caret: something drawn in it (a title field) takes the focus instead. */
+  ShowedTab: { panel: Schema.String },
   FocusedGroup: { group: Schema.String },
   /** A rail item clicked: shows its panel, or collapses the dock when it is the one already shown. */
   ClickedRail: { panel: Schema.String },

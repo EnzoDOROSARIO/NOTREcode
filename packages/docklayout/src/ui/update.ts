@@ -736,6 +736,8 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
         return commit({ ...model, menu: null }, Layouts.activatePanel(model.layout, { panel: message.panel }), [
           FocusSelector.make({ selector: tabSelector(message.panel, model.phone) }),
         ])
+      case 'ShowedTab':
+        return commit({ ...model, menu: null }, Layouts.activatePanel(model.layout, { panel: message.panel }))
       case 'ClosedTab': {
         const closed = Layouts.closePanel(model.layout, { panel: message.panel })
         // On a phone, closing the shown panel goes back to the one shown before it, not to its group neighbour.

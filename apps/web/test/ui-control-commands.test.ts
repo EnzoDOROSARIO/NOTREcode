@@ -158,6 +158,8 @@ describe('the web command catalog', () => {
       'palette.forobject',
       'palette.open',
       'panel.open',
+      // A panel kind's own name (`web.panelNames`), as a rail item's or a tab's Rename writes it.
+      'panel.rename',
       'picker.open',
       // Follow mode (M2): navigation an agent may drive too; it never changes the layout.
       'presence.follow',
