@@ -106,6 +106,10 @@ const catalogEntry = (id: string, over: Partial<MarketEntry> & Pick<MarketEntry,
   useCases: [],
   features: [],
   screenshots: [],
+  install: null,
+  signature: null,
+  signer: null,
+  recommended: false,
   ...over,
 })
 

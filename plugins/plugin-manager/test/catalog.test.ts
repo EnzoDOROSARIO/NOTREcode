@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Kernel } from '@maocode/kernel'
-import { Effect } from 'effect'
+import { Effect, FileSystem, Path } from 'effect'
 import { pluginsAsset, pluginsCatalog, pluginsList } from '../src/contracts.ts'
 import { scratch, session } from './harness.ts'
 
@@ -19,6 +19,14 @@ describe('plugins.catalog', () => {
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        // The public index has its own test (plugin-index.test.ts); this one never reaches the network.
+        yield* fs.makeDirectory(dirs.home, { recursive: true })
+        yield* fs.writeFileString(
+          path.join(dirs.home, 'config.json'),
+          JSON.stringify({ plugins: { builtin: { 'plugin-manager': { config: { index: { enabled: false } } } } } }),
+        )
         yield* session({
           home: dirs.home,
           use: Effect.gen(function* () {

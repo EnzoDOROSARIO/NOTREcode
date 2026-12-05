@@ -5994,6 +5994,9 @@ importers:
       '@maocode/design':
         specifier: workspace:*
         version: link:../../packages/design
+      '@maocode/federation':
+        specifier: workspace:*
+        version: link:../federation
       '@maocode/host':
         specifier: workspace:*
         version: link:../../packages/host
@@ -6031,6 +6034,9 @@ importers:
       '@maocode/agent-loop':
         specifier: workspace:*
         version: link:../agent-loop
+      '@maocode/transport':
+        specifier: workspace:*
+        version: link:../../packages/transport
 
   plugins/policies:
     dependencies:

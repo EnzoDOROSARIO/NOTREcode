@@ -1,5 +1,6 @@
 ---
 readme: plugins/whiteboard/README.md
+recommended: yes
 ---
 
 Excalidraw whiteboards per thread and project that agents can draw on, read back and export. Off by default.

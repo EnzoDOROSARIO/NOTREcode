@@ -1,5 +1,6 @@
 ---
 readme: plugins/agent-browser/README.md
+recommended: yes
 ---
 
 A browser per thread: one Chromium process this installation starts, in a fresh profile it made, that an agent reads as roles, names and refs and drives with `navigate`, `click` and `fill`, and that closes with the thread. Off by default, because a browser is a process and machine time, and because the isolation the plan owes (OS sandbox, egress and portal grants) is not proven yet.

@@ -29,6 +29,7 @@
     "@maocode/cli-plugin": "workspace:*",
     "@maocode/conformance": "workspace:*",
     "@maocode/design": "workspace:*",
+    "@maocode/federation": "workspace:*",
     "@maocode/host": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
@@ -42,7 +43,8 @@
     "effect": "catalog:"
   },
   "devDependencies": {
-    "@maocode/agent-loop": "workspace:*"
+    "@maocode/agent-loop": "workspace:*",
+    "@maocode/transport": "workspace:*"
   },
   "maocode": {
     "id": "plugin-manager",

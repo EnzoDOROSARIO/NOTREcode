@@ -1,6 +1,7 @@
 import { Effect, FileSystem, Path, Schema, Struct } from 'effect'
 import { type MarketEntry, MarketFeature, MarketScreenshot, type PluginSummary } from './contracts.ts'
 import { matchesMarketQuery } from './market-match.ts'
+import type { IndexedRelease } from './plugin-index.ts'
 import { Store } from './store.ts'
 
 /** One line of `marketplace.gen.json` (`docs/src/marketplace-data.ts` writes it at `node --run regen`). */
@@ -10,6 +11,8 @@ const MarketLine = Schema.Struct({
   useCases: Schema.Array(Schema.String),
   features: Schema.Array(MarketFeature),
   screenshots: Schema.Array(MarketScreenshot),
+  /** Its catalog page says `recommended: yes`: the first run offers it (marketplace-plan D11). */
+  recommended: Schema.Boolean,
 })
 type MarketLine = typeof MarketLine.Type
 
@@ -37,20 +40,73 @@ const data = Effect.tryPromise({
 /** The fields of a plugin's row the marketplace shows, enumerated: nothing else of the summary leaves the server. */
 const summaryFields = ['id', 'name', 'description', 'kind', 'status', 'version', 'source', 'area', 'tags', 'icon', 'core', 'onboarding'] as const
 
-const entryOf = (plugin: PluginSummary, line: MarketLine | undefined): MarketEntry => ({
-  ...Struct.pick(plugin, summaryFields),
-  pitch: line?.pitch ?? null,
-  useCases: line?.useCases ?? [],
-  features: line?.features ?? [],
-  screenshots: line?.screenshots ?? [],
+const screenshotsOf = (indexed: IndexedRelease | undefined) =>
+  (indexed?.release.screenshots ?? []).map(pair => ({ desktop: pair.desktop, phone: pair.phone ?? null }))
+
+/**
+ * A plugin this installation has: the build's catalog line first, then what the index says of the same id. A built-in
+ * or a plugin file ships with the installation, so it has no signature verdict; an installed one takes the index's, and
+ * one the index does not list is unsigned.
+ */
+const entryOf = (plugin: PluginSummary, line: MarketLine | undefined, indexed: IndexedRelease | undefined): MarketEntry => {
+  const features = line?.features ?? []
+  const screenshots = line?.screenshots ?? []
+  return {
+    ...Struct.pick(plugin, summaryFields),
+    pitch: line?.pitch ?? indexed?.release.pitch ?? null,
+    useCases: line !== undefined && line.useCases.length > 0 ? line.useCases : (indexed?.release.useCases ?? []),
+    features: features.length > 0 ? features : (indexed?.release.features ?? []),
+    screenshots: screenshots.length > 0 ? screenshots : screenshotsOf(indexed),
+    install: null,
+    signature: plugin.kind === 'installed' ? (indexed?.signature ?? 'unsigned') : null,
+    signer: plugin.kind === 'installed' ? (indexed?.signer ?? null) : null,
+    recommended: line?.recommended === true || indexed?.release.recommended === true,
+  }
+}
+
+/** A plugin only the index knows: available to install from the source it names. */
+const indexEntryOf = (indexed: IndexedRelease): MarketEntry => ({
+  id: indexed.release.id,
+  name: indexed.release.name,
+  description: indexed.release.description,
+  kind: 'index',
+  status: 'available',
+  version: indexed.release.version,
+  source: indexed.release.source,
+  area: indexed.area,
+  tags: indexed.tags,
+  icon: indexed.release.icon ?? null,
+  core: false,
+  onboarding: 0,
+  pitch: indexed.release.pitch ?? null,
+  useCases: indexed.release.useCases ?? [],
+  features: indexed.release.features ?? [],
+  screenshots: screenshotsOf(indexed),
+  install: indexed.release.source,
+  signature: indexed.signature,
+  signer: indexed.signer,
+  recommended: indexed.release.recommended === true,
 })
 
-/** Every plugin the installation lists, joined with what the build's catalog says about it, by name. */
-const catalog = (options: { readonly plugins: ReadonlyArray<PluginSummary>; readonly lines: ReadonlyMap<string, MarketLine>; readonly query: string }) =>
-  options.plugins
-    .map(plugin => entryOf(plugin, options.lines.get(plugin.id)))
+/**
+ * Every plugin the installation lists, joined with what the build's catalog and the public index say about it, by id;
+ * then every release of the index the installation does not have.
+ */
+const catalog = (options: {
+  readonly plugins: ReadonlyArray<PluginSummary>
+  readonly lines: ReadonlyMap<string, MarketLine>
+  readonly releases: ReadonlyArray<IndexedRelease>
+  readonly query: string
+}) => {
+  const indexed = new Map(options.releases.map(each => [each.release.id, each] as const))
+  const known = new Set(options.plugins.map(plugin => plugin.id))
+  return [
+    ...options.plugins.map(plugin => entryOf(plugin, options.lines.get(plugin.id), indexed.get(plugin.id))),
+    ...[...indexed.values()].filter(each => !known.has(each.release.id)).map(indexEntryOf),
+  ]
     .filter(entry => matchesMarketQuery(entry, options.query))
     .sort((left, right) => left.name.localeCompare(right.name, undefined, { sensitivity: 'base' }))
+}
 
 /** The checkout a source run sits in: built-in screenshots are repository files (`apps/web/artifacts/…`). */
 const checkoutRoot = Effect.fn('marketplace checkout root')(function* () {

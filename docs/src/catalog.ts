@@ -72,6 +72,8 @@ export interface CatalogEntry {
   readonly body: string
   /** `key → explanation` from the `## Key settings` list: the builder shows these settings first, with this text. */
   readonly keySettings: ReadonlyArray<readonly [string, string]>
+  /** `recommended: yes`: the first run's Recommended plugins step offers it (marketplace-plan D11). */
+  readonly recommended: boolean
 }
 
 export class CatalogInvalid extends Schema.TaggedError<CatalogInvalid>()('CatalogInvalid', { message: Schema.String, hint: Schema.String }) {}
@@ -165,7 +167,7 @@ const listValue = (value: string) =>
     .map(item => item.trim())
     .filter(item => item !== '')
 
-const frontMatterKeys = new Set(['readme', 'screenshots', 'recordings'])
+const frontMatterKeys = new Set(['readme', 'screenshots', 'recordings', 'recommended'])
 
 /** `docs/catalog/<id>.md`: `---` front matter of `key: value` lines (lists comma-separated), then markdown. */
 const parseEntry = (options: { readonly id: string; readonly text: string }): CatalogEntry | CatalogInvalid => {
@@ -181,6 +183,9 @@ const parseEntry = (options: { readonly id: string; readonly text: string }): Ca
       return new CatalogInvalid({ message: `${file}: unknown front matter line "${line}"`, hint: `Use only ${[...frontMatterKeys].join(', ')}.` })
     fields.set(key, line.slice(separator + 1).trim())
   }
+  const recommended = fields.get('recommended')
+  if (recommended !== undefined && recommended !== 'yes')
+    return new CatalogInvalid({ message: `${file}: recommended is "${recommended}"`, hint: 'Write recommended: yes, or drop the line.' })
   const readme = fields.get('readme')
   if (readme === undefined || readme === '')
     return new CatalogInvalid({ message: `${file} names no readme`, hint: 'Add readme: <repository path of the README>.' })
@@ -195,6 +200,7 @@ const parseEntry = (options: { readonly id: string; readonly text: string }): Ca
     recordings: listValue(fields.get('recordings') ?? ''),
     body,
     keySettings,
+    recommended: recommended === 'yes',
   }
 }
 

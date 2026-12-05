@@ -389,6 +389,8 @@ const stateWord = (entry: MarketEntry): string => {
     case 'settings-only':
     case 'disabled':
       return 'Off'
+    case 'available':
+      return 'Not installed'
   }
 }
 

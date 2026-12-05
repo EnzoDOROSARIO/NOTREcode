@@ -60,6 +60,7 @@ const render = Effect.fn('marketplace data render')(function* (root: string) {
           useCases: page === undefined ? [] : PagePieces.useCasesOf(page.body),
           features: features.map(feature => ({ id: feature.id, title: feature.title, summary: feature.summary, surfaces: feature.surfaces })),
           screenshots,
+          recommended: page?.recommended === true,
         }
         return [JSON.stringify(entry)]
       }),

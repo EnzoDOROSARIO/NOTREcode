@@ -2,8 +2,13 @@ import { contributeUi } from '@maocode/runtime-contracts/ui'
 import { contribute, type Contribution, definePlugin } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { PluginControl } from '@maocode/runtime'
-import { Effect, type FileSystem, Layer, Path, Schema } from 'effect'
+import { KeyIdentities } from '@maocode/federation/identity'
+import { Context, Duration, Effect, type FileSystem, Layer, Option, Path, Schema } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
+import { Base64 } from 'effect/encoding'
+import * as Signature from 'effect/crypto/Signature'
+import * as SecureRandom from 'effect/crypto/SecureRandom'
+import { FetchHttpClient, HttpClient } from 'effect/http'
 import type { ChildProcessSpawner } from 'effect/process'
 import {
   onboardingSkip,
@@ -52,6 +57,7 @@ import { CheckoutUpdate } from './checkout-update.ts'
 import { makeManager, managerId } from './manager.ts'
 import { scaffold } from './create.ts'
 import { Marketplace } from './marketplace.ts'
+import { PluginIndex } from './plugin-index.ts'
 import { Publish } from './publish.ts'
 import { Grants } from './grants.ts'
 import { Sources } from './sources.ts'
@@ -342,6 +348,7 @@ const exposures = exposeTools({
  */
 export const makePluginManagerPlugin = (options: {
   readonly updates: { readonly checkout?: string | undefined; readonly remote?: string | undefined; readonly branch?: string | undefined }
+  readonly index: { readonly enabled?: boolean | undefined; readonly url?: string | undefined; readonly maxAgeHours?: number | undefined }
 }) =>
   definePlugin({
     id: managerId,
@@ -367,12 +374,44 @@ export const makePluginManagerPlugin = (options: {
         remote: options.updates.remote ?? 'origin',
         branch: options.updates.branch ?? 'main',
       }).pipe(Effect.provideContext(services))
+      const providedHttp = yield* Effect.serviceOption(HttpClient.HttpClient)
+      const http = Option.isSome(providedHttp) ? providedHttp.value : Context.get(yield* Layer.build(FetchHttpClient.layer), HttpClient.HttpClient)
+      const identities = Context.get(
+        yield* Layer.build(KeyIdentities.layer.pipe(Layer.provide(Signature.layerWebCrypto), Layer.provide(SecureRandom.layerWebCrypto))),
+        KeyIdentities,
+      )
+      const index = yield* PluginIndex.make({
+        home: control.home,
+        url: options.index.enabled === false ? null : (options.index.url ?? PluginIndex.defaultUrl),
+        maxAge: Duration.hours(options.index.maxAgeHours ?? 6),
+        timeout: Duration.seconds(5),
+        http,
+        identities,
+      }).pipe(Effect.provideContext(services))
       const contributions: ReadonlyArray<Contribution> = [
         contribute(pluginsList).impl({ name: 'manager', run: input => run(manager.list(input)) }),
         contribute(pluginsInfo).impl({ name: 'manager', run: input => run(manager.info(input)) }),
         contribute(pluginsAnatomy).impl({ name: 'manager', run: input => run(manager.anatomy(input)) }),
         contribute(pluginsImpact).impl({ name: 'manager', run: input => run(manager.impact(input)) }),
-        contribute(pluginsAsset).impl({ name: 'manager', run: input => run(manager.asset(input)) }),
+        contribute(pluginsAsset).impl({
+          name: 'manager',
+          run: input =>
+            PluginIndex.isRemote(input.file)
+              ? run(
+                  index
+                    .screenshot(input)
+                    .pipe(
+                      Effect.map(shot => ({
+                        id: input.id,
+                        file: input.file,
+                        mediaType: shot.mediaType,
+                        base64: Base64.encode(shot.bytes),
+                        size: shot.bytes.length,
+                      })),
+                    ),
+                )
+              : run(manager.asset(input)),
+        }),
         contribute(pluginsPermissions).impl({ name: 'manager', run: input => run(manager.permissions(input)) }),
         contribute(pluginsInstall).impl({ name: 'manager', run: input => run(manager.install(input)) }),
         contribute(pluginsUpdate).impl({ name: 'manager', run: input => run(manager.update(input)) }),
@@ -408,8 +447,10 @@ export const makePluginManagerPlugin = (options: {
           run: input =>
             run(
               Effect.gen(function* () {
-                const [plugins, lines] = yield* Effect.all([manager.list({}), Marketplace.data], { concurrency: 'unbounded' })
-                return { entries: Marketplace.catalog({ plugins, lines, query: input.query ?? '' }) }
+                const [plugins, lines, indexed] = yield* Effect.all([manager.list({}), Marketplace.data, index.read({ refresh: input.refresh === true })], {
+                  concurrency: 'unbounded',
+                })
+                return { entries: Marketplace.catalog({ plugins, lines, releases: indexed.releases, query: input.query ?? '' }), index: indexed.status }
               }),
             ),
         }),

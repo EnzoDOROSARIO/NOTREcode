@@ -31,6 +31,10 @@ const entry = (id: string, extra: Partial<MarketEntry> = {}): MarketEntry => ({
   useCases: [],
   features: [],
   screenshots: [],
+  install: null,
+  signature: null,
+  signer: null,
+  recommended: false,
   ...extra,
 })
 

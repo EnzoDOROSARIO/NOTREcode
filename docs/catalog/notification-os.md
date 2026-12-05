@@ -1,5 +1,6 @@
 ---
 readme: plugins/notification-os/README.md
+recommended: yes
 ---
 
 An OS notification for each sign-in request, with Approve and Deny buttons, for the person at the machine that runs

@@ -1,5 +1,6 @@
 ---
 readme: plugins/prompt-stash/README.md
+recommended: yes
 ---
 
 A library of reusable prompt snippets, saved and listed from any channel. Off by default.

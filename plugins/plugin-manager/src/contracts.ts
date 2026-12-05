@@ -1098,26 +1098,63 @@ export type MarketFeature = typeof MarketFeature.Type
 /** A desktop screenshot and its phone sibling (`null`: no phone shot); `plugins.asset` serves each file. */
 export const MarketScreenshot = Schema.Struct({ desktop: Schema.String, phone: Schema.NullOr(Schema.String) })
 
-/** One plugin as the marketplace shows it: what the installation knows about it and what its catalog page says. */
+/**
+ * What the public index says of a release's signature (marketplace-plan D12): `verified` (its did:key signed the id,
+ * version, source and integrity), `unsigned`, or `mismatch` (a signature that does not hold). Shown, never blocking.
+ */
+export const MarketSignature = Schema.Literals(['verified', 'unsigned', 'mismatch'])
+export type MarketSignature = typeof MarketSignature.Type
+
+/**
+ * One plugin as the marketplace shows it: what the installation knows about it, what its catalog page says, and what
+ * the public index (`index.json`, marketplace-plan D7) says. `kind: 'index'` is a plugin only the index knows:
+ * `status` is then `available` and `install` is the source `plugins.install` takes.
+ */
 export const MarketEntry = Schema.Struct({
-  ...Struct.pick(PluginSummary.fields, ['id', 'name', 'description', 'kind', 'status', 'version', 'source', 'area', 'tags', 'icon', 'core', 'onboarding']),
+  ...Struct.pick(PluginSummary.fields, ['id', 'name', 'description', 'version', 'source', 'area', 'tags', 'icon', 'core', 'onboarding']),
+  kind: Schema.Literals(['builtin', 'installed', 'hot', 'index']),
+  status: Schema.Literals(['enabled', 'settings-only', 'disabled', 'failed', 'pending', 'available']),
   /** The catalog page's first paragraph; `null` when the plugin has no page. */
   pitch: Schema.NullOr(Schema.String),
   useCases: Schema.Array(Schema.String),
   features: Schema.Array(MarketFeature),
   screenshots: Schema.Array(MarketScreenshot),
+  /** The source to install it from; `null` for a plugin this installation already has. */
+  install: Schema.NullOr(Schema.String),
+  /** The index's signature verdict; `null` for a built-in or a plugin file, which ship with this installation. */
+  signature: Schema.NullOr(MarketSignature),
+  /** The did:key that signed it, when the signature holds. */
+  signer: Schema.NullOr(Schema.String),
+  /** Offered by the first run's Recommended plugins step (marketplace-plan D11). */
+  recommended: Schema.Boolean,
 })
 export type MarketEntry = typeof MarketEntry.Type
+
+/**
+ * Where the public index stands for this answer: `fresh` (fetched or cached within its age), `stale` (the fetch failed,
+ * the last copy answered), `unreachable` (the fetch failed and no copy exists), or `off` (no index configured).
+ */
+export const MarketIndexStatus = Schema.Struct({
+  url: Schema.NullOr(Schema.String),
+  state: Schema.Literals(['fresh', 'stale', 'unreachable', 'off']),
+  /** Epoch milliseconds of the copy that answered; `null` without one. */
+  fetchedAt: Schema.NullOr(Schema.Number),
+  releases: Schema.Number,
+  /** Why it is stale or unreachable, or how many entries were not the shape it reads, with the fix. */
+  detail: Schema.NullOr(Schema.String),
+})
+export type MarketIndexStatus = typeof MarketIndexStatus.Type
 
 export const pluginsCatalog = defineOperation({
   id: 'plugins.catalog',
   kind: 'query',
   description:
-    'The marketplace: every plugin this installation can run with its pitch, use cases, feature lines, screenshots, area, tags and whether it is on, carried by the build itself (no docs build needed). `query` keeps the plugins whose name, pitch, features or tags mention every word of it.',
+    'The marketplace: every plugin this installation can run and every plugin the public index (`index.json`, cached for hours) lists, with its pitch, use cases, feature lines, screenshots, area, tags, whether it is on, the source to install it from and its signature verdict. Built-ins come from the build itself (no docs build needed). An unreachable index is reported in `index`, never an error. `query` keeps the plugins whose name, pitch, features or tags mention every word of it.',
   input: Schema.Struct({
     query: Schema.optionalKey(Schema.String.annotate({ description: 'Words to look for in the name, pitch, features and tags; empty: every plugin.' })),
+    refresh: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Fetch the public index now instead of using a copy younger than its age.' })),
   }),
-  output: Schema.Struct({ entries: Schema.Array(MarketEntry) }),
+  output: Schema.Struct({ entries: Schema.Array(MarketEntry), index: MarketIndexStatus }),
   error: PluginManagerError,
 })
 
