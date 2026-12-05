@@ -43,7 +43,7 @@ export interface ChatBridgeOptions {
   readonly prompters?: 'owner' | 'all' | ReadonlyArray<string>
   /** Which channels' mirrors may start turns (`chat-bridge.promptChannels`): `all` bound ones (default), or a list. */
   readonly promptChannels?: 'all' | ReadonlyArray<string>
-  readonly profile?: string
+  readonly profile?: string | undefined
   readonly catchUp?: 'offer' | 'off'
 }
 

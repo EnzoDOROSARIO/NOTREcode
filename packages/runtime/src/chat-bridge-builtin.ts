@@ -60,7 +60,7 @@ export const chatBridgeBuiltin = (): BuiltinPlugin =>
               prompters: config.prompters ?? 'owner',
               promptChannels: config.promptChannels ?? 'all',
               catchUp: config.catchUp ?? 'offer',
-              ...(config.profile === undefined ? {} : { profile: config.profile }),
+              profile: config.profile,
             }).setup
           }),
         }),

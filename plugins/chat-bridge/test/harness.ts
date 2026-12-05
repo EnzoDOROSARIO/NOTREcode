@@ -153,7 +153,7 @@ export const session = <A, E>(
           adapter: chat.adapter,
           prompters: options.prompters ?? 'owner',
           promptChannels: options.promptChannels ?? 'all',
-          ...(options.profile === null ? {} : { profile: options.profile ?? 'default' }),
+          profile: options.profile === null ? undefined : (options.profile ?? 'default'),
         }),
       ],
     })
