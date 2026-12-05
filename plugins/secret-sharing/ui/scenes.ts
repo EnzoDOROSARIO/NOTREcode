@@ -58,9 +58,20 @@ const grants = {
   },
 }
 
+/** What the share form's picker lists: the peer cachyos by key, and a fleet worker that never advertised one. */
+const machines = {
+  ok: true as const,
+  output: [
+    { did: cachyos, name: 'cachyos', kind: 'peer', online: null },
+    { did: null, name: 'mini', kind: 'worker', online: true },
+    { did: null, name: 'old-mac', kind: 'worker', online: false },
+  ],
+}
+
 const populated = [
   { operation: 'secrets.list', reply: listed },
   { operation: 'secrets.grants.list', reply: grants },
+  { operation: 'secrets.machines', reply: machines },
 ]
 
 export default defineScenes({

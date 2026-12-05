@@ -119,6 +119,47 @@
         }
       },
       "evidenceVersion": 1
+    },
+    {
+      "id": "machine-picker",
+      "title": "Pick the machine to share with",
+      "summary": "The share form lists the fleet's workers and the federation peers that shared something here, each with an online dot (hollow when unknown) and its kind; a peer carries its key, a worker asks for the key it never advertised, and Other… keeps a pasted key. This installation itself is never offered. `mao secrets machines` prints the same list.",
+      "surfaces": ["web", "agent"],
+      "operations": ["secrets.machines"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/secret-sharing/test/machines.test.ts",
+          "test": "lists the federation peers that shared with this installation by key, and never this installation"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/fleet/test/host-roster.test.ts",
+          "test": "lists each host in secret sharing's machine picker as a worker, online while connected, without a key it never advertised"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/secret-sharing/test/ui.effect.test.ts",
+          "test": "scene: Share picks a peer or a worker from the list, and a worker asks for the key it never advertised"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/secret-share-picker.system.test.ts",
+          "test": "the share form lists the fleet host to pick and Other…, and a picked worker asks for its key, at 1280 and 390 px"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/secret-sharing/artifacts/secrets-picker-desktop.png",
+          "phone": "plugins/secret-sharing/artifacts/secrets-picker-phone.png"
+        }
+      ],
+      "evidence": {
+        "web": {
+          "scenes": ["secret-sharing-populated", "secret-sharing-phone"],
+          "screenshots": ["plugins/secret-sharing/artifacts/secrets-picker-desktop.png", "plugins/secret-sharing/artifacts/secrets-picker-phone.png"],
+          "recordings": []
+        }
+      }
     }
   ]
 }

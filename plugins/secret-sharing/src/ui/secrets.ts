@@ -9,13 +9,15 @@ import { classes, phoneTargets } from '@maocode/web-plugin/design'
 import { describeError } from '@maocode/web-plugin/errors'
 import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
 import { Effect, Schema } from 'effect'
-import { Grant, secretsGrantsApprove, secretsGrantsList, secretsGrantsPropose, secretsGrantsRevoke } from '../contracts.ts'
+import { Grant, SecretMachine, secretsGrantsApprove, secretsGrantsList, secretsGrantsPropose, secretsGrantsRevoke, secretsMachines } from '../contracts.ts'
 
 /**
  * The Secrets page: every alias this installation knows, with a "Shared with" column and a share dialog, after GitHub's
  * organization secrets ("Repository access": the list column and the "Selected repositories" picker) and Vercel's
  * environment variables (one row per name, its targets as chips). A person shares from here, which proposes and approves
- * the grant in one step; a grant an agent or a machine proposed waits in an approval card on top. Stopping a share
+ * the grant in one step; a grant an agent or a machine proposed waits in an approval card on top. The machine is picked
+ * from the fleet's workers and the federation peers (`secrets.machines`), like GitHub's "Selected repositories" list: a
+ * peer carries its key, a worker asks for the key it never advertised, and Other… keeps a pasted key. Stopping a share
  * previews first (how many running processes stop), then revokes. Values never reach the page: only names and grants.
  */
 
@@ -36,6 +38,8 @@ export const SecretsMessage = UiSchema.TaggedEnum({
   Failed: { message: Schema.String },
   ClickedRetry: {},
   ClickedShare: { secret: Schema.String },
+  MachinesLoaded: { machines: Schema.Array(SecretMachine) },
+  PickedMachine: { choice: Schema.String },
   TypedSecret: { value: Schema.String },
   TypedMachine: { value: Schema.String },
   TypedLabel: { value: Schema.String },
@@ -68,6 +72,24 @@ export class LoadSecrets extends Command.Service<LoadSecrets>()('secret-sharing-
             onSuccess: ([listed, granted]) => SecretsMessage.Loaded({ secrets: listed.secrets, grants: granted.grants }),
             onFailure: error => SecretsMessage.Failed({ message: describeError(error) }),
           }),
+        )
+    }),
+  )
+}
+
+/** The machines to pick from; a source that cannot answer leaves the list empty, and Other… still takes a pasted key. */
+export class LoadMachines extends Command.Service<LoadMachines>()('secret-sharing-island/LoadMachines', {
+  args: {},
+  success: SecretsMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return () =>
+        client.invoke(secretsMachines, {}).pipe(
+          Effect.orElseSucceed((): ReadonlyArray<SecretMachine> => []),
+          Effect.map(machines => SecretsMessage.MachinesLoaded({ machines })),
         )
     }),
   )
@@ -157,6 +179,10 @@ const SecretsModel = Schema.Struct({
   grants: Schema.Array(Grant),
   /** The open share form; null when closed. */
   draft: Schema.NullOr(Draft),
+  /** The machines the form offers, read when it opens. */
+  machines: Schema.Array(SecretMachine),
+  /** The picked row: `peer:<did>`, `worker:<name>`, `other`, or `''` before a pick. */
+  choice: Schema.String,
   /** The grant whose stop is being confirmed, with how many running processes it would stop. */
   stopping: Schema.NullOr(Schema.Struct({ id: Schema.String, leases: Schema.Int })),
   busy: Schema.Boolean,
@@ -169,9 +195,12 @@ const aliasPattern = /^[A-Za-z_][A-Za-z0-9_]*$/u
 const scopePattern = /^[a-z][a-z0-9.-]*$/u
 
 /** What still keeps the form from sharing, in the person's words; `''` when it can be sent. */
-const draftProblem = (draft: Draft): string => {
+const draftProblem = (draft: Draft, choice = ''): string => {
   if (!aliasPattern.test(draft.secret.trim())) return 'Name the secret by its alias, like DISCORD_TOKEN.'
-  if (!draft.machine.trim().startsWith('did:key:')) return 'Paste the machine key: run mao federation id on that machine to print it.'
+  if (!draft.machine.trim().startsWith('did:key:'))
+    return choice.startsWith('worker:')
+      ? `Paste the key of ${draft.label}: run mao federation id on ${draft.label} to print it.`
+      : 'Paste the machine key: run mao federation id on that machine to print it.'
   if (!scopePattern.test(draft.scope.trim())) return 'Pick the kind of run that may read it (bridge, fleet, agent).'
   return ''
 }
@@ -193,6 +222,11 @@ const knownMachines = (grants: ReadonlyArray<Grant>) => {
   for (const grant of grants) if (!byKey.has(grant.machine)) byKey.set(grant.machine, grant.machineLabel ?? '')
   return [...byKey]
 }
+
+const choiceOf = (machine: SecretMachine) => (machine.did === null ? `worker:${machine.name}` : `${machine.kind}:${machine.did}`)
+
+/** The key and name fields show for Other…, for a worker (its key is unknown), and when there is nothing to pick. */
+const asksForKey = (model: SecretsModel) => model.machines.length === 0 || model.choice === 'other' || model.choice.startsWith('worker:')
 
 const styles = {
   row: css.class({
@@ -267,6 +301,39 @@ const styles = {
   problem: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm' }),
   key: css.class({ margin: 0, overflowWrap: 'anywhere' }),
   monoInput: css.class({ fontFamily: 'mono', fontSize: 'sm' }),
+  picker: css.class({ gridColumn: '1 / -1', display: 'flex', flexDirection: 'column', gap: 0.5, margin: 0, padding: 0, border: 'none', minWidth: 0 }),
+  pickerLegend: css.class({ padding: 0, marginBottom: 0.5, fontSize: 'sm', color: 'fg-muted' }),
+  machines: css.class({ display: 'flex', flexWrap: 'wrap', gap: 0.75 }),
+  machine: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 0.75,
+    height: '32px',
+    paddingInline: 1.25,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'sm',
+    backgroundColor: 'bg',
+    color: 'fg',
+    fontSize: 'sm',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover' },
+    '&[aria-pressed="true"]': { borderColor: 'accent', backgroundColor: 'accent-subtle' },
+    phone: { height: '44px' },
+  }),
+  machineKind: css.class({ color: 'fg-muted', fontSize: 'xs' }),
+  dot: css.class({
+    width: '8px',
+    height: '8px',
+    flexShrink: 0,
+    borderRadius: 'full',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'fg-muted',
+    '&[data-online="true"]': { backgroundColor: 'success', borderColor: 'success' },
+    '&[data-online="false"]': { backgroundColor: 'fg-muted' },
+  }),
 }
 
 export const SecretsEvents = IslandEvents
@@ -307,9 +374,48 @@ const field = SecretsDef.fragment(
       ),
 )
 
-/** The share dialog, inline above the list: secret, machine, its name, and the kind of run. */
+/** One machine to pick: its online dot (hollow when nobody checked), its name and its kind. */
+const machineButton = SecretsDef.fragment((h, model: SecretsModel, options: { readonly choice: string; readonly machine: SecretMachine | undefined }) =>
+  h.button
+    .key(options.choice)
+    .attr('type', 'button')
+    .attr('data-share-machine', options.choice)
+    .attr('aria-pressed', String(model.choice === options.choice))
+    .class(styles.machine)
+    .on('click', SecretsMessage.PickedMachine({ choice: options.choice }))
+    .children(
+      options.machine === undefined
+        ? ['Other…']
+        : [
+            h.span
+              .attr('data-online', options.machine.online === null ? 'unknown' : String(options.machine.online))
+              .attr('aria-label', options.machine.online === null ? 'reachability unknown' : options.machine.online ? 'online' : 'offline')
+              .class(styles.dot),
+            h.span.children(options.machine.name),
+            h.span.class(styles.machineKind).children(options.machine.kind),
+          ],
+    ),
+)
+
+const machinePicker = SecretsDef.fragment((h, model: SecretsModel) =>
+  h.fieldset
+    .attr('data-share-machines', '')
+    .class(styles.picker)
+    .children(
+      h.legend.class(styles.pickerLegend).children('Machine'),
+      h.div
+        .class(styles.machines)
+        .children(
+          ...model.machines.map(machine => machineButton(h, model, { choice: choiceOf(machine), machine })),
+          machineButton(h, model, { choice: 'other', machine: undefined }),
+        ),
+    ),
+)
+
+/** The share dialog, inline above the list: secret, the kind of run, and the machine picked from the list or pasted. */
 const shareForm = SecretsDef.fragment((h, model: SecretsModel, draft: Draft) => {
-  const problem = draftProblem(draft)
+  const problem = draftProblem(draft, model.choice)
+  const pasting = asksForKey(model)
   return h.form
     .attr('id', 'secret-share-form')
     .attr('aria-label', 'Share a secret')
@@ -335,23 +441,28 @@ const shareForm = SecretsDef.fragment((h, model: SecretsModel, draft: Draft) => 
           list: 'share-scopes',
           onInput: value => SecretsMessage.TypedScope({ value }),
         }),
-        field(h, {
-          id: 'share-machine',
-          label: 'Machine key',
-          value: draft.machine,
-          placeholder: 'did:key:z6Mk…',
-          list: 'share-machines',
-          mono: true,
-          wide: true,
-          onInput: value => SecretsMessage.TypedMachine({ value }),
-        }),
-        field(h, {
-          id: 'share-label',
-          label: 'Machine name',
-          value: draft.label,
-          placeholder: 'cachyos',
-          onInput: value => SecretsMessage.TypedLabel({ value }),
-        }),
+        model.machines.length === 0 ? [] : machinePicker(h, model),
+        pasting
+          ? field(h, {
+              id: 'share-machine',
+              label: 'Machine key',
+              value: draft.machine,
+              placeholder: 'did:key:z6Mk…',
+              list: 'share-machines',
+              mono: true,
+              wide: true,
+              onInput: value => SecretsMessage.TypedMachine({ value }),
+            })
+          : [],
+        pasting && !model.choice.startsWith('worker:')
+          ? field(h, {
+              id: 'share-label',
+              label: 'Machine name',
+              value: draft.label,
+              placeholder: 'cachyos',
+              onInput: value => SecretsMessage.TypedLabel({ value }),
+            })
+          : [],
       ),
       h.datalist.attr('id', 'share-secrets').children(...rowsOf(model).map(each => h.option.key(each.alias).attr('value', each.alias))),
       h.datalist.attr('id', 'share-scopes').children(...scopes.map(scope => h.option.key(scope).attr('value', scope))),
@@ -475,12 +586,23 @@ const replace = (grants: ReadonlyArray<Grant>, grant: Grant) =>
   grants.some(each => each.id === grant.id) ? grants.map(each => (each.id === grant.id ? grant : each)) : [grant, ...grants]
 
 export const SecretsNoDeps = SecretsDef.make({
-  init: $ => $.set({ loaded: false, secrets: [], grants: [], draft: null, stopping: null, busy: false, notice: '', error: '' }).run(LoadSecrets.make()),
+  init: $ =>
+    $.set({ loaded: false, secrets: [], grants: [], draft: null, machines: [], choice: '', stopping: null, busy: false, notice: '', error: '' }).run(
+      LoadSecrets.make(),
+    ),
   update: {
     Loaded: ($, { secrets, grants }) => $.evolve({ loaded: true, secrets: [...secrets], grants: [...grants], busy: false, error: '' }),
     Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
     ClickedRetry: $ => $.evolve({ error: '' }).run(LoadSecrets.make()),
-    ClickedShare: ($, { secret }) => $.evolve({ draft: emptyDraft(secret), stopping: null, notice: '', error: '' }),
+    ClickedShare: ($, { secret }) => $.evolve({ draft: emptyDraft(secret), choice: '', stopping: null, notice: '', error: '' }).run(LoadMachines.make()),
+    MachinesLoaded: ($, { machines }) => $.evolve({ machines: [...machines] }),
+    PickedMachine: ($, { choice }) => {
+      const draft = $.model.draft
+      if (draft === null) return $.evolve({})
+      const machine = $.model.machines.find(each => choiceOf(each) === choice)
+      if (machine === undefined) return $.evolve({ choice, draft: { ...draft, machine: '', label: '' } })
+      return $.evolve({ choice, draft: { ...draft, machine: machine.did ?? '', label: machine.name } })
+    },
     TypedSecret: ($, { value }) => ($.model.draft === null ? $.evolve({}) : $.evolve({ draft: { ...$.model.draft, secret: value } })),
     TypedMachine: ($, { value }) => {
       const draft = $.model.draft
@@ -493,7 +615,7 @@ export const SecretsNoDeps = SecretsDef.make({
     ClickedCancel: $ => $.evolve({ draft: null }),
     ClickedSubmit: $ => {
       const draft = $.model.draft
-      if (draft === null || draftProblem(draft) !== '') return $.evolve({})
+      if (draft === null || draftProblem(draft, $.model.choice) !== '') return $.evolve({})
       return $.evolve({ busy: true, notice: '', error: '' }).run(ShareSecret.make({ draft }))
     },
     Shared: ($, { grant }) =>
@@ -582,6 +704,8 @@ export const SecretsNoDeps = SecretsDef.make({
   },
 })
 
-export const Secrets = SecretsNoDeps.pipe(Component.provide([LoadSecrets.layer, ShareSecret.layer, ApproveGrant.layer, PreviewStop.layer, StopSharing.layer]))
+export const Secrets = SecretsNoDeps.pipe(
+  Component.provide([LoadSecrets.layer, LoadMachines.layer, ShareSecret.layer, ApproveGrant.layer, PreviewStop.layer, StopSharing.layer]),
+)
 
 export default { component: Secrets, events: SecretsEvents } satisfies IslandModule

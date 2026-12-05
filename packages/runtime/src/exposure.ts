@@ -663,6 +663,7 @@ export const adminOperations: ReadonlyArray<string> = [
   'secrets.grants.approve',
   'secrets.grants.revoke',
   'secrets.audit',
+  'secrets.machines',
   'secrets.run',
   'leftovers.list',
   // Deleting a space or a page removes every body under it (owned drafts) and the media they hold. An owner decision,

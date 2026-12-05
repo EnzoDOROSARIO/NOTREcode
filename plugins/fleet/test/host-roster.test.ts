@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { CurrentInvocation } from '@maocode/kernel'
-import { Effect, Fiber, FileSystem, Path, PubSub } from 'effect'
+import { contribute, CurrentInvocation, defineOperation, definePlugin } from '@maocode/kernel'
+import { Effect, Fiber, FileSystem, Path, PubSub, Schema } from 'effect'
 import { type FleetHost, fleetHosts, fleetHostSet, fleetRun } from '../src/contracts.ts'
 import { HostRoster } from '../src/host-roster.ts'
 import { live, startCluster } from './cluster.ts'
@@ -16,6 +16,22 @@ const hostOf = (hosts: { readonly hosts: ReadonlyArray<FleetHost> }, id: string)
   assert.isDefined(found, `${id} is not in fleet.hosts`)
   return found
 }
+
+/** Secret sharing's machine picker, as that plugin declares it: the fleet adds its hosts by id, without depending on it. */
+const secretsMachines = defineOperation({
+  id: 'secrets.machines',
+  kind: 'query',
+  input: Schema.Struct({}),
+  output: Schema.Array(
+    Schema.Struct({ did: Schema.NullOr(Schema.String), name: Schema.String, kind: Schema.Literals(['worker', 'peer']), online: Schema.NullOr(Schema.Boolean) }),
+  ),
+})
+const machinePicker = definePlugin({
+  id: 'secret-machines-fixture',
+  version: '1.0.0',
+  operations: [secretsMachines],
+  setup: Effect.succeed([contribute(secretsMachines).impl({ name: 'none', strength: 'default', run: () => Effect.succeed([]) })]),
+})
 
 describe('fleet host roster', () => {
   it('a pause holds until its end or until resumed, and a weight of 4 is never below 1', () => {
@@ -54,6 +70,25 @@ describe('fleet host roster', () => {
           const back = yield* cluster.kernel.invoke(fleetRun, { command: 'true', workerId: 'worker-1' })
           assert.strictEqual(back.placement.workerId, 'worker-1')
           assert.strictEqual(hostOf(yield* cluster.kernel.invoke(fleetHosts, {}), 'worker-1').status, 'online')
+        }),
+      ),
+    20_000,
+  )
+
+  // 20 s: two in-process workers on a real coordinator.
+  it.live(
+    "lists each host in secret sharing's machine picker as a worker, online while connected, without a key it never advertised",
+    () =>
+      live(
+        Effect.gen(function* () {
+          const cluster = yield* startCluster({ workers: 2, plugins: [machinePicker] })
+          yield* cluster.kernel.invoke(fleetHostSet, { host: 'old-mac', note: 'named before it joined' })
+          const machines = yield* cluster.kernel.invoke(secretsMachines, {})
+          assert.deepStrictEqual(machines, [
+            { did: null, name: 'worker-1', kind: 'worker', online: true },
+            { did: null, name: 'worker-2', kind: 'worker', online: true },
+            { did: null, name: 'old-mac', kind: 'worker', online: false },
+          ])
         }),
       ),
     20_000,

@@ -7,6 +7,7 @@ import {
   Verdict,
   WireError,
   contribute,
+  contributeEach,
   definePlugin,
   whenLoaded,
 } from '@maocode/kernel'
@@ -687,6 +688,34 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
                 })),
               )
             }),
+        }),
+
+        // Secret sharing's machine picker, selected by id so federation never depends on it: every installation that
+        // shared something here is a peer known by key, named by the host it publishes. Reachability is not probed.
+        contributeEach({
+          select: operation => operation.id === 'secrets.machines',
+          build: () => ({
+            phase: 'finalize',
+            name: 'federation-peers',
+            map: (machines: ReadonlyArray<unknown>) =>
+              Effect.gen(function* () {
+                const held = yield* store.heldCapabilities()
+                const byOwner = new Map<string, string>()
+                for (const signed of held) {
+                  const owner = ResourceIds.ownerOf(signed.capability.resource)
+                  if (owner !== undefined && owner !== self.did && !byOwner.has(owner)) byOwner.set(owner, signed.capability.resource)
+                }
+                const peers = yield* Effect.forEach([...byOwner], ([did, resource]) =>
+                  Effect.map(store.hostRecord(resource), host => ({
+                    did,
+                    name: URL.parse(host?.record.url ?? '')?.host ?? `…${did.slice(-8)}`,
+                    kind: 'peer',
+                    online: null,
+                  })),
+                )
+                return [...machines, ...peers]
+              }).pipe(Effect.orElseSucceed(() => machines)),
+          }),
         }),
 
         // The threads this installation already holds: readable with the owner unreachable, and never a refresh.

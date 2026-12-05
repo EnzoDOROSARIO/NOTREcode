@@ -1,7 +1,7 @@
 import { DropCryptoLayer } from '@maocode/drop/seal'
-import { contribute, contributeEach, definePlugin } from '@maocode/kernel'
+import { contribute, contributeEach, definePlugin, Kernel } from '@maocode/kernel'
 import { Secrets } from '@maocode/runtime-contracts/secrets'
-import { Clock, Context, Effect, Layer } from 'effect'
+import { Clock, Context, Effect, Layer, Option, Schema } from 'effect'
 import { SecureRandom } from 'effect/crypto'
 import { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
@@ -11,6 +11,7 @@ import {
   secretsGrantsList,
   secretsGrantsPropose,
   secretsGrantsRevoke,
+  secretsMachines,
   secretsRun,
   secretsShareLease,
   secretsShareResolve,
@@ -26,6 +27,16 @@ export interface SecretSharingPluginOptions extends SecretSharingOptions {
   /** The clock grants and leases are stamped with; tests pass their own. */
   readonly now?: Effect.Effect<number>
 }
+
+const InstallationDid = Schema.decodeUnknownOption(Schema.Struct({ did: Schema.String }))
+
+/** This installation's key, when federation is loaded to say it; none otherwise (then no machine can be itself by key). */
+const ownDid = Effect.gen(function* () {
+  const kernel = yield* Kernel
+  if (Option.isNone(yield* Effect.option(kernel.operation('installation.info')))) return Option.none<string>()
+  const info = yield* kernel.invokeEncoded('installation.info', {}).pipe(Effect.option)
+  return Option.flatMap(info, answer => Option.map(InstallationDid(answer), decoded => decoded.did))
+})
 
 /**
  * Secret sharing across the owner's machines: grants approved by a person, per-run resolution over the signed peer
@@ -64,6 +75,18 @@ export const makeSecretSharingPlugin = (options: SecretSharingPluginOptions = {}
         contribute(secretsGrantsApprove).impl({ name: 'sqlite', strength: 'default', run: sharing.approve }),
         contribute(secretsGrantsRevoke).impl({ name: 'sqlite', strength: 'default', run: sharing.revoke }),
         contribute(secretsAudit).impl({ name: 'sqlite', strength: 'default', run: sharing.audit }),
+        // Fleet and federation add their machines by finalizing this answer; none is this plugin's own.
+        contribute(secretsMachines).impl({ name: 'contributed', strength: 'default', run: () => Effect.succeed([]) }),
+        // Outermost, so it runs after every contributor: sharing a secret with this installation itself means nothing.
+        contribute(secretsMachines).finalize({
+          name: 'not-itself',
+          band: 'outermost',
+          map: machines =>
+            Effect.gen(function* () {
+              const self = yield* ownDid
+              return Option.isNone(self) ? machines : machines.filter(machine => machine.did !== self.value)
+            }),
+        }),
         contribute(secretsShareResolve).impl({ name: 'sqlite', strength: 'default', run: sharing.resolve }),
         contribute(secretsShareLease).impl({ name: 'sqlite', strength: 'default', run: sharing.lease }),
         contribute(secretsRun).impl({

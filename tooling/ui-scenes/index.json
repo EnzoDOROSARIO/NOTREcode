@@ -6155,6 +6155,32 @@
                 ]
               }
             }
+          },
+          {
+            "operation": "secrets.machines",
+            "reply": {
+              "ok": true,
+              "output": [
+                {
+                  "did": "did:key:z6MkhqYWyttFkKKoCiFn718qpMzfEmnMrQKgtppHrFnw3dQP",
+                  "name": "cachyos",
+                  "kind": "peer",
+                  "online": null
+                },
+                {
+                  "did": null,
+                  "name": "mini",
+                  "kind": "worker",
+                  "online": true
+                },
+                {
+                  "did": null,
+                  "name": "old-mac",
+                  "kind": "worker",
+                  "online": false
+                }
+              ]
+            }
           }
         ]
       },
@@ -6307,6 +6333,32 @@
                   }
                 ]
               }
+            }
+          },
+          {
+            "operation": "secrets.machines",
+            "reply": {
+              "ok": true,
+              "output": [
+                {
+                  "did": "did:key:z6MkhqYWyttFkKKoCiFn718qpMzfEmnMrQKgtppHrFnw3dQP",
+                  "name": "cachyos",
+                  "kind": "peer",
+                  "online": null
+                },
+                {
+                  "did": null,
+                  "name": "mini",
+                  "kind": "worker",
+                  "online": true
+                },
+                {
+                  "did": null,
+                  "name": "old-mac",
+                  "kind": "worker",
+                  "online": false
+                }
+              ]
             }
           }
         ]

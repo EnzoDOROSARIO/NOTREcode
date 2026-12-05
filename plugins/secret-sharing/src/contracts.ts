@@ -180,6 +180,28 @@ export const secretsShareLease = defineOperation({
   error: SharingFailure,
 })
 
+/** A machine a grant could name, as the share form's picker lists it. */
+export const SecretMachine = Schema.Struct({
+  /** Its installation key; null when the source knows the machine but not its key (a fleet worker). */
+  did: Schema.NullOr(Id),
+  /** What a person calls it: a worker id, or the host a peer publishes. */
+  name: Schema.String,
+  kind: Schema.Literals(['worker', 'peer']),
+  /** Connected now; null when nobody checked (a peer is not probed). */
+  online: Schema.NullOr(Schema.Boolean),
+})
+export type SecretMachine = typeof SecretMachine.Type
+
+export const secretsMachines = defineOperation({
+  id: 'secrets.machines',
+  kind: 'query',
+  description:
+    'The machines a secret could be shared with: the fleet workers this installation coordinates and the federation peers that shared something with it, each with its installation key when known, its name, its kind (worker or peer) and whether it is connected (null when unknown). Never this installation itself. Plugins add their machines; empty when none is loaded. Read-only.',
+  input: Schema.Struct({}),
+  output: Schema.Array(SecretMachine),
+  error: SharingFailure,
+})
+
 const SecretBinding = Schema.Struct({
   secret: Alias,
   /** The environment variable the process reads it from; the alias by default. */
@@ -218,6 +240,7 @@ export const sharingOperations = [
   secretsGrantsApprove,
   secretsGrantsRevoke,
   secretsAudit,
+  secretsMachines,
   secretsShareResolve,
   secretsShareLease,
   secretsRun,

@@ -8,7 +8,17 @@ import { layerEnvSecrets } from '@maocode/runtime-contracts/secrets'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import type { Grant } from '../src/contracts.ts'
 import { makeSecretSharingPlugin } from '../src/index.ts'
-import Island, { ApproveGrant, LoadSecrets, PreviewStop, SecretsEvents, SecretsMessage, SecretsNoDeps, ShareSecret, StopSharing } from '../src/ui/secrets.ts'
+import Island, {
+  ApproveGrant,
+  LoadMachines,
+  LoadSecrets,
+  PreviewStop,
+  SecretsEvents,
+  SecretsMessage,
+  SecretsNoDeps,
+  ShareSecret,
+  StopSharing,
+} from '../src/ui/secrets.ts'
 
 /**
  * The Secrets page: every alias with a "Shared with" column, the share form, the approval card for a grant someone else
@@ -125,6 +135,9 @@ describe('Secrets page', () => {
       const s = yield* opened()
       const shared = grant({ id: 'sgr_new', secret: 'OPENAI_API_KEY', machineLabel: 'mini', scope: 'agent' })
       s.click(inRow('OPENAI_API_KEY', Locator.attr('data-secret-action', 'share')))
+        .resolve(LoadMachines, SecretsMessage.MachinesLoaded({ machines: [] }))
+        .expect(Locator.attr('data-share-machines'))
+        .toBeAbsent()
         .expect(Locator.attr('data-share-problem'))
         .toHaveText(/mao federation id/)
         .type(Locator.attr('id', 'share-machine'), worker)
@@ -141,6 +154,65 @@ describe('Secrets page', () => {
         .toHaveText(/mini.*· agent/)
         .expect(Locator.attr('id', 'secrets-notice'))
         .toHaveText('OPENAI_API_KEY is shared with mini for agent runs.')
+    }),
+  )
+
+  // Lead-decided (2026-12-05): the machine field is a picker over the fleet's workers and the federation peers, like
+  // GitHub's "Selected repositories" list; a pasted key stays under Other….
+  it.effect('scene: Share picks a peer or a worker from the list, and a worker asks for the key it never advertised', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      const peer = `peer:${worker}`
+      s.click(inRow('OPENAI_API_KEY', Locator.attr('data-secret-action', 'share')))
+        .expectExact(LoadMachines.make())
+        .resolve(
+          LoadMachines,
+          SecretsMessage.MachinesLoaded({
+            machines: [
+              { did: worker, name: 'cachyos', kind: 'peer', online: null },
+              { did: null, name: 'mini', kind: 'worker', online: true },
+            ],
+          }),
+        )
+        .expect(Locator.attr('data-share-machine', peer))
+        .toHaveText(/cachyos.*peer/)
+        .expect(Locator.attr('data-share-machine', 'worker:mini'))
+        .toHaveText(/mini.*worker/)
+        .expect(Locator.inside(Locator.attr('data-share-machine', 'worker:mini'), Locator.attr('data-online', 'true')))
+        .toExist()
+        .expect(Locator.attr('data-share-machine', 'other'))
+        .toHaveText('Other…')
+        .expect(Locator.attr('id', 'share-machine'))
+        .toBeAbsent()
+        .click(Locator.attr('data-share-machine', 'worker:mini'))
+        .expect(Locator.attr('data-share-machine', 'worker:mini'))
+        .toHaveAttribute('aria-pressed', 'true')
+        .expect(Locator.attr('data-share-problem'))
+        .toHaveText('Paste the key of mini: run mao federation id on mini to print it.')
+        .expect(Locator.attr('id', 'share-machine'))
+        .toExist()
+        .click(Locator.attr('data-share-machine', peer))
+        .expect(Locator.attr('id', 'share-machine'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-share-problem'))
+        .toBeAbsent()
+        .fire(Locator.attr('id', 'secret-share-form'), 'submit')
+        .expectExact(ShareSecret.make({ draft: { secret: 'OPENAI_API_KEY', machine: worker, label: 'cachyos', scope: 'bridge' } }))
+        .resolve(ShareSecret, SecretsMessage.Shared({ grant: grant({ id: 'sgr_peer', secret: 'OPENAI_API_KEY' }) }))
+    }),
+  )
+
+  it.effect('scene: Other… keeps the pasted key and its name', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      s.click(inRow('OPENAI_API_KEY', Locator.attr('data-secret-action', 'share')))
+        .resolve(LoadMachines, SecretsMessage.MachinesLoaded({ machines: [{ did: null, name: 'mini', kind: 'worker', online: false }] }))
+        .click(Locator.attr('data-share-machine', 'other'))
+        .type(Locator.attr('id', 'share-machine'), worker)
+        .type(Locator.attr('id', 'share-label'), 'laptop')
+        .fire(Locator.attr('id', 'secret-share-form'), 'submit')
+        .expectExact(ShareSecret.make({ draft: { secret: 'OPENAI_API_KEY', machine: worker, label: 'laptop', scope: 'bridge' } }))
+        .resolve(ShareSecret, SecretsMessage.Shared({ grant: grant({ id: 'sgr_laptop', secret: 'OPENAI_API_KEY', machineLabel: 'laptop' }) }))
     }),
   )
 
@@ -194,7 +266,7 @@ describe('Secrets page', () => {
     Effect.gen(function* () {
       const one = yield* opened()
       const two = yield* opened()
-      one.click(inRow('DISCORD_TOKEN', Locator.attr('data-secret-action', 'share')))
+      one.click(inRow('DISCORD_TOKEN', Locator.attr('data-secret-action', 'share'))).resolve(LoadMachines, SecretsMessage.MachinesLoaded({ machines: [] }))
       one.expect(Locator.attr('id', 'secret-share-form')).toExist()
       two.expect(Locator.attr('id', 'secret-share-form')).toBeAbsent()
     }),

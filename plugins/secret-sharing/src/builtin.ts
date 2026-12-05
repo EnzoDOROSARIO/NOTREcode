@@ -17,7 +17,10 @@ export const secretSharingBuiltin = {
     tags: ['security', 'remote'] as const,
     area: 'data' as const,
     name: 'Secret sharing',
-    capabilities: { operations: ['secrets.grants.*', 'secrets.share.*', 'secrets.audit', 'secrets.run'], permissions: ['secrets', 'process'] as const },
+    capabilities: {
+      operations: ['secrets.grants.*', 'secrets.share.*', 'secrets.audit', 'secrets.machines', 'secrets.run'],
+      permissions: ['secrets', 'process'] as const,
+    },
   },
   load: async (config: SecretSharingOptions) => {
     const { makeSecretSharingPlugin } = await import('./plugin.ts')
@@ -74,6 +77,22 @@ export const secretSharingBuiltin = {
                   each: 'entries',
                   empty: 'No machine has asked for a secret yet.',
                   lines: ['{at|time}  {secret|pad:24}{outcome|pad:9}{scope|pad:10}{machine}[[  {reason}]]'],
+                },
+              ],
+            },
+          },
+          {
+            _tag: 'Tool',
+            operation: contracts.secretsMachines.id,
+            title: 'Machines a secret could be shared with',
+            cli: { path: ['secrets', 'machines'] },
+            render: {
+              _tag: 'Text',
+              lines: [
+                {
+                  each: '',
+                  empty: 'No machine to share with yet: join a worker with mao worker join, or have a peer share something with this installation.',
+                  lines: ['{name|pad:24}{kind|pad:8}[[{online|yes:online  }]][[{did}]]'],
                 },
               ],
             },

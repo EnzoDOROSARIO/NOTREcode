@@ -30,6 +30,7 @@ Share a `secret:ALIAS` with another of the owner's machines for one kind of run.
 | `secrets.grants.approve` | mutation | a person who owns the installation                                 |
 | `secrets.grants.revoke`  | mutation | a person; without `confirm: true` it previews                      |
 | `secrets.audit`          | query    | owner machine: one row per secret asked for, never the value       |
+| `secrets.machines`       | query    | owner machine: fleet workers and federation peers to pick from     |
 | `secrets.share.resolve`  | mutation | internal, peer-facing (federation allowlist)                       |
 | `secrets.share.lease`    | query    | internal, peer-facing                                              |
 | `secrets.run`            | mutation | worker: run one program with the shared secrets in its env, masked |

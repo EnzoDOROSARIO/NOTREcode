@@ -1,5 +1,6 @@
 import {
   contribute,
+  contributeEach,
   CurrentInvocation,
   definePlugin,
   invoke,
@@ -967,6 +968,17 @@ export const fleetPlugin = (options: FleetOptions) =>
           run: () => Effect.map(coordinator.liveWorkers, workers => workers.map(summaryOf)),
         }),
         contribute(fleetHosts).impl({ name: 'coordinator', strength: 'default', run: () => Effect.map(hostList, hosts => ({ hosts })) }),
+        // Secret sharing's machine picker, selected by id so the fleet never depends on it. A worker joins without its
+        // installation key (plans/31), so the picker names it and asks for the key.
+        contributeEach({
+          select: operation => operation.id === 'secrets.machines',
+          build: () => ({
+            phase: 'finalize',
+            name: 'fleet-hosts',
+            map: (machines: ReadonlyArray<unknown>) =>
+              Effect.map(hostList, hosts => [...machines, ...hosts.map(host => ({ did: null, name: host.id, kind: 'worker', online: host.connected }))]),
+          }),
+        }),
         // Plugins add the machines they find around this; the fleet answers none of its own and leaves out every machine it
         // already knows, whatever its contributors found, so a joined machine never reappears as one to add.
         contribute(fleetCandidates).impl({ name: 'coordinator', strength: 'default', run: () => Effect.succeed({ candidates: [], notes: [] }) }),
