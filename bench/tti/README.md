@@ -95,6 +95,44 @@ sidebar is empty again for the few hundred milliseconds between the painted fram
 return with the real snapshot when the kernel lists them. Seeding the loop from the same file means changing
 `apps/tui/src/runtime.ts` and `apps/tui/src/app/model.ts`, which this change does not touch.
 
+## CLI and TUI startup measured end to end (2026-11-30, before the O3 orders)
+
+Every CLI and TUI row, five fresh homes each, from sources and from the bundle (`node apps/cli/build.ts --no-binaries`),
+then CPU and heap profiles of the slow rows (`--cpu-prof --cpu-prof-interval 100`, `--heap-prof`, `NODE_V8_COVERAGE`,
+`MAOCODE_BOOT_TRACE=1`). Host: emi, AMD Ryzen 7 3800X, WSL2/ext4, Node 24.22.3, load 7–23. Medians, ms:
+
+| Row                           | Sources | Bundle |
+| ----------------------------- | ------: | -----: |
+| `mao` prompt                  |   1 329 |    451 |
+| `mao --help`                  |     770 |    410 |
+| `mao threads list`            |   3 272 |    592 |
+| `mao repl` prompt             |   1 254 |    464 |
+| `mao --version`               |       — |     43 |
+| `mao tui` first frame, `auto` |   7 595 |  2 123 |
+| `mao tui` first frame, `off`  |   2 713 |  1 304 |
+| `maocode-tui` first frame     |     465 |    156 |
+
+Where the time went, and the order that answered each cause (all thirteen landed):
+
+1. Module compilation and, from sources, TypeScript stripping (678–1 180 ms self): an adapter for Node's compile cache
+   (`packages/host/src/compile-cache.ts`, enabled in `apps/cli/src/main.ts` for every command but `--version`) and an ASCII-only bundle, which kept
+   117 of 268 chunks out of UTF-16 (heapUsed 46 → 43 MB).
+2. Root `--help` planned the flags of 413 operations it never prints (179 ms of 480, mostly a `Schema.Array` built per
+   call in `plugins/mcp/src/schema-fields.ts`): root help plans no flag, and the per-call schemas are hoisted.
+3. Bare `mao`, `mao repl` and `mao tui` ran the off-plugin guard, which loaded the runtime barrel and the 444 KiB built-in
+   snapshot for a word no plugin owns: those commands skip the manifest and the lookup, and the REPL draws its prompt
+   before the runtime is parsed.
+4. `mao tui` drew only once a daemon attached or a kernel booted: it paints the cached first frame, runs its loop while the
+   kernel boots, and the prompt draws before the shared server attaches.
+5. Setups: the `plugin setup` rows were not own time (every setup starts at once; serialised own times are 0.2–11 ms), so
+   the boot trace runs setups serially when tracing; `secret-tool` is found on first use, not by walking `PATH` twice at
+   setup; a warm `migrate` reads the ledger once and opens no transaction.
+6. `bench/tti` runs the entry the way its shebang does, names the TUI rows' shared-server mode and stops their daemons.
+
+What none of them moves: bootstrap plus the Effect core chunk is 180–230 ms before the CLI runs, and plugin resolution is
+~400 ms of module evaluation on a full boot, so no booting command is under 200 ms on Node. The next lever is the thin
+client in [plans/03-harness.md](../../plans/03-harness.md#performance-budgets).
+
 ## `mao tui` and the prompt against the cold-start budget (2026-11-30)
 
 The budget is a cold CLI start under 200 ms (`plans/03-harness.md#performance-budgets`); the TUI's first frame and first

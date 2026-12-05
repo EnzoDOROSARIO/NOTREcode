@@ -3,7 +3,7 @@
 The numbers behind `apps/cli/test/repl-prompt-lazy.test.ts`, which proves the boundary: `commands/repl.ts` statically
 imports neither `@maocode/runtime` nor `../runtime.ts`, and the boot starts from the first prompt (or from the first call a
 resumed session makes ahead of it). See also `plans/03-harness.md` "Performance budgets" and
-`plans/work/startup-2026-11-30.md`.
+`bench/tti/README.md` (startup measured end to end, 2026-11-30).
 
 ## What is measured
 
