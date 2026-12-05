@@ -17,6 +17,8 @@ export const RailEdit = Schema.Union([
   /** A new folder, empty until views are dropped in (DSH's New sidebar folder), or holding `panels`. */
   Schema.TaggedStruct('CreateFolder', { side: DockSide, name: Schema.String, panels: Schema.optionalKey(Schema.Array(PanelId)) }),
   Schema.TaggedStruct('RenameFolder', { folder: FolderId, name: Schema.String }),
+  /** The folder's tile wears `icon` (a name the host declares); omitted, it previews its views again. */
+  Schema.TaggedStruct('SetFolderIcon', { folder: FolderId, icon: Schema.optionalKey(Schema.NonEmptyString) }),
   /** The folder goes; its views stay on the rail where it was. */
   Schema.TaggedStruct('DeleteFolder', { folder: FolderId }),
   Schema.TaggedStruct('RemoveFromFolder', { panel: PanelId }),

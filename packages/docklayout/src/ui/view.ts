@@ -871,6 +871,11 @@ export interface LayoutViewInputs<M, RV = never> {
    * the view of an uninstalled extension; the host lists it elsewhere with the reason (Organize rail).
    */
   readonly unavailable?: (panel: Panel) => string | undefined
+  /**
+   * The icons a rail folder may wear instead of the preview of its views (a folder keeps the name it picked): each name
+   * and the icon class it draws. None declared, the open folder offers no picker.
+   */
+  readonly folderIcons?: ReadonlyArray<{ readonly name: string; readonly icon: string }>
   /** Whether a panel's work is running (a thread's turn): its tab draws a spinner in place of its icon. */
   readonly busy?: (panel: Panel) => boolean
   /** On a phone, a control drawn before the panel switcher for the shown panel; `null` draws nothing. */
@@ -1726,6 +1731,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       messages: LayoutMessage,
       kinds: registry.kinds(),
       iconOf: kind => (kind === undefined ? undefined : registry.kind(kind)?.icon) ?? glyphs.sidebar,
+      folderIcons: inputs.folderIcons ?? [],
       titleOf,
       badgeOf: panel => badgeOf(panel, 'rail'),
       menuItem,
@@ -1737,10 +1743,15 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         railLabel: styles.railLabel,
         heading: styles.menuHeading,
         chevron: glyphs.tabs,
+        folderStack: styles.folderStack,
+        folderMini: styles.folderMini,
       },
     }
 
-    /** A folder on the rail: a small stack of its views' icons over its name; a click opens it, a drop adds to it. */
+    /** The icon a folder picked, when the host still declares it; otherwise its tile previews its views. */
+    const glyphOf = (folder: RailFolder) => (folder.icon === undefined ? undefined : inputs.folderIcons?.find(each => each.name === folder.icon)?.icon)
+
+    /** A folder on the rail: its icon, or a small stack of its views' icons, over its name; a click opens it, a drop adds to it. */
     const folderTile = (side: 'left' | 'right', group: Group, folder: RailFolder): Out => {
       const members = membersOf(side, folder)
       const fallback = fallbackTitle(members)
@@ -1782,10 +1793,17 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
           { preventDefault: true },
         )
         .children(
-          h.span
-            .class(styles.folderStack)
-            .attr('aria-hidden', 'true')
-            .children(members.slice(0, 4).map(panel => h.span.class(styles.folderMini).children(h.span.class(popoverInputs.iconOf(panel.kind))))),
+          glyphOf(folder) === undefined
+            ? h.span
+                .class(styles.folderStack)
+                .attr('aria-hidden', 'true')
+                .attr('data-wb-folder-preview', folder.id)
+                .children(members.slice(0, 4).map(panel => h.span.class(styles.folderMini).children(h.span.class(popoverInputs.iconOf(panel.kind)))))
+            : h.span
+                .class(styles.railIcon)
+                .attr('aria-hidden', 'true')
+                .attr('data-wb-folder-glyph', folder.icon)
+                .children(h.span.class(glyphOf(folder) ?? '')),
           h.span.class(styles.railLabel).attr('data-wb-folder-label', folder.id).children(title),
           folderBadge(folder, members),
           railPopover({

@@ -36,6 +36,7 @@ import { type CommandItem, ShellChrome, shellStyles } from './chrome.ts'
 import { IslandHostMessage, OnboardingMessage, PluginManagerMessage, PluginsMessage, SettingsDialogMessage, ShortcutsMessage } from './chrome-parts.ts'
 import { PanelBadgeCounts } from './panel-badges.ts'
 import { RailOrganize } from './rail-organize.ts'
+import { RailFolderIcons } from './rail-folder-icons.ts'
 import { paletteFrame } from './palette-frame.ts'
 import { draftKind } from './plugin-contributions.ts'
 import { makeRegion, ShellRegions } from './regions.ts'
@@ -612,6 +613,7 @@ export const makeShellView = (options: ShellViewOptions) => {
                 badge: panel => PanelBadgeCounts.badgeOf({ counts: model.badges, kind: registry.kind(panel.kind) }),
                 // A view whose plugin is gone leaves the rail; Organize rail lists it greyed with a Remove.
                 unavailable: panel => RailOrganize.unavailable(model, registry, panel),
+                folderIcons: RailFolderIcons.all,
                 // A thread whose turn runs shows DSH's spinner in its tab, from the run its panel already follows.
                 busy: panel => panel.kind === shellKinds.thread && model.threads[panel.id]?.threadView.busy === true,
                 // The view's own actions, as its kind declares them, on its title row or in its sidebar's bar.

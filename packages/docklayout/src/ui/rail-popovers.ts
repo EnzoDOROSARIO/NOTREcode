@@ -102,6 +102,26 @@ const styles = {
     '&[data-insert="after"]::after': { content: '""', position: 'absolute', insetBlock: '6px', right: '-3px', width: '2px', backgroundColor: 'accent' },
   }),
   note: css.class({ margin: 0, paddingInline: 0.5, color: 'fg-muted', fontSize: 'sm' }),
+  // The folder's icon picker (Arc's and Notion's): Auto (the preview of its views) then the declared icons, one row.
+  icons: css.class({ display: 'flex', flexWrap: 'wrap', gap: 0.25, flex: 'none' }),
+  iconChoice: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '28px',
+    height: '28px',
+    padding: 0,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'transparent',
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+    '&[aria-pressed="true"]': { borderColor: 'border-strong', backgroundColor: 'bg-active', color: 'fg' },
+    phone: { width: '44px', height: '44px' },
+  }),
   foot: css.class({
     display: 'flex',
     flexDirection: 'column',
@@ -179,6 +199,8 @@ export interface RailPopoverInputs<M, R> {
   readonly messages: typeof Messages
   readonly kinds: ReadonlyArray<ListedKind>
   readonly iconOf: (kind: string | undefined) => string
+  /** The icons a folder may wear, as the host declares them (`LayoutViewInputs.folderIcons`). */
+  readonly folderIcons: ReadonlyArray<{ readonly name: string; readonly icon: string }>
   readonly titleOf: (panel: Panel) => string
   readonly badgeOf: (panel: Panel) => LayoutChild<M, R>
   readonly menuItem: (options: {
@@ -195,6 +217,8 @@ export interface RailPopoverInputs<M, R> {
     readonly railLabel: string
     readonly heading: string
     readonly chevron: string
+    readonly folderStack: string
+    readonly folderMini: string
   }
 }
 
@@ -207,6 +231,51 @@ interface FolderShown {
   /** The name a folder has until renamed: its first view's. */
   readonly fallback: string
   readonly collapsed: boolean
+}
+
+/** The folder's icon picker: Auto (the preview of its views, its default), then each icon the host declares. */
+const iconPicker = <M, R>(inputs: RailPopoverInputs<M, R>, shown: FolderShown): LayoutChild<M, R> => {
+  const { h, wrap, messages: LayoutMessage } = inputs
+  if (inputs.folderIcons.length === 0) return null
+  const choice = (options: { readonly name: string; readonly label: string; readonly glyph: LayoutChild<M, R> }) =>
+    h.button
+      .key(options.name)
+      .attr('type', 'button')
+      .class(styles.iconChoice)
+      .attr('data-wb-folder-icon', options.name)
+      .attr('aria-label', options.label)
+      .attr('aria-pressed', String((shown.folder.icon ?? '') === options.name))
+      .on(
+        'click',
+        wrap(
+          LayoutMessage.EditedRail({
+            edit:
+              options.name === '' ? { _tag: 'SetFolderIcon', folder: shown.folder.id } : { _tag: 'SetFolderIcon', folder: shown.folder.id, icon: options.name },
+          }),
+        ),
+      )
+      .children(options.glyph)
+  return h.div
+    .class(styles.icons)
+    .attr('role', 'group')
+    .attr('aria-label', 'Folder icon')
+    .children(
+      choice({
+        name: '',
+        label: 'Folder icon: its views',
+        glyph: h.span
+          .class(inputs.classes.folderStack)
+          .attr('aria-hidden', 'true')
+          .children(shown.members.slice(0, 4).map(panel => h.span.class(inputs.classes.folderMini).children(h.span.class(inputs.iconOf(panel.kind))))),
+      }),
+      ...inputs.folderIcons.map(each =>
+        choice({
+          name: each.name,
+          label: `Folder icon: ${each.name}`,
+          glyph: h.span.class(inputs.classes.railIcon).attr('aria-hidden', 'true').children(h.span.class(each.icon)),
+        }),
+      ),
+    )
 }
 
 /**
@@ -241,6 +310,7 @@ const folderContents = <M, R>(inputs: RailPopoverInputs<M, R>, shown: FolderShow
         if (key.key === 'Enter') return rename
         return undefined
       }),
+    iconPicker(inputs, shown),
     shown.members.length === 0
       ? h.p.class(styles.note).attr('data-wb-folder-empty', '').children('Drag a rail icon onto this folder to add it.')
       : h.div
@@ -306,6 +376,14 @@ const addableKinds = <M, R>(inputs: RailPopoverInputs<M, R>, onRail: ReadonlyArr
     .toSorted((a, b) => rank(a.id) - rank(b.id) || a.title.localeCompare(b.title))
 }
 
+/** The icon a folder picked, beside its name on a phone's sheet; none while it previews its views. */
+const folderGlyph = <M, R>(inputs: RailPopoverInputs<M, R>, folder: RailFolder): LayoutChild<M, R> => {
+  const icon = inputs.folderIcons.find(each => each.name === folder.icon)?.icon
+  return icon === undefined
+    ? null
+    : inputs.h.span.class(inputs.classes.icon).attr('aria-hidden', 'true').attr('data-wb-folder-glyph', folder.icon).children(inputs.h.span.class(icon))
+}
+
 /**
  * The rail's views on a phone's sheet: a view is a row that shows it, a folder a section that opens in place (collapsed
  * until tapped, as iOS Files' sidebar sections), its views indented under it.
@@ -345,6 +423,7 @@ const railRows = <M, R>(inputs: RailPopoverInputs<M, R>, rail: ReadonlyArray<Rai
                   .class(inputs.classes.icon)
                   .attr('aria-hidden', 'true')
                   .children(h.span.class(inputs.classes.chevron, styles.chevron).attr('data-wb-chevron', '')),
+                folderGlyph(inputs, entry.folder),
                 h.span.class(inputs.classes.grow).children(entry.title),
                 h.span.class(styles.count).children(String(entry.members.length)),
               ),

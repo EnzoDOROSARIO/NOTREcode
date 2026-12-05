@@ -116,6 +116,23 @@ describe('rail round 31', () => {
           yield* seeVisible(page, popover)
           assert.deepStrictEqual(yield* order(), ['Usage', 'VCS graph'])
           yield* paths.shoot(page, 'rail-r31/desktop-04-folder-reordered.png')
+
+          // Its own icon and name (Arc's and Notion's icon picker): the tile wears the icon instead of the preview.
+          yield* Effect.promise(() => page.locator(`${popover} [data-wb-folder-icon="book"]`).click())
+          yield* seeVisible(page, `${tile} [data-wb-folder-glyph="book"]`, 10_000)
+          yield* Effect.promise(() => page.locator(`${popover} [data-wb-folder-name]`).fill('Insights'))
+          yield* Effect.promise(() => page.locator(`${popover} [data-wb-folder-name]`).press('Enter'))
+          yield* seeVisible(page, `${tile}[data-tip^="Insights"]`, 10_000)
+          yield* paths.shoot(page, 'rail-r31/desktop-05-folder-icon.png')
+          yield* Effect.promise(() => page.setViewportSize({ width: 390, height: 844 }))
+          // A phone draws no rail: its sheet lists the folder with its icon and name.
+          yield* seeVisible(page, '[data-wb-switcher] [data-wb-rail-add="left"]', 30_000)
+          yield* Effect.promise(() => page.locator('[data-wb-switcher] [data-wb-rail-add="left"]').click())
+          yield* seeVisible(page, '[data-wb-rail-add-popover] [data-wb-rail-section-head] [data-wb-folder-glyph="book"]', 30_000)
+          yield* Effect.promise(() => page.locator('[data-wb-rail-add-popover] [data-wb-rail-section-head]').click())
+          yield* paths.shoot(page, 'rail-r31/phone-02-sheet-folder-icon.png')
+          yield* pressKey(page, 'Escape')
+          yield* Effect.promise(() => page.setViewportSize({ width: 1280, height: 800 }))
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
       // Justified: one dev process and Chromium.

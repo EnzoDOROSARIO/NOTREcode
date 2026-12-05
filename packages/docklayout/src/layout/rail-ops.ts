@@ -96,6 +96,21 @@ const apply = (layout: Layout, edit: RailEdit): Layout => {
         folders.map(folder => (folder.id === edit.folder ? { ...folder, name } : folder)),
       )
     }
+    case 'SetFolderIcon': {
+      const side = sideOf(layout, edit.folder)
+      if (side === undefined) return layout
+      const folders = Rail.foldersOf(Layouts.docksOf(layout)[side])
+      if (folders.find(folder => folder.id === edit.folder)?.icon === edit.icon) return layout
+      return withFolders(
+        layout,
+        side,
+        folders.map(folder => {
+          if (folder.id !== edit.folder) return folder
+          const { icon: _icon, ...rest } = folder
+          return edit.icon === undefined ? rest : { ...rest, icon: edit.icon }
+        }),
+      )
+    }
     case 'DeleteFolder': {
       const side = sideOf(layout, edit.folder)
       if (side === undefined) return layout

@@ -123,7 +123,13 @@ export const DockStack = Schema.Struct({
 })
 export type DockStack = typeof DockStack.Type
 
-export const RailFolder = Schema.Struct({ id: Schema.NonEmptyString, name: Schema.String, panels: Schema.Array(PanelId) })
+export const RailFolder = Schema.Struct({
+  id: Schema.NonEmptyString,
+  name: Schema.String,
+  panels: Schema.Array(PanelId),
+  /** The icon its tile wears, one of those the host declares (`folderIcons`); omitted, the tile previews its views. */
+  icon: Schema.optionalKey(Schema.NonEmptyString),
+})
 export type RailFolder = typeof RailFolder.Type
 
 export const Dock = Schema.Struct({

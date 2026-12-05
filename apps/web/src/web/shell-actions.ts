@@ -25,6 +25,7 @@ import type { PaletteContext } from './views/palette.ts'
 import { PromptRecall, RecallStep } from './views/composer-recall.ts'
 import { QueueChange } from './views/queue-change.ts'
 import { MentionTemplating } from './views/mention-templates.ts'
+import { RailFolderIcons } from './shell/rail-folder-icons.ts'
 
 /**
  * The shell's UI actions, declared once: the command palette lists them (its resting rows, the theme and profile rows
@@ -1552,6 +1553,28 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     run: call => onRail(call, () => railEdit(call, { _tag: 'RenameFolder', folder: call.input.folder, name: call.input.name })),
   }),
   action({
+    name: 'rail.folder.icon',
+    webmcpLocal: true,
+    title: 'Pick a rail folder\u2019s icon',
+    description:
+      'Gives a rail folder its own icon, as the icon row of its open popover does; without `icon` its tile previews its views again. Run only when the user asked.',
+    input: Schema.Struct({
+      ...folderInput.fields,
+      icon: Schema.optionalKey(
+        Schema.Literals(RailFolderIcons.names).annotate({ description: 'One of the icons the rail offers; left out, the preview of its views.' }),
+      ),
+    }),
+    run: call =>
+      onRail(call, () =>
+        railEdit(
+          call,
+          call.input.icon === undefined
+            ? { _tag: 'SetFolderIcon', folder: call.input.folder }
+            : { _tag: 'SetFolderIcon', folder: call.input.folder, icon: call.input.icon },
+        ),
+      ),
+  }),
+  action({
     name: 'rail.folder.delete',
     webmcpLocal: true,
     title: 'Ungroup a rail folder',
@@ -1904,6 +1927,7 @@ export const paletteless = {
   'rail.add': "the rail's own + opens it; the palette lists Organize rail… and New sidebar folder",
   'rail.folder.open': "it needs a folder id: a click on the folder's tile opens it",
   'rail.folder.rename': "it needs a folder id: the folder's name field (its popover, Organize rail) renames it",
+  'rail.folder.icon': "it needs a folder id: the icon row of the folder's open popover picks it",
   'rail.folder.delete': "it needs a folder id: the folder's Ungroup (its popover, Organize rail) runs it",
   'rail.folder.add': 'it needs a view and a folder: a drop on a rail icon, or the folder picker in Organize rail, runs it',
   'rail.folder.remove': "it needs a view: dragging it out of its folder, or Organize rail's folder picker, runs it",

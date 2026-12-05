@@ -5,6 +5,7 @@ import { iconMasks } from '@maocode/web-plugin/icons'
 import type { ShellRegistry } from './shell-layout.ts'
 import { ShellMessage, type ShellModel } from './shell-model.ts'
 import type { RailRow } from './rail-organize-view.ts'
+import { RailFolderIcons } from './rail-folder-icons.ts'
 
 /** The Organize rail panel's list and its edits load with the panel: the page's entry carries only this. */
 const RailOrganizeChild = Component.lazy('RailOrganize', () => import('./rail-organize-view.ts').then(module => module.RailOrganizeView))
@@ -42,7 +43,8 @@ const rowsOf = (model: ShellModel, registry: ShellRegistry, title: (panel: Panel
     const members = entry.folder.panels.flatMap(id => view(id, entry.folder.id, index))
     const first = members[0]
     const name = entry.folder.name !== '' ? entry.folder.name : (first?.title ?? 'Folder')
-    return [{ key: entry.folder.id, kind: 'folder', title: name, icon: iconMasks.panel, hidden: false, folder: '', index, unavailable: '' }, ...members]
+    const icon = RailFolderIcons.all.find(each => each.name === entry.folder.icon)?.icon ?? iconMasks.panel
+    return [{ key: entry.folder.id, kind: 'folder', title: name, icon, hidden: false, folder: '', index, unavailable: '' }, ...members]
   })
 }
 

@@ -169,6 +169,7 @@ describe('the web command catalog', () => {
       'rail.folder.add',
       'rail.folder.create',
       'rail.folder.delete',
+      'rail.folder.icon',
       'rail.folder.open',
       'rail.folder.remove',
       'rail.folder.rename',
