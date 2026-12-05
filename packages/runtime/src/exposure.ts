@@ -525,6 +525,8 @@ export const adminOperations: ReadonlyArray<string> = [
   // Enrolling a worker mints the token that machine joins with, and every workspace snapshot it is then handed: issuing
   // an identity is the same owner decision as `devices.pair`, below.
   'fleet.enroll',
+  // The Fleet panel's weight, pause and note: they decide where every run is placed, an owner decision like enrolling.
+  'fleet.hostSet',
   // A stored trace holds the spans of a run: tool inputs, paths and payloads. Rule 11 keeps traces and run inspection
   // on @admin, and the Traces page asks as the owner.
   'traces.list',
@@ -711,6 +713,8 @@ export const adminExposure = '@admin'
  * following their events, choosing an agent or model, searching threads and listing the exposed tools.
  */
 export const uiOperations: ReadonlyArray<string> = [
+  // The Fleet panel lists the machines and their state (a read).
+  'fleet.hosts',
   'agent.run',
   'agent.steer',
   'agent.interrupt',
