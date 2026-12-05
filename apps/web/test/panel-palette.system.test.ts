@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { expect, type Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { fill, openSession, openThreads, platform, press, seeAttached, seeText, type Viewport } from './dev-session.ts'
+import { fill, openSession, openThreads, platform, press, seeAttached, seeText, type Viewport, waitStep } from './dev-session.ts'
 
 const viewports: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 800 },
@@ -10,7 +10,6 @@ const viewports: ReadonlyArray<Viewport> = [
 
 const fixture = `${import.meta.dirname}/fixtures/panel-palette-plugin.ts`
 const note = '[data-scratchpad]'
-const overflow = '[data-wb-slot-overflow]'
 
 /**
  * The focus rings drawn inside `selector`, as one line each, leaving out the element that holds the focus: opening the
@@ -46,37 +45,31 @@ const focusRings = (page: Page, selector: string) =>
     }),
   )
 
-const checkOverflow = (page: Page, name: string) =>
+/**
+ * A phone's thread header folds every item into the thread's ⋯ (`shell-layout.ts`): the bar draws none of them, and the
+ * menu lists all five above the thread's own entries, in rank order, each a working island.
+ */
+const checkHeaderMenu = (page: Page) =>
   Effect.gen(function* () {
-    const slot = page.locator(`[data-wb-slot="${name}"]`)
     const ids = '[data-wb-slot-item^="palette-proof."]'
-    const items = () =>
-      slot.locator(`${ids} button:visible`).evaluateAll(nodes => nodes.map(node => node.closest('[data-wb-slot-item]')?.getAttribute('data-wb-slot-item')))
-    yield* Effect.promise(() => expect(slot.locator(`${ids} button:visible`)).toHaveCount(3))
-    assert.deepStrictEqual(yield* Effect.promise(items), ['palette-proof.1', 'palette-proof.2', 'palette-proof.3'])
-    const toggle = slot.locator(overflow)
+    const chips = page.locator('[data-tab-menu-chips]')
+    yield* Effect.promise(() => expect(page.locator(`header [data-wb-slot="thread.header.actions"] ${ids} button:visible`)).toHaveCount(0))
+    const toggle = page.locator('[data-thread-panel] header [aria-label="Thread actions"]')
     yield* Effect.promise(() => toggle.press('Enter'))
-    yield* Effect.promise(() => expect(slot.locator(`${ids} button:visible`)).toHaveCount(5))
+    yield* Effect.promise(() => expect(chips.locator(`${ids} button:visible`)).toHaveCount(5))
     assert.deepStrictEqual(
-      yield* Effect.promise(items),
+      yield* Effect.promise(() =>
+        chips.locator(`${ids} button:visible`).evaluateAll(nodes => nodes.map(node => node.closest('[data-wb-slot-item]')?.getAttribute('data-wb-slot-item'))),
+      ),
       [1, 2, 3, 4, 5].map(rank => `palette-proof.${rank}`),
     )
-    // The toggle keeps the focus it was pressed with, and nothing the menu draws may answer with a ring of its own.
-    assert.deepStrictEqual(yield* focusRings(page, `[data-wb-slot="${name}"]`), [], 'no focus ring but on the element that holds the focus')
-    const button = slot.locator('[data-wb-slot-item="palette-proof.4"] button')
+    // Nothing the menu draws may answer with a ring of its own (plans/17 NF2, reported at 390 px).
+    assert.deepStrictEqual(yield* focusRings(page, '[data-tab-menu-chips]'), [], 'no focus ring but on the element that holds the focus')
+    const button = chips.locator('[data-wb-slot-item="palette-proof.4"] button')
     assert.strictEqual(yield* Effect.promise(() => button.getAttribute('data-scratchpad-status')), 'free')
     yield* Effect.promise(() => button.click())
-    // Inside a slot item, one action redraws the whole slot, so `press(Enter)` / `click()` flag Playwright's retry of a
-    // detached node: a plain `click()` plus `waitFor` polls until the redrawn button holds the new state.
-    yield* Effect.promise(() => slot.locator('[data-wb-slot-item="palette-proof.4"] [data-scratchpad-status="pinned"]').waitFor({ timeout: 5_000 }))
-    // Closing and reopening the overflow draws one instance of the item again, back at rest: what it shows is the
-    // page's island model (`docs/guide/hello-panel/ui/status.js`), which does not outlive the body it belonged to — the
-    // layout has no writer for `states` — so the pin went with the menu. One instance, not two, and not the fifth item's.
-    yield* Effect.promise(() => toggle.press('Enter'))
-    yield* Effect.promise(() => expect(slot.locator(`${ids} button:visible`)).toHaveCount(3))
-    yield* Effect.promise(() => toggle.press('Enter'))
-    yield* Effect.promise(() => expect(slot.locator('[data-wb-slot-item="palette-proof.4"] [data-scratchpad-status="free"]')).toHaveCount(1))
-    return { toggle, button }
+    yield* Effect.promise(() => chips.locator('[data-wb-slot-item="palette-proof.4"] [data-scratchpad-status="pinned"]').waitFor({ timeout: 5_000 }))
+    return { toggle }
   })
 
 describe('web: contributed panel discovery and shell slot budgets', () => {
@@ -129,26 +122,26 @@ describe('web: contributed panel discovery and shell slot budgets', () => {
 
             const thread = page.getByRole('tab', { name: `Hello (${viewport.name})`, exact: false })
             yield* Effect.promise(() => thread.press('Enter'))
-            // A wide header keeps five items inline (DSH's bar, owner round 8); a phone's keeps three behind its ⋯.
+            // A wide header keeps five items inline (DSH's bar, owner round 8); a phone's folds them all into its ⋯.
             if (viewport.width > 390) {
-              yield* Effect.promise(() =>
-                expect(page.locator('[data-wb-slot="thread.header.actions"] [data-wb-slot-item^="palette-proof."] button:visible')).toHaveCount(5),
-              )
+              // The items' code loads as the bar first draws them: wait on the fifth, naming where the page stood if not.
+              const inBar = 'header [data-wb-slot="thread.header.actions"] [data-wb-slot-item^="palette-proof."] button'
+              yield* waitStep({ page, step: 'the five header items drawn in the bar', locator: page.locator(inBar).nth(4) })
+              yield* Effect.promise(() => expect(page.locator(`${inBar}:visible`)).toHaveCount(5))
               yield* shoot('02-header-inline')
             } else {
-              const header = yield* checkOverflow(page, 'thread.header.actions')
+              const header = yield* checkHeaderMenu(page)
               const bounds = yield* Effect.promise(() => header.toggle.boundingBox())
               assert.isAtLeast(bounds?.width ?? 0, 44)
               assert.isAtLeast(bounds?.height ?? 0, 44)
               yield* shoot('02-header-overflow')
-              yield* Effect.promise(() => header.toggle.press('Escape'))
-              yield* Effect.promise(() => expect(page.locator(`[data-wb-slot="thread.header.actions"] ${overflow}`)).toHaveAttribute('aria-expanded', 'false'))
+              yield* Effect.promise(() => page.keyboard.press('Escape'))
+              yield* Effect.promise(() => expect(header.toggle).toHaveAttribute('aria-expanded', 'false'))
             }
             yield* openThreads(page, viewport)
             // The status row draws every item and wraps: a `⋯` there folded chips that draw nothing at rest (owner round 9).
             const status = page.locator('[data-wb-slot="statusbar.items"]')
             yield* Effect.promise(() => expect(status.locator('[data-wb-slot-item^="palette-proof."] button:visible')).toHaveCount(5))
-            yield* Effect.promise(() => expect(status.locator(overflow)).toHaveCount(0))
             yield* shoot('03-status-inline')
             yield* Effect.promise(() => page.close())
           }

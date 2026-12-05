@@ -5,45 +5,47 @@ import { assert, describe, it } from '@effect/vitest'
 import type { IslandParams } from '@maocode/web-plugin'
 import { Effect } from 'effect'
 import { createRegistry, slotItemKey } from '../src/ui/body.ts'
-import { LayoutMessage } from '../src/ui/model.ts'
-import { FocusSelector } from '../src/ui/update.ts'
 import { emptyDocument, labelBody, layoutHost } from './ui-host.ts'
 
 /** `slots.test.ts` on the Effect UI layout part: the same slot budgets, drawn by the part's view in a scene. */
 
-/** The thread header's budget as the shell declares it: five inline on a wide page, three on a phone. */
-const header = { wide: 5, phone: 3, label: 'More thread actions' }
+type Fold = { readonly wide: number; readonly phone: number; readonly part: 'shown' | 'folded' }
+
+/** The thread header's budget as the shell declares it: five in the bar on a wide page, none on a phone. */
+const header = { wide: 5, phone: 0 }
 
 const testSlot = (
   name: string,
-  item?: string,
-  phone = false,
-  ranks: ReadonlyArray<number> = [5, 1, 4, 2, 3],
-  budget: { readonly wide: number; readonly phone: number; readonly label: string } | null = name === 'thread.header.actions' ? header : null,
+  options: {
+    readonly item?: string
+    readonly phone?: boolean
+    readonly ranks?: ReadonlyArray<number>
+    readonly fold?: Fold
+    readonly pinned?: ReadonlyArray<number>
+  } = {},
 ) =>
   Effect.gen(function* () {
     const registry = createRegistry<IslandParams>()
-    for (const rank of ranks) {
+    for (const rank of options.ranks ?? [5, 1, 4, 2, 3]) {
       registry.registerSlotItem({
         slot: name,
         id: `item-${rank}`,
         rank,
         before: rank === 4 ? ['item-3'] : [],
+        pinned: options.pinned?.includes(rank) === true,
         body: () => Promise.resolve(labelBody(`${rank}`)),
       })
     }
     const keys = registry.slotItems(name).map(slotItemKey)
     yield* Effect.promise(() => Promise.all(keys.map(registry.load)))
-    const overflowAfter = budget ?? undefined
-    const slot = item === undefined ? { name, input: {}, overflowAfter } : { name, input: {}, item, overflowAfter }
+    const every = { name, input: {}, fold: options.fold }
+    const slot = options.item === undefined ? every : { ...every, item: options.item }
     const { part, Host } = layoutHost({ registry, defaultDocument: emptyDocument }, { slot })
     const s = yield* HtmlScene.make(Host, {})
-    return s.given({ ...part.layoutInit().model, loaded: keys, phone })
+    return s.given({ ...part.layoutInit().model, loaded: keys, phone: options.phone ?? false })
   })
 
 const item = (rank: number) => Locator.attr('data-wb-slot-item', `item-${rank}`)
-const overflow = Locator.attr('data-wb-slot-overflow')
-const menu = Locator.attr('data-wb-slot-menu')
 
 describe('slot item when', () => {
   // plugin-ui-kit S7: the layout reads `when` from the slot's input, so an item that holds no answer for it never loads.
@@ -73,86 +75,44 @@ describe('slot item when', () => {
 })
 
 describe('docked slot budgets', () => {
-  // The thread header keeps three on a phone (five on a wide page, below).
-  it.effect('keeps the first three ordered thread.header.actions items inline on a phone and lazily mounts the rest', () =>
+  // The bar draws the items within the budget, by rank; the host's own menu draws the rest (the thread header's ⋯).
+  it.effect('splits a budgeted slot into the items within the budget and the folded rest, by rank', () =>
     Effect.gen(function* () {
-      const s = yield* testSlot('thread.header.actions', undefined, true)
-      s.expect(item(1))
-        .toExist()
-        .expect(item(2))
-        .toExist()
-        .expect(item(4))
-        .toExist()
-        .expect(item(3))
-        .toBeAbsent()
-        .expect(item(5))
-        .toBeAbsent()
-        .click(overflow)
-        .expect(item(3))
-        .toExist()
-        .expect(item(5))
-        .toExist()
-        .click(overflow)
-        .resolve(FocusSelector, LayoutMessage.FocusedElement())
-        .expect(item(5))
-        .toBeAbsent()
+      const ranks = [7, 1, 6, 4, 2, 5, 3]
+      const shown = yield* testSlot('thread.header.actions', { ranks, fold: { ...header, part: 'shown' } })
+      for (const rank of [1, 2, 3, 4, 5]) shown.expect(item(rank)).toExist()
+      shown.expect(item(6)).toBeAbsent().expect(item(7)).toBeAbsent()
+      const folded = yield* testSlot('thread.header.actions', { ranks, fold: { ...header, part: 'folded' } })
+      folded.expect(item(6)).toExist().expect(item(7)).toExist().expect(item(5)).toBeAbsent()
     }),
   )
 
-  // Owner round 9: the status bar's `⋯` folded the chips that draw nothing at rest (no update, nothing kept awake) and
-  // opened on an empty menu. Every status item is drawn in the row, which wraps; an item with nothing to say takes no room.
-  it.effect('draws every statusbar.items item in the row, with no overflow menu', () =>
+  // A phone's header folds every item but a pinned one, which stays drawn and takes none of the budget.
+  it.effect('folds every item on a phone but a pinned one', () =>
     Effect.gen(function* () {
-      const s = yield* testSlot('statusbar.items', undefined, false, [7, 1, 6, 4, 2, 5, 3])
-      for (const rank of [1, 2, 3, 4, 5, 6, 7]) s.expect(item(rank)).toExist()
-      s.expect(overflow).toBeAbsent()
-      const phone = yield* testSlot('statusbar.items', undefined, true, [7, 1, 6, 4, 2, 5, 3])
-      phone.expect(item(7)).toExist().expect(overflow).toBeAbsent()
+      const shown = yield* testSlot('thread.header.actions', { phone: true, pinned: [4], fold: { ...header, part: 'shown' } })
+      shown.expect(item(4)).toExist().expect(item(1)).toBeAbsent().expect(item(5)).toBeAbsent()
+      const folded = yield* testSlot('thread.header.actions', { phone: true, pinned: [4], fold: { ...header, part: 'folded' } })
+      for (const rank of [1, 2, 3, 5]) folded.expect(item(rank)).toExist()
+      folded.expect(item(4)).toBeAbsent()
     }),
   )
 
-  // The menu drew the items from the fourth on whatever the budget: five inline on a wide page put the fourth and fifth
-  // in the row and in the menu at once.
-  it.effect('opens the wide thread header overflow on exactly the items past the five it keeps', () =>
+  // Owner round 9: the status bar folded the chips that draw nothing at rest. A slot with no budget draws every item.
+  it.effect('draws every item of a slot that declares no budget, on a wide page and a phone', () =>
     Effect.gen(function* () {
-      const s = yield* testSlot('thread.header.actions', undefined, false, [7, 1, 6, 4, 2, 5, 3])
-      s.expect(item(5)).toExist().expect(item(6)).toBeAbsent().click(overflow)
-      s.expect(Locator.inside(menu, item(6)))
-        .toExist()
-        .expect(Locator.inside(menu, item(7)))
-        .toExist()
-        .expect(Locator.inside(menu, item(4)))
-        .toBeAbsent()
-        .expect(Locator.inside(menu, item(5)))
-        .toBeAbsent()
-        .expect(item(5))
-        .toHaveCount(1)
+      const ranks = [7, 1, 6, 4, 2, 5, 3]
+      const s = yield* testSlot('statusbar.items', { ranks })
+      for (const rank of ranks) s.expect(item(rank)).toExist()
+      const phone = yield* testSlot('statusbar.items', { ranks, phone: true })
+      phone.expect(item(7)).toExist()
     }),
   )
 
-  it.effect('keeps five thread header items inline on a wide page', () =>
+  it.effect('draws only the selected item of a slot', () =>
     Effect.gen(function* () {
-      const s = yield* testSlot('thread.header.actions')
-      s.expect(item(1)).toExist().expect(item(3)).toExist().expect(item(5)).toExist().expect(overflow).toBeAbsent()
-    }),
-  )
-
-  // The budget is the slot's declaration, not its name: the layout knows no shell slot (audit row 13).
-  it.effect('budgets a slot by what it declares: none draws every item, any slot may fold past its own count', () =>
-    Effect.gen(function* () {
-      const undeclared = yield* testSlot('thread.header.actions', undefined, false, [7, 1, 6, 4, 2, 5, 3], null)
-      undeclared.expect(item(7)).toExist().expect(overflow).toBeAbsent()
-      const declared = yield* testSlot('plugin.toolbar', undefined, false, [5, 1, 4, 2, 3], { wide: 2, phone: 1, label: 'More tools' })
-      declared.expect(item(1)).toExist().expect(item(2)).toExist().expect(item(4)).toBeAbsent().expect(Locator.attr('aria-label', 'More tools')).toExist()
-    }),
-  )
-
-  it.effect('does not budget contextual slots or a single selected item', () =>
-    Effect.gen(function* () {
-      const contextual = yield* testSlot('thread.composer.accessories')
-      contextual.expect(item(5)).toExist().expect(overflow).toBeAbsent()
-      const selected = yield* testSlot('thread.header.actions', 'item-5')
-      selected.expect(item(5)).toExist().expect(item(1)).toBeAbsent().expect(overflow).toBeAbsent()
+      const selected = yield* testSlot('thread.header.actions', { item: 'item-5' })
+      selected.expect(item(5)).toExist().expect(item(1)).toBeAbsent()
     }),
   )
 })

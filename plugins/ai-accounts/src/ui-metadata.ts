@@ -11,8 +11,8 @@ export const accountStatusChips = {
 } satisfies UiContribution
 
 /**
- * The thread header's account and model (owner round 8): right after the workspace chip, before the thread's ⋯; last of
- * the plugins' items, so a phone's three-item header folds it first (the composer names the model there).
+ * The thread header's account and model (owner round 8): right after the workspace chip, before the thread's ⋯. Pinned:
+ * a phone's one-line header keeps its mark when every other chip folds into the ⋯.
  */
 export const routeChip = {
   _tag: 'SlotItem',
@@ -21,6 +21,8 @@ export const routeChip = {
   id: 'ai-accounts.route',
   title: 'Account and model',
   after: ['workspace-jj.chip'],
+  // A phone's header keeps the account's mark beside the title instead of folding it into the thread's ⋯.
+  pinned: true,
   source: { _tag: 'Island', module: '@maocode/ai-accounts/ui/route-chip' },
 } satisfies UiContribution
 

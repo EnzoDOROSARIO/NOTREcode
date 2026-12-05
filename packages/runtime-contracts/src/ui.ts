@@ -48,7 +48,11 @@ export const slotCatalog: ReadonlyArray<SlotCatalogEntry> = [
   { name: 'settings.sections', params: [], what: 'One Settings page each (contribute a SettingsSection, not a SlotItem).' },
   { name: 'thread.header', params: ['threadId'], what: "A thread panel's top bar." },
   { name: 'thread.header.lead', params: ['threadId'], what: "The top bar's start group: what the thread is doing (plan progress, ports)." },
-  { name: 'thread.header.actions', params: ['threadId'], what: "The top bar's end group; past five items (three on a phone) they fold into a menu." },
+  {
+    name: 'thread.header.actions',
+    params: ['threadId'],
+    what: "The top bar's end group; past five items they fold into the thread's ⋯ menu, and a phone folds every item not pinned.",
+  },
   { name: 'thread.body', params: ['threadId'], what: "A thread panel's body, around the timeline." },
   { name: 'thread.composer', params: ['threadId'], what: 'The composer card.' },
   { name: 'thread.composer.attachments', params: ['threadId'], what: "The composer card's attachment row, above the draft." },
@@ -448,6 +452,11 @@ export const UiContribution = Schema.Union([
      * here instead of loading to draw nothing.
      */
     when: Schema.optionalKey(Schema.NonEmptyArray(SlotWhen)),
+    /**
+     * Stays drawn in its bar when the slot folds the rest into a menu (a phone's thread header): for a small item whose
+     * being drawn is its work, such as the watching chip that renews this page's watch. Default false.
+     */
+    pinned: Schema.optionalKey(Schema.Boolean),
     source: Schema.Union([...sources, CommandSource]),
   }),
   /**

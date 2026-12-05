@@ -511,7 +511,7 @@ const styles = {
     paneCompact: { display: 'none' },
   }),
   // DSH's header: no model, no context, no palette button (those live in the composer card); the title, the plugins'
-  // actions and the run state. A phone wraps the controls under the drawer button and the title.
+  // actions and the run state. A phone keeps one line: its chips fold into the thread's ⋯ (`shell-layout.ts`).
   header: css.class({
     display: 'flex',
     flex: 'none',
@@ -526,9 +526,8 @@ const styles = {
     flexWrap: 'wrap',
     rowGap: 0.5,
     wide: { justifyContent: 'flex-end' },
-    // A phone puts the drawer and the title on the first row and the panel's controls on the second (`title`'s basis
-    // makes the long title fill that row), so the controls sit at its end.
-    phone: { minHeight: '52px', paddingInline: 1, justifyContent: 'flex-end' },
+    // A phone draws the drawer, the title and the ⋯ on one line, as DSH's phone top bar does: the chips are in the ⋯.
+    phone: { minHeight: '52px', paddingInline: 1, flexWrap: 'nowrap' },
   }),
   // The tab names the thread on a wide screen; a phone shows one panel and no strip, so the title is drawn there only.
   title: css.class({
@@ -539,10 +538,9 @@ const styles = {
     fontWeight: 'semibold',
     // On a wide screen the tab names the thread: the heading stays for screen readers only.
     wide: { position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clipPath: 'inset(50%)', whiteSpace: 'nowrap' },
-    // A phone's first row is the drawer button (a 44 px target) and this title: the title's own width decides whether
-    // the controls still fit beside it, and no longer sharing the row with them it reads instead of truncating to a stub
-    // (DESIGN.md rule 7, `test/thread-header.system.test.ts`). The 52 px is the drawer and the header's 8 px gap.
-    phone: { flex: '1 1 auto', minWidth: '96px', maxWidth: 'calc(100% - 52px)' },
+    // A phone's line is the drawer button, this title and the ⋯ (each a 44 px target): the title takes the rest and
+    // truncates at its end (DESIGN.md rule 7, `test/thread-header.system.test.ts`).
+    phone: { flex: '1 1 auto' },
   }),
   // The start group: its auto margin sends what follows to the row's end on a wide header, and gives way to a phone
   // title that grows (a growing item takes the free width before an auto margin does).
@@ -554,13 +552,10 @@ const styles = {
     gap: 0.5,
     minWidth: 0,
     // A thread with no lead chip (no plan, no ports) draws no group: its items are hidden, and an empty group would
-    // still take a gap on the phone's first row (the dock's own `:has` test).
+    // still take a gap in the header (the dock's own `:has` test).
     '&:not(:has(:is(button, a, p, li, [role])))': { display: 'none' },
     overflowX: 'auto',
     scrollbarWidth: 'none',
-    // A phone's first row is the drawer and the title: the lead chips join the controls' row under it, where a failed
-    // Ports chip took the title's place (dogfood 2026-12-05 d-phone #7).
-    phone: { order: 1, marginRight: 0 },
   }),
   runState: css.class({ display: 'inline-flex', flex: 'none', alignItems: 'center', gap: 0.75, color: 'fg-muted', fontSize: 'xs', whiteSpace: 'nowrap' }),
   // A phone header has no room for the words: the dot carries the state, the words stay for screen readers.

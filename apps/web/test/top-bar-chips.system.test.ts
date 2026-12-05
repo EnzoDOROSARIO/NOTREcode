@@ -3,7 +3,7 @@ import { invokeOperation, jj } from '@maocode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema, Schedule } from 'effect'
 import { railOfferedKey } from '../src/web/shell/rail-offers.ts'
-import { openSession, platform, seeAttached, seeText, type Viewport } from './dev-session.ts'
+import { openSession, platform, seeAttached, seeText, type Viewport, waitStep } from './dev-session.ts'
 
 /**
  * DSH's top bar over a working thread (owner round 5, r5-img6), on the real dev app with real data: a scratch JJ project,
@@ -219,6 +219,37 @@ const measure = (page: Page, thread: string) =>
 
 const text = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).first().innerText())
 
+/** The phone header's one line: its height, the title's box, the ⋯ buttons it draws and the chips still in it. */
+const phoneHeader = (page: Page, thread: string) =>
+  Effect.promise(() =>
+    page.evaluate(scope => {
+      const header = document.querySelector(`[data-thread-panel="${scope}"] header`)
+      const drawn = (element: Element) => element.getClientRects().length > 0
+      const rect = (element: Element | null | undefined) => {
+        const box = element?.getBoundingClientRect()
+        return box === undefined ? null : { top: box.top, bottom: box.bottom, width: box.width }
+      }
+      return {
+        height: header?.getBoundingClientRect().height ?? 0,
+        title: rect(header?.querySelector('[id$="thread-title"]')),
+        menu: rect(header?.querySelector('[aria-label="Thread actions"]')),
+        mores: [...(header?.querySelectorAll('[aria-label="Thread actions"], [aria-label="More thread actions"]') ?? [])].filter(drawn).length,
+        chips: [...(header?.querySelectorAll('#plan-progress, #ports-chip, #diff-stat, #workspace-chip, [data-land]') ?? [])].filter(drawn).length,
+      }
+    }, thread),
+  )
+
+/** Each chip's box inside the thread's ⋯ menu. */
+const menuChips = (page: Page) =>
+  Effect.promise(() =>
+    page.evaluate(() =>
+      ['#plan-progress', '#ports-chip', '#diff-stat', '#workspace-chip', '[data-land]'].map(selector => {
+        const element = document.querySelector(`[data-tab-menu-chips] ${selector}`)
+        return { selector, height: element?.getBoundingClientRect().height ?? 0 }
+      }),
+    ),
+  )
+
 describe("web: DSH's top bar chips", () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
@@ -244,6 +275,28 @@ describe("web: DSH's top bar chips", () => {
               thread = made.thread
             }
             yield* openThread(page, viewport, thread)
+            if (viewport.name === 'phone') {
+              // DSH's phone top bar: one line, the drawer, the whole title and one ⋯; every chip folds into that menu.
+              const threadMenu = page.locator(`[data-thread-panel="${thread}"] [aria-label="Thread actions"]`)
+              yield* Effect.promise(() => threadMenu.click())
+              yield* seeAttached(page, '[data-tab-menu-chips] #plan-progress')
+              yield* seeAttached(page, '[data-tab-menu-chips] #diff-stat')
+              yield* seeAttached(page, '[data-tab-menu-item="pin"]')
+              // Each chip's code is loaded now: one still drawn in the header would show there.
+              yield* Effect.promise(() => page.keyboard.press('Escape'))
+              yield* waitStep({ page, step: 'the ⋯ menu closes', locator: page.locator('[data-tab-menu]'), state: 'detached' })
+              const header = yield* phoneHeader(page, thread)
+              yield* paths.shoot(page, 'top-bar/phone-00-header.png')
+              assert.strictEqual(header.chips, 0, 'no chip stays in the phone header')
+              assert.strictEqual(header.mores, 1, 'one ⋯ for the thread')
+              assert.isAtMost(Math.round(header.height), 53, `the header is one line (${Math.round(header.height)} px)`)
+              assert.isNotNull(header.title)
+              assert.isNotNull(header.menu)
+              if (header.title === null || header.menu === null) return
+              assert.isAtLeast(Math.round(header.title.width), 200, `the title reads (${Math.round(header.title.width)} px)`)
+              assert.isBelow(Math.abs(header.title.top - header.menu.top), 12, 'the title and the ⋯ share the line')
+              yield* Effect.promise(() => threadMenu.click())
+            }
 
             // Every chip from its own plugin's read, with the fixture's numbers.
             yield* seeText(page, '#plan-progress', '1/3 done')
@@ -316,10 +369,12 @@ describe("web: DSH's top bar chips", () => {
               yield* seeText(page, '[data-review-panel]', 'notes.md')
               yield* paths.shoot(page, 'top-bar/desktop-04-review.png')
             } else {
-              // A phone keeps every chip a 44 px target.
-              for (const chip of [bar.plan, bar.ports, bar.open, bar.diff, bar.workspace, bar.land].filter(each => each !== null && each.visible))
-                assert.isAtLeast(chip?.height ?? 0, 44, 'a 44 px target on a phone')
+              // A phone keeps every chip in the ⋯ a 44 px target, above the thread's own entries.
+              for (const chip of yield* menuChips(page)) assert.isAtLeast(chip.height, 44, `${chip.selector} is a 44 px target in the menu`)
               yield* paths.shoot(page, 'top-bar/phone-01-chips.png')
+              // A chip in the menu works as it does in the bar: the diff stat opens the Review panel.
+              yield* Effect.promise(() => page.locator('[data-tab-menu-chips] #diff-stat').click())
+              yield* seeText(page, '[data-review-panel]', 'notes.md')
             }
             yield* Effect.promise(() => page.close())
           }

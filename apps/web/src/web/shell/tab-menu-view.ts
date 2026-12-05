@@ -202,6 +202,20 @@ const styles = {
   }),
   label: css.class({ flex: 1, minWidth: 0 }),
   separator: css.class({ height: '1px', marginBlock: 0.5, backgroundColor: 'border' }),
+  // The header's folded chips as they draw in the bar, wrapped, over a separator; none folded draws nothing.
+  chips: css.class({
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 0.5,
+    paddingBlock: 0.5,
+    paddingInline: 0.5,
+    marginBottom: 0.5,
+    borderBottomWidth: '1px',
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'border',
+    '&:not(:has(:is(button, a, p, li, [role])))': { display: 'none' },
+  }),
 }
 
 type MenuParts = Component.Headless.Parts<typeof Menu>
@@ -215,6 +229,8 @@ const TabMenuDef = Html.component({
   model: Schema.Struct({}),
   message: TabMenuMessage,
   events: TabMenuEvents,
+  // The header chips the thread's ⋯ carries above its entries: drawn by the shell, the plugins' own islands.
+  slots: ['chips'],
 })
 
 export const TabMenuView = TabMenuDef.make({
@@ -282,6 +298,7 @@ export const TabMenuView = TabMenuDef.make({
             .attr('aria-label', 'Tab actions')
             .attr('data-tab-menu', props.facts.panel)
             .children(
+              h.div.class(styles.chips).attr('data-tab-menu-chips', '').children(h.slots.chips),
               ...sections.flatMap((section, index) => [
                 ...(index === 0 ? [] : [menu.separator(h.div.class(styles.separator))]),
                 ...section.map(entry => row(menu, entry)),

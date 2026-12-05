@@ -60,16 +60,19 @@ export const shellSlots = {
 } as const
 
 /**
- * The slots that fold their items past a budget: the thread header keeps five actions on a wide page and four on a
- * phone (DSH's bar: account and model, presence, the diff, the workspace). The phone's fourth is the Open in editor
- * split, which draws nothing there (a phone is never the server's screen), so the diff and the workspace stay unfolded.
+ * The slots that fold their items past a budget into the thread's ⋯ (`tab-menu.ts`, one menu with the thread's own
+ * entries): the header keeps five actions on a wide page (DSH's bar: account and model, presence, the diff, the
+ * workspace) and its start chips all. A phone keeps the header one line, as DSH's phone top bar does: the drawer, the
+ * title and the ⋯ holding every chip (plan, ports, Open, the diff, the workspace, Land), except a pinned one
+ * (`SlotItem.pinned`: the account's mark, and who is watching, whose chip renews this page's watch while it is drawn).
  */
 const overflowing = {
-  [shellSlots.threadHeader]: { wide: 5, phone: 4, label: 'More thread actions' },
+  [shellSlots.threadHeader]: { wide: 5, phone: 0 },
+  [shellSlots.threadHeaderLead]: { wide: Number.POSITIVE_INFINITY, phone: 0 },
 } as const
 
 /** The budget a slot declares, or none: every item draws. */
-export const slotOverflow = (slot: string) => (slot === shellSlots.threadHeader ? overflowing[slot] : undefined)
+export const slotBudget = (slot: string) => (slot === shellSlots.threadHeader || slot === shellSlots.threadHeaderLead ? overflowing[slot] : undefined)
 
 /**
  * Registers the shell's kinds and one kind per island that opens as a panel, with the same fields a plugin's `PanelKind`

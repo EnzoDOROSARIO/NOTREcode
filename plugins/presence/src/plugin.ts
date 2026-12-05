@@ -475,6 +475,8 @@ export const makePresencePlugin = (options: PresenceOptions = {}) =>
                   slot: 'thread.header.actions',
                   id: 'presence.watching',
                   title: 'Watching',
+                  // Drawn, it renews this page's watch: a phone's header keeps it out of the ⋯.
+                  pinned: true,
                   source: { _tag: 'Module', path: 'ui/watching.js' },
                 },
               ],

@@ -396,7 +396,6 @@ const styles = {
   slot: css.class({ display: 'contents' }),
   // The `⋯` of a budgeted slot (thread header, status bar): the menu's positioning box, next to the items it hides,
   // reaching 44 px targets on a phone.
-  slotOverflow: css.class({ position: 'relative', display: 'flex', alignItems: 'center', flex: '0 0 auto', phone: { minHeight: '44px', minWidth: '44px' } }),
   center: css.class({ position: 'relative', display: 'flex', flexDirection: 'column', flex: '1 1 0px', minWidth: 0, minHeight: 0 }),
   stage: css.class({ position: 'relative', display: 'flex', flex: '1 1 0px', minWidth: 0, minHeight: 0 }),
   /** VS Code's Panel: a pixel height under the stage, its strip alone while collapsed. */
@@ -832,10 +831,11 @@ export interface LayoutViewInputs<M, RV = never> {
     /** The line an item draws while its code loads (a Settings section); default nothing, so a chip never stretches its bar. */
     readonly loading?: string
     /**
-     * How many items the slot draws before it folds the rest, by rank, behind a `⋯` named `label` (a header bar's
-     * budget); default none: every item draws, and a row of chips wraps.
+     * A budget, a header bar's: how many items the slot draws before it folds the rest by rank, and which `part` to draw,
+     * `shown` the items within it or `folded` the rest, for the host's own menu (the thread header's ⋯). A pinned item
+     * (`SlotItem.pinned`) is always shown and takes none of the budget. Default none: every item draws, and a row wraps.
      */
-    readonly overflowAfter?: { readonly wide: number; readonly phone: number; readonly label: string } | undefined
+    readonly fold?: { readonly wide: number; readonly phone: number; readonly part: 'shown' | 'folded' } | undefined
   }
 }
 
@@ -2087,12 +2087,6 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         item => item.command === undefined && slotWhenHolds({ when: item.when, params: slot.input }),
       )
       const items = slot.item === undefined ? ordered : ordered.filter(item => item.id === slot.item)
-      // A slot that declares a budget folds the rest by rank (`⋯`). One without draws all its items: a status item that
-      // has nothing to say draws nothing, so a budget counted by item folded empty chips behind a `⋯` that opened on
-      // nothing (owner round 9); the status row wraps instead.
-      const overflow = slot.overflowAfter
-      const budget = overflow === undefined ? items.length : model.phone ? overflow.phone : overflow.wide
-      const shown = items.slice(0, budget)
       const draw = (item: (typeof items)[number]) => {
         const key = slotItemKey(item)
         return h.div
@@ -2101,31 +2095,16 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
           .attr('data-wb-slot-item', item.id)
           .children(hostedBody({ key, instance: `${key}#${slot.key ?? 'default'}`, input: slot.input, loading: slot.loading }))
       }
-      if (shown.length === items.length) return h.div.class(styles.slot).attr('data-wb-slot', slot.name).children(shown.map(draw))
-      // The menu's open state is a `slot:` key in the Model; closing it (Escape) focuses its button again.
-      const menu = `slot:${slot.name}:${slot.key ?? ''}`
-      const open = model.menu === menu
+      const fold = slot.fold
+      if (fold === undefined) return h.div.class(styles.slot).attr('data-wb-slot', slot.name).children(items.map(draw))
+      // A pinned item stays in the bar and takes none of the budget (`SlotItem.pinned`).
+      const budget = model.phone ? fold.phone : fold.wide
+      const budgeted = items.filter(item => item.pinned !== true)
+      const inBar = (item: (typeof items)[number]) => item.pinned === true || budgeted.indexOf(item) < budget
       return h.div
         .class(styles.slot)
         .attr('data-wb-slot', slot.name)
-        .children(
-          shown.map(draw),
-          h.div
-            .class(styles.slotOverflow)
-            .on('keydown', key => (open && key.key === 'Escape' ? wrap(LayoutMessage.ToggledMenu({ menu: null })) : undefined), { preventDefault: true })
-            .children(
-              h.button
-                .attr('id', menu)
-                .attr('type', 'button')
-                .class(styles.iconButton)
-                .attr('data-wb-slot-overflow', '')
-                .attr('aria-label', overflow?.label ?? 'More')
-                .attr('aria-expanded', String(open))
-                .on('click', wrap(LayoutMessage.ToggledMenu({ menu })))
-                .children(glyph('more')),
-              open ? h.div.class(styles.menu).attr('data-wb-slot-menu', '').children(items.slice(budget).map(draw)) : null,
-            ),
-        )
+        .children(items.filter(item => inBar(item) === (fold.part === 'shown')).map(draw))
     }
 
     if (inputs.slot !== undefined) return slotView(inputs.slot)

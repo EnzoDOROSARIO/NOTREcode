@@ -41,7 +41,7 @@ import { draftKind } from './plugin-contributions.ts'
 import { makeRegion, ShellRegions } from './regions.ts'
 import { SettingsSectionsPart } from './settings-sections-part.ts'
 import { TabMenu } from './tab-menu.ts'
-import { type ShellBodyRequirements, ShellLayout, type ShellRegistry, shellKinds, shellSlots, slotOverflow } from './shell-layout.ts'
+import { type ShellBodyRequirements, ShellLayout, type ShellRegistry, shellKinds, shellSlots, slotBudget } from './shell-layout.ts'
 import { ShellMessage, type ShellModel } from './shell-model.ts'
 import { modelShortName } from './model-short-name.ts'
 import { ShellRead } from './shell-read.ts'
@@ -108,8 +108,19 @@ export const makeShellView = (options: ShellViewOptions) => {
   const slot = (
     h: H,
     model: ShellModel,
-    input: { readonly name: string; readonly input: Panel['params']; readonly key?: string; readonly item?: string; readonly loading?: string },
-  ) => layoutView(h, model.panels, { wrap: toPanels, slot: { ...input, overflowAfter: slotOverflow(input.name) } })
+    input: {
+      readonly name: string
+      readonly input: Panel['params']
+      readonly key?: string
+      readonly item?: string
+      readonly loading?: string
+      readonly part?: 'shown' | 'folded'
+    },
+  ) => {
+    const budget = slotBudget(input.name)
+    const fold = budget === undefined || input.part === undefined ? undefined : { ...budget, part: input.part }
+    return layoutView(h, model.panels, { wrap: toPanels, slot: { ...input, fold } })
+  }
 
   /** The kind a `page.panel.open` command item opens, if it names one the page knows. */
   const openedKind = (item: CommandItem) => {
@@ -178,6 +189,18 @@ export const makeShellView = (options: ShellViewOptions) => {
       )
   }
 
+  /** The header chips past their budget, drawn at the top of the thread's ⋯ menu: the start group's, then the end group's. */
+  const headerChips = (h: H, model: ShellModel, options: { readonly panel: string; readonly threadId: string }): Content => {
+    const key = `${options.panel}:${options.threadId}`
+    const input = { threadId: options.threadId }
+    return h.div
+      .style({ display: 'contents' })
+      .children(
+        slot(h, model, { name: shellSlots.threadHeaderLead, input, key, part: 'folded' }),
+        slot(h, model, { name: shellSlots.threadHeader, input, key, part: 'folded' }),
+      )
+  }
+
   /** An effort as the chip says it: `medium` → `Medium`. */
   const effortLabel = (effort: string) => `${effort.slice(0, 1).toUpperCase()}${effort.slice(1)}`
 
@@ -236,10 +259,11 @@ export const makeShellView = (options: ShellViewOptions) => {
           isCurrent ? picker(h, model, scopedId('')) : null,
         ),
       // Plugin header actions (`thread.header.actions`), ordered by their before/after; slot keys name the panel too.
+      // What passes their budget folds into the thread's ⋯ (`headerChips`); a phone's header folds them all.
       headerSlot: (): Content | null =>
-        threadId === '' ? null : slot(h, model, { name: shellSlots.threadHeader, input: { threadId }, key: `${panel}:${threadId}` }),
+        threadId === '' ? null : slot(h, model, { name: shellSlots.threadHeader, input: { threadId }, key: `${panel}:${threadId}`, part: 'shown' }),
       headerLead: (): Content | null =>
-        threadId === '' ? null : slot(h, model, { name: shellSlots.threadHeaderLead, input: { threadId }, key: `${panel}:${threadId}` }),
+        threadId === '' ? null : slot(h, model, { name: shellSlots.threadHeaderLead, input: { threadId }, key: `${panel}:${threadId}`, part: 'shown' }),
       // The first-run checklist sits on the empty page of the current New thread tab only; another machine's browser
       // gets the one line naming the command only the host can run, and only while the installation has work left.
       onboarding: (): Content | null => {
@@ -704,7 +728,7 @@ export const makeShellView = (options: ShellViewOptions) => {
                 }),
               'core:shortcuts': () => shortcuts(h, model),
               // A tab's own menu, against its tab (`tab-menu.ts`): open while the layout's menu is `tab:<panel>`.
-              'core:tab-menu': () => TabMenu.view(h, model),
+              'core:tab-menu': () => TabMenu.view(h, model, { chips: (panel, threadId) => headerChips(h, model, { panel, threadId }) }),
               // The page dialog draws with its first question and stays mounted, so a settled one closes with its words
               // and hands the focus back to what opened it.
               'core:dialog': () => {

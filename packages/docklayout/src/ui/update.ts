@@ -894,9 +894,7 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
           const menuText = next.startsWith(folderMenu) ? (folderName(model.layout, next.slice(folderMenu.length)) ?? '') : ''
           return step({ ...model, menu: next, presetName: '', menuText })
         }
-        // A slot's `⋯` menu closing (Escape) gives the focus back to its button.
-        const closedSlot = next === null && model.menu?.startsWith('slot:') === true ? model.menu : undefined
-        return step({ ...model, menu: next, presetName: '' }, closedSlot === undefined ? [] : [FocusSelector.make({ selector: `[id="${closedSlot}"]` })])
+        return step({ ...model, menu: next, presetName: '' })
       }
       case 'LoadedPresets':
         return step({ ...model, presets: message.presets })

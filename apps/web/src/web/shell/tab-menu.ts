@@ -1,4 +1,4 @@
-import { Command, Component, Mount } from '@effect/ui'
+import { Command, Component, Mount, type View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { Layouts, type Panel } from '@maocode/docklayout/tree'
 import { Effect, Schema } from 'effect'
@@ -65,15 +65,20 @@ type H = Html.H<ShellMessage>
 /** ui-kit's Menu and its modal machinery load with the first menu a person opens, not with the page. */
 const TabMenuChild = Component.lazy('TabMenu', () => import('./tab-menu-view.ts').then(module => module.TabMenuView))
 
-/** The open tab's menu, against its tab; nothing while no tab's menu is open. */
-const view = (h: H, model: ShellModel) => {
+/**
+ * The open tab's menu, against its tab; nothing while no tab's menu is open. Opened from the thread's ⋯ in its header, it
+ * also carries the header chips that did not fit (`chips`): one ⋯ for the thread, as DSH's top bar has.
+ */
+const view = (h: H, model: ShellModel, options: { readonly chips: (panel: string, threadId: string) => View.Content<ShellMessage, KernelClient> }) => {
   const open = keyOf(model.panels.menu)
   const panel = open === undefined ? undefined : model.panels.layout.panels[open.panel]
   const facts = panel === undefined || open === undefined ? null : factsOf(model, panel, open.anchor)
   if (facts === null) return null
+  const fromHeader = facts.threadId !== '' && facts.anchor !== `wb-tab-${facts.panel}`
   return TabMenuChild(h, {
     key: 'tab-menu',
     props: { facts, submenu: model.tabSubmenu },
+    slots: fromHeader ? { chips: options.chips(facts.panel, facts.threadId) } : {},
     onEmit: event => {
       switch (event._tag) {
         case 'Ran':
