@@ -121,6 +121,9 @@ const rejectedCloseCode = 4401
 /** Close code sent after `Incompatible`: no protocol version in common. */
 const incompatibleCloseCode = 4426
 
+/** Close code sent when the server's owner ends the connection (`ConnectionRegistry.disconnect`). */
+const disconnectedCloseCode = 4408
+
 interface Dispatch {
   readonly kernel: KernelShape
   readonly exposure: Exposure
@@ -622,12 +625,21 @@ const serveConnection = (options: {
       contracts: yield* contracts,
       limits: flow ? options.limits : undefined,
     })
+    const runFork = Effect.runForkWith(yield* Effect.context<never>())
+    // Ended by the owner: the close frame tells the peer why, and the read loop stops here, whatever the socket does next.
+    const disconnected = yield* Deferred.make<void>()
     const tracking = options.connections?.open({
       id: options.connectionId,
       transport: options.transport ?? 'websocket',
       participant: authenticated.participant,
       client: opening.info,
       remoteAddress: options.remoteAddress,
+      disconnect: () =>
+        void runFork(
+          writer
+            .write(new Socket.CloseEvent(disconnectedCloseCode, 'disconnected by the server owner'))
+            .pipe(Effect.ignore, Effect.andThen(Deferred.succeed(disconnected, undefined))),
+        ),
     })
     if (tracking !== undefined) yield* Effect.addFinalizer(() => Effect.sync(() => tracking.close()))
     yield* options.kernel.generations.pipe(
@@ -743,6 +755,7 @@ const serveConnection = (options: {
     yield* pull.pipe(
       Effect.flatMap(frames => Effect.forEach(frames, receive, { discard: true })),
       Effect.forever,
+      Effect.raceFirst(Deferred.await(disconnected)),
     )
   }).pipe(
     // A closed socket is how a connection ends normally.

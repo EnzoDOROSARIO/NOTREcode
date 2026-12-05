@@ -182,6 +182,22 @@ describe('connection registry', () => {
     }),
   )
 
+  it.effect('disconnect closes the session’s socket from the server side and forgets it; an unknown session is not found', () =>
+    Effect.gen(function* () {
+      const registry = yield* makeConnectionRegistry()
+      const connection = yield* servePair({ connections: registry })
+      const closed = yield* Deferred.make<SessionRecord>()
+      registry.subscribeClosed(record => void Deferred.doneUnsafe(closed, Effect.succeed(record)))
+      yield* connection.send({ _tag: 'Hello', token: 'alice-token' })
+      assert.strictEqual((yield* connection.read())._tag, 'Welcome')
+      assert.isFalse(registry.disconnect('c2'))
+      assert.isTrue(registry.disconnect('c1'))
+      assert.strictEqual((yield* Deferred.await(closed)).id, 'c1')
+      assert.deepStrictEqual(registry.snapshot(), [])
+      assert.isFalse(registry.disconnect('c1'))
+    }),
+  )
+
   it.effect('without the option the protocol runs as before', () =>
     Effect.gen(function* () {
       const connection = yield* servePair({})

@@ -71,6 +71,8 @@ interface ConnectionOpenInfo {
   readonly participant: Participant
   readonly client?: ClientInfo | undefined
   readonly remoteAddress?: string | undefined
+  /** Ends the connection from the server side (its socket closes); absent for HTTP, which has no connection to end. */
+  readonly disconnect?: (() => void) | undefined
 }
 
 /** The tracking side of one session: the transport reports each call start and end, and the session's close. */
@@ -89,6 +91,12 @@ export interface ConnectionRegistry {
   readonly changes: Stream.Stream<void>
   readonly subscribeOpened: (listener: (record: SessionRecord) => void) => () => void
   readonly subscribeClosed: (listener: (record: SessionRecord) => void) => () => void
+  /**
+   * Ends one open session from the server side: its socket closes, which ends its calls and closes its record. False
+   * when no open session has that id or it has no connection to end (HTTP). The client may dial again with the same
+   * credential; revoking the credential is what keeps it out.
+   */
+  readonly disconnect: (id: string) => boolean
 }
 
 interface ConnectionRegistryOptions {
@@ -134,6 +142,7 @@ interface Session {
   closedAt: number | null
   calls: number
   readonly inFlight: Array<InFlightCall>
+  readonly disconnect: (() => void) | undefined
 }
 
 const recordOf = (session: Session): SessionRecord => ({
@@ -242,6 +251,7 @@ export const makeConnectionRegistry = Effect.fn('transport connection registry')
       closedAt: null,
       calls: 0,
       inFlight: [],
+      disconnect: info.disconnect,
     }
   }
 
@@ -287,6 +297,12 @@ export const makeConnectionRegistry = Effect.fn('transport connection registry')
     subscribeClosed: listener => {
       closeListeners.add(listener)
       return () => void closeListeners.delete(listener)
+    },
+    disconnect: id => {
+      const session = sessions.get(id)
+      if (session === undefined || session.closedAt !== null || session.disconnect === undefined) return false
+      session.disconnect()
+      return true
     },
   } satisfies ConnectionRegistry
 })
