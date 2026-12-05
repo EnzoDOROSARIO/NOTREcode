@@ -532,10 +532,12 @@ const runsHere = (step: Step) => step.status === 'todo' && step.action !== null
 const stepDetails = (model: Model, step: Step, h: H) => [
   h.p.class(styles.hint).children(step.hint),
   ...featureLines(model, step, h),
-  // An account step draws the same Accounts view Settings does, so adopting a login never leaves the card.
+  // An account step draws the same Accounts view Settings does, so adopting a login never leaves the card. Keyed: the
+  // feature lines above it arrive with the catalog after the first paint, and by position the view would mount again.
   ...(step.status === 'todo' && accountsSteps.has(stepKey(step))
     ? [
         h.div
+          .key(`inline-accounts-${stepKey(step)}`)
           .attr('data-inline-accounts', stepKey(step))
           .class(styles.inline)
           .children(Accounts(h, { props: { scope: 'onboarding-accounts' }, onEmit: () => OnboardingMessage.AccountsChanged() })),

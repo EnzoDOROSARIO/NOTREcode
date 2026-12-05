@@ -239,7 +239,16 @@ describe('the first screen', () => {
                 const adopt = page.locator('#onboarding-accounts-adopt-codex')
                 yield* seeAttached(page, '#onboarding-accounts-adopt-codex')
                 yield* seeText(page, '#onboarding-accounts-adopt-codex', 'Use this login')
-                yield* Effect.promise(() => page.locator('[data-inline-accounts="ai-accounts/adopt-logins"]').scrollIntoViewIfNeeded())
+                // The plugin's feature lines arrive with the catalog after the first paint: the Accounts view drawn before
+                // them stays the same node, so the person's focus and the view's state survive them.
+                const inlineAccounts = page.locator('[data-inline-accounts="ai-accounts/adopt-logins"]')
+                const drawnFirst = yield* Effect.promise(() => inlineAccounts.elementHandle())
+                yield* seeAttached(page, '#onboarding [data-features="ai-accounts"]')
+                assert.isTrue(
+                  yield* Effect.promise(() => drawnFirst.evaluate(node => node.isConnected)),
+                  `${viewport.name}: the feature lines do not draw the Accounts view again`,
+                )
+                yield* Effect.promise(() => inlineAccounts.scrollIntoViewIfNeeded())
                 yield* paths.shoot(page, `g2-onboarding-touch/${viewport.name}-01-before.png`)
                 // Nothing is adopted before the control is used, and this installation's store is its own.
                 assert.deepStrictEqual(yield* storedAccounts({ home, env }), [], `${viewport.name}: no account before the control is used`)
