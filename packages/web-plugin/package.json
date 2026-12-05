@@ -43,7 +43,8 @@
     "./theme-decoration": "./src/theme-decoration.ts",
     "./markdown": "./src/markdown.ts",
     "./markdown-blocks": "./src/markdown-blocks.ts",
-    "./inline-refs": "./src/inline-refs.ts"
+    "./inline-refs": "./src/inline-refs.ts",
+    "./settings-form": "./src/settings-form.ts"
   },
   "dependencies": {
     "@effect/ui": "catalog:",

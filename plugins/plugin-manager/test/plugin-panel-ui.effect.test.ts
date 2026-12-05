@@ -111,15 +111,18 @@ describe('the plugin panel (VS Code extension editor, JetBrains plugin page)', (
     }),
   )
 
-  it.effect('Edit in Settings asks the page for the plugin’s Settings section', () =>
+  /** Owner r26 #4 (golden rule 15): the Settings tab is Settings' own form for the plugin, never a JSON dump. */
+  it.effect('the Settings tab draws Settings’ own form for the plugin', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(PluginPanelNoDeps, {})
       s.resolve(LoadPlugin, inbox)
         .emitted(IslandEvents.TitleChanged({ title: 'inbox' }))
         .resolve(LoadVersions, noVersions)
         .click(Locator.attr('data-plugin-tab', 'settings'))
-        .click(Locator.attr('id', 'plugin-panel-edit-settings'))
-        .emitted(IslandEvents.RunCommand({ command: 'settings.section', input: { section: 'config:inbox' } }))
+        .expect(Locator.attr('data-plugin-settings', 'inbox'))
+        .toExist()
+        .expect(Locator.tag('pre'))
+        .toBeAbsent()
     }),
   )
 

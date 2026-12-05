@@ -1,5 +1,6 @@
 import { Component } from '@effect/ui'
 import { IslandParams } from '@maocode/web-plugin'
+import { pageSettingsForm } from '@maocode/web-plugin/page-sources'
 import type { Panel } from '@maocode/docklayout/tree'
 import { Layer } from 'effect'
 import type { IslandEntry } from '../effect-ui/islands.ts'
@@ -9,7 +10,10 @@ import type { IslandEntry } from '../effect-ui/islands.ts'
  * as its island did, so the page's entry chunk carries none of them (`test/bundle-budget.test.ts`).
  */
 
-export const ConfigChild = Component.lazy('Config', () => import('../views/config-component.ts').then(module => module.Config))
+const loadConfig = () => import('../views/config-component.ts').then(module => module.Config)
+export const ConfigChild = Component.lazy('Config', loadConfig)
+// Settings' one renderer, for a plugin's view that shows a plugin's settings (the plugin panel's Settings tab).
+pageSettingsForm.provide(loadConfig)
 export const PluginManagerChild = Component.lazy('PluginManager', () => import('../views/plugin-manager-component.ts').then(module => module.PluginManager))
 export const PluginsChild = Component.lazy('Plugins', () => import('../views/plugins-component.ts').then(module => module.Plugins))
 export const ShortcutsChild = Component.lazy('Shortcuts', () => import('../views/shortcuts-component.ts').then(module => module.Shortcuts))

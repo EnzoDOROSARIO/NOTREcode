@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
-import { Locator, Story } from '@effect/ui/testing'
+import { Locator } from '@effect/ui/testing'
 import { assert, beforeEach, describe, it } from '@effect/vitest'
 import type { PackSummary, PluginDetail, PluginSummary } from '@maocode/plugin-manager/contracts'
 import { PluginOperationFailed } from '@maocode/plugin-manager/contracts'
@@ -11,7 +11,6 @@ import {
   EnablePlugins,
   LoadImpact,
   AskRemovePlugin,
-  ConfigurePlugin,
   failureText,
   InstallPlugin,
   LoadPluginDetail,
@@ -86,9 +85,6 @@ const pack: PackSummary = {
 const loaded = (plugins: ReadonlyArray<PluginSummary>) => PluginManagerMessage.Loaded({ plugins, packs: [pack] })
 
 const openedRow = HtmlLocator.role('button', { name: 'Greeter details' })
-const times = Locator.attr('id', 'plugin-config-times')
-const loud = Locator.attr('id', 'plugin-config-loud')
-const save = Locator.attr('id', 'plugin-config-save')
 
 describe('Settings › Plugins on Effect UI', () => {
   // The sheet a case opens is written to the URL (`plugin=`), and the next case's init reads it back.
@@ -238,80 +234,17 @@ describe('Settings › Plugins on Effect UI', () => {
     }),
   )
 
-  it.effect('scene: the config form draws a switch, a bounded number and a list of objects from the plugin Schema', () =>
+  /** Owner r26 #4 (golden rule 15): the sheet draws Settings' own form for the plugin, applied as it changes; no second form, no Save. */
+  it.effect('scene: a configurable plugin’s sheet draws Settings’ own form for it, with no Save button', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(PluginManagerNoDeps, {})
       s.resolve(LoadPlugins, loaded([detail(greeterSchema, null)]))
         .click(openedRow)
         .resolve(LoadPluginDetail, PluginManagerMessage.ReceivedDetail({ detail: detail(greeterSchema, null) }))
-        .expect(loud)
-        .toHaveAttribute('role', 'switch')
-        .expect(times)
-        .toHaveAttribute('min', '1')
-        .expect(times)
-        .toHaveAttribute('max', '3')
-        .expect(Locator.inside(Locator.attr('data-field', 'accounts'), HtmlLocator.role('button', { name: 'Add' })))
+        .expect(Locator.inside(Locator.attr('id', 'plugin-config'), Locator.attr('data-plugin-settings', 'greeter')))
         .toExist()
-        .expect(Locator.inside(Locator.attr('data-field', 'accounts'), Locator.tag('textarea')))
+        .expect(Locator.attr('id', 'plugin-config-save'))
         .toBeAbsent()
-    }),
-  )
-
-  it.effect('scene: a value outside its bounds is refused under its field and sends nothing', () =>
-    Effect.gen(function* () {
-      const s = yield* HtmlScene.make(PluginManagerNoDeps, {})
-      s.resolve(LoadPlugins, loaded([detail(greeterSchema, null)]))
-        .click(openedRow)
-        .resolve(LoadPluginDetail, PluginManagerMessage.ReceivedDetail({ detail: detail(greeterSchema, null) }))
-        .change(times, '9')
-        .click(save)
-        .expect(Locator.inside(Locator.attr('data-field', 'times'), HtmlLocator.role('alert')))
-        .toHaveText(/from 1 to 3/u)
-    }),
-  )
-
-  it.effect('story: save sends the edited value the form built', () =>
-    Effect.gen(function* () {
-      const s = yield* Story.make(PluginManagerNoDeps, {})
-      assert.deepStrictEqual(s.subscriptions, ['pluginUrl', 'generations'])
-      s.resolve(LoadPlugins, loaded([summary({ id: 'greeter' })]))
-        .send(PluginManagerMessage.Opened({ id: 'greeter' }))
-        .expectExact(LoadPluginDetail.make({ id: 'greeter' }))
-        .resolve(LoadPluginDetail, PluginManagerMessage.ReceivedDetail({ detail: detail(greeterSchema, { greeting: 'hi', times: 2 }) }))
-        .send(PluginManagerMessage.CommittedAt({ path: ['times'], text: '2' }))
-        .send(PluginManagerMessage.SetAt({ path: ['loud'], value: true }))
-        .send(PluginManagerMessage.CommittedAt({ path: ['greeting'], text: 'hey' }))
-        .send(PluginManagerMessage.SavedConfig())
-        .expectExact(ConfigurePlugin.make({ id: 'greeter', config: { greeting: 'hey', loud: true, times: 2 } }))
-        .resolve(ConfigurePlugin, PluginManagerMessage.Failed({ message: 'scene' }))
-    }),
-  )
-
-  it.effect('story: an emptied optional field leaves the saved config', () =>
-    Effect.gen(function* () {
-      const s = yield* Story.make(PluginManagerNoDeps, {})
-      s.resolve(LoadPlugins, loaded([summary({ id: 'greeter' })]))
-        .send(PluginManagerMessage.Opened({ id: 'greeter' }))
-        .expectExact(LoadPluginDetail.make({ id: 'greeter' }))
-        .resolve(LoadPluginDetail, PluginManagerMessage.ReceivedDetail({ detail: detail(greeterSchema, { greeting: 'hi', times: 2 }) }))
-        .send(PluginManagerMessage.CommittedAt({ path: ['times'], text: '' }))
-        .send(PluginManagerMessage.SavedConfig())
-        .expectExact(ConfigurePlugin.make({ id: 'greeter', config: { greeting: 'hi' } }))
-        .resolve(ConfigurePlugin, PluginManagerMessage.Failed({ message: 'scene' }))
-    }),
-  )
-
-  it.effect('story: an optional choice keeps a (default) entry that drops the value from the saved config', () =>
-    Effect.gen(function* () {
-      const s = yield* Story.make(PluginManagerNoDeps, {})
-      s.resolve(LoadPlugins, loaded([summary({ id: 'greeter' })]))
-        .send(PluginManagerMessage.Opened({ id: 'greeter' }))
-        .expectExact(LoadPluginDetail.make({ id: 'greeter' }))
-        .resolve(LoadPluginDetail, PluginManagerMessage.ReceivedDetail({ detail: detail(greeterSchema, { mode: 'short' }) }))
-        .send(PluginManagerMessage.CommittedAt({ path: ['mode'], text: '' }))
-        .send(PluginManagerMessage.SavedConfig())
-        .expectExact(ConfigurePlugin.make({ id: 'greeter', config: {} }))
-        .resolve(ConfigurePlugin, PluginManagerMessage.Failed({ message: 'scene' }))
     }),
   )
 

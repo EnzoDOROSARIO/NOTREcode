@@ -137,21 +137,19 @@ describe('Settings > Plugins and the first-run screen', () => {
             yield* seeText(page, '#plugin-notice', 'Installed greeter 1.0.0')
             yield* seeText(page, '#plugin-sheet-title', 'Greeter')
             yield* seeAttached(page, '#plugin-steps [data-step="greeting"][data-status="todo"]')
-            yield* seeAttached(page, '#plugin-config-greeting')
+            yield* seeAttached(page, '#plugin-config #setting-greeter-greeting')
             yield* shoot('03-info-sheet')
 
-            // An invalid value is refused under its field; a valid one applies live and completes the step.
-            yield* fill(page, '#plugin-config-times', '9')
-            yield* Effect.promise(() => page.locator('#plugin-config-save').click())
-            yield* seeAttached(page, '#plugin-config [data-field="times"] [role="alert"]')
-            yield* seeText(page, '#plugin-config [data-field="times"] [role="alert"]', 'from 1 to 3')
+            // Settings' own rows (owner r26 #4): a value outside its bounds is refused under its row; each change applies at once.
+            yield* fill(page, '#setting-greeter-times', '9')
+            yield* Effect.promise(() => page.locator('#setting-greeter-times').press('Enter'))
+            yield* seeText(page, '#plugin-config [data-key="greeter.times"] [role="alert"]', '1')
             yield* shoot('04-config-refused')
-            yield* fill(page, '#plugin-config-times', '')
-            yield* Effect.promise(() => page.locator('#plugin-config-loud').click())
-            yield* fill(page, '#plugin-config-greeting', 'hey')
-            yield* Effect.promise(() => page.locator('#plugin-config-save').click())
+            yield* Effect.promise(() => page.locator('#setting-greeter-loud').click())
+            yield* seeAttached(page, '#plugin-config [data-key="greeter.loud"][data-modified="true"]')
+            yield* fill(page, '#setting-greeter-greeting', 'hey')
+            yield* Effect.promise(() => page.locator('#setting-greeter-greeting').press('Enter'))
             yield* seeAttached(page, '#plugin-steps [data-step="greeting"][data-status="done"]')
-            yield* seeText(page, '#plugin-notice', 'plugins.installed.greeter.config = {"greeting":"hey","loud":true}')
             yield* shoot('05-configured')
 
             // Its own screenshots, served by plugins.asset, in the plugin panel's carousel (Raycast Store).

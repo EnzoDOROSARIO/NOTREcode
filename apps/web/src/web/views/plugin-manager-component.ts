@@ -14,7 +14,6 @@ import {
   packsPreview,
   packsRemove,
   packsUpdate,
-  pluginsConfigure,
   pluginsDisable,
   pluginsEnable,
   pluginsImpact,
@@ -37,12 +36,11 @@ import { segmented } from '../design/segmented.ts'
 import { PluginGroups } from '../plugin-groups.ts'
 import { PageUrl, PluginOrigin, PluginStatusFilter } from '../url-state.ts'
 import { PluginVersions } from '@maocode/plugin-manager/plugin-versions'
-import { shapeControl } from './setting-controls.ts'
-import { type Shape, SettingShape } from './setting-shape.ts'
+import { pluginSettings } from '@maocode/web-plugin/settings-form'
 
 /**
  * Settings › Plugins as an Effect UI island (`effect-ui/island.ts`): every plugin with its switch, a search, an info
- * sheet with the config form its Schema generates, install from a directory, git URL or npm package, and packs. Every
+ * sheet with its settings (Settings' own form, `settings-form.ts`), install from a directory, git URL or npm package, and packs. Every
  * change is a plugin-manager operation, read and written through the page's connection; the shell hands it only the
  * Plugins panel's install request, and the island tells the page when that install form closed (the shell reloads plugin
  * UI on the new generation itself) (`plans/30-effect-ui.md`, phase 1).
@@ -69,17 +67,6 @@ export const PluginManagerMessage = UiSchema.TaggedEnum({
   Closed: {},
   /** Open the sheet's plugin as a dock panel of its own (VS Code's extension editor). */
   OpenedAsPanel: { id: Schema.String },
-  /** Text typed into the field at `path` of the config (a property, a list item, a record entry). */
-  EditedAt: { path: Schema.Array(Schema.String), text: Schema.String },
-  /** The field at `path` left or Enter pressed: its text becomes the value its Schema takes. */
-  CommittedAt: { path: Schema.Array(Schema.String), text: Schema.String },
-  /** A switch, select, add or remove: the value at `path` is replaced. */
-  SetAt: { path: Schema.Array(Schema.String), value: Schema.Json },
-  /** A field's `(default)` entry: the value at `path` is taken back out. */
-  UnsetAt: { path: Schema.Array(Schema.String) },
-  SavedConfig: {},
-  ResetConfig: {},
-  Refused: { fieldErrors: Schema.Record(Schema.String, Schema.String), message: Schema.String },
   OpenedInstall: {},
   ClosedInstall: {},
   SourceTyped: { value: Schema.String },
@@ -291,30 +278,6 @@ export class EnablePlugins extends Command.Service<EnablePlugins>()('plugin-mana
       return ({ ids }: { readonly ids: ReadonlyArray<string> }) =>
         Effect.forEach(ids, id => client.invoke(pluginsEnable, { id }), { concurrency: 1, discard: true }).pipe(
           Effect.map(() => PluginManagerMessage.Changed({ notice: `Turned back on ${ids.join(', ')}`, open: '' })),
-          Effect.catch(failed),
-        )
-    }),
-  )
-}
-
-export class ConfigurePlugin extends Command.Service<ConfigurePlugin>()('plugin-manager-island/ConfigurePlugin', {
-  args: { id: Schema.String, config: Schema.NullOr(Schema.Json) },
-  success: PluginManagerMessage,
-}) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const client = yield* KernelClient
-      return (args: { readonly id: string; readonly config: Schema.Json | null }) =>
-        client.invoke(pluginsConfigure, { id: args.id, config: args.config }).pipe(
-          Effect.map(result => PluginManagerMessage.Changed({ notice: changeNotice(`Saved ${result.id}`, result.files, result.generation), open: args.id })),
-          Effect.catchTag('PluginConfigInvalid', error =>
-            Effect.succeed(
-              PluginManagerMessage.Refused({
-                fieldErrors: Object.fromEntries(error.issues.map(issue => [issue.path.split('.')[0] ?? '', issue.message])),
-                message: `${error.message} — ${error.hint}`,
-              }),
-            ),
-          ),
           Effect.catch(failed),
         )
     }),
@@ -561,7 +524,6 @@ type ManagerService =
   | LoadPluginVersions
   | RevertPluginVersion
   | SetPluginEnabled
-  | ConfigurePlugin
   | InstallPlugin
   | RemovePlugin
   | PreviewPack
@@ -582,12 +544,6 @@ const PluginManagerModel = Schema.Struct({
   detail: Schema.NullOr(PluginDetail),
   /** The versions this installation tried to load, as `plugins.history` reports them. */
   versions: Schema.Array(HistoryEntry),
-  /** The config as the form has edited it, until it is saved: a second edit builds on the first. */
-  pending: Schema.NullOr(Schema.Json),
-  /** Field text by path (`a/0/b`) while it is edited. */
-  drafts: Schema.Record(Schema.String, Schema.String),
-  /** A refused config's issues, by property (`''` for the whole value). */
-  fieldErrors: Schema.Record(Schema.String, Schema.String),
   installOpen: Schema.Boolean,
   installSource: Schema.String,
   installPath: Schema.String,
@@ -622,73 +578,6 @@ interface ManagerSetter {
 
 const step = (apply: ManagerSetter, next: ManagerStep): Component.Step<PluginManagerModel, PluginManagerMessage, PluginManagerEvents, any, any> =>
   apply.set(next.model).run(...next.commands)
-
-/** A plugin's config as the shared controls read it, cached per info sheet: the Schema does not change while it is open. */
-const shapes = new WeakMap<PluginDetail, Shape>()
-
-const formShape = (detail: PluginDetail): Shape => {
-  const known = shapes.get(detail)
-  if (known !== undefined) return known
-  const shape = SettingShape.of(detail.configSchema ?? {})
-  shapes.set(detail, shape)
-  return shape
-}
-
-/** The config the form shows: the last edit until it is saved, else what the plugin runs with. */
-const formRoot = (model: PluginManagerModel, detail: PluginDetail): Schema.Json => model.pending ?? detail.config ?? {}
-
-/** A top-level field the plugin may leave out, so an empty value means its default. */
-const optionalField = (shape: Shape, name: string): boolean => shape.kind === 'object' && shape.fields.some(field => field.name === name && !field.required)
-
-/** The config a save sends: the Schema's own fields, in its order, without an optional field left empty. */
-const savedConfig = (shape: Shape, root: Schema.Json): Schema.Json => {
-  if (shape.kind !== 'object') return root
-  return Object.fromEntries(
-    shape.fields.flatMap(field => {
-      const entry = SettingShape.recordEntries(root).find(([name]) => name === field.name)?.[1]
-      if (entry === undefined || entry === null) return []
-      return field.required || entry !== '' ? [[field.name, entry] as const] : []
-    }),
-  )
-}
-
-const withoutField = (errors: Readonly<Record<string, string>>, name: string) => Object.fromEntries(Object.entries(errors).filter(([field]) => field !== name))
-
-const editedConfig = (model: PluginManagerModel, path: ReadonlyArray<string>, pending: Schema.Json): ManagerStep => ({
-  model: { ...model, pending, drafts: {}, fieldErrors: withoutField(model.fieldErrors, path[0] ?? '') },
-  commands: [],
-})
-
-const setAt = (model: PluginManagerModel, path: ReadonlyArray<string>, value: Schema.Json): ManagerStep => {
-  if (model.detail === null) return { model, commands: [] }
-  const root = SettingShape.applyAt({ shape: formShape(model.detail), root: formRoot(model, model.detail), path, value })
-  return editedConfig(model, path, root)
-}
-
-const unsetAt = (model: PluginManagerModel, path: ReadonlyArray<string>): ManagerStep => {
-  if (model.detail === null) return { model, commands: [] }
-  return editedConfig(model, path, SettingShape.omitIn(formRoot(model, model.detail), path))
-}
-
-const committedAt = (model: PluginManagerModel, path: ReadonlyArray<string>, text: string): ManagerStep => {
-  if (model.detail === null) return { model, commands: [] }
-  const shape = formShape(model.detail)
-  const name = path[0] ?? ''
-  if (text.trim() === '' && path.length === 1 && optionalField(shape, name)) return unsetAt(model, path)
-  const at = SettingShape.at(shape, path, formRoot(model, model.detail))
-  if (at === undefined) return { model, commands: [] }
-  return Option.match(SettingShape.parseText(at, text), {
-    onNone: () => ({
-      model: {
-        ...model,
-        drafts: { ...model.drafts, [path.join('/')]: text },
-        fieldErrors: { ...model.fieldErrors, [name]: SettingShape.invalidText(at, path) },
-      },
-      commands: [],
-    }),
-    onSome: value => setAt(model, path, value),
-  })
-}
 
 const fieldBase = {
   boxSizing: 'border-box',
@@ -805,7 +694,6 @@ const styles = {
   section: css.class({ display: 'flex', flexDirection: 'column', gap: 1, margin: 0 }),
   sectionTitle: css.class({ margin: 0, fontSize: 'md', fontWeight: 'semibold' }),
   steps: css.class({ display: 'flex', flexDirection: 'column', gap: 0.75, margin: 0, padding: 0, listStyle: 'none', fontSize: 'sm' }),
-  form: css.class({ display: 'flex', flexDirection: 'column', gap: 1.25 }),
   formRow: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5 }),
   label: css.class({ fontFamily: 'mono', fontSize: 'sm' }),
   installPanel: css.class({
@@ -870,8 +758,6 @@ const contentsLine = (pack: PackSummary) =>
     .join(' · ')
 
 const planMarks = { add: '+', change: '~', unchanged: '=', remove: '−', skip: '!' } satisfies Readonly<Record<PackPlan['items'][number]['action'], string>>
-
-const pluginFieldId = (path: ReadonlyArray<string>) => `plugin-config-${path.join('--').replace(/[^A-Za-z0-9_-]/g, '-')}`
 
 /** The page's request, read at mount: the Plugins panel's empty list asks the install form to open (`plugin-manager.ts`). */
 const PluginManagerProps = Schema.Struct({
@@ -1286,71 +1172,6 @@ const listView = PluginManagerDef.fragment((h, model: PluginManagerModel) => {
   ]
 })
 
-const configView = PluginManagerDef.fragment((h, model: PluginManagerModel, detail: PluginDetail) => {
-  const shape = formShape(detail)
-  if (shape.kind !== 'object') return []
-  const root = formRoot(model, detail)
-  return [
-    h.section
-      .attr('id', 'plugin-config')
-      .class(styles.section)
-      .children(
-        h.h3.class(styles.sectionTitle).children('Configuration'),
-        h.div.class(styles.form).children(
-          shape.fields.map(field =>
-            h.div
-              .attr('data-field', field.name)
-              .class(styles.formRow)
-              .children(
-                h.label
-                  .class(styles.label)
-                  .attr('for', pluginFieldId([field.name]))
-                  .children(field.name),
-                shapeControl({
-                  h,
-                  shape: field.shape,
-                  root,
-                  path: [field.name],
-                  key: detail.id,
-                  label: field.name,
-                  invalid: model.fieldErrors[field.name] !== undefined,
-                  optional: !field.required,
-                  idOf: pluginFieldId,
-                  draftOf: path => model.drafts[path.join('/')],
-                  events: {
-                    edited: (path, text) => PluginManagerMessage.EditedAt({ path, text }),
-                    committed: (path, text) => PluginManagerMessage.CommittedAt({ path, text }),
-                    set: (path, value) => PluginManagerMessage.SetAt({ path, value }),
-                    unset: path => PluginManagerMessage.UnsetAt({ path }),
-                  },
-                }),
-                field.description === '' ? [] : h.span.class(styles.meta).children(field.description),
-                model.fieldErrors[field.name] === undefined
-                  ? []
-                  : h.span
-                      .class(inlineError)
-                      .attr('role', 'alert')
-                      .children(model.fieldErrors[field.name] ?? ''),
-              ),
-          ),
-        ),
-        h.div.class(styles.toolbar).children(
-          Button(h, { props: { type: 'button', disabled: model.busy }, onPress: PluginManagerMessage.SavedConfig() })
-            .attr('id', 'plugin-config-save')
-            .class(buttonClasses.primarySm)
-            .children('Save'),
-          Button(h, {
-            props: { type: 'button', disabled: model.busy || detail.config === null },
-            onPress: PluginManagerMessage.ResetConfig(),
-          })
-            .attr('id', 'plugin-config-reset')
-            .class(buttonClasses.secondarySm)
-            .children('Reset to defaults'),
-        ),
-      ),
-  ]
-})
-
 /** The serving version has nothing to go back to; any other offers the revert. */
 const versionActions = PluginManagerDef.fragment((h, model: PluginManagerModel, entry: HistoryEntry) =>
   entry.status === 'active'
@@ -1477,7 +1298,12 @@ const sheetView = PluginManagerDef.fragment((h, model: PluginManagerModel) => {
                 ),
               ),
             ),
-      configView(h, model, detail),
+      !detail.configurable
+        ? []
+        : h.section
+            .attr('id', 'plugin-config')
+            .class(styles.section)
+            .children(h.h3.class(styles.sectionTitle).children('Settings'), pluginSettings(h, { plugin: detail.id, key: `plugin-config:${detail.id}` })),
       detail.kind === 'installed'
         ? h.div.class(styles.toolbar).children(
             Button(h, { props: { type: 'button', disabled: model.busy }, onPress: PluginManagerMessage.ClickedRemove() })
@@ -1501,9 +1327,6 @@ export const PluginManagerNoDeps = PluginManagerDef.make({
       selected: opened,
       detail: null,
       versions: [],
-      pending: null,
-      drafts: {},
-      fieldErrors: {},
       installOpen: $.props.openInstall ?? false,
       installSource: '',
       installPath: '',
@@ -1530,7 +1353,7 @@ export const PluginManagerNoDeps = PluginManagerDef.make({
     },
     /** The address bar moved (Back or Forward): the search and the open sheet are the ones it names now. */
     OpenedByUrl: ($, { query, id, origin, status }) => {
-      const next = $.evolve({ query, origin, status, selected: id, detail: null, pending: null, drafts: {}, fieldErrors: {}, error: '' })
+      const next = $.evolve({ query, origin, status, selected: id, detail: null, error: '' })
       return id === '' ? next : next.run(LoadPluginDetail.make({ id }))
     },
     ChoseOrigin: ($, { origin }) => {
@@ -1560,7 +1383,7 @@ export const PluginManagerNoDeps = PluginManagerDef.make({
     Undo: $ => ($.model.undo.length === 0 ? $ : $.evolve({ busy: true, error: '' }).run(EnablePlugins.make({ ids: $.model.undo }))),
     Opened: ($, { id }) => {
       PageUrl.write({ plugin: id === '' ? null : id }, 'push')
-      return $.evolve({ selected: id, detail: null, pending: null, drafts: {}, fieldErrors: {}, error: '' }).run(LoadPluginDetail.make({ id }))
+      return $.evolve({ selected: id, detail: null, error: '' }).run(LoadPluginDetail.make({ id }))
     },
     ReceivedDetail: ($, { detail }) => {
       if ($.model.selected !== detail.id) return $
@@ -1572,25 +1395,8 @@ export const PluginManagerNoDeps = PluginManagerDef.make({
     OpenedAsPanel: ($, { id }) => $.emit(PluginManagerEvents.OpenPanel({ kind: 'plugin', params: { plugin: id } })),
     Closed: $ => {
       PageUrl.write({ plugin: null }, 'replace')
-      return $.evolve({ selected: '', detail: null, pending: null, drafts: {}, fieldErrors: {} })
+      return $.evolve({ selected: '', detail: null })
     },
-    EditedAt: ($, { path, text }) => $.evolve({ drafts: { ...$.model.drafts, [path.join('/')]: text } }),
-    CommittedAt: ($, { path, text }) => step($, committedAt($.model, path, text)),
-    SetAt: ($, { path, value }) => step($, setAt($.model, path, value)),
-    UnsetAt: ($, { path }) => step($, unsetAt($.model, path)),
-    SavedConfig: $ => {
-      if ($.model.detail === null) return $
-      const shape = formShape($.model.detail)
-      const config = savedConfig(shape, formRoot($.model, $.model.detail))
-      const issue = SettingShape.issueOf(shape, config)
-      if (issue !== undefined) return $.evolve({ fieldErrors: { ...$.model.fieldErrors, [issue.path[0] ?? '']: issue.message } })
-      return $.evolve({ busy: true, fieldErrors: {}, error: '' }).run(ConfigurePlugin.make({ id: $.model.detail.id, config }))
-    },
-    ResetConfig: $ =>
-      $.model.detail === null
-        ? $
-        : $.evolve({ busy: true, pending: null, drafts: {}, fieldErrors: {} }).run(ConfigurePlugin.make({ id: $.model.detail.id, config: null })),
-    Refused: ($, { fieldErrors, message }) => $.evolve({ busy: false, fieldErrors, error: message }),
     OpenedInstall: $ => $.evolve({ installOpen: true, error: '' }),
     ClosedInstall: $ => $.evolve({ installOpen: false, installGrant: [] }).emit(PluginManagerEvents.InstallClosed()),
     SourceTyped: ($, { value }) => $.evolve({ installSource: value, installGrant: [] }),
@@ -1640,9 +1446,6 @@ export const PluginManagerNoDeps = PluginManagerDef.make({
           followUps: [],
           undo: [],
           error: '',
-          pending: null,
-          drafts: {},
-          fieldErrors: {},
           installOpen: false,
           installSource: '',
           installPath: '',
@@ -1657,7 +1460,8 @@ export const PluginManagerNoDeps = PluginManagerDef.make({
       // An install the request opened finishes here: the page drops the request rather than opening the form again.
       return $.model.installOpen ? next.emit(PluginManagerEvents.InstallClosed()) : next
     },
-    Reload: $ => $.run(LoadPlugins.make()),
+    // A settings change in the open sheet is a new generation too: its setup steps read again.
+    Reload: $ => $.run(LoadPlugins.make(), ...($.model.selected === '' ? [] : [LoadPluginDetail.make({ id: $.model.selected })])),
     Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
   },
   subscriptions: () => [
@@ -1707,7 +1511,6 @@ export const PluginManager = PluginManagerNoDeps.pipe(
     LoadPluginVersions.layer,
     RevertPluginVersion.layer,
     SetPluginEnabled.layer,
-    ConfigurePlugin.layer,
     InstallPlugin.layer,
     RemovePlugin.layer,
     PreviewPack.layer,

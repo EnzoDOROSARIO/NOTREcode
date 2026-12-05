@@ -15,7 +15,9 @@ import {
   SettingInfo,
 } from '@maocode/config/contracts'
 import { Effect, Option, Schema, Stream } from 'effect'
+import { type PluginDetail, pluginsConfigure, pluginsInfo } from '@maocode/plugin-manager/contracts'
 import { iconMasks } from '@maocode/web-plugin/icons'
+import { SettingsFormProps } from '@maocode/web-plugin/settings-form'
 import { registryVersions } from '@maocode/web-plugin/slot-items'
 import { classes, inlineError, settingsNote, settingsPanel } from '../design/common.ts'
 import { css } from '../design/css.ts'
@@ -74,6 +76,8 @@ export const ConfigMessage = UiSchema.TaggedEnum({
   RegistryChanged: { version: Schema.Number },
   /** An Appearance card or the Motion switch: the page's theme command paints and saves it. */
   ChoseTheme: ThemeChoice,
+  /** A plugin the settings registry does not list (installed, or a plugin file): its rows, read from `plugins.info`. */
+  LoadedOutside: { plugin: PluginSettings, settings: Schema.Array(EffectiveSetting) },
 })
 export type ConfigMessage = typeof ConfigMessage.Type
 
@@ -188,8 +192,95 @@ export class ImportConfig extends Command.Service<ImportConfig>()('config-island
   )
 }
 
+const isRecord = (value: unknown): value is { readonly [key: string]: Schema.Json } => typeof value === 'object' && value !== null && !Array.isArray(value)
+
+/**
+ * A plugin outside the settings registry as the same rows: one per top-level field of its config Schema, each set
+ * value read from the config it runs with. Its writes go through `plugins.configure`, the whole config at once.
+ */
+export const outsideRows = (detail: PluginDetail) => {
+  const schema = isRecord(detail.configSchema) ? detail.configSchema : {}
+  const defs = schema['$defs']
+  const config = isRecord(detail.config) ? detail.config : {}
+  const fields = Object.entries(isRecord(schema['properties']) ? schema['properties'] : {}).flatMap(([name, field]) =>
+    isRecord(field) ? [[name, field] as const] : [],
+  )
+  const infos = fields.map(([name, field]): SettingInfo => {
+    const fallback = field['default']
+    return {
+      key: `${detail.id}.${name}`,
+      plugin: detail.id,
+      description: typeof field['description'] === 'string' ? field['description'] : '',
+      path: [name],
+      scopes: ['installation'],
+      apply: 'live',
+      secret: false,
+      hasDefault: fallback !== undefined,
+      default: fallback ?? null,
+      env: null,
+      jsonSchema: defs === undefined ? field : { ...field, $defs: defs },
+    }
+  })
+  return {
+    plugin: { id: detail.id, title: detail.name, description: detail.description, settings: infos } satisfies PluginSettings,
+    settings: infos.map(info => {
+      const set = config[info.path[0] ?? '']
+      return {
+        key: info.key,
+        plugin: detail.id,
+        value: set ?? info.default,
+        source: set === undefined ? 'default' : 'installation',
+        default: info.default,
+        hasDefault: info.hasDefault,
+        modified: set !== undefined,
+        layers: [],
+        apply: 'live',
+        scopes: info.scopes,
+        secret: false,
+        description: info.description,
+        note: null,
+      } satisfies EffectiveSetting
+    }),
+  }
+}
+
+export class LoadOutside extends Command.Service<LoadOutside>()('config-island/LoadOutside', {
+  args: { id: Schema.String },
+  success: ConfigMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ id }: { readonly id: string }) =>
+        client.invoke(pluginsInfo, { id }).pipe(
+          Effect.map(detail => ConfigMessage.LoadedOutside(outsideRows(detail))),
+          Effect.catch(error => Effect.succeed(ConfigMessage.Failed({ message: describeError(error) }))),
+        )
+    }),
+  )
+}
+
+/** A plugin outside the registry saves its whole config: `null` restores its defaults. */
+export class ConfigureOutside extends Command.Service<ConfigureOutside>()('config-island/ConfigureOutside', {
+  args: { id: Schema.String, key: Schema.String, config: Schema.NullOr(Schema.Json) },
+  success: ConfigMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ id, key, config }: { readonly id: string; readonly key: string; readonly config: Schema.Json | null }) =>
+        client.invoke(pluginsConfigure, { id, config }).pipe(
+          Effect.map(() => ConfigMessage.Saved({ key, notice: `Saved ${key}.` })),
+          Effect.catch(error => Effect.succeed(ConfigMessage.Refused({ key, message: describeError(error) }))),
+        )
+    }),
+  )
+}
+
 const ConfigModel = Schema.Struct({
   plugins: Schema.Array(PluginSettings),
+  /** Plugins the registry does not list, whose rows came from `plugins.info` and save through `plugins.configure`. */
+  outside: Schema.Array(Schema.String),
   settings: Schema.Array(EffectiveSetting),
   /** The themes Appearance offers: the built-in ones, then the contributed ones. */
   themes: Schema.Array(ThemeCard),
@@ -212,7 +303,7 @@ const ConfigModel = Schema.Struct({
 type ConfigModel = typeof ConfigModel.Type
 
 /** The Commands the panel runs, and the services their layers provide at mount. */
-type ConfigService = LoadConfig | SetConfigValue | UnsetConfigValue | ExportConfig | ImportConfig
+type ConfigService = LoadConfig | SetConfigValue | UnsetConfigValue | ExportConfig | ImportConfig | LoadOutside | ConfigureOutside
 
 /** A step the panel takes: the Model it holds, and the one Command it runs when the step writes something. */
 interface ConfigStep {
@@ -246,6 +337,24 @@ const withoutPrefix = <A>(record: { readonly [key: string]: A }, prefix: string)
 
 const draftKey = (key: string, path: ReadonlyArray<string>) => `${key}::${path.join('/')}`
 
+/** The config an outside plugin saves after one field changed: every field it sets, this one replaced (or left out). */
+const outsideConfig = (model: ConfigModel, plugin: string, key: string, value: Schema.Json | undefined): Schema.Json | null => {
+  const entries = model.settings.flatMap(setting => {
+    const name = infoOf(model, setting.key)?.path[0]
+    if (setting.plugin !== plugin || name === undefined) return []
+    if (setting.key === key) return value === undefined ? [] : [[name, value] as const]
+    return setting.modified ? [[name, model.pending[setting.key] ?? setting.value] as const] : []
+  })
+  return entries.length === 0 ? null : Object.fromEntries(entries)
+}
+
+/** The write a setting's new value (`undefined`: its default again) takes: `config.set` / `config.unset`, or `plugins.configure`. */
+const writeOf = (model: ConfigModel, key: string, value: Schema.Json | undefined) => {
+  const plugin = infoOf(model, key)?.plugin ?? ''
+  if (model.outside.includes(plugin)) return ConfigureOutside.make({ id: plugin, key, config: outsideConfig(model, plugin, key, value) })
+  return value === undefined ? UnsetConfigValue.make({ key }) : SetConfigValue.make({ key, value })
+}
+
 /** A setting's whole value after an edit: refused (reason under the row, nothing sent) or saved and read again. */
 const applyRoot = (model: ConfigModel, key: string, root: Schema.Json): ConfigStep => {
   const info = infoOf(model, key)
@@ -257,7 +366,7 @@ const applyRoot = (model: ConfigModel, key: string, root: Schema.Json): ConfigSt
   }
   return {
     model: { ...model, drafts, pending: { ...model.pending, [key]: root }, errors: withoutKey(model.errors, key) },
-    command: SetConfigValue.make({ key, value: root }),
+    command: writeOf(model, key, root),
   }
 }
 
@@ -289,7 +398,7 @@ const reset = (apply: ConfigSetter & { readonly model: ConfigModel }, key: strin
       drafts: withoutPrefix(apply.model.drafts, `${key}::`),
       errors: withoutKey(apply.model.errors, key),
     })
-    .run(UnsetConfigValue.make({ key }))
+    .run(writeOf(apply.model, key, undefined))
 
 const commitAt = (model: ConfigModel, key: string, path: ReadonlyArray<string>, text: string): ConfigStep => {
   const info = infoOf(model, key)
@@ -566,15 +675,8 @@ const refusalSentence = (message: string): string => {
 
 const sourceText = (setting: EffectiveSetting) => `Set in ${setting.source}${setting.hasDefault ? ` · default ${show(setting.default)}` : ''}`
 
-/** What Settings hands a form: the plugin it shows (`''`: every plugin), the search and the Modified filter. */
-const ConfigProps = Schema.Struct({
-  plugin: Schema.String,
-  query: Schema.String,
-  modifiedOnly: Schema.Boolean,
-  /** Setting keys the section above the form draws itself (`SettingsSection.draws`); a search never omits. */
-  omit: Schema.optionalKey(Schema.Array(Schema.String)),
-})
-type ConfigProps = typeof ConfigProps.Type
+const ConfigProps = SettingsFormProps
+type ConfigProps = SettingsFormProps
 
 const matches = (props: ConfigProps, setting: EffectiveSetting) => {
   if (props.plugin !== '' && setting.plugin !== props.plugin) return false
@@ -905,6 +1007,7 @@ export const ConfigNoDeps = ConfigDef.make({
   init: $ =>
     $.set({
       plugins: [],
+      outside: [],
       settings: [],
       themes: ThemeCards.of([]),
       expanded: [],
@@ -919,11 +1022,15 @@ export const ConfigNoDeps = ConfigDef.make({
       registry: 0,
     }).run(LoadConfig.make()),
   update: {
-    Loaded: ($, { plugins, settings, themes }) =>
-      // A refused edit stays on screen until it is fixed; every other key shows what was read.
-      $.evolve({
-        plugins,
-        settings,
+    Loaded: ($, { plugins, settings, themes }) => {
+      // A plugin the registry does not list keeps the rows `plugins.info` gave it; one asked for is read once.
+      const listed = new Set(plugins.map(plugin => plugin.id))
+      const outside = $.model.outside.filter(id => !listed.has(id))
+      const asked = $.props.plugin
+      const next = $.evolve({
+        plugins: [...plugins, ...$.model.plugins.filter(plugin => outside.includes(plugin.id))],
+        outside,
+        settings: [...settings, ...$.model.settings.filter(setting => outside.includes(setting.plugin))],
         themes,
         error: '',
         // The theme the page painted stays shown until a read has it: a read that left before its save is not the answer.
@@ -931,10 +1038,23 @@ export const ConfigNoDeps = ConfigDef.make({
           Object.entries($.model.pending).filter(
             ([key, value]) =>
               $.model.errors[key] !== undefined ||
+              // An outside plugin's edit stays shown until `plugins.info` reads it back.
+              outside.some(id => key.startsWith(`${id}.`)) ||
               (key === themeKey && JSON.stringify(value) !== JSON.stringify(settings.find(setting => setting.key === key)?.value ?? null)),
           ),
         ),
-      }),
+      })
+      return asked === '' || listed.has(asked) || outside.includes(asked) ? next : next.run(LoadOutside.make({ id: asked }))
+    },
+    LoadedOutside: ($, { plugin, settings }) =>
+      $.model.plugins.some(entry => entry.id === plugin.id && !$.model.outside.includes(plugin.id))
+        ? $
+        : $.evolve({
+            plugins: [...$.model.plugins.filter(entry => entry.id !== plugin.id), plugin],
+            outside: [...$.model.outside.filter(id => id !== plugin.id), plugin.id],
+            settings: [...$.model.settings.filter(setting => setting.plugin !== plugin.id), ...settings],
+            pending: Object.fromEntries(Object.entries($.model.pending).filter(([key]) => $.model.errors[key] !== undefined)),
+          }),
     ToggledGroup: ($, { plugin }) =>
       $.evolve({
         expanded: $.model.expanded.includes(plugin) ? $.model.expanded.filter(id => id !== plugin) : [...$.model.expanded, plugin],
@@ -952,7 +1072,7 @@ export const ConfigNoDeps = ConfigDef.make({
         notice,
         drafts: withoutPrefix(withoutKey($.model.drafts, key), `${key}::`),
         errors: withoutKey($.model.errors, key),
-      }).run(LoadConfig.make()),
+      }).run(LoadConfig.make(), ...$.model.outside.map(id => LoadOutside.make({ id }))),
     Refused: ($, { key, message }) =>
       // A value that was not saved cannot sit under the notice of one that was: the form keeps only what is still true.
       $.evolve({ notice: '', errors: { ...$.model.errors, [key]: refusalSentence(message) } }),
@@ -1085,5 +1205,13 @@ export const ConfigNoDeps = ConfigDef.make({
 
 /** Settings › General on Effect UI: its Commands read and write through the page's connection, provided by the island at mount. */
 export const Config = ConfigNoDeps.pipe(
-  Component.provide([LoadConfig.layer, SetConfigValue.layer, UnsetConfigValue.layer, ExportConfig.layer, ImportConfig.layer]),
+  Component.provide([
+    LoadConfig.layer,
+    SetConfigValue.layer,
+    UnsetConfigValue.layer,
+    ExportConfig.layer,
+    ImportConfig.layer,
+    LoadOutside.layer,
+    ConfigureOutside.layer,
+  ]),
 )

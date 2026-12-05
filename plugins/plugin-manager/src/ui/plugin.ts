@@ -1,12 +1,12 @@
 import { Command, Component, Mount, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { Button } from '@effect/ui-kit'
 import { css } from '@maocode/design/css'
 import { IslandEvents, IslandParams, type IslandModule } from '@maocode/web-plugin'
 import { MermaidDiagram, MermaidDocument } from '@maocode/web-plugin/diagram-frame'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { KernelClient } from '@maocode/web-plugin/client'
 import { settingsNote } from '@maocode/web-plugin/design'
+import { pluginSettings } from '@maocode/web-plugin/settings-form'
 import { describeError } from '@maocode/web-plugin/errors'
 import { panelClasses, PanelParts } from '@maocode/web-plugin/panel'
 import { settingsCategoryTitles } from '@maocode/runtime-contracts/settings-category'
@@ -33,7 +33,6 @@ export const PluginPanelMessage = UiSchema.TaggedEnum({
   Failed: { message: Schema.String },
   Retried: {},
   ChoseTab: { tab: PluginTab },
-  ClickedEditSettings: {},
   /** The Anatomy card's Diagram toggle: the same graph as a mermaid flowchart. */
   ToggledDiagram: {},
   /** A folded group of the Anatomy card opened, or closed again. */
@@ -210,7 +209,7 @@ const tabsOf = (detail: PluginDetail, anatomy: PluginAnatomy, model: Pick<Plugin
       case 'overview':
         return true
       case 'settings':
-        return detail.configurable || anatomy.settings.length > 0
+        return detail.configurable
       case 'contributions':
         return anatomy.operations.length + anatomy.contributions.length + anatomy.ui.length + anatomy.cli.length + anatomy.tui.length > 0
       case 'dependencies':
@@ -465,17 +464,9 @@ const overviewView = PluginPanelDef.fragment((h, _model: PluginPanelModel, detai
     )
 })
 
-const settingsView = PluginPanelDef.fragment((h, model: PluginPanelModel, detail: PluginDetail, anatomy: PluginAnatomy) =>
-  h.div.class(styles.body).children(
-    listSection(h, model, { id: 'settings', title: 'Settings', rows: anatomy.settings, mono: true }),
-    detail.config === null
-      ? h.p.class(settingsNote).children('Runs with its defaults.')
-      : h.pre.class(styles.mono).children(JSON.stringify(detail.config, null, 2)),
-    Button(h, { props: { type: 'button' }, onPress: PluginPanelMessage.ClickedEditSettings() })
-      .attr('id', 'plugin-panel-edit-settings')
-      .class(buttonClasses.secondarySm)
-      .children('Edit in Settings'),
-  ),
+/** Settings' own rows for the plugin (golden rule 15: one settings renderer), applied as they change. */
+const settingsView = PluginPanelDef.fragment((h, _model: PluginPanelModel, detail: PluginDetail) =>
+  h.div.class(styles.body).children(pluginSettings(h, { plugin: detail.id, key: `plugin-panel-settings:${detail.id}` })),
 )
 
 const contributionsView = PluginPanelDef.fragment((h, model: PluginPanelModel, anatomy: PluginAnatomy) =>
@@ -584,7 +575,7 @@ const tabView = PluginPanelDef.fragment((h, model: PluginPanelModel, detail: Plu
     case 'overview':
       return overviewView(h, model, detail, anatomy)
     case 'settings':
-      return settingsView(h, model, detail, anatomy)
+      return settingsView(h, model, detail)
     case 'contributions':
       return contributionsView(h, model, anatomy)
     case 'dependencies':
@@ -650,8 +641,6 @@ export const PluginPanelNoDeps = PluginPanelDef.make({
     },
     ToggledGroup: ($, { group }) =>
       $.evolve({ opened: $.model.opened.includes(group) ? $.model.opened.filter(each => each !== group) : [...$.model.opened, group] }),
-    ClickedEditSettings: $ =>
-      $.model.detail === null ? $ : $.emit(IslandEvents.RunCommand({ command: 'settings.section', input: { section: `config:${$.model.detail.id}` } })),
   },
   view: (h, model) => {
     const detail = model.detail

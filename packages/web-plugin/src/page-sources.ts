@@ -1,6 +1,7 @@
 import { Stream } from 'effect'
 import type { KernelClient } from './client.ts'
 import type { IslandModule, IslandParams } from './island.ts'
+import type { SettingsFormComponent } from './settings-form.ts'
 
 /**
  * What a plugin's view reads from the page it is drawn in, named by the shell once at boot (`page-registry.ts`): the
@@ -55,5 +56,18 @@ export const pageTurns = {
   steps: Stream.suspend(() => turnSteps()),
   provide: (steps: Steps): void => {
     turnSteps = steps
+  },
+}
+
+/**
+ * Settings' one renderer (`settings-form.ts`), named by the shell at boot and loaded with the first form a view draws.
+ * Outside a page nothing names it, and a form shows its load failure.
+ */
+let settingsForm = (): Promise<SettingsFormComponent> => Promise.reject(new Error('settings form'))
+
+export const pageSettingsForm = {
+  load: () => settingsForm(),
+  provide: (load: typeof settingsForm): void => {
+    settingsForm = load
   },
 }

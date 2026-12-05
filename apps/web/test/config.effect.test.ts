@@ -9,7 +9,19 @@ import { SecretReference } from '@maocode/runtime-contracts/secret-reference'
 import { settingControlSlot } from '@maocode/runtime-contracts/ui'
 import { pageSlots } from '@maocode/web-plugin/page-sources'
 import { Effect, Schema } from 'effect'
-import { ConfigMessage, ConfigNoDeps, ExportConfig, ImportConfig, LoadConfig, SetConfigValue, UnsetConfigValue } from '../src/web/views/config-component.ts'
+import type { PluginDetail } from '@maocode/plugin-manager/contracts'
+import {
+  ConfigMessage,
+  ConfigNoDeps,
+  ConfigureOutside,
+  ExportConfig,
+  ImportConfig,
+  LoadConfig,
+  LoadOutside,
+  outsideRows,
+  SetConfigValue,
+  UnsetConfigValue,
+} from '../src/web/views/config-component.ts'
 
 /** The JSON Schema `config.schema` sends for an Effect Schema (the registry uses `toJsonSchemaDocument(...).schema`). */
 const jsonOf = (schema: Schema.Top): Schema.Json =>
@@ -212,6 +224,79 @@ describe('Settings › Config on Effect UI', () => {
         .toBeAbsent()
         .expect(row('sessions.batchSize'))
         .toExist()
+    }),
+  )
+
+  /**
+   * Owner r26 #4 (golden rule 15): Settings › Plugins drew an installed plugin's config as a second, cruder form
+   * (camelCase keys, a Save button). A plugin the registry does not list now draws as Settings' own rows, read from
+   * `plugins.info` and applied at once through `plugins.configure`, the whole config each time.
+   */
+  it.effect('scene: a plugin outside the registry draws as Settings rows and applies each change through plugins.configure', () =>
+    Effect.gen(function* () {
+      const greeter: PluginDetail = {
+        id: 'greeter',
+        name: 'Greeter',
+        description: 'Greets people.',
+        kind: 'installed',
+        status: 'enabled',
+        version: '1.0.0',
+        source: '/tmp/greeter',
+        exposes: [],
+        calls: [],
+        permissions: [],
+        missing: [],
+        placement: 'local',
+        configurable: true,
+        area: null,
+        icon: null,
+        screenshots: 0,
+        core: false,
+        onboarding: 0,
+        diagnostics: [],
+        config: { greeting: 'hi' },
+        configSchema: jsonOf(
+          Schema.Struct({
+            greeting: Schema.optionalKey(Schema.String),
+            loud: Schema.optionalKey(Schema.Boolean),
+            times: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3 })).annotate({ description: 'How many times.' })),
+          }),
+        ),
+        settings: { installation: { enabled: null, config: null }, project: null },
+        requires: [],
+        lock: null,
+        steps: [],
+        gallery: [],
+      }
+      const rows = yield* Story.make(ConfigNoDeps, { ...every, plugin: 'greeter' })
+      rows
+        .resolve(LoadConfig, loaded({ infos: [poll], values: [pollValue] }))
+        .expectExact(LoadOutside.make({ id: 'greeter' }))
+        .resolve(LoadOutside, ConfigMessage.LoadedOutside(outsideRows(greeter)))
+        .send(ConfigMessage.SetAt({ key: 'greeter.loud', path: [], value: true }))
+        .expectExact(ConfigureOutside.make({ id: 'greeter', key: 'greeter.loud', config: { greeting: 'hi', loud: true } }))
+        .resolve(ConfigureOutside, ConfigMessage.Failed({ message: 'scene' }))
+        .send(ConfigMessage.Reset({ key: 'greeter.greeting' }))
+        .expectExact(ConfigureOutside.make({ id: 'greeter', key: 'greeter.greeting', config: null }))
+        .resolve(ConfigureOutside, ConfigMessage.Failed({ message: 'scene' }))
+      const view = yield* HtmlScene.make(ConfigNoDeps, { ...every, plugin: 'greeter' })
+      view
+        .resolve(LoadConfig, loaded({ infos: [poll], values: [pollValue] }))
+        .resolve(LoadOutside, ConfigMessage.LoadedOutside(outsideRows(greeter)))
+        // The name a person reads, its description, its bounds and a switch: the Settings section's row, no Save.
+        .expect(Locator.attr('for', 'setting-greeter-times'))
+        .toHaveText('Times')
+        .expect(Locator.attr('data-setting-description', 'greeter.times'))
+        .toHaveText('How many times.')
+        .expect(Locator.attr('data-setting-bounds', 'greeter.times'))
+        .toHaveText('1–3')
+        .expect(Locator.attr('id', 'setting-greeter-loud'))
+        .toHaveAttribute('role', 'switch')
+        .expect(row('runs.pollIntervalMillis'))
+        .toBeAbsent()
+        .change(Locator.attr('id', 'setting-greeter-times'), '9')
+        .expect(HtmlLocator.role('alert'))
+        .toHaveText(/1 to 3|1–3|from 1/u)
     }),
   )
 
