@@ -82,8 +82,11 @@ describe('Settings > Plugins and the first-run screen', () => {
           yield* writeGreeter(source)
           // The plugin these panels install runs isolated and is granted no `net`: on a host that cannot take the network
           // away (the GitHub runner forbids unprivileged user namespaces) it is refused at load, so this installation runs
-          // such plugins with the network anyway. The isolation suite holds the denial.
-          const { paths, open, pageErrors } = yield* openSession('[]', { env: { MAOCODE_WEB_ALLOW_UNENFORCED_NETWORK: '1' } })
+          // such plugins with the network anyway. The isolation suite holds the denial. A first run has no model: a scripted
+          // one connects `harness/model-source`, which leaves no required step and hides the checklist.
+          const { paths, open, pageErrors } = yield* openSession('[]', {
+            env: { MAOCODE_WEB_ALLOW_UNENFORCED_NETWORK: '1', MAOCODE_SCRIPTED_MODEL: undefined },
+          })
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             const shoot = (name: string) => paths.shoot(page, `plugins-${viewport.name}-${name}.png`)
