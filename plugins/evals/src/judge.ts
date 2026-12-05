@@ -24,7 +24,12 @@ const readVerdict = (answer: string) => {
   return start === -1 || end < start ? Option.none() : Schema.decodeUnknownOption(Verdict)(answer.slice(start, end + 1))
 }
 
-const maxOutputTokens = 400
+/**
+ * A verdict is one JSON line, but a reasoning model spends its thinking from the same cap first: under 400 tokens
+ * DeepSeek Flash answered reasoning and no score on every call of the first real eval. Low effort and a 2 000 cap leave it
+ * room; the estimate prices the whole cap.
+ */
+const maxOutputTokens = 2_000
 
 /** Micro-dollars a call is guessed to spend before it starts: about four characters a token, the output at its cap. */
 const guessOf = (content: string, price: { readonly inputPerMillion: number; readonly outputPerMillion: number }) =>
@@ -53,14 +58,20 @@ export const makeJudge = (input: {
         if (before + guessOf(content, input.price) > input.budgetMicros)
           return { score: 0, reason: `not judged: the judge budget of ${input.budgetMicros} µ$ is spent (${before} µ$ so far)` }
         const parts = yield* input.kernel
-          .stream(modelsInvoke, { model: input.model, system, messages: [{ role: 'user', content }], maxOutputTokens })
+          .stream(modelsInvoke, { model: input.model, system, messages: [{ role: 'user', content }], maxOutputTokens, reasoningEffort: 'low' })
           .pipe(Stream.runCollect, Effect.result)
         if (parts._tag === 'Failure') return { score: 0, reason: `the judge ${input.model} failed: ${parts.failure.message}` }
         const finish = parts.success.find(part => part._tag === 'Finish')
         yield* Ref.update(spent, total => total + (finish?.costMicros ?? 0))
         const answer = parts.success.flatMap(part => (part._tag === 'TextDelta' ? [part.delta] : [])).join('')
         return Option.match(readVerdict(answer), {
-          onNone: () => ({ score: 0, reason: `the judge answered no score: ${answer.slice(0, 200)}` }),
+          onNone: () => ({
+            score: 0,
+            reason:
+              finish?.reason === 'length'
+                ? `the judge ${input.model} ran out of output before its verdict: pick a judge that reasons less`
+                : `the judge answered no score: ${answer.slice(0, 200)}`,
+          }),
           onSome: verdict => verdict,
         })
       }).pipe(Effect.withSpan('eval judge call', { attributes: { model: input.model } }))
