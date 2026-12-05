@@ -3,7 +3,7 @@ import { presentation } from '@maocode/cli-plugin/presentation'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, type Scope } from 'effect'
 import { PageToolsLayout } from '@maocode/webmcp/cli/page'
-import { runCliIn, scratch } from './harness.ts'
+import { recordOutput, runCliIn, scratch } from './harness.ts'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
@@ -185,6 +185,38 @@ describe('exposed tools and MCP servers on the CLI', () => {
         assert.include((yield* run(['mcp', 'list'])).stdout, 'no MCP servers')
       }),
     10_000,
+  )
+
+  live(
+    '`mao mcp login` names the next step when a server has no provider to sign in to, and `mao mcp logout` says nothing was stored',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const run = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
+        assert.isTrue((yield* run(['mcp', 'add', 'offline', '--url', 'http://127.0.0.1:9/mcp'])).success)
+        assert.isTrue((yield* run(['mcp', 'add', 'local', '--', 'node', '-e', ''])).success)
+        const unreachable = yield* run(['mcp', 'login', 'offline'])
+        assert.include(unreachable.failure?.message ?? '', 'names no OAuth authorization server')
+        assert.include(unreachable.failure?.hint ?? '', 'mao mcp login offline --client-id')
+        const local = yield* run(['mcp', 'login', 'local'])
+        assert.include(local.failure?.message ?? '', 'runs a local command, which has no sign-in')
+        assert.include(local.failure?.hint ?? '', '--env NAME=secret:ALIAS')
+        const unconfirmed = yield* run(['mcp', 'logout', 'offline'])
+        assert.include(unconfirmed.failure?.hint ?? '', '--yes')
+        const out = yield* run(['mcp', 'logout', 'offline', '--yes'])
+        assert.strictEqual(out.stdout, 'no sign-in stored for offline; sign in: mao mcp login offline\n')
+        const printed = (result: typeof local) => `error: ${result.failure?.message ?? ''}\nhint: ${result.failure?.hint ?? ''}`
+        const text = [
+          '$ mao mcp login offline',
+          printed(unreachable),
+          '$ mao mcp login local',
+          printed(local),
+          '$ mao mcp logout offline --yes',
+          out.output.trimEnd(),
+        ].join('\n')
+        yield* recordOutput({ name: 'mcp-login', command: 'mao mcp add offline --url http://127.0.0.1:9/mcp', text, replace: [] })
+      }),
+    20_000,
   )
 
   live(

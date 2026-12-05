@@ -1,11 +1,24 @@
 import { contributeUi } from '@maocode/runtime-contracts/ui'
 import { mcpServersSettingsSection } from './ui-metadata.ts'
-import { type AnyOperation, contribute, type Contribution, contributeEach, CurrentInvocation, Kernel, type Plugin, Verdict } from '@maocode/kernel'
+import {
+  type AnyOperation,
+  contribute,
+  type Contribution,
+  contributeEach,
+  CurrentInvocation,
+  Kernel,
+  type KernelHandleShape,
+  type KernelShape,
+  type Plugin,
+  Verdict,
+  withInvocation,
+} from '@maocode/kernel'
+import { secretsRemove, secretsSet } from '@maocode/runtime-contracts/secret-backends'
 import { ApprovalMode, ApprovalModes } from '@maocode/runtime-contracts/approvals'
 import { resolveSetting } from '@maocode/runtime-contracts/config-resolve'
-import type { Secrets } from '@maocode/runtime-contracts/secrets'
+import { Secrets } from '@maocode/runtime-contracts/secrets'
 import { migrate } from '@maocode/storage'
-import { type Duration, Effect, Option, Schema } from 'effect'
+import { type Duration, Effect, Option, Redacted, Schema } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
 import { recordApprovalIssuer } from './approval-issuer.ts'
@@ -15,6 +28,7 @@ import { searchCatalog } from './search.ts'
 import { confirmsInput, makeStandingApprovals, SqlFailure, type StandingApprovals, standingApprovalMigration, validPattern } from './standing-approvals.ts'
 import { ToolSurfaces } from './surface.ts'
 import type { ConnectionPool, Lease } from './client.ts'
+import type { Client, Pending, Tokens } from './oauth.ts'
 import {
   eventsPublish,
   eventsRecent,
@@ -27,6 +41,10 @@ import {
   mcpApprovalsList,
   mcpApprovalsRevoke,
   McpApprovalInvalid,
+  McpLoginFailed,
+  mcpServersLogin,
+  mcpServersLoginComplete,
+  mcpServersLogout,
   mcpServersRemove,
   McpServerConflict,
   McpServerNotFound,
@@ -145,7 +163,50 @@ const migrations = [
       yield* sql`CREATE TABLE IF NOT EXISTS mcp_tool_lists (name TEXT PRIMARY KEY, config TEXT NOT NULL, tools TEXT NOT NULL, updated_at INTEGER NOT NULL)`
     }),
   },
+  {
+    // A signed-in server's OAuth client: what the token endpoint needs to refresh. The tokens are secrets, never here.
+    id: '004-oauth-clients',
+    run: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      yield* sql`CREATE TABLE IF NOT EXISTS mcp_oauth (name TEXT PRIMARY KEY, client_id TEXT NOT NULL, token_endpoint TEXT NOT NULL, resource TEXT NOT NULL, updated_at INTEGER NOT NULL)`
+    }),
+  },
 ]
+
+/** The secret aliases a signed-in server's tokens are stored under: `MCP_LINEAR_TOKEN` holds `Bearer …`. */
+const tokenAlias = (name: string) => `MCP_${name.toUpperCase().replaceAll('-', '_')}_TOKEN`
+const refreshAlias = (name: string) => `MCP_${name.toUpperCase().replaceAll('-', '_')}_REFRESH`
+
+/** A token refresh runs between calls, for whoever's call needed it; the secret write is the installation's own. */
+const refresher = () => ({ participant: { id: 'service:mcp-oauth', kind: 'service' as const }, scope: {}, correlationId: `mcp-oauth:${crypto.randomUUID()}` })
+
+/** Signing in opens a browser and stores credentials: a person's act, like granting a standing approval. */
+const personOnly = {
+  name: 'person-only',
+  guard: () =>
+    Effect.map(Effect.service(CurrentInvocation), invocation =>
+      invocation.participant.kind === 'human' ? Verdict.allow : Verdict.deny('only a person signs in to an MCP server; ask the user to run mao mcp login'),
+    ),
+}
+
+/** How long a started sign-in waits for its browser step. */
+const pendingMillis = 10 * 60 * 1000
+
+const storeTokens = (kernel: KernelShape, name: string, tokens: Tokens) =>
+  Effect.gen(function* () {
+    yield* kernel.invoke(secretsSet, { value: Redacted.make(`Bearer ${tokens.access_token}`), alias: tokenAlias(name), replace: true })
+    if (tokens.refresh_token !== undefined)
+      yield* kernel.invoke(secretsSet, { value: Redacted.make(tokens.refresh_token), alias: refreshAlias(name), replace: true })
+  }).pipe(
+    Effect.mapError(
+      error =>
+        new McpLoginFailed({
+          name,
+          message: `the tokens for ${name} could not be stored (${error._tag})`,
+          hint: 'Check where secrets are stored with `mao secrets backends`, then run `mao mcp login` again.',
+        }),
+    ),
+  )
 
 const ConfigJson = Schema.fromJsonString(ServerConfig)
 const decodeConfig = Schema.decodeUnknownEffect(ConfigJson)
@@ -181,8 +242,32 @@ const makeStore = (sql: SqlClient.SqlClient) => ({
         Effect.mapError(SqlFailure.of),
       ),
     ),
+  oauthClient: (name: string) =>
+    sql<{
+      readonly client_id: string
+      readonly token_endpoint: string
+      readonly resource: string
+    }>`SELECT client_id, token_endpoint, resource FROM mcp_oauth WHERE name = ${name}`.pipe(
+      Effect.map(rows =>
+        Option.map(Option.fromUndefinedOr(rows[0]), (row): Client => ({ clientId: row.client_id, tokenEndpoint: row.token_endpoint, resource: row.resource })),
+      ),
+      Effect.mapError(SqlFailure.of),
+    ),
+  putOauthClient: (name: string, client: Client) =>
+    sql`INSERT INTO mcp_oauth (name, client_id, token_endpoint, resource, updated_at) VALUES (${name}, ${client.clientId}, ${client.tokenEndpoint}, ${client.resource}, ${Date.now()})
+        ON CONFLICT (name) DO UPDATE SET client_id = excluded.client_id, token_endpoint = excluded.token_endpoint, resource = excluded.resource, updated_at = excluded.updated_at`.pipe(
+      Effect.asVoid,
+      Effect.mapError(SqlFailure.of),
+    ),
+  removeOauthClient: (name: string) =>
+    sql`DELETE FROM mcp_oauth WHERE name = ${name}`.pipe(
+      Effect.flatMap(() => sql<{ readonly changes: number }>`SELECT changes() AS changes`),
+      Effect.map(rows => (rows[0]?.changes ?? 0) > 0),
+      Effect.mapError(SqlFailure.of),
+    ),
   remove: (name: string) =>
-    sql`DELETE FROM mcp_tool_lists WHERE name = ${name}`.pipe(
+    sql`DELETE FROM mcp_oauth WHERE name = ${name}`.pipe(
+      Effect.andThen(sql`DELETE FROM mcp_tool_lists WHERE name = ${name}`),
       Effect.andThen(sql`DELETE FROM mcp_servers WHERE name = ${name}`),
       Effect.flatMap(() => sql<{ readonly changes: number }>`SELECT changes() AS changes`),
       Effect.map(rows => (rows[0]?.changes ?? 0) > 0),
@@ -240,13 +325,35 @@ const refreshKernel = Effect.flatMap(Effect.service(Kernel), kernel =>
  */
 export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlClient | ChildProcessSpawner.ChildProcessSpawner | Secrets> => {
   const events: EventHub = makeEventHub({ retain: options.retainEvents ?? 256 })
+  /** The store and secrets of the generation that set up last: a token refresh between calls reads them. */
+  let signIn: { readonly store: ReturnType<typeof makeStore>; readonly secrets: Secrets['Service'] } | undefined
+  /** Sign-ins waiting for their browser step, by state; they outlive a generation swap, not a restart. */
+  const pending = new Map<string, Pending & { readonly expiresAt: number }>()
+  /**
+   * A signed-in server refused its access token: trade the refresh token for a new one. Only once a kernel is live (a
+   * refresh or a call), never while the first generation builds; anything that fails leaves the login hint standing.
+   */
+  const reauthorize = (input: { readonly server: string; readonly handle: KernelHandleShape }) =>
+    Effect.gen(function* () {
+      // oxlint-disable-next-line antislop/no-passthrough-variable -- a snapshot: a generation swap may replace signIn while this refresh waits
+      const current = signIn
+      if (current === undefined) return false
+      const client = yield* current.store.oauthClient(input.server)
+      if (Option.isNone(client)) return false
+      const kernel = yield* input.handle.current
+      const refreshToken = yield* current.secrets.resolve(`secret:${refreshAlias(input.server)}`)
+      const oauth = yield* Effect.promise(() => import('./oauth.ts'))
+      const tokens = yield* oauth.McpOAuth.refresh(input.server, client.value, Redacted.value(refreshToken))
+      yield* storeTokens(kernel, input.server, tokens).pipe(withInvocation(refresher()))
+      return true
+    }).pipe(Effect.catch(error => Effect.as(Effect.logWarning(`the token of MCP server ${input.server} could not be refreshed: ${error._tag}`), false)))
   /** Imported on the first generation that has a server configured, so an installation without MCP servers never loads the client. */
   let pool: ConnectionPool | undefined
   const poolFor = Effect.suspend(() =>
     pool === undefined
       ? Effect.map(
           Effect.promise(() => import('./client.ts')),
-          client => (pool ??= client.makeConnectionPool({ events, connectTimeout: options.connectTimeout ?? '10 seconds' })),
+          client => (pool ??= client.makeConnectionPool({ events, connectTimeout: options.connectTimeout ?? '10 seconds', reauthorize })),
         )
       : Effect.succeed(pool),
   )
@@ -268,6 +375,7 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
       yield* migrate({ plugin: 'mcp', migrations })
       yield* recordApprovalIssuer
       const store = makeStore(sql)
+      signIn = { store, secrets: yield* Secrets }
       const standing = makeStandingApprovals(sql)
       const configs = yield* store.all
       const saved = configs.length === 0 ? new Map<string, string>() : yield* store.savedTools(configs)
@@ -363,6 +471,95 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
               return yield* statuses
             }),
         }),
+        contribute(mcpServersLogin).impl({
+          name: 'oauth',
+          run: input =>
+            Effect.gen(function* () {
+              const server = (yield* store.all).find(each => each.name === input.name)
+              if (server === undefined)
+                return yield* new McpServerNotFound({
+                  name: input.name,
+                  message: `no MCP server named ${input.name}; mcp.servers.list shows the configured ones`,
+                })
+              if (server.transport._tag !== 'Http')
+                return yield* new McpLoginFailed({
+                  name: input.name,
+                  message: `${input.name} runs a local command, which has no sign-in`,
+                  hint: `Pass its credentials as environment values: \`mao mcp add ${input.name} --replace --env NAME=secret:ALIAS -- <command>\`.`,
+                })
+              const oauth = yield* Effect.promise(() => import('./oauth.ts'))
+              const started = yield* oauth.McpOAuth.start({
+                name: input.name,
+                url: server.transport.url,
+                redirectUri: input.redirectUri,
+                clientId: input.clientId,
+              })
+              const now = Date.now()
+              for (const [state, waiting] of pending) if (waiting.expiresAt < now) pending.delete(state)
+              pending.set(started.state, { ...started.pending, expiresAt: now + pendingMillis })
+              return { name: input.name, authorizationUrl: started.authorizationUrl, state: started.state }
+            }),
+        }),
+        contribute(mcpServersLoginComplete).impl({
+          name: 'oauth',
+          run: input =>
+            Effect.gen(function* () {
+              const waiting = pending.get(input.state)
+              pending.delete(input.state)
+              if (waiting === undefined || waiting.expiresAt < Date.now())
+                return yield* new McpLoginFailed({
+                  name: waiting?.name ?? 'unknown',
+                  message: 'no sign-in is waiting for this browser answer: it expired after ten minutes, or was already used',
+                  hint: 'Run `mao mcp login <name>` again and finish it in the browser.',
+                })
+              const name = waiting.name
+              const server = (yield* store.all).find(each => each.name === name)
+              if (server === undefined || server.transport._tag !== 'Http')
+                return yield* new McpServerNotFound({ name, message: `the MCP server ${name} was removed while it signed in` })
+              const oauth = yield* Effect.promise(() => import('./oauth.ts'))
+              const tokens = yield* oauth.McpOAuth.exchange(waiting, input.code)
+              yield* storeTokens(yield* Kernel, name, tokens)
+              yield* store.putOauthClient(name, waiting)
+              yield* store.put({
+                ...server,
+                transport: { ...server.transport, headers: { ...server.transport.headers, Authorization: `secret:${tokenAlias(name)}` } },
+              })
+              yield* Effect.flatMap(poolFor, connections => connections.invalidate(name))
+              yield* refreshKernel
+              const status = statusOf(name)
+              if (status === undefined) return yield* new McpStorageFailure({ message: `${name} signed in but was not loaded; run mcp.servers.refresh` })
+              return status
+            }),
+        }),
+        contribute(mcpServersLogout).impl({
+          name: 'oauth',
+          run: input =>
+            Effect.gen(function* () {
+              const server = (yield* store.all).find(each => each.name === input.name)
+              if (server === undefined)
+                return yield* new McpServerNotFound({
+                  name: input.name,
+                  message: `no MCP server named ${input.name}; mcp.servers.list shows the configured ones`,
+                })
+              const signedOut = yield* store.removeOauthClient(input.name)
+              const reference = `secret:${tokenAlias(input.name)}`
+              if (server.transport._tag === 'Http' && server.transport.headers?.['Authorization'] === reference) {
+                const headers = Object.fromEntries(Object.entries(server.transport.headers).filter(([key]) => key !== 'Authorization'))
+                yield* store.put({ ...server, transport: { _tag: 'Http', url: server.transport.url, headers } })
+              }
+              const kernel = yield* Kernel
+              // A token another backend already lost is signed out too: removing what is not stored changes nothing.
+              yield* Effect.forEach([tokenAlias(input.name), refreshAlias(input.name)], alias =>
+                kernel.invoke(secretsRemove, { alias, confirm: true }).pipe(Effect.ignore),
+              )
+              yield* Effect.flatMap(poolFor, connections => connections.invalidate(input.name))
+              yield* refreshKernel
+              return { name: input.name, signedOut }
+            }),
+        }),
+        contribute(mcpServersLogin).admit(personOnly),
+        contribute(mcpServersLoginComplete).admit(personOnly),
+        contribute(mcpServersLogout).admit(personOnly),
         contribute(mcpApprovalsGrant).impl({
           name: 'store',
           run: input =>

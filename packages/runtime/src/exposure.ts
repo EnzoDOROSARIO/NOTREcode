@@ -558,6 +558,10 @@ export const adminOperations: ReadonlyArray<string> = [
   'mcp.servers.add',
   'mcp.servers.refresh',
   'mcp.servers.remove',
+  // Signing in to a remote server stores its tokens as this installation's secrets: an owner decision like adding it.
+  'mcp.servers.login',
+  'mcp.servers.loginComplete',
+  'mcp.servers.logout',
   // Settings › Improve: running a review may spend on the review model, applying writes a patch into the working copy,
   // dismissing resolves a proposal. Owner decisions on the installation's own behavior.
   'improve.review',

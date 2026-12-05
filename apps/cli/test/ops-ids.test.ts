@@ -194,6 +194,9 @@ mcp.approvals.revoke
 mcp.servers.add
 mcp.servers.config
 mcp.servers.list
+mcp.servers.login
+mcp.servers.loginComplete
+mcp.servers.logout
 mcp.servers.refresh
 mcp.servers.remove
 memory.digest

@@ -1,0 +1,9 @@
+$ mao mcp add offline --url http://127.0.0.1:9/mcp
+$ mao mcp login offline
+error: http://127.0.0.1:9/mcp names no OAuth authorization server maocode could read (tried http://127.0.0.1:9)
+hint: Check the server URL with `mao mcp servers config --name offline`; a provider that does not register clients itself needs `mao mcp login offline --client-id <id>`.
+$ mao mcp login local
+error: local runs a local command, which has no sign-in
+hint: Pass its credentials as environment values: `mao mcp add local --replace --env NAME=secret:ALIAS -- <command>`.
+$ mao mcp logout offline --yes
+no sign-in stored for offline; sign in: mao mcp login offline

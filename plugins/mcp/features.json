@@ -115,6 +115,32 @@
       ]
     },
     {
+      "id": "oauth-sign-in",
+      "title": "Sign in to a remote MCP server once",
+      "summary": "`mao mcp login <name>` signs in to a remote MCP server with OAuth in a browser, as Claude Code, Codex and t3code do: the server's protected-resource and authorization-server metadata name the endpoints, maocode registers itself as a client when the provider allows it, and the code comes back to a loopback redirect through PKCE. The tokens are stored as secret references (MCP_<NAME>_TOKEN, MCP_<NAME>_REFRESH), never answered, printed or traced; the server's Authorization header points at the reference, a refused access token is refreshed once on the next connect, and `mao mcp logout <name>` deletes both. Only a person signs in.",
+      "surfaces": ["cli", "mcp", "server"],
+      "operations": ["mcp.servers.login", "mcp.servers.loginComplete", "mcp.servers.logout"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/mcp/test/oauth.system.test.ts",
+          "test": "signs in once, keeps the tokens as secret references, refreshes a refused token and signs out"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/cli/test/mcp.test.ts",
+          "test": "`mao mcp login` names the next step when a server has no provider to sign in to, and `mao mcp logout` says nothing was stored"
+        }
+      ],
+      "evidence": {
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["apps/cli/artifacts/mcp-login.txt"]
+        }
+      }
+    },
+    {
       "id": "events",
       "title": "Server notifications become events",
       "summary": "events.watch streams live events filtered by source and type, and after: <seq> replays retained events first without a gap, so a watcher that reconnects misses nothing; events.recent reads the retained ones, and any plugin or user can events.publish. An MCP server's notifications become events, and a subscribed resource gets resources/updated as its watch emits.",

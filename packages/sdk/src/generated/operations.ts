@@ -143,6 +143,9 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "mcp.servers.add",
   "mcp.servers.config",
   "mcp.servers.list",
+  "mcp.servers.login",
+  "mcp.servers.loginComplete",
+  "mcp.servers.logout",
   "mcp.servers.refresh",
   "mcp.servers.remove",
   "members.accept",
@@ -809,6 +812,9 @@ export interface ExposedOperations {
   readonly "mcp.servers.add": { readonly kind: "mutation"; readonly input: { readonly server: Server; readonly replace?: boolean }; readonly output: McpServersAddOutput }
   readonly "mcp.servers.config": { readonly kind: "query"; readonly input: { readonly name?: string }; readonly output: ReadonlyArray<{ readonly server: Server; readonly redacted: ReadonlyArray<string> }> }
   readonly "mcp.servers.list": { readonly kind: "query"; readonly input: unknown; readonly output: ReadonlyArray<McpServersAddOutput> }
+  readonly "mcp.servers.login": { readonly kind: "mutation"; readonly input: { readonly name: string; readonly redirectUri: string; readonly clientId?: string }; readonly output: { readonly name: string; readonly authorizationUrl: string; readonly state: string } }
+  readonly "mcp.servers.loginComplete": { readonly kind: "mutation"; readonly input: { readonly state: string; readonly code: string }; readonly output: McpServersAddOutput }
+  readonly "mcp.servers.logout": { readonly kind: "mutation"; readonly input: DocklayoutPresetsRemoveInput; readonly output: { readonly name: string; readonly signedOut: boolean } }
   readonly "mcp.servers.refresh": { readonly kind: "mutation"; readonly input: { readonly name?: string }; readonly output: ReadonlyArray<McpServersAddOutput> }
   readonly "mcp.servers.remove": { readonly kind: "mutation"; readonly input: DocklayoutPresetsRemoveInput; readonly output: McpServersRemoveOutput }
   readonly "members.accept": { readonly kind: "mutation"; readonly input: { readonly code: string; readonly name?: string }; readonly output: MembersAcceptOutput }

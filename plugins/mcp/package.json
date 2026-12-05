@@ -62,6 +62,21 @@
         ],
         "capabilities": [],
         "json": "ServerStatus"
+      },
+      {
+        "path": [
+          "mcp",
+          "login"
+        ],
+        "summary": "Sign in to a remote MCP server with OAuth in a browser; its tokens are stored as secret references and refreshed on their own.",
+        "module": "./cli/mcp",
+        "export": "login",
+        "operations": [
+          "mcp.servers.login",
+          "mcp.servers.loginComplete"
+        ],
+        "capabilities": [],
+        "json": "ServerStatus"
       }
     ]
   }

@@ -1967,6 +1967,17 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     },
   },
   { _tag: 'Tool', operation: 'mcp.servers.add' },
+  // `mao mcp login <name>` runs both halves with a loopback redirect; the generated `mao mcp servers login|loginComplete`
+  // are the halves for a client that brings its own redirect.
+  { _tag: 'Tool', operation: 'mcp.servers.login' },
+  { _tag: 'Tool', operation: 'mcp.servers.loginComplete' },
+  {
+    _tag: 'Tool',
+    operation: 'mcp.servers.logout',
+    destructive: true,
+    cli: { capabilities: [], path: ['mcp', 'logout'], aliases: [['mcp', 'servers', 'logout']], positional: ['name'] },
+    render: { _tag: 'Text', lines: ['{signedOut|map:true=signed out of,*=no sign-in stored for} {name}; sign in: mao mcp login {name}'] },
+  },
   {
     _tag: 'Tool',
     operation: 'mcp.servers.remove',

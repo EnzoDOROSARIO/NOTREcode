@@ -57,7 +57,7 @@ interface Entry {
   stale: boolean
   /**
    * Reopens this server's connection with the services its setup ran with, so a reconnect at call time needs none of its
-   * own: the values it resolves, the spawner it may need and the transport it builds are all captured here.
+   * own: the spawner it may need and the secrets it resolves again (a refreshed token) are captured here.
    */
   readonly reopen: Effect.Effect<Option.Option<Live>>
 }
@@ -170,6 +170,13 @@ const bindTool = (options: { readonly sessions: Sessions; readonly entry: Entry;
       const first = yield* Effect.result(send(live, tool, input))
       if (first._tag === 'Success') return yield* answer(first.success)
       if (!isExpiredSession(first.failure)) {
+        // A refused token never reached the tool: the next call reconnects, which refreshes a signed-in server's token.
+        if (isUnauthorized(first.failure)) {
+          options.entry.stale = true
+          return yield* Effect.fail(
+            failed(`${options.server} refused the token; the next call refreshes it and reconnects, or run \`mao mcp login ${options.server}\``),
+          )
+        }
         if (!isLostConnection(first.failure)) return yield* Effect.fail(unreachable(first.failure.message))
         options.entry.stale = true
         return yield* Effect.fail(
@@ -227,7 +234,13 @@ const messageOf = (cause: unknown) => (Predicate.hasProperty(cause, 'message') ?
 export interface PoolOptions {
   readonly events: EventHub
   readonly connectTimeout: Duration.Input
+  /** Refreshes a signed-in server's token after it answered 401; true when there is a new one to try. */
+  readonly reauthorize?: (input: { readonly server: string; readonly handle: KernelHandleShape }) => Effect.Effect<boolean>
 }
+
+/** The server answered 401: its credentials are missing or expired, which a sign-in or a refresh fixes. */
+const isUnauthorized = (cause: unknown) =>
+  McpClientError.isMcpClientError(cause) && Schema.is(McpClientError.HttpError)(cause.reason) && cause.reason.status === 401
 
 /**
  * Connections to configured MCP servers. They outlive plugin generations: each generation's setup leases the ones it
@@ -343,15 +356,40 @@ export const makeConnectionPool = (options: PoolOptions) => {
       return { client, tools: listed, alive: true, error: null, scope, borrowers: 0, retired: false, closed: false } satisfies Live
     }).pipe(Effect.provide(FetchHttpClient.layer), Scope.provide(scope), Effect.withSpan('mcp server connect', { attributes: { server: config.name } }))
 
-  /** Connects one generation on its own scope; a server that cannot connect is reported, not fatal. */
-  const openGeneration = (config: ServerConfig, handle: KernelHandleShape, values: Readonly<Record<string, Redacted.Redacted<string>>>) =>
+  /**
+   * One connection attempt on its own scope, with the server's values resolved now: a token a sign-in or a refresh just
+   * stored is the one it sends. A server that cannot connect is reported, not fatal.
+   */
+  const attempt = (config: ServerConfig, handle: KernelHandleShape) =>
     Effect.gen(function* () {
+      // A secret this installation does not hold is this server's failure, like a command that will not start: the
+      // generation still loads, and `mcp.servers.list` names what to fix.
+      const resolved = yield* Effect.exit(resolveValues(config.transport._tag === 'Stdio' ? config.transport.env : config.transport.headers))
+      if (Exit.isFailure(resolved)) {
+        failures.set(config.name, `${messageOf(Cause.squash(resolved.cause))}; check the command, URL and secrets, then run mcp.servers.refresh`)
+        return { opened: Option.none<Live>(), unauthorized: false }
+      }
       const scope = yield* Scope.make()
-      const exit = yield* Effect.exit(connect(config, handle, scope, values).pipe(Effect.timeout(options.connectTimeout)))
-      if (Exit.isSuccess(exit)) return Option.some(exit.value)
+      const exit = yield* Effect.exit(connect(config, handle, scope, resolved.value).pipe(Effect.timeout(options.connectTimeout)))
+      if (Exit.isSuccess(exit)) return { opened: Option.some(exit.value), unauthorized: false }
       yield* Scope.close(scope, Exit.void)
-      failures.set(config.name, `${messageOf(Cause.squash(exit.cause))}; check the command, URL and secrets, then run mcp.servers.refresh`)
-      return Option.none<Live>()
+      const cause = Cause.squash(exit.cause)
+      const unauthorized = isUnauthorized(cause)
+      failures.set(
+        config.name,
+        unauthorized
+          ? `${config.name} refused the connection as unauthorized; sign in with \`mao mcp login ${config.name}\``
+          : `${messageOf(cause)}; check the command, URL and secrets, then run mcp.servers.refresh`,
+      )
+      return { opened: Option.none<Live>(), unauthorized }
+    })
+
+  /** Connects one generation; a server that refuses its token gets one refresh (`reauthorize`) and one more attempt. */
+  const openGeneration = (config: ServerConfig, handle: KernelHandleShape) =>
+    Effect.gen(function* () {
+      const first = yield* attempt(config, handle)
+      if (!first.unauthorized || options.reauthorize === undefined || !(yield* options.reauthorize({ server: config.name, handle }))) return first.opened
+      return (yield* attempt(config, handle)).opened
     })
 
   /** Closes a retired generation once nothing borrows it, and only ever once. */
@@ -464,17 +502,10 @@ export const makeConnectionPool = (options: PoolOptions) => {
       const key = `${config.name}\n${JSON.stringify(config)}`
       let entry = entries.get(key)
       if (entry === undefined) {
-        // A secret this installation does not hold is this server's failure, like a command that will not start: the
-        // generation still loads, and `mcp.servers.list` names what to fix (fail the setup instead and every plugin
-        // binding to the mcp built-in goes with it).
-        const resolved = yield* Effect.exit(resolveValues(config.transport._tag === 'Stdio' ? config.transport.env : config.transport.headers))
-        if (Exit.isFailure(resolved)) {
-          failures.set(config.name, `${messageOf(Cause.squash(resolved.cause))}; check the command, URL and secrets, then run mcp.servers.refresh`)
-          return { status: statusOf(config, undefined, []), bindings: [], listed: undefined } satisfies Lease
-        }
-        const values = resolved.value
+        // A reconnect at call time runs with the services this setup had: the spawner it may need and the secrets it reads.
         const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-        const connected = yield* openGeneration(config, handle, values)
+        const secrets = yield* Secrets
+        const connected = yield* openGeneration(config, handle)
         const saved = Option.flatMap(Option.fromUndefinedOr(options.saved), decodeSaved)
         const opened = Option.isSome(connected) || Option.isNone(saved) ? connected : Option.some(yield* offline(config, saved.value))
         if (Option.isNone(opened)) return { status: statusOf(config, undefined, []), bindings: [], listed: undefined } satisfies Lease
@@ -488,7 +519,10 @@ export const makeConnectionPool = (options: PoolOptions) => {
           refs: 0,
           lock: yield* Semaphore.make(1),
           stale: false,
-          reopen: openGeneration(config, handle, values).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner)),
+          reopen: openGeneration(config, handle).pipe(
+            Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+            Effect.provideService(Secrets, secrets),
+          ),
         }
         entries.set(key, entry)
       }

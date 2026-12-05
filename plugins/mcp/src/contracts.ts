@@ -372,6 +372,51 @@ export class McpToolFailed extends Schema.TaggedError<McpToolFailed>()('McpToolF
 
 export const ServersError = Schema.Union([McpServerNotFound, McpServerConflict, McpStorageFailure])
 
+/** A remote server's OAuth sign-in could not start or finish: discovery, registration or the token exchange refused. */
+export class McpLoginFailed extends Schema.TaggedError<McpLoginFailed>()('McpLoginFailed', {
+  name: Schema.String,
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+export const LoginError = Schema.Union([McpServerNotFound, McpStorageFailure, McpLoginFailed])
+
+export const mcpServersLogin = defineOperation({
+  id: 'mcp.servers.login',
+  kind: 'mutation',
+  description:
+    'Start the OAuth sign-in of a remote (HTTP) MCP server: discovers its authorization server, registers maocode as a client when it allows that, and answers the URL a person opens in a browser; the browser comes back to `redirectUri` with a code for mcp.servers.loginComplete. `mao mcp login <name>` runs both steps with a loopback redirect. Person-only; runs only when the user asked.',
+  input: Schema.Struct({
+    name: Schema.String,
+    redirectUri: Schema.String.annotate({ description: 'Where the browser returns with the code: a loopback URL the caller listens on.' }),
+    clientId: Schema.optionalKey(
+      Schema.String.annotate({ description: "A client id registered with the server's provider; omitted, maocode registers itself." }),
+    ),
+  }),
+  output: Schema.Struct({ name: Schema.String, authorizationUrl: Schema.String, state: Schema.String }),
+  error: LoginError,
+})
+
+export const mcpServersLoginComplete = defineOperation({
+  id: 'mcp.servers.loginComplete',
+  kind: 'mutation',
+  description:
+    "Finish an OAuth sign-in mcp.servers.login started: exchanges the browser's code for tokens, stores them as secret references (never answered, logged or traced), points the server's Authorization header at them and reconnects. The access token is refreshed on its own when the server refuses it. Person-only; runs only when the user asked.",
+  input: Schema.Struct({ state: Schema.String, code: Schema.String }),
+  output: ServerStatus,
+  error: LoginError,
+})
+
+export const mcpServersLogout = defineOperation({
+  id: 'mcp.servers.logout',
+  kind: 'mutation',
+  description:
+    'Sign out of a remote MCP server: deletes the tokens mcp.servers.loginComplete stored and drops the Authorization header that used them; mcp.servers.login signs in again. Needs an explicit `confirm: true`. Person-only; runs only when the user asked.',
+  input: Schema.Struct({ name: Schema.String, confirm: Schema.Literal(true) }),
+  output: Schema.Struct({ name: Schema.String, signedOut: Schema.Boolean }),
+  error: LoginError,
+})
+
 export const mcpServersAdd = defineOperation({
   id: 'mcp.servers.add',
   kind: 'mutation',
@@ -539,6 +584,9 @@ export const operations = [
   mcpServersRemove,
   mcpServersRefresh,
   mcpServersConfig,
+  mcpServersLogin,
+  mcpServersLoginComplete,
+  mcpServersLogout,
   mcpApprovalsGrant,
   mcpApprovalsList,
   mcpApprovalsRevoke,

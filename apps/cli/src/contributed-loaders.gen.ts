@@ -64,6 +64,7 @@ export const contributedLoaders = new Map<string, () => Promise<CliCommand>>([
   ['inbox read', () => import('@maocode/inbox/cli/inbox').then(module => module.read)],
   ['mcp serve', () => import('@maocode/mcp/cli/mcp').then(module => module.serve)],
   ['mcp add', () => import('@maocode/mcp/cli/mcp').then(module => module.add)],
+  ['mcp login', () => import('@maocode/mcp/cli/mcp').then(module => module.login)],
   ['memory note', () => import('@maocode/memory/cli/memory').then(module => module.note)],
   ['usage', () => import('@maocode/observability/cli/usage').then(module => module.usageCommand)],
   ['usage report', () => import('@maocode/observability/cli/usage').then(module => module.usageCommand)],
