@@ -42,6 +42,15 @@ describe('agent templates', () => {
                 const provider = route.model?.split('/')[0] ?? ''
                 assert.isTrue(route.model === null || ModelCatalog.knownProviderIds.has(provider), `${entry.id}: ${route.model} names a provider`)
               }
+            // The role evals (plans/work/agent-profiles-and-evals.md §12): an executor told "failing test first" wrote a test
+            // and looked for jj on a copy change, at four times the cheap executor's tokens; a planner asked mid-plan instead
+            // of writing its open questions, and a Sol plan named tests without what they call and expect.
+            const brief = (id: string) => byId.get(id)?.instructions ?? ''
+            assert.include(brief('executor'), 'touch only what it names')
+            assert.include(brief('executor'), 'when the change has behaviour a test can pin')
+            assert.include(brief('executor'), 'in a jj repository')
+            assert.include(brief('planner'), 'what it calls and what it expects')
+            assert.include(brief('planner'), 'written in the plan, not asked')
             assert.strictEqual(routes('executor')[0], 'opencode-go/deepseek-v4.1-flash @ opencode-go-alex')
             assert.strictEqual(routes('reconciler')[0], 'openai/gpt-6.1-terra @ codex-emialex')
             assert.strictEqual(routes('designer')[0], 'anthropic/claude-opus-5-5 @ claude-work')

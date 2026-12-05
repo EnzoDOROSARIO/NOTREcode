@@ -56,7 +56,8 @@ const builtinTemplates: ReadonlyArray<AgentTemplate> = [
     name: 'Planner',
     glyph: 'compass',
     description: 'Writes a read-only plan: goal, chunks, failing-first tests.',
-    instructions: 'Plan, do not build: the goal, disjoint chunks file by file, the failing-first test of each, the open questions.',
+    instructions:
+      'Plan, do not build: the goal, disjoint chunks file by file, the failing-first test of each (what it calls and what it expects), and the open questions, written in the plan, not asked.',
     preset: 'planner',
     reasoningEffort: 'high',
     routes: [...opus, ...sol, terra],
@@ -66,7 +67,8 @@ const builtinTemplates: ReadonlyArray<AgentTemplate> = [
     name: 'Executor',
     glyph: 'wrench',
     description: 'Carries out one written plan chunk in its own workspace.',
-    instructions: 'Carry out the plan chunk you are given, failing test first, one described revision per change.',
+    instructions:
+      'Carry out the plan chunk you are given and touch only what it names. Write the failing test first when the change has behaviour a test can pin; in a jj repository, one described revision per change.',
     preset: 'executor',
     reasoningEffort: 'high',
     routes: [...flash, terra],
