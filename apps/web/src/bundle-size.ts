@@ -658,7 +658,12 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * strip draws with the first frame, so none of it can be lazy. Tried first: one `bottom-start` value instead of two
  * attributes (9 B gz more).
  */
-export const webBudgets = { entryGzipBytes: 60_440, initialGzipBytes: 322_430 } as const
+/*
+ * Entry 60 440 → 60 560 on 2026-12-05 for tab tips that show only when cut and fork-sync's chip registration: the
+ * macOS lander measured 60 451 at this line. The tab's anchor attributes draw with the first frame, so they cannot be
+ * lazy. ~100 B above the lander's number.
+ */
+export const webBudgets = { entryGzipBytes: 60_560, initialGzipBytes: 322_430 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>
