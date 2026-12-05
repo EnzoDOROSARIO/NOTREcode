@@ -1,0 +1,341 @@
+import { assert, describe, it } from '@effect/vitest'
+import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
+import { chromium, type Browser, type BrowserContext, type Page } from '@playwright/test'
+import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { platform, type Viewport } from './dev-session.ts'
+import { servedBundle } from './served-app.ts'
+
+/**
+ * Multiplayer M1 and M2 on the real app: one real `mao serve` (a scratch home, the run's shared bundle), the owner's
+ * page and a viewer invitation's page on one thread. The viewer's tab heartbeats where it reads; the owner's watching
+ * chip names the viewer and the message it is on, offers Hide where I am, and a press on the viewer's row follows it:
+ * the follow bar says so, and the owner's own key stops it with a Resume offer. Drawn at 1280 and 390 px.
+ * `MAOCODE_SCREENSHOTS=1` writes `apps/web/artifacts/multiplayer-{desktop,phone}-0{1-where,2-following,3-stopped}.png`.
+ */
+
+const viewports: ReadonlyArray<Viewport> = [
+  { name: 'desktop', width: 1280, height: 800 },
+  { name: 'phone', width: 390, height: 844, touch: true },
+]
+
+const screenshots = globalThis.process?.env.MAOCODE_SCREENSHOTS === '1'
+
+/**
+ * The page is signed in and live. Bounded, and a miss says what the page drew instead: an unbounded wait here ran into the
+ * test's own 240 s deadline on CI and named no step.
+ */
+const connected = (page: Page) =>
+  Effect.promise(() =>
+    page
+      .locator('#connection[data-status="connected"]')
+      .waitFor({ state: 'attached', timeout: 60_000 })
+      .catch(async (cause: unknown) => {
+        const status = await page
+          .locator('#connection')
+          .getAttribute('data-status', { timeout: 1_000 })
+          .catch(() => 'no dot')
+        const drew = await page
+          .locator('body')
+          .innerText({ timeout: 1_000 })
+          .catch(() => 'unreadable')
+        throw new Error(
+          `waiting for a connected page: ${cause instanceof Error ? cause.message.split('\n')[0] : String(cause)} — at ${page.url()}, dot ${status}, page drew: ${drew.replaceAll('\n', ' | ').slice(0, 600)}`,
+        )
+      }),
+  )
+
+/**
+ * A loopback port the OS hands out and takes back again: `mao serve` then binds that exact port, so the invitation link
+ * (`invites.create` refuses a loopback origin) names the address `mao serve` really answers on.
+ */
+const tailnetHost = 'mates.tail1234.ts.net'
+const browserArgs = [`--host-resolver-rules=MAP ${tailnetHost} 127.0.0.1`] as const
+
+const reservePort: Effect.Effect<number> = Effect.scoped(
+  NodeSocketServer.make({ host: '127.0.0.1', port: 0 }).pipe(Effect.map(server => (server.address._tag === 'InetAddressV4' ? server.address.port : 0))),
+).pipe(Effect.orDie)
+
+const spawn = (options: { readonly args: ReadonlyArray<string>; readonly cwd: string; readonly env: Readonly<Record<string, string>> }) =>
+  Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    return yield* spawner.spawn(
+      ChildProcess.make(globalThis.process.execPath, options.args, {
+        cwd: options.cwd,
+        env: { ...options.env },
+        extendEnv: false,
+        stdin: 'ignore',
+        stdout: 'pipe',
+        stderr: 'pipe',
+      }),
+    )
+  })
+
+/**
+ * `mao serve` from the run's shared bundle (`served-app.ts`), which carries the page in memory. A source `mao serve`
+ * reads `apps/web/dist` once, on the first request, and other system files rebuild that directory in parallel
+ * (`emptyOutDir`): a read that met an emptied or half-written dist kept a page with no `index.html` or no scripts for the
+ * server's whole life, and the viewer's browser drew nothing. It binds the config's port, so the invitation's origin is
+ * the address it answers on; stdout carries its address, and stderr is drained so it never blocks on a pipe.
+ */
+const startServe = (options: { readonly bundle: string; readonly home: string; readonly outside: string; readonly env: Readonly<Record<string, string>> }) =>
+  Effect.gen(function* () {
+    const child = yield* spawn({
+      args: [options.bundle, 'serve'],
+      cwd: options.outside,
+      env: {
+        ...options.env,
+        PATH: globalThis.process.env['PATH'] ?? '',
+        HOME: options.home,
+        MAOCODE_HOME: options.home,
+        MAOCODE_PROJECT: options.outside,
+        MAOCODE_OPEN: '0',
+      },
+    })
+    // The server's own words when it refuses to start: a config it rejects names itself here, not as a bare exit code.
+    const said: Array<string> = []
+    yield* child.stderr.pipe(
+      Stream.decodeText,
+      Stream.runForEach(text => Effect.sync(() => said.push(text))),
+      Effect.forkScoped,
+    )
+    const line = yield* child.stdout.pipe(
+      Stream.decodeText,
+      Stream.splitLines,
+      Stream.filter(candidate => candidate.startsWith('http://')),
+      Stream.runHead,
+    )
+    if (Option.isNone(line))
+      return yield* Effect.die(new Error(`mao serve exited ${yield* child.exitCode} before printing its address: ${said.join('').slice(-1500)}`))
+    return { child, url: line.value }
+  })
+
+/** One call on the server's HTTP channel, as the token names: the owner prepares the fixture without a browser. */
+const call = (options: { readonly url: string; readonly token: string; readonly operation: string; readonly body: unknown }) =>
+  Effect.map(
+    Effect.gen(function* () {
+      const response = yield* Effect.tryPromise(() =>
+        fetch(`${options.url}/invoke/${options.operation}`, {
+          method: 'POST',
+          headers: { authorization: `Bearer ${options.token}`, 'content-type': 'application/json' },
+          body: JSON.stringify(options.body),
+        }),
+      )
+      return { status: response.status, body: yield* Effect.tryPromise(() => response.text()) }
+    }),
+    answered => ({ ...answered, ok: answered.status === 200 }),
+  )
+
+/** A call that must succeed: its JSON text, decoded at the call site with that contract's own Schema. */
+const callOk = (options: { readonly url: string; readonly token: string; readonly operation: string; readonly body: unknown }) =>
+  Effect.gen(function* () {
+    const answered = yield* call(options)
+    if (!answered.ok) return yield* Effect.die(new Error(`${options.operation} answered ${answered.status}: ${answered.body}`))
+    return answered.body
+  })
+
+const CreatedThread = Schema.Struct({ id: Schema.String })
+const MintedLink = Schema.Struct({ link: Schema.String })
+
+/**
+ * Opens the thread the fixture names. The panel, not the header title, is the signal: a wide screen clips the title to
+ * one pixel for screen readers, so its `innerText` is empty whatever the thread is.
+ */
+const openThread = (page: Page, viewport: Viewport, title: string, threadId: string) =>
+  Effect.gen(function* () {
+    if (viewport.touch === true) yield* Effect.promise(() => page.locator('[data-wb-switch]', { hasText: /^Threads$/u }).click())
+    yield* Effect.promise(async () => {
+      const row = page.locator('#threads li[data-thread]', { hasText: title })
+      // Nothing was sent in it yet, so the list files it in the closed "Empty drafts" group: one press opens the group.
+      const folded = page.locator('#threads [data-extra-group="drafts"] button[aria-expanded="false"]')
+      await row.or(folded).first().waitFor({ state: 'attached', timeout: 30_000 })
+      if ((await row.count()) === 0) await folded.click()
+      await row.waitFor({ state: 'attached', timeout: 30_000 })
+      await row.locator('button').first().click()
+      await page.locator(`[data-thread-panel="${threadId}"]`).waitFor({ state: 'attached', timeout: 30_000 })
+    })
+  })
+
+describe('web: multiplayer presence and follow', () => {
+  it.layer(platform, { excludeTestServices: true })(it => {
+    it.effect(
+      'the owner sees where the viewer reads, follows it, and stops on its own key, at 1280 and 390 px',
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-multiplayer-' })
+          const serveHome = path.join(scratch, 'serve-home')
+          const outside = path.join(scratch, 'outside')
+          const scriptFile = path.join(scratch, 'turns.json')
+          for (const directory of [serveHome, outside]) yield* fs.makeDirectory(directory, { recursive: true })
+          yield* fs.writeFileString(scriptFile, JSON.stringify([{ text: ['Noted: the pairing plan is in the thread.'] }]))
+          const ownerToken = `owner-${crypto.randomUUID()}`
+          const port = yield* reservePort
+          const publicUrl = `http://${tailnetHost}:${String(port)}`
+          yield* fs.writeFileString(
+            path.join(serveHome, 'config.json'),
+            `${JSON.stringify(
+              {
+                participant: { id: 'owner', kind: 'human' },
+                server: {
+                  host: '127.0.0.1',
+                  port,
+                  tokens: [{ token: 'secret:OWNER', participant: { id: 'owner', kind: 'human' } }],
+                  expose: ['@default', '@ui', '@admin'],
+                },
+                plugins: {
+                  builtin: {
+                    'web-auth': { config: { publicUrl } },
+                    // A one-second heartbeat, so the owner's chip hears the viewer arrive and move within the test's waits.
+                    presence: { config: { heartbeatMillis: 1_000 } },
+                    'agent-loop': { config: { agents: [{ id: 'default', model: 'scripted/default' }] } },
+                  },
+                },
+              },
+              null,
+              2,
+            )}\n`,
+          )
+          const bundle = path.join(yield* servedBundle, 'mao.mjs')
+          const serve = yield* Effect.acquireRelease(
+            startServe({ bundle, home: serveHome, outside, env: { MAOCODE_SECRET_OWNER: ownerToken, MAOCODE_SCRIPTED_MODEL: scriptFile } }),
+            ({ child }) => child.kill().pipe(Effect.ignore),
+          )
+          const browser = yield* Effect.acquireRelease(
+            Effect.promise(() => chromium.launch({ args: [...browserArgs] })),
+            (instance: Browser) => Effect.promise(() => instance.close()),
+          )
+          const pageErrors: Array<string> = []
+          const shoot = (page: Page, name: string) =>
+            Effect.gen(function* () {
+              if (!screenshots) return
+              const directory = path.resolve(import.meta.dirname, '..', 'artifacts')
+              yield* fs.makeDirectory(directory, { recursive: true })
+              yield* Effect.promise(() => page.screenshot({ path: path.join(directory, name), animations: 'disabled' }))
+            })
+          const open = (viewport: Viewport, label: string) =>
+            Effect.gen(function* () {
+              const context: BrowserContext = yield* Effect.acquireRelease(
+                Effect.promise(() =>
+                  browser.newContext({
+                    viewport: { width: viewport.width, height: viewport.height },
+                    reducedMotion: 'reduce',
+                    hasTouch: viewport.touch ?? false,
+                    isMobile: viewport.touch ?? false,
+                  }),
+                ),
+                (instance: BrowserContext) => Effect.promise(() => instance.close()),
+              )
+              const page = yield* Effect.acquireRelease(
+                Effect.promise(() => context.newPage()),
+                (current: Page) => Effect.promise(() => current.close()),
+              )
+              page.on('pageerror', error => pageErrors.push(`${label}: ${error.message}`))
+              page.setDefaultTimeout(60_000)
+              return page
+            })
+
+          const title = 'Pairing'
+          const thread = Schema.decodeUnknownSync(Schema.fromJsonString(CreatedThread))(
+            yield* callOk({ url: serve.url, token: ownerToken, operation: 'threads.create', body: { title } }),
+          )
+          const invitation = Schema.decodeUnknownSync(Schema.fromJsonString(MintedLink))(
+            yield* callOk({
+              url: serve.url,
+              token: ownerToken,
+              operation: 'invites.create',
+              body: { thread: thread.id, role: 'viewer', target: 'anyone', maxUses: 1 },
+            }),
+          )
+          const desktop = viewports[0] ?? { name: 'desktop', width: 1280, height: 800 }
+
+          // One message in the thread, so a reader's place is a message.
+          const ownerLink = () =>
+            Effect.map(callOk({ url: serve.url, token: ownerToken, operation: 'web.login', body: {} }), body =>
+              Schema.decodeUnknownSync(Schema.fromJsonString(MintedLink))(body),
+            )
+          const first = yield* open(desktop, 'owner desktop')
+          yield* Effect.promise(async () => first.goto((await Effect.runPromise(ownerLink())).link))
+          yield* connected(first)
+          yield* openThread(first, desktop, title, thread.id)
+          yield* Effect.promise(() => first.fill('#message-draft', 'Here is the pairing plan'))
+          yield* Effect.promise(() => first.locator('#send').click())
+          yield* Effect.promise(() =>
+            first.waitForFunction(() => (document.querySelector('#messages')?.textContent ?? '').includes('Noted: the pairing plan'), undefined, {
+              timeout: 30_000,
+            }),
+          )
+
+          // The viewer reads the thread: its tab heartbeats the message under its top edge.
+          const viewer = yield* open(desktop, 'viewer')
+          yield* Effect.promise(() => viewer.goto(invitation.link))
+          yield* connected(viewer)
+          yield* openThread(viewer, desktop, title, thread.id)
+          yield* Effect.promise(() => viewer.locator('#messages [data-message-id]').first().waitFor({ state: 'attached', timeout: 30_000 }))
+
+          for (const viewport of viewports) {
+            const owner = viewport.name === 'desktop' ? first : yield* open(viewport, `owner ${viewport.name}`)
+            if (viewport.name !== 'desktop') {
+              yield* Effect.promise(async () => owner.goto((await Effect.runPromise(ownerLink())).link))
+              yield* connected(owner)
+              yield* openThread(owner, viewport, title, thread.id)
+            }
+            // M1: the chip names the viewer and the message it reads.
+            const chip = owner.locator('[data-presence="watching"] button').first()
+            yield* Effect.promise(() =>
+              owner.waitForFunction(
+                () => (document.querySelector('[data-presence="watching"] button')?.getAttribute('aria-label') ?? '').includes('· message '),
+                undefined,
+                { timeout: 30_000 },
+              ),
+            )
+            yield* Effect.promise(() => chip.click())
+            const row = owner.locator('button[data-follow^="guest:"]').first()
+            yield* Effect.promise(() => row.waitFor({ state: 'visible', timeout: 30_000 }))
+            assert.include(yield* Effect.promise(() => row.innerText()), '· message ', 'the row says where the viewer is')
+            yield* Effect.promise(() => owner.locator('#presence-share-where').waitFor({ state: 'attached', timeout: 30_000 }))
+            if (viewport.touch === true) {
+              const box = yield* Effect.promise(() => row.boundingBox())
+              assert.isAtLeast(box?.height ?? 0, 44, 'a row is a 44 px target on a phone')
+            }
+            yield* shoot(owner, `multiplayer-${viewport.name}-01-where.png`)
+
+            // M2: the row follows the viewer; the bar names who.
+            yield* Effect.promise(() => row.click())
+            yield* Effect.promise(() =>
+              owner
+                .locator('#follow-bar[data-live="true"]')
+                .waitFor({ state: 'visible', timeout: 30_000 })
+                .catch(async (cause: unknown) => {
+                  const bar = await owner
+                    .locator('#follow-bar')
+                    .evaluate(element => element.outerHTML, undefined, { timeout: 1_000 })
+                    .catch(() => 'no follow bar')
+                  throw new Error(
+                    `waiting for the live follow bar: ${cause instanceof Error ? cause.message.split('\n')[0] : String(cause)} — drew ${bar}; page errors ${pageErrors.join(' | ')}`,
+                  )
+                }),
+            )
+            assert.include(yield* Effect.promise(() => owner.locator('#follow-bar').innerText()), 'Following')
+            yield* shoot(owner, `multiplayer-${viewport.name}-02-following.png`)
+
+            // The owner's own key stops following, with a way back.
+            yield* Effect.promise(() => owner.keyboard.press('Shift'))
+            yield* Effect.promise(() => owner.locator('#follow-bar[data-live="false"]').waitFor({ state: 'visible', timeout: 30_000 }))
+            assert.include(yield* Effect.promise(() => owner.locator('#follow-bar').innerText()), 'Resume')
+            yield* shoot(owner, `multiplayer-${viewport.name}-03-stopped.png`)
+            if (viewport.touch === true) {
+              const overflow = yield* Effect.promise(() =>
+                owner.evaluate(() => ({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth })),
+              )
+              assert.strictEqual(overflow.scroll, overflow.client, 'the page does not scroll sideways at 390 px')
+            }
+          }
+          assert.deepStrictEqual(pageErrors, [], 'no page errors on any page')
+        }).pipe(Effect.scoped),
+      // A whole web build, a real `mao serve`, three Chromium contexts and a scripted turn: cross-process, on a loaded machine.
+      240_000,
+    )
+  })
+})

@@ -81,6 +81,8 @@ export const coreRegionItems: ReadonlyArray<ShellSlotItem> = [
   coreItem(ShellRegions.notices, 'core:connection', 100),
   coreItem(ShellRegions.notices, 'core:webmcp', 200),
   coreItem(ShellRegions.notices, 'core:rail-undo', 300),
+  // Follow mode's bar (M2): its own seat, so a hidden rail view's Undo and a follow never cover each other's slot.
+  coreItem(ShellRegions.notices, 'core:follow', 400),
   coreItem(ShellRegions.emptyMain, 'core:new-thread', 100),
   // The left rail's foot, one item per control. The plugins' launchers take the ranks between: the backlog's Board 100,
   // the inbox's Notifications 300, WebMCP's Pair 400 (each plugin's `ui-metadata.ts`).

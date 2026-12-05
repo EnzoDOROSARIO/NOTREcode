@@ -1028,6 +1028,9 @@ importers:
       '@maocode/portals':
         specifier: workspace:*
         version: link:../../plugins/portals
+      '@maocode/presence':
+        specifier: workspace:*
+        version: link:../../plugins/presence
       '@maocode/processes':
         specifier: workspace:*
         version: link:../../plugins/processes

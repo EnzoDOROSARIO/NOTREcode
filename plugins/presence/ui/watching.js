@@ -76,6 +76,18 @@ const listStyle = {
 }
 /** The kit's top-layer `dialog` and positioner draw nothing of their own: the list is the surface. */
 const floatingStyle = { margin: '0', padding: '0', border: '0', background: 'transparent', overflow: 'visible' }
+/** A row is the button that follows its watcher: the row's look, no button chrome, the whole width (Notion's avatar → jump). */
+const followStyle = {
+  width: '100%',
+  padding: '0 4px',
+  border: '0',
+  borderRadius: 'var(--mao-radius-sm, 4px)',
+  background: 'transparent',
+  color: 'inherit',
+  font: 'inherit',
+  textAlign: 'start',
+  cursor: 'pointer',
+}
 const rowStyle = stale => ({ display: 'flex', gap: '8px', alignItems: 'center', minHeight: '44px', opacity: stale ? '0.6' : '1' })
 
 /** The watch view's shapes, the three calls, and what each message does: `{ state, run }`, `run` the calls to start. */
@@ -231,6 +243,7 @@ const messageFields = (Schema, View) => ({
   ToggledVisibility: {},
   VisibilitySet: { shareWhere: Schema.Boolean, error: Schema.NullOr(Schema.String) },
   VisibilityFailed: { error: Schema.String },
+  PressedFollow: { participant: Schema.String, name: Schema.String },
 })
 
 /** Where a watcher is, as words: `message <id>` in the thread panel, `<panel> · <anchor>` anywhere else. */
@@ -245,7 +258,8 @@ const effectUi = api => {
   const { Schema, Effect } = api
   const { View, State, watch, leave, visibility, readVisibility, setVisibility, started, transition } = presence(api)
   const Message = api.ui.UiSchema.TaggedEnum(messageFields(Schema, View))
-  const Events = api.ui.UiSchema.TaggedEnum({})
+  // `RunCommand` is the page's island event (`IslandEvents`): the shell owns following, the chip only asks for it.
+  const Events = api.ui.UiSchema.TaggedEnum({ RunCommand: { command: Schema.String, input: Schema.Record(Schema.String, Schema.Json) } })
 
   class Watch extends api.ui.Command.Service()('presence/Watch', { args: { session: Schema.String, delayMillis: Schema.Number }, success: Message }) {}
   class Leave extends api.ui.Command.Service()('presence/Leave', { args: { session: Schema.String }, success: Message }) {}
@@ -264,13 +278,13 @@ const effectUi = api => {
     ),
     Leave.toLayer(Effect.succeed(({ session }) => api.params.use(params => Effect.as(leave(params.threadId ?? '', session), Message.Left())))),
     AwaitVisibility.toLayer(Effect.succeed(({ hidden }) => Effect.map(visibility(hidden), flip => (flip === 'hidden' ? Message.Hidden() : Message.Shown())))),
-    ReadVisibility.toLayer(
-      Effect.succeed(() => Effect.map(readVisibility(), answer => Message.ReadVisibility({ shareWhere: answer.shareWhere }))),
-    ),
+    ReadVisibility.toLayer(Effect.succeed(() => Effect.map(readVisibility(), answer => Message.ReadVisibility({ shareWhere: answer.shareWhere })))),
     SetVisibility.toLayer(
       Effect.succeed(({ where }) =>
         Effect.map(setVisibility(where), answer =>
-          answer.shareWhere !== undefined ? Message.VisibilitySet({ shareWhere: answer.shareWhere, error: null }) : Message.VisibilityFailed({ error: answer.error }),
+          answer.shareWhere !== undefined
+            ? Message.VisibilitySet({ shareWhere: answer.shareWhere, error: null })
+            : Message.VisibilityFailed({ error: answer.error }),
         ),
       ),
     ),
@@ -307,6 +321,9 @@ const effectUi = api => {
       ToggledVisibility: step,
       VisibilitySet: step,
       VisibilityFailed: step,
+      // A row follows its person or agent run (M2): the shell tracks where it is, so the list closes to show it.
+      PressedFollow: ($, { participant, name }) =>
+        $.set({ ...$.model, open: false }).emit(Events.RunCommand({ command: 'presence.follow', input: { participant, name } })),
     },
     view: (h, state) => {
       if (state.error !== null) return h.span.attr('data-presence', 'error').attr('role', 'status').attr('data-tip', state.error)
@@ -326,18 +343,25 @@ const effectUi = api => {
                 h.li
                   .key(`${watcher.participant}:${watcher.via}`)
                   .attr('data-kind', watcher.kind)
-                  .style(rowStyle(watcher.stale))
                   .children(
-                    h.span
-                      .attr('aria-hidden', 'true')
-                      .style({ ...avatarStyle(watcher.stale), marginLeft: '0' })
-                      .children(initials(watcher)),
-                    h.span
-                      .style({ flex: '1', overflow: 'hidden', textOverflow: 'ellipsis' })
-                      .children(whereOf(watcher) === '' ? labelOf(watcher) : `${labelOf(watcher)} · ${whereOf(watcher)}`),
-                    h.span
-                      .style({ color: 'var(--mao-color-fg-muted)' })
-                      .children([watcher.kind, watcher.via, watcher.stale ? `away ${age(watcher.ageMillis)}` : ''].filter(Boolean).join(' · ')),
+                    h.button
+                      .attr('type', 'button')
+                      .attr('data-follow', watcher.participant)
+                      .attr('aria-label', `Follow ${labelOf(watcher)}`)
+                      .style({ ...rowStyle(watcher.stale), ...followStyle })
+                      .on('click', Message.PressedFollow({ participant: watcher.participant, name: labelOf(watcher) }))
+                      .children(
+                        h.span
+                          .attr('aria-hidden', 'true')
+                          .style({ ...avatarStyle(watcher.stale), marginLeft: '0' })
+                          .children(initials(watcher)),
+                        h.span
+                          .style({ flex: '1', overflow: 'hidden', textOverflow: 'ellipsis' })
+                          .children(whereOf(watcher) === '' ? labelOf(watcher) : `${labelOf(watcher)} · ${whereOf(watcher)}`),
+                        h.span
+                          .style({ color: 'var(--mao-color-fg-muted)' })
+                          .children([watcher.kind, watcher.via, watcher.stale ? `away ${age(watcher.ageMillis)}` : ''].filter(Boolean).join(' · ')),
+                      ),
                   ),
               ),
               // "Hide where I am" is the caller's own server-side preference, so it holds across tabs and devices; the
@@ -350,19 +374,17 @@ const effectUi = api => {
                       .attr('data-part', 'presence-visibility')
                       .style({ ...rowStyle(false), borderTop: '1px solid var(--mao-color-border)', marginTop: '4px' })
                       .children(
-                        h.label
-                          .style({ display: 'flex', alignItems: 'center', gap: '8px', minHeight: '44px', width: '100%', cursor: 'pointer' })
-                          .children(
-                            h.input
-                              .attr('type', 'checkbox')
-                              .attr('id', 'presence-share-where')
-                              .attr('role', 'switch')
-                              .attr('aria-checked', state.shareWhere ? 'false' : 'true')
-                              .attr('checked', state.shareWhere ? undefined : 'true')
-                              .on('change', Message.ToggledVisibility())
-                              .style({ margin: '0' }),
-                            h.span.children('Hide where I am'),
-                          ),
+                        h.label.style({ display: 'flex', alignItems: 'center', gap: '8px', minHeight: '44px', width: '100%', cursor: 'pointer' }).children(
+                          h.input
+                            .attr('type', 'checkbox')
+                            .attr('id', 'presence-share-where')
+                            .attr('role', 'switch')
+                            .attr('aria-checked', state.shareWhere ? 'false' : 'true')
+                            .attr('checked', state.shareWhere ? undefined : 'true')
+                            .on('change', Message.ToggledVisibility())
+                            .style({ margin: '0' }),
+                          h.span.children('Hide where I am'),
+                        ),
                       ),
                   ]),
             ),

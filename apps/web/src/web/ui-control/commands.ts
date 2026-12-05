@@ -47,6 +47,9 @@ const specs = {
   'thread.new': { affects: [Place, Tabs] },
   'tab.new': { affects: [Place, Tabs] },
   'thread.open': { affects: [Place, Tabs] },
+  // Follow mode (M2): it moves the focused tab's thread and scroll, never the layout (D2).
+  'presence.follow': { affects: [Place, 'follow'] },
+  'presence.unfollow': { affects: ['follow'] },
   // A tab's own menu and what it runs (`shell/tab-menu.ts`): each acts on a tab of the layout.
   'tab.menu': { affects: ['layout.menu'] },
   'tab.pin': { affects: ['layout.panels'] },

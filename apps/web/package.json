@@ -65,6 +65,7 @@
     "@maocode/policies": "workspace:*",
     "@maocode/pools": "workspace:*",
     "@maocode/portals": "workspace:*",
+    "@maocode/presence": "workspace:*",
     "@maocode/processes": "workspace:*",
     "@maocode/project-checks": "workspace:*",
     "@maocode/prompt-stash": "workspace:*",

@@ -174,6 +174,14 @@ const SettingsSectionsFiltered = Command.make(
     Effect.succeed(ShellMessage.GotSettingsSectionsMessage({ message: SettingsSectionsMessage.UrlState({ query, modified, origin }) })),
 )
 
+/** Scrolls the focused thread to the message the followed participant is on, once it is drawn (`follow.ts`, lazy). */
+const RevealFollowed = Command.make('RevealFollowed', { args: { messageId: Schema.String } }, ({ messageId }) =>
+  Effect.promise(() => import('./follow.ts')).pipe(
+    Effect.andThen(follow => follow.revealFollowed(messageId)),
+    Effect.as(ShellMessage.MovedFocus()),
+  ),
+)
+
 const MoveFocus = Command.make('MoveFocus', { args: { selector: Schema.String } }, ({ selector }) =>
   Effect.sync(() => {
     const element = document.querySelector(selector)
@@ -545,6 +553,22 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
           : runCommand({ ...model, railUndo: null }, { id: pageCommandId('rail.hide'), input: { panel: model.railUndo.panel, hidden: false } })
       case 'SettledRailUndo':
         return step(model.railUndo?.panel === message.panel ? { ...model, railUndo: null } : model)
+      case 'Followed':
+        return step({ ...model, follow: { participant: message.participant, name: message.name, live: true } })
+      case 'Unfollowed':
+        return step({ ...model, follow: null })
+      case 'InterruptedFollow':
+        return step(model.follow === null ? model : { ...model, follow: { ...model.follow, live: false } })
+      case 'SettledFollow':
+        return step(model.follow?.participant === message.participant && !model.follow.live ? { ...model, follow: null } : model)
+      // D2: the thread and the scroll follow, the layout never does; a thread the follower cannot read never arrives.
+      case 'FollowMoved': {
+        if (model.follow?.live !== true || message.thread === null) return step(model)
+        const revealed = message.anchor === null ? [] : [RevealFollowed.make({ messageId: message.anchor })]
+        if (message.thread === ShellRead.currentThreadId(model)) return step(model, revealed)
+        const switched = update(model, ShellMessage.PaletteRan({ action: { _tag: 'SwitchThread', threadId: message.thread, title: '' } }))
+        return step(switched.model, [...switched.commands, ...revealed])
+      }
       case 'ReceivedThreadTitles':
         return step({ ...model, threadTitles: message.threads })
       case 'ReceivedThreadOrder':
@@ -970,6 +994,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       connectionNow: 0,
       reconnected: false,
       railUndo: null,
+      follow: null,
       webmcpRequested: false,
       webmcpAuto: 'unchecked',
       webmcpPairing: null,

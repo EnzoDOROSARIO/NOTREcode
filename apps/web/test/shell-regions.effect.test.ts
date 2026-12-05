@@ -34,7 +34,7 @@ import { bootShell, commandMessages, shellRegistry, until } from './fixtures/she
 const regions = {
   'shell.drawer': ['core:drawer'],
   'shell.scrim': ['core:scrim'],
-  'shell.notices': ['core:connection', 'core:webmcp', 'core:rail-undo'],
+  'shell.notices': ['core:connection', 'core:webmcp', 'core:rail-undo', 'core:follow'],
   'shell.empty-main': ['core:new-thread'],
   'shell.rail-foot': ['core:install', 'core:theme', 'core:settings', 'core:connection'],
   'shell.phone-lead': ['core:drawer-button'],
@@ -190,7 +190,7 @@ describe('the shell’s regions as slots', () => {
       )
       yield* until(page.element, () => items(page.element, 'shell.rail-foot')[0] === 'core:settings')
       assert.deepStrictEqual(items(page.element, 'shell.rail-foot'), ['core:settings', 'core:theme', 'core:connection'])
-      assert.deepStrictEqual(items(page.element, 'shell.notices'), ['core:connection', 'core:rail-undo'])
+      assert.deepStrictEqual(items(page.element, 'shell.notices'), ['core:connection', 'core:rail-undo', 'core:follow'])
       conform(page.element)
       page.root.send(ShellMessage.ReceivedRegionLayout({ layout: {} }))
       yield* until(page.element, () => items(page.element, 'shell.rail-foot')[0] === 'core:install')

@@ -369,6 +369,19 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
         on ? Stream.fromEffect(Effect.as(Effect.sleep('2200 millis'), ShellMessage.SettledReconnect())) : Stream.empty,
       ),
       // The rail's Undo toast stays six seconds, then goes; a newer hide starts its own.
+      // Follow mode (M2) loads with the first follow; a stopped one offers Resume for six seconds, then goes.
+      Subscription.make('follow', model.follow?.live === true ? model.follow.participant : '', participant =>
+        participant === ''
+          ? Stream.empty
+          : Stream.unwrap(Effect.promise(() => import('./follow.ts')).pipe(Effect.map(follow => follow.followStream(participant)))).pipe(
+              Stream.map(heard =>
+                heard._tag === 'Moved' ? ShellMessage.FollowMoved({ thread: heard.thread, anchor: heard.anchor }) : ShellMessage.InterruptedFollow(),
+              ),
+            ),
+      ),
+      Subscription.make('follow-settled', model.follow?.live === false ? model.follow.participant : '', participant =>
+        participant === '' ? Stream.empty : Stream.fromEffect(Effect.as(Effect.sleep('6 seconds'), ShellMessage.SettledFollow({ participant }))),
+      ),
       Subscription.make('rail-undo', model.railUndo?.panel ?? '', panel =>
         panel === '' ? Stream.empty : Stream.fromEffect(Effect.as(Effect.sleep('6 seconds'), ShellMessage.SettledRailUndo({ panel }))),
       ),

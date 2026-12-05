@@ -6,7 +6,7 @@ import { contribute, definePlugin, type Invocation, withInvocation } from '@maoc
 import { toolsExposed } from '@maocode/mcp/contracts'
 import { makePresencePlugin, presenceList } from '@maocode/presence'
 import { SqlitePlatform } from '@maocode/storage-sqlite'
-import { Effect, FileSystem, Layer, Path, Queue, type Schema } from 'effect'
+import { Duration, Effect, FileSystem, Layer, Path, Queue, Schedule, type Schema } from 'effect'
 import { appeared } from '../../../apps/web/test/fixtures/appeared.ts'
 import { pluginSlots } from '../../../apps/web/test/fixtures/plugin-slots.ts'
 
@@ -160,7 +160,7 @@ describe('the watching chip says where everyone is (M1)', () => {
       assert.include(title, 'agent r1 · edit · foo.ts')
       press(button)
       yield* appeared(shown, '[aria-label="Watching this thread"] li')
-      const rows = [...shown.querySelectorAll('[aria-label="Watching this thread"] li')]
+      const rows = [...shown.querySelectorAll('[aria-label="Watching this thread"] li [data-follow]')]
       const rowOf = (text: string) => rows.find(element => (element.textContent ?? '').includes(text))
       assert.include(rowOf('bob')?.textContent ?? '', 'bob · message 12')
       assert.include(rowOf('agent r1')?.textContent ?? '', 'agent r1 · edit · foo.ts')
@@ -231,6 +231,27 @@ describe('the watching chip says where everyone is (M1)', () => {
       setVisibility('visible')
       const again = yield* Queue.take(answered).pipe(Effect.repeat({ until: taken => taken.operation === 'presence.watch' }))
       assert.deepInclude(again.input, { focus: { panel: 'thread', anchor: 'm-1' } })
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+})
+
+describe('the watching chip’s rows follow someone (M2)', () => {
+  it.live('a row is a button that runs page.presence.follow with that person or agent run; the viewer’s own row is not offered', () =>
+    Effect.gen(function* () {
+      const chip = yield* chipOf(() => Effect.succeed({ ...fakeView, watchers: [watcher('alice'), { ...watcher('bob'), name: 'Bob' }, watcher('run:r1')] }))
+      const shown = yield* chip.mount(watching, { threadId: 't1' })
+      press(yield* appeared(shown, '[data-presence="watching"] button'))
+      const bob = yield* appeared(shown, '[aria-label="Watching this thread"] button[data-follow="bob"]')
+      assert.strictEqual(bob.getAttribute('aria-label'), 'Follow Bob')
+      assert.isNotNull(shown.querySelector('button[data-follow="run:r1"]'), 'an agent run is followed with the same command (D3)')
+      assert.isNull(shown.querySelector('button[data-follow="alice"]'), 'the viewer never follows itself')
+      press(bob)
+      const asked = yield* Effect.sync(() => chip.events.length).pipe(
+        Effect.repeat({ until: length => length > 0, schedule: Schedule.spaced(Duration.millis(10)) }),
+        Effect.timeout(Duration.seconds(5)),
+        Effect.map(() => chip.events.at(-1)),
+      )
+      assert.deepStrictEqual(asked, { _tag: 'RunCommand', command: 'presence.follow', input: { participant: 'bob', name: 'Bob' } })
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
 })

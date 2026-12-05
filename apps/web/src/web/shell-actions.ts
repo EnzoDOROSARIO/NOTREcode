@@ -1331,6 +1331,23 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     palette: () => [{ label: 'Zen mode', keywords: 'zen focus distraction free fullscreen', input: empty, onQuery: true }],
   }),
   action({
+    name: 'presence.follow',
+    webmcpLocal: true,
+    title: 'Follow someone',
+    description:
+      'The focused thread tab follows where `participant` is (a person, or `run:<id>` for an agent run, read-only): it shows the thread they are on and scrolls to the message they read, as the watching chip’s rows do. Only threads you can read; your layout never changes; your own key, wheel or press stops it.',
+    input: Schema.Struct({ participant: Schema.String.check(Schema.isNonEmpty()), name: Schema.optionalKey(Schema.String) }),
+    run: call => [call.m.Followed({ participant: call.input.participant, name: call.input.name ?? call.input.participant })],
+  }),
+  action({
+    name: 'presence.unfollow',
+    webmcpLocal: true,
+    title: 'Stop following',
+    description: 'Ends follow mode: the focused thread tab stays where it is.',
+    input: noInput,
+    run: call => [call.m.Unfollowed()],
+  }),
+  action({
     name: 'thread.open',
     webmcpLocal: true,
     title: 'Open a thread',
@@ -1815,6 +1832,8 @@ export const paletteless = {
   'rail.folder.remove': "it needs a view: dragging it out of its folder, or Organize rail's folder picker, runs it",
   'rail.reorder': 'it needs an item and a place: a drag on the rail or in Organize rail, or Alt+↑/↓ on a row, runs it',
   'rail.hide': "it needs a view: Organize rail's switch per view runs it",
+  'presence.follow': 'it needs a participant: a row of the watching chip in the thread header runs it',
+  'presence.unfollow': 'the follow bar’s Stop runs it, and any own key, wheel or press ends following',
   'thread.rename': 'a thread tab’s Edit title (page.tab.rename, listed) and the thread list’s Rename run it',
   'thread.mark': 'it needs a thread id: a thread tab’s Change status › and the thread list’s row menu run it',
   'thread.copy': 'it needs a thread id: a thread tab’s Copy › runs it',

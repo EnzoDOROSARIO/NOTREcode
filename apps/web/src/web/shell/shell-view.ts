@@ -69,6 +69,7 @@ const WebMcpStripChild = Component.lazy('WebMcpStrip', () => import('./webmcp-st
 const PageDialogChild = Component.lazy('PageDialog', () => import('./page-dialog-view.ts').then(module => module.PageDialogView))
 const TipsHostChild = Component.lazy('TipsHost', () => import('./tips-host.ts').then(module => module.TipsHost))
 const RailUndo = Component.lazy('RailUndo', () => import('../views/rail-undo-toast.ts').then(module => module.RailUndo))
+const FollowBar = Component.lazy('FollowBar', () => import('../views/follow-bar.ts').then(module => module.FollowBar))
 const SettingsDialogChild = Component.lazy('SettingsDialog', () => import('./settings-dialog.ts').then(module => module.SettingsDialog))
 
 const identity = (message: ShellMessage) => message
@@ -558,6 +559,19 @@ export const makeShellView = (options: ShellViewOptions) => {
                     ),
                   'core:webmcp': () => webmcpStrip(h, model, false),
                   // The notices region stretches its items across the page; the toast is fixed, so its seat takes no row.
+                  'core:follow': () =>
+                    model.follow === null
+                      ? null
+                      : h.div.class(styles.seat).children(
+                          FollowBar(h, {
+                            key: 'follow-bar',
+                            props: { name: model.follow.name, live: model.follow.live },
+                            onEmit: event =>
+                              event._tag === 'Stop'
+                                ? ShellMessage.Unfollowed()
+                                : ShellMessage.Followed({ participant: model.follow?.participant ?? '', name: model.follow?.name ?? '' }),
+                          }),
+                        ),
                   'core:rail-undo': () =>
                     model.railUndo === null
                       ? null
