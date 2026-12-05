@@ -106,6 +106,16 @@ describe('Policies panel', () => {
     }).pipe(Effect.provide(database)),
   )
 
+  it.effect('scene: the empty list names the palette command that saves a rule, not only the terminal (dogfood 2026-12-05 evening)', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(PoliciesNoDeps, {})
+      s.resolve(LoadPolicies, loaded([]))
+        .resolve(LoadOperations, operations)
+        .expect(Locator.attr('data-policies-empty'))
+        .toHaveText(/The command palette’s “Policies: Save” adds one; from a terminal, mao policies save does the same\./u)
+    }),
+  )
+
   it.effect('scene: every rule draws with its scope and its effect, and an installation rule offers no Remove', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(PoliciesNoDeps, {})

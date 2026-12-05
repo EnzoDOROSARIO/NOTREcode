@@ -614,7 +614,7 @@ export const PoliciesNoDeps = PoliciesDef.make({
         PanelParts.header(h, {
           title: 'Policies',
           count: model.error === '' ? model.rules.length : undefined,
-          subtitle: 'Calls these rules deny never run, whatever the approval mode says. Add one with mao policies save.',
+          subtitle: 'Calls these rules deny never run, whatever the approval mode says.',
         }),
         model.error === '' ? h.p.attr('id', 'policies-error') : PanelParts.error(h, { message: model.error, id: 'policies-error' }),
         model.notice === ''
@@ -627,7 +627,7 @@ export const PoliciesNoDeps = PoliciesDef.make({
                 PanelParts.empty(h, {
                   icon: panelIcons.check,
                   title: 'No policy yet',
-                  text: 'Nothing is denied. Save a rule from a terminal: mao policies save',
+                  text: 'Nothing is denied. The command palette’s “Policies: Save” adds one; from a terminal, mao policies save does the same.',
                 }),
               )
             : []
