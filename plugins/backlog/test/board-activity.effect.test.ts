@@ -4,7 +4,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { PluginComposer } from '@maocode/web-plugin/composer'
 import type { Activity, Column, Item, ItemDetail } from '../src/contracts.ts'
 import { Effect } from 'effect'
-import { BacklogMessage, BacklogNoDeps, LoadBoard, LoadItem } from '../src/ui/board.ts'
+import { BacklogMessage, BacklogNoDeps, boardUrl, LoadBoard, LoadItem } from '../src/ui/board.ts'
 
 /**
  * The sheet's activity rows say who acted and for whom (`plans/30-effect-ui.md`): an agent that marked an item done on a
@@ -64,7 +64,7 @@ const detail: ItemDetail = {
 
 /** The sheet, opened on the item the board holds: the board's own click, then the detail the operation answers with. */
 const sheet = Effect.gen(function* () {
-  const scene = yield* HtmlScene.make(BacklogNoDeps, {})
+  const scene = yield* HtmlScene.make(BacklogNoDeps, {}).pipe(Effect.map(s => s.resolve(boardUrl.reading, boardUrl.defaults)))
   return scene
     .resolve(LoadBoard, BacklogMessage.Loaded({ columns: [todo, done], items: [shown] }))
     .click(Locator.attr('id', 'backlog-card-k3f9'))

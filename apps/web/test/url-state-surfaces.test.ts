@@ -5,7 +5,7 @@ import { Effect, type Scope } from 'effect'
 import { bootModel } from './fixtures/shell-root.ts'
 import { PageUrl } from '../src/web/url-state.ts'
 import { ListUrl, LoadThreadsPage, ReadClock, ThreadListMessage, ThreadListNoDeps } from '@maocode/threads/ui/thread-list'
-import { BacklogMessage, BacklogNoDeps, LoadBoard, urlView } from '@maocode/backlog/ui/board'
+import { BacklogMessage, BacklogNoDeps, boardUrl, LoadBoard, viewFromUrl } from '@maocode/backlog/ui/board'
 import { LoadUsage, UsageMessage, UsageNoDeps, usageUrl } from '@maocode/observability/ui/usage'
 import { SettingsSectionsMessage, type SettingsSectionsModel, SettingsSectionsPart } from '../src/web/shell/settings-sections-part.ts'
 import { LoadPlugins, PluginManagerMessage, PluginManagerNoDeps } from '../src/web/views/plugin-manager-component.ts'
@@ -119,12 +119,15 @@ const board = (): Surface => {
     open: () =>
       Effect.gen(function* () {
         let panel = yield* Story.make(BacklogNoDeps, {})
-        panel = panel.resolve(LoadBoard, BacklogMessage.Loaded({ columns: [], items: [] }))
+        panel = panel.resolve(boardUrl.reading, Effect.runSync(boardUrl.read)).resolve(LoadBoard, BacklogMessage.Loaded({ columns: [], items: [] }))
         choose = () => {
           panel = panel.send(BacklogMessage.Viewed({ view: { ...panel.model.view, group: 'priority' } }))
+          // The page's runtime runs the save the view issued: the same write, through the same seam.
+          Effect.runSync(boardUrl.write({ group: 'priority' }))
+          panel = panel.resolve(boardUrl.writing, undefined)
         }
         readUrl = () => {
-          panel = panel.send(BacklogMessage.UrlViewChanged({ view: urlView() }))
+          panel = panel.send(BacklogMessage.UrlViewChanged({ view: viewFromUrl(Effect.runSync(boardUrl.read)) }))
         }
         chosen = () => (panel.model.view.group === 'status' ? '' : panel.model.view.group)
       }),

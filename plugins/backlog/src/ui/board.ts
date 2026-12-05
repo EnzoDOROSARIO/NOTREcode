@@ -2,7 +2,7 @@ import { Command, Component, Mount, Subscription, UiSchema, type View } from '@e
 import { Html, HtmlCommand } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { css } from '@maocode/design/css'
-import { IslandEvents, type IslandModule, IslandParams, PluginUrl } from '@maocode/web-plugin'
+import { IslandEvents, type IslandModule, IslandParams } from '@maocode/web-plugin'
 import { askPerson } from '@maocode/web-plugin/ask-person'
 import { composerDrafted, PluginComposer } from '@maocode/web-plugin/composer'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
@@ -14,7 +14,7 @@ import { prose as markdownProse } from '@maocode/web-plugin/markdown-blocks'
 import { PageDialog } from '@maocode/web-plugin/dialog'
 import { describeError } from '@maocode/web-plugin/errors'
 import { SelectField } from '@maocode/web-plugin/select-field'
-import { PluginUrlState } from '@maocode/web-plugin/url-state'
+import { PanelUrl, type PanelUrlValues } from '@maocode/web-plugin/url-state'
 import { Clock, Context, Effect, Layer, Schema, Stream } from 'effect'
 import { BoardView, BoardViews, type Group } from '../board-view.ts'
 import { Capture } from '../capture.ts'
@@ -52,11 +52,19 @@ import { Glyphs } from './glyphs.ts'
 /** The panel kind, which is also the namespace of the board's URL parameters (`?p.backlog.board.group=priority`). */
 export const boardKind = 'backlog.board'
 
-/** Every display option and filter is a URL parameter, so a shared link opens the same view of the board. */
-export const urlParams = PluginUrl.declare(Object.fromEntries(BoardViews.paramNames.map(name => [name, Schema.optionalKey(Schema.String)])))
+/**
+ * Every display option and filter is this panel's URL state (`p.backlog.board.<panel>.group`), so a shared link opens
+ * the same view of the board and two boards keep their own. `''` is a parameter the address bar leaves out.
+ */
+export const boardUrl = PanelUrl.make({
+  plugin: boardKind,
+  fields: Object.fromEntries(BoardViews.paramNames.map(name => [name, Schema.String])),
+  defaults: Object.fromEntries(BoardViews.paramNames.map(name => [name, ''])),
+})
 
 /** The view the address bar names; a value this build does not know opens the default. */
-export const urlView = (): BoardView => BoardViews.fromParams(PluginUrlState.current({ plugin: boardKind, params: urlParams }))
+export const viewFromUrl = (values: PanelUrlValues<typeof boardUrl.fields>): BoardView =>
+  BoardViews.fromParams(Object.fromEntries(Object.entries(values).filter(([, value]) => value !== '')))
 
 /** A property menu: what the next pick sets on the picked items (or the caret's item). */
 const MenuKind = Schema.Literals(['status', 'priority', 'assignee', 'labels', 'estimate', 'due'])
@@ -1309,7 +1317,7 @@ const BacklogModel = Schema.Struct({
   items: Schema.Array(Item),
   /** When the board was read: the feed's Today and Yesterday are relative to it. */
   readAt: Schema.Number,
-  /** Layout, grouping, ordering, display properties and filters. The URL is its home (`urlParams`). */
+  /** Layout, grouping, ordering, display properties and filters. The URL is its home (`boardUrl`). */
   view: BoardView,
   /** The item the keyboard is on ('' before the first move). */
   caret: Schema.String,
@@ -1355,7 +1363,7 @@ type BacklogModel = typeof BacklogModel.Type
 /** A step the board takes: the Model it holds, and the Commands it runs. */
 interface BoardStep {
   readonly model: BacklogModel
-  readonly commands: ReadonlyArray<Command.Command<BacklogMessage, BacklogService>>
+  readonly commands: ReadonlyArray<Command.Command<BacklogMessage | Component.Noop, BacklogService>>
 }
 
 interface BoardSetter {
@@ -1501,10 +1509,7 @@ const toEdge = (board: BacklogModel, edge: 'top' | 'bottom'): BoardStep => {
   return writeAll(board, [], { ids, after: BoardViews.anchorBefore(group, edge === 'top' ? 0 : group.items.length, ids) })
 }
 
-const writeView = (board: BacklogModel, view: BoardView): BoardStep => {
-  PluginUrlState.write({ plugin: boardKind, values: BoardViews.toParams(view) })
-  return stay({ ...board, view })
-}
+const writeView = (board: BacklogModel, view: BoardView): BoardStep => ({ model: { ...board, view }, commands: [boardUrl.save(BoardViews.toParams(view))] })
 
 const vertical = new Map<string, 'up' | 'down'>([
   ['ArrowDown', 'down'],
@@ -2951,7 +2956,7 @@ export const BacklogNoDeps = BacklogDef.make({
       columns: [],
       items: [],
       readAt: 0,
-      view: urlView(),
+      view: BoardViews.fromParams({}),
       caret: '',
       picked: [],
       selected: '',
@@ -2972,7 +2977,10 @@ export const BacklogNoDeps = BacklogDef.make({
       dump: '',
       capture: null,
       suggestions: [],
-    }).run(LoadBoard.make()),
+    }).run(
+      LoadBoard.make(),
+      boardUrl.load(values => BacklogMessage.UrlViewChanged({ view: viewFromUrl(values) })),
+    ),
   update: {
     Refresh: $ => ($.model.busy ? $ : $.run(LoadBoard.make(), ...($.model.selected === '' ? [] : [LoadItem.make({ id: $.model.selected })]))),
     // A write reloads the board; an open peek follows that reload, so the comment it just sent (or the status a move
@@ -3007,7 +3015,7 @@ export const BacklogNoDeps = BacklogDef.make({
     Stepped: ($, { by }) => step($, stepItem($.model, by)),
     Viewed: ($, { view }) => {
       const next = writeView($.model, view)
-      return view.layout === 'feed' && $.model.view.layout !== 'feed' ? step($, { ...next, commands: [SuggestTriage.make()] }) : step($, next)
+      return view.layout === 'feed' && $.model.view.layout !== 'feed' ? step($, { ...next, commands: [...next.commands, SuggestTriage.make()] }) : step($, next)
     },
     FiltersCleared: $ =>
       step($, writeView($.model, { ...$.model.view, attention: false, priorities: [], assignees: [], labels: [], statuses: [], search: '' })),
@@ -3062,7 +3070,7 @@ export const BacklogNoDeps = BacklogDef.make({
           ),
   },
   subscriptions: () => [
-    Subscription.make('boardUrl', PluginUrlState.changes.pipe(Stream.map(() => BacklogMessage.UrlViewChanged({ view: urlView() })))),
+    Subscription.make('boardUrl', boardUrl.changes.pipe(Stream.map(values => BacklogMessage.UrlViewChanged({ view: viewFromUrl(values) })))),
     // Runs, reviews and syncs move items on the server: the watch is the signal to read the board again.
     Subscription.make(
       'boardChanges',
@@ -3094,4 +3102,4 @@ export const Backlog = BacklogNoDeps.pipe(
   ]),
 )
 
-export default { component: Backlog, events: IslandEvents, urlParams } satisfies IslandModule
+export default { component: Backlog, events: IslandEvents } satisfies IslandModule
