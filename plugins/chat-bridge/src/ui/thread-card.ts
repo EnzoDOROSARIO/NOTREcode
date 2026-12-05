@@ -6,9 +6,9 @@ import { IslandEvents, type IslandModule, IslandParams } from '@maocode/web-plug
 import { KernelClient } from '@maocode/web-plugin/client'
 import { describeError } from '@maocode/web-plugin/errors'
 import { Effect, Schedule, Schema, Stream } from 'effect'
-import { ChatThreadState, chatBridgeCatchUp, chatBridgeThread } from '../contracts.ts'
+import { ChatCatchUpInput, ChatThreadState, chatBridgeCatchUp, chatBridgeThread } from '../contracts.ts'
 
-const Action = chatBridgeCatchUp.input.fields.action
+const Action = ChatCatchUpInput.fields.action
 export const Message = UiSchema.TaggedEnum({
   Mounted: { thread: Schema.String },
   Loaded: { state: ChatThreadState },
@@ -21,7 +21,7 @@ export class Mount extends Command.Service<Mount>()('bridge-thread/Mount', { arg
   static readonly layer = this.toLayer(Effect.map(IslandParams, params => () => Effect.succeed(Message.Mounted({ thread: params.threadId ?? '' }))))
 }
 
-export class Decide extends Command.Service<Decide>()('bridge-thread/Decide', { args: chatBridgeCatchUp.input.fields, success: Message }) {
+export class Decide extends Command.Service<Decide>()('bridge-thread/Decide', { args: ChatCatchUpInput.fields, success: Message }) {
   static readonly layer = this.toLayer(
     Effect.map(
       KernelClient,
@@ -59,10 +59,10 @@ const styles = {
     border: 'default',
     borderRadius: 'sm',
     color: 'fg',
-    hover: { backgroundColor: 'bg-hover' },
+    _hover: { backgroundColor: 'bg-hover' },
     phone: { minHeight: '44px' },
   }),
-  run: css.class({ backgroundColor: 'bg-inverse', color: 'fg-inverse', hover: { backgroundColor: 'fg-muted' } }),
+  run: css.class({ backgroundColor: 'bg-inverse', color: 'fg-inverse', _hover: { backgroundColor: 'fg-muted' } }),
 }
 
 const Def = Html.component({ name: 'ChatBridgeThreadCard', model: Model, message: Message, events: IslandEvents })
@@ -74,7 +74,7 @@ export const ThreadCardNoDeps = Def.make({
       : Subscription.make('bridge-state', model.thread, thread =>
           Stream.unwrap(
             KernelClient.use(client =>
-              Effect.succeed(Stream.fromEffectSchedule(client.invoke(chatBridgeThread, { thread }).pipe(Effect.option), Schedule.spaced('5 seconds'))),
+              Effect.succeed(Stream.fromEffectSchedule(client.invoke(chatBridgeThread, { thread }).pipe(Effect.result), Schedule.spaced('5 seconds'))),
             ),
           ).pipe(
             Stream.filterMap(value => value),
@@ -112,11 +112,11 @@ export const ThreadCardNoDeps = Def.make({
           : [
               h.span.attr('role', 'status').children(`${offer.count} Discord ${offer.count === 1 ? 'message' : 'messages'} to catch up on`),
               h.div.class(styles.actions).children(
-                Button(h, { disabled: model.busy, onPress: Message.Choose({ action: 'run' }) })
+                Button(h, { props: { type: 'button', disabled: model.busy }, onPress: Message.Choose({ action: 'run' }) })
                   .attr('data-chat-action', 'run')
                   .class(styles.button, styles.run)
                   .children('Run'),
-                Button(h, { disabled: model.busy, onPress: Message.Choose({ action: 'dismiss' }) })
+                Button(h, { props: { type: 'button', disabled: model.busy }, onPress: Message.Choose({ action: 'dismiss' }) })
                   .attr('data-chat-action', 'dismiss')
                   .class(styles.button)
                   .children('Dismiss'),

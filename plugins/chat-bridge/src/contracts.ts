@@ -214,16 +214,18 @@ export const chatBridgeThread = defineOperation({
   error: ChatBridgeStorageFailed,
 })
 
+export const ChatCatchUpInput = Schema.Struct({
+  thread: Schema.NonEmptyString.annotate({ description: 'The mirrored maocode thread.' }),
+  through: Schema.NonEmptyString.annotate({ description: 'The offer token from chatBridge.thread.' }),
+  action: Schema.Literals(['run', 'dismiss']).annotate({ description: 'Run one turn or dismiss the offer.' }),
+})
+
 export const chatBridgeCatchUp = defineOperation({
   id: 'chatBridge.catchUp',
   kind: 'mutation',
   description:
     'Run one turn for the pending Discord catch-up offer, or dismiss it without running. A stale offer changes nothing. Runs only when the user asked.',
-  input: Schema.Struct({
-    thread: Schema.NonEmptyString.annotate({ description: 'The mirrored maocode thread.' }),
-    through: Schema.NonEmptyString.annotate({ description: 'The offer token from chatBridge.thread.' }),
-    action: Schema.Literals(['run', 'dismiss']).annotate({ description: 'Run one turn or dismiss the offer.' }),
-  }),
+  input: ChatCatchUpInput,
   output: Schema.Struct({ decided: Schema.Boolean }),
   error: errors,
 })
