@@ -492,7 +492,7 @@ describe('the board as Linear draws it, and the feed as dshfiles does', () => {
         .toHaveText('Dec 24')
         .expect(Locator.attr('aria-label', '1 of 2 sub-items done'))
         .toHaveText('1/2')
-        .expect(Locator.attr('title', 'agent:explorer'))
+        .expect(Locator.attr('data-tip', 'agent:explorer'))
         .toHaveText('e')
         .click(Locator.attr('id', 'backlog-props-p1'))
         .expect(Locator.attr('id', 'backlog-picks'))

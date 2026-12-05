@@ -1595,7 +1595,7 @@ const avatar = (h: Html.H<BacklogMessage>, who: { readonly id: string; readonly 
   h.span
     .class(styles.avatar)
     .attr('data-agent', String(who.kind === 'agent'))
-    .attr('title', who.id)
+    .attr('data-tip', who.id)
     .children(who.id.replace(/^agent:/u, '').slice(0, 1))
 
 /** The chips a card or row carries, the ones the display options keep, in Linear's order. */
@@ -1607,7 +1607,7 @@ const chipsOf = ({ h, model }: Board, item: Item, options: { readonly priority: 
           h.span
             .class(styles.chip)
             .attr('aria-label', `Priority ${item.priority}`)
-            .attr('title', priorityNames[item.priority])
+            .attr('data-tip', priorityNames[item.priority])
             .children(priorityGlyph(h, item.priority)),
         ]
       : []),
@@ -1738,7 +1738,7 @@ const card = (board: Board, item: Item, group: Group, after: string) => {
                 h.span
                   .class(styles.glyphSeat)
                   .attr('data-mark', 'attention')
-                  .attr('title', `Needs ${item.attention}`)
+                  .attr('data-tip', `Needs ${item.attention}`)
                   .children(h.span.class(Glyphs.mark.diamond).children()),
               ]),
           ...(model.view.group === 'status' ? [] : [h.span.class(styles.glyphSeat).children(statusGlyph(h, model, item.status))]),
@@ -1811,14 +1811,14 @@ const addInGroup = (h: Html.H<BacklogMessage>, model: BacklogModel, group: Group
     .attr('id', `backlog-add-${group.key}`)
     .class(styles.iconButton)
     .attr('aria-label', `New item in ${group.title}`)
-    .attr('title', 'New item')
+    .attr('data-tip', 'New item')
     .on('click', () => BacklogMessage.CaptureOpened({ status: model.view.group === 'status' ? group.key : '' }))
     .children(h.span.class(iconMasks.plus).children())
 
 // Every group counts its items, an empty one 0, as Linear's column headers do.
 const groupCounts = (h: Html.H<BacklogMessage>, model: BacklogModel, group: Group) => [
   h.span.class(styles.count).children(String(group.items.length)),
-  ...(group.estimate === 0 || !shows(model, 'estimate') ? [] : [h.span.class(styles.count).attr('title', 'Points').children(`· ${group.estimate} pt`)]),
+  ...(group.estimate === 0 || !shows(model, 'estimate') ? [] : [h.span.class(styles.count).attr('data-tip', 'Points').children(`· ${group.estimate} pt`)]),
 ]
 
 const column = (board: Board, group: Group) => {
@@ -1920,11 +1920,11 @@ const feedEntry = (board: Board, item: Item, timeShown: boolean) => {
     .children(
       h.span
         .class(styles.entryTime)
-        .attr('title', new Date(item.updatedAt).toISOString())
+        .attr('data-tip', new Date(item.updatedAt).toISOString())
         .children(timeShown ? clock(item.updatedAt) : ''),
       h.span
         .class(styles.entryGlyph)
-        .attr('title', columnName(model, item.status))
+        .attr('data-tip', columnName(model, item.status))
         .children(statusGlyph(h, model, item.status)),
       h.div.class(styles.entryBody).children(
         itemControl(board, item, group, styles.entryTitle)
