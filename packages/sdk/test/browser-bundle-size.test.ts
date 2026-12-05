@@ -31,7 +31,10 @@ import { rolldown } from 'rolldown'
 // 75 950 → 76 250 (2026-12-05): the hooks/interrupt, MCP gateway, Policies/Workspaces and marketplace line measures
 // 76 112 B gz on this Mac against main@origin tutotwmn's 75 858 (+254): the contracts the client decodes grew (who stopped
 // a run, the Interrupted event, the catalog's signature and recommended fields); the macOS lander reads ~30 B more.
-const budgetGzipBytes = 76_250
+// 76 250 → 76 330 (2026-12-05): round 29's chrome and panels lines on top of it measure 76 202 B gz on this Mac against
+// main@origin xpokwstu's 75 858 (contract fields the client decodes; no lazy split
+// applies to them); the macOS lander reads ~30 B more, so the budget is ~100 B above its estimate.
+const budgetGzipBytes = 76_330
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(

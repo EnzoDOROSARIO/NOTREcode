@@ -221,6 +221,11 @@ const pureCalls = [
  * and foot sections +984 (33 887 B at the tip). Each draws on the first render or runs in the synchronous update (a
  * drop, a rail edit), so none loads lazily; the budget is the tip plus Linux's ~59 B and ~45 B.
  */
+/*
+ * 31 740 → 31 890 on 2026-12-05: the hooks/MCP/marketplace line and round 29's lines stacked measure 31 728 B on this Mac
+ * against main@origin xpokwstu's 31 658 (the phone tab switcher's long-press menu and the calmer tips' rail attribute run
+ * on the first render). Linux (cachyos) reads ~59 B above this Mac, so the budget is that estimate plus ~100 B.
+ */
 export const layoutBudgets = { eagerGzipBytes: 33_990 } as const
 
 const gzipBytes = (text: string) =>

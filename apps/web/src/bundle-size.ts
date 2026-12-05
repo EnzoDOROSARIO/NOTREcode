@@ -796,6 +796,12 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * 62 804 and 321 040 for build-skew alone. The macOS lander reads ~30 B more than this Mac, so both sit ~100 B above its
  * estimate (62 975, 321 817). Each piece already loads what it can lazily (see its own note).
  */
+/*
+ * Entry 63 090 → 63 110 and initial 321 940 → 321 990 on 2026-12-05 for round 29's chrome and panels lines on top of the
+ * hooks/MCP/marketplace line: measured on this Mac with `node apps/web/src/bundle-size.ts` on the combined tip, entry
+ * 62 978 B gz and initial 321 863 B gz, against main@origin xpokwstu's 62 801 and 321 088. The chrome line's tips, palette
+ * width and inline rename run on the first render; the lander reads ~30 B more, so both sit ~100 B above its estimate.
+ */
 export const webBudgets = { entryGzipBytes: 65_230, initialGzipBytes: 324_130 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
