@@ -28,7 +28,10 @@ import { rolldown } from 'rolldown'
 // and descriptions with no new module in the chunk. The line measured 75 788 on this Mac, 75 708 on Linux (cachyos).
 // 75 890 → 75 950 (2026-12-05): owner round 28's five lines stacked and server.clients' threadTitles field measure
 // 75 819 B gz on this Mac at the line's tip, with no new module in the chunk; the macOS lander reads ~30 B more.
-const budgetGzipBytes = 75_950
+// 75 950 → 76 250 (2026-12-05): the hooks/interrupt, MCP gateway, Policies/Workspaces and marketplace line measures
+// 76 112 B gz on this Mac against main@origin tutotwmn's 75 858 (+254): the contracts the client decodes grew (who stopped
+// a run, the Interrupted event, the catalog's signature and recommended fields); the macOS lander reads ~30 B more.
+const budgetGzipBytes = 76_250
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(

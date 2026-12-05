@@ -789,6 +789,13 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * tab long press rides the row long press's lazy chunk and subscription instead of its own (−3 B); the operation form,
  * its pickers and the policies picker all load lazily. ~100 B above the tip.
  */
+/*
+ * Entry 62 900 → 63 090 and initial 321 140 → 321 940 on 2026-12-05 for the three changes above landing together with
+ * the MCP and marketplace line (Discover's catalog line, the one-question first-run card): measured on this Mac with
+ * `node apps/web/src/bundle-size.ts` on the combined tip, entry 62 945 B gz and initial 321 787 B gz, against main's
+ * 62 804 and 321 040 for build-skew alone. The macOS lander reads ~30 B more than this Mac, so both sit ~100 B above its
+ * estimate (62 975, 321 817). Each piece already loads what it can lazily (see its own note).
+ */
 export const webBudgets = { entryGzipBytes: 65_230, initialGzipBytes: 324_130 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
