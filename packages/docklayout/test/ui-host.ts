@@ -16,7 +16,11 @@ import { type LayoutViewInputs, makeLayoutView } from '../src/ui/view.ts'
 
 export const emptyDocument = (): LayoutDocument => ({ version: documentVersion, layout: emptyLayout, states: {} })
 
-export const layoutHost = <R>(options: LayoutPartOptions<R>, inputs: Omit<LayoutViewInputs<LayoutMessage>, 'wrap'> = {}) => {
+export const layoutHost = <R>(
+  options: LayoutPartOptions<R>,
+  inputs: Omit<LayoutViewInputs<LayoutMessage>, 'wrap'> = {},
+  heard: (message: LayoutMessage) => void = () => undefined,
+) => {
   const part = makeLayoutPart(options)
   const view = makeLayoutView(options.registry)
   const Host = Html.component({ name: 'LayoutHost', model: LayoutModel, message: LayoutMessage }).make({
@@ -25,6 +29,7 @@ export const layoutHost = <R>(options: LayoutPartOptions<R>, inputs: Omit<Layout
       return $.set(started.model).run(...started.commands)
     },
     update: ($, message) => {
+      heard(message)
       const next = part.layoutUpdate($.model, message)
       return $.set(next.model).run(...next.commands)
     },
@@ -41,7 +46,8 @@ export const memoryStore = Layer.succeed(LayoutStore, {
 })
 
 /** Mounts a layout host into a fresh element for the test's Scope, with the store Commands over `memoryStore`. */
-export const mounted = <R>(options: LayoutPartOptions<R>) =>
+/** `heard` sees every message the layout gets, as the shell does: a body's events arrive as `BodyEmitted`. */
+export const mounted = <R>(options: LayoutPartOptions<R>, heard?: (message: LayoutMessage) => void) =>
   Effect.gen(function* () {
     const element = yield* Effect.acquireRelease(
       Effect.sync(() => {
@@ -51,7 +57,7 @@ export const mounted = <R>(options: LayoutPartOptions<R>) =>
       }),
       created => Effect.sync(() => created.remove()),
     )
-    const { Host } = layoutHost(options)
+    const { Host } = layoutHost(options, {}, heard)
     yield* BrowserHost.mountEffect(Host, {}, element, { head: false }).pipe(Effect.provide(layoutCommands.pipe(Layer.provide(memoryStore))))
     return element
   })

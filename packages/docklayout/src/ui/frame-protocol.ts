@@ -22,9 +22,10 @@ export const FrameTheme = Schema.Struct({
 export type FrameTheme = typeof FrameTheme.Type
 
 /**
- * What a frame sends: it loaded and wants its input, it calls an operation with encoded JSON, or it asks a person a
- * question in the page dialog. A question names no plugin: the page sets it to the frame's own, so a frame cannot ask in
- * another plugin's name.
+ * What a frame sends: it loaded and wants its input, it calls an operation with encoded JSON, it asks a person a
+ * question in the page dialog, or it opens a panel (a plugin's page), as an island's `OpenPanel` does. Opening is the
+ * one page action a frame takes: it moves the page, it never acts for a person. A question names no plugin: the page
+ * sets it to the frame's own, so a frame cannot ask in another plugin's name.
  */
 const FrameRequest = Schema.Union([
   Schema.Struct({ type: Schema.Literal('mao.ready') }),
@@ -33,6 +34,12 @@ const FrameRequest = Schema.Union([
     type: Schema.Literal('mao.ask'),
     id: Schema.String,
     request: DialogRequest.mapFields(fields => ({ ...fields, plugin: Schema.optionalKey(Schema.String) })),
+  }),
+  Schema.Struct({
+    type: Schema.Literal('mao.open'),
+    kind: Schema.NonEmptyString,
+    params: Schema.Record(Schema.String, Schema.String),
+    beside: Schema.optionalKey(Schema.Boolean),
   }),
 ])
 
@@ -60,7 +67,7 @@ export const FrameReply = Schema.Union([
 ])
 export type FrameReply = typeof FrameReply.Type
 
-/** A message a frame sent, when it is one of the two this protocol carries. */
+/** A message a frame sent, when it is one this protocol carries. */
 export const decodeFrameRequest = Schema.decodeUnknownOption(FrameRequest)
 
 /** A reply as the frame reads it: encoded once here, so the page never posts a value its own Schema refuses. */

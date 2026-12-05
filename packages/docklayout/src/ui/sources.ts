@@ -6,7 +6,7 @@ import { type IslandModule, IslandParams } from '@maocode/web-plugin'
 import type { PluginModuleEffectUi } from '@maocode/web-plugin/module'
 import { PluginUrl } from '@maocode/web-plugin/url'
 import type { DialogBusy, DialogDecision, DialogHost, DialogRequest } from '@maocode/ui-control/dialog'
-import { Effect, Layer, Option, Schema, Stream } from 'effect'
+import { Effect, Layer, Option, Queue, Schema, Stream } from 'effect'
 import { settingControlSlot, type UiContribution, uiModule, UiModuleUnavailable, type UiSource } from '@maocode/runtime-contracts/ui'
 import type { Invoke } from '../store.ts'
 import { type Body, type PanelKind, type Registry, type SlotItem, settingsSectionSlot } from './body.ts'
@@ -244,8 +244,10 @@ const frameClass = css.class({
   '[data-wb-body] &': { position: 'absolute', inset: 0, height: '100%', minHeight: 0 },
 })
 
-const FrameMessage = UiSchema.TaggedEnum({ Bridged: {} })
-const FrameEvents = UiSchema.TaggedEnum({})
+const OpenRequest = { kind: Schema.String, params: Schema.Record(Schema.String, Schema.String), beside: Schema.optionalKey(Schema.Boolean) }
+const FrameMessage = UiSchema.TaggedEnum({ AskedOpen: OpenRequest })
+/** The island event the layout already opens a panel for (`IslandEvents.OpenPanel`). */
+const FrameEvents = UiSchema.TaggedEnum({ OpenPanel: OpenRequest })
 
 /**
  * A sandboxed iframe as a body. The frame gets `{ type: 'mao.init', input, theme }` once loaded (its input is the
@@ -265,7 +267,7 @@ const frameBody = (options: {
   const call = invokeById(options.invoke, options.invokeById)
   const dialog = dialogApi(options.plugin, options.dialogs)
   const Bridge = Mount.makeStream('LayoutFrameBridge', { args: {} }, (frame: HTMLIFrameElement) =>
-    Stream.callback<never, never, IslandParams>(() =>
+    Stream.callback<typeof FrameMessage.Type, never, IslandParams>(queue =>
       Effect.gen(function* () {
         const input = yield* IslandParams
         // The mount's own services, so a call the frame made runs where the page mounts its views (its tracer, its
@@ -290,6 +292,11 @@ const frameBody = (options: {
                 }),
               ),
             )
+            return
+          }
+          if (message.value.type === 'mao.open') {
+            const { type: _type, ...request } = message.value
+            Queue.offerUnsafe(queue, FrameMessage.AskedOpen(request))
             return
           }
           const { id, operation } = message.value
@@ -343,7 +350,7 @@ const frameBody = (options: {
   )
   const component = Html.component({ name: 'LayoutFrame', model: Schema.Struct({}), message: FrameMessage, events: FrameEvents }).make({
     init: () => ({}),
-    update: { Bridged: $ => $ },
+    update: { AskedOpen: ($, request) => $.emit(FrameEvents.OpenPanel(request)) },
     view: h =>
       h.iframe
         .attr('sandbox', 'allow-scripts')

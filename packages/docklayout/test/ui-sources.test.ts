@@ -3,7 +3,7 @@ import { describe, expect, it } from '@effect/vitest'
 import { definePlugin, makeKernel } from '@maocode/kernel'
 import { IslandParams } from '@maocode/web-plugin'
 import { loadPluginModuleEffectUi } from '@maocode/web-plugin/module'
-import { Effect, FileSystem, Path, Schema } from 'effect'
+import { Deferred, Effect, FileSystem, Path, Schema } from 'effect'
 import { contributeUi, settingControlSlot, uiContributions, UiContribution } from '@maocode/runtime-contracts/ui'
 import { documentVersion, emptyLayout, type Layout, Layouts } from '../src/layout/index.ts'
 import { layoutPlugin } from '../src/plugin.ts'
@@ -347,7 +347,10 @@ describe('a plugin frame on the Effect UI registry', () => {
         grants: PluginUi.grantTable([{ id: 'graph', exposes: ['graph.*'], calls: ['docklayout.presets.list'] }]),
       })
       const layout = openEach([{ kind: 'graph.board', params: { topic: 'roadmap' } }])
-      const element = yield* mounted({ registry, defaultDocument: () => ({ version: documentVersion, layout, states: {} }) })
+      const emitted = yield* Deferred.make<Schema.Json>()
+      const element = yield* mounted({ registry, defaultDocument: () => ({ version: documentVersion, layout, states: {} }) }, message => {
+        if (message._tag === 'BodyEmitted') Deferred.doneUnsafe(emitted, Effect.succeed(message.event))
+      })
       const frame = yield* appeared(element, 'iframe[data-wb-frame="Board"]')
       expect(frame.getAttribute('sandbox')).toBe('allow-scripts')
       expect(frame.getAttribute('src')).toBe('/ui/frame/graph/boards/main.html')
@@ -387,6 +390,12 @@ describe('a plugin frame on the Effect UI registry', () => {
         ok: true,
         output: { presets: [] },
       })
+
+      // A frame may open another panel (a plugin's page), as an island's `OpenPanel` does; a page command (one that may
+      // act for a person) is not something a sandboxed page can send, so the page drops it unread.
+      window.dispatchEvent(new MessageEvent('message', { data: { type: 'mao.command', command: 'approval.approve', input: {} }, source: frameWindow }))
+      window.dispatchEvent(new MessageEvent('message', { data: { type: 'mao.open', kind: 'plugin', params: { plugin: 'graph' } }, source: frameWindow }))
+      expect(yield* Deferred.await(emitted)).toEqual({ _tag: 'OpenPanel', kind: 'plugin', params: { plugin: 'graph' } })
     }).pipe(Effect.scoped, Effect.provide(services)),
   )
 
