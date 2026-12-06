@@ -24,6 +24,7 @@ import {
   HostTarget,
   hostTargets,
 } from '../contracts.ts'
+import { HostFormat } from './format.ts'
 
 /**
  * The Host panel (owner round 28 item 6; `docs/research/host-performance-2026-12-05.md`). Stats' and btop's summary on
@@ -168,21 +169,6 @@ const HostModel = Schema.Struct({
 type HostModel = typeof HostModel.Type
 
 const HostDef = Html.component({ name: 'Host', model: HostModel, message: HostMessage, events: IslandEvents })
-
-const byteUnits = ['B', 'KB', 'MB', 'GB', 'TB'] as const
-
-/** `1.4 GB`, `512 MB`: binary steps, one decimal under ten, as Activity Monitor prints memory. */
-const bytes = (value: number): string => {
-  let scaled = value
-  let unit = 0
-  while (scaled >= 1024 && unit < byteUnits.length - 1) {
-    scaled /= 1024
-    unit += 1
-  }
-  return `${unit === 0 || scaled >= 10 ? Math.round(scaled) : scaled.toFixed(1)} ${byteUnits[unit]}`
-}
-
-const percent = (value: number): string => `${value >= 10 ? Math.round(value) : value.toFixed(1)}%`
 
 /** htop's TIME+: `1:02:03` past an hour, `2:03.4` under it. */
 const cpuTime = (ms: number): string => {
@@ -454,16 +440,18 @@ const tilesView = HostDef.fragment((h, metrics: HostMetrics) => {
       tile(h, {
         id: 'cpu',
         label: 'CPU',
-        value: metrics.cpuPercent === null ? '—' : percent(metrics.cpuPercent),
-        detail: `maocode ${percent(maocodeCpu)} · ${cores} cores`,
+        value: metrics.cpuPercent === null ? '—' : HostFormat.percent(metrics.cpuPercent),
+        detail: `maocode ${HostFormat.percent(maocodeCpu)} · ${cores} cores`,
         chart: h.div.class(styles.chart).children(...bars(h, { values: series(history, sample => sample.cpuPercent), max: 100 })),
       }),
       tile(h, {
         id: 'memory',
         label: 'Memory',
-        value: metrics.memory === null ? '—' : bytes(metrics.memory.usedBytes),
+        value: metrics.memory === null ? '—' : HostFormat.bytes(metrics.memory.usedBytes),
         detail:
-          metrics.memory === null ? 'not readable here' : `of ${bytes(metrics.memory.totalBytes)} · maocode ${bytes(history.at(-1)?.maocodeMemoryBytes ?? 0)}`,
+          metrics.memory === null
+            ? 'not readable here'
+            : `of ${HostFormat.bytes(metrics.memory.totalBytes)} · maocode ${HostFormat.bytes(history.at(-1)?.maocodeMemoryBytes ?? 0)}`,
         chart: h.div
           .class(styles.chart)
           .children(...bars(h, { values: series(history, sample => sample.memoryUsedBytes), max: metrics.memory?.totalBytes ?? 0 })),
@@ -478,9 +466,11 @@ const tilesView = HostDef.fragment((h, metrics: HostMetrics) => {
       tile(h, {
         id: 'disk',
         label: 'Disk',
-        value: metrics.disk === null ? '—' : `${bytes(metrics.disk.availableBytes)} free`,
+        value: metrics.disk === null ? '—' : `${HostFormat.bytes(metrics.disk.availableBytes)} free`,
         detail:
-          metrics.disk === null ? 'not readable here' : `of ${bytes(metrics.disk.totalBytes)} · ${metrics.disk.path.split('/').filter(Boolean).at(-1) ?? '/'}`,
+          metrics.disk === null
+            ? 'not readable here'
+            : `of ${HostFormat.bytes(metrics.disk.totalBytes)} · ${metrics.disk.path.split('/').filter(Boolean).at(-1) ?? '/'}`,
         chart:
           metrics.disk === null
             ? h.div.class(styles.meter)
@@ -497,8 +487,8 @@ const tilesView = HostDef.fragment((h, metrics: HostMetrics) => {
       tile(h, {
         id: 'network',
         label: 'Network',
-        value: metrics.network === null ? '—' : `↓ ${bytes(metrics.network.receivedPerSecond)}/s`,
-        detail: metrics.network === null ? 'rates appear after the second reading' : `↑ ${bytes(metrics.network.sentPerSecond)}/s`,
+        value: metrics.network === null ? '—' : `↓ ${HostFormat.bytes(metrics.network.receivedPerSecond)}/s`,
+        detail: metrics.network === null ? 'rates appear after the second reading' : `↑ ${HostFormat.bytes(metrics.network.sentPerSecond)}/s`,
         chart: h.div
           .class(styles.chartMirror)
           .children(
@@ -537,8 +527,8 @@ const totalRow = (
     .class(classes(styles.usageRow, styles.totalRow, options.thread && styles.threadRow))
     .children(
       h.span.class(options.thread ? false : styles.totalLabel).children('Total'),
-      h.span.class(styles.totalNumber).children(percent(machineShare(cpu, options.cores))),
-      h.span.class(styles.totalNumber).children(bytes(memory)),
+      h.span.class(styles.totalNumber).children(HostFormat.percent(machineShare(cpu, options.cores))),
+      h.span.class(styles.totalNumber).children(HostFormat.bytes(memory)),
       h.span.class(classes(styles.totalNumber, styles.ownerCount)).children(String(processes)),
     )
 }
@@ -560,7 +550,7 @@ const maocodeView = HostDef.fragment((h, metrics: HostMetrics) => {
           h.span
             .class(panelClasses.mono)
             .children(
-              `${percent(machineShare(totalCpu, metrics.host.cores))} CPU · ${bytes(totalMemory)} · ${processes} ${processes === 1 ? 'process' : 'processes'}`,
+              `${HostFormat.percent(machineShare(totalCpu, metrics.host.cores))} CPU · ${HostFormat.bytes(totalMemory)} · ${processes} ${processes === 1 ? 'process' : 'processes'}`,
             ),
         ),
       h.div
@@ -593,8 +583,8 @@ const maocodeView = HostDef.fragment((h, metrics: HostMetrics) => {
                     .children(
                       usage.owner.thread === null ? usage.owner.label : `${usage.owner.label} · ${titles.get(usage.owner.thread) ?? usage.owner.thread}`,
                     ),
-                  h.span.class(styles.number).children(percent(machineShare(usage.cpuPercent, metrics.host.cores))),
-                  h.span.class(styles.number).children(bytes(usage.memoryBytes)),
+                  h.span.class(styles.number).children(HostFormat.percent(machineShare(usage.cpuPercent, metrics.host.cores))),
+                  h.span.class(styles.number).children(HostFormat.bytes(usage.memoryBytes)),
                   h.span.class(classes(styles.number, styles.ownerCount)).children(String(usage.processes)),
                 ),
             ),
@@ -629,8 +619,8 @@ const threadsView = HostDef.fragment((h, metrics: HostMetrics) =>
                     .class(truncate)
                     .attr('data-tip', usage.thread)
                     .children(usage.title ?? usage.thread),
-                  h.span.class(styles.number).children(percent(machineShare(usage.cpuPercent, metrics.host.cores))),
-                  h.span.class(styles.number).children(bytes(usage.memoryBytes)),
+                  h.span.class(styles.number).children(HostFormat.percent(machineShare(usage.cpuPercent, metrics.host.cores))),
+                  h.span.class(styles.number).children(HostFormat.bytes(usage.memoryBytes)),
                   h.span.class(classes(styles.number, styles.ownerCount)).children(String(usage.processes)),
                 ),
             ),
@@ -685,8 +675,8 @@ const processRow = HostDef.fragment((h, model: HostModel, row: HostProcess) => {
           h.span
             .class(classes(styles.wide, panelClasses.chips))
             .children(row.owner === null ? [] : [ownerChip(h, row.owner), h.span.class(classes(styles.command, truncate)).children(row.owner.thread ?? '')]),
-          h.span.class(styles.number).children(percent(row.cpuPercent)),
-          h.span.class(styles.number).children(bytes(row.memoryBytes)),
+          h.span.class(styles.number).children(HostFormat.percent(row.cpuPercent)),
+          h.span.class(styles.number).children(HostFormat.bytes(row.memoryBytes)),
           h.span.class(classes(styles.number, styles.wide)).children(cpuTime(row.cpuTimeMs)),
           h.span.class(classes(styles.number, styles.wide)).children(String(row.pid)),
           h.span.class(styles.number).children(end),
@@ -794,8 +784,8 @@ const targetOf = (model: HostModel): HostTarget | undefined => model.targets?.fi
 /** Netdata's offline node: what the machine is, why nothing there answers, what it last said and the one step that fixes it. */
 const unreadableView = HostDef.fragment((h, target: Extract<HostTarget, { readonly _tag: 'Worker' }>) => {
   const reported = [
-    target.freeDiskBytes === null ? '' : `${bytes(target.freeDiskBytes)} disk free`,
-    target.freeMemoryBytes === null ? '' : `${bytes(target.freeMemoryBytes)} memory free`,
+    target.freeDiskBytes === null ? '' : `${HostFormat.bytes(target.freeDiskBytes)} disk free`,
+    target.freeMemoryBytes === null ? '' : `${HostFormat.bytes(target.freeMemoryBytes)} memory free`,
   ].filter(Boolean)
   return h.div.attr('data-host-unreadable', target.id).children(
     PanelParts.empty(h, {

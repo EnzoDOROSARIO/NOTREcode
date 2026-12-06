@@ -10,7 +10,10 @@
     "./contracts": "./src/contracts.ts",
     "./exposures": "./src/exposures.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
-    "./ui/host": "./src/ui/host.ts"
+    "./ui/host": "./src/ui/host.ts",
+    "./ui/status-cpu": "./src/ui/status-cpu.ts",
+    "./ui/status-memory": "./src/ui/status-memory.ts",
+    "./ui/status-disk": "./src/ui/status-disk.ts"
   },
   "dependencies": {
     "@effect/ui": "catalog:",
