@@ -153,6 +153,49 @@ describe('the Files panel', () => {
     }),
   )
 
+  // VS Code's explorer keys: one tab stop, ↑↓ walk the visible rows, → opens a folder then enters it, ← closes it then
+  // climbs to its parent, Home and End jump to the ends; Enter and Space stay the row button's own press.
+  it.effect('walks the tree with the explorer keys, one tab stop that follows the cursor', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      const tree = Locator.attr('data-files-tree')
+      s.expect(Locator.attr('data-files-folder', 'src'))
+        .toHaveAttribute('tabindex', '0')
+        .expect(Locator.attr('data-files-folder', 'dist'))
+        .toHaveAttribute('tabindex', '-1')
+        .keydown(tree, 'ArrowDown')
+        .resolve(HtmlCommand.Focus, { found: true })
+        .expect(Locator.attr('data-files-folder', 'dist'))
+        .toHaveAttribute('tabindex', '0')
+        .keydown(tree, 'End')
+        .resolve(HtmlCommand.Focus, { found: true })
+        .expect(Locator.attr('data-files-file', 'README.md'))
+        .toHaveAttribute('tabindex', '0')
+        .keydown(tree, 'Home')
+        .resolve(HtmlCommand.Focus, { found: true })
+        .keydown(tree, 'ArrowRight')
+        .expectExact(ListFolder.make({ thread: 't1', path: 'src' }))
+        .resolve(ListFolder, FilesMessage.Listed({ path: 'src', entries: src, truncated: false }))
+        .expect(Locator.attr('data-files-node', 'src'))
+        .toHaveAttribute('aria-expanded', 'true')
+        .keydown(tree, 'ArrowRight')
+        .resolve(HtmlCommand.Focus, { found: true })
+        .expect(Locator.attr('data-files-file', 'src/index.ts'))
+        .toHaveAttribute('tabindex', '0')
+        .keydown(tree, 'ArrowLeft')
+        .resolve(HtmlCommand.Focus, { found: true })
+        .expect(Locator.attr('data-files-folder', 'src'))
+        .toHaveAttribute('tabindex', '0')
+        .keydown(tree, 'ArrowLeft')
+        .expect(Locator.attr('data-files-node', 'src'))
+        .toHaveAttribute('aria-expanded', 'false')
+        .keydown(tree, 'ArrowUp')
+        .expect(Locator.attr('data-files-folder', 'src'))
+        .toHaveAttribute('tabindex', '0')
+        .expectNone()
+    }),
+  )
+
   it.effect('says which thread to open from when it has none, and reads nothing', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(FilesNoDeps, {})

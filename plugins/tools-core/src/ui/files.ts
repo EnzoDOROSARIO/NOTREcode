@@ -42,6 +42,10 @@ type DirState = typeof DirState.Type
 
 const DocStatus = Schema.Literals(['none', 'loading', 'text', 'image', 'binary', 'failed'])
 
+/** VS Code's explorer keys the tree answers; Enter and Space stay the focused row button's own press. */
+const TreeKey = Schema.Literals(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End'])
+const isTreeKey = Schema.is(TreeKey)
+
 export const FilesMessage = UiSchema.TaggedEnum({
   /** The panel's thread, file and line as it opened: params first, then its URL state. */
   Started: { thread: Schema.String, file: Schema.String, line: Schema.Int },
@@ -52,6 +56,9 @@ export const FilesMessage = UiSchema.TaggedEnum({
   Listed: { path: Schema.String, entries: Schema.Array(FsEntry), truncated: Schema.Boolean },
   ListFailed: { path: Schema.String, message: Schema.String },
   ClickedFolder: { path: Schema.String },
+  /** A key on the tree (VS Code's explorer keys): ↑ ↓ Home End move the cursor, → and ← open, enter, close or climb. */
+  PressedTreeKey: { key: TreeKey },
+  FocusedRow: {},
   ClickedFile: { path: Schema.String },
   ClickedLine: { line: Schema.Int },
   ClickedTree: {},
@@ -81,6 +88,8 @@ const FilesModel = Schema.Struct({
   dirs: Schema.Record(Schema.String, DirState),
   /** The folders open in the tree. */
   expanded: Schema.Array(Schema.String),
+  /** The tree's one tab stop, the row the keys move from (`''`: the open file, else the first row). */
+  cursor: Schema.String,
   showTree: Schema.Boolean,
   file: Schema.String,
   line: Schema.Int,
@@ -196,6 +205,30 @@ export class SaveFile extends Command.Service<SaveFile>()('files-island/SaveFile
 }
 
 const lineRef = Html.ref('FilesSelectedLine', 'div')
+const cursorRef = Html.ref('FilesTreeCursor', 'button')
+
+/** A row the tree draws, in the order it draws them: what the explorer keys walk. */
+interface TreeRow {
+  readonly path: string
+  readonly parent: string
+  readonly folder: boolean
+  readonly open: boolean
+}
+
+const visibleRows = (model: FilesModel, folder = ''): ReadonlyArray<TreeRow> => {
+  const state = model.dirs[folder]
+  if (state === undefined || state.status !== 'loaded') return []
+  return state.entries.flatMap(entry => {
+    const path = joinPath(folder, entry.name)
+    if (entry.kind !== 'directory') return [{ path, parent: folder, folder: false, open: false }]
+    const open = model.expanded.includes(path)
+    return [{ path, parent: folder, folder: true, open }, ...(open ? visibleRows(model, path) : [])]
+  })
+}
+
+/** The row holding the tab stop: the cursor while it is drawn, else the open file's row, else the first. */
+const cursorOf = (model: FilesModel, rows: ReadonlyArray<TreeRow> = visibleRows(model)): string =>
+  [model.cursor, model.file].find(path => path !== '' && rows.some(row => row.path === path)) ?? rows[0]?.path ?? ''
 
 const listFolder = (model: FilesModel, path: string) => ListFolder.make({ thread: model.thread, path })
 
@@ -221,6 +254,13 @@ const openFile = ($: Step, file: string, line: number): Step => {
 }
 
 const loadingDir: DirState = { status: 'loading', entries: [], truncated: false, error: '' }
+
+/** Opens a folder (listing it the first time) or closes it. */
+const toggleFolder = ($: Step, path: string): Step => {
+  if ($.model.expanded.includes(path)) return $.evolve({ expanded: $.model.expanded.filter(folder => folder !== path) })
+  const opened = $.evolve({ expanded: [...$.model.expanded, path] })
+  return $.model.dirs[path]?.status === 'loaded' ? opened : opened.evolve({ dirs: { ...$.model.dirs, [path]: loadingDir } }).run(listFolder($.model, path))
+}
 
 const dirty = (model: FilesModel) => model.editing && model.draft !== model.text
 
@@ -379,7 +419,7 @@ type H = Html.H<FilesMessage>
 const icon = (h: H, mask: string) => h.span.attr('aria-hidden', 'true').class(classes(mask, styles.icon))
 
 /** One folder's rows, its open subfolders nested under it, as dshfiles' tree draws them. */
-const folderRows = (h: H, model: FilesModel, folder: string, depth: number): View.Children<FilesMessage> => {
+const folderRows = (h: H, model: FilesModel, folder: string, depth: number, cursor: string): View.Children<FilesMessage> => {
   const state = model.dirs[folder]
   const indent = `${4 + depth * 12}px`
   if (state === undefined || state.status === 'loading')
@@ -389,6 +429,7 @@ const folderRows = (h: H, model: FilesModel, folder: string, depth: number): Vie
     const path = joinPath(folder, entry.name)
     if (entry.kind === 'directory') {
       const open = model.expanded.includes(path)
+      const button = h.button
       return [
         h.li
           .key(path)
@@ -396,10 +437,11 @@ const folderRows = (h: H, model: FilesModel, folder: string, depth: number): Vie
           .attr('data-files-node', path)
           .attr('aria-expanded', String(open))
           .children(
-            h.button
+            (path === cursor ? button.ref(cursorRef) : button)
               .attr('type', 'button')
               .attr('data-files-folder', path)
               .attr('data-tip', path)
+              .attr('tabindex', path === cursor ? '0' : '-1')
               .class(classes(styles.row, entry.ignored && styles.rowIgnored))
               .style({ paddingInlineStart: indent })
               .on('click', FilesMessage.ClickedFolder({ path }))
@@ -412,22 +454,24 @@ const folderRows = (h: H, model: FilesModel, folder: string, depth: number): Vie
               ? h.ul
                   .attr('role', 'group')
                   .class(styles.group)
-                  .children(...folderRows(h, model, path, depth + 1))
+                  .children(...folderRows(h, model, path, depth + 1, cursor))
               : null,
           ),
       ]
     }
     const active = path === model.file
+    const button = h.button
     return [
       h.li
         .key(path)
         .attr('role', 'treeitem')
         .attr('aria-selected', String(active))
         .children(
-          h.button
+          (path === cursor ? button.ref(cursorRef) : button)
             .attr('type', 'button')
             .attr('data-files-file', path)
             .attr('data-tip', path)
+            .attr('tabindex', path === cursor ? '0' : '-1')
             .attr('aria-current', active ? 'true' : 'false')
             .class(classes(active ? styles.rowActive : styles.row, entry.ignored && styles.rowIgnored))
             .style({ paddingInlineStart: indent })
@@ -545,6 +589,7 @@ export const FilesNoDeps = FilesDef.make({
       refusal: '',
       dirs: {},
       expanded: [''],
+      cursor: '',
       showTree: true,
       file: '',
       line: 0,
@@ -573,16 +618,41 @@ export const FilesNoDeps = FilesDef.make({
     Listed: ($, { path, entries, truncated }) =>
       $.evolve({ dirs: { ...$.model.dirs, [path]: { status: 'loaded', entries: [...entries], truncated, error: '' } } }),
     ListFailed: ($, { path, message }) => $.evolve({ dirs: { ...$.model.dirs, [path]: { status: 'failed', entries: [], truncated: false, error: message } } }),
-    ClickedFolder: ($, { path }) => {
-      const open = $.model.expanded.includes(path)
-      if (open) return $.evolve({ expanded: $.model.expanded.filter(folder => folder !== path) })
-      const opened = $.evolve({ expanded: [...$.model.expanded, path] })
-      return $.model.dirs[path]?.status === 'loaded' ? opened : opened.evolve({ dirs: { ...$.model.dirs, [path]: loadingDir } }).run(listFolder($.model, path))
+    PressedTreeKey: ($, { key }) => {
+      const rows = visibleRows($.model)
+      const at = rows.findIndex(row => row.path === cursorOf($.model, rows))
+      const row = rows[at]
+      if (row === undefined) return $
+      const moveTo = (index: number) => {
+        const next = rows[Math.max(0, Math.min(rows.length - 1, index))]
+        return next === undefined || next.path === row.path
+          ? $
+          : $.evolve({ cursor: next.path }).run(HtmlCommand.focus(cursorRef, () => FilesMessage.FocusedRow()))
+      }
+      switch (key) {
+        case 'ArrowDown':
+          return moveTo(at + 1)
+        case 'ArrowUp':
+          return moveTo(at - 1)
+        case 'Home':
+          return moveTo(0)
+        case 'End':
+          return moveTo(rows.length - 1)
+        case 'ArrowRight':
+          if (!row.folder) return $
+          if (!row.open) return toggleFolder($.evolve({ cursor: row.path }), row.path)
+          return rows[at + 1]?.parent === row.path ? moveTo(at + 1) : $
+        case 'ArrowLeft':
+          if (row.folder && row.open) return toggleFolder($.evolve({ cursor: row.path }), row.path)
+          return row.parent === '' ? $ : moveTo(rows.findIndex(each => each.path === row.parent))
+      }
     },
+    FocusedRow: $ => $,
+    ClickedFolder: ($, { path }) => toggleFolder($.evolve({ cursor: path }), path),
     ClickedFile: ($, { path }) => {
       if (dirty($.model)) return $.evolve({ notice: 'Save or cancel the edit first.' })
-      if (path === $.model.file && $.model.doc !== 'failed') return $
-      return openFile($.run(filesUrl.save({ file: path, line: '' }, 'push')), path, 0)
+      if (path === $.model.file && $.model.doc !== 'failed') return $.evolve({ cursor: path })
+      return openFile($.evolve({ cursor: path }).run(filesUrl.save({ file: path, line: '' }, 'push')), path, 0)
     },
     ClickedLine: ($, { line }) => $.evolve({ line }).run(filesUrl.save({ line: String(line) })),
     ClickedTree: $ => $.evolve({ showTree: !$.model.showTree }),
@@ -654,13 +724,14 @@ export const FilesNoDeps = FilesDef.make({
           ? h.nav
               .attr('data-files-tree', '')
               .attr('aria-label', 'Workspace files')
+              .on('keydown', ({ key }) => (isTreeKey(key) ? FilesMessage.PressedTreeKey({ key }) : undefined), { preventDefault: true })
               .class(classes(styles.tree, phoneTargets))
               .children(
                 h.p.class(styles.treeHeading).children('Files'),
                 h.ul
                   .attr('role', 'tree')
                   .class(styles.group)
-                  .children(...folderRows(h, model, '', 0)),
+                  .children(...folderRows(h, model, '', 0, cursorOf(model))),
               )
           : null,
         model.conflict
