@@ -306,6 +306,11 @@ The members settings tab (`plugins/members/ui/settings.html`) is the worked exam
     `rank`. A slot item of `markdown.code:<language>` draws a whole block in place of its code with
     `{ threadId, language, text }`; the bar keeps its buttons and Copy. Both wait for the closing fence, so a streaming
     block stays code. `plugins/terminal/src/ui-metadata.ts` (`runCodeBlock`) is the worked example of an action.
+12. **A status item needs no code**: a `StatusItem` names a query (`operation`, `input`, a dotted `field`, a `watch`
+    subscription), the `label` templates its answer fills (`{count}`, the count `field` reads; `{path}`, a field of the
+    answer; the first template that fills wins) and the page command a press runs. The web status bar, the TUI status
+    line and `mao status` all draw it from that one declaration; while `field` counts zero, or the query fails, it draws
+    nothing.
 
 Try it in the dev app: `MAOCODE_WEB_PLUGINS=docs/guide/hello-panel/src/plugin.ts pnpm --filter @maocode/web run dev`
 (`MAOCODE_WEB_ENABLE=members` also turns on a built-in that is off by default).

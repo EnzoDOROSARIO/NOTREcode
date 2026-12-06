@@ -209,6 +209,26 @@ describe('plugin UI sources on the Effect UI registry', () => {
     expect(registry.slotItems(settingControlSlot('secret-ref'))).toEqual([])
   })
 
+  it('registers a StatusItem as a status bar item drawn by the page, and drops it with its plugin', async () => {
+    const registry = createRegistry<IslandParams>()
+    const status: UiContribution = {
+      _tag: 'StatusItem',
+      plugin: 'watchtower',
+      id: 'new',
+      title: 'Watchtower',
+      query: { operation: 'watchtower.diff', field: 'newCommits' },
+      label: ['Watchtower · {count} new'],
+      rank: 300,
+    }
+    const dispose = PluginUi.registerContributions({ registry, entries: [status], builtins: {}, invoke: () => Effect.die('unused') })
+    const [item] = registry.slotItems('statusbar.items')
+    expect([item?.plugin, item?.id, item?.title, item?.rank]).toEqual(['watchtower', 'watchtower.new', 'Watchtower', 300])
+    // Its body is the page's own generic chip: nothing of the plugin's loads.
+    expect((await item?.body?.())?.component).toBeDefined()
+    dispose()
+    expect(registry.slotItems('statusbar.items')).toEqual([])
+  })
+
   it('refuses a built-in or an island the page does not have, naming the update', async () => {
     const registry = createRegistry<IslandParams>()
     PluginUi.registerContributions({

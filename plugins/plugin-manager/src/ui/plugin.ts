@@ -628,6 +628,7 @@ const kindWords = {
   'menu-item': 'Menu entry',
   'path-opener': 'File opener',
   'code-block-action': 'Code block action',
+  'status-item': 'Status item',
   theme: 'Theme',
 } satisfies Record<string, string>
 

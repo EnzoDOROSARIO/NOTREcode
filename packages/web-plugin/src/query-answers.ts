@@ -1,0 +1,40 @@
+import type { Schema } from 'effect'
+import { Duration, Effect, Stream } from 'effect'
+import { encodedOperation } from '@maocode/transport/client'
+import { KernelClient } from './client.ts'
+
+/**
+ * A declared query's answers as they change (`PanelKind.badge`, `StatusItem.query`): read once connected, then again on
+ * every event of its `watch` subscription, or every 30 s while the page is visible when it names none. A failed read
+ * (the plugin turned off, the query refused) answers `null`, so a stale value never stays; a watch that ends or fails
+ * falls back to the 30 s read.
+ */
+
+/** How long a burst of events (a watch's first snapshot, one row per item) settles before the query is read again. */
+const settle = Duration.millis(150)
+const pollEvery = Duration.seconds(30)
+
+const visible = () => globalThis.document?.visibilityState !== 'hidden'
+
+export const queryAnswers = (query: {
+  readonly operation: string
+  readonly input?: Readonly<Record<string, Schema.Json>> | undefined
+  readonly watch?: string | undefined
+}): Stream.Stream<Schema.Json | null, never, KernelClient> =>
+  Stream.unwrap(
+    KernelClient.use(client => {
+      const read = client.invokeById(query.operation, query.input ?? {}).pipe(Effect.orElseSucceed(() => null))
+      const poll = Stream.tick(pollEvery).pipe(Stream.filter(visible))
+      const triggers =
+        query.watch === undefined
+          ? poll
+          : Stream.concat(
+              Stream.make(undefined),
+              client.stream(encodedOperation(query.watch, 'subscription'), {}).pipe(
+                Stream.debounce(settle),
+                Stream.catch(() => poll),
+              ),
+            )
+      return Effect.succeed(triggers.pipe(Stream.mapEffect(() => read)))
+    }),
+  )

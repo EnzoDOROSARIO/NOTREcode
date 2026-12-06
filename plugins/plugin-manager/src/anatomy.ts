@@ -18,6 +18,7 @@ const uiKinds = {
   MenuItem: 'menu-item',
   PathOpener: 'path-opener',
   CodeBlockAction: 'code-block-action',
+  StatusItem: 'status-item',
   Theme: 'theme',
 } satisfies Record<UiContribution['_tag'], string>
 

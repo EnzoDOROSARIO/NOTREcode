@@ -1,6 +1,7 @@
-import { contribute, defineOperation, whenLoaded } from '@maocode/kernel'
+import { contribute, defineOperation, Kernel, whenLoaded } from '@maocode/kernel'
 import { Effect, Schema } from 'effect'
 import { SettingsCategory } from './settings-category.ts'
+import { countOf, FieldPath, fieldOf, StatusItem as StatusItemEntry, StatusItemText, StatusItems } from './status-items.ts'
 
 /**
  * The UI plugins contribute, as data any client reads: the named slots and panel kinds (`ui.contributions`), where a
@@ -173,7 +174,7 @@ const JsonObject = Schema.Record(Schema.String, Schema.Json)
 export const PanelBadge = Schema.Struct({
   operation: Schema.NonEmptyString,
   input: Schema.optionalKey(JsonObject),
-  field: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/))),
+  field: Schema.optionalKey(FieldPath),
   watch: Schema.optionalKey(Schema.NonEmptyString),
   tone: Schema.optionalKey(Schema.Literals(['accent', 'danger'])),
 })
@@ -189,18 +190,6 @@ const SlotWhen = Schema.Struct({
     (clause.equals === undefined) === (clause.not === undefined) ? `a when clause on ${clause.param} names exactly one of equals or not` : undefined,
   ),
 )
-
-const isJsonObject = Schema.is(JsonObject)
-
-const fieldOf = (value: Schema.Json | undefined, key: string): Schema.Json | undefined =>
-  value !== undefined && isJsonObject(value) && Object.hasOwn(value, key) ? value[key] : undefined
-
-/** The count a badge's `field` names in its query's answer: a whole number, or a list's length; anything else counts none. */
-const countOf = (answer: Schema.Json, field: string | undefined): number => {
-  const value = (field === undefined ? [] : field.split('.')).reduce<Schema.Json | undefined>(fieldOf, answer)
-  if (Array.isArray(value)) return value.length
-  return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : 0
-}
 
 /** How the page reads a `PanelBadge`'s count from its query's answer. */
 export class PanelBadges {
@@ -220,9 +209,6 @@ export class PageCommandRuns {
 
 /** The command id segment a plugin owns: its id with the characters a command id cannot hold dropped (`side-chat` → `sidechat`). */
 const pageCommandSegment = (plugin: string) => plugin.toLowerCase().replace(/[^a-z0-9]/gu, '')
-
-/** A dotted path into a JSON answer (`threads`, `item.title`). */
-const FieldPath = Schema.String.check(Schema.isPattern(/^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/))
 
 /**
  * Templates over one row of a `MentionSource`'s answer: `{title}`, `b:{id}`, `{updatedAt|ago}`. A template whose field is
@@ -534,6 +520,7 @@ export const UiContribution = Schema.Union([
   MenuItem,
   PathOpener,
   CodeBlockAction,
+  StatusItemEntry,
   Schema.TaggedStruct('PanelKind', {
     plugin: Schema.NonEmptyString,
     id: Schema.NonEmptyString,
@@ -836,6 +823,7 @@ export type ThemeContribution = Extract<UiContribution, { readonly _tag: 'Theme'
 export type MenuItem = Extract<UiContribution, { readonly _tag: 'MenuItem' }>
 export type PathOpener = Extract<UiContribution, { readonly _tag: 'PathOpener' }>
 export type CodeBlockAction = Extract<UiContribution, { readonly _tag: 'CodeBlockAction' }>
+export type StatusItem = Extract<UiContribution, { readonly _tag: 'StatusItem' }>
 export type PaletteScope = typeof PaletteScope.Type
 export type MentionChip = typeof MentionChip.Type
 
@@ -846,6 +834,22 @@ export const uiContributions = defineOperation({
     "The UI plugins contribute: panel kinds (dockable views, with the params they open on and where they open), slot items (named places such as thread.header.actions or statusbar.items) with their order constraints and where their code loads from, tool row views, Settings pages, the composer's `/` commands, its `@` mention sources, the row kinds a list's focused row stands for, typed page commands (`page.<plugin>.<name>`), context menu entries that run one, what opens a file path an answer links to, and themes (colours per scheme and an optional decoration). Plugins add entries with `contributeUi`. Read-only.",
   input: Schema.Struct({ slot: Schema.optionalKey(SlotName) }),
   output: Schema.Array(UiContribution),
+})
+
+export const uiStatusItems = defineOperation({
+  id: 'ui.statusItems',
+  kind: 'query',
+  description:
+    "The plugins' status items (`StatusItem` in `ui.contributions`) that have a text now, in declared order: each item's query read and its label filled, the words the web status bar draws. The TUI status line and `mao status` show these. Read-only.",
+  input: Schema.Struct({}),
+  output: Schema.Array(StatusItemText),
+})
+
+/** `ui.statusItems` read through the kernel by operation id, so the layout serves it without knowing any plugin's query. */
+export const statusItemsImpl = contribute(uiStatusItems).impl({
+  name: 'status-items',
+  strength: 'default',
+  run: () => Effect.flatMap(Kernel, kernel => StatusItems.read((operation, input) => kernel.invokeEncoded(operation, input))),
 })
 
 /**

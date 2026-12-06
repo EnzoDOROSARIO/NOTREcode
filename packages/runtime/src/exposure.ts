@@ -869,6 +869,7 @@ export const uiOperations: ReadonlyArray<string> = [
   'docklayout.presets.get',
   'docklayout.presets.save',
   'ui.contributions',
+  'ui.statusItems',
   'ui.module',
   // Inspect (off by default): why a region item is there, the mode it reads, and hiding one item through web.regions.
   'ui.provenance',

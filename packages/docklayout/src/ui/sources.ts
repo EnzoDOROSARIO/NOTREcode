@@ -556,6 +556,19 @@ const registerContributions = <R>(options: {
     if (entry._tag === 'MenuItem') return [options.registry.registerMenuItem(entry)]
     if (entry._tag === 'PathOpener') return [options.registry.registerPathOpener(entry)]
     if (entry._tag === 'CodeBlockAction') return [options.registry.registerCodeBlockAction(entry)]
+    // A status item ships no code: its chip is the page's one generic island, built from the item's data and loaded with
+    // the first item a status bar draws.
+    if (entry._tag === 'StatusItem') {
+      const { _tag, query: _query, label: _label, tone: _tone, command: _command, id, ...carried } = entry
+      return [
+        options.registry.registerSlotItem({
+          ...carried,
+          slot: 'statusbar.items',
+          id: `${entry.plugin}.${id}`,
+          body: () => import('@maocode/web-plugin/status-item').then(module => islandBody({ id, island: module.statusItemIsland(entry), search })),
+        }),
+      ]
+    }
     if (entry._tag === 'SettingControl')
       return [
         options.registry.registerSlotItem(

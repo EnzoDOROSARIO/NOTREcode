@@ -1,5 +1,5 @@
 import { defineOperation } from '@maocode/kernel'
-import { uiContributions, uiModule } from '@maocode/runtime-contracts/ui'
+import { uiContributions, uiModule, uiStatusItems } from '@maocode/runtime-contracts/ui'
 import { Schema } from 'effect'
 import { LayoutDocument, LayoutDocumentInvalid } from './layout/document.ts'
 
@@ -121,6 +121,7 @@ export const layoutPresetsRemove = defineOperation({
 
 export const layoutOperations = [
   uiContributions,
+  uiStatusItems,
   uiModule,
   layoutGet,
   layoutSet,

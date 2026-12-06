@@ -1,0 +1,92 @@
+import { assert, describe, it } from '@effect/vitest'
+import { contribute, defineOperation, definePlugin, makeKernel } from '@maocode/kernel'
+import { Effect, Schema } from 'effect'
+import { StatusItems } from '../src/status-items.ts'
+import { statusItemsImpl, UiContribution, uiContributions, uiStatusItems } from '../src/ui.ts'
+
+/**
+ * A status-bar item as data (additions A7, golden rule 16): a query, the label its answer fills and the page command a
+ * press runs, which the web status bar, the TUI status line and `mao status` all draw from the one declaration.
+ */
+
+const watchtower = {
+  _tag: 'StatusItem',
+  plugin: 'watchtower',
+  id: 'new',
+  title: 'Watchtower',
+  query: { operation: 'watchtower.diff', field: 'newCommits' },
+  label: ['Watchtower · {count} new'],
+  command: { command: 'page.panel.open', input: { kind: 'watchtower' } },
+} as const
+
+const decode = Schema.decodeUnknownResult(UiContribution)
+
+describe('StatusItem', () => {
+  it('is a UI contribution any client decodes', () => {
+    assert.deepStrictEqual(Schema.decodeUnknownSync(UiContribution)(watchtower), watchtower)
+    const bare = { _tag: 'StatusItem', plugin: 'x', id: 'branch', title: 'Branch', query: { operation: 'x.branch' }, label: ['⎇ {name}'] } as const
+    assert.deepStrictEqual(Schema.decodeUnknownSync(UiContribution)(bare), bare)
+  })
+
+  it('names a query, at least one label and a page command', () => {
+    assert.isTrue(decode({ ...watchtower, label: [] })._tag === 'Failure', 'an item has a label')
+    assert.isTrue(decode({ ...watchtower, command: { command: 'watchtower.scan', input: {} } })._tag === 'Failure', 'a press runs a page.* command')
+    assert.isTrue(decode({ ...watchtower, query: { operation: '' } })._tag === 'Failure', 'an item reads a query')
+  })
+
+  it('draws the first label its answer fills, and nothing while its field counts zero', () => {
+    assert.strictEqual(StatusItems.text({ item: watchtower, answer: { newCommits: 3 } }), 'Watchtower · 3 new')
+    assert.strictEqual(StatusItems.text({ item: watchtower, answer: { newCommits: 0 } }), null)
+    assert.strictEqual(StatusItems.text({ item: { ...watchtower, query: { operation: 'x', field: 'rows' } }, answer: { rows: [1, 2] } }), 'Watchtower · 2 new')
+    const branch = { ...watchtower, query: { operation: 'x.branch' }, label: ['⎇ {name} · {ahead}↑', '⎇ {name}'] }
+    assert.strictEqual(StatusItems.text({ item: branch, answer: { name: 'main', ahead: 2 } }), '⎇ main · 2↑')
+    assert.strictEqual(StatusItems.text({ item: branch, answer: { name: 'main' } }), '⎇ main')
+    assert.strictEqual(StatusItems.text({ item: branch, answer: {} }), null)
+  })
+})
+
+/** The read every client shares (`StatusItems.read`), on a real kernel: `ui.contributions`, then each item's query. */
+describe('reading the status items', () => {
+  const count = defineOperation({
+    id: 'demo.count',
+    kind: 'query',
+    description: 'A count.',
+    input: Schema.Struct({}),
+    output: Schema.Struct({ waiting: Schema.Int }),
+  })
+  const items: ReadonlyArray<UiContribution> = [
+    {
+      _tag: 'StatusItem',
+      plugin: 'demo',
+      id: 'waiting',
+      title: 'Waiting',
+      query: { operation: 'demo.count', field: 'waiting' },
+      label: ['{count} waiting'],
+      tone: 'warning',
+    },
+    { _tag: 'StatusItem', plugin: 'demo', id: 'broken', title: 'Broken', query: { operation: 'demo.off' }, label: ['never'] },
+    { _tag: 'StatusItem', plugin: 'demo', id: 'idle', title: 'Idle', query: { operation: 'demo.count', field: 'missing' }, label: ['{count} idle'] },
+  ]
+  const demo = definePlugin({
+    id: 'demo',
+    version: '1.0.0',
+    operations: [uiContributions, uiStatusItems, count],
+    setup: Effect.succeed([
+      statusItemsImpl,
+      contribute(uiContributions).impl({ name: 'demo', strength: 'default', run: () => Effect.succeed(items) }),
+      contribute(count).impl({ name: 'demo', strength: 'default', run: () => Effect.succeed({ waiting: 2 }) }),
+    ]),
+  })
+
+  it.effect('reads each item once, keeps the ones with a text, and drops a query nobody serves and a zero count', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([demo])
+      const read = yield* StatusItems.read((operation, input) => kernel.invokeEncoded(operation, input))
+      assert.deepStrictEqual(read, [{ id: 'demo.waiting', text: '2 waiting', tone: 'warning' }])
+      const none = yield* StatusItems.read(() => Effect.fail('unserved'))
+      assert.deepStrictEqual(none, [])
+      // `ui.statusItems` is that read served by the kernel: one call for a client that knows no plugin's query.
+      assert.deepStrictEqual(yield* kernel.invoke(uiStatusItems, {}), read)
+    }).pipe(Effect.scoped),
+  )
+})

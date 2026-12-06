@@ -1,0 +1,121 @@
+import { Effect, Option, Schema } from 'effect'
+
+/**
+ * A status-bar item as data (`StatusItem`) and the one reader of its text, in a module of its own: the web status bar,
+ * the TUI status line and `mao status` all draw an item with `StatusItems.text`, and a thin client imports this without
+ * the rest of the UI contracts.
+ */
+
+const JsonObject = Schema.Record(Schema.String, Schema.Json)
+
+/** A dotted path into a JSON answer (`threads`, `item.title`). */
+export const FieldPath = Schema.String.check(Schema.isPattern(/^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/))
+
+const isJsonObject = Schema.is(JsonObject)
+
+/** One step of a dotted path: the field of an object, or nothing. */
+export const fieldOf = (value: Schema.Json | undefined, key: string): Schema.Json | undefined =>
+  value !== undefined && isJsonObject(value) && Object.hasOwn(value, key) ? value[key] : undefined
+
+/** The count a `field` names in a query's answer: a whole number, or a list's length; anything else counts none. */
+export const countOf = (answer: Schema.Json, field: string | undefined): number => {
+  const value = (field === undefined ? [] : field.split('.')).reduce<Schema.Json | undefined>(fieldOf, answer)
+  if (Array.isArray(value)) return value.length
+  return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : 0
+}
+
+/**
+ * A status-bar item with no code of its own (golden rule 16): the web status bar, the TUI status line and `mao status`
+ * draw it from the answer of the query `query` names (`PanelBadge`'s read: `input`, a dotted `field`, re-read on each
+ * `watch` event or every 30 s on a visible page). `label`'s first template that fills is its text: `{count}` is the
+ * count `field` reads (a whole number, or a list's rows), `{path}` a field of the answer; while `field` counts zero, or
+ * the query fails, the item draws nothing. A press runs `command`, a page command (`page.panel.open` a view).
+ */
+export const StatusItem = Schema.TaggedStruct('StatusItem', {
+  plugin: Schema.NonEmptyString,
+  id: Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,39}$/u)),
+  title: Schema.NonEmptyString,
+  query: Schema.Struct({
+    operation: Schema.NonEmptyString,
+    input: Schema.optionalKey(JsonObject),
+    field: Schema.optionalKey(FieldPath),
+    watch: Schema.optionalKey(Schema.NonEmptyString),
+  }),
+  label: Schema.NonEmptyArray(Schema.NonEmptyString),
+  tone: Schema.optionalKey(Schema.Literals(['accent', 'warning', 'danger'])),
+  command: Schema.optionalKey(Schema.Struct({ command: Schema.String.check(Schema.isPattern(/^page(\.[a-z][a-z0-9]*){2,}$/)), input: JsonObject })),
+  rank: Schema.optionalKey(Schema.Number),
+  hiddenByDefault: Schema.optionalKey(Schema.Boolean),
+})
+export type StatusItem = typeof StatusItem.Type
+
+/** A field's text in a label: a string as it is, a number in digits; anything else (missing, a list) fills nothing. */
+const labelTextOf = (value: Schema.Json | undefined): string => (typeof value === 'string' ? value : typeof value === 'number' ? String(value) : '')
+
+/**
+ * The text an item draws from its query's answer: `null` while its `field` counts zero, else the first `label` whose
+ * `{count}` and `{path}` templates all fill (`null` when none does).
+ */
+const text = (options: {
+  readonly item: { readonly query: StatusItem['query']; readonly label: ReadonlyArray<string> }
+  readonly answer: Schema.Json
+}): string | null => {
+  const field = options.item.query.field
+  const count = countOf(options.answer, field)
+  if (field !== undefined && count === 0) return null
+  for (const template of options.item.label) {
+    let empty = false
+    const filled = template.replace(/\{([A-Za-z_][A-Za-z0-9_.]*)\}/gu, (_, path: string) => {
+      const value = path === 'count' ? String(count) : labelTextOf(path.split('.').reduce<Schema.Json | undefined>(fieldOf, options.answer))
+      if (value === '') empty = true
+      return value
+    })
+    if (!empty && filled.trim() !== '') return filled
+  }
+  return null
+}
+
+const decodeItem = Schema.decodeUnknownOption(StatusItem)
+
+/** The status items among `ui.contributions`' entries, decoded; every other entry is left out. */
+const of = (entries: ReadonlyArray<unknown>): ReadonlyArray<StatusItem> => entries.flatMap(entry => Option.toArray(decodeItem(entry)))
+
+/** One item with a text now: `plugin.id`, the text, its tone (`ui.statusItems` answers a list of them). */
+export const StatusItemText = Schema.Struct({
+  id: Schema.String,
+  text: Schema.String,
+  tone: Schema.NullOr(Schema.Literals(['accent', 'warning', 'danger'])),
+})
+export type StatusItemText = typeof StatusItemText.Type
+
+/**
+ * Every status item with a text now, in declared order, read through `invoke` (an operation by id: the TUI's connection,
+ * the CLI's caller): `ui.contributions`, then each item's query. An unserved `ui.contributions` reads as no items, and an
+ * item whose query fails, or whose text is empty, is left out: a status line is never worth an error.
+ */
+const read = <E>(invoke: (operation: string, input: Schema.Json) => Effect.Effect<unknown, E>): Effect.Effect<ReadonlyArray<StatusItemText>> =>
+  invoke('ui.contributions', {}).pipe(
+    Effect.map(answer => of(Array.isArray(answer) ? answer : [])),
+    Effect.flatMap(items =>
+      Effect.forEach(
+        items,
+        item =>
+          invoke(item.query.operation, item.query.input ?? {}).pipe(
+            Effect.flatMap(answer => Schema.decodeUnknownEffect(Schema.Json)(answer)),
+            Effect.map(answer => text({ item, answer })),
+            Effect.orElseSucceed(() => null),
+            Effect.map(shown => (shown === null ? [] : [{ id: `${item.plugin}.${item.id}`, text: shown, tone: item.tone ?? null }])),
+          ),
+        { concurrency: 'unbounded' },
+      ),
+    ),
+    Effect.map(texts => texts.flat()),
+    Effect.orElseSucceed(() => []),
+  )
+
+/** How every client reads a `StatusItem`: its text from its query's answer, the items in `ui.contributions`, all of them now. */
+export class StatusItems {
+  static readonly text = text
+  static readonly of = of
+  static readonly read = read
+}
