@@ -808,6 +808,35 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       query.pendingApproval === null ? [] : [{ label: 'Approve pending tool call', keywords: 'allow accept', input: empty, contextual: true }],
   }),
   action({
+    name: 'approval.remember',
+    title: 'Allow the pending tool for this thread',
+    description:
+      "Approves the tool call the focused thread's run waits on and lets the same tool run unasked in this thread for the rest of your turns, as its Allow for this thread button does. Run only when the user asked.",
+    input: noInput,
+    run: call => {
+      const thread = currentThread(call.model)
+      if (typeof thread === 'string') return thread
+      const pending = thread.runControl.pendingApproval
+      if (pending === null || thread.runControl.runId === '') return "The focused thread's run waits on no approval."
+      return [
+        call.m.PaletteRan({
+          action: {
+            _tag: 'Approve',
+            runId: thread.runControl.runId,
+            approval: pending.key,
+            request: pending.request?.digest ?? null,
+            remember: 'thread',
+            ...correlation(call),
+          },
+        }),
+      ]
+    },
+    palette: query =>
+      query.pendingApproval === null
+        ? []
+        : [{ label: 'Allow pending tool for this thread', keywords: 'approve always remember', input: empty, contextual: true }],
+  }),
+  action({
     name: 'approval.reject',
     title: 'Reject the pending tool call',
     description:

@@ -113,6 +113,7 @@ const specs = {
   // Settings' Expand button: the dialog must be open, and the frame says whether it already fills the window.
   'settings.expand': { affects: ['settings.expanded'], when: snapshot => snapshot.overlays.some(overlay => overlay.id === WebOverlays.settings) },
   'approval.approve': { affects: [`items.${WebItems.approvals}`], when: listed(WebItems.approvals) },
+  'approval.remember': { affects: [`items.${WebItems.approvals}`], when: listed(WebItems.approvals) },
   'approval.reject': { affects: [`items.${WebItems.approvals}`], when: listed(WebItems.approvals) },
   'review.accept': { affects: [`items.${WebItems.reviews}`], when: listed(WebItems.reviews) },
   'review.requestchanges': { affects: [`items.${WebItems.reviews}`], when: listed(WebItems.reviews) },

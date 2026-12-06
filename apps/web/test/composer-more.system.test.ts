@@ -51,7 +51,7 @@ describe("web: the composer's more actions and running tool", () => {
           const working = page.locator('[data-running-tool], [data-part="live-work"] [data-part="working"], #thread-working')
           assert.strictEqual(yield* Effect.promise(() => working.count()), 0)
           yield* paths.shoot(page, 'dogfood-fixes/06-approval-one-signal-desktop.png')
-          yield* Effect.promise(() => page.getByRole('button', { name: 'Approve', exact: true }).click())
+          yield* Effect.promise(() => page.getByRole('button', { name: 'Allow once', exact: true }).click())
           yield* seeText(page, '#messages', 'Writing.')
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),

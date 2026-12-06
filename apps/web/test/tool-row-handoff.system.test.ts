@@ -51,6 +51,8 @@ describe('an open tool disclosure keeps its row through the release of its call'
             assert.strictEqual(yield* Effect.promise(() => page.locator(toolRow).count()), 1, 'one row for the parked call')
 
             yield* Effect.promise(() => page.locator(toolHead).first().click())
+            // The press redraws the row on the next frame: wait for it rather than read the attribute in the same tick.
+            yield* seeAttached(page, `${toolHead}[aria-expanded="true"]`)
             assert.strictEqual(yield* Effect.promise(() => page.locator(toolHead).first().getAttribute('aria-expanded')), 'true', 'the person opened the row')
             assert.strictEqual(
               yield* Effect.promise(() => page.evaluate(() => (document.activeElement === null ? null : document.activeElement.getAttribute('data-part')))),
@@ -66,7 +68,7 @@ describe('an open tool disclosure keeps its row through the release of its call'
             )
             yield* shoot('01-live-open')
 
-            yield* Effect.promise(() => page.getByRole('button', { name: 'Approve', exact: true }).dispatchEvent('click'))
+            yield* Effect.promise(() => page.getByRole('button', { name: 'Allow once', exact: true }).dispatchEvent('click'))
             yield* seeText(page, '#messages', 'Saved.')
             yield* seeAttached(page, '#messages [data-part="tool"][data-status="done"]')
 

@@ -80,10 +80,13 @@ rejected or dropped item leaves this index for [dropped/](dropped/README.md).
 
 ## Invites
 
-| Item                                           | Status   | Why                                                              | Source                             | Date       |
-| ---------------------------------------------- | -------- | ---------------------------------------------------------------- | ---------------------------------- | ---------- |
-| Relay browser invites (chunk R)                | DEFERRED | local-only v1 uses a tailnet or tunnel URL as `publicUrl`        | plans/04-federation-multiplayer.md | 2026-11-26 |
-| Presence and co-editing for federated invitees | DEFERRED | chat and runs cross installations now, presence and drafts later | plans/04-federation-multiplayer.md | 2026-11-26 |
+| Item                                                    | Status   | Why                                                                                          | Source                             | Date       |
+| ------------------------------------------------------- | -------- | -------------------------------------------------------------------------------------------- | ---------------------------------- | ---------- |
+| Relay browser invites (chunk R)                         | DEFERRED | local-only v1 uses a tailnet or tunnel URL as `publicUrl`                                    | plans/04-federation-multiplayer.md | 2026-11-26 |
+| Presence and co-editing for federated invitees          | DEFERRED | chat and runs cross installations now, presence and drafts later                             | plans/04-federation-multiplayer.md | 2026-11-26 |
+| Reject an approval with a reason for the agent          | DEFERRED | the composer sits under the card; Claude Code's "No, and tell Claude" waits for a real need  | plans/work/multiplayer.md D40      | 2026-12-06 |
+| Per-person approval policy override                     | DEFERRED | one policy per thread (D38) covers "it depends" until someone needs one person treated apart | plans/work/multiplayer.md D38      | 2026-12-06 |
+| A command-prefix allow-list for "Allow for this thread" | DEFERRED | D39 remembers the tool as a whole; Claude Code's `Bash(npm test:*)` prefixes wait            | plans/work/multiplayer.md D39      | 2026-12-06 |
 
 ## Secrets
 

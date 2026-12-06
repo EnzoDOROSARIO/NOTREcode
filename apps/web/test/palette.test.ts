@@ -54,6 +54,7 @@ describe('command palette rows', () => {
       rows.map(row => [row.group, row.key]),
       [
         ['This thread', 'action:approval.approve'],
+        ['This thread', 'action:approval.remember'],
         ['This thread', 'action:approval.reject'],
         ['This thread', 'action:run.interrupt'],
         ['Recent threads', 'scope:threads.threads:t2'],
@@ -69,7 +70,7 @@ describe('command palette rows', () => {
         ['Actions', 'action:island.discover'],
       ],
     )
-    assert.deepStrictEqual(rows[4]?.action, { _tag: 'Page', name: 'thread.new', input: {} })
+    assert.deepStrictEqual(rows[5]?.action, { _tag: 'Page', name: 'thread.new', input: {} })
   })
 
   it('only offers Processes while its contributed panel is registered, from the generic opener', () => {

@@ -451,8 +451,13 @@ describe('web: multiplayer approval receipt', () => {
         Effect.gen(function* () {
           const session = yield* multiplayerSession({ target: 'anyone' })
           const owner = yield* session.ownerParked
-          assert.include(yield* Effect.promise(() => owner.locator('#approval-args').innerText()), 'sk-live-123', 'the owner reads the arguments')
-          assert.include(yield* Effect.promise(() => owner.locator('#approval-where').innerText()), session.outside, 'the card names the working directory')
+          assert.include(yield* Effect.promise(() => owner.locator('#approval-preview').innerText()), 'sk-live-123', 'the owner reads the change')
+          // The folder reads short on the card (its last two names); the whole path stays in its tooltip.
+          assert.include(
+            (yield* Effect.promise(() => owner.locator('#approval-where').getAttribute('data-tip'))) ?? '',
+            session.outside,
+            'the card names the working directory',
+          )
           assert.strictEqual(yield* Effect.promise(() => owner.locator('#approval-target').innerText()), 'notes.txt', 'and the file the write targets')
 
           const viewer = yield* session.guestOnPhone('viewer phone')

@@ -35,7 +35,7 @@ describe('web: the timeline is an Effect UI body the thread view hosts', () => {
             yield* fill(page, '#message-draft', 'Write a note')
             yield* press(page, '#message-draft', 'Enter')
             yield* seeText(page, '#approval', 'Demo write')
-            yield* click(page, 'button', 'Approve')
+            yield* click(page, 'button', 'Allow once')
             yield* seeText(page, '#messages', 'Saved.')
             // The run ended: its settled tool calls fold under one "Worked for" row, opened to read them.
             yield* openFolds(page)

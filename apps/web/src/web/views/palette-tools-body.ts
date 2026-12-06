@@ -276,6 +276,15 @@ const copied = (options: { readonly answer: Schema.Json; readonly field: string;
   return Effect.map(copyText(text), done => (done ? answered('') : failed(`The browser refused the clipboard: copy it by hand: ${text}`)))
 }
 
+/** A palette approval's `runs.approve` input: bound to the request the card showed (M6), remembered when asked (D39). */
+const approveInput = (request: Extract<PaletteAction, { readonly _tag: 'Approve' }>) => {
+  const bound =
+    request.request === null
+      ? { runId: request.runId, approval: request.approval }
+      : { runId: request.runId, approval: request.approval, request: request.request }
+  return request.remember === undefined ? bound : { ...bound, remember: request.remember }
+}
+
 /**
  * A palette approval, rejection, interrupt, budget resume or generated tool call, made once from the Model. It lives
  * with the palette's other calls, so the first load carries none of them; the shell turns the answer into its Messages.
@@ -284,13 +293,7 @@ const answer = (client: TransportClient, request: PaletteAction) =>
   Effect.gen(function* () {
     switch (request._tag) {
       case 'Approve': {
-        const result = yield* client.invoke(
-          runsApprove,
-          request.request === null
-            ? { runId: request.runId, approval: request.approval }
-            : { runId: request.runId, approval: request.approval, request: request.request },
-          correlated(request),
-        )
+        const result = yield* client.invoke(runsApprove, approveInput(request), correlated(request))
         return answered(answerState(result))
       }
       case 'Reject': {

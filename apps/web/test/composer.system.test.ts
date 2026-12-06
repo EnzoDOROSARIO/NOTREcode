@@ -132,7 +132,7 @@ describe('web: the composer is an Effect UI body the thread view hosts', () => {
           yield* fill(page, '#message-draft', '')
           assert.deepStrictEqual(yield* seatLabels(page), ['Stop'], 'an emptied draft returns Stop to the seat')
 
-          yield* Effect.promise(() => page.getByRole('button', { name: 'Approve', exact: true }).click())
+          yield* Effect.promise(() => page.getByRole('button', { name: 'Allow once', exact: true }).click())
           yield* seeText(page, '#messages', 'Saved.')
           assert.deepStrictEqual(pageErrors, [])
           yield* Effect.promise(() => page.close())

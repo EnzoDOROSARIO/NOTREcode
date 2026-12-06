@@ -2038,14 +2038,22 @@ export const Recording = {
  * The call the run waits on, for the approval card: its tool, a one-line summary of its arguments and its main target,
  * the line its tool's declared view draws (`{input.command}`, `{input.path}`); a redacted call fills none (D24).
  */
-export const pendingCall = (model: ThreadViewModel): { readonly tool: string; readonly summary: string; readonly target: string } | null => {
+export const pendingCall = (
+  model: ThreadViewModel,
+): { readonly tool: string; readonly summary: string; readonly target: string; readonly operation: string; readonly input: typeof Schema.Json.Type } | null => {
   if (model.approvalCallId === '') return null
   const row = rowsOf(model).find(
     (item): item is ToolRow & { readonly key: string; readonly at: number } => item._tag === 'Tool' && item.callId === model.approvalCallId,
   )
   if (row === undefined) return null
   const view = pageRegistry.toolView(row.tool)
-  return { tool: Format.toolLabel(row.tool), summary: Format.summarizeInput(row.input), target: view === undefined ? '' : ToolViews.summary(view, row) }
+  return {
+    tool: Format.toolLabel(row.tool),
+    summary: Format.summarizeInput(row.input),
+    target: view === undefined ? '' : ToolViews.summary(view, row),
+    operation: row.tool,
+    input: row.input,
+  }
 }
 
 const fromTimeline = (event: typeof TimelineEvents.Type): ThreadViewMessage => {

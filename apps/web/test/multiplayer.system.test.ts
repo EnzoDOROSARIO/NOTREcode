@@ -402,7 +402,7 @@ describe('web: multiplayer presence and follow', () => {
           yield* Effect.promise(() => presenter.locator('#send').click())
           // The write waits for the owner's approval: replay marks the wait and the decision too.
           yield* Effect.promise(() => presenter.locator('#approval').waitFor({ state: 'visible', timeout: 30_000 }))
-          yield* Effect.promise(() => presenter.getByRole('button', { name: 'Approve', exact: true }).dispatchEvent('click'))
+          yield* Effect.promise(() => presenter.getByRole('button', { name: 'Allow once', exact: true }).dispatchEvent('click'))
           yield* Effect.promise(() =>
             presenter.waitForFunction(() => (document.querySelector('#messages')?.textContent ?? '').includes('Done: the button reads'), undefined, {
               timeout: 30_000,

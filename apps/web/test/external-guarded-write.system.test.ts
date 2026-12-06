@@ -148,7 +148,7 @@ describe('web: a guarded write on a subscription runtime', () => {
           const approvedRun = yield* Schema.decodeUnknownEffect(Started)(yield* call('agent.run', { threadId: approved }))
           yield* show(approved)
           yield* seeText(page, '#approval-reason', 'demo.write appends to the demo journal')
-          yield* Effect.promise(() => page.getByRole('button', { name: 'Approve', exact: true }).click())
+          yield* Effect.promise(() => page.getByRole('button', { name: 'Allow once', exact: true }).click())
           yield* seeText(page, '#messages', 'Saved.')
           yield* seeGone(page, '#approval')
           yield* seeAttached(page, '#run-state[data-state="completed"]')

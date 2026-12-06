@@ -13,6 +13,18 @@ import { makePanelChannels } from '../effect-ui/panel-channel.ts'
  */
 export const Decided = Schema.NullOr(Schema.Struct({ kind: Schema.Literals(['approve', 'reject']), name: Schema.String, race: Schema.Boolean }))
 
+/** The call the run is parked on, read from the thread view. */
+export const RunControlCall = Schema.Struct({
+  tool: Schema.String,
+  summary: Schema.String,
+  /** The call's main target (its command, its file) from the tool's declared view; absent when it declares none. */
+  target: Schema.optionalKey(Schema.String),
+  /** The operation id (`fs.write`) and the arguments as the timeline holds them, for the card's preview; a redacted call (D24) holds the marker. */
+  operation: Schema.optionalKey(Schema.String),
+  input: Schema.optionalKey(Schema.Json),
+})
+export type RunControlCall = typeof RunControlCall.Type
+
 export const RunControlFacts = Schema.Struct({
   /** The panel's id scope (`id-scope.ts`): empty for the focused thread tab, the panel id for every other. */
   scope: Schema.String,
@@ -21,14 +33,7 @@ export const RunControlFacts = Schema.Struct({
   pendingApproval: Schema.NullOr(PendingApproval),
   decided: Decided,
   /** The call the run is parked on, read from the thread view; absent until its event arrives. */
-  call: Schema.NullOr(
-    Schema.Struct({
-      tool: Schema.String,
-      summary: Schema.String,
-      /** The call's main target (its command, its file) from the tool's declared view; absent when it declares none. */
-      target: Schema.optionalKey(Schema.String),
-    }),
-  ),
+  call: Schema.NullOr(RunControlCall),
   answering: Schema.Boolean,
   error: Schema.String,
   /** The person holds the thread's `approve` right (`thread-rights.ts`): false draws the parked call waiting, no answers. */
@@ -49,7 +54,14 @@ const emptyFacts: RunControlFacts = {
 }
 
 const sameCall = (left: RunControlFacts['call'], right: RunControlFacts['call']): boolean =>
-  left === right || (left !== null && right !== null && left.tool === right.tool && left.summary === right.summary && left.target === right.target)
+  left === right ||
+  (left !== null &&
+    right !== null &&
+    left.tool === right.tool &&
+    left.summary === right.summary &&
+    left.target === right.target &&
+    left.operation === right.operation &&
+    left.input === right.input)
 
 const sameFacts = (left: RunControlFacts, right: RunControlFacts): boolean =>
   left.scope === right.scope &&

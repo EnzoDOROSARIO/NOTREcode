@@ -12,8 +12,8 @@ import { appeared } from './fixtures/appeared.ts'
  * The approval card on a phone: the card mounted into `document.body`, and the stylesheet its own declarations compile
  * to read the way a browser reads it. Two answers sit under a parked approval, and a hand on a phone must reach both of
  * them: under the phone condition the row stacks and each answer is a full-width 44 px target, while a wide screen
- * keeps one row. Approve never takes focus on its own, and the tool's arguments fold after three lines behind one
- * native disclosure.
+ * keeps one row. Approve never takes focus on its own, and the preview of the change folds after eight lines behind
+ * one native disclosure.
  *
  * The rules are read from the class names the card draws and the declarations it styles with — the same atoms the
  * extractor folds into the page's sheet — because a hashed atom that starts with a digit is written escaped in CSS
@@ -76,13 +76,13 @@ const drawn = (element: Element): { readonly phone: string; readonly base: strin
   }
 }
 
-const parked = (summary: string): RunControlFacts => ({
+const parked = (content: string): RunControlFacts => ({
   scope: '',
   state: 'waitingApproval',
   reason: '',
   pendingApproval: { key: 'approval-1', reason: 'fs.write is not in the allow list' },
   decided: null,
-  call: { tool: 'fs.write', summary },
+  call: { tool: 'Fs write', summary: content, operation: 'fs.write', input: { path: 'notes.txt', content } },
   answering: false,
   error: '',
   mayDecide: true,
@@ -107,13 +107,13 @@ const element = (host: Element, selector: string): HTMLElement => {
 }
 
 describe('the approval card on a phone', () => {
-  it.effect('stacks its two answers full width at 390, each a 44 px target, and keeps one row without the phone condition', () =>
+  it.effect('stacks its three answers full width at 390, each a 44 px target, and keeps one row without the phone condition', () =>
     Effect.gen(function* () {
       const host = yield* mounted('rc-phone-targets', parked('notes.txt'))
       const row = drawn(element(host, '#approval-actions'))
       assert.include(row.phone, 'flex-direction:column', 'the row stacks under the phone condition')
       assert.include(row.base, 'flex-direction:row', 'a wide screen keeps one row')
-      for (const id of ['#reject', '#approve']) {
+      for (const id of ['#reject', '#approve-thread', '#approve']) {
         const answer = drawn(element(host, id))
         assert.include(answer.phone, 'width:100%', `${id} takes the width of the card under the phone condition`)
         assert.include(answer.phone, 'min-height:44px', `${id} is a 44 px target under the phone condition`)
@@ -122,20 +122,26 @@ describe('the approval card on a phone', () => {
     }).pipe(Effect.scoped),
   )
 
-  it.effect('folds the arguments after three lines, and the rest waits behind one disclosure', () =>
+  it.effect('folds the preview after eight lines, and the rest waits behind one disclosure', () =>
     Effect.gen(function* () {
-      const host = yield* mounted('rc-phone-fold', parked('one\ntwo\nthree\nfour\nfive\nsix'))
-      assert.strictEqual(element(host, '#approval-args').textContent, 'one\ntwo\nthree', 'the card shows the first three lines')
-      const more = element(host, '#approval-args-more')
+      const written = Array.from({ length: 11 }, (_, index) => `line ${index + 1}`)
+      const host = yield* mounted('rc-phone-fold', parked(written.join('\n')))
+      const shown = [...element(host, '#approval-preview').querySelectorAll('[data-sign="+"]')].map(line => line.textContent)
+      assert.deepStrictEqual(
+        shown,
+        written.slice(0, 8).map(line => `+${line}`),
+        'the card shows the first eight lines as additions',
+      )
+      const more = element(host, '#approval-more')
       assert.strictEqual(more.tagName, 'DETAILS', 'the rest is a disclosure')
       assert.isFalse(more.hasAttribute('open'), 'the disclosure starts closed')
       assert.strictEqual(more.querySelector('summary')?.textContent, 'Show 3 more lines')
-      assert.include(more.textContent ?? '', 'four\nfive\nsix')
+      assert.include(more.textContent ?? '', 'line 11')
 
-      // One line is the whole summary: nothing to unfold, so no disclosure is drawn.
-      const short = yield* mounted('rc-phone-fold-short', parked('notes.txt'))
-      assert.strictEqual(element(short, '#approval-args').textContent, 'notes.txt')
-      assert.isNull(short.querySelector('#approval-args-more'))
+      // One line is the whole change: nothing to unfold, so no disclosure is drawn.
+      const short = yield* mounted('rc-phone-fold-short', parked('plan'))
+      assert.strictEqual(element(short, '#approval-preview').textContent, '+plan')
+      assert.isNull(short.querySelector('#approval-more'))
     }).pipe(Effect.scoped),
   )
 

@@ -128,7 +128,7 @@ describe('web: message parts, the image menu and the busy tab', () => {
               yield* seeText(page, '#approval', 'Demo write')
               yield* seeVisible(page, '[data-wb-tab] [data-wb-busy]')
               yield* paths.shoot(page, 'messages-chrome/busy-tab-desktop-01-working.png')
-              yield* Effect.promise(() => page.getByRole('button', { name: 'Approve', exact: true }).click())
+              yield* Effect.promise(() => page.getByRole('button', { name: 'Allow once', exact: true }).click())
               yield* seeText(page, '#messages', 'Saved.')
               yield* Effect.promise(() => page.locator('[data-wb-busy]').waitFor({ state: 'detached', timeout: 10_000 }))
             }

@@ -26,7 +26,13 @@ const parked: RunControlFacts = {
   reason: '',
   pendingApproval: { key: 'approval-1', reason: 'fs.write is not in the allow list' },
   decided: null,
-  call: { tool: 'fs.write', summary: 'notes.txt' },
+  call: {
+    tool: 'Fs write',
+    summary: 'path notes.txt · content plan',
+    target: 'notes.txt',
+    operation: 'fs.write',
+    input: { path: 'notes.txt', content: 'plan' },
+  },
   answering: false,
   error: '',
   mayDecide: true,
@@ -89,7 +95,7 @@ describe('a guest thread offers only what the person may do', () => {
     Effect.gen(function* () {
       runControlChannels.of('guest-viewer').publish({ ...parked, mayDecide: false })
       const s = yield* HtmlScene.make(RunControl, { panel: 'guest-viewer' })
-      s.expect(Locator.attr('id', 'approval-title')).toHaveText('Allow fs.write?')
+      s.expect(Locator.attr('id', 'approval-title')).toHaveText('Write a file')
       s.expect(Locator.attr('id', 'approve')).toBeAbsent()
       s.expect(Locator.attr('id', 'reject')).toBeAbsent()
       s.expect(Locator.attr('id', 'approval-waiting')).toHaveAttribute('role', 'status')
@@ -101,12 +107,15 @@ describe('a guest thread offers only what the person may do', () => {
   it.effect('a person who may not decide reads the arguments redacted, and why', () =>
     Effect.gen(function* () {
       const secret = 'curl -H "Authorization: Bearer sk-live-123"\nline 2\nline 3\nline 4'
-      runControlChannels.of('guest-redacted').publish({ ...parked, call: { tool: 'shell.run', summary: secret }, mayDecide: false })
+      runControlChannels
+        .of('guest-redacted')
+        .publish({ ...parked, call: { tool: 'Shell run', summary: secret, operation: 'shell.run', input: { command: secret } }, mayDecide: false })
       const s = yield* HtmlScene.make(RunControl, { panel: 'guest-redacted' })
-      s.expect(Locator.attr('id', 'approval-title')).toHaveText('Allow shell.run?')
+      s.expect(Locator.attr('id', 'approval-title')).toHaveText('Run a command')
+      s.expect(Locator.attr('id', 'approval-preview')).toBeAbsent()
       s.expect(Locator.attr('id', 'approval-args')).toHaveText('[redacted:arguments]')
       s.expect(Locator.attr('id', 'approval-args-hidden')).toHaveText('Arguments hidden — you can’t approve this')
-      s.expect(Locator.attr('id', 'approval-args-more')).toBeAbsent()
+      s.expect(Locator.attr('id', 'approval-more')).toBeAbsent()
       assert.notInclude(document.body.textContent ?? '', 'sk-live-123')
     }),
   )
@@ -118,7 +127,7 @@ describe('a guest thread offers only what the person may do', () => {
         .of('guest-late')
         .publish({ ...parked, call: null, pendingApproval: { key: 'approval-1', reason: 'asks first', request }, mayDecide: false })
       const s = yield* HtmlScene.make(RunControl, { panel: 'guest-late' })
-      s.expect(Locator.attr('id', 'approval-title')).toHaveText('Allow fs.write?')
+      s.expect(Locator.attr('id', 'approval-title')).toHaveText('Write a file')
       s.expect(Locator.attr('id', 'approval-args')).toHaveText('[redacted:arguments]')
       s.expect(Locator.attr('id', 'approval-where')).toHaveText('default · /work/app')
     }),
@@ -128,7 +137,8 @@ describe('a guest thread offers only what the person may do', () => {
     Effect.gen(function* () {
       runControlChannels.of('guest-approver').publish({ ...parked, mayDecide: true })
       const s = yield* HtmlScene.make(RunControl, { panel: 'guest-approver' })
-      s.expect(Locator.attr('id', 'approval-args')).toHaveText('notes.txt')
+      s.expect(Locator.attr('id', 'approval-title')).toHaveText('Write notes.txt')
+      s.expect(Locator.attr('id', 'approval-preview')).toHaveText('+plan')
       s.expect(Locator.attr('id', 'approval-args-hidden')).toBeAbsent()
     }),
   )

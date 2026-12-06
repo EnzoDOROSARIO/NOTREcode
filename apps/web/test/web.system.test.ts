@@ -85,7 +85,7 @@ describe('maocode web app', () => {
             yield* fill(page, '#message-draft', 'Write a note')
             yield* press(page, '#message-draft', 'Enter')
             yield* seeText(page, '#approval', 'Demo write')
-            yield* seeText(page, '#approval-args', 'hello')
+            yield* seeText(page, '#approval-preview', 'hello')
             yield* seeText(page, '#approval-reason', 'demo.write')
             yield* seeText(page, '#run-state[data-state="waitingApproval"]', 'Needs approval')
             // An empty draft on a busy turn puts Stop in the right seat; text in the draft turns that seat into Queue.
@@ -105,7 +105,7 @@ describe('maocode web app', () => {
             yield* shoot('10-steer-queued')
 
             // Approving resumes the run: the tool result is posted and the model's next answer arrives.
-            yield* click(page, 'button', 'Approve')
+            yield* click(page, 'button', 'Allow once')
             yield* seeText(page, '#messages', 'Saved.')
             // The run ended: its settled tool calls fold under one "Worked for" row, opened to read them.
             yield* openFolds(page)

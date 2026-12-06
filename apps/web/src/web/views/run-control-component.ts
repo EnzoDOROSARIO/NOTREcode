@@ -4,7 +4,7 @@ import { Schema, Stream } from 'effect'
 import { classes, inlineError } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { buttonClasses } from '../ui/button-classes.ts'
-import { cardTones } from '../ui/card-tones.ts'
+import { describeApproval, type PreviewLine, shortPath } from './approval-preview.ts'
 import { RunControlFacts, runControlChannels } from './run-control-facts.ts'
 
 /**
@@ -27,12 +27,13 @@ const decidedWords = {
 export const RunControlMessage = UiSchema.TaggedEnum({
   Received: { facts: RunControlFacts },
   ClickedApprove: {},
+  ClickedApproveForThread: {},
   ClickedReject: {},
   ClickedRetry: {},
 })
 
 /** The answer the person chose (the thread panel sends it with the approval key it holds), or Retry on a failed run. */
-export const RunControlEvents = UiSchema.TaggedEnum({ Approve: {}, Reject: {}, Retry: {} })
+export const RunControlEvents = UiSchema.TaggedEnum({ Approve: {}, ApproveForThread: {}, Reject: {}, Retry: {} })
 
 /**
  * The row that holds the two answers, and what each answer carries. Exported as declarations, not as class strings, so
@@ -57,18 +58,45 @@ const styles = {
   // A failed run's line is the last thing above the composer: it keeps its own row and its own space under it, so it
   // cannot read as colliding with the composer's plan-mode bar (QA 2026-11-28 item 4).
   runControl: css.class({ marginTop: 1.5, marginBottom: 1.5, _empty: { display: 'none' }, phone: { marginBottom: 2 } }),
+  // Claude Code's and DSH's approval: one quiet card, the action first, then what changes, then the answers. No tone
+  // stripe: the timeline row above already says it waits, and the risk phrase carries the one warning colour.
   approval: css.class({
     display: 'grid',
     gap: 1,
-    paddingBlock: 1.75,
-    paddingInline: 2,
+    paddingBlock: 1.5,
+    paddingInline: 1.75,
     borderWidth: '1px',
     borderStyle: 'solid',
-    borderColor: 'border-strong',
-    borderRadius: 'lg',
+    borderColor: 'border',
+    borderRadius: 'md',
     backgroundColor: 'bg-raised',
   }),
-  title: css.class({ margin: 0, fontWeight: 'medium' }),
+  head: css.class({ display: 'flex', alignItems: 'baseline', gap: 1, minWidth: 0 }),
+  title: css.class({ flex: '1 1 auto', minWidth: 0, margin: 0, fontWeight: 'medium', overflowWrap: 'anywhere' }),
+  // The target keeps the title's line: a mono run of the file or command, wrapping anywhere on a phone.
+  target: css.class({ fontFamily: 'mono', fontSize: 'sm', fontWeight: 'normal', overflowWrap: 'anywhere' }),
+  risk: css.class({ flex: 'none', color: 'warning-ink', fontSize: 'xs', fontWeight: 'medium', whiteSpace: 'nowrap' }),
+  where: css.class({
+    margin: 0,
+    color: 'fg-muted',
+    fontSize: 'xs',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  }),
+  preview: css.class({
+    margin: 0,
+    paddingBlock: 0.75,
+    borderRadius: 'sm',
+    backgroundColor: 'bg-code',
+    fontFamily: 'mono',
+    fontSize: 'xs',
+    overflowX: 'auto',
+  }),
+  line: css.class({ display: 'flex', gap: 1, paddingInline: 1, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }),
+  added: css.class({ backgroundColor: 'success-subtle' }),
+  removed: css.class({ backgroundColor: 'danger-subtle' }),
+  sign: css.class({ flex: 'none', width: '1ch', color: 'fg-muted', userSelect: 'none' }),
   args: css.class({
     justifySelf: 'start',
     maxWidth: '100%',
@@ -79,15 +107,10 @@ const styles = {
     fontFamily: 'mono',
     fontSize: 'sm',
     overflowWrap: 'anywhere',
-    // The summary keeps the tool's own lines, so a command with arguments on several lines reads as it was written.
-    whiteSpace: 'pre-wrap',
   }),
-  argsMore: css.class({ justifySelf: 'start', maxWidth: '100%' }),
-  argsToggle: css.class({ color: 'fg-muted', cursor: 'pointer', fontSize: 'sm' }),
-  reason: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm' }),
-  // A working directory is one long word: it wraps anywhere rather than widen a 390 px card.
-  where: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm', overflowWrap: 'anywhere' }),
-  target: css.class({ display: 'block', fontFamily: 'mono', fontSize: 'sm', overflowWrap: 'anywhere' }),
+  more: css.class({ justifySelf: 'start', maxWidth: '100%', width: '100%' }),
+  moreToggle: css.class({ color: 'fg-muted', cursor: 'pointer', fontSize: 'xs' }),
+  reason: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs' }),
   // DSH and Linear put the way out next to the failure: the line, then Retry at its end, on its first line.
   failure: css.class({ display: 'flex', alignItems: 'baseline', gap: 1.5, phone: { flexDirection: 'column', alignItems: 'stretch' } }),
   failureText: css.class({ flex: '1', minWidth: 0 }),
@@ -122,6 +145,7 @@ export const RunControl = RunControlDef.make({
   update: {
     Received: ($, { facts }) => $.set(facts),
     ClickedApprove: $ => ($.model.pendingApproval === null || $.model.answering ? $ : $.emit(RunControlEvents.Approve())),
+    ClickedApproveForThread: $ => ($.model.pendingApproval === null || $.model.answering ? $ : $.emit(RunControlEvents.ApproveForThread())),
     ClickedReject: $ => ($.model.pendingApproval === null || $.model.answering ? $ : $.emit(RunControlEvents.Reject())),
     ClickedRetry: $ => ($.model.state !== 'failed' || $.model.answering ? $ : $.emit(RunControlEvents.Retry())),
   },
@@ -163,49 +187,83 @@ export const RunControl = RunControlDef.make({
         .attr('id', id('run-control'))
         .class(styles.runControl)
         .children(...decided, ...failure, ...error)
-    // The tool's arguments, folded: three lines are enough to recognise the call, and a long one (a script, a diff)
-    // keeps the rest behind one disclosure instead of pushing the two answers off the card.
-    const lines = facts.call === null ? [] : facts.call.summary.split('\n')
-    const shown = lines.slice(0, 3).join('\n')
-    const hidden = lines.slice(3)
     // D22: arguments may hold a secret, and only a decider needs them; the redaction reads like every other one. A page
-    // that joined after the call was asked has no summary, yet the wait's request says arguments exist.
+    // that joined after the call was asked has no call yet, yet the wait's request says arguments exist.
+    const operation = facts.call?.operation ?? pending.request?.tool ?? ''
+    const cwd = pending.request?.cwd ?? null
+    const reading = describeApproval({ operation, label: facts.call?.tool ?? pending.request?.tool ?? 'this tool', input: facts.call?.input ?? {}, cwd })
+    // The command or the file the call acts on leads the title, as Claude Code's prompt does; only a decider reads it (D24).
+    const targetText = facts.mayDecide ? reading.target || (facts.call?.target ?? '') : ''
     const hasArgs = (facts.call !== null && facts.call.summary !== '') || pending.request !== undefined
-    const argsOf = () => {
+    // A preview with no change mark (another tool's arguments) keeps no empty sign column to indent every line by.
+    const signed = reading.lines.some(line => line.sign !== ' ')
+    const lineView = (line: PreviewLine) =>
+      h.div
+        .class(classes(styles.line, line.sign === '+' ? styles.added : line.sign === '-' ? styles.removed : false))
+        .attr('data-sign', line.sign === ' ' ? 'context' : line.sign)
+        .children(
+          ...(signed
+            ? [
+                h.span
+                  .class(styles.sign)
+                  .attr('aria-hidden', 'true')
+                  .children(line.sign === ' ' ? '' : line.sign),
+              ]
+            : []),
+          h.span.children(line.text),
+        )
+    // Eight lines recognise the change; a long write or patch keeps the rest behind one disclosure, so the answers stay
+    // on screen.
+    const shownLines = reading.lines.slice(0, 8)
+    const hiddenLines = reading.lines.slice(8)
+    const previewOf = () => {
       if (!hasArgs) return []
       if (!facts.mayDecide)
         return [
           h.code.attr('id', id('approval-args')).class(styles.args).children('[redacted:arguments]'),
           h.p.attr('id', id('approval-args-hidden')).class(styles.reason).children('Arguments hidden — you can’t approve this'),
         ]
-      if (facts.call === null || facts.call.summary === '') return []
+      if (reading.lines.length === 0) return []
       return [
-        h.code.attr('id', id('approval-args')).class(styles.args).children(shown),
-        ...(hidden.length === 0
+        h.div
+          .attr('id', id('approval-preview'))
+          .class(styles.preview)
+          .children(...shownLines.map(lineView)),
+        ...(hiddenLines.length === 0
           ? []
           : [
               h.details
-                .attr('id', id('approval-args-more'))
-                .class(styles.argsMore)
+                .attr('id', id('approval-more'))
+                .class(styles.more)
                 .children(
-                  h.summary.class(styles.argsToggle).children(`Show ${hidden.length} more ${hidden.length === 1 ? 'line' : 'lines'}`),
-                  h.code.class(styles.args).children(hidden.join('\n')),
+                  h.summary.class(styles.moreToggle).children(`Show ${hiddenLines.length} more ${hiddenLines.length === 1 ? 'line' : 'lines'}`),
+                  h.div.class(styles.preview).children(...hiddenLines.map(lineView)),
                 ),
             ]),
       ]
     }
-    const args = argsOf()
-    // Who asks and where the call runs (multiplayer M6, §8.8): what a decider checks before the arguments.
-    const tool = facts.call?.tool ?? pending.request?.tool
-    const whereText = pending.request === undefined ? '' : [pending.request.agent, pending.request.cwd].filter(part => part !== null).join(' · ')
-    const where = whereText === '' ? [] : [h.p.attr('id', id('approval-where')).class(styles.where).children(whereText)]
-    // The command or the file the call acts on, as Claude Code's prompt leads with it; only a decider reads it (D24).
-    const targetText = facts.mayDecide ? (facts.call?.target ?? '') : ''
-    const target = targetText === '' ? [] : [h.code.attr('id', id('approval-target')).class(styles.target).children(targetText)]
-    const answer = (label: string, style: string, buttonId: string, message: typeof RunControlMessage.Type) =>
+    // Who asks and where the call runs (multiplayer M6, §8.8), with the folder cut to its last two names: the full path
+    // stays in the tooltip.
+    const agent = pending.request?.agent ?? null
+    const whereText = [agent, cwd === null ? null : shortPath({ path: cwd })].filter(part => part !== null).join(' · ')
+    const where =
+      whereText === ''
+        ? []
+        : [
+            h.p
+              .attr('id', id('approval-where'))
+              .attr('data-tip', [agent, cwd].filter(part => part !== null).join(' · '))
+              .class(styles.where)
+              .children(whereText),
+          ]
+    // The sentence the run parked with repeats the title ("The agent wants to run fs.write — …"): only the why after
+    // the dash is news.
+    const why = pending.reason.includes(' — ') ? pending.reason.slice(pending.reason.indexOf(' — ') + 3) : pending.reason
+    const answer = (label: string, style: string, buttonId: string, message: typeof RunControlMessage.Type, title?: string) =>
       h.button
         .attr('type', 'button')
         .attr('id', id(buttonId))
+        .attr('data-tip', title)
         .disabled(facts.answering)
         .attr('aria-busy', facts.answering ? 'true' : undefined)
         .class(`${style} ${styles.answer}`)
@@ -217,25 +275,34 @@ export const RunControl = RunControlDef.make({
       .children(
         h.div
           .attr('id', id('approval'))
-          .class(classes(styles.approval, cardTones.warning))
+          .class(styles.approval)
           .attr('role', 'group')
           .attr('aria-labelledby', id('approval-title'))
+          // ⌘/Ctrl+Enter allows once from anywhere in the card (Cursor's Run ⌘⏎); outside it the composer keeps the key.
+          .on('keydown', event => (event.key === 'Enter' && (event.meta || event.ctrl) && facts.mayDecide ? RunControlMessage.ClickedApprove() : undefined))
           .children(
-            h.p
-              .attr('id', id('approval-title'))
-              .class(styles.title)
-              .children(...(tool === undefined ? ['Allow this tool call?'] : ['Allow ', h.strong.children(tool), '?'])),
+            h.div.class(styles.head).children(
+              h.p
+                .attr('id', id('approval-title'))
+                .class(styles.title)
+                .children(
+                  ...(targetText === ''
+                    ? [reading.noun === '' ? reading.verb : `${reading.verb} ${reading.noun}`]
+                    : [reading.verb, ' ', h.code.attr('id', id('approval-target')).class(styles.target).children(targetText)]),
+                ),
+              ...(reading.risk === null || !facts.mayDecide ? [] : [h.span.attr('id', id('approval-risk')).class(styles.risk).children(reading.risk)]),
+            ),
             ...where,
-            ...target,
-            ...args,
-            h.p.attr('id', id('approval-reason')).class(styles.reason).children(pending.reason),
+            ...previewOf(),
+            ...(why === '' ? [] : [h.p.attr('id', id('approval-reason')).class(styles.reason).children(why)]),
             facts.mayDecide
               ? h.div
                   .class(styles.actions)
                   .attr('id', id('approval-actions'))
                   .children(
                     answer('Reject', buttonClasses.secondarySm, 'reject', RunControlMessage.ClickedReject()),
-                    answer('Approve', buttonClasses.primarySm, 'approve', RunControlMessage.ClickedApprove()),
+                    answer('Allow for this thread', buttonClasses.secondarySm, 'approve-thread', RunControlMessage.ClickedApproveForThread()),
+                    answer('Allow once', buttonClasses.primarySm, 'approve', RunControlMessage.ClickedApprove(), 'Allow once (⌘/Ctrl+Enter)'),
                   )
               : h.p.attr('id', id('approval-waiting')).class(styles.decided).attr('role', 'status').children('Waiting for approval'),
           ),

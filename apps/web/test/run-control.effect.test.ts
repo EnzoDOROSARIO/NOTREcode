@@ -21,7 +21,13 @@ const parked: RunControlFacts = {
   reason: '',
   pendingApproval: { key: 'approval-1', reason: 'fs.write is not in the allow list' },
   decided: null,
-  call: { tool: 'fs.write', summary: 'notes.txt' },
+  call: {
+    tool: 'Fs write',
+    summary: 'path notes.txt · content plan',
+    target: 'notes.txt',
+    operation: 'fs.write',
+    input: { path: 'notes.txt', content: 'plan' },
+  },
   answering: false,
   error: '',
   mayDecide: true,
@@ -34,15 +40,41 @@ const opened = (panel: string, facts: RunControlFacts) =>
   })
 
 describe('the run control card draws the run the thread panel publishes', () => {
-  it.effect('a parked call names the tool, its arguments and why it waits, and each button reports its answer', () =>
+  // Owner round 38: the action and its file first, what will change, why it asks, then Reject · Allow for this thread ·
+  // Allow once (Claude Code's and Codex's choices); ⌘/Ctrl+Enter in the card allows once.
+  it.effect('a parked call leads with the action and its file, previews the change, and each answer reports itself', () =>
     Effect.gen(function* () {
       const s = yield* opened('rc-parked', parked)
       s.expect(Locator.attr('id', 'approval')).toHaveAttribute('role', 'group')
-      s.expect(Locator.attr('id', 'approval-title')).toHaveText('Allow fs.write?')
-      s.expect(Locator.attr('id', 'approval-args')).toHaveText('notes.txt')
+      s.expect(Locator.attr('id', 'approval-title')).toHaveText('Write notes.txt')
+      s.expect(Locator.attr('id', 'approval-target')).toHaveText('notes.txt')
+      s.expect(Locator.attr('id', 'approval-preview')).toHaveText('+plan')
+      s.expect(Locator.attr('id', 'approval-risk')).toBeAbsent()
       s.expect(Locator.attr('id', 'approval-reason')).toHaveText('fs.write is not in the allow list')
+      s.expect(Locator.attr('id', 'approve')).toHaveText('Allow once')
       s.click(Locator.attr('id', 'approve')).emitted(RunControlEvents.Approve())
+      s.click(Locator.attr('id', 'approve-thread')).emitted(RunControlEvents.ApproveForThread())
       s.click(Locator.attr('id', 'reject')).emitted(RunControlEvents.Reject())
+      s.keydown(Locator.attr('id', 'approval'), 'Enter', { meta: true }).emitted(RunControlEvents.Approve())
+    }),
+  )
+
+  it.effect('a command outside the project says what it risks; the sentence the run parked with keeps only its why', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('rc-risk', {
+        ...parked,
+        pendingApproval: {
+          key: 'approval-1',
+          reason: 'The agent wants to run shell.run — shell.run runs: rm -rf build (approval mode ask)',
+          request: { tool: 'shell.run', agent: 'builder', cwd: '/var/folders/_p/mx79/T/maocode-composer-mhNLut/outside', digest: 'd-1' },
+        },
+        call: { tool: 'Shell run', summary: 'command rm -rf build', operation: 'shell.run', input: { command: 'rm -rf build' } },
+      })
+      s.expect(Locator.attr('id', 'approval-title')).toHaveText('Run rm -rf build')
+      s.expect(Locator.attr('id', 'approval-risk')).toHaveText('Deletes files')
+      s.expect(Locator.attr('id', 'approval-where')).toHaveText('builder · …/maocode-composer-mhNLut/outside')
+      s.expect(Locator.attr('id', 'approval-where')).toHaveAttribute('data-tip', 'builder · /var/folders/_p/mx79/T/maocode-composer-mhNLut/outside')
+      s.expect(Locator.attr('id', 'approval-reason')).toHaveText('shell.run runs: rm -rf build (approval mode ask)')
     }),
   )
 
@@ -216,12 +248,18 @@ describe('an approval binds to the request the card showed (multiplayer M6)', ()
     const approve = RunControlPart.update(waiting, PartMessage.Approve())
     assert.deepStrictEqual(
       approve.commands.map(command => (command._tag === 'Interrupt' ? command.name : command.args)),
-      [{ runId: 'run-1', approval: 'approval-1', approve: true, request: 'd-1' }],
+      [{ runId: 'run-1', approval: 'approval-1', approve: true, request: 'd-1', remember: false }],
+    )
+    const forThread = RunControlPart.update(waiting, PartMessage.ApproveForThread())
+    assert.deepStrictEqual(
+      forThread.commands.map(command => (command._tag === 'Interrupt' ? command.name : command.args)),
+      [{ runId: 'run-1', approval: 'approval-1', approve: true, request: 'd-1', remember: true }],
+      'Allow for this thread approves the same request and remembers it (D39)',
     )
     const reject = RunControlPart.update(waiting, PartMessage.Reject())
     assert.deepStrictEqual(
       reject.commands.map(command => (command._tag === 'Interrupt' ? command.name : command.args)),
-      [{ runId: 'run-1', approval: 'approval-1', approve: false, request: null }],
+      [{ runId: 'run-1', approval: 'approval-1', approve: false, request: null, remember: false }],
     )
   })
 

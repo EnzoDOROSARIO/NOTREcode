@@ -76,7 +76,7 @@ describe('web: the watching chip', () => {
             yield* seeText(first, 'ul[aria-label="Watching this thread"]', 'agent')
             yield* paths.shoot(first, `presence-${viewport.name}-02-watching.png`)
 
-            yield* Effect.promise(() => first.getByRole('button', { name: 'Approve', exact: true }).click())
+            yield* Effect.promise(() => first.getByRole('button', { name: 'Allow once', exact: true }).click())
             yield* seeText(first, '#messages', 'Saved.')
             // The run is over: presence announces it, so both pages list nobody but the viewer within a second, well inside
             // the 10 s heartbeat that used to carry it.

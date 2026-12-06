@@ -26,7 +26,7 @@ describe('web: steering a turn parked on an approval', () => {
           // Alt+Enter steers the running turn (Enter would queue it for after the turn).
           yield* press(page, '#message-draft', 'Alt+Enter')
           yield* seeText(page, '#messages', 'One more thing')
-          yield* Effect.promise(() => page.getByRole('button', { name: 'Approve', exact: true }).click())
+          yield* Effect.promise(() => page.getByRole('button', { name: 'Allow once', exact: true }).click())
           yield* seeText(page, '#messages', 'Saved.')
           yield* seeAttached(page, '#run-state[data-state="completed"]')
           assert.isAtMost(yield* Effect.promise(() => page.locator('[data-part="turn-footer"]').count()), 1, 'one footer for the one run')

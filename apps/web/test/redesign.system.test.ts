@@ -219,7 +219,7 @@ describe('web redesign: every view, desktop and phone, light and dark', () => {
             yield* shoot('04-approval')
             yield* checkPhone('approval')
             yield* checkContrast('approval')
-            yield* click(page, 'button', 'Approve')
+            yield* click(page, 'button', 'Allow once')
             yield* seeText(page, '#messages', 'Saved.')
             // The run ended: its settled tool calls fold under one "Worked for" row, opened to read them.
             yield* openFolds(page)

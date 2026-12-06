@@ -164,7 +164,7 @@ describe('web: the composer stack and its queue', () => {
             assert.isAbove(offset, -40, 'the column is back at its newest message')
 
             // The turn completes; the queue's top message is its next turn.
-            yield* Effect.promise(() => page.locator('#approval button', { hasText: 'Approve' }).first().click())
+            yield* Effect.promise(() => page.locator('#approval #approve').first().click())
             yield* seeText(page, '#messages', 'gamma')
             yield* seeText(page, '#messages', 'Queued one answered.')
             yield* seeGone(page, '[data-queued]')

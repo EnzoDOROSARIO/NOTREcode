@@ -7,7 +7,7 @@ import { scopedId } from '../../id-scope.ts'
 import { KernelClient } from '../../kernel-client.ts'
 import { makeKeptStreams } from '../../kept-streams.ts'
 import type { RunControlEvents } from '../../views/run-control-component.ts'
-import { Decided, runControlChannels } from '../../views/run-control-facts.ts'
+import { Decided, type RunControlCall, runControlChannels } from '../../views/run-control-facts.ts'
 
 /** Loaded with the first panel that draws it, as the islands were: the page's entry carries none of them. */
 const RunControl = Component.lazy('RunControl', () => import('../../views/run-control-component.ts').then(module => module.RunControl))
@@ -36,6 +36,8 @@ export type RunControlModel = typeof RunControlModel.Type
 export const RunControlMessage = UiSchema.TaggedEnum({
   ReceivedRunEvent: { event: RunEvent },
   Approve: {},
+  /** "Allow for this thread": approves and lets the same tool run unasked in this thread's later turns (D39). */
+  ApproveForThread: {},
   Reject: {},
   /** Retry on the failed run's line, or `page.run.retry`: `runs.retry` runs the turn again from its journal. */
   Retry: {},
@@ -69,17 +71,31 @@ const nameOf = (client: KernelClient['Service'], participant: string) =>
     Effect.match({ onFailure: () => participant, onSuccess: name => name }),
   )
 
+/** What `runs.approve` is sent: bound to the request the card showed (M6), and remembered for the thread when asked (D39). */
+const approveInput = (answer: { readonly runId: string; readonly approval: string; readonly request: string | null; readonly remember: boolean }) => {
+  const bound =
+    answer.request === null ? { runId: answer.runId, approval: answer.approval } : { runId: answer.runId, approval: answer.approval, request: answer.request }
+  return answer.remember ? { ...bound, remember: 'thread' as const } : bound
+}
+
 class AnswerApproval extends Command.Service<AnswerApproval>()('AnswerApproval', {
   /** `request`: the digest of the call the card showed (M6), so the approval holds for that call only; `null` binds nothing. */
-  args: { runId: Schema.String, approval: Schema.String, approve: Schema.Boolean, request: Schema.NullOr(Schema.String) },
+  args: {
+    runId: Schema.String,
+    approval: Schema.String,
+    approve: Schema.Boolean,
+    request: Schema.NullOr(Schema.String),
+    /** "Allow for this thread" (D39). */
+    remember: Schema.Boolean,
+  },
   success: RunControlMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
-      return ({ runId, approval, approve, request }) =>
+      return ({ runId, approval, approve, request, remember }) =>
         (approve
-          ? client.invoke(runsApprove, request === null ? { runId, approval } : { runId, approval, request })
+          ? client.invoke(runsApprove, approveInput({ runId, approval, request, remember }))
           : client.invoke(runsReject, { runId, approval, reason: 'rejected in the web UI' })
         ).pipe(
           Effect.flatMap(result => {
@@ -138,7 +154,7 @@ const init = (runId: string): RunControlModel => ({
   errorTag: '',
 })
 
-const answer = (model: RunControlModel, approve: boolean): RunControlStep =>
+const answer = (model: RunControlModel, approve: boolean, remember = false): RunControlStep =>
   model.pendingApproval === null || model.answering
     ? { model, commands: [] }
     : {
@@ -149,6 +165,7 @@ const answer = (model: RunControlModel, approve: boolean): RunControlStep =>
             approval: model.pendingApproval.key,
             approve,
             request: approve ? (model.pendingApproval.request?.digest ?? null) : null,
+            remember: approve && remember,
           }),
         ],
       }
@@ -174,6 +191,8 @@ const update = (model: RunControlModel, message: RunControlMessage): RunControlS
         : { model, commands: [] }
     case 'Approve':
       return answer(model, true)
+    case 'ApproveForThread':
+      return answer(model, true, true)
     case 'Reject':
       return answer(model, false)
     case 'Retry':
@@ -214,7 +233,7 @@ const subscriptions = <M>(
 
 interface RunControlInputs<M> {
   /** The call the run is parked on, read from the thread view; absent until its event arrives. */
-  readonly call: { readonly tool: string; readonly summary: string; readonly target?: string } | null
+  readonly call: RunControlCall | null
   /** The layout's panel id: the card's facts travel on this tab's own channel. */
   readonly panel: string
   /** The person holds the thread's `approve` right; false draws the parked call without its answers. */
@@ -226,6 +245,8 @@ const answerOf = (event: typeof RunControlEvents.Type): RunControlMessage => {
   switch (event._tag) {
     case 'Approve':
       return RunControlMessage.Approve()
+    case 'ApproveForThread':
+      return RunControlMessage.ApproveForThread()
     case 'Reject':
       return RunControlMessage.Reject()
     case 'Retry':

@@ -47,13 +47,22 @@ describe('run control part', () => {
     assert.strictEqual(parked.pendingApproval?.key, 'approval-1')
   })
 
-  it('an answer is sent once: both buttons wait while it is on its way', () => {
+  it('an answer is sent once: all three buttons wait while it is on its way', () => {
     const approved = RunControlPart.update(parked, RunControlMessage.Approve())
     assert.deepStrictEqual(
       approved.commands.map(command => [command.name, command._tag === 'Interrupt' ? null : command.args]),
-      [['AnswerApproval', { runId: 'run-1', approval: 'approval-1', approve: true, request: null }]],
+      [['AnswerApproval', { runId: 'run-1', approval: 'approval-1', approve: true, request: null, remember: false }]],
     )
+    // Reject, Allow once and Allow for this thread send nothing more while the first answer is on its way.
     assert.deepStrictEqual(RunControlPart.update(approved.model, RunControlMessage.Reject()).commands, [])
+    assert.deepStrictEqual(RunControlPart.update(approved.model, RunControlMessage.Approve()).commands, [])
+    assert.deepStrictEqual(RunControlPart.update(approved.model, RunControlMessage.ApproveForThread()).commands, [])
+    const remembered = RunControlPart.update(parked, RunControlMessage.ApproveForThread())
+    assert.deepStrictEqual(
+      remembered.commands.map(command => [command.name, command._tag === 'Interrupt' ? null : command.args]),
+      [['AnswerApproval', { runId: 'run-1', approval: 'approval-1', approve: true, request: null, remember: true }]],
+    )
+    assert.deepStrictEqual(RunControlPart.update(remembered.model, RunControlMessage.Reject()).commands, [])
     const answered = RunControlPart.update(approved.model, RunControlMessage.Answered({ state: 'running', decided: null })).model
     assert.deepInclude(answered, { state: 'running', pendingApproval: null, answering: false })
   })
