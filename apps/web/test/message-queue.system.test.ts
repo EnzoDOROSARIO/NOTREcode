@@ -5,12 +5,12 @@ import { Effect, FileSystem, Path, Schema } from 'effect'
 import { fill, openSession, platform, press, seeGone, seeText, seeVisible, type Viewport } from './dev-session.ts'
 
 /**
- * DSH's stack above the composer on the real dev app (owner round 5): while a turn runs, the Working row names its tool
- * call and counts its time; Enter queues the draft in the queue card (`agent.queue.add`) instead of steering; a real
- * mouse drag of a row's handle reorders the queue (`agent.queue.move`, read back through the kernel), ↑ (Alt+↑ on a
- * phone, where ↑ ↓ give way to the touch handle) moves one, the trash deletes one, Send now steers the running turn with
- * one, and once the turn completes the queue's top message is its next turn. The round ↓ appears once the reader scrolls
- * up and brings them back. The turn is held on the demo tool's approval, so it runs as long as the test needs.
+ * DSH's stack above the composer on the real dev app (owner round 5): while a turn waits on its tool's approval, the
+ * approval card is the one signal (no Working row; composer-stack.effect.test.ts proves its ticking); Enter queues the
+ * draft in the queue card (`agent.queue.add`) instead of steering; a real mouse drag of a row's handle reorders the
+ * queue (`agent.queue.move`, read back through the kernel), ↑ (Alt+↑ on a phone, where ↑ ↓ give way to the touch
+ * handle) moves one, the trash deletes one, Send now steers the running turn with one, and once the turn completes the
+ * queue's top message is its next turn. The round ↓ appears once the reader scrolls up and brings them back. The turn is held on the demo tool's approval, so it runs as long as the test needs.
  *
  * `MAOCODE_SCREENSHOTS=1` writes `artifacts/queue/{desktop,phone}-0N-*.png`.
  */
@@ -87,7 +87,7 @@ describe('web: the composer stack and its queue', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     for (const viewport of [desktop, phone])
       it.effect(
-        `queues three while the turn runs, drags, moves, deletes and steers with them, times the tool, and ↓ returns at ${viewport.width} px`,
+        `queues three while the turn runs, drags, moves, deletes and steers with them, shows only the approval card, and ↓ returns at ${viewport.width} px`,
         () =>
           Effect.gen(function* () {
             const { open, pageErrors, paths } = yield* openSession(script)
@@ -100,18 +100,8 @@ describe('web: the composer stack and its queue', () => {
             yield* press(page, '#message-draft', 'Enter')
             yield* seeText(page, '#approval', 'Demo write')
 
-            // The Working row names the call the turn is in and counts its time.
-            yield* seeText(page, '[data-part="working-detail"]', 'Demo write')
-            // It grows with each tick: two changes in a row, so a timer that fires once and stops fails here.
-            for (let change = 0; change < 2; change += 1) {
-              const before = yield* Effect.promise(() => page.locator('[data-part="working-duration"]').innerText())
-              yield* Effect.promise(() =>
-                page.waitForFunction(seen => document.querySelector('[data-part="working-duration"]')?.textContent !== seen, before, { timeout: 10_000 }),
-              )
-            }
-            yield* Effect.promise(() => page.locator('[data-part="working-toggle"]').click())
-            yield* seeVisible(page, '[data-part="working-steps"] [data-status="approval"]')
-            yield* Effect.promise(() => page.locator('[data-part="working-toggle"]').click())
+            // A turn parked on a person shows its approval card alone: no Working row counts while it waits (dogfood 2026-12-04 #6).
+            assert.strictEqual(yield* Effect.promise(() => page.locator('[data-part="working"]').count()), 0, 'no Working row beside the approval card')
 
             for (const text of ['alpha', 'beta', 'gamma']) {
               yield* fill(page, '#message-draft', text)

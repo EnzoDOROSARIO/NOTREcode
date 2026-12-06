@@ -51,8 +51,8 @@ describe('web: the composer keeps its draft, strips its files and follows web.bu
           yield* Effect.promise(() => page.locator('[data-part="tray-back"]').waitFor({ state: 'visible', timeout: 5_000 }))
 
           // A tile opens the gallery on its picture.
-          yield* Effect.promise(() => page.getByRole('button', { name: 'Open shot-12.png' }).click())
-          yield* seeText(page, '[data-part="gallery-count"]', '12 of 12 · shot-12.png')
+          yield* Effect.promise(() => page.getByRole('button', { name: 'Open Image 12, shot-12.png' }).click())
+          yield* seeText(page, '[data-part="gallery-count"]', 'Image 12 of 12 · shot-12.png')
           yield* Effect.promise(() => page.keyboard.press('Escape'))
 
           // Another thread and back: the draft and the files are still there.
