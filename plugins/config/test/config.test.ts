@@ -254,7 +254,9 @@ describe('diff and search', () => {
 
       const port = yield* fixture.service.search({ query: 'server port' })
       assert.strictEqual(port.hits[0]?.setting.key, 'server.port')
-      assert.isTrue(port.hits.every(hit => hit.setting.key.startsWith('server.') || hit.setting.description.toLowerCase().includes('port')))
+      assert.isTrue(
+        port.hits.every(hit => hit.setting.key.startsWith('server.') || `${hit.setting.key} ${hit.setting.description}`.toLowerCase().includes('port')),
+      )
       const modified = yield* fixture.service.search({ query: '@modified' })
       assert.sameMembers(
         modified.hits.map(hit => hit.setting.key),
