@@ -46,6 +46,8 @@ export const Annotation = Schema.Struct({
   /** The file's first and last quoted lines, 1-based; 0 for a passage of the thread. */
   startLine: Schema.Int,
   endLine: Schema.Int,
+  /** `old` for lines the thread's change removed (numbered in the base), `new` otherwise. */
+  side: Schema.Literals(['new', 'old']),
   /** Epoch milliseconds. */
   createdAt: Schema.Number,
 })
@@ -105,6 +107,9 @@ export const annotationsAdd = defineOperation({
     path: Schema.optionalKey(FilePath),
     startLine: Schema.optionalKey(Line.annotate({ description: 'The first quoted line of `path`, 1-based.' })),
     endLine: Schema.optionalKey(Line.annotate({ description: 'The last quoted line of `path`; omit for one line.' })),
+    side: Schema.optionalKey(
+      Schema.Literals(['new', 'old']).annotate({ description: '`old` for lines the thread’s change removed, numbered in the base; default `new`.' }),
+    ),
   }),
   output: AnnotationDrafts,
   error: Schema.Union([AnnotationLimit, AnnotationThreadUnknown, AnnotationStorageFailure]),

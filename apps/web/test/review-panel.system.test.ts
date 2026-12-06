@@ -159,6 +159,19 @@ const seeTouchTarget = (page: Page, selector: string) =>
   })
 
 /** `reviews.threadDiff` as the panel reads it: the fixture's change set, decoded by its own contract. */
+/** The person's line comments: annotation drafts that name a file (`annotations.list`), what the Review panel writes. */
+const LineDrafts = Schema.fromJsonString(
+  Schema.Struct({
+    annotations: Schema.Array(Schema.Struct({ path: Schema.String, startLine: Schema.Int, side: Schema.String, comment: Schema.String })),
+  }),
+)
+const readLineComments = (page: Page, thread: string) =>
+  Effect.gen(function* () {
+    const call = yield* door(page)
+    const body = yield* call('annotations.list', { threadId: thread })
+    return (yield* Schema.decodeUnknownEffect(LineDrafts)(body)).annotations.filter(draft => draft.path !== '')
+  })
+
 const readThreadDiff = (page: Page, thread: string) =>
   Effect.gen(function* () {
     const call = yield* door(page)
@@ -265,24 +278,21 @@ describe('web: review island', () => {
               yield* seeAttached(page, `[data-review-diff="${hunkFile.path}"][data-layout="unified"]`)
             }
 
-            // A clicked line opens its one-line input; posting it writes through `reviews.threadComment`.
+            // A clicked line opens its one-line input; posting it adds an annotation draft on that line (`annotations.add`).
             yield* clickSelector(page, '[data-review-hunks] [data-kind="add"]')
             yield* seeAttached(page, '[data-review-editor]')
             yield* fill(page, '#review-line-comment', 'Name the version.')
             yield* clickSelector(page, '#review-line-comment-add')
             yield* seeText(page, '[data-comment]', 'Name the version.')
-            yield* seeAttached(page, '[data-comment][data-delivered="false"]')
-            yield* seeText(page, '[data-comment]', 'pending')
+            yield* seeText(page, '[data-comment]', 'Pending')
             yield* shoot('02-comment')
 
-            // The comment the input posted is on the change set the operation returns, anchored on the line it names.
-            const after = yield* readThreadDiff(page, thread)
-            const posted = after.comments.filter(comment => comment.body === 'Name the version.')
-            assert.strictEqual(posted.length, 1, 'one submission is one comment on reviews.threadDiff')
-            assert.strictEqual(posted[0]?.file, hunkFile.path)
+            // The comment the input posted is one draft annotation, anchored on the line it names; it waits for the next message.
+            const posted = (yield* readLineComments(page, thread)).filter(comment => comment.comment === 'Name the version.')
+            assert.strictEqual(posted.length, 1, 'one submission is one draft')
+            assert.strictEqual(posted[0]?.path, hunkFile.path)
             assert.strictEqual(posted[0]?.side, 'new')
-            assert.isNumber(posted[0]?.line)
-            assert.isFalse(posted[0]?.delivered ?? true, 'a fresh comment waits for the next message to the thread')
+            assert.isNumber(posted[0]?.startLine)
 
             if (phone(viewport)) {
               yield* seeTouchTarget(page, '[data-file]')
@@ -298,6 +308,7 @@ describe('web: review island', () => {
             }
 
             // Viewed (GitHub's checkbox): the mark is stored for the version shown, counted, and the next file opens.
+            const after = yield* readThreadDiff(page, thread)
             yield* seeText(page, '[data-review-progress]', `0/${after.files.length} viewed`)
             yield* clickSelector(page, `[data-review-viewed="${hunkFile.path}"]`)
             yield* seeText(page, '[data-review-progress]', `1/${after.files.length} viewed`)
@@ -438,12 +449,11 @@ describe('web: review island', () => {
             yield* fill(page, '#review-line-comment', 'Why delete this file?')
             yield* clickSelector(page, '#review-line-comment-add')
             yield* seeText(page, '[data-review-diff="gone.txt"] [data-comment]', 'Why delete this file?')
-            const after = yield* readThreadDiff(page, thread)
-            const posted = after.comments.find(comment => comment.body === 'Why delete this file?')
-            assert.isDefined(posted, 'the comment reached reviews.threadDiff')
-            assert.strictEqual(posted?.file, 'gone.txt')
+            const posted = (yield* readLineComments(page, thread)).find(comment => comment.comment === 'Why delete this file?')
+            assert.isDefined(posted, 'the comment is a draft annotation')
+            assert.strictEqual(posted?.path, 'gone.txt')
             assert.strictEqual(posted?.side, 'old', 'the comment is anchored on the deleted line, not the new side')
-            assert.strictEqual(String(posted?.line), deletedLine, 'the comment keeps the deleted line number across the switch')
+            assert.strictEqual(String(posted?.startLine), deletedLine, 'the comment keeps the deleted line number across the switch')
             yield* shoot('03-deleted-comment')
 
             yield* Effect.promise(() => page.close())

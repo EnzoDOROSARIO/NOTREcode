@@ -29,7 +29,10 @@
           "file": "plugins/reviews/test/settings.test.ts",
           "test": "every gate is off with no configuration"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/review.txt" },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/review.txt"
+        },
         {
           "kind": "screenshot",
           "desktop": "apps/web/artifacts/desktop-review-01-card.png",
@@ -65,7 +68,10 @@
           "file": "plugins/reviews/test/reviews.system.test.ts",
           "test": "the review shows every repository's diff and accepting with integrate lands them all in one action"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/review.txt" },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/review.txt"
+        },
         {
           "kind": "screenshot",
           "desktop": "apps/web/artifacts/desktop-review-03-accepted.png",
@@ -100,7 +106,7 @@
     {
       "id": "thread-diff",
       "title": "Review a thread's whole change set in one diff",
-      "summary": "reviews.threadDiff reads the thread workspace's jj range against the base it branched from and groups it by file with hunks, added and removed lines, renames and binary markers, the totals and the line comments on it; a thread with no workspace says so instead of reporting an empty change. reviews.threadComment anchors a comment to file:line of that change set with no review open, refuses a line the diff does not show, and the comment rides the next message a person sends to the thread. reviews.markViewed marks files viewed at the version the diff showed (each file's fingerprint); a file changed again reads as not viewed. `mao threads changes <thread>` prints the grouped list.",
+      "summary": "reviews.threadDiff reads the thread workspace's jj range against the base it branched from and groups it by file with hunks, added and removed lines, renames and binary markers, the totals; a thread with no workspace says so instead of reporting an empty change. A line comment on that change set (the Review panel's line input) is an annotation draft on the file's line (annotations.add with path, startLine and side), which rides the next message a person sends to the thread as a quote of that line. reviews.markViewed marks files viewed at the version the diff showed (each file's fingerprint); a file changed again reads as not viewed. `mao threads changes <thread>` prints the grouped list.",
       "surfaces": ["web", "cli", "tui", "agent"],
       "evidence": {
         "web": {
@@ -119,7 +125,7 @@
           "recordings": ["apps/cli/artifacts/threads-changes.txt"]
         }
       },
-      "operations": ["reviews.threadDiff", "reviews.threadComment", "reviews.markViewed"],
+      "operations": ["reviews.threadDiff", "reviews.markViewed"],
       "settings": ["reviews.maxPatchBytes"],
       "proof": [
         {
@@ -130,7 +136,7 @@
         {
           "kind": "system",
           "file": "plugins/reviews/test/thread-diff.system.test.ts",
-          "test": "a comment anchors to a hunk line, shows its hunk and reaches the next message"
+          "test": "a comment on a changed line is an annotation draft, and the next message carries it as a quote of that line"
         },
         {
           "kind": "system",
@@ -142,7 +148,10 @@
           "file": "apps/tui/test/screen-review.test.ts",
           "test": "lists the changed files by directory and opens the whole change set in the diff pager"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/threads-changes.txt" },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/threads-changes.txt"
+        },
         {
           "kind": "system",
           "file": "apps/web/test/review-panel.system.test.ts",

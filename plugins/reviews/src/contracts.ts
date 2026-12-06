@@ -338,8 +338,6 @@ export const reviewOperations = [
 export const reviewPartKind = 'review.card'
 /** Extension part `messages.send` gains when line comments ride a message to the agent. */
 export const reviewCommentsPartKind = 'review.comments'
-/** Extension part `messages.send` gains when the change set's own line comments ride a message to the agent. */
-export const threadCommentsPartKind = 'reviews.thread-comments'
 
 // ── Approval envelopes ────────────────────────────────────────────────────────────────────────────────────
 

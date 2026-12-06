@@ -20,6 +20,8 @@ export const Quote = Schema.Struct({
   /** The file's first and last quoted lines, 1-based; present with `path`. */
   startLine: Schema.optionalKey(Schema.Int),
   endLine: Schema.optionalKey(Schema.Int),
+  /** `old`: the lines are the base's, removed by the thread's change (a diff's deleted lines); absent for the file as it is. */
+  side: Schema.optionalKey(Schema.Literal('old')),
 })
 export type Quote = typeof Quote.Type
 
@@ -41,7 +43,8 @@ const location = (quote: Quote): string | null => {
   const start = quote.startLine ?? 0
   const end = quote.endLine ?? start
   if (start === 0) return quote.path
-  return end > start ? `${quote.path}:${String(start)}-${String(end)}` : `${quote.path}:${String(start)}`
+  const lines = end > start ? `${quote.path}:${String(start)}-${String(end)}` : `${quote.path}:${String(start)}`
+  return quote.side === 'old' ? `${lines} (removed)` : lines
 }
 
 /** A fence longer than any backtick run in the code, so quoted code holding a fence stays one block. */

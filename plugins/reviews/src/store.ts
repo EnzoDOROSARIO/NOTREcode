@@ -2,7 +2,6 @@ import { type Migration, migrate } from '@maocode/storage'
 import { Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { Envelope, EnvelopesFailure, Review, ReviewsFailure } from './contracts.ts'
-import { ThreadComment } from './thread-diff.ts'
 
 const reviewMigrations: ReadonlyArray<Migration> = [
   {
@@ -55,6 +54,11 @@ const reviewMigrations: ReadonlyArray<Migration> = [
         )`,
     ),
   },
+  {
+    // Comments on a thread's change set are annotation drafts now (plans/09-decisions.md, one system for line comments).
+    id: '004-drop-thread-comments',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.asVoid(sql`DROP TABLE IF EXISTS thread_comments`)),
+  },
 ]
 
 const envelopeMigrations: ReadonlyArray<Migration> = [
@@ -80,11 +84,6 @@ const envelopeMigrations: ReadonlyArray<Migration> = [
 const ReviewJson = Schema.fromJsonString(Review)
 const decodeReview = Schema.decodeUnknownEffect(ReviewJson)
 const encodeReview = Schema.encodeEffect(ReviewJson)
-const ThreadCommentJson = Schema.fromJsonString(ThreadComment)
-const decodeThreadComment = Schema.decodeUnknownEffect(ThreadCommentJson)
-const encodeThreadComment = Schema.encodeEffect(ThreadCommentJson)
-const ThreadCommentDocs = Schema.Array(Schema.Struct({ doc: Schema.String, delivered: Schema.Union([Schema.Number, Schema.Boolean]) }))
-const decodeThreadCommentDocs = Schema.decodeUnknownEffect(ThreadCommentDocs)
 const ViewedRows = Schema.Array(Schema.Struct({ path: Schema.String, fingerprint: Schema.String }))
 const decodeViewedRows = Schema.decodeUnknownEffect(ViewedRows)
 const Docs = Schema.Array(Schema.Struct({ doc: Schema.String }))
@@ -154,40 +153,6 @@ export const makeReviewStore = Effect.gen(function* () {
       )
       .pipe(Effect.catchTag('SqlError', error => Effect.fail(reviewsFailure('update review')(error))))
 
-  /** The `delivered` column is what a message marks; the doc keeps the comment's own fields. */
-  const threadCommentDocs = (rows: ReadonlyArray<unknown>) =>
-    Effect.flatMap(decodeThreadCommentDocs(rows), docs =>
-      Effect.forEach(docs, row =>
-        Effect.map(decodeThreadComment(row.doc), comment => ({ ...comment, delivered: row.delivered === 1 || row.delivered === true })),
-      ),
-    )
-
-  /** Every comment on a thread's change set, oldest first. */
-  const threadComments = (threadId: string) =>
-    Effect.flatMap(sql`SELECT doc, delivered FROM thread_comments WHERE thread_id = ${threadId} ORDER BY created_at, id`, threadCommentDocs).pipe(
-      Effect.mapError(reviewsFailure('read thread comments')),
-    )
-
-  /** The comments on a thread's change set the agent has not received yet. */
-  const undeliveredThreadComments = (threadId: string) =>
-    Effect.flatMap(
-      sql`SELECT doc, delivered FROM thread_comments WHERE thread_id = ${threadId} AND delivered = 0 ORDER BY created_at, id`,
-      threadCommentDocs,
-    ).pipe(Effect.mapError(reviewsFailure('read thread comments')))
-
-  const addThreadComment = (comment: ThreadComment, threadId: string) =>
-    Effect.flatMap(
-      encodeThreadComment(comment),
-      doc => sql`INSERT INTO thread_comments (id, thread_id, created_at, delivered, doc)
-        VALUES (${comment.id}, ${threadId}, ${comment.at}, 0, ${doc})`,
-    ).pipe(Effect.as(comment), Effect.mapError(reviewsFailure('write thread comment')))
-
-  /** Marks the comments a message carried as received, in one statement; a missing id changes nothing. */
-  const markThreadCommentsDelivered = (ids: ReadonlySet<string>) =>
-    Effect.forEach([...ids], id => sql`UPDATE thread_comments SET delivered = 1 WHERE id = ${id}`, { discard: true }).pipe(
-      Effect.mapError(reviewsFailure('mark thread comments delivered')),
-    )
-
   /** The version of each file of a thread's change set its Viewed mark was set on, by path. */
   const viewedFiles = (threadId: string) =>
     Effect.flatMap(sql`SELECT path, fingerprint FROM viewed_files WHERE thread_id = ${threadId}`, decodeViewedRows).pipe(
@@ -224,10 +189,6 @@ export const makeReviewStore = Effect.gen(function* () {
     list,
     withUndelivered,
     update,
-    threadComments,
-    undeliveredThreadComments,
-    addThreadComment,
-    markThreadCommentsDelivered,
     viewedFiles,
     markViewed,
   }

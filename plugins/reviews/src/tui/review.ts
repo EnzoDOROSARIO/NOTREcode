@@ -24,13 +24,6 @@ const DiffFile = Schema.Struct({
   hunks: Schema.Array(DiffHunk),
 })
 
-const ThreadComment = Schema.Struct({
-  file: Schema.String,
-  line: Schema.Int,
-  body: Schema.String,
-  delivered: Schema.Boolean,
-})
-
 const ThreadDiff = Schema.Struct({
   threadId: Schema.String,
   base: Schema.String,
@@ -38,7 +31,6 @@ const ThreadDiff = Schema.Struct({
   files: Schema.Array(DiffFile),
   stats: Schema.Struct({ files: Schema.Int, additions: Schema.Int, deletions: Schema.Int, binary: Schema.Int }),
   repos: Schema.Array(Schema.Struct({ name: Schema.String, base: Schema.String })),
-  comments: Schema.Array(ThreadComment),
   truncated: Schema.Boolean,
   note: Schema.NullOr(Schema.String),
 })
@@ -83,7 +75,7 @@ const emptyRead = (diff: Schema.Schema.Type<typeof ThreadDiff>) =>
       ]
     : [`no changed files: the workspace matches its base${baseOf(diff.base)}`]
 
-/** A thread's whole change set: the totals, the comments waiting on it, then every file's patch. */
+/** A thread's whole change set: the totals, then every file's patch. */
 const diffText = (output: Schema.Json): string => {
   const diff = ScreenSpecs.decode(ThreadDiff, output)
   if (diff.source === 'none') return ['no workspace', ...(diff.note === null ? [] : [diff.note])].join('\n')
@@ -92,9 +84,6 @@ const diffText = (output: Schema.Json): string => {
   const lines = [
     `${TextKit.plural({ count: diff.stats.files, one: 'file' })}, +${diff.stats.additions} −${diff.stats.deletions}${diff.stats.binary === 0 ? '' : ` · ${diff.stats.binary} binary`}${diff.truncated ? ' · truncated' : ''}`,
     ...(diff.base === '' ? [] : [`base ${diff.base.slice(0, 12)}`]),
-    ...(diff.comments.length === 0
-      ? []
-      : ['', ...diff.comments.map(comment => `${comment.file}:${comment.line}  ${comment.delivered ? 'sent' : 'pending'}  ${comment.body}`)]),
     '',
     ...diff.files.flatMap(filePatch),
   ]

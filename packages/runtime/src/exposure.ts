@@ -211,8 +211,6 @@ export const clientOperations: ReadonlyArray<string> = [
   'reviews.requestChanges',
   'reviews.reject',
   'reviews.comment',
-  // A line comment on a thread's whole change set (no open review needed): same readers and writers as a review comment.
-  'reviews.threadComment',
   // The Review panel's Viewed checkbox: the caller's own reading progress on a thread's change set.
   'reviews.markViewed',
   'envelopes.create',

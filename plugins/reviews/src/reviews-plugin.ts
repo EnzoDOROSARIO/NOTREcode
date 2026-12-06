@@ -11,7 +11,6 @@ import { RunChanges } from './changes.ts'
 import { ReviewGuidelines } from './guidelines.ts'
 import { Humans } from './guards.ts'
 import {
-  type DiffFile,
   type GateOutcome,
   Integration,
   QuoteNotFound,
@@ -38,9 +37,8 @@ import {
   type ReviewStatus,
   reviewsSubmit,
   type ReviewSummary,
-  threadCommentsPartKind,
 } from './contracts.ts'
-import { reviewsMarkViewed, reviewsThreadComment, reviewsThreadDiff, threadDiffOperations, type ThreadComment, type ThreadDiff } from './thread-diff.ts'
+import { reviewsMarkViewed, reviewsThreadDiff, threadDiffOperations, type ThreadDiff } from './thread-diff.ts'
 import { reviewExposures } from './exposures.ts'
 import { ReviewNotices } from './notification.ts'
 import { anchorExists } from './diff.ts'
@@ -93,30 +91,6 @@ const commentsPart = (deliveries: ReadonlyArray<{ readonly reviewId: string; rea
   kind: reviewCommentsPartKind,
   data: { deliveries: deliveries.map(delivery => ({ reviewId: delivery.reviewId, ids: [...delivery.ids] })) },
 })
-
-/** The text an agent reads for the line comments on a thread's change set. */
-const formatThreadComments = (threadId: string, comments: ReadonlyArray<ThreadComment>) =>
-  [
-    `Thread comments (thread ${threadId}):`,
-    ...comments.map(comment => `- ${comment.file}:${comment.line}${comment.side === 'old' ? ' (old)' : ''}: ${comment.body}`),
-  ].join('\n')
-
-const threadCommentsPart = (threadId: string, ids: ReadonlyArray<string>): MessagePart => ({
-  _tag: 'Extension',
-  kind: threadCommentsPartKind,
-  data: { threadId, ids: [...ids] },
-})
-
-const ThreadDeliveries = Schema.Struct({ threadId: Schema.String, ids: Schema.Array(Schema.String) })
-const decodeThreadDeliveries = Schema.decodeUnknownOption(ThreadDeliveries)
-
-/** The index of the hunk that shows `line` on `side`, or null when the current diff no longer holds it. */
-const hunkOf = (files: ReadonlyArray<DiffFile>, comment: { readonly file: string; readonly line: number; readonly side: 'new' | 'old' }) => {
-  const file = files.find(candidate => candidate.path === comment.file || candidate.oldPath === comment.file)
-  if (file === undefined) return null
-  const index = file.hunks.findIndex(hunk => hunk.lines.some(line => (comment.side === 'new' ? line.newLine === comment.line : line.oldLine === comment.line)))
-  return index === -1 ? null : index
-}
 
 const Deliveries = Schema.Struct({ deliveries: Schema.Array(Schema.Struct({ reviewId: Schema.String, ids: Schema.Array(Schema.String) })) })
 const decodeDeliveries = Schema.decodeUnknownOption(Deliveries)
@@ -632,11 +606,11 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
           )
         })
 
-      /** The whole change set of the thread's workspace, with every line comment on it and each one's current hunk. */
+      /** The whole change set of the thread's workspace, with each file's Viewed mark. */
       const threadDiff = (input: typeof reviewsThreadDiff.input.Type) =>
         Effect.gen(function* () {
           const changes = yield* RunChanges.thread({ threadId: input.threadId, maxBytes: input.maxBytes ?? maxPatchBytes })
-          const [comments, viewed] = yield* Effect.all([store.threadComments(input.threadId), store.viewedFiles(input.threadId)])
+          const viewed = yield* store.viewedFiles(input.threadId)
           const value: ThreadDiff = {
             threadId: input.threadId,
             base: changes.base,
@@ -647,7 +621,6 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
             }),
             stats: changes.stats,
             repos: changes.repos,
-            comments: comments.map(comment => ({ ...comment, hunk: hunkOf(changes.files, comment) })),
             truncated: changes.truncated,
             note: changes.note,
           }
@@ -663,72 +636,20 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
           return input.files.map(file => ({ path: file.path, fingerprint: file.fingerprint, viewed: input.viewed }))
         })
 
-      /** A line comment on the thread's change set: it needs a file and a line the current diff shows. */
-      const threadComment = (input: typeof reviewsThreadComment.input.Type) =>
-        Effect.gen(function* () {
-          const by = yield* decidedBy
-          const now = yield* Clock.currentTimeMillis
-          const side = input.side ?? 'new'
-          const changes = yield* RunChanges.thread({ threadId: input.threadId, maxBytes: maxPatchBytes })
-          const file = changes.files.find(candidate => candidate.path === input.file || candidate.oldPath === input.file)
-          if (file === undefined)
-            return yield* new ReviewInvalid({
-              message: `${input.file} is not in this thread's change set`,
-              hint: `Comment on one of: ${changes.files.map(candidate => candidate.path).join(', ') || '(the thread has no changed files yet)'}.`,
-            })
-          if (file.hunks.length > 0 && !anchorExists(file, input.line, side))
-            return yield* new ReviewInvalid({
-              message: `${input.file}:${input.line} (${side}) is not a line the diff shows`,
-              hint: 'Anchor the comment to an added, deleted or context line of the thread diff (reviews.threadDiff has the hunks).',
-            })
-          const added: ThreadComment = {
-            id: crypto.randomUUID(),
-            file: input.file,
-            line: input.line,
-            side,
-            hunk: hunkOf(changes.files, { file: input.file, line: input.line, side }),
-            body: input.body,
-            author: by,
-            at: now,
-            delivered: false,
-          }
-          return yield* store.addThreadComment(added, input.threadId)
-        })
-
       /** Line comments ride the next message a person sends to the thread; the agent's own messages never carry them. */
       const attachComments = (input: typeof messagesSend.input.Type) =>
         Effect.gen(function* () {
           const invocation = yield* CurrentInvocation
           if (invocation.participant.kind === 'agent' || invocation.participant.id === 'service:reviews') return input
           if (input.parts.some(part => part._tag === 'Extension' && part.kind === reviewCommentsPartKind)) return input
-          // One round trip for both kinds of pending comment: this runs on every message a person sends.
-          const [reviews, onDiff] = yield* Effect.all(
-            [
-              store.withUndelivered(input.thread).pipe(Effect.orElseSucceed(() => [])),
-              store.undeliveredThreadComments(input.thread).pipe(Effect.orElseSucceed(() => [])),
-            ],
-            { concurrency: 'unbounded' },
-          )
-          if (reviews.length === 0 && onDiff.length === 0) return input
+          const reviews = yield* store.withUndelivered(input.thread).pipe(Effect.orElseSucceed(() => []))
+          if (reviews.length === 0) return input
           const deliveries = reviews.map(review => ({ review, pending: review.comments.filter(entry => !entry.delivered) }))
-          const texts = [
-            ...deliveries.map(delivery => formatComments(delivery.review.id, delivery.pending)),
-            ...(onDiff.length === 0 ? [] : [formatThreadComments(input.thread, onDiff)]),
-          ]
+          const texts = deliveries.map(delivery => formatComments(delivery.review.id, delivery.pending))
           const parts: Array<MessagePart> = [
             ...input.parts,
             { _tag: 'Text' as const, text: texts.join('\n\n') },
-            ...(deliveries.length === 0
-              ? []
-              : [commentsPart(deliveries.map(delivery => ({ reviewId: delivery.review.id, ids: delivery.pending.map(entry => entry.id) })))]),
-            ...(onDiff.length === 0
-              ? []
-              : [
-                  threadCommentsPart(
-                    input.thread,
-                    onDiff.map(entry => entry.id),
-                  ),
-                ]),
+            commentsPart(deliveries.map(delivery => ({ reviewId: delivery.review.id, ids: delivery.pending.map(entry => entry.id) }))),
           ]
           return { thread: input.thread, parts }
         })
@@ -737,11 +658,6 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
         Effect.gen(function* () {
           for (const part of message.parts) {
             if (part._tag !== 'Extension') continue
-            if (part.kind === threadCommentsPartKind) {
-              const parsed = decodeThreadDeliveries(part.data)
-              if (Option.isSome(parsed)) yield* store.markThreadCommentsDelivered(new Set(parsed.value.ids))
-              continue
-            }
             if (part.kind !== reviewCommentsPartKind) continue
             const parsed = decodeDeliveries(part.data)
             if (Option.isNone(parsed)) continue
@@ -794,14 +710,12 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
         contribute(reviewsReject).impl({ name: 'store', run: reject }),
         contribute(reviewsComment).impl({ name: 'store', run: comment }),
         contribute(reviewsThreadDiff).impl({ name: 'workspace', run: threadDiff }),
-        contribute(reviewsThreadComment).impl({ name: 'store', run: threadComment }),
         contribute(reviewsMarkViewed).impl({ name: 'store', run: markViewed }),
         contribute(reviewsSubmit).impl({ name: 'store', run: submit }),
         contribute(reviewsAccept).admit({ name: 'humans-decide', guard: () => Humans.only('accept a review') }),
         contribute(reviewsRequestChanges).admit({ name: 'humans-decide', guard: () => Humans.only('request changes on a review') }),
         contribute(reviewsReject).admit({ name: 'humans-decide', guard: () => Humans.only('reject a review') }),
         contribute(reviewsComment).admit({ name: 'humans-decide', guard: () => Humans.only('comment on a review') }),
-        contribute(reviewsThreadComment).admit({ name: 'humans-decide', guard: () => Humans.only("comment on a thread's change set") }),
         contribute(messagesSend).prepare({ name: 'review-comments', map: attachComments }),
         contribute(messagesSend).finalize({ name: 'review-comments-sent', map: markSent }),
         // The panel that lists what waits for a decision (`plans/work/plugin-ui.md` §4, row G).

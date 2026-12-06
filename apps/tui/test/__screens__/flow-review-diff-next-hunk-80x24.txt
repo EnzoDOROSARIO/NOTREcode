@@ -1,6 +1,6 @@
 ┌─ threads 1 ──────────┐┌─ Review the parser ──────────────────────────────────┐
 │/┌─ reviews.threadDiff ─────────────────────────────────────────────────────┐ │
-│●│ feature.txt:2  pending  name it better                                   │ │
+│●│ base abcdef012345                                                        │ │
 │ │                                                                          │ │
 │ │ #--- a/feature.txt                                                       │ │
 │ │ #+++ b/feature.txt                                                       │ │

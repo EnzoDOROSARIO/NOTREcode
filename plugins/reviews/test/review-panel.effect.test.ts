@@ -7,7 +7,7 @@ import { pageMenuItems } from '@maocode/web-plugin/menu-items'
 import { pagePathOpeners } from '@maocode/web-plugin/path-openers'
 import { Effect } from 'effect'
 import type { ThreadDiff } from '../src/thread-diff.ts'
-import Island, { Review, ReviewNoDeps, ReviewMessage, LoadImage, LoadThreadDiff, MarkViewed, RevealHunk } from '../src/ui/review.ts'
+import Island, { Comment, Review, ReviewNoDeps, ReviewMessage, LoadImage, LoadThreadDiff, MarkViewed, RevealHunk } from '../src/ui/review.ts'
 import { reviewPanel } from '../src/ui-metadata.ts'
 
 /**
@@ -32,6 +32,7 @@ describe('Review is the reviews plugin’s panel', () => {
       second.resolve(
         LoadThreadDiff,
         ReviewMessage.Loaded({
+          comments: [],
           diff: {
             threadId: 't2',
             base: '',
@@ -39,7 +40,6 @@ describe('Review is the reviews plugin’s panel', () => {
             files: [],
             stats: { files: 0, additions: 0, deletions: 0, binary: 0 },
             repos: [],
-            comments: [],
             truncated: false,
             note: '',
           },
@@ -82,7 +82,6 @@ const twoFiles = (viewed: { readonly a: boolean; readonly b: boolean }): ThreadD
   files: [fileOf('a.ts', 'fa', viewed.a), fileOf('b.ts', 'fb', viewed.b)],
   stats: { files: 2, additions: 2, deletions: 0, binary: 0 },
   repos: [],
-  comments: [],
   truncated: false,
   note: null,
 })
@@ -93,7 +92,7 @@ describe('The split layout', () => {
   it.effect('an added line sits in the new column, beside an empty old cell', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ReviewNoDeps, {})
-      s.resolve(LoadThreadDiff, ReviewMessage.Loaded({ diff: twoFiles({ a: false, b: false }) }))
+      s.resolve(LoadThreadDiff, ReviewMessage.Loaded({ comments: [], diff: twoFiles({ a: false, b: false }) }))
         .expectMount(RevealHunk({ hunk: 0, reveal: 0 }))
         .click(Locator.attr('data-review-layout', 'split'))
         .expect(Locator.attr('data-kind', 'add'))
@@ -106,12 +105,60 @@ describe('The split layout', () => {
   )
 })
 
+// A line comment is an annotation draft (plans/09-decisions.md): the line's words travel as its quote, the side with it,
+// and the drafts already on a line draw under it; without the annotations plugin no input opens.
+describe('line comments in the Review panel', () => {
+  it.effect('writes a comment as an annotation draft quoting the line, and draws the drafts already on it', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ReviewNoDeps, {})
+      s.resolve(
+        LoadThreadDiff,
+        ReviewMessage.Loaded({
+          comments: [{ id: 'd1', path: 'a.ts', startLine: 1, side: 'new', comment: 'keep the base' }],
+          diff: twoFiles({ a: false, b: false }),
+        }),
+      )
+        .expectMount(RevealHunk({ hunk: 0, reveal: 0 }))
+        .expect(Locator.attr('data-comment', 'd1'))
+        .toHaveText(/keep the base/u)
+        .click(Locator.attr('aria-label', 'new line 2 of a.ts'))
+        .type(Locator.attr('aria-label', 'Comment on this line'), 'why more?')
+        .submit(Locator.attr('data-review-editor', ''))
+        .expectHas(Comment.make({ threadId: 't1', file: 'a.ts', line: 2, side: 'new', text: 'more', body: 'why more?' }))
+        .resolve(Comment, ReviewMessage.Commented())
+        .resolve(
+          LoadThreadDiff,
+          ReviewMessage.Loaded({
+            comments: [
+              { id: 'd1', path: 'a.ts', startLine: 1, side: 'new', comment: 'keep the base' },
+              { id: 'd2', path: 'a.ts', startLine: 2, side: 'new', comment: 'why more?' },
+            ],
+            diff: twoFiles({ a: false, b: false }),
+          }),
+        )
+        .expect(Locator.attr('data-comment', 'd2'))
+        .toHaveText(/why more\?/u)
+    }),
+  )
+
+  it.effect('opens no comment input without the annotations plugin', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ReviewNoDeps, {})
+      s.resolve(LoadThreadDiff, ReviewMessage.Loaded({ comments: null, diff: twoFiles({ a: false, b: false }) }))
+        .expectMount(RevealHunk({ hunk: 0, reveal: 0 }))
+        .click(Locator.attr('aria-label', 'new line 2 of a.ts'))
+        .expect(Locator.attr('data-review-editor', ''))
+        .toBeAbsent()
+    }),
+  )
+})
+
 // GitHub's Viewed checkbox and dshfiles' `2/9 viewed` count: the mark names the version read, and the next file opens.
 describe('Viewed files in the Review panel', () => {
   it.effect('the checkbox marks the version shown, counts the progress and moves on to the next unviewed file', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ReviewNoDeps, {})
-      s.resolve(LoadThreadDiff, ReviewMessage.Loaded({ diff: twoFiles({ a: false, b: false }) }))
+      s.resolve(LoadThreadDiff, ReviewMessage.Loaded({ comments: [], diff: twoFiles({ a: false, b: false }) }))
         .expectMount(RevealHunk({ hunk: 0, reveal: 0 }))
         .expect(Locator.attr('data-review-progress'))
         .toHaveText('0/2 viewed')
@@ -136,7 +183,7 @@ describe('Viewed files in the Review panel', () => {
   it.effect('unchecking clears the mark, and a failed write puts the mark back and says why', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ReviewNoDeps, {})
-      s.resolve(LoadThreadDiff, ReviewMessage.Loaded({ diff: twoFiles({ a: true, b: false }) }))
+      s.resolve(LoadThreadDiff, ReviewMessage.Loaded({ comments: [], diff: twoFiles({ a: true, b: false }) }))
         .expectMount(RevealHunk({ hunk: 0, reveal: 0 }))
         .expect(Locator.attr('data-review-progress'))
         .toHaveText('1/2 viewed')
@@ -172,7 +219,6 @@ const withImages: ThreadDiff = {
   files: [imageFile('shot.png', 'added'), fileOf('a.ts', 'fa', false), imageFile('old.gif', 'deleted')],
   stats: { files: 3, additions: 1, deletions: 0, binary: 2 },
   repos: [],
-  comments: [],
   truncated: false,
   note: null,
 }
@@ -182,7 +228,7 @@ describe('Changed images in the Review panel', () => {
   it.effect('an added image is read from the thread workspace and drawn; a text file reads none', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ReviewNoDeps, {})
-      s.resolve(LoadThreadDiff, ReviewMessage.Loaded({ diff: withImages }))
+      s.resolve(LoadThreadDiff, ReviewMessage.Loaded({ comments: [], diff: withImages }))
         .expectExact(LoadImage.make({ threadId: 't1', path: 'shot.png' }))
         .resolve(LoadImage, ReviewMessage.ImageLoaded({ path: 'shot.png', src: 'data:image/png;base64,iVBO', bytes: 2048 }))
         .expect(Locator.attr('data-review-image', 'shot.png'))
@@ -199,7 +245,7 @@ describe('Changed images in the Review panel', () => {
   it.effect('a deleted image keeps the binary note, and a failed read says why without an alert', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ReviewNoDeps, {})
-      s.resolve(LoadThreadDiff, ReviewMessage.Loaded({ diff: withImages }))
+      s.resolve(LoadThreadDiff, ReviewMessage.Loaded({ comments: [], diff: withImages }))
         .expectExact(LoadImage.make({ threadId: 't1', path: 'shot.png' }))
         .resolve(LoadImage, ReviewMessage.ImageFailed({ path: 'shot.png', message: 'shot.png is over the size limit' }))
         .expect(Locator.attr('data-review-image-note'))
@@ -223,6 +269,7 @@ describe('A thread with no workspace', () => {
       s.resolve(
         LoadThreadDiff,
         ReviewMessage.Loaded({
+          comments: [],
           diff: {
             ...twoFiles({ a: false, b: false }),
             source: 'none',
@@ -259,7 +306,7 @@ describe("a changed file's menu lists the plugins' entries", () => {
       ])
       yield* Effect.addFinalizer(() => Effect.sync(() => pageMenuItems.provide(() => [])))
       const s = yield* HtmlScene.make(ReviewNoDeps, {})
-      s.resolve(LoadThreadDiff, ReviewMessage.Loaded({ diff: twoFiles({ a: false, b: false }) }))
+      s.resolve(LoadThreadDiff, ReviewMessage.Loaded({ comments: [], diff: twoFiles({ a: false, b: false }) }))
         .expectMount(RevealHunk({ hunk: 0, reveal: 0 }))
         .click(Locator.attr('data-file-menu', 'b.ts'))
         .expect(Locator.attr('data-file-menu-item', 'plugin:host-open/editor'))
@@ -307,7 +354,7 @@ describe("a changed file's menu lists the plugins' entries", () => {
         ],
       }
       const s = yield* HtmlScene.make(ReviewNoDeps, {})
-      s.resolve(LoadThreadDiff, ReviewMessage.Loaded({ diff: twoHunks }))
+      s.resolve(LoadThreadDiff, ReviewMessage.Loaded({ comments: [], diff: twoHunks }))
         .expectMount(RevealHunk({ hunk: 0, reveal: 0 }))
         .expect(Locator.attr('data-review-open'))
         .toHaveAttribute('aria-label', 'Open in editor: a.ts:2')
@@ -323,7 +370,7 @@ describe("a changed file's menu lists the plugins' entries", () => {
   it.effect('no open button while no plugin opens a path', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ReviewNoDeps, {})
-      s.resolve(LoadThreadDiff, ReviewMessage.Loaded({ diff: twoFiles({ a: false, b: false }) }))
+      s.resolve(LoadThreadDiff, ReviewMessage.Loaded({ comments: [], diff: twoFiles({ a: false, b: false }) }))
         .expectMount(RevealHunk({ hunk: 0, reveal: 0 }))
         .expect(Locator.attr('data-review-open'))
         .toBeAbsent()
@@ -333,7 +380,7 @@ describe("a changed file's menu lists the plugins' entries", () => {
   it.effect('no ⋯ while no plugin adds a file entry', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ReviewNoDeps, {})
-      s.resolve(LoadThreadDiff, ReviewMessage.Loaded({ diff: twoFiles({ a: false, b: false }) }))
+      s.resolve(LoadThreadDiff, ReviewMessage.Loaded({ comments: [], diff: twoFiles({ a: false, b: false }) }))
         .expectMount(RevealHunk({ hunk: 0, reveal: 0 }))
         .expect(Locator.attr('data-file-menu', 'a.ts'))
         .toBeAbsent()

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
-import { ThreadDiff, reviewsThreadComment, reviewsThreadDiff } from '@maocode/reviews/thread-diff'
+import { ThreadDiff, reviewsThreadDiff } from '@maocode/reviews/thread-diff'
 import { fsReadImage } from '@maocode/tools-core/contracts'
 import { Effect, Exit, Option, Schema } from 'effect'
 import scenes from '../../../plugins/reviews/ui/scenes.ts'
@@ -56,17 +56,13 @@ describe('Review scenes', () => {
     ])
   })
 
-  it('the populated scene decodes as reviews.threadDiff’s own output: the files, the totals and the pending comment', () => {
+  it('the populated scene decodes as reviews.threadDiff’s own output: the files and the totals', () => {
     const diff = answerOf(kernelFor('reviews-thread-diff').client.invoke(reviewsThreadDiff, diffInput))
     assert.deepStrictEqual(
       diff.files.map(file => `${file.path} ${file.status} +${file.additions} -${file.deletions}${file.binary ? ' binary' : ''}`),
       ['src/app.ts modified +3 -1', 'src/lib/read.ts renamed +0 -0', 'assets/logo.png added +0 -0 binary'],
     )
     assert.deepStrictEqual(diff.stats, { files: 3, additions: 3, deletions: 1, binary: 1 })
-    assert.deepStrictEqual(
-      diff.comments.map(comment => `${comment.file}:${comment.line} ${comment.side} hunk ${comment.hunk} ${comment.delivered ? 'sent' : 'pending'}`),
-      ['src/app.ts:4 new hunk 0 pending'],
-    )
     // The island reads the answer straight into its Loaded message: the same shape, by construction.
     assert.strictEqual(Schema.decodeUnknownSync(ThreadDiff)(diff).files.length, 3)
   })
@@ -103,9 +99,5 @@ describe('Review scenes', () => {
       loading.refusedCalls().map(refusal => refusal.operation),
       ['reviews.threadDiff'],
     )
-    const phone = failureOf(
-      kernelFor('reviews-thread-diff-phone').client.invoke(reviewsThreadComment, { threadId: 'thread-review-scene', file: 'src/app.ts', line: 4, body: 'x' }),
-    )
-    assert.include(phone.message, 'reviews.threadComment has no answer in scene reviews-thread-diff-phone')
   })
 })

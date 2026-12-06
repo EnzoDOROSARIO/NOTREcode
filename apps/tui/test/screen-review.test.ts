@@ -17,19 +17,7 @@ import { frameMatching } from './screen-frames.ts'
  * jj workspace, this test covers the screen over that shape.
  */
 
-const comment = (body: string) => ({
-  id: 'c1',
-  file: 'feature.txt',
-  line: 2,
-  side: 'new' as const,
-  hunk: 0,
-  body,
-  author: 'you',
-  at: 1_700_000_000_000,
-  delivered: false,
-})
-
-/** Three files: one added with two lines, one modified line, one deleted; one pending comment on the addition. */
+/** Three files: one added with two lines, one modified line, one deleted. */
 const changeSet: ThreadDiff = {
   threadId: 't-1',
   base: 'abcdef0123456789',
@@ -105,7 +93,6 @@ const changeSet: ThreadDiff = {
   ],
   stats: { files: 3, additions: 3, deletions: 2, binary: 0 },
   repos: [],
-  comments: [comment('name it better')],
   truncated: false,
   note: null,
 }
@@ -185,7 +172,6 @@ describe('the review screen', () => {
         const paged = yield* frameMatching(frames, inPager, 'the change set in the pager')
         assert.include(paged.text, '3 files, +3 −2')
         assert.include(paged.text, 'base abcdef012345')
-        assert.include(paged.text, 'feature.txt:2  pending  name it better')
         assert.include(paged.text, '@@ -0,0 +1,2 @@')
         assert.include(paged.text, '+first')
         yield* snapshot('review-diff', paged)

@@ -91,19 +91,6 @@ const changeSet = {
   ],
   stats: { files: 3, additions: 3, deletions: 1, binary: 1 },
   repos: [],
-  comments: [
-    {
-      id: 'comment-1',
-      file: 'src/app.ts',
-      line: 4,
-      side: 'new' as const,
-      hunk: 0,
-      body: 'Name the budget this retries under.',
-      author: 'you',
-      at,
-      delivered: false,
-    },
-  ],
   truncated: false,
   note: null,
 }
@@ -130,9 +117,33 @@ const empty = {
   files: [],
   stats: { files: 0, additions: 0, deletions: 0, binary: 0 },
   repos: [],
-  comments: [],
   truncated: false,
   note: 'This thread has no workspace yet: create one with `mao workspaces create --thread <thread> --project <path>` (or let the agent create one) and its change set appears here.',
+}
+
+/** The person's pending comment on a line of the change set: an annotation draft naming the file (`annotations.list`). */
+const pendingComment = {
+  operation: 'annotations.list',
+  reply: {
+    ok: true as const,
+    output: {
+      threadId: 'thread-review-scene',
+      annotations: [
+        {
+          id: 'comment-1',
+          index: 1,
+          text: 'retry(budget)',
+          comment: 'Name the budget this retries under.',
+          messageId: '',
+          path: 'src/app.ts',
+          startLine: 4,
+          endLine: 4,
+          side: 'new',
+          createdAt: at,
+        },
+      ],
+    },
+  },
 }
 
 export default defineScenes({
@@ -160,14 +171,14 @@ export default defineScenes({
       label: 'A thread’s change set: a file tree over two hunks, a rename, a binary file and a pending comment',
       state: 'populated',
       viewport: 'desktop',
-      fixtures: [{ operation: 'reviews.threadDiff', reply: answer }],
+      fixtures: [{ operation: 'reviews.threadDiff', reply: answer }, pendingComment],
     },
     {
       id: 'reviews-thread-diff-phone',
       label: 'The same change set at 390 px, one column',
       state: 'phone',
       viewport: 'phone',
-      fixtures: [{ operation: 'reviews.threadDiff', reply: answer }],
+      fixtures: [{ operation: 'reviews.threadDiff', reply: answer }, pendingComment],
     },
     {
       id: 'reviews-changed-image',

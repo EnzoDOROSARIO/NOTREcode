@@ -669,7 +669,7 @@ describe('the Files panel', () => {
   it.effect('comments on a line range, keeps the comments as drafts and sends them together to a thread the person picks', () =>
     Effect.gen(function* () {
       const text = 'const a = 1\nconst b = 2\nconst c = 3\n'
-      const draft = { id: 'd1', path: 'src/index.ts', startLine: 2, endLine: 3, comment: 'Merge these' }
+      const draft = { id: 'd1', path: 'src/index.ts', startLine: 2, endLine: 3, side: 'new' as const, comment: 'Merge these' }
       const s = yield* HtmlScene.make(FilesNoDeps, {})
       s.resolve(StartFiles, FilesMessage.Started({ thread: 't1', file: 'src/index.ts', line: 0, diff: false, view: 'preview', changesAs: 'list' }))
         .resolve(LoadChanges, unchanged)
@@ -768,7 +768,10 @@ describe('the Files panel', () => {
         .type(Locator.attr('data-files-comment', ''), 'Why B2?')
         .click(Locator.attr('data-files-action', 'comment-add'))
         .expectHas(WriteComments.make({ thread: 't1', write: { _tag: 'Add', path: 'src/index.ts', startLine: 2, endLine: 2, text: 'B2', comment: 'Why B2?' } }))
-        .resolve(WriteComments, FilesMessage.LoadedDrafts({ drafts: [{ id: 'd1', path: 'src/index.ts', startLine: 2, endLine: 2, comment: 'Why B2?' }] }))
+        .resolve(
+          WriteComments,
+          FilesMessage.LoadedDrafts({ drafts: [{ id: 'd1', path: 'src/index.ts', startLine: 2, endLine: 2, side: 'new', comment: 'Why B2?' }] }),
+        )
         .resolve(LoadThreads, FilesMessage.LoadedThreads({ threads: [] }))
         .expect(Locator.attr('data-files-draft', 'd1'))
         .toHaveText(/Line 2.*Why B2\?/u)

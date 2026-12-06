@@ -5,7 +5,7 @@ import { iconMasks, isMask } from '@maocode/web-plugin/icons'
 import { pageMenuItems } from '@maocode/web-plugin/menu-items'
 import { pagePathOpeners } from '@maocode/web-plugin/path-openers'
 import { type DiffFile, type DiffLine } from '../contracts.ts'
-import { ThreadDiff, reviewsMarkViewed, reviewsThreadComment, reviewsThreadDiff } from '../thread-diff.ts'
+import { ThreadDiff, reviewsMarkViewed, reviewsThreadDiff } from '../thread-diff.ts'
 import { Effect, Schema, Stream } from 'effect'
 import { classes, inlineError, settingsNote, settingsPanel, truncate } from '@maocode/web-plugin/design'
 import { css } from '@maocode/design/css'
@@ -20,8 +20,9 @@ import { fsReadImage } from '@maocode/tools-core/contracts'
 
 /**
  * The Review panel (`plans/work/ui-parity.md`): one thread's whole change set — `reviews.threadDiff` against the base its
- * workspace branched from — as a file tree over a diff, with a line comment input on every line
- * (`reviews.threadComment`). An Effect UI island whose `threadId` is a panel param (`IslandParams`), so two threads'
+ * workspace branched from — as a file tree over a diff, with a line comment input on every line. A comment is an
+ * annotation draft on the file's line (`annotations.add`, called by id so the annotations plugin stays optional): the
+ * same draft list the Files panel's comments and the timeline's annotations join, sent with the person's next message. An Effect UI island whose `threadId` is a panel param (`IslandParams`), so two threads'
  * panels read their own change set.
  *
  * `n` and `N` walk the selected file's hunks, scoped to the panel: the section handles the keydown of anything focused
@@ -40,8 +41,15 @@ type Side = typeof Side.Type
 const Editor = Schema.Struct({ file: Schema.String, line: Schema.Int, side: Side })
 type Editor = typeof Editor.Type
 
+/** A comment waiting on a line of the change set: an annotation draft that names a file (`annotations.list`). */
+const LineComment = Schema.Struct({ id: Schema.String, path: Schema.String, startLine: Schema.Int, side: Side, comment: Schema.String })
+type LineComment = typeof LineComment.Type
+
+const DraftsAnswer = Schema.Struct({ annotations: Schema.Array(LineComment) })
+
 export const ReviewMessage = UiSchema.TaggedEnum({
-  Loaded: { diff: ThreadDiff },
+  /** The change set and the comments waiting on it; `comments` is null without the annotations plugin: no comment input. */
+  Loaded: { diff: ThreadDiff, comments: Schema.NullOr(Schema.Array(LineComment)) },
   /** The panel was opened without its `threadId` param: its one note is the hint that names it. */
   Refused: { hint: Schema.String },
   SelectedFile: { path: Schema.String },
@@ -75,7 +83,7 @@ export const ReviewMessage = UiSchema.TaggedEnum({
 /** The parameters this panel reads: the thread whose change set it shows. */
 const ThreadParams = Schema.Struct({ threadId: ThreadId })
 
-/** `reviews.threadDiff`: the thread's change set, its totals and the comments already anchored on it. */
+/** `reviews.threadDiff` and the person's comments on its lines (annotation drafts naming a file). */
 export class LoadThreadDiff extends Command.Service<LoadThreadDiff>()('review-island/LoadThreadDiff', {
   args: {},
   success: ReviewMessage,
@@ -90,9 +98,19 @@ export class LoadThreadDiff extends Command.Service<LoadThreadDiff>()('review-is
         islandParams(ThreadParams).pipe(
           Effect.provideService(IslandParams, params),
           Effect.flatMap(({ threadId }) =>
-            client.invoke(reviewsThreadDiff, { threadId }).pipe(
+            Effect.all(
+              [
+                client.invoke(reviewsThreadDiff, { threadId }),
+                client.invokeById('annotations.list', { threadId }).pipe(
+                  Effect.flatMap(Schema.decodeUnknownEffect(DraftsAnswer)),
+                  Effect.map(answer => answer.annotations.filter(draft => draft.path !== '')),
+                  Effect.orElseSucceed(() => null),
+                ),
+              ],
+              { concurrency: 'unbounded' },
+            ).pipe(
               Effect.match({
-                onSuccess: diff => ReviewMessage.Loaded({ diff }),
+                onSuccess: ([diff, comments]) => ReviewMessage.Loaded({ diff, comments }),
                 onFailure: error => ReviewMessage.Failed({ message: describeError(error) }),
               }),
             ),
@@ -103,13 +121,14 @@ export class LoadThreadDiff extends Command.Service<LoadThreadDiff>()('review-is
   )
 }
 
-/** `reviews.threadComment`: a line comment on the change set; it rides the next message a person sends to the thread. */
-class Comment extends Command.Service<Comment>()('review-island/Comment', {
+/** A line comment: an annotation draft quoting the line (`annotations.add`), sent with the person's next message. */
+export class Comment extends Command.Service<Comment>()('review-island/Comment', {
   args: {
     threadId: Schema.String,
     file: Schema.String,
     line: Schema.Int,
     side: Side,
+    text: Schema.String,
     body: Schema.String,
   },
   success: ReviewMessage,
@@ -117,9 +136,23 @@ class Comment extends Command.Service<Comment>()('review-island/Comment', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
-      return (input: { readonly threadId: string; readonly file: string; readonly line: number; readonly side: Side; readonly body: string }) =>
+      return (input: {
+        readonly threadId: string
+        readonly file: string
+        readonly line: number
+        readonly side: Side
+        readonly text: string
+        readonly body: string
+      }) =>
         client
-          .invoke(reviewsThreadComment, { threadId: input.threadId, file: input.file, line: input.line, side: input.side, body: input.body })
+          .invokeById('annotations.add', {
+            threadId: input.threadId,
+            text: input.text,
+            comment: input.body,
+            path: input.file,
+            startLine: input.line,
+            side: input.side,
+          })
           .pipe(Effect.match({ onSuccess: () => ReviewMessage.Commented(), onFailure: error => ReviewMessage.Failed({ message: describeError(error) }) }))
     }),
   )
@@ -587,12 +620,14 @@ const ReviewModel = Schema.Struct({
   image: Schema.NullOr(Schema.Struct({ path: Schema.String, src: Schema.String, bytes: Schema.Int, error: Schema.String })),
   /** The file whose menu is open; `''` for none. */
   menu: Schema.String,
+  /** The person's comments on the change set's lines; null without the annotations plugin (no comment input then). */
+  comments: Schema.NullOr(Schema.Array(LineComment)),
 })
 
 type ReviewModel = typeof ReviewModel.Type
 type FileRow = ThreadDiff['files'][number]
 type LineRow = typeof DiffLine.Type
-type CommentRow = ThreadDiff['comments'][number]
+type CommentRow = LineComment
 
 const ReviewDef = Html.component({ name: 'Review', model: ReviewModel, message: ReviewMessage, events: IslandEvents })
 
@@ -655,15 +690,23 @@ const numberOf = (line: LineRow): number => (sideOf(line) === 'old' ? (line.oldL
 const numberOn = (line: LineRow, side: Side): number | null => (side === 'new' ? line.newLine : line.oldLine)
 
 /** The comments of one file that anchor nowhere in its current hunks: they stay readable, under the file they name. */
-const strandedComments = (diff: ThreadDiff, file: FileRow): ReadonlyArray<CommentRow> =>
-  diff.comments.filter(
+const strandedComments = (comments: ReadonlyArray<CommentRow>, file: FileRow): ReadonlyArray<CommentRow> =>
+  comments.filter(
     comment =>
-      comment.file === file.path &&
-      !file.hunks.some(hunk => hunk.lines.some(line => (comment.side === 'new' ? line.newLine === comment.line : line.oldLine === comment.line))),
+      comment.path === file.path &&
+      !file.hunks.some(hunk => hunk.lines.some(line => (comment.side === 'new' ? line.newLine === comment.startLine : line.oldLine === comment.startLine))),
   )
 
-const commentsOn = (diff: ThreadDiff, file: FileRow, line: LineRow): ReadonlyArray<CommentRow> =>
-  diff.comments.filter(comment => comment.file === file.path && comment.side === sideOf(line) && comment.line === numberOf(line))
+const commentsOn = (comments: ReadonlyArray<CommentRow>, file: FileRow, line: LineRow): ReadonlyArray<CommentRow> =>
+  comments.filter(comment => comment.path === file.path && comment.side === sideOf(line) && comment.startLine === numberOf(line))
+
+/** The words of the line a comment is on, which its quote carries to the agent. */
+const lineTextOf = (diff: ThreadDiff | null, editing: Editor): string => {
+  const file = diff?.files.find(candidate => candidate.path === editing.file)
+  const line = file?.hunks.flatMap(hunk => hunk.lines).find(candidate => numberOn(candidate, editing.side) === editing.line)
+  const text = line?.text ?? ''
+  return text.trim() === '' ? `${editing.file}:${String(editing.line)}` : text
+}
 
 const isEditing = (model: ReviewModel, file: FileRow, line: LineRow): boolean =>
   model.editing !== null && model.editing.file === file.path && model.editing.line === numberOf(line) && model.editing.side === sideOf(line)
@@ -672,12 +715,8 @@ const isEditing = (model: ReviewModel, file: FileRow, line: LineRow): boolean =>
 const commentView = ReviewDef.fragment((h, comment: CommentRow) =>
   h.div
     .attr('data-comment', comment.id)
-    .attr('data-delivered', String(comment.delivered))
     .class(styles.comment)
-    .children(
-      h.span.class(styles.commentHead).children(`${comment.author} · ${comment.delivered ? 'sent' : 'pending'}`),
-      h.p.class(styles.commentBody).children(comment.body),
-    ),
+    .children(h.span.class(styles.commentHead).children('Pending'), h.p.class(styles.commentBody).children(comment.comment)),
 )
 
 /** The one-line input a clicked line opens: Comment (or Enter) posts it, Escape closes it without a write. */
@@ -710,10 +749,13 @@ const editorView = ReviewDef.fragment((h, model: ReviewModel) =>
 )
 
 /** The comment input and the comments of one line, drawn under that line. */
-const lineFoot = ReviewDef.fragment((h, model: ReviewModel, file: FileRow, line: LineRow, diff: ThreadDiff) =>
+const lineFoot = ReviewDef.fragment((h, model: ReviewModel, file: FileRow, line: LineRow) =>
   h.div
     .class(styles.folder)
-    .children(isEditing(model, file, line) ? editorView(h, model) : [], ...commentsOn(diff, file, line).map(comment => commentView(h, comment))),
+    .children(
+      isEditing(model, file, line) ? editorView(h, model) : [],
+      ...commentsOn(model.comments ?? [], file, line).map(comment => commentView(h, comment)),
+    ),
 )
 
 /** One line as a control: the number it anchors on, its sign, and its text, clickable to comment on it. */
@@ -753,7 +795,7 @@ const asideView = ReviewDef.fragment((h, line: LineRow, side: Side) => {
  * One row of a hunk: the line alone when unified, the two revisions side by side when split. Both cells are always drawn,
  * the side a line lacks empty (GitHub's split view), so an added line keeps to the new column instead of taking the old.
  */
-const rowView = ReviewDef.fragment((h, model: ReviewModel, file: FileRow, line: LineRow, diff: ThreadDiff) =>
+const rowView = ReviewDef.fragment((h, model: ReviewModel, file: FileRow, line: LineRow) =>
   h.div
     .class(styles.folder)
     .children(
@@ -765,18 +807,18 @@ const rowView = ReviewDef.fragment((h, model: ReviewModel, file: FileRow, line: 
               sideOf(line) === 'old' ? lineButton(h, model, file, line) : asideView(h, line, 'old'),
               sideOf(line) === 'new' ? lineButton(h, model, file, line) : asideView(h, line, 'new'),
             ),
-      lineFoot(h, model, file, line, diff),
+      lineFoot(h, model, file, line),
     ),
 )
 
 /** One hunk: its header, its rows, and the mark that says which hunk `n` and `N` are on. */
-const hunkView = ReviewDef.fragment((h, model: ReviewModel, file: FileRow, hunk: FileRow['hunks'][number], index: number, diff: ThreadDiff) => {
+const hunkView = ReviewDef.fragment((h, model: ReviewModel, file: FileRow, hunk: FileRow['hunks'][number], index: number) => {
   const active = index === model.hunk
   return h.div
     .attr('data-hunk', String(index))
     .attr('data-active', String(active))
     .class(active ? styles.hunkOn : styles.hunk)
-    .children(h.p.class(active ? styles.hunkHeadOn : styles.hunkHead).children(hunk.header), ...hunk.lines.map(line => rowView(h, model, file, line, diff)))
+    .children(h.p.class(active ? styles.hunkHeadOn : styles.hunkHead).children(hunk.header), ...hunk.lines.map(line => rowView(h, model, file, line)))
 })
 
 /** A file's path as a reviewer reads it: a rename names both revisions, and only a change of lines carries counts. */
@@ -1064,8 +1106,8 @@ const diffView = ReviewDef.fragment((h, model: ReviewModel, diff: ThreadDiff, fi
               .attr('tabindex', '0')
               .class(styles.hunks)
               .onMount(RevealHunk({ hunk: model.hunk, reveal: model.reveal }).pipe(Mount.map(() => Component.noop)))
-              .children(...file.hunks.map((hunk, index) => hunkView(h, model, file, hunk, index, diff))),
-      ...strandedComments(diff, file).map(comment => commentView(h, comment)),
+              .children(...file.hunks.map((hunk, index) => hunkView(h, model, file, hunk, index))),
+      ...strandedComments(model.comments ?? [], file).map(comment => commentView(h, comment)),
     ),
 )
 
@@ -1125,12 +1167,25 @@ export const ReviewNoDeps = ReviewDef.make({
       busy: false,
       image: null,
       menu: '',
+      comments: null,
     }).run(LoadThreadDiff.make()),
   update: {
-    Loaded: ($, { diff }) => {
+    Loaded: ($, { diff, comments }) => {
       const file = diff.files.some(known => known.path === $.model.file) ? $.model.file : (diff.files[0]?.path ?? '')
       const { image, reads } = imageFor({ threadId: diff.threadId, diff, path: file, held: $.model.image })
-      return $.evolve({ threadId: diff.threadId, diff, file, hunk: 0, editing: null, draft: '', note: '', error: '', busy: false, image }).run(...reads)
+      return $.evolve({
+        threadId: diff.threadId,
+        diff,
+        comments: comments === null ? null : [...comments],
+        file,
+        hunk: 0,
+        editing: null,
+        draft: '',
+        note: '',
+        error: '',
+        busy: false,
+        image,
+      }).run(...reads)
     },
     Refused: ($, { hint }) => $.evolve({ diff: null, note: hint, error: '', busy: false }),
     SelectedFile: ($, { path }) => {
@@ -1144,7 +1199,8 @@ export const ReviewNoDeps = ReviewDef.make({
       const count = $.model.diff?.files.find(file => file.path === $.model.file)?.hunks.length ?? 0
       return count === 0 ? $.evolve({}) : $.evolve({ hunk: ((($.model.hunk + delta) % count) + count) % count, reveal: $.model.reveal + 1 })
     },
-    OpenedEditor: ($, { file, line, side }) => $.evolve({ editing: { file, line, side }, draft: '', error: '' }),
+    // Without the annotations plugin a line has nowhere to keep a comment: no input opens.
+    OpenedEditor: ($, { file, line, side }) => ($.model.comments === null ? $.evolve({}) : $.evolve({ editing: { file, line, side }, draft: '', error: '' })),
     ClosedEditor: $ => $.evolve({ editing: null, draft: '' }),
     ToggledFileMenu: ($, { path }) => $.evolve({ menu: $.model.menu === path ? '' : path }),
     ClosedFileMenu: $ => $.evolve({ menu: '' }),
@@ -1156,7 +1212,8 @@ export const ReviewNoDeps = ReviewDef.make({
       const body = $.model.draft.trim()
       // Enter and the button both reach this message, and a write already in flight owns the line until it answers.
       if (editing === null || body === '' || $.model.busy) return $.evolve({})
-      const comment = Comment.make({ threadId: $.model.threadId, file: editing.file, line: editing.line, side: editing.side, body })
+      const text = lineTextOf($.model.diff, editing)
+      const comment = Comment.make({ threadId: $.model.threadId, file: editing.file, line: editing.line, side: editing.side, text, body })
       return $.evolve({ busy: true, error: '' }).run(comment)
     },
     Commented: $ => $.evolve({ busy: false, editing: null, draft: '' }).run(LoadThreadDiff.make()),

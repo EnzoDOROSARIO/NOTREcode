@@ -92,7 +92,6 @@ const answer = (change: Partial<ThreadDiff>): ThreadDiff => ({
   files: [],
   stats: { files: 0, additions: 0, deletions: 0, binary: 0 },
   repos: [],
-  comments: [],
   truncated: false,
   note: null,
   ...change,

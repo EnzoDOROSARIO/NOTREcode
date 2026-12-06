@@ -40,6 +40,13 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    // A comment on a diff's deleted lines (the Review panel's) numbers them in the base.
+    id: '003-annotation-side',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(sql`ALTER TABLE annotation_drafts ADD COLUMN side TEXT NOT NULL DEFAULT 'new'`),
+    ),
+  },
 ]
 
 const DraftRow = Schema.Struct({
@@ -50,6 +57,7 @@ const DraftRow = Schema.Struct({
   path: Schema.String,
   start_line: Schema.Number,
   end_line: Schema.Number,
+  side: Schema.Literals(['new', 'old']),
   created_at: Schema.Number,
 })
 
@@ -75,13 +83,14 @@ export interface NewDraft extends DraftOwner {
   readonly path: string
   readonly startLine: number
   readonly endLine: number
+  readonly side: 'new' | 'old'
   readonly createdAt: number
 }
 
 export const makeStore = (sql: SqlClient.SqlClient) => ({
   /** The owner's drafts, oldest first, numbered from 1. */
   list: (owner: DraftOwner): Effect.Effect<ReadonlyArray<Annotation>, AnnotationStorageFailure> =>
-    sql`SELECT id, text, comment, message_id, path, start_line, end_line, created_at FROM annotation_drafts
+    sql`SELECT id, text, comment, message_id, path, start_line, end_line, side, created_at FROM annotation_drafts
         WHERE thread = ${owner.thread} AND participant = ${owner.participant}
         ORDER BY created_at ASC, id ASC`.pipe(
       Effect.flatMap(decodeRows),
@@ -95,6 +104,7 @@ export const makeStore = (sql: SqlClient.SqlClient) => ({
           path: row.path,
           startLine: row.start_line,
           endLine: row.end_line,
+          side: row.side,
           createdAt: row.created_at,
         })),
       ),
@@ -102,9 +112,9 @@ export const makeStore = (sql: SqlClient.SqlClient) => ({
     ),
 
   insert: (draft: NewDraft): Effect.Effect<void, AnnotationStorageFailure> =>
-    sql`INSERT INTO annotation_drafts (id, thread, participant, text, comment, message_id, path, start_line, end_line, created_at)
+    sql`INSERT INTO annotation_drafts (id, thread, participant, text, comment, message_id, path, start_line, end_line, side, created_at)
         VALUES (${draft.id}, ${draft.thread}, ${draft.participant}, ${draft.text}, ${draft.comment}, ${draft.messageId},
-                ${draft.path}, ${draft.startLine}, ${draft.endLine}, ${draft.createdAt})`.pipe(Effect.asVoid, Effect.mapError(storageFailure)),
+                ${draft.path}, ${draft.startLine}, ${draft.endLine}, ${draft.side}, ${draft.createdAt})`.pipe(Effect.asVoid, Effect.mapError(storageFailure)),
 
   updateComment: (owner: DraftOwner, input: { readonly id: string; readonly comment: string }): Effect.Effect<void, AnnotationStorageFailure> =>
     sql`UPDATE annotation_drafts SET comment = ${input.comment}

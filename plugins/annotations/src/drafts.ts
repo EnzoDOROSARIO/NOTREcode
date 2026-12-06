@@ -27,17 +27,18 @@ export interface DraftChange {
 const sameOwner = (left: DraftOwner, right: DraftOwner) => left.thread === right.thread && left.participant === right.participant
 
 /** A draft as the quote part a message carries: a file's path and lines only when it has them. */
-const quoteOf = (annotation: Annotation): Quote =>
-  annotation.path === ''
-    ? { text: annotation.text, comment: annotation.comment, messageId: annotation.messageId }
-    : {
-        text: annotation.text,
-        comment: annotation.comment,
-        messageId: annotation.messageId,
-        path: annotation.path,
-        startLine: annotation.startLine,
-        endLine: annotation.endLine,
-      }
+const quoteOf = (annotation: Annotation): Quote => {
+  if (annotation.path === '') return { text: annotation.text, comment: annotation.comment, messageId: annotation.messageId }
+  const file = {
+    text: annotation.text,
+    comment: annotation.comment,
+    messageId: annotation.messageId,
+    path: annotation.path,
+    startLine: annotation.startLine,
+    endLine: annotation.endLine,
+  }
+  return annotation.side === 'old' ? { ...file, side: 'old' } : file
+}
 
 /** A new thread's title: the file the comments are on, or how many files. */
 const titleFor = (drafts: ReadonlyArray<Annotation>) => {
@@ -109,6 +110,7 @@ export const makeDrafts = (input: { readonly store: DraftStore; readonly changes
       path: request.path ?? '',
       startLine: request.path === undefined ? 0 : (request.startLine ?? 1),
       endLine: request.path === undefined ? 0 : Math.max(request.startLine ?? 1, request.endLine ?? request.startLine ?? 1),
+      side: request.path === undefined ? 'new' : (request.side ?? 'new'),
       createdAt,
     })
     return yield* answer(owner)

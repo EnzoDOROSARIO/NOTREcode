@@ -95,8 +95,7 @@
         "slash": "review",
         "module": "./tui/review",
         "operations": [
-          "reviews.threadDiff",
-          "reviews.threadComment"
+          "reviews.threadDiff"
         ]
       }
     ]

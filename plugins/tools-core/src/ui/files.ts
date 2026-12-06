@@ -93,7 +93,14 @@ const ChangesState = Schema.Struct({
  * names a file. The panel calls the annotations by operation id, so that plugin stays optional: without it the panel
  * offers no Comment and nothing else changes.
  */
-const CodeDraft = Schema.Struct({ id: Schema.String, path: Schema.String, startLine: Schema.Int, endLine: Schema.Int, comment: Schema.String })
+const CodeDraft = Schema.Struct({
+  id: Schema.String,
+  path: Schema.String,
+  startLine: Schema.Int,
+  endLine: Schema.Int,
+  side: Schema.Literals(['new', 'old']),
+  comment: Schema.String,
+})
 type CodeDraft = typeof CodeDraft.Type
 
 const DraftsAnswer = Schema.Struct({ annotations: Schema.Array(CodeDraft) })
@@ -1818,7 +1825,8 @@ const viewer = (h: H, model: FilesModel) => {
   const peekAfter = peeked === undefined ? 0 : Math.min(peeked.after, drawn.length)
   const range = selectedRange(model)
   const commentable = model.drafts !== null && !model.editing && model.line > 0
-  const draftsHere = (model.drafts ?? []).filter(draft => draft.path === model.file)
+  // A comment on a removed line (the Review panel's) is numbered in the base: it counts in the bar, never under a line here.
+  const draftsHere = (model.drafts ?? []).filter(draft => draft.path === model.file && draft.side === 'new')
   return (
     h.div
       .attr('data-files-viewer', model.file)

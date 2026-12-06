@@ -3,8 +3,6 @@
 │●│ 3 files, +3 −2                                                           │ │
 │ │ base abcdef012345                                                        │ │
 │ │                                                                          │ │
-│ │ feature.txt:2  pending  name it better                                   │ │
-│ │                                                                          │ │
 │ │ #--- a/feature.txt                                                       │ │
 │ │ #+++ b/feature.txt                                                       │ │
 │ │ @@ -0,0 +1,2 @@                                                          │ │
@@ -17,6 +15,8 @@
 │ │ -before                                                                  │ │
 │ │ +after                                                                   │ │
 │ │ #--- a/kept.txt                                                          │ │
+│ │ #+++ b/kept.txt                                                          │ │
+│ │ @@ -1 +0,0 @@                                                            │ │
 │ │ ↑↓ scroll · n/N hunk · c copy · [esc] close                              │─┘
 │ └──────────────────────────────────────────────────────────────────────────┘─┐
 │                      ││                                                      │

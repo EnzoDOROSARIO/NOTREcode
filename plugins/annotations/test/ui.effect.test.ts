@@ -26,6 +26,7 @@ const annotation = (index: number, over: Partial<Annotation> = {}): Annotation =
   path: '',
   startLine: 0,
   endLine: 0,
+  side: 'new',
   messageId: 'm1',
   createdAt: index,
   ...over,

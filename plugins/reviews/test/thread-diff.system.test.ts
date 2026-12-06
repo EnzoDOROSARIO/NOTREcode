@@ -7,7 +7,7 @@ import { workspaceJjPlugin } from '@maocode/workspace-jj'
 import { workspacesCreate } from '@maocode/workspace-jj/contracts'
 import { Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess } from 'effect/process'
-import { reviewsMarkViewed, reviewsThreadComment, reviewsThreadDiff } from '../src/index.ts'
+import { reviewsMarkViewed, reviewsThreadDiff } from '../src/index.ts'
 import { messagesOf, scratch, session, startThread } from './harness.ts'
 
 const jjEnvironment = { JJ_USER: 'Maocode Test', JJ_EMAIL: 'test@maocode.local' }
@@ -86,7 +86,6 @@ describe("a thread's whole change set and its line comments", () => {
             assert.strictEqual(readme?.deletions, 0)
             assert.strictEqual(diff.files.find(file => file.path === 'logo.bin')?.binary, true)
             assert.deepStrictEqual(diff.stats, { files: 4, additions: 3, deletions: 0, binary: 1 })
-            assert.strictEqual(diff.comments.length, 0)
             assert.strictEqual(diff.truncated, false)
           }),
         )
@@ -95,7 +94,7 @@ describe("a thread's whole change set and its line comments", () => {
   )
 
   it.live(
-    'a comment anchors to a hunk line, shows its hunk and reaches the next message',
+    'a comment on a changed line is an annotation draft, and the next message carries it as a quote of that line',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -117,33 +116,16 @@ describe("a thread's whole change set and its line comments", () => {
             yield* kernel.invoke(agentRun, { threadId, wait: true })
             yield* fs.writeFileString(path.join(workspace.path, 'feature.txt'), 'first\nsecond\n')
 
-            const comment = yield* kernel.invoke(reviewsThreadComment, { threadId, file: 'feature.txt', line: 2, body: 'name it better' })
-            assert.strictEqual(comment.hunk, 0)
-            assert.strictEqual(comment.delivered, false)
-
-            const after = yield* kernel.invoke(reviewsThreadDiff, { threadId })
-            assert.deepStrictEqual(
-              after.comments.map(entry => [entry.file, entry.line, entry.side, entry.hunk, entry.body]),
-              [['feature.txt', 2, 'new', 0, 'name it better']],
-            )
-
-            const offLine = yield* Effect.flip(kernel.invoke(reviewsThreadComment, { threadId, file: 'feature.txt', line: 99, body: 'x' }))
-            assert.strictEqual(offLine._tag, 'ReviewInvalid')
-            const wrongFile = yield* Effect.flip(kernel.invoke(reviewsThreadComment, { threadId, file: 'nope.txt', line: 1, body: 'x' }))
-            assert.strictEqual(wrongFile._tag, 'ReviewInvalid')
-
+            // A line comment on the change set is an annotation draft (plans/09-decisions.md): the next message carries it.
+            yield* kernel.invokeEncoded('annotations.add', { threadId, text: 'second', comment: 'name it better', path: 'feature.txt', startLine: 2 })
             yield* kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text: 'one more thing' }] })
             const messages = yield* messagesOf(threadId)
-            const carrying = messages.filter(message => message.parts.some(part => part._tag === 'Extension' && part.kind === 'reviews.thread-comments'))
+            const carrying = messages.filter(message => message.parts.some(part => part._tag === 'Extension' && part.kind === 'quote'))
             assert.strictEqual(carrying.length, 1, 'the comment rides one message')
-            assert.strictEqual(
-              carrying
-                .flatMap(message => message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])))
-                .some(text => text.includes('feature.txt:2: name it better')),
-              true,
+            assert.deepStrictEqual(
+              carrying.flatMap(message => message.parts.flatMap(part => (part._tag === 'Extension' && part.kind === 'quote' ? [part.data] : []))),
+              [{ text: 'second', comment: 'name it better', messageId: '', path: 'feature.txt', startLine: 2, endLine: 2 }],
             )
-            const delivered = yield* kernel.invoke(reviewsThreadDiff, { threadId })
-            assert.strictEqual(delivered.comments[0]?.delivered, true)
           }),
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
