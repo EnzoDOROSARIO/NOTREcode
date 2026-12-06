@@ -88,6 +88,15 @@ describe('web: the command palette is an Effect UI body the shell opens', () => 
             yield* waitFocused(page, 'message-draft')
             assert.strictEqual(yield* focusedId(page), 'message-draft')
 
+            // Owner round 35 #8: "plugin" leads with Settings › Plugins, not Open settings.
+            yield* pressKey(page, 'ControlOrMeta+k')
+            yield* waitFocused(page, 'palette-input')
+            yield* Effect.promise(() => page.keyboard.type('plugin'))
+            yield* seeAttached(page, '#palette-list [aria-selected="true"][data-value="action:settings.section:plugins"]')
+            yield* shoot('06-plugin')
+            yield* pressKey(page, 'Escape')
+            yield* Effect.promise(() => page.locator('#palette-layer').waitFor({ state: 'detached', timeout: 5_000 }))
+
             // A query narrows the rows; Enter runs the highlighted one: Settings opens, in the URL as a person would share it.
             yield* pressKey(page, 'ControlOrMeta+k')
             yield* waitFocused(page, 'palette-input')

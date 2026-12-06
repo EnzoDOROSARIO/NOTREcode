@@ -8,7 +8,7 @@ import { islands } from './effect-ui/islands.ts'
 import { ShortcutsMessage } from './shell/chrome-parts.ts'
 import { pageRegistry as registry } from './shell/page-registry.ts'
 import { PanelActions } from './shell/panel-actions.ts'
-import { SettingsSectionsMessage } from './shell/settings-sections-part.ts'
+import { SettingsSectionsMessage, shellSections } from './shell/settings-sections-part.ts'
 import { ShellLayout, shellKinds } from './shell/shell-layout.ts'
 import type { ShellMessage, ShellMessages, ShellModel } from './shell/shell-model.ts'
 import { ShellRead } from './shell/shell-read.ts'
@@ -1371,22 +1371,30 @@ export const shellActions: ReadonlyArray<ShellAction> = [
         ? []
         : [call.m.GotSettingsSectionsMessage({ message: SettingsSectionsMessage.Filtered({ value: call.input.query }) })]),
     ],
-    // A plugin's own Settings section (`SettingsSection`) is found by name, as a built-in Settings island is, while its
-    // plugin is on; never listed at rest, so the strip keeps its tabs.
-    palette: query =>
-      registry.settingsSections().flatMap(section =>
+    // The shell's own sections (General, Plugins) and a plugin's (`SettingsSection`) are found by name, as a built-in
+    // Settings island is, a plugin's while its plugin is on; never listed at rest, so the strip keeps its tabs.
+    palette: query => [
+      ...shellSections.map(section => ({
+        key: section.value,
+        label: `Settings: ${section.label}`,
+        keywords: `${section.keywords} settings`,
+        input: { section: section.value },
+        onQuery: true,
+      })),
+      ...registry.settingsSections().flatMap(section =>
         pluginOff(section, query)
           ? []
           : [
               {
                 key: `plugin:${section.id}`,
                 label: `Settings: ${section.title}`,
-                keywords: `${section.id} ${section.keywords ?? ''} settings preferences`,
+                keywords: `${section.id} ${section.plugin ?? ''} ${section.keywords ?? ''} settings preferences`,
                 input: { section: `plugin:${section.id}` },
                 onQuery: true,
               },
             ],
       ),
+    ],
   }),
   action({
     name: 'settings.tab',
@@ -2154,7 +2162,6 @@ export const paletteless = {
   'thread.image.reveal': 'it needs a stored image: a right click on the image opens its menu, whose Show in Finder runs it',
   'thread.queue': 'it needs a queued message’s id: each row of the queue above the composer runs it, by button, drag or Alt+↑/↓',
   'settings.expand': 'the Settings dialog has its own Expand button',
-  'settings.section': 'the palette lists each island’s Settings row, which runs it',
   'connection.retry': 'the reconnect bar has its own Retry now, and shows only while the page is not connected',
   'webmcp.hide': 'the strip has its own Hide button, and a palette row would fold a row the person is already looking at',
   'webmcp.show': 'the chip’s own Show the pairing button brings the row back',

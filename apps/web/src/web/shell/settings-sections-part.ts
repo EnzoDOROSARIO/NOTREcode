@@ -149,8 +149,8 @@ const update = (model: SettingsSectionsModel, message: SettingsSectionsMessage):
 
 const maskOf = (name: string | undefined, fallback: string) => (name !== undefined && isMask(name) ? iconMasks[name] : fallback)
 
-/** The shell's own sections, with the plugin whose settings each covers; always listed. */
-const shellSections: ReadonlyArray<SettingsSection> = [
+/** The shell's own sections, with the plugin whose settings each covers; always listed, and found by the palette. */
+export const shellSections: ReadonlyArray<SettingsSection> = [
   {
     value: 'general',
     label: 'General',
@@ -158,7 +158,7 @@ const shellSections: ReadonlyArray<SettingsSection> = [
     category: 'general',
     plugin: 'web',
     icon: iconMasks.settings,
-    keywords: 'all settings theme export import share',
+    keywords: 'all settings preferences options theme export import share',
     description: 'Preferences for maocode, your models and your plugins.',
   },
   {
@@ -168,7 +168,7 @@ const shellSections: ReadonlyArray<SettingsSection> = [
     category: 'general',
     plugin: 'plugin-manager',
     icon: iconMasks.install,
-    keywords: 'install enable disable update revert versions',
+    keywords: 'plugin extensions add-ons addons marketplace store install enable disable update revert versions packs',
     description: 'Install, turn on or off, update and revert plugins.',
   },
   {

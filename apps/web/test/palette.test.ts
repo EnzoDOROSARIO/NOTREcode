@@ -206,7 +206,15 @@ describe('command palette rows', () => {
     const settings = rowsOf({ query: 'sett', context })
     assert.deepStrictEqual(
       settings.map(row => row.key),
-      ['action:settings.open', 'action:settings.tab', 'action:island.health', 'action:island.backup'],
+      [
+        'action:settings.open',
+        'action:settings.section:general',
+        'action:settings.section:plugins',
+        'action:settings.section:setup',
+        'action:settings.tab',
+        'action:island.health',
+        'action:island.backup',
+      ],
     )
     // A registered Settings island is listed for a query naming it, and never at rest: the strip has enough tabs.
     assert.deepStrictEqual(
@@ -214,6 +222,64 @@ describe('command palette rows', () => {
       [['action:island.backup', 'Settings: Backup']],
     )
     assert.deepStrictEqual(rowsOf({ query: 'dark', context }).map(row => row.key)[0], 'action:theme.choose:dark')
+  })
+
+  // Owner round 35 #8: ⌘K "plugin" listed Open settings, Open Packs and files, never Settings › Plugins. Each scenario is a
+  // query a person types and the row Raycast's or VS Code's ranking would put first for it.
+  describe('ranking scenarios', () => {
+    const on = { ...context, pluginsLoaded: true, enabledPlugins: ['plugin-manager', 'members', 'ai-accounts', 'usage'] }
+    const first = (query: string) => rowsOf({ query, context: on }).find(row => row.group !== 'This thread')?.label
+    const scenarios: ReadonlyArray<readonly [query: string, label: string]> = [
+      ['plugin', 'Settings: Plugins'],
+      ['plugins', 'Settings: Plugins'],
+      ['Plugins', 'Settings: Plugins'],
+      ['settings plugins', 'Settings: Plugins'],
+      ['extensions', 'Settings: Plugins'],
+      ['add-ons', 'Settings: Plugins'],
+      ['marketplace', 'Settings: Plugins'],
+      ['install', 'Settings: Plugins'],
+      ['general', 'Settings: General'],
+      ['health', 'Settings: Health'],
+      ['backup', 'Settings: Backup'],
+      ['members', 'Settings: Members'],
+      ['invite', 'Settings: Members'],
+      ['harnesses', 'Settings: Harnesses'],
+      ['ai-accounts', 'Settings: Harnesses'],
+      ['usage', 'Settings: Usage'],
+      ['settings', 'Open settings'],
+      ['dark', 'Theme: dark'],
+    ]
+    for (const [query, label] of scenarios)
+      it(`“${query}” puts ${label} first`, () => {
+        const removes = [
+          pageRegistry.registerSettingsSection({ plugin: 'members', id: 'members', title: 'Members', group: 'harness', keywords: 'roles invite' }),
+          pageRegistry.registerSettingsSection({
+            plugin: 'ai-accounts',
+            id: 'harnesses',
+            title: 'Harnesses',
+            group: 'harness',
+            keywords: 'cli update version',
+          }),
+          pageRegistry.registerSettingsSection({ plugin: 'usage', id: 'usage', title: 'Usage', group: 'harness', keywords: 'tokens cost' }),
+        ]
+        try {
+          assert.strictEqual(first(query), label)
+        } finally {
+          for (const remove of removes) remove()
+        }
+      })
+
+    it('lists the shell’s own Settings sections for a query only, never at rest', () => {
+      assert.notInclude(
+        rowsOf({ query: '', context: on }).map(row => row.label),
+        'Settings: Plugins',
+      )
+      assert.deepStrictEqual(rowsOf({ query: 'plugin', context: on }).find(row => row.label === 'Settings: Plugins')?.action, {
+        _tag: 'Page',
+        name: 'settings.section',
+        input: { section: 'plugins' },
+      })
+    })
   })
 
   it('finds a plugin’s own Settings section by name while its plugin is on, never at rest', () => {
