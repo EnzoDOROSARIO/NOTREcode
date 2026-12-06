@@ -7,7 +7,7 @@ import { Effect } from 'effect'
 import { LoadLogs, LoadProcesses, ProcessesMessage, ProcessesNoDeps, Restart, Stop } from '@maocode/processes/ui/processes'
 
 /**
- * The log pane's own read state (`plans/ui-parity.md` §4.3). A read of `processes.logs` can fail on its own — the
+ * The log pane's own read state (`plans/work/ui-parity.md` §4.3). A read of `processes.logs` can fail on its own — the
  * supervisor is gone, the record was pruned, the poll's round trip was refused — while nothing about a mutation is
  * wrong and nothing about the process changed. So a log failure is its own outcome, carrying the process it belongs to:
  * it keeps the last good tail, says why beside that tail, and never touches the panel's `busy`, which a pending

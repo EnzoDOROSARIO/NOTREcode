@@ -8,7 +8,7 @@ import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.
 import { frameMatching } from './screen-frames.ts'
 
 /**
- * The Usage screen (`plans/ui-parity.md` T2.1): what the recorded model calls cost, with `g` walking the groupings —
+ * The Usage screen (`plans/work/ui-parity.md` T2.1): what the recorded model calls cost, with `g` walking the groupings —
  * model, provider, account, project, thread — and `t` reading the same report wide. Nothing is mocked: the test records
  * real `usage.record` entries into the runtime's SQLite store, and the screen reads them back through the real
  * `usage.report`, whose order (by the grouped column) fixes the rows.

@@ -8,7 +8,7 @@ import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.
 import { frameMatching } from './screen-frames.ts'
 
 /**
- * The Plugins screen (`plans/ui-parity.md` T2.2): every plugin grouped by whether it serves, `i` for one plugin's detail,
+ * The Plugins screen (`plans/work/ui-parity.md` T2.2): every plugin grouped by whether it serves, `i` for one plugin's detail,
  * `c` to configure it, `e` / `x` to switch it on or off after a second press, and `r` to serve a version the plugin
  * history lists. Nothing is mocked: the rows come from the real `plugins.list` and `plugins.history` of this
  * installation, disabling one writes its config and unloads it live, and a revert writes the version's files back to

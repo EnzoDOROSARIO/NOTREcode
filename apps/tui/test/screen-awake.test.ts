@@ -8,7 +8,7 @@ import { demoPlugin, makeFrames, makeTestTerminal, scratchHome, type Seen } from
 import { frameMatching } from './screen-frames.ts'
 
 /**
- * The Awake screen (`plans/ui-parity.md`, the TUI half of the keep-awake plugin): `/awake` reads `keepAwake.status` and
+ * The Awake screen (`plans/work/ui-parity.md`, the TUI half of the keep-awake plugin): `/awake` reads `keepAwake.status` and
  * draws one header line — whether this machine is held awake, and by which tool — then one row per piece of work holding
  * it, with how long it has held. Read-only: nothing in the terminal takes a hold back, so the footer offers only `esc`.
  * Nothing is mocked: the real keep-awake built-in answers, holding the machine's own sleep inhibitor, and the run in

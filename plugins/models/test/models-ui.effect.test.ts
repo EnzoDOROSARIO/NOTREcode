@@ -8,7 +8,7 @@ import Island, { Models } from '../src/ui/models.ts'
 import { modelsSettingsSection } from '../src/ui-metadata.ts'
 
 /**
- * Models (`plans/ui-parity.md` §4.10, `plans/work/ui-parity.md` W4): `models.recommend` says which model a turn would
+ * Models (`plans/work/ui-parity.md` §4.10, `plans/work/ui-parity.md` W4): `models.recommend` says which model a turn would
  * use and why, `models.list` names every model an installed provider offers with its price and whether an account pays
  * for it, and `models.limits` answers one model's context window from the catalog. `models.catalog.refresh` is the
  * section's one write: it re-reads the catalog and names what it carried, and it never picks a model. Fixed data here.

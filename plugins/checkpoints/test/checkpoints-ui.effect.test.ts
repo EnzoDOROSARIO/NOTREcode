@@ -8,7 +8,7 @@ import { IslandEvents } from '@maocode/web-plugin'
 import { AskConfirm, CheckpointsMessage, CheckpointsNoDeps, LoadCheckpoints, LoadDiff, Rewind } from '../src/ui/checkpoints.ts'
 
 /**
- * The Checkpoints panel (`plans/ui-parity.md` W1): one thread's rewind points from `checkpoints.list`, what changed since
+ * The Checkpoints panel (`plans/work/ui-parity.md` W1): one thread's rewind points from `checkpoints.list`, what changed since
  * one (`checkpoints.diff`), and "Rewind to here" (`checkpoints.rewind`) behind a confirmation that says exactly what it
  * restores and forks.
  */

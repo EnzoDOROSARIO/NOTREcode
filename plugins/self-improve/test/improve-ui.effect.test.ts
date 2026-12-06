@@ -8,7 +8,7 @@ import Island, { Improve } from '../src/ui/improve.ts'
 import { improveSettingsSection } from '../src/ui-metadata.ts'
 
 /**
- * Settings › Improve (`plans/ui-parity.md` §4.15): the open proposals with the evidence behind them and the proof that
+ * Settings › Improve (`plans/work/ui-parity.md` §4.15): the open proposals with the evidence behind them and the proof that
  * decides whether they may land, Run review, and Apply / Dismiss behind their questions. Apply is the one command that
  * writes files, so the case that matters is that one click never applies: the proof is shown, then a second answer
  * runs `improve.apply` with `confirm: true`, and the row says what it changed.

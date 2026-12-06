@@ -18,7 +18,7 @@ import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.
 import { callsUntil, frameMatching } from './screen-frames.ts'
 
 /**
- * The Workspaces screen (`plans/ui-parity.md` T1.2): every thread workspace from `workspaces.list`, Tab between projects,
+ * The Workspaces screen (`plans/work/ui-parity.md` T1.2): every thread workspace from `workspaces.list`, Tab between projects,
  * `s` for its status, `d` for its patch, and `i` / `x` to integrate or remove one behind a second press. The frames come
  * from the real TUI loop and the real kernel over a local connection: each key press is one kernel call the real contract
  * validated, recorded by the operation's implementation.

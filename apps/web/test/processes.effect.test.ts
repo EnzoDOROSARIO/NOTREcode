@@ -7,10 +7,10 @@ import { Effect } from 'effect'
 import { LoadLogs, LoadProcesses, ProcessesMessage, ProcessesNoDeps, Restart, Start, Stop } from '@maocode/processes/ui/processes'
 
 /**
- * The Processes panel (`plans/ui-parity.md` §4.3): every process `processes.list` records, Start/Stop/Restart
+ * The Processes panel (`plans/work/ui-parity.md` §4.3): every process `processes.list` records, Start/Stop/Restart
  * (`processes.start`, `processes.stop`, `processes.restart`), and the log `processes.logs` returns, refreshed by a
  * Subscription that polls while a log pane is open. Nothing here starts or stops anything without a click, and the
- * panel makes no claim about the list until it has read one (`plans/ui-parity.md` §4.3).
+ * panel makes no claim about the list until it has read one (`plans/work/ui-parity.md` §4.3).
  */
 
 const process = (name: string, over: Partial<Process> = {}): Process => ({

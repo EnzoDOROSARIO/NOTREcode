@@ -10,7 +10,7 @@ import { adminOperations, clientOperations, exposureOf, guestExposure, ownerOnly
 const mayCall = (groups: ReadonlyArray<string>, operation: string) => exposureOf(groups).includes(operation)
 
 /**
- * Pins the exposure group of the operations the UI reads (plans/ui-parity.md W0, lead decision): a group edit that
+ * Pins the exposure group of the operations the UI reads (plans/work/ui-parity.md W0, lead decision): a group edit that
  * widens what a `@default` client sees fails here instead of exposing anything, and a refactor that drops a read the
  * owner's UI needs fails on the @ui half. Any change to this file is a permission change, not a feature.
  */

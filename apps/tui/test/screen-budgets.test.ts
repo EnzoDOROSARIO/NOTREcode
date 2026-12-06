@@ -8,7 +8,7 @@ import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.
 import { frameMatching } from './screen-frames.ts'
 
 /**
- * The Budgets screen (`plans/ui-parity.md` T2.1): spent against the limit and what is left for every budget, grouped by
+ * The Budgets screen (`plans/work/ui-parity.md` T2.1): spent against the limit and what is left for every budget, grouped by
  * how close it is (Tab moves between the groups), with `u` resuming the runs one held. Nothing is mocked: the test
  * declares real budgets in the installation config, records real `usage.record` entries, and the screen reads the
  * statuses the budgets plugin computes from them.

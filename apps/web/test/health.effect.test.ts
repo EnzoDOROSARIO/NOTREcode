@@ -9,7 +9,7 @@ import scenes from '../../../plugins/observability/ui/scenes.ts'
 import { Dismiss, HealthMessage, HealthNoDeps, LoadHealth, RunDoctor } from '../src/web/views/islands/health-component.ts'
 
 /**
- * The Health section (`plans/ui-parity.md` §4.8): the background failures `health.list` folds by source and problem,
+ * The Health section (`plans/work/ui-parity.md` §4.8): the background failures `health.list` folds by source and problem,
  * each with its recovery hint and a Dismiss (`health.dismiss`), plus "Run doctor" (`installation.doctor`) and what each
  * check found. A failure that would only be in a log reaches the person who can fix it.
  *

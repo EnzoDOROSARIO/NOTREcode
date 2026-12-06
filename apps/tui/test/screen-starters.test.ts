@@ -8,7 +8,7 @@ import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.
 import { frameMatching } from './screen-frames.ts'
 
 /**
- * The Starters screen (`plans/ui-parity.md`, the TUI half of the starters plugin): `/starters` reads `starters.list` and
+ * The Starters screen (`plans/work/ui-parity.md`, the TUI half of the starters plugin): `/starters` reads `starters.list` and
  * draws the project's three starter tasks — the same task the empty draft offers — one row each, with the fact that
  * suggested it. The rows say why a task is here, which the draft's own three rows cannot: a row above the composer has one
  * line for a title, while the screen has a whole column. Nothing is sent from here, and no read names a path: the project

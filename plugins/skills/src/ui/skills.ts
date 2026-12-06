@@ -24,7 +24,7 @@ import { PanelUrl } from '@maocode/web-plugin/url-state'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 
 /**
- * The Skills section (`plans/ui-parity.md` §4.5): the skills this installation and project offer (`skills.list`), one
+ * The Skills section (`plans/work/ui-parity.md` §4.5): the skills this installation and project offer (`skills.list`), one
  * skill's instructions (`skills.get`), the other harnesses' folders worth importing (`skills.importable` →
  * `skills.import`), and Remove (`skills.remove`) behind a confirmation. An Effect UI island (`effect-ui/island.ts`)
  * opened as a Settings tab; it reads and writes through the page's connection.

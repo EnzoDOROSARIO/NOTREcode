@@ -10,7 +10,7 @@ import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.
 import { callsUntil, frameMatching } from './screen-frames.ts'
 
 /**
- * The Processes screen (`plans/ui-parity.md` T1.3): the long-running commands this installation started, grouped by
+ * The Processes screen (`plans/work/ui-parity.md` T1.3): the long-running commands this installation started, grouped by
  * status, with `s` to start one, `x` to stop it, `R` to restart it and `l` for a log view that re-reads
  * `processes.logs` while it stays open. The frames come from the real TUI loop and the real kernel over a local
  * connection; each key press is one kernel call the real contract validated, recorded by the implementation.

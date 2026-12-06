@@ -16,7 +16,7 @@ import { TextKit } from '@maocode/runtime-contracts/text'
 import { fsReadImage } from '@maocode/tools-core/contracts'
 
 /**
- * The Review panel (`plans/ui-parity.md`): one thread's whole change set — `reviews.threadDiff` against the base its
+ * The Review panel (`plans/work/ui-parity.md`): one thread's whole change set — `reviews.threadDiff` against the base its
  * workspace branched from — as a file tree over a diff, with a line comment input on every line
  * (`reviews.threadComment`). An Effect UI island whose `threadId` is a panel param (`IslandParams`), so two threads'
  * panels read their own change set.

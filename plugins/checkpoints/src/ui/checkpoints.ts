@@ -15,7 +15,7 @@ import { KernelClient } from '@maocode/web-plugin/client'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 
 /**
- * The Checkpoints panel (`plans/ui-parity.md` §4.2): one thread's rewind points (`checkpoints.list`), what changed since
+ * The Checkpoints panel (`plans/work/ui-parity.md` §4.2): one thread's rewind points (`checkpoints.list`), what changed since
  * one (`checkpoints.diff`), and "Rewind to here" (`checkpoints.rewind`) behind a confirmation. An Effect UI island whose
  * `threadId` is a panel param (`IslandParams`): two panels of two threads read their own list, and the fork a rewind
  * creates is opened through the island's one upward event.

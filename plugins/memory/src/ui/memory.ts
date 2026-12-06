@@ -14,7 +14,7 @@ import { PanelUrl } from '@maocode/web-plugin/url-state'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 
 /**
- * The Memory section (`plans/ui-parity.md` §4.6): the stored notes newest first (`memory.list`), a ranked search over
+ * The Memory section (`plans/work/ui-parity.md` §4.6): the stored notes newest first (`memory.list`), a ranked search over
  * them (`memory.search`), the note form (`memory.note`) and Forget behind a confirmation (`memory.forget`). An Effect UI
  * island (`effect-ui/island.ts`) opened as a Settings tab; it reads and writes through the page's connection.
  */

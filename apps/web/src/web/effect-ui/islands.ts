@@ -14,7 +14,7 @@ const islandLoader = (id: IslandId) => (): Promise<IslandModule<IslandEvents, Ke
  * The core's own web views the shell opens by id (the Effect UI components `effect-ui/island-loaders.ts` loads): a view
  * hands its registry entry (id, label, where it opens) to the shell once, and the shell gives it a palette row, a panel
  * kind in the layout, or a Settings tab. A plugin's view is its plugin's `PanelKind` or `SettingsSection` instead. The component itself loads with the entry's `load`, never at boot
- * (`plans/ui-parity.md` W0; `plans/30-effect-ui.md`).
+ * (`plans/work/ui-parity.md` W0; `plans/30-effect-ui.md`).
  */
 export interface IslandEntry {
   /** The panel kind in the layout and the palette row's key; also the Settings tab's `island:<id>` value. */

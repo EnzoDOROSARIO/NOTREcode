@@ -11,7 +11,7 @@ import { KernelClient } from '@maocode/web-plugin/client'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 
 /**
- * The Models section (`plans/ui-parity.md` §4.10, `plans/work/ui-parity.md` W4): `models.recommend` names the model a
+ * The Models section (`plans/work/ui-parity.md` §4.10, `plans/work/ui-parity.md` W4): `models.recommend` names the model a
  * turn would use and why, `models.list` names every model an installed provider offers with its price, whether an
  * account pays for it and the context window the catalog knows, and `models.limits` answers one model from the
  * catalog. `models.catalog.refresh` is the section's one write: it re-reads the model catalog so the limits and prices

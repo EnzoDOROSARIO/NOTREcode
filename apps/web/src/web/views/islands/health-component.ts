@@ -13,7 +13,7 @@ import { KernelClient } from '../../kernel-client.ts'
 import { buttonClasses } from '../../ui/button-classes.ts'
 
 /**
- * The Health section (`plans/ui-parity.md` §4.8): the background failures `health.list` folds by `source|problem` —
+ * The Health section (`plans/work/ui-parity.md` §4.8): the background failures `health.list` folds by `source|problem` —
  * failed usage records, inbox observers and deliveries, trace exports — each with its recovery hint and a Dismiss
  * (`health.dismiss`), plus "Run doctor" (`installation.doctor`) and what every check found. A failure that only reached
  * a log now reaches the person who can fix it. An Effect UI island (`effect-ui/island.ts`) opened as a Settings tab.

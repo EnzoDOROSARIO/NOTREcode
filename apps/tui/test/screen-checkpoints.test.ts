@@ -19,7 +19,7 @@ import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.
 import { frameMatching } from './screen-frames.ts'
 
 /**
- * The Checkpoints screen (`plans/ui-parity.md` T1.1): one thread's rewind points from `checkpoints.list`, `d` for what
+ * The Checkpoints screen (`plans/work/ui-parity.md` T1.1): one thread's rewind points from `checkpoints.list`, `d` for what
  * changed since one (`checkpoints.diff`), and `r` twice for "Rewind to here" (`checkpoints.rewind`). The frames come from
  * the real TUI loop and the real kernel over a local connection: every key press below is one kernel call whose input
  * the real contract validated, recorded here by the operation's implementation.

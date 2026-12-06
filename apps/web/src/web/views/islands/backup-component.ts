@@ -13,7 +13,7 @@ import { KernelClient } from '../../kernel-client.ts'
 import { buttonClasses } from '../../ui/button-classes.ts'
 
 /**
- * The Backup section (`plans/ui-parity.md` §4.12): back up the whole installation (`installation.backup`), and restore
+ * The Backup section (`plans/work/ui-parity.md` §4.12): back up the whole installation (`installation.backup`), and restore
  * an archive only after `installation.restorePreview` showed what it would overwrite, behind a confirmation, because
  * `installation.restore` replaces the files it lists and the database. An Effect UI island (`effect-ui/island.ts`)
  * opened as a Settings tab; it reads no list — the operations name the archive, and the next backup's path is the field's.

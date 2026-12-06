@@ -19,7 +19,7 @@ import Island, { Skills } from '../src/ui/skills.ts'
 import { skillsSettingsSection } from '../src/ui-metadata.ts'
 
 /**
- * Skills (`plans/ui-parity.md` §4.5): `skills.list` with Show (`skills.get`), Remove behind a confirmation, and the other
+ * Skills (`plans/work/ui-parity.md` §4.5): `skills.list` with Show (`skills.get`), Remove behind a confirmation, and the other
  * harnesses' folders (`skills.importable` → `skills.import`). Fixed data here, the real folders in
  * `islands.system.test.ts`.
  */

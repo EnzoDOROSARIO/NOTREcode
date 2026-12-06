@@ -7,7 +7,7 @@ import { Effect } from 'effect'
 import { AskConfirm, CopyPath, Integrate, LoadDiff, LoadWorkspaces, Remove, WorkspacesMessage, WorkspacesNoDeps } from '../src/ui/workspaces.ts'
 
 /**
- * The Workspaces panel (`plans/ui-parity.md` W1): its empty state, its failure alert, one row per recorded workspace
+ * The Workspaces panel (`plans/work/ui-parity.md` W1): its empty state, its failure alert, one row per recorded workspace
  * with the status `workspaces.status` reported, the patch `workspaces.diff` shows, and both writes behind a
  * confirmation — nothing is integrated or removed on the first click.
  */

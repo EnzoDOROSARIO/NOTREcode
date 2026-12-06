@@ -5,7 +5,7 @@ import { invokeOperation, jj } from '@maocode/kernel-test/child'
 import { fill, openSession, platform, pressKey, type Viewport } from './dev-session.ts'
 
 /**
- * The Processes panel as a calm instrument (`plans/ui-parity.md` §4.3): a skeleton until `processes.list` answers,
+ * The Processes panel as a calm instrument (`plans/work/ui-parity.md` §4.3): a skeleton until `processes.list` answers,
  * one honest empty line with the Start action under it, a row that leads with its name and one status mark, and the pid,
  * command, directory, log path and restart policy behind one Details. Populated at 360 px, where a long command and the
  * supervisor's own log path have nowhere to overflow to. Logs is the recovery a failed process needs, and it only reads

@@ -11,7 +11,7 @@ import { KernelClient } from '@maocode/web-plugin/client'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 
 /**
- * The Instructions section (`plans/ui-parity.md` §4.11): the AGENTS.md, CLAUDE.md and rule files that apply to this
+ * The Instructions section (`plans/work/ui-parity.md` §4.11): the AGENTS.md, CLAUDE.md and rule files that apply to this
  * project, in the order they load, each with its scope, why it applied and its size. `instructions.list` also reports the
  * files that did not load, so an `@path` the trust gate refused shows its refusal and the one command that trusts it
  * instead of content the harness never read, and Enter reads a document the gate let in. The operations want the

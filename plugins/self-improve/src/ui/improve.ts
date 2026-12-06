@@ -14,7 +14,7 @@ import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
- * Settings › Improve (`plans/ui-parity.md` §4.15): the open proposals the self-improve plugin raised, each with the
+ * Settings › Improve (`plans/work/ui-parity.md` §4.15): the open proposals the self-improve plugin raised, each with the
  * evidence it cites and the before/after proof that decides whether it may land, Run review (`improve.review`), and
  * Apply / Dismiss behind their questions. The CLI and the palette could reach these operations and printed text; a
  * proposal's evidence and proof had nowhere to be read before it was applied, so the section is a view, not a form.

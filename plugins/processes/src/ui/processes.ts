@@ -14,7 +14,7 @@ import { Process, processesList, processesLogs, processesRestart, processesStart
 import { ProcessNames } from '../names.ts'
 
 /**
- * The Processes panel (`plans/ui-parity.md` §4.3), rebuilt after VS Code's terminals and tasks (a terminal is named
+ * The Processes panel (`plans/work/ui-parity.md` §4.3), rebuilt after VS Code's terminals and tasks (a terminal is named
  * Terminal, its owner beside it), Docker Desktop's containers (a state dot, the port as a link) and PM2 (the restart
  * count): running processes first, each named for a person and by the thread that started it, the finished ones folded
  * into one closed group whose rows say why they ended (docs/research/panels-r29b-2026-12-05.md). Every process
@@ -29,7 +29,7 @@ import { ProcessNames } from '../names.ts'
  * so a row that is busy for a moment never loses the handler its next press needs.
  *
  * The pane polls a unary read instead of following: `processes.follow` is a subscription and the palette only carries
- * unary calls (`plans/ui-parity.md` §8.2). `processes.logs` takes a `tail`, not a `from` offset, so each poll replaces
+ * unary calls (`plans/work/ui-parity.md` §8.2). `processes.logs` takes a `tail`, not a `from` offset, so each poll replaces
  * the tail it shows rather than appending to a cursor.
  */
 

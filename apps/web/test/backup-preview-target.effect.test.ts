@@ -8,7 +8,7 @@ import { AskConfirm, BackupMessage, BackupNoDeps, PreviewRestore, Restore } from
 
 /**
  * A restore preview belongs to the exact archive the reader asked for
- * (`plans/ui-parity.md` §4.12). Editing the field replaces that archive, so the
+ * (`plans/work/ui-parity.md` §4.12). Editing the field replaces that archive, so the
  * plan it showed — and any confirmation armed from it — must not survive, and a
  * late answer for the replaced archive must not paint over the new one. The
  * comparison uses the requested input, not the canonical path the server may

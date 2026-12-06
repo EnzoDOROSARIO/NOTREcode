@@ -9,7 +9,7 @@ import scenes from '../ui/scenes.ts'
 import { AskResume, BudgetsMessage, BudgetsNoDeps, LoadBudget, RemoveBudget, ResumeBudget, SaveBudget } from '../src/ui/budgets.ts'
 
 /**
- * The Budgets section (`plans/sandbox.md` chunk A, `plans/ui-parity.md`): every budget's spend in its window, the runs a
+ * The Budgets section (`plans/sandbox.md` chunk A, `plans/work/ui-parity.md`): every budget's spend in its window, the runs a
  * budget held, and the form that creates one — with the Remove and Resume each row offers.
  *
  * The values are the plugin's scenes (`plugins/budgets/ui/scenes.ts`): the same fixtures the browser showcase and the

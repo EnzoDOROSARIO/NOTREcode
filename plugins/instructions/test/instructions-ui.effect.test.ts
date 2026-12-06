@@ -8,7 +8,7 @@ import Island, { Instructions } from '../src/ui/instructions.ts'
 import { instructionsSettingsSection } from '../src/ui-metadata.ts'
 
 /**
- * Instructions (`plans/ui-parity.md` §4.11): the AGENTS.md, CLAUDE.md and rule files that apply to this project, in the
+ * Instructions (`plans/work/ui-parity.md` §4.11): the AGENTS.md, CLAUDE.md and rule files that apply to this project, in the
  * order they load, with their scope, why each one applied and its size (`instructions.resolve`). Fixed data here, real
  * files on disk in `islands.system.test.ts`.
  */

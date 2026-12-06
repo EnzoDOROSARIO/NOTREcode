@@ -7,7 +7,7 @@ import { Effect } from 'effect'
 import { AskConfirm, BackUp, BackupMessage, BackupNoDeps, PreviewRestore, Restore } from '../src/web/views/islands/backup-component.ts'
 
 /**
- * The Backup section (`plans/ui-parity.md` §4.12): back up the installation now (`installation.backup`), and restore an
+ * The Backup section (`plans/work/ui-parity.md` §4.12): back up the installation now (`installation.backup`), and restore an
  * archive only after `installation.restorePreview` showed what it would overwrite — then behind a confirmation, because
  * `installation.restore` replaces files and the database.
  */

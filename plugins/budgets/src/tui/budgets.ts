@@ -70,7 +70,7 @@ const rowOf = (status: Schema.Schema.Type<typeof BudgetStatus>, amount: (value: 
 })
 
 /**
- * The runs one budget holds, as rows under it (`plans/ui-parity.md` T2.1): each names the run, how the budget stopped it,
+ * The runs one budget holds, as rows under it (`plans/work/ui-parity.md` T2.1): each names the run, how the budget stopped it,
  * and the budget and spend again, because resuming one spends — the row a person is about to resume has to say what it
  * costs without them reading back up the list.
  */

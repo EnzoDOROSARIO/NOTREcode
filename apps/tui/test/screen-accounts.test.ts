@@ -10,7 +10,7 @@ import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.
 import { atScratch, frameMatching } from './screen-frames.ts'
 
 /**
- * The Accounts screen (`plans/ui-parity.md` T2.3): every AI account with its signed-in state and plan quota, `s` for the
+ * The Accounts screen (`plans/work/ui-parity.md` T2.3): every AI account with its signed-in state and plan quota, `s` for the
  * one account's sign-in detail, `r` to re-read the quota, `l` for the command that signs one in, and `a` to adopt the CLI
  * logins already on this machine. Nothing is mocked: the first test adds real accounts through the real ai-accounts plugin
  * and reads `accounts.list` back (`accounts.login` in instructions mode only asks for the command, so it never runs a

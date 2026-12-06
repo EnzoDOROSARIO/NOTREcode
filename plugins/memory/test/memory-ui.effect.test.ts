@@ -8,7 +8,7 @@ import Island, { Memory } from '../src/ui/memory.ts'
 import { memorySettingsSection } from '../src/ui-metadata.ts'
 
 /**
- * Memory (`plans/ui-parity.md` §4.6): the stored notes (`memory.list`), ranked search (`memory.search`), the note form
+ * Memory (`plans/work/ui-parity.md` §4.6): the stored notes (`memory.list`), ranked search (`memory.search`), the note form
  * (`memory.note`) and Forget behind a confirmation (`memory.forget`). Fixed data here, the real store in
  * `islands.system.test.ts`.
  */

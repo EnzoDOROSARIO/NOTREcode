@@ -19,7 +19,7 @@ import { TextKit } from '@maocode/runtime-contracts/text'
 import { VcsFileChange } from '../vcs-contracts.ts'
 
 /**
- * The Workspaces panel (`plans/ui-parity.md` §4.1; rebuilt after `docs/research/policies-workspaces-2026-12-05.md`):
+ * The Workspaces panel (`plans/work/ui-parity.md` §4.1; rebuilt after `docs/research/policies-workspaces-2026-12-05.md`):
  * every thread workspace `workspaces.list` records, laid out as VS Code's Source Control lays out several repositories —
  * each one named by its thread's title, its base and how much sits above it, then its Changes (one line per file: the
  * status letter, the name, the folder muted) and, as lazyjj and Tower list them, the revisions above the base (short

@@ -16,7 +16,7 @@ import { ThreadPanelPart } from '../src/web/shell/thread/thread-panel-part.ts'
 import { bootModel, shellRegistry, shellUpdate } from './fixtures/shell-root.ts'
 
 /**
- * The registry every web view lands in (plans/ui-parity.md W0): one entry gives a palette row, a panel kind and a host
+ * The registry every web view lands in (plans/work/ui-parity.md W0): one entry gives a palette row, a panel kind and a host
  * that mounts the view with its own params. The entries here are the example the plan asks for: a real Effect UI
  * component reading `IslandParams`, mounted twice, so two panels never share one.
  */

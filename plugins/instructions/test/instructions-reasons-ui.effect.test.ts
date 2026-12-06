@@ -6,7 +6,7 @@ import { Effect } from 'effect'
 import { InstructionsMessage, InstructionsNoDeps, LoadInfo } from '../src/ui/instructions.ts'
 
 /**
- * Instructions (`plans/ui-parity.md` §4.11): each row says why the document was considered and what it covers, a file
+ * Instructions (`plans/work/ui-parity.md` §4.11): each row says why the document was considered and what it covers, a file
  * the trust gate refused shows its refusal and the one command that trusts it instead of its content
  * (`instructions.list`), and Enter reads a document it did let in.
  */
