@@ -172,6 +172,8 @@ describe('server profile over loopback', () => {
               'leftovers.remove',
               'mcp.servers.add',
               'mcp.servers.config',
+              'mcp.servers.disable',
+              'mcp.servers.enable',
               'mcp.servers.login',
               'mcp.servers.loginComplete',
               'mcp.servers.logout',
