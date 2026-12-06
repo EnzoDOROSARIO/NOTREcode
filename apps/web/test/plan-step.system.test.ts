@@ -116,7 +116,7 @@ describe('the plan’s pinned step', () => {
             )
             // The dock row spans the column on every width; a phone truncates the step's words with an ellipsis (CSS), so
             // the row still says them.
-            assert.match(label, /^Step 2 of 3 · Fix the rounding bug · \d+[smh]$/u, `the chip names the step in flight, not the first (${label})`)
+            assert.match(label, /^Step 2 of 3 · Fix the rounding bug · \d+(?:\.\d)?[smh]$/u, `the chip names the step in flight, not the first (${label})`)
             assert.strictEqual(yield* Effect.promise(() => page.locator(chip).getAttribute('aria-expanded')), 'false')
             yield* paths.shoot(page, `plan-step/${viewport.name}-01-chip.png`)
 
