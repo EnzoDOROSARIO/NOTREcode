@@ -143,7 +143,7 @@ const styles = {
   connectingDot: css.class({
     backgroundColor: 'warning',
     animation: 'pulse 1.4s ease-in-out infinite',
-    $raw: { '@media (prefers-reduced-motion: reduce)': { animation: 'none' } },
+    '@media (prefers-reduced-motion: reduce)': { animation: 'none' },
   }),
   failedDot: css.class({ backgroundColor: 'danger' }),
   chip: css.class({

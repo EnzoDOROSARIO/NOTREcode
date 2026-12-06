@@ -420,7 +420,8 @@ const styles = {
     gap: 1.25,
     marginTop: 0.75,
     paddingBottom: 0.5,
-    $raw: { paddingLeft: '44px', scrollMarginBlock: '8px' },
+    scrollMarginBlock: '8px',
+    $raw: { paddingLeft: '44px' },
     phone: {
       position: 'absolute',
       inset: 0,
@@ -430,7 +431,7 @@ const styles = {
       paddingBottom: 2,
       overflowY: 'auto',
       backgroundColor: 'bg-raised',
-      $raw: { paddingLeft: '16px' },
+      paddingLeft: 2,
     },
   }),
   /** The pushed screen's head, on a phone only: Back, the name and how it stands. */

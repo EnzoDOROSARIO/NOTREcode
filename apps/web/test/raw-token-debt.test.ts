@@ -304,12 +304,13 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
     value: 'max(24px, env(safe-area-inset-bottom))',
     count: 1,
   },
-  // The Add a machine sheet on a phone sits on the home bar, like the page dialog: its steps keep clear of it.
+  // The shared anchored panel (Add a machine…, Clone a repository…) is a phone sheet on the home bar: its footer keeps
+  // clear of it (no token spells an env() inset).
   {
-    file: 'src/web/views/add-machine-dialog.ts',
-    recipe: 'styles.popup.phone',
+    file: '../../packages/web-plugin/src/anchored-panel.ts',
+    recipe: 'anchoredPanel.popup.phone',
     property: 'paddingBottom',
-    value: 'max(16px, env(safe-area-inset-bottom))',
+    value: 'env(safe-area-inset-bottom)',
     count: 1,
   },
   {
@@ -357,6 +358,19 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
   { file: '../../plugins/mcp/src/ui/servers.ts', recipe: 'styles.details', property: 'paddingLeft', value: '44px', count: 1 },
   // The MCP servers' phone sheet sits on the home bar: its last row keeps clear of it (no token spells an env() inset).
   { file: '../../plugins/mcp/src/ui/servers.ts', recipe: 'styles.popup.phone', property: 'paddingBottom', value: 'env(safe-area-inset-bottom)', count: 1 },
+  // The servers list's scroll shadows: covers in the surface color scroll with the content, shades stay at the edges;
+  // no token spells a layered background.
+  {
+    file: '../../plugins/mcp/src/ui/servers.ts',
+    recipe: 'styles.body',
+    property: 'background',
+    value:
+      'linear-gradient(var(--mao-color-bg-raised) 30%, transparent) center top / 100% 24px no-repeat local, linear-gradient(transparent, var(--mao-color-bg-raised) 70%) center bottom / 100% 24px no-repeat local, radial-gradient(farthest-side at 50% 0, rgb(0 0 0 / 0.12), transparent) center top / 100% 8px no-repeat scroll, radial-gradient(farthest-side at 50% 100%, rgb(0 0 0 / 0.12), transparent) center bottom / 100% 8px no-repeat scroll',
+    count: 1,
+  },
+  // A phone's pushed server screen: its Back bar reaches both edges through the screen's 16 px pad, and the scale's
+  // negative steps stop at -12 px.
+  { file: '../../plugins/mcp/src/ui/servers.ts', recipe: 'styles.detailsBar.phone', property: 'marginInline', value: '-16px', count: 1 },
   // The wake menu is anchored under a 48 px header and hangs over the phone sheet's gutter.
 ]
 
