@@ -78,7 +78,7 @@ interface AccountQuota {
 
 interface QuotaSegment {
   readonly window: QuotaWindow | undefined
-  /** DSH's `segmentWords`: "51%", "limit", "off", "sign in", or "–" without a reading. */
+  /** DSH's `segmentWords`: "51%", "limit", "off", "sign in", or nothing without a reading. */
   readonly words: string
   /** DSH's `segmentReset`: the binding window's compact reset, null when off, unread, unknown or due now. */
   readonly reset: string | null
@@ -86,18 +86,25 @@ interface QuotaSegment {
   readonly tone: QuotaTone
   /** The meter's width in percent: what is left, 0 for an account that is off. */
   readonly fill: number
+  /**
+   * Whether the chip draws a meter at all. Without a known percentage — off, unreported, unknown or not signed in — the
+   * chip draws the account's mark and its word alone: an empty bar read as a spent account.
+   */
+  readonly metered: boolean
 }
 
 /** One account's status-bar segment: the words, the reset, the tone and the meter, as DSH's strip draws them. */
 const quotaSegment = (account: AccountQuota, now: number): QuotaSegment => {
   const window = bindingWindow(account.windows, now)
-  if (!account.enabled) return { window, words: 'off', reset: null, tone: 'ok', fill: 0 }
-  if (window === undefined) return { window, words: account.signedOut ? 'sign in' : '–', reset: null, tone: 'ok', fill: 0 }
+  if (!account.enabled) return { window, words: 'off', reset: null, tone: 'ok', fill: 0, metered: false }
+  if (window === undefined) {
+    return { window, words: account.signedOut ? 'sign in' : '', reset: null, tone: 'ok', fill: 0, metered: false }
+  }
   const short = formatResetShort(window.resetsAt, now)
   const reset = short === 'now' ? null : short
   const left = percentLeft(window)
-  if (account.exhausted || isSpent(window, now)) return { window, words: 'limit', reset, tone: 'critical', fill: left }
-  return { window, words: `${Math.round(left)}%`, reset, tone: left <= lowPercent ? 'low' : 'ok', fill: left }
+  if (account.exhausted || isSpent(window, now)) return { window, words: 'limit', reset, tone: 'critical', fill: left, metered: true }
+  return { window, words: `${Math.round(left)}%`, reset, tone: left <= lowPercent ? 'low' : 'ok', fill: left, metered: true }
 }
 
 /** The status bar's quota words, one namespace for the chip, its hover card and the account cards. */

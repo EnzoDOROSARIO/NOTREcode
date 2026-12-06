@@ -86,14 +86,40 @@ describe('the status bar account chips', () => {
     }),
   )
 
-  it.effect('scene: a reading whose windows all reset since reads "–", never "limit"', () =>
+  it.effect('scene: a reading whose windows all reset since says nothing, never "limit"', () =>
     Effect.gen(function* () {
       const s = yield* mounted()
       s.resolve(RefreshAccounts, loaded([chip()]))
         .expect(Locator.attr('data-part', 'account-words'))
-        .toHaveText('–')
+        .toHaveText('')
         .expect(Locator.attr('data-account-chip', 'codex-default'))
         .toHaveAttribute('data-tone', 'ok')
+    }),
+  )
+
+  it.effect('scene: a chip with no known percentage draws its badge and its word alone, never an empty bar', () =>
+    Effect.gen(function* () {
+      const live = { id: 'primary', label: 'Session', kind: 'session' as const, usedPercent: 12, resetsAt: now + hour, windowMinutes: 300 }
+      /** A fresh mount, whose one pending read answers with `over`: each resolve needs its own running read. */
+      const shown = (over: Partial<QuotaChip>) => Effect.map(mounted(), s => s.resolve(RefreshAccounts, loaded([chip(over)])))
+      // Unreported: no reading at all, so no track and no dash.
+      const unreported = yield* shown({ windows: [] })
+      unreported
+        .expect(Locator.attr('data-account-chip', 'codex-default'))
+        .toHaveText(/^CEL/u)
+        .expect(Locator.attr('data-part', 'account-words'))
+        .toHaveText('')
+        .expect(Locator.attr('data-part', 'account-meter'))
+        .toBeAbsent()
+      // Signed out: its word is the next step.
+      const signedOut = yield* shown({ windows: [], signedOut: true })
+      signedOut.expect(Locator.attr('data-part', 'account-words')).toHaveText('sign in').expect(Locator.attr('data-part', 'account-meter')).toBeAbsent()
+      // Off: the word stays, and its known window draws no bar either.
+      const off = yield* shown({ enabled: false, windows: [live] })
+      off.expect(Locator.attr('data-part', 'account-words')).toHaveText('off').expect(Locator.attr('data-part', 'account-meter')).toBeAbsent()
+      // A known percentage keeps its meter and its number.
+      const known = yield* shown({ windows: [live] })
+      known.expect(Locator.attr('data-part', 'account-words')).toHaveText('88%').expect(Locator.attr('data-part', 'account-meter')).toExist()
     }),
   )
 

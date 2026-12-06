@@ -52,7 +52,7 @@ describe("the status bar's quota summary (DSH's UsageOverviewModel)", () => {
   it('draws a segment: what is left, low at 15% or less, limit once spent, off and unread without numbers', () => {
     const fresh = { enabled: true, exhausted: false, signedOut: false }
     const healthy = QuotaSummary.segment({ ...fresh, windows: [window('weekly', 28, now + 6 * day + 9 * hour)] }, now)
-    assert.deepInclude(healthy, { words: '72%', reset: '6d 9h', tone: 'ok', fill: 72 })
+    assert.deepInclude(healthy, { words: '72%', reset: '6d 9h', tone: 'ok', fill: 72, metered: true })
     assert.deepInclude(QuotaSummary.segment({ ...fresh, windows: [window('weekly', 85.4, now + hour)] }, now), { words: '15%', tone: 'low' })
     assert.deepInclude(QuotaSummary.segment({ ...fresh, windows: [window('weekly', 100, now + day + 15 * hour)] }, now), {
       words: 'limit',
@@ -69,9 +69,11 @@ describe("the status bar's quota summary (DSH's UsageOverviewModel)", () => {
       reset: null,
       tone: 'ok',
       fill: 0,
+      metered: false,
     })
-    assert.deepInclude(QuotaSummary.segment({ ...fresh, windows: [] }, now), { words: '–', reset: null })
-    assert.deepInclude(QuotaSummary.segment({ ...fresh, signedOut: true, windows: [] }, now), { words: 'sign in' })
+    // No reading: nothing to say and no meter to draw (an empty bar read as a spent account).
+    assert.deepInclude(QuotaSummary.segment({ ...fresh, windows: [] }, now), { words: '', reset: null, metered: false })
+    assert.deepInclude(QuotaSummary.segment({ ...fresh, signedOut: true, windows: [] }, now), { words: 'sign in', metered: false })
     // A reset already due is dropped: the next reading replaces it.
     assert.deepInclude(QuotaSummary.segment({ ...fresh, windows: [window('weekly', 10, now - minute)] }, now), { reset: null })
   })
@@ -83,10 +85,16 @@ describe("the status bar's quota summary (DSH's UsageOverviewModel)", () => {
     assert.isFalse(QuotaSummary.isSpent(overSession, now))
     assert.isTrue(QuotaSummary.isOver(overSession, now))
     assert.strictEqual(QuotaSummary.bindingWindow([overSession, overWeekly], now), undefined)
-    assert.deepInclude(QuotaSummary.segment({ ...fresh, windows: [overSession, overWeekly] }, now), { words: '–', tone: 'ok', reset: null, fill: 0 })
+    assert.deepInclude(QuotaSummary.segment({ ...fresh, windows: [overSession, overWeekly] }, now), {
+      words: '',
+      tone: 'ok',
+      reset: null,
+      fill: 0,
+      metered: false,
+    })
     // A window still running keeps binding while the spent one is over.
     const running = window('weekly', 60, now + day)
-    assert.deepInclude(QuotaSummary.segment({ ...fresh, windows: [overSession, running] }, now), { words: '40%', tone: 'ok' })
+    assert.deepInclude(QuotaSummary.segment({ ...fresh, windows: [overSession, running] }, now), { words: '40%', tone: 'ok', metered: true })
     assert.match(QuotaSummary.windowLine(overSession, now), /^session: reset \S+ \d{2}:\d{2}$/u)
   })
 

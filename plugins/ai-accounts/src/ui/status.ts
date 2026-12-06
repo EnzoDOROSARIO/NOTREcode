@@ -977,12 +977,16 @@ export const AccountStatusNoDeps = StatusDef.make({
                 .children(
                   mark(each),
                   h.span.class(model.prefs.shortNames ? styles.name : styles.longName).children(model.prefs.shortNames ? initials(each.name) : each.name),
-                  h.span
-                    .class(styles.meter)
-                    .attr('aria-hidden', 'true')
-                    .children(
-                      ...(segment.window === undefined ? [] : [h.span.class(styles.fill, toneFill[segment.tone]).style({ width: `${segment.fill}%` })]),
-                    ),
+                  // No known percentage, no meter: a mark and a word, never an empty bar that reads as a spent account.
+                  ...(segment.metered
+                    ? [
+                        h.span
+                          .class(styles.meter)
+                          .attr('data-part', 'account-meter')
+                          .attr('aria-hidden', 'true')
+                          .children(h.span.class(styles.fill, toneFill[segment.tone]).style({ width: `${segment.fill}%` })),
+                      ]
+                    : []),
                   h.span.class(toneText[segment.tone]).attr('data-part', 'account-words').children(segment.words),
                   ...(segment.reset === null ? [] : [h.span.class(styles.reset).attr('data-part', 'account-reset').children(`· ${segment.reset}`)]),
                   ...(each.working === 0
