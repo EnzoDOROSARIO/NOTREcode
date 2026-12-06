@@ -10,6 +10,7 @@ Files and images as content-addressed artifacts: message attachments, tool scree
 
 1. **Paste a screenshot of the bug**: attach it to a message; the agent's vision model sees it.
 2. **Keep disk use bounded**: `artifacts.retentionDays` and `artifacts.maxTotalBytes` prune old blobs automatically.
+3. **Show the agent the design you want**: paste a mockup image into the composer; it is stored once by content, reaches the vision model, and the same image attached twice costs no extra disk.
 
 ## Key settings
 

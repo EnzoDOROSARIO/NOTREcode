@@ -323,6 +323,39 @@ const styles = {
   shotBar: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }),
   diagram: css.class({ display: 'block', width: '100%', height: '360px', borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'lg' }),
   body: css.class({ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }),
+  // The words first, the facts in a 200 px column beside them (VS Code's extension page); one column on a phone.
+  overview: css.class({
+    display: 'grid',
+    gridTemplateColumns: 'minmax(0, 1fr) 200px',
+    alignItems: 'start',
+    columnGap: 4,
+    rowGap: 2,
+    phone: { gridTemplateColumns: 'minmax(0, 1fr)' },
+    paneNarrow: { gridTemplateColumns: 'minmax(0, 1fr)' },
+  }),
+  overviewMain: css.class({ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0, maxWidth: '72ch' }),
+  pitch: css.class({ margin: 0, color: 'fg', fontSize: 'md', lineHeight: 'base' }),
+  useCases: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 1,
+    margin: 0,
+    paddingLeft: 2.5,
+    fontSize: 'sm',
+    lineHeight: 'base',
+    color: 'fg-muted',
+    '& > li::marker': { color: 'fg-subtle' },
+  }),
+  strong: css.class({ color: 'fg', fontWeight: 'medium' }),
+  code: css.class({ paddingInline: 0.5, borderRadius: 'xs', backgroundColor: 'bg-muted', color: 'fg', fontFamily: 'mono', fontSize: 'code' }),
+  aside: css.class({
+    paddingLeft: 2,
+    borderLeftWidth: '1px',
+    borderLeftStyle: 'solid',
+    borderLeftColor: 'border',
+    phone: { paddingLeft: 0, borderLeftWidth: 0 },
+    paneNarrow: { paddingLeft: 0, borderLeftWidth: 0 },
+  }),
   count: css.class({ marginInlineStart: '6px', color: 'fg-subtle', fontSize: 'xs', fontWeight: 'normal', fontVariantNumeric: 'tabular-nums' }),
   // One UI item a row: its name, where it lives, then Show or Open (Chrome's extension details rows, VS Code's tables).
   reaches: css.class({ display: 'flex', flexDirection: 'column', margin: 0, padding: 0, listStyle: 'none', fontSize: 'sm' }),
@@ -500,23 +533,65 @@ const carouselView = PluginPanelDef.fragment((h, model: PluginPanelModel, detail
     )
 })
 
-const overviewView = PluginPanelDef.fragment((h, _model: PluginPanelModel, detail: PluginDetail, anatomy: PluginAnatomy) => {
+/** A catalog line's Markdown, as far as a use case writes it: `**its name**` and `code`. */
+const richText = PluginPanelDef.fragment((h, _model: PluginPanelModel, text: string) =>
+  h.span.children(
+    ...text
+      .split(/(\*\*[^*]+\*\*|`[^`]+`)/u)
+      .filter(piece => piece !== '')
+      .map(piece =>
+        piece.startsWith('**') && piece.endsWith('**')
+          ? h.strong.class(styles.strong).children(piece.slice(2, -2))
+          : piece.startsWith('`') && piece.endsWith('`')
+            ? h.code.class(styles.code).children(piece.slice(1, -1))
+            : piece,
+      ),
+  ),
+)
+
+/**
+ * What the plugin is for, first (VS Code's extension page, Raycast's store page, Obsidian's plugin page): its catalog pitch,
+ * the real situations it serves as a numbered list, its screenshots, and the facts in a quiet column beside them.
+ */
+const overviewView = PluginPanelDef.fragment((h, model: PluginPanelModel, detail: PluginDetail, anatomy: PluginAnatomy) => {
   const facts: ReadonlyArray<readonly [string, string]> = [
     ['Status', statusWords[detail.status]],
     ['Version', detail.version ?? '—'],
     ['Source', detail.source],
     ['Operations', String(anatomy.operations.length)],
-    ['UI', String(anatomy.ui.length)],
+    ['On screen', String(anatomy.ui.length)],
   ]
-  return h.div
-    .class(styles.body)
-    .children(
-      detail.description === '' ? null : h.p.class(settingsNote).children(detail.description),
-      h.dl.class(styles.facts).children(...facts.flatMap(([term, value]) => [h.dt.children(term), h.dd.children(value)])),
-      ...detail.missing.map(requirement => PanelParts.error(h, { message: `Needs ${requirement.id}`, recovery: requirement.fix })),
-      ...detail.diagnostics.map(line => h.p.class(panelClasses.error).children(line)),
-      detail.gallery.length > 0 ? carouselView(h, _model, detail) : anatomyView(h, _model, anatomy),
-    )
+  const pitch = detail.pitch ?? detail.description
+  return h.div.class(styles.body).children(
+    ...detail.missing.map(requirement => PanelParts.error(h, { message: `Needs ${requirement.id}`, recovery: requirement.fix })),
+    ...detail.diagnostics.map(line => h.p.class(panelClasses.error).children(line)),
+    h.div.class(styles.overview).children(
+      h.div.class(styles.overviewMain).children(
+        pitch === '' ? null : h.p.class(styles.pitch).attr('data-plugin-pitch', '').children(pitch),
+        detail.useCases.length === 0
+          ? null
+          : h.section
+              .attr('data-plugin-section', 'use-cases')
+              .class(styles.section)
+              .children(
+                h.h3.class(styles.sectionTitle).children('Use cases'),
+                h.ol.class(styles.useCases).children(
+                  ...detail.useCases.map((text, index) =>
+                    h.li
+                      .key(String(index))
+                      .attr('data-plugin-use-case', String(index))
+                      .children(richText(h, model, text)),
+                  ),
+                ),
+              ),
+        detail.gallery.length > 0 ? carouselView(h, model, detail) : null,
+      ),
+      h.aside
+        .class(styles.aside)
+        .attr('data-plugin-facts', '')
+        .children(h.dl.class(styles.facts).children(...facts.flatMap(([term, value]) => [h.dt.children(term), h.dd.children(value)]))),
+    ),
+  )
 })
 
 /** Settings' own rows for the plugin (golden rule 15: one settings renderer), applied as they change. */
@@ -797,6 +872,11 @@ const contributionsView = PluginPanelDef.fragment((h, model: PluginPanelModel, a
             .class(impact.core ? styles.muted : styles.impact)
             .children(impactLine(impact)),
       ...sections,
+      // The generated picture last: what a person reads above, how it is wired here (§4.1).
+      h.section
+        .attr('data-plugin-section', 'anatomy')
+        .class(styles.section)
+        .children(h.h3.class(styles.sectionTitle).children('How it fits'), anatomyView(h, model, anatomy)),
     )
 })
 

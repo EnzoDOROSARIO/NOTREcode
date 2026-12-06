@@ -166,13 +166,18 @@ export const PluginDetail = Schema.Struct({
   steps: Schema.Array(OnboardingStepStatus),
   /** The screenshots its manifest declares, in order: `plugins.asset` serves each file. */
   gallery: Schema.Array(PluginScreenshot),
+  /** Its catalog page's first paragraph (`docs/catalog/<id>.md`); `null` when it has none. */
+  pitch: Schema.NullOr(Schema.String),
+  /** Its catalog page's `## Use cases`: real situations it is for, each `**Name**: what happens` (Markdown). */
+  useCases: Schema.Array(Schema.String),
 })
 export type PluginDetail = typeof PluginDetail.Type
 
 export const pluginsInfo = defineOperation({
   id: 'plugins.info',
   kind: 'query',
-  description: 'One plugin in detail: config and its JSON Schema, what each config file says, requirements, lock entry and onboarding steps.',
+  description:
+    'One plugin in detail: config and its JSON Schema, what each config file says, requirements, lock entry, onboarding steps, and its catalog pitch and use cases.',
   input: Schema.Struct({ id: Schema.String }),
   output: PluginDetail,
   error: PluginManagerError,

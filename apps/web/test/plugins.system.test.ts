@@ -212,8 +212,8 @@ describe('Settings > Plugins and the first-run screen', () => {
             yield* Effect.promise(() => page.locator('#plugin-panel [data-plugin-tab="contributions"]').click())
             yield* seeText(page, '#plugin-panel [data-plugin-section="ui"]', 'thread.row.badges')
             yield* shoot('06-plugin-panel')
-            // No screenshots: the Overview draws the generated anatomy, and the same graph as a diagram on its toggle.
-            yield* Effect.promise(() => page.locator('#plugin-panel [data-plugin-tab="overview"]').click())
+            // Contributions ends on the generated anatomy, and the same graph as a diagram on its toggle.
+            yield* Effect.promise(() => page.locator('#plugin-anatomy').scrollIntoViewIfNeeded())
             yield* seeText(page, '#plugin-anatomy [data-anatomy-column="needs"]', 'threads')
             yield* shoot('07-anatomy')
             yield* Effect.promise(() => page.locator('#plugin-anatomy-diagram').click())

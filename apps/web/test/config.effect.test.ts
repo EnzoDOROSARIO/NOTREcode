@@ -272,6 +272,8 @@ describe('Settings › Config on Effect UI', () => {
         lock: null,
         steps: [],
         gallery: [],
+        pitch: null,
+        useCases: [],
       }
       const rows = yield* Story.make(ConfigNoDeps, { ...every, plugin: 'greeter' })
       rows

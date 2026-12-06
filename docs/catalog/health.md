@@ -9,6 +9,7 @@ Background failures that would otherwise only be logged (a trigger that cannot f
 
 1. **Notice a broken background job**: `mao health list` shows what failed while nobody was looking and what to change.
 2. **Silence what you already know**: `health.dismiss` clears an entry; it comes back only if the failure happens again.
+3. **Hear about a dead trigger before morning**: a nightly trigger whose project folder moved fails on every tick; after `health.notifyAfter` repeats it reaches the inbox with the fix instead of failing silently.
 
 ## Key settings
 

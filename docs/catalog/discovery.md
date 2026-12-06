@@ -9,6 +9,7 @@ Opt-in public discovery: signed, expiring, revocable entries for agents, skills,
 
 1. **Publish a useful agent**: other installations find it by search and verify your signature.
 2. **Find a skill someone already wrote**: `discovery.peerSearch` asks your peers before you write it yourself.
+3. **Withdraw something you published**: revoke an entry and peers stop finding it; an entry nobody renews expires on its own after `discovery.ttlSeconds`.
 
 ## Key settings
 

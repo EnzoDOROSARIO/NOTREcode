@@ -8,6 +8,7 @@ Watches a GitHub PR for a thread: wakes the agent on review comments or failing 
 
 1. **Babysit a PR while you sleep**: the steward feeds reviewer comments and CI failures back to the agent as they arrive.
 2. **Keep a long PR mergeable**: it runs `gh pr update-branch` whenever the base moves ahead.
+3. **Never merge something the agent rushed**: the steward keeps the branch fresh and answers reviewers through the agent, but merging stays a person's click.
 
 ## Key settings
 

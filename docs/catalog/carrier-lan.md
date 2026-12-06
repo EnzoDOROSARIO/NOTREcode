@@ -8,6 +8,7 @@ Pair over direct TCP on the local network when both installations enable the LAN
 
 1. **Pair with someone on the same local network**: share a code from `mao get-help --method code`. The offer includes LAN candidates and the joiner tries LAN before iroh and the relay.
 2. **Pair two installations on the same machine**: set `carrier-lan.bindAddr` to `127.0.0.1:0` to avoid opening a LAN-facing port.
+3. **Pair two machines at home without the internet**: a laptop and a desktop on the same Wi-Fi pair over direct TCP even when the relay is unreachable; each side still approves the other.
 
 ## Key settings
 

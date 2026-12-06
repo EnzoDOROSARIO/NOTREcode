@@ -9,6 +9,7 @@ Declare the project's typecheck, lint and test commands once; agents and people 
 
 1. **Make "done" mean green**: after each agent turn the declared checks run, and the turn's result carries their receipt.
 2. **One command for every project**: `checks.run` runs whatever this project declared, so an agent never guesses between `pnpm test` and `make check`.
+3. **Refuse a done that skipped the tests**: with `project-checks.requireFor` set to `backlog.done`, an agent cannot close a backlog item until the declared checks passed and left a receipt.
 
 ## Key settings
 

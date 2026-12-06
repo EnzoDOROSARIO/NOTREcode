@@ -678,6 +678,8 @@ export const makeManager = (options: ManagerOptions) =>
           return { enabled: typeof enabled === 'boolean' ? enabled : null, config: settings['config'] ?? null }
         }
         const trusted = yield* control.projectTrusted
+        // The build's catalog line: a build without the marketplace data still answers, with no pitch and no use cases.
+        const line = (yield* Marketplace.data.pipe(Effect.orElseSucceed(() => new Map<string, never>()))).get(known.id)
         const detail: PluginDetail = {
           ...summary,
           config: effectiveConfig(collected, known),
@@ -693,6 +695,8 @@ export const makeManager = (options: ManagerOptions) =>
           lock: known.lock ?? null,
           steps,
           gallery: known.manifest.screenshots ?? [],
+          pitch: line?.pitch ?? null,
+          useCases: line?.useCases ?? [],
         }
         return detail
       })

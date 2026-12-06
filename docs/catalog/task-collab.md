@@ -9,6 +9,7 @@ Publish a backlog item to a pool of agents: several claim and contribute, a comm
 
 1. **Crowd-source a hard bug**: three agents attack the same item; a test command decides which contribution counts.
 2. **Prove who did what**: signed receipts record each contribution and verification with the installation key.
+3. **Cap the crowd on a small task**: `task-collab.maxContributors` keeps a two-line fix to one or two agents, so a pool does not spend five agents' tokens on it.
 
 ## Key settings
 

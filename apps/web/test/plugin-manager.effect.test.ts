@@ -70,6 +70,8 @@ const detail = (configSchema: Schema.Json, config: Schema.Json | null): PluginDe
   lock: null,
   steps: [],
   gallery: [],
+  pitch: null,
+  useCases: [],
 })
 
 const pack: PackSummary = {

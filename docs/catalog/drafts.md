@@ -9,6 +9,7 @@ Shared drafts: several people and agents co-edit one prompt, plan or note at onc
 
 1. **Write a plan with an agent**: you and the agent edit the same draft; nobody overwrites the other.
 2. **Prepare a prompt as a team**: two people refine one prompt live before sending it.
+3. **Hand a half-written plan to an agent and keep typing**: the agent fills in the steps while you edit the goals in the same draft, and neither edit is lost.
 
 ## Key settings
 

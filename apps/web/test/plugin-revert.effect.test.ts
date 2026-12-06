@@ -50,6 +50,8 @@ const detailOf = (identity: string): PluginDetail => ({
   lock: null,
   steps: [],
   gallery: [],
+  pitch: null,
+  useCases: [],
 })
 
 /** The version the host stamps carries its content hash, which is what names the file the plugin loads from. */

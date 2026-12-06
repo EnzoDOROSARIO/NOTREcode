@@ -12,6 +12,7 @@ status and a short answer, and is woken to act on it. Delegated subagents keep d
    answer, so a thread that stopped with a question is not forgotten for hours.
 2. **An agent watches a thread a person owns**: `messages.send { "watch": true }` subscribes its own thread before the
    target's turn ends, and `threads.unsubscribe { "threadId": "<that thread>" }` stops the notices.
+3. **Change how much of an answer comes back**: raise `thread-notify.previewChars` when the finished threads end with long summaries the lead needs to read whole, lower it to keep the lead's context small.
 
 ## Key settings
 

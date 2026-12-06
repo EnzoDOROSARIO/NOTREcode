@@ -16,6 +16,7 @@ person, so the request is re-checked (already decided or expired refuses) before
 2. **Headless server**: over ssh, as a system service or without a desktop session there is no notification bus; the
    first request logs one warning with the recovery path and every request still waits in the web bell, the TUI inbox
    (`a` / `d`) and `mao web requests`.
+3. **Notice a sign-in you did not ask for**: an unexpected Approve/Deny popup with a match code you do not recognise means someone else asked for access; Deny refuses it on the spot.
 
 ## Key settings
 

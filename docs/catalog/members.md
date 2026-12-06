@@ -9,6 +9,7 @@ Multiplayer permissions: organizations, projects, members (people, tokens, devic
 
 1. **Invite a teammate to one project**: `mao members invite` with a role; they see that project's shared threads only.
 2. **Keep a thread private**: private threads stay invisible to other members, agents included.
+3. **Give a CI token only what it needs**: add a token as a member with a narrow role on one project, so a leaked token cannot read other projects' threads.
 
 ## Key settings
 

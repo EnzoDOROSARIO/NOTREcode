@@ -37,6 +37,8 @@ const detail = (id: string, extra: Partial<PluginDetail> = {}): PluginDetail => 
   lock: null,
   steps: [],
   gallery: [],
+  pitch: null,
+  useCases: [],
   ...extra,
 })
 
@@ -129,12 +131,54 @@ describe('the plugin panel (VS Code extension editor, JetBrains plugin page)', (
     }),
   )
 
-  it.effect('the Overview draws the generated anatomy: needs → plugin → reaches', () =>
+  /**
+   * Owner round 35 (image 12, Policies): the Overview opened on a facts table and a box of "700 admit contributions" and
+   * never said what the plugin is for. Like VS Code's extension page and Raycast's store page it now leads with the
+   * catalog pitch and the numbered real-world use cases, facts in a quiet aside, and the anatomy moves to Contributions.
+   */
+  it.effect('the Overview leads with what the plugin is for: its pitch and real-world use cases, facts aside (r35-img12)', () =>
+    Effect.gen(function* () {
+      const policies = PluginPanelMessage.Loaded({
+        detail: detail('policies', {
+          name: 'Policies',
+          pitch: 'Deny policies: a call matching a rule is refused whatever the approval mode.',
+          useCases: [
+            '**Never let an agent force-push**: a rule on `shell.run` refuses it even in full-access mode.',
+            '**Test a rule before saving it**: `mao policies check` says whether a call would be refused.',
+          ],
+        }),
+        anatomy: anatomy('policies', { operations: ['policies.list', 'policies.check'], contributions: [{ operation: 'tools.call', phase: 'admit' }] }),
+        impact: null,
+      })
+      const s = yield* HtmlScene.make(PluginPanelNoDeps, {})
+      s.resolve(LoadPlugin, policies)
+        .emitted(IslandEvents.TitleChanged({ title: 'Policies' }))
+        .resolve(LoadVersions, noVersions)
+        .expect(Locator.attr('data-plugin-pitch', ''))
+        .toHaveText('Deny policies: a call matching a rule is refused whatever the approval mode.')
+        .expect(Locator.attr('data-plugin-use-case', '0'))
+        .toHaveText('Never let an agent force-push: a rule on shell.run refuses it even in full-access mode.')
+        .expect(Locator.inside(Locator.attr('data-plugin-use-case', '0'), Locator.tag('strong')))
+        .toHaveText('Never let an agent force-push')
+        .expect(Locator.inside(Locator.attr('data-plugin-use-case', '1'), Locator.tag('code')))
+        .toHaveText('mao policies check')
+        .expect(Locator.attr('data-plugin-facts', ''))
+        .toExist()
+        .expect(Locator.attr('id', 'plugin-anatomy'))
+        .toBeAbsent()
+        .click(Locator.attr('data-plugin-tab', 'contributions'))
+        .expect(Locator.attr('id', 'plugin-anatomy'))
+        .toExist()
+    }),
+  )
+
+  it.effect('Contributions draws the generated anatomy: needs → plugin → reaches', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(PluginPanelNoDeps, {})
       s.resolve(LoadPlugin, inbox)
         .emitted(IslandEvents.TitleChanged({ title: 'inbox' }))
         .resolve(LoadVersions, noVersions)
+        .click(Locator.attr('data-plugin-tab', 'contributions'))
         .expect(Locator.attr('data-anatomy-column', 'needs'))
         .toHaveText('NeedsPluginsthreads')
         .expect(Locator.attr('data-anatomy-column', 'plugin'))
@@ -151,6 +195,7 @@ describe('the plugin panel (VS Code extension editor, JetBrains plugin page)', (
       s.resolve(LoadPlugin, PluginPanelMessage.Loaded({ detail: detail('big'), anatomy: anatomy('big', { operations }), impact: null }))
         .emitted(IslandEvents.TitleChanged({ title: 'big' }))
         .resolve(LoadVersions, noVersions)
+        .click(Locator.attr('data-plugin-tab', 'contributions'))
         .expect(Locator.attr('data-anatomy-group', 'operations'))
         .toHaveText('45 operations')
         .click(Locator.attr('data-anatomy-expand', 'operations'))
@@ -178,7 +223,7 @@ describe('the plugin panel (VS Code extension editor, JetBrains plugin page)', (
     )
   })
 
-  it.effect('a plugin with screenshots shows them in a carousel instead of the anatomy (Raycast Store)', () =>
+  it.effect('a plugin with screenshots shows them in a carousel on its Overview (Raycast Store)', () =>
     Effect.gen(function* () {
       const gallery = [
         { file: 'artifacts/greeter-desktop-1.png', caption: 'The greeting', surface: 'desktop' as const },

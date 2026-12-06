@@ -9,6 +9,7 @@ Named outside directories and git clones attached to a thread as read-only refer
 
 1. **Let the agent read upstream source**: attach a clone of the library; the agent reads it without working there.
 2. **Share docs across projects**: save a reference once, attach it to any thread.
+3. **Pin the version you build against**: attach a clone of the exact tag your project depends on, so the agent reads that version's code and not the latest one on the web.
 
 ## Key settings
 
