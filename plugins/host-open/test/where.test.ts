@@ -7,6 +7,7 @@ import { ConfigProvider, Effect, FileSystem, Layer, Path } from 'effect'
 import { hostWhere } from '../src/contracts.ts'
 import { whereCard } from '../src/ui-metadata.ts'
 import { makeHostOpenPlugin } from '@maocode/host-open'
+import { folderName } from '../src/folder-name.ts'
 
 /**
  * `host.where`: the context column's Where card (owner round 39, t3code's machine row and Open in editor). It names the
@@ -39,13 +40,53 @@ describe('host.where', () => {
       const card = ContextCards.view({ card: whereCard, answer: where, threadId: 't1' })
       assert.deepStrictEqual(
         card?.facts.find(fact => fact.label === 'Folder'),
-        { label: 'Folder', value: path.basename(root), icon: 'folder' },
+        { label: 'Folder', value: path.basename(root), tip: root, icon: 'folder' },
       )
       assert.deepStrictEqual(
         card?.actions.map(action => [action.command, action.input]),
-        [['page.hostopen.open', {}]],
+        [
+          ['page.hostopen.open', {}],
+          ['page.hostopen.copyfolder', {}],
+        ],
       )
       assert.strictEqual(card?.needs, null, 'where a thread runs never needs the person')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
+
+  it.effect("names a thread's own workspace by its project, keeping the full path for the tooltip and Copy", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'host-where-ws-' })
+      const root = path.join(scratch, 'postplan-threads', 'thread-9037b303-d328-4e02-a752-c1743843e56e')
+      yield* fs.makeDirectory(root, { recursive: true })
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: 'host-where-home-' })
+      const kernel = yield* makeKernel([makeHostOpenPlugin({ home, applicationsDirs: [], cacheMillis: 0 }), toolsCorePlugin()], {}).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            NodeServices.layer,
+            Workspace.layer(root),
+            ShellJobs.layer,
+            ConfigProvider.layer(ConfigProvider.fromEnv({ env: { PATH: '', HOME: home } })),
+          ),
+        ),
+      )
+      const where = yield* kernel.invoke(hostWhere, { thread: 't1' })
+      assert.strictEqual(where.name, 'postplan own workspace')
+      const card = ContextCards.view({ card: whereCard, answer: where, threadId: 't1' })
+      assert.deepStrictEqual(
+        card?.facts.find(fact => fact.label === 'Folder'),
+        { label: 'Folder', value: 'postplan own workspace', tip: root, icon: 'folder' },
+      )
+      assert.notInclude(card?.summary ?? '', 'thread-', 'the folded line never shows the raw id')
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it("names a folder as a person reads it: a thread's own workspace by its project, never its raw id", () => {
+    assert.strictEqual(folderName('/Users/a/dev/maocode-threads/thread-9037b303-d328-4e02-a752-c1743843e56e'), 'maocode own workspace')
+    assert.strictEqual(folderName('/srv/work/thread-t1'), 'Own workspace')
+    assert.strictEqual(folderName('C:\\dev\\app-threads\\thread-t1'), 'app own workspace')
+    assert.strictEqual(folderName('/Users/a/dev/postplan'), 'postplan')
+    assert.strictEqual(folderName('/Users/a/dev/postplan/'), 'postplan')
+  })
 })

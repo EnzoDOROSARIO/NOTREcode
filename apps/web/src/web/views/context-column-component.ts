@@ -421,13 +421,16 @@ const bodyView = (h: H, card: Cards[number], now: number) => {
     .children(
       ...card.facts.map(fact => {
         const icon = iconOf(fact.icon)
-        return h.div
-          .class(styles.fact)
-          .children(
-            icon === undefined ? h.span.class(styles.icon) : h.span.class(classes(styles.icon, icon)).attr('aria-hidden', 'true'),
-            h.span.class(styles.factLabel).children(fact.label),
-            h.span.class(classes(styles.factValue, truncate)).attr('data-tip', fact.value).attr('data-tip-when', 'cut').children(fact.value),
-          )
+        return h.div.class(styles.fact).children(
+          icon === undefined ? h.span.class(styles.icon) : h.span.class(classes(styles.icon, icon)).attr('aria-hidden', 'true'),
+          h.span.class(styles.factLabel).children(fact.label),
+          // A short value with more behind it (a folder's name and its path) always tips; a plain one only when cut.
+          h.span
+            .class(classes(styles.factValue, truncate))
+            .attr('data-tip', fact.tip ?? fact.value)
+            .attr('data-tip-when', fact.tip === null ? 'cut' : undefined)
+            .children(fact.value),
+        )
       }),
       card.facts.length > 0 && shown.length > 0 ? h.div.class(styles.rule).attr('aria-hidden', 'true') : null,
       shown.length === 0 ? null : h.ul.class(styles.rows).children(...shown.map(row => rowView(h, row, now))),

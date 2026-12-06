@@ -67,14 +67,23 @@ describe('ContextCard', () => {
       card: {
         ...checks,
         facts: [
-          { label: 'Branch', value: ['{branch}'] },
+          { label: 'Branch', value: ['{branch}'], tip: ['{remote}/{branch}'] },
           { label: 'Ahead', value: ['{ahead} to land'] },
+          { label: 'Folder', value: ['{name}'], tip: ['{path}'] },
         ],
       },
-      answer: { ...failed, branch: 'main' },
+      answer: { ...failed, branch: 'main', name: 'postplan own workspace', path: '/srv/postplan-threads/thread-t1' },
       threadId: 't1',
     })
-    assert.deepStrictEqual(branch?.facts, [{ label: 'Branch', value: 'main', icon: null }], 'a fact whose value is missing is left out')
+    // A fact's tooltip carries what its short value leaves out (a folder's full path); none when its template is unfilled.
+    assert.deepStrictEqual(
+      branch?.facts,
+      [
+        { label: 'Branch', value: 'main', tip: null, icon: null },
+        { label: 'Folder', value: 'postplan own workspace', tip: '/srv/postplan-threads/thread-t1', icon: null },
+      ],
+      'a fact whose value is missing is left out',
+    )
     assert.deepStrictEqual(
       view?.actions.map(action => action.id),
       ['rerun'],

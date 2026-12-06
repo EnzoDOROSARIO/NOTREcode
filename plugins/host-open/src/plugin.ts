@@ -9,7 +9,8 @@ import { detectEditors, type FoundEditor } from './detect.ts'
 import { EditorNotFound, hostEditors, hostOpen, hostWhere, OpenRefused } from './contracts.ts'
 import { launchEditor } from './open.ts'
 import { HostOpenOptions } from './settings.ts'
-import { openFileMenuItem, openInEditorCommand, openInEditorPicker, openPathCommand, openPathOpener, whereCard } from './ui-metadata.ts'
+import { folderName } from './folder-name.ts'
+import { openFileMenuItem, openInEditorCommand, openInEditorPicker, openPathCommand, openPathOpener, whereCard, copyFolderCommand } from './ui-metadata.ts'
 
 /**
  * `host-open`: the thread header's Open split button, server side. `host.editors` lists the editors this machine has
@@ -176,14 +177,14 @@ export const makeHostOpenPlugin = (options: HostOpenPluginOptions = {}) =>
               return {
                 machine: (yield* host.hostname) ?? null,
                 folder: target.absolute,
-                name: path.basename(target.absolute),
+                name: folderName(target.absolute),
                 editor: chosen === undefined ? null : (editorById(chosen)?.label ?? chosen),
               }
             }).pipe(Effect.withSpan('host where')),
         }),
         contributeUi({
           plugin: 'host-open',
-          entries: [openInEditorPicker, openInEditorCommand, openPathCommand, openPathOpener, openFileMenuItem, whereCard],
+          entries: [openInEditorPicker, openInEditorCommand, openPathCommand, openPathOpener, openFileMenuItem, whereCard, copyFolderCommand],
         }),
       ]
     }),

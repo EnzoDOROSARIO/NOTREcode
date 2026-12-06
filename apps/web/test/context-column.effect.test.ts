@@ -37,7 +37,14 @@ const card = (id: string, patch: Partial<ContextCardView> = {}): ContextCardView
   ...patch,
 })
 
-const where = card('host-open.where', { title: 'Where', strip: false, facts: [{ label: 'Machine', value: 'm1-perso', icon: 'monitor' }] })
+const where = card('host-open.where', {
+  title: 'Where',
+  strip: false,
+  facts: [
+    { label: 'Machine', value: 'm1-perso', tip: null, icon: 'monitor' },
+    { label: 'Folder', value: 'postplan own workspace', tip: '/srv/postplan-threads/thread-9037b303', icon: 'folder' },
+  ],
+})
 const changes = card('workspace-jj.changes', {
   title: 'Changes',
   needs: 'A revision has conflicts: resolve them before landing',
@@ -75,6 +82,13 @@ describe('the context column', () => {
       assert.deepStrictEqual(cardIds(scene), ['workspace-jj.changes', 'host-open.where', 'delegation.subagents'])
       scene.expect(Locator.attr('data-context-card', 'workspace-jj.changes')).toHaveAttribute('data-needs', '')
       scene.expect(Locator.attr('data-context-card', 'host-open.where')).toHaveText(/Machine.*m1-perso/su)
+      // A folder reads by its name; its full path is the tooltip, always, not only when the name is cut.
+      const folder = Locator.inside(Locator.attr('data-context-card', 'host-open.where'), Locator.attr('data-tip', '/srv/postplan-threads/thread-9037b303'))
+      scene.expect(folder).toHaveText('postplan own workspace')
+      assert.deepStrictEqual(
+        Locator.all(scene.root, folder).map(node => node.attrs?.['data-tip-when']),
+        [undefined],
+      )
       scene.expect(Locator.attr('data-part', 'context-card-delta')).toHaveText('1 started since you looked')
       scene.click(Locator.attr('data-context-action', 'land')).emitted(ContextColumnEvents.Ran({ command: 'workspacejj.land', input: {} }))
       scene.click(Locator.attr('data-part', 'context-row')).emitted(ContextColumnEvents.Ran({ command: 'thread.open', input: { threadId: 'c1' } }))

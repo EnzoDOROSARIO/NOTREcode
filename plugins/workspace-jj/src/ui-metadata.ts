@@ -148,8 +148,7 @@ export const changesCard = {
   summary: ['{branch} · {ahead} to land', '{ahead} to land'],
   facts: [
     { label: 'Branch', value: ['{branch}'], icon: 'branch' },
-    { label: 'Workspace', value: ['{workspace} from {base}'], icon: 'folder' },
-    { label: 'To land', value: ['{ahead}'], icon: 'merge' },
+    { label: 'To land', value: ['{ahead} into {base}'], icon: 'merge' },
     { label: 'Files', value: ['{files}'], icon: 'file' },
   ],
   actions: [

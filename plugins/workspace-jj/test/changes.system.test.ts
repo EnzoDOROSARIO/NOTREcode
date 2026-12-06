@@ -21,7 +21,17 @@ describe('workspaces.changes', () => {
         const path = yield* Path.Path
         const workspace = yield* kernel.invoke(workspacesCreate, { thread: 'c1', project: root })
         const fresh = yield* kernel.invoke(workspacesChanges, { thread: 'c1' })
-        assert.deepStrictEqual({ ...fresh, branch: null }, { workspace: 'thread-c1', base: 'main', branch: null, ahead: 0, files: 0, conflicted: false })
+        assert.deepStrictEqual(
+          { ...fresh, branch: null },
+          {
+            workspace: 'thread-c1',
+            base: 'main',
+            branch: null,
+            ahead: 0,
+            files: 0,
+            conflicted: false,
+          },
+        )
         const idle = ContextCards.view({ card: changesCard, answer: fresh, threadId: 'c1' })
         assert.deepStrictEqual(
           idle?.actions.map(action => action.id),
@@ -46,6 +56,15 @@ describe('workspaces.changes', () => {
         )
         assert.strictEqual(card?.needs, null)
         assert.include(card?.summary ?? '', '1 to land')
+        // Owner round 44, one home per fact: where the thread works is the Where card's Folder, so Changes names no workspace
+        // (it printed the raw `thread-<id>`), and what lands says where it lands.
+        assert.deepStrictEqual(
+          card?.facts.filter(fact => fact.label !== 'Branch').map(fact => [fact.label, fact.value]),
+          [
+            ['To land', '1 into main'],
+            ['Files', '2'],
+          ],
+        )
       }).pipe(Effect.provide(services)),
     30_000,
   )

@@ -242,7 +242,7 @@ const landBody = (where: Where): string => {
     ...listed,
     ...(more > 0 ? [`…and ${more} more`] : []),
     '',
-    `From the thread's own workspace ${where.name} (${where.vcs}). Rebases onto ${where.base}, then moves it. Nothing is pushed.`,
+    `From this thread's own workspace (${where.vcs}). Rebases onto ${where.base}, then moves it. Nothing is pushed.`,
   ].join('\n')
 }
 
@@ -318,7 +318,9 @@ export const WorkspaceChipNoDeps = Def.make({
         .attr('disabled', model.busy ? '' : undefined)
         .attr(
           'data-tip',
-          model.notice === '' ? `Land the ${where.ahead} revision${where.ahead === 1 ? '' : 's'} of ${where.name} into ${where.base}` : model.notice,
+          model.notice === ''
+            ? `Land the ${where.ahead} revision${where.ahead === 1 ? '' : 's'} of this thread's own workspace into ${where.base}`
+            : model.notice,
         )
         .attr('data-tip-side', 'bottom')
         .class(headerChip.outlined)

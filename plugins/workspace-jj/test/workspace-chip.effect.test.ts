@@ -34,7 +34,7 @@ const land = Locator.attr('data-land', '2')
 /** The question the Land button asks: what the person reads before anything moves. */
 const landAsk = AskConfirm.make({
   title: 'Land 2 revisions into main?',
-  body: "feat: the app is ready\nfix: the flaky test\n\nFrom the thread's own workspace thread-t1 (jj). Rebases onto main, then moves it. Nothing is pushed.",
+  body: "feat: the app is ready\nfix: the flaky test\n\nFrom this thread's own workspace (jj). Rebases onto main, then moves it. Nothing is pushed.",
   confirmLabel: 'Land',
 })
 

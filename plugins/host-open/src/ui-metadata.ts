@@ -115,8 +115,27 @@ export const whereCard = {
   summary: ['{machine} · {name}', '{name}'],
   facts: [
     { label: 'Machine', value: ['{machine}'], icon: 'monitor' },
-    { label: 'Folder', value: ['{name}'], icon: 'folder' },
+    // A person's name for the folder, its full path on hover and in Copy path: never a truncated `thread-9037b303-…`.
+    { label: 'Folder', value: ['{name}'], tip: ['{folder}'], icon: 'folder' },
   ],
   strip: false,
-  actions: [{ id: 'open', title: 'Open in editor', icon: 'externalLink', command: 'page.hostopen.open', input: {}, when: { field: 'editor' } }],
+  actions: [
+    { id: 'open', title: 'Open in editor', icon: 'externalLink', command: 'page.hostopen.open', input: {}, when: { field: 'editor' } },
+    { id: 'copy', title: 'Copy path', icon: 'copy', command: 'page.hostopen.copyfolder', input: {} },
+  ],
+} satisfies UiContribution
+
+/** Copy path: the focused thread's folder, as `host.where` names it, onto the page's clipboard (the Where card's action). */
+export const copyFolderCommand = {
+  _tag: 'PageCommand',
+  plugin: 'host-open',
+  id: 'page.hostopen.copyfolder',
+  title: "Copy the thread's folder path",
+  description: "Puts the focused thread's folder (`host.where` folder: its own workspace, else its project) on the page's clipboard.",
+  input: { type: 'object', properties: {}, additionalProperties: false },
+  authority: 'human',
+  readOnly: true,
+  needsThread: true,
+  run: { _tag: 'Copy', operation: 'host.where', input: { thread: '{threadId}' }, field: 'folder' },
+  palette: [{ label: "Copy the thread's folder path", keywords: 'path folder workspace directory copy', input: {} }],
 } satisfies UiContribution
