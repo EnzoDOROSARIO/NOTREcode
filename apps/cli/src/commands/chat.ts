@@ -24,6 +24,8 @@ export interface ChatOptions {
   readonly model: string | undefined
   /** Approve every parked tool call without asking (`--yes`). */
   readonly yes: boolean
+  /** `--permission-mode`: the thread's approval mode, set before the turn starts (what `-p` takes too). */
+  readonly permissionMode: 'ask' | 'auto-edit' | 'full-access' | 'full-auto' | undefined
   /** `--workspace`: create the thread's JJ workspace when the thread is created. */
   readonly workspace: boolean
   /** `--title`: the new thread's title; absent titles it from the message's first line. */
@@ -134,6 +136,12 @@ const chatTurn = (options: ChatOptions, calls: ReplCalls, project: string, threa
       )
       yield* out.status(`workspace ${workspace.path}`)
     }
+
+    if (options.permissionMode !== undefined)
+      // By id: the approvals policy is another plugin's (A1), and a runtime without it refuses the call by name.
+      yield* calls
+        .invokeEncoded('approvals.setMode', { level: 'thread', id: threadId, mode: options.permissionMode })
+        .pipe(Effect.mapError(cliErrors.renderError))
 
     if (expanded.attached.length > 0) yield* out.status(`[attached ${expanded.attached.join(', ')}]`)
     const transcript = turns.transcript()

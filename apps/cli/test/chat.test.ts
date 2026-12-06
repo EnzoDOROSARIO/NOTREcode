@@ -91,6 +91,29 @@ describe.concurrent('chat', () => {
   )
 
   live(
+    "--permission-mode sets the new thread's approval mode before the turn, so a delegated edit never parks",
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* dirs.write('notes.txt', 'hello world\n')
+        const scriptFile = yield* withScript(dirs, script)
+
+        const result = yield* runCliIn({
+          home: dirs.home,
+          project: dirs.project,
+          args: ['chat', 'new', 'Change hello to goodbye in notes.txt', '--permission-mode', 'full-access'],
+          env: scriptFile,
+        })
+
+        // Without --yes or a terminal the edit would park and fail (the test below): it ran because the mode was set first.
+        assert.isTrue(result.success, result.output)
+        assert.strictEqual(yield* dirs.read('notes.txt'), 'goodbye world\n')
+      }),
+    // One CLI command after the shared boot, like the --yes test above.
+    30_000,
+  )
+
+  live(
     'a second message on the same thread continues it',
     () =>
       Effect.gen(function* () {

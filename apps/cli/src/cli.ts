@@ -179,6 +179,9 @@ const modelFlag = Flag.optional(Flag.String('model')).pipe(
 )
 const yesFlag = Flag.Boolean('yes').pipe(Flag.withDefault(false), Flag.withDescription('Approve every parked tool call without asking.'))
 const workspaceFlag = Flag.Boolean('workspace').pipe(Flag.withDefault(false), Flag.withDescription("Create the new thread's JJ workspace together with it."))
+const permissionModeFlag = Flag.optional(Flag.Literals('permission-mode', permissionModes)).pipe(
+  Flag.withDescription("Set the thread's approval mode first (approvals.setMode): ask | auto-edit | full-access (full-auto is its old name)."),
+)
 
 const chat = Command.make(
   'chat',
@@ -192,6 +195,7 @@ const chat = Command.make(
     agent: agentFlag,
     model: modelFlag,
     yes: yesFlag,
+    permissionMode: permissionModeFlag,
     workspace: workspaceFlag,
     title: Flag.optional(Flag.String('title')).pipe(
       Flag.withDescription('Title of the new thread (default: the first line of the message); the landing queue describes the landed revision with it.'),
@@ -235,6 +239,7 @@ const chat = Command.make(
           agent: Option.getOrUndefined(config.agent),
           model: Option.getOrUndefined(config.model),
           yes: config.yes,
+          permissionMode: Option.getOrUndefined(config.permissionMode),
           workspace: config.workspace,
           title: Option.getOrUndefined(config.title),
           attach: config.attach,
@@ -859,9 +864,7 @@ const root = {
   agent: agentFlag,
   model: modelFlag,
   yes: yesFlag,
-  permissionMode: Flag.optional(Flag.Literals('permission-mode', permissionModes)).pipe(
-    Flag.withDescription("Set the thread's approval mode first (approvals.setMode): ask | auto-edit | full-access (full-auto is its old name)."),
-  ),
+  permissionMode: permissionModeFlag,
   workspace: workspaceFlag,
   jsonSchema: Flag.optional(Flag.String('json-schema')).pipe(
     Flag.withDescription('JSON Schema (inline or a file) the final answer must match: structured_output.'),
