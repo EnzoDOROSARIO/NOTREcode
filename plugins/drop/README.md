@@ -5,9 +5,9 @@ thread, or another installation. Every target kind is authorized by an existing 
 on Tailscale: the same code serves a phone over the relay, a laptop on a LAN address, a federation peer and a browser on
 the served UI.
 
-This is chunk D1 of the retired share-drop plan in the planning workspace, plus D5's peer delivery: the core, the outbox
-and the peer-facing hand-over. Runtime wiring and exposure groups are D3, the CLI is D4, the web island is D6. The plugin
-ships **off by default** until the two-installation proof (D8) passes.
+Chunks D1 and D3–D6 of the retired share-drop plan: the core, runtime wiring and exposure groups (D3), the CLI (D4), the
+outbox and the peer-facing hand-over (D5) and the Drops panel (D6). The plugin ships **off by default** until the
+two-installation proof with a phone (D8) passes.
 
 ## What a send does
 
@@ -121,9 +121,19 @@ everything under `off`.
 operation fail with `Failed to execute statement`. That is a repo-wide defect outside this plugin, not worked around in
 production code.
 
+## The Drops panel (`src/ui/drop.ts`)
+
+What arrived and what was sent, live from `drop.watch`; Open, Decline, Revoke, Reveal and Accept on a row. A file dropped
+anywhere on the panel, or picked with Send file, is read in the browser and offered to every place `drop.targets` lists
+(LocalSend's send sheet: the file, then one row per receiver, online or not); a press sends it with `drop.send` and the
+panel shows it in Sent. One file per send; a folder is refused by name. Scenes: `ui/scenes.ts`.
+
+The page's own composer is the other web entry: a file dragged over a thread joins that thread's next message as an
+attachment, which is not a drop.
+
 ## Not here yet
 
-Runtime built-in wiring and exposure (D3), CLI (D4), installation key generation (the runtime expects `secret:DROP_KEY`
-to be set), the web island (D6), the activity scan and audit rendering (D7), two-installation proof with a phone (D8),
-and Workers delivery. `drop-taildrop` is D2 and is strictly optional: this plugin never imports it and no setting
-assumes a tailnet.
+Installation key generation (the runtime expects `secret:DROP_KEY` to be set), the activity scan and audit rendering
+(D7), two-installation proof with a phone (D8), saving a dropped file into a thread's workspace, a folder's contents,
+several files in one send, and Workers delivery. `drop-taildrop` is D2 and is strictly optional: this plugin never
+imports it and no setting assumes a tailnet.
