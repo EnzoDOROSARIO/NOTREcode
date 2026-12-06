@@ -64,6 +64,14 @@ const outsideTheUrl: ReadonlyMap<string, string> = new Map([
   ['plugins/inbox/src/ui/bell.ts', "the bell's filter belongs to its drawer, a popover gone when it closes"],
   ['plugins/launcher/src/ui/launcher.ts', "Choose a view's search is a picker over a pending choice: the pick replaces the tab and the query with it"],
   ['plugins/threads/src/ui/project-picker.ts', "the project picker's query is a combobox popover over a pending folder choice"],
+  [
+    'plugins/chat-bridge/src/ui/channels.ts',
+    "Add channels' query is a combobox popover over a pending pick; it is cleared when the popover opens, closes or adds",
+  ],
+  [
+    'plugins/thread-notify/src/ui/subscriptions.ts',
+    "the thread picker's search is a popover over a pending choice; it is cleared when the picker opens, closes or picks",
+  ],
 ])
 
 /** The hint a module that keeps a shareable choice to itself gets. */
