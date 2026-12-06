@@ -1206,6 +1206,20 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     },
   }),
   action({
+    name: 'timeline.message.reveal',
+    webmcpLocal: true,
+    title: 'Show a message in the thread',
+    description:
+      'Scrolls the message `messageId` of the focused thread into view and washes it for a moment, as the Media viewer’s Jump to message does after page.thread.open. A message above the loaded window is not drawn: page.timeline.earlier loads it first.',
+    input: Schema.Struct({ messageId: Schema.String.check(Schema.isNonEmpty()) }),
+    run: call => {
+      const thread = currentThread(call.model)
+      return typeof thread === 'string'
+        ? thread
+        : toThreadView(call, [ThreadViewMessage.RevealedMessage({ messageId: call.input.messageId, root: 'thread-scroll' })])
+    },
+  }),
+  action({
     name: 'timeline.message.lines',
     webmcpLocal: true,
     title: 'Show all of a long message',
@@ -2365,6 +2379,7 @@ export const paletteless = {
   'timeline.message.lines': 'each long message has its own button',
   'timeline.calls.toggle': 'each group of tool calls has its own head',
   'timeline.tool.reveal': 'each line of an open group of tool calls is the reveal',
+  'timeline.message.reveal': 'it needs a message id: the Media viewer’s Jump to message runs it',
   'timeline.earlier': 'the timeline lists its own Show earlier messages row',
   'replay.seek': 'it needs a marker id: the scrubber’s rail and its ticks run it',
   'replay.play': 'the scrubber has its own Play and Pause button',

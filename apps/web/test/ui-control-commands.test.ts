@@ -237,6 +237,7 @@ describe('the web command catalog', () => {
       'timeline.calls.toggle',
       'timeline.earlier',
       'timeline.message.lines',
+      'timeline.message.reveal',
       'timeline.tool.reveal',
       'timeline.tool.toggle',
       // A plugin's UI item shown where it lives (the plugin panel's Contributions › Show).

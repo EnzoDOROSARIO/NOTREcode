@@ -412,6 +412,8 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   ToggledCalls: { callId: Schema.String },
   /** A group's line pressed: the call opens to its whole row, scrolled into view in `root` and washed for a moment. */
   RevealedTool: { callId: Schema.String, root: Schema.String },
+  /** `page.timeline.message.reveal` (the Media viewer's Jump to message): the message scrolled into view and washed. */
+  RevealedMessage: { messageId: Schema.String, root: Schema.String },
   /** The revealed row was drawn, or it never was (the call left the window). */
   RevealSettled: { found: Schema.Boolean },
   /** Replay mode: open, load, seek, play, follow, close (`replay/thread-replay.ts`). */
@@ -569,6 +571,14 @@ const WriteReplayUrl = Command.make('WriteReplayUrl', { args: { at: Schema.NullO
 const RevealCall = Command.make('RevealCall', { args: { root: Schema.String, callId: Schema.String } }, input =>
   Effect.promise(() => import('../../views/call-reveal.ts')).pipe(
     Effect.flatMap(({ CallReveal }) => CallReveal.reveal(input)),
+    Effect.map(found => ThreadViewMessage.RevealSettled({ found })),
+  ),
+)
+
+/** `page.timeline.message.reveal`: the message's row scrolled into view and washed, once the thread draws it. */
+const RevealMessage = Command.make('RevealMessage', { args: { root: Schema.String, messageId: Schema.String } }, input =>
+  Effect.promise(() => import('../../views/call-reveal.ts')).pipe(
+    Effect.flatMap(({ CallReveal }) => CallReveal.revealMessage(input)),
     Effect.map(found => ThreadViewMessage.RevealSettled({ found })),
   ),
 )
@@ -1593,6 +1603,8 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
         model: model.expanded.includes(message.callId) ? model : { ...model, expanded: [...model.expanded, message.callId] },
         commands: [RevealCall.make({ root: message.root, callId: message.callId })],
       }
+    case 'RevealedMessage':
+      return { model, commands: [RevealMessage.make({ root: message.root, messageId: message.messageId })] }
     case 'RevealSettled':
       return only(model)
     case 'Replay':
