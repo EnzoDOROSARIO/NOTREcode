@@ -7,7 +7,7 @@ import { adminOperations, clientOperations, exposureOf, guestExposure, guestOper
  * the read that starts at `@admin` (executor rule 11); a guest reaches none of them, it is what an invitation created.
  * Editing a list here is a permission change, not a feature.
  */
-const manageFamily = ['invites.create', 'invites.list', 'invites.revoke'] as const
+const manageFamily = ['invites.create', 'invites.list', 'invites.revoke', 'invites.link', 'invites.reset'] as const
 /** Declared with the guest ceiling (C1); the operation lands with the installation target (C4b). */
 const accept = 'invites.accept'
 

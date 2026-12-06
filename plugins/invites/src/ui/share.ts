@@ -19,7 +19,7 @@ import { headerChip } from '@maocode/web-plugin/header-chip'
 import { iconMasks } from '@maocode/web-plugin/icons'
 import { SelectField } from '@maocode/web-plugin/select-field'
 import { Clock, Effect, Layer, Schema } from 'effect'
-import { Invite, invitesCreate, invitesList, invitesRevoke } from '../contracts.ts'
+import { Invite, invitesCreate, invitesLink, invitesList, invitesReset, invitesRevoke } from '../contracts.ts'
 
 /**
  * Share, in the thread header (multiplayer M8, §8.6; rebuilt for owner round 38, then split as Google Docs for the round
@@ -67,6 +67,8 @@ const needsApproval = (rights: ReadonlyArray<string>, policy: ApprovalPolicy): b
 const anyoneLabel = 'Anyone with the link'
 
 export const ShareChange = Schema.Union([
+  /** D43's Reset link: a new code for the invitation, every session opened through the old one ended. */
+  Schema.TaggedStruct('Reset', { thread: Schema.String, id: Schema.String, label: Schema.String }),
   Schema.TaggedStruct('Unshare', { thread: Schema.String, participant: Schema.String, label: Schema.String }),
   /** One guest's invitation, or every live link for anyone (General access back to Restricted). */
   Schema.TaggedStruct('Revoke', { thread: Schema.String, ids: Schema.Array(Schema.String), label: Schema.String }),
@@ -96,8 +98,15 @@ export const ShareMessage = UiSchema.TaggedEnum({
     access: ThreadAccess,
     invites: Schema.Array(Invite),
     names: Schema.Record(Schema.String, Schema.String),
+    /** The links the server keeps (D43), by invitation id: what Copy hands out after a reload. */
+    links: Schema.Record(Schema.String, Schema.String),
     now: Schema.Number,
   },
+  /** A pending person's row Copy: their kept link onto the clipboard. */
+  ClickedCopyInvite: { id: Schema.String },
+  CopiedInvite: { id: Schema.String, copied: Schema.Boolean },
+  /** General access's Reset link, asked first. */
+  ClickedReset: {},
   Hidden: {},
   Opened: {},
   Closed: {},
@@ -113,7 +122,8 @@ export const ShareMessage = UiSchema.TaggedEnum({
   Minted: { minted: Minted },
   CopyLink: {},
   Copied: { copied: Schema.Boolean },
-  ToggledQr: {},
+  /** The QR code of the invite-by-name row's link, or of the link for anyone at the foot. */
+  ToggledQr: { from: Schema.Literals(['link', 'name']) },
   QrReady: { qr: QrCode },
   /** A row's role select: a role, or `remove` (the last choice, Docs' Remove access). */
   PickedRole: { participant: Schema.String, label: Schema.String, value: Schema.String, invite: Schema.NullOr(Schema.String) },
@@ -126,6 +136,20 @@ export const ShareMessage = UiSchema.TaggedEnum({
   ChangeFailed: { message: Schema.String },
 })
 export type ShareMessage = typeof ShareMessage.Type
+
+const liveAnyone = (invites: ReadonlyArray<Invite>) =>
+  invites.find(invite => invite.target === 'anyone' && (invite.status === 'joined' || invite.status === 'pending'))
+
+/** The link for anyone Copy and the QR code hand out: the one the server keeps, or the one this sheet just made. */
+const anyoneLinkOf = (model: {
+  readonly invites: ReadonlyArray<Invite>
+  readonly links: Readonly<Record<string, string>>
+  readonly minted: typeof Minted.Type | null
+}) => {
+  const link = liveAnyone(model.invites)
+  if (link === undefined) return null
+  return model.links[link.id] ?? (model.minted !== null && model.minted.from === 'link' ? model.minted.link : null)
+}
 
 const isGuestPattern = (participant: string) => participant.startsWith('guest:')
 const guestPattern = (invite: string) => `guest:${invite}:*`
@@ -142,7 +166,7 @@ export class LoadShare extends Command.Service<LoadShare>()('invites/LoadShare',
           : Effect.gen(function* () {
               const access = yield* client.invoke(threadsAccess, { thread })
               const now = yield* Clock.currentTimeMillis
-              if (!access.rights.includes('manage')) return ShareMessage.Loaded({ threadId: thread, access, invites: [], names: {}, now })
+              if (!access.rights.includes('manage')) return ShareMessage.Loaded({ threadId: thread, access, invites: [], names: {}, links: {}, now })
               const ids = [
                 ...(access.createdBy === null ? [] : [access.createdBy]),
                 ...access.grants.map(grant => grant.participant).filter(id => !isGuestPattern(id)),
@@ -153,7 +177,19 @@ export class LoadShare extends Command.Service<LoadShare>()('invites/LoadShare',
                 Effect.orElseSucceed((): Record<string, string> => ({})),
               )
               const [page, named] = yield* Effect.all([client.invoke(invitesList, { thread }), names])
-              return ShareMessage.Loaded({ threadId: thread, access, invites: page.invites, names: named, now })
+              // The links still worth copying, read when the sheet opens, so a Copy never waits on the network (a
+              // clipboard write must follow the press): pending people and the link for anyone.
+              const copyable = page.invites.filter(invite => invite.status === 'pending' || (invite.target === 'anyone' && invite.status === 'joined'))
+              const kept = yield* Effect.forEach(
+                copyable,
+                invite =>
+                  client.invoke(invitesLink, { id: invite.id }).pipe(
+                    Effect.map(answer => (answer.link === null ? [] : [[invite.id, answer.link] as const])),
+                    Effect.orElseSucceed(() => []),
+                  ),
+                { concurrency: 4 },
+              )
+              return ShareMessage.Loaded({ threadId: thread, access, invites: page.invites, names: named, links: Object.fromEntries(kept.flat()), now })
             }).pipe(Effect.catch(() => Effect.succeed(ShareMessage.Hidden())))
     }),
   )
@@ -209,49 +245,69 @@ export class MakeShareQr extends Command.Service<MakeShareQr>()('invites/MakeSha
  * with access (Docs' Copy link on a restricted file). A browser that refuses both paths leaves the field to select.
  */
 export class CopyShareLink extends Command.Service<CopyShareLink>()('invites/CopyShareLink', {
-  /** `foot`: the sheet's Copy link, which says Copied on itself; otherwise the invite-by-name row's Copy. */
-  args: { thread: Schema.String, link: Schema.NullOr(Schema.String), foot: Schema.Boolean },
+  /** Who says Copied: the sheet's Copy link (`foot`), a pending person's row (`invite:<id>`), or the invite-by-name row. */
+  args: { thread: Schema.String, link: Schema.NullOr(Schema.String), from: Schema.String },
   success: ShareMessage,
 }) {
   static readonly layer = this.toLayer(
-    Effect.succeed(({ thread, link, foot }: { readonly thread: string; readonly link: string | null; readonly foot: boolean }) =>
-      Effect.map(copyText(link ?? new URL(`/?thread=${encodeURIComponent(thread)}`, globalThis.location.href).href), copied =>
-        foot ? ShareMessage.CopiedLink({ copied }) : ShareMessage.Copied({ copied }),
-      ),
+    Effect.succeed(({ thread, link, from }: { readonly thread: string; readonly link: string | null; readonly from: string }) =>
+      Effect.map(copyText(link ?? new URL(`/?thread=${encodeURIComponent(thread)}`, globalThis.location.href).href), copied => {
+        if (from === 'foot') return ShareMessage.CopiedLink({ copied })
+        if (from.startsWith('invite:')) return ShareMessage.CopiedInvite({ id: from.slice('invite:'.length), copied })
+        return ShareMessage.Copied({ copied })
+      }),
     ),
   )
 }
 
-/** Remove asks first, in the page dialog: the person or the invitation's guests lose the thread at once. */
+/** What the page dialog asks before a change that ends someone's access: its title, its one sentence, its button. */
+const askTextOf = (change: Exclude<ShareChange, { readonly _tag: 'Role' }>) => {
+  if (change._tag === 'Reset')
+    return {
+      title: 'Reset the link?',
+      body: 'The old link stops working, and everyone who joined through it loses the thread now. Copy the new link to invite people again.',
+      confirmLabel: 'Reset link',
+    }
+  if (change._tag === 'Revoke' && change.label === anyoneLabel)
+    return {
+      title: 'Restrict this thread to people with access?',
+      body: 'The link stops working, and everyone who joined through it loses the thread now.',
+      confirmLabel: 'Restrict',
+    }
+  return {
+    title: `Remove ${change.label} from this thread?`,
+    body:
+      change._tag === 'Revoke'
+        ? 'Every browser this invitation let in loses the thread now.'
+        : 'They lose this thread now, unless a team role still lets them in.',
+    confirmLabel: 'Remove',
+  }
+}
+
+/** Remove, Restrict and Reset link ask first, in the page dialog: someone loses the thread at once. */
 export class AskShareChange extends Command.Service<AskShareChange>()('invites/AskShareChange', { args: { change: ShareChange }, success: ShareMessage }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const dialogs = yield* PageDialog
       return ({ change }: { readonly change: ShareChange }) =>
-        askPerson<ShareMessage>(dialogs, {
-          plugin: 'invites',
-          title:
-            change._tag === 'Revoke' && change.label === anyoneLabel
-              ? 'Restrict this thread to people with access?'
-              : `Remove ${change.label} from this thread?`,
-          body:
-            change._tag === 'Revoke'
-              ? change.label === anyoneLabel
-                ? 'The link stops working, and everyone who joined through it loses the thread now.'
-                : 'Every browser this invitation let in loses the thread now.'
-              : 'They lose this thread now, unless a team role still lets them in.',
-          confirmLabel: change._tag === 'Revoke' && change.label === anyoneLabel ? 'Restrict' : 'Remove',
-          tone: 'danger',
-          yes: ShareMessage.Confirmed({ change }),
-          no: ShareMessage.Cancelled(),
-          busy: message => ShareMessage.ChangeFailed({ message }),
-        })
+        change._tag === 'Role'
+          ? Effect.succeed(ShareMessage.Confirmed({ change }))
+          : askPerson<ShareMessage>(dialogs, {
+              plugin: 'invites',
+              ...askTextOf(change),
+              tone: 'danger',
+              yes: ShareMessage.Confirmed({ change }),
+              no: ShareMessage.Cancelled(),
+              busy: message => ShareMessage.ChangeFailed({ message }),
+            })
     }),
   )
 }
 
 const changed = (change: ShareChange): string => {
   switch (change._tag) {
+    case 'Reset':
+      return 'Link reset: the old one no longer works. Copy the new link to share it.'
     case 'Unshare':
       return `Removed ${change.label}.`
     case 'Revoke':
@@ -275,6 +331,8 @@ export class RunShareChange extends Command.Service<RunShareChange>()('invites/R
         )
       return ({ change }: { readonly change: ShareChange }) => {
         switch (change._tag) {
+          case 'Reset':
+            return settled(change, client.invoke(invitesReset, { id: change.id, confirm: true }))
           case 'Revoke':
             return settled(
               change,
@@ -362,6 +420,10 @@ const styles = {
   name: css.class({ fontSize: 'sm', fontWeight: 'medium', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   facts: css.class({ color: 'fg-muted', fontSize: 'xs', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   fixed: css.class({ color: 'fg-muted', fontSize: 'sm', whiteSpace: 'nowrap', paddingInline: 1.25 }),
+  // A pending person's Copy beside their role, both at the row's end.
+  controls: css.class({ display: 'flex', alignItems: 'center', gap: 0.5, flex: 'none' }),
+  // Reset link sits under General access, at its end (Figma's Reset link under the link's settings).
+  reset: css.class({ display: 'flex', justifyContent: 'flex-end' }),
   policy: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1.25, minHeight: '44px' }),
   error: css.class({ margin: 0, color: 'danger-ink', fontSize: 'sm' }),
   note: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm' }),
@@ -387,6 +449,11 @@ const Model = Schema.Struct({
   copiedLink: Schema.Boolean,
   qr: Schema.NullOr(QrCode),
   qrOpen: Schema.Boolean,
+  qrFrom: Schema.Literals(['link', 'name']),
+  /** The links the server keeps (D43), by invitation id, read when the sheet opens. */
+  links: Schema.Record(Schema.String, Schema.String),
+  /** The pending person whose link was just copied, so their row says Copied. */
+  copiedInvite: Schema.NullOr(Schema.String),
 })
 type Model = typeof Model.Type
 
@@ -482,15 +549,13 @@ const mintedRow = (h: Html.H<ShareMessage>, model: Model, from: 'link' | 'name')
             .class(buttonClasses.iconSm)
             .attr('data-share', 'qr')
             .attr('aria-label', 'QR code')
-            .attr('aria-pressed', model.qrOpen ? 'true' : 'false')
-            .on('click', ShareMessage.ToggledQr())
+            .attr('aria-pressed', model.qrOpen && model.qrFrom === 'name' ? 'true' : 'false')
+            .on('click', ShareMessage.ToggledQr({ from: 'name' }))
             .children(h.span.class(iconMasks.qr).attr('aria-hidden', 'true')),
         )
 
 const qrView = (h: Html.H<ShareMessage>, model: Model, from: 'link' | 'name') =>
-  model.qrOpen && model.qr !== null && model.minted?.from === from
-    ? kitQr(h, { code: model.qr, label: 'QR code of the link' }).attr('data-share', 'qr-code')
-    : null
+  model.qrOpen && model.qr !== null && model.qrFrom === from ? kitQr(h, { code: model.qr, label: 'QR code of the link' }).attr('data-share', 'qr-code') : null
 
 const sheetView = (h: Html.H<ShareMessage>, model: Model, access: typeof ThreadAccess.Type) => {
   const rightsOf = (participant: string) => access.grants.find(grant => grant.participant === participant)?.rights ?? []
@@ -509,12 +574,12 @@ const sheetView = (h: Html.H<ShareMessage>, model: Model, access: typeof ThreadA
       : `Invited · not joined · ends in ${until(model.now, invite.expiresAt)}`
   const link = links[0]
   const linkRights = link === undefined ? [] : grantOf(link)
-  // The link made in this sheet, for anyone: the server keeps no code, so it is the one Copy link can hand out.
-  const linkInHand = model.minted !== null && model.minted.from === 'link' && link !== undefined ? model.minted.link : null
+  // The link for anyone Copy link hands out: the server keeps it (D43), so it is there after a reload too.
+  const linkInHand = anyoneLinkOf(model)
   const generalFacts =
     link === undefined
       ? 'Only people with access can open it'
-      : `${links.reduce((sum, each) => sum + each.uses, 0)} of ${links.reduce((sum, each) => sum + each.maxUses, 0)} joined · ends in ${until(model.now, link.expiresAt)}${linkInHand === null ? ' · link shown only when made' : ''}`
+      : `${links.reduce((sum, each) => sum + each.uses, 0)} of ${links.reduce((sum, each) => sum + each.maxUses, 0)} joined · ends in ${until(model.now, link.expiresAt)}`
   return [
     h.div
       .class(anchoredPanel.header)
@@ -601,6 +666,20 @@ const sheetView = (h: Html.H<ShareMessage>, model: Model, access: typeof ThreadA
                   onEmit: ({ value }) => ShareMessage.PickedGeneralRole({ value }),
                 }),
           ),
+        // D43: a new code for the link for anyone, which signs out everyone who joined through the old one.
+        link === undefined
+          ? null
+          : h.div
+              .class(styles.reset)
+              .children(
+                h.button
+                  .attr('type', 'button')
+                  .class(buttonClasses.ghostSm)
+                  .attr('data-share', 'reset-link')
+                  .disabled(model.busy)
+                  .on('click', ShareMessage.ClickedReset())
+                  .children('Reset link'),
+              ),
       ),
       h.section.class(styles.section).children(
         h.h3.class(styles.label).children('People with access'),
@@ -648,15 +727,28 @@ const sheetView = (h: Html.H<ShareMessage>, model: Model, access: typeof ThreadA
               facts: guestFacts(invite),
               needsApproval: needsApproval(grantOf(invite), access.approvals),
               role: choiceOf(grantOf(invite)),
-              control: roleSelect(h, {
-                id: invite.id,
-                label,
-                rights: grantOf(invite),
-                participant: guestPattern(invite.id),
-                invite: invite.id,
-                removeLabel: 'Remove access',
-                disabled: model.busy,
-              }),
+              control: h.span.class(styles.controls).children(
+                // D43: a person who has not joined yet keeps a link to send again, copied from the server's.
+                model.links[invite.id] === undefined || invite.status !== 'pending'
+                  ? null
+                  : h.button
+                      .attr('type', 'button')
+                      .class(buttonClasses.iconSm)
+                      .attr('data-share', 'copy-invite')
+                      .attr('aria-label', model.copiedInvite === invite.id ? `Copied ${label}'s link` : `Copy ${label}'s link`)
+                      .attr('data-tip', model.copiedInvite === invite.id ? 'Copied' : 'Copy their link')
+                      .on('click', ShareMessage.ClickedCopyInvite({ id: invite.id }))
+                      .children(h.span.class(model.copiedInvite === invite.id ? iconMasks.check : iconMasks.copy).attr('aria-hidden', 'true')),
+                roleSelect(h, {
+                  id: invite.id,
+                  label,
+                  rights: grantOf(invite),
+                  participant: guestPattern(invite.id),
+                  invite: invite.id,
+                  removeLabel: 'Remove access',
+                  disabled: model.busy,
+                }),
+              ),
             })
           }),
         ),
@@ -695,8 +787,8 @@ const sheetView = (h: Html.H<ShareMessage>, model: Model, access: typeof ThreadA
               .class(buttonClasses.iconSm)
               .attr('data-share', 'qr')
               .attr('aria-label', 'QR code of the link')
-              .attr('aria-pressed', model.qrOpen ? 'true' : 'false')
-              .on('click', ShareMessage.ToggledQr())
+              .attr('aria-pressed', model.qrOpen && model.qrFrom === 'link' ? 'true' : 'false')
+              .on('click', ShareMessage.ToggledQr({ from: 'link' }))
               .children(h.span.class(iconMasks.qr).attr('aria-hidden', 'true')),
       ),
     ),
@@ -725,11 +817,18 @@ export const shareComponent = Html.component({ name: 'Share', model: Model, mess
       copiedLink: false,
       qr: null,
       qrOpen: false,
+      qrFrom: 'link',
+      links: {},
+      copiedInvite: null,
     }).run(LoadShare.make()),
   update: {
-    Loaded: ($, { threadId, access, invites, names, now }) => $.evolve({ threadId, access, invites: [...invites], names: { ...names }, now, busy: false }),
+    Loaded: ($, { threadId, access, invites, names, links, now }) =>
+      $.evolve({ threadId, access, invites: [...invites], names: { ...names }, links: { ...links }, now, busy: false }),
     Hidden: $ => $.evolve({ access: null, open: false }),
-    Opened: $ => $.evolve({ open: true, error: '', notice: '', minted: null, copied: false, copiedLink: false, qr: null, qrOpen: false }).run(LoadShare.make()),
+    Opened: $ =>
+      $.evolve({ open: true, error: '', notice: '', minted: null, copied: false, copiedLink: false, copiedInvite: null, qr: null, qrOpen: false }).run(
+        LoadShare.make(),
+      ),
     Closed: $ => $.evolve({ open: false, minted: null, qr: null, qrOpen: false }),
     TypedName: ($, { value }) => $.evolve({ inviteName: value }),
     PickedInviteRole: ($, { value }) => {
@@ -765,10 +864,19 @@ export const shareComponent = Html.component({ name: 'Share', model: Model, mess
         RunShareChange.make({ change: { _tag: 'Role', thread: $.model.threadId, participant: guestPattern(link.id), label: anyoneLabel, role: role.value } }),
       )
     },
-    // Copy link copies and only copies: the link for anyone made in this sheet, else the thread's own address.
-    ClickedCopyLink: $ => {
-      const minted = $.model.minted
-      return $.run(CopyShareLink.make({ thread: $.model.threadId, link: minted !== null && minted.from === 'link' ? minted.link : null, foot: true }))
+    // Copy link copies and only copies: the link for anyone (kept by the server, D43), else with General access
+    // Restricted the thread's own address, which opens only for people with access.
+    ClickedCopyLink: $ => $.run(CopyShareLink.make({ thread: $.model.threadId, link: anyoneLinkOf($.model), from: 'foot' })),
+    ClickedCopyInvite: ($, { id }) => {
+      const link = $.model.links[id]
+      return link === undefined ? $ : $.run(CopyShareLink.make({ thread: $.model.threadId, link, from: `invite:${id}` }))
+    },
+    CopiedInvite: ($, { id, copied }) =>
+      copied ? $.evolve({ copiedInvite: id }) : $.evolve({ error: 'This browser refused the clipboard: copy the address bar instead.' }),
+    ClickedReset: $ => {
+      const link = liveAnyone($.model.invites)
+      if (link === undefined || $.model.busy) return $
+      return $.evolve({ error: '' }).run(AskShareChange.make({ change: { _tag: 'Reset', thread: $.model.threadId, id: link.id, label: anyoneLabel } }))
     },
     CopiedLink: ($, { copied }) =>
       copied ? $.evolve({ copiedLink: true }) : $.evolve({ error: 'This browser refused the clipboard: copy the address bar instead.' }),
@@ -776,17 +884,18 @@ export const shareComponent = Html.component({ name: 'Share', model: Model, mess
     Minted: ($, { minted }) =>
       minted.from === 'name'
         ? $.evolve({ minted, copied: false, qr: null, qrOpen: false, inviteName: '' }).run(
-            CopyShareLink.make({ thread: $.model.threadId, link: minted.link, foot: false }),
+            CopyShareLink.make({ thread: $.model.threadId, link: minted.link, from: 'name' }),
             LoadShare.make(),
           )
         : $.evolve({ minted, copiedLink: false, qr: null, qrOpen: false }).run(LoadShare.make()),
-    ToggledQr: $ => {
-      if ($.model.minted === null) return $
-      if ($.model.qrOpen) return $.evolve({ qrOpen: false })
-      return $.model.qr === null ? $.evolve({ qrOpen: true }).run(MakeShareQr.make({ link: $.model.minted.link })) : $.evolve({ qrOpen: true })
+    ToggledQr: ($, { from }) => {
+      const link = from === 'name' ? ($.model.minted?.from === 'name' ? $.model.minted.link : null) : anyoneLinkOf($.model)
+      if (link === null) return $
+      if ($.model.qrOpen && $.model.qrFrom === from) return $.evolve({ qrOpen: false })
+      return $.evolve({ qrOpen: true, qrFrom: from, qr: null }).run(MakeShareQr.make({ link }))
     },
     QrReady: ($, { qr }) => $.evolve({ qr }),
-    CopyLink: $ => ($.model.minted === null ? $ : $.run(CopyShareLink.make({ thread: $.model.threadId, link: $.model.minted.link, foot: false }))),
+    CopyLink: $ => ($.model.minted === null ? $ : $.run(CopyShareLink.make({ thread: $.model.threadId, link: $.model.minted.link, from: 'name' }))),
     Copied: ($, { copied }) => (copied ? $.evolve({ copied: true }) : $.evolve({ error: 'This browser refused the clipboard: select the link and copy it.' })),
     PickedRole: ($, { participant, label, value, invite }) => {
       if (value === 'remove')

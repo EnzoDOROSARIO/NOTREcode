@@ -13,7 +13,8 @@ import { servedBundle } from './served-app.ts'
  * the Comment bar where a composer would be, and no New thread, `+` or blank New thread tab: a guest cannot start a
  * thread. Lee comments from the bar and Sam's message counts it. Sam opens Share in the thread header, reads Lee as a
  * commenter, removes her, and Lee's page gives way to the sign-in screen: her session is over.
- * `MAOCODE_SCREENSHOTS=1` writes `apps/web/artifacts/multiplayer-share/{desktop-00-invited,phone-01-comment-bar,desktop-00-comment-bar,desktop-01-share,desktop-02-removed,phone-02-removed}.png`.
+ * After a reload Share still copies the link for anyone the server keeps, and Reset link ends Mia's session (D43).
+ * `MAOCODE_SCREENSHOTS=1` writes `apps/web/artifacts/multiplayer-share/{desktop-00-invited,phone-01-comment-bar,desktop-00-comment-bar,desktop-01-share,phone-01-share,desktop-02-removed,phone-02-removed,desktop-03-kept-link,phone-03-kept-link,phone-03-reset}.png`.
  */
 
 const screenshots = globalThis.process?.env.MAOCODE_SCREENSHOTS === '1'
@@ -101,6 +102,10 @@ const callOk = (options: { readonly url: string; readonly token: string; readonl
 
 const Created = Schema.fromJsonString(Schema.Struct({ id: Schema.String }))
 const MintedLink = Schema.fromJsonString(Schema.Struct({ link: Schema.String }))
+const Invites = Schema.fromJsonString(
+  Schema.Struct({ invites: Schema.Array(Schema.Struct({ id: Schema.String, target: Schema.String, status: Schema.String })) }),
+)
+const KeptLink = Schema.fromJsonString(Schema.Struct({ link: Schema.NullOr(Schema.String) }))
 
 const openThread = (page: Page, viewport: Viewport, title: string, threadId: string) =>
   Effect.promise(async () => {
@@ -323,7 +328,70 @@ describe('web: the commenter role and Share', () => {
           yield* Effect.promise(() => lee.locator('#login').waitFor({ state: 'visible', timeout: 30_000 }))
           assert.strictEqual(yield* count(lee, `[data-thread-panel="${thread}"]`), 0, 'the thread is gone from her page')
           yield* shoot(lee, 'phone-02-removed.png')
-          assert.deepStrictEqual(pageErrors, [], 'no page errors on either page')
+
+          // Owner decision D43, in two browsers: Sam opens the thread to anyone with the link and Mia joins through it;
+          // after a reload Share still copies that link (the server keeps it); Reset link ends Mia's session.
+          yield* Effect.promise(() => sam.keyboard.press('Escape'))
+          yield* Effect.promise(() => sam.locator('[data-share="open"]').click())
+          yield* Effect.promise(() => sam.locator('[data-select-field="share-general"]').click())
+          yield* Effect.promise(() => sam.locator('[data-select-option="share-general"][data-value="anyone"]').click())
+          yield* Effect.promise(() => sam.locator('[data-share="general"][data-access="anyone"]').waitFor({ state: 'visible', timeout: 30_000 }))
+          const keptLink = Effect.gen(function* () {
+            const listed = Schema.decodeUnknownSync(Invites)(yield* owner('invites.list', { thread }))
+            const anyone = listed.invites.find(invite => invite.target === 'anyone' && (invite.status === 'pending' || invite.status === 'joined'))
+            assert.isDefined(anyone, 'a live link for anyone')
+            return Schema.decodeUnknownSync(KeptLink)(yield* owner('invites.link', { id: anyone?.id ?? '' })).link ?? ''
+          })
+          const anyoneLink = yield* keptLink
+          assert.match(anyoneLink, /#login=/u)
+          const mia = yield* open(phone, 'mia phone')
+          yield* Effect.promise(() => mia.goto(anyoneLink))
+          yield* connected(mia)
+          yield* Effect.promise(() => mia.locator(`[data-thread-panel="${thread}"]`).waitFor({ state: 'attached', timeout: 30_000 }))
+
+          yield* Effect.promise(() => sam.reload())
+          yield* connected(sam)
+          // Plain HTTP on the tailnet has no async clipboard: the page copies through a selected textarea, which the copy
+          // event names.
+          yield* Effect.promise(() =>
+            sam.evaluate(() =>
+              document.addEventListener(
+                'copy',
+                event => document.documentElement.setAttribute('data-test-copied', event.target instanceof HTMLTextAreaElement ? event.target.value : ''),
+                { capture: true },
+              ),
+            ),
+          )
+          yield* Effect.promise(() => sam.locator('[data-share="open"]').click())
+          yield* Effect.promise(() => sam.locator('[data-share="general"][data-access="anyone"]').waitFor({ state: 'visible', timeout: 30_000 }))
+          yield* Effect.promise(() => sam.locator('[data-share="copy-link"]').click())
+          yield* Effect.promise(() => sam.locator('[data-share="copy-link"]', { hasText: 'Copied' }).waitFor({ state: 'visible', timeout: 30_000 }))
+          assert.strictEqual(
+            yield* Effect.promise(() => sam.evaluate(() => document.documentElement.getAttribute('data-test-copied'))),
+            anyoneLink,
+            'after a reload, Copy link copies the kept link',
+          )
+          yield* shoot(sam, 'desktop-03-kept-link.png')
+          if (screenshots) {
+            yield* Effect.promise(() => sam.keyboard.press('Escape'))
+            yield* Effect.promise(() => sam.setViewportSize({ width: phone.width, height: phone.height }))
+            yield* Effect.promise(() => sam.locator('[data-share="open"]').click())
+            yield* Effect.promise(() => sam.locator('[data-share="reset-link"]').waitFor({ state: 'visible', timeout: 30_000 }))
+            yield* shoot(sam, 'phone-03-kept-link.png')
+            yield* Effect.promise(() => sam.keyboard.press('Escape'))
+            yield* Effect.promise(() => sam.setViewportSize({ width: desktop.width, height: desktop.height }))
+            yield* Effect.promise(() => sam.locator('[data-share="open"]').click())
+          }
+
+          yield* Effect.promise(() => sam.locator('[data-share="reset-link"]').click())
+          yield* Effect.promise(() => sam.locator('#page-dialog-confirm').click())
+          yield* Effect.promise(() => sam.locator('[data-share="notice"]', { hasText: 'Link reset' }).waitFor({ state: 'visible', timeout: 30_000 }))
+          // Mia joined through the old link: her session is over, and that link signs nobody in any more.
+          yield* Effect.promise(() => mia.locator('#login').waitFor({ state: 'visible', timeout: 30_000 }))
+          const fresh = yield* keptLink
+          assert.notStrictEqual(fresh, anyoneLink, 'Reset link made a new link')
+          yield* shoot(mia, 'phone-03-reset.png')
+          assert.deepStrictEqual(pageErrors, [], 'no page errors on any page')
         }).pipe(Effect.scoped),
       // A whole web build, a real `mao serve` and two Chromium contexts.
       240_000,

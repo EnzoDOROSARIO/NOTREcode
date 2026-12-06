@@ -5,7 +5,7 @@ import { messagesList, threadsCreate, threadsGet, threadsList } from '@maocode/t
 import { webPublicOrigin } from '@maocode/web-auth'
 import { Effect, Exit } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { invitesAudit, invitesCreate } from '../src/index.ts'
+import { invitesAudit, invitesCreate, invitesLink, invitesReset } from '../src/index.ts'
 import {
   alice,
   as,
@@ -408,6 +408,69 @@ describe('invites: audit', () => {
       const { events } = yield* audit(kernel, root, thread.id)
       assert.lengthOf(events, 2, 'only the newest two events survive')
       assert.strictEqual(events.filter(event => event.kind === 'created').length, 2)
+    }).pipe(Effect.provide(database)),
+  )
+})
+
+// Owner decision D43: the server keeps a link's code, so Share can copy it again after a reload; Reset link replaces the
+// code and ends every session opened through the old one.
+describe('invites: kept links and Reset link (D43)', () => {
+  it.effect('a manager reads a live invitation’s link again; a revoked one has none; a non-manager is refused', () =>
+    Effect.gen(function* () {
+      const kernel = yield* invitesKernel()
+      const thread = yield* createThread(kernel, root)
+      const created = yield* createInvite(kernel, root, { thread: thread.id, target: 'anyone', role: 'viewer' })
+      const kept = yield* kernel.invoke(invitesLink, { id: created.invite.id }).pipe(withInvocation(root))
+      assert.deepStrictEqual(kept, { id: created.invite.id, link: created.link })
+      // Still never in the list: copying is its own call, so a list read leaks no code.
+      assert.notInclude(JSON.stringify(yield* listInvites(kernel, root, thread.id)), created.link.split('#login=')[1] ?? '?')
+      // One person's link is spent once it signed them in: nothing to copy.
+      const person = yield* createInvite(kernel, root, { thread: thread.id, target: 'person', name: 'Lee' })
+      yield* redeem(kernel, person.link)
+      assert.isNull((yield* kernel.invoke(invitesLink, { id: person.invite.id }).pipe(withInvocation(root))).link, 'a used-up link is not handed out')
+      assert.strictEqual(
+        reasonOf(failureText(yield* Effect.exit(kernel.invoke(invitesLink, { id: created.invite.id }).pipe(withInvocation(mac))))),
+        'forbidden',
+      )
+      yield* revokeInvite(kernel, root, created.invite.id)
+      assert.isNull((yield* kernel.invoke(invitesLink, { id: created.invite.id }).pipe(withInvocation(root))).link, 'a revoked link is not handed out')
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('Reset link mints a new code with the same role, ends the sessions of the old one, and the old code no longer signs in', () =>
+    Effect.gen(function* () {
+      const kernel = yield* invitesKernel()
+      const thread = yield* createThread(kernel, root)
+      const created = yield* createInvite(kernel, root, { thread: thread.id, target: 'anyone', role: 'commenter', maxUses: 5 })
+      const joined = yield* redeem(kernel, created.link)
+      assert.match(joined.participant.id, /^guest:/u)
+      const refusedWithoutConfirm = yield* Effect.exit(kernel.invokeEncoded('invites.reset', { id: created.invite.id }).pipe(withInvocation(root)))
+      assert.isTrue(Exit.isFailure(refusedWithoutConfirm), 'a reset ends sessions, so it needs confirm')
+      const reset = yield* kernel.invoke(invitesReset, { id: created.invite.id, confirm: true }).pipe(withInvocation(root))
+      assert.notStrictEqual(reset.link, created.link)
+      assert.notStrictEqual(reset.invite.id, created.invite.id)
+      assert.deepInclude(reset.invite, { thread: thread.id, role: 'commenter', target: 'anyone', maxUses: 5, status: 'pending' })
+      // The old link's browser is signed out and its code is dead; the new one signs in.
+      const old = yield* guestSessions(kernel, created.invite.id)
+      assert.isTrue(
+        old.sessions.every(session => session.revokedAt !== null),
+        'every session opened through the old link ended',
+      )
+      assert.isTrue(Exit.isFailure(yield* Effect.exit(redeem(kernel, created.link))), 'the old code signs nobody in')
+      const fresh = yield* redeem(kernel, reset.link)
+      assert.match(fresh.participant.id, new RegExp(`^guest:${reset.invite.id}:`, 'u'))
+      const listed = (yield* listInvites(kernel, root, thread.id)).invites
+      assert.deepStrictEqual(
+        new Map(listed.map(invite => [invite.id, invite.status])),
+        new Map([
+          [reset.invite.id, 'joined'],
+          [created.invite.id, 'revoked'],
+        ]),
+      )
+      assert.strictEqual(
+        reasonOf(failureText(yield* Effect.exit(kernel.invoke(invitesReset, { id: reset.invite.id, confirm: true }).pipe(withInvocation(mac))))),
+        'forbidden',
+      )
     }).pipe(Effect.provide(database)),
   )
 })

@@ -1358,6 +1358,18 @@
         ]
       }
     },
+    "invites/kept-links": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/invites.link.txt",
+          "apps/cli/artifacts/generated/invites.reset.txt"
+        ],
+        "from": [
+          "op:invites.link",
+          "op:invites.reset"
+        ]
+      }
+    },
     "invites/revoke": {
       "cli": {
         "files": [

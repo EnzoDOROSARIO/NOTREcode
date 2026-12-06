@@ -63,6 +63,7 @@ const shared = ShareMessage.Loaded({
     invite('inv_link', { target: 'anyone', role: 'viewer', name: null, rights: ['read'], maxUses: 10, uses: 3, status: 'joined', joined: [] }),
   ],
   names: { local: 'Sam', bea: 'Bea' },
+  links: {},
   now,
 })
 
@@ -90,7 +91,7 @@ describe('Share', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(shareComponent, {})
       s.expectHas(LoadShare.make())
-      s.resolve(LoadShare, ShareMessage.Loaded({ threadId: 't1', access: access(['read', 'comment']), invites: [], names: {}, now }))
+      s.resolve(LoadShare, ShareMessage.Loaded({ threadId: 't1', access: access(['read', 'comment']), invites: [], names: {}, links: {}, now }))
       s.expect(open).toBeAbsent()
     }),
   )
@@ -167,7 +168,7 @@ describe('Share', () => {
       s.expect(Locator.attr('data-share', 'general')).toHaveText(/Only people with access can open it/)
       // Restricted: Copy link copies the thread's own address, which opens only for people with access.
       s.click(Locator.attr('data-share', 'copy-link'))
-      s.expectHas(CopyShareLink.make({ thread: 't1', link: null, foot: true }))
+      s.expectHas(CopyShareLink.make({ thread: 't1', link: null, from: 'foot' }))
       s.resolve(CopyShareLink, ShareMessage.CopiedLink({ copied: true }))
       s.expect(Locator.attr('data-share', 'copy-link')).toHaveText(/Copied/)
 
@@ -183,7 +184,7 @@ describe('Share', () => {
       s.resolve(CreateShareInvite, ShareMessage.Minted({ minted }))
       s.resolve(LoadShare, shared)
       s.click(Locator.attr('data-share', 'copy-link'))
-      s.expectHas(CopyShareLink.make({ thread: 't1', link: minted.link, foot: true }))
+      s.expectHas(CopyShareLink.make({ thread: 't1', link: minted.link, from: 'foot' }))
       s.resolve(CopyShareLink, ShareMessage.CopiedLink({ copied: true }))
       // The QR code of that link waits behind its own button.
       s.expect(Locator.attr('data-share', 'qr-code')).toBeAbsent()
@@ -221,7 +222,7 @@ describe('Share', () => {
         link: 'https://m.tail.ts.net/?thread=t1#login=abc',
       }
       s.resolve(CreateShareInvite, ShareMessage.Minted({ minted }))
-      s.expectHas(CopyShareLink.make({ thread: 't1', link: minted.link, foot: false }))
+      s.expectHas(CopyShareLink.make({ thread: 't1', link: minted.link, from: 'name' }))
       s.resolve(CopyShareLink, ShareMessage.Copied({ copied: false }))
       s.resolve(LoadShare, shared)
       s.expect(Locator.inside(Locator.attr('data-share', 'minted'), Locator.attr('data-share', 'copy'))).toHaveText('Copy')
@@ -237,6 +238,44 @@ describe('Share', () => {
         IslandEvents.RunCommand({ command: 'panel.open', input: { kind: 'thread-approvals', params: { threadId: 't1' } } }),
       )
       s.expect(sheet).toBeAbsent()
+    }),
+  )
+
+  // Owner decision D43: the server keeps each link, so after a reload Share still copies the link for anyone and a
+  // pending person's link; Reset link asks first, then makes a new code that signs out the old one's browsers.
+  it.effect('after a reload, Copy hands out the kept links, and Reset link asks before it replaces the link for anyone', () =>
+    Effect.gen(function* () {
+      const kept = 'https://m.tail.ts.net/?thread=t1#login=kept'
+      const forMia = 'https://m.tail.ts.net/?thread=t1#login=mia'
+      const reloaded = ShareMessage.Loaded({
+        ...shared,
+        invites: [...shared.invites, invite('inv_mia', { name: 'Mia', status: 'pending', uses: 0, joined: [] })],
+        links: { inv_link: kept, inv_mia: forMia },
+      })
+      const s = yield* HtmlScene.make(shareComponent, {})
+      s.resolve(LoadShare, reloaded)
+      s.childEmit(Popover, 'share', pressed)
+      s.resolve(LoadShare, reloaded)
+      s.click(Locator.attr('data-share', 'copy-link'))
+      s.expectHas(CopyShareLink.make({ thread: 't1', link: kept, from: 'foot' }))
+      s.resolve(CopyShareLink, ShareMessage.CopiedLink({ copied: true }))
+      // Only a person who has not joined keeps a link to copy: Lee's single use is spent.
+      s.expect(Locator.inside(Locator.attr('data-share-invite', 'inv_lee'), Locator.attr('data-share', 'copy-invite'))).toBeAbsent()
+      s.click(Locator.inside(Locator.attr('data-share-invite', 'inv_mia'), Locator.attr('data-share', 'copy-invite')))
+      s.expectHas(CopyShareLink.make({ thread: 't1', link: forMia, from: 'invite:inv_mia' }))
+      s.resolve(CopyShareLink, ShareMessage.CopiedInvite({ id: 'inv_mia', copied: true }))
+      s.expect(Locator.inside(Locator.attr('data-share-invite', 'inv_mia'), Locator.attr('data-share', 'copy-invite'))).toHaveAttribute(
+        'aria-label',
+        "Copied Mia's link",
+      )
+      const resetting = { _tag: 'Reset' as const, thread: 't1', id: 'inv_link', label: 'Anyone with the link' }
+      s.click(Locator.attr('data-share', 'reset-link'))
+      s.expectHas(AskShareChange.make({ change: resetting }))
+      s.resolve(AskShareChange, ShareMessage.Confirmed({ change: resetting }))
+      s.expectHas(RunShareChange.make({ change: resetting }))
+      s.resolve(RunShareChange, ShareMessage.Changed({ notice: 'Link reset: the old one no longer works. Copy the new link to share it.' }))
+      s.resolve(LoadShare, reloaded)
+      s.expect(Locator.attr('data-share', 'notice')).toHaveText(/Link reset/)
     }),
   )
 

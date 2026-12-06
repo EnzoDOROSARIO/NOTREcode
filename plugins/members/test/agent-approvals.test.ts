@@ -57,7 +57,7 @@ const namedGuests = definePlugin({
 
 /** The sentence the card shows under the change: why it asks. */
 const reasonOf = (exit: Exit.Exit<unknown, unknown>) => {
-  const text = JSON.stringify(exit.cause)
+  const text = JSON.stringify(Exit.isFailure(exit) ? exit.cause : null)
   const found = /"reason":"([^"]*)"/u.exec(text)
   return found?.[1] ?? text
 }

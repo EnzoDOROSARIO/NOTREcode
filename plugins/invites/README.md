@@ -73,6 +73,8 @@ the palette action.
 | `invites.list {thread}`                                                                  | query                 | The thread's invitations newest first: status, uses, and who joined (numbered guest and profile name). Never a code, a token or an address. |
 | `invites.revoke {id, confirm: true}`                                                     | mutation, destructive | Removes the grant first, then the browser sessions and unused links, then marks it revoked.                                                 |
 | `invites.audit {thread}`                                                                 | query, `@admin`       | The thread's newest invitation events: created, joined, revoked, refused with its reason. Participant ids only.                             |
+| `invites.link {id}`                                                                      | query                 | The link a live invitation was created with (D43), for Copy after a reload; null once revoked, expired or used up.                          |
+| `invites.reset {id, confirm: true}`                                                      | mutation, destructive | Revokes the invitation (grant, then its sessions and code) and creates one like it; returns the new link (D43).                             |
 
 ## Configuration (`plugins.builtin.invites.config`)
 

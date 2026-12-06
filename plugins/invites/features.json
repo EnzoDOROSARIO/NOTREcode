@@ -94,6 +94,51 @@
       ]
     },
     {
+      "id": "kept-links",
+      "title": "Copy a link again after a reload, and reset it",
+      "summary": "The server keeps each invitation's link (owner decision D43): Share lists the live links with their role and a Copy that reads it back through invites.link; Reset link (invites.reset) revokes the invitation, ending every session opened through the old code, and makes a new one with the same role and cap. With General access Restricted, Copy link copies the thread's own address.",
+      "surfaces": ["web", "cli", "agent", "mcp"],
+      "operations": ["invites.link", "invites.reset"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/invites/test/invites.test.ts",
+          "test": "a manager reads a live invitation’s link again; a revoked one has none; a non-manager is refused"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/invites/test/invites.test.ts",
+          "test": "Reset link mints a new code with the same role, ends the sessions of the old one, and the old code no longer signs in"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/invites/test/share.effect.test.ts",
+          "test": "after a reload, Copy hands out the kept links, and Reset link asks before it replaces the link for anyone"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/multiplayer-share.system.test.ts",
+          "test": "a commenter guest comments from the Comment bar with no way to start a thread; Sam removes her from Share and her session ends"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/multiplayer-share/desktop-03-kept-link.png",
+          "phone": "apps/web/artifacts/multiplayer-share/phone-03-kept-link.png"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/generated/invites.reset.txt"
+        }
+      ],
+      "evidence": {
+        "web": {
+          "scenes": ["invites-populated", "invites-phone"],
+          "screenshots": ["apps/web/artifacts/multiplayer-share/desktop-03-kept-link.png", "apps/web/artifacts/multiplayer-share/phone-03-kept-link.png"],
+          "recordings": []
+        }
+      }
+    },
+    {
       "id": "audit",
       "title": "An invitation audit trail, bounded and without addresses",
       "summary": "invites.audit returns the newest events of one thread (created, joined, revoked, refused with its reason), capped by invites.auditEvents; participant ids only.",
@@ -196,13 +241,13 @@
         {
           "kind": "screenshot",
           "desktop": "apps/web/artifacts/multiplayer-share/desktop-01-share.png",
-          "phone": "apps/web/artifacts/multiplayer-share/phone-02-removed.png"
+          "phone": "apps/web/artifacts/multiplayer-share/phone-01-share.png"
         }
       ],
       "evidence": {
         "web": {
           "scenes": ["invites-populated", "invites-phone"],
-          "screenshots": ["apps/web/artifacts/multiplayer-share/desktop-01-share.png", "apps/web/artifacts/multiplayer-share/phone-02-removed.png"],
+          "screenshots": ["apps/web/artifacts/multiplayer-share/desktop-01-share.png", "apps/web/artifacts/multiplayer-share/phone-01-share.png"],
           "recordings": []
         }
       }

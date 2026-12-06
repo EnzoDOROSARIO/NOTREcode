@@ -15,7 +15,9 @@ import {
   type InviteStatus,
   invitesAudit,
   invitesCreate,
+  invitesLink,
   invitesList,
+  invitesReset,
   invitesRevoke,
   operations,
 } from './contracts.ts'
@@ -233,6 +235,22 @@ const exposures = exposeTools({
       destructive: true,
       title: 'Revoke an invitation',
       render: { _tag: 'Text', lines: ['revoked {id} · {status}'] },
+    },
+    {
+      _tag: 'Tool',
+      operation: invitesLink.id,
+      title: 'Copy an invitation’s link',
+      render: { _tag: 'Text', lines: ['{link|default:no link: the invitation was revoked or expired; create a new one with `mao invites create`}'] },
+    },
+    {
+      _tag: 'Tool',
+      operation: invitesReset.id,
+      destructive: true,
+      title: 'Reset an invitation’s link',
+      render: {
+        _tag: 'Text',
+        lines: ['reset to invite {invite.id} · {invite.role} · {invite.target}', '{link}', { each: 'warnings', lines: [{ status: 'warning: {.}' }] }],
+      },
     },
     {
       _tag: 'Tool',
@@ -565,6 +583,7 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
             createdAt: at,
             expiresAt: minted.expiresAt,
             maxUses,
+            link: minted.link,
           }
           yield* store
             .create(row, { invite: id, thread, kind: 'created', participant: invocation.participant.id, reason: null, at }, settings.auditEvents)
@@ -658,6 +677,39 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
           return yield* describe(revoked)
         })
 
+      /** D43: the link a live invitation was created with, for Share's Copy after a reload; none once it cannot sign in. */
+      const link = (input: typeof invitesLink.input.Type) =>
+        Effect.gen(function* () {
+          const row = yield* store.byId(input.id)
+          if (row === null) return yield* notFoundInvite(input.id)
+          yield* requireManage(row.thread)
+          const at = yield* now
+          if (row.revoked_at !== null || row.expires_at <= at) return { id: row.id, link: null }
+          // A used-up link signs nobody in: one person's after its one use, a link for anyone after its cap.
+          if ((yield* guestSessions(row.id)).length >= row.max_uses) return { id: row.id, link: null }
+          return { id: row.id, link: yield* store.linkOf(row.id) }
+        })
+
+      /**
+       * D43's Reset link: revoke the invitation (grant, then sessions and code: fail closed, as `invites.revoke`) and
+       * create one like it, on the origin its kept link used. A new id, so no guest of the old link is ever numbered again.
+       */
+      const reset = (input: typeof invitesReset.input.Type) =>
+        Effect.gen(function* () {
+          const row = yield* store.byId(input.id)
+          if (row === null) return yield* notFoundInvite(input.id)
+          yield* requireManage(row.thread)
+          const kept = yield* store.linkOf(row.id)
+          yield* revoke({ id: row.id, confirm: true })
+          const keptOrigin = kept === null ? undefined : urlOf(kept)?.origin
+          // Each optional field only when the old invitation had it: a new invitation like the old one.
+          const base: typeof invitesCreate.input.Type = { thread: row.thread, role: row.role, target: row.target }
+          const named = row.name === null ? base : { ...base, name: row.name }
+          const capped = row.target === 'anyone' ? { ...named, maxUses: row.max_uses } : named
+          const approving = row.rights.includes('approve') ? { ...capped, approve: true } : capped
+          return yield* create(keptOrigin === undefined ? approving : { ...approving, origin: keptOrigin })
+        })
+
       const audit = (input: typeof invitesAudit.input.Type) =>
         Effect.gen(function* () {
           yield* requireManage(input.thread)
@@ -688,6 +740,8 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
         contribute(invitesList).impl({ name: 'invites', strength: 'default', run: list }),
         contribute(invitesRevoke).impl({ name: 'invites', strength: 'default', run: revoke }),
         contribute(invitesAudit).impl({ name: 'invites', strength: 'default', run: audit }),
+        contribute(invitesLink).impl({ name: 'invites', strength: 'default', run: link }),
+        contribute(invitesReset).impl({ name: 'invites', strength: 'default', run: reset }),
         whenLoaded(exposures),
       ]
     }),

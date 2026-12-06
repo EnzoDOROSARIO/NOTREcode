@@ -884,6 +884,9 @@ export const uiOperations: ReadonlyArray<string> = [
   'invites.create',
   'invites.list',
   'invites.revoke',
+  // D43: copy a kept link again, and reset it (which ends the old link's sessions): the same managers' header action.
+  'invites.link',
+  'invites.reset',
   'invites.accept',
   // Secret import writes the installation's secret store; a paired @default client or a guest cannot call it.
   'drop.accept',

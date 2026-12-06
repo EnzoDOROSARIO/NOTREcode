@@ -182,4 +182,27 @@ export const invitesAudit = defineOperation({
   error: InviteFailure,
 })
 
-export const operations = [invitesCreate, invitesList, invitesRevoke, invitesAudit] as const
+export const invitesLink = defineOperation({
+  id: 'invites.link',
+  kind: 'query',
+  description:
+    'The browser link of one live invitation, as it was created (owner decision D43: the server keeps the code, so a person can copy it again after a reload). Null once the invitation is revoked, expired or used up, or when it was made before links were kept. Needs manage on the thread or the installation owner; read-only. The link signs a browser in: hand it only to the person it is for.',
+  input: Schema.Struct({ id: InviteId.annotate({ description: 'The invitation id (`inv_…`, from invites.list).' }) }),
+  output: Schema.Struct({ id: Schema.String, link: Schema.NullOr(Schema.String) }),
+  error: InviteFailure,
+})
+
+export const invitesReset = defineOperation({
+  id: 'invites.reset',
+  kind: 'mutation',
+  description:
+    'Reset one invitation’s link: revoke it (its guest grant first, then every browser session opened through it and its unused code) and create a new invitation with the same thread, role, target, name and sign-in cap, whose new link is returned. Needs manage on the thread or the installation owner. Runs only when the user asked.',
+  input: Schema.Struct({
+    id: InviteId.annotate({ description: 'The invitation id (`inv_…`, from invites.list).' }),
+    confirm: Schema.Literal(true).annotate({ description: 'Required: everyone signed in through the old link loses access. Re-run with --yes.' }),
+  }),
+  output: invitesCreate.output,
+  error: InviteFailure,
+})
+
+export const operations = [invitesCreate, invitesList, invitesRevoke, invitesAudit, invitesLink, invitesReset] as const
