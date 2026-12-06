@@ -1,5 +1,6 @@
 import { registryInputs } from '../gate-cache/inputs.ts'
 import { aliasLevelsFile } from './alias-levels.ts'
+import { researchIndexFile } from './research-index.ts'
 import { kitSourcesFile, pluginIslandsFile, themeDecorationsFile } from '../plugin-islands/generate.ts'
 import { surfaceFiles } from '../plugin-surfaces/generate.ts'
 import { pluginLoadersFile } from '../composition/loaders.ts'
@@ -124,6 +125,14 @@ export const generated: ReadonlyArray<Generated> = [
     inputs: ['plugins/*/features.json', 'docs/catalog/*.md', 'docs/src/catalog.ts', 'docs/src/catalog-projection.ts', 'docs/src/marketplace-data.ts'],
     regenerate: root => ['node', 'docs/src/marketplace-data.ts', root],
     verify: root => ['node', 'docs/src/marketplace-data.ts', root, '--check'],
+  },
+  {
+    // The research index: one row per note from its first heading and dated file name, so no helper edits a shared table.
+    name: 'research-index',
+    paths: [researchIndexFile],
+    inputs: ['docs/research/*.md'],
+    regenerate: root => ['node', 'tooling/regen/research-index.ts', root],
+    verify: root => ['node', 'tooling/regen/research-index.ts', root, '--check'],
   },
   {
     // The copy of `ci.yml` CircleCI validates and runs: literal `runs-on`, no GitHub-only job (tooling/ci-circleci).
