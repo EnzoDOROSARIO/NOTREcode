@@ -296,6 +296,14 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
     value: 'max(12px, env(safe-area-inset-bottom))',
     count: 1,
   },
+  // The context column's phone sheet sits on the home bar too: its last card keeps clear of it.
+  {
+    file: 'src/web/views/context-column-component.ts',
+    recipe: 'styles.sheet',
+    property: 'paddingBottom',
+    value: 'max(12px, env(safe-area-inset-bottom))',
+    count: 1,
+  },
   // The page dialog's phone sheet sits on the home bar: its answers keep clear of it.
   {
     file: 'src/web/shell/page-dialog-view.ts',
