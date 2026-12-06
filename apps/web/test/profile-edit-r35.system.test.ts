@@ -23,7 +23,7 @@ describe('web: edit your own profile (r35)', () => {
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             yield* openSettings(page, viewport)
-            yield* settingsTab(page, 'Profile')
+            yield* settingsTab(page, 'Profiles')
             const name = `me-${viewport.name}`
             yield* fill(page, '#profile-create-name', name)
             yield* fill(page, '#profile-create-description', 'My machine')

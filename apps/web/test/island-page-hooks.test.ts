@@ -9,7 +9,7 @@ import { bootModel, shellUpdate } from './fixtures/shell-root.ts'
 /**
  * What a plugin's island may ask of the page beyond the layout's own events (`IslandEvents`): run a page command or
  * apply a look. Each reaches the shell as the layout's `BodyEmitted`, so the shell names no plugin: Usage and Traces
- * start a thread, Settings › Profile repaints the page. (Settings › Budgets tells its own header chip, page-locally.)
+ * start a thread, Settings › Profiles repaints the page. (Settings › Budgets tells its own header chip, page-locally.)
  */
 
 const shell = shellUpdate()

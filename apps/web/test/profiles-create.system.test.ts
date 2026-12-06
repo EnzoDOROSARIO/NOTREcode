@@ -53,9 +53,9 @@ describe('creating a profile from Settings', () => {
           yield* Effect.promise(() => page.locator(centerGroup).nth(1).waitFor({ state: 'detached', timeout: 0 }))
           assert.strictEqual(yield* groups(page), 1, 'the default arrangement, so a preset has somewhere to go')
 
-          // Settings › Profile: the saved profile is a row, and the form is next to it.
+          // Settings › Profiles: the saved profile is a row, and the form is next to it.
           yield* openSettings(page, desktop)
-          yield* settingsTab(page, 'Profile')
+          yield* settingsTab(page, 'Profiles')
           yield* seeVisible(page, '#profiles [data-profile="wide"]')
           yield* seeVisible(page, '#profile-create-name')
           yield* fill(page, '#profile-create-name', 'tester')
@@ -107,7 +107,7 @@ describe('creating a profile from Settings', () => {
           const handset = yield* open(phone)
           yield* ready(handset)
           yield* openSettings(handset, phone)
-          yield* settingsTab(handset, 'Profile')
+          yield* settingsTab(handset, 'Profiles')
           yield* seeVisible(handset, '#profiles [data-profile="wide"]')
           yield* seeVisible(handset, '#profile-create-name')
           yield* fill(handset, '#profile-create-name', 'handset')

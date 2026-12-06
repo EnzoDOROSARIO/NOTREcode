@@ -44,7 +44,7 @@ export const ProfileList = Schema.Struct({ active: Schema.NullOr(ActiveProfile),
 export type ProfileList = typeof ProfileList.Type
 
 /**
- * Settings › Profile, the config plugin's `SettingsSection`: the active profile with where it came from, one row
+ * Settings › Profiles, the config plugin's `SettingsSection`: the active profile with where it came from, one row
  * per profile with a switch, the way back to the defaults, and the form that creates a profile. It reads and writes
  * through `profiles.*` only — by operation id, with the fields it reads decoded here, so the page never carries the
  * profile contracts (they import the runtime's config module) — and tells the page what the active profile asks of it

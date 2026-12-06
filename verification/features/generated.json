@@ -368,7 +368,7 @@
       "kind": "settings",
       "plugin": "config",
       "id": "profile",
-      "title": "Profile",
+      "title": "Profiles",
       "threadView": false
     },
     {

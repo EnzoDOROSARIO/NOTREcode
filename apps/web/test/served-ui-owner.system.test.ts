@@ -9,7 +9,7 @@ import { platform } from './dev-session.ts'
  * The owner's browser on the real thing: a built CLI bundle, a zero-config `mao serve` (a fresh home, no
  * `server.expose`, no tokens, so `mao serve` mints its owner credential on loopback), and a home profile `alex` that
  * extends `full`. QA (`.tmp/qa-web-2026-11-26.md` #2, #11, #19) found that page refused its own owner reads:
- * Settings › Profile said no profile applied and listed the `profiles.list` refusal, the thread header carried a red
+ * Settings › Profiles said no profile applied and listed the `profiles.list` refusal, the thread header carried a red
  * "!" for `agentPresets.list`, and the Plan chip sat at "Plan unavailable" because `todos.get` was not served.
  *
  * This proves the page against the groups the owner's session actually carries (`@default` + `@ui` + `@admin`, never
@@ -232,8 +232,8 @@ describe('web: the owner’s browser on `mao serve`', () => {
             assert.strictEqual(yield* count(page, 'text=Plan unavailable'), 0, 'the Plan chip is not a dead pill')
             yield* shoot(page, `served-owner-${viewport.name}-01-thread.png`)
 
-            // Settings › Profile: the active profile, named, with no refusal.
-            yield* palette(page, 'Settings: Profile')
+            // Settings › Profiles: the active profile, named, with no refusal.
+            yield* palette(page, 'Settings: Profiles')
             yield* seen(page, '#profiles')
             yield* Effect.promise(() => page.locator('#profile-active[data-active-profile="alex"]').waitFor({ timeout: 30_000 }))
             assert.isTrue(

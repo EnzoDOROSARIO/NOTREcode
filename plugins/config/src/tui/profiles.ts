@@ -72,7 +72,7 @@ const diffText = (output: Schema.Json): string => {
 }
 
 /**
- * Settings › Profile for a terminal: the profile in effect here and where it came from, Enter to see what the highlighted
+ * Settings › Profiles for a terminal: the profile in effect here and where it came from, Enter to see what the highlighted
  * one changes before switching to it (`profiles.diff`, read-only), one key to switch to another (`u`, applied live — an
  * enabled or disabled plugin appears without restarting the TUI) and one to go back to the defaults (`d`). The screen is
  * the palette's "Open Profiles" row and `/profiles`.

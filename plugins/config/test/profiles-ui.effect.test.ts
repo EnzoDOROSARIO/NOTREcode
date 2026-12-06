@@ -18,7 +18,7 @@ import {
 } from '../src/ui/profiles.ts'
 
 /**
- * Settings › Profile as scenes: one row per profile with the active one marked, `Use` asking for exactly that profile,
+ * Settings › Profiles as scenes: one row per profile with the active one marked, `Use` asking for exactly that profile,
  * `Back to the defaults` asking for a clear, the Create form asking for exactly the name, description and starting point
  * it was given, and a refused read saying so instead of claiming the defaults apply. Every read and every switch reports
  * the look the page applies, so the page repaints from one event either way.

@@ -1,11 +1,11 @@
 import type { UiContribution } from '@maocode/runtime-contracts/ui'
 
-/** Settings › Profile: the active profile, where it comes from, and the others to switch to. */
+/** Settings › Profiles: the active profile, where it comes from, and the others to switch to. */
 export const profileSettingsSection = {
   _tag: 'SettingsSection',
   plugin: 'config',
   id: 'profile',
-  title: 'Profile',
+  title: 'Profiles',
   group: 'harness',
   category: 'models',
   icon: 'users',

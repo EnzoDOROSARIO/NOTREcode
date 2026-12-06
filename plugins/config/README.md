@@ -222,7 +222,7 @@ offers two steps from the `config` built-in: **Pick a profile** (`profiles.use`,
 | Channel | Where                                                                                                                                                                                   |
 | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | CLI     | `mao profile use <name>` (installation default, `--this-project` for this project only), `mao profile use --clear`, `mao profile list` (the active one and where every row comes from). |
-| Web     | Settings › Profile: the same list, one button per profile, applied through `profiles.use`.                                                                                              |
+| Web     | Settings › Profiles: the same list, one button per profile, applied through `profiles.use`.                                                                                             |
 | TUI     | The palette's **Open Profiles** row and `/profiles` (`src/tui/profiles.ts`): rows from `profiles.list`, `u` switches the selected one, `d` returns to the defaults.                     |
 | Service | `mao serve install --profile <name>` writes `--profile <name>` into the unit's `ExecStart` (or the launchd `ProgramArguments`), so an installed server starts on it.                    |
 
