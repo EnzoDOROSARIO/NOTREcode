@@ -1282,8 +1282,14 @@ const addFlow = <M>(h: Html.H<M>, model: ThreadPanelModel, panel: string, toThre
       })
     : AddMachineDialog(h, {
         key: `machine:${panel}`,
-        props: { id: scopedId('thread-add-machine'), address: adding.source },
-        onEmit: event => toThreadView(ThreadViewMessage.ClosedAdd({ result: event.name })),
+        props: {
+          id: scopedId('thread-add-machine'),
+          // The Runs on chip (`start-bar-component.ts` names it `<bar id>-host`): the popover hangs from it.
+          anchor: `${scopedId('thread-start')}-host`,
+          // An address handed in (`page.composer.machine.add { url }`) starts a new draft; else the dismissed one comes back.
+          draft: adding.source === '' ? model.threadView.machineDraft : { address: adding.source, code: '', name: '' },
+        },
+        onEmit: event => toThreadView(ThreadViewMessage.ClosedAdd({ result: event.name, draft: event.draft })),
       })
 }
 

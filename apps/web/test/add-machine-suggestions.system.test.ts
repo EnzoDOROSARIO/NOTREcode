@@ -83,6 +83,20 @@ describe('web: Add a machine… suggestions', () => {
             const failed = yield* Effect.promise(() => page.locator('[data-machine-error]').allTextContents())
             assert.deepStrictEqual(failed, [], kernel)
             yield* paths.shoot(page, `add-machine-checks-${viewport.name}.png`)
+            // Owner round 37 #7: a popover hanging from the Runs on chip, not a centred modal; a phone gets the bottom sheet.
+            const popup = yield* Effect.promise(() => page.locator('[data-machine-step]').boundingBox())
+            const chip = yield* Effect.promise(() => page.locator('[data-start-host]').boundingBox())
+            assert.isNotNull(popup)
+            assert.isNotNull(chip)
+            if (viewport.name === 'desktop')
+              assert.isAtMost((popup?.y ?? 0) + (popup?.height ?? 0), (chip?.y ?? 0) + 1, 'the popover sits on the chip, not in the middle of the page')
+            else assert.approximately((popup?.y ?? 0) + (popup?.height ?? 0), viewport.height, 1, 'a phone draws it as a bottom sheet')
+            // A press outside closes it and keeps what was typed: the next open restores the address.
+            yield* Effect.promise(() => page.mouse.click(viewport.width - 8, 120))
+            yield* Effect.promise(() => page.locator('[data-add-machine-dialog]').waitFor({ state: 'detached', timeout: 10_000 }))
+            assert.isFalse((yield* call('page.composer.machine.add')).isError)
+            yield* seeAttached(page, '[data-machine-address]')
+            assert.strictEqual(yield* Effect.promise(() => page.locator('[data-machine-address]').inputValue()), kernel)
             yield* Effect.promise(() => page.close())
           }
           assert.deepStrictEqual(pageErrors, [])

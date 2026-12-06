@@ -19,11 +19,12 @@ import {
  * machine's name. The operations themselves are `plugins/web-app/test/servers-pairing.test.ts`.
  */
 describe('Add a machine…', () => {
+  const blank = { address: '', code: '', name: '' }
   const link = 'http://box.tail1234.ts.net:7340/#login=abcdefghijklmnopqrstu'
 
   it.effect('a pasted pairing link is tested, named after its host and paired without asking for a code', () =>
     Effect.gen(function* () {
-      const s = yield* Story.make(AddMachineDialogNoDeps, { id: 'machine', address: '' })
+      const s = yield* Story.make(AddMachineDialogNoDeps, { id: 'machine', anchor: 'start-host', draft: blank })
       s.resolve(Suggest, AddMachineMessage.Suggested({ machines: [], notes: [] }))
       s.resolve(ListPaired, AddMachineMessage.Listed({ servers: [] }))
       s.send(AddMachineMessage.TypedAddress({ value: link }))
@@ -31,13 +32,13 @@ describe('Add a machine…', () => {
       s.resolve(Test, AddMachineMessage.Tested({ result: { url: 'http://box.tail1234.ts.net:7340', code: true, name: 'box' }, error: '' }))
       assert.strictEqual(s.model.name, 'box')
       s.send(AddMachineMessage.PressedPair()).expectExact(Pair.make({ name: 'box', url: link, code: '' }))
-      s.resolve(Pair, AddMachineMessage.Paired({ name: 'box', error: '' })).emitted(AddMachineEvents.Closed({ name: 'box' }))
+      s.resolve(Pair, AddMachineMessage.Paired({ name: 'box', error: '' })).emitted(AddMachineEvents.Closed({ name: 'box', draft: blank }))
     }),
   )
 
   it.effect('a bare address asks for its one-time code; a refused test or pairing stays open with the reason', () =>
     Effect.gen(function* () {
-      const s = yield* Story.make(AddMachineDialogNoDeps, { id: 'machine', address: '' })
+      const s = yield* Story.make(AddMachineDialogNoDeps, { id: 'machine', anchor: 'start-host', draft: blank })
       s.resolve(Suggest, AddMachineMessage.Suggested({ machines: [], notes: [] }))
       s.resolve(ListPaired, AddMachineMessage.Listed({ servers: [] }))
       s.send(AddMachineMessage.TypedAddress({ value: 'http://box:9' }))
@@ -54,7 +55,10 @@ describe('Add a machine…', () => {
       s.send(AddMachineMessage.PressedPair()).expectExact(Pair.make({ name: 'studio', url: 'http://box:7340', code: 'spent-code' }))
       s.resolve(Pair, AddMachineMessage.Paired({ name: '', error: 'WebServerFailure: refused the code' }))
       assert.include(s.model.error, 'refused the code')
-      s.send(AddMachineMessage.PressedClose()).emitted(AddMachineEvents.Closed({ name: '' }))
+      // Closing (✕, Escape or a press outside the popover) keeps what was typed for the next open (r37 item 7).
+      s.send(AddMachineMessage.PressedClose()).emitted(
+        AddMachineEvents.Closed({ name: '', draft: { address: 'http://box:7340', code: 'spent-code', name: 'studio' } }),
+      )
     }),
   )
 
@@ -68,7 +72,7 @@ describe('Add a machine…', () => {
 
   it.effect('pressing a tailnet row fills address and name and tests the connection', () =>
     Effect.gen(function* () {
-      const s = yield* Story.make(AddMachineDialogNoDeps, { id: 'machine', address: '' })
+      const s = yield* Story.make(AddMachineDialogNoDeps, { id: 'machine', anchor: 'start-host', draft: blank })
       s.resolve(Suggest, AddMachineMessage.Suggested(tailnet))
       s.resolve(ListPaired, AddMachineMessage.Listed({ servers: [] }))
       assert.deepStrictEqual(
@@ -87,11 +91,15 @@ describe('Add a machine…', () => {
 
   it.effect('a source that cannot answer shows its note; opened with an address, the dialog tests it at once', () =>
     Effect.gen(function* () {
-      const s = yield* Story.make(AddMachineDialogNoDeps, { id: 'machine', address: '' })
+      const s = yield* Story.make(AddMachineDialogNoDeps, { id: 'machine', anchor: 'start-host', draft: blank })
       s.resolve(Suggest, AddMachineMessage.Suggested({ machines: [], notes: [{ source: 'tailscale', message: 'Tailscale is not installed here.' }] }))
       s.resolve(ListPaired, AddMachineMessage.Listed({ servers: [] }))
       assert.deepStrictEqual(s.model.notes, ['Tailscale is not installed here.'])
-      const opened = yield* Story.make(AddMachineDialogNoDeps, { id: 'machine', address: 'http://box-b.tail0000.ts.net:7340' })
+      const opened = yield* Story.make(AddMachineDialogNoDeps, {
+        id: 'machine',
+        anchor: 'start-host',
+        draft: { ...blank, address: 'http://box-b.tail0000.ts.net:7340' },
+      })
       assert.strictEqual(opened.model.address, 'http://box-b.tail0000.ts.net:7340')
       assert.strictEqual(opened.model.busy, 'testing')
       opened.resolve(Suggest, AddMachineMessage.Suggested({ machines: [], notes: [] }))
@@ -105,7 +113,7 @@ describe('Add a machine…', () => {
   // dialog leads with the machines already paired, each with a live dot, then the tailnet's others, then the address.
   it.effect('lists the paired machines with a reachability dot; picking one closes on it, and the tailnet leaves them out', () =>
     Effect.gen(function* () {
-      const s = yield* Story.make(AddMachineDialogNoDeps, { id: 'machine', address: '' })
+      const s = yield* Story.make(AddMachineDialogNoDeps, { id: 'machine', anchor: 'start-host', draft: blank })
       s.resolve(Suggest, AddMachineMessage.Suggested(tailnet))
       s.resolve(ListPaired, AddMachineMessage.Listed({ servers: [{ name: 'box-b', url: 'http://box-b.tail0000.ts.net:7340' }] })).expectExact(
         Probe.make({ urls: ['http://box-b.tail0000.ts.net:7340'] }),
@@ -117,13 +125,13 @@ describe('Add a machine…', () => {
       )
       s.resolve(Probe, AddMachineMessage.Probed({ reached: [{ url: 'http://box-b.tail0000.ts.net:7340', ok: true }] }))
       assert.deepStrictEqual(s.model.reach, { 'http://box-b.tail0000.ts.net:7340': 'ok' })
-      s.send(AddMachineMessage.PickedPaired({ name: 'box-b' })).emitted(AddMachineEvents.Closed({ name: 'box-b' }))
+      s.send(AddMachineMessage.PickedPaired({ name: 'box-b' })).emitted(AddMachineEvents.Closed({ name: 'box-b', draft: blank }))
     }),
   )
 
   it.effect('a pasted address is tested at once, and the other machine’s command copies from the dialog', () =>
     Effect.gen(function* () {
-      const s = yield* Story.make(AddMachineDialogNoDeps, { id: 'machine', address: '' })
+      const s = yield* Story.make(AddMachineDialogNoDeps, { id: 'machine', anchor: 'start-host', draft: blank })
       s.resolve(Suggest, AddMachineMessage.Suggested({ machines: [], notes: [] }))
       s.resolve(ListPaired, AddMachineMessage.Listed({ servers: [] }))
       s.send(AddMachineMessage.PastedAddress({ value: ` ${link} ` })).expectExact(Test.make({ url: link }))
@@ -132,6 +140,20 @@ describe('Add a machine…', () => {
       s.send(AddMachineMessage.PressedCopyCommand()).expectExact(CopyCommand.make({ text: 'mao web login' }))
       s.resolve(CopyCommand, AddMachineMessage.CopiedCommand({ ok: true }))
       assert.isTrue(s.model.copied)
+    }),
+  )
+
+  it.effect('reopened with the draft a dismissal kept, it restores the code and the name and tests the address again', () =>
+    Effect.gen(function* () {
+      const draft = { address: 'http://box:7340', code: 'spent-code', name: 'studio' }
+      const s = yield* Story.make(AddMachineDialogNoDeps, { id: 'machine', anchor: 'start-host', draft })
+      assert.deepStrictEqual({ address: s.model.address, code: s.model.code, name: s.model.name, busy: s.model.busy }, { ...draft, busy: 'testing' })
+      s.resolve(Suggest, AddMachineMessage.Suggested({ machines: [], notes: [] }))
+      s.resolve(ListPaired, AddMachineMessage.Listed({ servers: [] }))
+      s.resolve(Test, AddMachineMessage.Tested({ result: { url: 'http://box:7340', code: false, name: 'box' }, error: '' }))
+      assert.strictEqual(s.model.name, 'studio', 'the name typed before is kept over the machine’s own')
+      s.send(AddMachineMessage.PressedPair()).expectExact(Pair.make({ name: 'studio', url: 'http://box:7340', code: 'spent-code' }))
+      s.resolve(Pair, AddMachineMessage.Paired({ name: 'studio', error: '' })).emitted(AddMachineEvents.Closed({ name: 'studio', draft: blank }))
     }),
   )
 })

@@ -1,6 +1,6 @@
 import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { Dialog } from '@effect/ui-kit'
+import { Popover } from '@effect/ui-kit'
 import { css } from '@maocode/design/css'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { copyText } from '@maocode/web-plugin/clipboard'
@@ -9,6 +9,7 @@ import { classes, inlineError, phoneTargets } from '@maocode/web-plugin/design'
 import { describeError } from '@maocode/web-plugin/errors'
 import { iconMasks } from '@maocode/web-plugin/icons'
 import { Effect, Schema } from 'effect'
+import { AddMachineDraft, emptyMachineDraft } from './add-machine-draft.ts'
 
 /**
  * Add a machine… (owner round 21, r21-img3), from the Runs on menu or `page.composer.machine.add`: t3code's Add environment
@@ -23,6 +24,12 @@ import { Effect, Schema } from 'effect'
  * machines: Your machines (the ones `web.servers` already pairs, each with a live dot from `servers.check`, a press
  * picks it), then the tailnet's others, then Add by address, tested the moment an address is pasted, with each check
  * on its own line and the other machine's `mao web login` one copy away.
+ *
+ * Owner round 37 #7 ("the modal with a backdrop feels like a confirm"): it hangs from the Runs on chip in the container
+ * the composer's MCP servers popover uses (the kit's Popover against an anchor, a header with ✕, a footer with the one
+ * action; a bottom sheet on a phone), with no dimmed page behind it on a desktop and no Cancel. A press outside, Escape or
+ * ✕ closes it and hands the page what was typed (`Closed.draft`), which the next open restores; only pairing clears it.
+ * A refusal reads under the fields it is about, with its next step.
  */
 
 const Checked = Schema.Struct({ url: Schema.String, code: Schema.Boolean, name: Schema.String })
@@ -43,11 +50,11 @@ const Reach = Schema.Literals(['checking', 'ok', 'down'])
 /** What the other machine runs to print its one-use pairing link. */
 const loginCommand = 'mao web login'
 
-/** `address`: opened on a machine already (`page.composer.machine.add { url }`), which is tested at once. */
-const AddMachineProps = Schema.Struct({ id: Schema.String, address: Schema.String })
+/** `anchor`: the id of the element the popover hangs from (the Runs on chip); `draft`'s address is tested at once. */
+const AddMachineProps = Schema.Struct({ id: Schema.String, anchor: Schema.String, draft: AddMachineDraft })
 
-/** What the page hears: the dialog closed, with the machine it paired (`''` when cancelled). */
-export const AddMachineEvents = UiSchema.TaggedEnum({ Closed: { name: Schema.String } })
+/** What the page hears: the popover closed, with the machine it paired (`''` when dismissed) and what was left typed. */
+export const AddMachineEvents = UiSchema.TaggedEnum({ Closed: { name: Schema.String, draft: AddMachineDraft } })
 
 export const AddMachineMessage = UiSchema.TaggedEnum({
   TypedAddress: { value: Schema.String },
@@ -195,35 +202,50 @@ const rowBase = {
 } as const
 
 const styles = {
-  viewport: css.class({ position: 'fixed', inset: 0, display: 'grid', placeItems: 'center', padding: 2, phone: { padding: 0, alignItems: 'end' } }),
-  backdrop: css.class({ position: 'fixed', inset: 0, backgroundColor: 'scrim' }),
+  // The composer's MCP servers popover container (`plugins/mcp/src/ui/servers.ts`): nothing dims a desktop page, and a
+  // phone's popover is a bottom sheet over the home bar.
+  layer: css.class({ position: 'fixed', inset: 0, pointerEvents: 'none', phone: { backgroundColor: 'scrim', pointerEvents: 'auto' } }),
   popup: css.class({
     display: 'flex',
     flexDirection: 'column',
-    gap: 2,
     boxSizing: 'border-box',
-    width: 'min(32rem, calc(100vw - 2rem))',
-    maxHeight: 'calc(100dvh - 2rem)',
-    overflowY: 'auto',
-    padding: 3,
+    width: 'min(420px, calc(100vw - 24px))',
+    maxHeight: 'min(70vh, 36rem, var(--available-height, 36rem))',
+    overflow: 'hidden',
     borderWidth: '1px',
     borderStyle: 'solid',
     borderColor: 'border',
     borderRadius: 'lg',
     backgroundColor: 'bg-raised',
-    boxShadow: 'palette',
-    // A phone's pairing is a sheet on the bottom edge, as the page dialog is.
+    color: 'fg',
+    boxShadow: 'popover',
     phone: {
-      width: '100vw',
-      maxHeight: '90dvh',
+      position: 'fixed',
+      right: 0,
+      left: 0,
+      bottom: 0,
+      width: 'auto',
+      maxHeight: '85dvh',
       borderBottomWidth: 0,
       borderBottomLeftRadius: 0,
       borderBottomRightRadius: 0,
-      padding: 2,
-      $raw: { paddingBottom: 'max(16px, env(safe-area-inset-bottom))' },
+      $raw: { paddingBottom: 'env(safe-area-inset-bottom)' },
     },
   }),
-  title: css.class({ margin: 0, fontSize: 'lg', fontWeight: 'semibold', color: 'fg' }),
+  header: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 1.5,
+    paddingBlock: 1,
+    paddingLeft: 2,
+    paddingRight: 1,
+    borderBottomWidth: '1px',
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'border',
+  }),
+  title: css.class({ margin: 0, fontSize: 'sm', fontWeight: 'semibold', color: 'fg' }),
+  body: css.class({ display: 'flex', flexDirection: 'column', gap: 2, minHeight: 0, overflowY: 'auto', padding: 2 }),
   /** One group of the list: its small heading, then its rows (Raycast's and Linear's section headings). */
   section: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25 }),
   heading: css.class({ margin: 0, paddingInline: 1, paddingBottom: 0.5, color: 'fg-muted', fontSize: 'xs', fontWeight: 'medium' }),
@@ -281,7 +303,16 @@ const styles = {
     fontFamily: 'mono',
     fontSize: 'xs',
   }),
-  footer: css.class({ display: 'flex', justifyContent: 'flex-end', gap: 1, phone: { flexDirection: 'column-reverse', '& > button': { width: '100%' } } }),
+  footer: css.class({
+    display: 'flex',
+    justifyContent: 'flex-end',
+    gap: 1,
+    padding: 1.25,
+    borderTopWidth: '1px',
+    borderTopStyle: 'solid',
+    borderTopColor: 'border',
+    phone: { '& > button': { width: '100%' } },
+  }),
 }
 
 /** A machine already paired is listed once, under Your machines: the tailnet's rows leave it out. */
@@ -298,11 +329,11 @@ const AddMachineDef = Html.component({
 
 export const AddMachineDialogNoDeps = AddMachineDef.make({
   init: $ => {
-    const address = $.props.address.trim()
+    const address = $.props.draft.address.trim()
     const opened = $.set({
       address,
-      code: '',
-      name: '',
+      code: $.props.draft.code,
+      name: $.props.draft.name,
       checked: null,
       busy: address === '' ? '' : 'testing',
       error: '',
@@ -337,8 +368,9 @@ export const AddMachineDialogNoDeps = AddMachineDef.make({
       if ($.model.name.trim() === '') return $.evolve({ error: 'Name the machine.' })
       return $.evolve({ busy: 'pairing', error: '' }).run(Pair.make({ name: $.model.name.trim(), url: $.model.address.trim(), code: $.model.code.trim() }))
     },
-    Paired: ($, { name, error }) => (error === '' ? $.evolve({ busy: '' }).emit(AddMachineEvents.Closed({ name })) : $.evolve({ busy: '', error })),
-    PressedClose: $ => $.emit(AddMachineEvents.Closed({ name: '' })),
+    Paired: ($, { name, error }) =>
+      error === '' ? $.evolve({ busy: '' }).emit(AddMachineEvents.Closed({ name, draft: emptyMachineDraft })) : $.evolve({ busy: '', error }),
+    PressedClose: $ => $.emit(AddMachineEvents.Closed({ name: '', draft: { address: $.model.address.trim(), code: $.model.code, name: $.model.name } })),
     Suggested: ($, { machines, notes }) =>
       $.evolve({
         suggestions: unpaired([...machines.filter(machine => machine.online), ...machines.filter(machine => !machine.online)], $.model.paired),
@@ -353,7 +385,7 @@ export const AddMachineDialogNoDeps = AddMachineDef.make({
       return servers.length === 0 ? listed : listed.run(Probe.make({ urls: servers.map(server => server.url) }))
     },
     Probed: ($, { reached }) => $.evolve({ reach: Object.fromEntries(reached.map(each => [each.url, each.ok ? ('ok' as const) : ('down' as const)])) }),
-    PickedPaired: ($, { name }) => $.emit(AddMachineEvents.Closed({ name })),
+    PickedPaired: ($, { name }) => $.emit(AddMachineEvents.Closed({ name, draft: emptyMachineDraft })),
     // Into an empty field only: a paste inside a typed address is an edit, tested on Enter or Test. The input event that
     // follows writes the same text.
     PastedAddress: ($, { value }) => {
@@ -441,91 +473,114 @@ export const AddMachineDialogNoDeps = AddMachineDef.make({
                 checked.code ? 'The link carries its one-time code' : 'It needs a one-time code',
               ),
           ]
-    return Dialog(h, {
-      props: { open: true, id: id('dialog') },
+    const error = model.error === '' ? null : h.p.attr('role', 'alert').attr('data-machine-error', '').class(inlineError).children(model.error)
+    return Popover(h, {
+      key: 'add-machine-popover',
+      props: {
+        open: true,
+        id: id('popover'),
+        anchor: h.props.anchor,
+        side: 'top',
+        align: 'start',
+        sideOffset: 8,
+        collisionPadding: 8,
+        // A dropdown's rule: above or below the chip, never beside it; the body scrolls in the room that side has.
+        collisionAvoidance: { side: 'flip', align: 'shift', fallbackAxisSide: 'none' },
+      },
       onEmit: { RequestedOpen: () => undefined, RequestedClose: () => AddMachineMessage.PressedClose(), Settled: () => undefined },
-      view: dialog =>
+      view: popover =>
         h.div.attr('data-add-machine-dialog', '').children(
-          dialog.portal(h.dialog)?.children(
-            dialog.backdrop(h.div.class(styles.backdrop)),
-            dialog.viewport(h.div.class(styles.viewport)).children(
-              dialog
+          popover.portal(h.dialog)?.children(
+            popover.backdrop(h.div.class(styles.layer)),
+            popover.positioner(h.div).children(
+              popover
                 .popup(h.div.class(classes(styles.popup, phoneTargets)))
+                .attr('aria-labelledby', id('title'))
                 .attr('data-machine-step', checked === null ? 'address' : 'name')
                 .children(
-                  dialog.title(h.h2.class(styles.title)).children('Add a machine'),
-                  paired.length === 0 ? null : group('paired').children(heading('paired', 'Your machines'), ...paired),
-                  tailnet.length === 0 ? null : group('suggestions').children(heading('suggestions', 'On your tailnet'), ...tailnet),
-                  ...model.notes.map(note => h.p.attr('data-machine-note', '').class(inlineError).children(note)),
-                  h.div.class(styles.section).children(
-                    h.label.class(styles.field).attr('for', id('address')).children('Add by address or pairing link'),
-                    h.div.class(styles.row2).children(
-                      input('address', model.address)
-                        .attr('placeholder', 'http://box.tail1234.ts.net:7340')
-                        .attr('autofocus', '')
-                        .on('input', ({ value }) => AddMachineMessage.TypedAddress({ value }))
-                        .on('paste', ({ text }) => AddMachineMessage.PastedAddress({ value: text }))
-                        .on('keydown', onEnter(checked === null ? AddMachineMessage.PressedTest() : AddMachineMessage.PressedPair())),
-                      h.button
-                        .attr('type', 'button')
-                        .attr('data-machine-test', '')
-                        .attr('disabled', model.busy !== '' ? '' : undefined)
-                        .class(classes(buttonClasses.secondary, styles.test))
-                        .on('click', AddMachineMessage.PressedTest())
-                        .children(model.busy === 'testing' ? 'Testing…' : 'Test'),
-                    ),
-                  ),
-                  checks.length === 0
-                    ? null
-                    : h.ul
-                        .attr('role', 'status')
-                        .attr('data-machine-checks', '')
-                        .class(styles.checks)
-                        .children(...checks),
-                  checked === null || checked.code
-                    ? null
-                    : h.label.class(styles.field).children(
-                        'One-time code',
-                        input('code', model.code)
-                          .attr('placeholder', 'mao web login prints it')
-                          .on('input', ({ value }) => AddMachineMessage.TypedCode({ value }))
-                          .on('keydown', onEnter(AddMachineMessage.PressedPair())),
-                      ),
-                  checked === null
-                    ? null
-                    : h.label.class(styles.field).children(
-                        'Name',
-                        input('name', model.name)
-                          .attr('maxlength', '80')
-                          .on('input', ({ value }) => AddMachineMessage.TypedName({ value }))
-                          .on('keydown', onEnter(AddMachineMessage.PressedPair())),
-                      ),
-                  h.p
-                    .class(styles.hint)
-                    .attr('data-machine-hint', '')
+                  h.div
+                    .class(styles.header)
                     .children(
-                      'Run ',
-                      h.code.class(styles.command).children(loginCommand),
-                      ' on the other machine for its pairing link',
+                      h.h2.attr('id', id('title')).class(styles.title).children('Add a machine'),
                       h.button
                         .attr('type', 'button')
-                        .attr('data-machine-copy-command', model.copied ? 'copied' : '')
-                        .attr('aria-label', model.copied ? 'Copied' : `Copy ${loginCommand}`)
-                        .attr('data-tip', model.copied ? 'Copied' : 'Copy')
-                        .class(classes(buttonClasses.iconSm, styles.copy))
-                        .on('click', AddMachineMessage.PressedCopyCommand())
-                        .children(
-                          h.span.class(classes(model.copied ? iconMasks.check : iconMasks.copy, model.copied ? styles.ok : '')).attr('aria-hidden', 'true'),
-                        ),
+                        .attr('data-machine-cancel', '')
+                        .attr('aria-label', 'Close')
+                        .attr('data-tip', 'Close')
+                        .class(buttonClasses.iconSm)
+                        .on('click', AddMachineMessage.PressedClose())
+                        .children(h.span.class(iconMasks.close).attr('aria-hidden', 'true')),
                     ),
-                  model.error === '' ? null : h.p.attr('role', 'alert').attr('data-machine-error', '').class(inlineError).children(model.error),
+                  h.div.class(styles.body).children(
+                    paired.length === 0 ? null : group('paired').children(heading('paired', 'Your machines'), ...paired),
+                    tailnet.length === 0 ? null : group('suggestions').children(heading('suggestions', 'On your tailnet'), ...tailnet),
+                    ...model.notes.map(note => h.p.attr('data-machine-note', '').class(inlineError).children(note)),
+                    h.div.class(styles.section).children(
+                      h.label.class(styles.field).attr('for', id('address')).children('Add by address or pairing link'),
+                      h.div.class(styles.row2).children(
+                        input('address', model.address)
+                          .attr('placeholder', 'http://box.tail1234.ts.net:7340')
+                          .attr('autofocus', '')
+                          .on('input', ({ value }) => AddMachineMessage.TypedAddress({ value }))
+                          .on('paste', ({ text }) => AddMachineMessage.PastedAddress({ value: text }))
+                          .on('keydown', onEnter(checked === null ? AddMachineMessage.PressedTest() : AddMachineMessage.PressedPair())),
+                        h.button
+                          .attr('type', 'button')
+                          .attr('data-machine-test', '')
+                          .attr('disabled', model.busy !== '' ? '' : undefined)
+                          .class(classes(buttonClasses.secondary, styles.test))
+                          .on('click', AddMachineMessage.PressedTest())
+                          .children(model.busy === 'testing' ? 'Testing…' : 'Test'),
+                      ),
+                    ),
+                    // Under the field it is about: the address until it answers, then the code and the name.
+                    checked === null ? error : null,
+                    checks.length === 0
+                      ? null
+                      : h.ul
+                          .attr('role', 'status')
+                          .attr('data-machine-checks', '')
+                          .class(styles.checks)
+                          .children(...checks),
+                    checked === null || checked.code
+                      ? null
+                      : h.label.class(styles.field).children(
+                          'One-time code',
+                          input('code', model.code)
+                            .attr('placeholder', 'mao web login prints it')
+                            .on('input', ({ value }) => AddMachineMessage.TypedCode({ value }))
+                            .on('keydown', onEnter(AddMachineMessage.PressedPair())),
+                        ),
+                    checked === null
+                      ? null
+                      : h.label.class(styles.field).children(
+                          'Name',
+                          input('name', model.name)
+                            .attr('maxlength', '80')
+                            .on('input', ({ value }) => AddMachineMessage.TypedName({ value }))
+                            .on('keydown', onEnter(AddMachineMessage.PressedPair())),
+                        ),
+                    checked === null ? null : error,
+                    h.p
+                      .class(styles.hint)
+                      .attr('data-machine-hint', '')
+                      .children(
+                        'Run ',
+                        h.code.class(styles.command).children(loginCommand),
+                        ' on the other machine for its pairing link',
+                        h.button
+                          .attr('type', 'button')
+                          .attr('data-machine-copy-command', model.copied ? 'copied' : '')
+                          .attr('aria-label', model.copied ? 'Copied' : `Copy ${loginCommand}`)
+                          .attr('data-tip', model.copied ? 'Copied' : 'Copy')
+                          .class(classes(buttonClasses.iconSm, styles.copy))
+                          .on('click', AddMachineMessage.PressedCopyCommand())
+                          .children(
+                            h.span.class(classes(model.copied ? iconMasks.check : iconMasks.copy, model.copied ? styles.ok : '')).attr('aria-hidden', 'true'),
+                          ),
+                      ),
+                  ),
                   h.div.class(styles.footer).children(
-                    h.button
-                      .attr('type', 'button')
-                      .attr('data-machine-cancel', '')
-                      .class(buttonClasses.ghost)
-                      .on('click', AddMachineMessage.PressedClose())
-                      .children('Cancel'),
                     h.button
                       .attr('type', 'button')
                       .attr('data-machine-pair', '')
