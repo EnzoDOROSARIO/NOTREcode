@@ -7,7 +7,7 @@ import { Html } from '@effect/ui/html'
 import { Menu, MenuTrigger, PreviewCard, type PreviewCardTriggerElement } from '@effect/ui-kit'
 import { pageMenuItems } from '@maocode/web-plugin/menu-items'
 import { Clock, Effect, Schema, Stream } from 'effect'
-import { classes, phoneTargets, srOnly, truncate } from '../design/common.ts'
+import { classes, srOnly, truncate } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { registryVersions, slotItems } from '@maocode/web-plugin/slot-items'
 import { ReachEdge } from '@maocode/web-plugin/reach-edge'
@@ -31,8 +31,8 @@ import { Quotes } from '@maocode/threads/contracts'
 
 /**
  * A thread tab's timeline as an Effect UI component (`plans/30-effect-ui.md`, phase 3): user bubbles, answers drawn as
- * Markdown, one row per tool call that opens to its input and result, the steering notes, the "Show earlier messages"
- * row, and the plugin slots under a tool row, beside its head and after a finished turn. The thread
+ * Markdown, one row per tool call that opens to its input and result, the steering notes, the read-ahead mark that
+ * loads older pages as the reader nears the top, and the plugin slots under a tool row, beside its head and after a finished turn. The thread
  * view keeps the messages and the run and publishes the rows on the tab's own channel (`timeline-facts.ts`); this
  * draws them and reports what the person did.
  */
@@ -395,7 +395,27 @@ const styles = {
   }),
   toolError: css.class({ color: 'danger-ink' }),
   steerStatus: css.class({ margin: 0, marginTop: 0.25, color: 'fg-subtle', fontSize: 'xs', '&[data-state="applied"]': { color: 'success-ink' } }),
-  earlier: css.class({ display: 'flex', justifyContent: 'center' }),
+  /**
+   * The read-ahead mark above the oldest row (owner round 52: no "Show earlier messages" button): one pixel nobody sees,
+   * which `ReachEdge` watches two screens ahead, so older pages arrive while the reader still scrolls through the last.
+   */
+  earlier: css.class({ height: '1px', flex: 'none', overflowAnchor: 'none' }),
+  /**
+   * Slack's and Vercel's placeholder for history still arriving: two faint bars above the oldest row, seen only by a
+   * reader who outruns the read-ahead. Above the rows, so the box's column-reverse anchoring keeps the reader's place.
+   */
+  earlierPlaceholder: css.class({
+    // Never the browser's scroll anchor: anchoring on the bars would move the rows when the page replaces them.
+    overflowAnchor: 'none',
+    display: 'grid',
+    gap: 0.75,
+    paddingBlock: 1,
+    // Shaped as the messages it stands for: an author line, then two lines of an answer.
+    '& > span': { display: 'block', height: '10px', borderRadius: 'sm', backgroundColor: 'bg-hover' },
+    '& > span:nth-child(1)': { width: '64px', height: '8px' },
+    '& > span:nth-child(2)': { width: '72%' },
+    '& > span:nth-child(3)': { width: '48%' },
+  }),
   // One row of equal-height tiles (DSH's): a picture is cropped to its tile, the gallery shows it whole.
   files: css.class({
     display: 'flex',
@@ -1642,17 +1662,18 @@ export const Timeline = TimelineDef.make({
             ...(facts.earlier
               ? [
                   h.div
+                    .key('earlier-placeholder')
+                    .class(styles.earlierPlaceholder)
+                    .attr('data-part', 'timeline-earlier-placeholder')
+                    .attr('aria-hidden', 'true')
+                    .children(h.span, h.span, h.span),
+                  h.div
                     .key(`earlier:${facts.items[0]?.key ?? ''}`)
-                    .class(classes(styles.earlier, phoneTargets))
-                    .onMount(reachTop)
-                    .children(
-                      h.button
-                        .attr('type', 'button')
-                        .attr('id', id('timeline-earlier'))
-                        .class(buttonClasses.secondarySm)
-                        .on('click', TimelineMessage.ShowedEarlier())
-                        .children('Show earlier messages'),
-                    ),
+                    .attr('id', id('timeline-earlier'))
+                    .attr('data-part', 'timeline-earlier')
+                    .attr('aria-hidden', 'true')
+                    .class(styles.earlier)
+                    .onMount(reachTop),
                 ]
               : []),
             ...facts.items.flatMap(item => itemView(item, triggerOf)),

@@ -1386,8 +1386,8 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   action({
     name: 'timeline.earlier',
     webmcpLocal: true,
-    title: 'Show earlier messages',
-    description: 'Shows the messages before the ones the focused thread holds, as its "Show earlier messages" row does; nothing is sent.',
+    title: 'Load earlier messages',
+    description: 'Loads the messages before the ones the focused thread holds, as scrolling near its top does; nothing is sent.',
     input: noInput,
     run: call => {
       const thread = currentThread(call.model)
@@ -2390,7 +2390,7 @@ export const paletteless = {
   'timeline.calls.toggle': 'each group of tool calls has its own head',
   'timeline.tool.reveal': 'each line of an open group of tool calls is the reveal',
   'timeline.message.reveal': 'it needs a message id: the Media viewer’s Jump to message runs it',
-  'timeline.earlier': 'the timeline lists its own Show earlier messages row',
+  'timeline.earlier': 'the timeline reads older pages as the reader nears its top',
   'replay.seek': 'it needs a marker id: the scrubber’s rail and its ticks run it',
   'replay.play': 'the scrubber has its own Play and Pause button',
   'replay.rejoin': 'the scrubber shows its own Rejoin button while you left the presenter’s playhead',

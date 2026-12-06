@@ -180,7 +180,8 @@ const threadRows = (tab: WebThreadTab | undefined): ReadonlyArray<UiListItem> =>
     ...(threadView.busy && runControl.runId !== '' ? rows(WebItems.runs, [runControl.runId]) : []),
     // The tool rows the reader opened: a driver reads a row's expanded state off `selected`, and toggles it by `callId`.
     ...threadView.expanded.map(callId => marked(WebItems.tools, callId, true)),
-    // "Show earlier messages" is drawn while a page before the loaded ones is left; the rows it draws are not addressable.
+    // A page before the loaded ones is left to read (the timeline reads it as the reader nears the top, or on
+    // page.timeline.earlier); the rows it draws are not addressable.
     ...(threadView.earlier === null ? [] : rows(WebItems.timeline, [earlierRow])),
     // The holds part: one row while it is open, which is what `page.thread.holds` moves.
     ...(holds.open ? rows(WebItems.holds, ['holds']) : []),

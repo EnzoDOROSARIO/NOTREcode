@@ -251,8 +251,13 @@ export const ThreadViewModel = Schema.Struct({
   recent: Schema.Array(RecentThread),
   /** Bumped by every open: each open reads a fresh `messages.watch` (a kept one already spent its snapshot). */
   opened: Schema.Number,
-  /** Rows the timeline draws: the last `shown` (`timeline.ts` `windowItems`), "Show earlier messages" raises it. */
+  /** Rows the timeline draws: the last `shown` (`timeline.ts` `windowItems`); nearing the top raises it. */
   shown: Schema.Number,
+  /**
+   * A jump to a message not loaded yet (`timeline.message.reveal`, Jump to message): the pages before are read until it
+   * is, then its row is drawn and revealed. Null when no jump waits.
+   */
+  seek: Schema.NullOr(Schema.Struct({ messageId: Schema.String, root: Schema.String })),
   /**
    * The seq to read the page before the oldest loaded message from (`messages.list` with `order: "desc"`), from the
    * snapshot's `earlier`; null when the thread's first message is loaded, so nothing is left to ask for.
@@ -340,7 +345,7 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   StartedElsewhere: { host: Schema.String, threadId: Schema.String, link: Schema.String },
   ReceivedStarters: { tasks: Schema.Array(Starter) },
   SelectedStarter: { id: Schema.String },
-  /** "Show earlier messages" under a long thread: draw the rows the page already holds, or read the page before it. */
+  /** Nearing the top of a long thread (or page.timeline.earlier): draw the rows the page already holds, or read the page before it. */
   ShowedEarlier: {},
   /**
    * One page of older messages, read with `messages.list`; `next` is the cursor of the page before it. It carries the
@@ -1231,7 +1236,33 @@ const lineReach = 1_000
  * Zulip lands on the first unread message however far back it is: while the reader's place is older than the loaded
  * tail, the page before it is read, and once the line is loaded every row read is drawn (at most `lineReach`).
  */
-const reachLine = (step: ThreadViewStep): ThreadViewStep => {
+const reachLine = (step: ThreadViewStep): ThreadViewStep => seekMessage(reachUnread(step))
+
+/**
+ * Telegram's and Slack's jump to an old message: while the message a jump waits for is older than the loaded pages, the
+ * page before is read (one read at a time, shared with the unread line's); once it is loaded, the window grows to draw
+ * its row and the row is revealed. A thread whose first message is loaded without it reveals what it can.
+ */
+const seekMessage = (step: ThreadViewStep): ThreadViewStep => {
+  const model = step.model
+  const seek = model.seek
+  if (seek === null || model.messages.length === 0) return step
+  const loaded = model.messages.some(item => item.id === seek.messageId)
+  if (!loaded && model.earlier !== null)
+    return step.commands.some(command => command.name === 'LoadEarlier')
+      ? step
+      : { ...step, commands: [...step.commands, LoadEarlier.make({ threadId: model.threadId, cursor: model.earlier, opened: model.opened })] }
+  const rows = rowsOf(model)
+  const at = rows.findIndex(item => (item._tag === 'User' || item._tag === 'Prose') && item.messageId === seek.messageId)
+  const below = at === -1 ? 0 : rows.slice(at).filter(item => item._tag !== 'Divider' && item._tag !== 'Since').length
+  return {
+    ...step,
+    model: { ...model, seek: null, shown: Math.max(model.shown, below) },
+    commands: [...step.commands, RevealMessage.make({ root: seek.root, messageId: seek.messageId })],
+  }
+}
+
+const reachUnread = (step: ThreadViewStep): ThreadViewStep => {
   const model = step.model
   const seen = model.seen
   const oldest = model.messages[0]?.seq
@@ -1626,7 +1657,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
         commands: [RevealCall.make({ root: message.root, callId: message.callId })],
       }
     case 'RevealedMessage':
-      return { model, commands: [RevealMessage.make({ root: message.root, messageId: message.messageId })] }
+      return seekMessage(only({ ...model, seek: { messageId: message.messageId, root: message.root } }))
     case 'RevealSettled':
       return only(model)
     case 'Replay':
@@ -1931,6 +1962,7 @@ const emptyModel: ThreadViewModel = {
   recent: [],
   opened: 0,
   shown: timelinePage,
+  seek: null,
   earlier: null,
   replay: false,
   project: '',

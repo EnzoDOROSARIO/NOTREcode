@@ -176,14 +176,14 @@ describe('the timeline draws the rows the thread view publishes', () => {
     }),
   )
 
-  it.effect('"Show earlier messages" asks the thread view, under another tab’s own ids', () =>
+  it.effect('older pages load with no button: an unseen read-ahead mark, under another tab’s own ids (owner round 52)', () =>
     Effect.gen(function* () {
       const s = yield* opened('t-other', { scope: 't-other', earlier: true })
       s.expect(Locator.attr('id', 'messages--t-other')).toExist()
       s.expect(Locator.attr('id', 'messages')).toBeAbsent()
+      s.expect(Locator.attr('id', 'timeline-earlier--t-other')).toHaveAttribute('aria-hidden', 'true')
+      s.expect(Locator.text('Show earlier messages')).toBeAbsent()
       s.expectMount(ReachEdge({ edge: 'start' }))
-        .click(Locator.attr('id', 'timeline-earlier--t-other'))
-        .emitted(TimelineEvents.ShowedEarlier())
     }),
   )
 

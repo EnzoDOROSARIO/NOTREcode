@@ -142,7 +142,6 @@ const specs = {
   'timeline.calls.toggle': { affects: [`items.${WebItems.tools}`], when: focused },
   'timeline.tool.reveal': { affects: [`items.${WebItems.tools}`], when: focused },
   'timeline.message.reveal': { affects: [Place], when: focused },
-  // "Show earlier messages": the frame carries the row only while a page before the loaded ones is left to read.
   // The gallery's open image is one `items.gallery` row: opening, stepping and closing move it.
   'thread.image.open': { affects: [`items.${WebItems.gallery}`], when: focused },
   'thread.image.step': { affects: [`items.${WebItems.gallery}`], when: listed(WebItems.gallery) },

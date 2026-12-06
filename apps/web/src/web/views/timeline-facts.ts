@@ -13,7 +13,7 @@ export const TimelineFacts = Schema.Struct({
   scope: Schema.String,
   threadId: Schema.String,
   items: Schema.Array(TimelineItem),
-  /** Rows above the window, or a page before the oldest loaded one: "Show earlier messages" is drawn. */
+  /** Rows above the window, or a page before the oldest loaded one: the read-ahead mark is drawn above the rows. */
   earlier: Schema.Boolean,
   /** Tool rows the reader opened. */
   expanded: Schema.Array(Schema.String),

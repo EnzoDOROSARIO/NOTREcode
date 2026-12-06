@@ -518,7 +518,7 @@ const foldWork = (input: {
   })
 }
 
-/** Rows a thread draws at first; "Show earlier messages" adds as many again. */
+/** Rows a thread draws at first; nearing the top adds as many again. */
 export const timelinePage = 80
 /**
  * The last `shown` rows (the live step included, it is last) and how many earlier ones are hidden. A divider is not a

@@ -528,6 +528,37 @@ describe('the bounded first page', () => {
   /** One page of rows, `count` of them from `from`: what `messages.list` answers with. */
   const page = (from: number, count = timelinePage) => Array.from({ length: count }, (_, index) => message(from + index))
 
+  // Owner round 52: no "Show earlier messages" button, so a jump to an old message (Jump to message,
+  // page.timeline.message.reveal) reads the pages before by itself until the message is loaded, then reveals it.
+  it('a jump to a message older than the loaded pages reads them one at a time, then draws and reveals it', () => {
+    const model = openedOnPage(41)
+    const asked = send(model, { _tag: 'RevealedMessage', messageId: 'm5', root: 'thread-scroll' })
+    assert.deepStrictEqual(
+      asked.commands.map(command => command.name),
+      ['LoadEarlier'],
+      'm5 is not loaded: the page before is read, not a reveal that finds nothing',
+    )
+    const first = send(asked.model, { _tag: 'ReceivedEarlier', threadId: 't1', opened: model.opened, cursor: 41, messages: page(21, 20), next: 21 })
+    assert.deepStrictEqual(
+      first.commands.map(command => command.name),
+      ['LoadEarlier'],
+      'still above it: one more page',
+    )
+    assert.deepStrictEqual(argsOf(first.commands[0]), { threadId: 't1', cursor: 21, opened: model.opened })
+    const found = send(first.model, { _tag: 'ReceivedEarlier', threadId: 't1', opened: model.opened, cursor: 21, messages: page(1, 20), next: null })
+    assert.deepStrictEqual(
+      found.commands.map(command => command.name),
+      ['RevealMessage'],
+    )
+    assert.deepStrictEqual(argsOf(found.commands[0]), { root: 'thread-scroll', messageId: 'm5' })
+    assert.isAtLeast(found.model.shown, timelinePage + 40 - 4, 'the window reaches down to m5, so its row is drawn')
+    // A loaded message is revealed at once.
+    assert.deepStrictEqual(
+      send(found.model, { _tag: 'RevealedMessage', messageId: 'm150', root: 'thread-scroll' }).commands.map(command => command.name),
+      ['RevealMessage'],
+    )
+  })
+
   it('an earlier page asked in another thread never touches the tab it was left for', () => {
     const a = openedOnPage(41)
     // The person asks A for its history, then retargets the tab to B before the answer lands.

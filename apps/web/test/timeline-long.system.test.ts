@@ -2,10 +2,13 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, Schema } from 'effect'
 import { maoCli, openSession, platform, seeAttached, seeVisible, type Viewport } from './dev-session.ts'
+import { pairedTools } from './paired-page.ts'
 
 /**
- * A long thread in the browser (owner round 10): 240 messages imported in one call, so the page opens on its last page.
- * Scrolling near the top reads the page before by itself, and the message under the reader's eye stays where it was; a
+ * A long thread in the browser (owner rounds 10 and 52): 400 messages imported in one call, so the page opens on its last
+ * page. There is no "Show earlier messages" button: an unseen mark two screens above the oldest row reads the page before
+ * while the reader still scrolls, and the first message on screen keeps its offset as the page lands above it. A jump to
+ * the thread's third message (page.timeline.message.reveal) reads every page down to it and shows it; a
  * person's 40-line message folds behind "Show all 40 lines"; every message carries its time from the
  * timestamps plugin, and the turn rail's card names the turn's time.
  */
@@ -15,7 +18,7 @@ const viewports: ReadonlyArray<Viewport> = [
   { name: 'phone', width: 390, height: 844, touch: true },
 ]
 
-const turns = 120
+const turns = 200
 /** When the last answer was posted: fixed, so the stamps read the same on every run. */
 const postedUntil = Date.UTC(2026, 11, 1, 18, 0)
 const longLines = 40
@@ -73,6 +76,24 @@ const exported = (now: number) => {
 }
 
 const Imported = Schema.fromJsonString(Schema.Struct({ id: Schema.String }))
+const Listed = Schema.fromJsonString(Schema.Struct({ messages: Schema.Array(Schema.Struct({ id: Schema.String })) }))
+
+/**
+ * Scrolls so the oldest drawn row sits `screens` screens above the scroll box's top, inside the read-ahead and nowhere
+ * near on screen, and reports the first message on screen and its offset, read in the same task.
+ */
+const scrollNearTop = (page: Page, screens: number) =>
+  Effect.promise(() =>
+    page.evaluate(screens => {
+      const scroller = document.querySelector<HTMLElement>('[id^="thread-scroll"]')
+      const earlier = document.getElementById('timeline-earlier')
+      if (scroller === null || earlier === null) return { id: '', top: 0 }
+      const box = scroller.getBoundingClientRect()
+      scroller.scrollTop -= box.top - earlier.getBoundingClientRect().bottom - screens * scroller.clientHeight
+      const first = [...document.querySelectorAll<HTMLElement>('#messages [data-turn][id]')].find(row => row.getBoundingClientRect().bottom > box.top + 1)
+      return { id: first?.id ?? '', top: first?.getBoundingClientRect().top ?? 0 }
+    }, screens),
+  )
 
 /** At least one element matches: the stamps are on every row, so the first is enough. */
 const seeAny = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).first().waitFor({ state: 'attached', timeout: 15_000 }))
@@ -105,12 +126,15 @@ const morePast = (page: Page, before: number) =>
 describe('web: a long thread', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'reads earlier pages as the reader nears the top with the message under the eye kept in place, folds a long message, and stamps every row',
+      'reads earlier pages ahead of the top with no button and no jump, jumps to an old message, folds a long message, and stamps every message',
       () =>
         Effect.gen(function* () {
           const { paths, open, pageErrors, home } = yield* openSession('[]')
           const imported = yield* Schema.decodeEffect(Imported)(
             yield* maoCli(home, ['ops', 'run', 'threads.import', JSON.stringify({ document: exported(postedUntil), asNew: true }), '--json']),
+          )
+          const listed = yield* Schema.decodeEffect(Listed)(
+            yield* maoCli(home, ['ops', 'run', 'messages.list', JSON.stringify({ thread: imported.id, order: 'asc', limit: 3 }), '--json']),
           )
           for (const viewport of viewports) {
             const page = yield* open(viewport)
@@ -118,10 +142,13 @@ describe('web: a long thread', () => {
             yield* Effect.promise(() => page.goto(`${page.url().split('?')[0] ?? ''}?thread=${encodeURIComponent(imported.id)}`))
             yield* seeVisible(page, `#messages [data-turn="agent"]:has-text("Answer ${turns}:")`, 15_000)
 
-            // The open draws the last page only: the row above it says more is there.
+            // The open draws the last page only; what reads the rest is an unseen mark, not a button (owner round 52).
             yield* seeAttached(page, '#timeline-earlier')
             const first = yield* userRows(page)
             assert.isBelow(first, turns, 'the first page holds fewer than every message')
+            assert.strictEqual(yield* Effect.promise(() => page.getByText('Show earlier messages').count()), 0, 'no button to press')
+            const mark = yield* Effect.promise(() => page.locator('#timeline-earlier').boundingBox())
+            assert.isAtMost(mark?.height ?? 0, 1, 'the read-ahead mark takes no room')
 
             // Every message carries its time; the plugin draws it, not the timeline. A tool row is one line with no clock
             // of its own (owner round 52): its message has the time.
@@ -154,29 +181,51 @@ describe('web: a long thread', () => {
               yield* shoot('rail-card')
             }
 
-            // Near the top, the page before arrives with no press, and the oldest message drawn stays where it was.
+            // A screen and a half below the oldest row, inside the read-ahead: the page before arrives with no press, and the
+            // first message on screen keeps its offset while the page lands above it (scroll anchoring, no jump).
             if (viewport.touch !== true) yield* Effect.promise(() => page.mouse.move(640, 400))
             const before = yield* userRows(page)
-            const anchor = yield* scrollToTop(page)
+            const pinned = yield* scrollNearTop(page, 1.5)
+            assert.notStrictEqual(pinned.id, '', 'a message is on screen')
             yield* morePast(page, before)
+            const drift = (yield* topOf(page, pinned.id)) - pinned.top
+            assert.isBelow(Math.abs(drift), 1, `the first message on screen moved by ${drift}px as the page landed`)
+
+            // At the very top too, the oldest message drawn stays where it was.
+            const atTop = yield* userRows(page)
+            const anchor = yield* scrollToTop(page)
+            yield* morePast(page, atTop)
             const moved = (yield* topOf(page, anchor.id)) - anchor.top
-            assert.isBelow(Math.abs(moved), 2, `the message under the eye moved by ${moved}px`)
+            assert.isBelow(Math.abs(moved), 1, `the message under the eye moved by ${moved}px`)
             yield* shoot('earlier-loaded')
 
-            // Up to the thread's first message, page by page; the row leaves once nothing is left to read.
-            for (let round = 0; round < 10 && (yield* userRows(page)) < turns; round += 1) {
+            // Up to the thread's first message, page by page; the mark leaves once nothing is left to read.
+            for (let round = 0; round < 20 && (yield* userRows(page)) < turns; round += 1) {
               const count = yield* userRows(page)
               yield* scrollToTop(page)
               yield* morePast(page, count)
             }
             assert.strictEqual(yield* userRows(page), turns, 'every message of the thread is drawn')
             yield* Effect.promise(() => page.locator('#timeline-earlier').waitFor({ state: 'detached', timeout: 5_000 }))
+
             yield* Effect.promise(() => page.close())
+
+            // Jump to message on a fresh page: the third message is pages above the last one, read and shown.
+            const fresh = yield* open(viewport)
+            yield* Effect.promise(() => fresh.goto(`${fresh.url().split('?')[0] ?? ''}?thread=${encodeURIComponent(imported.id)}`))
+            yield* seeVisible(fresh, `#messages [data-turn="agent"]:has-text("Answer ${turns}:")`, 15_000)
+            const tools = yield* pairedTools(fresh, viewport)
+            const third = listed.messages[2]?.id ?? ''
+            yield* tools.call('page.timeline.message.reveal', { messageId: third })
+            yield* seeVisible(fresh, `#messages [data-message-id="${third}"]`, 30_000)
+            yield* paths.shoot(fresh, `timeline/jumped-${viewport.name}.png`)
+            yield* Effect.promise(() => fresh.close())
           }
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Boots the dev server (Vite + runtime) and Chromium, imports one thread through the CLI, then two viewports.
-      120_000,
+      // Boots the dev server (Vite + runtime) and Chromium, imports a 400-message thread through the CLI, then two
+      // viewports that each read it page by page and jump back to its start.
+      240_000,
     )
   })
 })

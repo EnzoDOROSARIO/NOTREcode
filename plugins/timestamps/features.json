@@ -27,7 +27,7 @@
         {
           "kind": "system",
           "file": "apps/web/test/timeline-long.system.test.ts",
-          "test": "reads earlier pages as the reader nears the top with the message under the eye kept in place, folds a long message, and stamps every row"
+          "test": "reads earlier pages ahead of the top with no button and no jump, jumps to an old message, folds a long message, and stamps every message"
         },
         {
           "kind": "screenshot",

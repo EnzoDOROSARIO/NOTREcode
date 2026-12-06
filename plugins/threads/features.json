@@ -425,8 +425,8 @@
     },
     {
       "id": "long-threads",
-      "title": "Read a long thread: folded briefs and earlier pages on scroll",
-      "summary": "A person's message longer than 12 lines folds to them with a fade and \"Show all N lines\", opening to \"Show less\" (page.timeline.message.lines, keyboard reachable). A thread opens on its last page; scrolling near the top reads the page before by itself, the message under the reader's eye staying where it was, and the \"Show earlier messages\" row stays the keyboard path.",
+      "title": "Read a long thread: folded briefs and older pages that load as you scroll",
+      "summary": "A person's message longer than 12 lines folds to them with a fade and \"Show all N lines\", opening to \"Show less\" (page.timeline.message.lines, keyboard reachable). A thread opens on its last page with no \"Show earlier messages\" button (owner round 52, Slack and Telegram): an unseen mark two screens above the oldest row reads the page before while the reader still scrolls, the first message on screen keeping its offset as the page lands (0 px drift on a 400-message thread). Jump to message (page.timeline.message.reveal) reads the pages down to an older message and shows it; page.timeline.earlier stays the command path.",
       "surfaces": ["web"],
       "operations": [],
       "proof": [
@@ -443,12 +443,17 @@
         {
           "kind": "system",
           "file": "apps/web/test/timeline-long.system.test.ts",
-          "test": "reads earlier pages as the reader nears the top with the message under the eye kept in place, folds a long message, and stamps every row"
+          "test": "reads earlier pages ahead of the top with no button and no jump, jumps to an old message, folds a long message, and stamps every message"
         },
         {
           "kind": "screenshot",
           "desktop": "apps/web/artifacts/timeline/long-message-folded-desktop.png",
           "phone": "apps/web/artifacts/timeline/long-message-folded-phone.png"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/thread-view-part.test.ts",
+          "test": "a jump to a message older than the loaded pages reads them one at a time, then draws and reveals it"
         }
       ]
     },
