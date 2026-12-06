@@ -72,6 +72,8 @@ class SetupRefused extends Data.TaggedError('SetupRefused')<{ readonly message: 
 interface RunOutcome {
   readonly turn: { readonly stopped: TurnStop | null; readonly outputMicros: number; readonly stderr: string }
   readonly state: string | undefined
+  /** Why the run ended the way it did (`mao -p`'s `reason`): a provider error, a cancellation. */
+  readonly reason: string | null
   readonly missed: ReadonlyArray<string>
   readonly budgetMicros: number
   readonly costMicros: number
@@ -96,7 +98,8 @@ const missedOf = (options: RunOutcome) => {
   if (options.turn.stopped === 'timeout') return `the turn was stopped: it timed out after ${options.timeoutSeconds} s`
   if (options.state === undefined) return `the turn did not run: ${failureLine(options.turn.stderr)}`
   if (options.state === 'completed') return options.missed.join('; ')
-  return [`the turn ended ${options.state}`, ...options.missed].join('; ')
+  const ended = options.reason === null ? `the turn ended ${options.state}` : `the turn ended ${options.state}: ${options.reason.slice(0, 300)}`
+  return [ended, ...options.missed].join('; ')
 }
 
 /** Where one run's `mao` runs: its workspace, its home, and the scripted model's script on a dry run. */
@@ -555,7 +558,16 @@ export const makeRunner = (services: RunnerServices) => {
         const missed = scored.lines.filter(line => line.score < 1).map(line => `${line.label}: ${line.reason}`)
         const state = Option.match(summary, { onNone: () => undefined, onSome: value => value.state })
         const cost = recordedCost({ usage, stopped: turn.stopped, estimateMicros: turn.estimateMicros })
-        const detail = detailOf({ turn, state, missed, budgetMicros: input.budgetMicros, costMicros: cost.costMicros, timeoutSeconds: input.timeoutSeconds })
+        const reason = Option.match(summary, { onNone: () => null, onSome: value => value.reason })
+        const detail = detailOf({
+          turn,
+          state,
+          reason,
+          missed,
+          budgetMicros: input.budgetMicros,
+          costMicros: cost.costMicros,
+          timeoutSeconds: input.timeoutSeconds,
+        })
         const ended = yield* Clock.currentTimeMillis
         const result: EvalResult = {
           evalId: input.evalId,
