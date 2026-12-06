@@ -2,24 +2,25 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
+import { StatusItems } from '@maocode/runtime-contracts/status-items'
 import { uiContributions } from '@maocode/runtime-contracts/ui'
 import { contribute, definePlugin, makeKernel } from '@maocode/kernel'
 import { IslandEvents } from '@maocode/web-plugin'
 import { Effect } from 'effect'
 import type { Source, SourceDiff } from '../src/contracts.ts'
 import { watchtowerPlugin } from '../src/index.ts'
-import { watchtowerChip, watchtowerPanel } from '../src/ui-metadata.ts'
-import watchtowerChipIsland, { LoadNew, WatchtowerChipMessage, WatchtowerChipNoDeps } from '../src/ui/chip.ts'
+import { watchtowerPanel, watchtowerStatus } from '../src/ui-metadata.ts'
 import watchtowerIsland, { GapRow, LoadOverview, ScanNow, WatchtowerMessage, WatchtowerNoDeps, type WatchSourceRow } from '../src/ui/watchtower.ts'
 import { database } from './harness.ts'
 
 /**
- * The Watchtower panel and its status chip (`plans/work/plugin-ui.md` chunk JJ3): the panel lists the watched projects
+ * The Watchtower panel and its status item (`plans/work/plugin-ui.md` chunk JJ3): the panel lists the watched projects
  * with their last scan (`watchtower.sources`), the “they have, we don’t” gaps and what changed since the last report
- * (`watchtower.featuremap`, `watchtower.diff`), and offers **Scan now** (`watchtower.scan`, a person’s action). The chip
- * in `statusbar.items` draws only when the last scan found commits the last report does not have yet.
+ * (`watchtower.featuremap`, `watchtower.diff`), and offers **Scan now** (`watchtower.scan`, a person’s action). The
+ * status item (`StatusItem`, data the page draws) shows only when the last scan found commits the last report does not
+ * have yet.
  *
- * Neither island starts a timer: the weekly run kind is the scheduler, and the page only reads what a scan already
+ * The panel starts no timer: the weekly run kind is the scheduler, and the page only reads what a scan already
  * recorded. `watchtower.report` writes files, so the panel never offers it.
  */
 
@@ -74,10 +75,8 @@ const loaded = (
   }> = {},
 ) => WatchtowerMessage.Loaded({ rows: [], gaps: [], sinceAt: null, sources: [], error: '', now: scannedAt + day, ...over })
 
-const chip = Locator.attr('data-watchtower', 'chip')
-
 describe('the Watchtower panel', () => {
-  it.effect('is contributed as a panel kind and a status chip, both islands of this plugin', () =>
+  it.effect('is contributed as a panel kind, its island, and a status item, data the page draws', () =>
     Effect.sync(() => {
       assert.deepStrictEqual(watchtowerPanel, {
         _tag: 'PanelKind',
@@ -90,21 +89,24 @@ describe('the Watchtower panel', () => {
         multiple: true,
         source: { _tag: 'Island', module: '@maocode/watchtower/ui/watchtower' },
       })
-      assert.deepStrictEqual(watchtowerChip, {
-        _tag: 'SlotItem',
+      // `Watchtower · N new` while the last scan found commits the last report does not have; a press opens the panel.
+      assert.deepStrictEqual(watchtowerStatus, {
+        _tag: 'StatusItem',
         plugin: 'watchtower',
-        slot: 'statusbar.items',
-        id: 'watchtower.chip',
+        id: 'new',
         title: 'Watchtower',
-        source: { _tag: 'Island', module: '@maocode/watchtower/ui/chip' },
+        query: { operation: 'watchtower.diff', field: 'newCommits' },
+        label: ['Watchtower · {count} new'],
+        command: { command: 'page.panel.open', input: { kind: 'watchtower' } },
       })
+      assert.strictEqual(StatusItems.text({ item: watchtowerStatus, answer: { newCommits: 3 } }), 'Watchtower · 3 new')
+      assert.strictEqual(StatusItems.text({ item: watchtowerStatus, answer: { newCommits: 0 } }), null)
     }),
   )
 
   it.effect('the modules the layout loads are the components with their reads provided', () =>
     Effect.sync(() => {
       assert.strictEqual(watchtowerIsland.events, IslandEvents)
-      assert.strictEqual(watchtowerChipIsland.events, IslandEvents)
     }),
   )
 
@@ -278,47 +280,10 @@ describe('the Watchtower panel', () => {
         entries.map(entry => entry.id),
         'watchtower',
       )
-      const chipEntries = yield* kernel.invoke(uiContributions, { slot: 'statusbar.items' })
       assert.deepStrictEqual(
-        chipEntries.map(entry => entry.id),
-        ['watchtower.chip'],
+        entries.flatMap(entry => (entry._tag === 'StatusItem' ? [`${entry.plugin}.${entry.id}`] : [])),
+        ['watchtower.new'],
       )
     }).pipe(Effect.scoped, Effect.provide(database), Effect.provide(NodeServices.layer)),
-  )
-})
-
-describe('the Watchtower status chip', () => {
-  it.effect('draws nothing, and no pill, while the last report has nothing newer', () =>
-    Effect.gen(function* () {
-      const s = yield* HtmlScene.make(WatchtowerChipNoDeps, {})
-      s.expectHas(LoadNew.make())
-      s.resolve(LoadNew, WatchtowerChipMessage.Loaded({ newCommits: 0, sinceAt: 1_764_500_000_000 }))
-      s.expect(chip).toBeAbsent()
-      s.expect(Locator.text('Watchtower')).toBeAbsent()
-    }),
-  )
-
-  it.effect('counts the commits the last scan found: "Watchtower · 3 new"', () =>
-    Effect.gen(function* () {
-      const s = yield* HtmlScene.make(WatchtowerChipNoDeps, {})
-      s.resolve(LoadNew, WatchtowerChipMessage.Loaded({ newCommits: 3, sinceAt: 1_764_500_000_000 }))
-      s.expect(chip).toHaveText('Watchtower · 3 new')
-    }),
-  )
-
-  it.effect('clicking it opens the panel', () =>
-    Effect.gen(function* () {
-      const s = yield* HtmlScene.make(WatchtowerChipNoDeps, {})
-      s.resolve(LoadNew, WatchtowerChipMessage.Loaded({ newCommits: 3, sinceAt: 1_764_500_000_000 }))
-      s.click(chip).emitted(IslandEvents.OpenPanel({ kind: 'watchtower', params: {} }))
-    }),
-  )
-
-  it.effect('a read this page may not make draws no pill, never an error in the status bar', () =>
-    Effect.gen(function* () {
-      const s = yield* HtmlScene.make(WatchtowerChipNoDeps, {})
-      s.resolve(LoadNew, WatchtowerChipMessage.Failed())
-      s.expect(chip).toBeAbsent()
-    }),
   )
 })

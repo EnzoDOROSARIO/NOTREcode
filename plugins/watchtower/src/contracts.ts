@@ -199,6 +199,8 @@ export const WatchDiff = Schema.Struct({
   sinceAt: Schema.NullOr(Count),
   sources: Schema.Array(SourceDiff),
   statusChanges: Schema.Array(StatusChange),
+  /** Every commit in `sources`, counted: what the status bar's `Watchtower · N new` says. */
+  newCommits: Count,
 })
 export type WatchDiff = typeof WatchDiff.Type
 

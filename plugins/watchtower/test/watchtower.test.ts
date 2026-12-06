@@ -146,6 +146,11 @@ describe('watchtower', () => {
 
       const empty = yield* kernel.invoke(watchtowerDiff, {})
       assert.strictEqual(empty.sinceReportId, null)
+      // The status item's count: every commit since the report, across every project (`newCommits`).
+      assert.strictEqual(
+        empty.newCommits,
+        empty.sources.reduce((total, change) => total + change.commits.length, 0),
+      )
 
       yield* kernel.invoke(watchtowerScan, { offline: true })
       const target = `${world.home}/COMPARISON.md`
@@ -166,7 +171,7 @@ describe('watchtower', () => {
 
       const unchanged = yield* kernel.invoke(watchtowerDiff, {})
       assert.strictEqual(unchanged.sinceReportId, report.reportId)
-      assert.deepStrictEqual([unchanged.sources, unchanged.statusChanges], [[], []])
+      assert.deepStrictEqual([unchanged.sources, unchanged.statusChanges, unchanged.newCommits], [[], [], 0])
 
       yield* TestClock.adjust('1 hour')
       yield* fs.writeFileString(`${world.alpha}/README.md`, `${yield* fs.readFileString(`${world.alpha}/README.md`)}\n## Subagents\n`)

@@ -240,7 +240,8 @@ const diffSince = (input: {
       if (before !== undefined && before !== cell.status) statusChanges.push({ featureId: row.id, projectId, before, after: cell.status })
     }
   }
-  return { sinceReportId: input.report?.id ?? null, sinceAt: input.report?.at ?? null, sources, statusChanges }
+  const newCommits = sources.reduce((total, change) => total + change.commits.length, 0)
+  return { sinceReportId: input.report?.id ?? null, sinceAt: input.report?.at ?? null, sources, statusChanges, newCommits }
 }
 
 /** COMPARISON.md rendering and the report diff. */

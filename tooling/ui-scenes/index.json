@@ -10508,7 +10508,8 @@
                 "sinceReportId": null,
                 "sinceAt": null,
                 "sources": [],
-                "statusChanges": []
+                "statusChanges": [],
+                "newCommits": 0
               }
             }
           },
@@ -10729,7 +10730,8 @@
                     "before": "unknown",
                     "after": "yes"
                   }
-                ]
+                ],
+                "newCommits": 1
               }
             }
           },
@@ -10945,7 +10947,8 @@
                     "featuresRemoved": []
                   }
                 ],
-                "statusChanges": []
+                "statusChanges": [],
+                "newCommits": 7
               }
             }
           },
@@ -11174,6 +11177,206 @@
                 "pairing": "33333333-4444-5555-6666-777777777777",
                 "expiresAt": 1795478700000,
                 "participant": "owner"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "watchtower-status",
+        "label": "The status bar item after a scan: Watchtower · N new",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "watchtower.diff",
+            "reply": {
+              "ok": true,
+              "output": {
+                "sinceReportId": "rep-1",
+                "sinceAt": 1795478400000,
+                "sources": [
+                  {
+                    "sourceId": "t3code",
+                    "fromHead": "1a2b3c4d5e6f",
+                    "toHead": "9f2c41ab77e0",
+                    "commits": [
+                      {
+                        "hash": "9f2c41ab77e0aa",
+                        "at": "2026-12-04T07:40:00.000Z",
+                        "author": "upstream",
+                        "subject": "feat(mcp): serve signed-in MCP servers to every CLI agent"
+                      },
+                      {
+                        "hash": "8e1b30aa66d0bb",
+                        "at": "2026-12-03T16:12:00.000Z",
+                        "author": "upstream",
+                        "subject": "fix(diff): review the files a stopped turn changed"
+                      }
+                    ],
+                    "featuresAdded": ["MCP gateway for CLI agents"],
+                    "featuresRemoved": []
+                  },
+                  {
+                    "sourceId": "opencode",
+                    "fromHead": "aaaaaaa1111",
+                    "toHead": "b135b59e2960",
+                    "commits": [
+                      {
+                        "hash": "b135b59e2960aa",
+                        "at": "2026-12-04T03:15:00.000Z",
+                        "author": "upstream",
+                        "subject": "feat(mcp): keep tools listed and reconnect on the next call"
+                      },
+                      {
+                        "hash": "a024a48d1850bb",
+                        "at": "2026-12-02T11:02:00.000Z",
+                        "author": "upstream",
+                        "subject": "feat(palette): jump to a session by pasting its id"
+                      }
+                    ],
+                    "featuresAdded": [],
+                    "featuresRemoved": []
+                  },
+                  {
+                    "sourceId": "claude-code",
+                    "fromHead": "3c0d9b8a2a10",
+                    "toHead": "4d1e0c9a3b21",
+                    "commits": [
+                      {
+                        "hash": "4d1e0c9a3b21cc",
+                        "at": "2026-12-03T21:30:00.000Z",
+                        "author": "upstream",
+                        "subject": "Interrupt hook event says who stopped the turn"
+                      },
+                      {
+                        "hash": "3c0d9b8a2a10dd",
+                        "at": "2026-12-02T09:45:00.000Z",
+                        "author": "upstream",
+                        "subject": "/code-review follows folder-level REVIEW.md files"
+                      }
+                    ],
+                    "featuresAdded": [],
+                    "featuresRemoved": []
+                  },
+                  {
+                    "sourceId": "codex",
+                    "fromHead": "66aa8d00b3e1",
+                    "toHead": "77ab9e10c4f2",
+                    "commits": [
+                      {
+                        "hash": "77ab9e10c4f2ee",
+                        "at": "2026-12-02T14:20:00.000Z",
+                        "author": "upstream",
+                        "subject": "hooks: onFailure block makes a failing PreToolUse hook stop the tool"
+                      }
+                    ],
+                    "featuresAdded": [],
+                    "featuresRemoved": []
+                  }
+                ],
+                "statusChanges": [],
+                "newCommits": 7
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "watchtower-status-phone",
+        "label": "The status bar item on a phone, a 44 px target",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "watchtower.diff",
+            "reply": {
+              "ok": true,
+              "output": {
+                "sinceReportId": "rep-1",
+                "sinceAt": 1795478400000,
+                "sources": [
+                  {
+                    "sourceId": "t3code",
+                    "fromHead": "1a2b3c4d5e6f",
+                    "toHead": "9f2c41ab77e0",
+                    "commits": [
+                      {
+                        "hash": "9f2c41ab77e0aa",
+                        "at": "2026-12-04T07:40:00.000Z",
+                        "author": "upstream",
+                        "subject": "feat(mcp): serve signed-in MCP servers to every CLI agent"
+                      },
+                      {
+                        "hash": "8e1b30aa66d0bb",
+                        "at": "2026-12-03T16:12:00.000Z",
+                        "author": "upstream",
+                        "subject": "fix(diff): review the files a stopped turn changed"
+                      }
+                    ],
+                    "featuresAdded": ["MCP gateway for CLI agents"],
+                    "featuresRemoved": []
+                  },
+                  {
+                    "sourceId": "opencode",
+                    "fromHead": "aaaaaaa1111",
+                    "toHead": "b135b59e2960",
+                    "commits": [
+                      {
+                        "hash": "b135b59e2960aa",
+                        "at": "2026-12-04T03:15:00.000Z",
+                        "author": "upstream",
+                        "subject": "feat(mcp): keep tools listed and reconnect on the next call"
+                      },
+                      {
+                        "hash": "a024a48d1850bb",
+                        "at": "2026-12-02T11:02:00.000Z",
+                        "author": "upstream",
+                        "subject": "feat(palette): jump to a session by pasting its id"
+                      }
+                    ],
+                    "featuresAdded": [],
+                    "featuresRemoved": []
+                  },
+                  {
+                    "sourceId": "claude-code",
+                    "fromHead": "3c0d9b8a2a10",
+                    "toHead": "4d1e0c9a3b21",
+                    "commits": [
+                      {
+                        "hash": "4d1e0c9a3b21cc",
+                        "at": "2026-12-03T21:30:00.000Z",
+                        "author": "upstream",
+                        "subject": "Interrupt hook event says who stopped the turn"
+                      },
+                      {
+                        "hash": "3c0d9b8a2a10dd",
+                        "at": "2026-12-02T09:45:00.000Z",
+                        "author": "upstream",
+                        "subject": "/code-review follows folder-level REVIEW.md files"
+                      }
+                    ],
+                    "featuresAdded": [],
+                    "featuresRemoved": []
+                  },
+                  {
+                    "sourceId": "codex",
+                    "fromHead": "66aa8d00b3e1",
+                    "toHead": "77ab9e10c4f2",
+                    "commits": [
+                      {
+                        "hash": "77ab9e10c4f2ee",
+                        "at": "2026-12-02T14:20:00.000Z",
+                        "author": "upstream",
+                        "subject": "hooks: onFailure block makes a failing PreToolUse hook stop the tool"
+                      }
+                    ],
+                    "featuresAdded": [],
+                    "featuresRemoved": []
+                  }
+                ],
+                "statusChanges": [],
+                "newCommits": 7
               }
             }
           }

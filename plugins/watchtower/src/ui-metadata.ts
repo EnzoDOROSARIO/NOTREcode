@@ -2,7 +2,7 @@ import type { UiContribution } from '@maocode/runtime-contracts/ui'
 
 /**
  * The two entries watchtower contributes (`plans/work/plugin-ui.md` chunk JJ3): the panel, which lists the watched
- * projects, the gaps and the changes since the last report, and the status chip, which draws only while the last scan
+ * projects, the gaps and the changes since the last report, and the status item, which draws only while the last scan
  * found commits the last report does not have yet. Plain data, so `ui.contributions` lists them without loading a view.
  */
 
@@ -19,12 +19,17 @@ export const watchtowerPanel = {
   source: { _tag: 'Island', module: '@maocode/watchtower/ui/watchtower' },
 } satisfies UiContribution
 
-/** The status-bar chip: `Watchtower · N new` while the last report is behind the last scan. */
-export const watchtowerChip = {
-  _tag: 'SlotItem',
+/**
+ * The status item: `Watchtower · N new` while the last scan found commits the last report does not have, nothing
+ * otherwise; a press opens the panel. Data only (`StatusItem`), so the web status bar, the TUI status line and `mao
+ * status` draw it alike; with no `watch`, the page reads it every 30 s while visible (one database read).
+ */
+export const watchtowerStatus = {
+  _tag: 'StatusItem',
   plugin: 'watchtower',
-  slot: 'statusbar.items',
-  id: 'watchtower.chip',
+  id: 'new',
   title: 'Watchtower',
-  source: { _tag: 'Island', module: '@maocode/watchtower/ui/chip' },
+  query: { operation: 'watchtower.diff', field: 'newCommits' },
+  label: ['Watchtower · {count} new'],
+  command: { command: 'page.panel.open', input: { kind: 'watchtower' } },
 } satisfies UiContribution

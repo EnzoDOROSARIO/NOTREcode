@@ -30,7 +30,7 @@ import { defaultSources, defaultSummaryModel, WatchtowerOptions } from './option
 import { expandHome, readSource } from './read-source.ts'
 import { Comparison } from './render.ts'
 import { makeStore, migrations, type Snapshot } from './store.ts'
-import { watchtowerChip, watchtowerPanel } from './ui-metadata.ts'
+import { watchtowerPanel, watchtowerStatus } from './ui-metadata.ts'
 
 const summaryPrompt = (source: Source, scan: SourceScan) =>
   [
@@ -298,7 +298,7 @@ export const watchtowerPlugin = (options: WatchtowerOptions = {}) =>
         contribute(watchtowerDiff).impl({ name: 'snapshots', run: () => diff }),
         contribute(watchtowerRuns).impl({ name: 'sqlite', run: input => store.runs(input.limit ?? 50) }),
         // The panel and the status-bar chip (`plans/work/plugin-ui.md`): a kernel without the layout plugin skips them.
-        contributeUi({ plugin: 'watchtower', entries: [watchtowerPanel, watchtowerChip] }),
+        contributeUi({ plugin: 'watchtower', entries: [watchtowerPanel, watchtowerStatus] }),
         ...summary,
       ]
     }),

@@ -434,8 +434,18 @@ const drawn = {
       }),
   },
   watchtower: {
-    draw: ({ element, client }: SceneDraw) =>
+    draw: ({ element, client, scene }: SceneDraw) =>
       Effect.gen(function* () {
+        // The status item is data the page draws with its one generic chip (`StatusItem`), as the status bar does.
+        if (scene.startsWith('watchtower-status')) {
+          const [chip, declared] = yield* Effect.all([
+            loading(() => import('@maocode/web-plugin/status-item')),
+            loading(() => import('@maocode/watchtower/ui-metadata')),
+          ])
+          const island = chip.statusItemIsland(declared.watchtowerStatus)
+          yield* mountIsland({ component: island.component, events: island.events, props: {}, element, layer: kernelLayer(client), onEvent: () => {} })
+          return
+        }
         const module = yield* loading(() => import('@maocode/watchtower/ui/watchtower'))
         yield* mountIsland({ component: module.Watchtower, events: module.WatchtowerEvents, props: {}, element, layer: kernelLayer(client), onEvent: () => {} })
       }),

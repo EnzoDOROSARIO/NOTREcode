@@ -105,7 +105,6 @@ export const pluginIslands = {
   '@maocode/tools-core/ui/folder-ask': () => import('@maocode/tools-core/ui/folder-ask'),
   '@maocode/tools-core/ui/tool-body': () => import('@maocode/tools-core/ui/tool-body'),
   '@maocode/triggers/ui/triggers': () => import('@maocode/triggers/ui/triggers'),
-  '@maocode/watchtower/ui/chip': () => import('@maocode/watchtower/ui/chip'),
   '@maocode/watchtower/ui/watchtower': () => import('@maocode/watchtower/ui/watchtower'),
   '@maocode/web-app/ui/copy-url': () => import('@maocode/web-app/ui/copy-url'),
   '@maocode/web-auth/ui/access-requests': () => import('@maocode/web-auth/ui/access-requests'),

@@ -19,7 +19,7 @@
   "panel:memory": "329a6783e135baa82c487d90c205b1da52df83e277219a2d56c77e9e96625e7d",
   "panel:models": "278ced288029079b76f3cb3abce3211226bbc7acb61f483c770a076714fafbff",
   "panel:notification-routing": "ded2a21119996c4f49c376b3c02c7b2d1be85f611b940d77eb30a7f9bddfd8a6",
-  "panel:plugin-manager": "491ef1c7c03027cf643263fbdd949ea2707465df5c3d27f6a3387d51c35e5b4d",
+  "panel:plugin-manager": "7718c149e816b576865170deabac3f986477cfaaee9c5e2081a936bdb1249301",
   "panel:processes": "80188778f624d98e3ccca721af333106957b1c7db4e7986b5e9000739ba10f59",
   "panel:reviews": "68f02cdeccc741152cf74a97c1cd88917ad6b62426eafeb2fe50dfdb9741bd2b",
   "panel:runs": "d3488d3b38d183f6e8c604e478c6d567bb51fd12f26e9dc7459a8f4bfb35b0a0",
@@ -47,7 +47,7 @@
   "scene:inbox": "9fad666731a2815fbe3b976d04ce304432114cd4325933234f4b2c37a2079bd6",
   "scene:invites": "c61256034457c992bdd6672746d1714b6c3f3ec03b2628dc573a84d928cc0231",
   "scene:notification-routing": "ded2a21119996c4f49c376b3c02c7b2d1be85f611b940d77eb30a7f9bddfd8a6",
-  "scene:plugin-manager": "491ef1c7c03027cf643263fbdd949ea2707465df5c3d27f6a3387d51c35e5b4d",
+  "scene:plugin-manager": "7718c149e816b576865170deabac3f986477cfaaee9c5e2081a936bdb1249301",
   "scene:portals": "ad8073564f1ddb736297e62b10ebfb71bca9bd5b41e61d7d2e1600eba6d51e6a",
   "scene:processes": "80188778f624d98e3ccca721af333106957b1c7db4e7986b5e9000739ba10f59",
   "scene:project-scripts": "510bec0c1f75fc8aa87a3b1f77202dc71fbaa4ce70f32cb4ed11ff1dded0e3ba",
@@ -57,5 +57,5 @@
   "scene:skills": "f876f9ac7360470b7a05035e11e845f163ba407d4cc53bec255bcc2ced420209",
   "scene:thread-notify": "b28162ccc2aca3da286a1b6e8861173fa9f0d938ca1ef9b5c36109a21391478a",
   "scene:tools-core": "45574616adff329d0d9ee5f224714b9659530afaa1c0ab1b3b83686748e1c44d",
-  "scene:watchtower": "dd1b59bbb42e2a35e3eeba7e20448154978207572bf57cbdb12ba50d77b2e929"
+  "scene:watchtower": "d51c7901e42947b09a4447514fe2850603c06b2bc0075766a45475329b152a67"
 }

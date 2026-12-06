@@ -61,6 +61,7 @@ const diff = (input: { readonly sources: ReadonlyArray<SourceDiff>; readonly sta
   sinceAt: reported,
   sources: [...input.sources],
   statusChanges: [...input.statusChanges],
+  newCommits: input.sources.reduce((total, change) => total + change.commits.length, 0),
 })
 
 const commit = {
@@ -275,6 +276,21 @@ export default defineScenes({
         { operation: 'watchtower.sources', reply: sourcesOf(realisticSources) },
         { operation: 'tui.pair', reply: lease },
       ],
+    },
+    // The status item (`watchtowerStatus`, additions A7): data the page draws with its generic chip, from `watchtower.diff`.
+    {
+      id: 'watchtower-status',
+      label: 'The status bar item after a scan: Watchtower · N new',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: [{ operation: 'watchtower.diff', reply: { ok: true, output: realisticDiff } }],
+    },
+    {
+      id: 'watchtower-status-phone',
+      label: 'The status bar item on a phone, a 44 px target',
+      state: 'phone',
+      viewport: 'phone',
+      fixtures: [{ operation: 'watchtower.diff', reply: { ok: true, output: realisticDiff } }],
     },
   ],
 })

@@ -546,7 +546,7 @@ Decided by the council on 2026-12-06 ([research](../docs/research/mcp-servers-co
 | "New secret…" in a reference field                                                                                                            | DEFERRED  | `secrets.list` only names aliases something references, so a new key means the Secrets page first; a masked create in place calls `secrets.set`.                                      | same                                                                                                                                           | 2026-12-06 |
 | Per-thread scope, pause a server for one send, per-tool toggles, a "checked N s ago" line                                                     | DEFERRED  | A second availability model before the persistent switch has users; tools stay installation-wide.                                                                                     | same                                                                                                                                           | 2026-12-06 |
 
-## Additions A1–A4, A6 (2026-12-06)
+## Additions A1–A4, A6, A7 (2026-12-06)
 
 Landed per [plans/work/additions-2026-12-04.md](work/additions-2026-12-04.md) §5; these parts did not.
 
@@ -559,3 +559,5 @@ Landed per [plans/work/additions-2026-12-04.md](work/additions-2026-12-04.md) §
 | Run in terminal in a terminal already open on the thread                                                           | DEFERRED | A new tab never lands in a shell busy with something else; reusing one needs "is it at its prompt", which `terminal.follow`'s `Running` gives only about once a second |
 | Code block actions outside the timeline (the backlog, the Files Markdown preview) and in the TUI                   | DEFERRED | An action is a page command and those views have no page-command host yet; their `markdown.code:<language>` items already draw                                         |
 | The artifacts card's `text/vnd.mermaid` renderer folded into `diagrams`                                            | DEFERRED | It loads a pinned Mermaid build inside its own sandbox with its own CSP and test; one renderer is the goal (golden rule 15), not part of this move                     |
+| A press on a status item in the TUI                                                                                | DEFERRED | The TUI runs no page commands yet; the item draws its text, and `mao status` prints it                                                                                 |
+| Keep-awake and host-monitor as `StatusItem`s                                                                       | DEFERRED | Keep-awake's popover names the holders and host-monitor draws meters and byte formats: a text label would lose both                                                    |
