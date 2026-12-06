@@ -108,8 +108,55 @@ describe('the Files panel', () => {
         .click(Locator.attr('aria-label', 'Line 2'))
         .expectExact(filesUrl.save({ line: '2' }))
         .resolve(filesUrl.writing, undefined)
-        .expect(Locator.attr('data-files-status'))
-        .toHaveText(/src\/index\.ts:2/u)
+        .expect(Locator.attr('data-files-viewer', 'src/index.ts'))
+        .toHaveAttribute('data-files-selected-line', '2')
+    }),
+  )
+
+  // GitHub's code view and VS Code put the tree beside the file; a narrow pane (a phone, a thin dock) shows one at a
+  // time, as GitHub mobile does: a file replaces the tree, Back returns to it.
+  it.effect('shows the file beside the tree, and in a narrow pane takes turns with it: a file replaces the tree, Back returns', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      s.expect(Locator.attr('data-files-panel', 't1'))
+        .toHaveAttribute('data-files-pane', 'tree')
+        .click(Locator.attr('data-files-file', 'README.md'))
+        .resolve(filesUrl.writing, undefined)
+        .resolve(OpenFile, FilesMessage.Opened({ path: 'README.md', text: '# Hello\n', bytes: 8 }))
+        .resolve(HighlightFile, FilesMessage.Highlighted({ path: 'README.md', text: '# Hello\n', lines: null }))
+        .expect(Locator.attr('data-files-panel', 't1'))
+        .toHaveAttribute('data-files-pane', 'file')
+        .expect(Locator.attr('data-files-tree-column'))
+        .toExist()
+        .click(Locator.attr('data-files-action', 'back'))
+        .resolve(HtmlCommand.Focus, { found: true })
+        .expect(Locator.attr('data-files-panel', 't1'))
+        .toHaveAttribute('data-files-pane', 'tree')
+    }),
+  )
+
+  // VS Code's breadcrumbs and GitHub's path: each folder of the open file is a button that shows it in the tree.
+  it.effect('names the open file by its path, one button per folder that reveals the folder in the tree', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(FilesNoDeps, {})
+      s.resolve(StartFiles, FilesMessage.Started({ thread: 't1', file: 'src/index.ts', line: 0 }))
+        .resolve(ListFolder, FilesMessage.Listed({ path: '', entries: root, truncated: false }))
+        .resolve(ListFolder, FilesMessage.Listed({ path: 'src', entries: src, truncated: false }))
+        .resolve(OpenFile, FilesMessage.Opened({ path: 'src/index.ts', text: 'a\n', bytes: 2 }))
+        .resolve(HighlightFile, FilesMessage.Highlighted({ path: 'src/index.ts', text: 'a\n', lines: null }))
+        .expect(Locator.attr('data-files-crumb-file'))
+        .toHaveText('index.ts')
+        .click(Locator.attr('data-files-folder', 'src'))
+        .expect(Locator.attr('data-files-node', 'src'))
+        .toHaveAttribute('aria-expanded', 'false')
+        .click(Locator.attr('data-files-crumb', 'src'))
+        .resolve(HtmlCommand.Focus, { found: true })
+        .expect(Locator.attr('data-files-node', 'src'))
+        .toHaveAttribute('aria-expanded', 'true')
+        .expect(Locator.attr('data-files-folder', 'src'))
+        .toHaveAttribute('tabindex', '0')
+        .expect(Locator.attr('data-files-panel', 't1'))
+        .toHaveAttribute('data-files-pane', 'tree')
     }),
   )
 
@@ -145,8 +192,8 @@ describe('the Files panel', () => {
         .resolve(HtmlCommand.ScrollIntoView, { found: true })
         .expect(Locator.attr('data-files-node', 'src'))
         .toHaveAttribute('aria-expanded', 'true')
-        .expect(Locator.attr('data-files-status'))
-        .toHaveText(/src\/index\.ts:2/u)
+        .expect(Locator.attr('data-files-viewer', 'src/index.ts'))
+        .toHaveAttribute('data-files-selected-line', '2')
     }),
   )
 

@@ -66,6 +66,10 @@ export const FilesMessage = UiSchema.TaggedEnum({
   ClickedFile: { path: Schema.String },
   ClickedLine: { line: Schema.Int },
   ClickedTree: {},
+  /** A breadcrumb folder pressed: the tree shows it, open and under the cursor (VS Code's breadcrumbs, GitHub's path). */
+  ClickedCrumb: { path: Schema.String },
+  /** Back to the tree from the file, in a narrow pane where the two take turns (GitHub mobile). */
+  ClickedBack: {},
   ClickedRefresh: {},
   Opened: { path: Schema.String, text: Schema.String, bytes: Schema.Int },
   OpenedImage: { path: Schema.String, src: Schema.String, bytes: Schema.Int },
@@ -100,6 +104,8 @@ const FilesModel = Schema.Struct({
   /** The tree's one tab stop, the row the keys move from (`''`: the open file, else the first row). */
   cursor: Schema.String,
   showTree: Schema.Boolean,
+  /** Which of the two a narrow pane shows: wide, the tree sits beside the file and this only remembers the last one. */
+  pane: Schema.Literals(['tree', 'file']),
   file: Schema.String,
   line: Schema.Int,
   doc: DocStatus,
@@ -329,63 +335,106 @@ const rowBase = {
   display: 'flex',
   alignItems: 'center',
   gap: 0.75,
+  boxSizing: 'border-box',
   width: '100%',
-  minHeight: '24px',
+  height: '28px',
   paddingRight: 1,
   border: 0,
   borderRadius: 'sm',
   backgroundColor: 'transparent',
   color: 'fg',
   font: 'inherit',
-  fontSize: 'sm',
+  fontSize: 'md',
   textAlign: 'start',
   cursor: 'pointer',
   _hover: { backgroundColor: 'bg-hover' },
   _focusVisible: { outline: '2px solid', outlineColor: 'accent', outlineOffset: '-2px' },
+  phone: { height: '44px' },
+} as const
+
+const column = { display: 'flex', flexDirection: 'column', minWidth: 0, minHeight: 0 } as const
+
+/** The tree column beside the file (GitHub's code view, VS Code's explorer): 260 px wide, the whole pane when narrow. */
+const treeColumnBase = {
+  ...column,
+  flex: 'none',
+  width: '260px',
+  borderRightWidth: '1px',
+  borderRightStyle: 'solid',
+  borderRightColor: 'border',
+  backgroundColor: 'bg-sidebar',
+  paneCompact: { width: '100%', borderRightWidth: 0 },
+} as const
+
+const bar = {
+  display: 'flex',
+  alignItems: 'center',
+  gap: 0.5,
+  flex: 'none',
+  boxSizing: 'border-box',
+  height: '40px',
+  paddingInline: 1,
+  borderBottomWidth: '1px',
+  borderBottomStyle: 'solid',
+  borderBottomColor: 'border',
+  phone: { height: '52px' },
 } as const
 
 const styles = {
-  root: css.class({ display: 'flex', flexDirection: 'column', width: '100%', height: '100%', minHeight: 0, backgroundColor: 'bg', color: 'fg' }),
-  bar: css.class({
-    display: 'flex',
-    alignItems: 'center',
-    gap: 0.5,
-    flex: 'none',
-    minHeight: '32px',
-    paddingInline: 1,
-    borderBottomWidth: '1px',
-    borderBottomStyle: 'solid',
-    borderBottomColor: 'border',
-  }),
-  crumb: css.class({ flex: '1 1 0px', minWidth: 0, fontSize: 'sm', fontFamily: 'mono', color: 'fg-muted' }),
-  pressed: css.class({ backgroundColor: 'bg-active', color: 'fg' }),
-  tree: css.class({
-    flex: 'none',
-    maxHeight: '40%',
-    minHeight: '96px',
-    overflow: 'auto',
-    paddingBlock: 0.5,
+  root: css.class({ containerType: 'inline-size', width: '100%', height: '100%', minHeight: 0, backgroundColor: 'bg', color: 'fg' }),
+  layout: css.class({ display: 'flex', width: '100%', height: '100%', minHeight: 0 }),
+  /** Wide: shown beside the file; narrow: shown while the pane is on the tree. One class per case, so no rule fights another. */
+  tree: {
+    both: css.class(treeColumnBase),
+    wideOnly: css.class(treeColumnBase, { paneCompact: { display: 'none' } }),
+    narrowOnly: css.class(treeColumnBase, { display: 'none', paneCompact: { display: 'flex' } }),
+    none: css.class(treeColumnBase, { display: 'none' }),
+  },
+  file: {
+    shown: css.class(column, { flex: '1 1 0px' }),
+    wideOnly: css.class(column, { flex: '1 1 0px', paneCompact: { display: 'none' } }),
+  },
+  bar: css.class(bar),
+  treeBar: css.class(bar, { paddingInlineStart: '12px' }),
+  treeTitle: css.class({ flex: '1 1 0px', minWidth: 0, fontSize: 'md', fontWeight: 'medium', color: 'fg' }),
+  /** Back to the tree: only a narrow pane has one, the wide tree is always beside the file. */
+  back: css.class({ display: 'none', paneCompact: { display: 'inline-flex' } }),
+  /** The wide tree's toggle: a narrow pane has Back instead. */
+  treeToggle: css.class({ paneCompact: { display: 'none' } }),
+  crumbs: css.class({ display: 'flex', alignItems: 'center', flex: '1 1 0px', minWidth: 0, overflow: 'hidden', fontSize: 'md', whiteSpace: 'nowrap' }),
+  crumb: css.class({
+    flex: '0 1 auto',
+    minWidth: 0,
     paddingInline: 0.5,
-    borderBottomWidth: '1px',
-    borderBottomStyle: 'solid',
-    borderBottomColor: 'border',
-  }),
-  treeHeading: css.class({
-    margin: 0,
-    paddingInline: 1,
-    paddingBlock: 0.5,
-    fontSize: 'xs',
-    fontWeight: 'semibold',
-    letterSpacing: 'open',
-    textTransform: 'uppercase',
+    height: '24px',
+    border: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
     color: 'fg-muted',
+    font: 'inherit',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+    _focusVisible: { outline: '2px solid', outlineColor: 'accent', outlineOffset: '-2px' },
+    // A deep path keeps the file name: the folders give way first, as VS Code's breadcrumbs do.
+    paneNarrow: { display: 'none' },
   }),
+  crumbSep: css.class({ flex: 'none', color: 'fg-subtle', paddingInline: 0.25, paneNarrow: { display: 'none' } }),
+  crumbFile: css.class({ flex: '0 1 auto', minWidth: 0, paddingInline: 0.5, color: 'fg', fontWeight: 'medium' }),
+  pressed: css.class({ backgroundColor: 'bg-active', color: 'fg' }),
+  treeBody: css.class({ flex: '1 1 0px', minHeight: 0, overflow: 'auto', paddingBlock: 0.5, paddingInline: 0.5 }),
   group: css.class({ listStyle: 'none', margin: 0, padding: 0 }),
+  /** VS Code's indent guide: a hairline under an open folder's chevron, so a deep tree keeps its shape. */
+  nested: css.class({ listStyle: 'none', margin: 0, padding: 0, position: 'relative' }),
   row: css.class(rowBase),
-  rowActive: css.class(rowBase, { backgroundColor: 'bg-active', fontWeight: 'medium', _hover: { backgroundColor: 'bg-active' } }),
+  rowActive: css.class(rowBase, {
+    backgroundColor: 'bg-active',
+    $raw: { boxShadow: 'inset 2px 0 0 var(--mao-color-accent)' },
+    _hover: { backgroundColor: 'bg-active' },
+  }),
   rowIgnored: css.class({ color: 'fg-subtle' }),
-  icon: css.class({ color: 'fg-muted', width: '14px', height: '14px' }),
-  spacer: css.class({ display: 'inline-flex', flex: 'none', width: '16px' }),
+  icon: css.class({ color: 'fg-subtle', width: '16px', height: '16px' }),
+  chevron: css.class({ color: 'fg-subtle', width: '12px', height: '12px' }),
+  spacer: css.class({ display: 'inline-flex', flex: 'none', width: '12px' }),
   note: css.class({ margin: 0, paddingInline: 1, paddingBlock: 0.5, fontSize: 'sm', color: 'fg-muted' }),
   failed: css.class({ margin: 0, paddingInline: 1, paddingBlock: 0.5, fontSize: 'sm', color: 'danger-ink' }),
   banner: css.class({
@@ -394,7 +443,7 @@ const styles = {
     flexWrap: 'wrap',
     gap: 1,
     flex: 'none',
-    paddingInline: 2,
+    paddingInline: 1.5,
     paddingBlock: 1,
     fontSize: 'sm',
     backgroundColor: 'warning-subtle',
@@ -404,18 +453,19 @@ const styles = {
   }),
   bannerText: css.class({ flex: '1 1 200px', minWidth: 0 }),
   bannerActions: css.class({ display: 'flex', alignItems: 'center', gap: 1 }),
-  body: css.class({ position: 'relative', flex: '1 1 0px', minHeight: 0, overflow: 'auto' }),
-  code: css.class({ margin: 0, paddingBlock: 1, fontFamily: 'mono', fontSize: 'sm', lineHeight: 'normal', minWidth: 'max-content' }),
-  line: css.class({ display: 'flex', minHeight: '20px', _hover: { backgroundColor: 'bg-hover' } }),
-  lineSelected: css.class({ display: 'flex', minHeight: '20px', backgroundColor: 'accent-subtle' }),
+  body: css.class({ position: 'relative', flex: '1 1 0px', minHeight: 0, overflow: 'auto', backgroundColor: 'bg' }),
+  code: css.class({ margin: 0, paddingBlock: 1, fontFamily: 'mono', fontSize: 'sm', lineHeight: 'code', minWidth: 'max-content' }),
+  line: css.class({ display: 'flex', _hover: { backgroundColor: 'bg-hover' } }),
+  lineSelected: css.class({ display: 'flex', backgroundColor: 'accent-subtle' }),
   gutter: css.class({
     flex: 'none',
-    width: '56px',
+    width: '52px',
     paddingRight: 2,
     border: 0,
     backgroundColor: 'transparent',
     color: 'fg-subtle',
     font: 'inherit',
+    lineHeight: 'inherit',
     textAlign: 'end',
     fontVariantNumeric: 'tabular-nums',
     cursor: 'pointer',
@@ -437,7 +487,7 @@ const styles = {
     color: 'fg',
     fontFamily: 'mono',
     fontSize: 'sm',
-    lineHeight: 'normal',
+    lineHeight: 'code',
     whiteSpace: 'pre',
     tabSize: 2,
     _focusVisible: { outline: 'none' },
@@ -446,20 +496,7 @@ const styles = {
   }),
   preview: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 2, padding: 3, minHeight: '100%' }),
   image: css.class({ maxWidth: '100%', maxHeight: '70vh', objectFit: 'contain' }),
-  status: css.class({
-    display: 'flex',
-    alignItems: 'center',
-    gap: 2,
-    flex: 'none',
-    minHeight: '24px',
-    paddingInline: 2,
-    fontSize: 'xs',
-    color: 'fg-muted',
-    borderTopWidth: '1px',
-    borderTopStyle: 'solid',
-    borderTopColor: 'border',
-  }),
-  statusPath: css.class({ flex: '1 1 0px', minWidth: 0, fontFamily: 'mono' }),
+  meta: css.class({ flex: 'none', fontSize: 'xs', color: 'fg-subtle', fontVariantNumeric: 'tabular-nums', paneNarrow: { display: 'none' } }),
 }
 
 const FilesDef = Html.component({ name: 'Files', model: FilesModel, message: FilesMessage, events: IslandEvents })
@@ -467,10 +504,13 @@ type H = Html.H<FilesMessage>
 
 const icon = (h: H, mask: string) => h.span.attr('aria-hidden', 'true').class(classes(mask, styles.icon))
 
-/** One folder's rows, its open subfolders nested under it, as dshfiles' tree draws them. */
+/** Where a row at `depth` starts: 12 px a level, VS Code's explorer step with its chevron. */
+const indentOf = (depth: number) => 6 + depth * 12
+
+/** One folder's rows, its open subfolders nested under it with an indent guide, as VS Code's explorer draws them. */
 const folderRows = (h: H, model: FilesModel, folder: string, depth: number, cursor: string): View.Children<FilesMessage> => {
   const state = model.dirs[folder]
-  const indent = `${4 + depth * 12}px`
+  const indent = `${indentOf(depth)}px`
   if (state === undefined || state.status === 'loading')
     return [h.li.attr('role', 'none').class(styles.note).style({ paddingInlineStart: indent }).children('Loading…')]
   if (state.status === 'failed') return [h.li.attr('role', 'none').attr('data-files-list-error', folder).class(styles.failed).children(state.error)]
@@ -495,14 +535,20 @@ const folderRows = (h: H, model: FilesModel, folder: string, depth: number, curs
               .style({ paddingInlineStart: indent })
               .on('click', FilesMessage.ClickedFolder({ path }))
               .children(
-                h.span.attr('aria-hidden', 'true').class(open ? iconMasks.chevronDown : iconMasks.chevron),
+                h.span.attr('aria-hidden', 'true').class(classes(open ? iconMasks.chevronDown : iconMasks.chevron, styles.chevron)),
                 icon(h, iconMasks.folder),
                 h.span.class(truncate).children(entry.name),
               ),
             open
               ? h.ul
                   .attr('role', 'group')
-                  .class(styles.group)
+                  .class(styles.nested)
+                  .style({
+                    backgroundImage: 'linear-gradient(var(--mao-color-border), var(--mao-color-border))',
+                    backgroundSize: '1px 100%',
+                    backgroundRepeat: 'no-repeat',
+                    backgroundPosition: `${indentOf(depth) + 6}px 0`,
+                  })
                   .children(...folderRows(h, model, path, depth + 1, cursor))
               : null,
           ),
@@ -552,6 +598,7 @@ const viewer = (h: H, model: FilesModel) => {
   if (lines.at(-1) === '' && lines.length > 1) lines.pop()
   return h.div
     .attr('data-files-viewer', model.file)
+    .attr('data-files-selected-line', String(model.line))
     .attr('role', 'region')
     .attr('aria-label', model.file)
     .class(styles.code)
@@ -644,6 +691,124 @@ const actions = (h: H, model: FilesModel) => {
   ]
 }
 
+/** The tree column's class: beside the file when wide (unless hidden), in turn with it when narrow. */
+const treeClass = (model: FilesModel) => {
+  if (model.showTree) return model.pane === 'tree' ? styles.tree.both : styles.tree.wideOnly
+  return model.pane === 'tree' ? styles.tree.narrowOnly : styles.tree.none
+}
+
+const treeColumn = (h: H, model: FilesModel) =>
+  h.div
+    .attr('data-files-tree-column', '')
+    .class(treeClass(model))
+    .children(
+      h.div
+        .class(classes(styles.treeBar, phoneTargets))
+        .children(
+          h.span.class(classes(styles.treeTitle, truncate)).children('Files'),
+          h.button
+            .attr('type', 'button')
+            .attr('data-files-action', 'refresh')
+            .attr('aria-label', 'Refresh files')
+            .attr('data-tip', 'Refresh files')
+            .class(buttonClasses.iconSm)
+            .on('click', FilesMessage.ClickedRefresh())
+            .children(h.span.attr('aria-hidden', 'true').class(iconMasks.refresh)),
+        ),
+      h.nav
+        .attr('data-files-tree', '')
+        .attr('aria-label', 'Workspace files')
+        .on('keydown', ({ key }) => (isTreeKey(key) ? FilesMessage.PressedTreeKey({ key }) : undefined), { preventDefault: true })
+        .class(classes(styles.treeBody, phoneTargets))
+        .children(
+          h.ul
+            .attr('role', 'tree')
+            .class(styles.group)
+            .children(...folderRows(h, model, '', 0, cursorOf(model))),
+        ),
+    )
+
+/** The open file's path as one button per folder (each reveals it in the tree), then the file's own name. */
+const crumbs = (h: H, model: FilesModel) => {
+  const segments = model.file.split('/')
+  const name = segments.pop() ?? ''
+  return h.nav
+    .attr('data-files-crumbs', '')
+    .attr('aria-label', model.file === '' ? 'No file open' : model.file)
+    .class(styles.crumbs)
+    .children(
+      ...segments.flatMap((segment, index) => {
+        const path = segments.slice(0, index + 1).join('/')
+        return [
+          h.button
+            .key(path)
+            .attr('type', 'button')
+            .attr('data-files-crumb', path)
+            .attr('data-tip', `Show ${path} in the tree`)
+            .class(classes(styles.crumb, truncate))
+            .on('click', FilesMessage.ClickedCrumb({ path }))
+            .children(segment),
+          h.span.key(`${path}/`).attr('aria-hidden', 'true').class(styles.crumbSep).children('/'),
+        ]
+      }),
+      name === '' ? null : h.span.attr('data-files-crumb-file', '').attr('data-tip', model.file).class(classes(styles.crumbFile, truncate)).children(name),
+    )
+}
+
+const fileBar = (h: H, model: FilesModel) =>
+  h.div.class(classes(styles.bar, phoneTargets)).children(
+    h.button
+      .attr('type', 'button')
+      .attr('data-files-action', 'back')
+      .attr('aria-label', 'Back to the file tree')
+      .class(classes(buttonClasses.iconSm, styles.back))
+      .on('click', FilesMessage.ClickedBack())
+      .children(h.span.attr('aria-hidden', 'true').class(iconMasks.arrowLeft)),
+    h.button
+      .attr('type', 'button')
+      .attr('data-files-action', 'tree')
+      .attr('aria-label', model.showTree ? 'Hide the file tree' : 'Show the file tree')
+      .attr('data-tip', model.showTree ? 'Hide the file tree' : 'Show the file tree')
+      .attr('aria-pressed', String(model.showTree))
+      .class(classes(buttonClasses.iconSm, styles.treeToggle))
+      .on('click', FilesMessage.ClickedTree())
+      .children(h.span.attr('aria-hidden', 'true').class(iconMasks.sidebar)),
+    crumbs(h, model),
+    h.span.attr('role', 'status').attr('data-files-state', '').class(styles.meta).children(statusOf(model)),
+    ...actions(h, model),
+  )
+
+const conflictBanner = (h: H) =>
+  h.div
+    .attr('role', 'alert')
+    .attr('data-files-conflict', '')
+    .class(classes(styles.banner, phoneTargets))
+    .children(
+      h.span.class(styles.bannerText).children('This file changed on disk after you started editing, often by an agent turn.'),
+      h.div
+        .class(styles.bannerActions)
+        .children(
+          h.button
+            .attr('type', 'button')
+            .attr('data-files-action', 'reload')
+            .class(buttonClasses.secondarySm)
+            .on('click', FilesMessage.ClickedReload())
+            .children('Reload'),
+          h.button
+            .attr('type', 'button')
+            .attr('data-files-action', 'overwrite')
+            .class(buttonClasses.ghostSm)
+            .on('click', FilesMessage.ClickedOverwrite())
+            .children('Overwrite'),
+        ),
+    )
+
+const fileColumn = (h: H, model: FilesModel) =>
+  h.div
+    .attr('data-files-file-column', '')
+    .class(model.pane === 'file' ? styles.file.shown : styles.file.wideOnly)
+    .children(fileBar(h, model), model.conflict ? conflictBanner(h) : null, h.div.class(styles.body).children(content(h, model)))
+
 export const FilesNoDeps = FilesDef.make({
   init: $ =>
     $.set({
@@ -653,6 +818,7 @@ export const FilesNoDeps = FilesDef.make({
       expanded: [''],
       cursor: '',
       showTree: true,
+      pane: 'tree',
       file: '',
       line: 0,
       doc: 'none',
@@ -671,7 +837,7 @@ export const FilesNoDeps = FilesDef.make({
   update: {
     Started: ($, { thread, file, line }) => {
       const started = $.evolve({ thread, dirs: { '': loadingDir } }).run(ListFolder.make({ thread, path: '' }))
-      return file === '' ? started : openFile(started, file, line)
+      return file === '' ? started : openFile(started.evolve({ pane: 'file' }), file, line)
     },
     Refused: ($, { hint }) => $.evolve({ refusal: hint }),
     ReadUrl: ($, { file, line }) => {
@@ -715,9 +881,23 @@ export const FilesNoDeps = FilesDef.make({
     ClickedFolder: ($, { path }) => toggleFolder($.evolve({ cursor: path }), path),
     ClickedFile: ($, { path }) => {
       if (dirty($.model)) return $.evolve({ notice: 'Save or cancel the edit first.' })
-      if (path === $.model.file && $.model.doc !== 'failed') return $.evolve({ cursor: path })
-      return openFile($.evolve({ cursor: path }).run(filesUrl.save({ file: path, line: '' }, 'push')), path, 0)
+      if (path === $.model.file && $.model.doc !== 'failed') return $.evolve({ cursor: path, pane: 'file' })
+      return openFile($.evolve({ cursor: path, pane: 'file' }).run(filesUrl.save({ file: path, line: '' }, 'push')), path, 0)
     },
+    ClickedCrumb: ($, { path }) => {
+      const folders = path === '' ? [''] : [...ancestorsOf(`${path}/`)]
+      const unlisted = folders.filter(folder => $.model.dirs[folder] === undefined)
+      return $.evolve({
+        pane: 'tree',
+        showTree: true,
+        cursor: path,
+        expanded: [...new Set([...$.model.expanded, ...folders])],
+        dirs: { ...$.model.dirs, ...Object.fromEntries(unlisted.map(folder => [folder, loadingDir])) },
+      })
+        .run(...unlisted.map(folder => listFolder($.model, folder)))
+        .run(HtmlCommand.focus(cursorRef, () => FilesMessage.FocusedRow()))
+    },
+    ClickedBack: $ => $.evolve({ pane: 'tree' }).run(HtmlCommand.focus(cursorRef, () => FilesMessage.FocusedRow())),
     ClickedLine: ($, { line }) => $.evolve({ line }).run(filesUrl.save({ line: String(line) })),
     ClickedTree: $ => $.evolve({ showTree: !$.model.showTree }),
     ClickedRefresh: $ => {
@@ -792,77 +972,10 @@ export const FilesNoDeps = FilesDef.make({
         .children(PanelParts.empty(h, { icon: iconMasks.folder, title: 'No thread', text: model.refusal }))
     return h.section
       .attr('data-files-panel', model.thread)
+      .attr('data-files-pane', model.pane)
       .attr('aria-label', 'Files')
       .class(styles.root)
-      .children(
-        h.div.class(classes(styles.bar, phoneTargets)).children(
-          h.button
-            .attr('type', 'button')
-            .attr('data-files-action', 'tree')
-            .attr('aria-label', 'File tree')
-            .attr('aria-pressed', String(model.showTree))
-            .class(classes(buttonClasses.iconSm, model.showTree && styles.pressed))
-            .on('click', FilesMessage.ClickedTree())
-            .children(h.span.attr('aria-hidden', 'true').class(iconMasks.sidebar)),
-          h.span.attr('data-files-crumb', '').attr('data-tip', model.file).class(classes(styles.crumb, truncate)).children(model.file),
-          ...actions(h, model),
-          h.button
-            .attr('type', 'button')
-            .attr('data-files-action', 'refresh')
-            .attr('aria-label', 'Refresh files')
-            .attr('data-tip', 'Refresh files')
-            .class(buttonClasses.iconSm)
-            .on('click', FilesMessage.ClickedRefresh())
-            .children(h.span.attr('aria-hidden', 'true').class(iconMasks.refresh)),
-        ),
-        model.showTree
-          ? h.nav
-              .attr('data-files-tree', '')
-              .attr('aria-label', 'Workspace files')
-              .on('keydown', ({ key }) => (isTreeKey(key) ? FilesMessage.PressedTreeKey({ key }) : undefined), { preventDefault: true })
-              .class(classes(styles.tree, phoneTargets))
-              .children(
-                h.p.class(styles.treeHeading).children('Files'),
-                h.ul
-                  .attr('role', 'tree')
-                  .class(styles.group)
-                  .children(...folderRows(h, model, '', 0, cursorOf(model))),
-              )
-          : null,
-        model.conflict
-          ? h.div
-              .attr('role', 'alert')
-              .attr('data-files-conflict', '')
-              .class(classes(styles.banner, phoneTargets))
-              .children(
-                h.span.class(styles.bannerText).children('This file changed on disk after you opened it, often by an agent turn.'),
-                h.div
-                  .class(styles.bannerActions)
-                  .children(
-                    h.button
-                      .attr('type', 'button')
-                      .attr('data-files-action', 'reload')
-                      .class(buttonClasses.secondarySm)
-                      .on('click', FilesMessage.ClickedReload())
-                      .children('Reload'),
-                    h.button
-                      .attr('type', 'button')
-                      .attr('data-files-action', 'overwrite')
-                      .class(buttonClasses.ghostSm)
-                      .on('click', FilesMessage.ClickedOverwrite())
-                      .children('Overwrite'),
-                  ),
-              )
-          : null,
-        h.div.class(styles.body).children(content(h, model)),
-        h.div
-          .attr('data-files-status', '')
-          .class(styles.status)
-          .children(
-            h.span.class(classes(styles.statusPath, truncate)).children(model.line > 0 ? `${model.file}:${model.line}` : model.file),
-            h.span.attr('role', 'status').attr('data-files-state', '').children(statusOf(model)),
-          ),
-      )
+      .children(h.div.class(styles.layout).children(treeColumn(h, model), fileColumn(h, model)))
   },
 })
 
