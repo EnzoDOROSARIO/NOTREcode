@@ -159,17 +159,17 @@ describe('pinned step (Effect UI island in the thread header, drawn in apps/web/
       }).pipe(Effect.provide(SqlitePlatform.node({ filename })))
       assert.deepStrictEqual(
         off.filter(entry => entry.plugin === 'agent-plan').map(entry => entry.id),
-        ['agent-plan.progress', 'agent-plan.view.todos.write', 'plan'],
-        'pinnedStep: false contributes no pinned step (the top bar keeps its progress, the plan tool its timeline row)',
+        ['agent-plan.view.todos.write', 'plan'],
+        'pinnedStep: false contributes no pinned step (the plan tool keeps its timeline row, the context column its card)',
       )
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
-  it.live("puts the plan's progress at the start of the top bar (thread.header.lead), and nothing when progressChip is off", () =>
+  it.live("puts the plan's progress at the start of the top bar (thread.header.lead) only when progressChip is on", () =>
     Effect.gen(function* () {
       const filename = yield* databaseFile
       const entries = yield* Effect.gen(function* () {
-        const kernel = yield* makeKernel([exposureBase, layoutPlugin(), agentPlanPlugin()])
+        const kernel = yield* makeKernel([exposureBase, layoutPlugin(), agentPlanPlugin({ progressChip: true })])
         return yield* kernel.invoke(uiContributions, { slot: 'thread.header.lead' })
       }).pipe(Effect.provide(SqlitePlatform.node({ filename })))
       assert.deepNestedInclude(
@@ -177,13 +177,14 @@ describe('pinned step (Effect UI island in the thread header, drawn in apps/web/
         { plugin: 'agent-plan', slot: 'thread.header.lead', rank: 100, 'source._tag': 'Island', 'source.module': '@maocode/agent-plan/ui/plan-progress' },
       )
       const off = yield* Effect.gen(function* () {
-        const kernel = yield* makeKernel([exposureBase, layoutPlugin(), agentPlanPlugin({ pinnedStep: false, progressChip: false })])
+        // The default: the plan step left the header for the context column (owner rounds 38 and 39).
+        const kernel = yield* makeKernel([exposureBase, layoutPlugin(), agentPlanPlugin({ pinnedStep: false })])
         return yield* kernel.invoke(uiContributions, {})
       }).pipe(Effect.provide(SqlitePlatform.node({ filename })))
       assert.deepStrictEqual(
         off.filter(entry => entry.plugin === 'agent-plan').map(entry => entry._tag),
         ['ToolView', 'ContextCard'],
-        'both chips off: the plan tool keeps its timeline row, and the operations still answer',
+        'both chips off: the plan tool keeps its timeline row and the context column its card',
       )
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )

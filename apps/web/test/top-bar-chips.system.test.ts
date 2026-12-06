@@ -10,7 +10,8 @@ import { openSession, platform, seeAttached, seeText, type Viewport, waitStep } 
  * a thread with its own workspace holding two revisions with changes, a three-step plan one step in, and two running
  * processes of the thread on named ports. Each chip is its owning plugin's slot item:
  *
- * 1. start group (`thread.header.lead`): agent-plan's "1/3 done", processes' "2 ports";
+ * 1. start group (`thread.header.lead`): processes' "2 ports" (agent-plan's "1/3 done" moved to the context column's
+ *    Plan card, owner rounds 38 and 39: its `progressChip` is off by default);
  * 2. end group (`thread.header.actions`, before the ⋯): reviews' "+N −M", workspace-jj's "Own workspace · 2 to land".
  *
  * Every value comes from the operations the chips read (`todos.get`, `processes.list`, `reviews.threadDiff`,
@@ -243,7 +244,7 @@ const phoneHeader = (page: Page, thread: string) =>
 const menuChips = (page: Page) =>
   Effect.promise(() =>
     page.evaluate(() =>
-      ['#plan-progress', '#ports-chip', '#diff-stat', '#workspace-chip', '[data-land]'].map(selector => {
+      ['#ports-chip', '#diff-stat', '#workspace-chip', '[data-land]'].map(selector => {
         const element = document.querySelector(`[data-tab-menu-chips] ${selector}`)
         return { selector, height: element?.getBoundingClientRect().height ?? 0 }
       }),
@@ -253,7 +254,7 @@ const menuChips = (page: Page) =>
 describe("web: DSH's top bar chips", () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'plan progress and ports lead the bar, the diff stat and the workspace end it, each from its own plugin',
+      'the ports lead the bar, the diff stat and the workspace end it, each from its own plugin',
       () =>
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
@@ -279,7 +280,6 @@ describe("web: DSH's top bar chips", () => {
               // DSH's phone top bar: one line, the drawer, the whole title and one ⋯; every chip folds into that menu.
               const threadMenu = page.locator(`[data-thread-panel="${thread}"] [aria-label="Thread actions"]`)
               yield* Effect.promise(() => threadMenu.click())
-              yield* seeAttached(page, '[data-tab-menu-chips] #plan-progress')
               yield* seeAttached(page, '[data-tab-menu-chips] #diff-stat')
               yield* seeAttached(page, '[data-tab-menu-item="pin"]')
               // Each chip's code is loaded now: one still drawn in the header would show there.
@@ -297,7 +297,7 @@ describe("web: DSH's top bar chips", () => {
               assert.isBelow(Math.abs(header.title.top - header.menu.top), 12, 'the title and the ⋯ share the line')
               yield* Effect.promise(() => threadMenu.click())
               // The keyboard reaches the chips: Tab goes to the first, the menu stays open, Shift+Tab comes back round.
-              yield* seeAttached(page, '[data-tab-menu-chips] #plan-progress')
+              yield* seeAttached(page, '[data-tab-menu-chips] #diff-stat')
               yield* Effect.promise(() => page.keyboard.press('Tab'))
               yield* Effect.promise(() =>
                 page.waitForFunction(() => document.activeElement?.closest('[data-tab-menu-chips]') !== null, undefined, { timeout: 5_000 }),
@@ -310,7 +310,6 @@ describe("web: DSH's top bar chips", () => {
             }
 
             // Every chip from its own plugin's read, with the fixture's numbers.
-            yield* seeText(page, '#plan-progress', '1/3 done')
             yield* seeText(page, '#ports-chip', '2 ports')
             yield* seeAttached(page, '#diff-stat')
             yield* seeAttached(page, '#open-in-editor')
@@ -326,14 +325,13 @@ describe("web: DSH's top bar chips", () => {
             assert.isAtMost(bar.overflow, 0, `the page never pans sideways (${bar.overflow} px)`)
             if (viewport.name === 'desktop') {
               yield* paths.shoot(page, 'top-bar/desktop-01-chips.png')
-              assert.isNotNull(bar.plan)
+              assert.isNull(bar.plan, 'the plan step left the header for the context column')
               assert.isNotNull(bar.ports)
               assert.isNotNull(bar.diff)
               assert.isNotNull(bar.workspace)
               assert.isNotNull(bar.menu)
-              if (bar.plan === null || bar.ports === null || bar.diff === null || bar.workspace === null || bar.menu === null) return
+              if (bar.ports === null || bar.diff === null || bar.workspace === null || bar.menu === null) return
               // DSH's order: the start group, a gap, then the diff and the workspace right before the ⋯.
-              assert.isBelow(bar.plan.right, bar.ports.left + 1, 'the plan leads the ports')
               assert.isBelow(bar.ports.right + 200, bar.diff.left, 'a gap parts the start group from the end group')
               assert.isNotNull(bar.open)
               assert.isNotNull(bar.land)
@@ -342,8 +340,7 @@ describe("web: DSH's top bar chips", () => {
               assert.isBelow(bar.diff.right, bar.workspace.left + 1, 'the diff stat sits before the workspace chip')
               assert.isBelow(bar.workspace.right, bar.land.left + 1, 'Land sits beside the workspace chip')
               assert.isBelow(bar.land.right, bar.menu.left + 1, 'Land sits before the ⋯')
-              for (const chip of [bar.plan, bar.ports, bar.open, bar.diff, bar.workspace, bar.land])
-                assert.strictEqual(Math.round(chip.height), 28, 'a quiet 28 px chip')
+              for (const chip of [bar.ports, bar.open, bar.diff, bar.workspace, bar.land]) assert.strictEqual(Math.round(chip.height), 28, 'a quiet 28 px chip')
 
               // Open · ⌄: picking an editor starts it on the thread's workspace folder (the stub records the argv).
               yield* Effect.promise(() => page.locator('#open-in-editor-menu-trigger').click())
@@ -362,12 +359,7 @@ describe("web: DSH's top bar chips", () => {
               assert.include(argv, 'thread-', 'the editor was told to open the thread workspace')
               yield* Effect.promise(() => page.keyboard.press('Escape'))
 
-              // The plan opens its steps; the ports their Open links.
-              yield* Effect.promise(() => page.locator('#plan-progress').click())
-              yield* seeText(page, '[aria-label="Plan steps"]', 'Fix the bug')
-              yield* placedUnder(page, { chip: '#plan-progress', popup: '[aria-label="Plan steps"]' })
-              yield* paths.shoot(page, 'top-bar/desktop-02-plan.png')
-              yield* Effect.promise(() => page.keyboard.press('Escape'))
+              // The ports open their Open links.
               yield* Effect.promise(() => page.locator('#ports-chip').click())
               yield* seeAttached(page, '[data-port="41730"][target="_blank"]')
               yield* placedUnder(page, { chip: '#ports-chip', popup: '[aria-label="Ports"]' })

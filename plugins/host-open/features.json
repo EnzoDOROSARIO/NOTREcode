@@ -74,7 +74,7 @@
         {
           "kind": "system",
           "file": "apps/web/test/top-bar-chips.system.test.ts",
-          "test": "plan progress and ports lead the bar, the diff stat and the workspace end it, each from its own plugin"
+          "test": "the ports lead the bar, the diff stat and the workspace end it, each from its own plugin"
         },
         {
           "kind": "screenshot",

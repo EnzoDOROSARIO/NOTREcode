@@ -94,7 +94,7 @@ export const agentPlanPlugin = (options: AgentPlanOptions = {}) =>
         summary: ['{input.todos.length} steps'],
         result: ['{output.label}'],
       } as const
-      const chips = [...(settings.pinnedStep === false ? [] : [planStepChip]), ...(settings.progressChip === false ? [] : [planProgressChip])]
+      const chips = [...(settings.pinnedStep === false ? [] : [planStepChip]), ...(settings.progressChip === true ? [planProgressChip] : [])]
       const ui = [contributeUi({ plugin: 'agent-plan', entries: [...chips, planView, planCard] })]
 
       return [
