@@ -106,6 +106,16 @@ describe('the scene viewer in the browser', () => {
           assert.include(text, 'the usage write failed')
           assert.include(text, 'inbox.observer')
           assert.include(text, 'Run doctor')
+          // The scene's caption sits above its frame and the frame takes the stage's width: a long caption once stood beside
+          // the frame and squeezed it into a one-word column at 1280 (the Reviews scene drew a path one letter per line).
+          const boxes = yield* Effect.promise(() =>
+            page.evaluate(() => {
+              const box = (selector: string) => document.querySelector(selector)?.getBoundingClientRect() ?? new DOMRect()
+              return { header: box('#scene-header'), frame: box('#scene-frame'), stage: box('#scene-panel') }
+            }),
+          )
+          assert.isAtLeast(boxes.frame.top, boxes.header.bottom, 'the frame starts under the scene caption')
+          assert.isAbove(boxes.frame.width, boxes.stage.width * 0.8, 'the frame spans the stage, not what the caption leaves')
         }),
       120_000,
     )

@@ -142,14 +142,15 @@ export const styles = {
     fontSize: '2xs',
     textOverflow: 'ellipsis',
   }),
-  stage: css.class({ display: 'flex', flex: 1, justifyContent: 'center', minHeight: 0, paddingBlock: 3, paddingInline: 3, overflow: 'auto' }),
+  /** The caption over the frame: side by side, a long caption took the row and squeezed the frame into one word's width. */
+  stage: css.class({ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, paddingBlock: 3, paddingInline: 3, overflow: 'auto' }),
   frame: css.class({
     boxSizing: 'border-box',
     inlineSize: '100%',
     // A flex item grows to its content by default: a scene wider than the stage (a board's columns) scrolls inside its
     // own island instead of pushing the frame, and the page, sideways.
     minWidth: 0,
-    alignSelf: 'flex-start',
+    alignSelf: 'stretch',
     paddingBlock: 4,
     paddingInline: 4,
     borderWidth: '1px',
@@ -162,7 +163,7 @@ export const styles = {
     boxSizing: 'border-box',
     inlineSize: '390px',
     maxInlineSize: '100%',
-    alignSelf: 'flex-start',
+    alignSelf: 'center',
     paddingBlock: 3,
     paddingInline: 2,
     borderWidth: '1px',
