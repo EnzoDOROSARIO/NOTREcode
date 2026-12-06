@@ -26,6 +26,7 @@ const decodeListing = Schema.decodeUnknownSync(
         contributions: Schema.Int,
         direct: Schema.Boolean,
         unresolved: Schema.NullOr(Schema.String),
+        seam: Schema.Boolean,
       }),
     ),
   }),
@@ -40,7 +41,18 @@ const orphan = defineOperation({
   output: Schema.String,
 })
 
-const noImplementations = definePlugin({ id: 'orphan', version: '1.0.0', operations: [orphan], setup: Effect.succeed([]) })
+/** A seam only a provider plugin implements: with none enabled it is unprovided, which is not an error. */
+const providerSeam = defineOperation({
+  id: 'orphan.seam',
+  kind: 'query',
+  description: 'Internal seam: the state one provider kind holds. Providers contribute an impl matched on the kind.',
+  seam: true,
+  input: Schema.Struct({ kind: Schema.String }),
+  output: Schema.String,
+  matchKey: input => input.kind,
+})
+
+const noImplementations = definePlugin({ id: 'orphan', version: '1.0.0', operations: [orphan, providerSeam], setup: Effect.succeed([]) })
 
 const denyShout = definePlugin({
   id: 'deny-shout',
@@ -348,6 +360,12 @@ export default definePlugin({ id: 'hello', version: '1.0.0', operations: [hello]
             assert.strictEqual(orphanRow?.contributions, 0)
             assert.isFalse(orphanRow?.direct)
             assert.include(orphanRow?.unresolved ?? '', 'orphan.nothing')
+            assert.isFalse(orphanRow?.seam, 'an ordinary operation is no seam')
+            // A seam is listed the same way, but marked: with no provider enabled nothing is broken.
+            const seamRow = listed.operations.find(row => row.id === 'orphan.seam')
+            assert.isTrue(seamRow?.seam, 'its descriptor marks it a seam')
+            assert.strictEqual(seamRow?.implementedBy, null)
+            assert.isTrue(listed.operations.find(row => row.id === 'runs.body')?.seam, 'a real seam states so: each run kind implements runs.body')
 
             const threads = decodeListing(yield* kernel.invokeEncoded('operations.list', { prefix: 'threads.' }))
             assert.isAbove(threads.operations.length, 0)

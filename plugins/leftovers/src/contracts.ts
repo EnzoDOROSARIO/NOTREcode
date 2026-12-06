@@ -107,6 +107,7 @@ export const leftoversScan = defineOperation({
   kind: 'query',
   description:
     'Internal seam: lists the leftovers one kind of owner holds (processes, thread workspaces, parked runs, expired artifacts), narrowed by the same criteria leftovers.list passes. Owners contribute an implementation matched on the kind; leftovers.list fans out over the configured kinds. Read-only.',
+  seam: true,
   input: Schema.Struct({ kind: Schema.String, ...Criteria.fields }),
   output: Schema.Array(Leftover),
   error: LeftoverFailure,
@@ -123,6 +124,7 @@ export const leftoversReap = defineOperation({
   kind: 'mutation',
   description:
     'Internal seam: removes the ids of one leftover kind that a fresh scan with the same criteria still lists as removable. Every other id answers `{ removed: false, message }`; nothing is touched. Removal runs through each owner’s own operations (a process is stopped through processes.stop, never by pid). Runs only when the user asked.',
+  seam: true,
   input: Schema.Struct({ kind: Schema.String, ids: Schema.Array(LeftoverId), ...Criteria.fields }),
   output: Schema.Array(Outcome),
   error: LeftoverFailure,
@@ -206,6 +208,7 @@ export const leftoversOwn = defineOperation({
   kind: 'mutation',
   description:
     'Internal seam: records that the caller started something that outlives it (a process, a server, a daemon, a background job, a thread workspace, a scratch home) under the thread, run, test or person that owns it. leftovers.list shows it once that owner is gone, and leftovers.remove takes its id. Idempotent per id; runs only when the user asked.',
+  seam: true,
   input: OwnedInput,
   output: OwnedRecord,
   error: LeftoverFailure,
@@ -217,6 +220,7 @@ export const leftoversDisown = defineOperation({
   kind: 'mutation',
   description:
     'Internal seam: drops one ownership record, because its owner stopped what it started. A missing id answers `removed: false` and changes nothing. A starter calls it when it stops something; runs only when the user asked.',
+  seam: true,
   input: Schema.Struct({ id: LeftoverId }),
   output: Schema.Struct({ id: LeftoverId, removed: Schema.Boolean }),
   error: LeftoverFailure,
@@ -232,6 +236,7 @@ export const leftoversOwnerGone = defineOperation({
   kind: 'query',
   description:
     'Internal seam: whether the owner recorded for a leftover is gone (an archived or purged thread, a dead test or CLI pid). Contributors match on `thread` or `pid`; an unanswered key is unknown, and its records stay. Read-only.',
+  seam: true,
   input: LeftoverOwner,
   output: OwnerState,
   matchKey: input => (input.thread === null ? 'pid' : 'thread'),

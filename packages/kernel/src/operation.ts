@@ -11,6 +11,13 @@ export interface OperationDef<I, O, E, K extends Kind> {
   readonly version?: string
   readonly description?: string
   /**
+   * An operation one plugin provides for another plugin, never for a person: `secrets.backend.get`, `runs.body`,
+   * `activity.scan`. With no provider enabled nothing is broken — the seam has no implementation yet, and a caller
+   * reaches its plugin-facing operation instead — so `operations.list` reports the seam and the Operations panel reads
+   * it as `seam · no provider enabled`, never as unresolved.
+   */
+  readonly seam?: boolean
+  /**
    * Decides a parked gate: approving a run, accepting a review, an external hook, a composition, a plan or a capability.
    * A paired device needs the owner's approval grant (`devices.pair { approve: true }`) to call one, because deciding
    * would answer its own request. Declared here so a security check names the family, never one operation id.

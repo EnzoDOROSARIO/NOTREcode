@@ -1,7 +1,7 @@
 // The Operations frame, laid out as an API reference (Swagger UI, Stripe's API docs): one folding section per namespace
 // with its count, one line per operation with its kind as a method badge, its name, its description and who implements
 // it, and the plan opening inline under the line it belongs to. `operations-view.js` decides what is listed.
-const { group, counts, extended } = globalThis.operationsView
+const { group, counts, extended, unprovided } = globalThis.operationsView
 const pending = new Map()
 let seq = 0
 const invoke = (operation, input) =>
@@ -86,6 +86,8 @@ const graphView = plan => {
 
 const planView = operation => {
   const plan = state.plans.get(operation)
+  // A seam whose provider is not enabled has no plan to draw, and that is no error: it is muted, never red.
+  const seam = unprovided(state.loaded.find(each => each.id === operation) ?? {})
   const box = document.createElement('div')
   box.className = 'plan'
   if (plan === undefined) {
@@ -96,7 +98,7 @@ const planView = operation => {
     const retry = text('button', 'Retry')
     retry.type = 'button'
     retry.addEventListener('click', () => explain(operation))
-    box.append(text('p', plan.error, 'unresolved'), retry)
+    box.append(text('p', plan.error, seam ? 'muted' : 'unresolved'), retry)
     return box
   }
   const facts = text('p', `Generation ${plan.generation} · ${plan.direct ? 'compiles to its implementation' : `${plan.steps.length} steps`}`, 'muted')
@@ -105,7 +107,7 @@ const planView = operation => {
   header.append(facts)
   box.append(header)
   if (plan.steps.length === 0) {
-    box.append(text('p', 'Nothing implements this operation.', 'unresolved'))
+    box.append(text('p', seam ? 'No provider is enabled for this seam.' : 'Nothing implements this operation.', seam ? 'muted' : 'unresolved'))
     return box
   }
   const graphed = state.view === 'graph'
@@ -159,7 +161,8 @@ const row = operation => {
   button.title = operation.id
   const aside = document.createElement('span')
   aside.className = 'aside'
-  if (operation.unresolved !== null) aside.append(text('span', 'unresolved', 'unresolved'))
+  if (unprovided(operation)) aside.append(text('span', 'seam · no provider enabled', 'muted'))
+  else if (operation.unresolved !== null) aside.append(text('span', 'unresolved', 'unresolved'))
   else aside.append(text('span', operation.implementedBy ?? '', 'muted'))
   if (extended(operation)) aside.append(text('span', `+${operation.contributions - 1}`, 'chip'))
   button.append(

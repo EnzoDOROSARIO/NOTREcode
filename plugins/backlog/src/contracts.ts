@@ -626,6 +626,7 @@ export const backlogTrackerFetch = defineOperation({
   id: 'backlog.tracker.fetch',
   kind: 'query',
   description: 'Internal: the issues of one tracker source, open and closed. Implemented per source `kind`.',
+  seam: true,
   input: Schema.Struct({ source: TrackerSource }),
   output: Schema.Struct({ issues: Schema.Array(TrackerIssue) }),
   error: TrackerFailure,
@@ -643,6 +644,7 @@ export const backlogTrackerPush = defineOperation({
   kind: 'mutation',
   description:
     'Internal: write one change to a tracker issue (comment, close, reopen). Implemented per source `kind`; called by backlog.sync. Runs only when the user asked (a sync they started or scheduled).',
+  seam: true,
   input: Schema.Struct({ source: TrackerSource, key: Schema.NonEmptyString, change: TrackerChange }),
   /** The tracker's id of a created comment. */
   output: Schema.Struct({ externalId: Schema.NullOr(Schema.String) }),

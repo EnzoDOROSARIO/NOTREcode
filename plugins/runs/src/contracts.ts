@@ -773,6 +773,7 @@ export const runsForkInput = defineOperation({
   id: 'runs.forkInput',
   kind: 'mutation',
   description: 'Internal to the runs plugin: runs.fork asks the run kind for the forked run input. Runs only when the user asked.',
+  seam: true,
   input: Schema.Struct({
     runId: Schema.String,
     kind: Schema.String,
@@ -1094,6 +1095,7 @@ export const runsBody = defineOperation({
   id: 'runs.body',
   kind: 'mutation',
   description: 'Internal to the runs plugin: the body of one run kind, called by runs.drive inside a run. Runs only when the user asked.',
+  seam: true,
   input: Schema.Struct({ runId: Schema.String, kind: Schema.String, input: Schema.Json }),
   output: Schema.Json,
   error: Schema.Union([RunBodyFailed, RunSuspended, JournalError, StaleEpoch]),

@@ -83,6 +83,8 @@ const OperationRow = Schema.Struct({
   kind: Schema.String,
   description: Schema.String,
   approval: Schema.Boolean,
+  /** A seam one plugin provides for another: with no provider enabled it is unprovided, not unresolved. */
+  seam: Schema.Boolean,
   implementedBy: Schema.NullOr(Schema.String),
   contributions: Schema.Int,
   direct: Schema.Boolean,
@@ -198,6 +200,7 @@ export const runtimePlugin = (
                 kind: operation.kind,
                 description: operation.description ?? '',
                 approval: operation.approval === true,
+                seam: operation.seam === true,
                 ...explained,
               })
               return {

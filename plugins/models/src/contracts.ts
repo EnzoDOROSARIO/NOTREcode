@@ -378,6 +378,7 @@ export const modelsInvoke = defineOperation({
   kind: 'stream',
   description:
     'Call a language model and stream its text, reasoning and tool calls, ending with a Finish part carrying usage and cost. Spends money: runs only when the user or an agent turn asked for it.',
+  seam: true,
   input: ModelRequest,
   output: ModelPart,
   error: ModelError,

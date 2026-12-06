@@ -113,6 +113,7 @@ export const activityScan = defineOperation({
   kind: 'query',
   description:
     'Internal seam: reads the recent entries one kind of owner holds (runs, decisions, traces, background failures, trigger fires, plugin generations, server sessions), narrowed to a time window and a limit. Owners contribute an implementation matched on the kind; activity.list fans out over the configured kinds and re-applies every filter. Read-only.',
+  seam: true,
   input: Schema.Struct({
     kind: Schema.String,
     /** Epoch milliseconds: rows older than this are the owner's to drop, and activity.list drops them anyway. */

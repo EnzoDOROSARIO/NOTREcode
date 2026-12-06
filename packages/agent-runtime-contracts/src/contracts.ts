@@ -371,6 +371,7 @@ export const agentExternalModels = defineOperation({
   kind: 'query',
   description:
     "The exact model ids an external agent's CLI offers for its enabled accounts, under cli.<kind>.models: discovered when that CLI documents a machine read (Codex app-server model/list), configured when only the installation lists them. Answers the recorded readings; `read: true` starts each stale profile's CLI for one page, spending no tokens. Never returns a path or a credential.",
+  seam: true,
   input: Schema.Struct({
     agent: Schema.String,
     read: Schema.optionalKey(Schema.Boolean).annotate({
@@ -417,6 +418,7 @@ export const agentExternalAccount = defineOperation({
   id: 'agent.external.account',
   kind: 'query',
   description: "Chooses the account an external agent CLI turn runs as and the environment selecting that account's CLI profile. Never returns credentials.",
+  seam: true,
   input: Schema.Struct({
     agent: Schema.String,
     threadId: Schema.String,
@@ -458,6 +460,7 @@ export const agentExternalRateLimits = defineOperation({
   kind: 'mutation',
   description:
     'Records the rate-limit windows an external agent CLI reported during a turn, for the account it ran as. Starts no process and spends no tokens. Runs only when the runtime reports the windows of a turn or the user asked.',
+  seam: true,
   input: Schema.Struct({
     agent: Schema.String,
     threadId: Schema.String,
@@ -474,6 +477,7 @@ export const agentExternalAccountFailed = defineOperation({
   kind: 'mutation',
   description:
     'Records that an external agent CLI refused its account (quota exhausted, signed out) so routing skips it. Runs only when the runtime reports a refusal or the user asked.',
+  seam: true,
   input: Schema.Struct({
     agent: Schema.String,
     threadId: Schema.String,

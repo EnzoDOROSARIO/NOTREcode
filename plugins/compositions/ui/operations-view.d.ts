@@ -7,6 +7,8 @@ interface OperationRow {
   readonly contributions: number
   readonly direct: boolean
   readonly unresolved: string | null
+  /** A seam one plugin provides for another: with no provider enabled it is unprovided, never unresolved. */
+  readonly seam?: boolean
 }
 
 interface OperationsView {
@@ -16,6 +18,8 @@ interface OperationsView {
   ) => ReadonlyArray<{ readonly namespace: string; readonly rows: ReadonlyArray<OperationRow & { readonly name: string }> }>
   readonly counts: (rows: ReadonlyArray<OperationRow>) => Readonly<Record<string, number>>
   readonly extended: (row: OperationRow) => boolean
+  /** A seam whose provider is not enabled: listed in muted text, never counted as unresolved. */
+  readonly unprovided: (row: OperationRow) => boolean
 }
 
 declare global {

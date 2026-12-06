@@ -300,6 +300,7 @@ export const triggersSource = defineOperation({
   id: 'triggers.source',
   kind: 'subscription',
   description: 'Internal to the triggers plugin: the events of one source, from its persisted cursor.',
+  seam: true,
   input: Schema.Struct({
     triggerId: Schema.String,
     type: Schema.String,
@@ -317,6 +318,7 @@ export const triggersCheck = defineOperation({
   id: 'triggers.check',
   kind: 'query',
   description: 'Internal to the triggers plugin: decodes a source config and says what it watches.',
+  seam: true,
   input: Schema.Struct({ type: Schema.String, config: Schema.Json }),
   output: Schema.Struct({
     summary: Schema.String,
