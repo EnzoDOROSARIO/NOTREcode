@@ -285,7 +285,13 @@ export const describeToolkit = Effect.fn('toolkit describe')(function* (request:
     skills:
       skills.value === null
         ? null
-        : skills.value.map((skill): ToolkitSkill => ({ name: skill.name, description: skill.description, origin: skill.origin, pack: skill.pack })),
+        : skills.value.map((skill): ToolkitSkill => ({
+            name: skill.name,
+            description: skill.description,
+            origin: skill.origin,
+            pack: skill.pack,
+            file: `${skill.path}/${skill.files[0] ?? 'SKILL.md'}`,
+          })),
     mcp:
       servers.value === null
         ? null

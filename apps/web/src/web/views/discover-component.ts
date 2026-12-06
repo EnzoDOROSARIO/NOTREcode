@@ -26,7 +26,7 @@ import { SelectField } from '@maocode/web-plugin/select-field'
 import { Effect, Option, Schema, Stream } from 'effect'
 import { srOnly } from '../design/common.ts'
 import { css } from '../design/css.ts'
-import { IslandEvents } from '../effect-ui/island.ts'
+import { IslandEvents, IslandParams } from '../effect-ui/island.ts'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { DiscoverGroup, DiscoverLayout, DiscoverStateFilter, PageUrl } from '../url-state.ts'
@@ -55,7 +55,8 @@ const shownPairs = 4
 
 export const DiscoverMessage = UiSchema.TaggedEnum({
   /** `catalog`: where the public catalog stands; absent when the answer carries none. */
-  CatalogLoaded: { entries: Schema.Array(MarketEntry), catalog: Schema.optionalKey(MarketIndexStatus) },
+  /** `select`: the plugin the panel was opened on (`params.plugin`, the Agent toolkit's owner links), shown once loaded. */
+  CatalogLoaded: { entries: Schema.Array(MarketEntry), catalog: Schema.optionalKey(MarketIndexStatus), select: Schema.optionalKey(Schema.String) },
   CatalogFailed: { message: Schema.String },
   Retried: {},
   /** Fetch the public catalog again now, instead of the copy cached for hours. */
@@ -110,10 +111,14 @@ export class LoadCatalog extends Command.Service<LoadCatalog>()('discover/LoadCa
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+      const asked = Option.match(yield* Effect.serviceOption(IslandParams), { onNone: () => '', onSome: params => params['plugin'] ?? '' })
       return ({ refresh }: { readonly refresh: boolean }) =>
         client.invoke(pluginsCatalog, refresh ? { refresh } : {}).pipe(
           Effect.match({
-            onSuccess: catalog => DiscoverMessage.CatalogLoaded({ entries: catalog.entries, catalog: catalog.catalog }),
+            onSuccess: catalog =>
+              asked === ''
+                ? DiscoverMessage.CatalogLoaded({ entries: catalog.entries, catalog: catalog.catalog })
+                : DiscoverMessage.CatalogLoaded({ entries: catalog.entries, catalog: catalog.catalog, select: asked }),
             onFailure: error => DiscoverMessage.CatalogFailed({ message: describeError(error) }),
           }),
         )
@@ -1444,13 +1449,15 @@ export const DiscoverNoDeps = DiscoverDef.make({
       toastSeq: 0,
     }).run(LoadCatalog.make({ refresh: false }), LoadSteps.make()),
   update: {
-    CatalogLoaded: ($, { entries, catalog }) => {
+    CatalogLoaded: ($, { entries, catalog, select }) => {
       const first = !$.model.loaded
-      const next = settled(withThumbs($.evolve({ entries, loaded: true, error: '', index: catalog ?? null })))
-      return first && $.model.selected !== null
+      // A link's own plugin wins; the plugin the panel was opened on is shown when the link names none.
+      const selected = $.model.selected ?? (first && select !== undefined && entries.some(entry => entry.id === select) ? select : null)
+      const next = settled(withThumbs($.evolve({ entries, loaded: true, error: '', index: catalog ?? null, selected })))
+      return first && selected !== null
         ? next.run(
             ...openReads(
-              entries.find(entry => entry.id === $.model.selected),
+              entries.find(entry => entry.id === selected),
               $.model.shots,
             ),
           )

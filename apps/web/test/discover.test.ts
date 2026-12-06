@@ -319,6 +319,18 @@ describe('Discover marketplace', () => {
       }),
   )
 
+  it.effect('a panel opened on a plugin (the Agent toolkit’s owner link) shows that plugin’s page once the catalog loads', () =>
+    Effect.gen(function* () {
+      const s = yield* scene()
+      s.resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: catalog, select: 'threads' }))
+        .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
+        .expect(Locator.inside(Locator.attr('id', 'discover-detail'), Locator.attr('data-plugin-tile')))
+        .toHaveText('Threads')
+        .resolve(LoadAnatomy, DiscoverMessage.AnatomyLoaded({ id: 'threads', anatomy: { ...anatomy, id: 'threads' } }))
+        .resolve(LoadImpact, DiscoverMessage.ImpactLoaded({ id: 'threads', impact: { id: 'threads', core: true, turnsOff: [], degrades: [], ui: [] } }))
+    }),
+  )
+
   it.effect('a category or Core on a plugin page shows the grid filtered by it', () =>
     Effect.gen(function* () {
       const s = yield* scene()

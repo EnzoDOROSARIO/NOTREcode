@@ -1,6 +1,7 @@
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
+import { IslandEvents } from '@maocode/web-plugin'
 import { Effect } from 'effect'
 import type { ToolkitReport, ToolkitTool } from '../src/contracts.ts'
 import { ToolkitFilter } from '../src/filter.ts'
@@ -52,7 +53,7 @@ const report: ToolkitReport = {
   mode: 'deferred',
   tools: [agentsList, fsRead, fsWrite, memorySearch],
   plugins: [],
-  skills: [{ name: 'review', description: 'Review a diff.', origin: 'project', pack: null }],
+  skills: [{ name: 'review', description: 'Review a diff.', origin: 'project', pack: null, file: '/work/.agents/skills/review/SKILL.md' }],
   mcp: [],
   memory: { digest: null, byKind: [{ kind: 'feedback', count: 2 }] },
   context: {
@@ -265,6 +266,19 @@ describe('Agent toolkit panel', () => {
         .toExist()
         .expectHas(toolkitUrl.save({ offer: 'search' }, 'push'))
       written(s, 1)
+    }),
+  )
+
+  it.effect('scene: each row leads to where it comes from: Discover, its settings, the skill file', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ToolkitNoDeps, {})
+      opened(s)
+        .click(Locator.inside(Locator.attr('data-toolkit-tool', 'fs_read'), Locator.attr('data-toolkit-discover')))
+        .emitted(IslandEvents.OpenPanel({ kind: 'discover', params: { plugin: 'tools-core' } }))
+        .click(Locator.inside(Locator.attr('data-toolkit-tool', 'fs_read'), Locator.attr('data-toolkit-settings')))
+        .emitted(IslandEvents.RunCommand({ command: 'settings.section', input: { section: 'plugin:tools-core' } }))
+        .click(Locator.attr('data-toolkit-skill-file', 'review'))
+        .emitted(IslandEvents.OpenPanel({ kind: 'files', params: { path: '/work/.agents/skills/review/SKILL.md' } }))
     }),
   )
 

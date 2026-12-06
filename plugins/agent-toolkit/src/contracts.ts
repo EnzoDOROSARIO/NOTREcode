@@ -52,6 +52,8 @@ export const ToolkitSkill = Schema.Struct({
   origin: Schema.Literals(['installed', 'project']),
   /** The pack that installed it. */
   pack: Schema.NullOr(Schema.String),
+  /** Its `SKILL.md`, so the panel opens the instructions the agent reads. */
+  file: Schema.String,
 })
 export type ToolkitSkill = typeof ToolkitSkill.Type
 

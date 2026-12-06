@@ -5,6 +5,7 @@ import { css } from '@maocode/design/css'
 import { threadsGet, threadsList } from '@maocode/threads/contracts'
 import { IslandEvents, type IslandModule, IslandParams, PluginUrl } from '@maocode/web-plugin'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
+import { iconMasks } from '@maocode/web-plugin/icons'
 import { KernelClient } from '@maocode/web-plugin/client'
 import { srOnly } from '@maocode/web-plugin/design'
 import { describeError } from '@maocode/web-plugin/errors'
@@ -52,7 +53,14 @@ export const ToolkitMessage = UiSchema.TaggedEnum({
   ClickedRefresh: {},
   /** A section's or a Tools group's header was pressed: it folds, or opens again. */
   ToggledSection: { id: Schema.String },
+  /** A plugin's name was pressed: its page in Discover opens. */
+  OpenedPlugin: { plugin: Schema.String },
+  /** A gear, or the MCP servers link, was pressed: that Settings section opens. */
+  OpenedSettings: { section: Schema.String },
+  /** A skill was pressed: its SKILL.md opens in Files. */
+  OpenedSkill: { file: Schema.String },
 })
+type ToolkitMsg = typeof ToolkitMessage.Type
 
 const threadLimit = 50
 
@@ -226,6 +234,41 @@ const styles = {
   chipOutline: css.class(outlineChip, { borderColor: 'border-strong', color: 'fg' }),
   chipDangerOutline: css.class(outlineChip, { borderColor: 'danger', color: 'danger-ink' }),
   files: css.class({ margin: 0, paddingLeft: 2.5, display: 'flex', flexDirection: 'column', gap: 0.5 }),
+  /** A press that leads elsewhere: the text it labels, in the accent ink, a 44 px target on a phone. */
+  link: css.class({
+    display: 'inline',
+    padding: 0,
+    border: 0,
+    backgroundColor: 'transparent',
+    color: 'accent-ink',
+    font: 'inherit',
+    cursor: 'pointer',
+    textAlign: 'start',
+    overflowWrap: 'anywhere',
+    _hover: { textDecoration: 'underline' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '2px' },
+    '& + &': { marginInlineStart: '6px' },
+    phone: { minHeight: '44px' },
+  }),
+  /** The gear beside an owner: its Settings section, an icon button the size of the owner's line. */
+  gear: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '20px',
+    height: '20px',
+    marginInlineStart: '4px',
+    padding: 0,
+    border: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    cursor: 'pointer',
+    verticalAlign: 'middle',
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '1px' },
+    phone: { width: '44px', height: '44px' },
+  }),
   /** A header that folds its rows: the heading's own type, a chevron, a 44 px target on a phone. */
   fold: css.class({
     display: 'inline-flex',
@@ -313,6 +356,67 @@ const nothing = ToolkitDef.fragment(h =>
 
 const countLabel = (count: number, one: string, many: string): string => (count === 1 ? `1 ${one}` : `${count} ${many}`)
 
+/** The MCP servers section of Settings, where a server is added, signed in or removed. */
+const mcpSettings = 'plugin:mcp-servers'
+
+/** A press that leads somewhere, drawn as a quiet link: the owner's Discover page, a Settings gear. */
+const linkButton = ToolkitDef.fragment(
+  (
+    h,
+    _model: ToolkitModel,
+    options: { readonly marker: string; readonly value: string; readonly label: string; readonly tip: string; readonly onPress: ToolkitMsg },
+  ) =>
+    h.button
+      .attr('type', 'button')
+      .attr(options.marker, options.value)
+      .attr('data-tip', options.tip)
+      .class(styles.link)
+      .on('click', options.onPress)
+      .children(options.label),
+)
+
+/**
+ * Where a tool comes from: its plugin's name opens that plugin in Discover and the gear its Settings section; an MCP
+ * server's tool opens the MCP servers settings, where the server is managed.
+ */
+const ownerLinks = ToolkitDef.fragment((h, model: ToolkitModel, tool: ToolkitTool) => {
+  const owner = tool.owner
+  const name = tool.ownerName ?? owner ?? ''
+  const links = () => {
+    if (tool.source === 'mcp')
+      return linkButton(h, model, {
+        marker: 'data-toolkit-mcp-settings',
+        value: name,
+        label: name,
+        tip: 'Manage it in Settings › MCP servers',
+        onPress: ToolkitMessage.OpenedSettings({ section: mcpSettings }),
+      })
+    // Nothing implements it for this caller: there is no plugin page to open.
+    if (owner === null) return name
+    return [
+      linkButton(h, model, {
+        marker: 'data-toolkit-discover',
+        value: owner,
+        label: name,
+        tip: 'Open this plugin in Discover',
+        onPress: ToolkitMessage.OpenedPlugin({ plugin: owner }),
+      }),
+      h.button
+        .attr('type', 'button')
+        .attr('data-toolkit-settings', owner)
+        .attr('aria-label', `${name} settings`)
+        .attr('data-tip', 'Open its settings')
+        .class(styles.gear)
+        .on('click', ToolkitMessage.OpenedSettings({ section: `plugin:${owner}` }))
+        .children(h.span.attr('aria-hidden', 'true').class(iconMasks.settings)),
+    ]
+  }
+  return h.span
+    .attr('data-toolkit-owner', owner ?? '')
+    .class(styles.owner)
+    .children(links())
+})
+
 const toolRow = ToolkitDef.fragment((h, _model: ToolkitModel, tool: ToolkitTool) =>
   h.div
     .key(tool.operation)
@@ -348,12 +452,7 @@ const toolRow = ToolkitDef.fragment((h, _model: ToolkitModel, tool: ToolkitTool)
                   .children('on search')
               : [],
           ),
-          tool.ownerName === null
-            ? []
-            : h.span
-                .attr('data-toolkit-owner', tool.owner ?? '')
-                .class(styles.owner)
-                .children(tool.ownerName),
+          tool.ownerName === null ? [] : ownerLinks(h, _model, tool),
         ),
       h.div.attr('role', 'cell').children(
         h.span
@@ -451,7 +550,16 @@ const pluginsSection = ToolkitDef.fragment((h, model: ToolkitModel, report: Tool
                   h.div
                     .attr('role', 'cell')
                     .class(styles.stack)
-                    .children(h.span.class(styles.name).children(plugin.id), h.span.class(styles.owner).children(plugin.name)),
+                    .children(
+                      linkButton(h, model, {
+                        marker: 'data-toolkit-discover',
+                        value: plugin.id,
+                        label: plugin.id,
+                        tip: 'Open this plugin in Discover',
+                        onPress: ToolkitMessage.OpenedPlugin({ plugin: plugin.id }),
+                      }),
+                      h.span.class(styles.owner).children(plugin.name),
+                    ),
                   h.span
                     .attr('role', 'cell')
                     .class(panelClasses.mono)
@@ -499,7 +607,16 @@ const mcpCards = ToolkitDef.fragment((h, model: ToolkitModel, servers: NonNullab
               h.span.class(panelClasses.rowTitle).children(server.name),
               h.span.class(server.state === 'failed' ? panelClasses.chipDanger : panelClasses.chip).children(server.state),
             ),
-          h.p.class(panelClasses.rowMeta).children(`${server.transport} · ${countLabel(server.tools.length, 'tool', 'tools')}`),
+          h.p.class(panelClasses.rowMeta).children(
+            `${server.transport} · ${countLabel(server.tools.length, 'tool', 'tools')} · `,
+            linkButton(h, model, {
+              marker: 'data-toolkit-mcp-settings',
+              value: server.name,
+              label: 'Settings',
+              tip: 'Manage it in Settings › MCP servers',
+              onPress: ToolkitMessage.OpenedSettings({ section: mcpSettings }),
+            }),
+          ),
           server.error === null ? [] : PanelParts.error(h, { message: server.error }),
           server.tools.length === 0 ? [] : h.p.class(styles.file).children(server.tools.join(', ')),
         ),
@@ -538,7 +655,13 @@ const skillRows = ToolkitDef.fragment((h, _model: ToolkitModel, skills: NonNulla
                   .attr('role', 'cell')
                   .class(styles.stack)
                   .children(
-                    h.span.class(styles.name).children(`/${skill.name}`),
+                    linkButton(h, _model, {
+                      marker: 'data-toolkit-skill-file',
+                      value: skill.name,
+                      label: `/${skill.name}`,
+                      tip: `Open ${skill.file} in Files`,
+                      onPress: ToolkitMessage.OpenedSkill({ file: skill.file }),
+                    }),
                     h.div
                       .class(panelClasses.chips)
                       .children(
@@ -729,6 +852,9 @@ export const ToolkitNoDeps = ToolkitDef.make({
     PickedTab: ($, { tab }) => $.evolve({ tab }).run(toolkitUrl.save({ tab }, 'push')),
     TypedQuery: ($, { value }) => $.evolve({ query: value }).run(toolkitUrl.save({ q: value })),
     ClickedRefresh: $ => $.evolve({ busy: true, error: '' }).run(Describe.make({ threadId: $.model.threadId })),
+    OpenedPlugin: ($, { plugin }) => $.emit(IslandEvents.OpenPanel({ kind: 'discover', params: { plugin } })),
+    OpenedSettings: ($, { section }) => $.emit(IslandEvents.RunCommand({ command: 'settings.section', input: { section } })),
+    OpenedSkill: ($, { file }) => $.emit(IslandEvents.OpenPanel({ kind: 'files', params: { path: file } })),
     ToggledSection: ($, { id }) =>
       $.evolve({ collapsed: $.model.collapsed.includes(id) ? $.model.collapsed.filter(each => each !== id) : [...$.model.collapsed, id] }),
   },
