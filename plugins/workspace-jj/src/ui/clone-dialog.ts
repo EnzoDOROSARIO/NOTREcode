@@ -1,12 +1,14 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { Dialog } from '@effect/ui-kit'
+import { Popover } from '@effect/ui-kit'
 import { css } from '@maocode/design/css'
+import { anchoredPanel } from '@maocode/web-plugin/anchored-panel'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { KernelClient } from '@maocode/web-plugin/client'
 import { classes, inlineError, phoneTargets, truncate } from '@maocode/web-plugin/design'
 import { describeError } from '@maocode/web-plugin/errors'
 import { HostCall } from '@maocode/web-plugin/host-call'
+import { iconMasks } from '@maocode/web-plugin/icons'
 import { Effect, Schema, Stream } from 'effect'
 import { CloneProgress, type CloneStage, CloneVcs, cloneSourceOf, projectsClone, projectsCloneProgress } from '../clone-contracts.ts'
 
@@ -16,21 +18,32 @@ import { CloneProgress, type CloneStage, CloneVcs, cloneSourceOf, projectsClone,
  * as one form — the repository (a URL or a GitHub `owner/repo`), the new folder it names, jj or git — then the clone's
  * own progress, as t3code's clone banner shows it, and the project picked once it is added. Every step is an operation
  * on the chosen machine (`projects.clone`, `projects.cloneProgress`), so a paired server clones into its own folders.
+ *
+ * Owner round 37 #7: it hangs from the folder chip in the anchored panel Add a machine… and the composer's MCP servers
+ * popover use (no dimmed page on a desktop, a bottom sheet on a phone, ✕ instead of Cancel). A press outside, Escape or
+ * ✕ closes it and hands the page the repository and a folder the person typed, which the next open restores.
  */
 
 const CloneDialogProps = Schema.Struct({
   /** The id prefix this drawing owns. */
   id: Schema.String,
+  /** The id of the element the popover hangs from (the folder chip). */
+  anchor: Schema.String,
   /** The paired server the clone runs on; `''` is this machine. */
   host: Schema.String,
   /** Where the new folder goes, as the picker shows it (`~/dev`). */
   parent: Schema.String,
-  /** A repository the person already typed or pasted (`page.composer.clone { source }`). */
+  /** A repository the person already typed or pasted (`page.composer.clone { source }`), or a dismissal kept. */
   source: Schema.String,
+  /** A folder the person typed before a dismissal; `''` names it after the repository. */
+  destination: Schema.String,
 })
 
-/** What the page hears: the dialog closed, with the folder it cloned and added (`''` when cancelled). */
-export const CloneDialogEvents = UiSchema.TaggedEnum({ Closed: { path: Schema.String } })
+/**
+ * What the page hears: the popover closed, with the folder it cloned and added (`''` when dismissed), and what was left
+ * typed: the repository, and the folder only when the person typed it.
+ */
+export const CloneDialogEvents = UiSchema.TaggedEnum({ Closed: { path: Schema.String, source: Schema.String, destination: Schema.String } })
 
 export const CloneDialogMessage = UiSchema.TaggedEnum({
   TypedSource: { value: Schema.String },
@@ -101,36 +114,6 @@ const stageLabels = {
 } satisfies Record<CloneStage, string>
 
 const styles = {
-  viewport: css.class({ position: 'fixed', inset: 0, display: 'grid', placeItems: 'center', padding: 2, phone: { padding: 0, alignItems: 'end' } }),
-  backdrop: css.class({ position: 'fixed', inset: 0, backgroundColor: 'scrim' }),
-  popup: css.class({
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 2,
-    boxSizing: 'border-box',
-    width: 'min(30rem, calc(100vw - 2rem))',
-    maxHeight: 'calc(100dvh - 2rem)',
-    overflowY: 'auto',
-    padding: 3,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
-    borderRadius: 'lg',
-    backgroundColor: 'bg-raised',
-    boxShadow: 'palette',
-    // A phone's form is a sheet on the bottom edge, where the thumb already is (DSH, the page dialog).
-    phone: {
-      width: '100vw',
-      maxHeight: '90dvh',
-      borderBottomWidth: 0,
-      borderBottomLeftRadius: 0,
-      borderBottomRightRadius: 0,
-      padding: 2,
-      $raw: { paddingBottom: 'max(16px, env(safe-area-inset-bottom))' },
-    },
-  }),
-  head: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2 }),
-  title: css.class({ margin: 0, fontSize: 'lg', fontWeight: 'semibold', color: 'fg' }),
   field: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, fontSize: 'sm', color: 'fg-muted' }),
   input: css.class({
     boxSizing: 'border-box',
@@ -192,7 +175,6 @@ const styles = {
     animation: 'pulse 1.4s ease-in-out infinite',
     $raw: { '@media (prefers-reduced-motion: reduce)': { animation: 'none', opacity: 0.4 } },
   }),
-  footer: css.class({ display: 'flex', justifyContent: 'flex-end', gap: 1, phone: { flexDirection: 'column-reverse', '& > button': { width: '100%' } } }),
 }
 
 const CloneDialogDef = Html.component({
@@ -209,8 +191,8 @@ export const CloneDialogNoDeps = CloneDialogDef.make({
   init: $ =>
     $.set({
       source: $.props.source,
-      destination: join($.props.parent, cloneSourceOf($.props.source).name),
-      destinationEdited: false,
+      destination: $.props.destination === '' ? join($.props.parent, cloneSourceOf($.props.source).name) : $.props.destination,
+      destinationEdited: $.props.destination !== '',
       vcs: 'jj',
       cloning: '',
       progress: null,
@@ -241,10 +223,11 @@ export const CloneDialogNoDeps = CloneDialogDef.make({
     },
     // A read that lands after the clone answered is dropped: the dialog is already closing or showing the error.
     Progressed: ($, { progress }) => ($.model.cloning === '' || progress === null ? $ : $.evolve({ progress })),
-    Cloned: ($, { path }) => $.evolve({ cloning: '', progress: null }).emit(CloneDialogEvents.Closed({ path })),
+    Cloned: ($, { path }) => $.evolve({ cloning: '', progress: null }).emit(CloneDialogEvents.Closed({ path, source: '', destination: '' })),
     Failed: ($, { message }) => $.evolve({ cloning: '', progress: null, error: message }),
     // A running clone finishes on the server either way; closing only stops following it here.
-    PressedClose: $ => $.emit(CloneDialogEvents.Closed({ path: '' })),
+    PressedClose: $ =>
+      $.emit(CloneDialogEvents.Closed({ path: '', source: $.model.source.trim(), destination: $.model.destinationEdited ? $.model.destination : '' })),
   },
   view: (h, model) => {
     const id = (name: string) => `${h.props.id}-${name}`
@@ -280,83 +263,104 @@ export const CloneDialogNoDeps = CloneDialogDef.make({
                 .attr('aria-hidden', 'true')
                 .children(percent === null ? h.div.class(classes(styles.bar, styles.sweep)) : h.div.class(styles.bar).style({ width: `${String(percent)}%` })),
             )
-    return Dialog(h, {
-      props: { open: true, id: id('dialog') },
+    const title = h.props.host === '' ? 'Clone a repository' : `Clone a repository on ${h.props.host}`
+    return Popover(h, {
+      key: 'clone-popover',
+      props: {
+        open: true,
+        id: id('popover'),
+        anchor: h.props.anchor,
+        side: 'top',
+        align: 'start',
+        sideOffset: 8,
+        collisionPadding: 8,
+        // A dropdown's rule: above or below the chip, never beside it; the body scrolls in the room that side has.
+        collisionAvoidance: { side: 'flip', align: 'shift', fallbackAxisSide: 'none' },
+      },
       onEmit: {
         RequestedOpen: () => undefined,
         RequestedClose: () => CloneDialogMessage.PressedClose(),
         Settled: () => undefined,
       },
-      view: dialog =>
+      view: popover =>
         h.div.attr('data-clone-dialog', h.props.host === '' ? 'local' : h.props.host).children(
-          dialog.portal(h.dialog)?.children(
-            dialog.backdrop(h.div.class(styles.backdrop)),
-            dialog.viewport(h.div.class(styles.viewport)).children(
-              dialog.popup(h.div.class(classes(styles.popup, phoneTargets))).children(
-                h.div
-                  .class(styles.head)
-                  .children(
-                    dialog.title(h.h2.class(styles.title)).children(h.props.host === '' ? 'Clone a repository' : `Clone a repository on ${h.props.host}`),
-                  ),
-                h.label.class(styles.field).children(
-                  'Repository',
-                  h.input
-                    .attr('type', 'text')
-                    .attr('id', id('source'))
-                    .attr('placeholder', 'https://github.com/owner/repo or owner/repo')
-                    .attr('autocomplete', 'off')
-                    .attr('spellcheck', 'false')
-                    .attr('autofocus', '')
-                    .attr('data-clone-source', '')
-                    .attr('disabled', busy ? '' : undefined)
-                    .class(styles.input)
-                    .value(model.source)
-                    .on('input', ({ value }) => CloneDialogMessage.TypedSource({ value }))
-                    .on('keydown', ({ key }) => (key === 'Enter' ? CloneDialogMessage.PressedClone() : undefined)),
-                ),
-                h.label.class(styles.field).children(
-                  'Folder',
-                  h.input
-                    .attr('type', 'text')
-                    .attr('id', id('destination'))
-                    .attr('placeholder', `${h.props.parent.replace(/\/+$/u, '')}/my-app`)
-                    .attr('autocomplete', 'off')
-                    .attr('spellcheck', 'false')
-                    .attr('data-clone-destination', '')
-                    .attr('disabled', busy ? '' : undefined)
-                    .class(styles.input)
-                    .value(model.destination)
-                    .on('input', ({ value }) => CloneDialogMessage.TypedDestination({ value }))
-                    .on('keydown', ({ key }) => (key === 'Enter' ? CloneDialogMessage.PressedClone() : undefined)),
-                ),
-                h.div
-                  .class(styles.field)
-                  .children(
-                    h.span.attr('id', id('vcs-label')).children('Clone with'),
+          popover.portal(h.dialog)?.children(
+            popover.backdrop(h.div.class(anchoredPanel.layer)),
+            popover.positioner(h.div).children(
+              popover
+                .popup(h.div.class(classes(anchoredPanel.popup, phoneTargets)))
+                .attr('aria-labelledby', id('title'))
+                .attr('data-clone-panel', '')
+                .children(
+                  h.div
+                    .class(anchoredPanel.header)
+                    .children(
+                      h.h2.attr('id', id('title')).class(anchoredPanel.title).children(title),
+                      h.button
+                        .attr('type', 'button')
+                        .attr('data-clone-cancel', '')
+                        .attr('aria-label', 'Close')
+                        .attr('data-tip', 'Close')
+                        .class(buttonClasses.iconSm)
+                        .on('click', CloneDialogMessage.PressedClose())
+                        .children(h.span.class(iconMasks.close).attr('aria-hidden', 'true')),
+                    ),
+                  h.div.class(anchoredPanel.body).children(
+                    h.label.class(styles.field).children(
+                      'Repository',
+                      h.input
+                        .attr('type', 'text')
+                        .attr('id', id('source'))
+                        .attr('placeholder', 'https://github.com/owner/repo or owner/repo')
+                        .attr('autocomplete', 'off')
+                        .attr('spellcheck', 'false')
+                        .attr('autofocus', '')
+                        .attr('data-clone-source', '')
+                        .attr('disabled', busy ? '' : undefined)
+                        .class(styles.input)
+                        .value(model.source)
+                        .on('input', ({ value }) => CloneDialogMessage.TypedSource({ value }))
+                        .on('keydown', ({ key }) => (key === 'Enter' ? CloneDialogMessage.PressedClone() : undefined)),
+                    ),
+                    h.label.class(styles.field).children(
+                      'Folder',
+                      h.input
+                        .attr('type', 'text')
+                        .attr('id', id('destination'))
+                        .attr('placeholder', `${h.props.parent.replace(/\/+$/u, '')}/my-app`)
+                        .attr('autocomplete', 'off')
+                        .attr('spellcheck', 'false')
+                        .attr('data-clone-destination', '')
+                        .attr('disabled', busy ? '' : undefined)
+                        .class(styles.input)
+                        .value(model.destination)
+                        .on('input', ({ value }) => CloneDialogMessage.TypedDestination({ value }))
+                        .on('keydown', ({ key }) => (key === 'Enter' ? CloneDialogMessage.PressedClone() : undefined)),
+                    ),
                     h.div
-                      .class(styles.segments)
-                      .attr('role', 'radiogroup')
-                      .attr('aria-labelledby', id('vcs-label'))
-                      .children(vcsButton('jj'), vcsButton('git')),
+                      .class(styles.field)
+                      .children(
+                        h.span.attr('id', id('vcs-label')).children('Clone with'),
+                        h.div
+                          .class(styles.segments)
+                          .attr('role', 'radiogroup')
+                          .attr('aria-labelledby', id('vcs-label'))
+                          .children(vcsButton('jj'), vcsButton('git')),
+                      ),
+                    progress,
+                    progress,
+                    model.error === '' ? null : h.p.attr('role', 'alert').attr('data-clone-error', '').class(inlineError).children(model.error),
                   ),
-                progress,
-                model.error === '' ? null : h.p.attr('role', 'alert').attr('data-clone-error', '').class(inlineError).children(model.error),
-                h.div.class(styles.footer).children(
-                  h.button
-                    .attr('type', 'button')
-                    .attr('data-clone-cancel', '')
-                    .class(buttonClasses.ghost)
-                    .on('click', CloneDialogMessage.PressedClose())
-                    .children(busy ? 'Close' : 'Cancel'),
-                  h.button
-                    .attr('type', 'button')
-                    .attr('data-clone-submit', '')
-                    .attr('disabled', busy ? '' : undefined)
-                    .class(buttonClasses.primary)
-                    .on('click', CloneDialogMessage.PressedClone())
-                    .children(busy ? 'Cloning…' : 'Clone'),
+                  h.div.class(anchoredPanel.footer).children(
+                    h.button
+                      .attr('type', 'button')
+                      .attr('data-clone-submit', '')
+                      .attr('disabled', busy ? '' : undefined)
+                      .class(buttonClasses.primary)
+                      .on('click', CloneDialogMessage.PressedClone())
+                      .children(busy ? 'Cloning…' : 'Clone'),
+                  ),
                 ),
-              ),
             ),
           ),
         ),
@@ -364,5 +368,5 @@ export const CloneDialogNoDeps = CloneDialogDef.make({
   },
 })
 
-/** The dialog on Effect UI: its clone and its progress reads go through the page's connection. */
+/** The popover on Effect UI: its clone and its progress reads go through the page's connection. */
 export const CloneDialog = CloneDialogNoDeps.pipe(Component.provide([Clone.layer], { local: true }))

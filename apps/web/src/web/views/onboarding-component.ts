@@ -1073,7 +1073,8 @@ const projectScreen = (h: H, model: Model, screen: SetupScreen) => {
       : h.div.key('setup-clone').children(
           CloneDialog(h, {
             key: `setup-clone:${model.cloning.source}`,
-            props: { id: 'setup-clone', host: '', parent: model.cloning.parent, source: model.cloning.source },
+            // Hangs from the folder picker above it (`setup-project`), as the new-thread page's hangs from its folder chip.
+            props: { id: 'setup-clone', anchor: 'setup-project', host: '', parent: model.cloning.parent, source: model.cloning.source, destination: '' },
             onEmit: ({ path }) => OnboardingMessage.CloneClosed({ path }),
           }),
         ),

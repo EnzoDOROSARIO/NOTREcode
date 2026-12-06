@@ -13,6 +13,7 @@
     "./address-changes": "./src/address-changes.ts",
     "./client": "./src/client.ts",
     "./design": "./src/design.ts",
+    "./anchored-panel": "./src/anchored-panel.ts",
     "./button-classes": "./src/button-classes.ts",
     "./header-chip": "./src/header-chip.ts",
     "./stack-card": "./src/stack-card.ts",

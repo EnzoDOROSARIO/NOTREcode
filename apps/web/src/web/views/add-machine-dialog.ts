@@ -2,6 +2,7 @@ import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Popover } from '@effect/ui-kit'
 import { css } from '@maocode/design/css'
+import { anchoredPanel } from '@maocode/web-plugin/anchored-panel'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { copyText } from '@maocode/web-plugin/clipboard'
 import { KernelClient } from '@maocode/web-plugin/client'
@@ -9,7 +10,7 @@ import { classes, inlineError, phoneTargets } from '@maocode/web-plugin/design'
 import { describeError } from '@maocode/web-plugin/errors'
 import { iconMasks } from '@maocode/web-plugin/icons'
 import { Effect, Schema } from 'effect'
-import { AddMachineDraft, emptyMachineDraft } from './add-machine-draft.ts'
+import { AddMachineDraft, emptyMachineDraft } from './add-flow-drafts.ts'
 
 /**
  * Add a machine… (owner round 21, r21-img3), from the Runs on menu or `page.composer.machine.add`: t3code's Add environment
@@ -202,50 +203,6 @@ const rowBase = {
 } as const
 
 const styles = {
-  // The composer's MCP servers popover container (`plugins/mcp/src/ui/servers.ts`): nothing dims a desktop page, and a
-  // phone's popover is a bottom sheet over the home bar.
-  layer: css.class({ position: 'fixed', inset: 0, pointerEvents: 'none', phone: { backgroundColor: 'scrim', pointerEvents: 'auto' } }),
-  popup: css.class({
-    display: 'flex',
-    flexDirection: 'column',
-    boxSizing: 'border-box',
-    width: 'min(420px, calc(100vw - 24px))',
-    maxHeight: 'min(70vh, 36rem, var(--available-height, 36rem))',
-    overflow: 'hidden',
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
-    borderRadius: 'lg',
-    backgroundColor: 'bg-raised',
-    color: 'fg',
-    boxShadow: 'popover',
-    phone: {
-      position: 'fixed',
-      right: 0,
-      left: 0,
-      bottom: 0,
-      width: 'auto',
-      maxHeight: '85dvh',
-      borderBottomWidth: 0,
-      borderBottomLeftRadius: 0,
-      borderBottomRightRadius: 0,
-      $raw: { paddingBottom: 'env(safe-area-inset-bottom)' },
-    },
-  }),
-  header: css.class({
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 1.5,
-    paddingBlock: 1,
-    paddingLeft: 2,
-    paddingRight: 1,
-    borderBottomWidth: '1px',
-    borderBottomStyle: 'solid',
-    borderBottomColor: 'border',
-  }),
-  title: css.class({ margin: 0, fontSize: 'sm', fontWeight: 'semibold', color: 'fg' }),
-  body: css.class({ display: 'flex', flexDirection: 'column', gap: 2, minHeight: 0, overflowY: 'auto', padding: 2 }),
   /** One group of the list: its small heading, then its rows (Raycast's and Linear's section headings). */
   section: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25 }),
   heading: css.class({ margin: 0, paddingInline: 1, paddingBottom: 0.5, color: 'fg-muted', fontSize: 'xs', fontWeight: 'medium' }),
@@ -302,16 +259,6 @@ const styles = {
     color: 'fg',
     fontFamily: 'mono',
     fontSize: 'xs',
-  }),
-  footer: css.class({
-    display: 'flex',
-    justifyContent: 'flex-end',
-    gap: 1,
-    padding: 1.25,
-    borderTopWidth: '1px',
-    borderTopStyle: 'solid',
-    borderTopColor: 'border',
-    phone: { '& > button': { width: '100%' } },
   }),
 }
 
@@ -491,17 +438,17 @@ export const AddMachineDialogNoDeps = AddMachineDef.make({
       view: popover =>
         h.div.attr('data-add-machine-dialog', '').children(
           popover.portal(h.dialog)?.children(
-            popover.backdrop(h.div.class(styles.layer)),
+            popover.backdrop(h.div.class(anchoredPanel.layer)),
             popover.positioner(h.div).children(
               popover
-                .popup(h.div.class(classes(styles.popup, phoneTargets)))
+                .popup(h.div.class(classes(anchoredPanel.popup, phoneTargets)))
                 .attr('aria-labelledby', id('title'))
                 .attr('data-machine-step', checked === null ? 'address' : 'name')
                 .children(
                   h.div
-                    .class(styles.header)
+                    .class(anchoredPanel.header)
                     .children(
-                      h.h2.attr('id', id('title')).class(styles.title).children('Add a machine'),
+                      h.h2.attr('id', id('title')).class(anchoredPanel.title).children('Add a machine'),
                       h.button
                         .attr('type', 'button')
                         .attr('data-machine-cancel', '')
@@ -511,7 +458,7 @@ export const AddMachineDialogNoDeps = AddMachineDef.make({
                         .on('click', AddMachineMessage.PressedClose())
                         .children(h.span.class(iconMasks.close).attr('aria-hidden', 'true')),
                     ),
-                  h.div.class(styles.body).children(
+                  h.div.class(anchoredPanel.body).children(
                     paired.length === 0 ? null : group('paired').children(heading('paired', 'Your machines'), ...paired),
                     tailnet.length === 0 ? null : group('suggestions').children(heading('suggestions', 'On your tailnet'), ...tailnet),
                     ...model.notes.map(note => h.p.attr('data-machine-note', '').class(inlineError).children(note)),
@@ -580,7 +527,7 @@ export const AddMachineDialogNoDeps = AddMachineDef.make({
                           ),
                       ),
                   ),
-                  h.div.class(styles.footer).children(
+                  h.div.class(anchoredPanel.footer).children(
                     h.button
                       .attr('type', 'button')
                       .attr('data-machine-pair', '')

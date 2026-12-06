@@ -32,7 +32,7 @@ import { composerChannels } from '../../views/composer-facts.ts'
 import { ComposerRecall, PromptRecall, RecallStep } from '../../views/composer-recall.ts'
 import { keepDraft, readDraft } from '../../views/draft-store.ts'
 import { readStart, writeStart } from '../../views/start-memory.ts'
-import { AddMachineDraft, emptyMachineDraft } from '../../views/add-machine-draft.ts'
+import { AddMachineDraft, CloneDraft, emptyCloneDraft, emptyMachineDraft } from '../../views/add-flow-drafts.ts'
 import { folderPicker } from '@maocode/web-plugin/folder-picker'
 import { Starters } from '../../views/starters-mount.ts'
 import { RecentThread, remember } from '../../views/recent-threads.ts'
@@ -261,6 +261,8 @@ export const ThreadViewModel = Schema.Struct({
   adding: Schema.NullOr(AddFlow),
   /** What Add a machine… held when it was last dismissed: the next open restores it, a pairing clears it (owner round 37 #7). */
   machineDraft: AddMachineDraft,
+  /** What Clone a repository… held when it was last dismissed; a clone clears it. */
+  cloneDraft: CloneDraft,
   /** What this page's person may do on the thread (`thread-rights.ts`); null offers every action. */
   rights: ThreadRights,
 })
@@ -281,7 +283,7 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   /** Clone a repository… or Add a machine… opened (`page.composer.clone`, `page.composer.machine.add`). */
   OpenedAdd: { flow: Schema.Literals(['clone', 'machine']), source: Schema.String, parent: Schema.String },
   /** The add flow closed: `result` is the cloned folder or the paired machine's name, `''` when dismissed; `draft` what was left typed. */
-  ClosedAdd: { result: Schema.String, draft: Schema.optionalKey(AddMachineDraft) },
+  ClosedAdd: { result: Schema.String, machineDraft: Schema.optionalKey(AddMachineDraft), cloneDraft: Schema.optionalKey(CloneDraft) },
   /** What the chosen folder can start from on the chosen host, with the pick remembered for it. */
   LoadedStart: { project: Schema.String, host: Schema.String, vcs: StartVcs, base: Schema.String, mode: StartMode },
   /** A plain chat's folder picked (its folder chip, `page.thread.folder`): `threads.setProject`. */
@@ -1166,7 +1168,12 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     // A cloned folder is picked on the machine it was cloned on; a paired machine is picked and starts from its own folder.
     case 'ClosedAdd': {
       const flow = model.adding?.flow
-      const closed = { ...model, adding: null, machineDraft: flow === 'machine' ? (message.draft ?? emptyMachineDraft) : model.machineDraft }
+      const closed = {
+        ...model,
+        adding: null,
+        machineDraft: flow === 'machine' ? (message.machineDraft ?? emptyMachineDraft) : model.machineDraft,
+        cloneDraft: flow === 'clone' ? (message.cloneDraft ?? emptyCloneDraft) : model.cloneDraft,
+      }
       if (message.result === '' || flow === undefined) return only(closed)
       return update(
         closed,
@@ -1645,6 +1652,7 @@ const emptyModel: ThreadViewModel = {
   folderSet: 0,
   adding: null,
   machineDraft: emptyMachineDraft,
+  cloneDraft: emptyCloneDraft,
   rights: null,
 }
 

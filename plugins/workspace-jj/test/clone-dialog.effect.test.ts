@@ -11,7 +11,7 @@ import { Clone, CloneDialogEvents, CloneDialogMessage, CloneDialogNoDeps } from 
 describe('Clone a repository…', () => {
   it.effect('names the folder after the repository, clones it with jj on the chosen machine and hands back the folder', () =>
     Effect.gen(function* () {
-      const s = yield* Story.make(CloneDialogNoDeps, { id: 'clone', host: 'box', parent: '~/dev', source: '' })
+      const s = yield* Story.make(CloneDialogNoDeps, { id: 'clone', anchor: 'start-where', host: 'box', parent: '~/dev', source: '', destination: '' })
       s.send(CloneDialogMessage.TypedSource({ value: 'effect-ts/effect' }))
       assert.strictEqual(s.model.destination, '~/dev/effect')
       s.send(CloneDialogMessage.PressedClone())
@@ -20,13 +20,22 @@ describe('Clone a repository…', () => {
       assert.deepStrictEqual(s.model.progress, { stage: 'connecting', percent: null })
       s.send(CloneDialogMessage.Progressed({ progress: { stage: 'receiving', percent: 42 } }))
       assert.deepStrictEqual(s.model.progress, { stage: 'receiving', percent: 42 })
-      s.resolve(Clone, CloneDialogMessage.Cloned({ path: '/home/me/dev/effect' })).emitted(CloneDialogEvents.Closed({ path: '/home/me/dev/effect' }))
+      s.resolve(Clone, CloneDialogMessage.Cloned({ path: '/home/me/dev/effect' })).emitted(
+        CloneDialogEvents.Closed({ path: '/home/me/dev/effect', source: '', destination: '' }),
+      )
     }),
   )
 
   it.effect('keeps a folder the person typed, clones with git when picked, and a failure stays open with its words', () =>
     Effect.gen(function* () {
-      const s = yield* Story.make(CloneDialogNoDeps, { id: 'clone', host: '', parent: '~', source: 'git@github.com:a/app.git' })
+      const s = yield* Story.make(CloneDialogNoDeps, {
+        id: 'clone',
+        anchor: 'start-where',
+        host: '',
+        parent: '~',
+        source: 'git@github.com:a/app.git',
+        destination: '',
+      })
       assert.strictEqual(s.model.destination, '~/app', 'a pasted source names the folder at once')
       s.send(CloneDialogMessage.TypedDestination({ value: '~/work/app' }))
       s.send(CloneDialogMessage.TypedSource({ value: 'git@github.com:a/other.git' }))
@@ -38,7 +47,29 @@ describe('Clone a repository…', () => {
       s.resolve(Clone, CloneDialogMessage.Failed({ message: 'CloneFailed: Permission denied (publickey)' }))
       assert.strictEqual(s.model.cloning, '')
       assert.include(s.model.error, 'publickey')
-      s.send(CloneDialogMessage.PressedClose()).emitted(CloneDialogEvents.Closed({ path: '' }))
+      // Closing (✕, Escape or a press outside the popover) keeps what was typed for the next open (r37 item 7).
+      s.send(CloneDialogMessage.PressedClose()).emitted(CloneDialogEvents.Closed({ path: '', source: 'git@github.com:a/other.git', destination: '~/work/app' }))
+    }),
+  )
+
+  it.effect('reopened with what a dismissal kept, it restores the repository and the folder the person typed', () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(CloneDialogNoDeps, {
+        id: 'clone',
+        anchor: 'start-where',
+        host: '',
+        parent: '~',
+        source: 'git@github.com:a/other.git',
+        destination: '~/work/app',
+      })
+      assert.deepStrictEqual({ source: s.model.source, destination: s.model.destination }, { source: 'git@github.com:a/other.git', destination: '~/work/app' })
+      // The typed folder stays the person's: a new repository no longer renames it.
+      s.send(CloneDialogMessage.TypedSource({ value: 'a/third' }))
+      assert.strictEqual(s.model.destination, '~/work/app')
+      // A folder that only followed the repository is not kept: the next open names it again.
+      const fresh = yield* Story.make(CloneDialogNoDeps, { id: 'clone', anchor: 'start-where', host: '', parent: '~', source: '', destination: '' })
+      fresh.send(CloneDialogMessage.TypedSource({ value: 'a/app' }))
+      fresh.send(CloneDialogMessage.PressedClose()).emitted(CloneDialogEvents.Closed({ path: '', source: 'a/app', destination: '' }))
     }),
   )
 })

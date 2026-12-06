@@ -75,6 +75,27 @@ describe('new tab launcher', () => {
           yield* Effect.promise(() => desktop.locator('[data-launcher-start="project"]').click())
           yield* seeVisible(desktop, '[data-clone-source]', 30_000)
           yield* paths.shoot(desktop, 'tabs/desktop-launcher-new-project.png')
+          // Owner round 37 #7: Clone a repository… hangs from the folder chip; a press outside closes it and keeps the draft.
+          const folderChip = desktop.locator('button[aria-label^="Folder:"]')
+          const popup = yield* Effect.promise(() => desktop.locator('[data-clone-panel]').boundingBox())
+          const chip = yield* Effect.promise(() => folderChip.boundingBox())
+          assert.isAtMost((popup?.y ?? 0) + (popup?.height ?? 0), (chip?.y ?? 0) + 1, 'the popover sits on the folder chip')
+          yield* Effect.promise(() => desktop.locator('[data-clone-source]').fill('effect-ts/effect'))
+          yield* Effect.promise(() => desktop.mouse.click(1270, 120))
+          yield* Effect.promise(() => desktop.locator('[data-clone-dialog]').waitFor({ state: 'detached', timeout: 10_000 }))
+          yield* Effect.promise(() => folderChip.click())
+          yield* Effect.promise(() => desktop.getByRole('option', { name: 'Clone a repository…' }).click())
+          yield* seeVisible(desktop, '[data-clone-source]', 10_000)
+          assert.strictEqual(yield* Effect.promise(() => desktop.locator('[data-clone-source]').inputValue()), 'effect-ts/effect')
+          // A phone draws the same panel as a bottom sheet.
+          const sheet = yield* open(phone)
+          yield* seeAttached(sheet, '#connection[data-status="connected"]')
+          const clone = yield* paletteRow(sheet, 'Clone a repository', 'action:composer.clone')
+          yield* Effect.promise(() => sheet.locator(clone).first().click())
+          yield* seeVisible(sheet, '[data-clone-source]', 30_000)
+          const bottom = yield* Effect.promise(() => sheet.locator('[data-clone-panel]').boundingBox())
+          assert.approximately((bottom?.y ?? 0) + (bottom?.height ?? 0), phone.height, 1, 'a bottom sheet')
+          yield* paths.shoot(sheet, 'tabs/phone-clone-sheet.png')
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
       120_000,

@@ -1277,8 +1277,18 @@ const addFlow = <M>(h: Html.H<M>, model: ThreadPanelModel, panel: string, toThre
   return adding.flow === 'clone'
     ? CloneDialog(h, {
         key: `clone:${panel}`,
-        props: { id: scopedId('thread-clone'), host: model.threadView.start.host, parent: adding.parent, source: adding.source },
-        onEmit: event => toThreadView(ThreadViewMessage.ClosedAdd({ result: event.path })),
+        props: {
+          id: scopedId('thread-clone'),
+          // The folder chip (the project picker above, `thread-folder`): the popover hangs from it.
+          anchor: scopedId('thread-folder'),
+          host: model.threadView.start.host,
+          parent: adding.parent,
+          // A repository handed in (`page.composer.clone { source }`) starts a new draft; else the dismissed one comes back.
+          source: adding.source === '' ? model.threadView.cloneDraft.source : adding.source,
+          destination: adding.source === '' ? model.threadView.cloneDraft.destination : '',
+        },
+        onEmit: event =>
+          toThreadView(ThreadViewMessage.ClosedAdd({ result: event.path, cloneDraft: { source: event.source, destination: event.destination } })),
       })
     : AddMachineDialog(h, {
         key: `machine:${panel}`,
@@ -1289,7 +1299,7 @@ const addFlow = <M>(h: Html.H<M>, model: ThreadPanelModel, panel: string, toThre
           // An address handed in (`page.composer.machine.add { url }`) starts a new draft; else the dismissed one comes back.
           draft: adding.source === '' ? model.threadView.machineDraft : { address: adding.source, code: '', name: '' },
         },
-        onEmit: event => toThreadView(ThreadViewMessage.ClosedAdd({ result: event.name, draft: event.draft })),
+        onEmit: event => toThreadView(ThreadViewMessage.ClosedAdd({ result: event.name, machineDraft: event.draft })),
       })
 }
 
