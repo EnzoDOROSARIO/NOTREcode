@@ -877,7 +877,8 @@ import { type BuiltChunk, buildWeb } from './build.ts'
 // measured 330 297 B gz (entry 69 127); the run control is an initial part already.
 // Initial 330 400 → 330 760 for multiplayer D24–D26 (the shared tool-content redaction in threads contracts, the bound
 // palette Approve, the card's target line from the tool's view): measured 330 650 B gz (entry 69 118).
-export const webBudgets = { entryGzipBytes: 69_240, initialGzipBytes: 330_760 } as const
+// Owner rounds 35/36 line (themes, chrome, MCP popover, settings, status bar items) on top: 70 612 / 332 545 on this Mac (+1 494 / +1 895).
+export const webBudgets = { entryGzipBytes: 70_700, initialGzipBytes: 332_650 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

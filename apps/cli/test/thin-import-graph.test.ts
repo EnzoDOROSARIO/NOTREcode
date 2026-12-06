@@ -28,8 +28,9 @@ const forbidden: ReadonlyArray<{ readonly label: string; readonly pattern: RegEx
  * 52 771 B) and the generated-command plan; Effect alone is 327 443 B of the REPL (Effect 172 666, Schema 154 777).
  * What the budget guards is the invariant above, not the exact number: no project runtime, no agent loop, no providers.
  * 701 KiB since 2026-12-06: the TUI's approval card carries the request digest it approves (thin TUI 717 266 B).
+ * 718 000 B since 2026-12-06: the MCP server's on/off and the agent-loop contract fields (thin TUI 717 890 B, same modules).
  */
-const budgetBytes = 701 * 1024
+const budgetBytes = 718_000
 
 interface Bundled {
   readonly modules: ReadonlyArray<string>

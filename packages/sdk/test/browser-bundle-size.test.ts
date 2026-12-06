@@ -34,7 +34,8 @@ import { rolldown } from 'rolldown'
 // 76 250 → 76 330 (2026-12-05): round 29's chrome and panels lines on top of it measure 76 202 B gz on this Mac against
 // main@origin xpokwstu's 75 858 (contract fields the client decodes; no lazy split
 // applies to them); the macOS lander reads ~30 B more, so the budget is ~100 B above its estimate.
-const budgetGzipBytes = 76_330
+// 76 330 → 76 520 (2026-12-06): main@origin 63677e1c already measures 76 398 here; owner rounds 35/36's contract fields 76 415.
+const budgetGzipBytes = 76_520
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(
