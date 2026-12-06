@@ -136,7 +136,7 @@ const isShouted = (label: string): boolean => {
 }
 
 /** A rendered expression interpolating the caught error itself, instead of what `describeError` says about it. */
-const rawError = /\$\{[^}]*(?:String\(|[eE]rror\b)[^}]*\}|String\(\s*\w*[eE]rror\b|\w*[eE]rror\s*\.\s*message\b/u
+const rawError = /\$\{[^}]*[eE]rror\b[^}]*\}|String\(\s*\w*[eE]rror\b|\w*[eE]rror\s*\.\s*message\b/u
 
 /** What one label breaks, in rule order: the recovery is to say it in the person's words. */
 const rulesForLabel = (label: string): ReadonlyArray<CopyRule> => {
@@ -209,9 +209,6 @@ const copyBaseline = {
   '../../plugins/config/src/ui/profiles.ts': { ...noDebt(), 'internal-scaffolding': 1 },
   // `ALIAS` names the credential reference a person writes (`secret:ALIAS`) in a placeholder.
   'src/web/views/setting-controls.ts': { ...noDebt(), 'all-caps': 1 },
-  '../../plugins/portals/src/ui/portals.ts': { ...noDebt(), 'raw-error': 1 },
-  // `Extend by ${String(days)} days` is a count in the button's words, not a caught error: the guard reads the `String(` tell.
-  '../../plugins/web-auth/src/ui/sign-out-timer.ts': { ...noDebt(), 'raw-error': 1 },
   'src/web/views/thread-holds-component.ts': { ...noDebt(), 'raw-error': 1 },
 } satisfies Record<string, ReturnType<typeof noDebt>>
 
@@ -283,6 +280,9 @@ describe('the copy a pane shows the person', () => {
     const described = `h.p.attr('role', 'alert').children(model.error)`
     assert.deepStrictEqual(copyDebtOfText(raw), { 'host-server': 0, 'internal-scaffolding': 0, 'all-caps': 0, 'raw-error': 1 })
     assert.deepStrictEqual(copyDebtOfText(described), { 'host-server': 0, 'internal-scaffolding': 0, 'all-caps': 0, 'raw-error': 0 })
+    // A count formatted in the words, or a key built inside the call, interpolates no caught error.
+    const counted = `h.div.children(h.p.children(\`Extend by \${String(days)} days\`), h.button.key(\`limit-\${String(seconds)}\`).children('Go'))`
+    assert.deepStrictEqual(copyDebtOfText(counted), { 'host-server': 0, 'internal-scaffolding': 0, 'all-caps': 0, 'raw-error': 0 })
   })
 
   it('counts a finding added on top of a surface, so a new one can never pass as measured debt', () => {
