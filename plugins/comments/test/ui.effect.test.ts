@@ -60,7 +60,15 @@ describe('the Comment island', () => {
       s.click(trigger)
       s.expectMount(Popover({}))
       s.expect(Locator.attr('data-comments-excerpt', '')).toHaveText('Use a queue for the retries')
-      s.expect(Locator.text('No comments yet')).toExist()
+      // Notion's and Linear's empty card: the quote and a one-line field, no "No comments yet" body.
+      s.expect(Locator.text('No comments yet')).toBeAbsent()
+      s.expect(field).toHaveAttribute('placeholder', 'Add a comment…')
+      s.expect(field).toHaveAttribute('rows', '1')
+      s.expect(Locator.attr('data-comments', 'audience')).toHaveText('Only people see comments, not the agent')
+      s.expect(Locator.attr('data-comments', 'send')).toHaveAttribute('aria-label', 'Send comment')
+      s.expect(Locator.attr('data-comments', 'send')).toHaveAttribute('disabled', '')
+      s.type(field, 'why a queue?')
+      s.expect(Locator.attr('data-comments', 'send')).toHaveAttribute('disabled', false)
 
       const viewer = yield* scene
       viewer.subscription('comments', watched([], false))
@@ -95,6 +103,7 @@ describe('the Comment island', () => {
 
       s.click(Locator.attr('data-discussion-reply', 'c1'))
       s.expect(Locator.attr('data-comments', 'replying')).toHaveText('Replying to Lee×')
+      s.expect(field).toHaveAttribute('placeholder', 'Reply to Lee…')
       s.type(field, 'agreed')
       s.click(Locator.attr('data-comments', 'send'))
       s.expectHas(WriteComment.make({ threadId: 't1', write: { _tag: 'Add', message: 'm1', text: 'agreed', replyTo: 'c1' } }))
@@ -105,6 +114,10 @@ describe('the Comment island', () => {
       s.resolve(WriteComment, CommentsMessage.Answered({ cleared: false }))
       s.subscription('comments', watched([comment('c1', { resolvedAt: 2_000, resolvedBy: author('owner', 'Sam') })], true))
       s.expect(Locator.attr('data-discussion-resolved', '')).toHaveText('Resolved by Sam')
+      // Folded to one line under the open discussions; a press opens its comments again.
+      s.expect(Locator.attr('data-comment', 'c1')).toBeAbsent()
+      s.click(Locator.attr('data-discussion-fold', 'show'))
+      s.expect(Locator.attr('data-comment', 'c1')).toExist()
       s.expect(trigger).toHaveAttribute('aria-label', 'Comments, all resolved')
       s.click(Locator.attr('data-discussion-resolve', 'reopen'))
       s.expectHas(WriteComment.make({ threadId: 't1', write: { _tag: 'Resolve', comment: 'c1', resolved: false } }))

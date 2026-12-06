@@ -12,10 +12,12 @@ import { Comment, commentsAdd, commentsResolve, commentsWatch, ThreadComments } 
 
 /**
  * Comment, beside a message's Copy (`timeline.message.meta`): a speech bubble with the count of open discussions once
- * there are any, and the message's discussions in a popover (a sheet on a phone): the message's words on top (GitHub's
- * quoted line), each discussion with its replies, Resolve and Reply (Linear's comment thread), and one field at the foot
- * (Figma's comment popover). A person who may not comment (`canComment`) reads them and gets no field; with no
- * discussion they get no button at all. Every message of a thread follows one shared `comments.watch`.
+ * there are any, and the message's discussions in a popover (a sheet on a phone), laid out as Linear's and Notion's
+ * comment cards: the message's words as one quoted line on top (Slack's thread header), each discussion with its
+ * replies, Resolve and Reply (Linear), then a one-line field that grows as it is written, with the send arrow inside it
+ * (Linear, Figma) and, once, who reads comments. With no discussion the card is the quote and the field: the field's
+ * "Add a comment…" is the empty state (Notion). A person who may not comment (`canComment`) reads them and gets no field;
+ * with no discussion they get no button at all. Every message of a thread follows one shared `comments.watch`.
  */
 
 export const CommentsMessage = UiSchema.TaggedEnum({
@@ -28,6 +30,8 @@ export const CommentsMessage = UiSchema.TaggedEnum({
   Sent: {},
   Replying: { root: Schema.String },
   CancelledReply: {},
+  /** A resolved discussion's one line pressed: its comments open, or fold back to the line. */
+  ToggledResolved: { root: Schema.String },
   Resolved: { root: Schema.String, resolved: Schema.Boolean },
   Answered: { cleared: Schema.Boolean },
   Failed: { message: Schema.String },
@@ -107,6 +111,8 @@ const Model = Schema.Struct({
   draft: Schema.String,
   /** The discussion the field replies in; null starts a new one. */
   replyTo: Schema.NullOr(Schema.String),
+  /** The resolved discussions opened past their one line (GitHub's "Show resolved"). */
+  expanded: Schema.Array(Schema.String),
   sending: Schema.Boolean,
   error: Schema.String,
 })
@@ -135,7 +141,8 @@ export const Popover = Mount.makeStream('CommentsPopover', { args: {} }, (elemen
           const anchor = trigger.getBoundingClientRect()
           const width = element.offsetWidth
           const height = element.offsetHeight
-          const left = Math.min(Math.max(8, anchor.right - width), window.innerWidth - width - 8)
+          // Start-aligned with its trigger, as Slack's and Linear's menus open: the card lies over the message it is about.
+          const left = Math.min(Math.max(8, anchor.left), window.innerWidth - width - 8)
           const below = anchor.bottom + 4
           const top = below + height > window.innerHeight - 8 && anchor.top - height - 4 > 8 ? anchor.top - height - 4 : below
           element.style.left = `${String(Math.round(left))}px`
@@ -149,8 +156,11 @@ export const Popover = Mount.makeStream('CommentsPopover', { args: {} }, (elemen
           if (event.key === 'Escape') Queue.offerUnsafe(queue, CommentsMessage.Closed())
         }
         place()
+        // An empty card is for writing, so its field takes the keys (Notion); a card with a discussion is read first, so
+        // the dialog takes them and the field shows no focus ring until the person goes to it (Linear).
         const field = element.querySelector('textarea')
-        if (field instanceof HTMLTextAreaElement) field.focus({ preventScroll: true })
+        if (element.querySelector('[data-discussion]') === null && field instanceof HTMLTextAreaElement) field.focus({ preventScroll: true })
+        else if (element instanceof HTMLElement) element.focus({ preventScroll: true })
         document.addEventListener('pointerdown', onPointer, true)
         document.addEventListener('keydown', onKey)
         window.addEventListener('scroll', place, true)
@@ -169,9 +179,6 @@ export const Popover = Mount.makeStream('CommentsPopover', { args: {} }, (elemen
     ).pipe(Effect.andThen(Effect.never)),
   ),
 )
-
-/** Two lines of the message's words, then an ellipsis (the board's card title). */
-const clampTwo = { display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: '2', overflow: 'hidden' } as const
 
 const styles = {
   wrap: css.class({ position: 'relative', display: 'inline-flex', alignItems: 'center' }),
@@ -198,35 +205,48 @@ const styles = {
     position: 'fixed',
     zIndex: '30',
     boxSizing: 'border-box',
-    width: 'min(400px, calc(100vw - 16px))',
+    width: 'min(360px, calc(100vw - 16px))',
     maxHeight: 'min(70vh, 560px)',
     display: 'flex',
     flexDirection: 'column',
     borderWidth: '1px',
     borderStyle: 'solid',
     borderColor: 'border',
-    borderRadius: 'md',
+    borderRadius: 'lg',
     backgroundColor: 'bg-raised',
     boxShadow: 'popover',
     color: 'fg',
     fontSize: 'sm',
     textAlign: 'left',
     fontVariantNumeric: 'normal',
+    outline: 'none',
     animation: 'enter 160ms cubic-bezier(0.23, 1, 0.32, 1)',
-    // A sheet on a phone: the window's width at its foot, as the page's other phone sheets.
-    phone: { left: 0, right: 0, bottom: 0, top: 'auto', width: '100%', maxHeight: '80vh', borderBottomLeftRadius: 0, borderBottomRightRadius: 0 },
+    // A sheet on a phone: the window's width at its foot, as the page's other phone sheets, read at the prose size.
+    phone: {
+      left: 0,
+      right: 0,
+      bottom: 0,
+      top: 'auto',
+      width: '100%',
+      maxHeight: '80vh',
+      borderBottomLeftRadius: 0,
+      borderBottomRightRadius: 0,
+      fontSize: 'base',
+    },
   }),
   head: css.class({
     display: 'flex',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     gap: 1,
-    paddingBlock: 1,
-    paddingInline: 1.5,
-    borderBottomWidth: '1px',
-    borderBottomStyle: 'solid',
-    borderBottomColor: 'border',
+    paddingBlock: 0.75,
+    paddingInlineStart: '12px',
+    paddingInlineEnd: '6px',
   }),
-  excerpt: css.class(clampTwo, {
+  // Slack's thread header, one line: the quote names the message, the timeline above holds the rest of it.
+  excerpt: css.class({
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
     flex: '1 1 auto',
     minWidth: 0,
     margin: 0,
@@ -235,65 +255,100 @@ const styles = {
     borderInlineStartStyle: 'solid',
     borderInlineStartColor: 'border-strong',
     color: 'fg-muted',
+    fontSize: 'xs',
     lineHeight: 'tight',
-    overflowWrap: 'anywhere',
   }),
-  close: css.class({ phone: { width: '44px', height: '44px' } }),
-  body: css.class({ flex: '1 1 auto', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 1, padding: 1 }),
-  discussions: css.class({ margin: 0, padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 1 }),
-  discussion: css.class({
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 1,
-    paddingBlock: 1,
-    paddingInline: 1.25,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
-    borderRadius: 'sm',
-    backgroundColor: 'bg',
-    '&[data-resolved="true"]': { backgroundColor: 'transparent' },
-  }),
-  comment: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, minWidth: 0 }),
-  reply: css.class({ paddingInlineStart: '12px' }),
-  byline: css.class({ display: 'flex', alignItems: 'baseline', gap: 0.75, minWidth: 0 }),
-  author: css.class({ fontWeight: 'semibold', color: 'fg', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }),
-  age: css.class({ color: 'fg-subtle', fontSize: 'xs', whiteSpace: 'nowrap' }),
-  text: css.class({ margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', lineHeight: 'normal' }),
-  actions: css.class({ display: 'flex', alignItems: 'center', gap: 0.5, flexWrap: 'wrap' }),
-  resolvedLine: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.5, color: 'fg-subtle', fontSize: 'xs' }),
-  empty: css.class({ margin: 0, paddingBlock: 1, color: 'fg-subtle', textAlign: 'center' }),
-  foot: css.class({
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 0.75,
-    padding: 1,
+  close: css.class({ flex: 'none', phone: { width: '44px', height: '44px' } }),
+  body: css.class({
+    flex: '1 1 auto',
+    overflowY: 'auto',
     borderTopWidth: '1px',
     borderTopStyle: 'solid',
     borderTopColor: 'border',
   }),
-  replying: css.class({ display: 'flex', alignItems: 'center', gap: 0.5, color: 'fg-muted', fontSize: 'xs' }),
-  field: css.class({
-    boxSizing: 'border-box',
-    width: '100%',
-    minHeight: '56px',
-    padding: 1,
+  discussions: css.class({ margin: 0, padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column' }),
+  discussion: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 0.75,
+    paddingBlock: 1.25,
+    paddingInline: 1.5,
+    '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
+    // A resolved discussion stays readable but steps back behind the open ones (GitHub's resolved conversations).
+    '&[data-resolved="true"]': { opacity: '0.7' },
+  }),
+  comment: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, minWidth: 0 }),
+  // Linear's reply rail: a reply hangs off its discussion's line, so it never reads as a second discussion.
+  reply: css.class({
+    marginInlineStart: '2px',
+    paddingInlineStart: '11px',
+    borderInlineStartWidth: '1px',
+    borderInlineStartStyle: 'solid',
+    borderInlineStartColor: 'border',
+  }),
+  byline: css.class({ display: 'flex', alignItems: 'baseline', gap: 0.75, minWidth: 0 }),
+  author: css.class({ fontWeight: 'medium', color: 'fg', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }),
+  age: css.class({ color: 'fg-subtle', fontSize: 'xs', whiteSpace: 'nowrap' }),
+  text: css.class({ margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', lineHeight: 'normal' }),
+  actions: css.class({ display: 'flex', alignItems: 'center', gap: 0.5, flexWrap: 'wrap', marginInlineStart: '-6px' }),
+  folded: css.class({ flex: '1 1 0', minWidth: 0, justifyContent: 'flex-start' }),
+  foldedText: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  resolvedLine: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.5, color: 'fg-subtle', fontSize: 'xs', paddingInlineStart: '6px' }),
+  foot: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 0.5,
+    paddingInline: 1,
+    paddingBottom: 1,
+    phone: { $raw: { paddingBottom: 'max(8px, env(safe-area-inset-bottom))' } },
+  }),
+  replying: css.class({ display: 'flex', alignItems: 'center', gap: 0.5, paddingInline: 0.5, color: 'fg-muted', fontSize: 'xs' }),
+  // Linear's comment field: one line that grows with the text up to six, the send arrow inside its end.
+  composer: css.class({
+    display: 'flex',
+    alignItems: 'flex-end',
+    gap: 0.5,
+    padding: 0.5,
+    paddingInlineStart: '8px',
     borderWidth: '1px',
     borderStyle: 'solid',
-    borderColor: 'border-strong',
-    borderRadius: 'sm',
+    borderColor: 'border',
+    borderRadius: 'md',
     backgroundColor: 'bg',
+    '&:focus-within': { borderColor: 'focus' },
+  }),
+  field: css.class({
+    flex: '1 1 auto',
+    minWidth: 0,
+    boxSizing: 'border-box',
+    maxHeight: '132px',
+    margin: 0,
+    paddingBlock: 0.75,
+    paddingInline: 0,
+    border: 0,
+    backgroundColor: 'transparent',
     color: 'fg',
     font: 'inherit',
     fontSize: 'sm',
-    resize: 'vertical',
-    _focus: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '1px' },
+    lineHeight: 'tight',
+    resize: 'none',
+    outline: 'none',
+    $raw: { fieldSizing: 'content' },
     // 16 px keeps iOS from zooming the page when the field takes the keys.
     phone: { fontSize: 'md' },
   }),
-  send: css.class({ alignSelf: 'flex-end', phone: { minHeight: '44px' } }),
-  error: css.class({ margin: 0, color: 'danger-ink', fontSize: 'xs' }),
+  send: css.class({
+    flex: 'none',
+    '&:not([disabled])': { backgroundColor: 'fg', color: 'bg' },
+    _hover: { '&:not([disabled])': { opacity: '0.9' } },
+    '&[disabled]': { opacity: '0.4', cursor: 'default' },
+  }),
+  audience: css.class({ margin: 0, paddingInline: 0.5, color: 'fg-subtle', fontSize: 'xs', lineHeight: 'tight' }),
+  error: css.class({ margin: 0, paddingInline: 0.5, color: 'danger-ink', fontSize: 'xs' }),
 }
+
+/** Lines the field shows before it scrolls, for a browser without `field-sizing`: the draft's own line breaks. */
+const fieldRows = (draft: string) => Math.min(6, Math.max(1, draft.split('\n').length))
 
 const nameOf = (comment: Comment) => comment.author.name ?? comment.author.id
 
@@ -323,20 +378,31 @@ const discussionView = (h: Html.H<CommentsMessage>, model: Model, discussion: { 
   const root = discussion.root
   const resolved = root.resolvedAt !== null
   const resolver = root.resolvedBy === null ? '' : ` by ${root.resolvedBy.name ?? root.resolvedBy.id}`
+  // A resolved discussion folds to one line under the open ones (GitHub's resolved conversation), opened on a press.
+  const folded = resolved && !model.expanded.includes(root.id)
   return h.li
     .key(root.id)
     .class(styles.discussion)
     .attr('data-discussion', root.id)
     .attr('data-resolved', resolved ? 'true' : 'false')
     .children(
-      commentView(h, model, root, false),
-      ...discussion.replies.map(reply => commentView(h, model, reply, true)),
+      folded ? null : commentView(h, model, root, false),
+      ...(folded ? [] : discussion.replies.map(reply => commentView(h, model, reply, true))),
       h.div.class(styles.actions).children(
         resolved
           ? h.span
               .class(styles.resolvedLine)
               .attr('data-discussion-resolved', '')
               .children(h.span.class(iconMasks.circleCheck).attr('aria-hidden', 'true'), `Resolved${resolver}`)
+          : null,
+        resolved
+          ? h.button
+              .attr('type', 'button')
+              .class(`${buttonClasses.ghostXs} ${styles.folded}`)
+              .attr('data-discussion-fold', folded ? 'show' : 'hide')
+              .attr('aria-expanded', folded ? 'false' : 'true')
+              .on('click', CommentsMessage.ToggledResolved({ root: root.id }))
+              .children(h.span.class(styles.foldedText).children(folded ? root.text : 'Hide'))
           : null,
         model.canComment && !resolved
           ? h.button
@@ -368,6 +434,7 @@ const popoverView = (h: Html.H<CommentsMessage>, model: Model, comments: Readonl
     .class(styles.popover)
     .attr('data-comments', 'popover')
     .attr('role', 'dialog')
+    .attr('tabindex', '-1')
     .attr('aria-label', 'Comments on this message')
     .onMount(Popover({}))
     .children(
@@ -383,14 +450,14 @@ const popoverView = (h: Html.H<CommentsMessage>, model: Model, comments: Readonl
             .on('click', CommentsMessage.Closed())
             .children(h.span.class(iconMasks.close).attr('aria-hidden', 'true')),
         ),
-      h.div.class(styles.body).children(
-        ordered.length === 0
-          ? h.p.class(styles.empty).children('No comments yet')
-          : h.ol
+      ordered.length === 0
+        ? null
+        : h.div.class(styles.body).children(
+            h.ol
               .class(styles.discussions)
               .attr('aria-label', 'Discussions')
               .children(...ordered.map(entry => discussionView(h, model, entry))),
-      ),
+          ),
       model.canComment
         ? h.div.class(styles.foot).children(
             replyingTo === undefined
@@ -407,34 +474,41 @@ const popoverView = (h: Html.H<CommentsMessage>, model: Model, comments: Readonl
                       .on('click', CommentsMessage.CancelledReply())
                       .children('×'),
                   ),
-            h.textarea
-              .class(styles.field)
-              .attr('data-comments', 'field')
-              .attr('aria-label', replyingTo === undefined ? 'Comment on this message' : `Reply to ${nameOf(replyingTo)}`)
-              .attr('placeholder', replyingTo === undefined ? 'Comment · people only' : 'Reply · people only')
-              .value(model.draft)
-              .on('input', ({ value }) => CommentsMessage.Typed({ value }))
-              .on(
-                'keydown',
-                ({ key, shift, composing }) => {
-                  if (composing) return undefined
-                  if (key === 'Enter' && !shift) return CommentsMessage.Sent()
-                  return undefined
-                },
-                { preventDefault: true },
-              ),
-            model.error === '' ? null : h.p.class(styles.error).attr('role', 'alert').children(model.error),
-            h.button
-              .attr('type', 'button')
-              .class(`${buttonClasses.primarySm} ${styles.send}`)
-              .attr('data-comments', 'send')
-              .attr('disabled', model.sending || model.draft.trim() === '' ? '' : undefined)
-              .on('click', CommentsMessage.Sent())
-              .children(replyingTo === undefined ? 'Comment' : 'Reply'),
+            h.div.class(styles.composer).children(
+              h.textarea
+                .class(styles.field)
+                .attr('data-comments', 'field')
+                .attr('rows', String(fieldRows(model.draft)))
+                .attr('aria-label', replyingTo === undefined ? 'Comment on this message' : `Reply to ${nameOf(replyingTo)}`)
+                .attr('placeholder', replyingTo === undefined ? 'Add a comment…' : `Reply to ${nameOf(replyingTo)}…`)
+                .value(model.draft)
+                .on('input', ({ value }) => CommentsMessage.Typed({ value }))
+                .on(
+                  'keydown',
+                  ({ key, shift, composing }) => {
+                    if (composing) return undefined
+                    if (key === 'Enter' && !shift) return CommentsMessage.Sent()
+                    return undefined
+                  },
+                  { preventDefault: true },
+                ),
+              h.button
+                .attr('type', 'button')
+                .class(`${buttonClasses.iconSm} ${styles.send}`)
+                .attr('data-comments', 'send')
+                .attr('aria-label', replyingTo === undefined ? 'Send comment' : 'Send reply')
+                .attr('data-tip', 'Send · Enter')
+                .attr('disabled', model.sending || model.draft.trim() === '' ? '' : undefined)
+                .on('click', CommentsMessage.Sent())
+                .children(h.span.class(iconMasks.send).attr('aria-hidden', 'true')),
+            ),
+            model.error === ''
+              ? h.p.class(styles.audience).attr('data-comments', 'audience').children('Only people see comments, not the agent')
+              : h.p.class(styles.error).attr('role', 'alert').children(model.error),
           )
         : model.error === ''
           ? null
-          : h.p.class(styles.error).attr('role', 'alert').children(model.error),
+          : h.div.class(styles.foot).children(h.p.class(styles.error).attr('role', 'alert').children(model.error)),
     )
 }
 
@@ -451,6 +525,7 @@ export const commentsComponent = Html.component({ name: 'MessageComments', model
       open: false,
       draft: '',
       replyTo: null,
+      expanded: [],
       sending: false,
       error: '',
     }).run(Configure.make()),
@@ -476,6 +551,8 @@ export const commentsComponent = Html.component({ name: 'MessageComments', model
     },
     Replying: ($, { root }) => $.evolve({ replyTo: root }),
     CancelledReply: $ => $.evolve({ replyTo: null }),
+    ToggledResolved: ($, { root }) =>
+      $.evolve({ expanded: $.model.expanded.includes(root) ? $.model.expanded.filter(id => id !== root) : [...$.model.expanded, root] }),
     Resolved: ($, { root, resolved }) => $.run(WriteComment.make({ threadId: $.model.threadId, write: { _tag: 'Resolve', comment: root, resolved } })),
     Answered: ($, { cleared }) => (cleared ? $.evolve({ sending: false, draft: '', replyTo: null, error: '' }) : $.evolve({ error: '' })),
     Failed: ($, { message }) => $.evolve({ sending: false, error: message }),
