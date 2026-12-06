@@ -978,8 +978,9 @@ export interface LayoutViewInputs<M, RV = never> {
   readonly panelActions?: (panel: Panel) => ReadonlyArray<PanelHeaderAction<M>>
   readonly wrap: (message: LayoutMessage) => M
   /**
-   * Whether the strips end with a `+` that opens a new tab (default true): false for a host whose person may not open what
-   * it opens, such as an invitation's guest, who may not start a thread.
+   * Whether the strips end with a `+` that opens a new tab and the rails (a phone's switcher too) with Add to the sidebar
+   * (default true): false for a host whose person may not open what they open, such as an invitation's guest, who may not
+   * start a thread and whose ceiling refuses the views the list offers.
    */
   readonly newTab?: boolean
   /** Drawn instead of a tab's title when it answers one: the host's field that edits a title in place. */
@@ -2119,7 +2120,8 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
     }
 
     /** The rail's `+`: its compact list of views (Raycast's, Arc's); a phone's switcher has the same button, as a sheet. */
-    const railAddButton = (side: 'left' | 'right'): Out => {
+    const railAddButton = (side: 'left' | 'right'): Out | null => {
+      if (inputs.newTab === false) return null
       const menuKey = `add:${side}`
       const open = model.menu === menuKey
       const dock = Layouts.docksOf(model.layout)[side]
@@ -2580,7 +2582,9 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
                             )
                         }),
                       ),
-                    Layouts.docksOf(model.layout).left.group === null ? null : h.div.class(styles.switchMore).children(railAddButton('left')),
+                    Layouts.docksOf(model.layout).left.group === null || inputs.newTab === false
+                      ? null
+                      : h.div.class(styles.switchMore).children(railAddButton('left')),
                     panels.length < 2
                       ? null
                       : h.div

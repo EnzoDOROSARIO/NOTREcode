@@ -671,7 +671,7 @@ export const makeShellView = (options: ShellViewOptions) => {
                   PanelActions.of({ registry, panel, threadId: ShellRead.currentThreadId(model), run: command => ShellMessage.PressedCommand({ command }) }),
                 // A thread tab's Edit title: the field in place of its title (`tab-menu.ts`).
                 tabLabel: panel => (model.tabTitle?.panel === panel.id ? TabMenu.titleField(h, model.tabTitle) : null),
-                // An invitation's guest may not start a thread: no `+` the server would refuse (M8).
+                // An invitation's guest may not start a thread nor read the side views: no `+` the server would refuse (M8, M9).
                 newTab: !viewer.guest(),
                 // Everything moved into the sidebars or closed: the main area offers a new thread instead of a blank.
                 emptyMain: () =>

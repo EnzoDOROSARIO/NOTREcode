@@ -158,6 +158,21 @@ describe('strip controls', () => {
         .toBeAbsent()
         .expect(Locator.attr('data-wb-new-tab', 'g3'))
         .toBeAbsent()
+        // Nor the rail's Add to the sidebar: its list offers views the guest's ceiling refuses (VCS graph, Usage).
+        .expect(Locator.attr('data-wb-rail-add', 'left'))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('draws no Add to the sidebar `+` in a guest’s phone switcher', () =>
+    Effect.gen(function* () {
+      const switcher = (newTab: boolean) =>
+        Effect.gen(function* () {
+          const s = yield* HtmlScene.make(host({ phone: true, newTab }), {})
+          return s.resolve(LoadLayout, LayoutMessage.Restored({ document: { version: documentVersion, layout: twoGroups(), states: {} }, notice: '' }))
+        })
+      ;(yield* switcher(true)).expect(Locator.attr('data-wb-rail-add', 'left')).toExist()
+      ;(yield* switcher(false)).expect(Locator.attr('data-wb-switch', 'p2')).toExist().expect(Locator.attr('data-wb-rail-add', 'left')).toBeAbsent()
     }),
   )
 
