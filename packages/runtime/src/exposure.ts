@@ -181,6 +181,12 @@ export const clientOperations: ReadonlyArray<string> = [
   'annotations.update',
   'annotations.remove',
   'annotations.reveal',
+  // People's comments on a thread's messages (multiplayer M7): the Comment button and its discussions. Comments never
+  // reach an agent's context; the members guard decides read and comment on each thread.
+  'comments.list',
+  'comments.watch',
+  'comments.add',
+  'comments.resolve',
   // Review gates and approval envelopes: the review card decides, comments and reads; decisions are human-only by guard.
   'reviews.list',
   'reviews.get',
@@ -976,6 +982,12 @@ export const guestOperations: ReadonlyArray<string> = [
   'drafts.watch',
   'drafts.update',
   'drafts.cursor',
+  // People's comments on that thread (multiplayer M7): a viewer reads them, a commenter or member also writes; the members
+  // guard decides each call on the invitation's grant.
+  'comments.list',
+  'comments.watch',
+  'comments.add',
+  'comments.resolve',
   // An invited participant can send within the invited thread, read its own drops and manage its own public key.
   'drop.send',
   'drop.list',
