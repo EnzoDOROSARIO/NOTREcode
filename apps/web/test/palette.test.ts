@@ -114,7 +114,7 @@ describe('command palette rows', () => {
 
   // Two Settings sections were both called Profile: your own identity (participants) and the configuration profiles
   // (config). Yours is You, theirs Profiles, so the rail and the palette never offer the same row twice.
-  it('gives your identity and the configuration profiles two different Settings rows', () => {
+  const registerProfiles = () => {
     const register = (section: typeof profileSection | typeof profileSettingsSection) =>
       pageRegistry.registerSettingsSection({
         plugin: section.plugin,
@@ -123,15 +123,30 @@ describe('command palette rows', () => {
         group: section.group,
         keywords: section.keywords,
       })
-    const removeMine = register(profileSection)
-    const removeProfiles = register(profileSettingsSection)
+    return [register(profileSection), register(profileSettingsSection)]
+  }
+
+  it('gives your identity and the configuration profiles two different Settings rows', () => {
+    const removals = registerProfiles()
     try {
       const labels = rowsOf({ query: 'Settings', context }).map(row => row.label)
       assert.include(labels, 'Settings: You')
       assert.include(labels, 'Settings: Profiles')
     } finally {
-      removeProfiles()
-      removeMine()
+      for (const remove of removals.reverse()) remove()
+    }
+  })
+
+  // A title alone is not enough to find a section: the words a person types name what a thing is, not what it is called.
+  it('finds “You” by participant or user profile, and “Profiles” by config profile, from their keywords', () => {
+    const removals = registerProfiles()
+    try {
+      const labels = (query: string) => rowsOf({ query, context }).map(row => row.label)
+      assert.include(labels('participant'), 'Settings: You')
+      assert.include(labels('user profile'), 'Settings: You')
+      assert.include(labels('config profile'), 'Settings: Profiles')
+    } finally {
+      for (const remove of removals.reverse()) remove()
     }
   })
 

@@ -10,7 +10,7 @@ export const profileSettingsSection = {
   category: 'models',
   icon: 'users',
   // The palette ranks a subsequence of label then keywords: "switch profile" needs a profile word after "switch".
-  keywords: 'switch profiles theme layout preset',
+  keywords: 'config configuration switch profile profiles preset layout theme',
   description: 'The active profile, where it comes from, and the others to switch to.',
   source: { _tag: 'Island', module: '@maocode/config/ui/profiles' },
 } satisfies UiContribution

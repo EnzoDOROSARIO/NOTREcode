@@ -16,6 +16,6 @@ export const profileSection = {
   category: 'general',
   icon: 'users',
   rank: 0,
-  keywords: 'profile name display name avatar picture photo color nickname people participants',
+  keywords: 'participant user profile identity me name display name avatar picture photo color colour nickname people',
   source: { _tag: 'Island', module: '@maocode/participants/ui/profile' },
 } satisfies UiContribution

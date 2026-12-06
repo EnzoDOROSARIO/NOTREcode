@@ -1,6 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
+import { profileSettingsSection } from '@maocode/config/ui-metadata'
 import { pushSettingsSection } from '@maocode/inbox/ui-metadata'
+import { profileSection } from '@maocode/participants/ui-metadata'
 import { createRegistry } from '@maocode/docklayout/ui/body'
+import { SettingsGroups } from '../src/web/settings-groups.ts'
 import { SettingsSectionsPart } from '../src/web/shell/settings-sections-part.ts'
 import type { ShellBodyRequirements } from '../src/web/shell/shell-layout.ts'
 
@@ -34,5 +37,36 @@ describe('Settings › Setup', () => {
     const sections = SettingsSectionsPart.sections(createRegistry<ShellBodyRequirements>(), index, undefined)
     const setup = sections.find(entry => entry.value === 'setup')
     assert.deepStrictEqual([setup?.label, setup?.group, setup?.category], ['Setup', 'harness', 'general'])
+  })
+})
+
+/**
+ * The two sections a person may mean by "profile": yours (participants) and the configuration profiles (config). Both
+ * are registered the way `registerContributions` registers a `SettingsSection`: its fields, without tag and source.
+ */
+const profiles = () =>
+  [profileSection, profileSettingsSection].map(section => {
+    const registry = createRegistry<ShellBodyRequirements>()
+    registry.registerSettingsSection({
+      plugin: section.plugin,
+      id: section.id,
+      title: section.title,
+      group: section.group,
+      icon: section.icon,
+      keywords: section.keywords,
+    })
+    return SettingsSectionsPart.sections(registry, index, undefined).find(entry => entry.value === `plugin:${section.id}`)
+  })
+
+describe('Settings search tells your identity from the configuration profiles', () => {
+  const found = (query: string) =>
+    profiles()
+      .filter(entry => entry !== undefined && SettingsGroups.matches(entry, { origin: 'all', query, modified: false }, index))
+      .map(entry => entry?.label)
+
+  it('finds “You” by participant or user profile, and “Profiles” by config profile, from their own words', () => {
+    assert.deepStrictEqual(found('participant'), ['You'])
+    assert.deepStrictEqual(found('user profile'), ['You'])
+    assert.deepStrictEqual(found('config profile'), ['Profiles'])
   })
 })
