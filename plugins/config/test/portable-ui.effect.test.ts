@@ -1,9 +1,12 @@
 // @vitest-environment happy-dom
-import { HtmlScene } from '@effect/ui/html/testing'
-import { Locator, Story } from '@effect/ui/testing'
+import { HtmlPlay, HtmlScene } from '@effect/ui/html/testing'
+import { Locator, Story, TestHost } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect } from 'effect'
-import { CopyShare, type Exported, ExportSetup, ImportSetup, PortableMessage, PortableNoDeps, type Preview } from '../src/ui/portable.ts'
+import { KernelClient } from '@maocode/web-plugin/client'
+import { pageLayout } from '@maocode/web-plugin/page-sources'
+import { Effect, type Schema } from 'effect'
+import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
+import { CopyShare, type Exported, ExportSetup, ImportSetup, Portable, PortableMessage, PortableNoDeps, type Preview } from '../src/ui/portable.ts'
 
 /**
  * Settings › Export and import as scenes: Export asks for exactly the ticked parts, then offers the file and the share
@@ -73,6 +76,8 @@ describe('Export and import on Effect UI', () => {
         .toHaveText('acme is not installed here: install it.Provide MAOCODE_SECRET_CLI_TOKEN: the import names secret:CLI_TOKEN.')
         .expect(byId('portable-apply'))
         .toHaveText('Apply 3 changes')
+        .expect(Locator.attr('data-portable-section', 'skills'))
+        .toBeChecked()
         .click(Locator.attr('data-portable-section', 'skills'))
         .expect(byId('portable-apply'))
         .toHaveText('Apply 2 changes')
@@ -95,6 +100,40 @@ describe('Export and import on Effect UI', () => {
       assert.deepInclude(s.model, { fileName: 'maocode-setup.json', busy: 'preview' })
       s.resolve(ImportSetup, PortableMessage.Previewed({ preview }))
       assert.strictEqual(s.model.preview?.hint, preview.hint)
+    }),
+  )
+
+  it.effect('export saves the arrangement on screen before config.export reads this device’s stored layout', () =>
+    Effect.gen(function* () {
+      const calls: Array<string> = []
+      const answer: Schema.Json = {
+        document: { format: 'maocode.config', settings: [], secrets: [] },
+        share: null,
+        bytes: 40,
+        redacted: [],
+        skipped: [],
+      }
+      const kernel = yield* SceneKernel.make({ scene: 'portable-export', fixtures: [{ operation: 'config.export', reply: { ok: true, output: answer } }] })
+      const client: typeof kernel.client = {
+        ...kernel.client,
+        invokeById: (operation, input) => {
+          calls.push(`${operation} ${JSON.stringify(input)}`)
+          return kernel.client.invokeById(operation, input)
+        },
+      }
+      // The shell's save of its live layout, answering the device it saved under: a layout saved only after a change, or one
+      // still waiting for its save delay, is not what config.export reads unless the island asks for this save first.
+      pageLayout.provide(
+        Effect.sync(() => {
+          calls.push('layout saved')
+          return 'web-laptop'
+        }),
+      )
+      const play = yield* HtmlPlay.make(Portable, {}).pipe(Effect.provide(TestHost.layer()), Effect.provideService(KernelClient, KernelClient.of(client)))
+      yield* play.click(byId('portable-export-run'))
+      yield* play.expect(byId('portable-download')).toHaveAttribute('download', 'maocode-setup.json')
+      assert.deepStrictEqual(calls, ['layout saved', 'config.export {"includePlugins":true,"sections":["layouts","skills","packs"],"device":"web-laptop"}'])
+      pageLayout.provide(Effect.succeed(''))
     }),
   )
 })

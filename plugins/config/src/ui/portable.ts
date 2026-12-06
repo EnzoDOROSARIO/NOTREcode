@@ -5,6 +5,7 @@ import { css } from '@maocode/design/css'
 import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { KernelClient } from '@maocode/web-plugin/client'
+import { pageLayout } from '@maocode/web-plugin/page-sources'
 import { copyText } from '@maocode/web-plugin/clipboard'
 import { inlineError, settingsNote, settingsPanel } from '@maocode/web-plugin/design'
 import { describeError } from '@maocode/web-plugin/errors'
@@ -94,7 +95,9 @@ type PortableMessage = typeof PortableMessage.Type
 
 const failed = (error: unknown) => Effect.succeed(PortableMessage.Failed({ message: describeError(error) }))
 
-/** `config.export` with the ticked parts: the JSON to download, the share string when it is short enough, what was left out. */
+/**
+ * `config.export` with the ticked parts: the JSON to download, the share string when it is short enough, what was left out.
+ */
 export class ExportSetup extends Command.Service<ExportSetup>()('portable-island/ExportSetup', {
   args: { parts: Schema.Array(Part) },
   success: PortableMessage,
@@ -106,7 +109,15 @@ export class ExportSetup extends Command.Service<ExportSetup>()('portable-island
         Effect.gen(function* () {
           const sections = ticked.filter(part => part !== 'plugins')
           const includePlugins = ticked.includes('plugins')
-          const answer = yield* client.invokeById('config.export', sections.length === 0 ? { includePlugins } : { includePlugins, sections })
+          // This device's own arrangement travels as a preset with the layouts. config.export reads the stored one, which lags
+          // the screen by the layout's save delay and is absent until the first change: the page saves what it shows first and
+          // names the device it saved under, so a person exporting right after load keeps their arrangement.
+          const device = sections.includes('layouts') ? yield* pageLayout.save.pipe(Effect.provideService(KernelClient, client)) : ''
+          const withDevice = device !== ''
+          const answer = yield* client.invokeById(
+            'config.export',
+            sections.length === 0 ? { includePlugins } : withDevice ? { includePlugins, sections, device } : { includePlugins, sections },
+          )
           const result = yield* Schema.decodeUnknownEffect(ExportAnswer)(answer)
           const document = yield* Schema.decodeUnknownEffect(ExportDocument)(answer)
           return PortableMessage.Exported({
@@ -363,15 +374,17 @@ const previewView = PortableDef.fragment((h, model: PortableModel, preview: Prev
             ),
       ...sectionsIn(preview).map(section =>
         h.div.key(section).children(
-          h.label.class(styles.part).children(
-            h.input
-              .attr('type', 'checkbox')
-              .attr('data-portable-section', section)
-              .checked(!model.leftOut.includes(section))
-              .disabled(preview.applied)
-              .on('change', () => PortableMessage.SectionToggled({ section })),
-            h.span.class(styles.group).children(section),
-          ),
+          // Once applied there is nothing left to leave out: the section is a heading, not a choice.
+          preview.applied
+            ? h.p.class(styles.group).children(section)
+            : h.label.class(styles.part).children(
+                h.input
+                  .attr('type', 'checkbox')
+                  .attr('data-portable-section', section)
+                  .checked(!model.leftOut.includes(section))
+                  .on('change', () => PortableMessage.SectionToggled({ section })),
+                h.span.class(styles.group).children(section),
+              ),
           h.ul
             .class(styles.changes)
             .children(...preview.sections.filter(change => change.section === section).map(change => h.li.key(change.item).children(sectionLine(change)))),

@@ -2,11 +2,14 @@ import { Subscription } from '@effect/ui'
 import type { TransportClient } from '@maocode/transport/client'
 import type { DialogHost } from '@maocode/ui-control/dialog'
 import { agentsList } from '@maocode/agent-loop/contracts'
+import { kernelStore } from '@maocode/docklayout'
 import { LayoutMessage } from '@maocode/docklayout/ui/model'
 import { modelsList } from '@maocode/models/contracts'
 import { threadsList, threadsWatch } from '@maocode/threads/contracts'
 import { loadChunk } from '@maocode/web-plugin/chunk-load'
 import { focusedThreadAttribute, followingAttribute } from '@maocode/web-plugin/page-focus'
+import { pageLayout } from '@maocode/web-plugin/page-sources'
+import { viewer } from '@maocode/web-plugin/viewer'
 import { threadOrderChannel } from '@maocode/web-plugin/shell-channel'
 import { Clock, Effect, Option, Queue, Schema, Stream } from 'effect'
 import { describeError } from '../errors.ts'
@@ -17,6 +20,7 @@ import { PageUrl, type UrlStash } from '../url-state.ts'
 import { loadPaletteTools } from '../views/palette-tools.ts'
 import { followWebSettings } from '../web-settings.ts'
 import { ChromeParts } from './chrome-parts.ts'
+import { LayoutDevice } from './layout-device.ts'
 import { PanelBadgeCounts } from './panel-badges.ts'
 import type { ShellRegistry } from './shell-layout.ts'
 import { ownsAltArrows } from './alt-arrows.ts'
@@ -416,6 +420,17 @@ export interface ShellSubscriptionOptions {
 export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
   const write = makePlaceWriter()
   let latest: ShellModel | undefined
+  // What Settings › Export saves before it reads this device's stored layout: the arrangement on screen, through the same
+  // `docklayout.set` the layout's own save makes. A guest's layout is not the kernel's, and one not restored yet is still
+  // the stored one (saving now would overwrite it with the default).
+  pageLayout.provide(
+    Effect.suspend(() => {
+      const device = viewer.guest() ? '' : LayoutDevice.current()
+      if (device === '' || latest?.panels.restored !== true) return Effect.succeed(device)
+      const document = options.shell.layout.helpers.deviceDocument(latest.panels)
+      return KernelClient.use(client => kernelStore({ device, invoke: client.invoke }).save(document)).pipe(Effect.as(device))
+    }),
+  )
   /** What the key listener reads at each press; the listener never restarts, so a key right after a close is kept. */
   const overlays = { palette: false, picker: false, sidebar: false, replay: false, following: false }
 

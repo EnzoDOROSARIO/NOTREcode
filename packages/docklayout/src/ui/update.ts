@@ -1208,6 +1208,8 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
     open: (model: LayoutModel, input: Omit<Opened, '_tag'>) => layoutUpdate(model, LayoutMessage.OpenedPanel(input)),
     reset: (model: LayoutModel) => layoutUpdate(model, LayoutMessage.ResetLayout()),
     apply: (model: LayoutModel, document: LayoutDocument) => layoutUpdate(model, LayoutMessage.AppliedDocument({ document })),
+    /** What this device's save writes for `model`: a host saving it at once (before the save delay) writes the same. */
+    deviceDocument: deviceDocumentOf,
   }
 
   /**

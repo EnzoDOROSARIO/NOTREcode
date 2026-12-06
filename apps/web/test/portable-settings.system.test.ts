@@ -38,6 +38,9 @@ describe('Settings > Export and import', () => {
             yield* fill(page, '#portable-import-text', json)
             yield* click(page, 'button', 'Preview')
             yield* seeText(page, '#portable-import-hint', 'Nothing was written')
+            // Export saved the arrangement on screen under this browser's device first: it came along as the "Current layout" preset.
+            yield* seeText(page, '#portable-preview', 'Current layout')
+            assert.isTrue(yield* Effect.promise(() => page.locator('[data-portable-section="layouts"]').isChecked()), 'an included section is drawn ticked')
             yield* Effect.promise(() => page.locator('#portable-import-hint').scrollIntoViewIfNeeded())
             yield* shoot('03-preview')
             yield* Effect.promise(() => page.close())

@@ -4,9 +4,9 @@ import { KernelClient } from '../kernel-client.ts'
 import { applyThreadUrl } from '../layout-url.ts'
 import { PageUrl } from '../url-state.ts'
 import { viewer } from '@maocode/web-plugin/viewer'
+import { LayoutDevice } from './layout-device.ts'
 import { ShellLayout } from './shell-layout.ts'
 
-const deviceKey = 'maocode.device'
 /** A guest's layout lives in this browser under this prefix, per participant: `@guest` cannot save to the kernel. */
 const guestLayoutKeyPrefix = 'maocode.layout'
 
@@ -16,17 +16,6 @@ const guestLayoutKeyPrefix = 'maocode.layout'
  * the guest's own participant, so two people in one browser profile keep their own arrangement.
  */
 const guestStore = (participant: string, storage: Storage) => browserStore({ key: `${guestLayoutKeyPrefix}.${participant}`, storage })
-
-/** This browser profile's device id: minted once, kept in `localStorage`; layouts are saved per device. */
-const deviceId = (storage: Storage): string => {
-  const known = storage.getItem(deviceKey)
-  if (known !== null && /^[A-Za-z0-9._-]{1,128}$/.test(known)) return known
-  // getRandomValues, not randomUUID: a phone opening the app over plain HTTP on the LAN is not a secure context.
-  const bytes = globalThis.crypto.getRandomValues(new Uint8Array(12))
-  const minted = `web-${Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')}`
-  storage.setItem(deviceKey, minted)
-  return minted
-}
 
 /**
  * The URL carries the open thread and its panel (`?thread=…&panel=…`, plans/plugin-ui.md K, QA #25): a load applies
@@ -60,7 +49,7 @@ export const layoutStoreLayer = Layer.effect(
       const store = Option.match(
         Option.filter(viewer.participant, () => guest),
         {
-          onNone: () => kernelStore({ device: deviceId(storage), invoke: client.invoke }),
+          onNone: () => kernelStore({ device: LayoutDevice.idOf(storage), invoke: client.invoke }),
           onSome: participant => guestStore(participant, storage),
         },
       )

@@ -1,4 +1,4 @@
-import { Stream } from 'effect'
+import { Effect, Stream } from 'effect'
 import type { KernelClient } from './client.ts'
 import type { IslandModule, IslandParams } from './island.ts'
 import type { OperationFormComponent } from './operation-form.ts'
@@ -57,6 +57,21 @@ export const pageTurns = {
   steps: Stream.suspend(() => turnSteps()),
   provide: (steps: Steps): void => {
     turnSteps = steps
+  },
+}
+
+/**
+ * Saves the arrangement the page shows as this device's layout now, not after the layout's save delay, and answers the
+ * device id it is stored under (`docklayout.get`), `''` when the page keeps none in the kernel (a guest). A view that reads
+ * the stored layout (Settings › Export carries it) asks first, so it reads what the person sees even when they never moved
+ * a panel. Outside a page, and before the shell names it, nothing is saved.
+ */
+let layoutSave: Effect.Effect<string, unknown, KernelClient> = Effect.succeed('')
+
+export const pageLayout = {
+  save: Effect.suspend(() => layoutSave),
+  provide: (save: typeof layoutSave): void => {
+    layoutSave = save
   },
 }
 
