@@ -26,7 +26,7 @@ const titles = Effect.gen(function* () {
   return (yield* kernel.invoke(threadsList, {})).threads.map(thread => thread.title).sort()
 })
 
-/** A home with a thread, a secret reference, a lockfile, trust state and an installed plugin's files. */
+/** A home with a thread, a secret reference, a lockfile, trust state, an installed plugin's files and a user profile. */
 const seeded = Effect.gen(function* () {
   const dirs = yield* scratch
   const path = yield* Path.Path
@@ -34,6 +34,7 @@ const seeded = Effect.gen(function* () {
   yield* dirs.writeJson(path.join(dirs.home, 'plugins.lock.json'), { version: 1, plugins: {} })
   yield* dirs.writeJson(path.join(dirs.home, 'trust.json'), { projects: {} })
   yield* dirs.writeText(path.join(dirs.home, 'plugins', 'greeter', 'plugin.json'), '{"id":"greeter"}')
+  yield* dirs.writeJson(path.join(dirs.home, 'profiles', 'work.json'), { format: 'maocode.profile', version: 1, name: 'work' })
   yield* dirs.writeText(path.join(dirs.home, 'plugins', 'greeter', 'node_modules', 'dep', 'index.js'), 'export {}')
   yield* dirs.writeText(path.join(dirs.home, 'artifacts', 'blob.txt'), 'large attachment')
   yield* dirs.writeText(path.join(dirs.home, 'ai-accounts', 'profiles', 'claude', '.credentials.json'), '{"token":"never copied"}')
@@ -122,7 +123,14 @@ describe('installation backup and restore', () => {
         const opened = yield* BackupArchive.open(archive)
         const paths = [...opened.ranges.keys()]
         assert.deepStrictEqual(paths.slice(0, 2), ['manifest.json', 'database.sqlite'])
-        assert.includeMembers(paths, ['home/config.json', 'home/plugins.lock.json', 'home/trust.json', 'home/plugins/greeter/plugin.json'])
+        assert.includeMembers(paths, [
+          'home/config.json',
+          'home/plugins.lock.json',
+          'home/trust.json',
+          'home/plugins/greeter/plugin.json',
+          // Blind council 2026-12-06 #14: the user's profiles were left out of the backup.
+          'home/profiles/work.json',
+        ])
         assert.isFalse(
           paths.some(each => each.includes('node_modules') || each.includes('ai-accounts') || each.startsWith('home/artifacts')),
           `dependencies, CLI logins and (by default) artifacts stay out: ${paths.join(', ')}`,
@@ -156,6 +164,7 @@ describe('installation backup and restore', () => {
         const config = yield* fs.readFileString(path.join(fresh, 'config.json'))
         assert.include(config, 'MY_OPENAI_KEY', 'the secret reference (an env var name) is restored')
         assert.isFalse(yield* fs.exists(path.join(fresh, 'ai-accounts')))
+        assert.isTrue(yield* fs.exists(path.join(fresh, 'profiles', 'work.json')), 'the user profile is restored')
 
         const again = yield* session({
           home: dirs.home,

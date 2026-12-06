@@ -6,7 +6,7 @@ import { BackupFailed, type BackupFile, type BackupInput, BackupManifest, type B
 import { stagedDatabase } from './backup-staged.ts'
 
 const homeFiles = ['config.json', 'plugins.lock.json', 'trust.json', 'onboarding.json']
-const homeDirectories = ['plugins', 'packs', 'skills']
+const homeDirectories = ['plugins', 'packs', 'skills', 'profiles']
 const dataDirectories = ['config', 'plugin-history']
 const excluded = [
   'secret values: config keeps `secret:ALIAS` references and env var names only; export the variables on the restored machine',

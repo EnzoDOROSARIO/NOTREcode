@@ -79,7 +79,7 @@ only, checked on main `wntxnksu`.
 | ----- | ---- | ----------- | ------- | ----- |
 | R9 | Exact plugin export | `plugins/config/test/config.test.ts` (a plugin export is exact): `--plugin a` export lists no row for installed plugin `b` | — | done: built-in switches, installed rows, configs and grants follow `plugins`; an installed plugin's id is a valid `--plugin`; plugin directories travel only in a whole export |
 | R8 | Shared scrub and path rule | `plugins/config/test/profiles.test.ts` (profiles.export scrub): a profile with an `sk-…` value exports `secret:REDACTED_*` | — | ◐ the scrub: `profiles.export` runs `SecretReferences.redact` on the document it shares (own or resolved) and reports `redacted`; missing: the machine-path rule for `plugins.directories` |
-| R11 | Profiles in backups | `packages/runtime/test/backup.test.ts`: a home with one user profile restores it | — | open |
+| R11 | Profiles in backups | `packages/runtime/test/backup.test.ts`: a home with one user profile restores it | — | done: `<home>/profiles` is one of the backed-up home directories |
 | R10 | `--install` | `apps/cli/test/config-import-install.test.ts` on a scratch home | R1 | open |
 
 Resume here (2026-12-06, r42-port): R1 done, R2a/R2c skills done, R4 and R5 partial (rows above say what is missing); slice ids name the decision they build; next: R2b themes after themes-v2 T3, a plugin-manager packs round-trip test, compositions, and the web profile diff view.
