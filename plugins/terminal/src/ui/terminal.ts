@@ -8,6 +8,7 @@ import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { KernelClient } from '@maocode/web-plugin/client'
 import { describeError } from '@maocode/web-plugin/errors'
 import { FocusedThread } from '@maocode/web-plugin/focused-thread'
+import { PanelParts } from '@maocode/web-plugin/panel'
 import { Clock, Effect, Layer, Option, Queue, Schema, Stream } from 'effect'
 import { terminalClose, terminalFollow, terminalInput, terminalList, terminalOpen, terminalResize } from '../contracts.ts'
 import { excerptLabel } from './excerpt.ts'
@@ -244,6 +245,16 @@ const styles = {
 
 const TerminalDef = Html.component({ name: 'Terminal', model: TerminalModel, message: TerminalMessage, events: IslandEvents })
 
+/**
+ * A refusal as the panel's error: `describeError` joins what failed and how to recover with an em dash, so the two go on
+ * their own lines, in sentence case, with the backticks of a command dropped (they were drawn raw).
+ */
+const refusalOf = (error: string) => {
+  const [what = '', ...rest] = error.replaceAll('`', '').split(' — ')
+  const recovery = rest.join(' — ')
+  return { message: `${what.charAt(0).toUpperCase()}${what.slice(1)}`, recovery: recovery === '' ? undefined : recovery }
+}
+
 export const TerminalNoDeps = TerminalDef.make({
   init: $ => $.set({ name: '', thread: '', error: '', ended: '', selection: '', label: '', notice: '', restart: 'none', run: 0 }).run(OpenTerminal.make()),
   update: {
@@ -276,7 +287,12 @@ export const TerminalNoDeps = TerminalDef.make({
       .attr('aria-label', 'Terminal')
       .class(styles.root)
       .children(
-        model.error === '' ? null : h.p.attr('role', 'alert').attr('data-terminal-error', '').class(styles.status).children(model.error),
+        model.error === ''
+          ? null
+          : h.div
+              .attr('data-terminal-error', '')
+              .class(styles.status)
+              .children(PanelParts.error(h, refusalOf(model.error))),
         model.restart === 'none'
           ? null
           : h.div.class(styles.status).children(

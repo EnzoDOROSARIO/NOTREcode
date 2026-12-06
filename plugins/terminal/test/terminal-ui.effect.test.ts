@@ -40,7 +40,7 @@ describe('the terminal panel', () => {
       const s = yield* HtmlScene.make(TerminalNoDeps, {})
       s.resolve(OpenTerminal, TerminalMessage.Failed({ message: 'a supervisor from an older maocode build runs 8 processes', outdated: true }))
         .expect(Locator.attr('data-terminal-error'))
-        .toHaveText('a supervisor from an older maocode build runs 8 processes')
+        .toHaveText('A supervisor from an older maocode build runs 8 processes')
         .click(restart)
         .expect(restart)
         .toHaveText('Restarting supervisor…')
@@ -85,6 +85,24 @@ describe('the terminal panel', () => {
         .emitted(IslandEvents.ClosePrompt({ question: 'npm and node are still running in this terminal. Close it and end them?' }))
         .mounted(AttachTerminal, TerminalMessage.Running({ commands: [] }))
         .emitted(IslandEvents.ClosePrompt({ question: null }))
+    }),
+  )
+
+  // r34 sweep: a refusal drew one raw lowercase sentence with backticks; it is the panel error with its recovery now.
+  it.effect('shows a refusal as the panel error, its recovery on its own line and no raw backticks', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(TerminalNoDeps, {})
+      s.resolve(
+        OpenTerminal,
+        TerminalMessage.Failed({
+          message: 'only the owner of this installation can use its terminals — Open the page as the owner (`mao serve` prints the owner’s link).',
+          outdated: false,
+        }),
+      )
+        .expect(Locator.text('Only the owner of this installation can use its terminals'))
+        .toExist()
+        .expect(Locator.text('Open the page as the owner (mao serve prints the owner’s link).'))
+        .toExist()
     }),
   )
 })

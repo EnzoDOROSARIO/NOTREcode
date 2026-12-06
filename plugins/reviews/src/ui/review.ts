@@ -11,6 +11,7 @@ import { ThreadId, islandParams } from '@maocode/web-plugin/island-params'
 import { describeError } from '@maocode/web-plugin/errors'
 import { KernelClient } from '@maocode/web-plugin/client'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
+import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
 import { TextKit } from '@maocode/runtime-contracts/text'
 import { fsReadImage } from '@maocode/tools-core/contracts'
 
@@ -1008,12 +1009,20 @@ export const ReviewNoDeps = ReviewDef.make({
               ? []
               : noteView(h, 'no-thread', model.note),
         )
-    // A thread without a workspace has no change set at all: the note says what would give it one, and nothing else.
+    // A thread without a workspace has no change set at all: the panel's empty state, its note saying what would give it
+    // one in plain words (a backtick there was drawn raw).
     if (diff.source === 'none')
       return h.section
         .attrs(key)
-        .class(settingsPanel)
-        .children(noteView(h, 'none', diff.note ?? 'This thread has no change set yet.'))
+        .class(panelClasses.page)
+        .children(
+          PanelParts.empty(h, {
+            icon: panelIcons.branch,
+            title: 'No workspace yet',
+            text: (diff.note ?? 'This thread has no change set yet.').replaceAll('`', ''),
+            marker: 'data-review-empty',
+          }),
+        )
     const shown = diff.files.find(file => file.path === model.file) ?? diff.files[0]
     return (
       h.section

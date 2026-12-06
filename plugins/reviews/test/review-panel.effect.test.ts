@@ -191,3 +191,30 @@ describe('Changed images in the Review panel', () => {
     }),
   )
 })
+
+// r34 sweep: a thread with no workspace drew one raw line with a backticked command; it is an empty state now.
+describe('A thread with no workspace', () => {
+  it.effect('draws the panel empty state with the note in plain words, never a raw backticked command', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ReviewNoDeps, {})
+      s.resolve(
+        LoadThreadDiff,
+        ReviewMessage.Loaded({
+          diff: {
+            ...twoFiles({ a: false, b: false }),
+            source: 'none',
+            files: [],
+            stats: { files: 0, additions: 0, deletions: 0, binary: 0 },
+            note: 'This thread has no workspace yet: create one with `mao workspaces create --thread t1`.',
+          },
+        }),
+      )
+        .expect(Locator.attr('data-review-empty'))
+        .toExist()
+        .expect(Locator.text('No workspace yet'))
+        .toExist()
+        .expect(Locator.text('This thread has no workspace yet: create one with mao workspaces create --thread t1.'))
+        .toExist()
+    }),
+  )
+})
