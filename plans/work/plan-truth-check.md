@@ -29,15 +29,15 @@ so a person decides. The output is a list for the lead's morning pass, not a gat
 | --- | -------- | ------ |
 | PT1 | A report, never a failing gate: false positives (a shared test file, an op id reused) must not block a landing. | `PREFERRED` |
 | PT2 | Lives in `tooling/plan-truth/` with a unit test over a fixture plan (a row naming an existing op is flagged; a row naming only a modified file is not; a landed change id is flagged), Effect `FileSystem`, no `node:*` imports. | `PREFERRED` |
-| PT3 | Runs in `node --run verify:periodic` and on demand (`node --run plan-truth`); the `work-recap` skill reads its output before reporting "not started". | `CANDIDATE` |
+| PT3 | Runs in `node --run verify:periodic` and on demand (`node --run plans:check`, built); the `work-recap` skill reads its output before reporting "not started". | `CANDIDATE` |
 | PT4 | Rewriting plan rows automatically | `REJECTED`: a row's status is a person's claim (golden rule 19: unknown is not absent) |
 
 ## 4. Slices
 
 | Slice | What | Fails first | State |
 | ----- | ---- | ----------- | ----- |
-| PT-a | Parser over plan tables and "Resume here" lines; op-id and new-file detection | `tooling/plan-truth/test/plan-truth.test.ts`: the fixture's three cases | open |
+| PT-a | Parser over plan tables and VISION `○` lines; op-id (from the SDK's exposed table) and test-file detection; `node --run plans:check` prints the warnings, exit 0 | `tooling/plan-truth/test/plan-truth.test.ts`: the fixture's three cases | landed (2026-12-06); "Resume here" lines and non-exposed op ids not read |
 | PT-b | Change-id detection through `jj log` | same test, a fixture repository with one landed revision | open |
 | PT-c | `verify:periodic` hook and work-recap mention | — (wiring) | open |
 
-Resume here: proposal only; PT-a is a half-day helper task.
+Resume here: PT-a landed as `node --run plans:check` (32 warnings on main at landing); PT-b (change ids) and PT-c (periodic hook, work-recap) are next.
