@@ -13,7 +13,7 @@ import {
   ThreadTitles,
 } from '@maocode/threads/contracts'
 import { loadChunk } from '@maocode/web-plugin/chunk-load'
-import { Effect, Layer, Option, Queue, Schema, Stream, type Types } from 'effect'
+import { Clock, Effect, Layer, Option, Queue, Schema, Stream, type Types } from 'effect'
 import { classes, inlineError } from '../../design/common.ts'
 import { css } from '../../design/css.ts'
 import { describeError, explainError } from '../../errors.ts'
@@ -46,6 +46,8 @@ const ComposerTray = Component.lazy('ComposerTray', () => import('../../views/co
 const ImageGallery = Component.lazy('ImageGallery', () => import('../../views/image-gallery-component.ts').then(module => module.ImageGallery))
 const Timeline = Component.lazy('Timeline', () => import('../../views/timeline-component.ts').then(module => module.Timeline))
 const SettingsFix = Component.lazy('SettingsFix', () => import('../../views/settings-fix-component.ts').then(module => module.SettingsFix))
+const SteerGuard = Component.lazy('SteerGuard', () => import('../../views/steer-guard-component.ts').then(module => module.SteerGuard))
+
 const ImageMenu = Component.lazy('ImageMenu', () => import('../../views/image-menu-component.ts').then(module => module.ImageMenu))
 
 /**
@@ -86,6 +88,12 @@ const LiveToolStatus = Schema.Literals(['running', 'approval', 'done', 'failed']
 
 const SteerMode = Schema.Literals(['next-step', 'now'])
 const SteerEntry = Schema.Struct({ state: Schema.Literals(['queued', 'delivered', 'applied']), mode: SteerMode })
+
+/** The revision of the shared composer draft a send claims (`drafts.claim`), so two presses of it post one message. */
+const DraftClaim = Schema.Struct({ draftId: Schema.String, seq: Schema.Number, text: Schema.String })
+
+/** Another person's input since this page last sent: a message they posted, or an edit of the shared draft. */
+const OthersInput = Schema.Struct({ participant: Schema.String, kind: Schema.Literals(['sent', 'edited']), at: Schema.Number })
 
 const LiveStep = Schema.Struct({
   runId: Schema.String,
@@ -166,6 +174,19 @@ export const ThreadViewModel = Schema.Struct({
   defaultAgent: Schema.Struct({ id: Schema.String, model: Schema.String }),
   /** Delivery of the steering messages sent from this page, by message id. */
   steers: Schema.Record(Schema.String, SteerEntry),
+  /** The agents' names by id (`agents.list`): the seat says who a queued message is for. */
+  agentNames: Schema.Record(Schema.String, Schema.String),
+  /**
+   * The thread's shared composer draft and the revision this page's editor last saw (multiplayer M9): a send claims it.
+   * `draftId` is `''` while the composer is this page's own.
+   */
+  shared: Schema.Struct({ draftId: Schema.String, seq: Schema.Number }),
+  /** The shared draft's revision this page pressed Send on went first from another page: who sent it, and when. */
+  sentBy: Schema.NullOr(Schema.Struct({ participant: Schema.String, at: Schema.Number })),
+  /** The newest input another person made since this page last sent: a steer after it asks first (D18). */
+  others: Schema.NullOr(OthersInput),
+  /** A steer held for an answer, drawn inline above the composer: Steer anyway or Queue. `now` dates the line. */
+  guard: Schema.NullOr(Schema.Struct({ ...OthersInput.fields, now: Schema.Number, mode: SteerMode })),
   /** Messages this page queued for after the running turn: each one reads the dock's queue part again. */
   queued: Schema.Number,
   /** `web.toolCalls: open`: a finished turn's work starts open instead of folded (Settings, `mao config set`). */
@@ -284,8 +305,19 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
     messages: Schema.Array(ThreadMessageSchema),
     next: Schema.NullOr(Schema.Number),
   },
-  /** `correlationId`: the WebMCP call that sent it (`webmcp:page.composer.send:<n>`), carried by the kernel calls. */
-  Submitted: { correlationId: Schema.optionalKey(Schema.String) },
+  /**
+   * `correlationId`: the WebMCP call that sent it (`webmcp:page.composer.send:<n>`), carried by the kernel calls.
+   * `anyway`: the inline guard's Steer anyway, so a steer right after another person's send goes through.
+   */
+  Submitted: { correlationId: Schema.optionalKey(Schema.String), anyway: Schema.optionalKey(Schema.Boolean) },
+  /** The shared composer draft's revision this page's editor saw (`drafts.watch`); `draftId: ''` once it is local again. */
+  SharedRevision: { draftId: Schema.String, seq: Schema.Number },
+  /** Another person's edit reached the shared draft (the editor whose caret moved last). */
+  EditedByOther: { participant: Schema.String, at: Schema.Number },
+  /** `drafts.claim` refused: another page sent this revision first, so this one sent nothing. */
+  SentByOther: { participant: Schema.String, at: Schema.Number },
+  /** The held steer's line is drawn, dated by the page's clock. */
+  RaisedGuard: { now: Schema.Number },
   /** ⌘/Ctrl+Enter or the lightning button while a turn runs: interrupt it and send at once. */
   SubmittedNow: {},
   /** Alt+Enter or the queue button while a turn runs: send the draft as the next turn once this one completes. */
@@ -312,7 +344,7 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   Steered: { runId: Schema.String, delivered: Schema.String, messageId: Schema.String, mode: SteerMode },
   ReceivedMessages: { event: MessagesEvent },
   ReceivedAgentEvent: { event: AgentEvent },
-  ReceivedContext: { me: Schema.String, agentId: Schema.String, model: Schema.String },
+  ReceivedContext: { me: Schema.String, agentId: Schema.String, model: Schema.String, agents: Schema.Record(Schema.String, Schema.String) },
   /** `participants.resolve` answered for the authors the timeline had no profile for. */
   ReceivedNames: { profiles: Schema.Array(Profile) },
   /**
@@ -383,7 +415,12 @@ class LoadContext extends Command.Service<LoadContext>()('LoadContext', { args: 
           Effect.orElseSucceed(() => []),
           Effect.map(agents => {
             const agent = agents.find(candidate => candidate.isDefault) ?? agents[0]
-            return ThreadViewMessage.ReceivedContext({ me: client.participant.id, agentId: agent?.id ?? 'default', model: agent?.model ?? '' })
+            return ThreadViewMessage.ReceivedContext({
+              me: client.participant.id,
+              agentId: agent?.id ?? 'default',
+              model: agent?.model ?? '',
+              agents: Object.fromEntries(agents.flatMap(each => (each.name === undefined || each.name === '' ? [] : [[each.id, each.name] as const]))),
+            })
           }),
         )
     }),
@@ -612,6 +649,23 @@ const KeepStart = Command.make('KeepStart', { args: { project: Schema.String, ho
   }),
 )
 
+/**
+ * Claims the shared draft's revision before a send leaves (`drafts.claim`, its contract loaded with the first shared send):
+ * `SentByOther` when another page sent it first, nothing to report otherwise. A server that cannot answer (no drafts
+ * plugin, an older one) sends anyway: a missed claim costs a duplicate at worst, never a lost message.
+ */
+const claimFirst = (client: typeof KernelClient.Service, claim: typeof DraftClaim.Type | undefined) =>
+  claim === undefined
+    ? Effect.succeed(Option.none<ThreadViewMessage>())
+    : Effect.promise(() => import('@maocode/drafts/contracts')).pipe(
+        Effect.flatMap(({ draftsClaim }) => client.invoke(draftsClaim, claim)),
+        Effect.map(answer => (answer.claimed ? Option.none() : Option.some(ThreadViewMessage.SentByOther({ participant: answer.by, at: answer.at })))),
+        Effect.orElseSucceed(() => Option.none<ThreadViewMessage>()),
+      )
+
+/** A held steer's line is dated now, so it reads "Lee sent just now". */
+const RaiseGuard = Command.make('RaiseGuard', { args: {} }, () => Effect.map(Clock.currentTimeMillis, now => ThreadViewMessage.RaisedGuard({ now })))
+
 class SendMessage extends Command.Service<SendMessage>()('SendMessage', {
   args: {
     threadId: Schema.String,
@@ -621,14 +675,17 @@ class SendMessage extends Command.Service<SendMessage>()('SendMessage', {
     effort: Schema.String,
     files: Schema.Array(Pending),
     correlationId: Schema.String,
+    claim: Schema.optionalKey(DraftClaim),
   },
   success: ThreadViewMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
-      return ({ threadId, text, agentId, model, effort, files, correlationId }) =>
+      return ({ threadId, text, agentId, model, effort, files, correlationId, claim }) =>
         Effect.gen(function* () {
+          const lost = yield* claimFirst(client, claim)
+          if (Option.isSome(lost)) return lost.value
           const attached =
             files.length === 0 ? [] : yield* attachmentIo.pipe(Effect.flatMap(io => io.uploadAttachments(client, { threadId, files, correlationId })))
           const parts: typeof messagesSend.input.Type.parts = [...(text === '' ? [] : [{ _tag: 'Text' as const, text }]), ...attached]
@@ -647,16 +704,27 @@ class SendMessage extends Command.Service<SendMessage>()('SendMessage', {
 
 /** A message sent while a turn runs joins that turn at its next model call; it never starts a second run. */
 class SteerTurn extends Command.Service<SteerTurn>()('SteerTurn', {
-  args: { runId: Schema.String, text: Schema.String, mode: SteerMode, correlationId: Schema.String },
+  args: { runId: Schema.String, text: Schema.String, mode: SteerMode, correlationId: Schema.String, claim: Schema.optionalKey(DraftClaim) },
   success: ThreadViewMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
-      return ({ runId, text, mode, correlationId }) =>
-        client.invoke(agentSteer, { runId, text, mode }, correlated(correlationId)).pipe(
-          Effect.map(result =>
-            ThreadViewMessage.Steered({ runId: result.runId, delivered: result.delivered, messageId: result.messageId ?? '', mode: result.mode ?? mode }),
+      return ({ runId, text, mode, correlationId, claim }) =>
+        claimFirst(client, claim).pipe(
+          Effect.flatMap(lost =>
+            Option.isSome(lost)
+              ? Effect.succeed(lost.value)
+              : client.invoke(agentSteer, { runId, text, mode }, correlated(correlationId)).pipe(
+                  Effect.map(result =>
+                    ThreadViewMessage.Steered({
+                      runId: result.runId,
+                      delivered: result.delivered,
+                      messageId: result.messageId ?? '',
+                      mode: result.mode ?? mode,
+                    }),
+                  ),
+                ),
           ),
           Effect.catch(error => Effect.succeed(ThreadViewMessage.SteerFailed({ message: describeError(error) }))),
         )
@@ -666,19 +734,21 @@ class SteerTurn extends Command.Service<SteerTurn>()('SteerTurn', {
 
 /** A message for after the running turn (`agent.queue.add`): it waits in the dock's queue part, unposted. */
 class QueueTurn extends Command.Service<QueueTurn>()('QueueTurn', {
-  args: { threadId: Schema.String, text: Schema.String },
+  args: { threadId: Schema.String, text: Schema.String, claim: Schema.optionalKey(DraftClaim) },
   success: ThreadViewMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
-      return ({ threadId, text }) =>
-        // The queue's contract loads with the first queued message, not with the page.
-        Effect.promise(() => import('@maocode/agent-loop/queue')).pipe(
-          Effect.flatMap(({ agentQueueAdd }) => client.invoke(agentQueueAdd, { threadId, text })),
-          Effect.map(() => ThreadViewMessage.QueuedMessage()),
-          Effect.catch(error => Effect.succeed(ThreadViewMessage.SteerFailed({ message: `Could not queue it: ${describeError(error)}` }))),
-        )
+      return ({ threadId, text, claim }) =>
+        Effect.gen(function* () {
+          const lost = yield* claimFirst(client, claim)
+          if (Option.isSome(lost)) return lost.value
+          // The queue's contract loads with the first queued message, not with the page.
+          const { agentQueueAdd } = yield* Effect.promise(() => import('@maocode/agent-loop/queue'))
+          yield* client.invoke(agentQueueAdd, { threadId, text })
+          return ThreadViewMessage.QueuedMessage()
+        }).pipe(Effect.catch(error => Effect.succeed(ThreadViewMessage.SteerFailed({ message: `Could not queue it: ${describeError(error)}` }))))
     }),
   )
 }
@@ -865,11 +935,43 @@ const only = (model: ThreadViewModel): ThreadViewStep => ({ model, commands: [] 
 /** This thread's attachment row holds something a message carries without words: an empty draft sends it alone. */
 const sendsAlone = (model: ThreadViewModel) => model.sendable.some(entry => entry.threadId === model.threadId && entry.count > 0)
 
+/** The shared draft's revision a send of `text` claims; none while the composer is this page's own. */
+const claimOf = (model: ThreadViewModel, text: string) =>
+  model.shared.draftId === '' ? {} : { claim: { draftId: model.shared.draftId, seq: model.shared.seq, text } }
+
+/** A sent, queued or steered draft: the page's own input, so what others did before it counts as answered. */
+const sentFrom = (model: ThreadViewModel): ThreadViewModel => ({ ...model, draft: '', error: '', others: null, guard: null, sentBy: null })
+
+/**
+ * A steer of a shared draft right after another person sent or edited (D18: what changed since this page last sent, not
+ * a timer) waits for the person's answer on an inline line: Steer anyway or Queue.
+ */
+const guarded = (model: ThreadViewModel, mode: typeof SteerMode.Type): ThreadViewStep | undefined =>
+  model.shared.draftId === '' || model.others === null
+    ? undefined
+    : { model: { ...model, guard: { ...model.others, now: 0, mode } }, commands: [RaiseGuard.make()] }
+
+const steerNow = (model: ThreadViewModel, correlationId: string): ThreadViewStep => {
+  const text = model.draft.trim()
+  if (text === '' || !model.busy || model.runId === '') return only(model)
+  return (
+    guarded(model, 'now') ?? {
+      model: sentFrom(model),
+      commands: [SteerTurn.make({ runId: model.runId, text, mode: 'now', correlationId, ...claimOf(model, text) })],
+    }
+  )
+}
+
 const submitted = (model: ThreadViewModel, correlationId: string): ThreadViewStep => {
   const text = model.draft.trim()
   if ((text === '' && (model.busy || (model.pending.length === 0 && !sendsAlone(model)))) || (model.busy && model.runId === '')) return only(model)
   if (model.busy)
-    return { model: { ...model, draft: '', error: '' }, commands: [SteerTurn.make({ runId: model.runId, text, mode: 'next-step', correlationId })] }
+    return (
+      guarded(model, 'next-step') ?? {
+        model: sentFrom(model),
+        commands: [SteerTurn.make({ runId: model.runId, text, mode: 'next-step', correlationId, ...claimOf(model, text) })],
+      }
+    )
   // A new thread keeps its files pending until it exists; `CreatedThread` sends them.
   if (model.threadId === '')
     return {
@@ -886,7 +988,8 @@ const submitted = (model: ThreadViewModel, correlationId: string): ThreadViewSte
       ],
     }
   return {
-    model: { ...model, draft: '', busy: true, error: '', pending: [] },
+    // The previous run is over: a run id set again means this send's run, or another page's that won the revision.
+    model: { ...sentFrom(model), busy: true, runId: '', pending: [] },
     commands: [
       SendMessage.make({
         threadId: model.threadId,
@@ -896,9 +999,23 @@ const submitted = (model: ThreadViewModel, correlationId: string): ThreadViewSte
         effort: model.effort,
         files: model.pending,
         correlationId,
+        ...claimOf(model, text),
       }),
     ],
   }
+}
+
+/** Asks for the name of a participant the page has none for, once (a guard line or a "sent by" line names them). */
+const nameOf = (model: ThreadViewModel, participant: string): ThreadViewStep =>
+  participant === '' || model.replay || participant in model.names || model.askedNames.includes(participant)
+    ? only(model)
+    : { model: { ...model, askedNames: [...model.askedNames, participant] }, commands: [ResolveNames.make({ ids: [participant] })] }
+
+/** Another person's message arrived live: a steer after it asks first. Snapshots are history, not news. */
+const othersFrom = (model: ThreadViewModel, event: MessagesEvent): ThreadViewModel => {
+  if (event._tag !== 'Delta' || model.me === '') return model
+  const author = event.message.author
+  return author.kind !== 'human' || author.id === model.me ? model : { ...model, others: { participant: author.id, kind: 'sent', at: event.message.at } }
 }
 
 const receivedMessages = (model: ThreadViewModel, event: MessagesEvent): ThreadViewStep => {
@@ -979,7 +1096,29 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     // The `@` stays the character the person typed, at the caret they typed it in: the completion reads this draft from
     // the field itself (`mention-composer.ts`), so a keystroke costs the page nothing but the draft it records.
     case 'UpdatedDraft':
-      return only({ ...model, draft: message.value })
+      return only({
+        ...model,
+        draft: message.value,
+        // Another page's send clears the shared field too: only a new draft ends the "sent by" line.
+        sentBy: message.value === '' ? model.sentBy : null,
+        guard: message.value.trim() === '' ? null : model.guard,
+      })
+    case 'SharedRevision':
+      return only({ ...model, shared: { draftId: message.draftId, seq: message.seq } })
+    case 'EditedByOther': {
+      const others = { participant: message.participant, kind: 'edited' as const, at: message.at }
+      // An edit named after the fact (its caret arrived behind it) names a line already held for it.
+      const guard =
+        model.guard !== null && model.guard.participant === '' && model.guard.at === message.at
+          ? { ...model.guard, participant: message.participant }
+          : model.guard
+      return nameOf({ ...model, others, guard }, message.participant)
+    }
+    case 'SentByOther':
+      // A run id set since the press is the winner's run, already followed: the page stays busy with it.
+      return nameOf({ ...model, sentBy: { participant: message.participant, at: message.at }, busy: model.busy && model.runId !== '' }, message.participant)
+    case 'RaisedGuard':
+      return only(model.guard === null ? model : { ...model, guard: { ...model.guard, now: message.now } })
     case 'Recalled': {
       const next = PromptRecall.step({ draft: model.draft, recall: model.recall, step: message.step, prompts: PromptRecall.prompts(model.messages) })
       return only(next === null ? model : { ...model, ...next })
@@ -1045,13 +1184,14 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       if (hidden > 0 || model.earlier === null) return only({ ...model, shown: model.shown + timelinePage })
       return { model, commands: [LoadEarlier.make({ threadId: model.threadId, cursor: model.earlier, opened: model.opened })] }
     }
-    case 'SubmittedNow': {
-      const text = model.draft.trim()
-      if (text === '' || !model.busy || model.runId === '') return only(model)
-      return { model: { ...model, draft: '', error: '' }, commands: [SteerTurn.make({ runId: model.runId, text, mode: 'now', correlationId: '' })] }
+    case 'SubmittedNow':
+      return steerNow(model, '')
+    case 'Submitted': {
+      if (message.anyway !== true) return submitted(model, message.correlationId ?? '')
+      // Steer anyway: the person answered the guard, in the way they first asked.
+      const answered = { ...model, others: null, guard: null }
+      return model.guard?.mode === 'now' ? steerNow(answered, message.correlationId ?? '') : submitted(answered, message.correlationId ?? '')
     }
-    case 'Submitted':
-      return submitted(model, message.correlationId ?? '')
     case 'CreatedThread':
       return {
         model: { ...model, threadId: message.threadId, title: message.title, pending: [], drafted: {} },
@@ -1109,7 +1249,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     case 'SubmittedQueue': {
       const text = model.draft.trim()
       if (text === '' || model.threadId === '') return only(model)
-      return { model: { ...model, draft: '', error: '' }, commands: [QueueTurn.make({ threadId: model.threadId, text })] }
+      return { model: sentFrom(model), commands: [QueueTurn.make({ threadId: model.threadId, text, ...claimOf(model, text) })] }
     }
     case 'QueuedMessage':
       return only({ ...model, queued: model.queued + 1 })
@@ -1168,7 +1308,9 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     case 'Saw':
       return only({ ...model, reported: Math.max(model.reported, message.seq), seen: sawUpTo(model, message.seq) })
     case 'ReceivedMessages':
-      return message.event._tag === 'Snapshot' ? reachLine(receivedMessages(model, message.event)) : receivedMessages(model, message.event)
+      return message.event._tag === 'Snapshot'
+        ? reachLine(receivedMessages(model, message.event))
+        : receivedMessages(othersFrom(model, message.event), message.event)
     case 'ReceivedNames':
       return only({
         ...model,
@@ -1190,11 +1332,19 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       const loaded = withThumbs({ ...model, messages: upsertAll(model.messages, message.messages), earlier: message.next, error: '' }, message.messages)
       return reachLine({ model: { ...loaded.model, shown: loaded.model.shown + timelinePage }, commands: loaded.commands })
     }
-    case 'ReceivedAgentEvent':
-      return only(onAgentEvent(model, message.event))
+    case 'ReceivedAgentEvent': {
+      const next = onAgentEvent(model, message.event)
+      // A turn another person started (or this page's own, ahead of its answer): the page follows it, so Enter queues for
+      // the agent instead of starting a second run, and Stop reaches it.
+      const event = message.event
+      return !model.replay && event._tag === 'StepStarted' && event.runId !== '' && event.runId !== model.runId
+        ? { model: { ...next, runId: event.runId, busy: true }, commands: [], out: { _tag: 'StartedRun', runId: event.runId } }
+        : only(next)
+    }
     case 'ReceivedContext':
       return only({
         ...model,
+        agentNames: message.agents,
         me: message.me,
         defaultAgent: { id: message.agentId, model: message.model },
         agent: model.agent.id === '' ? { id: message.agentId, model: message.model } : model.agent,
@@ -1436,6 +1586,11 @@ const emptyModel: ThreadViewModel = {
   effort: '',
   defaultAgent: { id: '', model: '' },
   steers: {},
+  agentNames: {},
+  shared: { draftId: '', seq: 0 },
+  sentBy: null,
+  others: null,
+  guard: null,
   queued: 0,
   foldsOpen: false,
   busyEnter: 'queue',
@@ -1499,6 +1654,7 @@ export const openThread = (
     recent,
     opened: current.opened + 1,
     me: current.me,
+    agentNames: current.agentNames,
     defaultAgent: current.defaultAgent,
     agent: choice === undefined ? current.defaultAgent : { id: choice.id, model: choice.model },
     effort: choice?.effort ?? '',
@@ -1714,6 +1870,10 @@ const fromComposer = (event: typeof ComposerEvents.Type): ThreadViewMessage => {
       return ThreadViewMessage.SubmittedNow()
     case 'SubmittedQueue':
       return ThreadViewMessage.SubmittedQueue()
+    case 'SharedRevision':
+      return ThreadViewMessage.SharedRevision({ draftId: event.draftId, seq: event.seq })
+    case 'EditedByOther':
+      return ThreadViewMessage.EditedByOther({ participant: event.participant, at: event.at })
   }
 }
 
@@ -1757,11 +1917,38 @@ const timelineView = <M>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadVie
     )
 }
 
+/** A participant as the page names them: the profile's name, else the id. */
+const personOf = (model: ThreadViewModel, participant: string) => (participant === '' ? 'Someone' : (model.names[participant]?.name ?? participant))
+
+/** The held steer (multiplayer M9, D18), keyed by what it holds: a new hold draws a new line. */
+const guardView = <M>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadViewInputs<M>) => {
+  const guard = model.guard
+  if (guard === null) return []
+  const person = personOf(model, guard.participant)
+  return [
+    SteerGuard(h, {
+      key: `guard:${inputs.panel}:${person}:${guard.kind}:${String(guard.at)}:${String(guard.now)}`,
+      props: { scope: scopedId('').replace(/^--/u, ''), person, kind: guard.kind, at: guard.at, now: guard.now },
+      onEmit: event => inputs.wrap(event._tag === 'Anyway' ? ThreadViewMessage.Submitted({ anyway: true }) : ThreadViewMessage.SubmittedQueue()),
+    }),
+  ]
+}
+
 /** Above the card: the empty thread's starter tasks (VISION §2.14) and the last send's error. */
 const noticesView = <M>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadViewInputs<M>) => {
   const starters = inputs.showStarters === true && model.threadId === '' && model.messages.length === 0
   const errorId = scopedId('thread-error')
   return h.div.children(
+    ...guardView(h, model, inputs),
+    ...(model.sentBy === null
+      ? []
+      : [
+          h.p
+            .attr('id', scopedId('thread-sent-by'))
+            .attr('role', 'status')
+            .class(noticeStyles.elsewhere)
+            .children(`Sent by ${personOf(model, model.sentBy.participant)}`),
+        ]),
     ...(starters
       ? [
           h.div

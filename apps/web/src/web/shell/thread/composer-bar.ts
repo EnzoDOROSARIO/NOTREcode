@@ -81,6 +81,13 @@ const iconButton = <M>(h: Html.H<M>, spec: ButtonSpec, wrap: (message: ThreadVie
     .children(h.span.class(spec.icon).attr('aria-hidden', 'true'), h.span.class(srOnly).children(spec.label))
 
 /**
+ * The queue control names who the message waits for (multiplayer M9, Sol's "Queue for Finch"): the thread's agent, by
+ * the name the agent directory gives it, or its id.
+ */
+const queueLabel = (model: ThreadViewModel) =>
+  `Queue for ${model.agentNames[model.agent.id] ?? (model.agent.id === '' ? 'the agent' : model.agent.id)} (${model.busyEnter === 'queue' ? 'Enter' : 'Alt+Enter'})`
+
+/**
  * One seat at the row's end, whatever the run is doing: Send while idle, Stop on a busy empty draft, Steer once a busy
  * draft holds text, with Stop and "send now" beside it. The seat never moves, so the hand that pressed Send finds Stop in
  * the same place.
@@ -111,7 +118,7 @@ const send = <M>(h: Html.H<M>, model: ThreadViewModel, wrap: (message: ThreadVie
   const queues = model.busyEnter === 'queue'
   const queue: ButtonSpec = {
     id: queues ? 'send' : 'queue',
-    label: `Queue for after this turn (${queues ? 'Enter' : 'Alt+Enter'})`,
+    label: queueLabel(model),
     icon: iconMasks.queue,
     tone: queues ? styles.send : styles.alternative,
     disabled: model.threadId === '',
@@ -144,4 +151,4 @@ const send = <M>(h: Html.H<M>, model: ThreadViewModel, wrap: (message: ThreadVie
   ]
 }
 
-export const ComposerBar = { send }
+export const ComposerBar = { send, queueLabel }

@@ -28,6 +28,10 @@ export interface BindSharedComposerOptions<Message> {
   readonly container?: HTMLElement | null | undefined
   /** The page message that records the field's text (`Message.UpdatedDraft`). */
   readonly updated: (value: { readonly value: string }) => Message
+  /** The page message that records the draft and the revision the field shows, which a send claims (`drafts.claim`). */
+  readonly revision?: ((revision: { readonly draftId: string; readonly seq: number }) => Message) | undefined
+  /** The page message for another person's edit of the draft (a steer right after it asks first). */
+  readonly edited?: ((edit: { readonly participant: string; readonly at: number }) => Message) | undefined
   readonly emit: (message: Message) => void
   /** The presence answer that bound this field: its watcher names label the carets until profiles arrive. */
   readonly company: SharedPresence
@@ -63,9 +67,13 @@ export const bindSharedComposer = <Message>(options: BindSharedComposerOptions<M
       overlay => Effect.sync(() => overlay.destroy()),
     )
 
+    const revision = options.revision
+    const edited = options.edited
     yield* Effect.acquireRelease(Effect.void, () =>
       Effect.sync(() => {
         delete options.field.dataset.shared
+        // The field is the page's own again: a send claims nothing.
+        if (revision !== undefined) options.emit(revision({ draftId: '', seq: 0 }))
       }),
     )
     return yield* bindDraft({
@@ -73,8 +81,12 @@ export const bindSharedComposer = <Message>(options: BindSharedComposerOptions<M
       draftId: opened.draft.id,
       field: options.field,
       titleField: null,
-      // The composer has no status line of its own: saving, failure and removal change nothing it draws.
-      emit: () => undefined,
+      // The composer has no status line of its own: saving, failure and removal change nothing it draws; the revision it
+      // reached is what a send claims.
+      emit: event => {
+        if (event._tag === 'Synced' && revision !== undefined) options.emit(revision({ draftId: opened.draft.id, seq: event.seq }))
+      },
+      onRemoteEdit: edited === undefined ? undefined : edit => options.emit(edited(edit)),
       onText: value => options.emit(options.updated({ value })),
       seed: () => options.field.value,
       // The page knows the field is shared only once the draft's snapshot is in it, so nothing types into a void; the

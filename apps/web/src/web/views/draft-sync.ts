@@ -68,6 +68,11 @@ export const bindDraft = (options: {
   readonly reconcileMillis?: number
   /** Runs once the draft's snapshot is in the field: the page knows the field is shared, not merely asking to be. */
   readonly onBound?: () => void
+  /**
+   * Another person's edit left text in the field: who moved a caret last (`''` when no caret was heard), and when. A
+   * cleared field is someone's send, not an edit, and reports nothing.
+   */
+  readonly onRemoteEdit?: ((edit: { readonly participant: string; readonly at: number }) => void) | undefined
 }) =>
   Effect.gen(function* () {
     const { client, draftId, field, titleField, emit } = options
@@ -135,8 +140,28 @@ export const bindDraft = (options: {
       refreshField(anchors)
       // Only a change is reported: the echo of this tab's own edit reaches the parent after its next keystroke, and the
       // older text it carries would be drawn back over that keystroke.
-      if (field.value !== shown) report(field.value)
+      if (field.value !== shown) {
+        report(field.value)
+        if (field.value.trim() !== '') remoteEdit(Date.now())
+      }
       renderCarets()
+    }
+
+    /**
+     * Who edited remotely: the last person whose caret this tab heard. An edit leaves at once while its caret is throttled
+     * behind it, so an edit nobody's caret explains yet is named by the next caret that arrives.
+     */
+    let lastEditor = ''
+    let unnamedEditAt: number | undefined
+    const remoteEdit = (at: number) => {
+      if (options.onRemoteEdit === undefined) return
+      if (lastEditor === '') unnamedEditAt = at
+      options.onRemoteEdit({ participant: lastEditor, at })
+    }
+    const heardCaret = (participant: string) => {
+      if (unnamedEditAt !== undefined && participant !== lastEditor) options.onRemoteEdit?.({ participant, at: unnamedEditAt })
+      lastEditor = participant
+      unnamedEditAt = undefined
     }
 
     // Live carets: this tab announces where its caret is; the others' arrive on the same stream as the edits.
@@ -362,6 +387,7 @@ export const bindDraft = (options: {
               return emit({ _tag: 'Removed' })
             case 'Cursor':
               folded = foldCursors(folded, event, Date.now())
+              heardCaret(event.participant.id)
               return renderCarets()
           }
         }),

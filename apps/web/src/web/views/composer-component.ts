@@ -33,6 +33,8 @@ export const ComposerMessage = UiSchema.TaggedEnum({
   Submitted: {},
   SubmittedNow: {},
   SubmittedQueue: {},
+  SharedRevision: { draftId: Schema.String, seq: Schema.Number },
+  EditedByOther: { participant: Schema.String, at: Schema.Number },
 })
 export type ComposerMessage = typeof ComposerMessage.Type
 
@@ -44,6 +46,10 @@ export const ComposerEvents = UiSchema.TaggedEnum({
   Submitted: {},
   SubmittedNow: {},
   SubmittedQueue: {},
+  /** The shared draft and the revision the field shows (multiplayer M9): a send claims it; `draftId: ''` once local. */
+  SharedRevision: { draftId: Schema.String, seq: Schema.Number },
+  /** Another person's edit reached the shared draft. */
+  EditedByOther: { participant: Schema.String, at: Schema.Number },
 })
 
 /**
@@ -57,7 +63,17 @@ export const Mentions = Mount.makeStream('ComposerMentions', { args: {} }, (elem
 /** The shared draft: presence on mount, the CRDT binder only once a second person watches (`composer-presence.ts`). */
 export const SharedDraft = Mount.makeStream('ComposerSharedDraft', { args: { threadId: Schema.String } }, (element: Element, { threadId }) =>
   Stream.unwrap(
-    Effect.promise(() => import('./composer-presence.ts')).pipe(Effect.map(gate => gate.compose({ element, threadId, updated: ({ value }) => value }))),
+    Effect.promise(() => import('./composer-presence.ts')).pipe(
+      Effect.map(gate =>
+        gate.compose<ComposerMessage>({
+          element,
+          threadId,
+          updated: ({ value }) => ComposerMessage.Typed({ value }),
+          revision: revision => ComposerMessage.SharedRevision(revision),
+          edited: edit => ComposerMessage.EditedByOther(edit),
+        }),
+      ),
+    ),
   ),
 )
 
@@ -134,6 +150,8 @@ export const Composer = ComposerDef.make({
     Submitted: $ => $.emit(ComposerEvents.Submitted()),
     SubmittedNow: $ => $.emit(ComposerEvents.SubmittedNow()),
     SubmittedQueue: $ => $.emit(ComposerEvents.SubmittedQueue()),
+    SharedRevision: ($, { draftId, seq }) => $.emit(ComposerEvents.SharedRevision({ draftId, seq })),
+    EditedByOther: ($, { participant, at }) => $.emit(ComposerEvents.EditedByOther({ participant, at })),
   },
   view: (h, model) => {
     const facts = model.facts
@@ -193,7 +211,7 @@ export const Composer = ComposerDef.make({
                   .key(facts.threadId)
                   .attr('data-part', 'composer-cursors')
                   .attr('aria-hidden', 'true')
-                  .onMount(SharedDraft({ threadId: facts.threadId }).pipe(Mount.map(value => ComposerMessage.Typed({ value })))),
+                  .onMount(SharedDraft({ threadId: facts.threadId })),
               ]),
         ),
     )

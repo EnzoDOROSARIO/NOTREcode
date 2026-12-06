@@ -80,7 +80,7 @@ describe('web: the composer keeps its draft, strips its files and follows web.bu
 
           // A turn is running: Enter queues by default, and the seat says so with DSH's queue icon.
           yield* fill(page, '#message-draft', 'after that')
-          assert.strictEqual(yield* seatLabel(page), 'Queue for after this turn (Enter)')
+          assert.strictEqual(yield* seatLabel(page), 'Queue for maocode (Enter)')
           yield* paths.shoot(page, 'web-thread-ux/composer-queue-seat-desktop.png')
           // `web.busyEnter: steer`, written as Settings writes it: the open page follows the setting, and the seat steers.
           const server = (yield* Effect.promise(() => page.locator('meta[name="maocode-server"]').getAttribute('content'))) ?? ''

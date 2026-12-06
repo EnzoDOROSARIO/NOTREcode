@@ -57,6 +57,10 @@ export interface BindWhenSharedOptions<Message> {
   readonly container?: HTMLElement | null | undefined
   /** The page message that records the field's text (`Message.UpdatedDraft`). */
   readonly updated: (value: { readonly value: string }) => Message
+  /** The page message for the draft's revision the field shows (`shared-composer.ts`). */
+  readonly revision?: ((revision: { readonly draftId: string; readonly seq: number }) => Message) | undefined
+  /** The page message for another person's edit of the draft. */
+  readonly edited?: ((edit: { readonly participant: string; readonly at: number }) => Message) | undefined
   readonly emit: (message: Message) => void
   /** Test seam; defaults to `presence.list` on the client. */
   readonly presenceOf?: (thread: string) => Effect.Effect<SharedPresence, unknown>
@@ -73,6 +77,8 @@ export const compose = <Message>(options: {
   readonly element: Element
   readonly threadId: string
   readonly updated: (value: { readonly value: string }) => Message
+  readonly revision: (revision: { readonly draftId: string; readonly seq: number }) => Message
+  readonly edited: (edit: { readonly participant: string; readonly at: number }) => Message
 }) =>
   Stream.callback<Message, never, KernelClient>(queue =>
     Effect.gen(function* () {
@@ -88,6 +94,8 @@ export const compose = <Message>(options: {
         field,
         container,
         updated: options.updated,
+        revision: options.revision,
+        edited: options.edited,
         emit: message => Queue.offerUnsafe(queue, message),
       })
     }),
@@ -108,6 +116,8 @@ export const bindWhenShared = <Message>(options: BindWhenSharedOptions<Message>)
       field: options.field,
       container: options.container,
       updated: options.updated,
+      revision: options.revision,
+      edited: options.edited,
       emit: options.emit,
       session: options.session,
       company,

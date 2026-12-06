@@ -801,6 +801,8 @@ const styles = {
     minWidth: 0,
     overflowX: 'auto',
     scrollbarWidth: 'none',
+    // On a phone the end group shrinks too (its model chip); this one still gives way first, all of it.
+    phone: { flexShrink: 1000 },
   }),
   // A pane narrower than a phone (a sidebar, a stacked half) keeps one row: the folder chip folds into ⋯ and the model
   // chip draws its short name (`paneTight`), so Send stays in the card.
@@ -812,7 +814,8 @@ const styles = {
     marginLeft: 'auto',
     // The row's controls are lazy islands: the row keeps their height while they load, so the card never grows under them.
     minHeight: '32px',
-    phone: { gap: 0.5, minHeight: '44px' },
+    // A phone's busy row holds Stop, Send now, Steer and the seat at 44 px each: the model chip gives way, never the seat.
+    phone: { flex: '0 1 auto', minWidth: 0, gap: 0.5, minHeight: '44px' },
     paneTight: { flex: '0 1 auto', minWidth: 0, gap: 0.5 },
   }),
   // The folder chip's seat (`core:folder`): a tight pane folds it into ⋯ (`composer-more-component.ts`). It stays laid
