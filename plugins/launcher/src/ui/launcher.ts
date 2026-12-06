@@ -1,4 +1,4 @@
-import { Command, Component, UiSchema } from '@effect/ui'
+import { Command, Component, Mount, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { css } from '@maocode/design/css'
 import { PanelBadges } from '@maocode/runtime-contracts/ui'
@@ -89,6 +89,20 @@ export class LoadViews extends Command.Service<LoadViews>()('launcher/LoadViews'
     }),
   )
 }
+
+/**
+ * The search takes the keys as the tab opens (owner round 34 item 8; DSH's new tab, Arc's, VS Code's Quick Open):
+ * `autofocus` only counts on a page load, and a tab opened later draws its launcher into a page that already loaded.
+ * A mount can run before its node joins the page, which takes no focus yet: one frame later it does.
+ */
+export const FocusSearch = Mount.make('LauncherFocusSearch', { args: {} }, (element: Element) =>
+  (element.isConnected ? Effect.void : Effect.callback<void>(resume => void requestAnimationFrame(() => resume(Effect.void)))).pipe(
+    Effect.map(() => {
+      if (element instanceof HTMLElement) element.focus({ preventScroll: true })
+      return Component.noop
+    }),
+  ),
+)
 
 const styles = {
   /** DSH's "Choose a view": one centred column, the search, then the views in two sections of comfortable rows. */
@@ -356,8 +370,8 @@ export const LauncherNoDeps = Def.make({
               .attr('data-launcher-search', '')
               .attr('aria-label', 'Search views')
               .attr('placeholder', 'Search views')
-              .attr('autofocus', '')
               .class(styles.search)
+              .onMount(FocusSearch({}))
               .value(model.query)
               .on('input', ({ value }) => LauncherMessage.Typed({ query: value }))
               .on('keydown', ({ key }) => (key === 'Enter' ? LauncherMessage.Submitted() : undefined), { preventDefault: true }),

@@ -50,6 +50,12 @@ describe('the launcher tiles drag onto a layout zone', () => {
           const shoot = (name: string) => paths.shoot(page, `polish/pp1-drag/${name}`)
           yield* ready(page)
           yield* openLauncher(page)
+          // The search takes the keys as the tab opens (owner round 34 item 8): typing filters at once.
+          assert.strictEqual(
+            yield* Effect.promise(() => page.evaluate(() => document.activeElement?.hasAttribute('data-launcher-search') ?? false)),
+            true,
+            'the new tab focuses its search',
+          )
 
           // Dropped on the centre: Activity opens there as a tab of that group, and the launcher stays usable.
           yield* drag(page, page.locator('[data-launcher-view="activity"]'), yield* centerOf(page, '[data-wb-center]'))

@@ -4,7 +4,7 @@ import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
 import { IslandEvents } from '@maocode/web-plugin'
 import { Effect } from 'effect'
-import { LauncherMessage, LauncherNoDeps, LoadViews } from '../src/ui/launcher.ts'
+import { FocusSearch, LauncherMessage, LauncherNoDeps, LoadViews } from '../src/ui/launcher.ts'
 
 const views = [
   { kind: 'thread', title: 'New thread', description: 'A conversation with an agent.', icon: null, plugin: null, count: 0, tone: 'accent' as const },
@@ -16,7 +16,7 @@ const views = [
 describe('the launcher', () => {
   it.effect('lists the views with their line in two sections, filters them by the search, and a pick opens the view in its place', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(LauncherNoDeps, {})
+      const s = (yield* HtmlScene.make(LauncherNoDeps, {})).mounted(FocusSearch)
       s.resolve(LoadViews, LauncherMessage.Loaded({ views }))
       s.expect(Locator.attr('data-launcher-views', '3')).toExist()
       s.expect(Locator.attr('aria-label', 'Views')).toHaveText(/Usage/)
@@ -31,7 +31,7 @@ describe('the launcher', () => {
 
   it.effect('leads with New thread and New project, as VS Code’s empty editor group and Arc’s new tab lead with what to start', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(LauncherNoDeps, {})
+      const s = (yield* HtmlScene.make(LauncherNoDeps, {})).mounted(FocusSearch)
       s.resolve(LoadViews, LauncherMessage.Loaded({ views }))
       s.expect(Locator.attr('aria-label', 'Start')).toHaveText(/^New thread.*New project/)
       s.expect(Locator.attr('aria-label', 'Views')).toHaveText(/^ViewsUsage/)
@@ -42,7 +42,7 @@ describe('the launcher', () => {
 
   it.effect('a view with things waiting wears its count pill after its name, 99+ past 99; a view with none wears no pill', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(LauncherNoDeps, {})
+      const s = (yield* HtmlScene.make(LauncherNoDeps, {})).mounted(FocusSearch)
       s.resolve(
         LoadViews,
         LauncherMessage.Loaded({
@@ -59,9 +59,17 @@ describe('the launcher', () => {
     }),
   )
 
-  it.effect('an Enter typed before the list arrives opens the first match once it does', () =>
+  it.effect('the search takes the keys as the tab opens, as DSH, Arc and VS Code Quick Open do: autofocus alone only works on a page load', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(LauncherNoDeps, {})
+      s.expectMount(FocusSearch({}))
+      s.resolve(LoadViews, LauncherMessage.Loaded({ views }))
+    }),
+  )
+
+  it.effect('an Enter typed before the list arrives opens the first match once it does', () =>
+    Effect.gen(function* () {
+      const s = (yield* HtmlScene.make(LauncherNoDeps, {})).mounted(FocusSearch)
       s.keepPending(LoadViews)
       s.type(Locator.attr('data-launcher-search'), 'usage')
       s.keydown(Locator.attr('data-launcher-search'), 'Enter')
@@ -72,7 +80,7 @@ describe('the launcher', () => {
 
   it.effect('Enter opens the first view the search keeps; a search that keeps none says so', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(LauncherNoDeps, {})
+      const s = (yield* HtmlScene.make(LauncherNoDeps, {})).mounted(FocusSearch)
       s.resolve(LoadViews, LauncherMessage.Loaded({ views }))
       s.type(Locator.attr('data-launcher-search'), 'zzz')
       s.expect(Locator.attr('data-launcher-empty')).toHaveText('No view matches the search')
