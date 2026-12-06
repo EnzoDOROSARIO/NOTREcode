@@ -18,7 +18,8 @@ import {
   pluginsInstall,
 } from '@maocode/plugin-manager/contracts'
 import { matchesMarketQuery } from '@maocode/plugin-manager/market-match'
-import { type PluginTag, pluginTagTitles } from '@maocode/runtime-contracts/plugin-tag'
+import { PluginTag, pluginTagTitles } from '@maocode/runtime-contracts/plugin-tag'
+import { InlineMarkdown } from '@maocode/web-plugin/markdown'
 import { panelClasses, PanelParts } from '@maocode/web-plugin/panel'
 import { Effect, Schema, Stream } from 'effect'
 import { srOnly } from '../design/common.ts'
@@ -269,9 +270,8 @@ const styles = {
     boxSizing: 'border-box',
     display: 'flex',
     flexDirection: 'column',
-    gap: 1,
     minWidth: 0,
-    padding: 1.5,
+    overflow: 'hidden',
     borderWidth: '1px',
     borderStyle: 'solid',
     borderColor: 'border',
@@ -280,8 +280,25 @@ const styles = {
     transitionProperty: 'border-color',
     transitionDuration: 'fast',
     transitionTimingFunction: 'hover',
-    _hover: { borderColor: 'border-strong' },
+    _hover: { borderColor: 'border-strong', '& [data-card-title]': { textDecoration: 'underline' } },
+    '&:focus-within [data-card-title]': { textDecoration: 'underline' },
+    '&:has([data-card-title]:active)': { transform: 'scale(0.99)' },
   }),
+  cardBody: css.class({ display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0, padding: 1.5 }),
+  // Steam's capsule and the App Store's search result: the plugin's first screenshot leads its card, cropped to its top left.
+  thumb: css.class({
+    display: 'grid',
+    placeItems: 'center',
+    aspectRatio: '16 / 9',
+    overflow: 'hidden',
+    borderBottomWidth: '1px',
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'border',
+    backgroundColor: 'bg-muted',
+    phone: { aspectRatio: '2 / 1' },
+  }),
+  // A whole 1280 px window shrunk to a card is unreadable: the card shows the top of the panel, past the sidebar, larger.
+  thumbImage: css.class({ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'top left', transform: 'scale(1.6)', transformOrigin: '72% 0' }),
   cardHead: css.class({ display: 'flex', alignItems: 'center', gap: 1.25, minWidth: 0 }),
   glyph: css.class({
     display: 'inline-flex',
@@ -298,6 +315,8 @@ const styles = {
   }),
   cardMain: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0 }),
   open: css.class({
+    display: 'flex',
+    alignItems: 'center',
     flex: '1 1 auto',
     minWidth: 0,
     minHeight: '28px',
@@ -309,14 +328,20 @@ const styles = {
     fontSize: 'md',
     fontWeight: 'medium',
     textAlign: 'start',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap',
     cursor: 'pointer',
-    _hover: { textDecoration: 'underline' },
-    // The whole card opens the page: the title's hit area covers it, the switch sits above it.
-    _after: { content: '""', position: 'absolute', inset: 0 },
+    // The whole card opens the page (owner round 34 item 7): the title's hit area covers the card, its buttons sit above.
+    _after: { content: '""', position: 'absolute', inset: 0, zIndex: 0 },
+    // The page's press feedback scales a pressed button, and a transform makes it the box its hit area fills: the area
+    // shrank to the title under the pointer and the release landed on the pitch, so a press on the card opened nothing.
+    // The card takes the press instead (`card`).
+    '&:not(:disabled):active': { transform: 'none' },
+    _focusVisible: { outline: 'none' },
     phone: { minHeight: '44px' },
+  }),
+  openText: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  // The card's ring when its title has the keys: the title's own ring would hug the name only.
+  cardFocus: css.class({
+    '&:has(:focus-visible[data-card-title])': { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'accent', outlineOffset: '1px' },
   }),
   relative: css.class({ position: 'relative' }),
   pitch: css.class({
@@ -361,6 +386,9 @@ const styles = {
     phone: { minHeight: '44px' },
   }),
   tagCount: css.class({ color: 'fg-subtle', fontVariantNumeric: 'tabular-nums' }),
+  // A chip nothing matches under the other filters stays in place, quiet, so the bar never reflows as they change.
+  tagEmpty: css.class({ '&[data-empty]': { opacity: 0.55 } }),
+  tagRule: css.class({ alignSelf: 'stretch', width: '1px', marginInline: 0.5, backgroundColor: 'border', flex: 'none' }),
   detail: css.class({ display: 'flex', flexDirection: 'column', gap: 2.5, minWidth: 0 }),
   back: css.class({ alignSelf: 'flex-start' }),
   hero: css.class({
@@ -436,20 +464,20 @@ const glyphOf = (entry: MarketEntry) => (entry.name.trim()[0] ?? entry.id[0] ?? 
 const stateWord = (entry: MarketEntry): string => {
   switch (entry.status) {
     case 'enabled':
-      return 'On'
+      return 'Enabled'
     case 'failed':
       return 'Failed'
     case 'pending':
       return 'Loading'
     case 'settings-only':
     case 'disabled':
-      return 'Off'
+      return 'Disabled'
     case 'available':
       return 'Not installed'
   }
 }
 
-/** The switch on a card or a page: nothing for a core plugin, which cannot be turned off. */
+/** The switch on a card or a page: nothing for a core plugin, which cannot be disabled. */
 const switchButton = (h: Html.H<DiscoverMessage>, entry: MarketEntry, options: { readonly pending: boolean; readonly page: boolean }) => {
   if (entry.core) return h.span.class(panelClasses.chip).attr('data-state', 'core').children('Core')
   if (entry.install !== null) {
@@ -465,7 +493,7 @@ const switchButton = (h: Html.H<DiscoverMessage>, entry: MarketEntry, options: {
       .children(label)
   }
   const enable = !isOn(entry)
-  const label = options.pending ? (enable ? 'Turning on…' : 'Turning off…') : enable ? 'Turn on' : 'Turn off'
+  const label = options.pending ? (enable ? 'Enabling…' : 'Disabling…') : enable ? 'Enable' : 'Disable'
   return h.button
     .attr('type', 'button')
     .attr('id', options.page ? 'discover-toggle' : undefined)
@@ -497,63 +525,114 @@ const signatureBadge = (h: Html.H<DiscoverMessage>, entry: MarketEntry) => {
     .children(signatureWords[entry.signature])
 }
 
-const cardView = (h: Html.H<DiscoverMessage>, entry: MarketEntry, pending: boolean) =>
+/** The screenshot a card leads with: the first desktop one, since a phone capture cropped to a wide frame shows a sliver. */
+const thumbOf = (entry: MarketEntry): string | null => entry.screenshots.find(pair => !/phone/iu.test(pair.desktop))?.desktop ?? null
+
+/** A screenshot asked for and not answered yet. */
+const loading = (shot: typeof Shot.Type | undefined) => shot !== undefined && shot.src === null && shot.error === ''
+
+const thumbView = (h: Html.H<DiscoverMessage>, entry: MarketEntry, shots: DiscoverModel['shots']) => {
+  const file = thumbOf(entry)
+  const shot = file === null ? undefined : shots[file]
+  return h.div
+    .class(styles.thumb)
+    .attr('data-thumb', file ?? '')
+    .attr('aria-hidden', 'true')
+    .children(
+      shot?.src === undefined || shot.src === null
+        ? loading(shot) || (file !== null && shot === undefined)
+          ? null
+          : h.span.class(`${styles.glyph} ${styles.heroGlyph}`).children(glyphOf(entry))
+        : h.img.class(styles.thumbImage).attr('src', shot.src).attr('alt', '').attr('loading', 'lazy'),
+    )
+}
+
+const cardView = (h: Html.H<DiscoverMessage>, entry: MarketEntry, model: DiscoverModel) =>
   h.li
     .key(entry.id)
-    .class(`${styles.card} ${styles.relative}`)
+    .class(`${styles.card} ${styles.relative} ${styles.cardFocus}`)
     .attr('data-plugin', entry.id)
     .attr('data-state', entry.status)
     .children(
-      h.div.class(styles.cardHead).children(
-        h.span.attr('aria-hidden', 'true').class(styles.glyph).children(glyphOf(entry)),
-        h.button
-          .attr('type', 'button')
-          .attr('id', `discover-open-${entry.id}`)
-          .class(styles.open)
-          .on('click', DiscoverMessage.Selected({ id: entry.id }))
-          .children(entry.name),
-        switchButton(h, entry, { pending, page: false }),
-      ),
-      h.p.class(styles.pitch).children(entry.pitch ?? entry.description),
-      h.div
-        .class(styles.meta)
-        .children(
-          h.span.class(isOn(entry) ? panelClasses.chipSuccess : panelClasses.chip).children(stateWord(entry)),
-          signatureBadge(h, entry),
-          entry.features.length === 0 ? null : h.span.children(`${entry.features.length} ${entry.features.length === 1 ? 'feature' : 'features'}`),
-          entry.tags[0] === undefined ? null : h.span.children(pluginTagTitles[entry.tags[0]]),
+      thumbView(h, entry, model.shots),
+      h.div.class(styles.cardBody).children(
+        h.div.class(styles.cardHead).children(
+          h.button
+            .attr('type', 'button')
+            .attr('id', `discover-open-${entry.id}`)
+            .attr('data-card-title', '')
+            .class(styles.open)
+            .on('click', DiscoverMessage.Selected({ id: entry.id }))
+            .children(h.span.class(styles.openText).children(entry.name)),
+          switchButton(h, entry, { pending: model.pending === entry.id, page: false }),
         ),
+        h.p.class(styles.pitch).children(InlineMarkdown(h, entry.pitch ?? entry.description)),
+        h.div
+          .class(styles.meta)
+          .children(
+            entry.core ? null : h.span.class(isOn(entry) ? panelClasses.chipSuccess : panelClasses.chip).children(stateWord(entry)),
+            signatureBadge(h, entry),
+            entry.features.length === 0 ? null : h.span.children(`${entry.features.length} ${entry.features.length === 1 ? 'feature' : 'features'}`),
+            entry.tags[0] === undefined ? null : h.span.children(pluginTagTitles[entry.tags[0]]),
+          ),
+      ),
     )
 
-/** The categories bar: every tag with how many plugins carry it, one picked at a time (Raycast's store categories). */
-const tagBar = (h: Html.H<DiscoverMessage>, entries: ReadonlyArray<MarketEntry>, picked: string) => {
-  const counts = new Map<PluginTag, number>()
-  for (const entry of entries) for (const tag of entry.tags) counts.set(tag, (counts.get(tag) ?? 0) + 1)
-  const tags = [...counts.entries()].sort((left, right) => right[1] - left[1])
+/**
+ * A badge a card wears, as a filter beside the categories (owner round 34 item 3): Core, and the public catalog's
+ * signature verdicts. The URL's `discoverTag` holds a category or one of these.
+ */
+const badgeFacets = [
+  { key: 'core', title: 'Core', matches: (entry: MarketEntry) => entry.core },
+  { key: 'verified', title: 'Verified', matches: (entry: MarketEntry) => entry.signature === 'verified' },
+  { key: 'unsigned', title: 'Unsigned', matches: (entry: MarketEntry) => entry.signature === 'unsigned' },
+  { key: 'mismatch', title: 'Signature mismatch', matches: (entry: MarketEntry) => entry.signature === 'mismatch' },
+] as const
+
+const isPluginTag = Schema.is(PluginTag)
+
+/** The facet a chip names, as words: a category's title or a badge's. */
+const facetTitle = (facet: string): string => (isPluginTag(facet) ? pluginTagTitles[facet] : (badgeFacets.find(badge => badge.key === facet)?.title ?? facet))
+
+const facetMatches = (facet: string, entry: MarketEntry) => {
+  if (facet === '') return true
+  const badge = badgeFacets.find(each => each.key === facet)
+  return badge === undefined ? entry.tags.some(tag => tag === facet) : badge.matches(entry)
+}
+
+const tagChip = (h: Html.H<DiscoverMessage>, options: { readonly facet: string; readonly title: string; readonly count: number; readonly picked: string }) =>
+  h.button
+    .key(options.facet === '' ? '(all)' : options.facet)
+    .attr('type', 'button')
+    .attr('data-tag', options.facet)
+    .attr('data-empty', options.count === 0 ? '' : undefined)
+    .attr('aria-pressed', String(options.picked === options.facet))
+    .class(`${styles.tag} ${styles.tagEmpty}`)
+    .on('click', DiscoverMessage.TagPicked({ tag: options.picked === options.facet && options.facet !== '' ? '' : options.facet }))
+    .children(options.title, h.span.class(styles.tagCount).attr('data-tag-count', '').children(String(options.count)))
+
+/**
+ * The categories bar, then the badges: one picked at a time (Raycast's store categories). The chips keep the order of
+ * the whole catalog, so they never jump, and each count follows the search and the state (Steam's and Algolia's facets):
+ * Collaboration says how many disabled plugins it holds once Disabled is picked.
+ */
+const tagBar = (h: Html.H<DiscoverMessage>, model: DiscoverModel) => {
+  const narrowed = model.entries.filter(entry => stateMatches(model.state, entry) && matchesMarketQuery(entry, model.query))
+  const totals = new Map<PluginTag, number>()
+  for (const entry of model.entries) for (const tag of entry.tags) totals.set(tag, (totals.get(tag) ?? 0) + 1)
+  const tags = [...totals.entries()].sort((left, right) => right[1] - left[1]).map(([tag]) => tag)
+  const badges = badgeFacets.filter(badge => model.entries.some(badge.matches))
+  const countOf = (facet: string) => narrowed.filter(entry => facetMatches(facet, entry)).length
   return h.div
     .attr('role', 'group')
     .attr('aria-label', 'Category')
     .attr('id', 'discover-tags')
     .class(styles.tags)
     .children(
-      h.button
-        .key('(all)')
-        .attr('type', 'button')
-        .attr('data-tag', '')
-        .attr('aria-pressed', String(picked === ''))
-        .class(styles.tag)
-        .on('click', DiscoverMessage.TagPicked({ tag: '' }))
-        .children('All', h.span.class(styles.tagCount).children(String(entries.length))),
-      ...tags.map(([tag, count]) =>
-        h.button
-          .key(tag)
-          .attr('type', 'button')
-          .attr('data-tag', tag)
-          .attr('aria-pressed', String(picked === tag))
-          .class(styles.tag)
-          .on('click', DiscoverMessage.TagPicked({ tag: picked === tag ? '' : tag }))
-          .children(pluginTagTitles[tag], h.span.class(styles.tagCount).children(String(count))),
-      ),
+      tagChip(h, { facet: '', title: 'All', count: narrowed.length, picked: model.tag }),
+      ...tags.map(tag => tagChip(h, { facet: tag, title: pluginTagTitles[tag], count: countOf(tag), picked: model.tag })),
+      badges.length === 0 ? null : h.span.key('(rule)').attr('aria-hidden', 'true').class(styles.tagRule),
+      ...badges.map(badge => tagChip(h, { facet: badge.key, title: badge.title, count: countOf(badge.key), picked: model.tag })),
     )
 }
 
@@ -610,12 +689,18 @@ const grantView = (h: Html.H<DiscoverMessage>, model: DiscoverModel) => {
 }
 
 const visibleOf = (model: DiscoverModel) =>
-  model.entries.filter(
-    entry => (model.tag === '' || entry.tags.some(tag => tag === model.tag)) && stateMatches(model.state, entry) && matchesMarketQuery(entry, model.query),
-  )
+  model.entries.filter(entry => facetMatches(model.tag, entry) && stateMatches(model.state, entry) && matchesMarketQuery(entry, model.query))
+
+/** How many plugins each state holds under the search and the category: the segment says it (owner round 34 item 2). */
+const stateCounts = (model: DiscoverModel) => {
+  const narrowed = model.entries.filter(entry => facetMatches(model.tag, entry) && matchesMarketQuery(entry, model.query))
+  const count = (state: DiscoverModel['state']) => narrowed.filter(entry => stateMatches(state, entry)).length
+  return { all: narrowed.length, on: count('on'), off: count('off'), available: count('available') }
+}
 
 const listView = (h: Html.H<DiscoverMessage>, model: DiscoverModel) => {
   const visible = visibleOf(model)
+  const counts = stateCounts(model)
   return [
     h.div.class(panelClasses.toolbar).children(
       h.label.class(srOnly).attr('for', 'discover-search').children('Search plugins'),
@@ -632,26 +717,31 @@ const listView = (h: Html.H<DiscoverMessage>, model: DiscoverModel) => {
         value: model.state,
         marker: 'data-discover-state',
         options: [
-          { value: 'all', label: 'All' },
-          { value: 'on', label: 'On' },
-          { value: 'off', label: 'Off' },
-          ...(model.state === 'available' || model.entries.some(entry => entry.status === 'available') ? [{ value: 'available', label: 'Not installed' }] : []),
+          { value: 'all', label: `All ${counts.all}` },
+          { value: 'on', label: `Enabled ${counts.on}` },
+          { value: 'off', label: `Disabled ${counts.off}` },
+          ...(model.state === 'available' || model.entries.some(entry => entry.status === 'available')
+            ? [{ value: 'available', label: `Not installed ${counts.available}` }]
+            : []),
         ],
         onPick: state => DiscoverMessage.StatePicked({ state }),
       }),
     ),
     indexNote(h, model.index),
-    tagBar(h, model.entries, model.tag),
+    tagBar(h, model),
     visible.length === 0
       ? PanelParts.empty(h, {
-          title: model.query === '' ? 'No plugin in this category' : `No plugin matches “${model.query}”`,
+          title:
+            model.query === ''
+              ? `No ${model.state === 'off' ? 'disabled ' : model.state === 'on' ? 'enabled ' : ''}plugin in ${model.tag === '' ? 'this view' : facetTitle(model.tag)}`
+              : `No plugin matches “${model.query}”`,
           action: { label: 'Clear filters', onPress: DiscoverMessage.TagPicked({ tag: '' }) },
           marker: 'data-discover-empty',
         })
       : h.ul
           .attr('id', 'discover-plugins')
           .class(styles.grid)
-          .children(...visible.map(entry => cardView(h, entry, model.pending === entry.id))),
+          .children(...visible.map(entry => cardView(h, entry, model))),
   ]
 }
 
@@ -664,8 +754,8 @@ const shotView = (h: Html.H<DiscoverMessage>, entry: MarketEntry, file: string, 
         ? h.div
             .class(`${styles.shotFrame} ${styles.shotNote}`)
             .attr('data-shot', file)
-            .attr('role', shot === undefined ? 'status' : undefined)
-            .children(shot === undefined ? 'Loading screenshot…' : shot.error)
+            .attr('role', shot === undefined || loading(shot) ? 'status' : undefined)
+            .children(shot === undefined || loading(shot) ? 'Loading screenshot…' : shot.error)
         : h.img
             .class(styles.shotFrame)
             .attr('data-shot', file)
@@ -805,15 +895,43 @@ const detailView = (h: Html.H<DiscoverMessage>, entry: MarketEntry, model: Disco
     )
 }
 
-/** Opening a plugin's page reads what it adds, what turning it off would take, and its first screenshots. */
-const openReads = (entry: MarketEntry | undefined) =>
+/** Opening a plugin's page reads what it adds, what disabling it would take, and the screenshots not read yet. */
+const openReads = (entry: MarketEntry | undefined, shots: DiscoverModel['shots']) =>
   entry === undefined
     ? []
     : [
         ...(entry.kind === 'index' ? [] : [LoadAnatomy.make({ id: entry.id })]),
         ...(isOn(entry) ? [LoadImpact.make({ id: entry.id })] : []),
-        ...entry.screenshots.slice(0, shownPairs).map(pair => LoadShot.make({ id: entry.id, file: pair.desktop })),
+        ...entry.screenshots
+          .slice(0, shownPairs)
+          .filter(pair => shots[pair.desktop] === undefined)
+          .map(pair => LoadShot.make({ id: entry.id, file: pair.desktop })),
       ]
+
+/** How many screenshots the grid reads at once: the cards fill in as each answers, the connection never queues dozens. */
+const thumbsInFlight = 6
+
+/**
+ * The card screenshots the grid still has to read, in its order, as many as leave `thumbsInFlight` reads under way;
+ * each answer asks for the next ones, so the whole grid fills in without a read per card at once.
+ */
+const thumbReads = (model: DiscoverModel) => {
+  if (!model.loaded || model.selected !== null) return []
+  const busy = Object.values(model.shots).filter(loading).length
+  return visibleOf(model)
+    .flatMap(entry => {
+      const file = thumbOf(entry)
+      return file === null || model.shots[file] !== undefined ? [] : [{ id: entry.id, file }]
+    })
+    .slice(0, Math.max(0, thumbsInFlight - busy))
+}
+
+const withThumbs = <R, L>($: Component.Step<DiscoverModel, DiscoverMessage, typeof IslandEvents.Type, R, L>) => {
+  const due = thumbReads($.model)
+  if (due.length === 0) return $
+  const asked = Object.fromEntries(due.map(read => [read.file, { src: null, error: '' }]))
+  return $.evolve({ shots: { ...$.model.shots, ...asked } }).run(...due.map(read => LoadShot.make(read)))
+}
 
 /** Under the header: the read's refusal, the read still running, a plugin's page, or the grid. */
 const bodyView = (h: Html.H<DiscoverMessage>, model: DiscoverModel) => {
@@ -864,8 +982,15 @@ export const DiscoverNoDeps = DiscoverDef.make({
   update: {
     CatalogLoaded: ($, { entries, catalog }) => {
       const first = !$.model.loaded
-      const next = $.evolve({ entries, loaded: true, error: '', index: catalog ?? null })
-      return first && $.model.selected !== null ? next.run(...openReads(entries.find(entry => entry.id === $.model.selected))) : next
+      const next = withThumbs($.evolve({ entries, loaded: true, error: '', index: catalog ?? null }))
+      return first && $.model.selected !== null
+        ? next.run(
+            ...openReads(
+              entries.find(entry => entry.id === $.model.selected),
+              $.model.shots,
+            ),
+          )
+        : next
     },
     CatalogFailed: ($, { message }) => $.evolve({ loaded: true, error: message }),
     Retried: $ => $.evolve({ loaded: false, error: '' }).run(LoadCatalog.make({ refresh: false })),
@@ -875,45 +1000,55 @@ export const DiscoverNoDeps = DiscoverDef.make({
     // The search, the category and the state are a link's to share: each keystroke refines the entry it is on.
     Searched: ($, { query }) => {
       PageUrl.write({ discoverQ: query === '' ? null : query })
-      return $.evolve({ query })
+      return withThumbs($.evolve({ query }))
     },
     // "All" (or Clear filters) starts over: no category, no state, no words.
     TagPicked: ($, { tag }) => {
       if (tag !== '') {
         PageUrl.write({ discoverTag: tag })
-        return $.evolve({ tag })
+        return withThumbs($.evolve({ tag }))
       }
       PageUrl.write({ discoverTag: null, discoverQ: null, discoverState: null })
-      return $.evolve({ tag, query: '', state: 'all' })
+      return withThumbs($.evolve({ tag, query: '', state: 'all' }))
     },
     StatePicked: ($, { state }) => {
       const picked = stateOf(state)
       PageUrl.write({ discoverState: picked === 'all' ? null : picked })
-      return $.evolve({ state: picked })
+      return withThumbs($.evolve({ state: picked }))
     },
     Selected: ($, { id }) => {
       PageUrl.write({ discover: id }, 'push')
       toTop()
       return $.evolve({ selected: id, notice: null, anatomy: null, impact: null, detailError: '' }).run(
-        ...openReads($.model.entries.find(entry => entry.id === id)),
+        ...openReads(
+          $.model.entries.find(entry => entry.id === id),
+          $.model.shots,
+        ),
       )
     },
     Closed: $ => {
       PageUrl.write({ discover: null }, 'push')
       toTop()
-      return $.evolve({ selected: null, notice: null })
+      return withThumbs($.evolve({ selected: null, notice: null }))
     },
     OpenedByUrl: ($, { id, query, tag, state }) => {
       const filtered = $.evolve({ query, tag, state: stateOf(state) })
-      if (id === ($.model.selected ?? '')) return filtered
+      if (id === ($.model.selected ?? '')) return withThumbs(filtered)
       const next = filtered.evolve({ selected: id === '' ? null : id, notice: null, anatomy: null, impact: null, detailError: '' })
-      return id === '' ? next : next.run(...openReads($.model.entries.find(entry => entry.id === id)))
+      return id === ''
+        ? withThumbs(next)
+        : next.run(
+            ...openReads(
+              $.model.entries.find(entry => entry.id === id),
+              $.model.shots,
+            ),
+          )
     },
     AnatomyLoaded: ($, { id, anatomy }) => (id === $.model.selected ? $.evolve({ anatomy }) : $),
     ImpactLoaded: ($, { id, impact }) => (id === $.model.selected ? $.evolve({ impact }) : $),
     DetailFailed: ($, { id, message }) => (id === $.model.selected ? $.evolve({ detailError: message }) : $),
-    ShotLoaded: ($, { file, src }) => $.evolve({ shots: { ...$.model.shots, [file]: { src, error: '' } } }),
-    ShotFailed: ($, { file, message }) => $.evolve({ shots: { ...$.model.shots, [file]: { src: null, error: message } } }),
+    ShotLoaded: ($, { file, src }) => withThumbs($.evolve({ shots: { ...$.model.shots, [file]: { src, error: '' } } })),
+    ShotFailed: ($, { file, message }) => withThumbs($.evolve({ shots: { ...$.model.shots, [file]: { src: null, error: message } } })),
     Toggle: ($, { id, enable }) => ($.model.pending === null ? $.evolve({ pending: id, notice: null }).run(Toggle.make({ id, enable })) : $),
     Toggled: ($, { id, result }) => {
       const next = $.evolve({ pending: null, grant: null, notice: { tone: 'info', message: wroteText(result) } }).run(

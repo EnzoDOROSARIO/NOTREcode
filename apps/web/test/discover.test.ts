@@ -85,6 +85,11 @@ const changed = (id: string) => ({
   generation: { generation: 7, added: [], removed: [], changed: [id] },
 })
 
+const backlogShot = 'apps/web/artifacts/backlog-desktop-01-board.png'
+const png = 'data:image/png;base64,iVBORw0KGgo='
+/** Backlog's card screenshot, which the grid reads as it draws. */
+const thumb = DiscoverMessage.ShotLoaded({ file: backlogShot, src: png })
+
 const scene = () => HtmlScene.make(DiscoverNoDeps, {})
 const card = (id: string) => Locator.attr('data-plugin', id)
 
@@ -96,6 +101,7 @@ describe('Discover marketplace', () => {
         .toExist()
         .resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: catalog }))
         .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
+        .resolve(LoadShot, thumb)
         .expect(Locator.attr('data-panel-count', '3'))
         .toExist()
         .expect(Locator.inside(card('backlog'), Locator.text('A kanban board shared by people and agents.')))
@@ -117,6 +123,7 @@ describe('Discover marketplace', () => {
       const s = yield* scene()
       s.resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: catalog }))
         .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
+        .resolve(LoadShot, thumb)
         .type(Locator.attr('id', 'discover-search'), 'review gate')
         .expect(card('backlog'))
         .toExist()
@@ -147,9 +154,10 @@ describe('Discover marketplace', () => {
       const s = yield* scene()
       s.resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: catalog }))
         .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
-        .click(HtmlLocator.role('button', { name: 'Turn on Backlog' }))
+        .resolve(LoadShot, thumb)
+        .click(HtmlLocator.role('button', { name: 'Enable Backlog' }))
         .expectHas(Toggle)
-        .expect(HtmlLocator.role('button', { name: 'Turning on… Backlog' }))
+        .expect(HtmlLocator.role('button', { name: 'Enabling… Backlog' }))
         .toExist()
         .resolve(Toggle, DiscoverMessage.Toggled({ id: 'backlog', result: changed('backlog') }))
         .expect(Locator.inside(Locator.attr('id', 'discover-notice'), Locator.attr('data-tone', 'info')))
@@ -159,7 +167,7 @@ describe('Discover marketplace', () => {
         // The write reloaded the installation: the catalog is read again, and the card now says the plugin is on.
         .resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: [{ ...backlog, status: 'enabled' }, goals, threads] }))
         .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
-        .expect(HtmlLocator.role('button', { name: 'Turn off Backlog' }))
+        .expect(HtmlLocator.role('button', { name: 'Disable Backlog' }))
         .toExist()
     }),
   )
@@ -169,13 +177,14 @@ describe('Discover marketplace', () => {
       const s = yield* scene()
       s.resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: catalog }))
         .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
-        .click(HtmlLocator.role('button', { name: 'Turn on Backlog' }))
+        .resolve(LoadShot, thumb)
+        .click(HtmlLocator.role('button', { name: 'Enable Backlog' }))
         .resolve(Toggle, DiscoverMessage.FailedWrite({ message: 'backlog needs the key backlog.token: mao plugins configure backlog' }))
         .expect(Locator.inside(Locator.attr('id', 'discover-notice'), Locator.attr('data-tone', 'error')))
         .toExist()
         .expect(Locator.text('backlog needs the key backlog.token'))
         .toExist()
-        .expect(HtmlLocator.role('button', { name: 'Turn on Backlog' }))
+        .expect(HtmlLocator.role('button', { name: 'Enable Backlog' }))
         .toExist()
     }),
   )
@@ -185,13 +194,15 @@ describe('Discover marketplace', () => {
       const s = yield* scene()
       s.resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: catalog }))
         .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
+        .keepPending(LoadShot)
         .click(Locator.attr('id', 'discover-open-backlog'))
         .expect(Locator.attr('data-view', 'detail'))
         .toExist()
-        .expect(Locator.attr('data-shot', 'apps/web/artifacts/backlog-desktop-01-board.png'))
+        .expect(Locator.attr('data-shot', backlogShot))
         .toHaveText('Loading screenshot…')
         .resolve(LoadAnatomy, DiscoverMessage.AnatomyLoaded({ id: 'backlog', anatomy }))
-        .resolve(LoadShot, DiscoverMessage.ShotLoaded({ file: 'apps/web/artifacts/backlog-desktop-01-board.png', src: 'data:image/png;base64,iVBORw0KGgo=' }))
+        // The card's read is the page's: one read per screenshot, whichever asked first.
+        .resolve(LoadShot, thumb)
         .expect(Locator.inside(Locator.attr('id', 'discover-shots'), Locator.tag('img')))
         .toExist()
         .expect(Locator.inside(Locator.attr('id', 'discover-adds'), Locator.text('Board')))
@@ -213,6 +224,7 @@ describe('Discover marketplace', () => {
       const s = yield* scene()
       s.resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: catalog }))
         .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
+        .resolve(LoadShot, thumb)
         .click(Locator.attr('id', 'discover-open-goals'))
         .expectHas(LoadImpact)
         .resolve(LoadAnatomy, DiscoverMessage.AnatomyLoaded({ id: 'goals', anatomy: { ...anatomy, id: 'goals', ui: [], cli: [] } }))
@@ -230,7 +242,10 @@ describe('Discover marketplace', () => {
       const first = yield* scene()
       const second = yield* scene()
       for (const panel of [first, second])
-        panel.resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: catalog })).resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
+        panel
+          .resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: catalog }))
+          .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
+          .resolve(LoadShot, thumb)
       first.type(Locator.attr('id', 'discover-search'), 'kanban')
       second
         .click(Locator.attr('id', 'discover-open-goals'))
@@ -247,6 +262,7 @@ describe('Discover marketplace', () => {
     Effect.gen(function* () {
       const s = yield* scene()
       s.resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: catalog }))
+        .resolve(LoadShot, thumb)
         .click(Locator.attr('id', 'discover-open-goals'))
         .resolve(LoadAnatomy, DiscoverMessage.AnatomyLoaded({ id: 'goals', anatomy: { ...anatomy, id: 'goals' } }))
         .resolve(LoadImpact, DiscoverMessage.ImpactLoaded({ id: 'goals', impact: { id: 'goals', core: false, turnsOff: [], degrades: [], ui: [] } }))
@@ -287,6 +303,7 @@ describe('Discover marketplace', () => {
         .click(HtmlLocator.role('button', { name: 'Retry' }))
         .expectHas(LoadCatalog)
         .resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: catalog }))
+        .resolve(LoadShot, thumb)
         .expect(card('goals'))
         .toExist()
     }),
@@ -308,6 +325,7 @@ describe('Discover marketplace', () => {
       const s = yield* scene()
       s.resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: [...catalog, linear, forged] }))
         .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
+        .resolve(LoadShot, thumb)
         .expect(Locator.inside(card('linear-sync'), Locator.attr('data-signature', 'verified')))
         .toHaveText('Verified')
         .expect(Locator.inside(card('forged'), Locator.attr('data-signature', 'mismatch')))
@@ -359,6 +377,7 @@ describe('Discover marketplace', () => {
         }),
       )
         .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
+        .resolve(LoadShot, thumb)
         .expect(Locator.attr('id', 'discover-index'))
         .toExist()
         .expect(Locator.inside(Locator.attr('id', 'discover-index'), Locator.text('https://example.test/maocode.catalog.json did not answer.')))
@@ -388,12 +407,67 @@ describe('Discover marketplace', () => {
         }),
       )
         .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
+        .resolve(LoadShot, thumb)
         .expect(Locator.inside(Locator.attr('id', 'discover-index'), Locator.text('More plugins could not load. Try again later.')))
         .toExist()
         .expect(Locator.text('https://example.test/maocode.catalog.json did not answer.', { exact: false }))
         .toBeAbsent()
         .expect(HtmlLocator.role('button', { name: 'Retry' }))
         .toExist()
+    }),
+  )
+  it.effect('a card leads with its first desktop screenshot, read as the grid draws; one without a screenshot shows its letter', () =>
+    Effect.gen(function* () {
+      const s = yield* scene()
+      s.resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: catalog }))
+        .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
+        .expectExact(LoadShot.make({ id: 'backlog', file: backlogShot }))
+        .resolve(LoadShot, thumb)
+        .expect(Locator.inside(card('backlog'), Locator.attr('data-thumb', backlogShot)))
+        .toExist()
+        .expect(Locator.inside(Locator.attr('data-thumb', backlogShot), Locator.tag('img')))
+        .toExist()
+        .expect(Locator.inside(card('goals'), Locator.attr('data-thumb', '')))
+        .toHaveText('G')
+    }),
+  )
+
+  it.effect('the state segment counts what each state holds, and each category chip counts what the state leaves (owner round 34 item 2)', () =>
+    Effect.gen(function* () {
+      const s = yield* scene()
+      s.resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: catalog }))
+        .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
+        .resolve(LoadShot, thumb)
+        .expect(Locator.attr('data-discover-state', 'all'))
+        .toHaveText('All 3')
+        .expect(Locator.attr('data-discover-state', 'on'))
+        .toHaveText('Enabled 2')
+        .expect(Locator.attr('data-discover-state', 'off'))
+        .toHaveText('Disabled 1')
+        .expect(Locator.attr('data-tag', 'collaboration'))
+        .toHaveText('Collaboration2')
+        .click(Locator.attr('data-discover-state', 'off'))
+        .expect(Locator.attr('data-tag', 'collaboration'))
+        .toHaveText('Collaboration1')
+        .expect(Locator.attr('data-tag', ''))
+        .toHaveText('All1')
+    }),
+  )
+
+  it.effect('Core and every badge a card wears filter the grid like a category (owner round 34 item 3)', () =>
+    Effect.gen(function* () {
+      const s = yield* scene()
+      s.resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: catalog }))
+        .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
+        .resolve(LoadShot, thumb)
+        .expect(Locator.attr('data-tag', 'core'))
+        .toHaveText('Core1')
+        .click(Locator.attr('data-tag', 'core'))
+        .expect(card('threads'))
+        .toExist()
+        .expect(card('goals'))
+        .toBeAbsent()
+      assert.include(globalThis.location.search, 'discoverTag=core')
     }),
   )
 })

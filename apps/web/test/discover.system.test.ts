@@ -98,10 +98,18 @@ describe('web: Discover', () => {
             // Nothing sticks out of a 390 px window, and the page's own scroll is vertical only.
             const overflow = yield* Effect.promise(() => page.evaluate(() => document.documentElement.scrollWidth - globalThis.innerWidth))
             assert.isAtMost(overflow, 0, `the Discover panel does not scroll sideways (${overflow} px over)`)
+            // The cards lead with their screenshots, read as the grid draws.
+            yield* seeVisible(page, '#discover-plugins [data-thumb] img >> nth=0')
             yield* shoot('01-list')
 
-            // The switch writes through plugins.disable, and the panel reports the file and generation it wrote.
-            yield* click(page, `#discover-open-${switched.id}`)
+            // The whole card opens the plugin's page (owner round 34 item 7): a press on its pitch, away from the title.
+            // A pointer press where a person would make it: the title's hit area lies over the pitch, so this is not the pitch's own click.
+            const pitchText = page.locator(`#discover-plugins li[data-plugin="${switched.id}"] p`).first()
+            yield* Effect.promise(() => pitchText.scrollIntoViewIfNeeded())
+            const pitch = yield* Effect.promise(() => pitchText.boundingBox())
+            assert.isNotNull(pitch, 'the card shows its pitch')
+            if (pitch === null) return
+            yield* Effect.promise(() => page.mouse.click(pitch.x + pitch.width / 2, pitch.y + pitch.height / 2))
             yield* seeVisible(page, '#discover-detail')
             yield* shoot('02-detail')
             yield* click(page, '#discover-toggle')
@@ -112,7 +120,7 @@ describe('web: Discover', () => {
             // Back on: the same operation, the other direction, and the row says so again. The switch's own label is the
             // signal — the notice keeps its text, so it cannot say a second write landed.
             yield* click(page, '#discover-toggle')
-            yield* seeWithin(page, '#discover-toggle', 'Turn off')
+            yield* seeWithin(page, '#discover-toggle', 'Disable')
             yield* seeState(page, switched.id, 'enabled')
 
             // A real refusal: switching off a plugin other loaded plugins require, where the operation names them. A plugin's
