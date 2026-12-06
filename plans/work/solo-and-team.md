@@ -66,3 +66,34 @@ Resume here: nothing built; M7, M4 and M8 are independent and can start now.
 | --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
 | M1  | Keep the name `minimal` (more explicit than `solo`): `minimal` becomes the true solo default described in M1 (multiplayer plugins off, switched on at the first share/invite/pair). No `solo` id. | `DECIDED` |
 | M8  | Delete the `daily` preset (duplicate of `essentials`).                                                                                                                                            | `DECIDED` |
+
+## 5. Blind council 2026-12-06 (per-question seats), verified
+
+Q5 (solo and multiplayer): Sol 6.5 (solo 7.5, multiplayer 7, switching 5), Opus 6 (multiplayer 8, solo 5), Flash failed
+(empty). [Research note](../../docs/research/blind-council-2026-12-06.md). New claims only, checked on main `wntxnksu`.
+
+| # | Claim (seat) | Verdict | Evidence |
+| - | ------------ | ------- | -------- |
+| 11 | The `full` profile says members and drafts are left out because they open the installation, yet both are default-on, so `minimal` already boots them (Opus) | ✓ | `packages/runtime/src/user-profiles.ts:84-88` against `members-builtin.ts:19`, `drafts-builtin.ts:18`; owner M1 resolves it |
+| 12 | A preset never carries a removal: going from team back to solo is impossible through presets (Opus) | ✓ | `plugins/plugin-manager/src/preset-document.ts:64` |
+| 13 | The REPL stays in-process under a profile switch; the TUI attach path has no such check (Sol) | ✓ | `apps/cli/src/shared-server/thin-repl.ts:53-57` checks `MAOCODE_PROFILE`; `thin-tui.ts` never reads it |
+| 14 | Organisation threads default to `shared` (Sol) | ✓ | `plugins/members/src/plugin.ts:126` `defaultVisibility ?? 'shared'` |
+| 15 | A second watcher seeds the shared draft with the first person's unsent text (Sol) | ✓ | `apps/web/src/web/views/shared-composer.ts:41-43` ("seed it with what was typed before the second person arrived") |
+| 16 | The offline first answer is a test-only switch; a solo first run needs a real model (Sol) | ✓ | `packages/capability-builtins/src/builtins.ts:84-90` (`MAOCODE_OFFLINE_MODEL`) |
+| 17 | A one-shot CLI run dies with its process (Opus) | ✓ | VISION 6.10 ◐ |
+| 18 | `profiles.use` on a shared host is an admin write to the installation default (Sol) | ⚠ | not traced |
+
+| #   | Decision | Status |
+| --- | -------- | ------ |
+| M11 | **Presets can switch off.** A preset declares `enabled: false` rows, previewed and undoable like its `on` rows, so down is symmetric with up. | `PREFERRED` |
+| M12 | **A profile switch never attaches to a daemon booted for another profile**, on every surface (TUI as the REPL). | `PREFERRED` (bug) |
+| M13 | **Personal by default.** On a shared installation a new thread is private to its creator until shared; `team` may set `shared` as its default. | `PREFERRED` |
+| M14 | **Unsent text is never published by someone else arriving.** The shared draft starts empty; the typist presses "Share draft" to publish what they had. | `PREFERRED` |
+| M15 | A one-shot CLI run hands off to a lazily started local daemon so it survives its command. | `CANDIDATE` (owner decision on the daemon as default, VISION CLI 20) |
+
+| Slice | What | Fails first | Depends | State |
+| ----- | ---- | ----------- | ------- | ----- |
+| M9 | TUI profile check (M12) | `apps/cli/test/thin-tui.test.ts`: `MAOCODE_PROFILE=team mao tui` stays in-process | — | open |
+| M10 | Private default (M13) | `plugins/members/test/policy.test.ts`: a new thread on an organisation installation is visible to its creator only | M3 | open |
+| M11 | Explicit draft publish (M14) | `apps/web/test/shared-composer.test.ts`: a second watcher sees an empty draft until "Share draft" | — | open |
+| M12 | Presets with removals (M11) | `plugins/plugin-manager/test/presets.test.ts`: applying a preset with `enabled: false` turns the plugin off, undo restores | M8 | open |

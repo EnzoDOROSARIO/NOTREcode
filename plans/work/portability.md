@@ -53,3 +53,33 @@ the boot-closure test of composability P6.
 | R5 | One export action on web, CLI and palette | `apps/cli/test/config-export-all.test.ts` and a web scene | R1, R2a | open |
 
 Resume here: nothing built; R1 and R4 are independent and small, start them first.
+
+## 5. Blind council 2026-12-06 (per-question seats), verified
+
+Q4 (portability): Sol 4, Opus 5.5, Flash 6. [Research note](../../docs/research/blind-council-2026-12-06.md). New claims
+only, checked on main `wntxnksu`.
+
+| # | Claim (seat) | Verdict | Evidence |
+| - | ------------ | ------- | -------- |
+| 9 | `config export --plugin x` still bundles every installed plugin's row and config (Sol, Flash) | ✓ | `plugins/config/src/service.ts:455` `selectedRows` is not filtered by the plugin selection |
+| 10 | `plugins.directories` exported verbatim: machine paths leak; the profile path refuses them (Opus) | ✓ | `service.ts:481-484`; profiles refuse paths (`plugins/config/src/profiles.ts:76-101`) |
+| 11 | Profile export does not run the config exporter's secret scrub (Sol) | ✓ | `plugins/config/src/profiles.ts:641` lists aliases only; no `SecretReferences.redact` on the profile document |
+| 12 | Two portable formats (`mao1.`, `maoprofile1.`) with two redaction rules (Opus) | ✓ | `plugins/config/src/portable.ts:28-30`, `profiles.ts:45-48` |
+| 13 | Import never installs a missing plugin: two passes by hand (Opus) | ✓ | install hints only (`service.ts:536-539`) |
+| 14 | The backup archive omits profiles (Sol) | ✓ | `packages/runtime/src/backup.ts:8-10` lists `plugins`, `packs`, `skills`, `config`, `plugin-history`; no profiles directory |
+| 15 | `--replace` always includes installation scope, even for a project-only export (Sol) | ⚠ | not traced |
+| 16 | Theme screenshots named in `features.json` are absent (Opus, Sol, Flash) | ✗ | snapshot artefact: `apps/web/artifacts/themes/` holds them on main |
+
+| #   | Decision | Status |
+| --- | -------- | ------ |
+| R8  | **One redaction rule for every portable document.** Config, profile, theme and pack exports run the same scrub (secret shapes, `*token`/`*password` fields) and the same machine-path refusal (paths become `<home>`-relative placeholders or are refused with the field named). | `PREFERRED` |
+| R9  | **A plugin export is exact.** `--plugin` filters every section, installed rows and grants included. | `PREFERRED` (bug) |
+| R10 | **Import may install, opt-in.** `config import --install` previews the missing plugins with source and integrity, installs them, then applies their config in the same run. | `PREFERRED` |
+| R11 | Backups carry profiles. | `PREFERRED` (bug) |
+
+| Slice | What | Fails first | Depends | State |
+| ----- | ---- | ----------- | ------- | ----- |
+| R6 | Exact plugin export (R9) | `plugins/config/test/config.test.ts`: `--plugin a` export lists no row for installed plugin `b` | — | open |
+| R7 | Shared scrub and path rule (R8) | `plugins/config/test/portable.test.ts`: a profile with an `sk-…` value exports `secret:REDACTED_*`; an absolute `plugins.directories` entry becomes a placeholder | — | open |
+| R8 | Profiles in backups (R11) | `packages/runtime/test/backup.test.ts`: a home with one user profile restores it | — | open |
+| R9 | `--install` (R10) | `apps/cli/test/config-import-install.test.ts` on a scratch home | R1 | open |

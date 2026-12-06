@@ -122,3 +122,40 @@ Resume here: nothing built from this plan; next P0, R1 and P8 in parallel.
 | --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
 | D9  | Improve every "ships too much" case found (CLI deps, runtime built-ins, web plugin screens, generated SDK/TUI tables, default-on plugins); startup, first paint and memory no worse than today.                                                                                | `DECIDED` |
 | D10 | The plugin catalog may stay baked in as the **default registry**, but registries are pluggable sources: a person adds source URLs (like shadcn registries or manga-reader extension sources), each listed, trusted and removable, with the catalog merged and labelled by source. | `DECIDED` |
+
+## 6. Blind council 2026-12-06 (per-question seats), verified
+
+A second pass ran one seat set per question on a "Harness X" snapshot ([.agents/skills/blind-council](../../.agents/skills/blind-council/SKILL.md),
+scores in [docs/research/blind-council-2026-12-06.md](../../docs/research/blind-council-2026-12-06.md)). Q1 (shipping too
+much, registries): Sol 6.5, Opus 6, Flash failed (preamble only). New claims only; the ones §1 already holds are not
+repeated. Checked on main `wntxnksu` (2026-12-06).
+
+| # | Claim (seat) | Verdict | Evidence |
+| - | ------------ | ------- | -------- |
+| 17 | CLI narrowing imports a ~700 kB snapshot (Sol) | ✓ size, ⚠ cost | `apps/cli/src/exposed/builtin-operations.gen.ts` is 700 881 B; imported on demand only for a bundled query command (`apps/cli/src/exposed/command-boot.ts:25`); its comment still says 400 KB (:8, stale) |
+| 18 | The local SDK statically imports agent loop, models, memory, instructions, plugin manager (Sol) | ✓ | `packages/sdk/src/local.ts:2-10` |
+| 19 | The first static request decodes the whole embedded web build (Sol) | ✓ | `plugins/web-app/src/assets-source.ts:47-56` `decodeEmbedded` base64-decodes every asset into one map |
+| 20 | Catalog: one URL on raw `main`, replacing not adding; one cache; bundled fallback only for the default; signatures shown, never enforced; merged by bare id (Opus, Sol) | ✓ | `plugins/plugin-manager/src/plugin-index.ts:13,16` (default URL on `main`), `:126` (`url: string \| null`), `:134` (`cache/plugin-index.json`), `:205` (bundled only when `url === defaultUrl`); `plugins/plugin-manager/src/marketplace.ts:91-92` joins "by id" |
+| 21 | `marketplace.gen.json` is ~404 kB, lazy (Opus) | ✓ | 405 103 B; `marketplace.ts:26-28` imports it on first Discover; its comment says 360 KB (stale) |
+| 22 | 60 `enabledByDefault: true` in 48 files (Opus) | ✓ shape, ✗ count | 64 occurrences in 51 files under `packages/` and `plugins/` (tests excluded) |
+| 23 | Self-improve and WebMCP are on by default (Sol) | ✓ | `packages/runtime/src/self-improve-builtin.ts:16`, `plugins/webmcp/src/builtin.ts:20` |
+| 24 | On/off defaults sit in code per entry, not in the distribution (Opus) | ✓ | every `*-builtin.ts` carries its own `enabledByDefault`; `packages/runtime/distribution.json` names packages only |
+| 25 | `plans/` folder missing, design reasoning uncheckable (Opus) | ✗ | snapshot artefact: the council removes `plans/` on purpose |
+
+### Decisions from the council
+
+| #   | Decision | Status |
+| --- | -------- | ------ |
+| D11 | **On/off defaults move into the distribution profile.** `enabledByDefault` stays the plugin's suggestion; the distribution (and the `minimal` profile of [solo-and-team](solo-and-team.md) M1) decides what a fresh install runs. `core` and `full` distributions both build in CI (P10). | `CANDIDATE` (needs owner: changes who owns a default) |
+| D12 | **Registry sources (owner D10 above), shape.** `plugins.catalog.sources[]` with `{ id, url, trust }`; the baked default is pinned to a release tag, not `main`; one cache per source with last-copy fallback for every source; entries are qualified `source/id` so two sources never collide; a user source's releases need a valid signature unless the person marked it `trusted`; nothing fetches at boot, only when Discover opens. | `PREFERRED` |
+| D13 | **The command snapshot splits per command group.** `builtin-operations.gen.ts` becomes a small index plus one chunk per group, so a narrowed query parses its group only. | `PREFERRED` |
+| D14 | **Web assets decode per request.** The embedded build keeps a path → offset table and decodes one asset on its first request (cached by hash); precompressed bytes are served as they are. | `PREFERRED` |
+| D15 | **The local SDK boots through the runtime's selected loaders** instead of importing implementations statically. | `PREFERRED` |
+| D16 | Self-improve and WebMCP default-off on a fresh install: decided by measurement under AGENTS.md "Writing plugins" 1 (does it spend tokens or machine time on its own?) | `OPEN` (⚠ unmeasured) |
+
+| Slice | What | Fails first | Gates | Depends | State |
+| ----- | ---- | ----------- | ----- | ------- | ----- |
+| P11 | Per-group command snapshot (D13) | `apps/cli/test/command-boot.test.ts`: narrowing `threads list` loads no chunk of another group | `threads list` RSS, `--help` | — | open |
+| P12 | Lazy web asset decode (D14) | `plugins/web-app/test/assets-source.test.ts`: serving `/index.html` decodes one asset, not all | first paint, server RSS | — | open |
+| P13 | Registry sources (D12) | `plugins/plugin-manager/test/plugin-index.test.ts`: two sources with the same id list as `a/x` and `b/x`; an unreachable user source falls back to its own last copy; an unsigned release from an untrusted source is refused at install | Discover open time | — | open |
+| P14 | SDK local through loaders (D15) | `packages/sdk/test/local-closure.test.ts`: creating a local client with agent-loop off evaluates no agent-loop module | SDK bundle budget | P1 | open |

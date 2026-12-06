@@ -71,3 +71,33 @@ Floor from [composability §3](composability.md#3-performance-gates-todays-numbe
 | T8 | Looks as packs (theme + layout preset + kit variants) | `plugins/plugin-manager/test/look-pack.test.ts`: apply a look, undo restores all three | T3, portability R2 | open |
 
 Resume here: nothing built; T1a, T6 and T7 are independent and can start now.
+
+## 5. Blind council 2026-12-06 (per-question seats), verified
+
+Q3 (theming): Sol 4, Opus 5, Flash 6 (web colour theming 8, full custom look 4). [Research note](../../docs/research/blind-council-2026-12-06.md).
+New claims only, checked on main `wntxnksu`.
+
+| # | Claim (seat) | Verdict | Evidence |
+| - | ------------ | ------- | -------- |
+| 10 | The `info` role is required but never painted (Opus) | ✓ | `packages/design/src/theme.ts:27` lists it; nothing reads `roles.info` in `semantic()` |
+| 11 | Built-in themes are hard-coded selectors in the preset, so a new built-in is a source edit (Opus) | ✓ | `packages/design/src/preset.ts:73-76` (`_warm`, `_contrast…`) |
+| 12 | Geist is named with no `@font-face`: it silently falls back (Flash, Sol q6) | ✓ on main | `packages/design/src/preset.ts:23-24`; r40-design `zzmwyluu` self-hosts the pair (not on main) |
+| 13 | TUI takes only built-in names and always paints dark (Opus, Flash) | ✓ | `apps/tui/src/render/design-style.ts:59-60`, `apps/tui/src/runtime.ts:111` |
+| 14 | A picked theme whose plugin is off paints the default with no notice (Flash) | ✓ | `apps/web/src/web/theme-painter.ts:111-114` hides and returns `false`; nothing tells the person |
+| 15 | A decoration's `decorate` runs on the page thread with full DOM access (Opus) | ✓ shape, ⚠ risk | `packages/web-plugin/src/theme-decoration.ts:20-23`; the worker path exists for scenes |
+| 16 | Maker, graph and agent colours are deliberately unthemable (Flash) | ✓ by design | `packages/design/src/theme.ts:34`; kept |
+| 17 | Shell primitives carry no `data-part`/`data-variant` hooks a theme could target (Opus) | ⚠ | not traced; T5 decides through the kit's variants |
+| 18 | Web and design READMEs disagree on `prefers-color-scheme` vs `data-scheme` (Opus) | ⚠ | not traced |
+
+| #   | Decision | Status |
+| --- | -------- | ------ |
+| T12 | **One path for built-in and contributed themes.** `default`, `warm` and `contrast` become `Theme` contributions like any plugin's; the preset loses its per-theme selectors; `themeNames` disappears from shell code. | `PREFERRED` |
+| T13 | **A theme that cannot paint says so.** A picked theme whose plugin is off or missing paints the default and shows one notice with the recovery ("Turn on <plugin>" / "Pick another theme"). | `PREFERRED` |
+| T14 | **Third-party scenes run in the worker only.** Main-thread `decorate` stays for first-party (bundled) themes; a `Module` decoration (T6) may only use the worker scene contract. | `PREFERRED` |
+| T15 | `info` is painted (link and info notices) or removed from the role list; no required role that paints nothing. | `PREFERRED` |
+
+| Slice | What | Fails first | Depends | State |
+| ----- | ---- | ----------- | ------- | ----- |
+| T9 | `info` role wired (T15) | `packages/design/test/preset.test.ts`: changing `info` changes `--mao-color-info` | — | open |
+| T10 | Missing-theme notice (T13) | `apps/web/test/theme-painter.test.ts`: a theme id with no contribution emits the notice | — | open |
+| T11 | Built-ins as contributions (T12) | `packages/design/test/preset.test.ts`: the preset holds no `_warm`/`_contrast` condition; byte-identical CSS for `default` | T1b | open |
