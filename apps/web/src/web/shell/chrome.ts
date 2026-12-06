@@ -255,7 +255,8 @@ const shellButton = <M>(
     /** A glyph already resolved to its mask class (a plugin item's `icon`), in place of `icon`. */
     readonly mask?: string | undefined
     readonly variant: ButtonVariant
-    readonly onClick: M
+    /** What its press sends, or a handler for the click's own payload (its ⌘/Ctrl, for a second tab). */
+    readonly onClick: View.Handler<M, Html.PointerPayload>
     readonly id?: string
     readonly className?: string
     /** Drawn after the label: a launcher's count pill. */
@@ -315,17 +316,27 @@ type FootH = Html.H<ShellMessage>
  * 44 px. Its `title` is its words and its tip, unless `tip` says more; a worded row draws a tip only for more. The press runs the control's page command (golden
  * rule 12), so a click, a palette row and an agent's `page.*` tool take one path.
  */
-const commandButton = (h: FootH, item: CommandItem, options: { readonly compact: boolean; readonly tip?: string; readonly badge?: BadgeCount | undefined }) => {
+const commandButton = (
+  h: FootH,
+  item: CommandItem,
+  options: {
+    readonly compact: boolean
+    readonly tip?: string
+    readonly badge?: BadgeCount | undefined
+    readonly press?: (click: Html.PointerPayload) => ShellMessage
+  },
+) => {
   const label = item.title ?? item.id
   const plain = typeof item.command.input === 'object' && item.command.input !== null && Object.keys(item.command.input).length === 0
   const keys = keyed(options.tip ?? label, plain ? item.command.command : undefined)
   const tip = keys.tip
   const badge = options.badge
+  const pressed = ShellMessage.PressedCommand({ command: { id: item.command.command, input: item.command.input } })
   const button = shellButton(h, {
     label,
     mask: item.icon,
     variant: options.compact ? 'iconHeader' : 'ghost',
-    onClick: ShellMessage.PressedCommand({ command: { id: item.command.command, input: item.command.input } }),
+    onClick: options.press === undefined ? pressed : (click: Html.PointerPayload) => options.press?.(click) ?? pressed,
     id: item.id,
     className: options.compact ? shellStyles.railButton : shellStyles.settingsButton,
     badge:
@@ -367,7 +378,16 @@ const footControls = (h: FootH, model: ShellModel, options: { readonly compact: 
       : null,
   'core:theme': () => themeSwitch(h, model, { compact: options.compact, wrap: identity }),
   'core:settings': () =>
-    commandButton(h, { id: 'open-settings', title: 'Settings', icon: iconMasks.settings, command: { command: 'page.settings.open', input: noInput } }, options)
+    commandButton(
+      h,
+      { id: 'open-settings', title: 'Settings', icon: iconMasks.settings, command: { command: 'page.settings.open', input: noInput } },
+      {
+        ...options,
+        // ⌘/Ctrl-click opens Settings in a tab of its own in the main area, a Settings the sidebar shows staying there.
+        press: click =>
+          ShellMessage.PressedCommand({ command: { id: pageCommandId(click.meta || click.ctrl ? 'settings.tab' : 'settings.open'), input: noInput } }),
+      },
+    )
       // Where it opens (`web.settingsOpensIn`): a dialog over the page is a popup, a tab is not.
       .attr('aria-haspopup', model.settingsOpensIn === 'overlay' ? 'dialog' : undefined)
       .attr('aria-expanded', model.settingsOpensIn === 'overlay' ? String(model.settings.isOpen) : undefined)

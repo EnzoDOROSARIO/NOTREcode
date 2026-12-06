@@ -258,7 +258,6 @@ export const SettingsListSplitter = ListSplitterDef.make({
   update: { Resized: ($, { width }) => $.emit(ListSplitterEvents.Resized({ width })) },
   view: h =>
     h.div
-      .key('settings-list-splitter')
       .attr('data-part', 'settings-list-splitter')
       .attr('role', 'separator')
       .attr('aria-orientation', 'vertical')
@@ -629,7 +628,8 @@ const view = <M, R>(h: Html.H<M>, model: SettingsSectionsModel, inputs: Settings
       !inputs.listReady
         ? null
         : SettingsSectionsChild(h, {
-            key: 'settings-sections',
+            // One list per Settings panel: two instances of one key are two children at one path.
+            key: `settings-sections:${inputs.panel}`,
             onEmit: event => {
               switch (event._tag) {
                 case 'ChoseOrigin':
@@ -733,7 +733,7 @@ const view = <M, R>(h: Html.H<M>, model: SettingsSectionsModel, inputs: Settings
     .children(
       host,
       SettingsListSplitter(h, {
-        key: 'settings-list-splitter',
+        key: `settings-list-splitter:${inputs.panel}`,
         props: { width: listWidth(model, inputs.panel), min: narrowestListWidth, max: widestListWidth },
         onEmit: event => inputs.wrap(SettingsSectionsMessage.Resized({ panel: inputs.panel, width: event.width })),
       }),

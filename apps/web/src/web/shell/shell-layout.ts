@@ -86,7 +86,10 @@ const registerShellKinds = (registry: ShellRegistry): void => {
     id: shellKinds.settings,
     title: 'Settings',
     icon: iconMasks.settings,
+    // One Settings tab: an open focuses it. `copies` still lets a person ask for a second one on purpose (a rail item's
+    // ⌘/Ctrl-click, a sidebar's Open in a new tab), each panel keeping its own section list width.
     multiple: false,
+    copies: true,
   })
   registry.registerKind({
     id: shellKinds.settingsSection,

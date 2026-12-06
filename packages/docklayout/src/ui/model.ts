@@ -136,6 +136,12 @@ export const LayoutMessage = UiSchema.TaggedEnum({
   PressedTab: { panel: Schema.String, ...point, button: Schema.Number },
   ClosedTab: { panel: Schema.String },
   /**
+   * This tab's view again as a tab of the main area while the tab itself stays where it is (a rail item's ⌘- or
+   * Ctrl-click, a sidebar's Open in a new tab): besides the original where it is already in the main area, in the main
+   * area from a sidebar. A kind that cannot hold two instances (`Bodies.copiable`) is only shown instead.
+   */
+  CopiedTab: { panel: Schema.String },
+  /**
    * A tab moved to a drop target without a pointer, as its drag and release there would (`page.layout.move`); with `copy`,
    * as a ⌘- or Ctrl-drag would: a second instance opens there and the tab stays.
    */

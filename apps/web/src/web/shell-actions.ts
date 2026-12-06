@@ -1567,10 +1567,11 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     name: 'settings.tab',
     webmcpLocal: true,
     title: 'Open settings as a tab',
-    description: 'Moves Settings from its dialog into the layout as a Settings panel (it splits, moves and docks like any tab).',
+    description:
+      'Opens Settings as a tab of the main area, where it splits, moves and docks like any other tab: out of its dialog, or as a second instance when one is open already (a Settings the sidebar shows stays there, each panel keeping its own section list width).',
     input: noInput,
     run: call => [call.m.OpenedSettingsTab()],
-    palette: () => [{ label: 'Open settings as a tab', keywords: 'settings panel tab dock', input: empty, onQuery: true }],
+    palette: () => [{ label: 'Open settings as a tab', keywords: 'settings panel tab dock new instance', input: empty, onQuery: true }],
   }),
   action({
     name: 'settings.expand',

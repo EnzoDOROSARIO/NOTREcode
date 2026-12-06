@@ -353,24 +353,31 @@ export const makeShellView = (options: ShellViewOptions) => {
         }),
       )
 
-  /** Settings' settings form: one plugin's, or every plugin's under the search and the Modified filter. */
-  const settingsForm = (h: H, input: { readonly plugin: string; readonly query: string; readonly modified: boolean; readonly omit?: ReadonlyArray<string> }) =>
+  /**
+   * Settings' settings form: one plugin's, or every plugin's under the search and the Modified filter. Keyed by its
+   * panel too: two Settings panels (the sidebar's and a tab of the main area) draw two of these.
+   */
+  const settingsForm = (
+    h: H,
+    panel: string,
+    input: { readonly plugin: string; readonly query: string; readonly modified: boolean; readonly omit?: ReadonlyArray<string> },
+  ) =>
     h.div
-      .key(`config:${input.plugin}`)
+      .key(`config:${panel}:${input.plugin}`)
       .attr('id', input.plugin === '' ? 'config-island' : `config-island-${input.plugin}`)
       // The search results are a form of their own: they read the settings again as they open, so Modified lists what
       // changed since Settings opened (another page, the CLI or an agent wrote it).
       .children(
         ConfigChild(h, {
-          key: `config:${input.plugin}:${input.query !== '' || input.modified ? 'search' : 'all'}`,
+          key: `config:${panel}:${input.plugin}:${input.query !== '' || input.modified ? 'search' : 'all'}`,
           props: { plugin: input.plugin, query: input.query, modifiedOnly: input.modified, omit: [...(input.omit ?? [])] },
           onEmit: ({ _tag, ...choice }) => ShellMessage.GotThemeMessage({ message: ThemeMessage.Chose(choice) }),
         }),
       )
 
   /** One Settings section's panel: a built-in view, a registered island (`island:<id>`) or a plugin's section (`plugin:<id>`). */
-  const settingsSectionPanel = (h: H, model: ShellModel, value: string): Content => {
-    if (value === 'general') return settingsForm(h, { plugin: '', query: '', modified: false })
+  const settingsSectionPanel = (h: H, model: ShellModel, panel: string, value: string): Content => {
+    if (value === 'general') return settingsForm(h, panel, { plugin: '', query: '', modified: false })
     // The full-page first run (`?setup`): a link, so it opens over this page and Back returns here.
     if (value === 'setup')
       return h.div
@@ -380,11 +387,11 @@ export const makeShellView = (options: ShellViewOptions) => {
     if (value === 'plugins')
       return h.div.class(settingsPanel).children(
         h.div
-          .key(`install:${model.pluginManager.installOpen}`)
+          .key(`install:${panel}:${model.pluginManager.installOpen}`)
           .attr('id', 'plugin-manager-island')
           .children(
             PluginManagerChild(h, {
-              key: `plugin-manager:${model.pluginManager.installOpen}:${model.pluginManager.asks}`,
+              key: `plugin-manager:${panel}:${model.pluginManager.installOpen}:${model.pluginManager.asks}`,
               props: { openInstall: model.pluginManager.installOpen, disable: model.pluginManager.disable },
               onEmit: event =>
                 event._tag === 'OpenPanel'
@@ -395,21 +402,21 @@ export const makeShellView = (options: ShellViewOptions) => {
         h.h3.class(styles.settingsSubhead).children('Plugin file versions'),
         h.div
           .attr('id', 'plugins-island')
-          .children(PluginsChild(h, { key: 'plugins', onEmit: () => ShellMessage.GotPluginsMessage({ message: PluginsMessage.Install() }) })),
+          .children(PluginsChild(h, { key: `plugins:${panel}`, onEmit: () => ShellMessage.GotPluginsMessage({ message: PluginsMessage.Install() }) })),
       )
     const id = value.slice(7)
     if (value.startsWith('island:')) {
       const entry = islands.find(candidate => candidate.id === id)
       return h.div
-        .key(value)
+        .key(`${panel}:${value}`)
         .class(settingsPanel)
-        .children(entry === undefined ? h.div.attr('id', `island-${id}`) : island(h, entry, {}, value))
+        .children(entry === undefined ? h.div.attr('id', `island-${id}`) : island(h, entry, {}, `${panel}:${value}`))
     }
     return h.div
-      .key(value)
+      .key(`${panel}:${value}`)
       .class(settingsPanel)
       .attr('data-settings-section', id)
-      .children(slot(h, model, { name: shellSlots.settings, input: {}, key: 'settings', item: id, loading: 'Loading…' }))
+      .children(slot(h, model, { name: shellSlots.settings, input: {}, key: `settings:${panel}`, item: id, loading: 'Loading…' }))
   }
 
   /** Settings' sections: the same in the dialog and in the Settings panel (only one of them is ever drawn). */
@@ -422,8 +429,8 @@ export const makeShellView = (options: ShellViewOptions) => {
       panel,
       enabled: model.pluginsLoaded ? model.enabledPlugins : undefined,
       listReady: model.pluginsLoaded || model.status !== 'connected',
-      draw: value => settingsSectionPanel(h, model, value),
-      form: input => settingsForm(h, input),
+      draw: value => settingsSectionPanel(h, model, panel, value),
+      form: input => settingsForm(h, panel, input),
       rail: SettingsGroups.rail(model.panels.layout),
       wrap: message => ShellMessage.GotSettingsSectionsMessage({ message }),
       run: command => ShellMessage.PressedCommand({ command }),
@@ -458,7 +465,7 @@ export const makeShellView = (options: ShellViewOptions) => {
         .key(`settings-section:${panel.id}`)
         .class(classes(shellStyles.panelPadding, phoneTargets))
         .attr('data-settings-section-tab', section)
-        .children(settingsSectionPanel(h, model, section))
+        .children(settingsSectionPanel(h, model, panel.id, section))
     }
     const entry = islands.find(candidate => candidate.id === panel.kind)
     if (entry !== undefined) return h.div.class(shellStyles.panelPadding).children(island(h, entry, panel.params, panel.id))

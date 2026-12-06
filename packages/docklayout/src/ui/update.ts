@@ -751,16 +751,27 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
   }
 
   /**
+   * This tab's view again in the main area, the tab staying where it is (a rail item's ⌘-click, a sidebar's Open in a
+   * new tab): beside the original in its strip there, else where the layout opens a panel. A kind that cannot hold two
+   * instances is only shown (`placed`).
+   */
+  const copiedTab = (model: LayoutModel, panel: string): LayoutStep => {
+    const group = Layouts.groupOf(model.layout, panel)
+    if (group === undefined) return step(model)
+    const to: DropTarget =
+      Layouts.dockOf(model.layout, group.id) === undefined
+        ? { _tag: 'Tab', group: group.id, index: group.panels.indexOf(panel) + 1 }
+        : fallbackTarget(openTarget(model))
+    return placed(model, { panel, to, copy: true })
+  }
+
+  /**
    * Open another in a tab: the group's shown tab again (VS Code's split of one editor, a browser's Duplicate tab), beside
    * the original in its strip; a sidebar's goes to the main area, where a new tab opens.
    */
   const openCopy = (model: LayoutModel, group: string): LayoutStep => {
-    const strip = model.layout.groups[group]
-    const panel = strip?.active
-    if (strip === undefined || panel === undefined) return step(model)
-    const to: DropTarget =
-      Layouts.dockOf(model.layout, group) === undefined ? { _tag: 'Tab', group, index: strip.panels.indexOf(panel) + 1 } : fallbackTarget(openTarget(model))
-    return placed(model, { panel, to, copy: true })
+    const panel = model.layout.groups[group]?.active
+    return panel === undefined ? step(model) : copiedTab(model, panel)
   }
 
   const pointerMoved = (model: LayoutModel, message: Moved): LayoutStep => {
@@ -941,6 +952,8 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
           shown ? Layouts.toggleDock(model.layout, { side, collapsed: true }) : Layouts.activatePanel(model.layout, { panel: message.panel }),
         )
       }
+      case 'CopiedTab':
+        return copiedTab({ ...model, menu: null }, message.panel)
       case 'EditedRail': {
         const layout = Rails.apply(model.layout, message.edit)
         // A new folder opens at once with its name field focused, as Finder and iOS name a new folder.

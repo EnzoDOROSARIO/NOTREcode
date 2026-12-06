@@ -18,6 +18,7 @@ import { Picker, pickerClosed, pickerInitial, pickerOpened } from '../views/pick
 import type { RowObject } from '../views/row-object.ts'
 import { ChromeParts, type IslandHostMessage, SettingsDialogMessage } from './chrome-parts.ts'
 import type { Layout, Panel } from '@maocode/docklayout/tree'
+import { Layouts } from '@maocode/docklayout/tree'
 import { foldedCard, readContextColumn, RememberContextColumn } from './context-column-state.ts'
 import { readLastThreadPanel, RememberLastThreadPanel } from './last-thread.ts'
 import { railToOffer, readRailOffered, RememberRailOffered } from './rail-offers.ts'
@@ -193,6 +194,26 @@ const OpenedIslandPanel = Command.make(
 const OpenSettingsPanel = Command.make('OpenSettingsPanel', { args: {} }, () =>
   Effect.succeed(toPanels(LayoutMessage.OpenedPanel({ kind: shellKinds.settings, params: {} }))),
 )
+
+/**
+ * Settings as a tab of the main area: a second instance of the open one (its own tab staying where it is, a sidebar's
+ * Settings in the sidebar), else the first one, in the main area's `group`.
+ */
+const settingsTabMessage = (options: { readonly panel: string; readonly group: string }) => {
+  if (options.panel !== '') return LayoutMessage.CopiedTab({ panel: options.panel })
+  if (options.group === '') return LayoutMessage.OpenedPanel({ kind: shellKinds.settings, params: {} })
+  return LayoutMessage.OpenedPanel({ kind: shellKinds.settings, params: {}, to: { _tag: 'Center', group: options.group } })
+}
+
+const OpenSettingsTab = Command.make('OpenSettingsTab', { args: { panel: Schema.String, group: Schema.String } }, ({ panel, group }) =>
+  Effect.succeed(toPanels(settingsTabMessage({ panel, group }))),
+)
+
+/** The args of `OpenSettingsTab` for this page: the Settings tab it has, if any, and the main area's first group. */
+const settingsTabArgs = (model: ShellModel) => ({
+  panel: Object.values(model.panels.layout.panels).find(panel => panel.kind === shellKinds.settings)?.id ?? '',
+  group: Layouts.mainGroups(model.panels.layout)[0] ?? '',
+})
 
 /** Settings' search and filters, as the address bar names them: the shell hands the list its own message. */
 const SettingsSectionsFiltered = Command.make(
@@ -805,7 +826,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         return step({ ...model, panelNames: names }, [TabMenu.saveNames.make({ names })])
       }
       case 'OpenedSettingsTab':
-        return step(closeSettings(model), [OpenSettingsPanel.make({}), ...loadingSettings()])
+        return step(closeSettings(model), [OpenSettingsTab.make(settingsTabArgs(model)), ...loadingSettings()])
       case 'ToggledSettingsSize':
         return step({ ...model, settingsExpanded: !model.settingsExpanded })
       case 'DialogChanged':

@@ -69,7 +69,22 @@ describe('open another in a tab', () => {
     expect(panelsOf(current(), 'thread')).toHaveLength(1)
   })
 
-  it.effect("the sidebar's ⋯ offers it, and the second instance keeps its own text", () =>
+  it('copies the tab that was named, not the one the sidebar happens to show (a rail item\u2019s \u2318-click)', async () => {
+    const { send, current } = await setup()
+    const counter = panelsOf(current(), 'counter')[0]?.id ?? ''
+    const left = Layouts.docksOf(current().layout).left.group ?? ''
+    // The sidebar shows another view, as it does once a person picked the thread list there.
+    send(LayoutMessage.ActivatedTab({ panel: Object.values(current().layout.panels).find(panel => panel.kind === 'thread')?.id ?? '' }))
+    send(LayoutMessage.CopiedTab({ panel: counter }))
+    const counters = panelsOf(current(), 'counter')
+    expect(counters).toHaveLength(2)
+    const copy = counters.find(panel => panel.id !== counter)
+    expect(copy?.copy).toBe(true)
+    expect(Layouts.groupOf(current().layout, counter)?.id, 'the sidebar keeps its own tab').toBe(left)
+    expect(Layouts.mainGroups(current().layout), 'the copy is a main-area tab').toContain(Layouts.groupOf(current().layout, copy?.id ?? '')?.id)
+  })
+
+  it.effect("the sidebar's ⋯ offers Open in a new tab, and the second instance keeps its own text", () =>
     Effect.gen(function* () {
       const registry = createRegistry<IslandParams>()
       registerDemoKinds(registry)
@@ -80,7 +95,7 @@ describe('open another in a tab', () => {
       const menuButton = yield* appeared(element, '[data-wb-dock="left"] [data-wb-menu]')
       assert.instanceOf(menuButton, HTMLElement)
       menuButton.click()
-      const entry = yield* appeared(element, '[data-wb-action="openCopy"]', 'Open another in a tab')
+      const entry = yield* appeared(element, '[data-wb-action="openCopy"]', 'Open in a new tab')
       assert.instanceOf(entry, HTMLElement)
       entry.click()
       const copyField = yield* appeared(element, '[data-wb-body]:not([data-wb-body="p2"]) [data-notes]')
@@ -90,6 +105,23 @@ describe('open another in a tab', () => {
       copyField.dispatchEvent(new Event('input', { bubbles: true }))
       yield* appeared(element, `[data-wb-body="${copyBody}"] [data-notes-text]`, 'filter: open')
       assert.strictEqual(element.querySelector('[data-wb-body="p2"] [data-notes-text]')?.textContent, '', 'the first instance keeps its own')
+    }),
+  )
+
+  it.effect('\u2318-click on a rail item opens its view again in the main area, the rail keeping its tab', () =>
+    Effect.gen(function* () {
+      const registry = createRegistry<IslandParams>()
+      registerDemoKinds(registry)
+      const main = Layouts.openPanel(emptyLayout, { kind: 'thread', params: { threadId: 't1' } })
+      const layout = Layouts.openPanel(main, { kind: 'notes', to: { _tag: 'Dock', side: 'left', index: 0 } })
+      const element = yield* mounted({ registry, defaultDocument: () => ({ version: documentVersion, layout, states: {} }) })
+      yield* appeared(element, '[data-wb-body="p2"] [data-notes]')
+      assert.strictEqual(element.querySelectorAll('[data-notes]').length, 1)
+      const railItem = yield* appeared(element, '[data-wb-rail-item="p2"]')
+      railItem.dispatchEvent(new MouseEvent('click', { bubbles: true, metaKey: true }))
+      yield* appeared(element, '[data-wb-body]:not([data-wb-body="p2"]) [data-notes]')
+      assert.strictEqual(element.querySelectorAll('[data-notes]').length, 2, 'a second instance in the main area')
+      assert.isNotNull(element.querySelector('[data-wb-rail-item="p2"]'), 'and the rail keeps its own tab')
     }),
   )
 })

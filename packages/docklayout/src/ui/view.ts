@@ -691,6 +691,8 @@ const styles = {
 }
 
 const openCopy = { action: 'openCopy', title: 'Open another in a tab' } as const
+/** The same again in a sidebar: its tab opens in the main area by its own name (Linear's Open in a new tab). */
+const openTab = { action: 'openCopy', title: 'Open in a new tab' } as const
 
 const groupActions: ReadonlyArray<{ readonly action: GroupAction; readonly title: string; readonly floating?: boolean }> = [
   openCopy,
@@ -708,8 +710,8 @@ const groupActions: ReadonlyArray<{ readonly action: GroupAction; readonly title
 
 /** A dock's own menu: its tab opens again in the main area, goes back there, or to the other side. */
 const dockActions = {
-  left: [openCopy, { action: 'toMain', title: 'Move to main area' }, { action: 'toRight', title: 'Move to right sidebar' }],
-  right: [openCopy, { action: 'toMain', title: 'Move to main area' }, { action: 'toLeft', title: 'Move to left sidebar' }],
+  left: [openTab, { action: 'toMain', title: 'Move to main area' }, { action: 'toRight', title: 'Move to right sidebar' }],
+  right: [openTab, { action: 'toMain', title: 'Move to main area' }, { action: 'toLeft', title: 'Move to left sidebar' }],
 } satisfies Readonly<Record<'left' | 'right', ReadonlyArray<{ readonly action: GroupAction; readonly title: string }>>>
 
 const pathKey = (path: ReadonlyArray<number>) => path.join('.')
@@ -1921,7 +1923,11 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         .on('pointerdown', pointer =>
           wrap(LayoutMessage.PressedTab({ panel: panel.id, x: pointer.x, y: pointer.y, button: pointer.pointerType === 'mouse' ? pointer.button : 0 })),
         )
-        .on('click', wrap(LayoutMessage.ClickedRail({ panel: panel.id })))
+        .on('click', click =>
+          // ⌘- or Ctrl-click opens the view again as a tab of the main area, the rail's own tab staying (Linear's Open
+          // in a new tab); a plain click shows it, or folds the dock it already shows.
+          click.meta || click.ctrl ? wrap(LayoutMessage.CopiedTab({ panel: panel.id })) : wrap(LayoutMessage.ClickedRail({ panel: panel.id })),
+        )
         .attr('aria-haspopup', 'menu')
         .attr('aria-expanded', String(tabMenuOpen(panel)))
         .on('contextmenu', () => tabMenu(panel), { preventDefault: true })
@@ -1929,6 +1935,8 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
           'keydown',
           key => {
             if (keyedMenu(key)) return tabMenu(panel)
+            // ⌘/Ctrl+Enter is the click's Open in a new tab, for a keyboard (the rail item is a tab, so plain Enter shows).
+            if ((key.ctrl || key.meta) && key.key === 'Enter') return wrap(LayoutMessage.CopiedTab({ panel: panel.id }))
             if (key.ctrl || key.alt || key.meta) return undefined
             const neighbour =
               key.key === 'ArrowDown'
