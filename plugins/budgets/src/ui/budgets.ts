@@ -20,7 +20,8 @@ import { askPerson } from '@maocode/web-plugin/ask-person'
 import { PageDialog } from '@maocode/web-plugin/dialog'
 import { SelectField } from '@maocode/web-plugin/select-field'
 import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
-import { classes, inlineError, settingsNote, settingsPanel, truncate } from '@maocode/web-plugin/design'
+import { classes, settingsPanel, truncate } from '@maocode/web-plugin/design'
+import { PanelParts, panelClasses, panelIcons } from '@maocode/web-plugin/panel'
 import { css } from '@maocode/design/css'
 import { describeError } from '@maocode/web-plugin/errors'
 import { KernelClient } from '@maocode/web-plugin/client'
@@ -38,9 +39,14 @@ type DraftField = typeof DraftField.Type
 
 /**
  * Settings › Budgets, the budgets plugin's `SettingsSection` (listed while the plugin is on): every budget's spend in its
- * window, held runs, and the form that creates or changes one, over `budgets.list`, `budgets.status`, `budgets.set`,
- * `budgets.remove` and `budgets.resume`. It reads and writes through the page's connection, and tells the header chip when a
- * write moved what it shows (`SpendChanges`, page-local).
+ * window, held runs, and the form that creates one, over `budgets.list`, `budgets.status`, `budgets.set`, `budgets.remove`
+ * and `budgets.resume`. It reads and writes through the page's connection, and tells the header chip when a write moved
+ * what it shows (`SpendChanges`, page-local).
+ *
+ * It replicates GitHub's Budgets and alerts page and Vercel's spend management (docs/research/panels-b14-2026-12-06.md):
+ * one row per budget named by what it counts and over what window, the id in mono under it, the spend as a bar with
+ * "$5.20 of $5.00 this month" and the percent as a chip; "New budget" is the page's one primary and opens the form, which
+ * asks for the limit in the metric's own unit (dollars, not micro-dollars) and names the budget itself unless told.
  */
 export const BudgetsMessage = UiSchema.TaggedEnum({
   Loaded: { entries: Schema.Array(BudgetEntry), statuses: Schema.Array(BudgetStatus), note: Schema.optionalKey(Schema.String) },
@@ -51,7 +57,9 @@ export const BudgetsMessage = UiSchema.TaggedEnum({
   ResumeAsked: { id: Schema.String, runId: Schema.NullOr(Schema.String), mode: Schema.NullOr(HeldRun.fields.mode) },
   ResumeCancelled: {},
   ResumeConfirmed: { id: Schema.String, runId: Schema.NullOr(Schema.String), mode: Schema.NullOr(HeldRun.fields.mode) },
+  /** New budget: the form opens, and the caret goes to its first field. */
   AddAsked: {},
+  AddCancelled: {},
   FormFocused: {},
   Refresh: {},
 })
@@ -100,7 +108,7 @@ export class SaveBudget extends Command.Service<SaveBudget>()('budgets-island/Sa
         writeThenLoad(
           client,
           client.invoke(budgetsSet, {
-            budget: { id: draft.id.trim(), scope: draft.scope, metric: draft.metric, window: draft.window, limit: Number(draft.limit) },
+            budget: { id: draftId(draft), scope: draft.scope, metric: draft.metric, window: draft.window, limit: storedLimit(draft) },
           }),
         )
     }),
@@ -205,33 +213,75 @@ export class ResumeHeldRun extends Command.Service<ResumeHeldRun>()('budgets-isl
   )
 }
 
-/** The empty list's one action: the caret goes to the form's first field, so typing sets the budget up. */
-const BudgetIdField = Html.ref('BudgetIdField', 'input')
+/** New budget's target: the caret goes to the form's first field, so typing sets the budget up. */
+const BudgetLimitField = Html.ref('BudgetLimitField', 'input')
 
-const draftInitial: Draft = { id: '', scope: 'thread', metric: 'costMicros', window: 'day', limit: '' }
+const draftInitial: Draft = { id: '', scope: 'installation', metric: 'costMicros', window: 'month', limit: '' }
+
+/** What a budget counts, in words: the row's title and the form's choices. */
+const metricWords = {
+  costMicros: { title: 'Spend', field: 'Spend (USD)' },
+  tokens: { title: 'Tokens', field: 'Tokens' },
+  calls: { title: 'Model calls', field: 'Model calls' },
+  wallMillis: { title: 'Run time', field: 'Run time (seconds)' },
+  quotaPercent: { title: 'Quota used', field: 'Quota used (%)' },
+  quotaShare: { title: 'Quota share', field: 'Quota share (%)' },
+} satisfies Record<BudgetMetric, { readonly title: string; readonly field: string }>
+
+/** Over what window, in words: `per month` in a title, `this month` beside a spend. */
+const windowWords = {
+  run: { title: 'per run', spend: 'this run' },
+  day: { title: 'per day', spend: 'today' },
+  week: { title: 'per week', spend: 'this week' },
+  month: { title: 'per month', spend: 'this month' },
+  rolling: { title: 'in a rolling window', spend: 'in the window' },
+  total: { title: 'in total', spend: 'in total' },
+} satisfies Record<BudgetWindow, { readonly title: string; readonly spend: string }>
+
+/** Who a budget covers: everyone on the installation, or each project, thread… with its own limit, or the one it names. */
+const scopeWords = {
+  installation: { each: 'Installation', one: 'Installation' },
+  project: { each: 'Each project', one: 'Project' },
+  thread: { each: 'Each thread', one: 'Thread' },
+  agent: { each: 'Each agent', one: 'Agent' },
+  participant: { each: 'Each person', one: 'Person' },
+  trigger: { each: 'Each trigger', one: 'Trigger' },
+  run: { each: 'Each run', one: 'Run' },
+} satisfies Record<BudgetScope, { readonly each: string; readonly one: string }>
+
+/**
+ * What the form offers: the budgets it can state in four fields. A quota budget needs an account and a start, a run-time
+ * one a run window: those keep the CLI (`mao budgets set`), so the form never offers a choice it cannot save.
+ */
+const formMetrics = ['costMicros', 'tokens', 'calls'] as const satisfies ReadonlyArray<BudgetMetric>
+const formWindows = ['day', 'week', 'month', 'total'] as const satisfies ReadonlyArray<BudgetWindow>
+const formScopes = ['installation', 'project', 'thread', 'agent', 'participant'] as const satisfies ReadonlyArray<BudgetScope>
+
+/** `Spend per month`: a budget named by what it counts and over what window. */
+const budgetTitle = (budget: { readonly metric: BudgetMetric; readonly window: BudgetWindow }) =>
+  `${metricWords[budget.metric].title} ${windowWords[budget.window].title}`
+
+/** `Installation`, `Each thread`, `Agent explorer`: who the limit is for. */
+const coverage = (scope: BudgetScope, subject: string | null | undefined) =>
+  subject === null || subject === undefined ? scopeWords[scope].each : `${scopeWords[scope].one} ${subject}`
+
+/** The id the form saves: the one typed, else `spend-month` from what it counts, so nobody invents a slug to start. */
+const draftId = (draft: Draft) =>
+  draft.id.trim() === ''
+    ? `${draft.scope === 'installation' ? '' : `${draft.scope}-`}${draft.metric === 'costMicros' ? 'spend' : draft.metric}-${draft.window}`
+    : draft.id.trim()
+
+/** The limit as typed, in the metric's own unit, as the budget stores it: dollars become micro-dollars. */
+const storedLimit = (draft: Draft) => {
+  const typed = Number(draft.limit)
+  return draft.metric === 'costMicros' ? Math.round(typed * 1_000_000) : draft.metric === 'wallMillis' ? Math.round(typed * 1000) : Math.round(typed)
+}
 
 const styles = {
-  list: css.class({ margin: 0, padding: 0, borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'lg', listStyle: 'none' }),
-  item: css.class({
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 1,
-    paddingBlock: 1.25,
-    paddingInline: 1.75,
-    '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
-    phone: { paddingInline: 1.25 },
-  }),
-  /** One column: the settings panel is ~470 px, so an action beside the text truncated the budget's own id. */
-  row: css.class({
-    display: 'grid',
-    gridTemplateColumns: 'minmax(0, 1fr)',
-    alignItems: 'center',
-    rowGap: 0.75,
-  }),
-  text: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0, fontSize: 'md' }),
-  id: css.class({ fontFamily: 'mono', fontSize: 'sm' }),
-  meta: css.class({ color: 'fg-muted', fontSize: 'xs' }),
-  meter: css.class({ height: '6px', borderRadius: 'full', backgroundColor: 'bg-muted', overflow: 'hidden' }),
+  bar: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1.5, flexWrap: 'wrap', minWidth: 0 }),
+  end: css.class({ marginLeft: 'auto' }),
+  head: css.class({ display: 'flex', alignItems: 'flex-start', gap: 1.5, minWidth: 0 }),
+  meter: css.class({ height: '6px', borderRadius: 'xs', backgroundColor: 'bg-muted', overflow: 'hidden' }),
   fill: css.class({
     height: '100%',
     backgroundColor: 'accent',
@@ -239,7 +289,7 @@ const styles = {
     '&[data-state="alert"]': { backgroundColor: 'warning' },
     '&[data-state="exhausted"]': { backgroundColor: 'danger' },
   }),
-  actions: css.class({ display: 'flex', gap: 1, flexWrap: 'wrap' }),
+  actions: css.class({ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center' }),
   /** The runs one budget holds: one card each, so a phone scrolls them rather than reading a comma list. */
   held: css.class({ display: 'grid', gap: 1, margin: 0, padding: 0, listStyle: 'none' }),
   heldCard: css.class({
@@ -254,20 +304,22 @@ const styles = {
     borderStyle: 'solid',
     borderColor: 'border',
     borderRadius: 'md',
-    backgroundColor: 'bg-raised',
+    backgroundColor: 'bg',
     phone: { gridTemplateColumns: 'minmax(0, 1fr)', paddingInline: 1 },
   }),
+  heldText: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, minWidth: 0 }),
   /** The confirm a resume asks for: what it costs, then the two answers. */
   heldItem: css.class({ display: 'flex', flexDirection: 'column', gap: 1 }),
-  note: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm' }),
+  /** The New budget form: one card, GitHub's budget form in four fields, one column on a phone. */
   form: css.class({
     display: 'grid',
-    gridTemplateColumns: 'repeat(5, minmax(0, 1fr)) auto',
-    gap: 1,
+    gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
+    gap: 1.5,
     alignItems: 'end',
-    phone: { gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)' },
+    phone: { gridTemplateColumns: 'minmax(0, 1fr)' },
   }),
-  field: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, minWidth: 0, fontSize: 'xs', color: 'fg-muted' }),
+  formFoot: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 1, flexWrap: 'wrap' }),
+  field: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0, fontSize: 'sm', color: 'fg-muted' }),
   input: css.class(
     {
       boxSizing: 'border-box',
@@ -288,12 +340,17 @@ const styles = {
     { width: '100%' },
   ),
   heading: css.class({ margin: 0, fontSize: 'md', fontWeight: 'semibold' }),
+  tap: css.class({ flex: 'none', phone: { minWidth: '44px', minHeight: '44px' } }),
 }
 
 const BudgetsModel = Schema.Struct({
   entries: Schema.Array(BudgetEntry),
   statuses: Schema.Array(BudgetStatus),
   draft: Draft,
+  /** Whether the New budget form is open: closed until New budget is pressed, closed again by a save that landed. */
+  adding: Schema.Boolean,
+  /** The first read has not answered: nothing claims there is no budget yet. */
+  loading: Schema.Boolean,
   busy: Schema.Boolean,
   error: Schema.String,
   /** What the last resume did, said inline; '' until one runs. */
@@ -316,7 +373,7 @@ const selectField = BudgetsDef.fragment(
       readonly label: string
       readonly field: DraftField
       readonly value: string
-      readonly values: ReadonlyArray<string>
+      readonly values: ReadonlyArray<{ readonly value: string; readonly label: string }>
     },
   ) =>
     h.label
@@ -330,7 +387,7 @@ const selectField = BudgetsDef.fragment(
             id: options.id,
             label: options.label,
             value: options.value,
-            options: options.values.map(value => ({ value, label: value })),
+            options: options.values,
             wide: true,
           },
           onEmit: { Changed: ({ value }) => BudgetsMessage.Drafted({ field: options.field, value }) },
@@ -343,7 +400,7 @@ const resumeId = (statusId: string, runId: string | null) => (runId === null ? `
 
 /** What a resume would do, in the person's words: the budget, the spend it is at, and that the next call is checked again. */
 const resumeAsk = (status: BudgetStatus, runId: string | null) =>
-  `${runId === null ? `Resume ${TextKit.plural({ count: status.held.length, one: 'held run' })}` : `Resume run ${runId}`}? ${status.id} is ${status.state}: ${amount(status.metric, status.spent)} of ${amount(status.metric, status.limit)} (${status.window}). ${runId === null ? 'Their' : 'Its'} next call is checked again.`
+  `${runId === null ? `Resume ${TextKit.plural({ count: status.held.length, one: 'held run' })}` : `Resume run ${runId}`}? ${budgetTitle(status)} (${status.id}) is ${status.state}: ${amount(status.metric, status.spent)} of ${amount(status.metric, status.limit)} ${windowWords[status.window].spend}. ${runId === null ? 'Their' : 'Its'} next call is checked again.`
 
 /** One run a budget holds: what paused or refused it, and the two-resume question that continues it. */
 const heldRun = BudgetsDef.fragment((h, model: BudgetsModel, status: BudgetStatus, run: HeldRun) => {
@@ -354,10 +411,10 @@ const heldRun = BudgetsDef.fragment((h, model: BudgetsModel, status: BudgetStatu
     .class(styles.heldItem)
     .children(
       h.div.class(styles.heldCard).children(
-        h.div.class(styles.text).children(
-          h.span.class(classes(styles.id, truncate)).children(`${run.runId} · ${run.mode}`),
+        h.div.class(styles.heldText).children(
+          h.span.class(classes(panelClasses.mono, truncate)).children(`${run.runId} · ${run.mode}`),
           // The engine's reason is a whole sentence: one line in the card, all of it on hover and to a reader.
-          h.span.class(classes(styles.meta, truncate)).attr('data-tip', run.reason).attr('data-tip-when', 'cut').children(run.reason),
+          h.span.class(classes(panelClasses.rowMeta, truncate)).attr('data-tip', run.reason).attr('data-tip-when', 'cut').children(run.reason),
         ),
         Button(h, {
           props: { type: 'button', disabled: model.busy },
@@ -371,56 +428,80 @@ const heldRun = BudgetsDef.fragment((h, model: BudgetsModel, status: BudgetStatu
     )
 })
 
+const percentTone = { ok: panelClasses.chip, unknown: panelClasses.chip, alert: panelClasses.chipWarning, exhausted: panelClasses.chipDanger } satisfies Record<
+  BudgetStatus['state'],
+  string
+>
+
+/** `$5.20 of $5.00 this month · forecast $6.10 · 1 run held`: GitHub's spend line, in the budget's own unit. */
+const spendLine = (status: BudgetStatus) =>
+  [
+    `${amount(status.metric, status.spent)} of ${amount(status.metric, status.limit)} ${windowWords[status.window].spend}`,
+    status.forecast === null ? '' : `forecast ${amount(status.metric, status.forecast)}`,
+    status.held.length === 0 ? '' : `${TextKit.plural({ count: status.held.length, one: 'run' })} held`,
+  ]
+    .filter(each => each !== '')
+    .join(' · ')
+
+/** Remove, for a budget this page stored: one quiet button at the row's end, never on a budget the config file holds. */
+const removeButton = BudgetsDef.fragment((h, model: BudgetsModel, id: string, entry: BudgetEntry | undefined) =>
+  entry?.source === 'stored'
+    ? Button(h, { props: { type: 'button', disabled: model.busy }, onPress: BudgetsMessage.Removed({ id }) })
+        .attr('id', `remove-${id}`)
+        .attr('aria-label', `Remove budget ${id}`)
+        .class(classes(buttonClasses.ghostSm, styles.tap))
+        .children('Remove')
+    : null,
+)
+
+/** One budget, GitHub's row: what it counts over what window and for whom, its id, the spend bar, the line under it. */
 const statusRow = BudgetsDef.fragment((h, model: BudgetsModel, status: BudgetStatus, entry: BudgetEntry | undefined) => {
   return h.li
     .key(`${status.id}:${status.subject ?? '*'}`)
-    .class(styles.item)
+    .class(classes(panelClasses.row, panelClasses.rowStack))
+    .attr('data-budget', status.id)
     .attr('data-state', status.state)
     .children(
-      h.div.class(styles.row).children(
-        h.div.class(styles.text).children(
-          h.span.class(classes(styles.id, truncate)).children(`${status.id} · ${status.scope}${status.subject === null ? '' : ` ${status.subject}`}`),
+      h.div
+        .class(styles.head)
+        .children(
           h.div
-            .class(styles.meter)
-            .attr('role', 'meter')
-            .attr('aria-label', `${status.id} ${status.percent}% spent`)
+            .class(panelClasses.rowMain)
             .children(
-              h.div
-                .class(styles.fill)
-                .attr('data-state', status.state)
-                .style({ width: `${Math.min(100, status.percent)}%` })
-                .children(),
+              h.span.attr('data-budget-title', '').class(panelClasses.rowTitle).children(budgetTitle(status)),
+              h.span.class(panelClasses.rowMeta).children(`${coverage(status.scope, status.subject)} · `, h.span.class(panelClasses.mono).children(status.id)),
             ),
-          h.span
-            .class(styles.meta)
-            .children(
-              `${amount(status.metric, status.spent)} of ${amount(status.metric, status.limit)} · ${status.percent}% · ${status.window}${status.forecast === null ? '' : ` · forecast ${amount(status.metric, status.forecast)}`}${status.held.length === 0 ? '' : ` · ${status.held.length} held`}`,
-            ),
+          h.span.attr('data-budget-percent', String(status.percent)).class(percentTone[status.state]).children(`${status.percent}%`),
+          removeButton(h, model, status.id, entry),
         ),
-        h.div.class(styles.actions).children(
-          ...(status.held.length === 0
-            ? []
-            : [
-                Button(h, { props: { type: 'button', disabled: model.busy }, onPress: BudgetsMessage.ResumeAsked({ id: status.id, runId: null, mode: null }) })
-                  .attr('id', resumeId(status.id, null))
-                  .attr('aria-label', `Resume all ${status.held.length} runs ${status.id} holds`)
-                  .class(buttonClasses.secondarySm)
-                  .children('Resume all held by this budget'),
-              ]),
-          ...(entry?.source === 'stored'
-            ? [
-                Button(h, { props: { type: 'button' }, onPress: BudgetsMessage.Removed({ id: status.id }) })
-                  .attr('id', `remove-${status.id}`)
-                  .attr('aria-label', `Remove budget ${status.id}`)
-                  .class(buttonClasses.secondarySm)
-                  .children('Remove'),
-              ]
-            : []),
+      h.div
+        .class(styles.meter)
+        .attr('role', 'meter')
+        .attr('aria-label', `${budgetTitle(status)} ${status.percent}% spent`)
+        .children(
+          h.div
+            .class(styles.fill)
+            .attr('data-state', status.state)
+            .style({ width: `${Math.min(100, status.percent)}%` })
+            .children(),
         ),
-      ),
+      h.span.attr('data-budget-spend', '').class(panelClasses.rowMeta).children(spendLine(status)),
       ...(status.held.length === 0
         ? []
         : [
+            // One held run resumes from its own card; two or more get one press for all of them too.
+            status.held.length === 1
+              ? null
+              : h.div.class(styles.actions).children(
+                  Button(h, {
+                    props: { type: 'button', disabled: model.busy },
+                    onPress: BudgetsMessage.ResumeAsked({ id: status.id, runId: null, mode: null }),
+                  })
+                    .attr('id', resumeId(status.id, null))
+                    .attr('aria-label', `Resume all ${status.held.length} runs ${status.id} holds`)
+                    .class(classes(buttonClasses.secondarySm, styles.tap))
+                    .children(`Resume ${status.held.length} held runs`),
+                ),
             h.ul
               .attr('id', `held-${status.id}`)
               .class(styles.held)
@@ -429,17 +510,153 @@ const statusRow = BudgetsDef.fragment((h, model: BudgetsModel, status: BudgetSta
     )
 })
 
+/** A budget nothing has spent against yet in its window: the same row, an empty bar, its limit. */
+const unspentRow = BudgetsDef.fragment((h, model: BudgetsModel, entry: BudgetEntry) =>
+  h.li
+    .key(`${entry.budget.id}:unspent`)
+    .class(classes(panelClasses.row, panelClasses.rowStack))
+    .attr('data-budget', entry.budget.id)
+    .attr('data-state', 'unspent')
+    .children(
+      h.div
+        .class(styles.head)
+        .children(
+          h.div
+            .class(panelClasses.rowMain)
+            .children(
+              h.span.attr('data-budget-title', '').class(panelClasses.rowTitle).children(budgetTitle(entry.budget)),
+              h.span
+                .class(panelClasses.rowMeta)
+                .children(`${coverage(entry.budget.scope, entry.budget.subject)} · `, h.span.class(panelClasses.mono).children(entry.budget.id)),
+            ),
+          h.span.class(panelClasses.chip).children('0%'),
+          removeButton(h, model, entry.budget.id, entry),
+        ),
+      h.div
+        .class(styles.meter)
+        .attr('role', 'meter')
+        .attr('aria-label', `${budgetTitle(entry.budget)} nothing spent`)
+        .children(),
+      h.span
+        .attr('data-budget-spend', '')
+        .class(panelClasses.rowMeta)
+        .children(`Nothing spent ${windowWords[entry.budget.window].spend} · limit ${amount(entry.budget.metric, entry.budget.limit)}`),
+    ),
+)
+
+/** `3 budgets · 1 exhausted · 1 near its limit`: what the list holds, worst last so the count leads. */
+const listSummary = (model: BudgetsModel) => {
+  const exhausted = model.statuses.filter(status => status.state === 'exhausted').length
+  const alert = model.statuses.filter(status => status.state === 'alert').length
+  return [
+    TextKit.plural({ count: Math.max(model.entries.length, model.statuses.length), one: 'budget' }),
+    exhausted === 0 ? '' : `${exhausted} exhausted`,
+    alert === 0 ? '' : `${alert} near ${alert === 1 ? 'its' : 'their'} limit`,
+  ]
+    .filter(each => each !== '')
+    .join(' · ')
+}
+
+/** New budget: what it counts, over what window, for whom, and the limit in that unit — then Save or Cancel. */
+const budgetForm = BudgetsDef.fragment((h, model: BudgetsModel) =>
+  h.div
+    .attr('id', 'budget-form-card')
+    .class(panelClasses.card)
+    .children(
+      h.h3.class(styles.heading).children('New budget'),
+      h.div
+        .attr('id', 'budget-form')
+        .class(styles.form)
+        .children(
+          selectField(h, {
+            id: 'budget-metric',
+            label: 'Counts',
+            field: 'metric',
+            value: model.draft.metric,
+            values: formMetrics.map(value => ({ value, label: metricWords[value].field })),
+          }),
+          selectField(h, {
+            id: 'budget-window',
+            label: 'Window',
+            field: 'window',
+            value: model.draft.window,
+            values: formWindows.map(value => ({ value, label: windowWords[value].title.replace(/^per /u, 'Per ').replace(/^in total$/u, 'In total') })),
+          }),
+          selectField(h, {
+            id: 'budget-scope',
+            label: 'For',
+            field: 'scope',
+            value: model.draft.scope,
+            values: formScopes.map(value => ({ value, label: scopeWords[value].each })),
+          }),
+          h.label
+            .class(styles.field)
+            .attr('for', 'budget-limit')
+            .children(
+              model.draft.metric === 'costMicros' ? 'Limit (USD)' : 'Limit',
+              h.input
+                .attr('id', 'budget-limit')
+                .class(styles.input)
+                .attr('type', 'number')
+                .attr('min', '0')
+                .attr('step', model.draft.metric === 'costMicros' ? '0.01' : '1')
+                .attr('inputmode', model.draft.metric === 'costMicros' ? 'decimal' : 'numeric')
+                .value(model.draft.limit)
+                .ref(BudgetLimitField)
+                .on('input', ({ value }) => BudgetsMessage.Drafted({ field: 'limit', value })),
+            ),
+        ),
+      h.label
+        .class(styles.field)
+        .attr('for', 'budget-id')
+        .children(
+          'Name',
+          h.input
+            .attr('id', 'budget-id')
+            .class(styles.input)
+            .attr('type', 'text')
+            .attr('placeholder', draftId({ ...model.draft, id: '' }))
+            .attr('autocapitalize', 'off')
+            .attr('spellcheck', 'false')
+            .value(model.draft.id)
+            .on('input', ({ value }) => BudgetsMessage.Drafted({ field: 'id', value })),
+        ),
+      h.div.class(styles.formFoot).children(
+        Button(h, { props: { type: 'button' }, onPress: BudgetsMessage.AddCancelled() })
+          .attr('id', 'budget-cancel')
+          .class(classes(buttonClasses.ghostSm, styles.tap))
+          .children('Cancel'),
+        Button(h, { props: { type: 'button', disabled: model.busy }, onPress: BudgetsMessage.Saved() })
+          .attr('id', 'budget-save')
+          .class(classes(buttonClasses.primarySm, styles.tap))
+          .children('Save budget'),
+      ),
+    ),
+)
+
 export const BudgetsNoDeps = BudgetsDef.make({
-  init: $ => $.set({ entries: [], statuses: [], draft: draftInitial, busy: false, error: '', note: '' }).run(LoadBudget.make()),
+  init: $ => $.set({ entries: [], statuses: [], draft: draftInitial, adding: false, loading: true, busy: false, error: '', note: '' }).run(LoadBudget.make()),
   update: {
     Refresh: $ => $.run(LoadBudget.make()),
-    Loaded: ($, { entries, statuses, note }) => $.evolve({ entries, statuses, busy: false, error: '', note: note ?? '' }),
-    Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
+    // A save that landed closes the form; a resume or a refresh leaves it as the person left it.
+    Loaded: ($, { entries, statuses, note }) =>
+      $.evolve({
+        entries,
+        statuses,
+        loading: false,
+        busy: false,
+        error: '',
+        note: note ?? '',
+        adding: $.model.busy && $.model.adding ? false : $.model.adding,
+      }),
+    Failed: ($, { message }) => $.evolve({ loading: false, busy: false, error: message }),
     Drafted: ($, { field, value }) => $.evolve({ draft: draft => Schema.decodeUnknownSync(Draft)({ ...draft, [field]: value }) }),
     Saved: $ =>
-      $.model.busy || $.model.draft.id.trim() === '' || $.model.draft.limit.trim() === ''
-        ? $.evolve({ error: $.model.busy ? $.model.error : 'Give the budget an id and a limit.' })
-        : $.evolve({ busy: true, error: '' }).run(SaveBudget.make({ draft: $.model.draft })),
+      $.model.busy
+        ? $
+        : $.model.draft.limit.trim() === '' || !(Number($.model.draft.limit) > 0)
+          ? $.evolve({ error: 'Give the budget a limit above zero.' })
+          : $.evolve({ busy: true, error: '' }).run(SaveBudget.make({ draft: $.model.draft })),
     Removed: ($, { id }) => ($.model.busy ? $ : $.evolve({ busy: true }).run(RemoveBudget.make({ id }))),
     ResumeAsked: ($, { id, runId, mode }) => {
       const status = $.model.statuses.find(each => each.id === id)
@@ -454,7 +671,8 @@ export const BudgetsNoDeps = BudgetsDef.make({
             busy: true,
             note: '',
           }),
-    AddAsked: $ => $.run(HtmlCommand.focus(BudgetIdField, () => BudgetsMessage.FormFocused())),
+    AddAsked: $ => $.evolve({ adding: true, error: '' }).run(HtmlCommand.focus(BudgetLimitField, () => BudgetsMessage.FormFocused())),
+    AddCancelled: $ => $.evolve({ adding: false, draft: draftInitial, error: '' }),
     FormFocused: $ => $,
   },
   subscriptions: () => [
@@ -476,82 +694,47 @@ export const BudgetsNoDeps = BudgetsDef.make({
   view: (h, model) => {
     const byId = new Map(model.entries.map(entry => [entry.budget.id, entry] as const))
     const shown = new Set(model.statuses.map(status => status.id))
+    const unspent = model.entries.filter(entry => !shown.has(entry.budget.id))
+    const nothing = model.entries.length === 0 && model.statuses.length === 0
     return h.section
       .attr('id', 'budgets')
       .class(settingsPanel)
       .children(
-        model.statuses.length === 0
-          ? h.div.attr('id', 'budgets-empty-block').children(
-              h.p
-                .attr('id', 'budgets-empty')
-                .class(settingsNote)
-                .children(model.entries.length === 0 ? 'No budgets yet.' : 'No spend in the current windows.'),
-              // No budget at all: the form under this line is the next step, so its action puts the caret in it.
-              ...(model.entries.length === 0
-                ? [
-                    Button(h, { props: { type: 'button' }, onPress: BudgetsMessage.AddAsked() })
-                      .attr('id', 'budgets-add')
-                      .class(buttonClasses.primarySm)
-                      .children('Add a budget'),
-                  ]
-                : []),
-            )
-          : h.ul
-              .attr('id', 'budgets-list')
-              .class(styles.list)
-              .children(...model.statuses.map(status => statusRow(h, model, status, byId.get(status.id)))),
+        // The page's one primary, GitHub's "New budget" at the end of the bar over the list.
+        h.div.class(styles.bar).children(
+          h.p
+            .attr('id', 'budgets-summary')
+            .class(panelClasses.note)
+            .children(nothing ? '' : listSummary(model)),
+          model.adding || model.loading || (nothing && model.error === '')
+            ? null
+            : Button(h, { props: { type: 'button' }, onPress: BudgetsMessage.AddAsked() })
+                .attr('id', 'budgets-add')
+                .class(classes(buttonClasses.primarySm, styles.tap, styles.end))
+                .children('New budget'),
+        ),
+        model.adding ? budgetForm(h, model) : null,
+        model.error === '' ? h.p.attr('id', 'budgets-error') : PanelParts.error(h, { id: 'budgets-error', message: model.error }),
+        model.loading
+          ? PanelParts.loading(h, { label: 'Reading the budgets', rows: 2, marker: 'data-budgets-loading' })
+          : nothing
+            ? model.adding || model.error !== ''
+              ? null
+              : PanelParts.empty(h, {
+                  icon: panelIcons.box,
+                  title: 'No budgets',
+                  action: { label: 'New budget', onPress: BudgetsMessage.AddAsked() },
+                  marker: 'data-budgets-empty',
+                })
+            : h.ul
+                .attr('id', 'budgets-list')
+                .class(panelClasses.list)
+                .children(
+                  ...model.statuses.map(status => statusRow(h, model, status, byId.get(status.id))),
+                  ...unspent.map(entry => unspentRow(h, model, entry)),
+                ),
         // What the last resume did, where the row that asked for it is: a resumed run leaves the held list, and this says why.
-        model.note === '' ? [] : h.p.attr('id', 'budgets-note').attr('role', 'status').class(styles.note).children(model.note),
-        ...(model.entries.some(entry => !shown.has(entry.budget.id))
-          ? [
-              h.p.class(settingsNote).children(
-                `Not spent yet: ${model.entries
-                  .filter(entry => !shown.has(entry.budget.id))
-                  .map(entry => `${entry.budget.id} (${amount(entry.budget.metric, entry.budget.limit)} per ${entry.budget.window})`)
-                  .join(', ')}`,
-              ),
-            ]
-          : []),
-        h.h3.class(styles.heading).children('Set a budget'),
-        h.div
-          .attr('id', 'budget-form')
-          .class(styles.form)
-          .children(
-            h.label
-              .class(styles.field)
-              .attr('for', 'budget-id')
-              .children(
-                'Id',
-                h.input
-                  .attr('id', 'budget-id')
-                  .class(styles.input)
-                  .attr('type', 'text')
-                  .value(model.draft.id)
-                  .ref(BudgetIdField)
-                  .on('input', ({ value }) => BudgetsMessage.Drafted({ field: 'id', value })),
-              ),
-            selectField(h, { id: 'budget-scope', label: 'Scope', field: 'scope', value: model.draft.scope, values: BudgetScope.literals }),
-            selectField(h, { id: 'budget-metric', label: 'Metric', field: 'metric', value: model.draft.metric, values: BudgetMetric.literals }),
-            selectField(h, { id: 'budget-window', label: 'Window', field: 'window', value: model.draft.window, values: BudgetWindow.literals }),
-            h.label
-              .class(styles.field)
-              .attr('for', 'budget-limit')
-              .children(
-                'Limit',
-                h.input
-                  .attr('id', 'budget-limit')
-                  .class(styles.input)
-                  .attr('type', 'number')
-                  .attr('min', '0')
-                  .value(model.draft.limit)
-                  .on('input', ({ value }) => BudgetsMessage.Drafted({ field: 'limit', value })),
-              ),
-            Button(h, { props: { type: 'button' }, onPress: BudgetsMessage.Saved() })
-              .attr('id', 'budget-save')
-              .class(buttonClasses.primarySm)
-              .children('Save'),
-          ),
-        model.error === '' ? h.p.attr('id', 'budgets-error') : h.p.attrs({ id: 'budgets-error', role: 'alert' }).class(inlineError).children(model.error),
+        model.note === '' ? [] : h.p.attr('id', 'budgets-note').attr('role', 'status').class(panelClasses.notice).children(model.note),
       )
   },
 })

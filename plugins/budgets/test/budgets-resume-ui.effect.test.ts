@@ -16,7 +16,7 @@ import { AskResume, BudgetsMessage, BudgetsNoDeps, LoadBudget, ResumeBudget, Res
  * `monthly-spend` (one paused, one refused) and one by `daily-tokens`, so a case can tell one budget's held runs from
  * another's.
  *
- * The sizes are the ones the panel draws: `$5.2000 of $5.0000` is `costMicros` at 5 200 000 of 5 000 000.
+ * The sizes are the ones the panel draws: `$5.20 of $5.00` is `costMicros` at 5 200 000 of 5 000 000.
  */
 
 const now = 1_766_000_000_000
@@ -83,10 +83,10 @@ const loaded = (each: ReadonlyArray<BudgetStatus>, note?: string) =>
   BudgetsMessage.Loaded({ entries: [...entries], statuses: [...each], ...(note === undefined ? {} : { note }) })
 
 /** The confirm a whole-budget resume puts in the page: the budget, its spend, and that the next call is checked again. */
-const budgetConfirm = 'Resume 2 held runs? monthly-spend is exhausted: $5.2000 of $5.0000 (month). Their next call is checked again.'
+const budgetConfirm = 'Resume 2 held runs? Spend per month (monthly-spend) is exhausted: $5.20 of $5.00 this month. Their next call is checked again.'
 
 /** The question one held run's resume asks in the page dialog. */
-const runConfirm = 'Resume run run-parked? monthly-spend is exhausted: $5.2000 of $5.0000 (month). Its next call is checked again.'
+const runConfirm = 'Resume run run-parked? Spend per month (monthly-spend) is exhausted: $5.20 of $5.00 this month. Its next call is checked again.'
 
 describe('Settings › Budgets: holding and resuming runs', () => {
   it('decodes the fixtures the panel draws: three held runs, two of them one budget’s', () => {

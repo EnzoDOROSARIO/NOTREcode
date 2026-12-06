@@ -108,5 +108,15 @@ export default defineScenes({
         { operation: 'budgets.status', reply: statuses([tokensStatus, callsStatus, spendStatus]) },
       ],
     },
+    {
+      id: 'budgets-phone-new',
+      label: 'The New budget form on a phone',
+      state: 'phone',
+      viewport: 'phone',
+      fixtures: [
+        { operation: 'budgets.list', reply: list([tokens, calls, spend]) },
+        { operation: 'budgets.status', reply: statuses([tokensStatus, callsStatus, spendStatus]) },
+      ],
+    },
   ],
 })

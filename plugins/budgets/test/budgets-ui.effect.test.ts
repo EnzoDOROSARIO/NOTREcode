@@ -6,7 +6,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { BudgetEntry, BudgetStatus } from '../src/contracts.ts'
 import { Effect, Schema } from 'effect'
 import scenes from '../ui/scenes.ts'
-import { AskResume, BudgetsMessage, BudgetsNoDeps, LoadBudget, RemoveBudget, ResumeBudget, SaveBudget } from '../src/ui/budgets.ts'
+import { AskResume, BudgetsMessage, BudgetsNoDeps, LoadBudget, RemoveBudget, ResumeHeldRun, SaveBudget } from '../src/ui/budgets.ts'
 
 /**
  * The Budgets section (`plans/sandbox.md` chunk A, `plans/work/ui-parity.md`): every budget's spend in its window, the runs a
@@ -46,7 +46,7 @@ const errorOf = (scene: string): string => {
 
 const loaded = (scene: string) => BudgetsMessage.Loaded({ entries: [...entriesOf(scene)], statuses: [...statusesOf(scene)] })
 
-const addBudget = HtmlLocator.role('button', { name: 'Add a budget' })
+const newBudget = HtmlLocator.role('button', { name: 'New budget' })
 
 describe('Budgets on Effect UI', () => {
   it('declares the entry states plus a phone viewport, each named for the plugin that owns it', () => {
@@ -56,48 +56,80 @@ describe('Budgets on Effect UI', () => {
       'budgets-error error desktop',
       'budgets-populated populated desktop',
       'budgets-phone phone phone',
+      'budgets-phone-new phone phone',
     ])
   })
 
-  it.effect('scene: with no budget it offers Add a budget, which focuses the form under it', () =>
+  it.effect('scene: while the first read runs nothing claims there is no budget', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(BudgetsNoDeps, {})
-      s.resolve(LoadBudget, loaded('budgets-empty'))
-        .expect(Locator.text('No budgets yet.'))
+      s.expect(Locator.attr('data-budgets-loading'))
         .toExist()
-        .click(addBudget)
-        .expectHas(HtmlCommand.Focus)
-        .resolve(HtmlCommand.Focus, { found: false })
-        .expect(addBudget)
-        .toExist()
+        .expect(Locator.attr('data-budgets-empty'))
+        .toBeAbsent()
+        .expectHas(LoadBudget)
+        .resolve(LoadBudget, loaded('budgets-empty'))
     }),
   )
 
-  it.effect('scene: a budget row names its spend and state, and a held one offers Resume', () =>
+  it.effect('scene: with no budget it offers New budget, which opens the form on its limit and Cancel closes it', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(BudgetsNoDeps, {})
+      s.resolve(LoadBudget, loaded('budgets-empty'))
+        .expect(Locator.attr('data-budgets-empty'))
+        .toHaveText('No budgetsNew budget')
+        .expect(Locator.attr('id', 'budget-form-card'))
+        .toBeAbsent()
+        .click(newBudget)
+        .expectHas(HtmlCommand.Focus)
+        .resolve(HtmlCommand.Focus, { found: false })
+        .expect(Locator.attr('id', 'budget-form-card'))
+        .toExist()
+        // The limit is asked in dollars, and the budget names itself from what it counts unless told.
+        .expect(Locator.inside(Locator.attr('id', 'budget-form'), Locator.attr('step', '0.01')))
+        .toExist()
+        .expect(Locator.attr('placeholder', 'spend-month'))
+        .toExist()
+        .click(HtmlLocator.role('button', { name: 'Cancel' }))
+        .expect(Locator.attr('id', 'budget-form-card'))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: a budget row is named by what it counts, says its spend in its unit, and a held one offers Resume', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(BudgetsNoDeps, {})
       s.resolve(LoadBudget, loaded('budgets-populated'))
-        .expect(Locator.text('42000 tokens of 200000 tokens · 21% · day · forecast 51000 tokens'))
+        .expect(Locator.inside(Locator.attr('data-budget', 'daily-tokens'), Locator.attr('data-budget-title')))
+        .toHaveText('Tokens per day')
+        .expect(Locator.text('42,000 tokens of 200,000 tokens today · forecast 51,000 tokens'))
         .toExist()
-        .expect(Locator.text('34 calls of 40 calls · 85% · total'))
+        .expect(Locator.text('34 calls of 40 calls in total'))
         .toExist()
-        .expect(Locator.text('$5.2000 of $5.0000 · 104% · month · 1 held'))
+        .expect(Locator.inside(Locator.attr('data-budget', 'monthly-spend'), Locator.attr('data-budget-title')))
+        .toHaveText('Spend per month')
+        .expect(Locator.text('$5.20 of $5.00 this month · 1 run held'))
         .toExist()
+        .expect(Locator.attr('data-budget-percent', '104'))
+        .toHaveText('104%')
         .expect(Locator.attr('data-state', 'exhausted'))
         .toExist()
-        .click(Locator.attr('id', 'resume-monthly-spend'))
+        // One held run resumes from its own card: no second "resume all" button for the same run.
+        .expect(Locator.attr('id', 'resume-monthly-spend'))
+        .toBeAbsent()
+        .click(Locator.attr('id', 'resume-run-run-exhausted'))
         // Resuming spends, so a person is asked first in the page dialog: nothing runs before their yes.
-        .resolve(AskResume, BudgetsMessage.ResumeConfirmed({ id: 'monthly-spend', runId: null, mode: null }))
-        .expectExact(ResumeBudget.make({ id: 'monthly-spend' }))
-        // Resumed: the run is no longer held, so the row drops its button and the scene's other two rows stay.
+        .resolve(AskResume, BudgetsMessage.ResumeConfirmed({ id: 'monthly-spend', runId: 'run-exhausted', mode: 'paused' }))
+        .expectExact(ResumeHeldRun.make({ id: 'monthly-spend', runId: 'run-exhausted', mode: 'paused' }))
+        // Resumed: the run is no longer held, so the row drops its card and the scene's other two rows stay.
         .resolve(
-          ResumeBudget,
+          ResumeHeldRun,
           BudgetsMessage.Loaded({
             entries: [...entriesOf('budgets-populated')],
             statuses: statusesOf('budgets-populated').filter(status => status.held.length === 0),
           }),
         )
-        .expect(Locator.attr('id', 'resume-monthly-spend'))
+        .expect(Locator.attr('id', 'resume-run-run-exhausted'))
         .toBeAbsent()
     }),
   )
@@ -114,12 +146,16 @@ describe('Budgets on Effect UI', () => {
     }),
   )
 
-  it.effect('scene: a read that fails says why, and the form stays', () =>
+  it.effect('scene: a read that fails says why, claims no empty list, and New budget still opens the form', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(BudgetsNoDeps, {})
       s.resolve(LoadBudget, BudgetsMessage.Failed({ message: errorOf('budgets-error') }))
         .expect(HtmlLocator.role('alert'))
         .toHaveText(errorOf('budgets-error'))
+        .expect(Locator.attr('data-budgets-empty'))
+        .toBeAbsent()
+        .click(newBudget)
+        .resolve(HtmlCommand.Focus, { found: false })
         .expect(Locator.attr('id', 'budget-save'))
         .toExist()
     }),
@@ -129,13 +165,14 @@ describe('Budgets on Effect UI', () => {
     Effect.gen(function* () {
       const s = yield* Story.make(BudgetsNoDeps, {})
       assert.deepStrictEqual(s.subscriptions, ['budgetRefresh'])
-      s.resolve(LoadBudget, loaded('budgets-empty'))
-        .send(BudgetsMessage.Drafted({ field: 'id', value: 'held-tokens' }))
-        .send(BudgetsMessage.Drafted({ field: 'limit', value: '100000' }))
+      s.resolve(LoadBudget, loaded('budgets-empty')).send(BudgetsMessage.AddAsked()).resolve(HtmlCommand.Focus, { found: true }).send(BudgetsMessage.Saved())
+      assert.strictEqual(s.model.error, 'Give the budget a limit above zero.', 'no limit, nothing saved')
+      s.send(BudgetsMessage.Drafted({ field: 'limit', value: '25' }))
         .send(BudgetsMessage.Saved())
-        .expectExact(SaveBudget.make({ draft: { id: 'held-tokens', scope: 'thread', metric: 'costMicros', window: 'day', limit: '100000' } }))
+        .expectExact(SaveBudget.make({ draft: { id: '', scope: 'installation', metric: 'costMicros', window: 'month', limit: '25' } }))
         .resolve(SaveBudget, loaded('budgets-populated'))
       assert.strictEqual(s.model.statuses.length, 3)
+      assert.isFalse(s.model.adding, 'a save that landed closes the form')
       s.send(BudgetsMessage.Refresh()).expectExact(LoadBudget)
       s.resolve(LoadBudget, loaded('budgets-empty'))
       assert.strictEqual(s.model.statuses.length, 0)

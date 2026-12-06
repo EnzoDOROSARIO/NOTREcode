@@ -54,14 +54,16 @@ describe('web: budgets', () => {
             if (!phone(viewport)) {
               yield* openBudgets
               // The plugin is on and holds no budget yet: the first one is set here.
-              yield* seeText(page, '#budgets', 'No budgets yet.')
+              yield* seeText(page, '[data-budgets-empty]', 'No budgets')
+              yield* Effect.promise(() => page.locator('[data-budgets-empty] button').click())
               yield* seeAttached(page, '#budget-form')
               yield* fill(page, '#budget-id', 'web-tokens')
               yield* pickOption(page, 'budget-scope', 'installation')
               yield* pickOption(page, 'budget-metric', 'tokens')
+              yield* pickOption(page, 'budget-window', 'day')
               yield* fill(page, '#budget-limit', '100000')
               yield* Effect.promise(() => page.locator('#budget-save').click())
-              yield* seeText(page, '#budgets-list', '0 tokens of 100000 tokens · 0% · day')
+              yield* seeText(page, '#budgets-list', '0 tokens of 100,000 tokens today')
               yield* press(page, '#budgets', 'Escape')
             }
 
@@ -83,7 +85,8 @@ describe('web: budgets', () => {
             yield* shoot('01-header')
 
             yield* openBudgets
-            yield* seeText(page, '#budgets-list', `${phone(viewport) ? 84000 : 42000} tokens of 100000 tokens · ${expected.replace('%', '')}%`)
+            yield* seeText(page, '#budgets-list', `${phone(viewport) ? '84,000' : '42,000'} tokens of 100,000 tokens today`)
+            yield* seeText(page, '#budgets-list [data-budget-percent]', expected)
             yield* shoot('02-settings')
             yield* Effect.promise(() => page.close())
           }

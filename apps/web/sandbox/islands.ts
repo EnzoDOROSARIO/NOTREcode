@@ -116,17 +116,21 @@ const panelBox = (element: Element, height: string): Element => {
 /** The islands the viewer draws, by plugin: a plugin it does not draw yet has no entry, and its scenes say so. */
 const drawn = {
   health: {
-    draw: ({ element, client }: SceneDraw) =>
+    draw: ({ element, client, scene }: SceneDraw) =>
       Effect.gen(function* () {
         const module = yield* loading(() => import('../src/web/views/islands/health-component.ts'))
         yield* mountIsland({ component: module.Health, events: module.HealthEvents, props: {}, element, layer: kernelLayer(client), onEvent: () => {} })
+        // The doctor's report is what Run doctor opens: the scene presses it, as a person would.
+        if (scene === 'health-populated-doctor') yield* pressWhenDrawn(element, '[data-action="doctor"]')
       }),
   },
   budgets: {
-    draw: ({ element, client }: SceneDraw) =>
+    draw: ({ element, client, scene }: SceneDraw) =>
       Effect.gen(function* () {
         const module = yield* loading(() => import('@maocode/budgets/ui/budgets'))
         yield* mountIsland({ component: module.Budgets, events: module.BudgetsEvents, props: {}, element, layer: kernelLayer(client), onEvent: () => {} })
+        // The New budget form is what its button opens: the scene presses it, as a person would.
+        if (scene === 'budgets-phone-new') yield* pressWhenDrawn(element, '#budgets-add')
       }),
   },
   backlog: {
