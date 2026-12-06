@@ -139,3 +139,17 @@ A read-only audit by the strongest model over the landed range (`<base>::main@or
    shared, so it rewinds every agent's work since that operation (2026-12-05: a helper's restore rewound another
    workspace's describe and new). Undo your own change on single revisions instead (`jj abandon`, `jj restore
    --from`, `jj duplicate`, `jj rebase`), and recover a lost revision by id from `jj op log` / `jj evolog`.
+
+## 10. Red main, helper workspaces, landing (2026-12-06)
+
+1. **Known reds.** Before dispatching a batch, the lead runs the gates on `main@origin` and puts the failing tests (file,
+   test, first assertion) in the brief as a known-reds list. A helper that hits one names it and moves on; it never
+   spends its run fixing a red it did not cause.
+2. **Red on main is fixed or quarantined the same day** (AGENTS.md). The lead owns it: a fix with a regression test,
+   or a `tooling/quarantine/quarantine.json` entry with owner and plans/17 row. A known-reds list older than a day is
+   a bug.
+3. **Never clean a workspace whose helper may still be resumed.** `jj workspace forget` and removing its directory
+   happen only when `list_agents` shows the helper inactive and its result is collected or abandoned on purpose; a
+   resumed helper with a deleted workspace loses its uncommitted work and writes into nothing.
+4. **Land from change ids, never bookmarks.** Name the revisions by change id in the landing order and the land
+   command; bookmarks move under you (editor extensions, other workspaces) and point at the wrong commit.
