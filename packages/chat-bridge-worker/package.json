@@ -5,7 +5,8 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
-    "deploy": "wrangler deploy",
+    "plan": "alchemy plan --stage prod alchemy.run.ts",
+    "deploy": "alchemy deploy --stage prod alchemy.run.ts",
     "dev": "wrangler dev --port 0"
   },
   "dependencies": {
@@ -13,7 +14,9 @@
     "effect": "catalog:"
   },
   "devDependencies": {
+    "@alchemy.run/cloudflare": "catalog:",
     "@cloudflare/workers-types": "catalog:",
+    "alchemy": "catalog:",
     "wrangler": "catalog:"
   }
 }

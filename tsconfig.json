@@ -19,6 +19,7 @@
     "apps/web/sandbox",
     "packages/*/src",
     "packages/*/test",
+    "packages/chat-bridge-worker/alchemy.run.ts",
     "poc/*/src",
     "poc/*/test",
     "poc/*/*.ts",

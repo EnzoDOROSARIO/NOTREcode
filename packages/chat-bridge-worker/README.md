@@ -25,7 +25,8 @@ src/object.ts        ChatBridgeObject: SQLite places/outbox/interactions, alarm 
 src/schedule.ts      adaptive cadence, cursor and ordering (pure)
 src/interactions.ts  signature + replay window, interaction routing (pure)
 src/discord.ts       history read with rate-limit headers, interaction answers
-wrangler.jsonc       the deployable config (no secrets)
+alchemy.run.ts       the deploy: Worker, Durable Object namespace, bindings (secrets from the environment)
+wrangler.jsonc       the local workerd config the system test runs (no secrets)
 ```
 
 The relay protocol (`@maocode/chat-discord/relay-wire`) and the server side that dials the object
@@ -34,49 +35,81 @@ chat-discord's.
 
 ## Deploy (the owner)
 
-Nothing here has been deployed. From the repository root, on a machine logged in to Cloudflare:
+Deployed 2026-12-06 with [Alchemy](https://alchemy.run) to `https://maocode-chat-bridge.astahmer.workers.dev`.
+`alchemy.run.ts` declares the Worker, the `ChatBridgeObject` Durable Object namespace (SQLite; Alchemy ships the
+`new_sqlite_classes` migration) and the bindings. Alchemy keeps its state in the Cloudflare account
+(`Cloudflare.state()`), so nothing lands in the repository; `wrangler.jsonc` is only the local workerd config the system
+test runs.
 
-1. `pnpm --filter @maocode/chat-bridge-worker exec wrangler login` (once; a Workers Free account is enough).
-2. Put the application id in `packages/chat-bridge-worker/wrangler.jsonc` → `vars.DISCORD_APPLICATION_ID`
-   (Discord Developer Portal › your app › General Information › Application ID).
-3. Store the three secrets; each command prompts for the value, nothing lands in a file:
-   1. `pnpm --filter @maocode/chat-bridge-worker exec wrangler secret put DISCORD_BOT_TOKEN` — the bot token mao-live
-      already uses (Developer Portal › Bot › Reset Token if you do not have it).
-   2. `pnpm --filter @maocode/chat-bridge-worker exec wrangler secret put DISCORD_PUBLIC_KEY` — General Information ›
-      Public Key.
-   3. `pnpm --filter @maocode/chat-bridge-worker exec wrangler secret put RELAY_TOKEN` — a new random value
-      (`openssl rand -hex 32`); store the same value on mao-live with `mao secrets set CHAT_BRIDGE_RELAY_TOKEN`
-      (it prompts, masked); `chat-bridge.relayToken` reads it as `secret:CHAT_BRIDGE_RELAY_TOKEN`.
-4. `pnpm --filter @maocode/chat-bridge-worker run deploy`. It prints the URL, e.g.
-   `https://maocode-chat-bridge.<account>.workers.dev`.
-5. Check it: `curl https://maocode-chat-bridge.<account>.workers.dev/health` → `{"ok":true}`, and
-   `curl -H "Authorization: Bearer $RELAY_TOKEN" https://maocode-chat-bridge.<account>.workers.dev/relay/status` →
-   `configured.botToken: true`, no places yet.
-6. Developer Portal › Bot: keep **Message Content Intent** on (REST history returns empty `content` without it). The
-   bot needs View Channel and Read Message History in every watched channel and thread.
-7. Switch mao-live to the relay ([below](#switch-mao-live-to-the-relay-the-owner)) before you set the Interactions
-   Endpoint URL: once it is set, Discord stops sending `/model`, `/effort` and `/profile` over the Gateway.
-8. Watch costs in the Cloudflare dashboard › Workers & Pages › maocode-chat-bridge › Metrics and the Durable Objects
-   analytics: requests, duration (GB-s) and rows written per day against the table linked above.
+Credentials: Alchemy's Cloudflare login (`pnpm exec alchemy login`, an OAuth profile under `~/.alchemy`, once per
+machine) or `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID` (Workers Scripts edit) in CI. The Worker's three secrets
+come from the environment at deploy time and are bound as `secret_text`:
 
-Remove it with `pnpm --filter @maocode/chat-bridge-worker exec wrangler delete` (and clear the Interactions Endpoint URL).
+1. `DISCORD_BOT_TOKEN` — the bot token mao-live uses, `secret:DISCORD_BOT_TOKEN`.
+2. `DISCORD_PUBLIC_KEY` and `DISCORD_APPLICATION_ID` — read from Discord with the bot token (`GET /applications/@me`,
+   `verify_key` and `id`); neither is secret, the key is bound as one anyway.
+3. `RELAY_TOKEN` — `secret:CHAT_BRIDGE_RELAY_TOKEN`, a random value (`openssl rand -hex 32`) stored with
+   `mao secrets set CHAT_BRIDGE_RELAY_TOKEN` on this Mac and on mao-live (stdin or the masked prompt), which is what
+   `chat-bridge.relayToken` reads.
+
+On macOS, where `mao secrets` keeps both in the keychain (service `maocode`), from `packages/chat-bridge-worker`:
+
+```sh
+export DISCORD_BOT_TOKEN="$(security find-generic-password -s maocode -a DISCORD_BOT_TOKEN -w)"
+export RELAY_TOKEN="$(security find-generic-password -s maocode -a CHAT_BRIDGE_RELAY_TOKEN -w)"
+app="$(curl -s -H "Authorization: Bot $DISCORD_BOT_TOKEN" https://discord.com/api/v10/applications/@me)"
+export DISCORD_PUBLIC_KEY="$(printf '%s' "$app" | node -e 'process.stdin.on("data",d=>console.log(JSON.parse(d).verify_key))')"
+export DISCORD_APPLICATION_ID="$(printf '%s' "$app" | node -e 'process.stdin.on("data",d=>console.log(JSON.parse(d).id))')"
+
+node --run plan            # alchemy plan --stage prod: the Worker, the namespace and 8 bindings
+node --run deploy -- --yes # prints { url: 'https://maocode-chat-bridge.<account>.workers.dev' }
+```
+
+Check it:
+
+1. `curl https://maocode-chat-bridge.astahmer.workers.dev/health` → `{"ok":true}`.
+2. `curl -H "Authorization: Bearer $RELAY_TOKEN" https://maocode-chat-bridge.astahmer.workers.dev/relay/status` →
+   `configured.botToken: true`, `applicationId: true`, no places, `servers: 0` until mao-live dials it.
+3. Discord accepts the endpoint: `PATCH /applications/@me` with
+   `{"interactions_endpoint_url": "<url>/discord/interactions"}` answers 200 only after the Worker answered Discord's
+   signed PING with a PONG (checked 2026-12-06, then cleared again: see the switch below for why).
+4. The slash commands are guild commands mao-live registers itself when it connects
+   (`GET /applications/<id>/guilds/<guild>/commands` lists `/model`, `/effort`, `/profile`); the deploy does not touch
+   them.
+
+Developer Portal › Bot: keep **Message Content Intent** on (REST history returns empty `content` without it). The bot
+needs View Channel and Read Message History in every watched channel and thread. Watch costs in the Cloudflare
+dashboard › Workers & Pages › maocode-chat-bridge › Metrics and the Durable Objects analytics: requests, duration (GB-s)
+and rows written per day against the table linked above.
+
+Remove it: clear the Interactions Endpoint URL (below), then `pnpm exec alchemy destroy --stage prod --yes alchemy.run.ts`.
 
 ## Switch mao-live to the relay (the owner)
 
 `chat-bridge.transport` picks how a maocode server hears Discord: `gateway` (default) holds Discord's Gateway itself,
 `relay` dials out to this Worker. Posting, thread creation, history catch-up and the single-listener lock still use
-Discord's REST API from mao-live with `secret:DISCORD_BOT_TOKEN`, so keep that token there. On mao-live:
+Discord's REST API from mao-live with `secret:DISCORD_BOT_TOKEN`, so keep that token there. While the Interactions
+Endpoint URL is set, Discord sends slash commands only to the Worker, never over the Gateway: that is why the URL is
+empty until mao-live is on the relay. `CHAT_BRIDGE_RELAY_TOKEN` is already stored on mao-live (2026-12-06). On mao-live
+(`ssh cachyos`, `cd ~/.maocode`, `MAOCODE_HOME=~/.maocode`):
 
-1. `mao secrets set CHAT_BRIDGE_RELAY_TOKEN` — paste the Worker's `RELAY_TOKEN` (skip if done in step 3 above).
-2. `mao config set chat-bridge.relayUrl https://maocode-chat-bridge.<account>.workers.dev`
-3. `mao config set chat-bridge.transport relay`, then restart `mao serve`.
-4. `mao chat-bridge status` → `discord: ready`. `curl -H "Authorization: Bearer $RELAY_TOKEN" <worker>/relay/status`
+1. `mao config set chat-bridge.relayUrl https://maocode-chat-bridge.astahmer.workers.dev`
+2. `mao config set chat-bridge.transport relay`, then `systemctl --user restart maocode-serve`.
+3. `mao chat-bridge status` → `discord: ready`. `curl -H "Authorization: Bearer $RELAY_TOKEN" <worker>/relay/status`
    → `servers: 1`, and `places` lists the configured channel, every mirrored thread and every added channel.
-5. Developer Portal › General Information › **Interactions Endpoint URL** =
-   `https://maocode-chat-bridge.<account>.workers.dev/discord/interactions` → Save (Discord sends a signed PING; the
-   Worker answers PONG or Discord refuses to save). Commands sent between steps 3 and 5 reach nobody: Discord still sent
-   them over the Gateway nobody holds.
-6. Reply in a mirrored thread: the message reaches maocode within about 2 s while the thread is active (60 s after a
+4. Set the Interactions Endpoint URL, from this Mac (Discord sends a signed PING and saves only on the Worker's PONG):
+
+   ```sh
+   curl -X PATCH https://discord.com/api/v10/applications/@me \
+     -H "Authorization: Bot $(security find-generic-password -s maocode -a DISCORD_BOT_TOKEN -w)" \
+     -H 'content-type: application/json' \
+     -d '{"interactions_endpoint_url":"https://maocode-chat-bridge.astahmer.workers.dev/discord/interactions"}'
+   ```
+
+   (or Developer Portal › General Information › Interactions Endpoint URL › Save). Commands sent between steps 2 and 4
+   reach nobody: Discord still sent them over the Gateway nobody holds.
+
+5. Reply in a mirrored thread: the message reaches maocode within about 2 s while the thread is active (60 s after a
    long silence); `/model` answers at once.
 
 What changes: only one server consumes the relay, through the same lock message as the Gateway listener (a second
@@ -86,10 +119,15 @@ server, in either transport, reports `standby` and `mao chat-bridge takeover` mo
 it, so a restart replays what was not. A wrong relay token stops the listener with `refused` and the repair in
 `mao chat-bridge status`. A mirror removed while the server runs is still read until the next reconnect or new mirror.
 
-Roll back: `mao config set chat-bridge.transport gateway`, restart `mao serve`, then clear the Interactions Endpoint URL.
+Roll back, in this order:
 
-Tuning: `POLL_ACTIVE_MS` (≥ 1000; 1000 is affordable on the $5 plan), `POLL_IDLE_MS`, `POLL_ACTIVE_WINDOW_MS`,
-`POLL_MAX_PER_TICK` (≤ 45; Workers Free allows 50 subrequests per invocation) in `wrangler.jsonc`.
+1. Clear the endpoint, so slash commands go back to the Gateway: the `curl -X PATCH` above with
+   `-d '{"interactions_endpoint_url":null}'`.
+2. On mao-live: `mao config set chat-bridge.transport gateway`, then `systemctl --user restart maocode-serve`.
+
+Tuning: `POLL_ACTIVE_MS` (≥ 1000; 1000 is affordable on the $5 plan), `POLL_IDLE_MS`, `POLL_ACTIVE_WINDOW_MS` are read
+from the environment at deploy time (defaults 2000, 60000, 300000); `POLL_MAX_PER_TICK` (≤ 45; Workers Free allows 50
+subrequests per invocation) is a binding to add to `alchemy.run.ts` when needed.
 
 ## Proof
 
@@ -106,5 +144,5 @@ Tuning: `POLL_ACTIVE_MS` (≥ 1000; 1000 is affordable on the $5 plan), `POLL_ID
 
 Bundle (wrangler dry run, 2026-12-05): 1,057.66 KiB, 220.22 KiB gzip, against the 3 MB Free limit.
 
-Not yet: a live deploy, measured tick duration and per-channel bucket sizes, Discord buttons over the relay (answered
+Not yet: measured tick duration and per-channel bucket sizes, Discord buttons over the relay (answered
 "not handled").

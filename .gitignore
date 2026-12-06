@@ -17,3 +17,5 @@ docs/reference/operations.md
 .maocode/test-workers.json
 # The payload bench builds its fixture once and caches it: 9 MB of a generated thread, never checked in.
 bench/payload/.cache/
+# Alchemy writes its bundle, logs and version check next to the stack it deploys (state lives in the account).
+.alchemy/
