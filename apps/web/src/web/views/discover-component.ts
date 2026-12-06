@@ -19,6 +19,7 @@ import {
 } from '@maocode/plugin-manager/contracts'
 import { matchesMarketQuery } from '@maocode/plugin-manager/market-match'
 import { PluginTag, pluginTagTitles } from '@maocode/runtime-contracts/plugin-tag'
+import { iconMasks, isMask } from '@maocode/web-plugin/icons'
 import { InlineMarkdown } from '@maocode/web-plugin/markdown'
 import { panelClasses, PanelParts } from '@maocode/web-plugin/panel'
 import { SelectField } from '@maocode/web-plugin/select-field'
@@ -352,6 +353,9 @@ type DiscoverModel = typeof DiscoverModel.Type
 
 const isOn = (entry: MarketEntry) => entry.status === 'enabled'
 
+/** Two lines, then an ellipsis. */
+const clampTwo = { display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: '2', overflow: 'hidden' } as const
+
 const styles = {
   setUp: css.class({ alignSelf: 'flex-start', phone: { minHeight: '44px' } }),
   grid: css.class({
@@ -396,18 +400,40 @@ const styles = {
   // A whole 1280 px window shrunk to a card is unreadable: the card shows the top of the panel, past the sidebar, larger.
   thumbImage: css.class({ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'top left', transform: 'scale(1.6)', transformOrigin: '72% 0' }),
   cardHead: css.class({ display: 'flex', alignItems: 'center', gap: 1.25, minWidth: 0 }),
-  glyph: css.class({
+  // A thumbnail with no screenshot: the 16:9 frame of the card's screenshot, the icon or the name centred in it.
+  tile: css.class({
+    boxSizing: 'border-box',
     display: 'inline-flex',
+    flex: 'none',
     alignItems: 'center',
     justifyContent: 'center',
-    width: '32px',
-    height: '32px',
+    aspectRatio: '16 / 9',
+    overflow: 'hidden',
+    paddingInline: 0.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
     borderRadius: 'md',
     backgroundColor: 'bg-muted',
     color: 'fg-muted',
-    fontSize: 'md',
+  }),
+  tileRow: css.class({ width: '64px', fontSize: '3xs' }),
+  tileHero: css.class({ width: '96px', fontSize: 'sm', paddingInline: 1 }),
+  tileIcon: css.class({ width: '40%', height: '40%' }),
+  // The name as the tile's picture: two lines at most, broken between words, the rest cut.
+  tileName: css.class(clampTwo, {
     fontWeight: 'semibold',
-    textTransform: 'uppercase',
+    lineHeight: 'snug',
+    textAlign: 'center',
+    overflowWrap: 'anywhere',
+  }),
+  // The card's frame with no screenshot: the name large, as the cover of a book with no picture.
+  thumbName: css.class({
+    display: 'flex',
+    paddingInline: 3,
+    color: 'fg-muted',
+    fontSize: 'xl',
+    '& > span[data-plugin-icon]': { width: '48px', height: '48px' },
   }),
   cardMain: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0 }),
   open: css.class({
@@ -494,15 +520,13 @@ const styles = {
   tagEmpty: css.class({ '&[data-empty]': { opacity: 0.55 } }),
   tagRule: css.class({ alignSelf: 'stretch', width: '1px', marginInline: 0.5, backgroundColor: 'border', flex: 'none' }),
   detail: css.class({ display: 'flex', flexDirection: 'column', gap: 2.5, minWidth: 0 }),
-  back: css.class({ alignSelf: 'flex-start' }),
   hero: css.class({
     display: 'grid',
-    gridTemplateColumns: '48px minmax(0, 1fr) auto',
+    gridTemplateColumns: 'auto minmax(0, 1fr) auto',
     alignItems: 'start',
     gap: 1.5,
-    phone: { gridTemplateColumns: '48px minmax(0, 1fr)' },
+    phone: { gridTemplateColumns: 'auto minmax(0, 1fr)' },
   }),
-  heroGlyph: css.class({ width: '48px', height: '48px', fontSize: 'xl' }),
   heroTitle: css.class({ margin: 0, fontSize: 'xl', fontWeight: 'semibold', color: 'fg', overflowWrap: 'anywhere' }),
   heroActions: css.class({ display: 'flex', alignItems: 'center', gap: 1, phone: { gridColumn: '1 / -1' } }),
   strip: css.class({
@@ -574,7 +598,7 @@ const styles = {
     '& > summary': { cursor: 'pointer', fontSize: 'md', fontWeight: 'medium', color: 'fg', minHeight: '28px', phone: { minHeight: '44px' } },
     '&[open] > summary': { marginBottom: 2 },
   }),
-  shotNote: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 2, color: 'fg-subtle', fontSize: 'sm', textAlign: 'center' }),
+  shotWaiting: css.class({ display: 'block' }),
   adds: css.class({
     display: 'grid',
     gridTemplateColumns: 'repeat(auto-fill, minmax(min(220px, 100%), 1fr))',
@@ -605,8 +629,21 @@ const styles = {
   grantActions: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1, '& > button': { phone: { minHeight: '44px' } } }),
 }
 
-/** The first letter of a plugin's name, in its tile: the catalog has no icons of its own yet. */
-const glyphOf = (entry: MarketEntry) => (entry.name.trim()[0] ?? entry.id[0] ?? '?').toUpperCase()
+/**
+ * A plugin's thumbnail where it has no screenshot to show (owner round 38 item 7): the icon its manifest declares, else
+ * its name, never a first letter (twenty plugins read "A"). One 16:9 shape at each size, like the card's screenshot.
+ */
+const pluginTile = (h: Html.H<DiscoverMessage>, entry: MarketEntry, size: 'row' | 'hero') =>
+  h.span
+    .attr('aria-hidden', 'true')
+    .attr('data-plugin-tile', entry.id)
+    .class(`${styles.tile} ${size === 'hero' ? styles.tileHero : styles.tileRow}`)
+    .children(tileFace(h, entry))
+
+const tileFace = (h: Html.H<DiscoverMessage>, entry: MarketEntry) =>
+  entry.icon !== null && isMask(entry.icon)
+    ? h.span.attr('data-plugin-icon', entry.icon).class(`${iconMasks[entry.icon]} ${styles.tileIcon}`)
+    : h.span.class(styles.tileName).children(entry.name)
 
 const stateWord = (entry: MarketEntry): string => {
   switch (entry.status) {
@@ -689,7 +726,7 @@ const thumbView = (h: Html.H<DiscoverMessage>, entry: MarketEntry, shots: Discov
       shot?.src === undefined || shot.src === null
         ? loading(shot) || (file !== null && shot === undefined)
           ? null
-          : h.span.class(`${styles.glyph} ${styles.heroGlyph}`).children(glyphOf(entry))
+          : h.span.class(styles.thumbName).children(tileFace(h, entry))
         : h.img.class(styles.thumbImage).attr('src', shot.src).attr('alt', '').attr('loading', 'lazy'),
     )
 }
@@ -733,7 +770,7 @@ const rowView = (h: Html.H<DiscoverMessage>, entry: MarketEntry, model: Discover
     .attr('data-plugin', entry.id)
     .attr('data-state', entry.status)
     .children(
-      h.span.attr('aria-hidden', 'true').class(styles.glyph).children(glyphOf(entry)),
+      pluginTile(h, entry, 'row'),
       h.div.class(panelClasses.rowMain).children(
         h.button
           .attr('type', 'button')
@@ -1001,12 +1038,13 @@ const shotView = (
     .key(options.file)
     .class(/phone/iu.test(options.file) ? `${styles.shot} ${styles.shotPhone}` : styles.shot)
     .children(
+      // Still being read: the frame alone, quiet (the App Store's empty media slot), never a sentence in a grey box.
       options.shot?.src === null || options.shot?.src === undefined
         ? h.div
-            .class(`${styles.shotFrame} ${styles.shotNote}`)
+            .class(`${styles.shotFrame} ${styles.shotWaiting}`)
             .attr('data-shot', options.file)
-            .attr('role', options.shot === undefined || loading(options.shot) ? 'status' : undefined)
-            .children(options.shot === undefined || loading(options.shot) ? 'Loading screenshot…' : options.shot.error)
+            .attr('aria-busy', 'true')
+            .children(h.span.class(srOnly).children(`Loading ${shotName(options.file)}`))
         : h.button
             .attr('type', 'button')
             .attr('data-shot-open', options.file)
@@ -1148,21 +1186,15 @@ const detailView = (h: Html.H<DiscoverMessage>, entry: MarketEntry, model: Disco
   const anatomy = model.anatomy?.id === entry.id ? model.anatomy : null
   const impact = model.impact?.id === entry.id ? model.impact : null
   const goesWith = impact === null ? [] : [...impact.turnsOff, ...impact.degrades]
-  const files = pageShots(entry)
+  const files = stripShots(entry, model.shots)
   return h.section
     .attr('id', 'discover-detail')
     .attr('data-view', 'detail')
     .attr('data-plugin', entry.id)
     .class(styles.detail)
     .children(
-      h.button
-        .attr('type', 'button')
-        .attr('id', 'discover-back')
-        .class(`${buttonClasses.ghostSm} ${styles.back}`)
-        .on('click', DiscoverMessage.Closed())
-        .children('← All plugins'),
       h.div.class(styles.hero).children(
-        h.span.attr('aria-hidden', 'true').class(`${styles.glyph} ${styles.heroGlyph}`).children(glyphOf(entry)),
+        pluginTile(h, entry, 'hero'),
         h.div.class(styles.cardMain).children(
           h.h2.class(styles.heroTitle).children(entry.name),
           h.div.class(styles.meta).children(
@@ -1240,6 +1272,20 @@ const detailView = (h: Html.H<DiscoverMessage>, entry: MarketEntry, model: Disco
 /** The screenshots a plugin's page shows, in its strip's order: each pair's desktop shot, then its phone one. */
 const pageShots = (entry: MarketEntry) =>
   entry.screenshots.slice(0, shownPairs).flatMap(pair => (pair.phone === null ? [pair.desktop] : [pair.desktop, pair.phone]))
+
+/** The strip as drawn: a screenshot the server could not read leaves it, so no tile says an error or waits forever. */
+const stripShots = (entry: MarketEntry, shots: DiscoverModel['shots']) => pageShots(entry).filter(file => (shots[file]?.error ?? '') === '')
+
+const backButton = (h: Html.H<DiscoverMessage>) =>
+  h.button
+    .key('discover-back')
+    .attr('type', 'button')
+    .attr('id', 'discover-back')
+    .attr('aria-label', 'All plugins')
+    .attr('data-tip', 'All plugins')
+    .class(buttonClasses.icon)
+    .on('click', DiscoverMessage.Closed())
+    .children(h.span.class(iconMasks.arrowLeft).attr('aria-hidden', 'true'))
 
 /** Opening a plugin's page reads what it adds, what disabling it would take, and the screenshots not read yet. */
 const openReads = (entry: MarketEntry | undefined, shots: DiscoverModel['shots']) =>
@@ -1497,7 +1543,7 @@ export const DiscoverNoDeps = DiscoverDef.make({
     ShotOpened: ($, { index }) => $.evolve({ gallery: index }),
     GalleryStepped: ($, { delta }) => {
       const entry = $.model.entries.find(each => each.id === $.model.selected)
-      const last = entry === undefined ? 0 : pageShots(entry).length - 1
+      const last = entry === undefined ? 0 : stripShots(entry, $.model.shots).length - 1
       return $.evolve({ gallery: Math.max(0, Math.min(last, ($.model.gallery ?? 0) + delta)) })
     },
     GalleryClosed: $ => $.evolve({ gallery: null }),
@@ -1538,7 +1584,12 @@ export const DiscoverNoDeps = DiscoverDef.make({
       .attr('data-panel-page', '')
       .class(panelClasses.page)
       .children(
-        PanelParts.header(h, { title: 'Discover', count: model.loaded ? model.entries.length : undefined }),
+        // A plugin's page keeps its way back on the title row (owner round 38 item 7): no row of its own above the page.
+        PanelParts.header(h, {
+          title: 'Discover',
+          count: model.loaded ? model.entries.length : undefined,
+          leading: model.loaded && model.entries.some(entry => entry.id === model.selected) ? [backButton(h)] : [],
+        }),
         model.notice === null
           ? null
           : h.div.attr('id', 'discover-notice').children(render(h, CatalogView.notice({ tone: model.notice.tone, message: model.notice.message }))),

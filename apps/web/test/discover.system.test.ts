@@ -111,6 +111,11 @@ describe('web: Discover', () => {
             if (pitch === null) return
             yield* Effect.promise(() => page.mouse.click(pitch.x + pitch.width / 2, pitch.y + pitch.height / 2))
             yield* seeVisible(page, '#discover-detail')
+            // Back sits on the title row (owner round 38 item 7), and every screenshot of the strip answers: none stays waiting.
+            yield* seeVisible(page, '[data-panel-header] #discover-back')
+            yield* Effect.promise(() =>
+              page.waitForFunction(() => document.querySelectorAll('#discover-shots [aria-busy="true"]').length === 0, undefined, { timeout: 20_000 }),
+            )
             yield* shoot('02-detail')
             // A screenshot opens full screen in the image gallery (owner round 34 item 1); Escape closes it.
             yield* click(page, '#discover-shots [data-shot-open]')

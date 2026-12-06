@@ -257,7 +257,7 @@ describe('Discover marketplace', () => {
         .expect(Locator.attr('data-view', 'detail'))
         .toExist()
         .expect(Locator.attr('data-shot', backlogShot))
-        .toHaveText('Loading screenshot…')
+        .toHaveAttribute('aria-busy', 'true')
         .resolve(LoadAnatomy, DiscoverMessage.AnatomyLoaded({ id: 'backlog', anatomy }))
         // The card's read is the page's: one read per screenshot, whichever asked first; the phone shot follows it.
         .resolve(LoadShot, thumb)
@@ -287,6 +287,36 @@ describe('Discover marketplace', () => {
         .expect(Locator.attr('id', 'discover-plugins'))
         .toExist()
     }),
+  )
+
+  it.effect(
+    'a plugin with no icon and no screenshot shows its name, never its first letter; Back sits on the title row; a screenshot that fails leaves the strip (owner round 38 item 7)',
+    () =>
+      Effect.gen(function* () {
+        const bell = entry('bell-ring', { name: 'Bell ring', icon: 'bell', pitch: 'Rings.' })
+        const s = yield* scene()
+        s.resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: [...catalog, bell] }))
+          .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
+          .resolve(LoadShot, thumb)
+          .expect(Locator.inside(card('goals'), Locator.attr('data-thumb')))
+          .toHaveText('Goals')
+          .expect(Locator.inside(card('bell-ring'), Locator.attr('data-plugin-icon', 'bell')))
+          .toExist()
+          .click(Locator.attr('data-discover-layout', 'list'))
+          .expect(Locator.inside(card('goals'), Locator.attr('data-plugin-tile')))
+          .toHaveText('Goals')
+          .click(Locator.attr('id', 'discover-open-backlog'))
+          .expect(Locator.inside(Locator.attr('data-panel-header'), Locator.attr('id', 'discover-back')))
+          .toExist()
+          .expect(Locator.inside(Locator.attr('id', 'discover-detail'), Locator.attr('data-plugin-tile')))
+          .toHaveText('Backlog')
+          .resolve(LoadAnatomy, DiscoverMessage.AnatomyLoaded({ id: 'backlog', anatomy }))
+          .resolve(LoadShot, DiscoverMessage.ShotFailed({ file: backlogPhone, message: 'ENOENT: no such file' }))
+          .expect(Locator.attr('data-shot', backlogPhone))
+          .toBeAbsent()
+          .expect(Locator.text('ENOENT', { exact: false }))
+          .toBeAbsent()
+      }),
   )
 
   it.effect('a category or Core on a plugin page shows the grid filtered by it', () =>
@@ -549,7 +579,7 @@ describe('Discover marketplace', () => {
         .toExist()
     }),
   )
-  it.effect('a card leads with its first desktop screenshot, read as the grid draws; one without a screenshot shows its letter', () =>
+  it.effect('a card leads with its first desktop screenshot, read as the grid draws; one without a screenshot shows its name', () =>
     Effect.gen(function* () {
       const s = yield* scene()
       s.resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: catalog }))
@@ -561,7 +591,7 @@ describe('Discover marketplace', () => {
         .expect(Locator.inside(Locator.attr('data-thumb', backlogShot), Locator.tag('img')))
         .toExist()
         .expect(Locator.inside(card('goals'), Locator.attr('data-thumb', '')))
-        .toHaveText('G')
+        .toHaveText('Goals')
     }),
   )
 
