@@ -35,7 +35,8 @@ export const TerminalMessage = UiSchema.TaggedEnum({
   RequestedSend: {},
   Sent: { label: Schema.String },
   SendFailed: { message: Schema.String },
-  Ended: { status: Schema.String },
+  /** `exitCode`: the shell's own (`null` when it was stopped or its code is unknown). */
+  Ended: { status: Schema.String, exitCode: Schema.NullOr(Schema.Int) },
   ClickedReopen: {},
 })
 type TerminalMessage = typeof TerminalMessage.Type
@@ -179,7 +180,7 @@ export const AttachTerminal = Mount.makeStream('TerminalAttach', { args: { name:
       const sizing = Effect.forever(Effect.flatMap(Queue.take(sizes), size => client.invoke(terminalResize, { name, size }).pipe(Effect.ignore)))
       const screen = client.stream(terminalFollow, { name }).pipe(
         Stream.runForEach(event =>
-          event._tag === 'Output' ? Effect.sync(() => attached.write(event.text)) : Queue.offer(messages, TerminalMessage.Ended({ status: event.status })),
+          event._tag === 'Output' ? Effect.sync(() => attached.write(event.text)) : Queue.offer(messages, TerminalMessage.Ended({ status: event.status, exitCode: event.exitCode })),
         ),
         Effect.catch(error => Queue.offer(messages, TerminalMessage.Failed({ message: describeError(error), outdated: false }))),
       )
@@ -244,7 +245,11 @@ export const TerminalNoDeps = TerminalDef.make({
         : $.run(SendSelection.make({ thread: $.model.thread, text: $.model.selection, label: $.model.label })),
     Sent: ($, { label }) => $.evolve({ notice: `${label} added to the message.` }),
     SendFailed: ($, { message }) => $.evolve({ notice: message }),
-    Ended: ($, { status }) => $.evolve({ ended: status }),
+    // A failing exit marks the panel while it is out of sight (the hidden bottom panel's status item flashes a dot).
+    Ended: ($, { status, exitCode }) =>
+      exitCode === null || exitCode === 0
+        ? $.evolve({ ended: status })
+        : $.evolve({ ended: status }).emit(IslandEvents.Alerted({ message: `The shell in this terminal exited with code ${exitCode}.` })),
     ClickedReopen: $ => $.evolve({ ended: '', run: $.model.run + 1 }).run(OpenTerminal.make()),
   },
   view: (h, model) =>

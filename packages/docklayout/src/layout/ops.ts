@@ -69,8 +69,25 @@ const isBottom = (layout: Layout, group: GroupId) => bottomOf(layout).group === 
 const withBottom = (layout: Layout, change: Partial<BottomDock>): Layout => {
   const before = bottomOf(layout)
   const after = { ...before, ...change }
-  if (after.group === before.group && after.collapsed === before.collapsed && after.height === before.height) return layout
+  if (
+    after.group === before.group &&
+    after.collapsed === before.collapsed &&
+    after.height === before.height &&
+    (after.maximized ?? false) === (before.maximized ?? false)
+  )
+    return layout
   return { ...layout, bottom: after }
+}
+
+/**
+ * Showing something in `group` reveals where it lives: a collapsed side dock opens, the hidden bottom panel shows, and a
+ * main-area view gives the stage back from a maximized bottom panel (VS Code restores its Panel when an editor opens).
+ */
+const revealGroup = (layout: Layout, group: GroupId): Layout => {
+  const side = dockOf(layout, group)
+  if (side !== undefined) return withDock(layout, side, { collapsed: false })
+  if (isBottom(layout, group)) return withBottom(layout, { collapsed: false })
+  return bottomOf(layout).maximized === true ? withBottom(layout, { maximized: false }) : layout
 }
 
 /** The group on a stacked dock's `edge` half; `undefined` while the dock shows fewer than two groups. */
@@ -258,10 +275,8 @@ const insertTab = (layout: Layout, options: { readonly group: GroupId; readonly 
   const index = Math.min(options.index, group.panels.length)
   const [first, ...rest] = [...group.panels.slice(0, index), options.panel, ...group.panels.slice(index)]
   if (first === undefined) return layout
-  const side = dockOf(layout, group.id)
-  const sided = side === undefined ? layout : withDock(layout, side, { collapsed: false })
   return {
-    ...(isBottom(sided, group.id) ? withBottom(sided, { collapsed: false }) : sided),
+    ...revealGroup(layout, group.id),
     groups: { ...layout.groups, [group.id]: { id: group.id, panels: [first, ...rest], active: options.panel } },
     active: group.id,
     maximized: layout.maximized === null || layout.maximized === group.id ? layout.maximized : null,
@@ -433,9 +448,7 @@ const activatePanel = (layout: Layout, options: { readonly panel: PanelId }): La
   const group = groupOf(layout, options.panel)
   if (group === undefined) return layout
   // Showing a panel of a collapsed dock opens the dock.
-  const side = dockOf(layout, group.id)
-  const sided = side === undefined ? layout : withDock(layout, side, { collapsed: false })
-  const opened = isBottom(sided, group.id) ? withBottom(sided, { collapsed: false }) : sided
+  const opened = revealGroup(layout, group.id)
   if (group.active === options.panel && layout.active === group.id) return opened
   return {
     ...opened,
@@ -647,9 +660,16 @@ const resizeDockStack = (layout: Layout, options: { readonly side: DockSide; rea
   return split === stack.split ? layout : withStack(layout, options.side, { ...stack, split })
 }
 
-/** Collapses the bottom dock to its strip or expands it; `collapsed` omitted toggles it. */
+/**
+ * Hides the bottom dock whole or shows it again as it was (height and maximized state kept, VS Code's Toggle Panel);
+ * `collapsed` omitted toggles it.
+ */
 const toggleBottom = (layout: Layout, options: { readonly collapsed?: boolean }): Layout =>
   withBottom(layout, { collapsed: options.collapsed ?? !bottomOf(layout).collapsed })
+
+/** Lets the bottom dock fill the stage or gives the stage back (VS Code's Maximize Panel Size); it shows either way. */
+const maximizeBottom = (layout: Layout, options: { readonly maximized?: boolean }): Layout =>
+  bottomOf(layout).group === null ? layout : withBottom(layout, { collapsed: false, maximized: options.maximized ?? bottomOf(layout).maximized !== true })
 
 /** Sets the bottom dock's height in pixels, clamped to `bottomHeightBounds`. */
 const resizeBottom = (layout: Layout, options: { readonly height: number }): Layout =>
@@ -718,6 +738,7 @@ export const Layouts = {
   resizeDockStack,
   bottomOf,
   toggleBottom,
+  maximizeBottom,
   resizeBottom,
   groupOrder,
   panelOrder,

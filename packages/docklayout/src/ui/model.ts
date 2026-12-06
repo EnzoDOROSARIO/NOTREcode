@@ -90,6 +90,11 @@ export const LayoutModel = Schema.Struct({
   recent: Schema.Array(Schema.String),
   /** What is typed in the open popover's field: a rail folder's name, or the rail `+`'s search. */
   menuText: Schema.String,
+  /**
+   * Panels that reported a failure (`IslandEvents.Alerted`) while out of sight, until shown (not saved): the bottom
+   * panel's status item flashes a dot for its own.
+   */
+  alerts: Schema.Array(Schema.String),
   /** The panel zen mode shows alone (not saved: the layout is untouched while it shows, so leaving restores it). */
   zen: Schema.NullOr(Schema.String),
   /**
@@ -159,8 +164,12 @@ export const LayoutMessage = UiSchema.TaggedEnum({
   /** The splitter between a dock's two stacked groups: a press starts a drag, a key sets the top group's share. */
   PressedDockStackSplitter: { side: DockSide, ...point },
   ResizedDockStack: { side: DockSide, split: Schema.Number },
-  /** The bottom dock: its strip's collapse button, its top edge's drag and keys (height in pixels). */
+  /**
+   * The bottom dock: Hide (its strip's button, its status item, Ctrl+Alt+J) and back as it was; Maximize or Restore; its
+   * top edge's drag and keys (height in pixels).
+   */
   ToggledBottom: {},
+  MaximizedBottom: {},
   PressedBottomSplitter: { ...point },
   ResizedBottom: { height: Schema.Number },
   PressedSplitter: { path: Schema.Array(Schema.Int), index: Schema.Int, ...point },

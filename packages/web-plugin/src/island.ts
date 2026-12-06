@@ -70,6 +70,11 @@ export const IslandEvents = UiSchema.TaggedEnum({
   LookAsked: { owner: Schema.String, theme: Schema.NullOr(Schema.String), layout: Schema.NullOr(Schema.String) },
   /** A `SettingControl` picked the field's next value (`secret:BRAVE`); `null` takes it back out, to its default. */
   SettingChanged: { value: Schema.Json },
+  /**
+   * Something in the panel failed while it may be out of sight (a terminal's shell exited non-zero): a hidden panel is
+   * marked until it is shown (the bottom panel's status item flashes a dot), as VS Code marks a terminal that exited.
+   */
+  Alerted: { message: Schema.String },
 })
 export type IslandEvents = typeof IslandEvents.Type
 

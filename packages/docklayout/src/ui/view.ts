@@ -291,6 +291,17 @@ const styles = {
   presetForm: css.class({ display: 'flex', gap: 0.5, padding: 0.5 }),
   statusItems: css.class({ display: 'flex', alignItems: 'center', gap: 0.5 }),
   statusAnchor: css.class({ position: 'relative', display: 'flex' }),
+  /** A hidden view's failure: a small danger dot that pulses three times, then stays (still when motion is reduced). */
+  alertDot: css.class({
+    width: '6px',
+    height: '6px',
+    borderRadius: 'full',
+    backgroundColor: 'danger',
+    animationName: 'pulse',
+    animationDuration: 'slow',
+    animationIterationCount: 3,
+    '@media (prefers-reduced-motion: reduce)': { animationName: 'none' },
+  }),
   /** A status bar item: one quiet 20 px line, as DSH's and VS Code's bars draw theirs. */
   statusChip: css.class({
     display: 'inline-flex',
@@ -456,15 +467,24 @@ const styles = {
   // The `⋯` of a budgeted slot (thread header, status bar): the menu's positioning box, next to the items it hides,
   // reaching 44 px targets on a phone.
   center: css.class({ position: 'relative', display: 'flex', flexDirection: 'column', flex: '1 1 0px', minWidth: 0, minHeight: 0 }),
-  stage: css.class({ position: 'relative', display: 'flex', flex: '1 1 0px', minWidth: 0, minHeight: 0 }),
-  /** VS Code's Panel: a pixel height under the stage, its strip alone while collapsed. */
+  stage: css.class({
+    position: 'relative',
+    display: 'flex',
+    flex: '1 1 0px',
+    minWidth: 0,
+    minHeight: 0,
+    // A maximized bottom panel takes the stage's room; the stage stays mounted under it, so its views keep their state.
+    '[data-bottom-maximized] > &': { display: 'none' },
+  }),
+  /** VS Code's Panel: a pixel height under the stage, gone whole while hidden, the stage's room while maximized. */
   bottom: css.class({
     position: 'relative',
     display: 'flex',
     flexDirection: 'column',
     flex: 'none',
     minHeight: 0,
-    '&[data-collapsed="true"] [role="tabpanel"]': { display: 'none' },
+    '&[data-collapsed="true"]': { display: 'none' },
+    '&[data-maximized]': { flex: '1 1 0px' },
   }),
   rail: css.class({
     display: 'flex',
@@ -762,6 +782,13 @@ const glyphs = {
   // Lucide `panel-bottom`: the bottom panel's own toggle, as VS Code's layout controls draw it.
   panelBottom: css.class(maskBase, {
     maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z'/%3E%3Cpath d='M3 15h18'/%3E%3C/svg%3E")`,
+  }),
+  // Lucide `maximize-2` / `minimize-2`: the bottom panel's Maximize and Restore (not a chevron, which reads as All tabs).
+  maximize: css.class(maskBase, {
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15 3h6v6'/%3E%3Cpath d='M9 21H3v-6'/%3E%3Cpath d='M21 3l-7 7'/%3E%3Cpath d='M3 21l7-7'/%3E%3C/svg%3E")`,
+  }),
+  restore: css.class(maskBase, {
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 14h6v6'/%3E%3Cpath d='M20 10h-6V4'/%3E%3Cpath d='M14 10l7-7'/%3E%3Cpath d='M3 21l7-7'/%3E%3C/svg%3E")`,
   }),
 }
 
@@ -1454,7 +1481,34 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
                 .children(menuIcon('layout'), h.span.class(styles.grow).children(name)),
               open ? h.div.attr('role', 'menu').class(styles.menu).onMount(PlaceMenu()).attr('aria-label', 'Layouts').children(presetItems()) : null,
             ),
+          bottomStatus(),
         )
+    }
+
+    /**
+     * The bottom panel's status item (VS Code's Toggle Panel, iTerm's hotkey window): its views' count, Hide or show on a
+     * press, and a dot that flashes while a hidden view reported a failure (a terminal whose shell exited non-zero).
+     */
+    const bottomStatus = () => {
+      const bottom = Layouts.bottomOf(model.layout)
+      const group = bottom.group === null ? undefined : model.layout.groups[bottom.group]
+      if (group === undefined || model.phone) return null
+      const alerted = group.panels.filter(panel => model.alerts.includes(panel))
+      const titles = group.panels.flatMap(id => {
+        const panel = model.layout.panels[id]
+        return panel === undefined ? [] : [registry.kind(panel.kind)?.title ?? panel.kind]
+      })
+      const label = `${bottom.collapsed ? 'Show' : 'Hide'} the bottom panel (${titles.join(', ')})${alerted.length > 0 ? ': one needs a look' : ''}`
+      return h.button
+        .attr('type', 'button')
+        .class(styles.statusChip)
+        .attr('data-wb-bottom-chip', '')
+        .attr('aria-pressed', String(!bottom.collapsed))
+        .attr('aria-label', label)
+        .attr('data-alert', alerted.length > 0 ? '' : undefined)
+        .attr('data-tip', `${bottom.collapsed ? 'Show' : 'Hide'} panel (Ctrl+Alt+J)`)
+        .on('click', wrap(LayoutMessage.ToggledBottom()))
+        .children(glyph('panelBottom'), h.span.children(String(group.panels.length)), alerted.length > 0 ? h.span.class(styles.alertDot).attr('aria-hidden', 'true') : null)
     }
 
     const groupMenu = (group: Group, floating: boolean): ReadonlyArray<Out> => {
@@ -1564,8 +1618,8 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       placement: {
         readonly floating?: { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
         readonly maximized?: boolean
-        /** The bottom dock's group: its strip ends with the collapse toggle. */
-        readonly bottom?: { readonly collapsed: boolean }
+        /** The bottom dock's group: its strip ends with Maximize or Restore, and Hide. */
+        readonly bottom?: { readonly maximized: boolean }
       },
     ): Out => {
       const panel = model.layout.panels[group.active]
@@ -1620,18 +1674,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
               .on('pointerdown', focusOnly(group.id))
               .children(
                 groupMenu(group, floating !== undefined),
-                placement.bottom === undefined
-                  ? null
-                  : h.button
-                      .attr('type', 'button')
-                      .class(styles.iconButton)
-                      .attr('data-wb-bottom-toggle', '')
-                      .attr('data-collapsed', String(placement.bottom.collapsed))
-                      .attr('aria-label', placement.bottom.collapsed ? 'Restore the bottom panel' : 'Minimise the bottom panel')
-                      .attr('aria-expanded', String(!placement.bottom.collapsed))
-                      .attr('data-tip', model.phone ? undefined : placement.bottom.collapsed ? 'Restore panel (Ctrl+Alt+J)' : 'Minimise panel (Ctrl+Alt+J)')
-                      .on('click', wrap(LayoutMessage.ToggledBottom()))
-                      .children(glyph('panelBottom')),
+                placement.bottom === undefined ? null : bottomControls(placement.bottom),
               ),
           ),
           h.div
@@ -1653,20 +1696,48 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         )
     }
 
-    /** The area under the stage: its top edge resizes it, its group draws like any other with a collapse toggle. */
+    /**
+     * The bottom panel's own controls, as VS Code's Panel draws them: Maximize (it fills the stage) or Restore, then Hide
+     * (it goes away whole; the same toggle, its status item or Ctrl+Alt+J brings it back as it was).
+     */
+    const bottomControls = (bottom: { readonly maximized: boolean }): ReadonlyArray<Out> => [
+      h.button
+        .attr('type', 'button')
+        .class(styles.iconButton)
+        .attr('data-wb-bottom-maximize', '')
+        .attr('aria-pressed', String(bottom.maximized))
+        .attr('aria-label', bottom.maximized ? 'Restore the bottom panel' : 'Maximize the bottom panel')
+        .attr('data-tip', model.phone ? undefined : bottom.maximized ? 'Restore panel size' : 'Maximize panel size')
+        .on('click', wrap(LayoutMessage.MaximizedBottom()))
+        .children(glyph(bottom.maximized ? 'restore' : 'maximize')),
+      h.button
+        .attr('type', 'button')
+        .class(styles.iconButton)
+        .attr('data-wb-bottom-hide', '')
+        .attr('aria-label', 'Hide the bottom panel')
+        .attr('data-tip', model.phone ? undefined : 'Hide panel (Ctrl+Alt+J)')
+        .on('click', wrap(LayoutMessage.ToggledBottom()))
+        .children(glyph('close')),
+    ]
+
+    /** The area under the stage: its top edge resizes it, its group draws like any other with Maximize and Hide. */
     const bottomView = (): Out => {
       const bottom = Layouts.bottomOf(model.layout)
       const group = bottom.group === null ? undefined : model.layout.groups[bottom.group]
       if (group === undefined) return null
       const active = model.gesture.value === 'resizing' && model.gesture.context.path[0] === -5
+      const maximized = bottom.maximized === true
+      // Hidden, it stays drawn out of sight: its views keep their state (a terminal its scroll) for when it shows again.
       return h.div
         .key('bottom')
         .class(styles.bottom)
         .attr('data-wb-bottom', '')
         .attr('data-collapsed', String(bottom.collapsed))
-        .style(bottom.collapsed ? {} : { height: `${bottom.height}px` })
+        .attr('data-maximized', maximized ? '' : undefined)
+        .attr('aria-hidden', bottom.collapsed ? 'true' : undefined)
+        .style(bottom.collapsed || maximized ? {} : { height: `${bottom.height}px` })
         .children(
-          bottom.collapsed
+          bottom.collapsed || maximized
             ? null
             : h.div
                 .attr('role', 'separator')
@@ -1688,7 +1759,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
                   },
                   { preventDefault: true },
                 ),
-          groupView(group, { bottom: { collapsed: bottom.collapsed } }),
+          groupView(group, { bottom: { maximized } }),
         )
     }
 
@@ -2565,6 +2636,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
     if (model.phone) return phoneView()
     const layout = model.layout
     const maximized = layout.maximized === null ? undefined : layout.groups[layout.maximized]
+    const bottomShown = maximized === undefined && Layouts.bottomOf(layout).group !== null && !Layouts.bottomOf(layout).collapsed
     return (
       h.section
         .class(styles.root)
@@ -2581,6 +2653,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
             .key('center')
             .class(styles.center)
             .attr('data-wb-center', '')
+            .attr('data-bottom-maximized', bottomShown && Layouts.bottomOf(layout).maximized === true ? '' : undefined)
             .children(
               h.div
                 .key('stage')

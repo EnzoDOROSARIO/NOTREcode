@@ -46,6 +46,12 @@ const panelChangeOf = (event: Schema.Json) => {
   return decoded?._tag === 'TitleChanged' || decoded?._tag === 'ParamsChanged' ? decoded : undefined
 }
 
+/** A body reporting a failure while it may be out of sight (`IslandEvents.Alerted`); else `undefined`. */
+const alertOf = (event: Schema.Json) => {
+  const decoded = Option.getOrUndefined(decodeIslandEvent(event))
+  return decoded?._tag === 'Alerted' ? decoded : undefined
+}
+
 /**
  * A contribution as the registry holds it: the `ui.contributions` entry minus the tag saying which one it is and the
  * `source` saying where its code comes from, so a field added to the contract reaches the layout without a second list
@@ -150,6 +156,7 @@ const copiable = <R>(kind: PanelKind<R> | undefined, params: Params): boolean =>
 export class Bodies {
   static readonly panelRequestOf = panelRequestOf
   static readonly panelChangeOf = panelChangeOf
+  static readonly alertOf = alertOf
   static readonly instanceKeyOf = instanceKeyOf
   static readonly copiable = copiable
 }

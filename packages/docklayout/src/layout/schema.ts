@@ -167,12 +167,14 @@ export const bottomHeightBounds = { minimum: 120, maximum: 900 } as const
 
 /**
  * The area under the split tree (VS Code's Panel): one tab group of any panel kind, a tab strip instead of a rail, a
- * height in pixels, collapsed to its strip. It never splits and is never maximized.
+ * height in pixels. `collapsed` hides it whole (its views stay mounted); `maximized` lets it fill the stage. It never
+ * splits, and the layout's own `maximized` never names it.
  */
 export const BottomDock = Schema.Struct({
   group: Schema.NullOr(GroupId),
   collapsed: Schema.Boolean,
   height: Schema.Number.check(Schema.isBetween(bottomHeightBounds)),
+  maximized: Schema.optionalKey(Schema.Boolean),
 })
 export type BottomDock = typeof BottomDock.Type
 

@@ -412,6 +412,20 @@ const branchAt = (root: SplitNode | null, path: ReadonlyArray<number>) => {
 
 const branchSizes = (layout: Layout, path: ReadonlyArray<number>): ReadonlyArray<number> => branchAt(layout.root, path)?.children.map(child => child.size) ?? []
 
+/**
+ * A panel the person cannot see now: a background tab, or one in the hidden bottom panel or a collapsed side dock. A
+ * closed panel is out of sight too, but nothing marks it (`alerts` keeps open panels only).
+ */
+const outOfSight = (layout: Layout, panel: string): boolean => {
+  const group = Object.values(layout.groups).find(each => each.panels.includes(panel))
+  if (group === undefined) return false
+  if (group.active !== panel) return true
+  const bottom = Layouts.bottomOf(layout)
+  if (bottom.group === group.id) return bottom.collapsed
+  const docks = Layouts.docksOf(layout)
+  return [docks.left, docks.right].some(dock => dock.group === group.id && dock.collapsed)
+}
+
 /** The menu key of a rail folder's popover: `folder:<folder id>`. */
 const folderMenu = 'folder:'
 
@@ -516,6 +530,7 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
       mainGroup: null,
       recent: [],
       zen: null,
+      alerts: [],
       menuText: '',
       dropped: null,
     },
@@ -536,6 +551,7 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
             mainGroup: layout.active !== null && Layouts.mainGroups(layout).includes(layout.active) ? layout.active : model.mainGroup,
             recent: remember(model.recent, Layouts.activePanel(model.layout)?.id, Layouts.activePanel(layout)?.id, layout),
             zen: stillZen(model, layout),
+            alerts: model.alerts.filter(panel => outOfSight(layout, panel)),
           },
           commands,
         )
@@ -948,6 +964,8 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
         })
       case 'ToggledBottom':
         return commit({ ...model, menu: null }, Layouts.toggleBottom(model.layout, {}))
+      case 'MaximizedBottom':
+        return commit({ ...model, menu: null }, Layouts.maximizeBottom(model.layout, {}))
       case 'PressedBottomSplitter':
         return step({
           ...model,
@@ -1091,6 +1109,11 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
           Object.keys(model.failed).map(key => LoadBody.make({ key })),
         )
       case 'BodyEmitted': {
+        // A failure in a view out of sight marks it until it is shown; one in plain sight needs no mark.
+        if (Bodies.alertOf(message.event) !== undefined)
+          return outOfSight(model.layout, message.instance) && !model.alerts.includes(message.instance)
+            ? step({ ...model, alerts: [...model.alerts, message.instance] })
+            : step(model)
         // A body naming its own tab (`''` gives the kind's back) or keeping its own state in its params, merged over the
         // ones it has: both are kept with the layout.
         const own = Bodies.panelChangeOf(message.event)

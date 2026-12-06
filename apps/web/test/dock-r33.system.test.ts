@@ -6,7 +6,7 @@ import { pairedTools } from './paired-page.ts'
 
 /**
  * Owner round 33 on the real page, desktop and phone: a layout menu opened at the bottom of the window stays inside it
- * and prints its keys, the bottom panel's minimise control, named layouts saved and listed in the palette.
+ * and prints its keys, the bottom panel's Hide control, named layouts saved and listed in the palette.
  * `MAOCODE_SCREENSHOTS=1` writes `apps/web/artifacts/dock-r33/*.png`.
  */
 const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
@@ -51,8 +51,7 @@ describe('web: owner round 33 dock fixes', () => {
           yield* call('page.layout.open', { kind: 'traces', to: { _tag: 'Bottom', index: 1 } })
           yield* call('page.layout.preset.save', { name: 'Review' })
           yield* call('page.layout.preset.save', { name: 'Write' })
-          yield* seeAttached(page, '[data-wb-bottom] [data-wb-bottom-toggle][aria-label="Minimise the bottom panel"]')
-          yield* paths.shoot(page, 'dock-r33/bottom-minimise-desktop.png')
+          yield* seeAttached(page, '[data-wb-bottom] [data-wb-bottom-hide][aria-label="Hide the bottom panel"]')
 
           yield* Effect.promise(() => page.locator('[data-wb-bottom] [data-wb-menu]').first().click())
           const menu = yield* placedMenu(page)

@@ -51,4 +51,26 @@ describe('the terminal panel', () => {
         .toBeAbsent()
     }),
   )
+
+  // Lead review of round 33: a terminal in the hidden bottom panel whose shell exits non-zero flashes the panel's status
+  // item; the panel tells the layout with `IslandEvents.Alerted`. A clean exit (0) or a stop says nothing.
+  it.effect('tells the layout when its shell exits non-zero, not when it exits cleanly', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(TerminalNoDeps, {})
+      s.resolve(OpenTerminal, TerminalMessage.Opened({ name: 'terminal:t1:p3-mfx2', thread: 't1', pin: null }))
+        .expectMount(AttachTerminal({ name: 'terminal:t1:p3-mfx2', run: 0 }))
+        .mounted(AttachTerminal, TerminalMessage.Ended({ status: 'exited', exitCode: 2 }))
+        .emitted(IslandEvents.Alerted({ message: 'The shell in this terminal exited with code 2.' }))
+        .expect(Locator.attr('data-terminal-ended', 'exited'))
+        .toExist()
+      const clean = yield* HtmlScene.make(TerminalNoDeps, {})
+      clean
+        .resolve(OpenTerminal, TerminalMessage.Opened({ name: 'terminal:t1:p4', thread: 't1', pin: null }))
+        .expectMount(AttachTerminal({ name: 'terminal:t1:p4', run: 0 }))
+        .mounted(AttachTerminal, TerminalMessage.Ended({ status: 'exited', exitCode: 0 }))
+        // An unacknowledged emitted event fails the scene's end check: none was emitted.
+        .expect(Locator.attr('data-terminal-ended', 'exited'))
+        .toExist()
+    }),
+  )
 })
