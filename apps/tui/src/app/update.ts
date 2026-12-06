@@ -1817,7 +1817,9 @@ const update = (model: Model, msg: Msg): Next => {
           ...(thread === null || model.unavailable.includes('reviews') ? [] : [{ _tag: 'LoadReview', thread } as const]),
         )
       }
-      const next: Model = { ...model, run: { ...model.run, state: msg.state } }
+      const next: Model = { ...model, run: { ...model.run, state: msg.state, wait: msg.state === 'waiting' ? model.run.wait : null } }
+      // A waiting run says why on the status line (a rate limit's countdown): its wait is read once, with the run.
+      if (msg.state === 'waiting') return run(next, { _tag: 'ReadRun', runId: msg.runId })
       if (msg.state !== 'waitingApproval') return stay(next)
       // A parked turn's prompt grew by the step it parked on: the status line's context follows it.
       const parkedOn = model.selected
@@ -1830,7 +1832,7 @@ const update = (model: Model, msg: Msg): Next => {
     case 'RunRead': {
       if (model.run === null || model.run.runId !== msg.run.runId) return stay(model)
       const pending = msg.run.pendingApproval
-      if (pending === null) return stay(model)
+      if (pending === null) return stay(msg.run.state === 'waiting' ? { ...model, run: { ...model.run, wait: msg.run.pendingWait } } : model)
       return stay({
         ...model,
         pending: {

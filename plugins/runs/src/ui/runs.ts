@@ -10,7 +10,7 @@ import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
 import { explainError } from '@maocode/web-plugin/errors'
 import { PanelUrl } from '@maocode/web-plugin/url-state'
 import { Clock, Effect, Schema, Stream } from 'effect'
-import { RunSummary, runsList } from '../contracts.ts'
+import { RunSummary, RunWaits, runsList } from '../contracts.ts'
 import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
@@ -292,9 +292,10 @@ const shortId = (runId: string): string => /[0-9a-f]{8}/u.exec(runId)?.[0] ?? (r
 const isStuck = (model: RunsModel, row: RunRow) => row.state === 'running' && model.now - row.updatedAt > stuckAfter
 
 /** What a waiting or parked run waits for: the decision or the timer the row would otherwise hide. */
-const waitingFor = (row: RunRow): string | undefined => {
+const waitingFor = (row: RunRow, now: number): string | undefined => {
   if (row.pendingApproval !== null) return `Asks: ${row.pendingApproval.reason}`
   if (row.pendingWait === null) return undefined
+  if (row.pendingWait.reason !== undefined) return RunWaits.line({ reason: row.pendingWait.reason, until: row.pendingWait.until, now })
   const until = row.pendingWait.until === null ? '' : ` until ${moment(row.pendingWait.until)}`
   return row.pendingWait.kind === 'child' ? `Waiting for child run ${row.pendingWait.event ?? ''}` : `Waiting for ${row.pendingWait.kind}${until}`
 }
@@ -311,7 +312,7 @@ const visible = (model: RunsModel): ReadonlyArray<RunRow> => {
 const rowView = RunsDef.fragment((h, model: RunsModel, row: RunRow) => {
   const mark = stateMarks[row.state]
   const reason = row.reason?.split('\n')[0]?.trim() ?? ''
-  const waiting = waitingFor(row)
+  const waiting = waitingFor(row, model.now)
   return h.li
     .key(row.runId)
     .attr('data-run', row.runId)

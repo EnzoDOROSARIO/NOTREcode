@@ -3,7 +3,7 @@ import type { OperationDenied } from '@maocode/kernel'
 import { type ApprovalDecision, ApprovalMode } from './approval.ts'
 import { ActivityTimedOut, type ChildRunFailed, type JournalError, RunSuspended, SkipRejected, type StaleEpoch, type WaitOutcome } from './contracts.ts'
 import { describe, isRunControl, type RunControl } from './run-control.ts'
-import type { RunState } from './run-schemas.ts'
+import type { RunState, WaitReason } from './run-schemas.ts'
 
 /**
  * An error a run's seam can carry across the journal. Only its tag survives a settlement or a saga step (`describe`
@@ -72,7 +72,7 @@ export interface RunScopeShape {
    */
   readonly wait: (
     key: string,
-    spec: { readonly kind: 'timer' | 'event'; readonly until: number | null; readonly event: string | null },
+    spec: { readonly kind: 'timer' | 'event'; readonly until: number | null; readonly event: string | null; readonly reason?: WaitReason },
   ) => Effect.Effect<WaitOutcome, RunControl>
   readonly nextChildKey: Effect.Effect<string>
   /**

@@ -3,6 +3,7 @@ import { type AgentApprovalMode, type AgentMode, AgentModelMissing, AgentNotFoun
 import type { PresetToolPolicy } from './seams.ts'
 import type { ReasoningEffort } from '@maocode/models/contracts'
 import type { AgentLoopSettings, CompactionSettings, DeferredMode, EditFormat } from './settings-contracts.ts'
+import { modelRetryDefaults, type ModelRetrySettings } from './model-retry.ts'
 
 const defaultAgentId = 'default'
 
@@ -250,6 +251,11 @@ export const resolveSettings = (settings: AgentLoopSettings) => {
   const promptCache: ResolvedPromptCache = { enabled: settings.promptCache?.enabled ?? true, ttl: settings.promptCache?.ttl }
 
   const maxStopContinues = settings.maxStopContinues ?? 3
+  const modelRetry: ModelRetrySettings = {
+    maxAttempts: settings.modelRetry?.maxAttempts ?? modelRetryDefaults.maxAttempts,
+    maxWaitMillis: (settings.modelRetry?.maxWaitSeconds ?? modelRetryDefaults.maxWaitMillis / 1000) * 1000,
+    baseDelayMillis: (settings.modelRetry?.baseDelaySeconds ?? modelRetryDefaults.baseDelayMillis / 1000) * 1000,
+  }
   return {
     agents,
     agent,
@@ -268,6 +274,7 @@ export const resolveSettings = (settings: AgentLoopSettings) => {
     promptCache,
     toolConcurrency: settings.toolConcurrency ?? 8,
     maxStopContinues,
+    modelRetry,
   }
 }
 

@@ -23,6 +23,7 @@ import { Timeline, type TimelineRow } from './timeline.ts'
 import { type FindMatch, TranscriptFind } from './transcript-find.ts'
 import { TranscriptViewport } from './transcript-viewport.ts'
 import { Update } from './update.ts'
+import { RunWaits } from '@maocode/runs/contracts'
 
 /** A drawn region a mouse event can land on. Later entries are drawn on top. */
 export interface Hit {
@@ -273,6 +274,8 @@ const runLabel = (model: Model): RunLabel => {
   if (model.connection === 'failed') return { text: '✗ offline', style: 'error' }
   if (model.run !== null) {
     if (model.run.state === 'waitingApproval') return { text: '⏸ approval', style: 'warn' }
+    const reason = model.run.state === 'waiting' ? model.run.wait?.reason : undefined
+    if (reason !== undefined) return { text: `⏳ ${RunWaits.line({ reason, until: model.run.wait?.until ?? null, now: Date.now() })}`, style: 'warn' }
     if (model.run.state === 'running') return { text: `▶ step ${model.run.step}`, style: 'accent' }
     return { text: `▶ ${model.run.state}`, style: 'accent' }
   }

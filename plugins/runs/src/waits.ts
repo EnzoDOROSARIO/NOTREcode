@@ -1,11 +1,14 @@
 import { Clock, Duration, Effect, Schema } from 'effect'
 import type { WaitOutcome } from './contracts.ts'
 import type { RunControl } from './run-control.ts'
+import type { WaitReason } from './run-schemas.ts'
 import { activity, RunScope } from './run-scope.ts'
 
 export interface AwaitOptions {
   /** Names the wait across replays; defaults to its position among the body's waits. */
   readonly key?: string
+  /** Why the run waits, shown on every surface while it does (`PendingWait.reason`). */
+  readonly reason?: WaitReason
 }
 
 const waitKey = (options: AwaitOptions | undefined) =>
@@ -34,7 +37,10 @@ export const awaitTimer = (
       key,
       'at' in when ? Effect.succeed(when.at) : Effect.map(Clock.currentTimeMillis, now => now + Duration.toMillis(Duration.fromInputUnsafe(when.duration))),
     )
-    const outcome = yield* scope.wait(key, { kind: 'timer', until, event: null })
+    const outcome = yield* scope.wait(
+      key,
+      options?.reason === undefined ? { kind: 'timer', until, event: null } : { kind: 'timer', until, event: null, reason: options.reason },
+    )
     return { firedAt: outcome.at }
   })
 
@@ -54,5 +60,5 @@ export const awaitEvent = (event: string, options?: AwaitOptions & { readonly ti
             key,
             Effect.map(Clock.currentTimeMillis, now => now + Duration.toMillis(Duration.fromInputUnsafe(timeout))),
           )
-    return yield* scope.wait(key, { kind: 'event', until, event })
+    return yield* scope.wait(key, options?.reason === undefined ? { kind: 'event', until, event } : { kind: 'event', until, event, reason: options.reason })
   })

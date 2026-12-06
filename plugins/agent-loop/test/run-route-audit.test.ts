@@ -132,7 +132,8 @@ describe('route-attempt receipts on the native model step', () => {
         // One retry per rung: `models` registers its `retry` wrapper only when retries are on, and that wrapper is what
         // reports an attempted call, so `retries: 0` is the one shape that records no route at all.
         const settings: ModelsSettings = { fallbacks: [['a/m', 'b/m']], retry: { retries: 1, baseDelayMillis: 1, maxDelayMillis: 5 } }
-        const base = { home: dirs.home, workspace: dirs.workspace, agentLoop: { defaultModel: 'a/m' }, turns: [] }
+        // Waiting out the outage is off (`modelRetry.maxAttempts: 0`): the turn fails, and its receipt is what is left.
+        const base = { home: dirs.home, workspace: dirs.workspace, agentLoop: { defaultModel: 'a/m', modelRetry: { maxAttempts: 0 } }, turns: [] }
 
         const failed = yield* session(
           { ...base, models: { providers, settings } },

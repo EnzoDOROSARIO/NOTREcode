@@ -1493,6 +1493,25 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     palette: query => (query.runFailed ? [{ label: 'Retry failed turn', keywords: 'again rerun error', input: empty, contextual: true }] : []),
   }),
   action({
+    name: 'run.resume',
+    title: 'Retry the waiting turn now',
+    description:
+      "Ends the wait of the focused thread's turn at once, as Retry now on its rate-limit line does: the model step that a rate limit, an overload or a quota stopped runs again now instead of when the countdown ends. Spends model tokens: run only when the user asked.",
+    input: noInput,
+    run: call => {
+      const thread = currentThread(call.model)
+      if (typeof thread === 'string') return thread
+      if (thread.runControl.state !== 'waiting' || (thread.runControl.pendingWait?.reason?.retryNow ?? null) === null)
+        return "The focused thread's turn is not waiting out a rate limit."
+      return [
+        call.m.GotThreadsMessage({
+          key: call.model.currentPanel,
+          message: ThreadPanelMessage.GotRunControlMessage({ message: RunControlMessage.RetryNow() }),
+        }),
+      ]
+    },
+  }),
+  action({
     name: 'theme.choose',
     title: 'Choose the theme',
     description:
@@ -2391,6 +2410,7 @@ export const paletteless = {
   'timeline.tool.reveal': 'each line of an open group of tool calls is the reveal',
   'timeline.message.reveal': 'it needs a message id: the Media viewer’s Jump to message runs it',
   'timeline.earlier': 'the timeline reads older pages as the reader nears its top',
+  'run.resume': 'Retry now sits on the waiting turn’s own line, beside its countdown',
   'replay.seek': 'it needs a marker id: the scrubber’s rail and its ticks run it',
   'replay.play': 'the scrubber has its own Play and Pause button',
   'replay.rejoin': 'the scrubber shows its own Rejoin button while you left the presenter’s playhead',

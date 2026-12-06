@@ -170,6 +170,7 @@ const specs = {
   'dialog.choose': { affects: [Overlays], when: snapshot => snapshot.overlays.some(overlay => overlay.id === WebOverlays.dialog) },
   'run.interrupt': { affects: [`items.${WebItems.runs}`], when: listed(WebItems.runs) },
   'run.retry': { affects: [`items.${WebItems.runs}`], when: focused },
+  'run.resume': { affects: [`items.${WebItems.runs}`], when: focused },
   'theme.choose': { affects: ['theme'] },
   'zen.toggle': { affects: ['layout.zen'] },
   // Named layouts: switching and resetting replace the arrangement; saving changes the stored layouts and the shown name.

@@ -1,5 +1,5 @@
 import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
-import { RunState, RunTimeline, RunStates } from '@maocode/runs/contracts'
+import { RunState, RunTimeline, RunStates, RunWaits, WaitReason } from '@maocode/runs/contracts'
 import { RunStateIcons } from '../state-icons.ts'
 import { Schema } from 'effect'
 
@@ -30,6 +30,7 @@ const Run = Schema.Struct({
       kind: Schema.Literals(['timer', 'event', 'child']),
       until: Schema.NullOr(Schema.Number),
       event: Schema.NullOr(Schema.String),
+      reason: Schema.optionalKey(WaitReason),
     }),
   ),
   createdAt: Schema.Number,
@@ -64,7 +65,8 @@ const keyOf = (row: ScreenRow) => {
 const waitingFor = (run: Schema.Schema.Type<typeof Run>): string | undefined => {
   if (run.pendingApproval !== null) return `Waiting for approval: ${firstLine(run.pendingApproval.reason)}`
   if (run.pendingWait === null) return undefined
-  const { kind, until, event } = run.pendingWait
+  const { kind, until, event, reason } = run.pendingWait
+  if (reason !== undefined) return RunWaits.line({ reason, until, now: Date.now() })
   if (kind === 'child') return `Waiting for child run ${event ?? ''}`
   if (kind === 'event') return `Waiting for event ${event ?? ''}${until === null ? '' : ` until ${moment(until)}`}`
   return `Waiting for timer until ${moment(until ?? run.updatedAt)}`

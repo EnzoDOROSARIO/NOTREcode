@@ -237,7 +237,7 @@ const eventStep = (state: Sim, step: EventStep, index: number): boolean => {
   if (parked === undefined) {
     // The run parks in `waiting`: the real machine writes the wait and the journal records it, so a restart resumes
     // parked rather than re-deciding to wait.
-    transition(state, { type: 'waitRequested', key: `event:${step.name}`, kind: 'event', event: step.name, until })
+    transition(state, { type: 'waitRequested', reason: null, key: `event:${step.name}`, kind: 'event', event: step.name, until })
     state.trace.push({ at: state.now, lifetime: state.lifetime, kind: 'wait', name: step.name, outcome: 'parked' })
     if (!write(state, { step: index, write: 'wait', name: step.name, result: { until } })) return false
   }
@@ -268,7 +268,7 @@ const timerStep = (state: Sim, step: TimerStep, index: number): boolean => {
   const parked = parkedWait(state, index)
   const until = parked?.result.until ?? state.now + step.millis
   if (parked === undefined) {
-    transition(state, { type: 'waitRequested', key: `timer:${step.name}`, kind: 'timer', until, event: null })
+    transition(state, { type: 'waitRequested', reason: null, key: `timer:${step.name}`, kind: 'timer', until, event: null })
     state.trace.push({ at: state.now, lifetime: state.lifetime, kind: 'wait', name: step.name, outcome: 'parked' })
     if (!write(state, { step: index, write: 'wait', name: step.name, result: { until } })) return false
   }

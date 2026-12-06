@@ -258,6 +258,8 @@ export const ThreadViewModel = Schema.Struct({
    * is, then its row is drawn and revealed. Null when no jump waits.
    */
   seek: Schema.NullOr(Schema.Struct({ messageId: Schema.String, root: Schema.String })),
+  /** The run waits out a rate limit or an outage (its run control counts down): the timeline draws no "Working" line. */
+  waitingOut: Schema.Boolean,
   /**
    * The seq to read the page before the oldest loaded message from (`messages.list` with `order: "desc"`), from the
    * snapshot's `earlier`; null when the thread's first message is loaded, so nothing is left to ask for.
@@ -1091,6 +1093,7 @@ const liveItemsOf = (model: ThreadViewModel) =>
     me: model.me,
     defaultAuthor: `agent:${model.agent.id === '' ? model.threadAgent || 'default' : model.agent.id}`,
     busy: model.busy,
+    waiting: model.waitingOut,
     steers: model.steers,
     names: new Map(Object.entries(model.names)),
     expanded: model.expanded,
@@ -1963,6 +1966,7 @@ const emptyModel: ThreadViewModel = {
   opened: 0,
   shown: timelinePage,
   seek: null,
+  waitingOut: false,
   earlier: null,
   replay: false,
   project: '',
@@ -2044,6 +2048,7 @@ const rowsOf = (model: ThreadViewModel): ReadonlyArray<Item> => {
     model.me,
     model.agent.id,
     model.busy,
+    model.waitingOut,
     model.steers,
     model.names,
     model.expanded,

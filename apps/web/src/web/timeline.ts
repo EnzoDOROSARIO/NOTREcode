@@ -142,6 +142,8 @@ export interface TimelineInput {
   /** The default agent's participant id: its messages carry no name either. */
   readonly defaultAuthor: string
   readonly busy: boolean
+  /** The running turn waits out a rate limit (its card counts down): it does no work, so no "Working" line. */
+  readonly waiting?: boolean
   /** Steering messages by message id. */
   readonly steers?: Readonly<Record<string, SteerStatus>>
   /**
@@ -378,7 +380,7 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
         })
   }
   // A turn parked on a person does no work: the approval card is the one signal, not a "Working" clock beside it.
-  if (input.busy && !TimelineRead.parked(input.toolStatus))
+  if (input.busy && input.waiting !== true && !TimelineRead.parked(input.toolStatus))
     shown.push({ _tag: 'Working', key: 'working', since: lastHumanAt, thought: lastLine(input.live.reasoning ?? '') })
   const pinned = input.pinned ?? (() => false)
   const grouped = groupCalls({

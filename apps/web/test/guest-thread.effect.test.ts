@@ -25,6 +25,7 @@ const parked: RunControlFacts = {
   state: 'waitingApproval',
   reason: '',
   pendingApproval: { key: 'approval-1', reason: 'fs.write is not in the allow list' },
+  pendingWait: null,
   decided: null,
   call: {
     tool: 'Fs write',

@@ -11,6 +11,7 @@ import {
   runsReject,
   runsWatch,
   RunStates,
+  RunWaits,
 } from '@maocode/runs/contracts'
 import { type AttachmentInput, type MessagePart, messagesSend } from '@maocode/threads/contracts'
 import { Cause, Clock, Deferred, Effect, Fiber, Option, Queue, Ref, Schema, Semaphore, Stream } from 'effect'
@@ -108,8 +109,14 @@ const fromRunEvent = (entry: RunEvent): TurnEvent | undefined => {
   switch (entry.event._tag) {
     case 'Progress':
       return undefined
-    case 'Lifecycle':
-      return { type: 'run', state: entry.event.state, reason: entry.event.reason }
+    case 'Lifecycle': {
+      // An explained wait (a rate limit the run waits out) prints the line every surface draws, and how to end it now.
+      const wait = entry.event.state === 'waiting' ? entry.event.pendingWait : null
+      const reason = wait?.reason
+      if (wait === null || wait === undefined || reason === undefined) return { type: 'run', state: entry.event.state, reason: entry.event.reason }
+      const retryNow = reason.retryNow === null ? '' : ` Retry now: mao runs signal --event ${reason.retryNow} --run-id ${entry.runId}`
+      return { type: 'run', state: entry.event.state, reason: `${RunWaits.line({ reason, until: wait.until, now: entry.at })}.${retryNow}` }
+    }
     case 'Activity':
       return { type: 'run_activity', name: entry.event.name, status: entry.event.status, error: entry.event.error }
     case 'Compensation':

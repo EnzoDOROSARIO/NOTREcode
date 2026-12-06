@@ -16,7 +16,7 @@ import { activity, awaitApproval, awaitEvent, RunScope, StepRecords } from '@mao
 import { type Finish, ReasoningEffort, routeAttemptSink } from '@maocode/models/contracts'
 import { modelsLimits } from '@maocode/models'
 import { type MessagePart, type ModelChange, modelChangePartKind, messagesList } from '@maocode/threads/contracts'
-import { Deferred, Effect, Ref, Schema } from 'effect'
+import { Deferred, Duration, Effect, Ref, Schema } from 'effect'
 import { type Exposure, toolsExposed, toolsSearch } from '@maocode/mcp/contracts'
 import { workspaceRoot } from '@maocode/tools-core/contracts'
 import { assemblePrompt } from './context.ts'
@@ -25,6 +25,7 @@ import { type AgentEvent, AgentLoopFailure, type AgentMode, contextCompact } fro
 import { DeferredTools } from './deferred.ts'
 import { callModel, postOnce } from './engine.ts'
 import { ModelRecord } from './model-record.ts'
+import { LimitedStep, ModelRetry } from './model-retry.ts'
 import { CacheBreak } from './cache-break.ts'
 import { Conversation, partKinds, type StepMeta, type StepPrefix } from './history.ts'
 import { memoryForPrompt } from './memory.ts'
@@ -78,6 +79,9 @@ const ModelStep = Schema.Struct({
   promptThrough: Schema.Int,
   messageSeq: Schema.NullOr(Schema.Int),
 })
+
+/** A model step's committed result: its answer, or the failure a wait can fix (`model-retry.ts`). */
+const ModelAttempt = Schema.Union([LimitedStep, ModelStep])
 
 const ToolOutcome = Schema.Union([
   Schema.TaggedStruct('Done', { output: Schema.Json, isError: Schema.Boolean }),
@@ -681,6 +685,38 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
     const stepCap = agent.maxSteps
     // A stop check's reason is posted by the loop itself, so the model reads it as input rather than as its own words.
     const stopper: Invocation = { ...as, participant: { id: 'agent-loop/stop-check', kind: 'service' } }
+    /**
+     * The step's model call, waited out and tried again while a rate limit, an overload or a quota with a known reset
+     * stops it (owner round 52; `model-retry.ts`). Each failed attempt is committed, and each wait is a durable
+     * `awaitEvent` whose reason every surface draws as a countdown: a run resumed from its journal skips the attempts that
+     * failed and the waits that passed, and never repeats a call or a side effect. Retry now (`runs.signal` on
+     * `agent.retry-now:<runId>`) ends a wait at once; Stop cancels the parked run.
+     */
+    const answeredStep = (step: number) =>
+      Effect.gen(function* () {
+        const retryNow = ModelRetry.retryNowEvent(runId)
+        for (let attempt = 1; ; attempt++) {
+          const tried = yield* activity(
+            attempt === 1 ? `step:${step}:model` : `step:${step}:model:${attempt}`,
+            ({ idempotencyKey }) =>
+              modelStep(step, idempotencyKey).pipe(
+                Effect.catchTag('ModelError', error => {
+                  const limited = deps.settings.modelRetry.maxAttempts === 0 ? undefined : ModelRetry.limitedOf(error)
+                  return limited === undefined ? Effect.fail(error) : Effect.succeed(limited)
+                }),
+              ),
+            { output: ModelAttempt, replayCheck: committed => ('_tag' in committed ? Effect.succeed({}) : replayModelStep(promptOptions)(committed)) },
+          )
+          if (!('_tag' in tried)) return tried
+          const next = ModelRetry.plan({ limited: tried, attempt, settings: deps.settings.modelRetry, retryNow })
+          const key = `step:${step}:retry:${attempt}`
+          yield* awaitEvent(
+            retryNow,
+            next._tag === 'Wait' ? { key, reason: next.reason, timeout: Duration.millis(next.waitMillis) } : { key, reason: next.reason },
+          )
+        }
+      })
+
     for (let step = 1; ; step++) {
       if (stepCap !== undefined && step > stepCap) {
         yield* activity(
@@ -697,10 +733,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
         yield* StepRecords.outsideReplay(Effect.andThen(deps.markEnded(runId), deps.publish({ _tag: 'TurnFinished', ...base, step, stopReason: 'max-steps' })))
         return { steps: stepCap, stopReason: 'max-steps', seenThrough } satisfies TurnOutput
       }
-      const answer = yield* activity(`step:${step}:model`, ({ idempotencyKey }) => modelStep(step, idempotencyKey), {
-        output: ModelStep,
-        replayCheck: replayModelStep(promptOptions),
-      })
+      const answer = yield* answeredStep(step)
       seenThrough = Math.max(seenThrough, answer.promptThrough)
       if (answer.interrupted) {
         // The cancel recorded by agent.interrupt applies at this boundary and suspends the run as cancelled.

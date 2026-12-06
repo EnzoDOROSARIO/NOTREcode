@@ -391,7 +391,13 @@ const update = (current: ThreadPanelModel, message: ThreadPanelMessage): ThreadP
       return { model: { ...model, runControl: RunControlPart.init(message.ask.runId) }, commands: [] }
     case 'GotRunControlMessage': {
       const step = RunControlPart.update(model.runControl, message.message)
-      const next = { ...model, runControl: step.model, threadView: answeredApproval(model.threadView, model.runControl, step.model) }
+      const answered = answeredApproval(model.threadView, model.runControl, step.model)
+      const waitingOut = step.model.state === 'waiting' && step.model.pendingWait?.reason !== undefined
+      const next = {
+        ...model,
+        runControl: step.model,
+        threadView: answered.waitingOut === waitingOut ? answered : { ...answered, waitingOut },
+      }
       if (message.message._tag !== 'Retried') return { model: next, commands: wrapped(step.commands, fromRunControl) }
       // The retried run is the thread's turn again: the composer offers Stop and the working line comes back.
       const resumed = threadViewStepped(next, ThreadViewPart.update(next.threadView, ThreadViewMessage.Retried({ runId: message.message.runId })))

@@ -50,6 +50,12 @@ describe('the web command catalog', () => {
     for (const command of declared) assert.include(command.label, command.label.trim(), `${command.id} has a label`)
   })
 
+  // Found 2026-12-07: `page.run.retryNow` broke every WebMCP pairing in the browser, because a page tool name takes
+  // lowercase words between dots only. The catalog says so before a browser does.
+  it('names every command in lowercase words between dots, the only shape a page tool takes', () => {
+    for (const command of declared) assert.match(command.id, /^[a-z][a-z0-9]*(\.[a-z][a-z0-9-]*)+$/u, `${command.id} is lowercase and dotted`)
+  })
+
   it('says who may run each command: a page tool for an agent, a person for everything else', () => {
     const forAgents = declared.filter(command => command.authority === 'any').map(command => command.id.replace('page.', ''))
     assert.deepEqual(

@@ -20,6 +20,7 @@ const parked: RunControlFacts = {
   state: 'waitingApproval',
   reason: '',
   pendingApproval: { key: 'approval-1', reason: 'fs.write is not in the allow list' },
+  pendingWait: null,
   decided: null,
   call: {
     tool: 'Fs write',
@@ -56,6 +57,50 @@ describe('the run control card draws the run the thread panel publishes', () => 
       s.click(Locator.attr('id', 'approve-thread')).emitted(RunControlEvents.ApproveForThread())
       s.click(Locator.attr('id', 'reject')).emitted(RunControlEvents.Reject())
       s.keydown(Locator.attr('id', 'approval'), 'Enter', { meta: true }).emitted(RunControlEvents.Approve())
+    }),
+  )
+
+  // Owner round 52 (Claude Code, Codex): a rate limit no longer ends the turn with a Retry button; the run waits, the card
+  // counts down, Retry now ends the wait and Stop cancels it. Parked after its attempts, it says so and keeps both.
+  it.effect('a run waiting out a rate limit counts down with Retry now and Stop; parked, it says how many attempts failed', () =>
+    Effect.gen(function* () {
+      const reason = {
+        label: 'Rate limited',
+        detail: 'opencode-go rate-limited the request',
+        hint: null,
+        attempt: 2,
+        attempts: 8,
+        retryNow: 'agent.retry-now:r1',
+      }
+      // A deadline far ahead, so the line reads hours whatever the clock says; the countdown's words are RunWaits' own test.
+      const until = Date.UTC(2100, 0, 1)
+      const s = yield* opened('rc-wait', {
+        ...parked,
+        state: 'waiting',
+        pendingApproval: null,
+        call: null,
+        pendingWait: { key: 'w', kind: 'event', until, event: 'agent.retry-now:r1', reason },
+      })
+      s.expect(Locator.attr('id', 'run-wait-line')).toHaveText(/^Rate limited · retrying in \d+ h \d\d min · attempt 2 of 8$/u)
+      s.expect(Locator.attr('id', 'run-wait')).toHaveText(/Retry nowStopopencode-go rate-limited the request$/u)
+      s.click(Locator.attr('id', 'run-retry-now')).emitted(RunControlEvents.RetryNow())
+      s.click(Locator.attr('id', 'run-stop')).emitted(RunControlEvents.Stop())
+      const parkedAfter = yield* opened('rc-parked-wait', {
+        ...parked,
+        state: 'waiting',
+        pendingApproval: null,
+        call: null,
+        pendingWait: {
+          key: 'w',
+          kind: 'event',
+          until: null,
+          event: 'agent.retry-now:r1',
+          reason: { ...reason, attempt: 8, hint: 'Retry later or configure a fallback chain.' },
+        },
+      })
+      parkedAfter.expect(Locator.attr('id', 'run-wait-line')).toHaveText('Rate limited · paused after 8 attempts')
+      parkedAfter.expect(Locator.attr('id', 'run-retry-now')).toExist()
+      parkedAfter.expect(Locator.attr('id', 'retry')).toBeAbsent()
     }),
   )
 

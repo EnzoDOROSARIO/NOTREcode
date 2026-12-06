@@ -1,4 +1,4 @@
-import { PendingApproval } from '@maocode/runs/contracts'
+import { PendingApproval, PendingWait } from '@maocode/runs/contracts'
 import { Schema } from 'effect'
 import { makePanelChannels } from '../effect-ui/panel-channel.ts'
 
@@ -31,6 +31,8 @@ export const RunControlFacts = Schema.Struct({
   state: Schema.String,
   reason: Schema.String,
   pendingApproval: Schema.NullOr(PendingApproval),
+  /** The explained wait the run rests in: the card's countdown line with Retry now and Stop. */
+  pendingWait: Schema.NullOr(PendingWait),
   decided: Decided,
   /** The call the run is parked on, read from the thread view; absent until its event arrives. */
   call: Schema.NullOr(RunControlCall),
@@ -46,6 +48,7 @@ const emptyFacts: RunControlFacts = {
   state: '',
   reason: '',
   pendingApproval: null,
+  pendingWait: null,
   decided: null,
   call: null,
   answering: false,
@@ -68,6 +71,7 @@ const sameFacts = (left: RunControlFacts, right: RunControlFacts): boolean =>
   left.state === right.state &&
   left.reason === right.reason &&
   left.pendingApproval === right.pendingApproval &&
+  left.pendingWait === right.pendingWait &&
   left.decided === right.decided &&
   sameCall(left.call, right.call) &&
   left.answering === right.answering &&

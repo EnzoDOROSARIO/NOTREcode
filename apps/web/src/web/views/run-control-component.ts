@@ -1,6 +1,7 @@
 import { Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { Schema, Stream } from 'effect'
+import { RunWaits } from '@maocode/runs/contracts'
+import { Clock, Schedule, Schema, Stream } from 'effect'
 import { classes, inlineError } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { buttonClasses } from '../ui/button-classes.ts'
@@ -30,10 +31,29 @@ export const RunControlMessage = UiSchema.TaggedEnum({
   ClickedApproveForThread: {},
   ClickedReject: {},
   ClickedRetry: {},
+  ClickedRetryNow: {},
+  ClickedStop: {},
+  /** A second passed while a wait counts down: the line says the new time left. */
+  Ticked: { now: Schema.Number },
 })
 
-/** The answer the person chose (the thread panel sends it with the approval key it holds), or Retry on a failed run. */
-export const RunControlEvents = UiSchema.TaggedEnum({ Approve: {}, ApproveForThread: {}, Reject: {}, Retry: {} })
+/**
+ * The answer the person chose (the thread panel sends it with the approval key it holds), Retry on a failed run, or
+ * Retry now and Stop on a run waiting out a rate limit.
+ */
+export const RunControlEvents = UiSchema.TaggedEnum({ Approve: {}, ApproveForThread: {}, Reject: {}, Retry: {}, RetryNow: {}, Stop: {} })
+
+/** The facts the thread panel publishes and the clock a countdown reads. */
+const RunControlModel = Schema.Struct({ ...RunControlFacts.fields, now: Schema.Number })
+
+/** Explained and counting down: the wait the card ticks once a second for (`RunWaits.line`). */
+const countingDown = (facts: typeof RunControlModel.Type): boolean =>
+  facts.state === 'waiting' && facts.pendingWait?.reason !== undefined && facts.pendingWait.until !== null
+
+const ticks = Stream.fromSchedule(Schedule.spaced('1 second')).pipe(
+  Stream.mapEffect(() => Clock.currentTimeMillis),
+  Stream.map(now => RunControlMessage.Ticked({ now })),
+)
 
 /**
  * The row that holds the two answers, and what each answer carries. Exported as declarations, not as class strings, so
@@ -111,6 +131,23 @@ const styles = {
   more: css.class({ justifySelf: 'start', maxWidth: '100%', width: '100%' }),
   moreToggle: css.class({ color: 'fg-muted', cursor: 'pointer', fontSize: 'xs' }),
   reason: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs' }),
+  // Claude Code's and Codex's retry line: what stopped the turn and the time left, the two ways out at its end.
+  wait: css.class({
+    display: 'grid',
+    gap: 0.25,
+    paddingBlock: 1,
+    paddingInline: 1.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'md',
+    backgroundColor: 'bg-raised',
+  }),
+  waitHead: css.class({ display: 'flex', alignItems: 'center', gap: 1.5, phone: { flexDirection: 'column', alignItems: 'stretch' } }),
+  waitLine: css.class({ flex: '1', minWidth: 0, margin: 0, display: 'flex', alignItems: 'center', gap: 1, fontVariantNumeric: 'tabular-nums' }),
+  waitDot: css.class({ flex: 'none', width: '7px', height: '7px', borderRadius: 'round', backgroundColor: 'warning' }),
+  waitActions: css.class({ display: 'flex', gap: 1, phone: { flexDirection: 'column' } }),
+  waitDetail: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs', overflowWrap: 'anywhere' }),
   // DSH and Linear put the way out next to the failure: the line, then Retry at its end, on its first line.
   failure: css.class({ display: 'flex', alignItems: 'baseline', gap: 1.5, phone: { flexDirection: 'column', alignItems: 'stretch' } }),
   failureText: css.class({ flex: '1', minWidth: 0 }),
@@ -132,18 +169,22 @@ const styles = {
 const RunControlDef = Html.component({
   name: 'RunControl',
   props: RunControlProps,
-  model: RunControlFacts,
+  model: RunControlModel,
   message: RunControlMessage,
   events: RunControlEvents,
 })
 
 export const RunControl = RunControlDef.make({
-  init: $ => $.set(runControlChannels.of($.props.panel).current()),
+  init: $ => $.set({ ...runControlChannels.of($.props.panel).current(), now: Date.now() }),
   subscriptions: $ => [
     Subscription.make('facts', runControlChannels.of($.props.panel).changes.pipe(Stream.map(facts => RunControlMessage.Received({ facts })))),
+    ...(countingDown($.model) ? [Subscription.make('tick', ticks)] : []),
   ],
   update: {
-    Received: ($, { facts }) => $.set(facts),
+    Received: ($, { facts }) => $.set({ ...facts, now: Date.now() }),
+    Ticked: ($, { now }) => $.set({ ...$.model, now }),
+    ClickedRetryNow: $ => ($.model.pendingWait?.reason?.retryNow === null || $.model.answering ? $ : $.emit(RunControlEvents.RetryNow())),
+    ClickedStop: $ => ($.model.pendingWait === null || $.model.answering ? $ : $.emit(RunControlEvents.Stop())),
     ClickedApprove: $ => ($.model.pendingApproval === null || $.model.answering ? $ : $.emit(RunControlEvents.Approve())),
     ClickedApproveForThread: $ => ($.model.pendingApproval === null || $.model.answering ? $ : $.emit(RunControlEvents.ApproveForThread())),
     ClickedReject: $ => ($.model.pendingApproval === null || $.model.answering ? $ : $.emit(RunControlEvents.Reject())),
@@ -171,6 +212,45 @@ export const RunControl = RunControlDef.make({
           ]
         : []
     const error = facts.error === '' ? [] : [h.p.attr('id', id('run-error')).class(inlineError).attr('role', 'alert').children(facts.error)]
+    // A rate limit or an outage the run waits out (owner round 52): the countdown, then Retry now and Stop.
+    const reason = facts.state === 'waiting' ? facts.pendingWait?.reason : undefined
+    const until = facts.pendingWait?.until ?? null
+    const waitButton = (label: string, buttonId: string, message: typeof RunControlMessage.Type) =>
+      h.button
+        .attr('type', 'button')
+        .attr('id', id(buttonId))
+        .disabled(facts.answering)
+        .attr('aria-busy', facts.answering ? 'true' : undefined)
+        .class(`${buttonClasses.secondarySm} ${styles.answer}`)
+        .on('click', message)
+        .children(label)
+    const waiting =
+      reason === undefined
+        ? []
+        : [
+            h.div
+              .attr('id', id('run-wait'))
+              .class(styles.wait)
+              .attr('data-until', until === null ? 'parked' : String(until))
+              .children(
+                h.div.class(styles.waitHead).children(
+                  h.p
+                    .attr('id', id('run-wait-line'))
+                    .class(styles.waitLine)
+                    .attr('role', 'status')
+                    .children(h.span.class(styles.waitDot).attr('aria-hidden', 'true'), RunWaits.line({ reason, until, now: facts.now })),
+                  h.div
+                    .class(styles.waitActions)
+                    .children(
+                      ...(reason.retryNow === null ? [] : [waitButton('Retry now', 'run-retry-now', RunControlMessage.ClickedRetryNow())]),
+                      waitButton('Stop', 'run-stop', RunControlMessage.ClickedStop()),
+                    ),
+                ),
+                ...[reason.detail, reason.hint]
+                  .filter((text): text is string => text !== null && text !== '')
+                  .map(text => h.p.class(styles.waitDetail).children(text)),
+              ),
+          ]
     const decided =
       facts.decided === null
         ? []
@@ -186,7 +266,7 @@ export const RunControl = RunControlDef.make({
       return h.div
         .attr('id', id('run-control'))
         .class(styles.runControl)
-        .children(...decided, ...failure, ...error)
+        .children(...decided, ...waiting, ...failure, ...error)
     // D22: arguments may hold a secret, and only a decider needs them; the redaction reads like every other one. A page
     // that joined after the call was asked has no call yet, yet the wait's request says arguments exist.
     const operation = facts.call?.operation ?? pending.request?.tool ?? ''

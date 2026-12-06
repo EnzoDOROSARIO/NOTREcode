@@ -1,6 +1,7 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
-import { PendingApproval, RunEvent, runsApprove, runsReject, runsRetry, runsWatch } from '@maocode/runs/contracts'
+import { agentInterrupt } from '@maocode/agent-loop/contracts'
+import { PendingApproval, PendingWait, RunEvent, runsApprove, runsReject, runsRetry, runsSignal, runsWatch } from '@maocode/runs/contracts'
 import { Effect, Layer, Option, Schema, Stream } from 'effect'
 import { explainError } from '../../errors.ts'
 import { scopedId } from '../../id-scope.ts'
@@ -22,6 +23,8 @@ export const RunControlModel = Schema.Struct({
   state: Schema.String,
   reason: Schema.String,
   pendingApproval: Schema.NullOr(PendingApproval),
+  /** The explained wait the run rests in (a rate limit's countdown, a parked retry): the card draws its line, Retry now and Stop. */
+  pendingWait: Schema.NullOr(PendingWait),
   /** An answer is on its way: both buttons wait for it. */
   answering: Schema.Boolean,
   /** The approval a lost race answered: the winning kind and the name it resolved to, until the run says something new. */
@@ -46,6 +49,12 @@ export const RunControlMessage = UiSchema.TaggedEnum({
   NamedDecider: { by: Schema.String, name: Schema.String },
   /** `runs.retry` answered: the run is live again, so the failure line goes and the thread works. */
   Retried: { runId: Schema.String, state: Schema.String },
+  /** Retry now on a waiting run's line, or `page.run.resume`: ends the wait at once (`runs.signal` on the wait's event). */
+  RetryNow: {},
+  /** Stop on a waiting run's line: the run is cancelled (`agent.interrupt`), as the composer's Stop does. */
+  Stop: {},
+  /** The signal or the stop was delivered; the run's own events move the line. */
+  Delivered: {},
   Failed: { message: Schema.String, tag: Schema.String },
 })
 export type RunControlMessage = typeof RunControlMessage.Type
@@ -138,9 +147,37 @@ class RetryRun extends Command.Service<RetryRun>()('RetryRun', { args: { runId: 
   )
 }
 
+/** Ends a run's wait at once: the event its reason names (`WaitReason.retryNow`), delivered to this run only. */
+class SignalRun extends Command.Service<SignalRun>()('SignalRun', { args: { runId: Schema.String, event: Schema.String }, success: RunControlMessage }) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ runId, event }) =>
+        client.invoke(runsSignal, { runId, event }).pipe(
+          Effect.as(RunControlMessage.Delivered()),
+          Effect.catch(error => Effect.succeed(failed(error))),
+        )
+    }),
+  )
+}
+
+/** Stops a waiting run as the composer's Stop does: `agent.interrupt`, which cancels a parked run at once. */
+class StopRun extends Command.Service<StopRun>()('StopRun', { args: { runId: Schema.String }, success: RunControlMessage }) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ runId }) =>
+        client.invoke(agentInterrupt, { runId }).pipe(
+          Effect.as(RunControlMessage.Delivered()),
+          Effect.catch(error => Effect.succeed(failed(error))),
+        )
+    }),
+  )
+}
+
 interface RunControlStep {
   readonly model: RunControlModel
-  readonly commands: ReadonlyArray<Command.Command<RunControlMessage, AnswerApproval | RetryRun | NameDecider>>
+  readonly commands: ReadonlyArray<Command.Command<RunControlMessage, AnswerApproval | RetryRun | NameDecider | SignalRun | StopRun>>
 }
 
 const init = (runId: string): RunControlModel => ({
@@ -148,6 +185,7 @@ const init = (runId: string): RunControlModel => ({
   state: '',
   reason: '',
   pendingApproval: null,
+  pendingWait: null,
   answering: false,
   decided: null,
   error: '',
@@ -175,7 +213,14 @@ const update = (model: RunControlModel, message: RunControlMessage): RunControlS
     case 'ReceivedRunEvent': {
       const event = message.event.event
       if (event._tag !== 'Lifecycle') return { model, commands: [] }
-      const moved = { ...model, state: event.state, reason: event.reason ?? '', pendingApproval: event.pendingApproval }
+      const moved = {
+        ...model,
+        state: event.state,
+        reason: event.reason ?? '',
+        pendingApproval: event.pendingApproval,
+        pendingWait: event.state === 'waiting' ? (event.pendingWait ?? null) : null,
+        answering: event.state === 'waiting' || event.state === model.state ? model.answering : false,
+      }
       // Everyone's receipt (Slack's "Approved by @x" in place of the buttons): it stays after the turn ends, until
       // another approval waits.
       if (event.answered !== undefined)
@@ -206,6 +251,18 @@ const update = (model: RunControlModel, message: RunControlMessage): RunControlS
       }
     case 'Retried':
       return { model: { ...model, state: message.state, reason: '', answering: false, decided: null, error: '', errorTag: '' }, commands: [] }
+    case 'RetryNow': {
+      const event = model.pendingWait?.reason?.retryNow ?? null
+      return event === null || model.answering || model.runId === ''
+        ? { model, commands: [] }
+        : { model: { ...model, answering: true, error: '', errorTag: '' }, commands: [SignalRun.make({ runId: model.runId, event })] }
+    }
+    case 'Stop':
+      return model.pendingWait === null || model.answering || model.runId === ''
+        ? { model, commands: [] }
+        : { model: { ...model, answering: true, error: '', errorTag: '' }, commands: [StopRun.make({ runId: model.runId })] }
+    case 'Delivered':
+      return { model: { ...model, answering: false }, commands: [] }
     case 'Failed':
       return { model: { ...model, answering: false, error: message.message, errorTag: message.tag }, commands: [] }
   }
@@ -251,6 +308,10 @@ const answerOf = (event: typeof RunControlEvents.Type): RunControlMessage => {
       return RunControlMessage.Reject()
     case 'Retry':
       return RunControlMessage.Retry()
+    case 'RetryNow':
+      return RunControlMessage.RetryNow()
+    case 'Stop':
+      return RunControlMessage.Stop()
   }
 }
 
@@ -261,6 +322,7 @@ const view = <M>(h: Html.H<M>, model: RunControlModel, inputs: RunControlInputs<
     state: model.state,
     reason: model.reason,
     pendingApproval: model.pendingApproval,
+    pendingWait: model.pendingWait,
     decided: model.decided,
     call: inputs.call,
     answering: model.answering,
@@ -283,7 +345,7 @@ const view = <M>(h: Html.H<M>, model: RunControlModel, inputs: RunControlInputs<
 /** The run control part: what the shell root calls for each thread panel. */
 export class RunControlPart {
   /** What the run control's Command needs: the page's connection. */
-  static readonly layer = Layer.mergeAll(AnswerApproval.layer, RetryRun.layer, NameDecider.layer)
+  static readonly layer = Layer.mergeAll(AnswerApproval.layer, RetryRun.layer, NameDecider.layer, SignalRun.layer, StopRun.layer)
   static readonly init = init
   static readonly update = update
   static readonly subscriptions = subscriptions

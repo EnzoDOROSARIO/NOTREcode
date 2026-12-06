@@ -7,7 +7,7 @@ import type { InboxCounts, InboxItem } from '@maocode/inbox/contracts'
 import type { ToolDescriptor } from '@maocode/mcp/contracts'
 import type { ModelInfo } from '@maocode/models/contracts'
 import type { ReviewSummary } from '@maocode/reviews/contracts'
-import type { RunState, RunSummary } from '@maocode/runs/contracts'
+import type { PendingWait, RunState, RunSummary } from '@maocode/runs/contracts'
 import type { Message, MessagesEvent, Thread, ThreadSearchHit, ThreadsEvent } from '@maocode/threads/contracts'
 import type { PendingDialog } from '@maocode/ui-control/dialog'
 import type { Schema } from 'effect'
@@ -150,6 +150,8 @@ interface ActiveRun {
   readonly runId: string
   readonly state: RunState
   readonly step: number
+  /** The explained wait a `waiting` run rests in (a rate limit's countdown), read with `runs.get`; absent otherwise. */
+  readonly wait?: PendingWait | null | undefined
 }
 
 /** The pending question an agent asked in the open thread (`questions.ask`): the card's text, its options and its mode. */

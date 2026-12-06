@@ -2,7 +2,7 @@ import { Effect, Schema, type Types } from 'effect'
 import { createActor, setup, type Snapshot } from 'xstate'
 import { restoreActor } from 'xstate/persist'
 import { ApprovalMode } from './approval.ts'
-import { ApprovalRequest, PendingApproval, PendingWait, runMachineId, runMachineVersion, RunState, StoppedBy } from './run-schemas.ts'
+import { ApprovalRequest, PendingApproval, PendingWait, runMachineId, runMachineVersion, RunState, StoppedBy, WaitReason } from './run-schemas.ts'
 
 const RunContext = Schema.Struct({
   runId: Schema.String,
@@ -24,7 +24,8 @@ const stopWithReason = Schema.toStandardSchemaV1(Schema.Struct({ reason: Schema.
 const approvalRequested = Schema.toStandardSchemaV1(
   Schema.Struct({ key: Schema.String, reason: Schema.String, onReject: Schema.NullOr(ApprovalMode), request: Schema.NullOr(ApprovalRequest) }),
 )
-const waitRequested = Schema.toStandardSchemaV1(PendingWait)
+/** `reason` is required here (nullable) so the event payload is complete; the persisted wait omits it when absent. */
+const waitRequested = Schema.toStandardSchemaV1(Schema.Struct({ ...PendingWait.fields, reason: Schema.NullOr(WaitReason) }))
 
 /** The persisted wait: `onReject` and `request` only when the event names them. */
 const pendingOf = (event: {
@@ -92,7 +93,13 @@ const runMachine = setup({
         }),
         waitRequested: ({ context, event }) => ({
           target: 'waiting',
-          context: { ...context, pendingWait: { key: event.key, kind: event.kind, until: event.until, event: event.event } },
+          context: {
+            ...context,
+            pendingWait:
+              event.reason === null
+                ? { key: event.key, kind: event.kind, until: event.until, event: event.event }
+                : { key: event.key, kind: event.kind, until: event.until, event: event.event, reason: event.reason },
+          },
         }),
         pause: ({ context, event }) => ({ target: 'paused', context: { ...context, stoppedBy: event.stoppedBy } }),
         finish: { target: 'completed' },

@@ -318,6 +318,41 @@
           "phone": "apps/web/artifacts/follow-ups/02-context-updated-phone.png"
         }
       ]
+    },
+    {
+      "id": "rate-limit-wait",
+      "title": "A rate limit waits with a countdown and resumes, instead of failing the turn",
+      "summary": "A model step that a rate limit, an overload, a provider or network error, or a quota with a known reset stopped no longer ends the turn with a Retry button (Claude Code, Codex, t3code). The models plugin first walks the agent's fallback chain; when every route failed, the run waits as a durable wait whose reason every surface draws: the web card counts down \"Rate limited · retrying in 42 s · attempt 2 of 8\" with Retry now and Stop, the TUI status line and `mao` print the same line. The wait is the provider's retry-after, else exponential backoff from agent-loop.modelRetry.baseDelaySeconds capped at maxWaitSeconds; a quota waits for its reset. After maxAttempts, or for a longer wait, the run parks as resumable (\"paused after 8 attempts\"): Retry now (page.run.resume, runs.signal) resumes it. Each failed attempt and each wait is journaled, so a run resumed after a restart repeats no model call and no tool call.",
+      "surfaces": ["agent"],
+      "operations": ["agent.run", "runs.signal"],
+      "settings": ["agent-loop.modelRetry"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/model-retry.test.ts",
+          "test": "waits with its reason, resumes on Retry now without repeating the tool call, then parks as resumable after its attempts"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/model-retry.test.ts",
+          "test": "waits what the provider asked, else backs off exponentially from the base, capped at the max wait"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/run-control.effect.test.ts",
+          "test": "a run waiting out a rate limit counts down with Retry now and Stop; parked, it says how many attempts failed"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/rate-limit-wait.system.test.ts",
+          "test": "counts down with Retry now and Stop, parks as resumable after its attempts, and answers once resumed"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/r52-timeline/ratelimit-wait-1280.png",
+          "phone": "apps/web/artifacts/r52-timeline/ratelimit-parked-390.png"
+        }
+      ]
     }
   ]
 }

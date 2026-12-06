@@ -50,11 +50,51 @@ export type PendingApproval = typeof PendingApproval.Type
  * `runs.signal`), optionally bounded by `until` as a timeout, or a child run (`event` is `run.child:<childRunId>`; the
  * engine wakes the parent when the child settles). Nothing in memory has to survive for it to fire.
  */
+/**
+ * Why a run waits, in a person's words, for every surface to draw the same line (Claude Code's "Rate limited · retrying
+ * in 42 s"): `label` leads, `detail` says what happened, `hint` the way out. `attempt` of `attempts` when the wait is a
+ * retry. `retryNow` names the event that ends the wait at once (`runs.signal`), so a "Retry now" knows what to send.
+ */
+export const WaitReason = Schema.Struct({
+  label: Schema.String,
+  detail: Schema.NullOr(Schema.String),
+  hint: Schema.NullOr(Schema.String),
+  attempt: Schema.NullOr(Schema.Int),
+  attempts: Schema.NullOr(Schema.Int),
+  retryNow: Schema.NullOr(Schema.String),
+})
+export type WaitReason = typeof WaitReason.Type
+
+/** "42 s", "3 min 05 s", "1 h 12 min": how long until a wait ends, to the second while it is short. */
+const countdown = (millis: number): string => {
+  const seconds = Math.max(0, Math.ceil(millis / 1000))
+  if (seconds < 60) return `${seconds} s`
+  const minutes = Math.floor(seconds / 60)
+  if (minutes < 60) return `${minutes} min ${String(seconds % 60).padStart(2, '0')} s`
+  return `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, '0')} min`
+}
+
+/**
+ * The one line every surface draws for an explained wait (Claude Code's "Rate limited · retrying in 42 s"): the web
+ * card ticks it, the TUI status line and the CLI print it, the runs panels lead their row with it. A wait with no
+ * deadline is parked: only a person (Retry now) or a signal ends it.
+ */
+const waitLine = (input: { readonly reason: WaitReason; readonly until: number | null; readonly now: number }): string =>
+  input.until === null
+    ? `${input.reason.label} · paused${input.reason.attempt === null ? '' : ` after ${input.reason.attempt} ${input.reason.attempt === 1 ? 'attempt' : 'attempts'}`}`
+    : `${input.reason.label} · retrying in ${countdown(input.until - input.now)}${input.reason.attempt === null || input.reason.attempts === null ? '' : ` · attempt ${input.reason.attempt} of ${input.reason.attempts}`}`
+
+export class RunWaits {
+  static readonly line = waitLine
+}
+
 export const PendingWait = Schema.Struct({
   key: Schema.String,
   kind: Schema.Literals(['timer', 'event', 'child']),
   until: Schema.NullOr(Schema.Number),
   event: Schema.NullOr(Schema.String),
+  /** Optional: a wait nobody explained (and every wait journaled before reasons existed) has none. */
+  reason: Schema.optionalKey(WaitReason),
 })
 export type PendingWait = typeof PendingWait.Type
 

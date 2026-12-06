@@ -533,7 +533,7 @@ const makeEngine = (options: {
               return outcome
             }
             yield* journal.recordWait({ runId, key, kind: spec.kind, until: spec.until, event: spec.event })
-            yield* transition({ type: 'waitRequested', key, kind: spec.kind, until: spec.until, event: spec.event })
+            yield* transition({ type: 'waitRequested', key, kind: spec.kind, until: spec.until, event: spec.event, reason: spec.reason ?? null })
             if (spec.until !== null) yield* PubSub.publish(options.timers, undefined)
             // An event delivered before the wait was persisted is applied here instead of being lost.
             yield* drain
@@ -549,7 +549,7 @@ const makeEngine = (options: {
             const key = `child-wait:${childRunId.slice(runId.length + 1)}:${crypto.randomUUID().slice(0, 8)}`
             const event = childEvent(childRunId)
             yield* journal.recordWait({ runId, key, kind: 'child', until: null, event })
-            yield* transition({ type: 'waitRequested', key, kind: 'child', until: null, event })
+            yield* transition({ type: 'waitRequested', key, kind: 'child', until: null, event, reason: null })
             // The child may have settled between the parent's look and the parked wait: wake now instead of never.
             const child = yield* journal.loadRun(childRunId)
             if (Option.isSome(child) && RunStates.isTerminal(RunLifecycle.read(child.value.snapshot).state))

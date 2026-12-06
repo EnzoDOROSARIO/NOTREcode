@@ -1,9 +1,20 @@
 import { defineOperation, type Kernel, OperationDenied, PlanDrift } from '@maocode/kernel'
 import { Effect, Option, Schema, Stream } from 'effect'
 import { ApprovalRemember } from './approval.ts'
-import { CompensationState, PendingApproval, PendingWait, runMachineId, runMachineVersion, RunState, RunStateFilter, StoppedBy } from './run-schemas.ts'
+import {
+  CompensationState,
+  PendingApproval,
+  PendingWait,
+  runMachineId,
+  runMachineVersion,
+  RunState,
+  RunStateFilter,
+  RunWaits,
+  StoppedBy,
+  WaitReason,
+} from './run-schemas.ts'
 
-export { CompensationState, PendingApproval, PendingWait, RunState, StoppedBy }
+export { CompensationState, PendingApproval, PendingWait, RunState, RunWaits, StoppedBy, WaitReason }
 
 export class RunNotFound extends Schema.TaggedError<RunNotFound>()('RunNotFound', {
   runId: Schema.String,
