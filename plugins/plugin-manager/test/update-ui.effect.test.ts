@@ -68,7 +68,7 @@ const panel = () => Effect.map(HtmlScene.make(UpdateMaocodeNoDeps, {}), s => s.r
 
 describe('Update maocode', () => {
   it.effect(
-    'ui.contributions lists the Update maocode panel and its status chip for plugin-manager',
+    'ui.contributions lists the Update maocode panel, its rail count and its status chip for plugin-manager',
     () =>
       Effect.gen(function* () {
         const { home } = yield* scratch
@@ -85,6 +85,8 @@ describe('Update maocode', () => {
           title: 'Update maocode',
           source: { _tag: 'Island', module: '@maocode/plugin-manager/ui/update' },
         })
+        // The rail item counts the revisions waiting, as every badged panel's does: `installation.updates`'s `behind`.
+        assert.deepInclude(panel, { badge: { operation: 'installation.updates', field: 'behind' } })
         const item = entries.find(entry => entry._tag === 'SlotItem' && entry.id === 'maocode-update.chip')
         assert.deepInclude(item, { slot: 'statusbar.items', source: { _tag: 'Island', module: '@maocode/plugin-manager/ui/update-chip' } })
       }).pipe(Effect.provide(NodeServices.layer)),
