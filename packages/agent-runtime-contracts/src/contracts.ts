@@ -334,16 +334,21 @@ export type ExternalModelCatalog = typeof ExternalModelCatalog.Type
 
 /**
  * The seam an account plugin fills: which exact model ids an external agent's CLI offers, per account profile, so a
- * picker can offer a (agent, model) pair instead of a name the CLI may refuse. A read happens only when a caller asks for
- * the catalog (`agents.list { includeModels: true }`): it starts the CLI once per stale profile, sends no prompt and
- * spends no tokens.
+ * picker can offer a (agent, model) pair instead of a name the CLI may refuse. Listing never starts a CLI (owner round
+ * 37): a plain ask answers what an earlier read recorded; only `read: true` (`agents.list { readModels: true }`, the AI
+ * accounts panel) starts the CLI once per stale profile, sends no prompt and spends no tokens.
  */
 export const agentExternalModels = defineOperation({
   id: 'agent.external.models',
   kind: 'query',
   description:
-    "The exact model ids an external agent's CLI offers for its enabled accounts, under cli.<kind>.models: discovered when that CLI documents a machine read (Codex app-server model/list), configured when only the installation lists them. Reads one page per stale profile and spends no tokens. Never returns a path or a credential.",
-  input: Schema.Struct({ agent: Schema.String }),
+    "The exact model ids an external agent's CLI offers for its enabled accounts, under cli.<kind>.models: discovered when that CLI documents a machine read (Codex app-server model/list), configured when only the installation lists them. Answers the recorded readings; `read: true` starts each stale profile's CLI for one page, spending no tokens. Never returns a path or a credential.",
+  input: Schema.Struct({
+    agent: Schema.String,
+    read: Schema.optionalKey(Schema.Boolean).annotate({
+      description: "Start each stale profile's CLI to read its catalog (process time, no tokens); without it only what an earlier read recorded.",
+    }),
+  }),
   output: ExternalModelCatalog,
   matchKey: input => input.agent,
 })

@@ -31,6 +31,8 @@ const PickerAccount = Schema.Struct({
   id: Schema.String,
   name: Schema.String,
   kind: Schema.String,
+  /** An API key's provider, which the group of its models is titled with; null for a CLI login. */
+  provider: Schema.NullOr(Schema.String),
   /** What is left of its tightest plan window, in percent; `null` before any reading. */
   left: Schema.NullOr(Schema.Number),
   /** That window's name: \"Weekly\", \"5-hour\". */
@@ -108,7 +110,13 @@ export class LoadDetails extends Command.Service<LoadDetails>()('picker/LoadDeta
           [
             client.invoke(accountsList, {}).pipe(
               Effect.map(views =>
-                views.map(view => ({ id: view.account.id, name: view.account.displayName, kind: view.account.kind, ...leftOf(view.quota ?? null) })),
+                views.map(view => ({
+                  id: view.account.id,
+                  name: view.account.displayName,
+                  kind: view.account.kind,
+                  provider: view.account.provider ?? null,
+                  ...leftOf(view.quota ?? null),
+                })),
               ),
               Effect.orElseSucceed((): ReadonlyArray<PickerAccount> => []),
             ),
@@ -259,6 +267,8 @@ const styles = {
     phone: { display: 'inline-flex', alignItems: 'center', justifyContent: 'center' },
   }),
   list: css.class({ minHeight: 0, overflowY: 'auto', paddingTop: 0.5 }),
+  // DSH's and Raycast's section headings: one quiet line naming the account and how it pays.
+  groupHead: css.class({ margin: 0, paddingInline: 1, paddingTop: 1, paddingBottom: 0.5, color: 'fg-muted', fontSize: 'sm', fontWeight: 'medium' }),
   banner: css.class({
     display: 'flex',
     alignItems: 'center',
@@ -417,10 +427,13 @@ const listed = (model: PickerModel) => {
     .split(/\s+/u)
     .filter(term => term !== '')
   const all = Picker.rows({ agents: model.facts.picker.agents, models: model.facts.picker.models, query: '' })
-  const rows = all.filter(row => terms.every(term => `${row.label} ${row.description} ${named(row)}`.toLowerCase().includes(term)))
+  const matching = all.filter(row => terms.every(term => `${row.label} ${row.description} ${named(row)}`.toLowerCase().includes(term)))
+  // The rows by the account that runs them; the keys walk them in the order they are drawn.
+  const groups = Picker.groups({ rows: matching, accounts: model.accounts })
+  const rows = groups.flatMap(group => group.rows)
   const available = rows.filter(row => row.available)
   const active = available.some(row => row.key === model.facts.picker.active) ? model.facts.picker.active : (available[0]?.key ?? '')
-  return { rows, active }
+  return { rows, active, groups }
 }
 
 /**
@@ -521,7 +534,7 @@ const PickerNoDeps = PickerDef.make({
   },
   view: (h, model) => {
     const picker = model.facts.picker
-    const { rows, active } = listed(model)
+    const { rows, active, groups } = listed(model)
     const fix = rows.length === 0 && !picker.loading && model.query.trim() === '' ? model.fix : null
     const accountOf = (id: string) => model.accounts.find(account => account.id === id)
     const firstAccount = (row: PickerRow) => (row.accounts.length === 0 ? undefined : accountOf(row.accounts[0] ?? ''))
@@ -565,8 +578,8 @@ const PickerNoDeps = PickerDef.make({
           h.span
             .class(classes(styles.name, truncate))
             .children(
-              row.kind === 'agent' ? row.label : row.model,
-              ...(row.kind === 'agent' ? [h.span.class(styles.subtle).children(' · default model')] : []),
+              row.kind === 'agent' ? (row.model === '' ? 'Default model' : row.label) : row.model,
+              ...(row.kind === 'agent' && row.model !== '' ? [h.span.class(styles.subtle).children(' · default model')] : []),
             ),
           badge(row),
           leftCell(row),
@@ -735,7 +748,17 @@ const PickerNoDeps = PickerDef.make({
           .attr('role', 'listbox')
           .attr('aria-label', 'Models')
           .children(
-            ...rows.map(rowView),
+            ...groups.map(group =>
+              h.div
+                .key(group.key)
+                .attr('role', 'group')
+                .attr('aria-label', group.title)
+                .attr('data-picker-group', group.key)
+                .children(
+                  h.p.class(classes(styles.groupHead, truncate)).attr('data-part', 'picker-group-title').children(group.title),
+                  ...group.rows.map(rowView),
+                ),
+            ),
             ...(rows.length === 0
               ? [
                   h.p

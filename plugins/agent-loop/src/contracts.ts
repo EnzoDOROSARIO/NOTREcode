@@ -235,11 +235,13 @@ export const agentsList = defineOperation({
   id: 'agents.list',
   kind: 'query',
   description:
-    "The configured agents (always including the default one) with their model, system prompt, tools and approval mode. `includeModels: true` also reads each external agent CLI's own model catalog (`modelChoices`), which starts that CLI once per profile: it costs process time, spends no tokens, and a plain list never does it.",
+    "The configured agents (always including the default one) with their model, system prompt, tools and approval mode. `includeModels: true` also returns each external agent CLI's recorded model catalog (`modelChoices`) without starting it; `readModels: true` starts each stale CLI profile once to read it, costing process time and no tokens.",
   input: Schema.Struct({
     includeModels: Schema.optionalKey(Schema.Boolean).annotate({
-      description:
-        "Also read each external agent CLI's own model catalog into `modelChoices`: one CLI start per stale profile, spending process time but no tokens. Off by default.",
+      description: "Also return each external agent CLI's model catalog in `modelChoices`, as an earlier read recorded it: no CLI starts. Off by default.",
+    }),
+    readModels: Schema.optionalKey(Schema.Boolean).annotate({
+      description: 'With includeModels: start each stale CLI profile once to read its catalog (process time, no tokens). Off by default.',
     }),
   }),
   output: Schema.Array(AgentInfo),

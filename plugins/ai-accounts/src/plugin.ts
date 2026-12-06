@@ -592,7 +592,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
        * One profile's catalog, re-read when its record is older than the TTL. A profile that lives on a worker is not
        * read here: a remote read would spend that machine's time without the owner asking.
        */
-      const catalogOf = (account: Account): Effect.Effect<CatalogReading, never, Kernel> =>
+      const catalogOf = (account: Account, read = true): Effect.Effect<CatalogReading, never, Kernel> =>
         Effect.gen(function* () {
           if (!isCliKind(account.kind) || account.profileDir === null || account.host !== localHost)
             return { ids: [], state: 'unavailable', detail: 'this account has no local CLI profile to read a catalog from' }
@@ -601,6 +601,16 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           const recorded = (yield* Ref.get(catalogs))[key]
           const now = yield* Clock.currentTimeMillis
           if (recorded !== undefined && now - recorded.at < catalogTtl) return recorded.reading
+          // Listing models never starts a CLI (owner round 37): the last reading, however old, else nothing yet.
+          if (!read) {
+            const configured = cliOf(kind).configured
+            return (
+              recorded?.reading ??
+              (configured.length === 0
+                ? { ids: [], state: 'unavailable', detail: `${kind} models not read yet: AI accounts reads them.` }
+                : { ids: configured, state: 'configured', detail: `${kind} models from cli.${kind}.models, not read yet.` })
+            )
+          }
           const cli = cliOf(kind)
           const reading = yield* readCatalog({
             kind,
@@ -676,7 +686,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
        * listed nothing contributes nothing: the merged state says how far the read got, so a picker never calls a
        * configured id discovered.
        */
-      const catalogFor = (agent: string): Effect.Effect<ExternalModelCatalog, never, Kernel> =>
+      const catalogFor = (agent: string, start: boolean): Effect.Effect<ExternalModelCatalog, never, Kernel> =>
         Effect.gen(function* () {
           const kind = agents[agent]
           if (kind === undefined) return noCatalog(`${agent} runs no subscription CLI, so it has no model catalog.`)
@@ -686,7 +696,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           const read = yield* Effect.forEach(
             views,
             view =>
-              Effect.all({ reading: catalogOf(view.account), hidden: curation.hiddenOf(view.account.id) }).pipe(
+              Effect.all({ reading: catalogOf(view.account, start), hidden: curation.hiddenOf(view.account.id) }).pipe(
                 Effect.map(found => ({ view, reading: found.reading, hidden: new Set(found.hidden) })),
               ),
             { concurrency: 'unbounded' },
@@ -810,7 +820,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
               }),
             ),
         }),
-        contribute(agentExternalModels).impl({ name: `models-${agent}`, match: { keys: [agent] }, run: () => catalogFor(agent) }),
+        contribute(agentExternalModels).impl({ name: `models-${agent}`, match: { keys: [agent] }, run: input => catalogFor(agent, input.read === true) }),
         contribute(agentExternalRateLimits).impl({
           name: `account-rate-limits-${agent}`,
           match: { keys: [agent] },

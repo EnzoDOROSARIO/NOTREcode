@@ -558,8 +558,8 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
         model.pageRun === null ? Stream.empty : Stream.fromEffect(options.shellActions.load.pipe(Effect.as(ShellMessage.LoadedShellActions()))),
       ),
       // Every open reads the catalog again: a plugin reload can add an agent or a model without a page reload. The agents
-      // come with their CLIs' own model ids (`includeModels`), which costs one bounded read per stale CLI profile and no
-      // tokens: a picker offers the pair a CLI can really run.
+      // come with the model ids their CLIs last reported (`includeModels`); opening the picker never starts a CLI (owner
+      // round 37): each one starts on its own default model, and AI accounts reads a CLI's models when asked.
       Subscription.make('picker-catalog', model.picker.open, open =>
         open
           ? Stream.fromEffect(

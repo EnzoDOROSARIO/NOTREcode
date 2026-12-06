@@ -40,6 +40,29 @@ export interface PickerRow {
   readonly accounts: ReadonlyArray<string>
 }
 
+/** An account as the picker's groups name it: `provider` is an API key's, null for a CLI login. */
+export interface PickerGroupAccount {
+  readonly id: string
+  readonly name: string
+  readonly kind: string
+  readonly provider: string | null
+}
+
+export interface PickerGroup {
+  readonly key: string
+  readonly title: string
+  readonly rows: ReadonlyArray<PickerRow>
+}
+
+/** The CLIs an account kind signs in, as people name them. */
+const clis = new Map([
+  ['claude-code', { kind: 'claude', name: 'Claude Code' }],
+  ['codex', { kind: 'codex', name: 'Codex' }],
+  ['opencode', { kind: 'opencode', name: 'OpenCode' }],
+  ['copilot', { kind: 'copilot', name: 'GitHub Copilot' }],
+  ['vibe', { kind: 'vibe', name: 'Mistral Vibe' }],
+])
+
 /** The agent or model a picked row means for the current thread: an agent keeps its own model, a model row keeps the agent. */
 export interface PickedChoice {
   readonly agentId: string
@@ -71,7 +94,22 @@ export class Picker {
     }
     const agents = input.agents.flatMap((agent): ReadonlyArray<PickerRow> =>
       agent.model === null
-        ? []
+        ? // A CLI starts on its own default model (owner round 37): its row needs no catalog read.
+          agent.external === true
+          ? [
+              {
+                key: `agent:${agent.id}`,
+                kind: 'agent',
+                label: agent.id,
+                description: 'its own default model',
+                agentId: agent.id,
+                model: '',
+                available: agent.available ?? true,
+                provider: '',
+                accounts: [...new Set((agent.modelChoices ?? []).flatMap(choice => choice.accounts))],
+              },
+            ]
+          : []
         : [
             {
               key: `agent:${agent.id}`,
@@ -114,6 +152,33 @@ export class Picker {
     }))
     const runnable = (row: PickerRow) => row.available && matches(row)
     return [...agents.filter(runnable), ...choices.filter(runnable), ...models.filter(runnable)]
+  }
+
+  /**
+   * The rows by the account that runs them (owner round 37, council 2/2): a CLI's rows under its subscription, a native
+   * model under the API key of its provider, each titled with the account names and the access type ("Work · Claude Code
+   * subscription"). Groups keep the order their first row had.
+   */
+  static groups(input: { readonly rows: ReadonlyArray<PickerRow>; readonly accounts: ReadonlyArray<PickerGroupAccount> }): ReadonlyArray<PickerGroup> {
+    const groups = new Map<string, { title: string; rows: Array<PickerRow> }>()
+    const titled = (names: ReadonlyArray<string>, access: string) => (names.length === 0 ? access : `${names.join(', ')} · ${access}`)
+    const titleOf = (row: PickerRow): readonly [string, string] => {
+      if (row.agentId !== '' && row.provider === '' && (row.kind === 'model' || row.model === '')) {
+        const cli = clis.get(row.agentId)
+        const names = input.accounts.filter(account => account.kind === cli?.kind).map(account => account.name)
+        return [`agent:${row.agentId}`, titled(names, cli === undefined ? row.agentId : `${cli.name} subscription`)]
+      }
+      const provider = row.provider === '' ? row.model.slice(0, Math.max(0, row.model.indexOf('/'))) : row.provider
+      const names = input.accounts.filter(account => account.kind === 'api' && account.provider === provider).map(account => account.name)
+      return [`provider:${provider}`, names.length === 0 ? provider : titled(names, `${provider} API key`)]
+    }
+    for (const row of input.rows) {
+      const [key, title] = titleOf(row)
+      const group = groups.get(key) ?? { title, rows: [] }
+      group.rows.push(row)
+      groups.set(key, group)
+    }
+    return [...groups].map(([key, group]) => ({ key, title: group.title, rows: group.rows }))
   }
 
   /** The key the next arrow press lands on, wrapping through the available rows. */

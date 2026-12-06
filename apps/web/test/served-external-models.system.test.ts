@@ -138,7 +138,7 @@ const answersOf = (threadId: string) =>
   })
 
 describe('the external model choices a served agents list carries', () => {
-  live('agents.list {includeModels:true} answers the Codex ids the picker draws, and a plain list starts no catalog read', () =>
+  live('agents.list starts no CLI to list models; after an explicit read it answers the Codex ids the picker draws', () =>
     served(({ record }) =>
       Effect.gen(function* () {
         const kernel = yield* Kernel
@@ -151,7 +151,20 @@ describe('the external model choices a served agents list carries', () => {
         assert.isUndefined(plainCodex.modelChoices, 'a plain list carries no catalog, because reading one starts a CLI')
         assert.deepStrictEqual(yield* starts(record), [], 'the plain list started no catalog read')
 
-        // The picker's own read: the row the shell opens its picker with answers the CLI's ids.
+        // The picker's own list starts no CLI either (owner round 37): nothing was read yet, so it offers the CLI's default.
+        const unread = yield* kernel.invoke(agentsList, { includeModels: true })
+        assert.deepStrictEqual(rowOf(unread, 'codex')?.modelChoices, [], 'no catalog was read, and none is invented')
+        assert.deepStrictEqual(yield* starts(record), [], 'opening the picker started no catalog read')
+        assert.deepStrictEqual(
+          Picker.rows({ agents: unread, models: [], query: '' })
+            .map(row => row.key)
+            .filter(key => key.includes('codex')),
+          ['agent:codex'],
+          'the CLI starts on its own default model',
+        )
+
+        // An explicit read (AI accounts, `readModels`) asks the CLI once; the picker then draws what it recorded.
+        yield* kernel.invoke(agentsList, { includeModels: true, readModels: true })
         const listed = yield* kernel.invoke(agentsList, { includeModels: true })
         const codex = rowOf(listed, 'codex')
         assert(codex !== undefined, 'the Codex runtime is on the list')

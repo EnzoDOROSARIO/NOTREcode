@@ -76,8 +76,8 @@ describe('model picker rows', () => {
     const rows = Picker.rows({ ...withCli, query: '' })
     assert.deepStrictEqual(
       rows.map(row => row.key),
-      // The CLI agent has no model of its own (no row), and its signed-out Sonnet is left out.
-      ['agent:default', 'choice:claude-code:claude-opus-4-1', 'model:scripted/default', 'model:scripted/alt'],
+      // The CLI agent's own default is a row (owner round 37), and its signed-out Sonnet is left out.
+      ['agent:default', 'agent:claude-code', 'choice:claude-code:claude-opus-4-1', 'model:scripted/default', 'model:scripted/alt'],
     )
     const opus = rows.find(row => row.key === 'choice:claude-code:claude-opus-4-1')
     assert(opus !== undefined)
@@ -93,6 +93,40 @@ describe('model picker rows', () => {
       Picker.rows({ ...withCli, query: 'claude-code opus' }).map(row => row.key),
       ['choice:claude-code:claude-opus-4-1'],
     )
+  })
+})
+
+describe('model picker groups (owner round 37)', () => {
+  const accounts = [
+    { id: 'claude-1', name: 'Work', kind: 'claude', provider: null },
+    { id: 'claude-2', name: 'Perso', kind: 'claude', provider: null },
+    { id: 'deepseek', name: 'DeepSeek', kind: 'api', provider: 'deepseek' },
+  ]
+  const groupsOf = (input: { readonly agents: typeof withCli.agents; readonly models: typeof withCli.models }) =>
+    Picker.groups({ rows: Picker.rows({ ...input, query: '' }), accounts })
+
+  it('groups the rows by the account that runs them, named with its access type', () => {
+    const groups = groupsOf({ agents: withCli.agents, models: [...withCli.models, model('deepseek/deepseek-chat', true)] })
+    assert.deepStrictEqual(
+      groups.map(group => [group.title, group.rows.map(row => row.key)]),
+      [
+        ['scripted', ['agent:default', 'model:scripted/default', 'model:scripted/alt']],
+        ['Work, Perso · Claude Code subscription', ['agent:claude-code', 'choice:claude-code:claude-opus-4-1']],
+        ['DeepSeek · deepseek API key', ['model:deepseek/deepseek-chat']],
+      ],
+    )
+  })
+
+  it('a CLI starts on its own default: the agent row needs no catalog read and picks the agent with no model', () => {
+    const unread = { ...cliAgent, modelChoices: undefined, modelCatalog: undefined }
+    const groups = groupsOf({ agents: [unread], models: [] })
+    assert.deepStrictEqual(
+      groups.map(group => [group.title, group.rows.map(row => row.key)]),
+      [['Work, Perso · Claude Code subscription', ['agent:claude-code']]],
+    )
+    const row = groups[0]?.rows[0]
+    assert(row !== undefined)
+    assert.deepStrictEqual(Picker.choiceOfRow(row, 'default'), { agentId: 'claude-code', model: '' })
   })
 })
 

@@ -129,7 +129,10 @@ describe('the picker draws the shell’s picker state', () => {
       s.resolve(HtmlCommand.Focus, { found: true })
       s.resolve(
         LoadDetails,
-        PickerMessage.LoadedDetails({ accounts: [{ id: 'claude-work', name: 'Claude Work', kind: 'claude', left: 73, window: 'Weekly' }], chains: [] }),
+        PickerMessage.LoadedDetails({
+          accounts: [{ id: 'claude-work', name: 'Claude Work', kind: 'claude', provider: null, left: 73, window: 'Weekly' }],
+          chains: [],
+        }),
       )
       const row = Locator.attr('data-value', 'choice:claude:claude-opus-5-5')
       s.expect(Locator.inside(row, Locator.attr('data-part', 'row-account'))).toHaveText('CW')

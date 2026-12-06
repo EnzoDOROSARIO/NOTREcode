@@ -65,7 +65,7 @@ describe('an account-backed CLI model catalog', () => {
         const { kernel, profilesRoot } = yield* catalogKernel()
         yield* kernel.invoke(accountsAdd, { id: 'codex-1', kind: 'codex', priority: 0 })
         yield* kernel.invoke(accountsAdd, { id: 'codex-2', kind: 'codex', priority: 1 })
-        const catalog = yield* kernel.invoke(agentExternalModels, { agent: 'codex' })
+        const catalog = yield* kernel.invoke(agentExternalModels, { agent: 'codex', read: true })
         assert.deepStrictEqual(idsOf(catalog).sort(), [
           ['gpt-5', 'discovered'],
           ['gpt-5-codex', 'discovered'],
@@ -93,7 +93,7 @@ describe('an account-backed CLI model catalog', () => {
           accounts: { cli: { claude: { binary: '/nonexistent/claude', models: ['claude-opus-4-1', 'claude-sonnet-4-5'] } }, probeOnSelect: false },
         })
         yield* kernel.invoke(accountsAdd, { id: 'claude-1', kind: 'claude' })
-        const catalog = yield* kernel.invoke(agentExternalModels, { agent: 'claude-code' })
+        const catalog = yield* kernel.invoke(agentExternalModels, { agent: 'claude-code', read: true })
         assert.deepStrictEqual(idsOf(catalog), [
           ['claude-opus-4-1', 'configured'],
           ['claude-sonnet-4-5', 'configured'],
@@ -111,7 +111,7 @@ describe('an account-backed CLI model catalog', () => {
       Effect.gen(function* () {
         const { kernel } = yield* accountsKernel({ accounts: { probeOnSelect: false } })
         yield* kernel.invoke(accountsAdd, { id: 'copilot-1', kind: 'copilot' })
-        const catalog = yield* kernel.invoke(agentExternalModels, { agent: 'copilot' })
+        const catalog = yield* kernel.invoke(agentExternalModels, { agent: 'copilot', read: true })
         assert.deepStrictEqual(catalog.choices, [])
         assert.strictEqual(catalog.state, 'unavailable')
         assert.match(catalog.detail, /cli\.copilot\.models/)
@@ -126,9 +126,34 @@ describe('an account-backed CLI model catalog', () => {
         const { kernel } = yield* catalogKernel({ models: ['gpt-5-codex'] })
         // Not one of the two profiles the stand-in knows: its model/list answers with an error, as a signed-out one does.
         yield* kernel.invoke(accountsAdd, { id: 'codex-signed-out', kind: 'codex' })
-        const catalog = yield* kernel.invoke(agentExternalModels, { agent: 'codex' })
+        const catalog = yield* kernel.invoke(agentExternalModels, { agent: 'codex', read: true })
         assert.deepStrictEqual(idsOf(catalog), [['gpt-5-codex', 'configured']])
         assert.strictEqual(catalog.state, 'configured')
+      }),
+    20_000,
+  )
+
+  it.live(
+    'a plain ask starts no CLI: it answers what an earlier read recorded, and nothing before one (owner round 37)',
+    () =>
+      Effect.gen(function* () {
+        const { spans, tracer } = recordingTracer()
+        const { kernel } = yield* catalogKernel()
+        yield* kernel.invoke(accountsAdd, { id: 'codex-1', kind: 'codex' })
+        const traced = <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.provideService(effect, Tracer.Tracer, tracer)
+        const runs = () => spans.filter(span => span.name === 'account catalog run').length
+        const unread = yield* traced(kernel.invoke(agentExternalModels, { agent: 'codex' }))
+        assert.strictEqual(runs(), 0, 'listing models never starts a CLI')
+        assert.deepStrictEqual(unread.choices, [])
+        assert.match(unread.detail, /not read yet/u)
+        yield* traced(kernel.invoke(agentExternalModels, { agent: 'codex', read: true }))
+        assert.strictEqual(runs(), 1)
+        const recorded = yield* traced(kernel.invoke(agentExternalModels, { agent: 'codex' }))
+        assert.deepStrictEqual(idsOf(recorded).sort(), [
+          ['gpt-5', 'discovered'],
+          ['gpt-5-codex', 'discovered'],
+        ])
+        assert.strictEqual(runs(), 1, 'the recorded reading answers, with no second process')
       }),
     20_000,
   )
@@ -143,7 +168,7 @@ describe('an account-backed CLI model catalog', () => {
         yield* kernel.invoke(accountsAdd, { id: 'codex-2', kind: 'codex' })
         yield* kernel.invoke(accountsDisable, { account: 'codex-2' })
         const traced = <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.provideService(effect, Tracer.Tracer, tracer)
-        const first = yield* traced(kernel.invoke(agentExternalModels, { agent: 'codex' }))
+        const first = yield* traced(kernel.invoke(agentExternalModels, { agent: 'codex', read: true }))
         assert.deepStrictEqual(idsOf(first).sort(), [
           ['gpt-5', 'discovered'],
           ['gpt-5-codex', 'discovered'],
@@ -151,7 +176,7 @@ describe('an account-backed CLI model catalog', () => {
         assert.deepStrictEqual(first.choices.find(choice => choice.id === 'gpt-5-codex')?.accounts, ['codex-1'])
         const runs = () => spans.filter(span => span.name === 'account catalog run').length
         assert.strictEqual(runs(), 1, 'only the enabled profile was read')
-        const second = yield* traced(kernel.invoke(agentExternalModels, { agent: 'codex' }))
+        const second = yield* traced(kernel.invoke(agentExternalModels, { agent: 'codex', read: true }))
         assert.deepStrictEqual(idsOf(second).sort(), idsOf(first).sort())
         assert.strictEqual(runs(), 1, 'a recorded catalog within its TTL starts no second process')
       }),

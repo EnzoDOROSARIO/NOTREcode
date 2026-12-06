@@ -400,7 +400,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               const knows = Option.isSome(yield* Effect.option(kernel.operation(agentExternalModels.id)))
               if (!knows) return marked
               const catalog = yield* kernel
-                .invoke(agentExternalModels, { agent: definition.id })
+                .invoke(agentExternalModels, { agent: definition.id, read: input.readModels === true })
                 .pipe(Effect.orElseSucceed((): ExternalModelCatalog => ({ choices: [], state: 'unavailable', detail: 'the catalog read failed' })))
               return marked.map(row =>
                 row.id === definition.id ? { ...row, modelChoices: catalog.choices, modelCatalog: { state: catalog.state, detail: catalog.detail } } : row,

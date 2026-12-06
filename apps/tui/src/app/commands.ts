@@ -226,7 +226,7 @@ const body = (connection: Connection, command: Command, emit: Emit): Effect.Effe
     case 'LoadAgents':
       // The picker is about to open: the agents come with each CLI's own model ids, so a row is a pair the CLI can run.
       // It costs one bounded read per stale CLI profile (no tokens); a plain agents read elsewhere stays cheap.
-      return Effect.flatMap(connection.invoke(agentsList, { includeModels: true }), agents => emit({ _tag: 'AgentsLoaded', agents }))
+      return Effect.flatMap(connection.invoke(agentsList, { includeModels: true, readModels: true }), agents => emit({ _tag: 'AgentsLoaded', agents }))
     case 'LoadModels':
       return Effect.flatMap(connection.invoke(modelsList, {}), models => emit({ _tag: 'ModelsLoaded', models }))
     case 'LoadTools':

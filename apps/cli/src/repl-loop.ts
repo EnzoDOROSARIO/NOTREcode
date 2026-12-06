@@ -825,7 +825,9 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
             case 'model':
               if (argument.length > 0) {
                 // Read with the CLIs' catalogs so a CLI's own id takes its runtime with it, and a native id leaves one.
-                const known = yield* calls.invoke(agentsList, { includeModels: true }).pipe(Effect.orElseSucceed((): ReadonlyArray<AgentInfo> => []))
+                const known = yield* calls
+                  .invoke(agentsList, { includeModels: true, readModels: true })
+                  .pipe(Effect.orElseSucceed((): ReadonlyArray<AgentInfo> => []))
                 const route = routeOfModel(known, argument, current.agent)
                 if ('refusal' in route) {
                   yield* out.status(route.refusal)
@@ -836,7 +838,9 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
                 return false
               }
               {
-                const known = yield* calls.invoke(agentsList, { includeModels: true }).pipe(Effect.orElseSucceed((): ReadonlyArray<AgentInfo> => []))
+                const known = yield* calls
+                  .invoke(agentsList, { includeModels: true, readModels: true })
+                  .pipe(Effect.orElseSucceed((): ReadonlyArray<AgentInfo> => []))
                 yield* pickFrom(
                   'CLI model choices',
                   known.flatMap(agent => (agent.modelChoices ?? []).map(choice => ({ agent: agent.id, ...choice }))),
