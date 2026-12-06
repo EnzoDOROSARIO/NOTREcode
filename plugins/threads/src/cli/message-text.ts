@@ -33,7 +33,11 @@ const partText = (part: MessagePart): string => {
       // An annotation: the quoted passage and what the person said about it.
       if (part.kind === quotePartKind)
         return Quotes.of([part])
-          .map(quote => (quote.comment === '' ? `[quote “${quote.text}”]` : `[quote “${quote.text}”: ${quote.comment}]`))
+          .map(quote => {
+            const at = Quotes.location(quote)
+            const what = at === null ? `“${quote.text}”` : at
+            return quote.comment === '' ? `[quote ${what}]` : `[quote ${what}: ${quote.comment}]`
+          })
           .join(' ')
       const interrupt = part.kind === interruptPartKind ? Interrupts.decode(part.data) : undefined
       // A transcript is read in the CLI: the surface it names for a stop is the terminal, never "you".

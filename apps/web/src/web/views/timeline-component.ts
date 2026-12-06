@@ -27,6 +27,7 @@ import { MentionLabelReads } from './mention-labels.ts'
 import { type MarkdownRefs, markdownNodes, refNodes } from '@maocode/web-plugin/markdown'
 import { TimelineFacts, timelineChannels } from './timeline-facts.ts'
 import { TextKit } from '@maocode/runtime-contracts/text'
+import { Quotes } from '@maocode/threads/contracts'
 
 /**
  * A thread tab's timeline as an Effect UI component (`plans/30-effect-ui.md`, phase 3): user bubbles, answers drawn as
@@ -284,6 +285,10 @@ const styles = {
   quoteMark: css.class({ color: 'accent-ink', fontFamily: 'mono', fontSize: 'lg', lineHeight: 'none', transform: 'translateY(2px)' }),
   quoteText: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'accent-ink' }),
   quoteComment: css.class({ gridColumn: '2', color: 'fg', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }),
+  // A comment on a file's lines (the Files panel's): `path:line` where the quote mark sits, then the code's first line.
+  quoteFile: css.class({ color: 'fg-muted', fontFamily: 'mono', fontSize: 'xs', whiteSpace: 'nowrap', alignSelf: 'baseline' }),
+  quoteCode: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontFamily: 'mono', fontSize: 'code' }),
+  quoteStatic: css.class({ cursor: 'default' }),
   /** The blinking caret after the last block of an answer that is still streaming. */
   liveCaret: css.class({
     '& > :last-child::after': {
@@ -1319,6 +1324,24 @@ export const Timeline = TimelineDef.make({
         .children(
           ...quotes.map((quote, index) => {
             const number = (index + 1).toString()
+            const at = Quotes.location(quote)
+            if (at !== null)
+              return h.li.key(`${number}:${at}`).children(
+                h.div
+                  .class(`${styles.quote} ${styles.quoteStatic}`)
+                  .attr('data-part', 'message-quote')
+                  .attr('data-quote-file', at)
+                  .children(
+                    h.span.class(styles.quoteFile).children(at),
+                    h.span.class(styles.quoteCode).children(
+                      quote.text
+                        .split('\n')
+                        .find(line => line.trim() !== '')
+                        ?.trim() ?? '',
+                    ),
+                    quote.comment === '' ? null : h.span.class(styles.quoteComment).children(quote.comment),
+                  ),
+              )
             return h.li.key(`${number}:${quote.text}`).children(
               h.button
                 .attr('type', 'button')

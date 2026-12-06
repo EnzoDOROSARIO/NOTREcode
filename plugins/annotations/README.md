@@ -5,14 +5,19 @@ Annotations on a thread, ported from DSH's chat annotations (`@dshfiles/chat`, M
 it. Each annotation waits as a draft attachment of your next message to that thread, which carries it to the agent as a
 quote and a comment.
 
-| Operation            | What it does                                                                                    |
-| -------------------- | ----------------------------------------------------------------------------------------------- |
-| `annotations.add`    | Quotes a passage with a comment as a draft of the caller's next message to the thread.          |
-| `annotations.update` | Changes one draft's comment.                                                                    |
-| `annotations.remove` | Deletes one draft (`id`) or all of them (`confirm: true`).                                      |
-| `annotations.list`   | The caller's drafts of a thread, numbered in the order they were made.                          |
-| `annotations.watch`  | The drafts, then every change, and each passage `annotations.reveal` asks to show.              |
-| `annotations.reveal` | Every view of the thread the caller has open scrolls to the passage and washes it for a moment. |
+| Operation            | What it does                                                                                                              |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `annotations.add`    | Quotes a passage with a comment as a draft of the caller's next message to the thread.                                    |
+| `annotations.update` | Changes one draft's comment.                                                                                              |
+| `annotations.remove` | Deletes one draft (`id`) or all of them (`confirm: true`).                                                                |
+| `annotations.list`   | The caller's drafts of a thread, numbered in the order they were made.                                                    |
+| `annotations.watch`  | The drafts, then every change, and each passage `annotations.reveal` asks to show.                                        |
+| `annotations.reveal` | Every view of the thread the caller has open scrolls to the passage and washes it for a moment.                           |
+| `annotations.send`   | Posts every draft as one message to the thread, another one (`to`) or a new one (`to: "new"`), and starts the turn there. |
+
+A draft quotes a passage of the thread, or lines of a workspace file (`path`, `startLine`, `endLine`): the Files panel's
+comments (`@maocode/tools-core`) are annotations, so the one draft list carries both. A file quote reaches the model as
+`Annotation 1 on src/a.ts:4-5:` with the code fenced, the timeline draws `path:line` and the code's first line.
 
 Drafts are one person's on one thread, kept in this plugin's SQLite table: a reload or a second device keeps them,
 another participant never sees them. Sending is a `messages.send` contribution: `prepare` adds the sender's drafts as
@@ -24,7 +29,7 @@ The web UI is three islands: the timeline layer (`thread.body`: the Annotate but
 underlines with a numbered margin pin and one popover each, the reveal), the composer chip (`thread.composer.attachments`,
 beside the images: "N annotations", its list, ×; it emits `IslandEvents.SendableChanged`, so Send and Enter send the
 drafts alone from an empty draft) and the Annotations panel (`page.annotations.list`). Every action is a
-page command: `page.annotations.add`, `.edit`, `.remove`, `.list`, `.reveal`.
+page command: `page.annotations.add`, `.edit`, `.remove`, `.list`, `.reveal`, `.send`.
 
 Delta from DSH: the underline marks the quoted words themselves (CSS Custom Highlights, no element wraps the text), one
 pin per draft in the margin at the passage's first line instead of a column of numbered markers, and one popover at a

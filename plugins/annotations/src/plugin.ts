@@ -4,7 +4,16 @@ import { migrate } from '@maocode/storage'
 import { MessageAttachmentFailed, messagesSend, Quotes } from '@maocode/threads/contracts'
 import { Effect, PubSub } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { annotationsAdd, annotationsList, annotationsRemove, annotationsReveal, annotationsUpdate, annotationsWatch, operations } from './contracts.ts'
+import {
+  annotationsAdd,
+  annotationsList,
+  annotationsRemove,
+  annotationsReveal,
+  annotationsSend,
+  annotationsUpdate,
+  annotationsWatch,
+  operations,
+} from './contracts.ts'
 import { type DraftChange, makeDrafts } from './drafts.ts'
 import { exposures } from './exposures.ts'
 import { makeStore, migrations } from './store.ts'
@@ -32,6 +41,7 @@ export const annotationsPlugin = () =>
         contribute(annotationsUpdate).impl({ name: 'sqlite', strength: 'default', run: drafts.update }),
         contribute(annotationsRemove).impl({ name: 'sqlite', strength: 'default', run: drafts.remove }),
         contribute(annotationsReveal).impl({ name: 'sqlite', strength: 'default', run: drafts.reveal }),
+        contribute(annotationsSend).impl({ name: 'sqlite', strength: 'default', run: drafts.send }),
         contribute(annotationsWatch).impl({ name: 'pubsub', strength: 'default', run: drafts.watch }),
         whenLoaded(
           contribute(messagesSend).prepare({

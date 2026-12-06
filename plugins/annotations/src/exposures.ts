@@ -1,6 +1,6 @@
 import { whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
-import { annotationsAdd, annotationsList, annotationsRemove, annotationsReveal, annotationsUpdate, annotationsWatch } from './contracts.ts'
+import { annotationsAdd, annotationsList, annotationsRemove, annotationsReveal, annotationsSend, annotationsUpdate, annotationsWatch } from './contracts.ts'
 
 const drafts = {
   _tag: 'Text',
@@ -16,7 +16,7 @@ const drafts = {
 const threadArgument = [{ field: 'threadId', env: 'MAO_THREAD_ID' }]
 
 /**
- * The drafts on every channel: agent tools, MCP tools, `mao annotations list|add|update|remove|reveal` and the web
+ * The drafts on every channel: agent tools, MCP tools, `mao annotations list|add|update|remove|reveal|send` and the web
  * palette. Deleting is destructive (it takes `confirm: true`); every write prints the drafts it leaves.
  */
 export const exposures = whenLoaded(
@@ -32,6 +32,12 @@ export const exposures = whenLoaded(
         operation: annotationsReveal.id,
         cli: { positional: threadArgument },
         render: { _tag: 'Text', lines: ['showing {index}\t{text|firstLine|head:60}'] },
+      },
+      {
+        _tag: 'Tool',
+        operation: annotationsSend.id,
+        cli: { positional: threadArgument },
+        render: { _tag: 'Text', lines: ['sent to {threadId}\tmessage {messageId|head:8}'] },
       },
       { _tag: 'Tool', operation: annotationsWatch.id },
     ],

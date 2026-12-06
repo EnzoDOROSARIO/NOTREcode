@@ -15,6 +15,11 @@ export const Quote = Schema.Struct({
   comment: Schema.String,
   /** The message the passage was selected in; `''` when unknown, and a reader then finds the passage by its text. */
   messageId: Schema.String,
+  /** A passage of a workspace file instead of the thread: its path, relative to the thread's folder. */
+  path: Schema.optionalKey(Schema.String),
+  /** The file's first and last quoted lines, 1-based; present with `path`. */
+  startLine: Schema.optionalKey(Schema.Int),
+  endLine: Schema.optionalKey(Schema.Int),
 })
 export type Quote = typeof Quote.Type
 
@@ -30,15 +35,35 @@ interface PartLike {
 const of = (parts: ReadonlyArray<PartLike>): ReadonlyArray<Quote> =>
   parts.flatMap(part => (part._tag === 'Extension' && part.kind === quotePartKind ? Option.toArray(decodeQuote(part.data)) : []))
 
-/** The quotes as the model reads them: each one numbered, the passage as a Markdown quote, then the comment. */
+/** Where a quote of a file points, as editors and GitHub write it: `src/a.ts:4` or `src/a.ts:4-7`; null for a thread quote. */
+const location = (quote: Quote): string | null => {
+  if (quote.path === undefined || quote.path === '') return null
+  const start = quote.startLine ?? 0
+  const end = quote.endLine ?? start
+  if (start === 0) return quote.path
+  return end > start ? `${quote.path}:${String(start)}-${String(end)}` : `${quote.path}:${String(start)}`
+}
+
+/** A fence longer than any backtick run in the code, so quoted code holding a fence stays one block. */
+const fenceFor = (text: string) => '`'.repeat(Math.max(3, ...[...text.matchAll(/`+/gu)].map(run => run[0].length + 1)))
+
+/**
+ * The quotes as the model reads them: each one numbered, a thread passage as a Markdown quote, a file's lines as fenced
+ * code under their `path:line` (what the agent opens to act on it), then the comment.
+ */
 const prompt = (quotes: ReadonlyArray<Quote>): string =>
   quotes
     .map((quote, index) => {
-      const passage = quote.text
-        .split('\n')
-        .map(line => `> ${line}`)
-        .join('\n')
-      const head = `Annotation ${String(index + 1)} on an earlier message of this thread:`
+      const at = location(quote)
+      const fence = fenceFor(quote.text)
+      const passage =
+        at === null
+          ? quote.text
+              .split('\n')
+              .map(line => `> ${line}`)
+              .join('\n')
+          : `${fence}\n${quote.text}\n${fence}`
+      const head = at === null ? `Annotation ${String(index + 1)} on an earlier message of this thread:` : `Annotation ${String(index + 1)} on ${at}:`
       return quote.comment === '' ? `${head}\n${passage}` : `${head}\n${passage}\nComment: ${quote.comment}`
     })
     .join('\n\n')
@@ -47,4 +72,5 @@ const prompt = (quotes: ReadonlyArray<Quote>): string =>
 export class Quotes {
   static readonly of = of
   static readonly prompt = prompt
+  static readonly location = location
 }

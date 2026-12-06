@@ -11,6 +11,7 @@ import { describeError } from '@maocode/web-plugin/errors'
 import { Highlight, type Tone } from '@maocode/web-plugin/highlight'
 import { iconMasks } from '@maocode/web-plugin/icons'
 import { PanelParts } from '@maocode/web-plugin/panel'
+import { SelectField } from '@maocode/web-plugin/select-field'
 import { PanelUrl } from '@maocode/web-plugin/url-state'
 import { Effect, Schema, Stream } from 'effect'
 import { FsEntry, fsList, fsMentions, fsReadImage, fsReadText, FsWatchEvent, fsWatch, fsWrite } from '../contracts.ts'
@@ -86,6 +87,26 @@ const ChangesState = Schema.Struct({
   /** Why there is nothing to compare (no workspace yet), or why the read failed. */
   note: Schema.String,
 })
+
+/**
+ * A comment on lines of a file, waiting to be sent: an annotation draft of the panel's thread (`annotations.list`) that
+ * names a file. The panel calls the annotations by operation id, so that plugin stays optional: without it the panel
+ * offers no Comment and nothing else changes.
+ */
+const CodeDraft = Schema.Struct({ id: Schema.String, path: Schema.String, startLine: Schema.Int, endLine: Schema.Int, comment: Schema.String })
+type CodeDraft = typeof CodeDraft.Type
+
+const DraftsAnswer = Schema.Struct({ annotations: Schema.Array(CodeDraft) })
+
+/** A thread Send can go to (`threads.list`): its name, its id kept for the call. */
+const ThreadChoice = Schema.Struct({ id: Schema.String, title: Schema.String })
+
+const ThreadsAnswer = Schema.Struct({ threads: Schema.Array(ThreadChoice) })
+
+const SentAnswer = Schema.Struct({ threadId: Schema.String })
+
+/** The comment box's keys, as GitHub's: ⌘Enter or Ctrl+Enter adds the comment, Esc leaves it. */
+const CommentKey = Schema.Literals(['submit', 'cancel'])
 
 /** VS Code's and GitHub's status letters for a changed file. */
 const statusLetter = { added: 'A', modified: 'M', deleted: 'D', renamed: 'R' } as const
@@ -190,7 +211,26 @@ export const FilesMessage = UiSchema.TaggedEnum({
   ClickedFindClose: {},
   FocusedRow: {},
   ClickedFile: { path: Schema.String },
-  ClickedLine: { line: Schema.Int },
+  /** A line number pressed; with Shift, the selection runs from the selected line to it (GitHub's shift-click range). */
+  ClickedLine: { line: Schema.Int, shift: Schema.Boolean },
+  /** Comment on the selected lines (GitHub's `+`, Cursor's Add to chat): the box opens under them. */
+  ClickedComment: {},
+  TypedComment: { value: Schema.String },
+  PressedCommentKey: { key: CommentKey },
+  ClickedAddComment: {},
+  ClickedCancelComment: {},
+  /** The panel thread's comments on files (`annotations.list`), or the annotations plugin is not there. */
+  LoadedDrafts: { drafts: Schema.Array(CodeDraft) },
+  DraftsUnavailable: {},
+  ClickedRemoveDraft: { id: Schema.String },
+  /** Every comment waiting to be sent dropped at once (GitHub's Discard review). */
+  ClickedDiscardComments: {},
+  /** Where Send goes: `''` this thread, `new` a new thread, else a thread id. */
+  PickedSendTo: { value: Schema.String },
+  ClickedSendComments: {},
+  SentComments: { threadId: Schema.String },
+  CommentFailed: { message: Schema.String },
+  LoadedThreads: { threads: Schema.Array(ThreadChoice) },
   ClickedTree: {},
   /** A breadcrumb folder pressed: the tree shows it, open and under the cursor (VS Code's breadcrumbs, GitHub's path). */
   ClickedCrumb: { path: Schema.String },
@@ -270,6 +310,19 @@ const FilesModel = Schema.Struct({
   /** The change the quick diff peek shows (its index among the open file's changes), and whether it is open. */
   peek: Schema.Int,
   peekOpen: Schema.Boolean,
+  /** The other end of a shift-click range; 0 when one line is selected. */
+  rangeEnd: Schema.Int,
+  /** The comment box under the selected lines, its text and whether an add is in flight. */
+  commenting: Schema.Boolean,
+  comment: Schema.String,
+  /** The comments on files waiting to be sent; null while unknown or without the annotations plugin: no Comment then. */
+  drafts: Schema.NullOr(Schema.Array(CodeDraft)),
+  sendTo: Schema.String,
+  threads: Schema.Array(ThreadChoice),
+  sendingComments: Schema.Boolean,
+  commentError: Schema.String,
+  /** Where the last Send went, said in the bar until the next comment; `''` before any. */
+  sentTo: Schema.String,
 })
 type FilesModel = typeof FilesModel.Type
 
@@ -430,6 +483,96 @@ export class LoadChanges extends Command.Service<LoadChanges>()('files-island/Lo
   )
 }
 
+/** The panel thread's comments on files: the annotation drafts that name a file. */
+export class LoadDrafts extends Command.Service<LoadDrafts>()('files-island/LoadDrafts', {
+  args: { thread: Schema.String },
+  success: FilesMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ thread }) =>
+        client.invokeById('annotations.list', { threadId: thread }).pipe(
+          Effect.flatMap(Schema.decodeUnknownEffect(DraftsAnswer)),
+          Effect.match({
+            onSuccess: answer => FilesMessage.LoadedDrafts({ drafts: answer.annotations.filter(draft => draft.path !== '') }),
+            onFailure: () => FilesMessage.DraftsUnavailable(),
+          }),
+        )
+    }),
+  )
+}
+
+const CommentWrite = Schema.Union([
+  Schema.TaggedStruct('Add', { path: Schema.String, startLine: Schema.Int, endLine: Schema.Int, text: Schema.String, comment: Schema.String }),
+  Schema.TaggedStruct('Remove', { id: Schema.String }),
+  Schema.TaggedStruct('RemoveAll', {}),
+  Schema.TaggedStruct('Send', { to: Schema.String }),
+])
+
+/**
+ * One comment write through the annotations (`annotations.add`, `.remove`, `.send`), by operation id: an add or a
+ * removal answers the drafts left, a send the thread the message went to.
+ */
+export class WriteComments extends Command.Service<WriteComments>()('files-island/WriteComments', {
+  args: { thread: Schema.String, write: CommentWrite },
+  success: FilesMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      const drafts = (answer: Schema.Json) =>
+        Effect.map(Schema.decodeUnknownEffect(DraftsAnswer)(answer), decoded =>
+          FilesMessage.LoadedDrafts({ drafts: decoded.annotations.filter(draft => draft.path !== '') }),
+        )
+      return ({ thread, write }) => {
+        const call: Effect.Effect<FilesMessage, unknown> =
+          write._tag === 'Add'
+            ? client
+                .invokeById('annotations.add', {
+                  threadId: thread,
+                  text: write.text,
+                  comment: write.comment,
+                  path: write.path,
+                  startLine: write.startLine,
+                  endLine: write.endLine,
+                })
+                .pipe(Effect.flatMap(drafts))
+            : write._tag === 'Remove' || write._tag === 'RemoveAll'
+              ? client
+                  .invokeById(
+                    'annotations.remove',
+                    write._tag === 'Remove' ? { threadId: thread, id: write.id, confirm: true } : { threadId: thread, confirm: true },
+                  )
+                  .pipe(Effect.flatMap(drafts))
+              : client.invokeById('annotations.send', write.to === '' ? { threadId: thread } : { threadId: thread, to: write.to }).pipe(
+                  Effect.flatMap(Schema.decodeUnknownEffect(SentAnswer)),
+                  Effect.map(sent => FilesMessage.SentComments({ threadId: sent.threadId })),
+                )
+        return call.pipe(Effect.catch(error => Effect.succeed(FilesMessage.CommentFailed({ message: `${describeError(error)}. Try again.` }))))
+      }
+    }),
+  )
+}
+
+/** The threads Send can go to, most recently updated first (`threads.list`). */
+export class LoadThreads extends Command.Service<LoadThreads>()('files-island/LoadThreads', { args: {}, success: FilesMessage, mode: 'switch' }) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return () =>
+        client.invokeById('threads.list', { limit: 30 }).pipe(
+          Effect.flatMap(Schema.decodeUnknownEffect(ThreadsAnswer)),
+          Effect.match({
+            onSuccess: answer => FilesMessage.LoadedThreads({ threads: answer.threads }),
+            onFailure: () => FilesMessage.LoadedThreads({ threads: [] }),
+          }),
+        )
+    }),
+  )
+}
+
 /** Paths Go to file lists at most: past that, typing more is faster than scrolling. */
 const resultLimit = 50
 
@@ -472,6 +615,7 @@ const markerRef = Html.ref('FilesPeekMarker', 'button')
 const cursorRef = Html.ref('FilesTreeCursor', 'button')
 const queryRef = Html.ref('FilesQuery', 'input')
 const findRef = Html.ref('FilesFind', 'input')
+const commentRef = Html.ref('FilesComment', 'textarea')
 const matchRef = Html.ref('FilesMatch', 'span')
 
 /** The panel's shortcuts from a key anywhere in it; every element with its own `keydown` asks this first. */
@@ -540,7 +684,8 @@ const goToFile = ($: Step): Step =>
 
 const openFile = ($: Step, file: string, line: number): Step => {
   const model = $.model
-  if (file === '') return $.evolve({ file, line, doc: 'none', text: '', image: '', error: '', editing: false, conflict: false })
+  if (file === '')
+    return $.evolve({ file, line, doc: 'none', text: '', image: '', error: '', editing: false, conflict: false, rangeEnd: 0, commenting: false, comment: '' })
   const reveal = ancestorsOf(file).filter(folder => !model.expanded.includes(folder))
   const unlisted = ancestorsOf(file).filter(folder => model.dirs[folder] === undefined)
   return $.evolve({
@@ -548,6 +693,9 @@ const openFile = ($: Step, file: string, line: number): Step => {
     line,
     peek: 0,
     peekOpen: false,
+    rangeEnd: 0,
+    commenting: false,
+    comment: '',
     doc: 'loading',
     error: '',
     editing: false,
@@ -602,6 +750,29 @@ const pickPath = ($: Step, pick: { readonly path: string; readonly line: number;
     filesUrl.save({ file: pick.path, line: pick.line > 0 ? String(pick.line) : '', diff, view: '' }, 'push'),
   )
   return openFile(saved, pick.path, pick.line)
+}
+
+/** The selected lines, first to last: one line, or a shift-click range. */
+const selectedRange = (model: FilesModel): readonly [number, number] => {
+  const end = model.rangeEnd === 0 ? model.line : model.rangeEnd
+  return [Math.min(model.line, end), Math.max(model.line, end)]
+}
+
+/** "line 4" or "lines 4–7", as the comment box and its button say it. */
+const linesLabel = ([first, last]: readonly [number, number]) => (first === last ? `line ${String(first)}` : `lines ${String(first)}–${String(last)}`)
+
+/** Adds the box's comment on the selected lines as a draft, quoting their code. */
+const addComment = ($: Step): Step => {
+  const comment = $.model.comment.trim()
+  if (comment === '' || $.model.line === 0) return $
+  const [first, last] = selectedRange($.model)
+  const text = $.model.text
+    .split('\n')
+    .slice(first - 1, last)
+    .join('\n')
+  return $.evolve({ commentError: '' }).run(
+    WriteComments.make({ thread: $.model.thread, write: { _tag: 'Add', path: $.model.file, startLine: first, endLine: last, text, comment } }),
+  )
 }
 
 /** Colours `text` when the highlighter knows the file's language: nothing runs for a file it leaves plain. */
@@ -798,6 +969,92 @@ const styles = {
   body: css.class({ position: 'relative', flex: '1 1 0px', minHeight: 0, overflow: 'auto', backgroundColor: 'bg', containerType: 'inline-size' }),
   code: css.class(codeBase),
   line: css.class({ display: 'flex', _hover: { backgroundColor: 'bg-hover' } }),
+  /**
+   * A row under a line that is not code (the comment button, box and drafts): it stays in view while the code scrolls
+   * sideways and starts at the code's left edge, past the 52 px gutter.
+   */
+  lineInsert: css.class({
+    position: 'sticky',
+    insetInlineStart: 0,
+    zIndex: 2,
+    boxSizing: 'border-box',
+    width: 'min(640px, 100cqw)',
+    paddingBlock: 0.5,
+    paddingInlineStart: '56px',
+    paddingInlineEnd: '8px',
+    fontFamily: 'sans',
+    fontSize: 'sm',
+    lineHeight: 'tight',
+    paneCompact: { width: '100cqw', paddingInlineStart: '8px' },
+  }),
+  commentCard: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 1,
+    padding: 1,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'md',
+    backgroundColor: 'bg-raised',
+    boxShadow: 'popover',
+  }),
+  commentField: css.class({
+    boxSizing: 'border-box',
+    width: '100%',
+    minHeight: '56px',
+    maxHeight: '160px',
+    padding: 1,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'sm',
+    backgroundColor: 'bg',
+    color: 'fg',
+    font: 'inherit',
+    resize: 'vertical',
+    _focus: { borderColor: 'focus', outline: 'none' },
+    phone: { fontSize: 'md' },
+  }),
+  commentActions: css.class({ display: 'flex', justifyContent: 'flex-end', gap: 1 }),
+  commentError: css.class({ margin: 0, color: 'danger-ink', fontSize: 'xs' }),
+  // GitHub's pending review comment: an accent edge, the lines it is on, the words, and × to drop it.
+  draftCard: css.class({
+    display: 'grid',
+    gridTemplateColumns: 'minmax(0, 1fr) auto',
+    alignItems: 'start',
+    columnGap: 1,
+    paddingBlock: 0.75,
+    paddingInlineStart: '10px',
+    paddingInlineEnd: '4px',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderInlineStartWidth: '2px',
+    borderInlineStartColor: 'accent',
+    borderRadius: 'md',
+    backgroundColor: 'bg-raised',
+  }),
+  draftLines: css.class({ gridColumn: '1', color: 'fg-muted', fontSize: 'xs' }),
+  draftText: css.class({ gridColumn: '1', margin: 0, color: 'fg', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }),
+  draftRemove: css.class({ gridColumn: '2', gridRow: '1 / span 2' }),
+  commentsBar: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 1,
+    paddingBlock: 0.75,
+    paddingInline: 1.5,
+    borderTopWidth: '1px',
+    borderTopStyle: 'solid',
+    borderTopColor: 'border',
+    backgroundColor: 'bg-raised',
+    fontSize: 'sm',
+  }),
+  commentsCount: css.class({ fontWeight: 'medium', marginInlineEnd: 'auto' }),
+  // The picker reads as a destination beside the count; a phone keeps the row to one line instead.
+  sendToLabel: css.class({ color: 'fg-muted', marginInlineEnd: '-4px', phone: { display: 'none' }, paneCompact: { display: 'none' } }),
+  sendTo: css.class({ display: 'inline-flex', minWidth: 0, maxWidth: '220px' }),
   lineSelected: css.class({ display: 'flex', backgroundColor: 'accent-subtle' }),
   gutter: css.class(gutterBase, { backgroundColor: 'bg' }),
   /** The sticky gutter takes its line's tint, so a selected or added line reads as one band. */
@@ -1400,6 +1657,150 @@ const editorBox = (h: H, model: FilesModel) =>
       { preventDefault: true },
     )
 
+/** GitHub's comment button under a selection, always shown (a phone has no hover): "Comment on lines 4–7". */
+const commentAction = (h: H, range: readonly [number, number]) =>
+  h.div
+    .key(`comment-${String(range[1])}`)
+    .class(styles.lineInsert)
+    .children(
+      h.button
+        .attr('type', 'button')
+        .attr('data-files-action', 'comment')
+        .class(classes(buttonClasses.ghostXs, phoneTargets))
+        .on('click', FilesMessage.ClickedComment())
+        .children(h.span.attr('aria-hidden', 'true').class(iconMasks.chat), `Comment on ${linesLabel(range)}`),
+    )
+
+/** GitHub's inline comment box under the selected lines: ⌘Enter adds it as a draft, Esc leaves. */
+const commentBox = (h: H, model: FilesModel, range: readonly [number, number]) =>
+  h.div
+    .key(`comment-box-${String(range[1])}`)
+    .attr('data-files-comment-box', `${String(range[0])}-${String(range[1])}`)
+    .class(styles.lineInsert)
+    .children(
+      h.div.class(styles.commentCard).children(
+        h.textarea
+          .ref(commentRef)
+          .attr('data-files-comment', '')
+          .attr('aria-label', `Comment on ${linesLabel(range)} of ${model.file}`)
+          .attr('placeholder', `Comment on ${linesLabel(range)}…`)
+          .attr('rows', '2')
+          .class(styles.commentField)
+          .value(model.comment)
+          .on('input', ({ value }) => FilesMessage.TypedComment({ value }))
+          .on(
+            'keydown',
+            ({ key, meta, ctrl, composing }) => {
+              if (composing) return undefined
+              if (key === 'Enter' && (meta || ctrl)) return FilesMessage.PressedCommentKey({ key: 'submit' })
+              if (key === 'Escape') return FilesMessage.PressedCommentKey({ key: 'cancel' })
+              return undefined
+            },
+            { preventDefault: true },
+          ),
+        model.commentError === '' ? null : h.p.attr('role', 'alert').class(styles.commentError).children(model.commentError),
+        h.div.class(styles.commentActions).children(
+          h.button
+            .attr('type', 'button')
+            .attr('data-files-action', 'comment-cancel')
+            .class(classes(buttonClasses.ghostSm, phoneTargets))
+            .on('click', FilesMessage.ClickedCancelComment())
+            .children('Cancel'),
+          h.button
+            .attr('type', 'button')
+            .attr('data-files-action', 'comment-add')
+            .attr('data-tip', '⌘Enter')
+            .class(classes(buttonClasses.primarySm, phoneTargets))
+            .disabled(model.comment.trim() === '')
+            .on('click', FilesMessage.ClickedAddComment())
+            .children('Add comment'),
+        ),
+      ),
+    )
+
+/** A comment waiting to be sent, under its last line (GitHub's pending review comment): its lines, its words and ×. */
+const draftCard = (h: H, draft: CodeDraft) => {
+  const range = linesLabel([draft.startLine, draft.endLine])
+  return h.div
+    .key(`draft-${draft.id}`)
+    .attr('data-files-draft', draft.id)
+    .class(styles.lineInsert)
+    .children(
+      h.div.class(styles.draftCard).children(
+        h.span.class(styles.draftLines).children(range.replace('line', 'Line')),
+        h.p.class(styles.draftText).children(draft.comment),
+        h.button
+          .attr('type', 'button')
+          .attr('aria-label', `Remove the comment on ${range}`)
+          .attr('data-files-action', 'comment-remove')
+          .class(classes(buttonClasses.iconSm, phoneTargets, styles.draftRemove))
+          .on('click', FilesMessage.ClickedRemoveDraft({ id: draft.id }))
+          .children(h.span.attr('aria-hidden', 'true').class(iconMasks.close)),
+      ),
+    )
+}
+
+/**
+ * The comments waiting to be sent, at the file's foot (GitHub's "Finish your review", Graphite's submit bar): how many,
+ * where they go (this thread, a new one, or a recent thread by name) and Send, one message with every `path:line`.
+ */
+const commentsBar = (h: H, model: FilesModel) => {
+  const count = model.drafts?.length ?? 0
+  if (count === 0)
+    return model.sentTo === ''
+      ? null
+      : h.div
+          .attr('data-files-comments-sent', '')
+          .attr('role', 'status')
+          .class(styles.commentsBar)
+          .children(h.span.attr('aria-hidden', 'true').class(iconMasks.check), `Comments sent to ${model.sentTo}`)
+  const files = new Set((model.drafts ?? []).map(draft => draft.path)).size
+  return h.div
+    .attr('data-files-comments', String(count))
+    .attr('role', 'region')
+    .attr('aria-label', 'Comments to send')
+    .class(styles.commentsBar)
+    .children(
+      h.span.class(styles.commentsCount).children(`${String(count)} ${count === 1 ? 'comment' : 'comments'}${files > 1 ? ` · ${String(files)} files` : ''}`),
+      h.span.attr('aria-hidden', 'true').class(styles.sendToLabel).children('to'),
+      h.span
+        .attr('data-files-send-to', model.sendTo)
+        .class(styles.sendTo)
+        .children(
+          SelectField(h, {
+            key: 'send-to',
+            props: {
+              id: `files-send-to-${model.thread}`,
+              label: 'Send the comments to',
+              value: model.sendTo,
+              options: [
+                { value: '', label: 'This thread' },
+                { value: 'new', label: 'New thread' },
+                ...model.threads.map(choice => ({ value: choice.id, label: choice.title === '' ? 'Untitled thread' : choice.title })),
+              ],
+            },
+            onEmit: ({ value }) => FilesMessage.PickedSendTo({ value }),
+          }),
+        ),
+      h.button
+        .attr('type', 'button')
+        .attr('data-files-action', 'comments-discard')
+        .class(classes(buttonClasses.ghostSm, phoneTargets))
+        .disabled(model.sendingComments)
+        .on('click', FilesMessage.ClickedDiscardComments())
+        .children('Discard'),
+      h.button
+        .attr('type', 'button')
+        .attr('data-files-action', 'comments-send')
+        .attr('aria-label', `Send ${String(count)} ${count === 1 ? 'comment' : 'comments'}`)
+        .class(classes(buttonClasses.primarySm, phoneTargets))
+        .disabled(model.sendingComments)
+        .on('click', FilesMessage.ClickedSendComments())
+        .children(model.sendingComments ? 'Sending…' : `Send ${String(count)}`),
+      model.commentError !== '' && !model.commenting ? h.p.attr('role', 'alert').class(styles.commentError).children(model.commentError) : null,
+    )
+}
+
 const viewer = (h: H, model: FilesModel) => {
   const shown = shownText(model)
   const lines = shown.split('\n')
@@ -1415,6 +1816,9 @@ const viewer = (h: H, model: FilesModel) => {
   const blockAt = new Map(blocks.flatMap((block, index) => block.marked.map(line => [Math.min(line, drawn.length), index] as const)))
   const peeked = model.peekOpen ? blocks[model.peek] : undefined
   const peekAfter = peeked === undefined ? 0 : Math.min(peeked.after, drawn.length)
+  const range = selectedRange(model)
+  const commentable = model.drafts !== null && !model.editing && model.line > 0
+  const draftsHere = (model.drafts ?? []).filter(draft => draft.path === model.file)
   return (
     h.div
       .attr('data-files-viewer', model.file)
@@ -1429,7 +1833,7 @@ const viewer = (h: H, model: FilesModel) => {
         model.editing ? editorBox(h, model) : null,
         ...drawn.flatMap((text, index) => {
           const number = index + 1
-          const selected = number === model.line
+          const selected = model.line > 0 && number >= range[0] && number <= range[1]
           const added = marks?.added.has(number) === true
           const removedAbove = marks?.deletedBefore.get(number)
           const block = blockAt.get(number)
@@ -1440,14 +1844,15 @@ const viewer = (h: H, model: FilesModel) => {
             .class(selected ? styles.lineSelected : inline && added ? styles.lineAdded : styles.line)
           return [
             ...(inline && removedAbove !== undefined ? deletedRows(h, number, removedAbove) : []),
-            (selected ? row.ref(lineRef) : row).children(
+            (number === model.line ? row.ref(lineRef) : row).children(
               h.button
                 .attr('type', 'button')
                 .attr('aria-label', `Line ${number}`)
+                .attr('aria-pressed', selected ? 'true' : 'false')
                 .class(
                   classes(selected ? styles.gutterSelected : inline && added ? styles.gutterOnAdded : styles.gutter, inline && added && styles.gutterAdded),
                 )
-                .on('click', FilesMessage.ClickedLine({ line: number }))
+                .on('click', ({ shift }) => FilesMessage.ClickedLine({ line: number, shift }))
                 .children(String(number)),
               block === undefined ? null : changeMarker(h, { model, blocks, index: block, line: number, removed: removedAbove?.length ?? 0 }),
               h.span
@@ -1455,6 +1860,8 @@ const viewer = (h: H, model: FilesModel) => {
                 .children(...lineText(h, text, model.highlighted?.[index], { ranges: found.get(number) ?? [], current: model.findIndex })),
             ),
             peeked !== undefined && number === peekAfter ? peekZone(h, { model, block: peeked, count: blocks.length }) : null,
+            ...draftsHere.filter(draft => draft.endLine === number).map(draft => draftCard(h, draft)),
+            commentable && number === range[1] ? (model.commenting ? commentBox(h, model, range) : commentAction(h, range)) : null,
           ]
         }),
         ...(inline ? deletedRows(h, drawn.length + 1, marks.deletedBefore.get(drawn.length + 1) ?? []) : []),
@@ -1985,6 +2392,7 @@ const fileColumn = (h: H, model: FilesModel) =>
       model.conflict ? conflictBanner(h) : null,
       model.findOpen && model.doc === 'text' ? findBox(h, model) : null,
       h.div.class(styles.body).children(content(h, model)),
+      commentsBar(h, model),
     )
 
 export const FilesNoDeps = FilesDef.make({
@@ -2026,12 +2434,22 @@ export const FilesNoDeps = FilesDef.make({
       changesClosed: [],
       peek: 0,
       peekOpen: false,
+      rangeEnd: 0,
+      commenting: false,
+      comment: '',
+      drafts: null,
+      sendTo: '',
+      threads: [],
+      sendingComments: false,
+      commentError: '',
+      sentTo: '',
     }).run(StartFiles.make()),
   update: {
     Started: ($, { thread, file, line, diff, view, changesAs, goto }) => {
       const started = $.evolve({ thread, diff, view, changesAs, dirs: { '': loadingDir }, changes: { status: 'loading', files: [], note: '' } }).run(
         ListFolder.make({ thread, path: '' }),
         LoadChanges.make({ thread }),
+        LoadDrafts.make({ thread }),
       )
       // Go to file (⌘P from anywhere): the tree pane, the caret in its box, as the panel's own ⌘P does.
       if (goto === true) return goToFile(started)
@@ -2181,7 +2599,42 @@ export const FilesNoDeps = FilesDef.make({
         .run(HtmlCommand.focus(cursorRef, () => FilesMessage.FocusedRow()))
     },
     ClickedBack: $ => $.evolve({ pane: 'tree' }).run(HtmlCommand.focus(cursorRef, () => FilesMessage.FocusedRow())),
-    ClickedLine: ($, { line }) => $.evolve({ line }).run(filesUrl.save({ line: String(line) })),
+    ClickedLine: ($, { line, shift }) =>
+      shift && $.model.line > 0 && line !== $.model.line
+        ? $.evolve({ rangeEnd: line })
+        : $.evolve({ line, rangeEnd: 0 }).run(filesUrl.save({ line: String(line) })),
+    ClickedComment: $ =>
+      $.model.line === 0 || $.model.drafts === null
+        ? $
+        : $.evolve({ commenting: true, commentError: '' }).run(HtmlCommand.focus(commentRef, () => FilesMessage.Scrolled(), { preventScroll: true })),
+    TypedComment: ($, { value }) => $.evolve({ comment: value }),
+    PressedCommentKey: ($, { key }) => (key === 'cancel' ? $.evolve({ commenting: false, comment: '', commentError: '' }) : addComment($)),
+    ClickedAddComment: $ => addComment($),
+    ClickedCancelComment: $ => $.evolve({ commenting: false, comment: '', commentError: '' }),
+    LoadedDrafts: ($, { drafts }) => {
+      const added = $.model.commenting && $.model.drafts !== null && drafts.length > $.model.drafts.length
+      const stored = $.evolve({ drafts: [...drafts], commentError: '' })
+      // The box's comment is in the list now: the box closes and the selection clears.
+      const loaded = added ? stored.evolve({ commenting: false, comment: '', rangeEnd: 0, sentTo: '' }) : stored
+      return drafts.length > 0 && $.model.threads.length === 0 ? loaded.run(LoadThreads.make()) : loaded
+    },
+    DraftsUnavailable: $ => $.evolve({ drafts: null }),
+    ClickedRemoveDraft: ($, { id }) => $.run(WriteComments.make({ thread: $.model.thread, write: { _tag: 'Remove', id } })),
+    ClickedDiscardComments: $ => $.run(WriteComments.make({ thread: $.model.thread, write: { _tag: 'RemoveAll' } })),
+    PickedSendTo: ($, { value }) => $.evolve({ sendTo: value }),
+    ClickedSendComments: $ =>
+      $.model.sendingComments || ($.model.drafts?.length ?? 0) === 0
+        ? $
+        : $.evolve({ sendingComments: true, commentError: '' }).run(
+            WriteComments.make({ thread: $.model.thread, write: { _tag: 'Send', to: $.model.sendTo } }),
+          ),
+    SentComments: ($, { threadId }) => {
+      const title = $.model.threads.find(choice => choice.id === threadId)?.title
+      const where = threadId === $.model.thread ? 'this thread' : (title ?? 'a new thread')
+      return $.evolve({ drafts: [], sendingComments: false, sendTo: '', sentTo: where })
+    },
+    CommentFailed: ($, { message }) => $.evolve({ sendingComments: false, commentError: message }),
+    LoadedThreads: ($, { threads }) => $.evolve({ threads: threads.filter(choice => choice.id !== $.model.thread) }),
     ClickedTree: $ => $.evolve({ showTree: !$.model.showTree }),
     ClickedRefresh: $ => {
       const folders = $.model.expanded.filter(folder => $.model.dirs[folder] !== undefined)
@@ -2273,9 +2726,23 @@ export const FilesNoDeps = FilesDef.make({
 })
 
 export const Files = FilesNoDeps.pipe(
-  Component.provide([StartFiles.layer, ListFolder.layer, OpenFile.layer, SaveFile.layer, HighlightFile.layer, SearchFiles.layer, LoadChanges.layer], {
-    local: true,
-  }),
+  Component.provide(
+    [
+      StartFiles.layer,
+      ListFolder.layer,
+      OpenFile.layer,
+      SaveFile.layer,
+      HighlightFile.layer,
+      SearchFiles.layer,
+      LoadChanges.layer,
+      LoadDrafts.layer,
+      WriteComments.layer,
+      LoadThreads.layer,
+    ],
+    {
+      local: true,
+    },
+  ),
 )
 
 export default { component: Files, events: IslandEvents } satisfies IslandModule

@@ -188,14 +188,16 @@ export const clientOperations: ReadonlyArray<string> = [
   'goals.resume',
   'goals.update',
   'goals.block',
-  // Annotations: the caller's own draft quotes on a thread (the timeline's Annotate, the composer's chip and list) and the
-  // passage a quote shows. Each acts only on the caller's drafts; the next message they send carries them.
+  // Annotations: the caller's own draft quotes on a thread (the timeline's Annotate, the Files panel's line comments, the
+  // composer's chip and list) and the passage a quote shows. Each acts only on the caller's drafts; the next message they send carries them.
   'annotations.list',
   'annotations.watch',
   'annotations.add',
   'annotations.update',
   'annotations.remove',
   'annotations.reveal',
+  // The Files panel's Send: the caller's own drafts as one message to a thread they pick (or a new one).
+  'annotations.send',
   // People's comments on a thread's messages (multiplayer M7): the Comment button and its discussions. Comments never
   // reach an agent's context; the members guard decides read and comment on each thread.
   'comments.list',

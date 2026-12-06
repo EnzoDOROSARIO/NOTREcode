@@ -33,9 +33,9 @@
     {
       "id": "send",
       "title": "The next message carries the annotations to the agent as quotes",
-      "summary": "A messages.send contribution adds the sender's drafts as quote parts and settles them once the message is written (a failed send keeps them); with drafts waiting, Send and Enter work on an empty draft and the message carries the quotes alone. The agent's prompt reads each quote with its comment, the sent message draws them as quote blocks and a transcript prints them.",
+      "summary": "A messages.send contribution adds the sender's drafts as quote parts and settles them once the message is written (a failed send keeps them); with drafts waiting, Send and Enter work on an empty draft and the message carries the quotes alone. The agent's prompt reads each quote with its comment, the sent message draws them as quote blocks and a transcript prints them. A draft may quote lines of a workspace file instead (the Files panel's comments: select a line or a Shift-press range, comment, collect them): annotations.send posts every draft as one message to this thread, another one or a new one and starts the turn; the agent reads each as `path:line`, the code fenced, and the comment.",
       "surfaces": ["web", "cli", "agent", "mcp"],
-      "operations": ["messages.send"],
+      "operations": ["messages.send", "annotations.send"],
       "settings": [],
       "proof": [
         {
@@ -76,6 +76,25 @@
           "kind": "screenshot",
           "desktop": "apps/web/artifacts/annotations/06-quote-only-sent-desktop.png",
           "phone": "apps/web/artifacts/annotations/06-quote-only-sent-phone.png"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/annotations/test/annotations.test.ts",
+          "test": "comments on code lines go out as one message to this thread, another thread or a new one, and the model reads file:line and the code"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/tools-core/test/files-panel.effect.test.ts",
+          "test": "comments on a line range, keeps the comments as drafts and sends them together to a thread the person picks"
+        },
+        {
+          "kind": "cli",
+          "recording": "plugins/annotations/artifacts/code-comments-cli.txt"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/r49-comments/code-comments-desktop.png",
+          "phone": "apps/web/artifacts/r49-comments/code-comments-phone.png"
         }
       ]
     },

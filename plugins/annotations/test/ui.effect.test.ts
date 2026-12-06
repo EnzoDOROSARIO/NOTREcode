@@ -23,6 +23,9 @@ const annotation = (index: number, over: Partial<Annotation> = {}): Annotation =
   index,
   text: `passage ${String(index)}`,
   comment: `comment ${String(index)}`,
+  path: '',
+  startLine: 0,
+  endLine: 0,
   messageId: 'm1',
   createdAt: index,
   ...over,
@@ -41,7 +44,7 @@ describe('the composer chip', () => {
     assert.strictEqual(selectionLayer.slot, 'thread.body')
     assert.deepStrictEqual(
       pageCommands.map(command => command.id),
-      ['page.annotations.add', 'page.annotations.edit', 'page.annotations.remove', 'page.annotations.list', 'page.annotations.reveal'],
+      ['page.annotations.add', 'page.annotations.edit', 'page.annotations.remove', 'page.annotations.list', 'page.annotations.reveal', 'page.annotations.send'],
     )
   })
 

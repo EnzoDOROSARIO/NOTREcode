@@ -27,6 +27,19 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    // A draft on a workspace file's lines (the Files panel's comments) names the file and the lines it quotes.
+    id: '002-annotation-file-lines',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(
+        Effect.all([
+          sql`ALTER TABLE annotation_drafts ADD COLUMN path TEXT NOT NULL DEFAULT ''`,
+          sql`ALTER TABLE annotation_drafts ADD COLUMN start_line INTEGER NOT NULL DEFAULT 0`,
+          sql`ALTER TABLE annotation_drafts ADD COLUMN end_line INTEGER NOT NULL DEFAULT 0`,
+        ]),
+      ),
+    ),
+  },
 ]
 
 const DraftRow = Schema.Struct({
@@ -34,6 +47,9 @@ const DraftRow = Schema.Struct({
   text: Schema.String,
   comment: Schema.String,
   message_id: Schema.String,
+  path: Schema.String,
+  start_line: Schema.Number,
+  end_line: Schema.Number,
   created_at: Schema.Number,
 })
 
@@ -56,13 +72,16 @@ export interface NewDraft extends DraftOwner {
   readonly text: string
   readonly comment: string
   readonly messageId: string
+  readonly path: string
+  readonly startLine: number
+  readonly endLine: number
   readonly createdAt: number
 }
 
 export const makeStore = (sql: SqlClient.SqlClient) => ({
   /** The owner's drafts, oldest first, numbered from 1. */
   list: (owner: DraftOwner): Effect.Effect<ReadonlyArray<Annotation>, AnnotationStorageFailure> =>
-    sql`SELECT id, text, comment, message_id, created_at FROM annotation_drafts
+    sql`SELECT id, text, comment, message_id, path, start_line, end_line, created_at FROM annotation_drafts
         WHERE thread = ${owner.thread} AND participant = ${owner.participant}
         ORDER BY created_at ASC, id ASC`.pipe(
       Effect.flatMap(decodeRows),
@@ -73,6 +92,9 @@ export const makeStore = (sql: SqlClient.SqlClient) => ({
           text: row.text,
           comment: row.comment,
           messageId: row.message_id,
+          path: row.path,
+          startLine: row.start_line,
+          endLine: row.end_line,
           createdAt: row.created_at,
         })),
       ),
@@ -80,15 +102,18 @@ export const makeStore = (sql: SqlClient.SqlClient) => ({
     ),
 
   insert: (draft: NewDraft): Effect.Effect<void, AnnotationStorageFailure> =>
-    sql`INSERT INTO annotation_drafts (id, thread, participant, text, comment, message_id, created_at)
-        VALUES (${draft.id}, ${draft.thread}, ${draft.participant}, ${draft.text}, ${draft.comment}, ${draft.messageId}, ${draft.createdAt})`.pipe(
-      Effect.asVoid,
-      Effect.mapError(storageFailure),
-    ),
+    sql`INSERT INTO annotation_drafts (id, thread, participant, text, comment, message_id, path, start_line, end_line, created_at)
+        VALUES (${draft.id}, ${draft.thread}, ${draft.participant}, ${draft.text}, ${draft.comment}, ${draft.messageId},
+                ${draft.path}, ${draft.startLine}, ${draft.endLine}, ${draft.createdAt})`.pipe(Effect.asVoid, Effect.mapError(storageFailure)),
 
   updateComment: (owner: DraftOwner, input: { readonly id: string; readonly comment: string }): Effect.Effect<void, AnnotationStorageFailure> =>
     sql`UPDATE annotation_drafts SET comment = ${input.comment}
         WHERE id = ${input.id} AND thread = ${owner.thread} AND participant = ${owner.participant}`.pipe(Effect.asVoid, Effect.mapError(storageFailure)),
+
+  /** Moves every draft of the owner on their thread to `thread`, where the owner's next message there carries them. */
+  move: (owner: DraftOwner, thread: string): Effect.Effect<void, AnnotationStorageFailure> =>
+    sql`UPDATE annotation_drafts SET thread = ${thread}
+        WHERE thread = ${owner.thread} AND participant = ${owner.participant}`.pipe(Effect.asVoid, Effect.mapError(storageFailure)),
 
   /** Deletes the named drafts of the owner; drafts another person or thread holds are never touched. */
   remove: (owner: DraftOwner, ids: ReadonlyArray<string>): Effect.Effect<void, AnnotationStorageFailure> =>

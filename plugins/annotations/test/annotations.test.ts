@@ -1,18 +1,20 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { agentContext } from '@maocode/agent-loop/context'
 import { agentRun } from '@maocode/agent-loop/contracts'
 import {
   annotationsAdd,
   annotationsList,
   annotationsRemove,
   annotationsReveal,
+  annotationsSend,
   annotationsUpdate,
   annotationsWatch,
   type AnnotationEvent,
 } from '@maocode/annotations/contracts'
 import { Kernel, withInvocation } from '@maocode/kernel'
 import type { ModelRequest } from '@maocode/models/contracts'
-import { Message, messagesList, messagesSend, Quotes, threadsCreate } from '@maocode/threads/contracts'
+import { Message, messagesList, messagesSend, Quotes, threadsCreate, threadsGet } from '@maocode/threads/contracts'
 import { Effect, Queue, Schema, Stream } from 'effect'
 import { scratch, session } from './harness.ts'
 
@@ -103,6 +105,74 @@ describe('annotations', () => {
           assert.include(prompt, '> We retry three times.')
           assert.include(prompt, 'Comment: Make it configurable')
           assert.include(prompt, '> Ship on Friday')
+        }),
+      )
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+  )
+
+  it.live('comments on code lines go out as one message to this thread, another thread or a new one, and the model reads file:line and the code', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* session(
+        { home: dirs.home, turns: [{ text: ['On it.'] }, { text: ['Fixing.'] }] },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const review = yield* kernel.invoke(threadsCreate, { title: 'Upload retries' })
+          const fixes = yield* kernel.invoke(threadsCreate, { title: 'Fixes' })
+          const code = 'for (let attempt = 0; attempt < 3; attempt++) {\n  try {'
+          const added = yield* kernel.invoke(annotationsAdd, {
+            threadId: review.id,
+            text: code,
+            comment: 'Read the count from settings',
+            path: 'src/upload.ts',
+            startLine: 4,
+            endLine: 5,
+          })
+          yield* kernel.invoke(annotationsAdd, {
+            threadId: review.id,
+            text: "console.warn('retrying', error)",
+            comment: 'Name the attempt',
+            path: 'src/upload.ts',
+            startLine: 8,
+          })
+          assert.deepStrictEqual(
+            added.annotations.map(annotation => [annotation.path, annotation.startLine, annotation.endLine]),
+            [['src/upload.ts', 4, 5]],
+          )
+
+          const nothing = yield* Effect.flip(kernel.invoke(annotationsSend, { threadId: fixes.id }))
+          assert.strictEqual(nothing._tag, 'AnnotationNotFound', 'a thread with no drafts has nothing to send')
+
+          // To another thread: the drafts move there and go out as its next message; the review thread keeps none.
+          const sent = yield* kernel.invoke(annotationsSend, { threadId: review.id, to: fixes.id })
+          assert.strictEqual(sent.threadId, fixes.id)
+          assert.lengthOf((yield* kernel.invoke(annotationsList, { threadId: review.id })).annotations, 0)
+          const message = (yield* kernel.invoke(messagesList, { thread: fixes.id })).messages.find(each => each.id === sent.messageId)
+          assert.deepStrictEqual(Quotes.of(message?.parts ?? []), [
+            { text: code, comment: 'Read the count from settings', messageId: '', path: 'src/upload.ts', startLine: 4, endLine: 5 },
+            { text: "console.warn('retrying', error)", comment: 'Name the attempt', messageId: '', path: 'src/upload.ts', startLine: 8, endLine: 8 },
+          ])
+
+          // Send started the turn there; it ends before the context is read, so the scratch home is idle at the end.
+          yield* kernel.invoke(agentRun, { threadId: fixes.id, wait: true })
+          const prompt = JSON.stringify(yield* kernel.invoke(agentContext, { threadId: fixes.id }))
+          assert.include(prompt, 'src/upload.ts:4-5')
+          assert.include(prompt, 'for (let attempt = 0; attempt < 3; attempt++)')
+          assert.include(prompt, 'Comment: Read the count from settings')
+          assert.include(prompt, 'src/upload.ts:8')
+
+          // To a new thread: it is created in the same project, titled after what the comments are on.
+          yield* kernel.invoke(annotationsAdd, { threadId: review.id, text: 'throw', comment: 'Say why', path: 'src/upload.ts', startLine: 12 })
+          const fresh = yield* kernel.invoke(annotationsSend, { threadId: review.id, to: 'new', text: 'Please fix' })
+          // Its turn started with the send; wait for it so the scratch home is idle when the test ends.
+          yield* kernel.invoke(agentRun, { threadId: fresh.threadId, wait: true })
+          assert.notInclude([review.id, fixes.id], fresh.threadId)
+          assert.strictEqual((yield* kernel.invoke(threadsGet, { thread: fresh.threadId })).title, 'Comments on src/upload.ts')
+          const posted = (yield* kernel.invoke(messagesList, { thread: fresh.threadId })).messages[0]
+          assert.deepStrictEqual(
+            posted?.parts.map(part => part._tag),
+            ['Text', 'Extension'],
+          )
         }),
       )
     }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),

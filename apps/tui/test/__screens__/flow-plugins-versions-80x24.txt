@@ -1,7 +1,7 @@
 ┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
 │/┌─ Plugins · enabled · ## ─────────────────────────────────────────────────┐ │
 │ │   ○ Inspect              builtin · no version · 2 ops                    │ │
-│ │   ● Annotations          builtin · 0.1.0 · 6 ops                         │ │
+│ │   ● Annotations          builtin · 0.1.0 · 7 ops                         │ │
 │ │   ● Comments             builtin · 0.1.0 · 4 ops                         │ │
 │ │   ● keep-awake           builtin · 0.1.0 · 1 op                          │ │
 │ │   ○ starters             builtin · no version · 1 op                     │ │

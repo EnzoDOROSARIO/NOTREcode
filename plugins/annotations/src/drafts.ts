@@ -1,5 +1,5 @@
 import { CurrentInvocation, Kernel } from '@maocode/kernel'
-import { type MessagePart, type Quote, quotePartKind, threadsGet } from '@maocode/threads/contracts'
+import { type MessagePart, messagesSend, type Quote, quotePartKind, threadsCreate, threadsGet } from '@maocode/threads/contracts'
 import { Clock, Effect, PubSub, Stream } from 'effect'
 import {
   type Annotation,
@@ -8,9 +8,11 @@ import {
   AnnotationLimit,
   AnnotationNotFound,
   type annotationsAdd,
+  AnnotationSendFailed,
   AnnotationThreadUnknown,
   type annotationsRemove,
   type annotationsReveal,
+  type annotationsSend,
   type annotationsUpdate,
   maxDrafts,
 } from './contracts.ts'
@@ -23,6 +25,26 @@ export interface DraftChange {
 }
 
 const sameOwner = (left: DraftOwner, right: DraftOwner) => left.thread === right.thread && left.participant === right.participant
+
+/** A draft as the quote part a message carries: a file's path and lines only when it has them. */
+const quoteOf = (annotation: Annotation): Quote =>
+  annotation.path === ''
+    ? { text: annotation.text, comment: annotation.comment, messageId: annotation.messageId }
+    : {
+        text: annotation.text,
+        comment: annotation.comment,
+        messageId: annotation.messageId,
+        path: annotation.path,
+        startLine: annotation.startLine,
+        endLine: annotation.endLine,
+      }
+
+/** A new thread's title: the file the comments are on, or how many files. */
+const titleFor = (drafts: ReadonlyArray<Annotation>) => {
+  const files = [...new Set(drafts.map(draft => draft.path).filter(path => path !== ''))]
+  if (files.length === 0) return 'Annotations'
+  return files.length === 1 ? `Comments on ${files[0] ?? ''}` : `Comments on ${String(files.length)} files`
+}
 
 /** The caller's drafts of `thread`: drafts are one person's, never shared with another participant of the thread. */
 const ownerOf = (thread: string) => Effect.map(Effect.service(CurrentInvocation), invocation => ({ thread, participant: invocation.participant.id }))
@@ -84,6 +106,9 @@ export const makeDrafts = (input: { readonly store: DraftStore; readonly changes
       text: request.text.trim(),
       comment: (request.comment ?? '').trim(),
       messageId: request.messageId ?? '',
+      path: request.path ?? '',
+      startLine: request.path === undefined ? 0 : (request.startLine ?? 1),
+      endLine: request.path === undefined ? 0 : Math.max(request.startLine ?? 1, request.endLine ?? request.startLine ?? 1),
       createdAt,
     })
     return yield* answer(owner)
@@ -133,11 +158,7 @@ export const makeDrafts = (input: { readonly store: DraftStore; readonly changes
   const quotesFor = Effect.fn('annotations attach')(function* (thread: string) {
     const owner = yield* ownerOf(thread)
     const annotations = yield* store.list(owner)
-    return annotations.map((annotation): MessagePart => ({
-      _tag: 'Extension',
-      kind: quotePartKind,
-      data: { text: annotation.text, comment: annotation.comment, messageId: annotation.messageId },
-    }))
+    return annotations.map((annotation): MessagePart => ({ _tag: 'Extension', kind: quotePartKind, data: { ...quoteOf(annotation) } }))
   })
 
   /**
@@ -149,7 +170,14 @@ export const makeDrafts = (input: { readonly store: DraftStore; readonly changes
     const owner = yield* ownerOf(thread)
     const left = [...delivered]
     const settled = (yield* store.list(owner)).filter((annotation: Annotation) => {
-      const at = left.findIndex(quote => quote.text === annotation.text && quote.comment === annotation.comment && quote.messageId === annotation.messageId)
+      const at = left.findIndex(
+        quote =>
+          quote.text === annotation.text &&
+          quote.comment === annotation.comment &&
+          quote.messageId === annotation.messageId &&
+          (quote.path ?? '') === annotation.path &&
+          (quote.startLine ?? 0) === annotation.startLine,
+      )
       if (at < 0) return false
       left.splice(at, 1)
       return true
@@ -161,5 +189,61 @@ export const makeDrafts = (input: { readonly store: DraftStore; readonly changes
     yield* answer(owner)
   })
 
-  return { list, add, update, remove, reveal, watch, quotesFor, sent }
+  const unknownThread = (thread: string) =>
+    new AnnotationThreadUnknown({
+      message: `no thread ${thread} to send the annotations to`,
+      hint: 'Check the id: `mao threads list` prints the threads this installation holds, or send with `--to new`.',
+    })
+
+  /**
+   * One message carrying every draft: moved first to the thread it goes to (a new one in the same folder for `new`), then
+   * posted there, where `messages.send`'s `prepare` attaches them as quotes; the agent's turn starts when its loop is
+   * installed. A failed post leaves the drafts on the thread they moved to, where its composer shows them.
+   */
+  const send = Effect.fn('annotations send')(function* (request: typeof annotationsSend.input.Type) {
+    const owner = yield* ownerOf(request.threadId)
+    const drafts = yield* store.list(owner)
+    if (drafts.length === 0)
+      return yield* new AnnotationNotFound({
+        message: 'no draft annotations on this thread to send',
+        hint: 'Comment on lines in the Files panel or select a passage of the thread first; `mao annotations list <thread>` names the drafts.',
+      })
+    const kernel = yield* Kernel
+    const source = yield* kernel.invoke(threadsGet, { thread: request.threadId }).pipe(Effect.mapError(() => unknownThread(request.threadId)))
+    const to = request.to ?? source.id
+    const target =
+      to === 'new'
+        ? yield* kernel
+            .invoke(threadsCreate, source.project === null ? { title: titleFor(drafts) } : { title: titleFor(drafts), project: source.project })
+            .pipe(
+              Effect.mapError(
+                error =>
+                  new AnnotationSendFailed({ message: `the new thread could not be created: ${error.message}`, hint: 'Retry, or send to an existing thread.' }),
+              ),
+            )
+        : yield* kernel.invoke(threadsGet, { thread: to }).pipe(Effect.mapError(() => unknownThread(to)))
+    if (target.id !== source.id) {
+      yield* store.move(owner, target.id)
+      yield* answer(owner)
+    }
+    const message = yield* kernel
+      .invoke(messagesSend, {
+        thread: target.id,
+        parts: request.text === undefined || request.text.trim() === '' ? [] : [{ _tag: 'Text', text: request.text.trim() }],
+      })
+      .pipe(
+        Effect.mapError(
+          error =>
+            new AnnotationSendFailed({
+              message: `the annotations could not be sent: ${error.message}`,
+              hint: 'They wait as drafts on the thread they were sent to; send that thread’s next message to deliver them.',
+            }),
+        ),
+      )
+    // The composer's Send is a post plus a turn; without an agent loop the message waits for whoever runs one.
+    yield* kernel.invokeEncoded('agent.run', { threadId: target.id }).pipe(Effect.ignore)
+    return { threadId: target.id, messageId: message.id }
+  })
+
+  return { list, add, update, remove, reveal, send, watch, quotesFor, sent }
 }

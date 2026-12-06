@@ -14,9 +14,12 @@ import FilesIsland, {
   OpenFile,
   parseQuery,
   LoadChanges,
+  LoadDrafts,
+  LoadThreads,
   SaveFile,
   SearchFiles,
   StartFiles,
+  WriteComments,
 } from '../src/ui/files.ts'
 import { CodeHighlight } from '@maocode/web-plugin/markdown'
 import { FileIcons } from '../src/ui/file-icons.ts'
@@ -26,6 +29,7 @@ import { filesMentionSource, filesOpenCommand, filesPanel, filesPathOpener } fro
 import { IslandEvents } from '@maocode/web-plugin'
 import { UiContribution } from '@maocode/runtime-contracts/ui'
 import { pathOpening } from '@maocode/web-plugin/path-openers'
+import { SelectField, SelectFieldEvents } from '@maocode/web-plugin/select-field'
 
 /**
  * The Files panel (dshfiles' editor, `plans/work/dsh-gap-2026-12-04.md` row 4): the scenes drive the component one press
@@ -56,6 +60,7 @@ const opened = (thread = 't1', entries: ReadonlyArray<(typeof root)[number] | (t
   Effect.map(HtmlScene.make(FilesNoDeps, {}), s =>
     s
       .resolve(StartFiles, FilesMessage.Started({ thread, file: '', line: 0, diff: false, view: 'preview', changesAs: 'list' }))
+      .resolve(LoadDrafts, FilesMessage.DraftsUnavailable())
       .resolve(LoadChanges, unchanged)
       .resolve(ListFolder, FilesMessage.Listed({ path: '', entries, truncated: false })),
   )
@@ -279,6 +284,7 @@ describe('the Files panel', () => {
       } as const
       const s = yield* HtmlScene.make(FilesNoDeps, {})
       s.resolve(StartFiles, FilesMessage.Started({ thread: 't1', file: '', line: 0, diff: false, view: 'preview', changesAs: 'list' }))
+        .resolve(LoadDrafts, FilesMessage.DraftsUnavailable())
         .resolve(ListFolder, FilesMessage.Listed({ path: '', entries: root, truncated: false }))
         .resolve(LoadChanges, FilesMessage.LoadedChanges({ files: [change], note: '' }))
         .expect(Locator.attr('data-files-holds-changes'))
@@ -335,6 +341,7 @@ describe('the Files panel', () => {
       const withChanges = Effect.map(HtmlScene.make(FilesNoDeps, {}), s =>
         s
           .resolve(StartFiles, FilesMessage.Started({ thread: 't1', file: '', line: 0, diff: false, view: 'preview', changesAs: 'list' }))
+          .resolve(LoadDrafts, FilesMessage.DraftsUnavailable())
           .resolve(ListFolder, FilesMessage.Listed({ path: '', entries: root, truncated: false }))
           .resolve(LoadChanges, FilesMessage.LoadedChanges({ files, note: '' }))
           .click(Locator.attr('data-files-action', 'changed')),
@@ -456,6 +463,7 @@ describe('the Files panel', () => {
       const peek = Locator.attr('data-files-peek')
       const s = yield* HtmlScene.make(FilesNoDeps, {})
       s.resolve(StartFiles, FilesMessage.Started({ thread: 't1', file: 'src/index.ts', line: 0, diff: false, view: 'source', changesAs: 'list' }))
+        .resolve(LoadDrafts, FilesMessage.DraftsUnavailable())
         .resolve(LoadChanges, FilesMessage.LoadedChanges({ files: [change], note: '' }))
         .resolve(ListFolder, FilesMessage.Listed({ path: '', entries: root, truncated: false }))
         .resolve(ListFolder, FilesMessage.Listed({ path: 'src', entries: src, truncated: false }))
@@ -526,6 +534,7 @@ describe('the Files panel', () => {
       const change = (path: string, status: 'added' | 'modified' | 'deleted') => ({ path, status, additions: 1, deletions: 1, binary: false, hunks: [] })
       const s = yield* HtmlScene.make(FilesNoDeps, {})
       s.resolve(StartFiles, FilesMessage.Started({ thread: 't1', file: '', line: 0, diff: false, view: 'preview', changesAs: 'list' }))
+        .resolve(LoadDrafts, FilesMessage.DraftsUnavailable())
         .resolve(ListFolder, FilesMessage.Listed({ path: '', entries, truncated: false }))
         .resolve(
           LoadChanges,
@@ -598,6 +607,7 @@ describe('the Files panel', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(FilesNoDeps, {})
       s.resolve(StartFiles, FilesMessage.Started({ thread: 't1', file: '', line: 0, diff: false, view: 'preview', changesAs: 'list' }))
+        .resolve(LoadDrafts, FilesMessage.DraftsUnavailable())
         .resolve(ListFolder, FilesMessage.Listed({ path: '', entries: root, truncated: false }))
         .resolve(LoadChanges, FilesMessage.ChangesFailed({ message: 'reviews.threadDiff: no such operation' }))
         .expect(Locator.attr('data-files-action', 'changed'))
@@ -612,6 +622,7 @@ describe('the Files panel', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(FilesNoDeps, {})
       s.resolve(StartFiles, FilesMessage.Started({ thread: 't1', file: 'src/index.ts', line: 0, diff: false, view: 'preview', changesAs: 'list' }))
+        .resolve(LoadDrafts, FilesMessage.DraftsUnavailable())
         .resolve(LoadChanges, unchanged)
         .resolve(ListFolder, FilesMessage.Listed({ path: '', entries: root, truncated: false }))
         .resolve(ListFolder, FilesMessage.Listed({ path: 'src', entries: src, truncated: false }))
@@ -653,10 +664,145 @@ describe('the Files panel', () => {
     }),
   )
 
+  // GitHub's review comments and Cursor's Add to chat: select a line or a shift-click range, comment, collect the comments
+  // as drafts on the panel's thread (the annotations), then send them as one message to this, another or a new thread.
+  it.effect('comments on a line range, keeps the comments as drafts and sends them together to a thread the person picks', () =>
+    Effect.gen(function* () {
+      const text = 'const a = 1\nconst b = 2\nconst c = 3\n'
+      const draft = { id: 'd1', path: 'src/index.ts', startLine: 2, endLine: 3, comment: 'Merge these' }
+      const s = yield* HtmlScene.make(FilesNoDeps, {})
+      s.resolve(StartFiles, FilesMessage.Started({ thread: 't1', file: 'src/index.ts', line: 0, diff: false, view: 'preview', changesAs: 'list' }))
+        .resolve(LoadChanges, unchanged)
+        .resolve(LoadDrafts, FilesMessage.LoadedDrafts({ drafts: [] }))
+        .resolve(ListFolder, FilesMessage.Listed({ path: '', entries: root, truncated: false }))
+        .resolve(ListFolder, FilesMessage.Listed({ path: 'src', entries: src, truncated: false }))
+        .resolve(OpenFile, FilesMessage.Opened({ path: 'src/index.ts', text, bytes: text.length }))
+        .resolve(HighlightFile, FilesMessage.Highlighted({ path: 'src/index.ts', text, lines: null }))
+        .expect(Locator.attr('data-files-action', 'comment'))
+        .toBeAbsent()
+        .click(Locator.attr('aria-label', 'Line 2'))
+        .resolve(filesUrl.writing, undefined)
+        .fire(Locator.attr('aria-label', 'Line 3'), 'click', { button: 0, shift: true, ctrl: false, alt: false, meta: false })
+        .expect(Locator.attr('aria-label', 'Line 3'))
+        .toHaveAttribute('aria-pressed', 'true')
+        .expect(Locator.attr('data-files-action', 'comment'))
+        .toHaveText('Comment on lines 2–3')
+        .click(Locator.attr('data-files-action', 'comment'))
+        .resolve(HtmlCommand.Focus, { found: true })
+        .type(Locator.attr('data-files-comment', ''), 'Merge these')
+        .keydown(Locator.attr('data-files-comment', ''), 'Enter', { meta: true })
+        .expectHas(
+          WriteComments.make({
+            thread: 't1',
+            write: { _tag: 'Add', path: 'src/index.ts', startLine: 2, endLine: 3, text: 'const b = 2\nconst c = 3', comment: 'Merge these' },
+          }),
+        )
+        .resolve(WriteComments, FilesMessage.LoadedDrafts({ drafts: [draft] }))
+        .expectHas(LoadThreads.make())
+        .resolve(
+          LoadThreads,
+          FilesMessage.LoadedThreads({
+            threads: [
+              { id: 't1', title: 'Here' },
+              { id: 't2', title: 'Fixes' },
+            ],
+          }),
+        )
+        .expect(Locator.attr('data-files-comment-box'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-files-draft', 'd1'))
+        .toHaveText(/Lines 2–3.*Merge these/u)
+        .expect(Locator.attr('data-files-comments', '1'))
+        .toHaveText(/1 comment/u)
+        .expect(Locator.attr('data-files-action', 'comments-send'))
+        .toHaveText('Send 1')
+        .childEmit(SelectField, 'send-to', SelectFieldEvents.Changed({ value: 't2' }))
+        .expect(Locator.attr('data-files-send-to', 't2'))
+        .toExist()
+        .click(Locator.attr('data-files-action', 'comments-send'))
+        .expectHas(WriteComments.make({ thread: 't1', write: { _tag: 'Send', to: 't2' } }))
+        .resolve(WriteComments, FilesMessage.SentComments({ threadId: 't2' }))
+        .expect(Locator.attr('data-files-comments'))
+        .toBeAbsent()
+        .expect(Locator.text('Comments sent to Fixes'))
+        .toExist()
+    }),
+  )
+
+  it.effect('comments on an added line of the change drawn inline, as on a plain file', () =>
+    Effect.gen(function* () {
+      const text = 'a\nB2\nc\n'
+      const change = {
+        path: 'src/index.ts',
+        status: 'modified',
+        additions: 1,
+        deletions: 1,
+        binary: false,
+        hunks: [
+          {
+            newStart: 1,
+            newLines: 3,
+            lines: [
+              { kind: 'context', text: 'a', oldLine: 1, newLine: 1 },
+              { kind: 'delete', text: 'b', oldLine: 2, newLine: null },
+              { kind: 'add', text: 'B2', oldLine: null, newLine: 2 },
+              { kind: 'context', text: 'c', oldLine: 3, newLine: 3 },
+            ],
+          },
+        ],
+      } as const
+      const s = yield* HtmlScene.make(FilesNoDeps, {})
+      s.resolve(StartFiles, FilesMessage.Started({ thread: 't1', file: 'src/index.ts', line: 0, diff: true, view: 'preview', changesAs: 'list' }))
+        .resolve(LoadChanges, FilesMessage.LoadedChanges({ files: [change], note: '' }))
+        .resolve(LoadDrafts, FilesMessage.LoadedDrafts({ drafts: [] }))
+        .resolve(ListFolder, FilesMessage.Listed({ path: '', entries: root, truncated: false }))
+        .resolve(ListFolder, FilesMessage.Listed({ path: 'src', entries: src, truncated: false }))
+        .resolve(OpenFile, FilesMessage.Opened({ path: 'src/index.ts', text, bytes: text.length }))
+        .resolve(HighlightFile, FilesMessage.Highlighted({ path: 'src/index.ts', text, lines: null }))
+        .expect(Locator.attr('data-files-diff', 'true'))
+        .toExist()
+        .click(Locator.attr('aria-label', 'Line 2'))
+        .resolve(filesUrl.writing, undefined)
+        .click(Locator.attr('data-files-action', 'comment'))
+        .resolve(HtmlCommand.Focus, { found: true })
+        .type(Locator.attr('data-files-comment', ''), 'Why B2?')
+        .click(Locator.attr('data-files-action', 'comment-add'))
+        .expectHas(WriteComments.make({ thread: 't1', write: { _tag: 'Add', path: 'src/index.ts', startLine: 2, endLine: 2, text: 'B2', comment: 'Why B2?' } }))
+        .resolve(WriteComments, FilesMessage.LoadedDrafts({ drafts: [{ id: 'd1', path: 'src/index.ts', startLine: 2, endLine: 2, comment: 'Why B2?' }] }))
+        .resolve(LoadThreads, FilesMessage.LoadedThreads({ threads: [] }))
+        .expect(Locator.attr('data-files-draft', 'd1'))
+        .toHaveText(/Line 2.*Why B2\?/u)
+        .click(Locator.attr('data-files-action', 'comments-discard'))
+        .expectHas(WriteComments.make({ thread: 't1', write: { _tag: 'RemoveAll' } }))
+        .resolve(WriteComments, FilesMessage.LoadedDrafts({ drafts: [] }))
+        .expect(Locator.attr('data-files-comments'))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('offers no Comment when the annotations are not installed', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(FilesNoDeps, {})
+      s.resolve(StartFiles, FilesMessage.Started({ thread: 't1', file: 'src/index.ts', line: 2, diff: false, view: 'source', changesAs: 'list' }))
+        .resolve(LoadDrafts, FilesMessage.DraftsUnavailable())
+        .resolve(LoadChanges, unchanged)
+        .resolve(ListFolder, FilesMessage.Listed({ path: '', entries: root, truncated: false }))
+        .resolve(ListFolder, FilesMessage.Listed({ path: 'src', entries: src, truncated: false }))
+        .resolve(OpenFile, FilesMessage.Opened({ path: 'src/index.ts', text: 'a\nb\n', bytes: 4 }))
+        .resolve(HighlightFile, FilesMessage.Highlighted({ path: 'src/index.ts', text: 'a\nb\n', lines: null }))
+        .resolve(HtmlCommand.ScrollIntoView, { found: true })
+        .expect(Locator.attr('data-files-line', '2'))
+        .toExist()
+        .expect(Locator.attr('data-files-action', 'comment'))
+        .toBeAbsent()
+    }),
+  )
+
   it.effect('opens the file its opener named with its folders revealed, and scrolls to the line', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(FilesNoDeps, {})
       s.resolve(StartFiles, FilesMessage.Started({ thread: 't1', file: 'src/index.ts', line: 2, diff: false, view: 'preview', changesAs: 'list' }))
+        .resolve(LoadDrafts, FilesMessage.DraftsUnavailable())
         .resolve(LoadChanges, unchanged)
         .expectHas(OpenFile)
         .resolve(ListFolder, FilesMessage.Listed({ path: '', entries: root, truncated: false }))
@@ -679,6 +825,7 @@ describe('the Files panel', () => {
       const changed = (path: string) => FilesMessage.Watched({ path, event: { _tag: 'Changed' } })
       const s = yield* HtmlScene.make(FilesNoDeps, {})
       s.resolve(StartFiles, FilesMessage.Started({ thread: 't1', file: 'src/index.ts', line: 2, diff: false, view: 'preview', changesAs: 'list' }))
+        .resolve(LoadDrafts, FilesMessage.DraftsUnavailable())
         .resolve(LoadChanges, unchanged)
         .expectHas(OpenFile)
         .resolve(ListFolder, FilesMessage.Listed({ path: '', entries: root, truncated: false }))

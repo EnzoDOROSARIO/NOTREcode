@@ -65,6 +65,7 @@ annotations.add
 annotations.list
 annotations.remove
 annotations.reveal
+annotations.send
 annotations.update
 annotations.watch
 approvals.getMode

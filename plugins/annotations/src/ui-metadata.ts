@@ -115,4 +115,16 @@ export const pageCommands = [
     needsThread: true,
     run: { _tag: 'Operation', operation: 'annotations.reveal', input: { ...thread, id: '{input.id}' } },
   },
+  {
+    _tag: 'PageCommand',
+    plugin: 'annotations',
+    id: 'page.annotations.send',
+    title: 'Send the annotations',
+    description:
+      'Send every draft annotation of the focused thread (passages and comments on file lines) as one message: to this thread, another one (`to`: its id) or a new one (`to: "new"`), and start the agent there. Run only when the user asked.',
+    input: PageCommands.input(Schema.Struct({ to: Schema.optionalKey(Schema.NonEmptyString) })),
+    authority: 'human',
+    needsThread: true,
+    run: { _tag: 'Operation', operation: 'annotations.send', input: { ...thread, to: '{input.to}' } },
+  },
 ] as const satisfies ReadonlyArray<UiContribution>

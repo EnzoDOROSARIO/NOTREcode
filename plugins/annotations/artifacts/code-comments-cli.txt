@@ -1,0 +1,9 @@
+$ mao annotations add <thread> --text "console.warn('retrying', error)" --comment "Name the attempt" --path src/upload.ts --start-line 8
+1	301e9590	console.warn('retrying', error)	— Name the attempt
+
+$ mao annotations send <thread> --to <Upload fixes>
+sent to <upload-fixes>	message 209d4df9
+
+$ mao threads messages <Upload fixes>
+5	human:web-dev	[quote src/upload.ts:4-5: Read the retry count from settings instead of 3.] [quote src/upload.ts:8: Name the attempt in this warning.]
+6	human:web-dev	[quote src/upload.ts:8: Name the attempt]

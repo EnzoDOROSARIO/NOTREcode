@@ -29,6 +29,10 @@ const Comment = Schema.String.check(Schema.isMaxLength(maxCommentLength)).annota
 const MessageId = Schema.String.annotate({
   description: 'The message the passage was selected in, so a reader finds it again; empty when unknown.',
 })
+const FilePath = Schema.NonEmptyString.annotate({
+  description: 'A passage of a workspace file instead of the thread: its path, relative to the thread’s folder. Give `startLine` with it.',
+})
+const Line = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))
 
 export const Annotation = Schema.Struct({
   id: Schema.String,
@@ -37,6 +41,11 @@ export const Annotation = Schema.Struct({
   text: Schema.String,
   comment: Schema.String,
   messageId: Schema.String,
+  /** The workspace file the passage is from; `''` for a passage of the thread. */
+  path: Schema.String,
+  /** The file's first and last quoted lines, 1-based; 0 for a passage of the thread. */
+  startLine: Schema.Int,
+  endLine: Schema.Int,
   /** Epoch milliseconds. */
   createdAt: Schema.Number,
 })
@@ -58,6 +67,12 @@ export class AnnotationLimit extends Schema.TaggedError<AnnotationLimit>()('Anno
 
 /** `annotations.add` named a thread this installation does not hold. */
 export class AnnotationThreadUnknown extends Schema.TaggedError<AnnotationThreadUnknown>()('AnnotationThreadUnknown', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+/** `annotations.send` could not post the message; the drafts stay. */
+export class AnnotationSendFailed extends Schema.TaggedError<AnnotationSendFailed>()('AnnotationSendFailed', {
   message: Schema.String,
   hint: Schema.String,
 }) {}
@@ -87,6 +102,9 @@ export const annotationsAdd = defineOperation({
     text: QuoteText,
     comment: Schema.optionalKey(Comment),
     messageId: Schema.optionalKey(MessageId),
+    path: Schema.optionalKey(FilePath),
+    startLine: Schema.optionalKey(Line.annotate({ description: 'The first quoted line of `path`, 1-based.' })),
+    endLine: Schema.optionalKey(Line.annotate({ description: 'The last quoted line of `path`; omit for one line.' })),
   }),
   output: AnnotationDrafts,
   error: Schema.Union([AnnotationLimit, AnnotationThreadUnknown, AnnotationStorageFailure]),
@@ -125,6 +143,22 @@ export const annotationsReveal = defineOperation({
   error: Schema.Union([AnnotationNotFound, AnnotationStorageFailure]),
 })
 
+export const annotationsSend = defineOperation({
+  id: 'annotations.send',
+  kind: 'mutation',
+  description:
+    'Send the caller’s draft annotations of a thread as one message, with `text` before them: to that thread, to another thread (`to`: its id) or to a new thread in the same folder (`to: "new"`), and start the agent’s turn there. Each draft reaches the agent as its quote (a file’s `path:line` and code, or a passage of the thread) and its comment. Runs only when the user asked. Returns the thread and message it went to.',
+  input: Schema.Struct({
+    threadId: ThreadId.annotate({ description: 'The thread whose drafts to send.' }),
+    to: Schema.optionalKey(
+      Schema.NonEmptyString.annotate({ description: 'Where to send them: a thread id, or `new` for a new thread; omit for the same thread.' }),
+    ),
+    text: Schema.optionalKey(Schema.String.annotate({ description: 'Words before the drafts; omit to send the drafts alone.' })),
+  }),
+  output: Schema.Struct({ threadId: Schema.String, messageId: Schema.String }),
+  error: Schema.Union([AnnotationNotFound, AnnotationThreadUnknown, AnnotationSendFailed, AnnotationStorageFailure]),
+})
+
 /** What `annotations.watch` sends: the drafts after every change, and a passage to show (`annotations.reveal`). */
 export const AnnotationEvent = Schema.Union([
   Schema.TaggedStruct('Drafts', { annotations: Schema.Array(Annotation) }),
@@ -142,4 +176,4 @@ export const annotationsWatch = defineOperation({
   error: AnnotationStorageFailure,
 })
 
-export const operations = [annotationsList, annotationsAdd, annotationsUpdate, annotationsRemove, annotationsReveal, annotationsWatch] as const
+export const operations = [annotationsList, annotationsAdd, annotationsUpdate, annotationsRemove, annotationsReveal, annotationsSend, annotationsWatch] as const
