@@ -53,6 +53,13 @@ export type RegionLayout = typeof RegionLayout.Type
 
 const ThreadTitle = Schema.Struct({ threadId: Schema.String, title: Schema.String })
 
+/**
+ * One entry of the history list beside Back and Forward: the address bar of a place this page showed, and what to call
+ * it (the thread's title, the panel's). The arrows walk the browser's own entries; this is what the list reads, written
+ * as each entry is (`shell-subscriptions.ts`).
+ */
+const HistoryVisit = Schema.Struct({ search: Schema.String, label: Schema.String })
+
 /** `settings-groups.ts`' `SettingsIndex` as a Schema: each plugin's settings, and the keys that differ from the defaults. */
 const SettingsIndexSchema = Schema.Struct({
   plugins: Schema.Array(
@@ -142,6 +149,13 @@ export const ShellModel = Schema.Struct({
    * names another one, the browser stepped again and the page has not caught up, so its place is not written back.
    */
   followedUrl: Schema.String,
+  /**
+   * The places this page walked, newest first: what the chevron beside Back and Forward lists, in visit order. Every row
+   * is one address bar entry the arrows step through, so a pick goes back to where the page was, not to a guess.
+   */
+  history: Schema.Array(HistoryVisit),
+  /** The history list hangs open from that chevron while this is true. */
+  historyMenu: Schema.Boolean,
   installable: Schema.Boolean,
   /** The enabled plugins (`plugins.list`, read again with every generation): a plugin's launcher shows only while it is on. */
   enabledPlugins: Schema.Array(Schema.String),
@@ -294,6 +308,15 @@ export const ShellMessage = UiSchema.TaggedEnum({
   OpenedObjectPalette: { object: RowObject },
   /** Back (-1) or Forward (1) through the page's own history: the threads and views it showed (DSH's ← →). */
   SteppedHistory: { delta: Schema.Number },
+  /**
+   * The page landed on a place and the address bar took it as an entry (`shell-subscriptions.ts`): it joins the history
+   * list. An unnamed place (the new-thread page before anything is open) is no location and is not listed.
+   */
+  VisitedPlace: { thread: Schema.String, panel: Schema.String, view: Schema.String, settings: Schema.String, search: Schema.String },
+  /** The chevron beside Back and Forward opens the history list, or closes it. */
+  ToggledHistoryMenu: { open: Schema.Boolean },
+  /** A row of that list: the page goes back to the place it names, as a link to it would. */
+  PickedVisit: { search: Schema.String },
   ClosedPalette: {},
   /** ⌘K or Escape (`keys`): `from` is the focused control, so a palette ⌘K opened returns the focus to it on close. */
   /** `row`: the list row the focus was on, when a plugin's `RowKind` names it (⌘K and Mod+. open on its actions). */

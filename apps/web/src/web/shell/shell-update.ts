@@ -20,6 +20,7 @@ import { ChromeParts, type IslandHostMessage, SettingsDialogMessage } from './ch
 import type { Layout, Panel } from '@maocode/docklayout/tree'
 import { Layouts } from '@maocode/docklayout/tree'
 import { foldedCard, readContextColumn, RememberContextColumn } from './context-column-state.ts'
+import { HistoryMenu } from './history-menu.ts'
 import { readLastThreadPanel, RememberLastThreadPanel } from './last-thread.ts'
 import { railToOffer, readRailOffered, RememberRailOffered } from './rail-offers.ts'
 import { SettingsSectionsMessage, SettingsSectionsPart } from './settings-sections-part.ts'
@@ -903,6 +904,18 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         return step({ ...model, picker: pickerInitial, palette: Palette.seeded(model.palette, { object: message.object, objectOnly: true }) })
       case 'SteppedHistory':
         return step(model, [StepHistory.make({ delta: message.delta })])
+      // The place the page landed on is one entry of the arrows' history: the list beside them reads it.
+      case 'VisitedPlace': {
+        const place = { thread: message.thread, panel: message.panel, view: message.view, settings: message.settings }
+        const label = HistoryMenu.labelOf(model, place, kind => registry.kind(kind)?.title)
+        if (label === '' || message.search === '') return step(model)
+        return step({ ...model, history: HistoryMenu.visited(model.history, { search: message.search, label }) })
+      }
+      case 'ToggledHistoryMenu':
+        return step(model.historyMenu === message.open ? model : { ...model, historyMenu: message.open })
+      // A row of the list: the page goes back to that place, as following a link to it would (and closes the list).
+      case 'PickedVisit':
+        return appliedUrl({ ...model, historyMenu: false }, PageUrl.decode(message.search))
       case 'ClosedPalette':
         return closePalette(model)
       case 'PressedShortcut':
@@ -1215,6 +1228,8 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       lastThreadPanel: readLastThreadPanel(),
       runFollow: {},
       followedUrl: search,
+      history: [],
+      historyMenu: false,
       installable: false,
       enabledPlugins: [],
       railOffered: readRailOffered(),

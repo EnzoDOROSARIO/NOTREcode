@@ -561,13 +561,15 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
         ([restored, thread, panel, view, settings, followedUrl, showing]) =>
           restored
             ? Stream.fromEffect(
-                Effect.sync(() =>
+                Effect.sync(() => {
                   write({ thread, panel, view, settings }, followedUrl, {
                     owners: ShellRead.scopedOwners(options.registry),
                     showing: showing === '' ? [] : showing.split(','),
-                  }),
-                ),
-              ).pipe(Stream.drain)
+                  })
+                  // The entry the address bar took (or the URL a browser step landed on): the history list's next row.
+                  return ShellMessage.VisitedPlace({ thread, panel, view, settings, search: PageUrl.search() })
+                }),
+              )
             : Stream.empty,
       ),
       // A palette approval, rejection or interrupt runs once, from the Model: the update never runs Effects itself.

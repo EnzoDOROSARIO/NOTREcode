@@ -34,6 +34,7 @@ import { SettingsSectionsPart } from './settings-sections-part.ts'
 import { StatusItems } from './status-items.ts'
 import { TabMenu } from './tab-menu.ts'
 import { type ShellBodyRequirements, ShellLayout, type ShellRegistry, shellKinds, shellSlots, slotBudget } from './shell-layout.ts'
+import { HistoryMenu } from './history-menu.ts'
 import { ShellMessage, type ShellModel } from './shell-model.ts'
 import { pageCommandId } from '../ui-control/palette-command.ts'
 import { modelShortName } from './model-short-name.ts'
@@ -703,10 +704,16 @@ export const makeShellView = (options: ShellViewOptions) => {
                             }),
                     },
                   }),
-                // DSH's sidebar head over the left rail and the thread list: hide or show it, back, forward, new, palette.
+                // DSH's sidebar head over the left rail and the thread list: hide or show it, back, forward, the places
+                // walked, new, palette.
                 dockTop: (side, state) =>
                   side === 'left'
-                    ? ShellChrome.sidebarTop(h, { collapsed: state.collapsed, toggle: toPanels(LayoutMessage.ToggledDock({ side: 'left' })), wrap: identity })
+                    ? ShellChrome.sidebarTop(h, {
+                        collapsed: state.collapsed,
+                        toggle: toPanels(LayoutMessage.ToggledDock({ side: 'left' })),
+                        historyMenu: model.historyMenu,
+                        menu: HistoryMenu.menu(h, model),
+                      })
                     : null,
                 // The left rail's foot: a hairline, then its slot's items (Install, the plugins' launchers, theme, Settings,
                 // connection).
