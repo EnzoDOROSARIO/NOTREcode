@@ -138,10 +138,22 @@ const liveVariables = [
 const livePrefixes = ['XDG_', 'MAOCODE_SECRET_']
 
 /**
+ * The directory holding the browsers Playwright installed (`chromium-NNNN`, `chromium_headless_shell-NNNN`), read from
+ * the Chromium this process launches. Playwright looks for them under `HOME`, which the seal replaces, so a plugin that
+ * starts its own browser (agent-browser's sidecar) would find none; a test never downloads one.
+ */
+const installedBrowsers = (() => {
+  const parts = chromium.executablePath().split(/[\\/]/u)
+  const at = parts.findIndex(part => part.startsWith('chromium-'))
+  return at > 0 ? parts.slice(0, at).join('/') : undefined
+})()
+
+/**
  * The dev server's environment seal: `HOME` is the session's own scratch directory and every live variable above is
  * removed. A test reaches an account only by naming its variable in `openSession`'s `env`, which wins over the seal.
  */
 const sealedEnv = (home: string) => ({
+  PLAYWRIGHT_BROWSERS_PATH: globalThis.process.env.PLAYWRIGHT_BROWSERS_PATH ?? installedBrowsers,
   ...Object.fromEntries(
     [...liveVariables, ...Object.keys(globalThis.process.env).filter(name => livePrefixes.some(prefix => name.startsWith(prefix)))].map(name => [
       name,
