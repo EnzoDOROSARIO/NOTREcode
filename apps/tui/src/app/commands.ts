@@ -1,6 +1,7 @@
 import { agentEvents, agentInterrupt, agentRun, agentsList, agentSteer, isAgentProgress } from '@maocode/agent-loop/contracts'
 import { agentContext } from '@maocode/agent-loop/context'
 import { budgetsStatus } from '@maocode/budgets/contracts'
+import { StatusItemText } from '@maocode/runtime-contracts/status-items'
 import { goalsComplete, goalsGet, goalsPause, goalsResume } from '@maocode/goals/contracts'
 import { inboxAct, inboxCounts, inboxList, inboxMarkRead, inboxWatch } from '@maocode/inbox/contracts'
 import { toolsList } from '@maocode/mcp/contracts'
@@ -116,6 +117,9 @@ const decideInput = (command: Extract<Command, { _tag: 'DecideInbox' }>) => {
   const input = { id: command.id, eventId: command.eventId, action: command.action }
   return command.confirm === true ? { ...input, confirm: true as const } : input
 }
+
+/** What `ui.statusItems` answers, decoded once per answer with a Schema hoisted here. */
+const decodeStatusItems = Schema.decodeUnknownEffect(Schema.Array(StatusItemText))
 
 const featureOf = (command: Command): Feature | undefined => {
   switch (command._tag) {
@@ -280,6 +284,14 @@ const body = (connection: Connection, command: Command, emit: Emit): Effect.Effe
           _tag: 'Notice',
           text: command.action === 'approve' ? 'Sign-in approved' : command.action === 'deny' ? 'Sign-in denied' : 'Update started',
         }),
+      )
+    // The plugins' status items as the layout reads them (`ui.statusItems`), by id: the TUI imports no UI contracts, and a
+    // server without the layout serves none.
+    case 'LoadStatusItems':
+      return connection.invokeEncoded('ui.statusItems', {}).pipe(
+        Effect.flatMap(decodeStatusItems),
+        Effect.orElseSucceed(() => []),
+        Effect.flatMap(items => emit({ _tag: 'StatusItemsLoaded', items })),
       )
     case 'LoadBudget':
       return Effect.flatMap(connection.invoke(budgetsStatus, command.thread === null ? {} : { thread: command.thread }), statuses =>

@@ -11,6 +11,7 @@ import { reviewsList } from '@maocode/reviews/contracts'
 import { runsList, runsWatch } from '@maocode/runs/contracts'
 import { messagesSend, messagesWatch, threadsCreate, threadsList, threadsSearch, threadsWatch } from '@maocode/threads/contracts'
 import { tuiPairOp } from '@maocode/tui-mcp/contracts'
+import { StatusItemText } from '@maocode/runtime-contracts/status-items'
 import { Schema } from 'effect'
 
 /**
@@ -33,6 +34,15 @@ const startersList = defineOperation({
     project: Schema.NullOr(Schema.String),
     tasks: Schema.Array(Schema.Struct({ id: Schema.String, title: Schema.String, prompt: Schema.String })),
   }),
+})
+
+/** `ui.statusItems` as a capture needs it: the TUI reads it by id and imports no UI contracts, as `starters.list`. */
+const statusItemsList = defineOperation({
+  id: 'ui.statusItems',
+  kind: 'query',
+  description: 'The status items the status line draws, as a replay decodes them.',
+  input: Schema.Struct({}),
+  output: Schema.Array(StatusItemText),
 })
 
 /** The operations a TUI session calls, for the player to decode recorded answers through. */
@@ -64,6 +74,7 @@ export const tuiReplayOperations: ReadonlyArray<AnyOperation> = [
   // The terminal's own lease: recorded so a replay shows the chip the session had, and answered from the archive.
   tuiPairOp,
   startersList,
+  statusItemsList,
 ]
 
 /**
@@ -100,4 +111,5 @@ export const tuiReplayProjectors: ReadonlyArray<Projector> = [
   // A lease input is a tag and an id: the id names the lease the recording held, and carries no payload.
   { operations: ['tui.pair'], fields: ['_tag', 'pairing'] },
   { operations: ['starters.list'], fields: [] },
+  { operations: ['ui.statusItems'], fields: [] },
 ]

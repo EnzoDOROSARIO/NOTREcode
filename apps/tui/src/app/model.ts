@@ -1,6 +1,7 @@
 import type { RenderSpec } from '@maocode/runtime-contracts/render'
 import type { AgentEvent, AgentInfo } from '@maocode/agent-loop/contracts'
 import type { BudgetStatus } from '@maocode/budgets/contracts'
+import type { StatusItemText } from '@maocode/runtime-contracts/status-items'
 import type { Goal } from '@maocode/goals/contracts'
 import type { InboxCounts, InboxItem } from '@maocode/inbox/contracts'
 import type { ToolDescriptor } from '@maocode/mcp/contracts'
@@ -276,6 +277,8 @@ export interface Model {
   readonly inbox: InboxCounts | null
   readonly inboxItems: ReadonlyArray<InboxItem>
   readonly budget: BudgetStatus | null
+  /** The plugins' status items (`StatusItem`) with a text now, in their declared order: drawn among the status line's numbers. */
+  readonly statusItems: ReadonlyArray<StatusItemText>
   /** The selected thread's window use and mode (`agent.context`), for the status line. */
   readonly context: { readonly through: number; readonly percent: number; readonly mode: 'build' | 'plan'; readonly hitPercent: number | null } | null
   /** The open thread's goal (`goals.get`), shown in the status bar while it has one. */
@@ -342,6 +345,7 @@ const initialModel = (options: {
   inbox: null,
   inboxItems: [],
   budget: null,
+  statusItems: [],
   context: null,
   goal: null,
   overlay: { _tag: 'None' },
@@ -403,6 +407,7 @@ export type Msg =
   | { readonly _tag: 'InboxLoaded'; readonly counts: InboxCounts }
   | { readonly _tag: 'InboxItems'; readonly items: ReadonlyArray<InboxItem> }
   | { readonly _tag: 'BudgetLoaded'; readonly budget: BudgetStatus | null }
+  | { readonly _tag: 'StatusItemsLoaded'; readonly items: ReadonlyArray<StatusItemText> }
   | { readonly _tag: 'ContextLoaded'; readonly thread: string; readonly context: NonNullable<Model['context']> }
   | { readonly _tag: 'GoalLoaded'; readonly thread: string; readonly goal: Goal | null }
   /** A pause or a resume answered: the goal the operation returned, drawn by the status line's chip. */
@@ -493,6 +498,8 @@ export type Command =
   | { readonly _tag: 'MarkRead'; readonly id: string }
   | { readonly _tag: 'DecideInbox'; readonly id: string; readonly eventId: string; readonly action: string; readonly confirm?: boolean }
   | { readonly _tag: 'LoadBudget'; readonly thread: string | null }
+  /** Reads the plugins' status items (`ui.contributions`) and each one's query. */
+  | { readonly _tag: 'LoadStatusItems' }
   | { readonly _tag: 'LoadContext'; readonly thread: string }
   /** Reads the page of messages before the loaded ones: a bounded snapshot carries the thread's newest page only. */
   | { readonly _tag: 'LoadOlder'; readonly thread: string; readonly cursor: number }

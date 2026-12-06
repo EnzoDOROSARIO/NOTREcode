@@ -294,6 +294,9 @@ interface StatusChip {
   readonly action: AffordanceAction | null
 }
 
+/** The theme style a status item's tone draws with (`StatusItem.tone`); an item without one is muted, like the numbers. */
+const statusTones = { accent: 'accent', warning: 'warn', danger: 'error', muted: 'muted' } as const satisfies Record<string, keyof Theme>
+
 const drawStatus = (screen: Screen, rect: Rect, model: Model, theme: Theme, hits: Array<Hit>) => {
   Canvas.fill(screen, rect, theme.statusBar)
   const bar = (style: Style): Style => ({ ...style, bg: theme.statusBar.bg, ...(theme.statusBar.inverse === true ? { inverse: true } : {}) })
@@ -336,6 +339,12 @@ const drawStatus = (screen: Screen, rect: Rect, model: Model, theme: Theme, hits
     return { shown, text: shown.length === 0 ? '' : KeyHelp.footerText(shown) }
   }
   const metrics: ReadonlyArray<StatusChip> = [
+    // The plugins' status items, as their declarations fill them (`StatusItem`): the web status bar's, in the same words.
+    ...model.statusItems.map(item => ({
+      text: ` ${item.text} `,
+      style: bar(theme[statusTones[item.tone ?? 'muted']]),
+      action: null,
+    })),
     ...(model.budget === null
       ? []
       : [{ text: ` budget ${model.budget.percent}% `, style: bar(model.budget.state === 'ok' ? theme.muted : theme.warn), action: null }]),

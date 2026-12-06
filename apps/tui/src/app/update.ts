@@ -1651,6 +1651,7 @@ const update = (model: Model, msg: Msg): Next => {
         { ...model, connection: 'ready', me: msg.me, error: '' },
         { _tag: 'LoadInbox' },
         { _tag: 'LoadBudget', thread: model.selected },
+        { _tag: 'LoadStatusItems' },
         { _tag: 'LoadStarters' },
         ...paired,
       )
@@ -1810,6 +1811,7 @@ const update = (model: Model, msg: Msg): Next => {
         return run(
           ended,
           { _tag: 'LoadBudget', thread },
+          { _tag: 'LoadStatusItems' },
           ...(thread === null || model.unavailable.includes('context') ? [] : [{ _tag: 'LoadContext', thread } as const]),
           ...(thread === null || model.unavailable.includes('goals') ? [] : [{ _tag: 'LoadGoal', thread } as const]),
           ...(thread === null || model.unavailable.includes('reviews') ? [] : [{ _tag: 'LoadReview', thread } as const]),
@@ -1921,6 +1923,8 @@ const update = (model: Model, msg: Msg): Next => {
       return stay({ ...model, inboxItems: msg.items })
     case 'BudgetLoaded':
       return stay({ ...model, budget: msg.budget })
+    case 'StatusItemsLoaded':
+      return stay({ ...model, statusItems: msg.items })
     case 'ContextLoaded':
       // Two loads can cross (thread opened, run ended): an older prompt never replaces a newer one.
       return stay(

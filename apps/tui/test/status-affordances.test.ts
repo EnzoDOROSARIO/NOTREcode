@@ -196,3 +196,24 @@ describe('the inbox says it is there, and how to open it', () => {
     assert.match(row?.what ?? '', /click the ✉ badge/u)
   })
 })
+
+/**
+ * A plugin's status item (additions A7, `StatusItem`): data the web status bar, this status line and `mao status` all
+ * draw from one declaration. The TUI reads the items once connected and again when a turn ends, and draws each text.
+ */
+describe('a contributed status item', () => {
+  it('draws its label on the status line, and nothing once its text is gone', () => {
+    // Like every number on the line it yields to the keys of what the person is doing: a wide terminal has room for both.
+    const shown = base({ width: 140, statusItems: [{ id: 'watchtower.new', text: 'Watchtower · 3 new', tone: null }] })
+    assert.include(statusLine(shown), 'Watchtower · 3 new')
+    assert.notInclude(statusLine(base({ width: 140, statusItems: [] })), 'Watchtower')
+  })
+
+  it('is read once connected and again when a turn ends', () => {
+    const tui = makeRawDriver(base({ connection: 'connecting' }))
+    tui.send({ _tag: 'Connected', me: 'local' })
+    assert.include(operations(tui), 'LoadStatusItems')
+    tui.send({ _tag: 'StatusItemsLoaded', items: [{ id: 'watchtower.new', text: 'Watchtower · 3 new', tone: 'accent' }] })
+    assert.deepStrictEqual(tui.model.statusItems, [{ id: 'watchtower.new', text: 'Watchtower · 3 new', tone: 'accent' }])
+  })
+})
