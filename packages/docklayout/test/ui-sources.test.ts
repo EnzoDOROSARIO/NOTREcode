@@ -117,18 +117,34 @@ describe('plugin UI sources on the Effect UI registry', () => {
 
   it('keeps the registration of an entry a generation left as it was, and replaces a changed or removed one', () => {
     const registry = createRegistry<IslandParams>()
-    const view = (title: string): UiContribution => ({ _tag: 'PanelKind', plugin: 'graph', id: 'graph.view', title, source: { _tag: 'Builtin', id: 'v' } })
+    const view = (title: string): UiContribution => ({
+      _tag: 'PanelKind',
+      plugin: 'graph',
+      id: 'graph.view',
+      title,
+      source: { _tag: 'Module', path: 'ui/view.js' },
+    })
     const bell: UiContribution = { _tag: 'SlotItem', plugin: 'inbox', slot: 'rail.end', id: 'bell', title: 'Bell', source: { _tag: 'Builtin', id: 'b' } }
-    const sync = (entries: ReadonlyArray<UiContribution>, versions: ReadonlyArray<readonly [string, string]>) =>
+    // Code the page already holds (a Builtin, an Island bundled with it): a new version on the server cannot change it.
+    const chip: UiContribution = {
+      _tag: 'SlotItem',
+      plugin: 'graph',
+      slot: 'thread.composer.popover',
+      id: 'chip',
+      title: 'Chip',
+      source: { _tag: 'Builtin', id: 'c' },
+    }
+    const sync = (entries: ReadonlyArray<UiContribution>, versions: ReadonlyArray<readonly [string, string]>, grants: ReadonlyArray<string> = []) =>
       PluginUi.syncContributions({
         registry,
         versions: versions.map(([id, version]) => ({ id, version })),
         entries,
         builtins: {},
         invoke: () => Effect.die('unused'),
+        grants: { graph: grants },
       })
     sync(
-      [view('View'), bell],
+      [view('View'), bell, chip],
       [
         ['graph', '1'],
         ['inbox', '1'],
@@ -136,9 +152,10 @@ describe('plugin UI sources on the Effect UI registry', () => {
     )
     const kind = registry.kind('graph.view')
     const item = registry.slotItems('rail.end')[0]
+    const held = registry.slotItems('thread.composer.popover')[0]
     // A live setting written elsewhere: the same entries and versions, so nothing registers again and nothing remounts.
     sync(
-      [view('View'), bell],
+      [view('View'), bell, chip],
       [
         ['graph', '1'],
         ['inbox', '1'],
@@ -146,9 +163,10 @@ describe('plugin UI sources on the Effect UI registry', () => {
     )
     expect(registry.kind('graph.view')).toBe(kind)
     expect(registry.slotItems('rail.end')[0]).toBe(item)
-    // Its plugin's version moved: registered again, while the other plugin's item stays.
+    // Its plugin's version moved: the module it loads from its folder registers again, while the other plugin's item and
+    // the code the page holds stay mounted (an MCP server added moves mcp's version; its open popover keeps its state).
     sync(
-      [view('View'), bell],
+      [view('View'), bell, chip],
       [
         ['graph', '2'],
         ['inbox', '1'],
@@ -156,6 +174,17 @@ describe('plugin UI sources on the Effect UI registry', () => {
     )
     expect(registry.kind('graph.view')).not.toBe(kind)
     expect(registry.slotItems('rail.end')[0]).toBe(item)
+    expect(registry.slotItems('thread.composer.popover')[0]).toBe(held)
+    // The plugin's grants grew (its own new operations): only a frame's calls are filtered by them.
+    sync(
+      [view('View'), bell, chip],
+      [
+        ['graph', '2'],
+        ['inbox', '1'],
+      ],
+      ['graph.newTool'],
+    )
+    expect(registry.slotItems('thread.composer.popover')[0]).toBe(held)
     // A changed entry replaces the old one, and an entry no longer listed leaves.
     sync([view('Renamed')], [['graph', '2']])
     expect(registry.kind('graph.view')?.title).toBe('Renamed')

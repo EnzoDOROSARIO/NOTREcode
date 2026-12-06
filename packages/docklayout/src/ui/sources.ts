@@ -585,8 +585,20 @@ const registerContributions = <R>(options: {
 const registeredBy = new WeakMap<object, Map<string, () => void>>()
 
 /**
- * Brings `registry` to what `ui.contributions` lists now, keyed by each entry as listed, its plugin's version and its
- * grants. An entry a generation left as it was keeps its registration, so its drawn island stays mounted: registering
+ * What besides the entry itself decides how its body loads: the plugin's version for code loaded from the plugin's folder
+ * (a module, a frame), which a new version may change, and the grants a frame's calls are filtered by. A Builtin or an
+ * Island is bundled with the page, so neither a version nor the grants moving for another reason (an MCP server added
+ * gives mcp a new version and new operations) remounts it and loses its state.
+ */
+const loadInputs = (input: { readonly entry: UiContribution; readonly version: string; readonly grants: ReadonlyArray<string> }) => {
+  const source = 'source' in input.entry ? input.entry.source : undefined
+  if (source?._tag === 'Frame') return [input.version, input.grants]
+  return source?._tag === 'Module' ? [input.version, []] : ['', []]
+}
+
+/**
+ * Brings `registry` to what `ui.contributions` lists now, keyed by each entry as listed and what its body loads with
+ * (`loadInputs`). An entry a generation left as it was keeps its registration, so its drawn island stays mounted: registering
  * every entry again gave each a new body and remounted the rail's bell and the composer's tool chip on every live
  * setting (owner round 13). A changed entry registers its replacement before the old one goes (make-before-break), so
  * a drawn panel keeps its body until the next one loaded.
@@ -602,7 +614,7 @@ const syncContributions = <R>(
   const versions = new Map(options.versions.map(plugin => [plugin.id, plugin.version]))
   const keyed = options.entries.map(entry => ({
     entry,
-    key: JSON.stringify([entry, versions.get(entry.plugin) ?? '', options.grants?.[entry.plugin] ?? []]),
+    key: JSON.stringify([entry, ...loadInputs({ entry, version: versions.get(entry.plugin) ?? '', grants: options.grants?.[entry.plugin] ?? [] })]),
   }))
   for (const { entry, key } of keyed) if (!registered.has(key)) registered.set(key, registerContributions({ ...options, entries: [entry] }))
   const current = new Set(keyed.map(({ key }) => key))
