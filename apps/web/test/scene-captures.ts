@@ -21,6 +21,13 @@ export const captureViewport = (width: '1280' | '390') => (width === '390' ? { w
 /** The scheme a capture records: one canonical scheme per viewport, dark, so a pair never differs by a theme. */
 export const captureScheme: Scheme = 'dark'
 
+/**
+ * The instant a scene capture's page lives at: the newest anchor a scene fixture pins (the Runs scenes' working day,
+ * 2026-12-05 17:00 UTC). A fixture's timestamps are fixed, so a view that measures them against the real clock drew
+ * `8h ago` in the morning and `11h ago` that afternoon; against this instant it draws the same picture every day.
+ */
+export const sceneClock = 1_796_490_000_000
+
 /** Where a scene's capture lives: `apps/web/artifacts`, next to the app's other pictures. */
 export const captureFile = (options: { readonly root: string; readonly scene: string; readonly viewport: '1280' | '390'; readonly scheme: Scheme }) =>
   Effect.map(Path.Path, path => path.join(options.root, 'artifacts', `scene-${options.scene}-${options.viewport}-${options.scheme}.png`))

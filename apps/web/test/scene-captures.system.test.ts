@@ -6,7 +6,7 @@ import { CaptureFreshness } from '../../../tooling/capture-freshness/freshness.t
 import { SceneIndex } from '../../../tooling/ui-scenes/discovery.ts'
 import { sceneIsland } from '../sandbox/islands.ts'
 import { sandboxIndex, serveSandbox } from '../sandbox/serve.ts'
-import { captureFile, captureLink, capturing, capturePicture, captureViewport, captureScheme, islandShows, sceneReady } from './scene-captures.ts'
+import { captureFile, captureLink, capturing, capturePicture, captureViewport, captureScheme, islandShows, sceneClock, sceneReady } from './scene-captures.ts'
 import { writeScreenshot } from './screenshot-write.ts'
 
 /**
@@ -122,6 +122,7 @@ describe('the scene captures', () => {
             const page = yield* Effect.acquireRelease(
               Effect.promise(async () => {
                 const opened = await browser.newPage({ viewport: captureViewport(viewport), reducedMotion: 'reduce', colorScheme: 'dark' })
+                await opened.clock.setFixedTime(sceneClock)
                 await opened.goto(`${pages.url}${captureLink(found.id, viewport)}`)
                 return opened
               }),
