@@ -91,4 +91,30 @@ describe('the replay scrubber', () => {
       detached.click(control('replay-rejoin')).emitted(ScrubberEvents.Rejoined())
     }),
   )
+
+  // Lead decision 2026-12-06: on a phone the scrubber's controls are one row; skip idle, zoom, speed, Who and File wait in
+  // a sheet behind one button (YouTube's mobile player keeps speed and captions behind its settings sheet).
+  it.effect('a thread replay keeps its filters, speed, zoom and skip idle in a sheet one button opens', () =>
+    Effect.gen(function* () {
+      const markers = [
+        marker('ask', 0, { at: 0, actor: 'alice' }),
+        marker('edit', 1, { at: 1, kind: 'edit', actor: 'claude', actorKind: 'agent', files: ['src/a.ts'] }),
+      ]
+      const s = yield* HtmlScene.make(Scrubber, { ...base, markers, at: 'edit', timeline: true })
+      s.expect(control('replay-options')).toHaveAttribute('aria-expanded', 'false')
+      s.expect(control('replay-options-sheet')).toBeAbsent()
+      s.click(control('replay-options'))
+      s.expect(control('replay-options')).toHaveAttribute('aria-expanded', 'true')
+      s.expect(control('replay-options-sheet')).toExist()
+      s.expect(control('replay-options-zoom-fit')).toExist()
+      s.click(control('replay-options-skip-idle')).emitted(ScrubberEvents.SkippedIdle({ on: true }))
+    }),
+  )
+
+  it.effect('a recording has no sheet: its one picker, speed, stays in the row', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(Scrubber, base)
+      s.expect(control('replay-options')).toBeAbsent()
+    }),
+  )
 })

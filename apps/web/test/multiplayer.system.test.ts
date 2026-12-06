@@ -498,7 +498,17 @@ describe('web: multiplayer presence and follow', () => {
             small.evaluate(() => ({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth })),
           )
           assert.strictEqual(overflow.scroll, overflow.client, 'the page does not scroll sideways at 390 px')
+          // One row of controls: the filters, speed, zoom and skip idle wait in the sheet the options button opens.
+          const tops = yield* Effect.promise(() =>
+            Promise.all(['#replay-step-back', '#replay-play', '#replay-options', '#replay-close'].map(control => small.locator(control).boundingBox())),
+          )
+          assert.strictEqual(new Set(tops.map(rect => Math.round(rect?.y ?? -1))).size, 1, `the controls share one row: ${JSON.stringify(tops)}`)
+          assert.isFalse(yield* Effect.promise(() => small.locator('#replay-skip-idle').isVisible()), 'skip idle waits in the sheet')
           yield* shoot(small, 'thread-replay-phone-01-dock.png')
+          yield* Effect.promise(() => small.locator('#replay-options').tap())
+          yield* Effect.promise(() => small.locator('#replay-options-sheet').waitFor({ state: 'visible', timeout: 10_000 }))
+          yield* Effect.promise(() => small.locator('#replay-options-skip-idle').waitFor({ state: 'visible', timeout: 10_000 }))
+          yield* shoot(small, 'thread-replay-phone-02-options.png')
           assert.deepStrictEqual(pageErrors, [], 'no page errors on any page')
         }).pipe(Effect.scoped),
       // A whole web build, a real `mao serve`, three Chromium contexts and a scripted turn: cross-process, on a loaded machine.

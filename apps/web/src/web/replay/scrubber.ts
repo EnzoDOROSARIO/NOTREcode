@@ -1,6 +1,7 @@
 import { UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { Button } from '@effect/ui-kit'
+import { Button, Popover } from '@effect/ui-kit'
+import { iconMasks } from '@maocode/web-plugin/icons'
 import { SelectField } from '@maocode/web-plugin/select-field'
 import { ReplayMarker } from '@maocode/threads/contracts'
 import { Schema } from 'effect'
@@ -15,7 +16,9 @@ import { Scrub, ScrubberEvents } from './scrub.ts'
  * reports what a person asked for, so a key, a palette row, WebMCP and a follower move it the same way.
  *
  * References: rrweb's player (skip inactive, drawn here as a band), YouTube's chapter ticks and 44 px phone rail,
- * Perfetto's zoom around a point and its Fit, NLE `,` / `.` stepping (docs/research/thread-replay-2026-12-06.md).
+ * Perfetto's zoom around a point and its Fit, NLE `,` / `.` stepping (docs/research/thread-replay-2026-12-06.md). On a
+ * phone a thread replay's controls are one row: skip idle, zoom, speed, Who and File wait in a sheet behind one button, as
+ * YouTube's mobile player keeps speed and captions behind its settings sheet.
  */
 
 const replaySpeeds = [0.5, 1, 2, 4] as const
@@ -42,7 +45,7 @@ export const ScrubberProps = Schema.Struct({
 })
 export type ScrubberProps = typeof ScrubberProps.Type
 
-const ScrubberMessage = UiSchema.TaggedEnum({ Event: { event: ScrubberEvents } })
+const ScrubberMessage = UiSchema.TaggedEnum({ Event: { event: ScrubberEvents }, OptionsToggled: {}, OptionsClosed: {} })
 
 const kindTone = {
   turn: 'fg-muted',
@@ -136,6 +139,27 @@ const styles = {
   }),
   whereKind: css.class({ fontWeight: 600, color: 'fg' }),
   follow: css.class({ color: 'fg-muted', whiteSpace: 'nowrap' }),
+  /** The row's own copy of the sheet's controls: wider than a phone, so a phone draws them in the sheet instead. */
+  inline: css.class({ display: 'contents', phone: { display: 'none' } }),
+  optionsButton: css.class({ display: 'none', phone: { display: 'inline-flex', alignItems: 'center', justifyContent: 'center' } }),
+  floating: css.class({ margin: 0, padding: 0, border: 0, backgroundColor: 'transparent', overflow: 'visible', outline: 'none' }),
+  /** A vertical list, as YouTube's mobile settings sheet stacks its rows: one control per row, at the sheet's width. */
+  sheet: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'stretch',
+    gap: 0.75,
+    width: 'min(320px, calc(100vw - 16px))',
+    padding: 1.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'lg',
+    backgroundColor: 'bg-raised',
+    boxShadow: 'popover',
+    fontSize: 'sm',
+    outline: 'none',
+  }),
 }
 
 const clock = (at: number) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
@@ -162,12 +186,22 @@ const describeMarker = (marker: ReplayMarker, timeline: boolean): string => {
   return `${marker.label}${files}${outcome}${timeline ? ` · ${marker.actor} · ${clock(marker.at)}` : ''}`
 }
 
-const ScrubberDef = Html.component({ name: 'Scrubber', props: ScrubberProps, model: Schema.Struct({}), message: ScrubberMessage, events: ScrubberEvents })
+const ScrubberDef = Html.component({
+  name: 'Scrubber',
+  props: ScrubberProps,
+  model: Schema.Struct({ options: Schema.Boolean }),
+  message: ScrubberMessage,
+  events: ScrubberEvents,
+})
 
 export const Scrubber = ScrubberDef.make({
-  init: $ => $.set({}),
-  update: { Event: ($, { event }) => $.emit(event) },
-  view: h => {
+  init: $ => $.set({ options: false }),
+  update: {
+    Event: ($, { event }) => $.emit(event),
+    OptionsToggled: $ => $.set({ options: !$.model.options }),
+    OptionsClosed: $ => $.set({ options: false }),
+  },
+  view: (h, model) => {
     const props = h.props
     const id = (name: string) => (props.scope === '' ? name : `${props.scope}--${name}`)
     const emit = (event: typeof ScrubberEvents.Type) => ScrubberMessage.Event({ event })
@@ -186,6 +220,71 @@ export const Scrubber = ScrubberDef.make({
     const zoomed = props.zoom.from > 0 || props.zoom.to < 1
     const actors = Scrub.actors(props.markers)
     const files = Scrub.files(props.markers)
+    /** Skip idle, zoom, speed and the filters, under ids from `at`: drawn in the row, and on a phone in the sheet. */
+    const extras = (at: (name: string) => string) => [
+      props.timeline
+        ? Button(h, { props: { type: 'button' }, onPress: emit(ScrubberEvents.SkippedIdle({ on: !props.skipIdle })) })
+            .attrs({ id: at('skip-idle'), 'aria-pressed': props.skipIdle ? 'true' : 'false' })
+            .class(styles.button)
+            .children('Skip idle')
+        : null,
+      !props.timeline
+        ? null
+        : h.span.class(styles.group).children(
+            Button(h, {
+              props: { type: 'button', disabled: !zoomed },
+              onPress: emit(ScrubberEvents.Zoomed({ ...Scrub.zoom({ window: props.zoom, factor: 2, around: head }) })),
+            })
+              .attrs({ id: at('zoom-out'), 'aria-label': 'Zoom out' })
+              .class(styles.button)
+              .children('−'),
+            Button(h, { props: { type: 'button', disabled: !zoomed }, onPress: emit(ScrubberEvents.Zoomed({ ...Scrub.fit })) })
+              .attrs({ id: at('zoom-fit'), 'aria-label': 'Fit the whole replay' })
+              .class(styles.button)
+              .children('Fit'),
+            Button(h, {
+              props: { type: 'button' },
+              onPress: emit(ScrubberEvents.Zoomed({ ...Scrub.zoom({ window: props.zoom, factor: 0.5, around: head }) })),
+            })
+              .attrs({ id: at('zoom-in'), 'aria-label': 'Zoom in' })
+              .class(styles.button)
+              .children('+'),
+          ),
+      SelectField(h, {
+        key: at('speed'),
+        props: {
+          id: at('speed'),
+          label: 'Speed',
+          value: String(props.speed),
+          options: replaySpeeds.map(speed => ({ value: String(speed), label: `${String(speed)}x` })),
+        },
+        onEmit: ({ value }) => emit(ScrubberEvents.Sped({ speed: Number(value) })),
+      }),
+      props.timeline && actors.length > 1
+        ? SelectField(h, {
+            key: at('actor'),
+            props: {
+              id: at('actor'),
+              label: 'Who',
+              value: props.filter.actor === '' ? anyone : props.filter.actor,
+              options: [{ value: anyone, label: 'Everyone' }, ...actors.map(actor => ({ value: actor, label: actor }))],
+            },
+            onEmit: ({ value }) => emit(ScrubberEvents.Filtered({ actor: value === anyone ? '' : value, file: props.filter.file })),
+          })
+        : null,
+      props.timeline && files.length > 0
+        ? SelectField(h, {
+            key: at('file'),
+            props: {
+              id: at('file'),
+              label: 'File',
+              value: props.filter.file === '' ? anyone : props.filter.file,
+              options: [{ value: anyone, label: 'Every file' }, ...files.map(file => ({ value: file, label: file }))],
+            },
+            onEmit: ({ value }) => emit(ScrubberEvents.Filtered({ actor: props.filter.actor, file: value === anyone ? '' : value })),
+          })
+        : null,
+    ]
     return h.div
       .attrs({ id: id('replay-dock'), role: 'group', 'aria-label': 'Replay' })
       .class(styles.dock)
@@ -281,68 +380,52 @@ export const Scrubber = ScrubberDef.make({
                   ? h.span.children(h.span.class(styles.whereKind).children(`${kindLabel[current.kind]} `), describeMarker(current, true))
                   : `${String(index + 1)}/${String(props.markers.length)} · ${current.label}`,
             ),
-          props.timeline
-            ? Button(h, { props: { type: 'button' }, onPress: emit(ScrubberEvents.SkippedIdle({ on: !props.skipIdle })) })
-                .attrs({ id: id('replay-skip-idle'), 'aria-pressed': props.skipIdle ? 'true' : 'false' })
-                .class(styles.button)
-                .children('Skip idle')
-            : null,
-          !props.timeline
-            ? null
-            : h.span.class(styles.group).children(
-                Button(h, {
-                  props: { type: 'button', disabled: !zoomed },
-                  onPress: emit(ScrubberEvents.Zoomed({ ...Scrub.zoom({ window: props.zoom, factor: 2, around: head }) })),
-                })
-                  .attrs({ id: id('replay-zoom-out'), 'aria-label': 'Zoom out' })
-                  .class(styles.button)
-                  .children('−'),
-                Button(h, { props: { type: 'button', disabled: !zoomed }, onPress: emit(ScrubberEvents.Zoomed({ ...Scrub.fit })) })
-                  .attrs({ id: id('replay-zoom-fit'), 'aria-label': 'Fit the whole replay' })
-                  .class(styles.button)
-                  .children('Fit'),
-                Button(h, {
-                  props: { type: 'button' },
-                  onPress: emit(ScrubberEvents.Zoomed({ ...Scrub.zoom({ window: props.zoom, factor: 0.5, around: head }) })),
-                })
-                  .attrs({ id: id('replay-zoom-in'), 'aria-label': 'Zoom in' })
-                  .class(styles.button)
-                  .children('+'),
-              ),
-          SelectField(h, {
-            key: 'speed',
-            props: {
-              id: id('replay-speed'),
-              label: 'Speed',
-              value: String(props.speed),
-              options: replaySpeeds.map(speed => ({ value: String(speed), label: `${String(speed)}x` })),
-            },
-            onEmit: ({ value }) => emit(ScrubberEvents.Sped({ speed: Number(value) })),
-          }),
-          props.timeline && actors.length > 1
-            ? SelectField(h, {
-                key: 'actor',
-                props: {
-                  id: id('replay-actor'),
-                  label: 'Who',
-                  value: props.filter.actor === '' ? anyone : props.filter.actor,
-                  options: [{ value: anyone, label: 'Everyone' }, ...actors.map(actor => ({ value: actor, label: actor }))],
-                },
-                onEmit: ({ value }) => emit(ScrubberEvents.Filtered({ actor: value === anyone ? '' : value, file: props.filter.file })),
-              })
-            : null,
-          props.timeline && files.length > 0
-            ? SelectField(h, {
-                key: 'file',
-                props: {
-                  id: id('replay-file'),
-                  label: 'File',
-                  value: props.filter.file === '' ? anyone : props.filter.file,
-                  options: [{ value: anyone, label: 'Every file' }, ...files.map(file => ({ value: file, label: file }))],
-                },
-                onEmit: ({ value }) => emit(ScrubberEvents.Filtered({ actor: props.filter.actor, file: value === anyone ? '' : value })),
-              })
-            : null,
+          ...(!props.timeline
+            ? extras(name => id(`replay-${name}`))
+            : [
+                h.span.class(styles.inline).children(...extras(name => id(`replay-${name}`))),
+                Button(h, { props: { type: 'button' }, onPress: ScrubberMessage.OptionsToggled() })
+                  .attrs({
+                    id: id('replay-options'),
+                    'aria-label': 'Speed, zoom and filters',
+                    'aria-haspopup': 'dialog',
+                    'aria-expanded': model.options ? 'true' : 'false',
+                    'aria-controls': id('replay-options-sheet'),
+                    'aria-pressed': props.filter.actor !== '' || props.filter.file !== '' ? 'true' : 'false',
+                  })
+                  .class(classes(styles.button, styles.optionsButton))
+                  .children(h.span.class(iconMasks.settings).attr('aria-hidden', 'true')),
+                Popover(h, {
+                  key: 'replay-options',
+                  props: {
+                    open: model.options,
+                    id: id('replay-options-layer'),
+                    triggerId: id('replay-options'),
+                    anchor: id('replay-dock'),
+                    side: 'top',
+                    align: 'end',
+                    sideOffset: 8,
+                    collisionPadding: 8,
+                  },
+                  onEmit: { RequestedOpen: () => undefined, RequestedClose: () => ScrubberMessage.OptionsClosed(), Settled: () => undefined },
+                  view: parts => {
+                    const portal = parts.portal(h.dialog.class(styles.floating))
+                    return h.span.children(
+                      portal === undefined
+                        ? null
+                        : portal.children(
+                            parts.positioner(h.div.class(styles.floating)).children(
+                              parts
+                                .popup(h.div)
+                                .attrs({ id: id('replay-options-sheet'), 'aria-label': 'Speed, zoom and filters' })
+                                .class(classes(styles.sheet, phoneTargets))
+                                .children(...extras(name => id(`replay-options-${name}`))),
+                            ),
+                          ),
+                    )
+                  },
+                }),
+              ]),
           props.follow === null
             ? null
             : props.follow.detached
