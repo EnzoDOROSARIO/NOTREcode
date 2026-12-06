@@ -10,8 +10,14 @@
  * `plugins/carrier-iroh/src/native.ts`'s `import('@number0/iroh')` as a runtime specifier, so a release binary without the
  * binding next to it reports `IrohUnavailable` (and its hint) instead of failing the build or the whole CLI.
  *
+ * `@lydell/node-pty` resolves its native half at run time, `require(\`@lydell/node-pty-${platform}-${arch}\`)`. Inlined,
+ * that require ran from the bundle's own directory (`apps/cli/dist/chunks`), where pnpm installs no platform package,
+ * so every terminal the bundled CLI opened failed with "could not find the platform-specific package". External, it is
+ * imported from `apps/cli/node_modules` (a dependency of `@maocode/cli` for that reason), whose real path sits beside
+ * the platform package. `apps/cli/test/bundle-pty.system.test.ts` opens a terminal through the bundle.
+ *
  * `vite` is the loader `mao tui --hot` swaps this checkout's screen modules through, a development feature: leaving it
  * external keeps a release binary without it and never embeds the dev server in a bundle. `apps/tui/test/bundle.system.test.ts`
  * pins both.
  */
-export const bundleExternals: ReadonlyArray<string | RegExp> = ['bun:sqlite', /^@number0\/iroh(?:-[a-z0-9-]+)?$/u, 'vite']
+export const bundleExternals: ReadonlyArray<string | RegExp> = ['bun:sqlite', /^@number0\/iroh(?:-[a-z0-9-]+)?$/u, '@lydell/node-pty', 'vite']

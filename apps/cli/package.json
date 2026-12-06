@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
+    "@lydell/node-pty": "catalog:",
     "@maocode/acp": "workspace:*",
     "@maocode/activity": "workspace:*",
     "@maocode/agent-loop": "workspace:*",

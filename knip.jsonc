@@ -116,6 +116,9 @@
     "apps/cli": {
       // `node apps/cli/build.ts` bundles `mao`; bench/*.ts are its startup and table benchmarks.
       "entry": ["build.ts", "bench/*.ts"],
+      // A bundle external (tooling/build-externals.ts): the bundle in apps/cli/dist imports it at run time, and only
+      // apps/cli/node_modules puts its platform package within reach of that import.
+      "ignoreDependencies": ["@lydell/node-pty"],
     },
     "apps/tui": {
       // `node --run sandbox:tui` launches the repository-only scene browser, which is never a `mao` command.

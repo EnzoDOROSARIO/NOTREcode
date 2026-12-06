@@ -22,7 +22,7 @@
     "@effect/platform-node": "catalog:",
     "@effect/ui": "catalog:",
     "@effect/ui-kit": "catalog:",
-    "@lydell/node-pty": "1.2.0-beta.18",
+    "@lydell/node-pty": "catalog:",
     "@maocode/cli-plugin": "workspace:*",
     "@maocode/design": "workspace:*",
     "@maocode/host": "workspace:*",

@@ -228,6 +228,9 @@ catalogs:
     '@effect/vitest':
       specifier: 4.1.7
       version: 4.1.7
+    '@lydell/node-pty':
+      specifier: 1.2.0-beta.18
+      version: 1.2.0-beta.18
     '@playwright/test':
       specifier: 1.65.2
       version: 1.65.2
@@ -419,6 +422,9 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(redis@6.3.1)
+      '@lydell/node-pty':
+        specifier: 'catalog:'
+        version: 1.2.0-beta.18
       '@maocode/acp':
         specifier: workspace:*
         version: link:../../plugins/acp
@@ -6565,7 +6571,7 @@ importers:
         specifier: 'catalog:'
         version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(effect@4.1.7))(effect@4.1.7)
       '@lydell/node-pty':
-        specifier: 1.2.0-beta.18
+        specifier: 'catalog:'
         version: 1.2.0-beta.18
       '@maocode/cli-plugin':
         specifier: workspace:*
