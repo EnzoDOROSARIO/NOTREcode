@@ -389,6 +389,8 @@ const styles = {
     textTransform: 'uppercase',
   }),
   name: css.class({ fontWeight: 'medium', fontSize: 'md', color: 'fg', overflowWrap: 'anywhere' }),
+  /** A member's address has no space to break at: it wraps inside its column instead of running under the role. */
+  address: css.class({ overflowWrap: 'anywhere' }),
   role: css.class({ color: 'fg-muted', fontSize: 'sm', whiteSpace: 'nowrap' }),
   /** A row's facts, side by side: who, where and what runs now. */
   facts: css.class({ display: 'flex', flexWrap: 'wrap', columnGap: 1, rowGap: 0.25, margin: 0, color: 'fg-muted', fontSize: 'sm', overflowWrap: 'anywhere' }),
@@ -559,7 +561,9 @@ const memberView = TeamDef.fragment((h, model: TeamModel, team: TeamView, member
     .attr('data-member', member.installation)
     .children(
       h.span.class(styles.avatar).attr('aria-hidden', 'true').children(member.name.slice(0, 1)),
-      h.div.class(panelClasses.rowMain).children(h.span.class(styles.name).children(member.name), h.span.class(panelClasses.mono).children(member.url)),
+      h.div
+        .class(panelClasses.rowMain)
+        .children(h.span.class(styles.name).children(member.name), h.span.class(classes(panelClasses.mono, styles.address)).children(member.url)),
       h.span.class(styles.role).children(`${member.role}${owner ? ' · owner' : ''}`),
       team.own && !owner
         ? h.div.class(panelClasses.rowActions).children(
