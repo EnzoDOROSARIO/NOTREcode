@@ -6,6 +6,7 @@ import { exposeTools } from '@maocode/mcp/contracts'
 import { Clock, Effect, Option, Path, Ref, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
+  type AgentFace,
   operations,
   presenceChanged,
   PresenceDenied,
@@ -45,6 +46,25 @@ const activeStates = ['running', 'waitingApproval', 'waiting']
 
 /** The field of a `runs.get` answer this plugin reads: the thread an agent run works in. */
 const decodeRunThread = Schema.decodeUnknownOption(Schema.Struct({ threadId: Schema.NullOr(Schema.String) }))
+
+/** The field of a `runs.get` answer that names the agent an agent turn runs as (`agent-loop`'s `TurnInput.agent`). */
+const decodeRunAgent = Schema.decodeUnknownOption(Schema.Struct({ input: Schema.Struct({ agent: Schema.String }) }))
+
+/** The fields of an `agents.get` answer this plugin reads: who the agent is on screen, nothing it runs with. */
+const decodeAgentFace = Schema.decodeUnknownOption(
+  Schema.Struct({
+    id: Schema.String,
+    name: Schema.optionalKey(Schema.String),
+    glyph: Schema.optionalKey(Schema.String),
+    tone: Schema.optionalKey(Schema.NullOr(Schema.Int)),
+  }),
+)
+
+/** The participant an agent acts as is `agent:<id>` (`agent-loop`'s `participantIdOf`). */
+const agentPrefix = 'agent:'
+
+/** How many runs' agents a process remembers: a run never changes agent, and this bounds a long-lived server. */
+const rememberedRuns = 1_000
 
 /** The fields of a `runs.watch` element this plugin reads: a run's lifecycle step, which starts or ends an agent watcher. */
 const decodeLifecycle = Schema.decodeUnknownOption(Schema.Struct({ runId: Schema.String, event: Schema.Struct({ _tag: Schema.Literal('Lifecycle') }) }))
@@ -152,6 +172,7 @@ const leaseWatcher = (row: LeaseRow, options: { readonly now: number; readonly s
     via: row.via,
     session: row.session,
     name: row.name,
+    agent: null,
     runId: row.run_id,
     focus: row.focus_panel === null ? null : { panel: row.focus_panel, anchor: row.focus_anchor },
     source: 'lease',
@@ -298,6 +319,62 @@ const makePresence = (options: {
       })
     })
 
+  /** The agent each run turns as, asked once per run (`runs.get`): a run never changes agent. */
+  const agentOfRun = new Map<string, string | null>()
+  const runAgent = (runId: string) =>
+    Effect.gen(function* () {
+      const known = agentOfRun.get(runId)
+      if (known !== undefined) return known
+      const kernel = yield* Effect.service(Kernel)
+      const agent = yield* kernel.invokeEncoded('runs.get', { runId }).pipe(
+        Effect.map(answer => Option.getOrNull(Option.map(decodeRunAgent(answer), run => run.input.agent))),
+        Effect.catch(() => Effect.succeed(null)),
+      )
+      if (agentOfRun.size >= rememberedRuns) agentOfRun.clear()
+      agentOfRun.set(runId, agent)
+      return agent
+    })
+
+  /** Who an agent is on screen (`agents.get`, as the caller); an agent the directory cannot answer keeps its id. */
+  const faceOf = (id: string) =>
+    Effect.flatMap(Effect.service(Kernel), kernel =>
+      kernel.invokeEncoded('agents.get', { id }).pipe(
+        Effect.map(answer => decodeAgentFace(answer)),
+        Effect.catch(() => Effect.succeed(Option.none())),
+        Effect.map((found): AgentFace =>
+          Option.match(found, {
+            onNone: () => ({ id, name: id, glyph: '', tone: null }),
+            onSome: agent => ({ id, name: agent.name ?? id, glyph: agent.glyph ?? '', tone: agent.tone ?? null }),
+          }),
+        ),
+      ),
+    )
+
+  /**
+   * Names every agent watcher by its agent (D47): an `agent:<id>` heartbeat by that id, a run by the agent its turn input
+   * names. Each distinct agent is asked once per read; a watcher whose agent nobody names is left as it is.
+   */
+  const withAgents = (watchers: ReadonlyArray<Watcher>) =>
+    Effect.gen(function* () {
+      const ids = yield* Effect.forEach(
+        watchers,
+        watcher => {
+          if (watcher.kind !== 'agent') return Effect.succeed(null)
+          if (watcher.participant.startsWith(agentPrefix)) return Effect.succeed(watcher.participant.slice(agentPrefix.length))
+          return watcher.source === 'run' && watcher.runId !== null ? runAgent(watcher.runId) : Effect.succeed(null)
+        },
+        { concurrency: 'unbounded' },
+      )
+      const distinctIds = [...new Set(ids.filter(id => id !== null))]
+      if (distinctIds.length === 0) return watchers
+      const faces = new Map(yield* Effect.forEach(distinctIds, id => Effect.map(faceOf(id), face => [id, face] as const), { concurrency: 'unbounded' }))
+      return watchers.map((watcher, index) => {
+        const id = ids[index]
+        const face = id === null || id === undefined ? undefined : faces.get(id)
+        return face === undefined ? watcher : { ...watcher, name: face.name, agent: face }
+      })
+    })
+
   /** At most once per `sweepEveryMillis`, a heartbeat also clears every other thread's expired leases. */
   const sweepIfDue = (now: number) =>
     Effect.gen(function* () {
@@ -327,7 +404,9 @@ const makePresence = (options: {
           kind: 'agent',
           via: 'agent',
           session: run.runId,
-          name: run.kind,
+          // A run whose agent nobody names (a workflow, a missing runs.get) reads as its kind in words, never "Agent".
+          name: run.kind.replaceAll('.', ' '),
+          agent: null,
           runId: run.runId,
           focus: null,
           source: 'run',
@@ -348,6 +427,7 @@ const makePresence = (options: {
         via: 'other',
         session: 'subscription',
         name: null,
+        agent: null,
         runId: null,
         focus: null,
         source: 'subscription',
@@ -360,7 +440,7 @@ const makePresence = (options: {
       }))
       // A stale lease whose holder still has the view open is shown once, as that subscription.
       const shownLeases = leases.filter(lease => !lease.stale || !subscribedIds.has(lease.participant))
-      const all = yield* withNames([...shownLeases, ...fromSubscriptions, ...fromRuns])
+      const all = yield* withNames(yield* withAgents([...shownLeases, ...fromSubscriptions, ...fromRuns]))
       // Hiding where is per participant and per server, and it never hides who: the lease and its kind stay listed.
       const hidden = yield* store.hidden([...new Set(all.map(watcher => watcher.participant))])
       // Hiding where also hides whom one follows: following someone is where one is.

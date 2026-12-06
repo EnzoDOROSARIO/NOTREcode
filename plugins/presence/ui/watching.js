@@ -14,11 +14,8 @@ const newSession = () => {
   return `web-${Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')}`
 }
 
-// An agent listed from its run carries the run's kind (`agent.turn`) as its name: a person reads "Agent".
-const labelOf = watcher =>
-  watcher.kind === 'agent' && typeof watcher.name === 'string' && /^[a-z]+(\.[a-z-]+)+$/u.test(watcher.name)
-    ? 'Agent'
-    : (watcher.name ?? watcher.participant.replace(/^run:/, 'agent '))
+// An agent is named by its agent (D47): the server sends its configured name, never a generic "Agent".
+const labelOf = watcher => watcher.agent?.name ?? watcher.name ?? watcher.participant.replace(/^run:/, 'agent ')
 const isAgent = watcher => watcher.kind === 'agent'
 /** Who a press follows: an agent by its run (`run:<id>`, Zed's follow), whether it heartbeats or is listed from its run. */
 const followIdOf = watcher => (isAgent(watcher) && typeof watcher.runId === 'string' ? `run:${watcher.runId}` : watcher.participant)
@@ -42,10 +39,22 @@ const distinct = watchers => [...new Map(watchers.map(watcher => [watcher.partic
 
 /** A participant's palette entry (`participants` AvatarColor) as the page's colour: the cursors' and the frame's tints. */
 const toneOf = color => (color === 'green' ? 'var(--mao-color-success)' : color === 'ink' ? 'var(--mao-color-fg)' : 'var(--mao-color-accent)')
+/**
+ * An agent's tone slot (0-5) as the agent directory paints it: the slot's colour on its tint. No chosen tone hashes its
+ * id the way `AgentTones.of` (`plugins/agents/src/ui/agent-glyphs.ts`) does, so a square and the directory's tile agree.
+ */
+const agentToneOf = watcher => {
+  const agent = watcher.agent
+  if (agent === null || agent === undefined) return null
+  if (Number.isInteger(agent.tone)) return agent.tone
+  return [...agent.id].reduce((hash, char) => (hash * 31 + (char.codePointAt(0) ?? 0)) % 9_973, 7) % 6
+}
+const agentPaint = tone => ({ fill: `var(--mao-color-agent-${tone + 1}-subtle)`, ink: `var(--mao-color-agent-${tone + 1})` })
+const glyphStyle = { width: '14px', height: '14px', flex: 'none', backgroundColor: 'currentColor' }
 
 // DSH's scale: 24 px tiles with 6 px corners (the Share sheet's), a 2 px page-coloured ring so an overlap reads, the
 // person's colour as the fill. A colour not read yet is the quiet grey, never a guess.
-const avatarStyle = ({ color, stale, first, followed, agent }) => ({
+const avatarStyle = ({ color, stale, first, followed, agent, tone = null }) => ({
   display: 'inline-flex',
   alignItems: 'center',
   justifyContent: 'center',
@@ -57,8 +66,8 @@ const avatarStyle = ({ color, stale, first, followed, agent }) => ({
   border: '2px solid var(--mao-color-bg)',
   // People are circles, agents 6 px squares (Figma, Docs, Linear; council round 40): the shape tells them apart at 24 px.
   borderRadius: agent ? 'var(--mao-radius-md, 6px)' : '999px',
-  background: color === null ? 'var(--mao-color-bg-hover)' : toneOf(color),
-  color: color === null ? 'var(--mao-color-fg-muted)' : 'var(--mao-color-bg)',
+  background: tone !== null ? agentPaint(tone).fill : color === null ? 'var(--mao-color-bg-hover)' : toneOf(color),
+  color: tone !== null ? agentPaint(tone).ink : color === null ? 'var(--mao-color-fg-muted)' : 'var(--mao-color-bg)',
   font: 'inherit',
   fontSize: '10px',
   fontWeight: '600',
@@ -67,7 +76,7 @@ const avatarStyle = ({ color, stale, first, followed, agent }) => ({
   cursor: 'pointer',
   position: 'relative',
   zIndex: followed ? '1' : '0',
-  outline: followed ? `2px solid ${color === null ? 'var(--mao-color-accent)' : toneOf(color)}` : 'none',
+  outline: followed ? `2px solid ${tone !== null ? agentPaint(tone).ink : color === null ? 'var(--mao-color-accent)' : toneOf(color)}` : 'none',
   outlineOffset: '1px',
 })
 // An agent's status on its square's corner: green while it runs, amber while a person must approve it.
@@ -141,6 +150,9 @@ const presence = api => {
     kind: Schema.String,
     via: Schema.String,
     name: Schema.NullOr(Schema.String),
+    agent: Schema.optionalKey(
+      Schema.NullOr(Schema.Struct({ id: Schema.String, name: Schema.String, glyph: Schema.String, tone: Schema.NullOr(Schema.Number) })),
+    ),
     runId: Schema.NullOr(Schema.String),
     focus: Schema.NullOr(Focus),
     ageMillis: Schema.Number,
@@ -538,15 +550,33 @@ const effectUi = api => {
       const followed = watcher => state.following === followIdOf(watcher)
       const shown = people.slice(0, 3)
       const extra = people.length - shown.length
+      // An agent wears its directory tile: its glyph, else its name's first letter (`agents` glyphTile); a person, initials.
+      const glyphOf = watcher => {
+        const glyph = watcher.agent?.glyph ?? ''
+        const mask = glyph === '' ? undefined : api.kit.iconMasks[glyph]
+        return mask === undefined ? null : h.span.class(mask).attr('data-part', 'glyph').attr('data-glyph', glyph).attr('aria-hidden', 'true').style(glyphStyle)
+      }
+      const face = watcher =>
+        glyphOf(watcher) ?? (watcher.agent === null || watcher.agent === undefined ? initials(watcher) : watcher.agent.name.slice(0, 1).toUpperCase())
       const tile = (element, watcher, index) =>
         element
           .key(watcher.participant)
           .attr('data-color', colorOf(watcher) ?? '')
           .attr('data-shape', isAgent(watcher) ? 'square' : 'circle')
+          .attr('data-tone', agentToneOf(watcher) === null ? undefined : String(agentToneOf(watcher)))
           .attr('data-activity', activityOf(watcher) ?? undefined)
-          .style(avatarStyle({ color: colorOf(watcher), stale: watcher.stale, first: index === 0, followed: followed(watcher), agent: isAgent(watcher) }))
+          .style(
+            avatarStyle({
+              color: colorOf(watcher),
+              stale: watcher.stale,
+              first: index === 0,
+              followed: followed(watcher),
+              agent: isAgent(watcher),
+              tone: agentToneOf(watcher),
+            }),
+          )
           .children(
-            initials(watcher),
+            face(watcher),
             ...(activityOf(watcher) === null
               ? []
               : [
@@ -589,8 +619,17 @@ const effectUi = api => {
                       .children(
                         h.span
                           .attr('aria-hidden', 'true')
-                          .style(avatarStyle({ color: colorOf(watcher), stale: false, first: true, followed: false, agent: isAgent(watcher) }))
-                          .children(initials(watcher)),
+                          .style(
+                            avatarStyle({
+                              color: colorOf(watcher),
+                              stale: false,
+                              first: true,
+                              followed: false,
+                              agent: isAgent(watcher),
+                              tone: agentToneOf(watcher),
+                            }),
+                          )
+                          .children(face(watcher)),
                         h.span.style({ flex: '1', overflow: 'hidden', textOverflow: 'ellipsis' }).children(placed(watcher)),
                         h.span
                           .style({ color: 'var(--mao-color-fg-muted)' })

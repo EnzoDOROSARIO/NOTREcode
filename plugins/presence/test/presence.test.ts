@@ -87,6 +87,45 @@ const oneActiveRun = definePlugin({
   ]),
 })
 
+/** A run's turn input names its agent (`runs.get`), and `agents.get` answers that agent's identity: what presence names it by. */
+const runsGet = defineOperation({
+  id: 'runs.get',
+  kind: 'query',
+  input: Schema.Struct({ runId: Schema.String }),
+  output: Schema.Struct({ runId: Schema.String, threadId: Schema.NullOr(Schema.String), input: Schema.Json }),
+})
+class AgentNotFound extends Schema.TaggedError<AgentNotFound>()('AgentNotFound', { id: Schema.String }) {}
+const agentsGet = defineOperation({
+  id: 'agents.get',
+  kind: 'query',
+  input: Schema.Struct({ id: Schema.String }),
+  output: Schema.Struct({
+    id: Schema.String,
+    name: Schema.optionalKey(Schema.String),
+    glyph: Schema.optionalKey(Schema.String),
+    tone: Schema.optionalKey(Schema.NullOr(Schema.Number)),
+  }),
+  error: AgentNotFound,
+})
+const agentDirectory = definePlugin({
+  id: 'agents-fixture',
+  version: '1.0.0',
+  operations: [runsGet, agentsGet],
+  setup: Effect.succeed([
+    contribute(runsGet).impl({
+      name: 'fixture',
+      strength: 'default',
+      run: input => Effect.succeed({ runId: input.runId, threadId: 't1', input: { threadId: 't1', agent: input.runId === 'r1' ? 'didi' : 'nobody' } }),
+    }),
+    contribute(agentsGet).impl({
+      name: 'fixture',
+      strength: 'default',
+      run: input =>
+        input.id === 'didi' ? Effect.succeed({ id: 'didi', name: 'Didi', glyph: 'flask', tone: 2 }) : Effect.fail(new AgentNotFound({ id: input.id })),
+    }),
+  ]),
+})
+
 /** The `tools.exposed` base the mcp plugin provides, so the exposure marks load without it. */
 const exposureBase = definePlugin({
   id: 'exposure-base',
@@ -218,7 +257,8 @@ describe('presence leases', () => {
           kind: 'agent',
           via: 'agent',
           session: 'r1',
-          name: 'agent.turn',
+          name: 'agent turn',
+          agent: null,
           runId: 'r1',
           focus: null,
           source: 'run',
@@ -239,14 +279,30 @@ describe('presence leases', () => {
       const agent = agentCaller('agent:coder', { scope: { thread: 't1' }, correlationId: 'run-r1' })
       const announced = yield* kernel.invoke(presenceWatch, { runId: 'r1' }).pipe(withInvocation(agent))
       assert.deepStrictEqual(
-        announced.watchers.map(watcher => [watcher.participant, watcher.kind, watcher.via, watcher.runId, watcher.source]),
-        [['agent:coder', 'agent', 'agent', 'r1', 'lease']],
+        announced.watchers.map(watcher => [watcher.participant, watcher.kind, watcher.via, watcher.runId, watcher.source, watcher.name, watcher.agent]),
+        [['agent:coder', 'agent', 'agent', 'r1', 'lease', 'coder', { id: 'coder', name: 'coder', glyph: '', tone: null }]],
+        'an agent with no directory entry is named by its id, never "Agent"',
       )
       assert.strictEqual(yield* leaseRows, 1, 'listing the run wrote nothing; only the agent’s own heartbeat did')
       const without = yield* makeKernelWithBus([oneActiveRun, makePresencePlugin({ includeRuns: false })])
       assert.deepStrictEqual(
         (yield* without.invoke(presenceList, { thread: 't1' }).pipe(withInvocation(alice))).watchers.map(watcher => watcher.source),
         ['lease'],
+      )
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('an agent run is named by its agent: name, glyph and tone from its turn input and the agent directory (D47)', () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(5_000)
+      const kernel = yield* makeKernelWithBus([oneActiveRun, agentDirectory, makePresencePlugin()])
+      const [run] = (yield* kernel.invoke(presenceList, { thread: 't1' }).pipe(withInvocation(alice))).watchers
+      assert.deepInclude(run, { participant: 'run:r1', kind: 'agent', name: 'Didi', agent: { id: 'didi', name: 'Didi', glyph: 'flask', tone: 2 } })
+      const parked = yield* kernel.invoke(presenceList, { thread: 't-parked' }).pipe(withInvocation(alice))
+      assert.deepInclude(
+        parked.watchers[0],
+        { name: 'nobody', agent: { id: 'nobody', name: 'nobody', glyph: '', tone: null } },
+        'an agent the directory cannot answer keeps its id',
       )
     }).pipe(Effect.provide(database)),
   )

@@ -29,7 +29,20 @@
           "file": "plugins/presence/test/presence.test.ts",
           "test": "keeps every input JSON-Schema encodable, so agents and MCP get the operations as tools"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/presence-session.txt" },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/presence.test.ts",
+          "test": "an agent run is named by its agent: name, glyph and tone from its turn input and the agent directory (D47)"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/watching-ui.test.ts",
+          "test": "an agent is named by its agent and wears its glyph in its tone, never \"Agent\" or \"AG\" (D47)"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/presence-session.txt"
+        },
         {
           "kind": "screenshot",
           "desktop": "apps/web/artifacts/presence-desktop-02-watching.png",

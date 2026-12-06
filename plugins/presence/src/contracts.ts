@@ -42,6 +42,19 @@ const Focus = Schema.Struct({
   }),
 })
 
+/**
+ * Who an agent watcher is (D47): its agent's id, configured name, glyph (`''` for none, which draws the name's initials)
+ * and tone slot (`null`: the reader picks one from the id). Read from the run's turn input and `agents.get`; an agent the
+ * directory cannot answer keeps its id as its name, never a generic "Agent".
+ */
+export const AgentFace = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  glyph: Schema.String,
+  tone: Schema.NullOr(Schema.Int),
+})
+export type AgentFace = typeof AgentFace.Type
+
 export const Watcher = Schema.Struct({
   /** The participant id the kernel saw for the heartbeat (never taken from the input), or `run:<id>` for a run. */
   participant: Schema.String,
@@ -50,6 +63,8 @@ export const Watcher = Schema.Struct({
   /** One participant watching from two tabs or devices has two sessions; `watching` counts the participant once. */
   session: Schema.String,
   name: Schema.NullOr(Schema.String),
+  /** The agent an `agent` watcher is, when its run or participant names one; null for people and other runs. */
+  agent: Schema.NullOr(AgentFace),
   /** The agent run holding the thread, for `agent` watchers. */
   runId: Schema.NullOr(Schema.String),
   /** Where the watcher is in this thread; null when it publishes none or hid it (`presence.setVisibility`). */

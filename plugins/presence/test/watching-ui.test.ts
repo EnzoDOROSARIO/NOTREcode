@@ -374,6 +374,39 @@ describe('the header’s avatars follow on a press', () => {
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
 
+  it.live('an agent is named by its agent and wears its glyph in its tone, never "Agent" or "AG" (D47)', () =>
+    Effect.gen(function* () {
+      const didi = {
+        ...watcher('run:r1'),
+        runId: 'r1',
+        name: 'Didi',
+        source: 'run',
+        activity: 'running',
+        agent: { id: 'didi', name: 'Didi', glyph: 'flask', tone: 2 },
+      }
+      const plain = {
+        ...watcher('run:r2'),
+        runId: 'r2',
+        name: 'maocode',
+        source: 'run',
+        activity: 'running',
+        agent: { id: 'default', name: 'maocode', glyph: '', tone: null },
+      }
+      const chip = yield* chipOf(() => Effect.succeed({ ...people, watchers: [watcher('alice'), didi, plain] }))
+      const shown = yield* chip.mount(watching, { threadId: 't1' })
+      const square = yield* appeared(shown, 'button[data-follow-avatar="run:r1"]')
+      assert.strictEqual(square.getAttribute('aria-label'), 'Follow Didi · running')
+      assert.strictEqual(square.getAttribute('data-tone'), '2')
+      assert.isNotNull(square.querySelector('[data-part="glyph"][data-glyph="flask"]'), 'the agent’s glyph, not initials')
+      assert.notInclude(square.textContent ?? '', 'AG')
+      const initialed = yield* appeared(shown, 'button[data-follow-avatar="run:r2"]')
+      assert.strictEqual(initialed.textContent, 'M', 'no glyph: its name’s first letter, as the agent directory’s tile')
+      assert.match(initialed.getAttribute('data-tone') ?? '', /^[0-5]$/u, 'no chosen tone: the directory’s hashed slot')
+      assert.include(initialed.getAttribute('data-tip') ?? '', 'maocode')
+      for (const node of shown.querySelectorAll('[data-follow-avatar], [data-tip]')) assert.notMatch(node.getAttribute('data-tip') ?? '', /^Agent\b/u)
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
   it.live('the person followed reads "Bob is following you"; the follower’s heartbeat says whom it follows', () =>
     Effect.gen(function* () {
       document.documentElement.setAttribute('data-following', 'bob')

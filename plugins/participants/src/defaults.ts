@@ -29,7 +29,7 @@ export class ProfileDefaults {
   }
 
   /**
-   * The name a participant has before anyone edits it: an agent's preset, `agent run` for a run, the paired device's
+   * The name a participant has before anyone edits it: an agent's configured name (`agents.get`, D47), else its id, `agent run` for a run, the paired device's
    * own name (or a short did) for a device, `id@<did tail>` for a peer, `$USER` for the local person, `Guest <n>` for an
    * invitation's guest (numbered in the order guests joined the installation), and the id otherwise. The host name is deliberately absent: it is `@admin` data on this installation, not something every
    * client should see.
@@ -39,12 +39,13 @@ export class ProfileDefaults {
     readonly localUser?: string | undefined
     readonly deviceName?: string | undefined
     readonly guestNumber?: number | undefined
+    readonly agentName?: string | undefined
   }): string => {
     const { participant } = options
     const kind = ProfileDefaults.kindOf(participant)
     if (kind === 'peer') return `${participant.id}@${lastSix(participant.installation ?? '')}`
     if (kind === 'device') return options.deviceName ?? `device ·${lastSix(participant.id)}`
-    if (participant.id.startsWith('agent:')) return participant.id.slice('agent:'.length)
+    if (participant.id.startsWith('agent:')) return options.agentName ?? participant.id.slice('agent:'.length)
     if (participant.id.startsWith('run:')) return 'agent run'
     if (participant.id === 'local' && options.localUser !== undefined && options.localUser !== '') return options.localUser
     if (ProfileDefaults.isGuest(participant.id)) return options.guestNumber === undefined ? 'Guest' : `Guest ${String(options.guestNumber)}`

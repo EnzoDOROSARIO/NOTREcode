@@ -180,6 +180,42 @@ describe('participant profiles', () => {
     }).pipe(Effect.provide(database)),
   )
 
+  it.effect('an agent is named by its configured agent name, and a nickname still wins (D47)', () =>
+    Effect.gen(function* () {
+      class AgentNotFound extends Schema.TaggedError<AgentNotFound>()('AgentNotFound', { id: Schema.String }) {}
+      const agentsGet = defineOperation({
+        id: 'agents.get',
+        kind: 'query',
+        input: Schema.Struct({ id: Schema.String }),
+        output: Schema.Struct({ id: Schema.String, name: Schema.optionalKey(Schema.String) }),
+        error: AgentNotFound,
+      })
+      const directory = definePlugin({
+        id: 'agents-fixture',
+        version: '1.0.0',
+        operations: [agentsGet],
+        setup: Effect.succeed([
+          contribute(agentsGet).impl({
+            name: 'fixture',
+            strength: 'default',
+            run: input => (input.id === 'didi' ? Effect.succeed({ id: 'didi', name: 'Didi' }) : Effect.fail(new AgentNotFound({ id: input.id }))),
+          }),
+        ]),
+      })
+      const kernel = yield* makeKernel([directory, makeParticipantsPlugin()])
+      const resolved = yield* kernel.invoke(participantsResolve, { ids: ['agent:didi', 'agent:gone'] }).pipe(withInvocation(alice))
+      assert.deepStrictEqual(
+        resolved.profiles.map(profile => [profile.participant, profile.name, profile.defaultName, profile.initials]),
+        [
+          ['agent:didi', 'Didi', 'Didi', 'DI'],
+          ['agent:gone', 'gone', 'gone', 'GO'],
+        ],
+      )
+      yield* kernel.invoke(participantsNickname, { participant: 'agent:didi', name: 'Dee' }).pipe(withInvocation(alice))
+      assert.strictEqual((yield* kernel.invoke(participantsGet, { participant: 'agent:didi' }).pipe(withInvocation(alice))).name, 'Dee')
+    }).pipe(Effect.provide(database)),
+  )
+
   it.effect('a storage failure is reported as ParticipantsStorageFailure, never as a successful write', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernel([makeParticipantsPlugin()])

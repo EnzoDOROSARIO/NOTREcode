@@ -1,4 +1,4 @@
-import { callerRootedAtOwner, contribute, contributeEach, CurrentInvocation, definePlugin, type Participant, whenLoaded } from '@maocode/kernel'
+import { callerRootedAtOwner, contribute, contributeEach, CurrentInvocation, definePlugin, Kernel, type Participant, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { contributeUi } from '@maocode/runtime-contracts/ui'
 import { Clock, Config, Context, Effect, Layer, Option, Result, Schema } from 'effect'
@@ -48,6 +48,25 @@ interface Target {
 
 const installationOf = (participant: Participant): string => participant.installation ?? ''
 
+/** An agent acts as `agent:<id>` (`agent-loop`'s `participantIdOf`). */
+const agentPrefix = 'agent:'
+
+/** The field of an `agents.get` answer this plugin reads: the agent's configured name. */
+const decodeAgentName = Schema.decodeUnknownOption(Schema.Struct({ name: Schema.optionalKey(Schema.String) }))
+
+/**
+ * An agent's configured name (D47), asked as the caller: no agent plugin, an unknown agent or a caller that may not read
+ * the directory keeps the id as the name, the same fallback a profile without a row has.
+ */
+const agentNameOf = (id: string) =>
+  Effect.flatMap(Effect.service(Kernel), kernel =>
+    kernel.invokeEncoded('agents.get', { id }).pipe(
+      Effect.map(answer => Option.getOrUndefined(Option.flatMap(decodeAgentName(answer), agent => Option.fromNullishOr(agent.name)))),
+      Effect.catch(() => Effect.succeed(undefined)),
+      Effect.map(name => (name === undefined || name.trim() === '' ? null : ([`${agentPrefix}${id}`, name] as const))),
+    ),
+  )
+
 const targetOf = (options: { readonly id: string; readonly caller: Participant; readonly rows: ReadonlyArray<ProfileRow> }): Target => {
   if (options.id === options.caller.id) return { id: options.id, kind: ProfileDefaults.kindOf(options.caller), installation: installationOf(options.caller) }
   const peer = options.rows.find(row => row.participant === options.id && row.installation !== '')
@@ -61,6 +80,7 @@ const profileOf = (options: {
   readonly nicknames: ReadonlyMap<string, string>
   readonly deviceName: string | undefined
   readonly guestNumber: number | undefined
+  readonly agentName: string | undefined
   readonly localUser: string | undefined
   readonly owner: boolean
 }): Profile => {
@@ -72,6 +92,7 @@ const profileOf = (options: {
     localUser: options.localUser,
     deviceName: options.deviceName,
     guestNumber: options.guestNumber,
+    agentName: options.agentName,
   })
   const name = nickname ?? row?.name ?? defaultName
   const source: ProfileSource =
@@ -120,7 +141,16 @@ const makeParticipants = (options: {
         ),
       )
       const guests = yield* store.guestNumbers(request.ids.filter(ProfileDefaults.isGuest))
-      return { rows, nicknames, devices, guests }
+      const agents = new Map<string, string>(
+        (yield* Effect.forEach(
+          request.ids.filter(id => id.startsWith(agentPrefix)),
+          id => agentNameOf(id.slice(agentPrefix.length)),
+          {
+            concurrency: 'unbounded',
+          },
+        )).flatMap(entry => (entry === null ? [] : [entry])),
+      )
+      return { rows, nicknames, devices, guests, agents }
     })
 
   const profiles = (ids: ReadonlyArray<string>) =>
@@ -135,6 +165,7 @@ const makeParticipants = (options: {
           nicknames: loaded.nicknames,
           deviceName: loaded.devices.get(id),
           guestNumber: loaded.guests.get(id),
+          agentName: loaded.agents.get(id),
           localUser,
           owner,
         }),
