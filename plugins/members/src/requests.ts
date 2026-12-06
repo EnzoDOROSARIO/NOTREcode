@@ -553,7 +553,7 @@ export const requestsContributions = (options: RequestsOptions) =>
               if (input.role === 'owner')
                 return yield* failure(
                   'invalid',
-                  'an agent is hired as admin, member, viewer or a custom role, never owner',
+                  'an agent is hired as admin, member, commenter, viewer or a custom role, never owner',
                   `Hire it as admin (mao members hire ${org.id} ${input.participant} --role admin); an owner may promote it later with mao members update.`,
                 )
               if (!Policy.isBuiltinRole(input.role) && !known.roles.some(role => role.org === org.id && role.name === input.role))

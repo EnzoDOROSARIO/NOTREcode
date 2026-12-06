@@ -14,7 +14,7 @@ export const Right = Schema.Literals(['read', 'comment', 'queue', 'steer', 'appr
 export type Right = typeof Right.Type
 export const rights: ReadonlyArray<Right> = ['read', 'comment', 'queue', 'steer', 'approve', 'manage']
 
-export const builtinRoles = ['owner', 'admin', 'member', 'viewer'] as const
+export const builtinRoles = ['owner', 'admin', 'member', 'commenter', 'viewer'] as const
 export type BuiltinRole = (typeof builtinRoles)[number]
 
 export const RoleName = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,39}$/))
@@ -215,7 +215,7 @@ export const orgsProjectsRemove = defineOperation({
 export const orgsRolesList = defineOperation({
   id: 'orgs.roles.list',
   kind: 'query',
-  description: 'The roles of an organization: owner, admin, member, viewer and its custom roles, each with the operations it allows.',
+  description: 'The roles of an organization: owner, admin, member, commenter, viewer and its custom roles, each with the operations it allows.',
   input: Schema.Struct({ org }),
   output: Schema.Array(Role),
   error: MembersFailure,

@@ -137,12 +137,13 @@ export const defaultOperationRights = {
 } satisfies Readonly<Record<string, Right>>
 
 /**
- * A viewer reads; a member may also send, steer and approve but shares or unshares only the threads it created; owners and admins may do everything. Lists and feeds (`threads.list`,
+ * A viewer reads; a commenter also comments; a member may also send, steer and approve but shares or unshares only the threads it created; owners and admins may do everything. Lists and feeds (`threads.list`,
  * `threads.watch`, …) are filtered per thread instead, and administrative operations check `owner`/`admin` themselves.
  */
-const readOperations = Object.entries(defaultOperationRights)
-  .filter(([, right]) => right === 'read')
-  .map(([operation]) => operation)
+const operationsNeeding = (needed: ReadonlyArray<Right>) =>
+  Object.entries(defaultOperationRights)
+    .filter(([, right]) => needed.includes(right))
+    .map(([operation]) => operation)
 /** A member shares, unshares or hands a capability only on threads it created (the creator rule), never by role. */
 const sharingOperations = new Set(['threads.share', 'threads.unshare', 'capabilities.grant'])
 
@@ -150,7 +151,8 @@ const builtinPatterns = {
   owner: ['*'],
   admin: ['*'],
   member: Object.keys(defaultOperationRights).filter(operation => !sharingOperations.has(operation)),
-  viewer: readOperations,
+  commenter: operationsNeeding(['read', 'comment']),
+  viewer: operationsNeeding(['read']),
 } satisfies Readonly<Record<BuiltinRole, ReadonlyArray<string>>>
 
 const isBuiltinRole = (role: string): role is BuiltinRole => builtinRoles.some(name => name === role)

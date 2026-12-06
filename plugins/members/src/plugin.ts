@@ -216,7 +216,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
               failure(
                 'invalid',
                 `${org} has no role ${role}`,
-                `Use owner, admin, member or viewer, or define it first: mao orgs roles set ${org} ${role} --operations 'messages.*'.`,
+                `Use owner, admin, member, commenter or viewer, or define it first: mao orgs roles set ${org} ${role} --operations 'messages.*'.`,
               ),
             )
 

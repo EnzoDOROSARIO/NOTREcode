@@ -39,7 +39,10 @@
           "file": "plugins/members/test/members.test.ts",
           "test": "only an installation owner or an organization owner creates organizations"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/members-session.txt" },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/members-session.txt"
+        },
         {
           "kind": "screenshot",
           "desktop": "apps/web/artifacts/served-frames-desktop-members.png",
@@ -94,7 +97,10 @@
           "file": "plugins/members/test/reporting.test.ts",
           "test": "removing a manager clears the lines that pointed at them; a line names another member of the same organization"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/members-session.txt" }
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/members-session.txt"
+        }
       ]
     },
     {
@@ -110,7 +116,10 @@
           "file": "plugins/members/test/members.test.ts",
           "test": "an invitation code makes the caller a member once"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/members-session.txt" }
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/members-session.txt"
+        }
       ]
     },
     {
@@ -130,7 +139,10 @@
           "file": "plugins/members/test/hiring.test.ts",
           "test": "open hiring admits at once; only an owner sets the policy and a viewer hires nobody"
         },
-        { "kind": "debt", "id": "MEMBER1" }
+        {
+          "kind": "debt",
+          "id": "MEMBER1"
+        }
       ]
     },
     {
@@ -232,6 +244,25 @@
           "kind": "unit",
           "file": "plugins/members/test/notification-audience.test.ts",
           "test": "a transport caller cannot enumerate a notification audience, and the refusal names the recovery"
+        }
+      ]
+    },
+    {
+      "id": "commenter-role",
+      "title": "A built-in commenter role between viewer and member",
+      "summary": "An organization can make someone a commenter (members.add --role commenter), as an invitation can: every operation needing read or comment is allowed, and the queue, steer, approve and manage families are refused; threads.access reads exactly read and comment.",
+      "surfaces": ["agent", "mcp"],
+      "operations": ["members.add", "threads.access", "orgs.roles.list"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/commenter.test.ts",
+          "test": "an organization commenter and an invitation commenter read and comment, and are refused every operation of the queue, steer, approve and manage families"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/commenter.test.ts",
+          "test": "`commenter` is a built-in role: added to an organization, threads.access reads exactly read and comment"
         }
       ]
     }
