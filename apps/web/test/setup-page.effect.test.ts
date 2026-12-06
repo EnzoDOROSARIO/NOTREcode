@@ -10,6 +10,7 @@ import {
   OnboardingMessage,
   OnboardingNoDeps,
   PlaceSetupScreen,
+  ResumeSetup,
   RunOnboardingAction,
   SaveSetupTheme,
   SkipOnboardingStep,
@@ -184,7 +185,7 @@ describe('the setup page', () => {
         .expect(title)
         .toHaveText('You’re all set')
         .click(button('See the answer'))
-        .expectExact(LeaveSetup.make({ thread: 'thread-1' }))
+        .expectExact(LeaveSetup.make({ thread: 'thread-1', screen: '' }))
         .resolve(LeaveSetup, OnboardingMessage.Placed())
     }),
   )
@@ -256,12 +257,49 @@ describe('the setup page', () => {
     }),
   )
 
-  it.effect('scene: Skip setup leaves for the app from any screen', () =>
+  it.effect('scene: Finish later leaves for the app from any screen, keeping the place it left (owner round 37)', () =>
     Effect.gen(function* () {
       const s = yield* opened('theme')
       s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given }))
-        .click(button('Skip setup'))
-        .expectExact(LeaveSetup.make({ thread: '' }))
+        .click(button('Finish later'))
+        .expectExact(LeaveSetup.make({ thread: '', screen: 'theme' }))
+        .resolve(LeaveSetup, OnboardingMessage.Placed())
+    }),
+  )
+
+  it.effect('scene: returning opens where the person left, and re-checks the accounts first (owner round 37)', () =>
+    Effect.gen(function* () {
+      const left: OnboardingReport = { ...given, resume: { screen: 'harness/approvals', savedAt: 1 } }
+      const s = yield* opened('')
+      s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: left }))
+        .expectExact(ResumeSetup.make({ screen: 'harness/approvals' }))
+        .expect(title)
+        .toHaveText('Choose what agents may do unasked')
+        .resolve(ResumeSetup, OnboardingMessage.Done())
+        .resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: left }))
+        // Once resumed, a reload of the report never moves the person again.
+        .expect(title)
+        .toHaveText('Choose what agents may do unasked')
+    }),
+  )
+
+  it.effect('scene: an address that names a screen wins over the saved place', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('theme')
+      s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: { ...given, resume: { screen: 'harness/approvals', savedAt: 1 } } }))
+        .expect(title)
+        .toHaveText('Choose your theme')
+    }),
+  )
+
+  it.effect('scene: the closing screen finishes setup, which forgets the place', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('done')
+      s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given }))
+        .expect(button('Finish later'))
+        .toBeAbsent()
+        .click(button('Open maocode'))
+        .expectExact(LeaveSetup.make({ thread: '', screen: '' }))
         .resolve(LeaveSetup, OnboardingMessage.Placed())
     }),
   )

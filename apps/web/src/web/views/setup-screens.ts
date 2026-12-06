@@ -64,12 +64,11 @@ const screenStatus = (screen: SetupScreen): 'done' | 'skipped' | 'todo' | 'none'
   return screen.steps.every(step => step.status !== 'todo') ? 'skipped' : 'todo'
 }
 
-/** The screen the address bar names, else the first one. */
-const screenIndex = (screens: ReadonlyArray<SetupScreen>, id: string): number =>
-  Math.max(
-    0,
-    screens.findIndex(screen => screen.id === id),
-  )
+/** The screen the address bar (or a saved place) names, the one asking the step it names, else the first one. */
+const screenIndex = (screens: ReadonlyArray<SetupScreen>, id: string): number => {
+  const named = screens.findIndex(screen => screen.id === id)
+  return Math.max(0, named === -1 ? screens.findIndex(screen => screen.steps.some(step => keyOf(step) === id)) : named)
+}
 
 export class SetupScreens {
   static readonly of = setupScreens

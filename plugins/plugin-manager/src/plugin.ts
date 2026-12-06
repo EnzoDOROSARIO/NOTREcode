@@ -12,6 +12,7 @@ import { FetchHttpClient, HttpClient } from 'effect/http'
 import type { ChildProcessSpawner } from 'effect/process'
 import {
   onboardingExplainRepo,
+  onboardingPlace,
   onboardingSkip,
   onboardingStatus,
   operations,
@@ -209,6 +210,7 @@ const exposures = exposeTools({
       presetsApply,
       presetsInstall,
       onboardingSkip,
+      onboardingPlace,
       onboardingExplainRepo,
       pluginsAllowNetwork,
     ].map(operation => ({
@@ -485,6 +487,7 @@ export const makePluginManagerPlugin = (options: {
         contribute(presetsInstall).impl({ name: 'manager', run: input => run(manager.presetsInstall(input)) }),
         contribute(onboardingStatus).impl({ name: 'manager', run: input => run(manager.onboarding(input)) }),
         contribute(onboardingSkip).impl({ name: 'manager', run: input => run(manager.skipStep(input)) }),
+        contribute(onboardingPlace).impl({ name: 'manager', run: input => run(manager.placeSetup(input)) }),
         contribute(onboardingExplainRepo).impl({ name: 'manager', run: input => FirstTask.explainRepo(input) }),
         contribute(pluginsIsolation).impl({ name: 'manager', run: () => run(manager.isolation) }),
         contribute(pluginsAllowNetwork).impl({ name: 'manager', run: input => run(manager.allowNetwork(input)) }),

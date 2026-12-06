@@ -195,6 +195,7 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "notifications.setQuietHours",
   "notifications.unmute",
   "onboarding.explainRepo",
+  "onboarding.place",
   "onboarding.skip",
   "onboarding.status",
   "operations.configure",
@@ -899,8 +900,9 @@ export interface ExposedOperations {
   readonly "notifications.setQuietHours": { readonly kind: "mutation"; readonly input: { readonly quiet: Quiet | null; readonly device?: string }; readonly output: NotificationsMuteOutput }
   readonly "notifications.unmute": { readonly kind: "mutation"; readonly input: NotificationsMuteInput; readonly output: NotificationsMuteOutput }
   readonly "onboarding.explainRepo": { readonly kind: "mutation"; readonly input: { readonly route?: string; readonly project?: string; readonly wait?: boolean }; readonly output: { readonly id: string; readonly title: string; readonly runId: string } }
+  readonly "onboarding.place": { readonly kind: "mutation"; readonly input: { readonly screen: string }; readonly output: { readonly screen: string; readonly savedAt: number | "Infinity" | "-Infinity" | "NaN" | null } }
   readonly "onboarding.skip": { readonly kind: "mutation"; readonly input: { readonly plugin: string; readonly id: string; readonly skipped?: boolean }; readonly output: { readonly plugin: string; readonly id: string; readonly skipped: boolean } }
-  readonly "onboarding.status": { readonly kind: "query"; readonly input: { readonly plugin?: string }; readonly output: { readonly complete: boolean; readonly steps: ReadonlyArray<StepsItem2> } }
+  readonly "onboarding.status": { readonly kind: "query"; readonly input: { readonly plugin?: string }; readonly output: { readonly complete: boolean; readonly steps: ReadonlyArray<StepsItem2>; readonly resume?: { readonly screen: string; readonly savedAt: number | "Infinity" | "-Infinity" | "NaN" } } }
   readonly "operations.configure": { readonly kind: "mutation"; readonly input: { readonly changes: ReadonlyArray<ChangesItem>; readonly message?: string; readonly dryRun?: boolean }; readonly output: { readonly version: number | null; readonly generation: number | null; readonly document: Document; readonly operations: ReadonlyArray<PreviewItem>; readonly changes: ReadonlyArray<DiffItem> } }
   readonly "operations.contracts": { readonly kind: "query"; readonly input: { readonly ids?: ReadonlyArray<string> }; readonly output: { readonly manifestVersion: 1; readonly encoding: "effect-canonical-json"; readonly operations: ReadonlyArray<{ readonly id: string; readonly kind: "query" | "mutation" | "stream" | "subscription"; readonly description?: string; readonly fingerprint: string; readonly input: { readonly [key: string]: Json }; readonly output: { readonly [key: string]: Json }; readonly error?: { readonly [key: string]: Json } }> } }
   readonly "operations.explain": { readonly kind: "query"; readonly input: OperationsExplainInput; readonly output: { readonly operationId: string; readonly generation: number | "Infinity" | "-Infinity" | "NaN"; readonly planHash: string; readonly direct: boolean; readonly steps: ReadonlyArray<{ readonly contribution: string; readonly plugin: string; readonly phase: string; readonly scope: string; readonly band?: string; readonly placedBy: ReadonlyArray<string> }>; readonly impl: { readonly winner: string; readonly previous?: string; readonly shadowed: ReadonlyArray<{ readonly contribution: string; readonly lostBecause: string }> }; readonly skipped: ReadonlyArray<SkippedItem> } }

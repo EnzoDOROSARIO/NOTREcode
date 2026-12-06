@@ -34,9 +34,8 @@ const freshInstallation: ReadonlyArray<Fixture> = [
   { plugin: 'sessions', id: 'session-sources', title: 'Choose which agent sessions to search', optional: true, label: 'Enable a source' },
   // The collision: a second step whose action offers to adopt logins, so its label repeats the first one's.
   { plugin: 'harness', id: 'model-source', title: 'Connect a model', optional: true, label: 'Adopt logins' },
-  { plugin: 'harness', id: 'default-model', title: 'Pick a default model', optional: false, label: 'Use this model' },
   { plugin: 'harness', id: 'approvals', title: 'Choose what agents may do unasked', optional: false, label: 'Set approvals' },
-  { plugin: 'harness', id: 'first-thread', title: 'Start a first thread', optional: true, label: 'Create thread' },
+  { plugin: 'harness', id: 'first-thread', title: 'Explain this repo', optional: true, label: 'Explain this repo' },
 ]
 
 const stepOf = (fixture: Fixture): Schema.Json => ({
@@ -88,18 +87,27 @@ const questionsOf = (frames: ReadonlyArray<string>): ReadonlyArray<string> =>
  * ends after the last key, so a prompt the test did not expect fails the walk instead of waiting for a key that never
  * comes.
  */
-const walk = (keys: ReadonlyArray<Terminal.UserInput>) =>
+const walk = (keys: ReadonlyArray<Terminal.UserInput>, options: { readonly resume?: string } = {}) =>
   Effect.gen(function* () {
+    const called = yield* Ref.make<ReadonlyArray<string>>([])
     const buffered = yield* bufferedOutput
     const answers = yield* Queue.unbounded<Terminal.UserInput, Cause.Done>()
     for (const one of keys) yield* Queue.offer(answers, one)
     yield* Queue.end(answers)
     const frames = yield* Ref.make<ReadonlyArray<string>>([])
     const calls: StepCalls = {
-      invokeEncoded: operationId =>
-        operationId === 'onboarding.status'
-          ? Effect.succeed({ complete: false, steps: freshInstallation.map(stepOf) } satisfies Schema.Json)
-          : Effect.fail(cliErrors.failure(`${operationId} is not a step this walk runs`, 'Fix the test.', 'operation_failed')),
+      invokeEncoded: (operationId, input) =>
+        Ref.update(called, current => [...current, operationId === 'onboarding.status' ? operationId : `${operationId} ${JSON.stringify(input)}`]).pipe(
+          Effect.andThen(
+            operationId === 'onboarding.status'
+              ? Effect.succeed(
+                  options.resume === undefined
+                    ? ({ complete: false, steps: freshInstallation.map(stepOf) } satisfies Schema.Json)
+                    : ({ complete: false, steps: freshInstallation.map(stepOf), resume: { screen: options.resume, savedAt: 0 } } satisfies Schema.Json),
+                )
+              : Effect.fail(cliErrors.failure(`${operationId} is not a step this walk runs`, 'Fix the test.', 'operation_failed')),
+          ),
+        ),
     }
     const report = yield* runSteps({ calls }).pipe(
       Effect.provide(buffered.layer),
@@ -115,7 +123,12 @@ const walk = (keys: ReadonlyArray<Terminal.UserInput>) =>
         }),
       ),
     )
-    return { report, questions: questionsOf(yield* Ref.get(frames)), text: yield* buffered.text }
+    return {
+      report,
+      questions: questionsOf(yield* Ref.get(frames)),
+      text: yield* buffered.text,
+      called: (yield* Ref.get(called)).filter(call => call !== 'onboarding.status'),
+    }
   })
 
 const pending = freshInstallation.filter(fixture => fixture.status !== 'done')
@@ -154,6 +167,22 @@ describe('mao setup: the guided walk asks one question per step', () => {
       // The steps it did not ask are still reported as left for later, so a reader sees which ones are still open.
       const left = text.split('\n').filter(line => line === '  · left for later').length
       assert.strictEqual(left, pending.length, 'every step was left for later, the unasked optional ones among them')
+    }),
+  )
+
+  /**
+   * Owner round 37 (council: resumable onboarding): setup remembers where it was left, on the web or here. A walk that
+   * finds a saved place says so, checks the accounts again (a login may have signed out since), starts at that step,
+   * and records each step it asks, so Later leaves the next visit there.
+   */
+  live('picks up where it was left: says so, re-checks the accounts, starts at that step and records each one', () =>
+    Effect.gen(function* () {
+      const { questions, text, called } = yield* walk(laterEveryTime(pending.length), { resume: 'harness/approvals' })
+      assert.include(text, 'Picking up where you left off: Choose what agents may do unasked')
+      assert.strictEqual(questions[0], 'Choose what agents may do unasked?', 'the saved step is asked first')
+      assert.strictEqual(called[0], 'accounts.refresh {}', 'the accounts are checked again before anything is asked')
+      assert.include(called, 'onboarding.place {"screen":"harness/approvals"}', 'each step asked is the new place')
+      assert.include(called, 'onboarding.place {"screen":"harness/first-thread"}')
     }),
   )
 })

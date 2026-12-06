@@ -2,7 +2,15 @@ import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { SelectField } from '@maocode/web-plugin/select-field'
-import { MarketEntry, OnboardingReport, type OnboardingStepStatus, onboardingSkip, onboardingStatus, pluginsCatalog } from '@maocode/plugin-manager/contracts'
+import {
+  MarketEntry,
+  OnboardingReport,
+  type OnboardingStepStatus,
+  onboardingPlace,
+  onboardingSkip,
+  onboardingStatus,
+  pluginsCatalog,
+} from '@maocode/plugin-manager/contracts'
 import { Context, Effect, Option, Schema, Stream } from 'effect'
 import { classes, inlineError, phoneTargets, settingsNote, srOnly } from '../design/common.ts'
 import { css } from '../design/css.ts'
@@ -112,6 +120,8 @@ const OnboardingModel = Schema.Struct({
   thread: Schema.String,
   /** The screen the setup page moves to once the running action lands (Enable N and continue); `''` stays. */
   after: Schema.String,
+  /** The saved place was opened (or the address named a screen): a later report never moves the person again. */
+  resumed: Schema.Boolean,
 })
 
 export const OnboardingEvents = UiSchema.TaggedEnum({ Dismissed: {} })
@@ -225,14 +235,40 @@ export class PlaceSetupScreen extends Command.Service<PlaceSetupScreen>()('onboa
   success: OnboardingMessage,
 }) {
   static readonly layer = this.toLayer(
-    Effect.succeed(({ screen }: { readonly screen: string }) =>
-      Effect.sync(() => {
-        PageUrl.write({ setup: screen }, 'push')
-        const primary = document.querySelector('[data-setup-primary]')
-        if (primary instanceof HTMLElement) primary.focus()
-        return OnboardingMessage.Placed()
-      }),
-    ),
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ screen }: { readonly screen: string }) =>
+        Effect.sync(() => {
+          PageUrl.write({ setup: screen }, 'push')
+          const primary = document.querySelector('[data-setup-primary]')
+          if (primary instanceof HTMLElement) primary.focus()
+        }).pipe(
+          // The place is the installation's (owner round 37): the next visit, from any browser or `mao setup`, opens here.
+          Effect.andThen(client.invoke(onboardingPlace, { screen }).pipe(Effect.ignore)),
+          Effect.as(OnboardingMessage.Placed()),
+        )
+    }),
+  )
+}
+
+/**
+ * Returning to an unfinished setup (owner round 37, council: resumable onboarding): the page opens on the saved screen,
+ * and the accounts are checked again first (`accounts.refresh`: stale logins only, no tokens), since a login may have
+ * signed out or a quota reset since the person left.
+ */
+export class ResumeSetup extends Command.Service<ResumeSetup>()('onboarding/ResumeSetup', {
+  args: { screen: Schema.String },
+  success: OnboardingMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ screen }: { readonly screen: string }) =>
+        Effect.sync(() => PageUrl.write({ setup: screen }, 'replace')).pipe(
+          Effect.andThen(client.invokeById('accounts.refresh', {}).pipe(Effect.ignore)),
+          Effect.as(OnboardingMessage.Done()),
+        )
+    }),
   )
 }
 
@@ -262,15 +298,17 @@ export class SaveSetupTheme extends Command.Service<SaveSetupTheme>()('onboardin
  * refused write still leaves, the page being one Settings › Setup click away.
  */
 export class LeaveSetup extends Command.Service<LeaveSetup>()('onboarding/LeaveSetup', {
-  args: { thread: Schema.String },
+  /** `screen`: where Finish later left it, kept for the next visit; `''` finished setup, which forgets the place. */
+  args: { thread: Schema.String, screen: Schema.String },
   success: OnboardingMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
-      return ({ thread }: { readonly thread: string }) =>
+      return ({ thread, screen }: { readonly thread: string; readonly screen: string }) =>
         SetupFirstVisit.settle(client).pipe(
           Effect.ignore,
+          Effect.andThen(client.invoke(onboardingPlace, { screen }).pipe(Effect.ignore)),
           Effect.andThen(
             Effect.sync(() => {
               PageUrl.go({ setup: null, thread: thread === '' ? null : thread })
@@ -1297,7 +1335,7 @@ const pageView = (h: H, model: Model) => {
           : Button(h, { props: { type: 'button' }, onPress: OnboardingMessage.Left() })
               .attr('id', 'setup-leave')
               .class(buttonClasses.ghostSm)
-              .children('Skip setup'),
+              .children('Finish later'),
       ),
       h.nav
         .attr('aria-label', 'Setup progress')
@@ -1394,7 +1432,11 @@ const view = (h: H, model: Model) => {
           current === undefined ? h.span.attr('id', 'onboarding-progress').class(settingsNote).children(progress) : null,
           nextTodo === undefined ? null : layoutButton(h, model.layout),
           // The same steps as a page of their own, one screen at a time (Raycast's and Linear's first run).
-          h.a.attr('id', 'onboarding-open-setup').attr('href', '?setup').class(buttonClasses.secondarySm).children('Open setup'),
+          h.a
+            .attr('id', 'onboarding-open-setup')
+            .attr('href', '?setup')
+            .class(buttonClasses.secondarySm)
+            .children(report.resume === undefined ? 'Open setup' : 'Continue setup'),
           skipButton(h, 'Skip for now'),
         ),
       ),
@@ -1456,9 +1498,16 @@ export const OnboardingNoDeps = OnboardingDef.make({
       cloning: null,
       thread: '',
       after: '',
+      // An address that names a screen wins over the saved place.
+      resumed: ($.props.screen ?? '') !== '',
     }).run(LoadOnboarding.make()),
   update: {
-    Loaded: ($, { report, features }) => $.evolve({ report, features: features ?? {}, running: '', error: '' }),
+    Loaded: ($, { report, features }) => {
+      const loaded = $.evolve({ report, features: features ?? {}, running: '', error: '' })
+      const place = report.resume?.screen ?? ''
+      if ($.model.layout !== 'page' || $.model.resumed || place === '') return loaded
+      return loaded.evolve({ screen: place, resumed: true }).run(ResumeSetup.make({ screen: place }))
+    },
     Failed: ($, { message }) => $.evolve({ running: '', after: '', error: message }),
     Answered: ($, { key, value }) => $.evolve({ answers: current => ({ ...current, [key]: value }) }),
     Toggled: ($, { key }) => $.evolve({ expanded: () => (openStep($.model) === key ? '-' : key) }),
@@ -1495,7 +1544,7 @@ export const OnboardingNoDeps = OnboardingDef.make({
     LayoutPicked: ($, { layout }) => $.evolve({ layout, expanded: '' }),
     Generation: $ => $.run(LoadOnboarding.make()),
     AccountsChanged: $ => $.run(LoadOnboarding.make()),
-    Moved: ($, { screen }) => $.evolve({ screen, error: '' }).run(PlaceSetupScreen.make({ screen })),
+    Moved: ($, { screen }) => $.evolve({ screen, error: '', resumed: true }).run(PlaceSetupScreen.make({ screen })),
     UrlMoved: ($, { screen }) => $.evolve({ screen, error: '' }),
     Placed: $ => $.evolve({}),
     ThemePicked: ($, { mode }) => $.evolve({ theme: mode }).run(SaveSetupTheme.make({ mode })),
@@ -1517,7 +1566,12 @@ export const OnboardingNoDeps = OnboardingDef.make({
       $.evolve({ running: 'harness/trust', error: '', trusted: current => [...current, $.model.project] }).run(
         RunOnboardingAction.make({ operation: 'trust.grant', input: $.model.project === '' ? { confirm: true } : { project: $.model.project, confirm: true } }),
       ),
-    Left: $ => $.run(LeaveSetup.make({ thread: $.model.thread })),
+    Left: $ => {
+      const screens = SetupScreens.of($.model.report)
+      const at = screens[SetupScreens.index(screens, $.model.screen)]
+      // The closing screen finishes setup; every other one is Finish later, which keeps the place.
+      return $.run(LeaveSetup.make({ thread: $.model.thread, screen: at === undefined || at.kind === 'done' ? '' : at.id }))
+    },
   },
   subscriptions: $ => [
     $.model.layout === 'page'
@@ -1542,6 +1596,7 @@ export const Onboarding = OnboardingNoDeps.pipe(
     RunOnboardingAction.layer,
     SkipOnboardingStep.layer,
     PlaceSetupScreen.layer,
+    ResumeSetup.layer,
     SaveSetupTheme.layer,
     LeaveSetup.layer,
   ]),

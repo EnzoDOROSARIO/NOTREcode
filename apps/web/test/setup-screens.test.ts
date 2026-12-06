@@ -65,5 +65,8 @@ describe('setup screens', () => {
     assert.strictEqual(SetupScreens.status(byId('budgets/cap')!), 'skipped')
     assert.strictEqual(SetupScreens.status(byId('theme')!), 'none')
     assert.strictEqual(SetupScreens.index(screens, 'nope'), 0)
+    // A place `mao setup` saved names a step: the page opens the screen that asks it (owner round 37, resumable setup).
+    assert.strictEqual(screens[SetupScreens.index(screens, 'harness/model-source')]?.id, 'accounts')
+    assert.strictEqual(screens[SetupScreens.index(screens, 'harness/first-thread')]?.id, 'thread')
   })
 })

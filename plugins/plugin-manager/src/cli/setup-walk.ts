@@ -146,6 +146,8 @@ const walk = <R>(options: {
   readonly calls: StepCalls
   readonly plugin: string | undefined
   readonly decide: (step: OnboardingStepStatus) => Effect.Effect<Decision, CliFailure, R>
+  /** The step a saved place names (`onboarding.place`): asked first when it is still to do. */
+  readonly first?: string | undefined
 }) =>
   Effect.gen(function* () {
     const out = yield* Output
@@ -153,7 +155,8 @@ const walk = <R>(options: {
     const outcomes: Array<StepOutcome> = []
     for (;;) {
       const report = yield* status(options.calls, options.plugin)
-      const next = report.steps.find(step => step.status === 'todo' && !seen.has(keyOf(step)))
+      const pending = report.steps.filter(step => step.status === 'todo' && !seen.has(keyOf(step)))
+      const next = pending.find(step => seen.size === 0 && keyOf(step) === options.first) ?? pending[0]
       if (next === undefined) return { report, outcomes }
       seen.add(keyOf(next))
       const decision = yield* options.decide(next)
@@ -344,13 +347,25 @@ export const runSteps = (options: { readonly calls: StepCalls; readonly plugin?:
     )
     /** Set by `Later, and the remaining optional steps`: every optional step after it is left without asking again. */
     const rest = yield* Ref.make(false)
-    for (const step of (yield* status(options.calls, options.plugin)).steps)
-      if (step.status !== 'todo') yield* out.line(`${mark(step)} ${step.title}${step.status === 'skipped' ? ' (skipped)' : ''}`)
+    /** Setup's own state, best effort: an installation without it still walks. */
+    const remember = (operation: string, input: Schema.Json) => options.calls.invokeEncoded(operation, input).pipe(Effect.ignore)
+    const opening = yield* status(options.calls, options.plugin)
+    // Owner round 37: a setup left unfinished (here or on the web) picks up there, after checking the accounts again.
+    const place = opening.resume?.screen
+    if (place !== undefined) {
+      yield* remember('accounts.refresh', {})
+      const named = opening.steps.find(step => keyOf(step) === place)
+      yield* out.line(named === undefined ? 'Picking up where you left off.' : `Picking up where you left off: ${named.title}`)
+    }
+    for (const step of opening.steps) if (step.status !== 'todo') yield* out.line(`${mark(step)} ${step.title}${step.status === 'skipped' ? ' (skipped)' : ''}`)
     const walked = yield* walk({
       calls: options.calls,
       plugin: options.plugin,
+      first: place,
       decide: step =>
         Effect.gen(function* () {
+          // Each step asked is where the next visit opens, whichever answer it gets.
+          yield* remember('onboarding.place', { screen: keyOf(step) })
           yield* out.line(`${mark(step)} ${step.title}${step.optional ? ' (optional)' : ''}`)
           if (step.optional && (yield* Ref.get(rest))) return settle(step, 'left', 'left for later')
           for (const line of prose('  ', step.hint, columns, false)) yield* out.line(line)
@@ -397,6 +412,8 @@ export const runSteps = (options: { readonly calls: StepCalls; readonly plugin?:
           return answer(answers)
         }),
     })
+    // Nothing left to ask: setup is finished, and the next visit starts fresh.
+    if (!walked.report.steps.some(step => step.status === 'todo')) yield* remember('onboarding.place', { screen: '' })
     yield* summarize(walked.report, 'terminal')
     return walked.report
   })

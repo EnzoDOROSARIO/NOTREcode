@@ -119,6 +119,8 @@ export const clientOperations: ReadonlyArray<string> = [
   'onboarding.status',
   // The first-run checklist's reads, and skipping a step (only the user's own setup state).
   'onboarding.skip',
+  // Resumable setup: where the person left it, the same kind of own setup state as a skipped step.
+  'onboarding.place',
   // Setup's first task, Explain this repo: a thread, a message and a turn, the calls the composer makes itself.
   'onboarding.explainRepo',
   // An empty thread's three starter tasks: the project's README title, its scripts, its TODO lines and the paths those

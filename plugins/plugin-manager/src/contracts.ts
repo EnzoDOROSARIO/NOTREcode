@@ -132,10 +132,15 @@ export const OnboardingStepStatus = Schema.Struct({
 })
 export type OnboardingStepStatus = typeof OnboardingStepStatus.Type
 
+/** Where the person left setup (`onboarding.place`): the setup page's screen or a step's `<plugin>/<id>`, and when. */
+export const SetupPlace = Schema.Struct({ screen: Schema.String, savedAt: Schema.Number })
+
 export const OnboardingReport = Schema.Struct({
   /** True when every required step is done, skipped or cannot be checked here (its plugin is not loaded). */
   complete: Schema.Boolean,
   steps: Schema.Array(OnboardingStepStatus),
+  /** Where the person left setup unfinished, so the next visit (web or `mao setup`) opens there; absent once finished. */
+  resume: Schema.optionalKey(SetupPlace),
 })
 export type OnboardingReport = typeof OnboardingReport.Type
 
@@ -967,6 +972,22 @@ export const onboardingSkip = defineOperation({
 })
 
 /**
+ * Resumable setup (owner round 37, council: Finish later everywhere): the place the person left, kept under the maocode
+ * home beside the skipped steps, so the web page and `mao setup` both open where they stopped, on any machine's client.
+ */
+export const onboardingPlace = defineOperation({
+  id: 'onboarding.place',
+  kind: 'mutation',
+  description:
+    'Records where the person is in setup (a setup page screen such as `accounts`, or a step `<plugin>/<id>`) so the next visit, on the web or `mao setup`, opens there; an empty screen records that setup was finished and forgets the place. Only the user’s own setup state. Runs only when the user asked.',
+  input: Schema.Struct({
+    screen: Schema.String.annotate({ description: 'The screen or `<plugin>/<id>` step the person is on; empty once setup is finished.' }),
+  }),
+  output: Schema.Struct({ screen: Schema.String, savedAt: Schema.NullOr(Schema.Number) }),
+  error: PluginManagerError,
+})
+
+/**
  * Setup's first task (owner round 37, council: a read-only task is the smoke test): one thread in the picked folder that
  * asks the account to explain the project in plan mode, so its first answer proves the account works and nothing changes.
  */
@@ -1305,6 +1326,7 @@ export const operations = [
   presetsInstall,
   onboardingStatus,
   onboardingSkip,
+  onboardingPlace,
   onboardingExplainRepo,
   pluginsIsolation,
   pluginsAllowNetwork,

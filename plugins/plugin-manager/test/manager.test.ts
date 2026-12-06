@@ -6,6 +6,7 @@ import { toolsList } from '@maocode/mcp/contracts'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import {
   Lockfile,
+  onboardingPlace,
   onboardingSkip,
   onboardingStatus,
   operations,
@@ -487,6 +488,40 @@ describe('plugin manager', () => {
               (yield* kernel.invoke(packsList, {})).find(each => each.name === 'mine'),
               { origin: 'installation', applied: true },
             )
+          }),
+        })
+      }).pipe(Effect.provide(NodeServices.layer)),
+    boots,
+  )
+
+  it.live(
+    'onboarding.place: setup remembers where the person left it, survives a restart, and finishing forgets it (owner round 37)',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const placed = yield* session({
+          home: dirs.home,
+          profile: { project: dirs.project },
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            assert.isUndefined((yield* kernel.invoke(onboardingStatus, {})).resume, 'nothing left yet: no place to resume')
+            return yield* kernel.invoke(onboardingPlace, { screen: 'harness/approvals' })
+          }),
+        })
+        assert.strictEqual(placed.screen, 'harness/approvals')
+        // Another process (the CLI, a restarted server) reads the same place.
+        yield* session({
+          home: dirs.home,
+          profile: { project: dirs.project },
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            assert.deepStrictEqual((yield* kernel.invoke(onboardingStatus, {})).resume, { screen: 'harness/approvals', savedAt: placed.savedAt })
+            // Skipping keeps the place; finishing (an empty screen) forgets it.
+            yield* kernel.invoke(onboardingSkip, { plugin: 'harness', id: 'first-thread' })
+            assert.strictEqual((yield* kernel.invoke(onboardingStatus, {})).resume?.screen, 'harness/approvals')
+            yield* kernel.invoke(onboardingPlace, { screen: '' })
+            assert.isUndefined((yield* kernel.invoke(onboardingStatus, {})).resume)
+            assert.deepStrictEqual((yield* readJson(`${dirs.home}/onboarding.json`)).skipped, ['harness/first-thread'])
           }),
         })
       }).pipe(Effect.provide(NodeServices.layer)),

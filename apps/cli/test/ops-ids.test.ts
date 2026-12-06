@@ -231,6 +231,7 @@ notify.act
 notify.publish
 notify.resolve
 onboarding.explainRepo
+onboarding.place
 onboarding.skip
 onboarding.status
 operations.contracts

@@ -13,7 +13,7 @@ import {
   satisfiesRange,
 } from '@maocode/runtime'
 import { uiContributions } from '@maocode/runtime-contracts/ui'
-import { Config, Effect, FileSystem, Option, Path, Ref, Schema, SchemaIssue } from 'effect'
+import { Clock, Config, Effect, FileSystem, Option, Path, Ref, Schema, SchemaIssue } from 'effect'
 import { Base64 } from 'effect/encoding'
 import {
   type ConfigIssue,
@@ -39,6 +39,7 @@ import {
   type PluginStatus,
   type PluginSummary,
   type Requirement,
+  SetupPlace,
 } from './contracts.ts'
 import { Anatomy } from './anatomy.ts'
 import { Grants } from './grants.ts'
@@ -404,21 +405,29 @@ export const makeManager = (options: ManagerOptions) =>
     const stepsOf = (known: Known): ReadonlyArray<OnboardingStep> => known.manifest.onboarding ?? []
 
     const onboardingFile = path.join(control.home, 'onboarding.json')
-    /** `skipped`: steps the person left; `decided`: steps whose question the person answered (the recommended plugins). */
-    const OnboardingState = Schema.Struct({ skipped: Schema.Array(Schema.String), decided: Schema.optionalKey(Schema.Array(Schema.String)) })
-    const onboardingState = Effect.map(Store.readJsonObject(onboardingFile), read =>
+    /**
+     * `skipped`: steps the person left; `decided`: steps whose question the person answered (the recommended plugins);
+     * `place`: where they left setup unfinished (`onboarding.place`).
+     */
+    const OnboardingState = Schema.Struct({
+      skipped: Schema.Array(Schema.String),
+      decided: Schema.optionalKey(Schema.Array(Schema.String)),
+      place: Schema.optionalKey(Schema.NullOr(SetupPlace)),
+    })
+    interface OnboardingStateValue {
+      readonly skipped: ReadonlySet<string>
+      readonly decided: ReadonlySet<string>
+      readonly place: typeof SetupPlace.Type | null
+    }
+    const onboardingState = Effect.map(Store.readJsonObject(onboardingFile), (read): OnboardingStateValue =>
       Option.match(Option.flatMap(read, Schema.decodeUnknownOption(OnboardingState)), {
-        onNone: () => ({ skipped: new Set<string>(), decided: new Set<string>() }),
-        onSome: state => ({ skipped: new Set(state.skipped), decided: new Set(state.decided ?? []) }),
+        onNone: () => ({ skipped: new Set<string>(), decided: new Set<string>(), place: null }),
+        onSome: state => ({ skipped: new Set(state.skipped), decided: new Set(state.decided ?? []), place: state.place ?? null }),
       }),
     )
     const skippedSteps = Effect.map(onboardingState, state => state.skipped)
-    const writeOnboardingState = (state: { readonly skipped: ReadonlySet<string>; readonly decided: ReadonlySet<string> }) => {
-      const skipped = [...state.skipped].toSorted()
-      return state.decided.size === 0
-        ? Store.writeJson(onboardingFile, { skipped })
-        : Store.writeJson(onboardingFile, { skipped, decided: [...state.decided].toSorted() })
-    }
+    const writeOnboardingState = (state: OnboardingStateValue) =>
+      Store.writeJson(onboardingFile, { skipped: [...state.skipped].toSorted(), decided: [...state.decided].toSorted(), place: state.place })
 
     const evaluate = (collected: Collected, plugin: string, steps: ReadonlyArray<OnboardingStep>) =>
       Effect.flatMap(skippedSteps, skipped =>
@@ -1255,7 +1264,9 @@ export const makeManager = (options: ManagerOptions) =>
         const steps: ReadonlyArray<OnboardingStepStatus> = Onboarding.essentialFirst(
           (yield* Effect.forEach(selected, group => evaluate(collected, group.plugin, group.steps))).flat(),
         )
-        return { complete: steps.every(step => step.optional || step.status !== 'todo'), steps }
+        const place = input.plugin === undefined ? (yield* onboardingState).place : null
+        const report = { complete: steps.every(step => step.optional || step.status !== 'todo'), steps }
+        return place === null ? report : { ...report, resume: place }
       })
 
     const skipStep = (input: { readonly plugin: string; readonly id: string; readonly skipped?: boolean | undefined }) =>
@@ -1270,16 +1281,24 @@ export const makeManager = (options: ManagerOptions) =>
         const key = Onboarding.stepKey(input.plugin, input.id)
         const current = yield* onboardingState
         const next = skipped ? new Set([...current.skipped, key]) : new Set([...current.skipped].filter(each => each !== key))
-        yield* writeOnboardingState({ skipped: next, decided: current.decided })
+        yield* writeOnboardingState({ ...current, skipped: next })
         return { plugin: input.plugin, id: input.id, skipped }
+      })
+
+    /** Where the person is in setup; an empty screen means finished, which forgets the place. */
+    const placeSetup = (input: { readonly screen: string }) =>
+      Effect.gen(function* () {
+        const current = yield* onboardingState
+        const savedAt = input.screen === '' ? null : yield* Clock.currentTimeMillis
+        yield* writeOnboardingState({ ...current, place: savedAt === null ? null : { screen: input.screen, savedAt } })
+        return { screen: input.screen, savedAt }
       })
 
     /** Whether the person answered a setup question (`<plugin>/<step>`), whatever they picked. */
     const decided = (key: string) => Effect.map(onboardingState, state => state.decided.has(key))
 
     /** Records that the person answered a setup question, so its step is done even when they picked nothing. */
-    const decide = (key: string) =>
-      Effect.flatMap(onboardingState, state => writeOnboardingState({ skipped: state.skipped, decided: new Set([...state.decided, key]) }))
+    const decide = (key: string) => Effect.flatMap(onboardingState, state => writeOnboardingState({ ...state, decided: new Set([...state.decided, key]) }))
 
     /** Is the network-deny wrapper there, and which isolated plugins without `net` does its absence refuse? */
     const isolation = Effect.gen(function* () {
@@ -1430,6 +1449,7 @@ export const makeManager = (options: ManagerOptions) =>
       presetsInstall: presets.install,
       onboarding,
       skipStep,
+      placeSetup,
       decided,
       decide,
       isolation,
