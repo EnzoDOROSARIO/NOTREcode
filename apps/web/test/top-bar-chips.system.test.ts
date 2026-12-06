@@ -276,6 +276,23 @@ describe("web: DSH's top bar chips", () => {
               // Each chip's code is loaded now: one still drawn in the header would show there.
               yield* Effect.promise(() => page.keyboard.press('Escape'))
               yield* waitStep({ page, step: 'the ⋯ menu closes', locator: page.locator('[data-tab-menu]'), state: 'detached' })
+              // The context strip ("2 to land" on a phone) sits whole above the composer card, even under two Working
+              // rows and the plan's step: the dock scrolls its rows, never the strip under the card (owner round 44).
+              yield* seeAttached(page, `[data-thread-panel="${thread}"] [data-context-strip]`)
+              const strip = yield* Effect.promise(() =>
+                page.evaluate(scope => {
+                  const panel = document.querySelector(`[data-thread-panel="${scope}"]`)
+                  const box = (selector: string) => panel?.querySelector(selector)?.getBoundingClientRect() ?? null
+                  return { strip: box('[data-context-strip]'), dock: box('[data-part="composer-dock"]'), card: box('[data-part="composer-card"]') }
+                }, thread),
+              )
+              assert.isNotNull(strip.strip)
+              assert.isNotNull(strip.dock)
+              assert.isNotNull(strip.card)
+              if (strip.strip === null || strip.dock === null || strip.card === null) return
+              assert.isAtMost(Math.round(strip.strip.bottom), Math.round(strip.card.top), 'the strip ends above the card')
+              assert.isAtMost(Math.round(strip.strip.bottom), Math.round(strip.dock.bottom), 'the strip is not scrolled out of the dock')
+              assert.isAtLeast(Math.round(strip.strip.top), Math.round(strip.dock.top), 'the strip shows whole')
               const header = yield* phoneHeader(page, thread)
               // The ⋯ keeps the focus Escape gave back; its tooltip is not part of the header.
               yield* Effect.promise(() => page.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : undefined)))

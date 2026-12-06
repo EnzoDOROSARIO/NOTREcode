@@ -585,8 +585,19 @@ const styles = {
     '&:not([data-context-slot]):not(:has([data-part="context-column"]))': { display: 'none' },
     '@container (inline-size < 56rem)': { display: 'none' },
   }),
-  /** The strip shows only where the column does not. */
-  contextStrip: css.class({ '@container (inline-size >= 56rem)': { display: 'none' }, '&:not(:has(button))': { display: 'none' } }),
+  /**
+   * The strip shows only where the column does not. It stays whole at the dock's foot, right above the card, while the
+   * rows above it scroll (its region and item boxes are `contents`, so it sticks to the dock): a phone with two Working
+   * rows and the plan's step scrolled it half under the card (owner round 44).
+   */
+  contextStrip: css.class({
+    position: 'sticky',
+    bottom: 0,
+    zIndex: 1,
+    backgroundColor: 'bg',
+    '@container (inline-size >= 56rem)': { display: 'none' },
+    '&:not(:has(button))': { display: 'none' },
+  }),
   /**
    * The drop mask while files are dragged over the panel (DSH's and Claude.ai's full-page mask, VS Code's per-editor drop
    * overlay): it covers this panel only, so with two threads side by side the one under the pointer says it takes them.
