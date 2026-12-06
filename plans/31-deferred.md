@@ -567,3 +567,17 @@ Landed per [plans/work/additions-2026-12-04.md](work/additions-2026-12-04.md) §
 | The artifacts card's `text/vnd.mermaid` renderer folded into `diagrams`                                            | DEFERRED | It loads a pinned Mermaid build inside its own sandbox with its own CSP and test; one renderer is the goal (golden rule 15), not part of this move                     |
 | A press on a status item in the TUI                                                                                | DEFERRED | The TUI runs no page commands yet; the item draws its text, and `mao status` prints it                                                                                 |
 | Keep-awake and host-monitor as `StatusItem`s                                                                       | DEFERRED | Keep-awake's popover names the holders and host-monitor draws meters and byte formats: a text label would lose both                                                    |
+
+## Blind review: composability, themes, portability, solo and team (2026-12-06)
+
+Deferred by the plans the review produced; each row names its plan row.
+
+| Item                                                                                                                            | Status   | Why                                                                                              |
+| ------------------------------------------------------------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------ |
+| Theme fonts loaded from the network ([themes-v2](work/themes-v2.md) T11)                                                        | DEFERRED | CSP, privacy and first paint; a theme names local and system families only                       |
+| Splitting the one scanned stylesheet per plugin ([composability](work/composability.md) D8)                                     | DEFERRED | `CANDIDATE` until a measurement shows optional CSS's share of first paint                        |
+| Pure-read commands skipping SQLite at boot ([composability](work/composability.md) D10)                                         | DEFERRED | config, profiles and generations live there; waits on read boots (P7) and their numbers          |
+| Per-client profile selection, a phone on `team` while the laptop stays `solo` ([solo-and-team](work/solo-and-team.md) M9)       | DEFERRED | needs a client-scoped config layer nobody has designed                                           |
+| Offline-first web for solo, the app shell and last threads from the service worker ([solo-and-team](work/solo-and-team.md) M10) | DEFERRED | the offline notice names the next step; a cached shell needs a read-only local store in the page |
+| Language-host (Python, Go) plugins drawing native islands ([extensibility-gaps](work/extensibility-gaps.md) X6)                 | DEFERRED | they reach `Frame` today; native islands wait on config-islands-plan U7                          |
+| Kit variant references in themes ([themes-v2](work/themes-v2.md) T5)                                                            | DEFERRED | waits on the round 40/41 design kit landing; the kit owns the variants                           |
