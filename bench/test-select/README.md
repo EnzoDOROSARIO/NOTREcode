@@ -311,3 +311,42 @@ python3 -m unittest discover -s bench/test-select/harness -p test_gates.py
 moves the record aside, so it refuses the checkout it lives in and any main worktree. `--cases` runs a subset,
 `--dry-run` prints the plan, and every number above is in [gates-results.json](gates-results.json) per sample, with the
 failing file set, the exit code, the load and the fallback reason.
+
+## Narrower refusals, replayed on 2026-12-06's landings
+
+The owner's rule of 2026-12-06 is that a landing's checks take at most three minutes, and a refusal costs the whole unit
+project on cachyos (263–443 s in that day's verdicts). Four refusals had no reason to stay whole-project, so the selector
+now answers them (`plugins/project-checks/src/test-select.ts`):
+
+1. **Images, plan and research notes, `VISION.md`** (added, modified or deleted) select the unit files whose own source,
+   or a repository module they loaded, names the extension, folder or file name **and** finds files relative to itself
+   or the working directory (`import.meta.url`, `process.cwd()`). Without that second condition the marks matched
+   prose: 816 of 1 988 files named an image extension and 1 195 a `plans` folder; with it, 13 and 37.
+2. **An added module** selects the files that loaded a module in its nearest recorded folder (folder loaders); its
+   importers are modified files the record already selects.
+3. **A manifest edit without a lockfile change** selects the files naming `package.json` and the changed field, when every
+   changed field is inert (scripts, metadata, dependency fields a frozen install checks) or `exports` only gained entries.
+4. **A system test file** never refuses: no unit file loads it, and the system gate runs the ones a change touched.
+
+A jj rename is now its source deleted plus its target added (git's `--no-renames` view), so a renamed module still
+refuses: the files importing the source break.
+
+`node bench/test-select/replay.ts --map <main-check map> --log <its unit log> --day 2026-12-06` replays every landing of
+the day (main's first-parent commits, grouped when committed within two minutes of each other) and the ten planted bugs
+of the first section through `answer`, against one full record (main-check's run at `0fb71463`, 1 988 files). Results in
+[replay-2026-12-06.json](replay-2026-12-06.json).
+
+| Rules  | Landings | Selected | Under 3 min (model) | Refused: toolchain / unrecorded input / added |
+| ------ | -------- | -------- | ------------------- | --------------------------------------------- |
+| Before | 101      | 13       | 8                   | (all other 88)                                |
+| After  | 101      | 28       | 15                  | 25 (21 with a lockfile change) / 35 / 13      |
+
+Planted bugs: 8 with a ground truth, **8 caught, 0 false-safe** (cli 231 files, spaces 98, newfile 126 through the folder
+loaders; kernel, web, data, pluginhost refused as unrecorded input; config as toolchain); fleet and contracts have no
+ground truth.
+
+Limits: "under 3 min" is a model, not a measurement: the selected files' times from main-check's loaded full run (10
+workers at load ~27) summed over the lander's 4 workers, plus 10 s of Vitest start, beside 35 s of static gates; the
+lander's signed per-file cache hits are not counted, so it overestimates. Every change is answered against one record
+and this checkout's sources, not each commit's parent. What still refuses most: other markdown (READMEs, skill files,
+`feature-map.md`), `capture-stamps.json`, `features.json`, lint caps, and web modules only browser tests load.
