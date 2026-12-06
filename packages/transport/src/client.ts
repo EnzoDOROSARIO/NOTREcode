@@ -186,10 +186,28 @@ const invalidValue = (operationId: string) => (error: Schema.SchemaError) =>
 const invalidInput = (operationId: string) => (error: Schema.SchemaError) =>
   new InvalidInput({ operationId, by: 'client', message: error.message, hint: errorHints.boundaryInput(operationId) })
 
+const decodeMessage = Schema.decodeUnknownOption(Schema.Struct({ message: Schema.String }))
+
+/**
+ * A failure the operation declares no Schema for. With matching contract fingerprints (the handshake's check, which
+ * refuses a call whose contracts differ) both sides run the same operation, so the error is the server's own and the
+ * hint says where to look; only when the client cannot know (a server that sends no fingerprints) is a version
+ * mismatch still a possible cause.
+ */
+const undeclared = (options: { readonly operationId: string; readonly failure: OperationFailed; readonly contractsMatch: boolean }) => {
+  const said = Option.match(decodeMessage(options.failure.error), { onNone: () => '', onSome: error => `: ${error.message}` })
+  const message = `${options.operationId} failed with an error it declares no Schema for${said}`
+  if (!options.contractsMatch) return new ProtocolError({ message })
+  return new ProtocolError({
+    message,
+    hint: `Both sides run the same contract, so not a version mismatch: retry; if it repeats, see \`mao traces list --operation ${options.operationId} --errors\`.`,
+  })
+}
+
 /** Decodes an operation's own failure with its error Schema, so a remote call fails like a local one. */
-const operationError = <E>(operation: { readonly id: string; readonly error?: Schema.Codec<E, unknown> }, failure: OperationFailed) =>
+const operationError = <E>(operation: { readonly id: string; readonly error?: Schema.Codec<E, unknown> }, failure: OperationFailed, contractsMatch: boolean) =>
   operation.error === undefined
-    ? Effect.fail(new ProtocolError({ message: `${operation.id} failed with an error but declares no error Schema` }))
+    ? Effect.fail(undeclared({ operationId: operation.id, failure, contractsMatch }))
     : Schema.decodeUnknownEffect(Codecs.json(operation.error))(failure.error).pipe(Effect.mapError(invalidValue(operation.id)), Effect.flatMap(Effect.fail))
 
 const dropped = (message: string) => new Disconnected({ message })
@@ -282,6 +300,9 @@ export const connect = Effect.fn('client connect')(function* (
       local === remote ? Effect.void : Effect.fail(contractDrift({ operation: operation.id, local, remote })),
     )
   }
+
+  /** The server sent this operation's fingerprint: a call whose contract differed was refused before it ran, so they match. */
+  const contractsMatch = (operation: AnyOperation) => current?.contracts?.[operation.id] !== undefined && !encodedOperations.has(operation)
 
   const setGeneration = (info: GenerationInfo) =>
     SubscriptionRef.update(generation, previous => (previous?.id === info.id && previous.identity === info.identity ? previous : info))
@@ -660,7 +681,7 @@ export const connect = Effect.fn('client connect')(function* (
             )
           : yield* run
       return yield* Schema.decodeUnknownEffect(Codecs.json(operation.output))(output).pipe(Effect.mapError(invalidValue(operation.id)))
-    }).pipe(Effect.catchTag('OperationFailed', failure => operationError(operation, failure)))
+    }).pipe(Effect.catchTag('OperationFailed', failure => operationError(operation, failure, contractsMatch(operation))))
 
   // Without a contract the kind is unknown: never shared, and treated as a write.
   const invokeById: TransportClient['invokeById'] = (operation, input, requestOptions) =>
@@ -737,7 +758,7 @@ export const connect = Effect.fn('client connect')(function* (
           Stream.mapEffect(output => decodeOutput(output).pipe(Effect.mapError(invalidValue(operation.id)))),
         )
       }),
-    ).pipe(Stream.catchTag('OperationFailed', failure => Stream.fromEffect(operationError(operation, failure))))
+    ).pipe(Stream.catchTag('OperationFailed', failure => Stream.fromEffect(operationError(operation, failure, contractsMatch(operation)))))
 
   return {
     participant: welcome.participant,
