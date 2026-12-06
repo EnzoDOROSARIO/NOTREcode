@@ -13,6 +13,24 @@ import type { ToolkitMcpServer, ToolkitPlugin, ToolkitReport, ToolkitSkill, Tool
 const tabs = ['all', 'native', 'plugin', 'mcp', 'memory', 'skills'] as const
 export type ToolkitTab = (typeof tabs)[number]
 
+/**
+ * Which tools by how the model reaches them: `always` the ones in every model call (offered up front, or loaded by a
+ * `tools_search` in this thread), `search` the ones it finds through `tools_search` first.
+ */
+const offers = ['all', 'always', 'search'] as const
+export type ToolkitOffer = (typeof offers)[number]
+
+const offered = (tool: ToolkitTool, offer: ToolkitOffer): boolean =>
+  offer === 'all' || (offer === 'search' ? tool.offer === 'deferred' : tool.offer !== 'deferred')
+
+/** How many of these tools each offer keeps: the counts the segment shows. */
+const offerCounts = (list: ReadonlyArray<ToolkitTool>) =>
+  ({
+    all: list.length,
+    always: list.filter(tool => offered(tool, 'always')).length,
+    search: list.filter(tool => offered(tool, 'search')).length,
+  }) satisfies Record<ToolkitOffer, number>
+
 type ToolkitSection = 'tools' | 'plugins' | 'mcp' | 'skills' | 'memory' | 'context'
 
 const sectionsByTab = {
@@ -67,9 +85,9 @@ const servers = (input: { readonly servers: ReadonlyArray<ToolkitMcpServer>; rea
 const skills = (input: { readonly skills: ReadonlyArray<ToolkitSkill>; readonly query: string }) =>
   input.skills.filter(skill => matches(input.query, skill.name, skill.description, skill.pack))
 
-/** What one tab and one text keep of a report; `null` stays `null` (unknown is not empty). */
-const narrow = (input: { readonly report: ToolkitReport; readonly tab: ToolkitTab; readonly query: string }) => ({
-  tools: tools({ tools: input.report.tools, tab: input.tab, query: input.query }),
+/** What one tab, one text and one offer keep of a report; `null` stays `null` (unknown is not empty). */
+const narrow = (input: { readonly report: ToolkitReport; readonly tab: ToolkitTab; readonly query: string; readonly offer?: ToolkitOffer }) => ({
+  tools: tools({ tools: input.report.tools, tab: input.tab, query: input.query }).filter(tool => offered(tool, input.offer ?? 'all')),
   plugins: input.report.plugins === null ? null : plugins({ plugins: input.report.plugins, tab: input.tab, query: input.query }),
   mcp: input.report.mcp === null ? null : servers({ servers: input.report.mcp, query: input.query }),
   skills: input.report.skills === null ? null : skills({ skills: input.report.skills, query: input.query }),
@@ -85,6 +103,8 @@ const formatTokens = (tokens: number): string => {
 /** The toolkit's narrowing and wording, one owner for the panel and the read (`toolkit.ts` files a tool's source). */
 export class ToolkitFilter {
   static readonly tabs = tabs
+  static readonly offers = offers
+  static readonly offerCounts = offerCounts
   static readonly nativeOwners = nativeOwners
   static readonly shows = shows
   static readonly featureName = featureName

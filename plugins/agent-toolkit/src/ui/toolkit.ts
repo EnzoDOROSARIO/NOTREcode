@@ -13,7 +13,7 @@ import { SelectField } from '@maocode/web-plugin/select-field'
 import { PanelUrl } from '@maocode/web-plugin/url-state'
 import { Effect, Schema, Stream } from 'effect'
 import { toolkitDescribe, ToolkitReport, type ToolkitTool, type ToolSource } from '../contracts.ts'
-import { ToolkitFilter, type ToolkitTab } from '../filter.ts'
+import { ToolkitFilter, type ToolkitOffer, type ToolkitTab } from '../filter.ts'
 
 /**
  * The Agent toolkit panel, ported from `@dshfiles/agent-toolkit` 0.1.0 (MIT, `src/toolkit-panel.tsx`): a thread picker
@@ -29,18 +29,25 @@ import { ToolkitFilter, type ToolkitTab } from '../filter.ts'
 const Thread = Schema.Struct({ id: Schema.String, title: Schema.String })
 
 const Tab = Schema.Literals(ToolkitFilter.tabs)
+const Offer = Schema.Literals(ToolkitFilter.offers)
 
-/** This panel's shareable state: its tab and its search (`p.agent-toolkit.<panel>.tab`, `.q`). */
-export const toolkitUrl = PanelUrl.make({ plugin: 'agent-toolkit', fields: { tab: Tab, q: Schema.String }, defaults: { tab: 'all', q: '' } })
+/** This panel's shareable state: its tab, its search and its offer (`p.agent-toolkit.<panel>.tab`, `.q`, `.offer`). */
+export const toolkitUrl = PanelUrl.make({
+  plugin: 'agent-toolkit',
+  fields: { tab: Tab, q: Schema.String, offer: Offer },
+  defaults: { tab: 'all', q: '', offer: 'all' },
+})
 
 export const ToolkitMessage = UiSchema.TaggedEnum({
   /** This panel's URL state, as it opened or as Back and Forward left it. */
-  ReadUrl: { tab: Tab, q: Schema.String },
+  ReadUrl: { tab: Tab, q: Schema.String, offer: Offer },
   LoadedThreads: { threads: Schema.Array(Thread), pick: Schema.String },
   Loaded: { threadId: Schema.String, report: ToolkitReport },
   Failed: { message: Schema.String },
   PickedThread: { threadId: Schema.String },
   PickedTab: { tab: Tab },
+  /** Always visible, On search, or both: which tools by how the model reaches them. */
+  PickedOffer: { offer: Offer },
   TypedQuery: { value: Schema.String },
   ClickedRefresh: {},
   /** A section's or a Tools group's header was pressed: it folds, or opens again. */
@@ -110,6 +117,7 @@ const ToolkitModel = Schema.Struct({
   report: Schema.NullOr(ToolkitReport),
   tab: Tab,
   query: Schema.String,
+  offer: Offer,
   busy: Schema.Boolean,
   error: Schema.String,
   /** The sections and Tools groups this panel folded (`tools`, `group:<owner>`): each panel keeps its own. */
@@ -367,7 +375,7 @@ const groupsOf = (tools: ReadonlyArray<ToolkitTool>): ReadonlyArray<{ readonly k
 }
 
 const toolsSection = ToolkitDef.fragment((h, model: ToolkitModel, report: ToolkitReport) => {
-  const tools = ToolkitFilter.narrow({ report, tab: model.tab, query: model.query }).tools
+  const tools = ToolkitFilter.narrow({ report, tab: model.tab, query: model.query, offer: model.offer }).tools
   const open = isOpen(model, 'tools')
   return h.section
     .attr('data-toolkit-section', 'tools')
@@ -669,6 +677,25 @@ export class ToolkitThreads {
   static readonly options = threadOptions
 }
 
+const offerLabel = { all: 'All', always: 'Always visible', search: 'On search' } satisfies Record<ToolkitOffer, string>
+
+/**
+ * Which tools the agent sees up front and which it finds through `tools_search`, with how many of each: counted over
+ * what the tab and the filter keep, so the numbers match the rows the pick shows.
+ */
+const offerControl = ToolkitDef.fragment((h, model: ToolkitModel) => {
+  const report = model.report
+  if (report === null || report.mode !== 'deferred') return []
+  const counts = ToolkitFilter.offerCounts(ToolkitFilter.narrow({ report, tab: model.tab, query: model.query }).tools)
+  return PanelParts.segmented(h, {
+    label: 'Offered',
+    value: model.offer,
+    options: ToolkitFilter.offers.map(offer => ({ value: offer, label: `${offerLabel[offer]} ${counts[offer]}` })),
+    onPick: value => ToolkitMessage.PickedOffer({ offer: ToolkitFilter.offers.find(offer => offer === value) ?? 'all' }),
+    marker: 'data-toolkit-offer-filter',
+  })
+})
+
 const body = ToolkitDef.fragment((h, model: ToolkitModel) => {
   const report = model.report
   if (report === null)
@@ -685,7 +712,7 @@ const body = ToolkitDef.fragment((h, model: ToolkitModel) => {
 
 export const ToolkitNoDeps = ToolkitDef.make({
   init: $ =>
-    $.set({ threads: [], threadsLoaded: false, threadId: '', report: null, tab: 'all', query: '', busy: true, error: '', collapsed: [] }).run(
+    $.set({ threads: [], threadsLoaded: false, threadId: '', report: null, tab: 'all', query: '', offer: 'all', busy: true, error: '', collapsed: [] }).run(
       LoadThreads.make({}),
       toolkitUrl.load(values => ToolkitMessage.ReadUrl(values)),
     ),
@@ -697,7 +724,8 @@ export const ToolkitNoDeps = ToolkitDef.make({
     Failed: ($, { message }) => $.evolve({ busy: false, error: message, threadsLoaded: true }),
     PickedThread: ($, { threadId }) =>
       threadId === $.model.threadId ? $ : $.evolve({ threadId, report: null, busy: true, error: '' }).run(Describe.make({ threadId })),
-    ReadUrl: ($, { tab, q }) => $.evolve({ tab, query: q }),
+    ReadUrl: ($, { tab, q, offer }) => $.evolve({ tab, query: q, offer }),
+    PickedOffer: ($, { offer }) => $.evolve({ offer }).run(toolkitUrl.save({ offer }, 'push')),
     PickedTab: ($, { tab }) => $.evolve({ tab }).run(toolkitUrl.save({ tab }, 'push')),
     TypedQuery: ($, { value }) => $.evolve({ query: value }).run(toolkitUrl.save({ q: value })),
     ClickedRefresh: $ => $.evolve({ busy: true, error: '' }).run(Describe.make({ threadId: $.model.threadId })),
@@ -750,6 +778,7 @@ export const ToolkitNoDeps = ToolkitDef.make({
                 onPick: value => ToolkitMessage.PickedTab({ tab: ToolkitFilter.tabs.find(tab => tab === value) ?? 'all' }),
                 marker: 'data-toolkit-tab',
               }),
+              offerControl(h, model),
             ),
           ),
         model.error === ''

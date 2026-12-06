@@ -213,7 +213,7 @@ describe('Agent toolkit panel', () => {
   it.effect('scene: a link opens the panel on its tab and its filter', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ToolkitNoDeps, {})
-      s.resolve(toolkitUrl.reading, { tab: 'native', q: 'write' })
+      s.resolve(toolkitUrl.reading, { tab: 'native', q: 'write', offer: 'all' })
         .resolve(LoadThreads, ToolkitMessage.LoadedThreads({ threads, pick: 't1' }))
         .resolve(Describe, ToolkitMessage.Loaded({ threadId: 't1', report }))
         .expect(Locator.attr('data-toolkit-tab', 'native'))
@@ -244,6 +244,27 @@ describe('Agent toolkit panel', () => {
         .toHaveText('Memory (2)')
       opened(second).expect(Locator.attr('data-toolkit-tool')).toHaveCount(4).expect(Locator.attr('data-toolkit-skill', 'review')).toExist()
       first.click(Locator.attr('data-toolkit-fold', 'group:Tools core')).expect(Locator.attr('data-toolkit-tool')).toHaveCount(4)
+    }),
+  )
+
+  it.effect('scene: Always visible and On search split the tools by how the model reaches them, each with its count', () =>
+    Effect.gen(function* () {
+      const deferred: ToolkitReport = { ...report, tools: [{ ...agentsList, offer: 'deferred' }, fsRead, fsWrite, { ...memorySearch, offer: 'loaded' }] }
+      const s = yield* HtmlScene.make(ToolkitNoDeps, {})
+      s.resolve(toolkitUrl.reading, toolkitUrl.defaults)
+        .resolve(LoadThreads, ToolkitMessage.LoadedThreads({ threads, pick: 't1' }))
+        .resolve(Describe, ToolkitMessage.Loaded({ threadId: 't1', report: deferred }))
+        .expect(Locator.attr('data-toolkit-offer-filter', 'always'))
+        .toHaveText('Always visible 3')
+        .expect(Locator.attr('data-toolkit-offer-filter', 'search'))
+        .toHaveText('On search 1')
+        .click(Locator.attr('data-toolkit-offer-filter', 'search'))
+        .expect(Locator.attr('data-toolkit-tool'))
+        .toHaveCount(1)
+        .expect(Locator.attr('data-toolkit-tool', 'agents_list'))
+        .toExist()
+        .expectHas(toolkitUrl.save({ offer: 'search' }, 'push'))
+      written(s, 1)
     }),
   )
 
