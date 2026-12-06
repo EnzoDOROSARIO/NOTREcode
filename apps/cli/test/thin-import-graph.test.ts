@@ -35,7 +35,7 @@ const forbidden: ReadonlyArray<{ readonly label: string; readonly pattern: RegEx
  * 724 000 B since 2026-12-06: the status line draws the plugins' status items (`@maocode/runtime-contracts/status-items`,
  * thin TUI 723 440 B).
  * 724 600 B since 2026-12-06: the `agents.ofThread` contract and the inbox's tab counts (thin TUI 724 251 B).
- * 725 200 B since 2026-12-06: the `agents.setDefault` contract and `models.recommend`'s `starts` (thin TUI 724 873 B).
+ * 725 200 B since 2026-12-06: `models.recommend`'s `starts` (thin TUI 724 873 B; the `agents.setDefault` contract measured with it is gone).
  * 725 600 B since 2026-12-06: `mcp.servers.list`'s `problem` (summary, fix, detail) in the MCP contracts (thin TUI 725 421 B).
  * 726 500 B since 2026-12-06: the `threads.replay` contract and its marker Schema in the threads contracts (thin TUI 726 281 B
  * before its input's description, same modules).

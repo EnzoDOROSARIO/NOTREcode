@@ -35,7 +35,6 @@ const essentialKeys: ReadonlySet<string> = new Set([
   'ai-accounts/import-dsh',
   'ai-accounts/adopt-logins',
   'harness/model-source',
-  'harness/default-model',
   'harness/approvals',
   'harness/recommended-plugins',
 ])

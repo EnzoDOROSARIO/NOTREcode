@@ -23,7 +23,6 @@ const steps = [
   step({ plugin: 'ai-accounts', id: 'import-dsh', optional: true }),
   step({ plugin: 'ai-accounts', id: 'adopt-logins', optional: true }),
   step({ plugin: 'harness', id: 'model-source' }),
-  step({ plugin: 'harness', id: 'default-model', optional: true }),
   step({ plugin: 'harness', id: 'approvals' }),
   step({ plugin: 'harness', id: 'network-sandbox', status: 'unavailable' }),
   step({ plugin: 'harness', id: 'model-account', optional: true }),
@@ -34,11 +33,11 @@ const steps = [
 ]
 
 describe('setup screens', () => {
-  it('welcome and theme first, then accounts, the model choices, the project, approvals, plugins, first thread, done', () => {
+  it('welcome and theme first, then accounts, the blocking steps, the project, approvals, plugins, first thread, done', () => {
     const screens = SetupScreens.of({ complete: false, steps })
     assert.deepStrictEqual(
       screens.map(screen => screen.id),
-      ['welcome', 'theme', 'accounts', 'harness/default-model', 'budgets/cap', 'project', 'harness/approvals', 'plugins', 'thread', 'done'],
+      ['welcome', 'theme', 'accounts', 'budgets/cap', 'project', 'harness/approvals', 'plugins', 'thread', 'done'],
     )
     // The accounts screen answers the import, the adoption and the model at once, with the Accounts view.
     assert.deepStrictEqual(

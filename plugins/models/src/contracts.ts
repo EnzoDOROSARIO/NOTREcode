@@ -344,15 +344,16 @@ export const ModelRecommendation = Schema.Struct({
   /**
    * Agents that run turns on a signed-in subscription through its official CLI (`codex`, `claude-code`), filled by an
    * account plugin when one is usable and is not the default agent yet. A subscription costs nothing per call, so it is
-   * the cheapest usable route: make it `agent-loop.defaultAgent`. Absent without an account plugin.
+   * the cheapest usable route: with no default agent or model configured, a new turn starts on the first one, on its
+   * CLI's own model. Absent without an account plugin.
    */
   agents: Schema.optionalKey(Schema.Array(Schema.String)),
   /** Agents a signed-in subscription could run turns as once their runtime loads (`agent-runtimes`). */
   runtimesMissing: Schema.optionalKey(Schema.Array(Schema.String)),
   /**
    * What a new thread can start with, one entry per connected route: each signed-in subscription's agent first (an account
-   * plugin adds them; no cost per call), then each available model cheapest first. Setup offers it as the model new threads
-   * start with; `agents.setDefault` takes an id from it.
+   * plugin adds them; no cost per call), then each available model cheapest first. Setup's first task offers it as the
+   * account that answers.
    */
   starts: Schema.optionalKey(Schema.Array(StartChoice)),
 })

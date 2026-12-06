@@ -41,7 +41,6 @@ import {
   agentsOfThread,
   agentSteer,
   agentsList,
-  agentsSetDefault,
   agentTools,
   type AgentToolset,
   contextCompact,
@@ -130,6 +129,14 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
           if (recommendation.recommended === null) return yield* missing
           return recommendation.recommended
         })
+      /** The first signed-in subscription's agent, when its runtime is loaded; undefined without one or without models. */
+      const subscriptionAgent = Effect.gen(function* () {
+        const kernel = yield* Kernel
+        return yield* kernel.invoke(modelsRecommend, {}).pipe(
+          Effect.map(recommendation => recommendation.agents?.find(agent => !settings.servesAgent(agent))),
+          Effect.orElseSucceed(() => undefined),
+        )
+      })
       const modelFor = (agent: ResolvedAgent, requested: string | undefined) => {
         const named: Effect.Effect<string, AgentModelMissing> = settings.modelFor(agent, requested)
         return Effect.catchTag(named, 'AgentModelMissing', recommendedModel)
@@ -277,6 +284,12 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
           // plugin, so hand the turn to it instead of failing not-found or answering as the native loop in its name.
           if (named === undefined && !settings.servesAgent(settings.defaultAgentId))
             return yield* kernel.invoke(agentRun, { ...input, agent: settings.defaultAgentId })
+          // Owner round 37: no setup step picks a model. With nothing chosen, a turn starts on the first signed-in
+          // subscription `models.recommend` names, on its CLI's own default model; an API key alone keeps the native loop.
+          if (named === undefined && settings.nothingChosen && input.model === undefined && input.execution === undefined && Option.isNone(overrides.model)) {
+            const subscription = yield* subscriptionAgent
+            if (subscription !== undefined) return yield* kernel.invoke(agentRun, { ...input, agent: subscription })
+          }
           // A binding names one CLI profile on one worker: the native loop has neither, so it refuses the turn instead of
           // running it here under a login nobody checked.
           if (input.execution !== undefined)
@@ -591,33 +604,6 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
               const held = settings.agents.find(agent => agent.id === id)
               return held === undefined ? { id } : { id, name: held.name, glyph: held.glyph, tone: held.tone ?? null }
             }),
-        }),
-        contribute(agentsSetDefault).impl({
-          name: 'config',
-          strength: 'default',
-          run: input =>
-            Effect.gen(function* () {
-              const kernel = yield* Kernel
-              const write = (key: string, value: string) =>
-                kernel.invokeEncoded('config.set', { key, value }).pipe(
-                  Effect.mapError(
-                    error =>
-                      new AgentLoopFailure({
-                        message: `could not write ${key}: ${error.message}`,
-                        hint: `Set it by hand: \`mao config set ${key} ${value}\`.`,
-                      }),
-                  ),
-                )
-              // An id an agent answers to (a runtime's CLI, a configured agent) is an agent; anything else is a model.
-              const isAgent = input.route !== 'default' && (yield* Effect.isSuccess(kernel.invoke(agentsGet, { id: input.route })))
-              if (isAgent) {
-                yield* write('agent-loop.defaultAgent', input.route)
-                return { agent: input.route, model: null }
-              }
-              yield* write('agent-loop.defaultAgent', 'default')
-              yield* write('agent-loop.defaultModel', input.route)
-              return { agent: 'default', model: input.route }
-            }).pipe(Effect.withSpan('agents set-default')),
         }),
         contribute(agentContext).impl({
           name: 'native',

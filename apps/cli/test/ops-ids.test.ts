@@ -59,7 +59,6 @@ agents.list
 agents.ofThread
 agents.remove
 agents.save
-agents.setDefault
 agents.templates
 agents.threads
 annotations.add

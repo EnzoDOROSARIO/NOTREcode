@@ -1,8 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, Kernel } from '@maocode/kernel'
-import { Effect, Ref, Schema, type Scope } from 'effect'
-import { type AgentInfo, agentRun, agentsGet, agentsList, agentsSetDefault } from '../src/index.ts'
+import { contribute, definePlugin, Kernel } from '@maocode/kernel'
+import { modelsRecommend } from '@maocode/models/contracts'
+import { Effect, Ref, type Scope } from 'effect'
+import { type AgentInfo, agentRun, agentsGet, agentsList } from '../src/index.ts'
 import { scratch, session } from './harness.ts'
 
 const model = 'scripted/default'
@@ -43,24 +44,14 @@ const runtimeAgent = (calls: Ref.Ref<ReadonlyArray<string>>) =>
     ]),
   })
 
-/** The settings this file writes, served by this file: the agent-loop harness boots without the config plugin. */
-const configSet = defineOperation({
-  id: 'config.set',
-  kind: 'mutation',
-  description: 'One setting (this file’s own implementation of the seam).',
-  input: Schema.Struct({ key: Schema.String, value: Schema.Json }),
-  output: Schema.Struct({}),
+/** A signed-in Codex subscription as `models.recommend` names it once its runtime loads (ai-accounts' finalize). */
+const signedInCodex = definePlugin({
+  id: 'fixture-subscription',
+  version: '1.0.0',
+  setup: Effect.succeed([
+    contribute(modelsRecommend).finalize({ name: 'subscription', map: recommendation => Effect.succeed({ ...recommendation, agents: ['codex'] }) }),
+  ]),
 })
-
-const settingsStore = (written: Ref.Ref<Readonly<Record<string, Schema.Json>>>) =>
-  definePlugin({
-    id: 'fixture-config',
-    version: '1.0.0',
-    operations: [configSet],
-    setup: Effect.succeed([
-      contribute(configSet).impl({ name: 'memory', run: input => Ref.update(written, all => ({ ...all, [input.key]: input.value })).pipe(Effect.as({})) }),
-    ]),
-  })
 
 /** Every test boots the real local runtime (SQLite, the built-ins): over 2 s at load 30. */
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
@@ -105,24 +96,36 @@ describe('agent-loop.defaultAgent', () => {
   )
 
   live(
-    'agents.setDefault takes a start from setup: an agent id makes that agent the default, a model id runs the native loop on it (owner round 37)',
+    'with nothing chosen, an unnamed turn starts on the first signed-in subscription, on its CLI’s own model (owner round 37)',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
         const calls = yield* Ref.make<ReadonlyArray<string>>([])
-        const written = yield* Ref.make<Readonly<Record<string, Schema.Json>>>({})
         yield* session(
-          { home: dirs.home, workspace: dirs.workspace, turns: [], agentLoop: { defaultModel: model }, plugins: [runtimeAgent(calls), settingsStore(written)] },
+          { home: dirs.home, workspace: dirs.workspace, turns: [], plugins: [runtimeAgent(calls), signedInCodex] },
           Effect.gen(function* () {
             const kernel = yield* Kernel
-            const setting = (key: string) => Effect.map(Ref.get(written), all => all[key])
-            const agent = yield* kernel.invoke(agentsSetDefault, { route: 'codex' })
-            assert.deepStrictEqual(agent, { agent: 'codex', model: null })
-            assert.strictEqual(yield* setting('agent-loop.defaultAgent'), 'codex')
-            const native = yield* kernel.invoke(agentsSetDefault, { route: 'scripted/default' })
-            assert.deepStrictEqual(native, { agent: 'default', model: 'scripted/default' })
-            assert.strictEqual(yield* setting('agent-loop.defaultAgent'), 'default')
-            assert.strictEqual(yield* setting('agent-loop.defaultModel'), 'scripted/default')
+            const started = yield* kernel.invoke(agentRun, { threadId: 'thread-unused-by-the-fixture', wait: false })
+            assert.strictEqual(started.runId, 'fixture-codex-run')
+            assert.deepStrictEqual(yield* Ref.get(calls), ['codex'], 'no setup step picked a model: the connected subscription answers')
+          }),
+        )
+      }),
+    30_000,
+  )
+
+  live(
+    'a model the installation chose keeps the native loop, whatever subscription is signed in',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const calls = yield* Ref.make<ReadonlyArray<string>>([])
+        yield* session(
+          { home: dirs.home, workspace: dirs.workspace, turns: [], agentLoop: { defaultModel: model }, plugins: [runtimeAgent(calls), signedInCodex] },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            yield* Effect.exit(kernel.invoke(agentRun, { threadId: 'thread-unused-by-the-fixture', wait: false }))
+            assert.deepStrictEqual(yield* Ref.get(calls), [], 'agent-loop.defaultModel is a choice: the subscription does not take the turn')
           }),
         )
       }),

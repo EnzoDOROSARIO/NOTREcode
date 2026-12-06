@@ -155,7 +155,7 @@ describe('Settings › Accounts', () => {
     )
 
     it.effect(
-      'the setup page: the found checklist, the model new threads start with from every connected account, one action for the plugins',
+      'the setup page: the found checklist, the accounts as cards, one action for the plugins',
       () =>
         Effect.gen(function* () {
           const { env } = yield* scratchLogins
@@ -189,15 +189,6 @@ describe('Settings › Accounts', () => {
             yield* seeAttached(accounts, '#setup-accounts [data-provider-group="Claude"] [data-account-card][data-health="healthy"]')
             yield* paths.shoot(accounts, `setup-page/setup-${viewport.name}-03b-accounts-added.png`)
             yield* Effect.promise(() => accounts.close())
-
-            // Every connected account's route, imported Claude included, by name; what new threads start with is one press.
-            const model = yield* openAt(viewport, `/?setup=${encodeURIComponent('harness/default-model')}`)
-            yield* seeText(model, '#setup-title', 'The model new threads start with')
-            yield* seeAttached(model, '#setup-page [data-choice="claude-code"]')
-            yield* seeAttached(model, '#setup-page [data-choice="codex"]')
-            yield* seeText(model, '#setup-page [data-choice="claude-code"]', 'Claude V')
-            yield* paths.shoot(model, `setup-page/setup-${viewport.name}-04-model.png`)
-            yield* Effect.promise(() => model.close())
 
             // The recommended plugins: checkboxes, and one primary button that enables the ticked ones and moves on.
             const plugins = yield* openAt(viewport, '/?setup=plugins')

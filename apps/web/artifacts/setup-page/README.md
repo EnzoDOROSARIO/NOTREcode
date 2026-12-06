@@ -5,12 +5,11 @@ The full-page first run (`?setup`, `src/web/views/onboarding-component.ts` in it
 
 1. `01-welcome`, `02-theme`, `07-done`: captured from a scratch instance (`node verification/src/scratch/main.ts up`:
    scripted model, no provider key, fresh home) with Playwright.
-2. `03-accounts`, `03b-accounts-added`, `04-model`, `05-plugins`: written by
+2. `03-accounts`, `03b-accounts-added`, `05-plugins`: written by
    `test/accounts.system.test.ts` (`MAOCODE_SCREENSHOTS=1`, owner round 37) on a scratch machine with a Codex login,
    two Claude homes DSH signed in (one signed out), a Copilot row that cannot come along, the agent runtimes on and one
-   API-key account: the found checklist with its one Add N accounts press, the accounts as per-provider cards, the model
-   new threads start with from every connected account (subscriptions by name, then the models), and the recommended
-   plugins with one Enable N and continue action. The phone pass finds the accounts already added, so it has no
+   API-key account: the found checklist with its one Add N accounts press, the accounts as per-provider cards, and the
+   recommended plugins with one Enable N and continue action. The phone pass finds the accounts already added, so it has no
    `03-accounts`.
 
 Also driven live in the same session: → moved welcome to theme and wrote `?setup=theme`, the focus landed on Continue,

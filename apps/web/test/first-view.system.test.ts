@@ -157,7 +157,7 @@ describe('the first screen', () => {
               page.locator('#onboarding-essentials [data-step]').evaluateAll(elements => elements.map(element => element.getAttribute('data-step') ?? '')),
             )
             assert.include(essentials.join(' '), 'ai-accounts/adopt-logins')
-            assert.include(essentials.join(' '), 'harness/default-model')
+            assert.include(essentials.join(' '), 'harness/model-source')
             // Exactly one step is open, and it is an essential one.
             assert.strictEqual(yield* Effect.promise(() => page.locator('#onboarding [data-open="true"]').count()), 1, 'one step open')
             assert.strictEqual(

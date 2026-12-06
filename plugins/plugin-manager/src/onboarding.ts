@@ -32,25 +32,6 @@ const harnessTail: ReadonlyArray<OnboardingStep> = [
     unattended: 'leave',
   },
   {
-    // Owner round 37: nobody wants to pick an abstract "default model". The step lists what the connected accounts give
-    // (each signed-in subscription's agent, then each model an API key reaches), preselects what new threads start with
-    // now, else the first, and sets it with one call; the composer's model chip changes it per thread any time. It also
-    // replaces the subscription-agent step: an account imported after another agent was picked still shows here.
-    id: 'default-model',
-    title: 'The model new threads start with',
-    hint: 'Change it any time from the model chip under the composer.',
-    check: chosen('agent-loop.defaultAgent'),
-    action: {
-      operation: 'agents.setDefault',
-      input: { route: '{{start}}' },
-      label: 'Use it',
-      prompts: [{ key: 'start', label: 'Model', choicesFrom: { operation: 'models.recommend', path: 'starts' } }],
-    },
-    // Recommended: a turn naming no model starts on the cheapest usable one. Connecting a model (`model-source`) is the
-    // required step.
-    optional: true,
-  },
-  {
     id: 'approvals',
     title: 'Choose what agents may do unasked',
     hint: 'ask: every change asks; auto-edit: file edits run, commands ask; full-access: nothing asks. A thread or project can tighten it later.',
@@ -272,12 +253,6 @@ const answerOf = (prompts: ReadonlyMap<string, ResolvedPrompt>, key: string): st
   return prompt.choices.length === 0 || prompt.choices.includes(value) ? value : null
 }
 
-/** `prefix <answer> <answer>`: the command, or null when any answer is missing. */
-const commandWith = (prefix: string, prompts: ReadonlyMap<string, ResolvedPrompt>, keys: ReadonlyArray<string>): string | null => {
-  const answers = keys.map(key => answerOf(prompts, key))
-  return answers.includes(null) ? null : [prefix, ...answers].join(' ')
-}
-
 /**
  * The steps whose command is built from the answers their prompts offer, because their action writes config or a store
  * rather than setting one value: the flags `mao help` prints, so the line is one a person can paste.
@@ -288,7 +263,6 @@ const commandWith = (prefix: string, prompts: ReadonlyMap<string, ResolvedPrompt
  * the same from a terminal, with the defaults the prompts offer.
  */
 const derivedCommands: ReadonlyMap<string, (prompts: ReadonlyMap<string, ResolvedPrompt>) => string | null> = new Map([
-  ['harness/default-model', prompts => commandWith('mao agents set-default', prompts, ['start'])],
   [
     'harness/recommended-plugins',
     prompts => {
@@ -326,7 +300,6 @@ const essentialOrder: ReadonlyArray<string> = [
   'ai-accounts/adopt-logins',
   'ai-accounts/agent-runtimes',
   'harness/model-source',
-  'harness/default-model',
   'harness/approvals',
   'harness/recommended-plugins',
   'harness/first-thread',

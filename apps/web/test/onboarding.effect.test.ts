@@ -50,16 +50,16 @@ const essentials = [
     command: 'mao accounts adopt',
   }),
   step({
-    plugin: 'harness',
-    id: 'default-model',
-    title: 'Pick a default model',
+    plugin: 'ai-accounts',
+    id: 'import-dsh',
+    title: 'Import your DSH accounts',
     action: {
       operation: 'config.set',
-      input: { key: 'agent-loop.defaultModel', value: '{{model}}' },
-      label: 'Use this model',
+      input: { key: 'ai-accounts.importFrom', value: '{{model}}' },
+      label: 'Import',
       prompts: [{ key: 'model', label: 'Model', default: 'claude-haiku', choices: ['claude-haiku', 'codex-mini'], multiple: false, labels: [] }],
     },
-    command: 'mao config set agent-loop.defaultModel <provider/model>',
+    command: 'mao config set ai-accounts.importFrom <profile>',
   }),
   step({
     plugin: 'harness',
@@ -128,7 +128,7 @@ describe('the first-run card', () => {
         .toExist()
         // The essentials, in the report's order; the done one is not one of them.
         .expect(Locator.attr('id', 'onboarding-essentials'))
-        .toHaveText(/Use the CLI logins already on this machine[\s\S]*Connect a model[\s\S]*Pick a default model[\s\S]*Choose what agents may do unasked/u)
+        .toHaveText(/Use the CLI logins already on this machine[\s\S]*Connect a model[\s\S]*Import your DSH accounts[\s\S]*Choose what agents may do unasked/u)
         // Counted over the steps the card lists, not the optional extras behind More (dogfood 2026-12-04 #8).
         .expect(Locator.text('1 of 5 done'))
         .toExist()
@@ -188,14 +188,14 @@ describe('the first-run card', () => {
       ])
       const s = yield* HtmlScene.make(OnboardingNoDeps, { report: JSON.stringify(ready) })
       s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: ready }))
-        .expect(inStep('harness/default-model', Locator.text('Use this model')))
+        .expect(inStep('ai-accounts/import-dsh', Locator.text('Import')))
         .toExist()
-        .click(inStep('harness/default-model', button('Use this model')))
-        .expectExact(RunOnboardingAction.make({ operation: 'config.set', input: { key: 'agent-loop.defaultModel', value: 'claude-haiku' } }))
+        .click(inStep('ai-accounts/import-dsh', button('Import')))
+        .expectExact(RunOnboardingAction.make({ operation: 'config.set', input: { key: 'ai-accounts.importFrom', value: 'claude-haiku' } }))
         .resolve(RunOnboardingAction, OnboardingMessage.Done())
         .resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: ready }))
         // A pending step can always be left: skipping is the user's own setup state.
-        .expect(inStep('harness/default-model', button('Skip')))
+        .expect(inStep('ai-accounts/import-dsh', button('Skip')))
         .toExist()
     }),
   )
@@ -254,23 +254,23 @@ describe('the first-run card', () => {
       s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: pending }))
         // The checklist: every step at once, past the one-question screen.
         .click(button('All steps'))
-        .click(inStep('harness/default-model', button('Skip')))
-        .expectExact(SkipOnboardingStep.make({ plugin: 'harness', step: 'default-model', skipped: true }))
+        .click(inStep('ai-accounts/import-dsh', button('Skip')))
+        .expectExact(SkipOnboardingStep.make({ plugin: 'ai-accounts', step: 'import-dsh', skipped: true }))
         .resolve(SkipOnboardingStep, OnboardingMessage.Done())
         .resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: skipped }))
         // Skipping is the person's own setup state, so the row opens again with the one way to undo it.
-        .expect(inStep('harness/default-model', button('Offer again')))
+        .expect(inStep('ai-accounts/import-dsh', button('Offer again')))
         .toBeAbsent()
-        .click(inStep('harness/default-model', button(/Pick a default model/u)))
-        .expect(inStep('harness/default-model', button('Offer again')))
+        .click(inStep('ai-accounts/import-dsh', button(/Import your DSH accounts/u)))
+        .expect(inStep('ai-accounts/import-dsh', button('Offer again')))
         .toExist()
-        .click(inStep('harness/default-model', button('Offer again')))
-        .expectExact(SkipOnboardingStep.make({ plugin: 'harness', step: 'default-model', skipped: false }))
+        .click(inStep('ai-accounts/import-dsh', button('Offer again')))
+        .expectExact(SkipOnboardingStep.make({ plugin: 'ai-accounts', step: 'import-dsh', skipped: false }))
         .resolve(SkipOnboardingStep, OnboardingMessage.Done())
         .resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: pending }))
-        .expect(inStep('harness/default-model', button('Skip')))
+        .expect(inStep('ai-accounts/import-dsh', button('Skip')))
         .toExist()
-        .expect(inStep('harness/default-model', button('Offer again')))
+        .expect(inStep('ai-accounts/import-dsh', button('Offer again')))
         .toBeAbsent()
     }),
   )
@@ -415,16 +415,16 @@ describe('the first-run card', () => {
       const pending = report([
         step({ plugin: 'harness', id: 'trust', title: 'Trust this project', status: 'done', command: 'mao trust' }),
         step({
-          plugin: 'harness',
-          id: 'default-model',
-          title: 'Pick a default model',
+          plugin: 'ai-accounts',
+          id: 'import-dsh',
+          title: 'Import your DSH accounts',
           action: {
             operation: 'config.set',
-            input: { key: 'agent-loop.defaultModel', value: '{{model}}' },
-            label: 'Use this model',
+            input: { key: 'ai-accounts.importFrom', value: '{{model}}' },
+            label: 'Import',
             prompts: [{ key: 'model', label: 'Model', default: 'claude-haiku', choices: ['claude-haiku'], multiple: false, labels: [] }],
           },
-          command: 'mao config set agent-loop.defaultModel claude-haiku',
+          command: 'mao config set ai-accounts.importFrom claude-haiku',
         }),
         step({
           plugin: 'sessions',
@@ -440,9 +440,9 @@ describe('the first-run card', () => {
         // The checklist: every step at once, past the one-question screen.
         .click(button('All steps'))
         // The form is the step: its select, its button, and no command line under them.
-        .expect(inStep('harness/default-model', button('Use this model')))
+        .expect(inStep('ai-accounts/import-dsh', button('Import')))
         .toExist()
-        .expect(inStep('harness/default-model', Locator.text('mao config set', { exact: false })))
+        .expect(inStep('ai-accounts/import-dsh', Locator.text('mao config set', { exact: false })))
         .toBeAbsent()
         // A step the card cannot run keeps the command that does the same from a terminal.
         .click(button(/More \(optional\)/u))
@@ -515,7 +515,7 @@ describe('the first-run card', () => {
         .expect(Locator.attr('id', 'onboarding-position'))
         .toHaveText('Step 2 of 5')
         // One screen: the other questions and the folds wait.
-        .expect(Locator.attr('data-step', 'harness/default-model'))
+        .expect(Locator.attr('data-step', 'ai-accounts/import-dsh'))
         .toBeAbsent()
         .expect(button(/More \(optional\)/u))
         .toBeAbsent()
@@ -528,7 +528,7 @@ describe('the first-run card', () => {
         .expect(Locator.attr('id', 'onboarding-position'))
         .toHaveText('Step 3 of 5')
         .click(button('All steps'))
-        .expect(Locator.attr('data-step', 'harness/default-model'))
+        .expect(Locator.attr('data-step', 'ai-accounts/import-dsh'))
         .toExist()
         .click(button('One at a time'))
         .expect(Locator.attr('id', 'onboarding-question'))

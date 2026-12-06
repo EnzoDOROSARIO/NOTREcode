@@ -78,12 +78,12 @@ describe('mao setup: a real first run', () => {
           'sessions/session-sources': 'todo',
           'sessions/import-recent': 'todo',
           'harness/model-source': 'todo',
-          'harness/default-model': 'todo',
           'harness/approvals': 'todo',
           'harness/first-thread': 'todo',
         })
         const order = fresh.steps.map((step: Step) => `${step.plugin}/${step.id}`)
-        assert.isBelow(order.indexOf('ai-accounts/adopt-logins'), order.indexOf('harness/default-model'), 'logins are adopted before the model is picked')
+        // Owner round 37: no step asks for a default model; a new thread starts on what the connected accounts offer.
+        assert.notInclude(order, 'harness/default-model', 'nobody picks an abstract default model')
         // The essentials (a usable model, approvals) come before the optional extras (archive sources, profiles).
         assert.isBelow(order.indexOf('ai-accounts/adopt-logins'), order.indexOf('sessions/session-sources'), 'logins are adopted before the archive sources')
         assert.isBelow(
@@ -94,13 +94,8 @@ describe('mao setup: a real first run', () => {
         assert.isBelow(order.indexOf('harness/model-source'), order.indexOf('harness/first-thread'))
         const modelSource = fresh.steps.find((step: Step) => step.id === 'model-source')
         assert.strictEqual(modelSource?.optional, false, 'required: nothing answers a turn without a model (the offline demo is a test model)')
-        const model = fresh.steps.find((step: Step) => step.id === 'default-model')
         const serveWeb = fresh.steps.find((step: Step) => step.id === 'serve-web')
         assert.strictEqual(serveWeb?.action?.operation, 'server.ownerToken', 'the serve step mints the same owner token as `mao serve`')
-        assert.deepStrictEqual(model.action.prompts[0].choices, [], 'no account: nothing to pick')
-        assert.strictEqual(model.optional, true, 'recommended: a turn naming no model starts on the cheapest usable one')
-        // No choice, no command: setup never prints a template or a test model.
-        assert.isNull(model.command)
         // The first-thread step points at the thread it creates: its `or:` line used to be a chat turn, which opened a
         // second thread and left the one setup had just made empty (setup #8 residual).
         const firstThread = fresh.steps.find((step: Step) => step.id === 'first-thread')
@@ -121,8 +116,6 @@ describe('mao setup: a real first run', () => {
         const settled = {
           'ai-accounts/adopt-logins': 'done',
           'ai-accounts/agent-runtimes': 'done',
-          // The signed-in opencode login is a start once its runtime loads: the run makes it what new threads start with.
-          'harness/default-model': 'done',
           'harness/approvals': 'done',
           'harness/first-thread': 'done',
           'harness/serve-web': 'left',
@@ -139,7 +132,6 @@ describe('mao setup: a real first run', () => {
         // Dogfooding F12: each line says what was adopted, which model and which thread, not only the action's label.
         const messages = Object.fromEntries(unattended.outcomes.map((each: { step: string; message: string }) => [each.step, each.message]))
         assert.strictEqual(messages['ai-accounts/adopt-logins'], 'Adopt logins: claude-default, codex-default, opencode-default')
-        assert.include(messages['harness/default-model'] ?? '', 'opencode', 'the subscription new threads start with, never a test model')
         assert.match(messages['harness/first-thread'], /^Create thread: "First thread" \(\S+\)$/u)
         assert.include(messages['harness/serve-web'] ?? '', 'left for you', 'minting a credential is the owner’s decision')
         // Turning the runtimes on loads the opencode agent, so the check that named it passes: the step is done, not
@@ -199,19 +191,16 @@ describe('mao setup: a real first run', () => {
   )
 
   /**
-   * Dogfooding a1 #3: setup printed `mao config set agent-loop.defaultModel <provider/model>` and `mao config set
-   * agent-loop.defaultAgent <codex|claude-code>`, which nobody can paste. The command is now the choice the step offers:
-   * here a signed-in Codex login whose runtime is loaded, so the model new threads start with is Codex (owner round 37
-   * merged the agent step into it).
+   * Owner round 37: a signed-in subscription whose runtime is loaded is the model: no step asks which model new threads
+   * start with (the step printed `mao agents set-default codex`, and before it `mao config set agent-loop.defaultAgent
+   * <codex|claude-code>`, which nobody could paste). Connecting it is enough.
    */
   live(
-    'a signed-in subscription is the start on offer, and the command names it',
+    'a signed-in subscription connects the model, and no step asks for a default model',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
         yield* writeFixtureHome(dirs.home)
-        // Codex is signed in and its runtime is loaded: a subscription is not a model route, so the model step offers
-        // nothing while the agent step offers codex.
         const bin = yield* fixtureClis({
           root: dirs.root,
           home: dirs.home,
@@ -224,16 +213,15 @@ describe('mao setup: a real first run', () => {
         assert.isTrue((yield* mao('accounts', 'adopt')).success)
         assert.isTrue((yield* mao('plugins', 'enable', 'agent-runtimes')).success)
         const report = JSON.parse((yield* mao('--json', 'setup')).stdout)
-        const model = report.steps.find((step: Step) => step.id === 'default-model')
-        assert.deepStrictEqual(
-          { status: model?.status, choices: model?.action?.prompts[0]?.choices, name: model?.action?.prompts[0]?.labels[0]?.label },
-          { status: 'todo', choices: ['codex'], name: 'Codex' },
-          'the signed-in subscription is the start on offer, by its name',
+        assert.deepInclude(statusOf(report.steps), { 'harness/model-source': 'done' }, 'the subscription answers turns')
+        assert.notInclude(
+          report.steps.map((step: Step) => step.id),
+          'default-model',
+          'each account starts on its CLI’s own model',
         )
-        assert.strictEqual(model?.command, 'mao agents set-default codex', 'the command names the choice the step offers')
-        // Text and JSON read the same recommendation: the printed next action is the step's own command.
         const listed = yield* mao('setup')
         assert.notInclude(listed.stdout, 'agent-loop.defaultModel offline/default')
+        assert.notInclude(listed.stdout, 'set-default')
       }),
     boots,
   )

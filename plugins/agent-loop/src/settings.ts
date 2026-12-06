@@ -247,6 +247,8 @@ export const resolveSettings = (settings: AgentLoopSettings) => {
     agents,
     agent,
     defaultAgentId: defaultId,
+    /** Neither a default agent nor a default model is configured: a new turn starts on what the accounts offer. */
+    nothingChosen: settings.defaultAgent === undefined && settings.defaultModel === undefined,
     servesAgent: (id: string) => byId.has(id),
     modelFor,
     compaction,
