@@ -47,3 +47,25 @@ it('derives timeline rows once for each updated model', () => {
   assert.isNotNull(pendingCall(approval))
   assert.strictEqual(iterations, 2)
 })
+
+it('hands the timeline the same windowed rows when a draw changed none of them', () => {
+  const messages: Array<Message> = Array.from({ length: 500 }, (_, seq) => ({
+    id: `m${seq}`,
+    thread: 't1',
+    seq,
+    parts: [{ _tag: 'Text', text: `#${seq}` }],
+    author: { id: 'alice', kind: 'human', installation: null },
+    onBehalfOf: null,
+    correlationId: `c${seq}`,
+    at: seq,
+  }))
+  const model = { ...openThread(ThreadViewPart.init().model, 't1', 'Thread', undefined), messages }
+  const first = Recording.timeline(model)
+  // A keystroke in the composer draws the thread view again with the same rows: the timeline's channel must see the
+  // same `items`, or it publishes and the whole timeline redraws for every key.
+  assert.isTrue(first.earlier)
+  assert.strictEqual(Recording.timeline({ ...model }).items, first.items)
+  const earlier = Recording.timeline({ ...model, shown: model.shown + 40 })
+  assert.notStrictEqual(earlier.items, first.items)
+  assert.isAbove(earlier.items.length, first.items.length)
+})
