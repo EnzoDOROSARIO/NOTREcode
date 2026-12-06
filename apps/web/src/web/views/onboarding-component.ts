@@ -1231,7 +1231,9 @@ const threadScreen = (h: H, model: Model, step: Step | undefined) => {
   if (model.thread !== '') return [doneLine(h, 'Your account is answering')]
   if (step === undefined) return []
   const folder = model.project === '' ? 'this project' : (model.project.split('/').filter(Boolean).at(-1) ?? model.project)
-  return [h.p.class(page.lead).children(`The agent reads ${folder} and explains it. Nothing is changed.`), ...stepScreen(h, model, step, true).slice(1)]
+  // With no connected account to choose from, the task runs on what a new thread starts with: no empty field to fill.
+  const asked = step.action === null ? step : { ...step, action: { ...step.action, prompts: step.action.prompts.filter(prompt => prompt.choices.length > 0) } }
+  return [h.p.class(page.lead).children(`The agent reads ${folder} and explains it. Nothing is changed.`), ...stepScreen(h, model, asked, true).slice(1)]
 }
 
 const summaryMark = { done: glyph.done, skipped: glyph.skipped, todo: '', none: glyph.done } as const
