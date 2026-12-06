@@ -10,6 +10,7 @@ import { type InlineRef, InlineRefs } from './inline-refs.ts'
 import {
   type Block,
   cell,
+  codeActions,
   codeBar,
   codeBlock,
   codeFrame,
@@ -26,6 +27,7 @@ import {
 } from './markdown-blocks.ts'
 import { buttonClasses } from './button-classes.ts'
 import { Highlight, type Token } from './highlight.ts'
+import { slotItems } from './slot-items.ts'
 
 /**
  * Markdown as Effect UI elements, for a `prose` container (`markdown-blocks.ts`): paragraphs, headings, lists, quotes,
@@ -88,6 +90,21 @@ export interface MarkdownRefs<Msg> {
   readonly mention?: (span: MentionSpan) => View.Children<Msg>[number]
   /** A workspace file the text links to, around its label: what opens it (`PathOpener`), `null` to keep it code. */
   readonly path?: (target: { readonly path: string; readonly line: number | undefined }, label: View.Children<Msg>) => View.Children<Msg> | null
+  /** A closed fenced block's buttons, before its Copy (`CodeBlockAction`); without it a block has Copy only. */
+  readonly codeActions?: (block: CodeOf) => View.Children<Msg>
+  /** The thread the text is in, handed to the `markdown.code:<language>` items that draw a block. */
+  readonly threadId?: string
+  /**
+   * What tells this text's drawn blocks apart from every other text's in the same view (the timeline's message key): an
+   * item is a child component of the view, and two children never share a key. Without it, the block's code does.
+   */
+  readonly key?: string
+}
+
+/** A fenced block as its actions and its slot items read it: the fence's language and the code between the fences. */
+interface CodeOf {
+  readonly language: string
+  readonly text: string
 }
 
 /** One ref drawn by `refs`, around what the text showed for it (`shown`): an unclaimed token keeps `shown`. */
@@ -187,9 +204,21 @@ export const CodeHighlight = Mount.make('CodeHighlight', { args: { code: Schema.
   ),
 )
 
-/** A fenced block: its language and its copy button in a bar, the code below, one frame around both. */
-const codeFrameOf = <Msg>(h: Html.H<Msg>, item: Extract<Block, { _tag: 'Code' }>) =>
-  h.div
+/**
+ * A fenced block: its language, the plugins' buttons and its copy button in a bar, the code below, one frame around
+ * both. Once the fence closes, the items a plugin put in `markdown.code:<language>` draw in the code's place; the code
+ * stays in the frame, hidden, so Copy still hands it over.
+ */
+const codeFrameOf = <Msg>(h: Html.H<Msg>, item: Extract<Block, { _tag: 'Code' }>, refs: MarkdownRefs<Msg> | undefined, at: number) => {
+  const closed = item.open !== true
+  const language = item.language.toLowerCase()
+  // The block's place in its text: blocks above it are complete, so the key holds while the answer streams on.
+  const key = `${refs?.key ?? `${language}:${item.text}`}:code-${at}`
+  const drawn =
+    closed && language !== ''
+      ? slotItems(h, { slot: `markdown.code:${language}`, params: { threadId: refs?.threadId ?? '', language, text: item.text }, key })
+      : []
+  const frame = h.div
     .class(codeFrame)
     .attr('data-markdown-code', 'copy')
     .children(
@@ -197,14 +226,22 @@ const codeFrameOf = <Msg>(h: Html.H<Msg>, item: Extract<Block, { _tag: 'Code' }>
         .class(codeBar)
         .children(
           h.span.attr('data-code-language', '').children(item.language),
-          h.button.class(buttonClasses.secondarySm).attr('type', 'button').attr('data-copy-code', '').attr('aria-label', 'Copy the code').children('Copy'),
+          h.span
+            .class(codeActions)
+            .children(
+              ...(closed ? (refs?.codeActions?.({ language, text: item.text }) ?? []) : []),
+              h.button.class(buttonClasses.secondarySm).attr('type', 'button').attr('data-copy-code', '').attr('aria-label', 'Copy the code').children('Copy'),
+            ),
         ),
+      ...(drawn.length === 0 ? [] : [h.div.attr('data-code-drawn', language).children(...drawn)]),
       h.pre
         .class(codeBlock)
         .attr('data-language', item.language)
+        .attr('hidden', drawn.length > 0 ? '' : undefined)
         .children(
-          // A fence still streaming changes on every token: it is coloured once its closing fence arrives.
-          item.open === true || Highlight.languageOf(item.language) === undefined
+          // A fence still streaming changes on every token: it is coloured once its closing fence arrives, unless a
+          // plugin draws it instead.
+          item.open === true || drawn.length > 0 || Highlight.languageOf(item.language) === undefined
             ? h.code.children(item.text)
             : h.code
                 .key(`code:${item.language}:${item.text}`)
@@ -213,6 +250,8 @@ const codeFrameOf = <Msg>(h: Html.H<Msg>, item: Extract<Block, { _tag: 'Code' }>
         ),
       h.span.class(srOnly).attr('role', 'status').attr('aria-live', 'polite').attr('data-copy-status', '').children(''),
     )
+  return drawn.length === 0 ? frame : frame.key(key)
+}
 
 const table = <Msg>(h: Html.H<Msg>, item: Extract<Block, { _tag: 'Table' }>, refs: MarkdownRefs<Msg> | undefined) =>
   h.div
@@ -252,7 +291,7 @@ const table = <Msg>(h: Html.H<Msg>, item: Extract<Block, { _tag: 'Table' }>, ref
         ),
     )
 
-const block = <Msg>(h: Html.H<Msg>, item: Block, refs: MarkdownRefs<Msg> | undefined) => {
+const block = <Msg>(h: Html.H<Msg>, item: Block, refs: MarkdownRefs<Msg> | undefined, at: number) => {
   switch (item._tag) {
     case 'Paragraph':
       return h.p.children(...inline(h, item.text, refs))
@@ -271,7 +310,7 @@ const block = <Msg>(h: Html.H<Msg>, item: Block, refs: MarkdownRefs<Msg> | undef
             .attr('data-mermaid', 'ready')
             .attr('srcdoc', MermaidDocument.code(item.text))
             .onMount(MermaidDiagram({ source: item.text }).pipe(Mount.map(() => Component.noop)))
-        : codeFrameOf(h, item)
+        : codeFrameOf(h, item, refs, at)
     case 'Quote':
       return h.blockquote.children(...inline(h, item.text, refs))
     case 'Table':
@@ -282,7 +321,7 @@ const block = <Msg>(h: Html.H<Msg>, item: Block, refs: MarkdownRefs<Msg> | undef
 /** Markdown as elements, for a `prose` container; `refs` draws what the message names (revisions, images). */
 export const markdownNodes = <Msg>(h: Html.H<Msg>, source: string, refs?: MarkdownRefs<Msg>) => {
   if (globalThis.document !== undefined) listenForCopies(globalThis.document)
-  return parseBlocks(source).map(item => block(h, item, refs))
+  return parseBlocks(source).map((item, at) => block(h, item, refs, at))
 }
 
 /**

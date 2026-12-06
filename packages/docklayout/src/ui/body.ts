@@ -1,6 +1,6 @@
 import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
 import { Option, Schema } from 'effect'
-import type { MenuItem, PathOpener, PageCommand, RowKind, SlotCommand, UiContribution, ToolView } from '@maocode/runtime-contracts/ui'
+import type { CodeBlockAction, MenuItem, PathOpener, PageCommand, RowKind, SlotCommand, UiContribution, ToolView } from '@maocode/runtime-contracts/ui'
 import { Params, slotItemKey } from './params.ts'
 
 /**
@@ -137,6 +137,9 @@ export interface Registry<R = never> {
   /** A plugin's `PathOpener`: what a file path an answer links to opens with. */
   readonly registerPathOpener: (opener: PathOpener) => () => void
   readonly pathOpeners: () => ReadonlyArray<PathOpener>
+  /** A plugin's `CodeBlockAction`: a button in the bar of the fenced code blocks of its languages. */
+  readonly registerCodeBlockAction: (action: CodeBlockAction) => () => void
+  readonly codeBlockActions: () => ReadonlyArray<CodeBlockAction>
   /** A plugin's row kind (`RowKind`): what a focused list row stands for, so Mod+. lists its actions. */
   readonly registerRowKind: (kind: RowKind) => () => void
   readonly rowKinds: () => ReadonlyArray<RowKind>
@@ -181,6 +184,7 @@ export const createRegistry = <R = never>(): Registry<R> => {
   const pageCommands = new Map<string, PageCommand>()
   const menuItems = new Map<string, MenuItem>()
   const pathOpeners = new Map<string, PathOpener>()
+  const codeBlockActions = new Map<string, CodeBlockAction>()
   const rowKinds = new Map<string, RowKind>()
   const settingsSections = new Map<string, SettingsSectionEntry>()
   const bodies = new Map<string, Body<R>>()
@@ -275,6 +279,8 @@ export const createRegistry = <R = never>(): Registry<R> => {
     menuItems: () => [...menuItems.values()],
     registerPathOpener: opener => register(pathOpeners, `${opener.plugin}:${opener.id}`, opener),
     pathOpeners: () => [...pathOpeners.values()],
+    registerCodeBlockAction: action => register(codeBlockActions, `${action.plugin}:${action.id}`, action),
+    codeBlockActions: () => [...codeBlockActions.values()],
     registerRowKind: kind => register(rowKinds, `${kind.plugin}:${kind.id}`, kind),
     rowKinds: () => [...rowKinds.values()],
     registerSettingsSection: section => register(settingsSections, section.id, section),

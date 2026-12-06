@@ -12,7 +12,9 @@ import { SettingsCategory } from './settings-category.ts'
  * A named slot plugins put UI in. The page's own are in `slotCatalog`; `<area>.<part>` names and `timeline.card:<type>`
  * (one slot per timeline card type) are open, so a plugin can declare a slot of its own and others can fill it.
  * `markdown.inline:<scheme>` draws a `<scheme>:<value>` token a message writes (`jj:kxqpmzvw`) inside its line: the item
- * gets `{ threadId, value }`, and a token no item claims stays text. `timeline.part:<kind>` draws a message's `Extension`
+ * gets `{ threadId, value }`, and a token no item claims stays text. `markdown.code:<language>` draws a closed fenced block
+ * of that language (`mermaid`) in place of its code: the item gets `{ threadId, language, text }`, and a block no item
+ * claims stays code. `timeline.part:<kind>` draws a message's `Extension`
  * part of that kind in place of the message's text: the item gets `{ threadId, messageId, at, data }`, `data` the part's
  * JSON as text.
  */
@@ -88,6 +90,11 @@ export const slotCatalog: ReadonlyArray<SlotCatalogEntry> = [
   { name: 'timeline.turn.footer', params: ['threadId', 'runId'], what: 'Under a finished turn.' },
   { name: 'timeline.rail.meta', params: ['threadId', 'at'], what: "A turn rail mark's card, beside the turn's kind." },
   { name: 'markdown.inline:<scheme>', params: ['threadId', 'value'], what: 'A `<scheme>:<value>` token inside a message line (inline).' },
+  {
+    name: 'markdown.code:<language>',
+    params: ['threadId', 'language', 'text'],
+    what: 'A closed fenced code block of that language, in place of its code; the bar keeps its actions and Copy.',
+  },
   {
     name: 'setting.control:<format>',
     params: ['setting', 'label', 'value'],
@@ -496,10 +503,37 @@ const PathOpener = Schema.TaggedStruct('PathOpener', {
   }),
 )
 
+/** The facts a `CodeBlockAction`'s input templates may name. */
+const codeBlockFacts: ReadonlyArray<string> = ['text', 'language', 'threadId']
+
+/**
+ * A button in the bar of a fenced code block, before its Copy (opencode's `CodeBlockAction`, a page command instead of a
+ * function): "Run in terminal" for `sh`. It shows on the blocks whose language (lowercase, as the fence names it) is one
+ * of `languages`, once the closing fence arrives, so it never acts on half a block; `{text}`, `{language}` and
+ * `{threadId}` in `input` are filled from the block, and an action naming a thread is left out where the text is in none.
+ * Buttons sort by `rank` (default 0), then plugin and id.
+ */
+const CodeBlockAction = Schema.TaggedStruct('CodeBlockAction', {
+  plugin: Schema.NonEmptyString,
+  id: Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,39}$/u)),
+  title: Schema.NonEmptyString,
+  icon: Schema.optionalKey(Schema.String),
+  languages: Schema.NonEmptyArray(Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9+-]{0,31}$/u))),
+  command: CommandSource.fields.command,
+  input: JsonObject,
+  rank: Schema.optionalKey(Schema.Number),
+}).check(
+  Schema.makeFilter(action => {
+    const unknown = templateNames(action.input).filter(name => !codeBlockFacts.includes(name))
+    return unknown.length === 0 ? undefined : `a code block action fills {text}, {language} and {threadId}, not {${unknown.join('}, {')}}`
+  }),
+)
+
 export const UiContribution = Schema.Union([
   ThemeEntry,
   MenuItem,
   PathOpener,
+  CodeBlockAction,
   Schema.TaggedStruct('PanelKind', {
     plugin: Schema.NonEmptyString,
     id: Schema.NonEmptyString,
@@ -801,6 +835,7 @@ export type RowKind = Extract<UiContribution, { readonly _tag: 'RowKind' }>
 export type ThemeContribution = Extract<UiContribution, { readonly _tag: 'Theme' }>
 export type MenuItem = Extract<UiContribution, { readonly _tag: 'MenuItem' }>
 export type PathOpener = Extract<UiContribution, { readonly _tag: 'PathOpener' }>
+export type CodeBlockAction = Extract<UiContribution, { readonly _tag: 'CodeBlockAction' }>
 export type PaletteScope = typeof PaletteScope.Type
 export type MentionChip = typeof MentionChip.Type
 

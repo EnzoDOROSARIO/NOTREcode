@@ -28,6 +28,7 @@ describe('server clients web surface', () => {
         entry._tag === 'Theme' ||
         entry._tag === 'MenuItem' ||
         entry._tag === 'PathOpener' ||
+        entry._tag === 'CodeBlockAction' ||
         entry._tag === 'PaletteScope' ||
         entry._tag === 'SettingControl' ||
         entry._tag === 'RowKind'

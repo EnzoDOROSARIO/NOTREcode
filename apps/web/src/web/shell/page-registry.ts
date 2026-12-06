@@ -3,6 +3,7 @@ import { createRegistry, slotItemKey } from '@maocode/docklayout/ui/body'
 import { slotWhenHolds } from '@maocode/runtime-contracts/slot-when'
 import { pageMenuItems } from '@maocode/web-plugin/menu-items'
 import { pagePanels } from '@maocode/web-plugin/page-panels'
+import { pageCodeBlockActions } from '@maocode/web-plugin/code-block-actions'
 import { pagePathOpeners } from '@maocode/web-plugin/path-openers'
 import { pageSlots, pageTurns } from '@maocode/web-plugin/page-sources'
 import { Effect, Stream, Struct } from 'effect'
@@ -50,6 +51,9 @@ pageMenuItems.provide(pageRegistry.menuItems)
 
 // What opens a workspace file an answer links to: the plugins' openers, highest priority first.
 pagePathOpeners.provide(pageRegistry.pathOpeners)
+
+// The buttons plugins put in a fenced code block's bar, by the block's language.
+pageCodeBlockActions.provide(pageRegistry.codeBlockActions)
 
 // The turns a plugin's thread list follows, read from `agent.events` only once a view subscribes.
 pageTurns.provide(() => Stream.unwrap(Effect.promise(() => import('./turn-steps.ts')).pipe(Effect.map(module => module.turnSteps))))

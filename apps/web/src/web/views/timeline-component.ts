@@ -16,6 +16,7 @@ import { iconMasks, isMask } from '@maocode/web-plugin/icons'
 import { pageRegistry } from '../shell/page-registry.ts'
 import { codeSpan, prose } from '@maocode/web-plugin/markdown-blocks'
 import { pagePathOpeners } from '@maocode/web-plugin/path-openers'
+import { pageCodeBlockActions } from '@maocode/web-plugin/code-block-actions'
 import { type FileRef, type Item, MessageLines, type SteerStatus, type ToolRow } from '../timeline.ts'
 import { buttonClasses } from '../ui/button-classes.ts'
 import { copyText } from '@maocode/web-plugin/clipboard'
@@ -862,7 +863,23 @@ export const Timeline = TimelineDef.make({
     const refsOf = (itemKey: string, triggerOf: Trigger): MarkdownRefs<typeof TimelineMessage.Type> => {
       let index = 0
       return {
+        threadId: facts.threadId,
+        key: itemKey,
         mention: span => chipView(span),
+        // A closed fenced block's buttons, each running the page command a plugin declares for its language (`CodeBlockAction`).
+        codeActions: block =>
+          pageCodeBlockActions.buttons({ text: block.text, language: block.language, threadId: facts.threadId }).map(button =>
+            h.button
+              .attr('type', 'button')
+              .class(buttonClasses.secondarySm)
+              .attr('data-code-action', button.id)
+              .attr('aria-label', button.title)
+              .on('click', TimelineMessage.RanCommand({ command: button.command, input: button.input }))
+              .children(
+                ...(button.icon === undefined || !isMask(button.icon) ? [] : [h.span.class(iconMasks[button.icon]).attr('aria-hidden', 'true')]),
+                button.title,
+              ),
+          ),
         // A file the answer links to, as a button running the opener a plugin declares for it (`PathOpener`).
         path: (target, label) => {
           const opening = pagePathOpeners.opening({ path: target.path, line: target.line, threadId: facts.threadId })

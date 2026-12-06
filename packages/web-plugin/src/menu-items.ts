@@ -38,12 +38,13 @@ const fill = (value: Schema.Json, facts: Readonly<Record<string, string>>): Sche
     const items = value.map(item => fill(item, facts))
     return items.includes(undefined) ? undefined : items.flatMap(item => (item === undefined ? [] : [item]))
   }
-  return fillObject(value, facts)
+  return filledInput(value, facts)
 }
 
 const isList = (value: Schema.JsonArray | Schema.JsonObject): value is Schema.JsonArray => Array.isArray(value)
 
-const fillObject = (
+/** An input with every `{fact}` filled from `facts`, or undefined when one it names is empty: a code block action's too. */
+export const filledInput = (
   value: Readonly<Record<string, Schema.Json>>,
   facts: Readonly<Record<string, string>>,
 ): Readonly<Record<string, Schema.Json>> | undefined => {
@@ -65,7 +66,7 @@ export const menuEntries = (options: {
   options.items
     .filter(item => item.menu === options.menu)
     .flatMap(item => {
-      const input = fillObject(item.input, options.facts)
+      const input = filledInput(item.input, options.facts)
       return input === undefined
         ? []
         : [

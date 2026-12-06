@@ -9,6 +9,7 @@ import { InlineRefs } from '@maocode/web-plugin/inline-refs'
 import { linkTarget, parseBlocks } from '@maocode/web-plugin/markdown-blocks'
 import { MermaidDiagram } from '@maocode/web-plugin/diagram-frame'
 import { CodeHighlight, type MarkdownRefs, markdownNodes } from '@maocode/web-plugin/markdown'
+import { pageSlots } from '@maocode/web-plugin/page-sources'
 
 /** The timeline's Markdown on Effect UI (`views/markdown-view.ts`): the parser's blocks drawn as elements, never HTML. */
 const Prose = Html.component({
@@ -219,5 +220,76 @@ describe('a file path an answer links to', () => {
       s.expect(Locator.attr('data-opens', 'src/add.ts')).toHaveAttribute('data-line', '42')
       s.expect(Locator.attr('data-file-path', 'NOTES.md')).toHaveText('the notes')
     }),
+  )
+})
+
+/**
+ * A fenced block as plugins extend it (additions A6): the buttons the refs' `codeActions` answer before Copy, and the
+ * items of `markdown.code:<language>` in place of the code, both only once the closing fence arrives.
+ */
+describe('a fenced code block plugins extend', () => {
+  const CodeProse = Html.component({
+    name: 'CodeProse',
+    props: Schema.Struct({ source: Schema.String }),
+    model: Schema.String,
+    message: Refs,
+  }).make({
+    init: $ => $.set($.props.source),
+    update: {},
+    view: (h, source) =>
+      h.div.children(
+        ...markdownNodes(h, source, {
+          ...refs,
+          threadId: 't1',
+          codeActions: block => (block.language === 'sh' ? [h.button.attr('data-run', block.text).children('Run')] : []),
+        }),
+      ),
+  })
+
+  it.effect('draws the actions the refs answer before Copy, once the fence closes', () =>
+    Effect.gen(function* () {
+      const closed = yield* HtmlScene.make(CodeProse, { source: '```SH\nls -la\n```\n\n```ts\nconst a = 1\n```' })
+      closed.expectMount(CodeHighlight({ code: 'ls -la', language: 'SH' }))
+      closed.expectMount(CodeHighlight({ code: 'const a = 1', language: 'ts' }))
+      closed.expect(Locator.attr('data-run', 'ls -la')).toHaveText('Run')
+      closed.expect(Locator.attr('data-run')).toHaveCount(1)
+      closed.expect(Locator.attr('data-copy-code')).toHaveCount(2)
+      const streaming = yield* HtmlScene.make(CodeProse, { source: '```sh\nls -la' })
+      streaming.expect(Locator.attr('data-run')).toBeAbsent()
+      streaming.expect(Locator.attr('data-copy-code')).toExist()
+    }),
+  )
+
+  it.effect("draws a language's slot items in place of its code, the code kept hidden for Copy, and leaves other blocks alone", () =>
+    Effect.gen(function* () {
+      const asked: Array<{ readonly slot: string; readonly params: Readonly<Record<string, string>> }> = []
+      pageSlots.provide({
+        ordered: (slot, params) => {
+          asked.push({ slot, params })
+          return slot === 'markdown.code:csv' ? [{ id: 'tables.csv' }] : []
+        },
+        load: () => Promise.resolve(undefined),
+        version: () => 1,
+        subscribe: () => () => undefined,
+      })
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => pageSlots.provide({ ordered: () => [], load: () => Promise.resolve(undefined), version: () => 0, subscribe: () => () => undefined })),
+      )
+      const s = yield* HtmlScene.make(CodeProse, {
+        source: '```csv\na,b\n1,2\n```\n\n```ts\nconst a = 1\n```\n\n```csv\na,b\n1,2\n```\n\n```csv\nc,d',
+      })
+      // Two blocks of one language, even with the same code, are two items: each its own child of the view.
+      s.expectMount(CodeHighlight({ code: 'const a = 1', language: 'ts' }))
+      s.expect(Locator.attr('data-code-drawn', 'csv')).toHaveCount(2)
+      s.expect(Locator.attr('data-slot-item', 'tables.csv')).toHaveCount(2)
+      s.expect(Locator.attr('data-language', 'csv')).toHaveCount(3)
+      s.expect(Locator.attr('hidden')).toHaveCount(2)
+      s.expect(Locator.attr('data-copy-code')).toHaveCount(4)
+      assert.deepInclude(asked, { slot: 'markdown.code:csv', params: { threadId: 't1', language: 'csv', text: 'a,b\n1,2' } })
+      assert.isFalse(
+        asked.some(each => each.params['text'] === 'c,d'),
+        'a streaming block asks no plugin to draw it',
+      )
+    }).pipe(Effect.scoped),
   )
 })

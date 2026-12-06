@@ -183,7 +183,10 @@ export const codeFrame = css.class({
   overflow: 'hidden',
 })
 
-/** The bar over a code block: its language on the left, its copy button on the right. */
+/** The bar's end: the plugins' buttons (`CodeBlockAction`), then Copy. */
+export const codeActions = css.class({ display: 'flex', alignItems: 'center', gap: 1 })
+
+/** The bar over a code block: its language on the left, its buttons and Copy on the right. */
 export const codeBar = css.class({
   display: 'flex',
   alignItems: 'center',

@@ -300,6 +300,12 @@ The members settings tab (`plugins/members/ui/settings.html`) is the worked exam
     The `?` sheet lists it under your plugin and the palette prints it beside the command's row. A key the page keeps
     (its own, the composer's, the browser's copy, find, reload or close-tab chords) or one two plugins claim binds
     nothing, and the sheet says which: load order never picks. Remapping a key is not offered yet.
+11. **A fenced code block takes buttons and renderers** (opencode's `CodeBlockAction` and `CodeBlock`). A
+    `CodeBlockAction` puts a button before the block's Copy on the blocks whose language (the fence's word, lowercase)
+    is in its `languages`: the page command it runs, with `{text}` (the code), `{language}` and `{threadId}` filled, and a
+    `rank`. A slot item of `markdown.code:<language>` draws a whole block in place of its code with
+    `{ threadId, language, text }`; the bar keeps its buttons and Copy. Both wait for the closing fence, so a streaming
+    block stays code.
 
 Try it in the dev app: `MAOCODE_WEB_PLUGINS=docs/guide/hello-panel/src/plugin.ts pnpm --filter @maocode/web run dev`
 (`MAOCODE_WEB_ENABLE=members` also turns on a built-in that is off by default).

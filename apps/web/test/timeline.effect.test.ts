@@ -563,3 +563,50 @@ describe('a file an answer links to', () => {
     }).pipe(Effect.scoped),
   )
 })
+
+/** A fenced block's bar draws the buttons plugins declare for its language (additions A6); with none it has Copy only. */
+describe('a fenced code block in an answer', () => {
+  const prose: Item = {
+    _tag: 'Prose',
+    key: 'm4:0',
+    messageId: 'm4',
+    author: undefined,
+    authorName: undefined,
+    text: 'Run this:\n\n```bash\npnpm test\n```',
+    live: false,
+    at: 0,
+  }
+
+  it.effect('has Copy only while no plugin acts on its language', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('t-code-none', { items: [prose] })
+      s.expectMount(CodeHighlight({ code: 'pnpm test', language: 'bash' }))
+      s.expect(Locator.attr('data-copy-code')).toExist()
+      s.expect(Locator.attr('data-code-action')).toBeAbsent()
+    }),
+  )
+
+  it.effect("draws a plugin's action before Copy, which runs its page command with the code and the thread", () =>
+    Effect.gen(function* () {
+      const dispose = pageRegistry.registerCodeBlockAction({
+        _tag: 'CodeBlockAction',
+        plugin: 'terminal',
+        id: 'run',
+        title: 'Run in terminal',
+        icon: 'terminal',
+        languages: ['sh', 'bash'],
+        command: 'page.terminal.run',
+        input: { thread: '{threadId}', text: '{text}' },
+      })
+      yield* Effect.addFinalizer(() => Effect.sync(dispose))
+      const s = yield* opened('t-code-one', { items: [prose] })
+      s.expectMount(CodeHighlight({ code: 'pnpm test', language: 'bash' }))
+      s.expect(Locator.attr('data-code-action', 'terminal/run')).toHaveText('Run in terminal')
+      s.click(Locator.attr('data-code-action', 'terminal/run'))
+      s.expectHas(RunPageCommand.make({ command: 'terminal.run', input: { thread: 't1', text: 'pnpm test' } })).resolve(
+        RunPageCommand,
+        TimelineMessage.SentCommand(),
+      )
+    }).pipe(Effect.scoped),
+  )
+})
