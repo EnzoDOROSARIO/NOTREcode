@@ -331,6 +331,21 @@ describe('web: multiplayer presence and follow', () => {
             }
             yield* shoot(owner, `multiplayer-${viewport.name}-01-where.png`)
 
+            // Owner round 44: the following tag never covers a tab, with eight tabs open: seven more, then back to the thread.
+            // A phone's strip scrolls its + out of reach, so that page opens them at the desktop width and returns to 390.
+            if (viewport.touch === true) yield* Effect.promise(() => owner.setViewportSize({ width: desktop.width, height: desktop.height }))
+            for (let opened = 0; opened < 7; opened++)
+              yield* Effect.promise(() => owner.locator('[data-wb-center] [data-wb-new-tab], [data-wb-new-tab]').first().click())
+            const threadTab = owner.locator('[data-wb-tab]', { hasText: title }).first()
+            if (yield* Effect.promise(() => threadTab.isVisible())) yield* Effect.promise(() => threadTab.click())
+            else yield* openThread(owner, desktop, title, thread.id)
+            if (viewport.touch === true) yield* Effect.promise(() => owner.setViewportSize({ width: viewport.width, height: viewport.height }))
+            yield* Effect.promise(() => owner.locator(`[data-thread-panel="${thread.id}"]`).first().waitFor({ state: 'visible', timeout: 30_000 }))
+            if (viewport.touch === true) {
+              yield* Effect.promise(() => owner.locator('#presence-chip').dispatchEvent('click'))
+              yield* Effect.promise(() => row.waitFor({ state: 'visible', timeout: 30_000 }))
+            }
+
             // M2, owner round 40: on a desktop the viewer's avatar in the header follows her (Zed, Google Docs); on a phone
             // the stack opened the list and its row does. The page then wears her frame with her name and Stop.
             const avatar = owner.locator('[data-presence="avatars"] button[data-follow-avatar^="guest:"]').first()
@@ -349,6 +364,17 @@ describe('web: multiplayer presence and follow', () => {
             )
             const following = yield* Effect.promise(() => owner.locator('#follow-frame-name').innerText())
             assert.include(following, 'Following Bea')
+            const covered = yield* Effect.promise(() =>
+              owner.evaluate(() => {
+                const tag = document.querySelector('#follow-frame-name')?.parentElement?.getBoundingClientRect()
+                if (tag === undefined) return ['no tag']
+                const meets = (box: DOMRect) => box.width > 0 && box.left < tag.right && box.right > tag.left && box.top < tag.bottom && box.bottom > tag.top
+                return [...document.querySelectorAll('[data-wb-tab], [data-wb-close], [data-wb-new-tab], [data-wb-tab-list] button')]
+                  .filter(element => meets(element.getBoundingClientRect()))
+                  .map(element => element.getAttribute('data-wb-tab') ?? element.getAttribute('data-wb-close') ?? element.outerHTML.slice(0, 60))
+              }),
+            )
+            assert.deepStrictEqual(covered, [], `the following tag covers no tab, title or close button at ${viewport.name}`)
             assert.notInclude(following, 'guest:', 'the frame names the guest, not its id')
             if (viewport.touch === true) {
               const stop = yield* Effect.promise(() => owner.locator('#follow-frame-stop').boundingBox())

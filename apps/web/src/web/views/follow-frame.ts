@@ -8,8 +8,11 @@ import { iconMasks } from '@maocode/web-plugin/icons'
 
 /**
  * Follow mode's frame (owner round 40, after Figma's observation mode, tldraw's following indicator and Zed's followed
- * pane): while the page follows someone, a 2 px outline in their avatar's colour runs round the page, and its top edge
- * carries a tab with their name and Stop. Nothing to read in a corner: the whole page says it is not yours right now.
+ * pane): while the page follows someone, a 2 px outline in their avatar's colour runs round the page, and its bottom
+ * edge carries a tab with their name and Stop. Nothing to read in a corner: the whole page says it is not yours right now.
+ * The tab stands on the bottom edge, not the top: the top edge is the tab strip at every width, and a tab hung from it
+ * covered a tab's title and close button (owner round 44, with eight tabs open); the bottom edge's middle is the status
+ * bar's empty span between its two groups.
  * It takes no press but the tab's, and Stop is a follow control, so pressing it is not an own input (`follow.ts`).
  */
 
@@ -26,10 +29,10 @@ const toneOf = (color: string | null): Tone => (color === 'green' || color === '
 
 const styles = {
   frame: css.class({ position: 'fixed', inset: 0, zIndex: 60, pointerEvents: 'none' }),
-  // Figma's name tab on the canvas's top edge: hangs from the border, square at the top, 6 px at the bottom.
+  // Figma's name tab, stood on the page's bottom edge: square at the bottom, 6 px at the top.
   tab: css.class({
     position: 'absolute',
-    top: 0,
+    bottom: 0,
     left: '50%',
     transform: 'translateX(-50%)',
     display: 'flex',
@@ -39,8 +42,8 @@ const styles = {
     paddingBlock: 0.25,
     paddingLeft: 1.25,
     paddingRight: 0.25,
-    borderBottomLeftRadius: 'md',
-    borderBottomRightRadius: 'md',
+    borderTopLeftRadius: 'md',
+    borderTopRightRadius: 'md',
     fontSize: 'sm',
     fontWeight: 'medium',
     pointerEvents: 'auto',
