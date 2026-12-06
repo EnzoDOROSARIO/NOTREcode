@@ -42,18 +42,6 @@ describe('the builder model', () => {
     expect(JSON.stringify(document)).not.toContain('goals.token')
   })
 
-  it('starts from what the installation already sets, ignoring what it cannot edit', () => {
-    const state = ProfileBuilder.stateFromSettings(catalog(), [
-      { key: 'goals.enabled', value: false },
-      { key: 'goals.maxRounds', value: 7 },
-      { key: 'goals.token', value: 'sk-not-read' },
-      { key: 'goals.rules', value: [] },
-      { key: 'unknown.key', value: true },
-    ])
-    expect([...state.switches]).toEqual([['goals', false]])
-    expect([...state.values]).toEqual([['goals.maxRounds', 7]])
-  })
-
   it('starts empty and lists one command per change', () => {
     expect(ProfileBuilder.emptyState.switches.size).toBe(0)
     expect(ProfileBuilder.setCommands(catalog(), { switches: new Map([['backlog', true]]), values: new Map() })).toEqual([

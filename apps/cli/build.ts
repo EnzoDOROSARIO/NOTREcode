@@ -12,7 +12,6 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { build } from 'rolldown'
 import { bundleExternals } from '../../tooling/build-externals.ts'
 import { cliMinify } from './build-options.ts'
-import { prepareSetupAssets, setupAssetsPlugin } from './setup-assets.ts'
 import { readUiFolders, uiAssetsPlugin } from './ui-assets.ts'
 import { prepareWebAssets, webAssetsPlugin } from './web-assets.ts'
 
@@ -87,13 +86,6 @@ const buildCli = Effect.fn('cli build')(function* () {
   const uiAssets = yield* readUiFolders({ root: repo }).pipe(Effect.mapError(error => new BuildFailed({ message: error.message, hint: error.hint })))
   if (uiAssets.count > 0) yield* Console.log(`plugin ui\t${uiAssets.count} files\t${(uiAssets.bytes / 1024).toFixed(0)} KiB`)
 
-  // The local setup app rides along the same way, so a release binary answers `mao setup --web` with no checkout beside it.
-  // A tree without `apps/setup` skips it and the command keeps serving the docs profile builder.
-  const setupAssets = yield* prepareSetupAssets({ root: repo }).pipe(Effect.mapError(error => new BuildFailed({ message: error.message, hint: error.hint })))
-  if (Option.isSome(setupAssets))
-    yield* Console.log(`setup assets\t${setupAssets.value.files} files\t${(setupAssets.value.gzipBytes / 1024).toFixed(0)} KiB gz`)
-  else yield* Console.log('setup assets\tskipped: no apps/setup in this checkout (mao setup --web serves the docs builder)')
-
   // The commit this bundle is built from, read before the bundle so `mao --version` can name it: a bug report that says
   // `mao 0.0.1 (source 2721c4a4)` names the build, and `.source-commit` below lets a launcher compare files instead of
   // walking thousands. A tarball export has no Git metadata, and both then fall back to the bare version.
@@ -127,11 +119,7 @@ const buildCli = Effect.fn('cli build')(function* () {
       // `bun:sqlite` has no ESM specifier for a Node bundle, and the iroh addon cannot be bundled at all.
       external: [...bundleExternals],
       // The only modules these maps replace; `--no-web` leaves the UI's placeholder `null`, so the bundle reads the disk.
-      plugins: [
-        ...(webAssets === undefined ? [] : [webAssetsPlugin(webAssets)]),
-        ...(uiAssets.count === 0 ? [] : [uiAssetsPlugin(uiAssets)]),
-        ...(Option.isSome(setupAssets) ? [setupAssetsPlugin(setupAssets.value)] : []),
-      ],
+      plugins: [...(webAssets === undefined ? [] : [webAssetsPlugin(webAssets)]), ...(uiAssets.count === 0 ? [] : [uiAssetsPlugin(uiAssets)])],
       logLevel: 'warn',
       output: { dir: dist, entryFileNames: 'mao.mjs', format: 'esm', minify: cliMinify, codeSplitting: true, chunkFileNames: 'chunks/[name]-[hash].mjs' },
     }),

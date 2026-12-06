@@ -52,7 +52,7 @@ still lands where it was asked to, with a note saying what refused the upload:
 - the key computed before and after the build is the same (an agent editing the tree mid-build cannot publish),
 - the output is ordinary files only (a link, socket or device has no bytes a manifest can name),
 - no user Vite env file (`apps/web/.env`, `.env.local`, `.env.production`, `.env.production.local`, …) exists in the
-  checkout, the web app or the setup app: Vite would read it and no key hashes it,
+  checkout or the web app: Vite would read it and no key hashes it,
 - this machine holds a signing key.
 
 Blobs are uploaded first and the manifest last, so a stored manifest never points at a blob that is not there.

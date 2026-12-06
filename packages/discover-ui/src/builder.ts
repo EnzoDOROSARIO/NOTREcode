@@ -4,7 +4,7 @@ import type { CatalogData, CatalogPlugin, CatalogPreset, CatalogSetting, JsonVal
 export type { JsonValue } from './catalog.ts'
 
 /**
- * The profile builder's model, shared by the docs page (browser), the local setup app and their tests: what the user
+ * The profile builder's model, shared by the docs page (browser) and its tests: what the user
  * changed from the defaults, and the three ways to apply it. No Effect and no Node APIs, so a page bundles only this.
  */
 
@@ -164,27 +164,6 @@ const presetState = (catalog: CatalogData, preset: CatalogPreset): BuilderState 
   return { switches, values: new Map() }
 }
 
-/**
- * What an installation already sets (`config.diff` rows) as a builder state, so `mao setup --web` can start from it.
- * Keys the builder cannot edit (secrets, structured values, runtime settings) are left out: they stay as they are.
- */
-const isScalar = (value: unknown): value is null | boolean | number | string => value === null || ['boolean', 'number', 'string'].includes(typeof value)
-
-const stateFromSettings = (catalog: CatalogData, settings: ReadonlyArray<{ readonly key: string; readonly value: unknown }>): BuilderState => {
-  const switches = new Map<string, boolean>()
-  const values = new Map<string, JsonValue>()
-  for (const plugin of catalog.plugins) {
-    const editable = new Map(editableSettings(plugin).map(setting => [setting.key, setting] as const))
-    for (const entry of settings) {
-      if (entry.key === `${plugin.id}.enabled` && typeof entry.value === 'boolean' && entry.value !== plugin.enabledByDefault)
-        switches.set(plugin.id, entry.value)
-      const setting = editable.get(entry.key)
-      if (setting !== undefined && isScalar(entry.value) && invalidValue(setting, entry.value) === undefined) values.set(entry.key, entry.value)
-    }
-  }
-  return { switches, values }
-}
-
 /** One POSIX shell word: an apostrophe inside a single-quoted string is written `'\''`. */
 const shellQuoted = (text: string) => `'${text.replaceAll("'", "'\\''")}'`
 
@@ -249,7 +228,6 @@ export const ProfileBuilder = {
   shareString,
   everythingOn,
   presetState,
-  stateFromSettings,
   setCommands,
   stateToHash,
   stateFromHash,

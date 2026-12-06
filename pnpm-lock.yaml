@@ -619,34 +619,6 @@ importers:
         specifier: 'catalog:'
         version: 1.3.4
 
-  apps/setup:
-    dependencies:
-      '@maocode/design':
-        specifier: workspace:*
-        version: link:../../packages/design
-      '@maocode/discover-ui':
-        specifier: workspace:*
-        version: link:../../packages/discover-ui
-      effect:
-        specifier: 'catalog:'
-        version: 4.1.7
-      yumcss:
-        specifier: 'catalog:'
-        version: 0.0.0(patch_hash=1c0038d97b9adf83188d4669260f489d8aa2febc763ce0e69271a1927ea05e11)(astro@7.3.1(@emnapi/core@1.11.2)(@emnapi/runtime@1.11.3)(@types/node@24.19.2)(jiti@2.7.0)(yaml@2.9.1))(oxc-parser@0.148.0)(react@18.3.1)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
-    devDependencies:
-      '@effect/platform-node':
-        specifier: 'catalog:'
-        version: 4.1.7(effect@4.1.7)(redis@6.3.1)
-      '@effect/vitest':
-        specifier: 'catalog:'
-        version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
-      '@types/node':
-        specifier: 'catalog:'
-        version: 24.19.2
-      vite:
-        specifier: 'catalog:'
-        version: 8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
-
   apps/tui:
     dependencies:
       '@effect/platform-node':

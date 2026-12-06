@@ -218,55 +218,6 @@ import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro'
     border-radius: 8px;
     background: var(--sl-color-gray-6);
   }
-  .mao-setup {
-    border: 1px solid var(--sl-color-accent);
-    border-radius: 8px;
-    padding: 0.75rem 1rem;
-    margin-bottom: 1.25rem;
-  }
-  .mao-steps {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.25rem 1rem;
-    list-style: none;
-    padding: 0;
-    margin: 0;
-    counter-reset: step;
-  }
-  .mao-steps li {
-    counter-increment: step;
-    margin: 0;
-    color: var(--sl-color-gray-3);
-    font-size: var(--sl-text-sm);
-  }
-  .mao-steps li::before {
-    content: counter(step) '. ';
-  }
-  .mao-steps li.done {
-    color: var(--sl-color-gray-2);
-  }
-  .mao-steps li.done::before {
-    content: '✓ ';
-  }
-  .mao-steps li.current {
-    color: var(--sl-color-white);
-    font-weight: 600;
-  }
-  .mao-setup-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-    margin-top: 0.5rem;
-  }
-  .mao-setup-actions select {
-    width: auto;
-    flex: 1 1 12rem;
-  }
-  .mao-setup button[data-setup='apply']:not(:disabled) {
-    background: var(--sl-color-accent);
-    border-color: var(--sl-color-accent);
-    color: #ffffff;
-  }
   .mao-builder button:disabled {
     opacity: 0.5;
     cursor: default;

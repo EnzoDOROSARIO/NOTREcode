@@ -82,8 +82,6 @@ const processReaders = [
   'apps/cli/src/main.ts',
   // The release build spawns the web UI build with the interpreter running it, before any Effect runtime owns that path.
   'apps/cli/web-assets.ts',
-  // Same build, same reason: the setup app's build runs with the interpreter that runs the CLI build.
-  'apps/cli/setup-assets.ts',
   // The web build pins `NODE_ENV=production` around Vite, which decides `isProduction` from that variable and not from
   // `mode`; a test runner's `NODE_ENV=test` would otherwise build a bundle (and a budget) nobody downloads.
   'apps/web/src/build.ts',

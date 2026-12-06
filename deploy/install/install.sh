@@ -1,5 +1,5 @@
 #!/bin/sh
-# Installs the `mao` release binary for this platform and starts the setup app. One line, no sudo, POSIX sh:
+# Installs the `mao` release binary for this platform and opens the web UI's setup page. One line, no sudo, POSIX sh:
 #
 #   curl -fsSL https://pub-03b1bc87d4bf4953be2823797a4755e0.r2.dev/cli/install.sh | sh
 #
@@ -30,7 +30,7 @@ default_base_url=https://pub-03b1bc87d4bf4953be2823797a4755e0.r2.dev
 
 usage() {
   cat <<'EOF'
-Installs mao for this platform, verifies it against the release SHA256SUMS and starts the setup app.
+Installs mao for this platform, verifies it against the release SHA256SUMS and opens the web UI's setup page.
 
   curl -fsSL <release-root>/cli/install.sh | sh
 

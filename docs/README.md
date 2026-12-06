@@ -53,15 +53,10 @@ empty environment) and read files.
    against the defaults; copy a `mao config import 'mao1.…'` string, a `mao profiles import 'maoprofile1.…'` string, the
    `.maocode/profiles/<name>.json` file or plain `mao config set` lines. The choice lives in the URL fragment, so a setup
    is a link.
-3. **`mao setup --web`** serves the same page on `127.0.0.1` with a one-time bootstrap token and adds an apply flow:
-   Check (the installation answers; start from what it already sets) → Preset → Review (the server previews the result
-   against the current config through `config.import` or `profiles.import`) → Apply → Done. Apply refuses a plan when
-   the config changed since its review, and a plan applies once. A checkout that built the setup app (`apps/setup/dist`)
-   serves that page instead, and `--page builder|app` says which page to serve: naming one is a promise, refused with its
-   build command when it is missing, and only the default prefers the setup app. The fragment's token is traded once for
-   an `HttpOnly` session cookie plus a CSRF token; the API checks the Host (loopback only), the Origin, the session and
-   the CSRF token, and answers 401 with no session where it answers 403 for a session used wrongly; see
-   [apps/cli/artifacts/setup-web.txt](../apps/cli/artifacts/setup-web.txt).
+3. **`mao setup --web`** applies nothing from this site: it opens the web UI's own setup page (`<server>/?setup`) on
+   this installation's `mao serve`, starting one when none runs, with a one-use login link
+   ([apps/cli/README.md](../apps/cli/README.md)). The builder's strings are how a choice made here reaches an
+   installation.
 
 ## Design decisions
 
@@ -74,7 +69,7 @@ empty environment) and read files.
    (`docs/reference/operations.md` 454 KB, `commands.md` 160 KB, `config.md` 105 KB on 2026-11-28), so like the catalog
    data (`catalog.json`), the Starlight content tree, the copied media and the built site
    (`docs/site/src/{content/docs,generated}`, `docs/site/public/{media,reference}`, `docs/site/dist`) they are ignored in
-   git: `docs:build` and CI's `node docs/src/main.ts reference` write them before the site and the setup app read them.
+   git: `docs:build` and CI's `node docs/src/main.ts reference` write them before the site reads them.
    A review of a contract, exposure, command or setting change reads the source that carries it; `docs:check` regenerates
    and validates every page from that source instead of diffing output no person maintains.
 4. **The catalog prose is hand-written, the facts are not.** `docs/catalog/<id>.md` holds only what the registry
@@ -90,13 +85,12 @@ empty environment) and read files.
 7. **The profile builder is plain DOM, not Effect UI.** It is a docs island with no app shell, server state or routing;
    it imports only `profile-builder.ts` (no Effect), so the page stays small. The product UI rule (Effect UI) applies to
    `apps/web`.
-8. **One page, two modes.** The static site cannot apply anything; `mao setup --web` serves the same build and only
-   adds the API. The apply path is `config.import` / `profiles.import` / `profiles.use` through the kernel, so it
-   changes exactly what the CLI, an agent or MCP would.
+8. **The site never applies.** It writes strings and files only; applying a setup is the web UI's setup page or
+   `mao config import` / `mao profiles import`, which go through the kernel like every other caller.
 
 ## Tests
 
-`pnpm exec vitest run docs apps/cli/test/setup-web.test.ts`:
+`pnpm exec vitest run docs`:
 
 1. `reference.test.ts`: the reference pages from a fixed registry (generated commands, destructive and internal
    classification, input flags, setting defaults/scopes, pipes escaped, byte-stable); the Starlight content: link
@@ -105,7 +99,7 @@ empty environment) and read files.
 2. `catalog.test.ts`: entry parsing and its refusals; `validate` fails on a built-in without a page, a page without a
    built-in, an unknown key setting or file; the rendered page; the profile builder's changes, export document, set
    commands, profile file (decoded with `UserProfileFile`), share strings (gunzipped back), URL fragment round trip,
-   presets and the start-from-installation state.
+   and presets.
 3. `docs-current.system.test.ts`: `node docs/src/main.ts check` exits 0 with no reference page on disk (they come from
    the registry), and exits 0 on a hand-edited copy too: a gitignored page is regenerated, never diffed.
 4. `build-deterministic.system.test.ts`: two `astro build`s of the same content write identical files (980+).
@@ -115,26 +109,20 @@ empty environment) and read files.
    shows its use cases, screenshots and terminal recordings, the builder diff follows toggles and a setting, survives a
    reload, and the strings it prints preview the same three changes in a real `mao config import` and
    `mao profiles import`.
-7. `setup-web.system.test.ts`: `mao setup --web` answers 401 to a call with no session and 403 to a session with another
-   Origin or another CSRF token, previews without writing, applies once, refuses a drifted plan with 409 and writes
-   nothing, saves and uses a profile; then Chromium walks Check → Preset → Review → Apply → Done on both viewports of
-   the docs builder (`--page builder`, built first, whether or not the checkout also has a setup app), and walks the
-   setup app (`apps/setup`, built first) from its welcome step to done, whose `/` is the setup app by default.
-8. `apps/cli/test/setup-web.test.ts`: the request guard (Host, Origin, POST without Origin, session and CSRF token).
-9. `guide/hello-plugin/test/hello.test.ts`, `hello-plugin.system.test.ts`, `hello-panel.test.ts`: the executable guide.
-10. `command-mentions.test.ts`, and the `docs:check` gate it feeds: every `mao …` an Overview, Start, Guides or catalog
-    page tells someone to run names a command the registry publishes (`/start/quick-start (line 65) mentions mao thread
+7. `guide/hello-plugin/test/hello.test.ts`, `hello-plugin.system.test.ts`, `hello-panel.test.ts`: the executable guide.
+8. `command-mentions.test.ts`, and the `docs:check` gate it feeds: every `mao …` an Overview, Start, Guides or catalog
+   page tells someone to run names a command the registry publishes (`/start/quick-start (line 65) mentions mao thread
     list, which is not a command`); a shell block's command lines count, a terminal recording does not, and the
-    plugin-author guide may run the `hello` plugin it writes. A catalog page renders its plugin's description, so a
-    description that names a group instead of a command is fixed at the source (`packages/runtime/src/*-builtin.ts`)
-    and the generated reference refreshed.
-11. `quick-start.system.test.ts`: every `<!-- doc-run -->` block of the two Start pages runs on one scratch installation
-    with nothing configured and no account on the machine (no token, network or model), exits with the code its tag
-    documents (`<!-- doc-run -->` is 0, `<!-- doc-run: exit 1 -->` a run the page promises ends non-zero, with its
-    `error:` and `hint:` recorded), and prints what
-    [quick-start.transcript.txt](start/quick-start.transcript.txt) holds; regenerate that file with
-    `MAOCODE_SCREENSHOTS=1`. Every shell block must carry `<!-- doc-run -->`, `<!-- doc-run: exit N -->` or
-    `<!-- doc-skip: <reason> -->`, so a new block cannot go untested.
+   plugin-author guide may run the `hello` plugin it writes. A catalog page renders its plugin's description, so a
+   description that names a group instead of a command is fixed at the source (`packages/runtime/src/*-builtin.ts`)
+   and the generated reference refreshed.
+9. `quick-start.system.test.ts`: every `<!-- doc-run -->` block of the two Start pages runs on one scratch installation
+   with nothing configured and no account on the machine (no token, network or model), exits with the code its tag
+   documents (`<!-- doc-run -->` is 0, `<!-- doc-run: exit 1 -->` a run the page promises ends non-zero, with its
+   `error:` and `hint:` recorded), and prints what
+   [quick-start.transcript.txt](start/quick-start.transcript.txt) holds; regenerate that file with
+   `MAOCODE_SCREENSHOTS=1`. Every shell block must carry `<!-- doc-run -->`, `<!-- doc-run: exit N -->` or
+   `<!-- doc-skip: <reason> -->`, so a new block cannot go untested.
 
 Screenshots (`MAOCODE_SCREENSHOTS=1`): [artifacts/](artifacts/) `{desktop,phone}-catalog-*`, `-builder-*`, `-setup-*`.
 
@@ -143,7 +131,5 @@ Screenshots (`MAOCODE_SCREENSHOTS=1`): [artifacts/](artifacts/) `{desktop,phone}
 1. No short GIF/webm clips yet: the catalog shows the existing screenshots and recordings. Playwright can record video
    of the browser tests (`recordVideo`); converting to small GIFs needs ffmpeg, which is not wired.
 2. Deploy, per-branch previews and versioned docs stay `CANDIDATE` ([plans/19-docs-site.md](../plans/19-docs-site.md)).
-3. `mao setup --web --page builder` serves `docs/site/dist` from the checkout: an installed `mao` without the checkout
-   has no page to serve until the site ships with the CLI (the command answers with the `docs:build` hint).
-4. Feature-level descriptions (where it lives, how to try it, one screenshot per feature, as dshfiles' `features.json`
+3. Feature-level descriptions (where it lives, how to try it, one screenshot per feature, as dshfiles' `features.json`
    does) are VISION 2.12; the catalog has them per plugin only.

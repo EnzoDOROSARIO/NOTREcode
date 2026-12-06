@@ -100,8 +100,7 @@ with its switches, operations and settings; [Commands](../reference/commands.md)
    approvals of another, then your own values on top, and `mao profiles show` says what each document gave.
 3. The [profile builder](/builder/) in these docs starts from the defaults or a built-in profile, toggles plugins and
    key settings, shows the diff, and copies a `mao config import` / `mao profiles import` string; `mao setup --web`
-   serves the same page with an apply flow against the local installation, and `--page builder|app` picks it when the
-   checkout also has the setup app.
+   opens the web UI's own setup page on this installation.
 4. Layout presets save a named workbench: name one in the web layout menu, and `mao docklayout presets list` shows the
    layouts saved across your devices (`docklayout.presets.save` writes one from a script from a layout document).
    Details: [docklayout](../catalog/docklayout.md).

@@ -234,9 +234,9 @@ jobs:
         run: node --run fmt:check
 
       # The reference pages are generated output, gitignored in git (hundreds of KB of Markdown): nothing commits them, so
-      # the site, the setup app and every later step read them only if this writes them first. `node --run docs:build`
+      # the site and every later step read them only if this writes them first. `node --run docs:build`
       # does the same for a person, with the Astro build after it; this is the pages alone, in seconds.
-      - name: Generate the reference pages the docs site and the setup app read
+      - name: Generate the reference pages the docs site reads
         run: node docs/src/main.ts reference
 
       - name: Check every generated file is current (docs reference, SDK operations, lockfile)

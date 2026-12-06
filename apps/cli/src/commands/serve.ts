@@ -8,6 +8,7 @@ import { exposedManifest } from '../exposed/manifest.ts'
 import { Output, type OutputShape } from '../output.ts'
 import { withCliRuntime, type CliRequirements } from '../runtime.ts'
 import { served } from '../served.ts'
+import { setupLink } from '../setup-link.ts'
 import { CliSettings } from '../settings.ts'
 import { whenStopped } from '../stop.ts'
 
@@ -15,6 +16,8 @@ export interface ServeOptions {
   readonly port: number | undefined
   /** `--host`: bind this address instead of `server.host`. */
   readonly host: string | undefined
+  /** `setup` (from `mao setup --web`): announce the setup page (`?setup`) instead of the app, and open it from a terminal. */
+  readonly page?: 'setup'
 }
 
 /** What `web.login` answers: the one-use link, its terminal QR code, and what the person must fix before it works. */
@@ -94,29 +97,52 @@ const announceEndpoints = (options: { readonly out: OutputShape; readonly url: s
     yield* options.out.line(`ws      ${options.wsUrl}`)
   })
 
+/** The setup page's link, printed and opened from a terminal, in place of the app's: what `mao setup --web` serves. */
+const announceSetup = Effect.fn('serve setup announce')(function* (options: { readonly out: OutputShape; readonly link: string }) {
+  const url = setupLink.url(options.link)
+  const [first = '', ...rest] = setupLink.lines({ url, opened: yield* setupLink.open(url), serving: true })
+  yield* options.out.line(first)
+  for (const line of rest) yield* options.out.status(line)
+})
+
 /** Prints the way in: a scannable link in a terminal (or a loopback bind), the address and the command everywhere else. */
-const announce = (options: { readonly kernel: KernelShape; readonly runtime: RuntimeShape; readonly url: string; readonly out: OutputShape }) =>
+const announce = (options: {
+  readonly kernel: KernelShape
+  readonly runtime: RuntimeShape
+  readonly url: string
+  readonly out: OutputShape
+  readonly page: 'app' | 'setup'
+}) =>
   Effect.gen(function* () {
     const settings = yield* CliSettings
     // Nobody signs in on this machine: the address is the way in, and there is no link to keep out of a log.
-    if (LocalSignIn.off(options.runtime.config)) return yield* options.out.line(`web UI: ${options.url}  (this machine only; sign-in is off)`)
+    if (LocalSignIn.off(options.runtime.config))
+      return options.page === 'setup'
+        ? yield* announceSetup({ out: options.out, link: options.url })
+        : yield* options.out.line(`web UI: ${options.url}  (this machine only; sign-in is off)`)
     const servedUi = uiServed(options.runtime)
+    const shown = options.page === 'setup' ? setupLink.url(options.url) : options.url
     // A machine stream carries data, not a credential: no link, no QR, and the command that mints one as a diagnostic.
     if (settings.json) {
-      yield* options.out.status(`web UI: ${options.url} — sign in with: mao web login`)
+      yield* options.out.status(`web UI: ${shown} — sign in with: mao web login`)
       if (!servedUi) yield* options.out.status(uiExposureHint)
       return
     }
     const terminal = yield* (yield* Stdio.Stdio).stdoutIsTerminal
     if (!terminal && !loopbackUrl(options.url)) {
-      yield* options.out.line(`web UI: ${options.url} — sign in with: mao web login`)
+      yield* options.out.line(`web UI: ${shown} — sign in with: mao web login`)
       if (!servedUi) yield* options.out.status(uiExposureHint)
       return
     }
     const link = yield* minted(options.kernel)
     if (Option.isNone(link)) {
       if (!servedUi) yield* options.out.status(uiExposureHint)
+      if (options.page === 'setup') yield* announceSetup({ out: options.out, link: options.url })
       return
+    }
+    if (options.page === 'setup') {
+      for (const warning of link.value.warnings) yield* options.out.status(warning)
+      return yield* announceSetup({ out: options.out, link: link.value.link })
     }
     if (terminal) yield* options.out.line(link.value.qr)
     yield* options.out.line(`web UI: ${link.value.link}  (one use, expires ${clockOf(link.value.expiresAt)})`)
@@ -281,7 +307,7 @@ export const runServe = (options: ServeOptions) =>
               yield* out.status(
                 `a shared server (pid ${String(other.pid)}) also serves this home at ${other.url}: it keeps running after this pid stops, and \`mao server stop --yes\` stops it`,
               )
-            yield* announce({ kernel, runtime, url: running.url, out })
+            yield* announce({ kernel, runtime, url: running.url, out, page: options.page ?? 'app' })
             return yield* Effect.scoped(whenStopped).pipe(Effect.ensuring(served.forget(runtime.config.home)))
           }),
         {

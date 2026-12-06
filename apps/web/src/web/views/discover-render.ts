@@ -4,7 +4,7 @@ import type { ViewChild, ViewElement } from '@maocode/discover-ui/view'
 
 /**
  * The shared catalog view tree (`@maocode/discover-ui/view`) drawn as Effect UI: cards, a detail page's sections, a
- * guided-step list and a notice were written DOM-free so the setup app and the docs site both read them; the panel maps
+ * guided-step list and a notice were written DOM-free so the docs site and this panel both read them; the panel maps
  * that same tree here instead of writing a second presentation of the catalog. A string child is always text, so catalog
  * prose never becomes markup (`view.ts` has no markup entry point either).
  */

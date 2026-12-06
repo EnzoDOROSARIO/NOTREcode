@@ -8,7 +8,7 @@ dist/
 .runtime/
 # Built by `pnpm run docs:build` from the registry; never checked in. The three reference pages are generated Markdown of
 # hundreds of KB (operations.md 454 KB, commands.md 160 KB, config.md 105 KB on 2026-11-28): `node --run docs:build` and
-# CI's `node docs/src/main.ts reference` write them before the site, the setup app and `docs:check` read them.
+# CI's `node docs/src/main.ts reference` write them before the site and `docs:check` read them.
 docs/reference/catalog.json
 docs/reference/commands.md
 docs/reference/config.md

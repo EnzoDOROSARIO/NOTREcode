@@ -4,8 +4,7 @@ import { Effect, Schema } from 'effect'
 import { Catalog, type CatalogData, CatalogInvalid } from '../src/catalog.ts'
 import { type BuilderState, type JsonValue, ProfileBuilder } from '../src/profile-builder.ts'
 
-const { changes, emptyState, exportDocument, presetState, profileFile, setCommands, shareString, stateFromHash, stateFromSettings, stateToHash } =
-  ProfileBuilder
+const { changes, emptyState, exportDocument, presetState, profileFile, setCommands, shareString, stateFromHash, stateToHash } = ProfileBuilder
 
 const catalog: CatalogData = {
   plugins: [
@@ -206,18 +205,9 @@ describe('profile builder', () => {
     assert.deepStrictEqual(stateFromHash(catalog, '#on=ghost,goals&set.goals.defaultMaxRounds=0&set.nope=1'), emptyState)
   })
 
-  it('starts from a built-in profile or from what an installation already sets', () => {
+  it('starts from a built-in profile', () => {
     const full = catalog.presets[0]
     if (full === undefined) return assert.fail('fixture')
     assert.deepStrictEqual(presetState(catalog, full), { switches: new Map([['backlog', true]]), values: new Map() })
-    assert.deepStrictEqual(
-      stateFromSettings(catalog, [
-        { key: 'backlog.enabled', value: true },
-        { key: 'goals.defaultMaxRounds', value: 12 },
-        { key: 'goals.token', value: 'secret:X' },
-        { key: 'server.port', value: 1 },
-      ]),
-      { switches: new Map([['backlog', true]]), values: new Map([['goals.defaultMaxRounds', 12]]) },
-    )
   })
 })

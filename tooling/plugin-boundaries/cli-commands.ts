@@ -40,9 +40,7 @@ const coreModules: ReadonlyArray<CoreModule> = [
   { module: 'commands/serve-install.ts', reason: 'installs the served server as a user service: installation lifecycle, not a plugin capability' },
   { module: 'commands/serve-restart.ts', reason: 'restarts the served server: installation lifecycle, not a plugin capability' },
   { module: 'commands/setup.ts', reason: 'provisions the home directory and the account the whole installation reads' },
-  { module: 'commands/setup-web.ts', reason: 'provisions the web app assets of this installation' },
-  { module: 'commands/setup-bridge.ts', reason: 'provisions the bridge profile the installation hands to its provider CLIs' },
-  { module: 'commands/setup-bridge-assets.ts', reason: 'writes the bridge assets setup installed, so setup owns both halves' },
+  { module: 'commands/setup-web.ts', reason: 'opens the setup page of this installation’s own server, starting it when none runs' },
   { module: 'commands/lkg.ts', reason: 'moves the installation between build generations, which no single plugin owns' },
   { module: 'commands/upgrade.ts', reason: 'upgrades the installation itself, which no single plugin owns' },
 ]

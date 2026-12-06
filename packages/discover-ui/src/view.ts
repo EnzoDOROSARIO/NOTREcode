@@ -4,12 +4,12 @@ import type { BuilderState } from './builder.ts'
 
 /**
  * The catalog presentation as a DOM-free element tree: a card, a detail page, a preset diff and a guided-step list.
- * Whoever paints it (the local setup app today, the in-app Discover view later) turns every child string into text
- * with textContent, so catalog prose is never parsed as HTML — the trap this module exists to close. Nothing here
- * imports the setup server, the kernel or a privileged secret path.
+ * Whoever paints it (the in-app Discover view) turns every child string into text with textContent, so catalog prose is
+ * never parsed as HTML — the trap this module exists to close. Nothing here imports the kernel or a privileged secret
+ * path.
  *
- * The painter lives beside the app that owns a document (apps/setup/src/paint.ts): keeping it out of this package
- * lets the docs site import the builder model without pulling a DOM renderer into its bundle.
+ * The painter lives beside the app that owns a document: keeping it out of this package lets the docs site import the
+ * builder model without pulling a DOM renderer into its bundle.
  */
 
 /** One attribute of an element: a string, or already-known numbers and booleans. Never raw markup. */

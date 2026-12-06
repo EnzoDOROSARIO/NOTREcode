@@ -2,7 +2,7 @@ import { Effect, FileSystem, Path, PlatformError } from 'effect'
 
 /** Every regular file under one directory: `[key, bytes]` keyed by its `/`-prefixed path and sorted, so a build and its
  * reader see the same order and two builds of one tree write the same map. Shared by the build (`apps/cli/*-assets.ts`)
- * and the binary that serves the files it embedded (`commands/setup-bridge-assets.ts`). */
+ * and its tests. */
 export const readAssetFiles = (options: {
   readonly directory: string
 }): Effect.Effect<Array<readonly [string, Uint8Array]>, PlatformError.PlatformError, FileSystem.FileSystem | Path.Path> =>

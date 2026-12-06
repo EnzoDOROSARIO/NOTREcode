@@ -28,9 +28,7 @@ const coreCommands = {
   'serve-restart.ts':
     'keep: the managed-service restart an update owes is a module the update path calls, not a command (`mao serve install` keeps its own beside it)',
   'serve.ts': 'keep: `mao serve` entry',
-  'setup-bridge-assets.ts': 'keep: the setup app embedded in the release binary is read before plugin loading',
-  'setup-bridge.ts': 'keep: the loopback session guard for `mao setup --web` runs before any plugin loads',
-  'setup-web.ts': 'keep: web setup runs before plugin loading',
+  'setup-web.ts': 'keep: `mao setup --web` finds or starts this home’s `mao serve` before any plugin loads',
   'setup.ts':
     'keep: guided onboarding routes the walk before any plugin loads; the walk engine is the plugin manager’s (`@maocode/plugin-manager/cli/setup-walk`)',
   'status.ts': 'keep: runtime.info is the runtime core, not a plugin',

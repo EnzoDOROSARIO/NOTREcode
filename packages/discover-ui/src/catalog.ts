@@ -2,7 +2,7 @@ import { Schema } from 'effect'
 
 /**
  * The shared presentation contract: what the catalog says, and what the profile builder edits. Two consumers read it —
- * the docs profile builder (whose model lives in `builder.ts`) and the local setup app — so neither imports `docs/`
+ * the docs profile builder (whose model lives in `builder.ts`) and the in-app Discover view — so neither imports `docs/`
  * and nothing here touches the network, the file system or the setup server.
  */
 
@@ -162,7 +162,7 @@ export const decodeProjection = (input: JsonValue): { readonly projection: Disco
   return {
     refusal: {
       message: 'the catalog this page loaded is not the shape it expects',
-      hint: 'Rebuild the catalog with `node --run docs:build` (the setup app copies it in), then reload this page.',
+      hint: 'Rebuild the catalog with `node --run docs:build`, then reload this page.',
     },
   }
 }

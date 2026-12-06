@@ -8,8 +8,7 @@
   "exports": {
     "./builder": "./src/builder.ts",
     "./catalog": "./src/catalog.ts",
-    "./view": "./src/view.ts",
-    "./adapters": "./src/adapters.ts"
+    "./view": "./src/view.ts"
   },
   "dependencies": {
     "@maocode/design": "workspace:*",

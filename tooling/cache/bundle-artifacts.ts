@@ -61,8 +61,8 @@ const bundleEnv = ['NODE_ENV', 'TZ']
 /** Vite reads these from its root when they exist; none is tracked, so a checkout carrying one cannot be published. */
 const envFiles = ['.env', '.env.local', '.env.production', '.env.production.local', '.env.development', '.env.development.local']
 
-/** The directories that may hold one: the checkout, the web app Vite roots at, and the setup app the CLI embeds. */
-const envRoots = ['', 'apps/web', 'apps/setup']
+/** The directories that may hold one: the checkout and the web app Vite roots at. */
+const envRoots = ['', 'apps/web']
 
 /** A bundle operation refused: the build could not run, or a manifest, a blob or a path did not describe the artifact. */
 export class BundleFailed extends Schema.TaggedError<BundleFailed>()('BundleFailed', { message: Schema.String, hint: Schema.String }) {}

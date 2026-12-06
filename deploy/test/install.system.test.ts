@@ -169,7 +169,7 @@ describe('the install one-liner', () => {
       assert.strictEqual(installed.exitCode, 0, installed.output)
       assert.include(installed.output, `installed mao 0.0.1 at ${installDir}/mao`, 'the version and the path it wrote')
       assert.include(installed.output, 'SHA256 ok', 'the check it passed is named')
-      assert.include(installed.output, 'next: mao setup --web', 'with no terminal the setup app is a printed command')
+      assert.include(installed.output, 'next: mao setup --web', 'with no terminal the setup page is a printed command')
       assert.isFalse(yield* fs.exists(marker), 'no terminal: nothing ran `setup --web`')
 
       assert.deepStrictEqual(decode(yield* fs.readFile(path.join(installDir, 'mao'))), stubBinary, 'the installed bytes are the asset SHA256SUMS covered')

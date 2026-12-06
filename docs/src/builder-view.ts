@@ -30,10 +30,6 @@ const show = (value: JsonValue) => (value === null ? 'plugin default' : JSON.str
  */
 export const mountBuilder = (root: HTMLElement, data: BuilderData) => {
   const catalog = data.catalog
-  // `mao setup --web` opens this page with its one-use bootstrap in the fragment: keep it for the exchange, then drop it
-  // from the address bar, because the fragment never leaves the browser and a capability does not belong in history.
-  const bootstrap = /^#([0-9a-f]{48})$/u.exec(location.hash)?.[1]
-  if (bootstrap !== undefined) history.replaceState(null, '', location.pathname)
   let state: BuilderState = ProfileBuilder.stateFromHash(catalog, location.hash)
   let renderToken = 0
 
@@ -161,7 +157,6 @@ export const mountBuilder = (root: HTMLElement, data: BuilderData) => {
       .map(each => element('option', { text: `Start from: ${each.name} profile`, attributes: { value: `preset:${each.name}`, title: each.description } })),
     element('option', { text: 'Start from: everything on', attributes: { value: 'everything' } }),
   ])
-  let current: BuilderState | undefined
   const summary = element('a', { className: 'mao-summary', attributes: { href: '#mao-result', 'data-output': 'summary' } })
   const nameInput = element('input', { attributes: { type: 'text', value: 'my-setup', 'aria-label': 'Profile name', id: 'profile-name' } })
   const list = element('div', { className: 'mao-plugins' })
@@ -241,30 +236,7 @@ export const mountBuilder = (root: HTMLElement, data: BuilderData) => {
     )
   }
 
-  const setup =
-    bootstrap === undefined
-      ? undefined
-      : setupPanel({
-          bootstrap,
-          catalog,
-          state: () => state,
-          name: () => (ProfileBuilder.profileNamePattern.test(nameInput.value) ? nameInput.value : 'my-setup'),
-        })
-  if (setup !== undefined)
-    void setup.check().then(found => {
-      if (found === undefined) return
-      current = found
-      preset.prepend(element('option', { text: 'Start from: this installation', attributes: { value: 'current' } }))
-      preset.value = 'current'
-      if (state.switches.size === 0 && state.values.size === 0) {
-        setState(found)
-        renderList()
-        filter()
-      }
-    })
-
   const refresh = () => {
-    setup?.invalidate()
     for (const card of list.querySelectorAll<HTMLElement>('[data-plugin]')) {
       const plugin = catalog.plugins.find(each => each.id === card.dataset['plugin'])
       const settings = card.querySelector<HTMLElement>('.mao-settings')
@@ -277,7 +249,6 @@ export const mountBuilder = (root: HTMLElement, data: BuilderData) => {
   nameInput.addEventListener('input', () => void renderOutput())
   const presetOf = (value: string): BuilderState => {
     if (value === 'everything') return ProfileBuilder.everythingOn(catalog)
-    if (value === 'current' && current !== undefined) return current
     const named = catalog.presets.find(each => `preset:${each.name}` === value)
     return named === undefined ? ProfileBuilder.emptyState : ProfileBuilder.presetState(catalog, named)
   }
@@ -291,7 +262,6 @@ export const mountBuilder = (root: HTMLElement, data: BuilderData) => {
     element('div', { className: 'mao-builder' }, [
       element('div', { className: 'mao-pick' }, [element('div', { className: 'mao-toolbar' }, [search, preset]), list]),
       element('aside', { className: 'mao-result', attributes: { id: 'mao-result' } }, [
-        ...(setup === undefined ? [] : [setup.panel]),
         element('label', { className: 'mao-name', text: 'Profile name ' }, [nameInput]),
         output,
       ]),
@@ -300,168 +270,4 @@ export const mountBuilder = (root: HTMLElement, data: BuilderData) => {
   )
   renderList()
   refresh()
-}
-
-const SetupSteps = ['Check', 'Preset', 'Review', 'Apply', 'Done'] as const
-type SetupStep = (typeof SetupSteps)[number]
-const stepIndex = (step: string) => SetupSteps.findIndex(each => each === step)
-
-/** A JSON object out of a payload the browser fetched: named, so every reader below works on the decoded shape. */
-type JsonRecord = Readonly<Record<string, JsonValue>>
-
-const isRecord = (value: JsonValue | undefined): value is JsonRecord => typeof value === 'object' && value !== null && !Array.isArray(value)
-const recordsOf = (value: JsonValue | undefined): ReadonlyArray<JsonRecord> => (Array.isArray(value) ? value.filter(isRecord) : [])
-const textOf = (value: JsonValue | undefined): string => (typeof value === 'string' ? value : JSON.stringify(value ?? null))
-/** A preview value: `null` there means the setting is unset, so the default applies. */
-const valueOf = (value: JsonValue | undefined): string => (value === null || value === undefined ? 'default' : JSON.stringify(value))
-
-/**
- * The apply flow `mao setup --web` adds to the page: Check (the installation answers, start from what it sets) →
- * Preset (the builder) → Review (the server previews the result against the current config) → Apply (refused when
- * the config changed since the review) → Done. The fragment's bootstrap is traded once for the session cookie and the
- * CSRF token every later call repeats.
- */
-const setupPanel = (options: {
-  readonly bootstrap: string
-  readonly catalog: CatalogData
-  readonly state: () => BuilderState
-  readonly name: () => string
-}) => {
-  const steps = element(
-    'ol',
-    { className: 'mao-steps', attributes: { 'data-setup-steps': '' } },
-    SetupSteps.map(step => element('li', { text: step, attributes: { 'data-step': step } })),
-  )
-  const message = element('p', { className: 'mao-explain', attributes: { 'data-setup-message': '', 'aria-live': 'polite' } })
-  const detail = element('ul', { className: 'mao-diff', attributes: { 'data-setup-preview': '' } })
-  const target = element('select', { attributes: { 'aria-label': 'Apply to', 'data-setup-target': '' } }, [
-    element('option', { text: 'Apply to: this installation', attributes: { value: 'installation' } }),
-    element('option', { text: 'Apply to: a profile, and use it', attributes: { value: 'profile' } }),
-  ])
-  const review = element('button', { text: 'Review', attributes: { type: 'button', 'data-setup': 'review' } })
-  const apply = element('button', { text: 'Apply', attributes: { type: 'button', 'data-setup': 'apply', disabled: '' } })
-  let planId: string | undefined
-
-  const at = (step: SetupStep) => {
-    const current = stepIndex(step)
-    for (const item of steps.querySelectorAll<HTMLElement>('[data-step]')) {
-      const index = stepIndex(item.dataset['step'] ?? '')
-      item.className = index < current ? 'done' : index === current ? 'current' : ''
-    }
-    steps.dataset['current'] = step
-  }
-  /** The session the exchange answers: the cookie the browser keeps, and the CSRF token every call repeats. */
-  let opened: { readonly status: number; readonly payload: JsonRecord; readonly csrf: string | undefined } | undefined
-  const exchange = async () => {
-    if (opened !== undefined) return opened
-    const response = await fetch('/api/setup/session', {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ bootstrap: options.bootstrap }),
-    })
-    const payload: JsonValue = await response.json().catch(() => ({}))
-    const record = isRecord(payload) ? payload : {}
-    opened = { status: response.status, payload: record, csrf: typeof record['csrf'] === 'string' ? record['csrf'] : undefined }
-    return opened
-  }
-  const call = async (method: 'GET' | 'POST', route: string, body?: JsonValue) => {
-    const session = await exchange()
-    // A refused exchange is the answer: the session it would have created does not exist, and its hint says why.
-    if (session.csrf === undefined) return { status: session.status, payload: session.payload }
-    const headers = new Headers({ 'x-maocode-csrf': session.csrf })
-    if (body !== undefined) headers.set('content-type', 'application/json')
-    const init: RequestInit = { method, credentials: 'same-origin', headers }
-    if (body !== undefined) init.body = JSON.stringify(body)
-    const response = await fetch(`/api/setup/${route}`, init)
-    const payload: JsonValue = await response.json().catch(() => ({}))
-    return { status: response.status, payload: isRecord(payload) ? payload : {} }
-  }
-  const fail = (payload: JsonRecord) => {
-    message.textContent = `${textOf(payload['error'])}. ${textOf(payload['hint'])}`
-  }
-
-  const previewRows = (preview: JsonRecord) => {
-    const changes = recordsOf(preview['changes']).filter(change => change['action'] !== 'unchanged')
-    if (changes.length > 0 || preview['changes'] !== undefined)
-      return changes.map(
-        change => `${change['action'] === 'unset' ? '−' : '~'} ${textOf(change['key'])}: ${valueOf(change['from'])} → ${valueOf(change['to'])}`,
-      )
-    return recordsOf(preview['diff']).map(row => `~ ${textOf(row['key'])}: ${valueOf(row['base'])} → ${valueOf(row['value'])}`)
-  }
-
-  review.addEventListener('click', () => {
-    const state = options.state()
-    const document =
-      target.value === 'installation'
-        ? ProfileBuilder.exportDocument({ catalog: options.catalog, state, exportedAt: new Date().toISOString() })
-        : ProfileBuilder.profileFile({ catalog: options.catalog, state, name: options.name(), description: 'Built with mao setup --web.' })
-    message.textContent = 'Asking your installation what this would change…'
-    void call('POST', 'review', { target: target.value, document, use: true }).then(({ status, payload }) => {
-      if (status !== 200) return fail(payload)
-      planId = typeof payload['planId'] === 'string' ? payload['planId'] : undefined
-      const rows = previewRows(isRecord(payload['preview']) ? payload['preview'] : {})
-      detail.replaceChildren(...rows.map(row => element('li', { className: 'change', text: row })))
-      message.textContent =
-        target.value === 'installation'
-          ? rows.length === 0
-            ? 'Your installation already has all of this: nothing to write.'
-            : `Writes ${rows.length} setting${rows.length === 1 ? '' : 's'} to your installation config.`
-          : `Saves the profile ${options.name()} (${rows.length} setting${rows.length === 1 ? '' : 's'} against the defaults) and makes it your default.`
-      apply.disabled = planId === undefined
-      at('Review')
-    })
-  })
-  apply.addEventListener('click', () => {
-    if (planId === undefined) return
-    apply.disabled = true
-    at('Apply')
-    void call('POST', 'apply', { planId }).then(({ status, payload }) => {
-      planId = undefined
-      if (status === 409) {
-        fail(payload)
-        at('Preset')
-        return
-      }
-      if (status !== 200) return fail(payload)
-      const applied = isRecord(payload['applied']) ? payload['applied'] : {}
-      message.textContent = `Done. ${textOf(applied['hint'])}`
-      detail.replaceChildren()
-      at('Done')
-    })
-  })
-
-  return {
-    panel: element('section', { className: 'mao-setup', attributes: { 'data-setup-panel': '' } }, [
-      steps,
-      message,
-      element('div', { className: 'mao-setup-actions' }, [target, review, apply]),
-      detail,
-    ]),
-    /** Check: the installation answers; returns what it already sets, as a starting point. */
-    check: async () => {
-      at('Check')
-      const { status, payload } = await call('GET', 'state')
-      if (status !== 200) {
-        fail(payload)
-        return undefined
-      }
-      const diff = isRecord(payload['diff']) ? payload['diff'] : {}
-      const settings = recordsOf(diff['groups']).flatMap(group =>
-        recordsOf(group['settings']).flatMap(entry => (typeof entry['key'] === 'string' ? [{ key: entry['key'], value: entry['value'] }] : [])),
-      )
-      message.textContent = `Connected to your installation: ${settings.length} setting${settings.length === 1 ? ' differs' : 's differ'} from the defaults. Pick plugins, then Review.`
-      at('Preset')
-      return ProfileBuilder.stateFromSettings(options.catalog, settings)
-    },
-    /** A change after a review makes that review stale: back to Preset. */
-    invalidate: () => {
-      if (planId === undefined) return
-      planId = undefined
-      apply.disabled = true
-      detail.replaceChildren()
-      message.textContent = 'You changed the selection: review again before applying.'
-      at('Preset')
-    },
-  }
 }

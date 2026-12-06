@@ -3,13 +3,12 @@ import { Effect, Option, type Redacted, Schema } from 'effect'
 import { type LocatedSecret, SecretNotFound, secretVariable } from './secrets.ts'
 
 /** The alias a `secret:ALIAS` reference names, without the prefix (`secret:ANTHROPIC_API_KEY` is `ANTHROPIC_API_KEY`). */
-export const SecretAlias = Schema.String.check(Schema.isPattern(/^[A-Za-z_][A-Za-z0-9_]*$/)).annotate({
+const SecretAlias = Schema.String.check(Schema.isPattern(/^[A-Za-z_][A-Za-z0-9_]*$/)).annotate({
   description: 'Letters, digits and underscores, not starting with a digit: the alias a `secret:` reference names.',
 })
-export type SecretAlias = typeof SecretAlias.Type
 
 /** The provider a pasted key belongs to (`anthropic`): `secrets.set` derives `ANTHROPIC_API_KEY` from it. */
-export const SecretProvider = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]*$/)).annotate({
+const SecretProvider = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]*$/)).annotate({
   description: 'A provider id (lowercase): the alias is derived from it, `anthropic` becoming ANTHROPIC_API_KEY.',
 })
 
