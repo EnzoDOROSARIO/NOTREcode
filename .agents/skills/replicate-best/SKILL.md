@@ -49,10 +49,24 @@ Write `docs/research/<topic>-<date>.md` (indexed in `docs/research/README.md`):
    fix, repeat until the remaining gaps are deliberate.
 3. Check the hard states: empty, one item, hundreds, very long text, narrow dock, phone, keyboard only.
 
-## 5. Report
+## 5. Visual council (before landing)
 
-The research doc path, the side-by-side screenshots, the gaps closed, the gaps left with their reason, and what
-was tried and dropped.
+Our own eyes forgive our own screen. Before a UI change lands, a council judges it:
+
+1. Pair each of our captures (1280 and 390, realistic data, the hard states of §4) with the reference capture of the
+   same screen. Name the files neutrally (`a-1280.png`, `b-1280.png`) and shuffle which side is ours, so a seat cannot
+   tell where possible.
+2. Ask the three seats of [ask-council](../ask-council/SKILL.md) (subagents, or the CLI commands it lists when none can
+   start): for each pair, score each side /10 on layout, density, type, states and polish, name what the weaker side
+   should copy, and say which side they would ship.
+3. Unblind, take the median score of our side. Fix what the seats named and run another round until the median is
+   ≥ 8, or the remaining gaps are deliberate and written down with their reason.
+4. Record each round's scores and the captures in the research doc.
+
+## 6. Report
+
+The research doc path, the side-by-side screenshots, the visual council's scores per round, the gaps closed, the gaps
+left with their reason, and what was tried and dropped.
 
 ## Red flags
 
