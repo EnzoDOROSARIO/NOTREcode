@@ -341,19 +341,15 @@ describe('web: multiplayer presence and follow', () => {
             else yield* openThread(owner, desktop, title, thread.id)
             if (viewport.touch === true) yield* Effect.promise(() => owner.setViewportSize({ width: viewport.width, height: viewport.height }))
             yield* Effect.promise(() => owner.locator(`[data-thread-panel="${thread.id}"]`).first().waitFor({ state: 'visible', timeout: 30_000 }))
-            if (viewport.touch === true) {
+            // The list may have closed with the tabs (a phone's always does): the stack opens it again.
+            if (!(yield* Effect.promise(() => row.isVisible()))) {
               yield* Effect.promise(() => owner.locator('#presence-chip').dispatchEvent('click'))
               yield* Effect.promise(() => row.waitFor({ state: 'visible', timeout: 30_000 }))
             }
 
-            // M2, owner round 40: on a desktop the viewer's avatar in the header follows her (Zed, Google Docs); on a phone
-            // the stack opened the list and its row does. The page then wears her frame with her name and Stop.
-            const avatar = owner.locator('[data-presence="avatars"] button[data-follow-avatar^="guest:"]').first()
-            if (viewport.touch === true) yield* Effect.promise(() => row.click())
-            else {
-              yield* Effect.promise(() => owner.keyboard.press('Escape'))
-              yield* Effect.promise(() => avatar.click())
-            }
+            // M2, owner rounds 40 and 52: the avatar stack is one button that opened the list, and her row follows her
+            // (Linear, Google Docs). The page then wears her frame with her name and Stop.
+            yield* Effect.promise(() => row.click())
             const frame = owner.locator('#follow-frame')
             yield* Effect.promise(() =>
               frame.waitFor({ state: 'visible', timeout: 30_000 }).catch((cause: unknown) => {
@@ -379,7 +375,7 @@ describe('web: multiplayer presence and follow', () => {
             if (viewport.touch === true) {
               const stop = yield* Effect.promise(() => owner.locator('#follow-frame-stop').boundingBox())
               assert.isAtLeast(stop?.height ?? 0, 44, 'Stop is a 44 px target on a phone')
-            } else assert.strictEqual(yield* Effect.promise(() => avatar.getAttribute('aria-pressed')), 'true', 'her avatar is marked as followed')
+            } else yield* Effect.promise(() => owner.locator('#presence-chip [data-followed="true"]').waitFor({ state: 'attached', timeout: 30_000 }))
             yield* shoot(owner, `multiplayer-${viewport.name}-02-following.png`)
             // The person followed is told (owner round 40 council: Figma's "is following you"), live on her page.
             const told = viewer.locator('[data-presence="followed-by"]')
@@ -387,9 +383,8 @@ describe('web: multiplayer presence and follow', () => {
             assert.include(yield* Effect.promise(() => told.innerText()), 'is following you')
             if (viewport.name === 'desktop') yield* shoot(viewer, 'multiplayer-desktop-02-followed-by.png')
 
-            // A desktop's second press on her avatar stops; on a phone the owner's own key does. The frame goes, no toast.
-            if (viewport.touch === true) yield* Effect.promise(() => owner.keyboard.press('Shift'))
-            else yield* Effect.promise(() => avatar.click())
+            // The owner's own key stops following, on every width. The frame goes, no toast.
+            yield* Effect.promise(() => owner.keyboard.press('Shift'))
             yield* Effect.promise(() => frame.waitFor({ state: 'detached', timeout: 30_000 }))
             assert.strictEqual(yield* Effect.promise(() => owner.locator('#follow-bar').count()), 0, 'no Resume toast')
             yield* Effect.promise(() => told.waitFor({ state: 'detached', timeout: 30_000 }))

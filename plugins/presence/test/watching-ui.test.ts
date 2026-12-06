@@ -189,23 +189,24 @@ describe('an agent says which machine and whose installation it runs on (owner r
     watchers: [watcher('alice'), maocode(origin)],
   })
 
-  it.live('an avatar’s hover card and its people-list row read the agent, its machine and whose installation it runs on', () =>
+  it.live('the avatar stack’s hover card and its people-list row read the agent, its machine and whose installation it runs on', () =>
     Effect.gen(function* () {
       const chip = yield* chipOf(() => Effect.succeed(here({ machine: 'mac-1', owner: 'alex' })))
       const shown = yield* chip.mount(watching, { threadId: 't1' })
-      const agent = yield* appeared(shown, 'button[data-follow-avatar="run:r1"]')
-      assert.strictEqual(agent.getAttribute('data-tip'), 'maocode · on mac-1 · alex · press to follow')
-      press(yield* appeared(shown, '#presence-chip'))
+      const stack = yield* appeared(shown, '#presence-chip')
+      assert.strictEqual(stack.getAttribute('data-tip'), 'maocode · on mac-1 · alex')
+      press(stack)
       const row = yield* appeared(shown, '[aria-label="Watching this thread"] button[data-follow="run:r1"]')
       assert.include(row.textContent ?? '', 'maocode · on mac-1 · alex', 'the people list names the same origin')
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
 
-  it.live('the follow tag reads the same: pressing the avatar says who it follows, not just its name', () =>
+  it.live('the follow tag reads the same: pressing the agent’s row says who it follows, not just its name', () =>
     Effect.gen(function* () {
       const chip = yield* chipOf(() => Effect.succeed(here({ machine: 'mac-1', owner: 'alex' })))
       const shown = yield* chip.mount(watching, { threadId: 't1' })
-      press(yield* appeared(shown, 'button[data-follow-avatar="run:r1"]'))
+      press(yield* appeared(shown, '#presence-chip'))
+      press(yield* appeared(shown, '[aria-label="Watching this thread"] button[data-follow="run:r1"]'))
       const asked = yield* Effect.sync(() => chip.events.length).pipe(
         Effect.repeat({ until: length => length > 0, schedule: Schedule.spaced(Duration.millis(10)) }),
         Effect.timeout(Duration.seconds(5)),
@@ -219,8 +220,8 @@ describe('an agent says which machine and whose installation it runs on (owner r
     Effect.gen(function* () {
       const chip = yield* chipOf(() => Effect.succeed(here({ machine: 'mac-1', owner: 'you' })))
       const shown = yield* chip.mount(watching, { threadId: 't1' })
-      const agent = yield* appeared(shown, 'button[data-follow-avatar="run:r1"]')
-      assert.strictEqual(agent.getAttribute('data-tip'), 'maocode · on mac-1 · you · press to follow')
+      const stack = yield* appeared(shown, '#presence-chip')
+      assert.strictEqual(stack.getAttribute('data-tip'), 'maocode · on mac-1 · you')
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
 
@@ -228,8 +229,8 @@ describe('an agent says which machine and whose installation it runs on (owner r
     Effect.gen(function* () {
       const chip = yield* chipOf(() => Effect.succeed(here({ machine: null, owner: null })))
       const shown = yield* chip.mount(watching, { threadId: 't1' })
-      const agent = yield* appeared(shown, 'button[data-follow-avatar="run:r1"]')
-      assert.strictEqual(agent.getAttribute('data-tip'), 'maocode · press to follow')
+      const stack = yield* appeared(shown, '#presence-chip')
+      assert.strictEqual(stack.getAttribute('data-tip'), 'maocode')
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
 })
@@ -365,10 +366,11 @@ describe('the watching chip’s rows follow someone (M2)', () => {
 
 /**
  * Owner round 40 (Figma, Zed, Google Docs): who is here is a stack of avatars in their profile colours, no "N watching"
- * words; pressing an avatar follows that person, the followed one wears a ring and a second press stops; the chevron (or
- * "+N" past three) opens the people list.
+ * words. Owner round 52 (Linear, Figma, Google Docs avatar stacks): the stack and its "+N" are one button, one hit area
+ * with no separate caret, that opens the people list; a row of the list follows, the followed one wears a ring and a
+ * second press stops.
  */
-describe('the header’s avatars follow on a press', () => {
+describe('the header’s avatar stack is one control', () => {
   const people = { ...fakeView, watchers: [watcher('alice'), { ...watcher('bob'), name: 'Bob' }, watcher('run:r1')] }
   const answer: InvokeById = operation =>
     operation === 'participants.resolve' ? Effect.succeed({ profiles: [{ participant: 'bob', name: 'Bob', color: 'green' }] }) : Effect.succeed(people)
@@ -379,19 +381,23 @@ describe('the header’s avatars follow on a press', () => {
       Effect.map(() => chip.events.at(-1)),
     )
 
-  it.live('each other person is an avatar in their colour; a press follows them with that colour', () =>
+  it.live('the avatars sit inside the one button that opens the list: no other button, no caret', () =>
     Effect.gen(function* () {
       const chip = yield* chipOf(answer)
       const shown = yield* chip.mount(watching, { threadId: 't1' })
-      const bob = yield* appeared(shown, 'button[data-follow-avatar="bob"][data-color="green"]')
-      assert.strictEqual(bob.getAttribute('aria-label'), 'Follow Bob')
-      assert.strictEqual(bob.getAttribute('aria-pressed'), 'false')
-      assert.isTrue(bob.hasAttribute('data-follow-control'), 'pressing it is not an own input that ends a follow')
-      assert.include(bob.getAttribute('style') ?? '', 'var(--mao-color-success)')
-      assert.isNotNull(shown.querySelector('button[data-follow-avatar="run:r1"]'), 'an agent run is an avatar too (D3)')
-      assert.isNull(shown.querySelector('[data-follow-avatar="alice"]'), 'the viewer is not in its own stack')
+      const stack = yield* appeared(shown, '#presence-chip [data-presence="avatars"] [data-color="green"]')
+      const button = yield* appeared(shown, '#presence-chip')
+      assert.strictEqual(stack.closest('button'), button, 'an avatar is part of the stack’s button, not a button of its own')
+      assert.strictEqual(shown.querySelectorAll('button').length, 1, 'one hit area in the header')
+      assert.notInclude(shown.textContent ?? '', '▾', 'no loose caret beside the avatars')
+      assert.include(stack.getAttribute('style') ?? '', 'var(--mao-color-success)')
+      assert.isNotNull(shown.querySelector('#presence-chip [data-shape="square"]'), 'an agent run is in the stack too (D3)')
       assert.notInclude(shown.textContent ?? '', 'watching', 'no "N watching" words in the header')
-      press(bob)
+      assert.strictEqual(button.getAttribute('aria-expanded'), 'false')
+      press(button)
+      const follow = yield* appeared(document.body, 'button[data-follow="bob"]')
+      assert.strictEqual(button.getAttribute('aria-expanded'), 'true')
+      press(follow)
       assert.deepStrictEqual(yield* lastEvent(chip, 1), {
         _tag: 'RunCommand',
         command: 'presence.follow',
@@ -400,19 +406,24 @@ describe('the header’s avatars follow on a press', () => {
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
 
-  it.live('the followed avatar is marked, and a second press stops following', () =>
+  it.live('the followed avatar is marked in the stack, and its row stops following', () =>
     Effect.gen(function* () {
       document.documentElement.setAttribute('data-following', 'bob')
       yield* Effect.addFinalizer(() => Effect.sync(() => document.documentElement.removeAttribute('data-following')))
       const chip = yield* chipOf(answer)
       const shown = yield* chip.mount(watching, { threadId: 't1' })
-      const bob = yield* appeared(shown, 'button[data-follow-avatar="bob"][aria-pressed="true"]')
-      assert.strictEqual(bob.getAttribute('aria-label'), 'Stop following Bob')
-      press(bob)
+      yield* appeared(shown, '#presence-chip [data-followed="true"][data-color="green"]')
+      press(yield* appeared(shown, '#presence-chip'))
+      const row = yield* appeared(document.body, 'button[data-follow="bob"][aria-pressed="true"]')
+      assert.strictEqual(row.getAttribute('aria-label'), 'Stop following Bob')
+      press(row)
       assert.deepStrictEqual(yield* lastEvent(chip, 1), { _tag: 'RunCommand', command: 'presence.unfollow', input: {} })
       // The shell ends the follow: the mark goes with it.
       document.documentElement.setAttribute('data-following', '')
-      yield* appeared(shown, 'button[data-follow-avatar="bob"][aria-pressed="false"]')
+      yield* Effect.sync(() => shown.querySelector('#presence-chip [data-followed="true"]')).pipe(
+        Effect.repeat({ until: mark => mark === null, schedule: Schedule.spaced(Duration.millis(10)) }),
+        Effect.timeout(Duration.seconds(5)),
+      )
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
 
@@ -421,14 +432,12 @@ describe('the header’s avatars follow on a press', () => {
       const waiting = { ...watcher('run:r1'), runId: 'r1', activity: 'waiting-approval' }
       const chip = yield* chipOf(() => Effect.succeed({ ...people, watchers: [watcher('alice'), { ...watcher('bob'), name: 'Bob' }, waiting] }))
       const shown = yield* chip.mount(watching, { threadId: 't1' })
-      const bob = yield* appeared(shown, 'button[data-follow-avatar="bob"]')
-      const agent = yield* appeared(shown, 'button[data-follow-avatar="run:r1"]')
-      assert.strictEqual(bob.getAttribute('data-shape'), 'circle')
-      assert.strictEqual(bob.textContent, 'BO', 'initials, never colour alone')
-      assert.strictEqual(agent.getAttribute('data-shape'), 'square')
+      const agent = yield* appeared(shown, '#presence-chip [data-shape="square"]')
+      const bob = shown.querySelector('#presence-chip [data-shape="circle"]')
+      assert.strictEqual(bob?.textContent, 'BO', 'initials, never colour alone')
       assert.strictEqual(agent.getAttribute('data-activity'), 'waiting-approval')
-      assert.strictEqual(agent.getAttribute('aria-label'), 'Follow agent r1 · waiting for approval')
       assert.isNotNull(agent.querySelector('[data-part="activity"]'), 'a status mark on the square')
+      assert.include(shown.querySelector('#presence-chip')?.getAttribute('aria-label') ?? '', 'agent r1')
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
 
@@ -452,16 +461,16 @@ describe('the header’s avatars follow on a press', () => {
       }
       const chip = yield* chipOf(() => Effect.succeed({ ...people, watchers: [watcher('alice'), didi, plain] }))
       const shown = yield* chip.mount(watching, { threadId: 't1' })
-      const square = yield* appeared(shown, 'button[data-follow-avatar="run:r1"]')
-      assert.strictEqual(square.getAttribute('aria-label'), 'Follow Didi · running')
+      const square = yield* appeared(shown, '#presence-chip [data-watcher="run:r1"]')
+      assert.include(shown.querySelector('#presence-chip')?.getAttribute('aria-label') ?? '', 'Didi')
       assert.strictEqual(square.getAttribute('data-tone'), '2')
       assert.isNotNull(square.querySelector('[data-part="glyph"][data-glyph="flask"]'), 'the agent’s glyph, not initials')
       assert.notInclude(square.textContent ?? '', 'AG')
-      const initialed = yield* appeared(shown, 'button[data-follow-avatar="run:r2"]')
+      const initialed = yield* appeared(shown, '#presence-chip [data-watcher="run:r2"]')
       assert.strictEqual(initialed.textContent, 'M', 'no glyph: its name’s first letter, as the agent directory’s tile')
       assert.match(initialed.getAttribute('data-tone') ?? '', /^[0-5]$/u, 'no chosen tone: the directory’s hashed slot')
-      assert.include(initialed.getAttribute('data-tip') ?? '', 'maocode')
-      for (const node of shown.querySelectorAll('[data-follow-avatar], [data-tip]')) assert.notMatch(node.getAttribute('data-tip') ?? '', /^Agent\b/u)
+      assert.include(shown.querySelector('#presence-chip')?.getAttribute('data-tip') ?? '', 'maocode')
+      for (const node of shown.querySelectorAll('[data-tip]')) assert.notMatch(node.getAttribute('data-tip') ?? '', /^Agent\b/u)
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
 
@@ -490,15 +499,14 @@ describe('the header’s avatars follow on a press', () => {
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
 
-  it.live('past three people the list button reads +N', () =>
+  it.live('past three people the stack shows three faces and +N, inside the same button', () =>
     Effect.gen(function* () {
       const crowd = { ...fakeView, watchers: ['alice', 'bob', 'carol', 'dan', 'eve', 'fay'].map(watcher) }
       const chip = yield* chipOf(() => Effect.succeed(crowd))
       const shown = yield* chip.mount(watching, { threadId: 't1' })
-      const more = yield* appeared(shown, '#presence-chip')
-      yield* appeared(shown, 'button[data-follow-avatar="dan"]')
-      assert.strictEqual(shown.querySelectorAll('button[data-follow-avatar]').length, 3)
-      assert.strictEqual((more.textContent ?? '').trim(), '+2')
+      const extra = yield* appeared(shown, '#presence-chip [data-part="presence-extra"]')
+      assert.strictEqual(shown.querySelectorAll('#presence-chip [data-presence="avatars"] > span').length, 3)
+      assert.strictEqual(extra.textContent, '+2')
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
 })

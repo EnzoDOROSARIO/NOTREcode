@@ -57,12 +57,13 @@ On by default (`mao plugins disable presence` turns it off). The entry cost is o
 ## UI: the watching chip
 
 Owner round 40 (Figma, Zed, Google Docs): an avatar per other person in their profile colour (`participants.resolve`),
-no "N watching" words. On a desktop a press on an avatar follows that person (`page.presence.follow`, with the colour
-the shell's follow frame wears), the followed one wears a ring, and a second press stops (`page.presence.unfollow`; it
-reads who the page follows from `api.following`). The chevron, or "+N" past three, opens the list of where each person
-is, whose rows follow too, and "Hide where I am". On a phone the stack is one button that opens that list.
+no "N watching" words. Owner round 52 (Linear, Figma, Google Docs avatar stacks): the stack and its "+N" past three are
+one button, one hit area with the header buttons' 28 px face and hover (44 px tall on a phone, the face unchanged), and
+no separate caret. It opens the list of where each person is and "Hide where I am"; a row follows that person
+(`page.presence.follow`, with the colour the shell's follow frame wears), the followed one wears a ring in the stack,
+and pressing its row again stops (`page.presence.unfollow`; it reads who the page follows from `api.following`).
 
-A `SlotItem` in `thread.header.actions` (`contributeUi`), source `ui/watching.js`: an Effect UI module on the plugin UI API, served by `serveUiFolder` through `ui.module`. The slot passes `{ threadId }`; `init` sends `presence.watch { via: 'web', session }` (a random session per chip, so two tabs are two leases of one person), and each answer schedules the next heartbeat after `heartbeatMillis`, which keeps the lease. Between beats it follows `presence.changed` (`api.stream`), so a person joining or leaving and a turn starting or ending redraw it at once; a page that cannot follow it keeps the heartbeat's view. Alone on a thread it renders nothing; otherwise up to three initials avatars, `+N`, and "N watching" in a 44 px button whose list names each watcher with kind, channel and "away 20s" when stale. Max 92 vw wide on a phone.
+A `SlotItem` in `thread.header.actions` (`contributeUi`), source `ui/watching.js`: an Effect UI module on the plugin UI API, served by `serveUiFolder` through `ui.module`. The slot passes `{ threadId }`; `init` sends `presence.watch { via: 'web', session }` (a random session per chip, so two tabs are two leases of one person), and each answer schedules the next heartbeat after `heartbeatMillis`, which keeps the lease. Between beats it follows `presence.changed` (`api.stream`), so a person joining or leaving and a turn starting or ending redraw it at once; a page that cannot follow it keeps the heartbeat's view. Alone on a thread it renders nothing; otherwise up to three initials avatars and `+N` in one button (the count rides its label) whose list names each watcher with kind, channel and "away 20s" when stale. Max 92 vw wide on a phone.
 
 ## Where an agent comes from (owner round 41)
 

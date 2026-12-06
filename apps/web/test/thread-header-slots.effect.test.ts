@@ -49,9 +49,9 @@ describe('the thread header bodies on Effect UI', () => {
         ],
       })
       const shown = yield* mount(watching, { threadId: 't-1' })
-      // Owner round 40: an avatar per person, and the list button that opens who they are.
+      // Owner rounds 40 and 52: an avatar per person, all inside the one button that opens who they are.
       const chip = yield* appeared(shown, '#presence-chip')
-      assert.strictEqual(shown.querySelectorAll('[data-presence="avatars"] button[data-follow-avatar]').length, 2)
+      assert.strictEqual(chip.querySelectorAll('[data-presence="avatars"] > span').length, 2)
       assert.strictEqual(chip.getAttribute('aria-label'), '3 watching: Bea Arthur, Cy')
       if (chip instanceof HTMLElement) chip.click()
       yield* appeared(shown, 'ul[aria-label="Watching this thread"] li')

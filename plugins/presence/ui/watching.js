@@ -1,7 +1,8 @@
 // Who else is here, in the thread header (owner round 40, after Figma, Zed and Google Docs): a stack of avatars in each
-// person's profile colour, no "N watching" words. Pressing an avatar follows that person; the followed one wears a ring
-// and a second press stops (the shell draws the follow frame). The chevron, or "+N" past three, opens the people list with
-// where each is and "Hide where I am". On a phone the stack is one button that opens the list, whose rows follow. The slot passes { threadId }; the chip heartbeats presence.watch every heartbeatMillis the answer names, which
+// person's profile colour, no "N watching" words. The stack and its "+N" are one button, as Linear's and Google Docs'
+// avatar stacks are (owner round 52): one hit area, no separate caret. It opens the people list, with where each is and
+// "Hide where I am"; pressing a row follows that person, the followed one wears a ring and a second press stops (the
+// shell draws the follow frame). The slot passes { threadId }; the chip heartbeats presence.watch every heartbeatMillis the answer names, which
 // keeps its lease, and follows presence.changed between beats (api.stream), so a person joining or leaving and a turn
 // starting or ending show at once. A hidden tab or a page being unloaded leaves (presence.leave), stops heartbeating
 // and stops following; showing the tab again watches at once. Closing the thread stops the heartbeats and the lease
@@ -89,7 +90,6 @@ const avatarStyle = ({ color, stale, first, followed, agent, tone = null }) => (
   fontWeight: '600',
   lineHeight: '1',
   opacity: stale ? '0.5' : '1',
-  cursor: 'pointer',
   position: 'relative',
   zIndex: followed ? '1' : '0',
   outline: followed ? `2px solid ${tone !== null ? agentPaint(tone).ink : color === null ? 'var(--mao-color-accent)' : toneOf(color)}` : 'none',
@@ -106,25 +106,34 @@ const activityStyle = activity => ({
   border: '2px solid var(--mao-color-bg)',
   background: activity === 'waiting-approval' ? 'var(--mao-color-warning)' : 'var(--mao-color-success)',
 })
-// The list's button: a ghost square beside the stack, as the header's other icon buttons; a phone lifts it to 44 px.
-const moreStyle = narrow => ({
+// The stack is the header's ghost button (Linear's, Google Docs'): the tiles and "+N" in one 28 px face with the header
+// buttons' corners and hover. The button around it is the hit area: 44 px tall on a phone, the face still 28 px.
+const stackStyle = narrow => ({
   display: 'inline-flex',
   alignItems: 'center',
-  justifyContent: 'center',
-  gap: '0',
   boxSizing: 'border-box',
-  minWidth: narrow ? '44px' : '24px',
-  height: narrow ? '44px' : '24px',
-  marginLeft: '2px',
-  padding: narrow ? '0 6px' : '0 4px',
+  height: narrow ? '44px' : '28px',
+  padding: '0',
   border: '0',
-  borderRadius: 'var(--mao-radius-md, 6px)',
   background: 'transparent',
   color: 'var(--mao-color-fg-muted)',
   font: 'inherit',
   fontSize: '12px',
-  whiteSpace: 'nowrap',
   cursor: 'pointer',
+})
+const faceStyle = ({ lit, counted }) => ({
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: '4px',
+  boxSizing: 'border-box',
+  height: '28px',
+  padding: counted ? '0 6px 0 2px' : '0 2px',
+  borderRadius: 'var(--mao-radius-md, 6px)',
+  background: lit ? 'var(--mao-color-bg-hover)' : 'transparent',
+  color: lit ? 'var(--mao-color-fg)' : 'var(--mao-color-fg-muted)',
+  fontVariantNumeric: 'tabular-nums',
+  whiteSpace: 'nowrap',
+  transition: 'background-color 100ms ease, color 100ms ease',
 })
 // The kit places it in the top layer under the chip: no pane clips it.
 const listStyle = {
@@ -146,7 +155,9 @@ const floatingStyle = { margin: '0', padding: '0', border: '0', background: 'tra
 /** A row is the button that follows its watcher: the row's look, no button chrome, the whole width (Notion's avatar → jump). */
 const followStyle = {
   width: '100%',
-  padding: '0 4px',
+  padding: '0 6px',
+  // The kit focuses the first row as the list opens: a quiet tint says where the keys are, not a heavy ring.
+  outline: 'none',
   border: '0',
   borderRadius: 'var(--mao-radius-sm, 4px)',
   background: 'transparent',
@@ -199,8 +210,12 @@ const presence = api => {
     asked: Schema.Array(Schema.String),
     /** Who the page follows (`''`: nobody), read from the page (`api.following`). */
     following: Schema.String,
-    /** The phone width: the stack is one button that opens the list. */
+    /** The phone width: the stack's hit area grows to 44 px. */
     narrow: Schema.Boolean,
+    /** A pointer rests on the stack: its face lights as the header's buttons do. */
+    hovered: Schema.Boolean,
+    /** The list row that holds the focus, tinted instead of ringed. */
+    focusedRow: Schema.String,
   })
 
   /**
@@ -300,6 +315,8 @@ const presence = api => {
     asked: [],
     following,
     narrow: narrowNow(),
+    hovered: false,
+    focusedRow: '',
   })
 
   /** The colours of the watchers named here; a profile with none, or a refused read, leaves the quiet grey. */
@@ -389,8 +406,11 @@ const messageFields = (Schema, View, Listed) => ({
   Colored: { colors: Schema.Record(Schema.String, Schema.String) },
   /** The page started or stopped following someone (`''`: nobody). */
   FollowingChanged: { participant: Schema.String },
-  /** The page crossed the phone width: the stack becomes one button, or splits into avatars again. */
+  /** The page crossed the phone width: the stack's hit area grows or shrinks. */
   WidthChanged: { narrow: Schema.Boolean },
+  Hovered: { on: Schema.Boolean },
+  /** The list row the keys are on (`''`: none): it wears the hover tint instead of a ring. */
+  RowFocused: { row: Schema.String },
 })
 
 /**
@@ -518,6 +538,8 @@ const effectUi = api => {
           ? $.set({ ...$.model, following: participant })
           : $.set({ ...$.model, following: participant }).run(Announce.make({ session: $.model.session })),
       WidthChanged: ($, { narrow }) => $.set({ ...$.model, narrow, open: false }).run(AwaitWidth.make({ narrow })),
+      Hovered: ($, { on }) => $.set({ ...$.model, hovered: on }),
+      RowFocused: ($, { row }) => $.set({ ...$.model, focusedRow: row }),
       Changed: stepColored,
       Failed: step,
       Hidden: step,
@@ -581,6 +603,7 @@ const effectUi = api => {
       const tile = (element, watcher, index) =>
         element
           .key(watcher.participant)
+          .attr('data-watcher', followIdOf(watcher))
           .attr('data-color', colorOf(watcher) ?? '')
           .attr('data-shape', isAgent(watcher) ? 'square' : 'circle')
           .attr('data-tone', agentToneOf(watcher) === null ? undefined : String(agentToneOf(watcher)))
@@ -606,17 +629,6 @@ const effectUi = api => {
                     .style(activityStyle(activityOf(watcher))),
                 ]),
           )
-      // Desktop: each avatar is its own button (Zed's title bar, Google Docs' avatars): a press follows, a second one stops.
-      const avatarButton = (watcher, index) =>
-        tile(h.button, watcher, index)
-          .attr('type', 'button')
-          .attr('data-follow-avatar', followIdOf(watcher))
-          .attr('data-follow-control', '')
-          .attr('aria-pressed', followed(watcher) ? 'true' : 'false')
-          .attr('aria-label', withActivity(followed(watcher) ? `Stop following ${named(watcher)}` : `Follow ${named(watcher)}`, watcher))
-          .attr('data-tip', `${withActivity(placed(watcher), watcher)} · ${followed(watcher) ? 'press to stop following' : 'press to follow'}`)
-          .attr('data-tip-side', 'bottom')
-          .on('click', Message.PressedFollow({ participant: followIdOf(watcher), name: named(watcher) }))
       const list = () =>
         h.div.style(listStyle).children(
           h.ul
@@ -634,7 +646,9 @@ const effectUi = api => {
                       .attr('data-follow-control', '')
                       .attr('aria-pressed', followed(watcher) ? 'true' : 'false')
                       .attr('aria-label', withActivity(followed(watcher) ? `Stop following ${named(watcher)}` : `Follow ${named(watcher)}`, watcher))
-                      .style({ ...rowStyle(watcher.stale), ...followStyle })
+                      .style({ ...rowStyle(watcher.stale), ...followStyle, background: state.focusedRow === followIdOf(watcher) ? 'var(--mao-color-bg-hover)' : 'transparent' })
+                      .on('focus', Message.RowFocused({ row: followIdOf(watcher) }))
+                      .on('blur', Message.RowFocused({ row: '' }))
                       .on('click', Message.PressedFollow({ participant: followIdOf(watcher), name: named(watcher) }))
                       .children(
                         h.span
@@ -652,14 +666,17 @@ const effectUi = api => {
                           .children(face(watcher)),
                         h.span.style({ flex: '1', overflow: 'hidden', textOverflow: 'ellipsis' }).children(placed(watcher)),
                         h.span
-                          .style({ color: 'var(--mao-color-fg-muted)' })
+                          .style({ color: 'var(--mao-color-fg-muted)', fontSize: '12px', whiteSpace: 'nowrap' })
                           .children(
-                            followed(watcher)
-                              ? 'Following'
-                              : activityOf(watcher) !== null
-                                ? (activityWords[activityOf(watcher)] ?? activityOf(watcher))
-                                : [watcher.kind, watcher.via, watcher.stale ? `away ${age(watcher.ageMillis)}` : ''].filter(Boolean).join(' · '),
+                            activityOf(watcher) !== null
+                              ? (activityWords[activityOf(watcher)] ?? activityOf(watcher))
+                              : [watcher.kind, watcher.via, watcher.stale ? `away ${age(watcher.ageMillis)}` : ''].filter(Boolean).join(' · '),
                           ),
+                        // The row's own verb (Linear's and Figma's people lists): what a press does, at its end.
+                        h.span
+                          .attr('data-part', 'follow-verb')
+                          .style({ color: followed(watcher) ? 'var(--mao-color-fg)' : 'var(--mao-color-fg-muted)', fontSize: '12px', whiteSpace: 'nowrap' })
+                          .children(followed(watcher) ? 'Following' : 'Follow'),
                       ),
                   ),
               ),
@@ -716,14 +733,6 @@ const effectUi = api => {
         .style({ display: 'inline-flex', alignItems: 'center' })
         .children(
           ...followedBy,
-          ...(state.narrow
-            ? []
-            : [
-                h.span
-                  .attr('data-presence', 'avatars')
-                  .style({ display: 'inline-flex', alignItems: 'center' })
-                  .children(...shown.map(avatarButton)),
-              ]),
           api.kit.Popover(h, {
             key: 'presence-list',
             props: { open: state.open, id: 'presence-list', triggerId: 'presence-chip', side: 'bottom', align: 'end', sideOffset: 4, collisionPadding: 8 },
@@ -741,18 +750,24 @@ const effectUi = api => {
                     .attr('aria-label', `${count}: ${names}`)
                     .attr('data-tip', names)
                     .attr('data-tip-side', 'bottom')
-                    .style(moreStyle(state.narrow))
+                    .attr('aria-expanded', state.open ? 'true' : 'false')
+                    .style(stackStyle(state.narrow))
+                    .on('pointerenter', Message.Hovered({ on: true }))
+                    .on('pointerleave', Message.Hovered({ on: false }))
                     .children(
-                      // A phone's header has room for one target: the stack itself opens the list, whose rows follow.
-                      ...(state.narrow
-                        ? [
-                            h.span
-                              .attr('aria-hidden', 'true')
-                              .style({ display: 'inline-flex', marginRight: extra > 0 ? '4px' : '0' })
-                              .children(...shown.map((watcher, index) => tile(h.span, watcher, index))),
-                          ]
-                        : []),
-                      h.span.attr('aria-hidden', 'true').children(extra > 0 ? `+${extra}` : state.narrow ? '' : '▾'),
+                      h.span
+                        .attr('data-part', 'presence-face')
+                        .style(faceStyle({ lit: state.open || state.hovered, counted: extra > 0 }))
+                        .children(
+                          h.span
+                            .attr('data-presence', 'avatars')
+                            .attr('aria-hidden', 'true')
+                            .style({ display: 'inline-flex', alignItems: 'center' })
+                            .children(
+                              ...shown.map((watcher, index) => tile(h.span, watcher, index).attr('data-followed', followed(watcher) ? 'true' : undefined)),
+                            ),
+                          ...(extra > 0 ? [h.span.attr('data-part', 'presence-extra').attr('aria-hidden', 'true').children(`+${extra}`)] : []),
+                        ),
                     ),
                 }),
                 ...(portal === undefined ? [] : [portal.children(popover.positioner(h.div.style(floatingStyle)).children(popover.popup(list())))]),
