@@ -53,6 +53,8 @@ const panel = '#browser-panel'
 /** The panel with its first read settled: `live` once `browser.snapshot` and `browser.screenshot` answered. */
 const livePanel = `${panel}[data-browser-state="live"]`
 const frameImage = '[data-browser-frame]'
+/** The panel's heading: the thread's title, read through `threads.get`. */
+const threadHeading = `${panel} [data-panel-title]`
 /** A PNG's base64 data URL always starts with the signature's own prefix: the image decodes to a PNG, not a placeholder. */
 const pngDataUrlPrefix = 'data:image/png;base64,iVBORw0KGgo'
 
@@ -132,7 +134,7 @@ const openPanel = (page: Page, viewport: Viewport, threadId: string) =>
 const documentWidths = (page: Page) =>
   Effect.promise(() => page.evaluate(() => ({ client: document.documentElement.clientWidth, scroll: document.documentElement.scrollWidth })))
 
-/** What the panel shows about its frame: the thread it names, the URL, and the image's own decoded size. */
+/** What the panel shows about its frame: the thread title it is headed with, the URL, and the image's own decoded size. */
 const frameOf = (page: Page) =>
   Effect.promise(async () => {
     const image = page.locator(frameImage).first()
@@ -144,7 +146,7 @@ const frameOf = (page: Page) =>
       return { color: getComputedStyle(node).color }
     })
     return {
-      thread: await page.locator('[data-browser-thread]').first().getAttribute('data-browser-thread'),
+      thread: await page.locator(threadHeading).first().innerText(),
       url: await page.locator('[data-browser-url]').first().innerText(),
       src: src ?? '',
       natural,
@@ -209,7 +211,8 @@ describe('the thread browser panel on the running app', () => {
             // The app's own door, as the page's connection calls it: fixtures are operations, never simulated input.
             const call = (operation: string, input: Schema.Json) => invokeOperation({ server, token, operation, input })
 
-            const created = yield* call('threads.create', { title: `Browser proof ${viewport.name}` })
+            const title = `Browser proof ${viewport.name}`
+            const created = yield* call('threads.create', { title })
             const threadId = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ id: Schema.String })))(created).id
             yield* call('browser.navigate', { threadId, url: `${fixture}/` })
 
@@ -222,7 +225,7 @@ describe('the thread browser panel on the running app', () => {
 
             yield* openPanel(page, viewport, threadId)
             const shown = yield* frameOf(page)
-            assert.strictEqual(shown.thread, threadId, 'the panel names the thread whose browser it shows')
+            assert.strictEqual(shown.thread, title, 'the panel is headed with the thread whose browser it shows')
             assert.isTrue(shown.url.startsWith(fixture), `the panel names the page the browser is on: ${shown.url}`)
             assert.isTrue(shown.src.startsWith(pngDataUrlPrefix), `the frame is a PNG the sidecar captured: ${shown.src.slice(0, 48)}`)
             assert.isAbove(shown.natural.width, 0, 'the browser decoded the frame to an image with a positive natural width')
@@ -248,7 +251,7 @@ describe('the thread browser panel on the running app', () => {
             yield* Effect.promise(() => page.locator('[data-browser-action="close"]').first().click())
             yield* Effect.promise(() => page.locator('[data-browser-action="confirm-close"]').first().click())
             yield* seeVisible(page, `${panel}[data-browser-state="closed"]`, 60_000)
-            assert.strictEqual(yield* text(page, '[data-browser-thread]'), `thread ${threadId.slice(0, 8)}`)
+            assert.strictEqual(yield* text(page, threadHeading), title, 'the closed panel still names its thread')
             assert.strictEqual(yield* Effect.promise(() => page.locator(frameImage).count()), 0, 'a closed browser has no frame to show')
             assert.strictEqual(
               yield* Effect.promise(() => page.locator('[data-browser-action="refresh"]').count()),
