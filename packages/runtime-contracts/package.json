@@ -35,7 +35,8 @@
     "./ui": "./src/ui.ts",
     "./usage": "./src/usage.ts",
     "./usage-purpose": "./src/usage-purpose.ts",
-    "./page-commands": "./src/page-commands.ts"
+    "./page-commands": "./src/page-commands.ts",
+    "./which": "./src/which.ts"
   },
   "dependencies": {
     "@maocode/kernel": "workspace:*",

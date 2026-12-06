@@ -31,7 +31,8 @@ const agents = [
     modelPinned: true,
     fallbacks: [{ model: 'scripted/fast', enabled: false }],
   }),
-  agent('codex', { external: true }),
+  agent('codex', { external: true, available: true, description: 'Codex through `codex exec --json`.' }),
+  agent('vibe', { external: true, available: false, description: 'Mistral Vibe through `vibe -p`.' }),
 ]
 const loaded = AgentsMessage.Loaded({
   agents,
@@ -52,8 +53,13 @@ describe('the Agents panel', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(AgentsNoDeps, {})
       s.expectExact(LoadDirectory.make({})).resolve(LoadDirectory, loaded)
-      s.expect(Locator.attr('data-agents-count')).toHaveText('2')
+      // One rule with the composer's `@` (r35-img13, img14): every agent this machine can run, its CLI agents included and
+      // read-only (the CLI owns their model and tools); one whose CLI is not installed shows nowhere.
+      s.expect(Locator.attr('data-agents-count')).toHaveText('3')
+      s.expect(Locator.attr('data-agent-cli-row', 'codex')).toHaveText('codex@codexCodex through codex exec --json.')
+      s.expect(Locator.inside(Locator.attr('data-agent-cli-row', 'codex'), Locator.tag('button'))).toBeAbsent()
       s.expect(Locator.attr('data-agent-row', 'codex')).toBeAbsent()
+      s.expect(Locator.attr('data-agent-cli-row', 'vibe')).toBeAbsent()
       s.expect(Locator.attr('data-agent-line', 'reviewer')).toHaveText('scripted/default · high · Names what breaks.')
       s.click(rowButton('reviewer'))
       s.expectExact(LoadUsage.make({ handle: 'reviewer' })).resolve(LoadUsage, usage)

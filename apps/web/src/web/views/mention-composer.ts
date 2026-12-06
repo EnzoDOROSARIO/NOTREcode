@@ -130,6 +130,17 @@ const styles = {
     phone: { minHeight: '44px' },
   }),
   icon: css.class({ flex: 'none', color: 'fg-muted' }),
+  // An agent with no glyph: its initial in a 16 px tile, as the Agents panel draws it.
+  letter: css.class({
+    display: 'inline-grid',
+    placeItems: 'center',
+    width: '16px',
+    height: '16px',
+    borderRadius: 'xs',
+    backgroundColor: 'bg-active',
+    fontSize: '2xs',
+    fontWeight: 'semibold',
+  }),
   label: css.class({ flex: 'none', maxWidth: '60%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   handle: css.class({ flex: 'none', color: 'fg-muted', whiteSpace: 'nowrap' }),
   detail: css.class({ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'fg-muted', fontSize: 'sm' }),
@@ -154,11 +165,14 @@ const rowButton = (input: { readonly id: string; readonly row: MentionRow; reado
   button.id = input.id
   button.className = styles.row
   button.dataset.mention = input.row.kind
+  button.dataset['icon'] = input.row.icon
+  button.dataset['target'] = input.row.target
   button.dataset.active = input.active ? 'true' : 'false'
   button.setAttribute('role', 'option')
   button.setAttribute('aria-selected', String(input.active))
   const icon = document.createElement('span')
-  icon.className = `${mentionIcon(input.row.icon)} ${styles.icon}`
+  icon.className = input.row.icon === 'letter' ? `${styles.letter} ${styles.icon}` : `${mentionIcon(input.row.icon)} ${styles.icon}`
+  if (input.row.icon === 'letter') icon.textContent = input.row.label.trim().charAt(0).toUpperCase()
   icon.setAttribute('aria-hidden', 'true')
   const label = document.createElement('span')
   label.className = styles.label

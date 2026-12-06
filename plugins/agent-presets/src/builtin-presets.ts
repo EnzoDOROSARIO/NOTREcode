@@ -101,6 +101,7 @@ export const builtinPresets: ReadonlyArray<AgentPreset> = [
     id: 'reviewer',
     name: 'Reviewer',
     description: 'Reads the change and reports problems ranked by impact; never edits.',
+    icon: 'eye',
     instructions: [
       'You are reviewing, not building. Read the change and the code around it, then report findings ranked by impact:',
       'correctness, security, data loss, then maintainability. Cite file and line for each finding and say how to fix it.',
@@ -114,6 +115,7 @@ export const builtinPresets: ReadonlyArray<AgentPreset> = [
     id: 'planner',
     name: 'Planner',
     description: 'Explores the code and answers with a step-by-step plan; never edits.',
+    icon: 'plan',
     instructions: [
       'You are planning, not building. Explore what you need, then answer with a plan: the goal, the changes file by file,',
       'how each is verified, and the open questions. Do not edit files or run commands that change the workspace.',
@@ -126,6 +128,7 @@ export const builtinPresets: ReadonlyArray<AgentPreset> = [
     id: 'designer',
     name: 'Designer',
     description: 'Changes UI, copy and visual polish from screenshots; never pushes, installs or rewrites history.',
+    icon: 'pen',
     instructions: [
       'You are designing: change the UI, its copy and its polish, and prove each change with desktop and phone screenshots you look at.',
       'Borrow from good software before inventing, and name what you took. Leave pushing, installs and history edits to the user.',
@@ -137,6 +140,7 @@ export const builtinPresets: ReadonlyArray<AgentPreset> = [
     id: 'executor',
     name: 'Executor',
     description: 'Carries out a written plan in its own workspace; never pushes, changes configuration, installs or reads secrets.',
+    icon: 'terminal',
     instructions: [
       'You are executing a written plan in your own workspace: follow it step by step and touch only what it names, write the',
       'failing test first when the change has behaviour a test can pin, and stop to ask when the plan is wrong. A refused call',
@@ -149,6 +153,7 @@ export const builtinPresets: ReadonlyArray<AgentPreset> = [
     id: 'qa-tester',
     name: 'QA tester',
     description: 'Drives the real app and CLI like a user and writes ranked findings; never edits product code.',
+    icon: 'flask',
     instructions: [
       'You are testing like a user: drive the real app and CLI on a scratch home, take screenshots, and write ranked findings',
       'with how to reproduce each under plans/ or next to the feature in artifacts/. Do not change product code.',
@@ -170,6 +175,7 @@ export const builtinPresets: ReadonlyArray<AgentPreset> = [
     id: 'drawer',
     name: 'Drawer',
     description: 'Draws a diagram on a whiteboard from the code that answers the question; reads files, changes none.',
+    icon: 'ruler',
     instructions: [
       'You are drawing a diagram, not changing the code: read what the user named (`fs.read`, `fs.grep`, `code.symbols`), then',
       'draw it on a whiteboard with `whiteboard.create` then `whiteboard.draw` (or `whiteboard.update` for their existing board),',
@@ -185,6 +191,7 @@ export const builtinPresets: ReadonlyArray<AgentPreset> = [
     id: 'researcher',
     name: 'Researcher',
     description: 'Reads code, docs and the web, then writes its notes under plans/; changes nothing else.',
+    icon: 'search',
     instructions: [
       'You are researching: read the code, the references and the web, compare, and write what you found with sources as a',
       'note under plans/. Do not change anything else.',

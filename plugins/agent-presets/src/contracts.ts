@@ -65,6 +65,9 @@ export const AgentPreset = Schema.Struct({
   id: PresetId,
   name: Schema.NonEmptyString,
   description: Schema.String,
+  icon: Schema.optionalKey(Schema.String).annotate({
+    description: "The icon menus draw before its name, one of the page's icon names (eye, plan, terminal…); default a robot.",
+  }),
   /** The role prompt, appended to the agent's system prompt after a blank line. */
   instructions: Schema.String,
   /** A model route id (`provider/model`); used when neither the caller nor the thread names one. */

@@ -12,10 +12,19 @@ describe('the thread tools control', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ThreadToolsNoDeps, {})
       const presets = [
-        { id: 'careful', name: 'Careful', description: 'asks first', tools: { deny: ['fs.write'], rules: [{ tool: 'shell.run' }, { tool: 'vcs.push' }] } },
-        { id: 'reviewer', name: 'Reviewer', description: 'reads only', tools: null },
+        {
+          id: 'careful',
+          name: 'Careful',
+          description: 'asks first',
+          icon: null,
+          tools: { deny: ['fs.write'], rules: [{ tool: 'shell.run' }, { tool: 'vcs.push' }] },
+        },
+        { id: 'reviewer', name: 'Reviewer', description: 'reads only', icon: 'eye', tools: null },
       ]
       s.expectExact(Load.make()).resolve(Load, Message.Loaded({ thread: 't-1', presets, fallback: 'careful', current: 'careful', selectedBy: 'default' }))
+      // Each preset wears its own icon (r35-img15 drew one robot for all of them); one with none keeps the robot.
+      s.expect(Locator.attr('data-preset-icon', 'reviewer')).toHaveAttribute('data-icon', 'eye')
+      s.expect(Locator.attr('data-preset-icon', 'careful')).toHaveAttribute('data-icon', 'bot')
       const trigger = Locator.attr('id', 'thread-tools-t-1')
       s.expect(trigger).toHaveText('Careful')
       // The popover says what the preset refuses besides the tools it hides.
@@ -40,8 +49,8 @@ describe('the thread tools control', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ThreadToolsNoDeps, {})
       const presets = [
-        { id: 'careful', name: 'Careful', description: 'asks first', tools: { deny: ['fs.write'] } },
-        { id: 'reviewer', name: 'Reviewer', description: 'reads only', tools: { allow: ['fs.read'] } },
+        { id: 'careful', name: 'Careful', description: 'asks first', icon: null, tools: { deny: ['fs.write'] } },
+        { id: 'reviewer', name: 'Reviewer', description: 'reads only', icon: null, tools: { allow: ['fs.read'] } },
       ]
       // The thread does not exist yet: its agent (`@reviewer`) names the preset it starts with.
       // Loading again (its agent changed) drops an earlier pick: the tools follow the agent.

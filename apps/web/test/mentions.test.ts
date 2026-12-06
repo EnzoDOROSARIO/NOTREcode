@@ -65,13 +65,19 @@ const builtin = {
     kind: 'agent',
     title: 'Agents',
     icon: 'bot',
+    iconField: 'glyph',
     rank: 40,
     operation: 'agents.list',
     input: {},
     target: 'id',
+    label: ['{name}', '{id}'],
+    handle: ['@{id}'],
     detail: ['{description}'],
-    search: ['{id} {description}'],
-    skip: { field: 'enabled', equals: false },
+    search: ['{id} {name} {description}'],
+    skip: [
+      { field: 'enabled', equals: false },
+      { field: 'available', equals: false },
+    ],
   },
   skill: {
     _tag: 'MentionSource',
@@ -124,8 +130,9 @@ const answered = (input: { readonly files?: ReadonlyArray<string> } = {}) => [
   {
     source: builtin.agent,
     rows: [
-      { id: 'reviewer', description: 'Reviews a diff' },
+      { id: 'reviewer', name: 'Code reviewer', description: 'Reviews a diff', glyph: 'shield' },
       { id: 'retired', description: 'Turned off', enabled: false },
+      { id: 'vibe', description: 'Mistral Vibe through its CLI', external: true, available: false },
     ],
   },
   { source: builtin.skill, rows: [{ name: 'release-notes', description: 'Write release notes by area.' }] },
@@ -155,10 +162,41 @@ describe('the mentions the composer offers', () => {
     assert.deepStrictEqual([rows[2]?.label, rows[2]?.detail], ['src/', ''])
     assert.deepStrictEqual([rows[3]?.label, rows[3]?.detail], ['main.ts', 'src'])
     assert.deepStrictEqual([rows[6]?.label, rows[6]?.handle, rows[6]?.detail], ['Ship the strip', 'b:k3f9', 'Todo'])
-    // An agent turned off in the Agents panel is left out: mentions do not reach it.
+    // An agent turned off in the Agents panel is left out: mentions do not reach it. So is a CLI agent whose CLI this
+    // machine lacks (r35-img13), which the Agents panel leaves out too.
     assert.notInclude(
       rows.map(row => row.target),
       'retired',
+    )
+    assert.notInclude(
+      rows.map(row => row.target),
+      'vibe',
+    )
+    // Each agent wears its own glyph (r35-img13 drew one robot for all of them).
+    assert.strictEqual(rows[5]?.icon, 'shield')
+  })
+
+  it('an agent row reads as the Agents panel row: its name, its @handle, and its glyph or else its initial (r35-img13)', () => {
+    const rows = MentionRows.rank({
+      threadId: 't1',
+      now,
+      query: 'agent:',
+      sources: [
+        {
+          source: builtin.agent,
+          rows: [
+            { id: 'reviewer', name: 'Code reviewer', description: 'Reviews a diff', glyph: 'shield' },
+            { id: 'default', name: 'maocode', description: 'The default coding agent.', glyph: '' },
+          ],
+        },
+      ],
+    })
+    assert.deepStrictEqual(
+      rows.map(row => [row.label, row.handle, row.icon, row.target]),
+      [
+        ['Code reviewer', '@reviewer', 'shield', 'reviewer'],
+        ['maocode', '@default', 'letter', 'default'],
+      ],
     )
   })
 

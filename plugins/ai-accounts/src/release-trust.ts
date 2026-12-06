@@ -3,7 +3,7 @@ import * as Digest from 'effect/crypto/Digest'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { type ReleaseTrust, ReleaseTrustUnavailable } from './release-trust-contract.ts'
 import { boundedText } from './version-registry.ts'
-import { findOnPath } from './which.ts'
+import { findOnPath } from '@maocode/runtime-contracts/which'
 
 /**
  * What a machine accepts before it runs a downloaded maocode binary, in the order that fails closed: the file's SHA-256

@@ -7,7 +7,7 @@ import { harnessAdapters, type HarnessInventory, type Provider } from './version
 import type { UpdatePlans } from './update-plans.ts'
 import { boundedText } from './version-registry.ts'
 import { fnv1a } from './fingerprint.ts'
-import { findOnPath as findExecutable } from './which.ts'
+import { findOnPath as findExecutable } from '@maocode/runtime-contracts/which'
 import {
   type HarnessUpdateOutcome,
   type HarnessUpdatePlan,

@@ -14,6 +14,7 @@
  * that skill into the turn the message starts (the skills plugin's `slash.ts`).
  */
 import { Mentions } from '@maocode/runtime-contracts/mention-tokens'
+import { isMask } from '@maocode/web-plugin/icons'
 import { type ComposerCommand, type MentionSource, type UiContribution, uiContributions } from '@maocode/runtime-contracts/ui'
 import { Clock, Effect, Schema } from 'effect'
 import { describeError } from '../errors.ts'
@@ -117,6 +118,16 @@ interface MentionInput {
 
 const { fieldOf, textOf } = MentionTemplating
 
+/**
+ * A row's icon: the one its `iconField` names when the page draws that name (an agent's glyph); a row whose field names
+ * none wears its label's initial (`letter`, as the Agents panel's tile), so two agents never share one robot.
+ */
+const iconOf = (source: MentionSource, row: Schema.Json) => {
+  if (source.iconField === undefined) return source.icon ?? 'dots'
+  const named = textOf(fieldOf(row, source.iconField))
+  return isMask(named) ? named : 'letter'
+}
+
 const filled = (templates: ReadonlyArray<string> | undefined, row: Schema.Json, now: number) => MentionTemplating.filled(templates, { row, now })
 
 /**
@@ -202,7 +213,7 @@ const listRows = (input: {
   const drawn = input.rows.flatMap(row => {
     const target = textOf(fieldOf(row, source.target ?? ''))
     if (target === '') return []
-    if (source.skip !== undefined && fieldOf(row, source.skip.field) === source.skip.equals) return []
+    if (source.skip?.some(rule => fieldOf(row, rule.field) === rule.equals) === true) return []
     if (source.needsThread === true && target === input.threadId) return []
     const label = filled(source.label, row, input.now)[0] ?? target
     const search = filled(source.search, row, input.now).join(' ')
@@ -213,7 +224,7 @@ const listRows = (input: {
           key: `mention:${source.kind}:${target}`,
           kind: source.kind,
           group: source.title,
-          icon: source.icon ?? 'dots',
+          icon: iconOf(source, row),
           label,
           handle: filled(source.handle, row, input.now)[0] ?? '',
           detail: filled(source.detail, row, input.now).join(' · '),

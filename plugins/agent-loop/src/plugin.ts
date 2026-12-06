@@ -439,7 +439,8 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
           plugin: 'agent-loop',
           part: 'commands',
           entries: [
-            // The composer's `@` lists the agents a delegation can name; one turned off in the Agents panel is left out.
+            // The composer's `@` lists the agents the Agents panel shows (`available` not false: a CLI agent whose CLI this
+            // machine lacks is left out of both), minus the ones turned off there; each row wears its agent's glyph.
             {
               _tag: 'MentionSource',
               plugin: 'agent-loop',
@@ -447,13 +448,20 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
               kind: 'agent',
               title: 'Agents',
               icon: 'bot',
+              iconField: 'glyph',
               rank: 40,
               operation: 'agents.list',
               input: {},
               target: 'id',
+              // The Agents panel's row: its name, its @handle beside it, then its description.
+              label: ['{name}', '{id}'],
+              handle: ['@{id}'],
               detail: ['{description}'],
-              search: ['{id} {description}'],
-              skip: { field: 'enabled', equals: false },
+              search: ['{id} {name} {description}'],
+              skip: [
+                { field: 'enabled', equals: false },
+                { field: 'available', equals: false },
+              ],
               chip: {
                 read: { operation: 'agents.list', input: {}, match: 'id' },
                 label: ['{name}', '{id}'],

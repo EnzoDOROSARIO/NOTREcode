@@ -31,6 +31,7 @@ import {
   builtInHandle,
 } from '../contracts.ts'
 import { AgentTones, chromeMasks, glyphMasks } from './agent-glyphs.ts'
+import { BrandMarks } from '@maocode/web-plugin/provider-icon'
 import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
@@ -400,6 +401,8 @@ export class RemoveAgent extends Command.Service<RemoveAgent>()('agents-panel/Re
 
 const AgentsModel = Schema.Struct({
   agents: Schema.Array(AgentInfo),
+  /** The CLI agents this machine can run (`agent-runtimes`): listed read-only, since their CLI owns model and tools. */
+  cli: Schema.Array(AgentInfo),
   /** `false` until the first read answered: the list says "reading", not "no agents". */
   loaded: Schema.Boolean,
   loadError: Schema.String,
@@ -556,6 +559,9 @@ const styles = {
     fontSize: 'xs',
   }),
   rowLine: css.class({ color: 'fg-muted', fontSize: 'xs' }),
+  // A CLI agent's row reads, never opens: no pointer over it.
+  cliMain: css.class({ cursor: 'default' }),
+  code: css.class({ fontFamily: 'mono', fontSize: 'code' }),
   tile: css.class({
     display: 'inline-flex',
     flex: 'none',
@@ -993,6 +999,39 @@ const listRow = AgentsDef.fragment((h, model: AgentsModel, agent: AgentInfo) => 
         ),
       switchControl(h, agent.id, enabled, `${enabled ? 'Turn off' : 'Turn on'} @${agent.id}`, false),
       agentMenu(h, model, agent, agent.id, false),
+    )
+})
+
+/**
+ * A CLI agent (Codex, Claude Code…): the same row without the editor, the switch or the menu, because its CLI owns its
+ * model and tools; its line says which command runs it, with the command drawn as code.
+ */
+const cliRow = AgentsDef.fragment((h, agent: AgentInfo) => {
+  const name = agent.name ?? agent.id
+  // Its maker's mark (Codex, Claude, Copilot…), as the composer's agent picker draws it.
+  const brand = BrandMarks.of({ agent: agent.id })
+  return h.li
+    .key(agent.id)
+    .attr('data-agent-cli-row', agent.id)
+    .class(styles.row)
+    .children(
+      h.div.class(classes(styles.rowMain, styles.cliMain)).children(
+        h.span
+          .class(styles.rowHead)
+          .children(
+            brand === null
+              ? glyphTile(h, glyphOf(agent.glyph), name, AgentTones.of({ handle: agent.id, tone: agent.tone ?? null }), false)
+              : BrandMarks.mark(h, { brand, size: 'md' }),
+            h.span.class(styles.rowName).children(name),
+            h.span.class(styles.handle).children(`@${agent.id}`),
+          ),
+        h.span.class(classes(styles.rowLine, truncate)).children(
+          ...agent.description
+            .split(/(`[^`]+`)/u)
+            .filter(piece => piece !== '')
+            .map(piece => (piece.startsWith('`') && piece.endsWith('`') ? h.code.class(styles.code).children(piece.slice(1, -1)) : piece)),
+        ),
+      ),
     )
 })
 
@@ -1508,7 +1547,7 @@ const listPane = AgentsDef.fragment((h, model: AgentsModel) => {
     .attr('aria-label', 'Agents')
     .attr('data-agents-list', '')
     .class(styles.list)
-    .children(...model.agents.map(agent => listRow(h, model, agent)))
+    .children(...model.agents.map(agent => listRow(h, model, agent)), ...model.cli.map(agent => cliRow(h, agent)))
 })
 
 /** The routes with the one at `index` moved by `delta`; the one that becomes first runs, so it is switched on. */
@@ -1534,6 +1573,7 @@ export const AgentsNoDeps = AgentsDef.make({
   init: $ =>
     $.set({
       agents: [],
+      cli: [],
       loaded: false,
       loadError: '',
       models: [],
@@ -1559,7 +1599,9 @@ export const AgentsNoDeps = AgentsDef.make({
       // A fresh read refreshes a clean editor; one holding edits keeps them.
       const fresh = current !== undefined && !isDirty($.model) ? draftOf(current) : undefined
       const read = $.evolve({
-        agents: agents.filter(agent => agent.external !== true),
+        // The composer's `@` lists the same agents (`available` not false); only the loop's own ones are edited here.
+        agents: agents.filter(agent => agent.external !== true && agent.available !== false),
+        cli: agents.filter(agent => agent.external === true && agent.available !== false),
         models: [...models],
         accounts: [...accounts],
         presets: [...presets],
@@ -1678,12 +1720,15 @@ export const AgentsNoDeps = AgentsDef.make({
       .class(classes(styles.root, phoneTargets))
       .children(
         h.header.class(styles.pageHead).children(
-          h.h1
-            .class(styles.titleRow)
-            .children(
-              h.span.class(styles.title).children('Agents'),
-              model.loaded ? h.span.attr('data-agents-count', '').class(styles.count).children(String(model.agents.length)) : [],
-            ),
+          h.h1.class(styles.titleRow).children(
+            h.span.class(styles.title).children('Agents'),
+            model.loaded
+              ? h.span
+                  .attr('data-agents-count', '')
+                  .class(styles.count)
+                  .children(String(model.agents.length + model.cli.length))
+              : [],
+          ),
           Button(h, { props: { type: 'button' }, onPress: AgentsMessage.ClickedNew() })
             .attr('data-agent-action', 'new')
             .class(buttonClasses.primarySm)

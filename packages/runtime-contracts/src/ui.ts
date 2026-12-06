@@ -620,6 +620,8 @@ export const UiContribution = Schema.Union([
     /** The section head its rows sit under; two sources with one title share it (`Threads and files`). */
     title: Schema.NonEmptyString,
     icon: Schema.optionalKey(Schema.String),
+    /** The row field naming the row's own icon (an agent's glyph), drawn when the page knows that name; else the label's initial. */
+    iconField: Schema.optionalKey(FieldPath),
     /** Where its rows sit in a bare `@` list, lowest first. */
     rank: Schema.Number,
     /** How many rows a bare `@` shows (default 6); a typed prefix always shows 6. */
@@ -640,8 +642,8 @@ export const UiContribution = Schema.Union([
     search: Schema.optionalKey(MentionTemplates),
     /** `true`: offered only in a thread that exists, and never the focused thread itself as a target. */
     needsThread: Schema.optionalKey(Schema.Boolean),
-    /** Rows whose `field` holds `equals` are left out (an agent turned off). */
-    skip: Schema.optionalKey(Schema.Struct({ field: FieldPath, equals: Schema.Json })),
+    /** Rows where any `field` holds its `equals` are left out (an agent turned off, or one this machine cannot run). */
+    skip: Schema.optionalKey(Schema.Array(Schema.Struct({ field: FieldPath, equals: Schema.Json }))),
     chip: Schema.optionalKey(MentionChip),
   }).check(
     Schema.makeFilter(source =>

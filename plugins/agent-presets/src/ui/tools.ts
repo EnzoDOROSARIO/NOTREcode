@@ -3,6 +3,7 @@ import { Html } from '@effect/ui/html'
 import { Menu } from '@effect/ui-kit'
 import { css } from '@maocode/design/css'
 import { IslandEvents, type IslandModule, IslandParams } from '@maocode/web-plugin'
+import { iconMasks, isMask } from '@maocode/web-plugin/icons'
 import { KernelClient } from '@maocode/web-plugin/client'
 import { describeError } from '@maocode/web-plugin/errors'
 import { agentsGet } from '@maocode/agent-loop/contracts'
@@ -32,7 +33,13 @@ const Tools = Schema.Union([
     rules: Schema.optionalKey(Schema.Array(Schema.Struct({ tool: Schema.String }))),
   }),
 ])
-const Entry = Schema.Struct({ id: Schema.String, name: Schema.String, description: Schema.String, tools: Schema.NullOr(Tools) })
+const Entry = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  description: Schema.String,
+  icon: Schema.NullOr(Schema.String),
+  tools: Schema.NullOr(Tools),
+})
 type Entry = typeof Entry.Type
 
 const SelectedBy = Schema.Literals(['thread', 'agent', 'default', 'opted-out', 'none'])
@@ -79,6 +86,7 @@ export class Load extends Command.Service<Load>()('agent-presets-tools/Load', { 
                 id: preset.id,
                 name: preset.name,
                 description: preset.description,
+                icon: preset.icon ?? null,
                 tools: preset.tools ?? null,
               })),
               fallback: list.default,
@@ -133,21 +141,18 @@ const mask = {
 } as const
 
 const icons = {
-  wrench: css.class(mask, {
-    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z'/%3E%3C/svg%3E")`,
-  }),
-  bot: css.class(mask, {
-    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='4' y='8' width='16' height='12' rx='2'/%3E%3Cpath d='M12 4v4'/%3E%3Cpath d='M9 13v2'/%3E%3Cpath d='M15 13v2'/%3E%3Cpath d='M2 14h2'/%3E%3Cpath d='M20 14h2'/%3E%3C/svg%3E")`,
-  }),
   layers: css.class(mask, {
     maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 2 2 7l10 5 10-5-10-5z'/%3E%3Cpath d='m2 17 10 5 10-5'/%3E%3Cpath d='m2 12 10 5 10-5'/%3E%3C/svg%3E")`,
   }),
   reset: css.class(mask, {
     maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 12a9 9 0 1 0 3-6.7L3 8'/%3E%3Cpath d='M3 3v5h5'/%3E%3C/svg%3E")`,
   }),
-  check: css.class(mask, {
-    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E")`,
-  }),
+}
+
+/** A preset's own icon (the page's masks, as its `icon` names one), else the robot every agent role wore before. */
+const presetIcon = <M>(h: Html.H<M>, preset: Entry) => {
+  const name = preset.icon !== null && isMask(preset.icon) ? preset.icon : 'bot'
+  return h.span.class(iconMasks[name]).attr('aria-hidden', 'true').attr('data-preset-icon', preset.id).attr('data-icon', name)
 }
 
 const styles = {
@@ -316,7 +321,7 @@ export const ThreadToolsNoDeps = ToolsDef.make({
             .attr('data-tip', model.error ?? (changed ? `${label}, changed for this thread` : label))
             .class(styles.trigger)
             .children(
-              h.span.class(icons.wrench).attr('aria-hidden', 'true'),
+              h.span.class(iconMasks.wrench).attr('aria-hidden', 'true'),
               h.span.class(styles.label).attr('data-part', 'tools-label').children(label),
               ...(changed ? [h.span.class(styles.dot).attr('aria-hidden', 'true')] : []),
               ...(model.error === null ? [] : [h.span.attr('role', 'alert').class(styles.handle).children('!')]),
@@ -343,10 +348,10 @@ export const ThreadToolsNoDeps = ToolsDef.make({
                       .attr('data-preset-option', preset.id)
                       .attr('data-tip', preset.description)
                       .children(
-                        h.span.class(icons.bot).attr('aria-hidden', 'true'),
+                        presetIcon(h, preset),
                         h.span.class(styles.entryLabel).children(`${preset.name}'s tools`),
                         h.span.class(styles.handle).children(`@${preset.id}`),
-                        h.span.class(styles.check).children(menu.radioItemIndicator({ element: h.span.class(icons.check), value: preset.id }) ?? []),
+                        h.span.class(styles.check).children(menu.radioItemIndicator({ element: h.span.class(iconMasks.check), value: preset.id }) ?? []),
                       ),
                   ),
                   menu
@@ -356,7 +361,7 @@ export const ThreadToolsNoDeps = ToolsDef.make({
                     .children(
                       h.span.class(icons.layers).attr('aria-hidden', 'true'),
                       h.span.class(styles.entryLabel).children('All tools'),
-                      h.span.class(styles.check).children(menu.radioItemIndicator({ element: h.span.class(icons.check), value: none }) ?? []),
+                      h.span.class(styles.check).children(menu.radioItemIndicator({ element: h.span.class(iconMasks.check), value: none }) ?? []),
                     ),
                 ),
                 h.div.class(styles.separator),

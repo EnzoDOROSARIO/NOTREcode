@@ -38,6 +38,7 @@ import { ExternalThreadHistory } from './history.ts'
 import { cliModel, Protocols } from './protocols.ts'
 import { McpGateway } from './mcp-gateway.ts'
 import { externalTurnBody } from './turn.ts'
+import { cliInstalled } from './cli-installed.ts'
 import { RunStates } from '@maocode/runs/contracts'
 
 const activeStates = ['queued', 'running', 'waitingApproval', 'waiting', 'paused'] as const
@@ -207,6 +208,8 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         if (claims.get(threadId)?.runId === runId) claims.delete(threadId)
       }
       const info = infoOf(definition)
+      // Probed at most once a minute: a CLI installed while maocode runs shows up without a restart.
+      const installed = yield* Effect.cachedWithTTL(cliInstalled({ fs: fileSystem, path })(binary), '1 minute')
       const kind = externalTurnKindOf(definition.id)
       const body = externalTurnBody({
         binary,
@@ -387,10 +390,11 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               // the caller reads it, leaving every other entry as its own plugin described it.
               const selected = yield* selectedDefaultAgent
               const listed = agents.some(agent => agent.id === definition.id) ? agents : [...agents, { ...info, isDefault: selected === definition.id }]
-              const marked =
-                selected !== definition.id
-                  ? listed
-                  : listed.map(agent => (agent.isDefault === (agent.id === definition.id) ? agent : { ...agent, isDefault: agent.id === definition.id }))
+              const available = yield* installed
+              const marked = listed.map(agent => {
+                const isDefault = selected === definition.id ? agent.id === definition.id : agent.isDefault
+                return agent.id === definition.id ? { ...agent, isDefault, available } : isDefault === agent.isDefault ? agent : { ...agent, isDefault }
+              })
               if (input.includeModels !== true) return marked
               const kernel = yield* Kernel
               const knows = Option.isSome(yield* Effect.option(kernel.operation(agentExternalModels.id)))

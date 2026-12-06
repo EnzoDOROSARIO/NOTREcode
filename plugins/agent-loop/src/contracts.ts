@@ -107,6 +107,11 @@ export const AgentInfo = Schema.Struct({
   /** True for an agent a CLI runs (`agent-runtimes`): a native model id cannot run on it, and its ids cannot run natively. */
   external: Schema.optionalKey(Schema.Boolean),
   /**
+   * `false`: this machine cannot run it (an external agent whose CLI is not installed), so the `@` menu and the Agents
+   * panel leave it out. Absent: nothing says otherwise (a native agent, or a CLI whose reach nobody checked).
+   */
+  available: Schema.optionalKey(Schema.Boolean),
+  /**
    * The exact model ids this agent offers, present only when the caller asked (`agents.list { includeModels: true }`):
    * reading them starts a CLI, so a plain agents list never does.
    */

@@ -14,7 +14,7 @@ import {
   type InstallRuntime,
 } from './harness-install-contract.ts'
 import { boundedText } from './version-registry.ts'
-import { findOnPath as findExecutable } from './which.ts'
+import { findOnPath as findExecutable } from '@maocode/runtime-contracts/which'
 
 /** How long one install may run: a vendor script downloads a runtime, so it is bounded but not impatient. */
 const installTimeoutMs = 10 * 60_000
