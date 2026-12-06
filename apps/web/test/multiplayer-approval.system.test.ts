@@ -13,7 +13,9 @@ import { servedBundle, setupLeft } from './served-app.ts'
  * "Approved by Bea" where the buttons were, and the owner never pressed anything.
  * The second case is D22 and M6: a link's viewer reads the parked call redacted while the owner reads it bound to its
  * directory and approves it.
- * `MAOCODE_SCREENSHOTS=1` writes `apps/web/artifacts/multiplayer-approval-{phone-01-asked,phone-02-approved,desktop-02-receipt,phone-03-viewer-redacted,desktop-03-bound}.png`.
+ * `MAOCODE_SCREENSHOTS=1` writes `apps/web/artifacts/multiplayer-approval-{phone-01-asked,phone-02-approved,desktop-02-receipt,phone-03-viewer-redacted,desktop-03-bound}.png`,
+ * and M10's `apps/web/artifacts/multiplayer-inbox-{desktop-01-needs-action,phone-01-needs-action,phone-02-cleared}.png`: Sam at 1280 and
+ * Lee at 390 (shared with approve) find the ask in Needs action, Carol (read only) never does, and Sam's answer clears it.
  */
 
 const viewports: ReadonlyArray<Viewport> = [
@@ -138,6 +140,7 @@ const callOk = (options: { readonly url: string; readonly token: string; readonl
 
 const CreatedThread = Schema.Struct({ id: Schema.String })
 const MintedLink = Schema.Struct({ link: Schema.String })
+const InboxKinds = Schema.Struct({ items: Schema.Array(Schema.Struct({ kind: Schema.String })) })
 
 /**
  * Opens the thread the fixture names. The panel, not the header title, is the signal: a wide screen clips the title to
@@ -185,6 +188,8 @@ const multiplayerSession = (invite: InviteAsk) =>
       JSON.stringify([{ toolCalls: [{ name: 'fs_write', params: { path: 'notes.txt', content: 'token=sk-live-123\n' } }] }, { text: ['Written.'] }]),
     )
     const ownerToken = `owner-${crypto.randomUUID()}`
+    // Two people the owner shares the thread with by name (M10): Lee may approve, Carol only reads.
+    const people = { lee: `lee-${crypto.randomUUID()}`, carol: `carol-${crypto.randomUUID()}` }
     const port = yield* reservePort
     const publicUrl = `http://${tailnetHost}:${String(port)}`
     yield* fs.writeFileString(
@@ -195,7 +200,11 @@ const multiplayerSession = (invite: InviteAsk) =>
           server: {
             host: '127.0.0.1',
             port,
-            tokens: [{ token: 'secret:OWNER', participant: { id: 'owner', kind: 'human' } }],
+            tokens: [
+              { token: 'secret:OWNER', participant: { id: 'owner', kind: 'human' } },
+              { token: 'secret:LEE', participant: { id: 'lee', kind: 'human' } },
+              { token: 'secret:CAROL', participant: { id: 'carol', kind: 'human' } },
+            ],
             expose: ['@default', '@ui', '@admin'],
           },
           plugins: {
@@ -211,7 +220,12 @@ const multiplayerSession = (invite: InviteAsk) =>
     )
     const bundle = path.join(yield* servedBundle, 'mao.mjs')
     const serve = yield* Effect.acquireRelease(
-      startServe({ bundle, home: serveHome, outside, env: { MAOCODE_SECRET_OWNER: ownerToken, MAOCODE_SCRIPTED_MODEL: scriptFile } }),
+      startServe({
+        bundle,
+        home: serveHome,
+        outside,
+        env: { MAOCODE_SECRET_OWNER: ownerToken, MAOCODE_SECRET_LEE: people.lee, MAOCODE_SECRET_CAROL: people.carol, MAOCODE_SCRIPTED_MODEL: scriptFile },
+      }),
       ({ child }) => child.kill().pipe(Effect.ignore),
     )
     const browser = yield* Effect.acquireRelease(
@@ -320,7 +334,30 @@ const multiplayerSession = (invite: InviteAsk) =>
 
     const receivedBy = (page: Page) => (traffic.get(page) ?? []).join('\n')
 
-    return { outside, shoot, pageErrors, ownerParked, guestOnPhone, receipt, noSidewaysScroll, receivedBy }
+    /** The owner shares the thread with one person by name, with these rights. */
+    const share = (person: keyof typeof people, rights: ReadonlyArray<string>) =>
+      callOk({ url: serve.url, token: ownerToken, operation: 'threads.share', body: { thread: thread.id, with: person, rights } })
+
+    /** A person's own page, signed in with a login link minted by their token. */
+    const personOn = (person: keyof typeof people, viewport: Viewport) =>
+      Effect.gen(function* () {
+        const page = yield* open(viewport, `${person} ${viewport.name}`)
+        const link = Schema.decodeUnknownSync(Schema.fromJsonString(MintedLink))(
+          yield* callOk({ url: serve.url, token: people[person], operation: 'web.login', body: {} }),
+        )
+        yield* Effect.promise(() => page.goto(link.link))
+        yield* connected(page)
+        return page
+      })
+
+    /** Which kinds a person's Needs action tab lists, read over HTTP as that person. */
+    const needsActionOf = (person: keyof typeof people | 'owner') =>
+      Effect.map(
+        callOk({ url: serve.url, token: person === 'owner' ? ownerToken : people[person], operation: 'inbox.list', body: { view: 'needs-action' } }),
+        body => Schema.decodeUnknownSync(Schema.fromJsonString(InboxKinds))(body).items.map(item => item.kind),
+      )
+
+    return { outside, shoot, pageErrors, ownerParked, guestOnPhone, receipt, noSidewaysScroll, receivedBy, share, personOn, needsActionOf }
   })
 
 describe('web: multiplayer approval receipt', () => {
@@ -350,6 +387,55 @@ describe('web: multiplayer approval receipt', () => {
           yield* session.shoot(bea, 'multiplayer-approval-phone-02-approved.png')
           yield* session.shoot(owner, 'multiplayer-approval-desktop-02-receipt.png')
           yield* session.noSidewaysScroll(bea)
+          assert.deepStrictEqual(session.pageErrors, [], 'no page errors on any page')
+        }).pipe(Effect.scoped),
+      // A whole web build, a real `mao serve`, two Chromium contexts and a scripted turn parking on its approval.
+      240_000,
+    )
+
+    // M10 (plans/work/multiplayer.md §8.7): an approval reaches only the people who may decide it, in their bell's Needs
+    // action tab, and leaves it for all of them once anyone answers.
+    it.effect(
+      'Needs action reaches the people who may approve, never a reader, and clears for everyone once the owner answers',
+      () =>
+        Effect.gen(function* () {
+          const session = yield* multiplayerSession({ target: 'anyone' })
+          yield* session.share('lee', ['read', 'queue', 'approve'])
+          yield* session.share('carol', ['read'])
+          const owner = yield* session.ownerParked
+
+          // Sam's bell at 1280: the ask waits in Needs action (read already, since Sam has the thread open).
+          yield* Effect.promise(() => owner.locator('[data-rail-foot] #open-notifications').click())
+          yield* Effect.promise(() => owner.locator('[data-inbox-popover] [data-inbox-filter="needs-action"]').click())
+          yield* Effect.promise(() =>
+            owner.locator('[data-inbox-popover] [data-inbox-row]', { hasText: 'Approval needed' }).waitFor({ state: 'visible', timeout: 30_000 }),
+          )
+          yield* session.shoot(owner, 'multiplayer-inbox-desktop-01-needs-action.png')
+          yield* Effect.promise(() => owner.keyboard.press('Escape'))
+
+          // Lee at 390, shared with approve: the same ask in his sheet's Needs action tab.
+          const lee = yield* session.personOn('lee', viewports[1] ?? { name: 'phone', width: 390, height: 844, touch: true })
+          yield* Effect.promise(() => lee.locator('button', { hasText: /^Menu$/u }).click())
+          // Lee is not in the thread: the ask is unread and the pill wears the danger tone.
+          yield* Effect.promise(() => lee.locator('[data-badge="open-notifications"][data-tone="danger"]:visible').waitFor({ timeout: 30_000 }))
+          yield* Effect.promise(() => lee.locator('#open-notifications:visible').click())
+          const sheet = lee.locator('[data-inbox-popover][role="dialog"]')
+          yield* Effect.promise(() => sheet.locator('[data-inbox-filter="needs-action"]').click())
+          yield* Effect.promise(() => sheet.locator('[data-inbox-row]', { hasText: 'Approval needed' }).waitFor({ state: 'visible', timeout: 30_000 }))
+          const tab = yield* Effect.promise(() => sheet.locator('[data-inbox-filter="needs-action"]').boundingBox())
+          assert.isAtLeast(tab?.height ?? 0, 44, 'a tab is a 44 px target on a phone')
+          yield* session.shoot(lee, 'multiplayer-inbox-phone-01-needs-action.png')
+          // Carol only reads the thread: she is never asked.
+          assert.deepStrictEqual(yield* session.needsActionOf('carol'), [])
+          assert.deepStrictEqual(yield* session.needsActionOf('lee'), ['needsApproval'])
+
+          // Sam approves: the ask leaves Lee's open sheet live, and nobody's Needs action holds it.
+          yield* Effect.promise(() => owner.locator('#approve').click())
+          yield* session.receipt(owner, '')
+          yield* Effect.promise(() => sheet.locator('text=Nothing needs you.').waitFor({ state: 'visible', timeout: 30_000 }))
+          yield* session.shoot(lee, 'multiplayer-inbox-phone-02-cleared.png')
+          for (const person of ['owner', 'lee', 'carol'] as const) assert.deepStrictEqual(yield* session.needsActionOf(person), [], person)
+          yield* session.noSidewaysScroll(lee)
           assert.deepStrictEqual(session.pageErrors, [], 'no page errors on any page')
         }).pipe(Effect.scoped),
       // A whole web build, a real `mao serve`, two Chromium contexts and a scripted turn parking on its approval.

@@ -296,6 +296,16 @@
           "kind": "screenshot",
           "desktop": "apps/web/artifacts/chrome/inbox-01-popover-desktop.png",
           "phone": "apps/web/artifacts/chrome/inbox-01-popover-phone.png"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/multiplayer-approval.system.test.ts",
+          "test": "Needs action reaches the people who may approve, never a reader, and clears for everyone once the owner answers"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/multiplayer-inbox-desktop-01-needs-action.png",
+          "phone": "apps/web/artifacts/multiplayer-inbox-phone-01-needs-action.png"
         }
       ]
     }
