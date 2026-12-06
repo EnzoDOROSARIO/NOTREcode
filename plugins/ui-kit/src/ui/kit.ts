@@ -123,6 +123,8 @@ const styles = {
     color: 'fg',
     phone: { gridTemplateColumns: 'minmax(0, 1fr)' },
   }),
+  /** The sidebar is a column that scrolls: its search keeps its 32 px (44 on a phone) instead of shrinking to fit the list. */
+  search: css.class({ flex: 'none' }),
   sidebar: css.class({
     display: 'flex',
     flexDirection: 'column',
@@ -430,7 +432,7 @@ const sidebar = (h: H, model: KitModel, shown: KitCatalog) =>
         .attr('aria-label', 'Search components and tokens')
         .attr('placeholder', 'Search the kit')
         .attr('autocomplete', 'off')
-        .class(panelClasses.search)
+        .class(classes(panelClasses.input, styles.search))
         .value(model.query)
         .on('input', ({ value }) => KitMessage.Searched({ value })),
       h.ul.class(styles.navList).children(navButton(h, model, '', 'Overview')),
