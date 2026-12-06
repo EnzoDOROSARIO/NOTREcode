@@ -147,6 +147,8 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "mcp.approvals.revoke",
   "mcp.servers.add",
   "mcp.servers.config",
+  "mcp.servers.disable",
+  "mcp.servers.enable",
   "mcp.servers.list",
   "mcp.servers.login",
   "mcp.servers.loginComplete",
@@ -504,7 +506,7 @@ export type Stdio = { readonly _tag: "Stdio"; readonly command: string; readonly
 export type Http = { readonly _tag: "Http"; readonly url: string; readonly headers?: { readonly [key: string]: string } }
 export type Server = { readonly name: string; readonly transport: Stdio | Http; readonly subscribe?: ReadonlyArray<string>; readonly tools?: ReadonlyArray<string> }
 export type ServerInfo = { readonly name: string; readonly version: string }
-export type McpServersAddOutput = { readonly name: string; readonly transport: "stdio" | "http"; readonly target: string; readonly state: "connected" | "failed" | "disconnected"; readonly error: string | null; readonly operations: ReadonlyArray<string>; readonly serverInfo: ServerInfo | null }
+export type McpServersAddOutput = { readonly name: string; readonly transport: "stdio" | "http"; readonly target: string; readonly state: "connected" | "failed" | "disconnected"; readonly error: string | null; readonly operations: ReadonlyArray<string>; readonly serverInfo: ServerInfo | null; readonly enabled: boolean }
 export type McpServersRemoveOutput = { readonly name: string; readonly removed: boolean }
 export type MembersAcceptOutput = { readonly org: string; readonly participant: string; readonly name: string | null; readonly source: "local" | "token" | "device" | "peer" | "agent"; readonly role: string; readonly project: string | null; readonly reportsTo: string | null; readonly addedBy: string; readonly addedAt: number }
 export type Request = { readonly id: string; readonly org: string; readonly participant: string; readonly installation: string | null; readonly kind: "join" | "hire"; readonly note: string | null; readonly role: string | null; readonly requestedBy: string | null; readonly state: "pending" | "allowed" | "refused" | "withdrawn"; readonly createdAt: number; readonly decidedBy: string | null; readonly decidedAt: number | null }
@@ -826,6 +828,8 @@ export interface ExposedOperations {
   readonly "mcp.approvals.revoke": { readonly kind: "mutation"; readonly input: { readonly id: string }; readonly output: { readonly id: string; readonly revoked: boolean } }
   readonly "mcp.servers.add": { readonly kind: "mutation"; readonly input: { readonly server: Server; readonly replace?: boolean }; readonly output: McpServersAddOutput }
   readonly "mcp.servers.config": { readonly kind: "query"; readonly input: { readonly name?: string }; readonly output: ReadonlyArray<{ readonly server: Server; readonly redacted: ReadonlyArray<string> }> }
+  readonly "mcp.servers.disable": { readonly kind: "mutation"; readonly input: { readonly name: string }; readonly output: McpServersAddOutput }
+  readonly "mcp.servers.enable": { readonly kind: "mutation"; readonly input: { readonly name: string }; readonly output: McpServersAddOutput }
   readonly "mcp.servers.list": { readonly kind: "query"; readonly input: unknown; readonly output: ReadonlyArray<McpServersAddOutput> }
   readonly "mcp.servers.login": { readonly kind: "mutation"; readonly input: { readonly name: string; readonly redirectUri: string; readonly clientId?: string }; readonly output: { readonly name: string; readonly authorizationUrl: string; readonly state: string } }
   readonly "mcp.servers.loginComplete": { readonly kind: "mutation"; readonly input: { readonly state: string; readonly code: string }; readonly output: McpServersAddOutput }

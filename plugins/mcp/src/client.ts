@@ -475,6 +475,7 @@ export const makeConnectionPool = (options: PoolOptions) => {
       onNone: () => null,
       onSome: info => ({ name: info.name, version: info.version }),
     }),
+    enabled: true,
   })
 
   /** A connection that is down from the start: it lists the tools the server answered last time, and the first call connects. */

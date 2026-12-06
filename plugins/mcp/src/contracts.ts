@@ -311,6 +311,8 @@ export const ServerStatus = Schema.Struct({
   /** Operation ids registered for this server's tools. */
   operations: Schema.Array(Schema.String),
   serverInfo: Schema.NullOr(Schema.Struct({ name: Schema.String, version: Schema.String })),
+  /** `false`: switched off with mcp.servers.disable: kept configured, never connected, no tools until mcp.servers.enable. */
+  enabled: Schema.Boolean,
 })
 export type ServerStatus = typeof ServerStatus.Type
 
@@ -452,6 +454,27 @@ export const mcpServersRemove = defineOperation({
   error: ServersError,
 })
 
+const SwitchInput = Schema.Struct({ name: Schema.String.annotate({ description: 'The MCP server, as `mao mcp list` names it.' }) })
+
+export const mcpServersDisable = defineOperation({
+  id: 'mcp.servers.disable',
+  kind: 'mutation',
+  description:
+    'Switch an MCP server off: it disconnects and its tools leave every agent, but its configuration stays, and saving it again keeps it off. Runs only when the user asked; `mcp.servers.enable` switches it back on.',
+  input: SwitchInput,
+  output: ServerStatus,
+  error: ServersError,
+})
+
+export const mcpServersEnable = defineOperation({
+  id: 'mcp.servers.enable',
+  kind: 'mutation',
+  description: 'Switch an MCP server back on: it connects and registers its tools again. Runs only when the user asked; `mcp.servers.disable` reverses it.',
+  input: SwitchInput,
+  output: ServerStatus,
+  error: ServersError,
+})
+
 export const ServerConfigReport = Schema.Struct({
   /** The stored configuration with every credential-looking literal (by name or shape) replaced by a `secret:<KEY>` reference. */
   server: ServerConfig,
@@ -588,6 +611,8 @@ export const operations = [
   mcpServersAdd,
   mcpServersList,
   mcpServersRemove,
+  mcpServersDisable,
+  mcpServersEnable,
   mcpServersRefresh,
   mcpServersConfig,
   mcpServersLogin,

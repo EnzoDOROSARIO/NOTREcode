@@ -566,6 +566,9 @@ export const adminOperations: ReadonlyArray<string> = [
   'mcp.servers.add',
   'mcp.servers.refresh',
   'mcp.servers.remove',
+  // Switching a server off or on (its configuration kept) is the same owner decision as adding or removing it.
+  'mcp.servers.disable',
+  'mcp.servers.enable',
   // Signing in to a remote server stores its tokens as this installation's secrets: an owner decision like adding it.
   'mcp.servers.login',
   'mcp.servers.loginComplete',

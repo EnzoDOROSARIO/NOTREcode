@@ -8,6 +8,8 @@ import {
   ServerStatus,
   mcpServersAdd,
   mcpServersConfig,
+  mcpServersDisable,
+  mcpServersEnable,
   mcpServersList,
   mcpServersRefresh,
   mcpServersRemove,
@@ -22,6 +24,7 @@ import { askPerson } from '@maocode/web-plugin/ask-person'
 import { PageDialog } from '@maocode/web-plugin/dialog'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { iconMasks } from '@maocode/web-plugin/icons'
+import { switchControl } from '@maocode/web-plugin/switch'
 import { type FormField, ServerForm, ServerModel } from './server-model.ts'
 import { mcpServersSettingsSection } from '../ui-metadata.ts'
 
@@ -42,6 +45,8 @@ export const McpServersMessage = UiSchema.TaggedEnum({
   Loaded: { servers: Schema.Array(ServerStatus) },
   Refreshed: { servers: Schema.Array(ServerStatus) },
   ClickedReconnect: { name: Schema.String },
+  ClickedSwitch: { name: Schema.String, enabled: Schema.Boolean },
+  Switched: { server: ServerStatus },
   ClickedRefresh: {},
   ClickedRemove: { name: Schema.String },
   CancelledRemove: {},
@@ -96,6 +101,22 @@ export class ReconnectServer extends Command.Service<ReconnectServer>()('mcp-ser
       const client = yield* KernelClient
       return ({ name }: { readonly name: string }) =>
         client.invoke(mcpServersRefresh, { name }).pipe(answered(servers => McpServersMessage.Refreshed({ servers })))
+    }),
+  )
+}
+
+/** `mcp.servers.enable` / `mcp.servers.disable`: the switch, whose answer is how the server stands now. */
+export class SwitchServer extends Command.Service<SwitchServer>()('mcp-servers-island/SwitchServer', {
+  args: { name: Schema.String, enabled: Schema.Boolean },
+  success: McpServersMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return (input: { readonly name: string; readonly enabled: boolean }) =>
+        client
+          .invoke(input.enabled ? mcpServersEnable : mcpServersDisable, { name: input.name })
+          .pipe(answered((server: ServerStatus) => McpServersMessage.Switched({ server })))
     }),
   )
 }
@@ -339,6 +360,7 @@ const styles = {
     backgroundColor: 'fg-subtle',
     '&[data-state="connected"]': { backgroundColor: 'success' },
     '&[data-state="failed"]': { backgroundColor: 'danger' },
+    '&[data-state="off"]': { backgroundColor: 'transparent', borderWidth: '1px', borderStyle: 'solid', borderColor: 'fg-subtle' },
   }),
   failure: css.class({ color: 'danger-ink' }),
   actions: css.class({ display: 'flex', flex: 'none', alignItems: 'center', gap: 0.5 }),
@@ -451,7 +473,7 @@ const ghostIcon = (
 
 /** The fix a state calls for: a failed or disconnected server reconnects; a connected one needs nothing loud. */
 const fixOf = (h: H, model: McpServersModel, row: ServerRow) =>
-  row.state === 'connected'
+  row.state === 'connected' || !row.enabled
     ? []
     : Button(h, { props: { type: 'button', disabled: model.busy }, onPress: McpServersMessage.ClickedReconnect({ name: row.name }) })
         .attr('data-mcp-action', 'reconnect')
@@ -479,8 +501,11 @@ const serverRow = McpServersDef.fragment((h, model: McpServersModel, row: Server
             .class(styles.status)
             .attr('data-mcp-status', '')
             .children(
-              h.span.class(styles.dot).attr('data-state', row.state).attr('aria-hidden', 'true'),
-              h.span.class(classes(truncate, row.state === 'failed' && styles.failure)).children(ServerModel.statusLine(row)),
+              h.span
+                .class(styles.dot)
+                .attr('data-state', row.enabled ? row.state : 'off')
+                .attr('aria-hidden', 'true'),
+              h.span.class(classes(truncate, row.enabled && row.state === 'failed' && styles.failure)).children(ServerModel.statusLine(row)),
             ),
         ),
         h.div.class(styles.actions).children(
@@ -493,6 +518,20 @@ const serverRow = McpServersDef.fragment((h, model: McpServersModel, row: Server
             .attr('aria-expanded', String(open))
             .attr('aria-controls', detailsId)
             .children(icon(h, 'dots')),
+          // dshfiles' enable switch: off keeps the configuration and takes the tools away; the tip names the command.
+          h.span
+            .attr('data-mcp-switch', row.name)
+            .attr('data-tip', `mao mcp ${row.enabled ? 'disable' : 'enable'} ${row.name}`)
+            .children(
+              switchControl(h, {
+                id: `mcp-switch-${row.name}`,
+                label: `${row.name} ${row.enabled ? 'on' : 'off'}`,
+                checked: row.enabled,
+                disabled: model.busy,
+                showLabel: false,
+                onToggle: McpServersMessage.ClickedSwitch({ name: row.name, enabled: !row.enabled }),
+              }),
+            ),
         ),
       ),
       open
@@ -863,6 +902,13 @@ export const McpServersNoDeps = McpServersDef.make({
     },
     ClickedReconnect: ($, { name }) => $.evolve({ busy: true, notice: '', error: '' }).run(ReconnectServer.make({ name })),
     ClickedRefresh: $ => $.evolve({ busy: true, notice: '', error: '' }).run(RefreshServers.make({})),
+    ClickedSwitch: ($, { name, enabled }) => $.evolve({ busy: true, notice: '', error: '' }).run(SwitchServer.make({ name, enabled })),
+    Switched: ($, { server }) =>
+      $.evolve({
+        busy: false,
+        servers: withServer($.model.servers, server),
+        notice: server.enabled ? `${server.name} is on: ${ServerModel.statusLine(server)}.` : `${server.name} is off: its tools are gone until you turn it on.`,
+      }),
     ClickedRemove: ($, { name }) => $.evolve({ notice: '', error: '', asking: true }).run(AskRemoveServer.make({ name })),
     CancelledRemove: $ => $.evolve({ asking: false }),
     ConfirmedRemove: ($, { name }) => $.evolve({ busy: true, notice: '', error: '', asking: false }).run(RemoveServer.make({ name })),
@@ -965,6 +1011,7 @@ export const McpServers = McpServersNoDeps.pipe(
   Component.provide([
     LoadServers.layer,
     ReconnectServer.layer,
+    SwitchServer.layer,
     RefreshServers.layer,
     RemoveServer.layer,
     LoadConfig.layer,

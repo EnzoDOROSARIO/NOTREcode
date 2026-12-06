@@ -195,6 +195,8 @@ mcp.approvals.list
 mcp.approvals.revoke
 mcp.servers.add
 mcp.servers.config
+mcp.servers.disable
+mcp.servers.enable
 mcp.servers.list
 mcp.servers.login
 mcp.servers.loginComplete

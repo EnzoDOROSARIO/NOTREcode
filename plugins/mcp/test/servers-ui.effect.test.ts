@@ -16,6 +16,7 @@ import {
   RefreshServers,
   RemoveServer,
   SaveServer,
+  SwitchServer,
 } from '../src/ui/servers.ts'
 import Island, { McpServers } from '../src/ui/servers.ts'
 import { mcpServersCommand, mcpServersPopover, mcpServersSettingsSection } from '../src/ui-metadata.ts'
@@ -36,6 +37,7 @@ const server = (name: string, over: Partial<ServerStatus> = {}): ServerStatus =>
   error: null,
   operations: [`mcp.${name}.read_file`, `mcp.${name}.write_file`],
   serverInfo: { name: 'filesystem', version: '1.2.0' },
+  enabled: true,
   ...over,
 })
 
@@ -235,6 +237,32 @@ describe('MCP servers on Effect UI', () => {
         .resolve(SaveServer, McpServersMessage.Saved({ server: server('gh', { transport: 'http', target: 'https://api.githubcopilot.com/mcp' }) }))
         .expect(Locator.attr('data-mcp-result', 'connected'))
         .toExist()
+    }),
+  )
+
+  it.effect('scene: the switch turns a server off: it says Off and offers no Reconnect; on again it connects', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(McpServersNoDeps, {})
+      s.resolve(ReadAnchor, settings)
+        .resolve(LoadServers, loaded([server('alpha'), server('beta')]))
+        .expect(Locator.inside(Locator.attr('data-mcp-switch', 'alpha'), HtmlLocator.role('switch')))
+        .toHaveAttribute('aria-checked', 'true')
+        .expect(Locator.attr('data-mcp-switch', 'alpha'))
+        .toHaveAttribute('data-tip', 'mao mcp disable alpha')
+        .click(Locator.inside(Locator.attr('data-mcp-switch', 'alpha'), HtmlLocator.role('switch')))
+        .expectExact(SwitchServer.make({ name: 'alpha', enabled: false }))
+        .resolve(SwitchServer, McpServersMessage.Switched({ server: server('alpha', { state: 'disconnected', enabled: false, operations: [] }) }))
+        .expect(inRow('alpha', Locator.attr('data-mcp-status', '')))
+        .toHaveText('Off')
+        .expect(inRow('alpha', button('Reconnect')))
+        .toBeAbsent()
+        .expect(Locator.attr('id', 'mcp-servers-notice'))
+        .toHaveText('alpha is off: its tools are gone until you turn it on.')
+        .click(Locator.inside(Locator.attr('data-mcp-switch', 'alpha'), HtmlLocator.role('switch')))
+        .expectExact(SwitchServer.make({ name: 'alpha', enabled: true }))
+        .resolve(SwitchServer, McpServersMessage.Switched({ server: server('alpha') }))
+        .expect(inRow('alpha', Locator.attr('data-mcp-status', '')))
+        .toHaveText('Connected · 2 tools')
     }),
   )
 

@@ -84,7 +84,15 @@
       "title": "An MCP server's tools become operations",
       "summary": "The same plugin is an MCP client: mcp.servers.add registers a stdio command or an HTTP URL (header and env values may be secret:ALIAS references), and each remote tool becomes mcp.<server>.<tool>, so agents and plugins call it like any operation. A server that cannot start is reported with a hint and does not block the others; refresh reconnects and re-lists, remove disconnects with an explicit confirm, and config shows credential-looking values only as secret references. A server that drops (its process exits, its connection breaks) keeps its tools listed and reconnects on the next call; one that is down at the next start lists the tools it answered last time and connects on the first call.",
       "surfaces": ["agent", "mcp", "server"],
-      "operations": ["mcp.servers.add", "mcp.servers.list", "mcp.servers.config", "mcp.servers.refresh", "mcp.servers.remove"],
+      "operations": [
+        "mcp.servers.add",
+        "mcp.servers.list",
+        "mcp.servers.config",
+        "mcp.servers.refresh",
+        "mcp.servers.remove",
+        "mcp.servers.disable",
+        "mcp.servers.enable"
+      ],
       "settings": ["mcp.connectTimeoutSeconds", "mcp.enabled"],
       "proof": [
         {

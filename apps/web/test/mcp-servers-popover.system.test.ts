@@ -88,6 +88,11 @@ describe('web: MCP servers from the composer', () => {
           assert.strictEqual(yield* Effect.promise(() => desktop.locator('#mcp-form-commandLine').inputValue()), `node ${fake}`)
           assert.isTrue(yield* Effect.promise(() => desktop.locator('#mcp-form-name').isDisabled()), 'a saved server keeps its name')
           yield* press(desktop, `${panel} [data-action="back"]`)
+          // The switch: off keeps docs configured without tools, and it moves below the live servers.
+          yield* press(desktop, `${panel} [data-mcp-switch="docs"] [role="switch"]`)
+          yield* seeText(desktop, `${panel} [data-mcp-server="docs"] [data-mcp-status]`, 'Off')
+          assert.deepStrictEqual(yield* names(), ['fake', 'docs'], 'a server switched off sits last')
+          yield* paths.shoot(desktop, 'mcp-servers/popover-off-desktop.png')
           yield* Effect.promise(() => desktop.keyboard.press('Escape'))
           yield* seeGone(desktop, panel)
           assert.strictEqual(yield* Effect.promise(() => composerValue(desktop.locator('#message-draft'))), 'half a thought', 'the draft is still there')

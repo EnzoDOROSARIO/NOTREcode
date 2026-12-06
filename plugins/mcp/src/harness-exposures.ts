@@ -1989,6 +1989,19 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     cli: { capabilities: [], path: ['mcp', 'remove'], aliases: [['mcp', 'servers', 'remove']], positional: ['name'] },
     render: { _tag: 'Text', lines: ['removed {name}; next: mao mcp add {name} -- <command>'] },
   },
+  // The switch beside each server in the composer's MCP servers panel: off keeps its configuration, on connects it again.
+  {
+    _tag: 'Tool',
+    operation: 'mcp.servers.disable',
+    cli: { capabilities: [], path: ['mcp', 'disable'], aliases: [['mcp', 'servers', 'disable']], positional: ['name'] },
+    render: { _tag: 'Text', lines: ['{name} is off: its tools are gone, its configuration stays; next: mao mcp enable {name}'] },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'mcp.servers.enable',
+    cli: { capabilities: [], path: ['mcp', 'enable'], aliases: [['mcp', 'servers', 'enable']], positional: ['name'] },
+    render: { _tag: 'Text', lines: ['{name} is on: {state}'] },
+  },
   {
     _tag: 'Tool',
     operation: 'mcp.servers.refresh',

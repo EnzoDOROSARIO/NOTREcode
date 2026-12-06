@@ -46,11 +46,14 @@ import {
   mcpServersLoginComplete,
   mcpServersLogout,
   mcpServersRemove,
+  mcpServersDisable,
+  mcpServersEnable,
   McpServerConflict,
   McpServerNotFound,
   McpStorageFailure,
   operations as staticOperations,
   ServerConfig,
+  type ServerStatus,
   type ServerTransport,
   toolsCall,
   toolsDescribe,
@@ -171,6 +174,14 @@ const migrations = [
       yield* sql`CREATE TABLE IF NOT EXISTS mcp_oauth (name TEXT PRIMARY KEY, client_id TEXT NOT NULL, token_endpoint TEXT NOT NULL, resource TEXT NOT NULL, updated_at INTEGER NOT NULL)`
     }),
   },
+  {
+    // The switch (mcp.servers.disable / enable): a server switched off keeps its configuration and is never connected.
+    id: '005-server-switch',
+    run: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      yield* sql`ALTER TABLE mcp_servers ADD COLUMN disabled INTEGER NOT NULL DEFAULT 0`
+    }),
+  },
 ]
 
 /** The secret aliases a signed-in server's tokens are stored under: `MCP_LINEAR_TOKEN` holds `Bearer …`. */
@@ -217,6 +228,16 @@ const makeStore = (sql: SqlClient.SqlClient) => ({
     Effect.flatMap(rows => Effect.forEach(rows, row => decodeConfig(row.config))),
     Effect.mapError(SqlFailure.of),
   ),
+  /** The servers switched off: configured, never connected. */
+  disabled: sql<{ readonly name: string }>`SELECT name FROM mcp_servers WHERE disabled = 1`.pipe(
+    Effect.map(rows => new Set(rows.map(row => row.name))),
+    Effect.mapError(SqlFailure.of),
+  ),
+  setDisabled: (name: string, disabled: boolean) =>
+    sql`UPDATE mcp_servers SET disabled = ${disabled ? 1 : 0}, updated_at = ${Date.now()} WHERE name = ${name}`.pipe(
+      Effect.asVoid,
+      Effect.mapError(SqlFailure.of),
+    ),
   has: (name: string) =>
     sql<{ readonly name: string }>`SELECT name FROM mcp_servers WHERE name = ${name}`.pipe(
       Effect.map(rows => rows.length > 0),
@@ -361,6 +382,8 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
   let version = versionOf([])
   /** The statuses of the generation that set up last, for `mcp.servers.list`. */
   let leases: ReadonlyArray<Lease> = []
+  /** The servers that generation found switched off (mcp.servers.disable): listed, never connected. */
+  let switchedOffStatuses: ReadonlyArray<ServerStatus> = []
 
   return {
     id: 'mcp',
@@ -377,7 +400,9 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
       const store = makeStore(sql)
       signIn = { store, secrets: yield* Secrets }
       const standing = makeStandingApprovals(sql)
-      const configs = yield* store.all
+      const stored = yield* store.all
+      const switchedOff = yield* store.disabled
+      const configs = stored.filter(config => !switchedOff.has(config.name))
       const saved = configs.length === 0 ? new Map<string, string>() : yield* store.savedTools(configs)
       const leased =
         configs.length === 0
@@ -397,8 +422,33 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
       version = versionOf(bindings.map(binding => `${binding.operation.id}@${binding.operation.version ?? ''}`))
       leases = leased
 
-      const statusOf = (name: string) => leases.find(lease => lease.status.name === name)?.status
-      const statuses = Effect.sync(() => leases.map(lease => lease.status))
+      /** A server switched off: what it is, and nothing connected. */
+      const offStatus = (config: ServerConfig): ServerStatus => ({
+        name: config.name,
+        transport: config.transport._tag === 'Stdio' ? 'stdio' : 'http',
+        target: config.transport._tag === 'Stdio' ? [config.transport.command, ...(config.transport.args ?? [])].join(' ') : config.transport.url,
+        state: 'disconnected',
+        error: null,
+        operations: [],
+        serverInfo: null,
+        enabled: false,
+      })
+      switchedOffStatuses = stored.filter(config => switchedOff.has(config.name)).map(offStatus)
+      /** Every server as the generation loaded last reports it (a refresh replaces both lists before it returns). */
+      const everyStatus = () => [...leases.map(lease => lease.status), ...switchedOffStatuses].toSorted((left, right) => left.name.localeCompare(right.name))
+      const statusOf = (name: string) => everyStatus().find(status => status.name === name)
+      const statuses = Effect.sync(everyStatus)
+      /** Switch a server off or on, then load the generation that follows from it, and answer how it stands there. */
+      const switched = (name: string, disabled: boolean) =>
+        Effect.gen(function* () {
+          if (!(yield* store.has(name)))
+            return yield* new McpServerNotFound({ name, message: `no MCP server named ${name}; mcp.servers.list shows the configured ones` })
+          yield* store.setDisabled(name, disabled)
+          yield* refreshKernel
+          const found = statusOf(name)
+          if (found === undefined) return yield* new McpStorageFailure({ message: `${name} was switched but not loaded; run mcp.servers.refresh` })
+          return found
+        })
       const contributions: ReadonlyArray<Contribution> = [
         // `defaultExposures: false` offers only what plugins mark themselves: neither the defaults nor the harness catalog.
         contribute(toolsExposed).impl({
@@ -457,6 +507,8 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
               return { name: input.name, removed }
             }),
         }),
+        contribute(mcpServersDisable).impl({ name: 'store', run: input => switched(input.name, true) }),
+        contribute(mcpServersEnable).impl({ name: 'store', run: input => switched(input.name, false) }),
         contribute(mcpServersRefresh).impl({
           name: 'pool',
           run: input =>

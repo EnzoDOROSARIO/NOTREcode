@@ -13,12 +13,16 @@ const stateRank = { failed: 0, disconnected: 1, connected: 2 } satisfies Readonl
 
 const plural = (count: number, one: string) => `${count} ${one}${count === 1 ? '' : 's'}`
 
+/** A server switched off sits after every live one: nobody needs to act on it. */
+const rankOf = (row: ServerStatus) => (row.enabled ? stateRank[row.state] : 3)
+
 const sorted = (rows: ReadonlyArray<ServerStatus>): ReadonlyArray<ServerStatus> =>
-  rows.toSorted((left, right) => stateRank[left.state] - stateRank[right.state] || left.name.localeCompare(right.name))
+  rows.toSorted((left, right) => rankOf(left) - rankOf(right) || left.name.localeCompare(right.name))
 
 const firstLine = (text: string) => text.split('\n')[0]?.trim() ?? ''
 
 const statusLine = (row: ServerStatus): string => {
+  if (!row.enabled) return 'Off'
   if (row.state === 'connected') return `Connected · ${plural(row.operations.length, 'tool')}`
   if (row.state === 'disconnected') return 'Disconnected'
   const line = row.error === null ? '' : firstLine(row.error)

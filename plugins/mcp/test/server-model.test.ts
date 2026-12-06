@@ -17,12 +17,14 @@ const status = (name: string, over: Partial<ServerStatus> = {}): ServerStatus =>
   error: null,
   operations: [`mcp.${name}.read`, `mcp.${name}.write`],
   serverInfo: null,
+  enabled: true,
   ...over,
 })
 
 describe('the MCP servers list', () => {
-  it('puts what needs a person first: failed, then disconnected, then connected, each by name', () => {
+  it('puts what needs a person first: failed, then disconnected, then connected, each by name, and what was switched off last', () => {
     const sorted = ServerModel.sorted([
+      status('off', { state: 'disconnected', enabled: false, operations: [] }),
       status('zeta'),
       status('alpha'),
       status('docs', { state: 'disconnected', operations: [] }),
@@ -30,7 +32,7 @@ describe('the MCP servers list', () => {
     ])
     assert.deepStrictEqual(
       sorted.map(row => row.name),
-      ['github', 'docs', 'alpha', 'zeta'],
+      ['github', 'docs', 'alpha', 'zeta', 'off'],
     )
   })
 
@@ -40,6 +42,7 @@ describe('the MCP servers list', () => {
     assert.strictEqual(ServerModel.statusLine(status('gh', { state: 'failed', error: 'connect ECONNREFUSED\nat socket' })), 'connect ECONNREFUSED')
     assert.strictEqual(ServerModel.statusLine(status('gh', { state: 'failed', error: null })), 'Failed')
     assert.strictEqual(ServerModel.statusLine(status('gh', { state: 'disconnected' })), 'Disconnected')
+    assert.strictEqual(ServerModel.statusLine(status('gh', { state: 'disconnected', enabled: false, operations: [] })), 'Off')
     assert.strictEqual(ServerModel.summary([status('a'), status('b', { state: 'failed', operations: [] })]), '1 of 2 connected · 2 tools')
     assert.deepStrictEqual(ServerModel.toolNames(status('fs')), ['read', 'write'])
   })
