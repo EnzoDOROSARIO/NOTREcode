@@ -1,4 +1,4 @@
-# @maocode/work
+# @maocode/workstream
 
 The work hierarchy (one workstream › any number of phases and plans › items) and a recap computed from what landed, decided in
 [plans/work/work-hierarchy.md](../../plans/work/work-hierarchy.md). Slice 1: the pure core, no operations yet.

@@ -123,4 +123,4 @@ const parse = (input: { readonly path: string; readonly text: string }): WorkFil
   }
 }
 
-export const WorkMarkdown = { parse }
+export const WorkstreamMarkdown = { parse }

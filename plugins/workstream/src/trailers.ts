@@ -47,4 +47,4 @@ const parse = (description: string): RevisionLinks => {
   return { items: sorted(items), done: sorted(done), reverts: sorted(reverts), revertsCommit, projection }
 }
 
-export const WorkTrailers = { parse }
+export const WorkstreamTrailers = { parse }

@@ -1,12 +1,12 @@
 {
-  "name": "@maocode/work-test",
+  "name": "@maocode/workstream-test",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
   "type": "module",
   "devDependencies": {
     "@effect/vitest": "catalog:",
-    "@maocode/work": "workspace:*",
+    "@maocode/workstream": "workspace:*",
     "effect": "catalog:"
   }
 }

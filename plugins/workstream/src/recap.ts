@@ -1,5 +1,5 @@
 import type { Audience, WorkFile, WorkId, WorkItem } from './markdown.ts'
-import { type RevisionLinks, WorkTrailers } from './trailers.ts'
+import { type RevisionLinks, WorkstreamTrailers } from './trailers.ts'
 
 /**
  * The recap of a window (plans/work/work-hierarchy.md §5, WH10–WH13), as a pure fold: every landed revision reachable
@@ -138,7 +138,7 @@ const compute = (input: {
   readonly before: ReadonlyArray<WorkFile>
   readonly after: ReadonlyArray<WorkFile>
 }): Recap => {
-  const parsed = input.history.map(revision => ({ revision, links: WorkTrailers.parse(revision.description) }))
+  const parsed = input.history.map(revision => ({ revision, links: WorkstreamTrailers.parse(revision.description) }))
   const linksBefore = fold(parsed.filter(each => !each.revision.inWindow))
   const linksAfter = fold(parsed)
   const placedBefore = placeAll(input.before)
@@ -189,4 +189,4 @@ const compute = (input: {
 /** The changelog's line set (WH14): items finished in the window whose audience is the user. */
 const changelog = (recap: Recap): ReadonlyArray<RecapItem> => recap.items.filter(item => item.state === 'done' && item.audience === 'user')
 
-export const WorkRecap = { compute, changelog }
+export const WorkstreamRecap = { compute, changelog }
