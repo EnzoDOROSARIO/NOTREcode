@@ -479,6 +479,17 @@ describe('generated palette actions', () => {
     )
   })
 
+  it('builds each operation row once per tools.list answer, not once per keystroke', () => {
+    const toolRow = (query: string) => rowsOf({ query, context, tools, scope: commandsOnly }).find(row => row.key === 'tool:notes.add')
+    const typed = toolRow('no')
+    assert.isDefined(typed)
+    assert.strictEqual(toolRow('notes'), typed, 'the next keystroke ranks the same row')
+    assert.notStrictEqual(
+      rowsOf({ query: 'notes', context, tools: [...tools], scope: commandsOnly }).find(row => row.key === 'tool:notes.add'),
+      typed,
+    )
+  })
+
   it('lists the operations a query names, not every operation whose text spells it out letter by letter', () => {
     const catalogue = [
       tool('usage.report', {}, { title: 'Usage: Report', description: 'Reports token usage for a window.' }),

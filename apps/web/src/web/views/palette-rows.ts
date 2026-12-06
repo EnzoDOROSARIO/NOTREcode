@@ -81,7 +81,21 @@ const toolDescription = (tool: PaletteTool): string => {
   return first.length <= 120 ? first : `${first.slice(0, 117).replace(/\s+\S*$/u, '')}…`
 }
 
-const toolRows = (tools: ReadonlyArray<PaletteTool>): ReadonlyArray<PaletteRow> =>
+/**
+ * The operation rows of one `tools.list` answer, by its identity: a row's description and keywords take three regular
+ * expressions, and rebuilding every operation's row on each keystroke was the palette's top cost (`bench/web-frame`).
+ */
+const toolRowsOf = new WeakMap<ReadonlyArray<PaletteTool>, ReadonlyArray<PaletteRow>>()
+
+const toolRows = (tools: ReadonlyArray<PaletteTool>): ReadonlyArray<PaletteRow> => {
+  const known = toolRowsOf.get(tools)
+  if (known !== undefined) return known
+  const rows = buildToolRows(tools)
+  toolRowsOf.set(tools, rows)
+  return rows
+}
+
+const buildToolRows = (tools: ReadonlyArray<PaletteTool>): ReadonlyArray<PaletteRow> =>
   tools.map(tool => ({
     key: `tool:${tool.operation}`,
     label: ToolCatalog.title(tool),
