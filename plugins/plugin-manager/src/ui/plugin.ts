@@ -14,7 +14,18 @@ import { Effect, Layer, Schema } from 'effect'
 import { HistoryEntry, pluginsHistory, pluginsRevert } from '@maocode/plugin-host/contracts'
 import { PageDialog } from '@maocode/web-plugin/dialog'
 import { askPerson } from '@maocode/web-plugin/ask-person'
-import { ChangeNote, PluginAnatomy, PluginDetail, PluginUiReach, pluginsAnatomy, pluginsAsset, pluginsInfo, pluginsWhatsNew } from '../contracts.ts'
+import {
+  ChangeNote,
+  PluginAnatomy,
+  PluginDetail,
+  PluginImpact,
+  PluginUiReach,
+  pluginsAnatomy,
+  pluginsAsset,
+  pluginsImpact,
+  pluginsInfo,
+  pluginsWhatsNew,
+} from '../contracts.ts'
 import { PluginVersions } from '../plugin-versions.ts'
 import { type AnatomyColumn, AnatomyCard } from './anatomy-card.ts'
 
@@ -29,7 +40,8 @@ export const PluginTab = Schema.Literals(['overview', 'settings', 'contributions
 export type PluginTab = typeof PluginTab.Type
 
 export const PluginPanelMessage = UiSchema.TaggedEnum({
-  Loaded: { detail: PluginDetail, anatomy: PluginAnatomy },
+  /** `impact`: what turning it off does (`plugins.impact`); `null` when that could not be read. */
+  Loaded: { detail: PluginDetail, anatomy: PluginAnatomy, impact: Schema.NullOr(PluginImpact) },
   Failed: { message: Schema.String },
   Retried: {},
   ChoseTab: { tab: PluginTab },
@@ -50,12 +62,14 @@ export const PluginPanelMessage = UiSchema.TaggedEnum({
   DeclinedRevert: {},
   /** Contributions' Show or Open on one UI item: outlined where it lives, or opened. */
   PressedReach: { reach: PluginUiReach },
-  /** A plugin that uses this one, opened in its own panel. */
+  /** A plugin this one uses or that uses it, opened in its own panel. */
   OpenedPlugin: { id: Schema.String },
+  /** One of its commands, opened on its palette form to fill in and run. */
+  RanOperation: { operation: Schema.String },
 })
 export type PluginPanelMessage = typeof PluginPanelMessage.Type
 
-/** `plugins.info` and `plugins.anatomy` for the panel's plugin, read together. */
+/** `plugins.info`, `plugins.anatomy` and `plugins.impact` for the panel's plugin, read together; a failed impact reads as none. */
 export class LoadPlugin extends Command.Service<LoadPlugin>()('plugin-panel/LoadPlugin', {
   args: {},
   success: PluginPanelMessage,
@@ -68,9 +82,16 @@ export class LoadPlugin extends Command.Service<LoadPlugin>()('plugin-panel/Load
       return () =>
         id === ''
           ? Effect.succeed(PluginPanelMessage.Failed({ message: 'This panel names no plugin: open it from Settings › Plugins.' }))
-          : Effect.all([client.invoke(pluginsInfo, { id }), client.invoke(pluginsAnatomy, { id })], { concurrency: 2 }).pipe(
+          : Effect.all(
+              [
+                client.invoke(pluginsInfo, { id }),
+                client.invoke(pluginsAnatomy, { id }),
+                client.invoke(pluginsImpact, { id }).pipe(Effect.orElseSucceed(() => null)),
+              ],
+              { concurrency: 3 },
+            ).pipe(
               Effect.match({
-                onSuccess: ([detail, anatomy]) => PluginPanelMessage.Loaded({ detail, anatomy }),
+                onSuccess: ([detail, anatomy, impact]) => PluginPanelMessage.Loaded({ detail, anatomy, impact }),
                 onFailure: error => PluginPanelMessage.Failed({ message: describeError(error) }),
               }),
             )
@@ -178,6 +199,7 @@ const PluginPanelModel = Schema.Struct({
   tab: PluginTab,
   detail: Schema.NullOr(PluginDetail),
   anatomy: Schema.NullOr(PluginAnatomy),
+  impact: Schema.NullOr(PluginImpact),
   error: Schema.String,
   diagram: Schema.Boolean,
   /** The folded groups a person opened. */
@@ -328,6 +350,8 @@ const styles = {
     '[aria-expanded="true"] > &': { transform: 'rotate(90deg)' },
   }),
   indent: css.class({ paddingInlineStart: '12px' }),
+  // `plugins.impact`'s one line, above what the plugin provides (VS Code's Disable warning, read before the switch).
+  impact: css.class({ margin: 0, fontSize: 'sm', fontWeight: 'medium' }),
 }
 
 const PluginPanelDef = Html.component({ name: 'PluginPanel', model: PluginPanelModel, message: PluginPanelMessage, events: IslandEvents })
@@ -539,32 +563,63 @@ const wordIn = (table: Readonly<Record<string, string>>, key: string): string | 
 const whereOf = (reach: PluginUiReach) =>
   reach.slot === null ? (wordIn(kindWords, reach.kind) ?? wordsOf(reach.kind)) : (wordIn(slotWords, reach.slot) ?? wordsOf(reach.slot))
 
-/** What a person can do with a UI item from here: see where it lives, or open it. */
-const reachAction = (reach: PluginUiReach) => (reach.kind === 'slot' ? 'Show' : reach.kind === 'panel' || reach.kind === 'settings' ? 'Open' : undefined)
+/** What a person can do with a UI item from here: outline it where it lives, or open it. */
+const reachAction = (reach: PluginUiReach) => (reach.kind === 'slot' ? 'Highlight' : reach.kind === 'panel' || reach.kind === 'settings' ? 'Open' : undefined)
 
 /** What is on screen first (slot items, panels, Settings pages), then the rest, as VS Code's Feature Contributions orders its tables. */
 const reachRank = (reach: PluginUiReach) => ['slot', 'panel', 'settings'].indexOf(reach.kind) + 1 || 4
 
-/** A hook's phase as what it does to the other plugin's operation (Express's and Koa's middleware words). */
+/** A hook's phase as what it does to the operation it changes, read after that operation's name. */
 const phaseWords = {
-  admit: 'Checks before',
-  prepare: 'Prepares the input of',
-  around: 'Wraps',
-  impl: 'Implements',
-  finalize: 'Adjusts the result of',
-  observe: 'Watches',
+  admit: 'Checks it first',
+  prepare: 'Prepares its input',
+  around: 'Wraps it',
+  impl: 'Implements it',
+  finalize: 'Adjusts its result',
+  observe: 'Watches it',
 } satisfies Record<string, string>
 
 const sectionHead = (h: Html.H<PluginPanelMessage>, title: string, count: number) =>
   h.h2.class(styles.sectionTitle).children(title, h.span.class(styles.count).children(String(count)))
 
+const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`
+
+/** The line `plugins.impact` gives before anything changes: what leaves the screen, what turns off, what loses a feature. */
+const impactLine = (impact: PluginImpact): string => {
+  if (impact.core) return 'Always on: maocode needs it.'
+  const parts = [
+    impact.ui.length === 0 ? '' : `${plural(impact.ui.length, 'thing leaves', 'things leave')} the screen`,
+    impact.turnsOff.length === 0 ? '' : `${impact.turnsOff.join(', ')} ${impact.turnsOff.length === 1 ? 'turns' : 'turn'} off too`,
+    impact.degrades.length === 0 ? '' : `${impact.degrades.join(', ')} ${impact.degrades.length === 1 ? 'loses' : 'lose'} a feature`,
+  ].filter(part => part !== '')
+  return `If you turn this off… ${parts.length === 0 ? 'nothing else changes' : parts.join(' · ')}`
+}
+
+/** A row naming another plugin, opening its own panel, with how the two relate. */
+const pluginLink = (h: Html.H<PluginPanelMessage>, marker: 'data-uses' | 'data-used-by', id: string, why: string) =>
+  h.li
+    .key(`${marker}:${id}`)
+    .class(styles.reach)
+    .children(
+      h.button
+        .attr('type', 'button')
+        .attr(marker, id)
+        .class(`${buttonClasses.ghostXs} ${styles.reachTitle}`)
+        .on('click', () => PluginPanelMessage.OpenedPlugin({ id }))
+        .children(id),
+      h.span.class(styles.muted).children(why),
+    )
+
 /**
- * What the plugin adds, by what a person meets first (owner round 33 items 16/17; VS Code's Feature Contributions,
- * Chrome's extension details): its UI on screen, each shown where it lives or opened; the plugins that use it, one click
- * away; its operations folded by area; its hooks on other plugins' operations in words; its commands and screens.
+ * What the plugin provides, in the order a person meets it (owner round 33 items 16/17 and the lead's review; VS Code's
+ * Feature Contributions, Chrome's extension details, Raycast's extension page): what turning it off does; its UI on
+ * screen, each highlighted where it lives or opened; its commands by prefix, folded with counts, each runnable from its
+ * palette form; its agent tools and CLI; what it changes in other plugins, by the operation it changes, in words; then
+ * the plugins it uses and the ones that use it, each one click away.
  */
-const contributionsView = PluginPanelDef.fragment((h, model: PluginPanelModel, anatomy: PluginAnatomy) => {
+const contributionsView = PluginPanelDef.fragment((h, model: PluginPanelModel, anatomy: PluginAnatomy, impact: PluginImpact | null) => {
   const ui = anatomy.ui.toSorted((a, b) => reachRank(a) - reachRank(b))
+  const uses = anatomy.requires.map(each => ({ id: each.id, why: each.on ? 'Needed' : 'Needed, off' }))
   const usedBy = [
     ...anatomy.dependents.turnsOff.map(id => ({ id, why: 'Turned off with it' })),
     ...anatomy.dependents.degrades.map(id => ({ id, why: 'Loses a feature without it' })),
@@ -572,18 +627,20 @@ const contributionsView = PluginPanelDef.fragment((h, model: PluginPanelModel, a
   const areas = [...new Set(anatomy.operations.map(id => id.split('.')[0] ?? id))]
   // Known phases in the order a call meets them; a phase this page has no words for still shows, under its own name.
   const phaseOrder = [...new Set([...Object.keys(phaseWords), ...anatomy.contributions.map(each => each.phase)])]
-  const phases = phaseOrder.flatMap(phase => {
-    const operations = anatomy.contributions.filter(each => each.phase === phase).map(each => each.operation)
-    return operations.length === 0 ? [] : [{ phase, operations }]
-  })
-  return h.div.class(styles.body).children(
+  const targets = [...new Set(anatomy.contributions.map(each => each.operation))].toSorted().map(operation => ({
+    operation,
+    phases: phaseOrder.filter(phase => anatomy.contributions.some(each => each.operation === operation && each.phase === phase)),
+  }))
+  const cliRows = anatomy.cli.length + anatomy.tui.length + (anatomy.operations.length === 0 ? 0 : 1)
+  const sections = [
     ui.length === 0
       ? null
       : h.section
+          .key('ui')
           .attr('data-plugin-section', 'ui')
           .class(styles.section)
           .children(
-            sectionHead(h, 'On screen', ui.length),
+            sectionHead(h, 'On your screen', ui.length),
             h.ul.class(styles.reaches).children(
               ...ui.map(reach => {
                 const key = `${reach.kind}:${reach.id}`
@@ -608,37 +665,14 @@ const contributionsView = PluginPanelDef.fragment((h, model: PluginPanelModel, a
               }),
             ),
           ),
-    usedBy.length === 0
-      ? null
-      : h.section
-          .attr('data-plugin-section', 'used-by')
-          .class(styles.section)
-          .children(
-            sectionHead(h, 'Used by', usedBy.length),
-            h.ul.class(styles.reaches).children(
-              ...usedBy.map(each =>
-                h.li
-                  .key(each.id)
-                  .class(styles.reach)
-                  .children(
-                    h.button
-                      .attr('type', 'button')
-                      .attr('data-used-by', each.id)
-                      .class(`${buttonClasses.ghostXs} ${styles.reachTitle}`)
-                      .on('click', () => PluginPanelMessage.OpenedPlugin({ id: each.id }))
-                      .children(each.id),
-                    h.span.class(styles.muted).children(each.why),
-                  ),
-              ),
-            ),
-          ),
     areas.length === 0
       ? null
       : h.section
+          .key('operations')
           .attr('data-plugin-section', 'operations')
           .class(styles.section)
           .children(
-            sectionHead(h, 'Operations', anatomy.operations.length),
+            sectionHead(h, 'Commands', anatomy.operations.length),
             ...areas.map(area => {
               const operations = anatomy.operations.filter(id => (id.split('.')[0] ?? id) === area)
               const group = `operations:${area}`
@@ -658,34 +692,112 @@ const contributionsView = PluginPanelDef.fragment((h, model: PluginPanelModel, a
                       h.span.class(styles.mono).children(area),
                       h.span.class(styles.count).children(String(operations.length)),
                     ),
-                  open ? h.ul.class(`${styles.rows} ${styles.mono} ${styles.indent}`).children(...operations.map(id => h.li.key(id).children(id))) : null,
+                  open
+                    ? h.ul.class(`${styles.reaches} ${styles.indent}`).children(
+                        ...operations.map(id =>
+                          h.li
+                            .key(id)
+                            .class(styles.reach)
+                            .children(
+                              h.span.class(`${styles.reachTitle} ${styles.mono}`).children(id),
+                              h.span,
+                              h.button
+                                .attr('type', 'button')
+                                .attr('data-run-operation', id)
+                                .attr('aria-label', `Run ${id}`)
+                                .class(buttonClasses.ghostXs)
+                                .on('click', () => PluginPanelMessage.RanOperation({ operation: id }))
+                                .children('Run'),
+                            ),
+                        ),
+                      )
+                    : null,
                 )
             }),
           ),
-    phases.length === 0
+    cliRows === 0
       ? null
       : h.section
+          .key('cli')
+          .attr('data-plugin-section', 'cli')
+          .class(styles.section)
+          .children(
+            h.h2.class(styles.sectionTitle).children('Agent tools and CLI'),
+            h.ul.class(styles.reaches).children(
+              anatomy.operations.length === 0
+                ? null
+                : h.li
+                    .key('tools')
+                    .class(styles.reach)
+                    .children(h.span.class(styles.reachTitle).children(plural(anatomy.operations.length, 'agent tool', 'agent tools'))),
+              ...anatomy.cli.map(each =>
+                h.li
+                  .key(each.command)
+                  .class(styles.reach)
+                  .children(h.span.class(`${styles.reachTitle} ${styles.mono}`).children(each.command), h.span.class(styles.muted).children(each.summary)),
+              ),
+              ...anatomy.tui.map(each =>
+                h.li
+                  .key(`tui:${each.screen}`)
+                  .class(styles.reach)
+                  .children(h.span.class(styles.reachTitle).children(each.title), h.span.class(styles.muted).children('Terminal screen')),
+              ),
+            ),
+          ),
+    targets.length === 0
+      ? null
+      : h.section
+          .key('contributions')
           .attr('data-plugin-section', 'contributions')
           .class(styles.section)
           .children(
-            sectionHead(h, "Hooks on other plugins' operations", anatomy.contributions.length),
-            ...phases.map(each =>
-              h.div
-                .key(each.phase)
-                .attr('data-hook-phase', each.phase)
-                .class(styles.group)
-                .children(
-                  h.p
-                    .class(styles.groupTitle)
-                    .attr('data-tip', each.phase)
-                    .children(wordIn(phaseWords, each.phase) ?? wordsOf(each.phase)),
-                  h.ul.class(`${styles.rows} ${styles.mono}`).children(...each.operations.map(id => h.li.key(id).children(id))),
-                ),
+            sectionHead(h, 'Changes other plugins', targets.length),
+            h.ul.class(styles.reaches).children(
+              ...targets.map(each =>
+                h.li
+                  .key(each.operation)
+                  .attr('data-hook-target', each.operation)
+                  .class(styles.reach)
+                  .children(
+                    h.span.class(`${styles.reachTitle} ${styles.mono}`).children(each.operation),
+                    h.span
+                      .class(styles.muted)
+                      .attr('data-tip', each.phases.join(', '))
+                      .children(each.phases.map(phase => wordIn(phaseWords, phase) ?? wordsOf(phase)).join(' · ')),
+                  ),
+              ),
             ),
           ),
-    listSection(h, model, { id: 'cli', title: 'Commands', rows: anatomy.cli.map(each => `mao ${each.command} — ${each.summary}`) }),
-    listSection(h, model, { id: 'tui', title: 'Terminal screens', rows: anatomy.tui.map(each => each.title) }),
-  )
+    uses.length + usedBy.length === 0
+      ? null
+      : h.section
+          .key('used-by')
+          .attr('data-plugin-section', 'used-by')
+          .class(styles.section)
+          .children(
+            sectionHead(h, 'Uses and used by', uses.length + usedBy.length),
+            h.ul
+              .class(styles.reaches)
+              .children(
+                ...uses.map(each => pluginLink(h, 'data-uses', each.id, each.why)),
+                ...usedBy.map(each => pluginLink(h, 'data-used-by', each.id, each.why)),
+              ),
+          ),
+  ]
+  const order = ['ui', 'operations', 'cli', 'contributions', 'used-by'].filter((_, index) => sections[index] !== null)
+  return h.div
+    .class(styles.body)
+    .attr('data-plugin-sections', anatomy.id)
+    .attr('data-order', order.join(' '))
+    .children(
+      impact === null
+        ? null
+        : h.p
+            .attr('data-plugin-impact', impact.id)
+            .class(impact.core ? styles.muted : styles.impact)
+            .children(impactLine(impact)),
+      ...sections,
+    )
 })
 
 const dependenciesView = PluginPanelDef.fragment((h, model: PluginPanelModel, anatomy: PluginAnatomy) =>
@@ -777,7 +889,7 @@ const tabView = PluginPanelDef.fragment((h, model: PluginPanelModel, detail: Plu
     case 'settings':
       return settingsView(h, model, detail)
     case 'contributions':
-      return contributionsView(h, model, anatomy)
+      return contributionsView(h, model, anatomy, model.impact)
     case 'dependencies':
       return dependenciesView(h, model, anatomy)
     case 'permissions':
@@ -793,6 +905,7 @@ export const PluginPanelNoDeps = PluginPanelDef.make({
       tab: 'overview',
       detail: null,
       anatomy: null,
+      impact: null,
       error: '',
       diagram: false,
       opened: [],
@@ -804,11 +917,11 @@ export const PluginPanelNoDeps = PluginPanelDef.make({
       entries: [],
     }).run(LoadPlugin.make()),
   update: {
-    Loaded: ($, { detail, anatomy }) => {
+    Loaded: ($, { detail, anatomy, impact }) => {
       const tab = tabsOf(detail, anatomy, $.model).includes($.model.tab) ? $.model.tab : 'overview'
       const surface = firstSurface(detail)
       const first = shotsOf(detail, surface)[0]
-      const next = $.evolve({ detail, anatomy, tab, error: '', surface, shot: 0 }).emit(IslandEvents.TitleChanged({ title: detail.name }))
+      const next = $.evolve({ detail, anatomy, impact, tab, error: '', surface, shot: 0 }).emit(IslandEvents.TitleChanged({ title: detail.name }))
       const versions = LoadVersions.make({ id: detail.id, hot: detail.kind === 'hot' })
       return first === undefined || $.model.shots[first.file] !== undefined
         ? next.run(versions)
@@ -849,6 +962,7 @@ export const PluginPanelNoDeps = PluginPanelDef.make({
       return $
     },
     OpenedPlugin: ($, { id }) => $.emit(IslandEvents.OpenPanel({ kind: 'plugin', params: { plugin: id } })),
+    RanOperation: ($, { operation }) => $.emit(IslandEvents.RunCommand({ command: 'palette.tool', input: { operation } })),
   },
   view: (h, model) => {
     const detail = model.detail

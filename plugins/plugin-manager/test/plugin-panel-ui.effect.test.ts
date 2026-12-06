@@ -65,11 +65,12 @@ const inbox = PluginPanelMessage.Loaded({
     settings: ['inbox.directory'],
     requires: [{ id: 'threads', range: null, found: '0.3.0', on: true }],
   }),
+  impact: null,
 })
 
 const noVersions = PluginPanelMessage.VersionsLoaded({ notes: [], unread: [], entries: [] })
 
-const usage = PluginPanelMessage.Loaded({ detail: detail('usage'), anatomy: anatomy('usage', { operations: ['usage.report'] }) })
+const usage = PluginPanelMessage.Loaded({ detail: detail('usage'), anatomy: anatomy('usage', { operations: ['usage.report'] }), impact: null })
 
 describe('the plugin panel (VS Code extension editor, JetBrains plugin page)', () => {
   it.effect('names its tab after the plugin and leaves empty tabs out', () =>
@@ -147,7 +148,7 @@ describe('the plugin panel (VS Code extension editor, JetBrains plugin page)', (
     Effect.gen(function* () {
       const operations = Array.from({ length: 45 }, (_, index) => `big.op${index}`)
       const s = yield* HtmlScene.make(PluginPanelNoDeps, {})
-      s.resolve(LoadPlugin, PluginPanelMessage.Loaded({ detail: detail('big'), anatomy: anatomy('big', { operations }) }))
+      s.resolve(LoadPlugin, PluginPanelMessage.Loaded({ detail: detail('big'), anatomy: anatomy('big', { operations }), impact: null }))
         .emitted(IslandEvents.TitleChanged({ title: 'big' }))
         .resolve(LoadVersions, noVersions)
         .expect(Locator.attr('data-anatomy-group', 'operations'))
@@ -186,7 +187,7 @@ describe('the plugin panel (VS Code extension editor, JetBrains plugin page)', (
       const s = yield* HtmlScene.make(PluginPanelNoDeps, {})
       s.resolve(
         LoadPlugin,
-        PluginPanelMessage.Loaded({ detail: detail('greeter', { kind: 'installed', screenshots: 2, gallery }), anatomy: anatomy('greeter') }),
+        PluginPanelMessage.Loaded({ detail: detail('greeter', { kind: 'installed', screenshots: 2, gallery }), anatomy: anatomy('greeter'), impact: null }),
       )
         .emitted(IslandEvents.TitleChanged({ title: 'greeter' }))
         .resolve(LoadVersions, noVersions)
@@ -207,11 +208,12 @@ describe('the plugin panel (VS Code extension editor, JetBrains plugin page)', (
   )
 
   /**
-   * Owner round 33 items 16/17 (VS Code's Feature Contributions, Chrome's extension details): what a plugin adds reads
-   * by what a person sees first, each UI item shown where it lives or opened, operations folded by area, its hooks in
-   * words, and the plugins that use it one click away.
+   * Owner round 33 items 16/17, lead review (VS Code's Feature Contributions, Chrome's extension details, Raycast's
+   * extension page): what a plugin provides reads by what a person meets first — what turning it off does, its UI on
+   * screen (Highlight or Open), its commands by prefix (runnable), its agent tools and CLI, what it changes in other
+   * plugins by target operation in words, then the plugins it uses and that use it, each linked.
    */
-  it.effect('Contributions shows what it puts on screen with Show and Open, folds operations by area and links who uses it', () =>
+  it.effect('Contributions leads with what turning it off does, then screen, commands, CLI, changes to others and uses / used by', () =>
     Effect.gen(function* () {
       const accounts = PluginPanelMessage.Loaded({
         detail: detail('ai-accounts'),
@@ -221,35 +223,84 @@ describe('the plugin panel (VS Code extension editor, JetBrains plugin page)', (
             { operation: 'models.list', phase: 'finalize' },
             { operation: 'tools.exposed', phase: 'finalize' },
             { operation: 'runs.start', phase: 'observe' },
+            { operation: 'runs.start', phase: 'admit' },
           ],
           ui: [
-            { plugin: 'ai-accounts', kind: 'slot', id: 'accounts.status', title: 'AI accounts', slot: 'statusbar.items' },
             { plugin: 'ai-accounts', kind: 'panel', id: 'accounts', title: 'AI accounts', slot: null },
+            { plugin: 'ai-accounts', kind: 'slot', id: 'accounts.status', title: 'AI accounts', slot: 'statusbar.items' },
             { plugin: 'ai-accounts', kind: 'settings', id: 'accounts', title: 'Accounts', slot: null },
           ],
+          cli: [{ command: 'mao accounts list', summary: 'List the accounts' }],
+          requires: [{ id: 'secrets', range: null, found: '0.1.0', on: true }],
           dependents: { turnsOff: ['fleet'], degrades: ['usage'] },
         }),
+        impact: {
+          id: 'ai-accounts',
+          core: false,
+          turnsOff: ['fleet'],
+          degrades: ['usage'],
+          ui: [
+            { plugin: 'ai-accounts', kind: 'slot', id: 'accounts.status', title: 'AI accounts', slot: 'statusbar.items' },
+            { plugin: 'fleet', kind: 'panel', id: 'fleet', title: 'Fleet', slot: null },
+          ],
+        },
       })
       const s = yield* HtmlScene.make(PluginPanelNoDeps, {})
       s.resolve(LoadPlugin, accounts)
         .emitted(IslandEvents.TitleChanged({ title: 'ai-accounts' }))
         .resolve(LoadVersions, noVersions)
         .click(Locator.attr('data-plugin-tab', 'contributions'))
+        .expect(Locator.attr('data-plugin-impact', 'ai-accounts'))
+        .toHaveText('If you turn this off… 2 things leave the screen · fleet turns off too · usage loses a feature')
+        // The sections in the order a person meets them, none of them a raw id list.
+        .expect(Locator.attr('data-plugin-sections', 'ai-accounts'))
+        .toHaveAttribute('data-order', 'ui operations cli contributions used-by')
         .expect(Locator.attr('data-reach', 'slot:accounts.status'))
-        .toHaveText('AI accountsStatus barShow')
+        .toHaveText('AI accountsStatus barHighlight')
         .click(Locator.attr('data-reach-show', 'slot:accounts.status'))
         .emitted(IslandEvents.RunCommand({ command: 'ui.locate', input: { slot: 'statusbar.items', item: 'accounts.status' } }))
         .click(Locator.attr('data-reach-show', 'panel:accounts'))
         .emitted(IslandEvents.OpenPanel({ kind: 'accounts', params: {} }))
         .click(Locator.attr('data-reach-show', 'settings:accounts'))
         .emitted(IslandEvents.RunCommand({ command: 'settings.section', input: { section: 'plugin:accounts' } }))
-        // Operations fold by their first word, each area a count (VS Code's Commands table, grouped).
+        // Commands fold by their first word, each prefix a count; opened, each one runs from its palette form.
         .expect(Locator.attr('data-operation-area', 'accounts'))
         .toHaveText('accounts2')
-        .expect(Locator.attr('data-hook-phase', 'finalize'))
-        .toHaveText('Adjusts the result ofmodels.listtools.exposed')
+        .expect(Locator.attr('data-run-operation', 'accounts.list'))
+        .toBeAbsent()
+        .click(Locator.attr('data-operation-area', 'accounts'))
+        .click(Locator.attr('data-run-operation', 'accounts.list'))
+        .emitted(IslandEvents.RunCommand({ command: 'palette.tool', input: { operation: 'accounts.list' } }))
+        .expect(Locator.attr('data-plugin-section', 'cli'))
+        .toHaveText('Agent tools and CLI3 agent toolsmao accounts listList the accounts')
+        // Changes to other plugins read by the operation they change, each phase in plain words.
+        .expect(Locator.attr('data-hook-target', 'runs.start'))
+        .toHaveText('runs.startChecks it first · Watches it')
+        .expect(Locator.attr('data-hook-target', 'models.list'))
+        .toHaveText('models.listAdjusts its result')
+        .click(Locator.attr('data-uses', 'secrets'))
+        .emitted(IslandEvents.OpenPanel({ kind: 'plugin', params: { plugin: 'secrets' } }))
         .click(Locator.attr('data-used-by', 'fleet'))
         .emitted(IslandEvents.OpenPanel({ kind: 'plugin', params: { plugin: 'fleet' } }))
+    }),
+  )
+
+  it.effect('a core plugin says it stays on instead of what turning it off does', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(PluginPanelNoDeps, {})
+      s.resolve(
+        LoadPlugin,
+        PluginPanelMessage.Loaded({
+          detail: detail('threads', { core: true }),
+          anatomy: anatomy('threads', { operations: ['threads.list'] }),
+          impact: { id: 'threads', core: true, turnsOff: [], degrades: [], ui: [] },
+        }),
+      )
+        .emitted(IslandEvents.TitleChanged({ title: 'threads' }))
+        .resolve(LoadVersions, noVersions)
+        .click(Locator.attr('data-plugin-tab', 'contributions'))
+        .expect(Locator.attr('data-plugin-impact', 'threads'))
+        .toHaveText('Always on: maocode needs it.')
     }),
   )
 
@@ -269,7 +320,7 @@ describe('the plugin panel (VS Code extension editor, JetBrains plugin page)', (
       const s = yield* HtmlScene.make(PluginPanelNoDeps, {})
       s.resolve(
         LoadPlugin,
-        PluginPanelMessage.Loaded({ detail: detail('greeter', { kind: 'hot', version: '1.1.0+bbbbbbbbbbbbbbbb' }), anatomy: anatomy('greeter') }),
+        PluginPanelMessage.Loaded({ detail: detail('greeter', { kind: 'hot', version: '1.1.0+bbbbbbbbbbbbbbbb' }), anatomy: anatomy('greeter'), impact: null }),
       )
         .emitted(IslandEvents.TitleChanged({ title: 'greeter' }))
         .expectExact(LoadVersions.make({ id: 'greeter', hot: true }))
