@@ -72,31 +72,37 @@ export default defineThemeDecoration(({ host, name, moving, frameRate }) => {
   fill(glass)
   glass.style.backgroundColor = scene.glass[0]
   glass.style.opacity = String(scene.glass[1])
-  void sceneSvg(name).then(svg => {
-    if (svg === undefined) return
-    if (!live) return
-    picture.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(resting(svg))}`
-    host.append(picture, glass)
-    if (!moving) return
-    void import('./scene-motion.ts')
-      .then(motion =>
-        motion.animateScene({
-          host,
-          before: glass,
-          name,
-          svg,
-          frameRate,
-          isLive: () => live,
-          onDrawn: () => {
-            picture.style.visibility = 'hidden'
-          },
-        }),
-      )
-      .then(stop => {
-        if (live) stopMotion = stop
-        else stop?.()
-      })
-  })
+  // A chunk gone after a rebuild (the scene's builder or its motion) leaves what is drawn so far: never a dead page.
+  const missing = (part: string) => (error: unknown) =>
+    console.warn(`The "${name}" theme shows ${part}: a part of it did not load (${String(error)}). Reload the page to see it whole.`)
+  sceneSvg(name)
+    .then(svg => {
+      if (svg === undefined) return
+      if (!live) return
+      picture.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(resting(svg))}`
+      host.append(picture, glass)
+      if (!moving) return
+      import('./scene-motion.ts')
+        .then(motion =>
+          motion.animateScene({
+            host,
+            before: glass,
+            name,
+            svg,
+            frameRate,
+            isLive: () => live,
+            onDrawn: () => {
+              picture.style.visibility = 'hidden'
+            },
+          }),
+        )
+        .then(stop => {
+          if (live) stopMotion = stop
+          else stop?.()
+        })
+        .catch(missing('its still picture'))
+    })
+    .catch(missing('its colours only'))
   return () => {
     live = false
     stopMotion?.()

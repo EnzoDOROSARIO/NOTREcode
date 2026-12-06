@@ -1,7 +1,9 @@
 import { ThemeColors } from '@maocode/design/theme'
 import { uiContributions } from '@maocode/runtime-contracts/ui'
+import { loadChunk } from '@maocode/web-plugin/chunk-load'
 import { isThemeDecoration } from '@maocode/web-plugin/theme-decoration'
 import { Effect } from 'effect'
+import { describeError } from './errors.ts'
 import { KernelClient } from './kernel-client.ts'
 import { PageTheme, type WebTheme } from './theme.ts'
 
@@ -17,6 +19,11 @@ interface Shown {
   readonly key: string
   readonly stop: () => void
 }
+
+/** The page's table of decoration chunks (`theme-decorations.gen.ts`), itself a chunk of its own. */
+type DecorationsTable = () => Promise<{ readonly themeDecorations: Readonly<Record<string, () => Promise<{ readonly default: unknown }>>> }>
+
+const generatedDecorations: DecorationsTable = () => import('./theme-decorations.gen.ts')
 
 const hostId = 'mao-theme-decoration'
 let shown: Shown | undefined
@@ -40,29 +47,50 @@ const hide = () => {
 
 /**
  * Draws a theme's decoration, or takes the current one down for `undefined`; the same request again is a no-op, and one
- * no longer `current` once its chunk arrives draws nothing.
+ * no longer `current` once its chunk arrives draws nothing. A chunk the server no longer has (a build replaced under the
+ * open page) or a decoration that throws leaves the theme's colours without a decoration, never a dead page. Answers
+ * whether a decoration is up.
  */
-const showDecoration = async (request: {
+const showDecoration = Effect.fn('theme decoration show')(function* (request: {
   readonly decoration: { readonly module: string; readonly name: string } | undefined
   readonly scheme: 'light' | 'dark'
   readonly moving: boolean
   readonly current: () => boolean
   readonly frameRate: number | undefined
-}): Promise<void> => {
+  readonly decorations: DecorationsTable
+}) {
   const decoration = request.decoration
-  if (decoration === undefined) return hide()
+  if (decoration === undefined) {
+    hide()
+    return false
+  }
   const key = `${decoration.module}#${decoration.name}#${request.scheme}#${String(request.moving)}#${String(request.frameRate)}`
-  if (shown?.key === key) return
-  const { themeDecorations } = await import('./theme-decorations.gen.ts')
-  const load = Object.entries(themeDecorations).find(([specifier]) => specifier === decoration.module)?.[1]
-  const module = load === undefined ? undefined : await load()
-  if (!request.current()) return
-  hide()
-  if (module === undefined || !isThemeDecoration(module.default)) return
-  const stop = module.default.decorate({ host: host(), name: decoration.name, scheme: request.scheme, moving: request.moving, frameRate: request.frameRate })
-  shown = { key, stop }
-  document.documentElement.dataset['decorated'] = ''
-}
+  if (shown?.key === key) return true
+  const drawn = yield* Effect.gen(function* () {
+    const { themeDecorations } = yield* loadChunk(request.decorations)
+    const load = Object.entries(themeDecorations).find(([specifier]) => specifier === decoration.module)?.[1]
+    const module = load === undefined ? undefined : yield* loadChunk(load)
+    if (!request.current()) return shown !== undefined
+    hide()
+    if (module === undefined || !isThemeDecoration(module.default)) return false
+    const decorate = module.default.decorate
+    const stop = yield* Effect.try(() =>
+      decorate({ host: host(), name: decoration.name, scheme: request.scheme, moving: request.moving, frameRate: request.frameRate }),
+    )
+    shown = { key, stop }
+    document.documentElement.dataset['decorated'] = ''
+    return true
+  }).pipe(
+    Effect.catch(error =>
+      Effect.sync(() => {
+        hide()
+        console.warn(`The "${decoration.name}" theme shows its colours without its picture: ${describeError(error)}`)
+        return false
+      }),
+    ),
+  )
+  return drawn
+})
 
 const reducedMotion = () => globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true
 
@@ -72,7 +100,11 @@ const reducedMotion = () => globalThis.matchMedia?.('(prefers-reduced-motion: re
  * no longer `current` (a newer one started while it read the contributions) paints nothing. Answers whether a
  * decoration is up.
  */
-export const paintTheme = Effect.fn('theme paint')(function* (request: { readonly theme: WebTheme; readonly current: () => boolean }) {
+export const paintTheme = Effect.fn('theme paint')(function* (request: {
+  readonly theme: WebTheme
+  readonly current: () => boolean
+  readonly decorations?: DecorationsTable | undefined
+}) {
   const theme = request.theme
   const entries = PageTheme.isBuiltIn(theme.name) ? [] : yield* KernelClient.use(client => client.invoke(uiContributions, {}))
   if (!request.current()) return shown !== undefined
@@ -88,14 +120,12 @@ export const paintTheme = Effect.fn('theme paint')(function* (request: { readonl
   PageTheme.apply(theme)
   const scheme = PageTheme.schemeOf(theme)
   const decoration = entry[scheme]?.decoration
-  yield* Effect.promise(() =>
-    showDecoration({
-      decoration,
-      scheme,
-      moving: decoration?.moves === true && theme.motion === true && !reducedMotion(),
-      frameRate: theme.fps,
-      current: request.current,
-    }),
-  )
-  return decoration !== undefined
+  return yield* showDecoration({
+    decoration,
+    scheme,
+    moving: decoration?.moves === true && theme.motion === true && !reducedMotion(),
+    frameRate: theme.fps,
+    current: request.current,
+    decorations: request.decorations ?? generatedDecorations,
+  })
 })

@@ -9,6 +9,10 @@ import { defineThemeDecoration } from '@maocode/web-plugin/theme-decoration'
  */
 const still = new URL('../vendor/koipond/look-natural.webp', import.meta.url).href
 
+/** The moving pond's chunk is gone (a build replaced under the open page): the still picture stays. */
+const stillPicture = (error: unknown) =>
+  console.warn(`The Koi Pond theme shows its still picture: its moving pond did not load (${String(error)}). Reload the page for motion.`)
+
 export default defineThemeDecoration(({ host, moving, frameRate }) => {
   const picture = document.createElement('div')
   picture.dataset['themeScene'] = 'koi-pond'
@@ -26,17 +30,19 @@ export default defineThemeDecoration(({ host, moving, frameRate }) => {
   let live = true
   let stopMotion: (() => void) | undefined
   if (moving)
-    void import('./pond-motion.ts').then(motion => {
-      if (!live) return
-      stopMotion = motion.animatePond({
-        host,
-        before: glass,
-        frameRate,
-        onCanvas: drawing => {
-          picture.style.visibility = drawing ? 'hidden' : 'visible'
-        },
+    import('./pond-motion.ts')
+      .then(motion => {
+        if (!live) return
+        stopMotion = motion.animatePond({
+          host,
+          before: glass,
+          frameRate,
+          onCanvas: drawing => {
+            picture.style.visibility = drawing ? 'hidden' : 'visible'
+          },
+        })
       })
-    })
+      .catch(stillPicture)
   return () => {
     live = false
     stopMotion?.()
