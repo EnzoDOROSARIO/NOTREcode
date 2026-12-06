@@ -671,6 +671,17 @@ const styles = {
   themeAccent: css.class({ width: '20px', height: '8px', marginTop: 'auto', borderRadius: 'xs' }),
   themeName: css.class({ display: 'flex', alignItems: 'center', gap: 0.5, minWidth: 0, overflowWrap: 'anywhere' }),
   themeGlyph: css.class({ flex: 'none', width: '12px', height: '12px', color: 'fg-muted' }),
+  themeFold: css.class({
+    alignItems: 'center',
+    boxSizing: 'border-box',
+    maxWidth: '520px',
+    minHeight: '36px',
+    paddingBlock: 0,
+    fontSize: 'md',
+    phone: { minHeight: '44px' },
+  }),
+  themeFoldLabel: css.class({ color: 'fg' }),
+  themeFoldValue: css.class({ marginInlineStart: 'auto', color: 'fg-muted' }),
   // A collapsible group: the whole head is the button, its chevron turning as it opens.
   groupButton: css.class({
     display: 'flex',
@@ -1091,7 +1102,14 @@ const themeCardView = ConfigDef.fragment((h, card: ThemeCard, chosen: boolean) =
     ),
 )
 
-/** General's Appearance: Light, Dark and System as cards (a radio group), then every theme as a card, then Motion. */
+/**
+ * The fold the themes sit under, kept with the plugin groups' open state. Owner round 38 item 11: Appearance is Light,
+ * Dark and System (DSH's three cards, macOS's Appearance); the themes are a second choice most people make once, so they
+ * fold under one row that names the chosen one (GitHub's Theme preferences, Linear's Interface theme).
+ */
+const themesFold = 'web.theme:themes'
+
+/** General's Appearance: Light, Dark and System as cards (a radio group), the themes folded under one row, then Motion. */
 const appearanceView = ConfigDef.fragment((h, model: ConfigModel, info: SettingInfo, setting: EffectiveSetting) => {
   const root = model.pending[info.key] ?? setting.value
   const chosen = themeModeOf(root)
@@ -1099,6 +1117,7 @@ const appearanceView = ConfigDef.fragment((h, model: ConfigModel, info: SettingI
   const motionShape = shape.kind === 'object' ? shape.fields.find(field => field.name === 'motion')?.shape : undefined
   const fpsShape = shape.kind === 'object' ? shape.fields.find(field => field.name === 'fps')?.shape : undefined
   const chosenName = themeNameOf(root)
+  const themesOpen = model.expanded.includes(themesFold)
   return h.li
     .key(info.key)
     .class(styles.topic)
@@ -1127,12 +1146,26 @@ const appearanceView = ConfigDef.fragment((h, model: ConfigModel, info: SettingI
               ),
           ),
         ),
-      h.div
-        .class(styles.themes)
-        .attr('role', 'radiogroup')
-        .attr('aria-label', 'Theme')
-        .attr('id', fieldId(info.key, ['name']))
-        .children(model.themes.map(card => themeCardView(h, card, chosenName === card.id))),
+      h.button
+        .attr('type', 'button')
+        .attr('id', 'config-themes')
+        .attr('aria-expanded', String(themesOpen))
+        .attr('aria-controls', fieldId(info.key, ['name']))
+        .class(classes(styles.groupButton, styles.themeFold))
+        .on('click', () => ConfigMessage.ToggledGroup({ plugin: themesFold }))
+        .children(
+          h.span.class(classes(iconMasks.chevron, styles.groupChevron)).attr('aria-hidden', 'true'),
+          h.span.class(styles.themeFoldLabel).children('Theme'),
+          h.span.class(styles.themeFoldValue).children(model.themes.find(card => card.id === chosenName)?.title ?? chosenName),
+        ),
+      themesOpen
+        ? h.div
+            .class(styles.themes)
+            .attr('role', 'radiogroup')
+            .attr('aria-label', 'Theme')
+            .attr('id', fieldId(info.key, ['name']))
+            .children(model.themes.map(card => themeCardView(h, card, chosenName === card.id)))
+        : [],
       motionShape === undefined
         ? []
         : h.div.class(styles.row).children(

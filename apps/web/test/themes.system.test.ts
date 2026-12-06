@@ -16,13 +16,25 @@ const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
 const phone: Viewport = { name: 'phone', width: 390, height: 844, touch: true }
 const panel = '[data-settings-panel]'
 
-const openAppearance = (page: Page, viewport: Viewport) =>
+/** The themes fold under one row below Light, Dark and System (owner round 38 item 11): opens it once it is drawn. */
+const openThemes = (page: Page) =>
+  Effect.gen(function* () {
+    yield* seeVisible(page, `${panel} #config-themes`, 20_000)
+    if ((yield* Effect.promise(() => page.locator(`${panel} #config-themes`).getAttribute('aria-expanded'))) !== 'true')
+      yield* Effect.promise(() => page.locator(`${panel} #config-themes`).click())
+    yield* seeVisible(page, `${panel} [role="radiogroup"][aria-label="Theme"]`, 20_000)
+  })
+
+const openAppearance = <E = never, R = never>(page: Page, viewport: Viewport, folded: Effect.Effect<void, E, R> = Effect.void) =>
   Effect.gen(function* () {
     yield* openMenu(page, viewport)
     yield* Effect.promise(() => page.getByRole('button', { name: 'Settings', exact: true }).click())
     yield* seeVisible(page, `${panel} [role="tablist"][aria-label="Settings sections"]`, 20_000)
     if (viewport.touch === true) yield* Effect.promise(() => page.locator(`${panel} [data-settings-section="general"]`).click())
-    yield* seeVisible(page, `${panel} [role="radiogroup"][aria-label="Theme"]`, 20_000)
+    yield* seeVisible(page, `${panel} #config-themes`, 20_000)
+    yield* Effect.promise(() => page.locator(`${panel} #config-themes`).evaluate(fold => fold.scrollIntoView({ block: 'center' })))
+    yield* folded
+    yield* openThemes(page)
   })
 
 const pick = (page: Page, name: string) =>
@@ -64,7 +76,7 @@ describe('Settings › Appearance themes', () => {
             yield* (yield* FileSystem.FileSystem).makeDirectory(`${paths.artifacts}/themes`, { recursive: true })
           const page = yield* open(desktop)
           const shoot = (name: string) => paths.shoot(page, `themes/themes-desktop-${name}.png`)
-          yield* openAppearance(page, desktop)
+          yield* openAppearance(page, desktop, shoot('00-appearance-folded'))
 
           // Every built-in and contributed theme is a card; a theme made for one scheme previews only that one.
           yield* seeAttached(page, `${panel} [data-theme-name="koi-pond"]`)
@@ -100,7 +112,7 @@ describe('Settings › Appearance themes', () => {
           assert.strictEqual(veils, 1, 'one reading veil on a new thread')
           yield* shoot('02-koi-pond-thread')
           yield* Effect.promise(() => page.locator('[role="tab"]:has-text("Settings")').first().click())
-          yield* seeVisible(page, `${panel} [role="radiogroup"][aria-label="Theme"]`, 20_000)
+          yield* openThemes(page)
 
           // Night Reef in dark: its scene at rest (its reduced-motion rules applied always) while Motion is off.
           yield* Effect.promise(() => page.locator(`${panel} [data-theme-mode="dark"]`).click())
@@ -112,7 +124,7 @@ describe('Settings › Appearance themes', () => {
           yield* seeVisible(page, '[data-thread-panel]', 20_000)
           yield* shoot('03-night-reef-thread')
           yield* Effect.promise(() => page.locator('[role="tab"]:has-text("Settings")').first().click())
-          yield* seeVisible(page, `${panel} [role="radiogroup"][aria-label="Theme"]`, 20_000)
+          yield* openThemes(page)
 
           // Motion is on with nothing saved (picking an animated theme is the choice), while the system asks for reduced
           // motion: the scene still rests.
@@ -152,7 +164,7 @@ describe('Settings › Appearance themes', () => {
 
           // A phone: the picker in two columns, Koi Pond in light.
           const small = yield* open(phone)
-          yield* openAppearance(small, phone)
+          yield* openAppearance(small, phone, paths.shoot(small, 'themes/themes-phone-00-appearance-folded.png'))
           yield* Effect.promise(() => small.locator(`${panel} [data-theme-mode="light"]`).click())
           yield* pick(small, 'koi-pond')
           yield* Effect.promise(() => small.locator(`${panel} [data-theme-name="koi-pond"]`).scrollIntoViewIfNeeded())

@@ -25,6 +25,7 @@ import {
   UnsetConfigValue,
 } from '../src/web/views/config-component.ts'
 import { WebTheme } from '../src/web/theme.ts'
+import { ThemeCards } from '../src/web/views/theme-cards.ts'
 
 /** The JSON Schema `config.schema` sends for an Effect Schema (the registry uses `toJsonSchemaDocument(...).schema`). */
 const jsonOf = (schema: Schema.Top): Schema.Json =>
@@ -862,6 +863,39 @@ describe('Settings › Config on Effect UI', () => {
         .toHaveAttribute('aria-checked', 'true')
         .click(motion)
         .emitted(ConfigEvents.ThemeChose({ motion: false }))
+    }),
+  )
+
+  it.effect('Appearance shows Light, Dark and System, and keeps the themes folded under one row naming the chosen theme (owner round 38 item 11)', () =>
+    Effect.gen(function* () {
+      const theme = info({ key: 'web.theme', jsonSchema: jsonOf(WebTheme) })
+      const cards = Locator.attr('data-theme-name')
+      const fold = Locator.attr('id', 'config-themes')
+      const s = yield* HtmlScene.make(ConfigNoDeps, every)
+      s.resolve(
+        LoadConfig,
+        ConfigMessage.Loaded({
+          plugins: [{ id: 'x', description: '', settings: [theme] }],
+          settings: [setting({ key: 'web.theme', value: { mode: 'light', name: 'warm' } })],
+          themes: ThemeCards.of([]),
+        }),
+      )
+        .expect(Locator.attr('data-theme-mode'))
+        .toHaveCount(3)
+        .expect(cards)
+        .toHaveCount(0)
+        .expect(fold)
+        .toHaveAttribute('aria-expanded', 'false')
+        .expect(fold)
+        .toHaveText(/Theme.*Warm/u)
+        .click(fold)
+        .expect(cards)
+        .toHaveCount(3)
+        .expect(Locator.attr('data-theme-name', 'warm'))
+        .toHaveAttribute('aria-checked', 'true')
+        .click(fold)
+        .expect(cards)
+        .toHaveCount(0)
     }),
   )
 
