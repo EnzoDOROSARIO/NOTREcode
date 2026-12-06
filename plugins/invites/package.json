@@ -21,6 +21,8 @@
     "@maocode/participants": "workspace:*",
     "@maocode/runtime-contracts": "workspace:*",
     "@maocode/storage": "workspace:*",
+    "@maocode/tunnel": "workspace:*",
+    "@maocode/web-auth": "workspace:*",
     "@maocode/web-plugin": "workspace:*",
     "effect": "catalog:"
   },

@@ -669,3 +669,13 @@ Open findings of the [daily-drive walk](../docs/research/daily-drive-readiness-2
 | Jira, Notion and Gitea as work backends                                                                                              | DEFERRED | Through the backlog provider seam once a real project needs one; none does today                            | [work-hierarchy](work/work-hierarchy.md) WH17 | 2026-12-06 |
 | The landing queue consumes Workstream trailers (check per batch, stamp from thread links, tick projection, revision → items receipt) | DECIDED  | Owner 2026-12-07: built after the recap; the queue is the integration-queue plugin's, no shell waiting loop | [work-hierarchy](work/work-hierarchy.md) WH25 | 2026-12-07 |
 | Replay eval proving a purified memory digest does not hurt turns                                                                     | DEFERRED | Needs the evals harness on memory; purify ships behind previews and human apply meanwhile                   | [memory-hygiene](work/memory-hygiene.md) MH14 | 2026-12-06 |
+
+## A friend outside this computer, round 47 (2026-12-06)
+
+Shipped [multiplayer](work/multiplayer.md) D52: the tunnel plugin, `web.publicOrigin` and Share's Make reachable. Not done:
+
+| Item                                                                 | Status   | Why                                                                                                                                         | Source                             | Date       |
+| -------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- | ---------- |
+| The iroh carrier as a third way to reach this server                 | DEFERRED | iroh joins two installations over QUIC: a browser guest has no iroh peer, so it gives no URL to share; worth it for installation peers only | [multiplayer](work/multiplayer.md) | 2026-12-06 |
+| A tunnel that survives a plugin reload                               | DEFERRED | a config change rebuilds the tunnel plugin's generation and its finalizer stops the tunnel; start it again after changing tunnel settings   | same                               | 2026-12-06 |
+| Funnel kept on across `mao serve` restarts (`tailscale funnel --bg`) | REJECTED | a background Funnel outlives its owner: a crash would leave the machine on the internet (golden rule 13)                                    | same                               | 2026-12-06 |

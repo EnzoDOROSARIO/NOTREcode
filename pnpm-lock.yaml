@@ -5557,6 +5557,12 @@ importers:
       '@maocode/storage':
         specifier: workspace:*
         version: link:../../packages/storage
+      '@maocode/tunnel':
+        specifier: workspace:*
+        version: link:../tunnel
+      '@maocode/web-auth':
+        specifier: workspace:*
+        version: link:../web-auth
       '@maocode/web-plugin':
         specifier: workspace:*
         version: link:../../packages/web-plugin
@@ -5573,9 +5579,6 @@ importers:
       '@maocode/threads':
         specifier: workspace:*
         version: link:../threads
-      '@maocode/web-auth':
-        specifier: workspace:*
-        version: link:../web-auth
       happy-dom:
         specifier: 'catalog:'
         version: 21.0.4

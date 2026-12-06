@@ -7,7 +7,17 @@ import { IslandEvents } from '@maocode/web-plugin'
 import { SelectField, SelectFieldEvents } from '@maocode/web-plugin/select-field'
 import { Effect } from 'effect'
 import type { Invite } from '../src/contracts.ts'
-import { AskShareChange, CopyShareLink, CreateShareInvite, LoadShare, MakeShareQr, RunShareChange, ShareMessage, shareComponent } from '../src/ui/share.ts'
+import {
+  AskShareChange,
+  CopyShareLink,
+  CreateShareInvite,
+  LoadShare,
+  MakeShareQr,
+  RunShareChange,
+  SetReach,
+  ShareMessage,
+  shareComponent,
+} from '../src/ui/share.ts'
 import { shareButton } from '../src/ui-metadata.ts'
 
 /**
@@ -54,6 +64,12 @@ const access = (rights: ReadonlyArray<'read' | 'comment' | 'queue' | 'steer' | '
 })
 
 const manager = access(['read', 'comment', 'queue', 'steer', 'approve', 'manage'])
+
+/** Served on this computer only, the tunnel plugin able to start Funnel: what the owner's Mac looks like tonight. */
+const offline = { origin: null, running: false, tunnel: true, provider: 'tailscale-funnel' as const, usable: ['tailscale-funnel' as const], why: null }
+const online = { ...offline, origin: 'https://box-a.tail0000.ts.net:10000', running: true }
+/** A server with its public address set by hand (`web-auth.publicUrl`): links work, nothing to turn on. */
+const configured = { ...offline, origin: 'https://studio.example.com' }
 const shared = ShareMessage.Loaded({
   threadId: 't1',
   access: manager,
@@ -65,6 +81,7 @@ const shared = ShareMessage.Loaded({
   names: { local: 'Sam', bea: 'Bea' },
   links: {},
   now,
+  reach: configured,
 })
 
 const open = Locator.attr('data-share', 'open')
@@ -73,13 +90,17 @@ const sheet = Locator.attr('data-share', 'sheet')
 /** The kit's Popover is a child a scene does not run: its press on Share is the open it asks for. */
 const pressed = PopoverEvents.RequestedOpen({ triggerId: 'share-open', reason: 'trigger-press' })
 
-const openSheet = Effect.gen(function* () {
-  const s = yield* HtmlScene.make(shareComponent, {})
-  s.resolve(LoadShare, shared)
-  s.childEmit(Popover, 'share', pressed)
-  s.resolve(LoadShare, shared)
-  return s
-})
+const openSheetWith = (loaded: typeof shared) =>
+  Effect.gen(function* () {
+    const s = yield* HtmlScene.make(shareComponent, {})
+    s.resolve(LoadShare, loaded)
+    s.childEmit(Popover, 'share', pressed)
+    s.resolve(LoadShare, loaded)
+    return s
+  })
+
+const openSheet = openSheetWith(shared)
+const fromThisComputer = ShareMessage.Loaded({ ...shared, reach: offline })
 
 describe('Share', () => {
   it('sits in the thread header, kept on a phone', () => {
@@ -91,7 +112,7 @@ describe('Share', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(shareComponent, {})
       s.expectHas(LoadShare.make())
-      s.resolve(LoadShare, ShareMessage.Loaded({ threadId: 't1', access: access(['read', 'comment']), invites: [], names: {}, links: {}, now }))
+      s.resolve(LoadShare, ShareMessage.Loaded({ threadId: 't1', access: access(['read', 'comment']), invites: [], names: {}, links: {}, now, reach: offline }))
       s.expect(open).toBeAbsent()
     }),
   )
@@ -298,6 +319,62 @@ describe('Share', () => {
       s.expect(Locator.attr('data-share', 'invite-name')).toHaveValue('Mia')
       s.childEmit(Popover, 'share', PopoverEvents.RequestedClose({ reason: 'outside-press' }))
       s.expect(sheet).toBeAbsent()
+    }),
+  )
+
+  it.effect('Copy link sits in the foot beside who needs approval: one row, no lone button under the list', () =>
+    Effect.gen(function* () {
+      const s = yield* openSheet
+      const foot = Locator.attr('data-share', 'foot')
+      s.expect(Locator.inside(foot, Locator.attr('data-share', 'copy-link'))).toHaveText(/Copy link/)
+      s.expect(Locator.inside(foot, Locator.attr('data-share', 'policy'))).toHaveText(/Needs approval: Everyone but the owner/)
+      s.expect(Locator.inside(Locator.attr('data-share', 'invite-row'), Locator.attr('data-share', 'invite'))).toHaveText('Invite')
+    }),
+  )
+
+  it.effect('sharing from this computer offers Make reachable; Turn on starts the tunnel and shows its address and Stop', () =>
+    Effect.gen(function* () {
+      const s = yield* openSheetWith(fromThisComputer)
+      const reach = Locator.attr('data-share', 'reach')
+      s.expect(reach).toHaveAttribute('data-reach', 'off')
+      s.expect(reach).toHaveText(/Make reachable from the internet\s*Tailscale Funnel gives this server a public https address until maocode stops\s*Turn on/)
+      s.click(Locator.attr('data-share', 'make-reachable'))
+      s.expectHas(SetReach.make({ on: true, provider: 'tailscale-funnel' }))
+      s.resolve(SetReach, ShareMessage.Reached({ reach: online }))
+      s.resolve(LoadShare, ShareMessage.Loaded({ ...shared, reach: online }))
+      s.expect(reach).toHaveAttribute('data-reach', 'on')
+      s.expect(reach).toHaveText(/Reachable from the internet\s*box-a\.tail0000\.ts\.net:10000 · Tailscale Funnel\s*Stop/)
+      s.click(Locator.attr('data-share', 'stop-reach'))
+      s.expectHas(SetReach.make({ on: false, provider: 'tailscale-funnel' }))
+      s.resolve(SetReach, ShareMessage.Reached({ reach: offline }))
+      s.resolve(LoadShare, fromThisComputer)
+      s.expect(reach).toHaveAttribute('data-reach', 'off')
+    }),
+  )
+
+  it.effect('a tailnet without Funnel answers its one-click Allow Funnel link in the row', () =>
+    Effect.gen(function* () {
+      const s = yield* openSheetWith(fromThisComputer)
+      s.click(Locator.attr('data-share', 'make-reachable'))
+      s.resolve(
+        SetReach,
+        ShareMessage.ReachFailed({ message: 'Tailscale Funnel is not turned on for this tailnet yet', link: 'https://login.tailscale.com/f/funnel?node=nX' }),
+      )
+      s.expect(Locator.attr('data-share', 'reach-error')).toHaveText(/not turned on for this tailnet yet\s*Allow Funnel/)
+      s.expect(Locator.attr('data-share', 'allow-funnel')).toHaveAttribute('href', 'https://login.tailscale.com/f/funnel?node=nX')
+    }),
+  )
+
+  it.effect('Anyone with the link while only this computer can open it waits for Turn on, then makes the link', () =>
+    Effect.gen(function* () {
+      const s = yield* openSheetWith(ShareMessage.Loaded({ ...shared, invites: [], links: {}, reach: offline }))
+      s.expect(Locator.attr('data-share', 'reach')).toBeAbsent()
+      s.childEmit(SelectField, 'general', SelectFieldEvents.Changed({ value: 'anyone' }))
+      s.expect(Locator.attr('data-share', 'reach')).toHaveAttribute('data-reach', 'off')
+      s.click(Locator.attr('data-share', 'make-reachable'))
+      s.resolve(SetReach, ShareMessage.Reached({ reach: online }))
+      s.expectHas(CreateShareInvite.make({ thread: 't1', from: 'link', target: 'anyone', name: '', role: 'viewer' }))
+      s.resolve(CreateShareInvite, ShareMessage.ChangeFailed({ message: 'settled' }))
     }),
   )
 })

@@ -17,7 +17,11 @@ import { QrCode, qrView as kitQr } from '@maocode/web-plugin/qr'
 import { describeError } from '@maocode/web-plugin/errors'
 import { headerChip } from '@maocode/web-plugin/header-chip'
 import { iconMasks } from '@maocode/web-plugin/icons'
+import { PageAddress } from '@maocode/web-plugin/page-address'
 import { SelectField } from '@maocode/web-plugin/select-field'
+import { onServerMachine } from '@maocode/web-plugin/viewer'
+import { tunnelStart, tunnelStatus, tunnelStop } from '@maocode/tunnel/contracts'
+import { webPublicOrigin } from '@maocode/web-auth/contracts'
 import { Clock, Effect, Layer, Schema } from 'effect'
 import { Invite, invitesCreate, invitesLink, invitesList, invitesReset, invitesRevoke } from '../contracts.ts'
 
@@ -92,6 +96,27 @@ const generalOptions: ReadonlyArray<{ readonly value: typeof GeneralAccess.Type;
  */
 const Minted = Schema.Struct({ from: Schema.Literals(['link', 'name']), target: LinkTarget, role: RoleChoice, label: Schema.String, link: Schema.String })
 
+/**
+ * Whether people elsewhere can open this server (Tailscale's Funnel toggle, VS Code's port visibility): the public origin
+ * every link is built on (`web.publicOrigin`), the tunnel this sheet can start or stop, and which program it would use.
+ * `tunnel: false` while the tunnel plugin is off, so the sheet offers nothing it cannot do.
+ */
+const Reach = Schema.Struct({
+  origin: Schema.NullOr(Schema.String),
+  running: Schema.Boolean,
+  tunnel: Schema.Boolean,
+  /** The tunnel Turn on starts: the running one, else `tunnel.provider`'s pick, else the first usable. */
+  provider: Schema.Literals(['tailscale-funnel', 'cloudflared', 'none']),
+  /** Every tunnel this machine can use now; more than one shows a chooser beside Turn on. */
+  usable: Schema.Array(Schema.Literals(['tailscale-funnel', 'cloudflared'])),
+  /** Why the preferred tunnel cannot start (Funnel not allowed on the tailnet), when that is the case. */
+  why: Schema.NullOr(Schema.String),
+})
+type Reach = typeof Reach.Type
+
+/** What a person asked for before the server was reachable: done the moment it is. */
+const Pending = Schema.Struct({ from: Schema.Literals(['link', 'name']), target: LinkTarget, name: Schema.String, role: RoleChoice })
+
 export const ShareMessage = UiSchema.TaggedEnum({
   Loaded: {
     threadId: Schema.String,
@@ -101,7 +126,14 @@ export const ShareMessage = UiSchema.TaggedEnum({
     /** The links the server keeps (D43), by invitation id: what Copy hands out after a reload. */
     links: Schema.Record(Schema.String, Schema.String),
     now: Schema.Number,
+    reach: Reach,
   },
+  /** Make reachable from the internet, and its Stop. */
+  ClickedReach: {},
+  ClickedStopReach: {},
+  PickedProvider: { value: Schema.String },
+  Reached: { reach: Reach },
+  ReachFailed: { message: Schema.String, link: Schema.NullOr(Schema.String) },
   /** A pending person's row Copy: their kept link onto the clipboard. */
   ClickedCopyInvite: { id: Schema.String },
   CopiedInvite: { id: Schema.String, copied: Schema.Boolean },
@@ -154,19 +186,72 @@ const anyoneLinkOf = (model: {
 const isGuestPattern = (participant: string) => participant.startsWith('guest:')
 const guestPattern = (invite: string) => `guest:${invite}:*`
 
+const unreachable: Reach = { origin: null, running: false, tunnel: false, provider: 'none', usable: [], why: null }
+
+const providerLabel = { 'tailscale-funnel': 'Tailscale Funnel', cloudflared: 'Cloudflare tunnel' } as const
+
+/**
+ * The public origin and the tunnel, read together: copy actions remember the origin (`PageAddress`), so a link copied on
+ * `127.0.0.1` names the address a friend can open. A tunnel plugin that is off, or a refused read, offers no Make reachable.
+ */
+const reachOf = Effect.fn('share reach read')(function* (client: KernelClient['Service']) {
+  const origin = yield* client.invoke(webPublicOrigin, {}).pipe(
+    Effect.map(answer => answer.origin),
+    Effect.orElseSucceed(() => null),
+  )
+  PageAddress.remember(origin)
+  const status = yield* client.invoke(tunnelStatus, {}).pipe(Effect.option)
+  if (status._tag === 'None') {
+    const none: Reach = { ...unreachable, origin }
+    return none
+  }
+
+  const tunnel = status.value
+  const usable = tunnel.providers.filter(each => each.usable).map(each => each.id)
+  const why = tunnel.providers.find(each => !each.usable && each.why !== null)?.why ?? null
+  const reach: Reach = { origin, running: tunnel.url !== null, tunnel: true, provider: tunnel.provider ?? tunnel.preferred ?? 'none', usable, why }
+  return reach
+})
+
+/** Starts or stops the public URL (`tunnel.start` / `tunnel.stop`), then reads the origin every link follows again. */
+export class SetReach extends Command.Service<SetReach>()('invites/SetReach', {
+  args: { on: Schema.Boolean, provider: Schema.Literals(['tailscale-funnel', 'cloudflared', 'none']) },
+  success: ShareMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ on, provider }: { readonly on: boolean; readonly provider: Reach['provider'] }) =>
+        (on ? client.invoke(tunnelStart, provider === 'none' ? {} : { provider }) : client.invoke(tunnelStop, {})).pipe(
+          Effect.andThen(reachOf(client)),
+          Effect.map(reach => ShareMessage.Reached({ reach })),
+          Effect.catch(error => {
+            const link = Schema.decodeUnknownOption(FunnelLink)(error)
+            return Effect.succeed(ShareMessage.ReachFailed({ message: describeError(error), link: link._tag === 'Some' ? link.value.link : null }))
+          }),
+        )
+    }),
+  )
+}
+
+/** Tailscale's one-click page that allows Funnel, when the tailnet has not yet. */
+const FunnelLink = Schema.Struct({ _tag: Schema.Literal('TunnelFailed'), link: Schema.String })
+
 /** Who has access to the panel's thread, and its invitations; a refused read (no members, a guest's page) hides Share. */
 export class LoadShare extends Command.Service<LoadShare>()('invites/LoadShare', { args: {}, success: ShareMessage, mode: 'switch' }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
       const thread = (yield* IslandParams)['threadId'] ?? ''
+      const reach = reachOf(client)
       return () =>
         thread === ''
           ? Effect.succeed(ShareMessage.Hidden())
           : Effect.gen(function* () {
               const access = yield* client.invoke(threadsAccess, { thread })
               const now = yield* Clock.currentTimeMillis
-              if (!access.rights.includes('manage')) return ShareMessage.Loaded({ threadId: thread, access, invites: [], names: {}, links: {}, now })
+              if (!access.rights.includes('manage'))
+                return ShareMessage.Loaded({ threadId: thread, access, invites: [], names: {}, links: {}, now, reach: unreachable })
               const ids = [
                 ...(access.createdBy === null ? [] : [access.createdBy]),
                 ...access.grants.map(grant => grant.participant).filter(id => !isGuestPattern(id)),
@@ -176,7 +261,7 @@ export class LoadShare extends Command.Service<LoadShare>()('invites/LoadShare',
                 Effect.map(answer => Object.fromEntries(answer.profiles.map(profile => [profile.participant, profile.name] as const))),
                 Effect.orElseSucceed((): Record<string, string> => ({})),
               )
-              const [page, named] = yield* Effect.all([client.invoke(invitesList, { thread }), names])
+              const [page, named, reached] = yield* Effect.all([client.invoke(invitesList, { thread }), names, reach], { concurrency: 'unbounded' })
               // The links still worth copying, read when the sheet opens, so a Copy never waits on the network (a
               // clipboard write must follow the press): pending people and the link for anyone.
               const copyable = page.invites.filter(invite => invite.status === 'pending' || (invite.target === 'anyone' && invite.status === 'joined'))
@@ -189,7 +274,15 @@ export class LoadShare extends Command.Service<LoadShare>()('invites/LoadShare',
                   ),
                 { concurrency: 4 },
               )
-              return ShareMessage.Loaded({ threadId: thread, access, invites: page.invites, names: named, links: Object.fromEntries(kept.flat()), now })
+              return ShareMessage.Loaded({
+                threadId: thread,
+                access,
+                invites: page.invites,
+                names: named,
+                links: Object.fromEntries(kept.flat()),
+                now,
+                reach: reached,
+              })
             }).pipe(Effect.catch(() => Effect.succeed(ShareMessage.Hidden())))
     }),
   )
@@ -251,7 +344,7 @@ export class CopyShareLink extends Command.Service<CopyShareLink>()('invites/Cop
 }) {
   static readonly layer = this.toLayer(
     Effect.succeed(({ thread, link, from }: { readonly thread: string; readonly link: string | null; readonly from: string }) =>
-      Effect.map(copyText(link ?? new URL(`/?thread=${encodeURIComponent(thread)}`, globalThis.location.href).href), copied => {
+      Effect.map(copyText(link === null ? PageAddress.of(`/?thread=${encodeURIComponent(thread)}`) : PageAddress.rebase(link)), copied => {
         if (from === 'foot') return ShareMessage.CopiedLink({ copied })
         if (from.startsWith('invite:')) return ShareMessage.CopiedInvite({ id: from.slice('invite:'.length), copied })
         return ShareMessage.Copied({ copied })
@@ -427,7 +520,32 @@ const styles = {
   fixed: css.class({ color: 'fg-muted', fontSize: 'sm', whiteSpace: 'nowrap', paddingInline: 1.25 }),
   // A pending person's Copy beside their role, both at the row's end.
   controls: css.class({ display: 'flex', alignItems: 'center', gap: 0.5, flex: 'none' }),
-  policy: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1.25, minHeight: '44px' }),
+  // The sheet's foot: the approval summary on the left, Copy link on the right; a phone stacks them, Copy link full width.
+  foot: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 1,
+    paddingBlock: 1,
+    paddingInline: 2,
+    borderTopWidth: '1px',
+    borderTopStyle: 'solid',
+    borderTopColor: 'border',
+    phone: { flexWrap: 'wrap', paddingInline: 1.5 },
+  }),
+  footFacts: css.class({ display: 'flex', alignItems: 'center', gap: 0.5, minWidth: 0 }),
+  // A sentence that may take two lines rather than lose its end (the approval summary, what Make reachable uses).
+  wrapFacts: css.class({ color: 'fg-muted', fontSize: 'xs', minWidth: 0 }),
+  footActions: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 0.5,
+    flex: 'none',
+    phone: { flex: '1 1 100%', '& > [data-share="copy-link"]': { flex: '1 1 auto', justifyContent: 'center' } },
+  }),
+  // Make reachable sits under General access, the same row shape as a person: what it is, then its one action.
+  reach: css.class({ display: 'flex', alignItems: 'center', gap: 1.25, minHeight: '44px', paddingBlock: 0.5 }),
+  reachHelp: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs', display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }),
   error: css.class({ margin: 0, color: 'danger-ink', fontSize: 'sm' }),
   note: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm' }),
 }
@@ -457,6 +575,14 @@ const Model = Schema.Struct({
   links: Schema.Record(Schema.String, Schema.String),
   /** The pending person whose link was just copied, so their row says Copied. */
   copiedInvite: Schema.NullOr(Schema.String),
+  reach: Reach,
+  /** Make reachable is starting (or Stop stopping) the tunnel. */
+  reaching: Schema.Boolean,
+  /** Why it did not start, and Tailscale's one-click page when Funnel is what is missing. */
+  reachError: Schema.String,
+  reachLink: Schema.NullOr(Schema.String),
+  /** A link or an invitation asked for while only this computer could open it: made once the server is reachable. */
+  pending: Schema.NullOr(Pending),
 })
 type Model = typeof Model.Type
 
@@ -467,6 +593,13 @@ const initials = (name: string) =>
     .slice(0, 2)
     .map(word => word.charAt(0).toUpperCase())
     .join('') || '?'
+
+/**
+ * A link made now would open only on this computer: the page is at a loopback address, the server names no public origin,
+ * and the tunnel plugin could make one. A page reached through a tailnet name already has an address to share.
+ */
+const needsReach = (model: Model): boolean =>
+  model.reach.origin === null && model.reach.tunnel && typeof globalThis.location !== 'undefined' && onServerMachine(globalThis.location.hostname)
 
 /** One role select per row; its last choice removes access (Docs' Remove access, Figma's "Remove"). */
 const roleSelect = (
@@ -560,6 +693,110 @@ const mintedRow = (h: Html.H<ShareMessage>, model: Model, from: 'link' | 'name')
 const qrView = (h: Html.H<ShareMessage>, model: Model, from: 'link' | 'name') =>
   model.qrOpen && model.qr !== null && model.qrFrom === from ? kitQr(h, { code: model.qr, label: 'QR code of the link' }).attr('data-share', 'qr-code') : null
 
+/** `https://box.tail0000.ts.net:8443` → `box.tail0000.ts.net:8443`: the address a person reads, the copy carries the rest. */
+const hostOf = (origin: string) => (URL.canParse(origin) ? new URL(origin).host : origin)
+
+/**
+ * Tailscale's Funnel switch in its admin, VS Code's port visibility: under General access, whether people elsewhere can
+ * open this server's links. Off and sharing from this computer: Turn on, with what it uses in one line. On: the address
+ * and Stop. A server with a public address set by hand needs neither.
+ */
+const reachRow = (h: Html.H<ShareMessage>, model: Model, sharing: boolean) => {
+  const reach = model.reach
+  if (!reach.tunnel) return null
+  const tile = h.span
+    .class(classes(styles.tile, styles.generalIcon))
+    .attr('aria-hidden', 'true')
+    .children(h.span.class(classes(iconMasks.globe, styles.linkTile)))
+  const failed =
+    model.reachError === ''
+      ? null
+      : h.p
+          .class(styles.reachHelp)
+          .attr('role', 'alert')
+          .attr('data-share', 'reach-error')
+          .children(
+            h.span.class(styles.error).children(model.reachError),
+            model.reachLink === null
+              ? null
+              : h.a
+                  .class(buttonClasses.secondarySm)
+                  .attr('href', model.reachLink)
+                  .attr('target', '_blank')
+                  .attr('rel', 'noopener noreferrer')
+                  .attr('data-share', 'allow-funnel')
+                  .children('Allow Funnel'),
+          )
+  if (reach.running && reach.origin !== null)
+    return h.div.class(styles.section).children(
+      h.div
+        .class(styles.reach)
+        .attr('data-share', 'reach')
+        .attr('data-reach', 'on')
+        .children(
+          tile,
+          h.span
+            .class(styles.who)
+            .children(
+              h.span.class(styles.name).children('Reachable from the internet'),
+              h.span.class(styles.facts).children(`${hostOf(reach.origin)}${reach.provider === 'none' ? '' : ` · ${providerLabel[reach.provider]}`}`),
+            ),
+          h.button
+            .attr('type', 'button')
+            .class(buttonClasses.ghostSm)
+            .attr('data-share', 'stop-reach')
+            .disabled(model.reaching)
+            .on('click', ShareMessage.ClickedStopReach())
+            .children(model.reaching ? 'Stopping…' : 'Stop'),
+        ),
+      failed,
+    )
+  if (reach.origin !== null || (!sharing && model.pending === null) || !needsReach(model)) return null
+  const picked = reach.provider === 'none' ? null : reach.provider
+  // A Funnel the tailnet has not allowed yet still starts: its start answers Tailscale's one-click page (Allow Funnel).
+  const facts =
+    picked === null
+      ? (reach.why ?? 'Install Tailscale or cloudflared to share outside this computer')
+      : reach.usable.includes(picked)
+        ? `${providerLabel[picked]} gives this server a public https address until maocode stops`
+        : (reach.why ?? `${providerLabel[picked]} needs one more step`)
+  return h.div.class(styles.section).children(
+    h.div
+      .class(styles.reach)
+      .attr('data-share', 'reach')
+      .attr('data-reach', 'off')
+      .children(
+        tile,
+        h.span
+          .class(styles.who)
+          .children(h.span.class(styles.name).children('Make reachable from the internet'), h.span.class(styles.wrapFacts).children(facts)),
+        reach.usable.length > 1
+          ? SelectField(h, {
+              key: 'reach-provider',
+              props: {
+                id: 'share-reach-provider',
+                label: 'Which tunnel',
+                value: reach.provider,
+                disabled: model.reaching,
+                options: reach.usable.map(id => ({ value: id, label: id === 'tailscale-funnel' ? 'Funnel' : 'Cloudflare' })),
+              },
+              onEmit: ({ value }) => ShareMessage.PickedProvider({ value }),
+            })
+          : null,
+        picked !== null
+          ? h.button
+              .attr('type', 'button')
+              .class(buttonClasses.secondarySm)
+              .attr('data-share', 'make-reachable')
+              .disabled(model.reaching)
+              .on('click', ShareMessage.ClickedReach())
+              .children(model.reaching ? 'Turning on…' : 'Turn on')
+          : null,
+      ),
+    failed,
+  )
+}
+
 const sheetView = (h: Html.H<ShareMessage>, model: Model, access: typeof ThreadAccess.Type) => {
   const rightsOf = (participant: string) => access.grants.find(grant => grant.participant === participant)?.rights ?? []
   const people = access.grants.filter(grant => !isGuestPattern(grant.participant) && grant.participant !== access.createdBy)
@@ -584,40 +821,23 @@ const sheetView = (h: Html.H<ShareMessage>, model: Model, access: typeof ThreadA
       ? 'Only people with access can open it'
       : `${links.reduce((sum, each) => sum + each.uses, 0)} of ${links.reduce((sum, each) => sum + each.maxUses, 0)} joined · ends in ${until(model.now, link.expiresAt)}`
   return [
-    h.div.class(anchoredPanel.header).children(
-      h.h2.class(anchoredPanel.title).children('Share'),
-      // Figma's header: Copy link beside the close, so the panel needs no footer for its one action.
-      h.div.class(styles.headActions).children(
-        h.button
-          .attr('type', 'button')
-          .class(buttonClasses.ghostSm)
-          .attr('data-share', 'copy-link')
-          .on('click', ShareMessage.ClickedCopyLink())
+    h.div
+      .class(anchoredPanel.header)
+      .children(
+        h.h2.class(anchoredPanel.title).children('Share'),
+        h.div
+          .class(styles.headActions)
           .children(
-            h.span.class(classes(headerChip.icon, model.copiedLink ? iconMasks.check : iconMasks.link)).attr('aria-hidden', 'true'),
-            model.copiedLink ? 'Copied' : 'Copy link',
-          ),
-        linkInHand === null
-          ? null
-          : h.button
+            h.button
               .attr('type', 'button')
+              .attr('aria-label', 'Close')
+              .attr('data-tip', 'Close')
+              .attr('data-share', 'close')
               .class(buttonClasses.iconSm)
-              .attr('data-share', 'qr')
-              .attr('aria-label', 'QR code of the link')
-              .attr('data-tip', 'QR code of the link')
-              .attr('aria-pressed', model.qrOpen && model.qrFrom === 'link' ? 'true' : 'false')
-              .on('click', ShareMessage.ToggledQr({ from: 'link' }))
-              .children(h.span.class(iconMasks.qr).attr('aria-hidden', 'true')),
-        h.button
-          .attr('type', 'button')
-          .attr('aria-label', 'Close')
-          .attr('data-tip', 'Close')
-          .attr('data-share', 'close')
-          .class(buttonClasses.iconSm)
-          .on('click', ShareMessage.Closed())
-          .children(h.span.class(iconMasks.close).attr('aria-hidden', 'true')),
+              .on('click', ShareMessage.Closed())
+              .children(h.span.class(iconMasks.close).attr('aria-hidden', 'true')),
+          ),
       ),
-    ),
     h.div.class(anchoredPanel.body).children(
       h.section.class(styles.section).children(
         h.h3.class(styles.label).children('Invite by name'),
@@ -669,7 +889,7 @@ const sheetView = (h: Html.H<ShareMessage>, model: Model, access: typeof ThreadA
                   props: {
                     id: 'share-general',
                     label: 'Who can open the link',
-                    value: link === undefined ? 'restricted' : 'anyone',
+                    value: link === undefined && model.pending?.target !== 'anyone' ? 'restricted' : 'anyone',
                     disabled: model.busy,
                     options: [...generalOptions],
                   },
@@ -704,6 +924,7 @@ const sheetView = (h: Html.H<ShareMessage>, model: Model, access: typeof ThreadA
               ),
             ),
           ),
+        reachRow(h, model, link !== undefined || guests.length > 0),
       ),
       h.section.class(styles.section).children(
         h.h3.class(styles.label).children('People with access'),
@@ -777,22 +998,51 @@ const sheetView = (h: Html.H<ShareMessage>, model: Model, access: typeof ThreadA
           }),
         ),
       ),
-      h.div
-        .class(styles.policy)
-        .attr('data-share', 'policy')
-        .children(
-          h.span.class(styles.facts).children(`Needs approval: ${policyLabel[access.approvals]}`),
-          h.button
-            .attr('type', 'button')
-            .class(buttonClasses.ghostSm)
-            .attr('data-share', 'approvals')
-            .on('click', ShareMessage.ClickedApprovals())
-            .children('Change'),
-        ),
       model.error === '' ? null : h.p.class(styles.error).attr('role', 'alert').children(model.error),
       model.notice === '' ? null : h.p.class(styles.note).attr('data-share', 'notice').attr('role', 'status').children(model.notice),
       qrView(h, model, 'link'),
     ),
+    // Docs' foot: what the sheet adds up to on the left (who needs approval, Change), Copy link on the right — one row,
+    // so no lone button sits under the list.
+    h.div
+      .class(styles.foot)
+      .attr('data-share', 'foot')
+      .children(
+        h.span
+          .class(styles.footFacts)
+          .attr('data-share', 'policy')
+          .children(
+            h.span.class(styles.wrapFacts).children(`Needs approval: ${policyLabel[access.approvals]}`),
+            h.button
+              .attr('type', 'button')
+              .class(buttonClasses.ghostSm)
+              .attr('data-share', 'approvals')
+              .on('click', ShareMessage.ClickedApprovals())
+              .children('Change'),
+          ),
+        h.span.class(styles.footActions).children(
+          linkInHand === null
+            ? null
+            : h.button
+                .attr('type', 'button')
+                .class(buttonClasses.iconSm)
+                .attr('data-share', 'qr')
+                .attr('aria-label', 'QR code of the link')
+                .attr('data-tip', 'QR code of the link')
+                .attr('aria-pressed', model.qrOpen && model.qrFrom === 'link' ? 'true' : 'false')
+                .on('click', ShareMessage.ToggledQr({ from: 'link' }))
+                .children(h.span.class(iconMasks.qr).attr('aria-hidden', 'true')),
+          h.button
+            .attr('type', 'button')
+            .class(buttonClasses.secondarySm)
+            .attr('data-share', 'copy-link')
+            .on('click', ShareMessage.ClickedCopyLink())
+            .children(
+              h.span.class(classes(headerChip.icon, model.copiedLink ? iconMasks.check : iconMasks.link)).attr('aria-hidden', 'true'),
+              model.copiedLink ? 'Copied' : 'Copy link',
+            ),
+        ),
+      ),
   ]
 }
 
@@ -821,15 +1071,45 @@ export const shareComponent = Html.component({ name: 'Share', model: Model, mess
       qrFrom: 'link',
       links: {},
       copiedInvite: null,
+      reach: unreachable,
+      reaching: false,
+      reachError: '',
+      reachLink: null,
+      pending: null,
     }).run(LoadShare.make()),
   update: {
-    Loaded: ($, { threadId, access, invites, names, links, now }) =>
-      $.evolve({ threadId, access, invites: [...invites], names: { ...names }, links: { ...links }, now, busy: false }),
+    Loaded: ($, { threadId, access, invites, names, links, now, reach }) =>
+      $.evolve({ threadId, access, invites: [...invites], names: { ...names }, links: { ...links }, now, reach, busy: false }),
+    ClickedReach: $ =>
+      $.model.reaching ? $ : $.evolve({ reaching: true, reachError: '', reachLink: null }).run(SetReach.make({ on: true, provider: $.model.reach.provider })),
+    ClickedStopReach: $ =>
+      $.model.reaching ? $ : $.evolve({ reaching: true, reachError: '', reachLink: null }).run(SetReach.make({ on: false, provider: $.model.reach.provider })),
+    PickedProvider: ($, { value }) =>
+      value === 'tailscale-funnel' || value === 'cloudflared' ? $.evolve({ reach: { ...$.model.reach, provider: value } }) : $,
+    // Reachable now: what was asked for while it was not (the link for anyone, a person's invitation) is made at once.
+    Reached: ($, { reach }) => {
+      const next = $.evolve({ reach, reaching: false })
+      const pending = $.model.pending
+      if (pending === null || reach.origin === null) return next.run(LoadShare.make())
+      return next.evolve({ pending: null, busy: true }).run(CreateShareInvite.make({ thread: $.model.threadId, ...pending }))
+    },
+    ReachFailed: ($, { message, link }) => $.evolve({ reaching: false, reachError: message, reachLink: link }),
     Hidden: $ => $.evolve({ access: null, open: false }),
     Opened: $ =>
-      $.evolve({ open: true, error: '', notice: '', minted: null, copied: false, copiedLink: false, copiedInvite: null, qr: null, qrOpen: false }).run(
-        LoadShare.make(),
-      ),
+      $.evolve({
+        open: true,
+        error: '',
+        notice: '',
+        minted: null,
+        copied: false,
+        copiedLink: false,
+        copiedInvite: null,
+        qr: null,
+        qrOpen: false,
+        reachError: '',
+        reachLink: null,
+        pending: null,
+      }).run(LoadShare.make()),
     Closed: $ => $.evolve({ open: false, minted: null, qr: null, qrOpen: false }),
     TypedName: ($, { value }) => $.evolve({ inviteName: value }),
     PickedInviteRole: ($, { value }) => {
@@ -839,6 +1119,7 @@ export const shareComponent = Html.component({ name: 'Share', model: Model, mess
     ClickedInvite: $ => {
       const name = $.model.inviteName.trim()
       if (name === '' || $.model.busy) return $
+      if (needsReach($.model)) return $.evolve({ error: '', notice: '', pending: { from: 'name', target: 'person', name, role: $.model.inviteRole } })
       return $.evolve({ busy: true, error: '', notice: '' }).run(
         CreateShareInvite.make({ thread: $.model.threadId, from: 'name', target: 'person', name, role: $.model.inviteRole }),
       )
@@ -847,6 +1128,9 @@ export const shareComponent = Html.component({ name: 'Share', model: Model, mess
     PickedGeneral: ($, { value }) => {
       if ($.model.busy || $.model.access === null) return $
       const links = $.model.invites.filter(invite => invite.target === 'anyone' && (invite.status === 'joined' || invite.status === 'pending'))
+      if (value === 'anyone' && links.length === 0 && needsReach($.model))
+        return $.evolve({ error: '', notice: '', pending: { from: 'link', target: 'anyone', name: '', role: 'viewer' } })
+      if (value === 'restricted' && $.model.pending !== null) return $.evolve({ pending: null })
       if (value === 'anyone' && links.length === 0)
         return $.evolve({ busy: true, error: '', notice: '' }).run(
           CreateShareInvite.make({ thread: $.model.threadId, from: 'link', target: 'anyone', name: '', role: 'viewer' }),
@@ -989,6 +1273,7 @@ export default {
         CopyShareLink.layer,
         MakeShareQr.layer,
         RunShareChange.layer,
+        SetReach.layer,
         AskShareChange.layer.pipe(Layer.provide(PageDialog.layer)),
       ],
       { local: true },
