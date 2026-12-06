@@ -210,6 +210,9 @@ const RevealFollowed = Command.make('RevealFollowed', { args: { messageId: Schem
   ),
 )
 
+/** A followed agent's tool call, handed to the focused tab after the switch to its thread has drawn it. */
+const PresentTool = Command.make('PresentTool', { args: { callId: Schema.String } }, ({ callId }) => Effect.succeed(ShellMessage.FollowToolShown({ callId })))
+
 /** A followed presenter's playhead, handed to the focused tab after the switch to their thread has drawn it. */
 const PresentReplay = Command.make(
   'PresentReplay',
@@ -645,8 +648,16 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         // Someone who replays shares a playhead, not a scroll: the focused tab replays with them once it shows the thread.
         if (message.panel === 'replay' && message.anchor !== null)
           return step(switched.model, [...switched.commands, PresentReplay.make({ participant: follow.participant, name: follow.name, at: message.anchor })])
+        // An agent's tool call: its row opens where the agent works, so the follower watches the diff, command or output.
+        if (message.panel === 'tool' && message.anchor !== null)
+          return step(switched.model, [...switched.commands, PresentTool.make({ callId: message.anchor })])
         const revealed = message.anchor === null ? [] : [RevealFollowed.make({ messageId: message.anchor })]
         return step(switched.model, [...switched.commands, ...revealed])
+      }
+      case 'FollowToolShown': {
+        if (model.follow === null || model.threads[model.currentPanel] === undefined) return step(model)
+        const revealed = ThreadViewMessage.RevealedTool({ callId: message.callId, root: 'thread-scroll' })
+        return update(model, toThreads(model.currentPanel)({ _tag: 'GotThreadViewMessage', message: revealed }))
       }
       // The presenter's playhead, for the tab that follows them: it opens the replay there, or moves it (thread-replay.ts).
       case 'FollowReplayed': {

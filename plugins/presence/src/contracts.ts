@@ -34,7 +34,8 @@ const DisplayName = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength
  */
 const Focus = Schema.Struct({
   panel: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(40)).annotate({
-    description: "The panel kind: `thread`, `plans`, `files`, or `replay` while the thread replays (the anchor is the playhead's marker).",
+    description:
+      "The panel kind: `thread`, `plans`, `files`, `replay` while the thread replays (the anchor is the playhead's marker), or `tool` for an agent run's tool call (the anchor is the call id).",
   }),
   anchor: Schema.NullOr(Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(200))).annotate({
     description: 'The message or tool-call id the watcher is on; null when it is only in the panel.',
@@ -190,7 +191,7 @@ export const presenceWhereabouts = defineOperation({
   id: 'presence.whereabouts',
   kind: 'subscription',
   description:
-    'Follow where one participant is (a person, or `run:<id>` for an agent run): its latest move first, then each new one, across the threads the caller can read. A move in a thread the caller cannot read is skipped and never named; a participant that hides where it is, or watches nothing, is nowhere (`thread: null`). Read-only.',
+    'Follow where one participant is (a person, or `run:<id>` for an agent run, whose every tool call is a move to that call): its latest move first, then each new one, across the threads the caller can read. A move in a thread the caller cannot read is skipped and never named; a participant that hides where it is, or watches nothing, is nowhere (`thread: null`). Read-only.',
   input: Schema.Struct({
     participant: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(200)).annotate({ description: 'The participant id to follow, or `run:<id>`.' }),
   }),

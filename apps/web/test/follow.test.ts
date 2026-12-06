@@ -97,6 +97,22 @@ describe('following someone who replays', () => {
   })
 })
 
+describe('following an agent’s live work (owner round 40 council)', () => {
+  const update = shellUpdate()
+
+  it('each tool call the agent makes opens its row in the focused tab and scrolls to it: its diff, command or output', () => {
+    const following = update.update(update.init('').model, ShellMessage.Followed({ participant: 'run:r1', name: 'agent r1' })).model
+    const moved = update.update(following, ShellMessage.FollowMoved({ thread: 't2', panel: 'tool', anchor: 'call-7' }))
+    assert.strictEqual(ShellRead.currentThreadId(moved.model), 't2', 'the tab shows the thread the agent works in')
+    const presented = moved.commands.flatMap(command => (command._tag !== 'Interrupt' && command.name === 'PresentTool' ? [command.args] : []))
+    assert.deepStrictEqual(presented, [{ callId: 'call-7' }])
+    const shown = update.update(moved.model, ShellMessage.FollowToolShown({ callId: 'call-7' }))
+    assert.include(shown.model.threads[shown.model.currentPanel]?.threadView.expanded ?? [], 'call-7', 'the tool row is open')
+    const revealed = shown.commands.flatMap(command => (command._tag !== 'Interrupt' && command.name === 'RevealCall' ? [command.args] : []))
+    assert.deepStrictEqual(revealed, [{ root: 'thread-scroll', callId: 'call-7' }])
+  })
+})
+
 describe('the follow frame', () => {
   it.effect('frames the page in the person’s colour with their name and Stop on its top edge', () =>
     Effect.gen(function* () {

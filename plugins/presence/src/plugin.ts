@@ -37,7 +37,9 @@ export const presenceTopic = EventTopic.make({ name: 'presence.changes', schema:
 const defaultSession = 'default'
 
 /** The fields of a `runs.list` row this plugin reads; the runs plugin owns the rest. */
-const ActiveRuns = Schema.Array(Schema.Struct({ runId: Schema.String, kind: Schema.String, state: Schema.String, createdAt: Schema.Number, updatedAt: Schema.Number }))
+const ActiveRuns = Schema.Array(
+  Schema.Struct({ runId: Schema.String, kind: Schema.String, state: Schema.String, createdAt: Schema.Number, updatedAt: Schema.Number }),
+)
 const decodeRuns = Schema.decodeUnknownOption(ActiveRuns)
 const activeStates = ['running', 'waitingApproval', 'waiting']
 
@@ -46,6 +48,11 @@ const decodeRunThread = Schema.decodeUnknownOption(Schema.Struct({ threadId: Sch
 
 /** The fields of a `runs.watch` element this plugin reads: a run's lifecycle step, which starts or ends an agent watcher. */
 const decodeLifecycle = Schema.decodeUnknownOption(Schema.Struct({ runId: Schema.String, event: Schema.Struct({ _tag: Schema.Literal('Lifecycle') }) }))
+
+/** The fields of an `agent.events` delivery (agent loop) this plugin reads: a tool call an agent run makes, and where. */
+const decodeToolCalled = Schema.decodeUnknownOption(
+  Schema.Struct({ event: Schema.Struct({ _tag: Schema.Literal('ToolCalled'), threadId: Schema.String, callId: Schema.String }) }),
+)
 
 /** The fields of a `presence.get` answer (threads plugin) this plugin reads. */
 const decodeSubscribers = Schema.decodeUnknownOption(
@@ -480,14 +487,37 @@ const makePresence = (options: {
   const sameWhere = (left: Whereabouts, right: Whereabouts) =>
     left.thread === right.thread && left.focus?.panel === right.focus?.panel && left.focus?.anchor === right.focus?.anchor
 
-  /** Re-read on every presence notice (any thread: a move elsewhere is still a move), and yield only what changed. */
+  /**
+   * Where an agent run works now (owner round 40 council, Zed's "follow an agent"): each tool call it makes, read as the
+   * caller from `agent.events` so the agent loop's own read guard applies, as a `tool` focus on that call in its thread.
+   * No agent loop, or a stream the caller may not read, adds nothing: the run is still followed to its thread.
+   */
+  const toolCalls = (participant: string) =>
+    participant.startsWith('run:')
+      ? Stream.unwrap(
+          Effect.map(Effect.service(Kernel), kernel =>
+            kernel.streamEncoded('agent.events', { runId: participant.slice('run:'.length) }).pipe(
+              Stream.map(element => decodeToolCalled(element)),
+              Stream.filter(Option.isSome),
+              Stream.map(called => called.value.event),
+              Stream.filterEffect(called => readable(called.threadId)),
+              Stream.map((called): Whereabouts => ({ participant, thread: called.threadId, focus: { panel: 'tool', anchor: called.callId } })),
+              Stream.catch(() => Stream.empty),
+            ),
+          ),
+        )
+      : Stream.empty
+
+  /**
+   * Re-read on every presence notice (any thread: a move elsewhere is still a move), and yield only what changed; an
+   * agent run's tool calls are moves too.
+   */
   const whereabouts = (participant: string) =>
     Stream.unwrap(
       Effect.gen(function* () {
         const notices = yield* bus.subscribe(presenceTopic)
-        return Stream.concat(Stream.fromEffect(whereIs(participant)), notices.pipe(Stream.mapEffect(() => whereIs(participant)))).pipe(
-          Stream.changesWith(sameWhere),
-        )
+        const moves = Stream.concat(Stream.fromEffect(whereIs(participant)), notices.pipe(Stream.mapEffect(() => whereIs(participant))))
+        return Stream.merge(moves, toolCalls(participant)).pipe(Stream.changesWith(sameWhere))
       }),
     )
 

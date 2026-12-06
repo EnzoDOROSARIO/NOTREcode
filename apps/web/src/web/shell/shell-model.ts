@@ -230,6 +230,8 @@ export const ShellMessage = UiSchema.TaggedEnum({
   Unfollowed: {},
   /** The followed participant moved (`presence.whereabouts`): its thread, if the follower can read one, and its anchor. */
   FollowMoved: { thread: Schema.NullOr(Schema.String), panel: Schema.NullOr(Schema.String), anchor: Schema.NullOr(Schema.String) },
+  /** The followed agent called a tool (owner round 40 council): its row opens in the focused tab and scrolls into view. */
+  FollowToolShown: { callId: Schema.String },
   /** The followed person replays the thread: their playhead, for the focused tab's replay. */
   FollowReplayed: { participant: Schema.String, name: Schema.String, at: Schema.String },
   /** An own key, wheel or press while following: it stops, and the bar offers Resume (Figma's observation mode). */

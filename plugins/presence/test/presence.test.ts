@@ -698,4 +698,49 @@ describe('presence.whereabouts: where a followed participant is (M2)', () => {
       assert.deepInclude(Option.getOrThrow(own), { thread: secret.id }, 'a reader of the secret thread sees the latest move')
     }).pipe(Effect.provide(database)),
   )
+
+  // Owner round 40 council: "follow an agent — watch its live work" (Zed). Its tool calls are where it is.
+  it.effect('following an agent run yields each tool call it makes, as a tool focus in its thread', () =>
+    Effect.gen(function* () {
+      const calls = yield* Queue.unbounded<string>()
+      const agentEvents = defineOperation({
+        id: 'agent.events',
+        kind: 'subscription',
+        input: Schema.Struct({ runId: Schema.optionalKey(Schema.String), threadId: Schema.optionalKey(Schema.String) }),
+        output: Schema.Json,
+      })
+      const agentFixture = definePlugin({
+        id: 'agent-events-fixture',
+        version: '1.0.0',
+        operations: [agentEvents],
+        setup: Effect.succeed([
+          contribute(agentEvents).impl({
+            name: 'fixture',
+            strength: 'default',
+            run: input =>
+              Stream.fromQueue(calls).pipe(
+                Stream.filter(() => input.runId === 'r1'),
+                Stream.map(callId => ({
+                  _tag: 'Delivery',
+                  cursor: 1,
+                  event: { _tag: 'ToolCalled', runId: 'r1', threadId: 't1', step: 1, callId, operationId: 'fs.write', input: {} },
+                })),
+              ),
+          }),
+        ]),
+      })
+      const kernel = yield* makeKernelWithBus([oneActiveRun, agentFixture, makePresencePlugin()])
+      const seen = yield* Queue.unbounded<{ readonly thread: string | null; readonly panel: string | null; readonly anchor: string | null }>()
+      yield* kernel.stream(presenceWhereabouts, { participant: 'run:r1' }).pipe(
+        Stream.provideService(CurrentInvocation, bob),
+        Stream.runForEach(where => Queue.offer(seen, { thread: where.thread, panel: where.focus?.panel ?? null, anchor: where.focus?.anchor ?? null })),
+        Effect.forkScoped,
+      )
+      yield* Queue.take(seen)
+      yield* Queue.offer(calls, 'call-1')
+      assert.deepStrictEqual(yield* Queue.take(seen), { thread: 't1', panel: 'tool', anchor: 'call-1' })
+      yield* Queue.offer(calls, 'call-2')
+      assert.deepStrictEqual(yield* Queue.take(seen), { thread: 't1', panel: 'tool', anchor: 'call-2' }, 'the next call moves the follower on')
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
 })
