@@ -28,7 +28,15 @@ const option = (value: string) => Locator.attr('data-where-option', value)
 describe('the new-thread start bar', () => {
   it.effect('reads the folder’s options and the paired servers, then hands the page the remembered pick', () =>
     Effect.gen(function* () {
-      const s = yield* Story.make(StartBarNoDeps, { id: 'thread-start', project: '/srv/app', host: '', mode: 'folder', base: '' })
+      const s = yield* Story.make(StartBarNoDeps, {
+        id: 'thread-start',
+        project: '/srv/app',
+        host: '',
+        mode: 'folder',
+        base: '',
+        pending: null,
+        openHost: false,
+      })
       s.resolve(LoadHosts, StartBarMessage.LoadedHosts({ hosts: ['worker-b'] }))
       s.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: { ...options, mode: 'workspace' }, now })).emitted(
         StartBarEvents.Loaded({ project: '/srv/app', host: '', vcs: 'git', base: 'main', mode: 'workspace' }),
@@ -39,7 +47,15 @@ describe('the new-thread start bar', () => {
 
   it.effect('a folder no workspace can come from runs in place, whatever was remembered', () =>
     Effect.gen(function* () {
-      const s = yield* Story.make(StartBarNoDeps, { id: 'thread-start', project: '/srv/notes', host: '', mode: 'folder', base: '' })
+      const s = yield* Story.make(StartBarNoDeps, {
+        id: 'thread-start',
+        project: '/srv/notes',
+        host: '',
+        mode: 'folder',
+        base: '',
+        pending: null,
+        openHost: false,
+      })
       s.resolve(LoadHosts, StartBarMessage.LoadedHosts({ hosts: [] }))
       s.resolve(
         LoadOptions,
@@ -50,7 +66,15 @@ describe('the new-thread start bar', () => {
 
   it.effect('a base picks a new workspace from it and remembers it for the folder, on the chosen machine', () =>
     Effect.gen(function* () {
-      const s = yield* Story.make(StartBarNoDeps, { id: 'thread-start', project: '/srv/app', host: 'worker-b', mode: 'folder', base: '' })
+      const s = yield* Story.make(StartBarNoDeps, {
+        id: 'thread-start',
+        project: '/srv/app',
+        host: 'worker-b',
+        mode: 'folder',
+        base: '',
+        pending: null,
+        openHost: false,
+      })
       s.resolve(LoadHosts, StartBarMessage.LoadedHosts({ hosts: ['worker-b'] }))
       s.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options, now })).emitted(
         StartBarEvents.Loaded({ project: '/srv/app', host: 'worker-b', vcs: 'git', base: 'main', mode: 'folder' }),
@@ -64,7 +88,7 @@ describe('the new-thread start bar', () => {
       // A machine picked from its menu closes it and gives the focus back to the chip.
       s.send(StartBarMessage.ToggledHost({ open: true }))
       assert.isTrue(s.model.hostOpen)
-      s.send(StartBarMessage.Picked({ value: 'host:' })).emitted(StartBarEvents.ChoseHost({ host: '' }))
+      s.send(StartBarMessage.Picked({ value: 'host:' })).emitted(StartBarEvents.AnsweredHost(), StartBarEvents.ChoseHost({ host: '' }))
       assert.isFalse(s.model.hostOpen)
       s.resolve(HtmlCommand.Focus, { found: true })
     }),
@@ -72,7 +96,15 @@ describe('the new-thread start bar', () => {
 
   it.effect('groups the folder, its existing worktrees and the branches to start from, each with its last revision', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(StartBarNoDeps, { id: 'thread-start', project: '/srv/app', host: '', mode: 'workspace', base: 'release' })
+      const s = yield* HtmlScene.make(StartBarNoDeps, {
+        id: 'thread-start',
+        project: '/srv/app',
+        host: '',
+        mode: 'workspace',
+        base: 'release',
+        pending: null,
+        openHost: false,
+      })
       s.resolve(LoadHosts, StartBarMessage.LoadedHosts({ hosts: [] }))
       s.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: rich, now })).emitted(
         StartBarEvents.Loaded({ project: '/srv/app', host: '', vcs: 'git', base: 'main', mode: 'folder' }),
@@ -90,7 +122,15 @@ describe('the new-thread start bar', () => {
 
   it.effect('the Remote filter swaps the local branches for the remote ones', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(StartBarNoDeps, { id: 'thread-start', project: '/srv/app', host: '', mode: 'folder', base: '' })
+      const s = yield* HtmlScene.make(StartBarNoDeps, {
+        id: 'thread-start',
+        project: '/srv/app',
+        host: '',
+        mode: 'folder',
+        base: '',
+        pending: null,
+        openHost: false,
+      })
       s.resolve(LoadHosts, StartBarMessage.LoadedHosts({ hosts: [] }))
       s.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: rich, now })).emitted(
         StartBarEvents.Loaded({ project: '/srv/app', host: '', vcs: 'git', base: 'main', mode: 'folder' }),
@@ -105,7 +145,15 @@ describe('the new-thread start bar', () => {
 
   it.effect('an existing worktree starts the thread in its folder', () =>
     Effect.gen(function* () {
-      const s = yield* Story.make(StartBarNoDeps, { id: 'thread-start', project: '/srv/app', host: '', mode: 'folder', base: '' })
+      const s = yield* Story.make(StartBarNoDeps, {
+        id: 'thread-start',
+        project: '/srv/app',
+        host: '',
+        mode: 'folder',
+        base: '',
+        pending: null,
+        openHost: false,
+      })
       s.resolve(LoadHosts, StartBarMessage.LoadedHosts({ hosts: [] }))
       s.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: rich, now })).emitted(
         StartBarEvents.Loaded({ project: '/srv/app', host: '', vcs: 'git', base: 'main', mode: 'folder' }),
@@ -118,7 +166,7 @@ describe('the new-thread start bar', () => {
 
   it.effect('Runs on ends with Add a machine…, which hands the page the guided pairing instead of a CLI hint', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(StartBarNoDeps, { id: 'thread-start', project: '', host: '', mode: 'folder', base: '' })
+      const s = yield* HtmlScene.make(StartBarNoDeps, { id: 'thread-start', project: '', host: '', mode: 'folder', base: '', pending: null, openHost: false })
       s.resolve(LoadHosts, StartBarMessage.LoadedHosts({ hosts: [] }))
       s.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: null, now })).emitted(
         StartBarEvents.Loaded({ project: '', host: '', vcs: null, base: '', mode: 'folder' }),
@@ -127,14 +175,40 @@ describe('the new-thread start bar', () => {
       s.expect(Locator.attr('data-host-option', 'add-machine')).toHaveText(/Add a machine…/u)
       s.expect(Locator.text('mao servers add')).toBeAbsent()
       // The kit's menu turns a press on that row into its pick, as it does for a machine's row.
-      const story = yield* Story.make(StartBarNoDeps, { id: 'thread-start', project: '', host: '', mode: 'folder', base: '' })
+      const story = yield* Story.make(StartBarNoDeps, { id: 'thread-start', project: '', host: '', mode: 'folder', base: '', pending: null, openHost: false })
       story.resolve(LoadHosts, StartBarMessage.LoadedHosts({ hosts: [] }))
       story
         .resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: null, now }))
         .emitted(StartBarEvents.Loaded({ project: '', host: '', vcs: null, base: '', mode: 'folder' }))
       story.send(StartBarMessage.ToggledHost({ open: true }))
-      story.send(StartBarMessage.Picked({ value: 'add-machine' })).emitted(StartBarEvents.RequestedAddMachine())
+      story.send(StartBarMessage.Picked({ value: 'add-machine' })).emitted(StartBarEvents.AnsweredHost(), StartBarEvents.RequestedAddMachine())
       assert.isFalse(story.model.hostOpen)
+    }),
+  )
+
+  // The add-flow council (r37 #7): Connect runs in the background and the chip carries it; Back reopens Runs on.
+  it.effect('the chip says a computer is connecting, a refusal reopens the form, and Back draws Runs on open', () =>
+    Effect.gen(function* () {
+      const base = { id: 'thread-start', project: '', host: '', mode: 'folder' as const, base: '', openHost: false }
+      const connecting = yield* HtmlScene.make(StartBarNoDeps, { ...base, pending: { name: 'box', failed: false } })
+      connecting.resolve(LoadHosts, StartBarMessage.LoadedHosts({ hosts: [] }))
+      connecting
+        .resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: null, now }))
+        .emitted(StartBarEvents.Loaded({ project: '', host: '', vcs: null, base: '', mode: 'folder' }))
+      connecting.expect(Locator.attr('data-start-pending', 'connecting')).toHaveText(/Connecting box…/u)
+      const failed = yield* Story.make(StartBarNoDeps, { ...base, pending: { name: 'box', failed: true } })
+      failed.resolve(LoadHosts, StartBarMessage.LoadedHosts({ hosts: [] }))
+      failed
+        .resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: null, now }))
+        .emitted(StartBarEvents.Loaded({ project: '', host: '', vcs: null, base: '', mode: 'folder' }))
+      const reopened = yield* Story.make(StartBarNoDeps, { ...base, pending: null, openHost: true })
+      assert.isTrue(reopened.model.hostOpen)
+      reopened.resolve(LoadHosts, StartBarMessage.LoadedHosts({ hosts: [] }))
+      reopened
+        .resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: null, now }))
+        .emitted(StartBarEvents.Loaded({ project: '', host: '', vcs: null, base: '', mode: 'folder' }))
+      reopened.send(StartBarMessage.ToggledHost({ open: false })).emitted(StartBarEvents.AnsweredHost())
+      reopened.resolve(HtmlCommand.Focus, { found: true })
     }),
   )
 })

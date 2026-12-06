@@ -87,6 +87,10 @@ describe('new tab launcher', () => {
           yield* Effect.promise(() => desktop.getByRole('option', { name: 'Clone a repository…' }).click())
           yield* seeVisible(desktop, '[data-clone-source]', 10_000)
           assert.strictEqual(yield* Effect.promise(() => desktop.locator('[data-clone-source]').inputValue()), 'effect-ts/effect')
+          // Back returns to the folder picker it came from (the add-flow council).
+          yield* Effect.promise(() => desktop.locator('[data-clone-back]').click())
+          yield* Effect.promise(() => desktop.locator('[data-clone-dialog]').waitFor({ state: 'detached', timeout: 10_000 }))
+          yield* seeVisible(desktop, '[role="option"]:has-text("Clone a repository…")', 10_000)
           // A phone draws the same panel as a bottom sheet.
           const sheet = yield* open(phone)
           yield* seeAttached(sheet, '#connection[data-status="connected"]')

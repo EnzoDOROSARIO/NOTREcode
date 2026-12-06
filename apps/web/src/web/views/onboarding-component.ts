@@ -1075,7 +1075,8 @@ const projectScreen = (h: H, model: Model, screen: SetupScreen) => {
             key: `setup-clone:${model.cloning.source}`,
             // Hangs from the folder picker above it (`setup-project`), as the new-thread page's hangs from its folder chip.
             props: { id: 'setup-clone', anchor: 'setup-project', host: '', parent: model.cloning.parent, source: model.cloning.source, destination: '' },
-            onEmit: ({ path }) => OnboardingMessage.CloneClosed({ path }),
+            // Back leaves the form for the folder picker it sits under: nothing was cloned.
+            onEmit: event => OnboardingMessage.CloneClosed({ path: event._tag === 'Closed' ? event.path : '' }),
           }),
         ),
   ]

@@ -634,3 +634,50 @@ describe('thread view "Since you left" line', () => {
     assert.strictEqual(arrive(hidden, fromAgent(4), 4).seen.seq, 2, 'back in view: the line stays above the first reply missed')
   })
 })
+
+// Owner round 37 #7, the add-flow council: Connect is a background job shown on the Runs on chip, Back returns to the
+// picker with the draft, and a new computer keeps the folder only when it can open it.
+describe('the new-thread page connects a computer in the background', () => {
+  const draft = { address: 'http://box:7340', code: 'one-time', name: 'box' }
+
+  it('Connect closes the form, keeps the draft, shows the chip connecting and pairs; a refusal waits on the chip', () => {
+    const page = send(threadViewInitial('', ''), ThreadViewMessage.OpenedAdd({ flow: 'machine', source: '', parent: '' })).model
+    const connecting = send(page, ThreadViewMessage.ConnectMachine({ name: 'box', url: 'http://box:7340', code: 'one-time', draft }))
+    assert.isNull(connecting.model.adding, 'the person keeps typing: the form is gone')
+    assert.deepStrictEqual(connecting.model.connecting, { name: 'box', failed: false, error: '' })
+    assert.deepStrictEqual(connecting.model.machineDraft, draft)
+    assert.deepStrictEqual(argsOf(connecting.commands[0]), { name: 'box', url: 'http://box:7340', code: 'one-time' })
+    const refused = send(connecting.model, ThreadViewMessage.ConnectedMachine({ name: 'box', error: 'the code was already used' })).model
+    assert.deepStrictEqual(refused.connecting, { name: 'box', failed: true, error: 'the code was already used' })
+    assert.strictEqual(refused.start.host, '', 'nothing is picked until it pairs')
+    // Reopening shows the refusal under the fields, with the draft; the chip is plain again.
+    const reopened = send(refused, ThreadViewMessage.OpenedAdd({ flow: 'machine', source: '', parent: '' })).model
+    assert.strictEqual(reopened.adding?.flow, 'machine')
+    assert.strictEqual(reopened.connecting?.error, 'the code was already used')
+    assert.isTrue(reopened.connecting?.failed)
+  })
+
+  it('a paired computer is picked and keeps the folder it can open; one it cannot open offers Choose folder', () => {
+    const inFolder = send(threadViewInitial('', ''), ThreadViewMessage.ChoseFolder({ project: '/srv/app' })).model
+    const connecting = send(inFolder, ThreadViewMessage.ConnectMachine({ name: 'box', url: 'http://box:7340', code: '', draft })).model
+    const paired = send(connecting, ThreadViewMessage.ConnectedMachine({ name: 'box', error: '' }))
+    assert.isNull(paired.model.connecting)
+    assert.deepStrictEqual(paired.model.machineDraft, { address: '', code: '', name: '' })
+    assert.deepStrictEqual({ host: paired.model.start.host, project: paired.model.project }, { host: 'box', project: '/srv/app' })
+    assert.deepStrictEqual(argsOf(paired.commands[0]), { host: 'box', project: '/srv/app' }, 'the folder is checked on that computer')
+    const kept = send(paired.model, ThreadViewMessage.CheckedFolder({ host: 'box', project: '/srv/app', reachable: true })).model
+    assert.deepStrictEqual({ project: kept.project, folderMissing: kept.folderMissing }, { project: '/srv/app', folderMissing: '' })
+    const missing = send(paired.model, ThreadViewMessage.CheckedFolder({ host: 'box', project: '/srv/app', reachable: false })).model
+    assert.deepStrictEqual({ project: missing.project, folderMissing: missing.folderMissing }, { project: '', folderMissing: '/srv/app' })
+    assert.strictEqual(send(missing, ThreadViewMessage.ChoseFolder({ project: '/home/me/app' })).model.folderMissing, '')
+  })
+
+  it('Back returns to the Runs on menu with the draft kept', () => {
+    const page = send(threadViewInitial('', ''), ThreadViewMessage.OpenedAdd({ flow: 'machine', source: '', parent: '' })).model
+    const back = send(page, ThreadViewMessage.ClosedAdd({ result: '', machineDraft: draft, back: true })).model
+    assert.isNull(back.adding)
+    assert.deepStrictEqual(back.machineDraft, draft)
+    assert.isTrue(back.reopenHost)
+    assert.strictEqual(back.hostMenuOpened, page.hostMenuOpened + 1)
+  })
+})

@@ -6,6 +6,7 @@ import { Effect, Layer, Option, Schema, Stream } from 'effect'
 import { classes, phoneTargets, srOnly, truncate } from '../../design/common.ts'
 import { css } from '../../design/css.ts'
 import { iconMasks } from '@maocode/web-plugin/icons'
+import { buttonClasses } from '../../ui/button-classes.ts'
 import { scopedId } from '../../id-scope.ts'
 import { TimelineRead } from '../../timeline.ts'
 import { KernelClient } from '../../kernel-client.ts'
@@ -690,6 +691,8 @@ const styles = {
   }),
   /** A header child's host passes the box on: the child's root is the header row's item, not the host. */
   host: css.class({ display: 'contents' }),
+  // DSH's warm ink: the folder the new computer cannot open asks for another.
+  chooseFolder: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.5, color: 'warning-ink', phone: { minHeight: '44px' } }),
   /** The meter line's box while its lazy island loads (its 28 px line and 4 px top padding), so the composer above it never moves. */
   meterHost: css.class({ minHeight: '32px' }),
   /** DSH's composer card: the field on top, one control row under it, one focus ring around both. */
@@ -1238,19 +1241,40 @@ const folderChip = <M>(
           )
         },
       }),
+      // A newly paired computer could not open the chosen folder (the add-flow council, r37 #7): pick one there.
+      model.threadView.threadId === '' && model.threadView.folderMissing !== ''
+        ? h.button
+            .attr('type', 'button')
+            .attr('data-start-choose-folder', model.threadView.folderMissing)
+            .attr('data-tip', `${model.threadView.folderMissing} is not on ${model.threadView.start.host}`)
+            .attr('data-tip-side', 'top')
+            .class(classes(buttonClasses.ghostSm, styles.chooseFolder))
+            .on('click', toThreadView(ThreadViewMessage.PressedChooseFolder()))
+            .children(h.span.class(iconMasks.alert).attr('aria-hidden', 'true'), 'Choose folder')
+        : null,
     )
 
 /** Where the new thread works and the machine it runs on, read again for every folder and host (`start-bar-component.ts`). */
 const startBar = <M>(h: Html.H<M>, model: ThreadPanelModel, panel: string, toThreadView: (message: ThreadViewMessage) => M) => {
   const start = model.threadView.start
-  const key = `start:${panel}:${start.host}:${model.threadView.project}`
+  // Back from Add a machine… draws the bar again with Runs on open (`hostMenuOpened`).
+  const key = `start:${panel}:${start.host}:${model.threadView.project}:${model.threadView.hostMenuOpened}`
+  const connecting = model.threadView.connecting
   return h.span
     .key(key)
     .class(styles.host)
     .children(
       StartBar(h, {
         key,
-        props: { id: scopedId('thread-start'), project: model.threadView.project, host: start.host, mode: start.mode, base: start.base },
+        props: {
+          id: scopedId('thread-start'),
+          project: model.threadView.project,
+          host: start.host,
+          mode: start.mode,
+          base: start.base,
+          pending: connecting === null ? null : { name: connecting.name, failed: connecting.failed },
+          openHost: model.threadView.reopenHost,
+        },
         onEmit: event => {
           switch (event._tag) {
             case 'Loaded':
@@ -1263,6 +1287,8 @@ const startBar = <M>(h: Html.H<M>, model: ThreadPanelModel, panel: string, toThr
               return toThreadView(ThreadViewMessage.ChoseHost({ host: event.host }))
             case 'RequestedAddMachine':
               return toThreadView(ThreadViewMessage.OpenedAdd({ flow: 'machine', source: '', parent: '' }))
+            case 'AnsweredHost':
+              return toThreadView(ThreadViewMessage.AnsweredHostMenu())
           }
         },
       }),
@@ -1288,7 +1314,9 @@ const addFlow = <M>(h: Html.H<M>, model: ThreadPanelModel, panel: string, toThre
           destination: adding.source === '' ? model.threadView.cloneDraft.destination : '',
         },
         onEmit: event =>
-          toThreadView(ThreadViewMessage.ClosedAdd({ result: event.path, cloneDraft: { source: event.source, destination: event.destination } })),
+          event._tag === 'WentBack'
+            ? toThreadView(ThreadViewMessage.ClosedAdd({ result: '', cloneDraft: event.draft, back: true }))
+            : toThreadView(ThreadViewMessage.ClosedAdd({ result: event.path, cloneDraft: { source: event.source, destination: event.destination } })),
       })
     : AddMachineDialog(h, {
         key: `machine:${panel}`,
@@ -1298,8 +1326,19 @@ const addFlow = <M>(h: Html.H<M>, model: ThreadPanelModel, panel: string, toThre
           anchor: `${scopedId('thread-start')}-host`,
           // An address handed in (`page.composer.machine.add { url }`) starts a new draft; else the dismissed one comes back.
           draft: adding.source === '' ? model.threadView.machineDraft : { address: adding.source, code: '', name: '' },
+          // A background pairing's refusal, shown under the fields of the draft it was sent with.
+          error: model.threadView.connecting?.failed === true ? model.threadView.connecting.error : '',
         },
-        onEmit: event => toThreadView(ThreadViewMessage.ClosedAdd({ result: event.name, machineDraft: event.draft })),
+        onEmit: event => {
+          switch (event._tag) {
+            case 'Closed':
+              return toThreadView(ThreadViewMessage.ClosedAdd({ result: event.name, machineDraft: event.draft }))
+            case 'WentBack':
+              return toThreadView(ThreadViewMessage.ClosedAdd({ result: '', machineDraft: event.draft, back: true }))
+            case 'Connecting':
+              return toThreadView(ThreadViewMessage.ConnectMachine({ name: event.name, url: event.url, code: event.code, draft: event.draft }))
+          }
+        },
       })
 }
 

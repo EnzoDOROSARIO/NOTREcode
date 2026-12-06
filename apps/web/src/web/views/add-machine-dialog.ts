@@ -31,11 +31,14 @@ import { AddMachineDraft, emptyMachineDraft } from './add-flow-drafts.ts'
  * action; a bottom sheet on a phone), with no dimmed page behind it on a desktop and no Cancel. A press outside, Escape or
  * ✕ closes it and hands the page what was typed (`Closed.draft`), which the next open restores; only pairing clears it.
  * A refusal reads under the fields it is about, with its next step.
+ *
+ * The add-flow council (Sol, Flash) refined it: a Back arrow returns to Runs on with the draft (Linear's in-menu
+ * sub-page), and Connect hands the pairing to the page (`Connecting`), which runs it in the background while the person
+ * keeps typing and shows it on the Runs on chip; a refusal comes back here (`error`) under the fields.
  */
 
 const Checked = Schema.Struct({ url: Schema.String, code: Schema.Boolean, name: Schema.String })
 const decodeChecked = Schema.decodeUnknownEffect(Checked)
-const decodePaired = Schema.decodeUnknownEffect(Schema.Struct({ name: Schema.String }))
 
 const Suggestion = Schema.Struct({ name: Schema.String, url: Schema.String, source: Schema.String, online: Schema.Boolean, os: Schema.NullOr(Schema.String) })
 const Suggestions = Schema.Struct({
@@ -52,10 +55,23 @@ const Reach = Schema.Literals(['checking', 'ok', 'down'])
 const loginCommand = 'mao web login'
 
 /** `anchor`: the id of the element the popover hangs from (the Runs on chip); `draft`'s address is tested at once. */
-const AddMachineProps = Schema.Struct({ id: Schema.String, anchor: Schema.String, draft: AddMachineDraft })
+const AddMachineProps = Schema.Struct({
+  id: Schema.String,
+  anchor: Schema.String,
+  draft: AddMachineDraft,
+  /** A background pairing's refusal (`servers.add`), shown under the fields instead of testing the address again. */
+  error: Schema.String,
+})
 
-/** What the page hears: the popover closed, with the machine it paired (`''` when dismissed) and what was left typed. */
-export const AddMachineEvents = UiSchema.TaggedEnum({ Closed: { name: Schema.String, draft: AddMachineDraft } })
+/**
+ * What the page hears: the popover closed, with the paired machine it picked (`''` when dismissed) and what was left
+ * typed; Back to the Runs on menu; or Connect, whose pairing the page runs in the background while the person types.
+ */
+export const AddMachineEvents = UiSchema.TaggedEnum({
+  Closed: { name: Schema.String, draft: AddMachineDraft },
+  WentBack: { draft: AddMachineDraft },
+  Connecting: { name: Schema.String, url: Schema.String, code: Schema.String, draft: AddMachineDraft },
+})
 
 export const AddMachineMessage = UiSchema.TaggedEnum({
   TypedAddress: { value: Schema.String },
@@ -64,8 +80,8 @@ export const AddMachineMessage = UiSchema.TaggedEnum({
   PressedTest: {},
   Tested: { result: Schema.NullOr(Checked), error: Schema.String },
   PressedPair: {},
-  Paired: { name: Schema.String, error: Schema.String },
   PressedClose: {},
+  PressedBack: {},
   Suggested: { machines: Schema.Array(Suggestion), notes: Schema.Array(Schema.Struct({ source: Schema.String, message: Schema.String })) },
   PickedSuggestion: { url: Schema.String, name: Schema.String },
   /** `web.servers` answered: the machines this installation already pairs. */
@@ -84,7 +100,7 @@ const AddMachineModel = Schema.Struct({
   name: Schema.String,
   /** What `servers.check` answered for the address as it is now; typing the address again tests it again. */
   checked: Schema.NullOr(Checked),
-  busy: Schema.Literals(['', 'testing', 'pairing']),
+  busy: Schema.Literals(['', 'testing']),
   error: Schema.String,
   /** What `servers.suggest` offered, online machines first; the notes of the sources that could not answer. */
   suggestions: Schema.Array(Suggestion),
@@ -162,23 +178,6 @@ export class Test extends Command.Service<Test>()('add-machine/Test', { args: { 
   )
 }
 
-export class Pair extends Command.Service<Pair>()('add-machine/Pair', {
-  args: { name: Schema.String, url: Schema.String, code: Schema.String },
-  success: AddMachineMessage,
-}) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const client = yield* KernelClient
-      return ({ name, url, code }) =>
-        client.invokeById('servers.add', code === '' ? { name, url } : { name, url, code }).pipe(
-          Effect.flatMap(decodePaired),
-          Effect.map(paired => AddMachineMessage.Paired({ name: paired.name, error: '' })),
-          Effect.catch(error => Effect.succeed(AddMachineMessage.Paired({ name: '', error: describeError(error) }))),
-        )
-    }),
-  )
-}
-
 const rowBase = {
   display: 'flex',
   alignItems: 'center',
@@ -203,6 +202,8 @@ const rowBase = {
 } as const
 
 const styles = {
+  back: css.class({ marginLeft: -1 }),
+  titleText: css.class({ flex: 1, minWidth: 0 }),
   /** One group of the list: its small heading, then its rows (Raycast's and Linear's section headings). */
   section: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25 }),
   heading: css.class({ margin: 0, paddingInline: 1, paddingBottom: 0.5, color: 'fg-muted', fontSize: 'xs', fontWeight: 'medium' }),
@@ -262,6 +263,13 @@ const styles = {
   }),
 }
 
+/** What is left typed, for the page to keep across a close, a Back or a background Connect. */
+const draftOf = (model: { readonly address: string; readonly code: string; readonly name: string }): AddMachineDraft => ({
+  address: model.address.trim(),
+  code: model.code,
+  name: model.name,
+})
+
 /** A machine already paired is listed once, under Your machines: the tailnet's rows leave it out. */
 const unpaired = (machines: ReadonlyArray<typeof Suggestion.Type>, paired: ReadonlyArray<typeof Paired.Type>) =>
   machines.filter(machine => !paired.some(server => server.url === machine.url || server.name === machine.name))
@@ -282,8 +290,8 @@ export const AddMachineDialogNoDeps = AddMachineDef.make({
       code: $.props.draft.code,
       name: $.props.draft.name,
       checked: null,
-      busy: address === '' ? '' : 'testing',
-      error: '',
+      busy: address === '' || $.props.error !== '' ? '' : 'testing',
+      error: $.props.error,
       suggestions: [],
       notes: [],
       paired: [],
@@ -292,7 +300,7 @@ export const AddMachineDialogNoDeps = AddMachineDef.make({
     })
       .run(Suggest.make({}))
       .run(ListPaired.make({}))
-    return address === '' ? opened : opened.run(Test.make({ url: address }))
+    return address === '' || $.props.error !== '' ? opened : opened.run(Test.make({ url: address }))
   },
   update: {
     // A new address is a new machine until it is tested again.
@@ -313,11 +321,10 @@ export const AddMachineDialogNoDeps = AddMachineDef.make({
       if (checked === null || $.model.busy !== '') return $
       if (!checked.code && $.model.code.trim() === '') return $.evolve({ error: 'Paste the one-time code `mao web login` printed on that machine.' })
       if ($.model.name.trim() === '') return $.evolve({ error: 'Name the machine.' })
-      return $.evolve({ busy: 'pairing', error: '' }).run(Pair.make({ name: $.model.name.trim(), url: $.model.address.trim(), code: $.model.code.trim() }))
+      return $.emit(AddMachineEvents.Connecting({ name: $.model.name.trim(), url: $.model.address.trim(), code: $.model.code.trim(), draft: draftOf($.model) }))
     },
-    Paired: ($, { name, error }) =>
-      error === '' ? $.evolve({ busy: '' }).emit(AddMachineEvents.Closed({ name, draft: emptyMachineDraft })) : $.evolve({ busy: '', error }),
-    PressedClose: $ => $.emit(AddMachineEvents.Closed({ name: '', draft: { address: $.model.address.trim(), code: $.model.code, name: $.model.name } })),
+    PressedClose: $ => $.emit(AddMachineEvents.Closed({ name: '', draft: draftOf($.model) })),
+    PressedBack: $ => $.emit(AddMachineEvents.WentBack({ draft: draftOf($.model) })),
     Suggested: ($, { machines, notes }) =>
       $.evolve({
         suggestions: unpaired([...machines.filter(machine => machine.online), ...machines.filter(machine => !machine.online)], $.model.paired),
@@ -337,13 +344,12 @@ export const AddMachineDialogNoDeps = AddMachineDef.make({
     // follows writes the same text.
     PastedAddress: ($, { value }) => {
       const address = value.trim()
-      if (address === '' || $.model.address.trim() !== '' || $.model.busy === 'pairing') return $
+      if (address === '' || $.model.address.trim() !== '') return $
       return $.evolve({ address, checked: null, busy: 'testing', error: '' }).run(Test.make({ url: address }))
     },
     PressedCopyCommand: $ => $.run(CopyCommand.make({ text: loginCommand })),
     CopiedCommand: ($, { ok }) => $.evolve({ copied: ok }),
     PickedSuggestion: ($, { url, name }) => {
-      if ($.model.busy === 'pairing') return $
       return $.evolve({ address: url, name, checked: null, busy: 'testing', error: '' }).run(Test.make({ url }))
     },
   },
@@ -392,7 +398,6 @@ export const AddMachineDialogNoDeps = AddMachineDef.make({
         .attr('data-machine-suggestion', machine.url)
         .attr('data-online', machine.online ? 'true' : 'false')
         .attr('aria-pressed', model.address === machine.url ? 'true' : 'false')
-        .attr('disabled', model.busy === 'pairing' ? '' : undefined)
         .class(styles.row)
         .on('click', AddMachineMessage.PickedSuggestion({ url: machine.url, name: machine.name }))
         .children(
@@ -433,8 +438,16 @@ export const AddMachineDialogNoDeps = AddMachineDef.make({
         collisionPadding: 8,
         // A dropdown's rule: above or below the chip, never beside it; the body scrolls in the room that side has.
         collisionAvoidance: { side: 'flip', align: 'shift', fallbackAxisSide: 'none' },
+        // Closing leaves the focus to what comes next (Runs on reopened by Back, the composer the person types in).
+        finalFocus: false,
       },
-      onEmit: { RequestedOpen: () => undefined, RequestedClose: () => AddMachineMessage.PressedClose(), Settled: () => undefined },
+      // A press outside, Escape or ✕ closes it; focus moving away does not: Runs on hands its focus back as it closes,
+      // which dropped the popover the moment its row opened it.
+      onEmit: {
+        RequestedOpen: () => undefined,
+        RequestedClose: ({ reason }) => (reason === 'focus-out' ? undefined : AddMachineMessage.PressedClose()),
+        Settled: () => undefined,
+      },
       view: popover =>
         h.div.attr('data-add-machine-dialog', '').children(
           popover.portal(h.dialog)?.children(
@@ -445,19 +458,26 @@ export const AddMachineDialogNoDeps = AddMachineDef.make({
                 .attr('aria-labelledby', id('title'))
                 .attr('data-machine-step', checked === null ? 'address' : 'name')
                 .children(
-                  h.div
-                    .class(anchoredPanel.header)
-                    .children(
-                      h.h2.attr('id', id('title')).class(anchoredPanel.title).children('Add a machine'),
-                      h.button
-                        .attr('type', 'button')
-                        .attr('data-machine-cancel', '')
-                        .attr('aria-label', 'Close')
-                        .attr('data-tip', 'Close')
-                        .class(buttonClasses.iconSm)
-                        .on('click', AddMachineMessage.PressedClose())
-                        .children(h.span.class(iconMasks.close).attr('aria-hidden', 'true')),
-                    ),
+                  h.div.class(anchoredPanel.header).children(
+                    // Linear's in-menu sub-page: the arrow goes back to Runs on, keeping what was typed.
+                    h.button
+                      .attr('type', 'button')
+                      .attr('data-machine-back', '')
+                      .attr('aria-label', 'Back to Runs on')
+                      .attr('data-tip', 'Back')
+                      .class(classes(buttonClasses.iconSm, styles.back))
+                      .on('click', AddMachineMessage.PressedBack())
+                      .children(h.span.class(iconMasks.arrowLeft).attr('aria-hidden', 'true')),
+                    h.h2.attr('id', id('title')).class(classes(anchoredPanel.title, styles.titleText)).children('Add a machine'),
+                    h.button
+                      .attr('type', 'button')
+                      .attr('data-machine-cancel', '')
+                      .attr('aria-label', 'Close')
+                      .attr('data-tip', 'Close')
+                      .class(buttonClasses.iconSm)
+                      .on('click', AddMachineMessage.PressedClose())
+                      .children(h.span.class(iconMasks.close).attr('aria-hidden', 'true')),
+                  ),
                   h.div.class(anchoredPanel.body).children(
                     paired.length === 0 ? null : group('paired').children(heading('paired', 'Your machines'), ...paired),
                     tailnet.length === 0 ? null : group('suggestions').children(heading('suggestions', 'On your tailnet'), ...tailnet),
@@ -534,7 +554,7 @@ export const AddMachineDialogNoDeps = AddMachineDef.make({
                       .attr('disabled', checked === null || model.busy !== '' ? '' : undefined)
                       .class(buttonClasses.primary)
                       .on('click', AddMachineMessage.PressedPair())
-                      .children(model.busy === 'pairing' ? 'Pairing…' : 'Add machine'),
+                      .children('Add machine'),
                   ),
                 ),
             ),
@@ -545,5 +565,5 @@ export const AddMachineDialogNoDeps = AddMachineDef.make({
 })
 
 export const AddMachineDialog = AddMachineDialogNoDeps.pipe(
-  Component.provide([Test.layer, Pair.layer, Suggest.layer, ListPaired.layer, Probe.layer, CopyCommand.layer], { local: true }),
+  Component.provide([Test.layer, Suggest.layer, ListPaired.layer, Probe.layer, CopyCommand.layer], { local: true }),
 )

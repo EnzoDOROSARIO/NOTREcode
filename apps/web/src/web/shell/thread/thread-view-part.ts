@@ -20,6 +20,7 @@ import { describeError, explainError } from '../../errors.ts'
 import { Format } from '../../format.ts'
 import { scopedId } from '../../id-scope.ts'
 import { KernelClient } from '../../kernel-client.ts'
+import { HostCall } from '@maocode/web-plugin/host-call'
 import { ThreadAccess, ThreadRights } from './thread-rights.ts'
 import { pageRegistry } from '../page-registry.ts'
 import { ToolViews } from '@maocode/runtime-contracts/tool-view'
@@ -263,6 +264,16 @@ export const ThreadViewModel = Schema.Struct({
   machineDraft: AddMachineDraft,
   /** What Clone a repository… held when it was last dismissed; a clone clears it. */
   cloneDraft: CloneDraft,
+  /**
+   * A computer pairing in the background (the add-flow council, r37 #7): the Runs on chip says so while it runs, and a
+   * refusal waits there with its words until the form opens again to show them under the fields.
+   */
+  connecting: Schema.NullOr(Schema.Struct({ name: Schema.String, failed: Schema.Boolean, error: Schema.String })),
+  /** The folder the newly paired computer could not open: Choose folder sits beside the picker until a folder is chosen. */
+  folderMissing: Schema.String,
+  /** Back from Add a machine…: the start bar opens Runs on again (`hostMenuOpened` remounts it), until the menu answers. */
+  reopenHost: Schema.Boolean,
+  hostMenuOpened: Schema.Number,
   /** What this page's person may do on the thread (`thread-rights.ts`); null offers every action. */
   rights: ThreadRights,
 })
@@ -283,7 +294,22 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   /** Clone a repository… or Add a machine… opened (`page.composer.clone`, `page.composer.machine.add`). */
   OpenedAdd: { flow: Schema.Literals(['clone', 'machine']), source: Schema.String, parent: Schema.String },
   /** The add flow closed: `result` is the cloned folder or the paired machine's name, `''` when dismissed; `draft` what was left typed. */
-  ClosedAdd: { result: Schema.String, machineDraft: Schema.optionalKey(AddMachineDraft), cloneDraft: Schema.optionalKey(CloneDraft) },
+  ClosedAdd: {
+    result: Schema.String,
+    machineDraft: Schema.optionalKey(AddMachineDraft),
+    cloneDraft: Schema.optionalKey(CloneDraft),
+    /** Back to the picker the flow came from (Runs on, the folder chip), instead of closed. */
+    back: Schema.optionalKey(Schema.Boolean),
+  },
+  /** Add a machine…'s Connect: the form closes and `servers.add` runs in the background. */
+  ConnectMachine: { name: Schema.String, url: Schema.String, code: Schema.String, draft: AddMachineDraft },
+  ConnectedMachine: { name: Schema.String, error: Schema.String },
+  /** Whether the newly paired computer can open the folder the page had chosen. */
+  CheckedFolder: { host: Schema.String, project: Schema.String, reachable: Schema.Boolean },
+  /** The start bar's Runs on menu answered (a pick or a close): it no longer reopens. */
+  AnsweredHostMenu: {},
+  /** Choose folder, beside the picker after a new computer could not open the folder. */
+  PressedChooseFolder: {},
   /** What the chosen folder can start from on the chosen host, with the pick remembered for it. */
   LoadedStart: { project: Schema.String, host: Schema.String, vcs: StartVcs, base: Schema.String, mode: StartMode },
   /** A plain chat's folder picked (its folder chip, `page.thread.folder`): `threads.setProject`. */
@@ -651,6 +677,49 @@ const OpenFolderPicker = Command.make('OpenFolderPicker', { args: {} }, () =>
   }),
 )
 
+const decodePairedMachine = Schema.decodeUnknownEffect(Schema.Struct({ name: Schema.String }))
+const decodeFolderListing = Schema.decodeUnknownEffect(Schema.Struct({ directory: Schema.String, home: Schema.String }))
+
+/** Add a machine…'s Connect, run by the page so the person keeps typing while it pairs (`servers.add`). */
+class PairMachine extends Command.Service<PairMachine>()('PairMachine', {
+  args: { name: Schema.String, url: Schema.String, code: Schema.String },
+  success: ThreadViewMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ name, url, code }) =>
+        client.invokeById('servers.add', code === '' ? { name, url } : { name, url, code }).pipe(
+          Effect.flatMap(decodePairedMachine),
+          Effect.map(paired => ThreadViewMessage.ConnectedMachine({ name: paired.name, error: '' })),
+          Effect.catch(error => Effect.succeed(ThreadViewMessage.ConnectedMachine({ name, error: describeError(error) }))),
+        )
+    }),
+  )
+}
+
+/** Whether `host` can open `project`: its folder listing answers that very folder (`projects.browse`, read-only). */
+class CheckFolder extends Command.Service<CheckFolder>()('CheckFolder', {
+  args: { host: Schema.String, project: Schema.String },
+  success: ThreadViewMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ host, project }) =>
+        HostCall.call(client, { host, operation: 'projects.browse', input: { path: `${project.replace(/\/+$/u, '')}/` } }).pipe(
+          Effect.flatMap(decodeFolderListing),
+          Effect.map(listed => {
+            const wanted = project.replace(/\/+$/u, '')
+            const reachable = listed.directory === wanted || listed.directory === wanted.replace(/^~(?=\/|$)/u, listed.home)
+            return ThreadViewMessage.CheckedFolder({ host, project, reachable })
+          }),
+          Effect.orElseSucceed(() => ThreadViewMessage.CheckedFolder({ host, project, reachable: false })),
+        )
+    }),
+  )
+}
+
 /** The folder and machine this device picked, kept for its next new thread. */
 const KeepStart = Command.make('KeepStart', { args: { project: Schema.String, host: Schema.String } }, start =>
   Effect.sync(() => {
@@ -805,6 +874,8 @@ const layer = Layer.mergeAll(
   CreateThread.layer,
   SetThreadFolder.layer,
   SendMessage.layer,
+  PairMachine.layer,
+  CheckFolder.layer,
   SteerTurn.layer,
   QueueTurn.layer,
   SeeThread.layer,
@@ -820,6 +891,8 @@ type ThreadViewServices =
   | CreateThread
   | SetThreadFolder
   | SendMessage
+  | PairMachine
+  | CheckFolder
   | SteerTurn
   | QueueTurn
   | SeeThread
@@ -1137,7 +1210,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     case 'ChoseFolder':
       return model.threadId === ''
         ? {
-            model: { ...model, project: message.project, start: { ...model.start, vcs: null } },
+            model: { ...model, project: message.project, folderMissing: '', start: { ...model.start, vcs: null } },
             commands: [KeepStart.make({ project: message.project, host: model.start.host })],
           }
         : only(model)
@@ -1165,15 +1238,47 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     // Only a thread that does not exist yet picks where it runs, so only the new-thread page adds a folder or a machine.
     case 'OpenedAdd':
       return only(model.threadId === '' ? { ...model, adding: { flow: message.flow, source: message.source, parent: message.parent } } : model)
+    case 'ConnectMachine':
+      return {
+        model: { ...model, adding: null, machineDraft: message.draft, connecting: { name: message.name, failed: false, error: '' } },
+        commands: [PairMachine.make({ name: message.name, url: message.url, code: message.code })],
+      }
+    // A paired computer is picked; the folder the page had chosen stays when that computer can open it (Sol, r37 #7).
+    case 'ConnectedMachine': {
+      if (message.error !== '') return only({ ...model, connecting: { name: message.name, failed: true, error: message.error } })
+      const paired = { ...model, connecting: null, machineDraft: emptyMachineDraft }
+      if (model.threadId !== '' || model.project === '') return update(paired, ThreadViewMessage.ChoseHost({ host: message.name }))
+      return {
+        model: { ...paired, start: { mode: 'folder', base: '', host: message.name, vcs: null } },
+        commands: [CheckFolder.make({ host: message.name, project: model.project })],
+      }
+    }
+    case 'CheckedFolder': {
+      if (message.host !== model.start.host || message.project !== model.project) return only(model)
+      if (message.reachable) return { model, commands: [KeepStart.make({ project: model.project, host: model.start.host })] }
+      return {
+        model: { ...model, project: '', folderMissing: message.project },
+        commands: [KeepStart.make({ project: '', host: model.start.host })],
+      }
+    }
+    case 'AnsweredHostMenu':
+      return only(model.reopenHost ? { ...model, reopenHost: false } : model)
+    case 'PressedChooseFolder':
+      return { model, commands: [OpenFolderPicker.make()] }
     // A cloned folder is picked on the machine it was cloned on; a paired machine is picked and starts from its own folder.
     case 'ClosedAdd': {
       const flow = model.adding?.flow
       const closed = {
         ...model,
         adding: null,
+        // The refusal was shown under the fields: closing the form puts it away.
+        connecting: flow === 'machine' && model.connecting?.failed === true ? null : model.connecting,
+        reopenHost: flow === 'machine' && message.back === true ? true : model.reopenHost,
+        hostMenuOpened: flow === 'machine' && message.back === true ? model.hostMenuOpened + 1 : model.hostMenuOpened,
         machineDraft: flow === 'machine' ? (message.machineDraft ?? emptyMachineDraft) : model.machineDraft,
         cloneDraft: flow === 'clone' ? (message.cloneDraft ?? emptyCloneDraft) : model.cloneDraft,
       }
+      if (flow === 'clone' && message.back === true) return { model: closed, commands: [OpenFolderPicker.make()] }
       if (message.result === '' || flow === undefined) return only(closed)
       return update(
         closed,
@@ -1653,6 +1758,10 @@ const emptyModel: ThreadViewModel = {
   adding: null,
   machineDraft: emptyMachineDraft,
   cloneDraft: emptyCloneDraft,
+  connecting: null,
+  folderMissing: '',
+  reopenHost: false,
+  hostMenuOpened: 0,
   rights: null,
 }
 

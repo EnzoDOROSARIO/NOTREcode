@@ -43,7 +43,11 @@ const CloneDialogProps = Schema.Struct({
  * What the page hears: the popover closed, with the folder it cloned and added (`''` when dismissed), and what was left
  * typed: the repository, and the folder only when the person typed it.
  */
-export const CloneDialogEvents = UiSchema.TaggedEnum({ Closed: { path: Schema.String, source: Schema.String, destination: Schema.String } })
+export const CloneDialogEvents = UiSchema.TaggedEnum({
+  Closed: { path: Schema.String, source: Schema.String, destination: Schema.String },
+  /** Back to the folder picker it came from, with what was typed. */
+  WentBack: { draft: Schema.Struct({ source: Schema.String, destination: Schema.String }) },
+})
 
 export const CloneDialogMessage = UiSchema.TaggedEnum({
   TypedSource: { value: Schema.String },
@@ -54,6 +58,7 @@ export const CloneDialogMessage = UiSchema.TaggedEnum({
   Cloned: { path: Schema.String },
   Failed: { message: Schema.String },
   PressedClose: {},
+  PressedBack: {},
 })
 
 const CloneDialogModel = Schema.Struct({
@@ -114,6 +119,8 @@ const stageLabels = {
 } satisfies Record<CloneStage, string>
 
 const styles = {
+  back: css.class({ marginLeft: -1 }),
+  titleText: css.class({ flex: 1, minWidth: 0 }),
   field: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, fontSize: 'sm', color: 'fg-muted' }),
   input: css.class({
     boxSizing: 'border-box',
@@ -185,6 +192,9 @@ const CloneDialogDef = Html.component({
   events: CloneDialogEvents,
 })
 
+/** What is left typed: the repository, and the folder only when the person typed it. */
+const draftOf = (model: CloneDialogModel) => ({ source: model.source.trim(), destination: model.destinationEdited ? model.destination : '' })
+
 const join = (parent: string, name: string) => (name === '' ? '' : `${parent.replace(/\/+$/u, '')}/${name}`)
 
 export const CloneDialogNoDeps = CloneDialogDef.make({
@@ -226,8 +236,11 @@ export const CloneDialogNoDeps = CloneDialogDef.make({
     Cloned: ($, { path }) => $.evolve({ cloning: '', progress: null }).emit(CloneDialogEvents.Closed({ path, source: '', destination: '' })),
     Failed: ($, { message }) => $.evolve({ cloning: '', progress: null, error: message }),
     // A running clone finishes on the server either way; closing only stops following it here.
-    PressedClose: $ =>
-      $.emit(CloneDialogEvents.Closed({ path: '', source: $.model.source.trim(), destination: $.model.destinationEdited ? $.model.destination : '' })),
+    PressedClose: $ => {
+      const draft = draftOf($.model)
+      return $.emit(CloneDialogEvents.Closed({ path: '', source: draft.source, destination: draft.destination }))
+    },
+    PressedBack: $ => $.emit(CloneDialogEvents.WentBack({ draft: draftOf($.model) })),
   },
   view: (h, model) => {
     const id = (name: string) => `${h.props.id}-${name}`
@@ -292,19 +305,26 @@ export const CloneDialogNoDeps = CloneDialogDef.make({
                 .attr('aria-labelledby', id('title'))
                 .attr('data-clone-panel', '')
                 .children(
-                  h.div
-                    .class(anchoredPanel.header)
-                    .children(
-                      h.h2.attr('id', id('title')).class(anchoredPanel.title).children(title),
-                      h.button
-                        .attr('type', 'button')
-                        .attr('data-clone-cancel', '')
-                        .attr('aria-label', 'Close')
-                        .attr('data-tip', 'Close')
-                        .class(buttonClasses.iconSm)
-                        .on('click', CloneDialogMessage.PressedClose())
-                        .children(h.span.class(iconMasks.close).attr('aria-hidden', 'true')),
-                    ),
+                  h.div.class(anchoredPanel.header).children(
+                    // Linear's in-menu sub-page: the arrow goes back to the folder picker, keeping what was typed.
+                    h.button
+                      .attr('type', 'button')
+                      .attr('data-clone-back', '')
+                      .attr('aria-label', 'Back to the folders')
+                      .attr('data-tip', 'Back')
+                      .class(classes(buttonClasses.iconSm, styles.back))
+                      .on('click', CloneDialogMessage.PressedBack())
+                      .children(h.span.class(iconMasks.arrowLeft).attr('aria-hidden', 'true')),
+                    h.h2.attr('id', id('title')).class(classes(anchoredPanel.title, styles.titleText)).children(title),
+                    h.button
+                      .attr('type', 'button')
+                      .attr('data-clone-cancel', '')
+                      .attr('aria-label', 'Close')
+                      .attr('data-tip', 'Close')
+                      .class(buttonClasses.iconSm)
+                      .on('click', CloneDialogMessage.PressedClose())
+                      .children(h.span.class(iconMasks.close).attr('aria-hidden', 'true')),
+                  ),
                   h.div.class(anchoredPanel.body).children(
                     h.label.class(styles.field).children(
                       'Repository',

@@ -97,6 +97,26 @@ describe('web: Add a machine… suggestions', () => {
             assert.isFalse((yield* call('page.composer.machine.add')).isError)
             yield* seeAttached(page, '[data-machine-address]')
             assert.strictEqual(yield* Effect.promise(() => page.locator('[data-machine-address]').inputValue()), kernel)
+            // The add-flow council: Back returns to Runs on, and its Add a machine… row comes back to the same draft.
+            yield* Effect.promise(() => page.locator('[data-machine-back]').click())
+            yield* seeAttached(page, '[data-host-option="add-machine"]')
+            yield* Effect.promise(() => page.locator('[data-host-option="add-machine"]').click())
+            yield* seeAttached(page, '[data-machine-address]')
+            assert.strictEqual(yield* Effect.promise(() => page.locator('[data-machine-address]').inputValue()), kernel)
+            // Connect runs in the background: the form closes, and this kernel's refusal of a made-up code waits on the chip.
+            yield* Effect.promise(() => page.locator('[data-machine-address]').press('Enter'))
+            yield* seeAttached(page, '[data-machine-code]')
+            yield* Effect.promise(() => page.locator('[data-machine-code]').fill('not-a-real-code'))
+            yield* Effect.promise(() => page.locator('[data-machine-pair]').click())
+            yield* Effect.promise(() => page.locator('[data-add-machine-dialog]').waitFor({ state: 'detached', timeout: 10_000 }))
+            yield* seeAttached(page, '[data-start-pending="failed"]')
+            yield* paths.shoot(page, `add-machine-refused-chip-${viewport.name}.png`)
+            // The chip opens the form again with the refusal under the fields and the draft in them.
+            yield* Effect.promise(() => page.locator('[data-start-pending="failed"]').click())
+            yield* seeAttached(page, '[data-machine-error]')
+            assert.strictEqual(yield* Effect.promise(() => page.locator('[data-machine-code]').count()), 0, 'no test ran yet: the code field waits for Test')
+            assert.strictEqual(yield* Effect.promise(() => page.locator('[data-machine-address]').inputValue()), kernel)
+            yield* paths.shoot(page, `add-machine-refused-${viewport.name}.png`)
             yield* Effect.promise(() => page.close())
           }
           assert.deepStrictEqual(pageErrors, [])

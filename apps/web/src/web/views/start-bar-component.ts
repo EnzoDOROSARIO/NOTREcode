@@ -44,6 +44,10 @@ const StartBarProps = Schema.Struct({
   host: Schema.String,
   mode: StartMode,
   base: Schema.String,
+  /** A computer pairing in the background (Add a machine…'s Connect): the chip says so, and a refusal waits on it. */
+  pending: Schema.NullOr(Schema.Struct({ name: Schema.String, failed: Schema.Boolean })),
+  /** Back from Add a machine…: the bar is drawn with Runs on open. */
+  openHost: Schema.Boolean,
 })
 
 export const StartBarEvents = UiSchema.TaggedEnum({
@@ -55,6 +59,8 @@ export const StartBarEvents = UiSchema.TaggedEnum({
   ChoseHost: { host: Schema.String },
   /** Add a machine…: the page opens the guided pairing (`page.composer.machine.add`). */
   RequestedAddMachine: {},
+  /** Runs on closed or picked: a Back that reopened it is answered. */
+  AnsweredHost: {},
 })
 
 /** Which bookmarks or branches the menu offers to start from: the local ones, or the remotes' (GitHub's branch picker). */
@@ -133,6 +139,13 @@ export class Remember extends Command.Service<Remember>()('start-bar/Remember', 
 const styles = {
   // Its chips are the start row's own items: the row wraps or scrolls them with the folder chip.
   bar: css.class({ display: 'contents' }),
+  pendingDot: css.class({ flex: 'none', width: '8px', height: '8px', marginInline: 0.5, borderRadius: 'full' }),
+  connectingDot: css.class({
+    backgroundColor: 'warning',
+    animation: 'pulse 1.4s ease-in-out infinite',
+    $raw: { '@media (prefers-reduced-motion: reduce)': { animation: 'none' } },
+  }),
+  failedDot: css.class({ backgroundColor: 'danger' }),
   chip: css.class({
     display: 'inline-flex',
     alignItems: 'center',
@@ -370,7 +383,7 @@ const whereChoice = (input: { readonly value: string; readonly base: string }) =
 
 export const StartBarNoDeps = StartBarDef.make({
   init: $ =>
-    $.set({ options: null, now: 0, refs: 'local', hosts: [], whereOpen: false, hostOpen: false, query: '', error: '' }).run(
+    $.set({ options: null, now: 0, refs: 'local', hosts: [], whereOpen: false, hostOpen: $.props.openHost, query: '', error: '' }).run(
       LoadOptions.make({ project: $.props.project, host: $.props.host }),
       LoadHosts.make(),
     ),
@@ -391,14 +404,19 @@ export const StartBarNoDeps = StartBarDef.make({
     ToggledWhere: ($, { open }) => $.evolve({ whereOpen: open, query: '', error: '' }),
     // Closing gives the focus back to the chip: the menu leaves the page with its focus.
     ToggledHost: ($, { open }) =>
-      open ? $.evolve({ hostOpen: true }) : $.evolve({ hostOpen: false }).run(HtmlCommand.focus(HostChip, () => StartBarMessage.Focused())),
+      open
+        ? $.evolve({ hostOpen: true })
+        : $.evolve({ hostOpen: false })
+            .run(HtmlCommand.focus(HostChip, () => StartBarMessage.Focused()))
+            .emit(StartBarEvents.AnsweredHost()),
     Typed: ($, { value }) => $.evolve({ query: value }),
     FilteredRefs: ($, { refs }) => $.evolve({ refs }),
     Picked: ($, { value }) => {
-      if (value === addMachineValue) return $.evolve({ hostOpen: false }).emit(StartBarEvents.RequestedAddMachine())
+      if (value === addMachineValue) return $.evolve({ hostOpen: false }).emit(StartBarEvents.AnsweredHost()).emit(StartBarEvents.RequestedAddMachine())
       if (value.startsWith('host:'))
         return $.evolve({ hostOpen: false })
           .run(HtmlCommand.focus(HostChip, () => StartBarMessage.Focused()))
+          .emit(StartBarEvents.AnsweredHost())
           .emit(StartBarEvents.ChoseHost({ host: value.slice('host:'.length) }))
       if (value.startsWith('workspace:'))
         return $.evolve({ whereOpen: false, query: '' }).emit(StartBarEvents.ChoseFolder({ project: value.slice('workspace:'.length) }))
@@ -418,7 +436,10 @@ export const StartBarNoDeps = StartBarDef.make({
     const vcs = options?.vcs ?? null
     const whereLabel =
       props.mode === 'workspace' && vcs !== null ? `${workspaceLabel(vcs)} · ${props.base === '' ? (options?.base ?? '') : props.base}` : 'In the folder'
-    const hostLabel = props.host === '' ? 'This machine' : props.host
+    const pending = props.pending
+    // Flash's background Connect: the chip carries the pairing while the person keeps typing, and its refusal after.
+    const hostLabel =
+      pending === null ? (props.host === '' ? 'This machine' : props.host) : pending.failed ? `Retry ${pending.name}` : `Connecting ${pending.name}…`
     const rows = whereRows(model, props)
     const groupLabel = (key: string) => {
       if (key === 'folder') return 'In the folder'
@@ -556,7 +577,7 @@ export const StartBarNoDeps = StartBarDef.make({
     const hostChip = h.button
       .attr('type', 'button')
       .attr('id', `${props.id}-host`)
-      .attr('aria-label', `Runs on: ${hostLabel}`)
+      .attr('aria-label', pending?.failed === true ? `${pending.name} did not connect: open it again` : `Runs on: ${hostLabel}`)
       .attr('aria-haspopup', 'menu')
       .attr('aria-expanded', model.hostOpen ? 'true' : 'false')
       .attr('aria-controls', model.hostOpen ? `${props.id}-host-popup` : undefined)
@@ -565,9 +586,13 @@ export const StartBarNoDeps = StartBarDef.make({
       .attr('data-tip-side', 'top')
       .class(styles.chip)
       .ref(HostChip)
-      .on('click', StartBarMessage.ToggledHost({ open: !model.hostOpen }))
+      .attr('data-start-pending', pending === null ? undefined : pending.failed ? 'failed' : 'connecting')
+      // A refusal opens the form again with its words under the fields; otherwise the chip opens Runs on.
+      .on('click', pending?.failed === true ? StartBarMessage.Picked({ value: addMachineValue }) : StartBarMessage.ToggledHost({ open: !model.hostOpen }))
       .children(
-        h.span.class(iconMasks.monitor).attr('aria-hidden', 'true'),
+        pending === null
+          ? h.span.class(iconMasks.monitor).attr('aria-hidden', 'true')
+          : h.span.class(classes(styles.pendingDot, pending.failed ? styles.failedDot : styles.connectingDot)).attr('aria-hidden', 'true'),
         h.span.class(truncate).children(hostLabel),
         h.span.class(iconMasks.chevronDown).attr('aria-hidden', 'true'),
       )

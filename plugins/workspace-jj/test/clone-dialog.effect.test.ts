@@ -70,6 +70,8 @@ describe('Clone a repository…', () => {
       const fresh = yield* Story.make(CloneDialogNoDeps, { id: 'clone', anchor: 'start-where', host: '', parent: '~', source: '', destination: '' })
       fresh.send(CloneDialogMessage.TypedSource({ value: 'a/app' }))
       fresh.send(CloneDialogMessage.PressedClose()).emitted(CloneDialogEvents.Closed({ path: '', source: 'a/app', destination: '' }))
+      // Back returns to the folder picker with the draft (the add-flow council, r37 #7).
+      s.send(CloneDialogMessage.PressedBack()).emitted(CloneDialogEvents.WentBack({ draft: { source: 'a/third', destination: '~/work/app' } }))
     }),
   )
 })
