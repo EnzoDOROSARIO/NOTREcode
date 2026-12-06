@@ -93,6 +93,13 @@
     },
     {
       "kind": "panel",
+      "plugin": "host-monitor",
+      "id": "host",
+      "title": "Host",
+      "threadView": false
+    },
+    {
+      "kind": "panel",
       "plugin": "invites",
       "id": "invite",
       "title": "Invite people to this thread",
@@ -145,7 +152,7 @@
       "plugin": "code-intel",
       "id": "problems",
       "title": "Problems",
-      "threadView": false
+      "threadView": true
     },
     {
       "kind": "panel",
@@ -202,13 +209,6 @@
       "id": "subagents",
       "title": "Subagents",
       "threadView": true
-    },
-    {
-      "kind": "panel",
-      "plugin": "thread-notify",
-      "id": "subscriptions",
-      "title": "Subscriptions",
-      "threadView": false
     },
     {
       "kind": "panel",
@@ -278,6 +278,13 @@
       "plugin": "decide",
       "id": "decide.settings",
       "title": "Decisions",
+      "threadView": false
+    },
+    {
+      "kind": "settings",
+      "plugin": "fork-sync",
+      "id": "fork-sync",
+      "title": "Fork",
       "threadView": false
     },
     {
@@ -1113,6 +1120,17 @@
         ]
       }
     },
+    "fork-sync/fork-sync": {
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/settings-fork-sync-desktop.png",
+          "apps/web/artifacts/generated/settings-fork-sync-phone.png"
+        ],
+        "from": [
+          "settings:fork-sync"
+        ]
+      }
+    },
     "goals/continuation": {
       "cli": {
         "files": [
@@ -1776,6 +1794,23 @@
           "op:plugins.permissions"
         ]
       },
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-maocode-update-desktop.png",
+          "apps/web/artifacts/generated/panel-maocode-update-phone.png",
+          "apps/web/artifacts/generated/panel-packs-desktop.png",
+          "apps/web/artifacts/generated/panel-packs-phone.png",
+          "apps/web/artifacts/generated/panel-whats-new-desktop.png",
+          "apps/web/artifacts/generated/panel-whats-new-phone.png"
+        ],
+        "from": [
+          "panel:maocode-update",
+          "panel:packs",
+          "panel:whats-new"
+        ]
+      }
+    },
+    "plugin-manager/marketplace": {
       "web": {
         "files": [
           "apps/web/artifacts/generated/panel-maocode-update-desktop.png",
