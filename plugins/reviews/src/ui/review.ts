@@ -817,7 +817,7 @@ export const RevealHunk = Mount.make('ReviewRevealHunk', { args: { hunk: Schema.
 const imageView = ReviewDef.fragment((h, model: ReviewModel, file: FileRow) => {
   const image = model.image?.path === file.path ? model.image : null
   if (image !== null && image.error !== '')
-    return h.p.attr('data-review-image-note', '').class(classes(styles.folderName, truncate)).children(`Image not drawn: ${image.error}`)
+    return h.p.attr('data-review-image-note', '').class(classes(styles.folderName, truncate)).children('Image not drawn: ', image.error)
   if (image === null || image.src === '') return h.p.attr('data-review-image-note', '').class(styles.imageMeta).children('Reading the image…')
   return h.figure
     .class(styles.imageFrame)
