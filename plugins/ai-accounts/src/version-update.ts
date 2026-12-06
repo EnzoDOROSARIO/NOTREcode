@@ -1,7 +1,8 @@
 import type { Kernel } from '@maocode/kernel'
 import { Clock, Config, Effect, FileSystem, Option, Path, PlatformError, Semaphore } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { installStepOf } from './harness.ts'
+import { installStepOf, type NixFlakeOwner, nixSystemPackageOf } from './harness.ts'
+import { makeNixFlakeOwner } from './nix-flake-owner.ts'
 import type { VersionRow } from './version-contract.ts'
 import { harnessAdapters, type HarnessInventory, type Provider } from './version-inventory.ts'
 import type { UpdatePlans } from './update-plans.ts'
@@ -108,7 +109,12 @@ interface Managers {
  * has the installer that owns it — brew, or the npm prefix and package — and anything less is `manual` with the step a
  * person runs instead.
  */
-const decide = (input: { readonly row: VersionRow; readonly targetVersion: string | undefined; readonly managers: Managers }): HarnessUpdateTarget => {
+const decide = (input: {
+  readonly row: VersionRow
+  readonly targetVersion: string | undefined
+  readonly managers: Managers
+  readonly nixOwner?: NixFlakeOwner | undefined
+}): HarnessUpdateTarget => {
   const row = input.row
   const identity = {
     provider: row.provider,
@@ -139,7 +145,7 @@ const decide = (input: { readonly row: VersionRow; readonly targetVersion: strin
   // An install its own package manager owns is upgraded by that manager, not by npm: brew's Cellar and Caskroom are two
   // different commands, `nix profile upgrade` rewrites a profile generation, and a store path outside a user profile
   // belongs to a configuration maocode does not rebuild.
-  const step = installStepOf(row, { releasePage: releasePageOf(row.provider) })
+  const step = installStepOf(row, { releasePage: releasePageOf(row.provider), nixOwner: input.nixOwner })
   if (step !== undefined) {
     const driven = step.driven
     const installer = driven === undefined ? undefined : Option.getOrUndefined(input.managers[driven.installer])
@@ -210,6 +216,8 @@ export interface VersionUpdateDeps {
   readonly managerTimeoutMs: number
   /** How long an approved plan stays usable: an approval does not linger while the machine changes under it. */
   readonly planTtlMs: number
+  /** The Nix flake that configures this machine; unset reads `NH_FLAKE`, and neither keeps the generic Nix step. */
+  readonly nixFlake?: string | undefined
 }
 
 type ManagerAnswer =
@@ -238,6 +246,27 @@ export const makeVersionUpdate = (deps: VersionUpdateDeps) => {
    */
   const remember = (plan: HarnessUpdatePlan, targetVersion: string | undefined) => deps.plans.keep({ plan, targetVersion: targetVersion ?? null })
 
+  const nixOwnerOf = makeNixFlakeOwner(deps)
+
+  /**
+   * The flake part that installs each configuration-owned Nix row, keyed by provider: only words for the manual step,
+   * so it is read for the preview and never re-read before a side effect (the fingerprint does not include it).
+   */
+  const nixOwners = Effect.fnUntraced(function* (rows: ReadonlyArray<VersionRow>) {
+    const configured =
+      deps.nixFlake ?? Option.getOrUndefined(yield* Effect.orElseSucceed(Config.option(Config.String('NH_FLAKE')), () => Option.none<string>()))
+    if (configured === undefined || configured.length === 0) return new Map<Provider, NixFlakeOwner>()
+    const flake = deps.path.resolve(configured)
+    const owned = rows.flatMap(row => {
+      const pname = nixSystemPackageOf(row)
+      return pname === undefined ? [] : [{ provider: row.provider, pname }]
+    })
+    const found = yield* Effect.forEach(owned, each => Effect.map(nixOwnerOf({ flake, pname: each.pname }), owner => [each.provider, owner] as const), {
+      concurrency: 2,
+    })
+    return new Map<Provider, NixFlakeOwner>(found)
+  })
+
   /** The first executable on this process's `PATH`: the installer a plan is allowed to run. */
   const findOnPath = (command: string) => findExecutable(deps)(command)
 
@@ -261,7 +290,8 @@ export const makeVersionUpdate = (deps: VersionUpdateDeps) => {
       .pipe(Effect.mapError(error => new HarnessUpdateUnavailable({ message: error.message, hint: error.hint })))
     const selected = input.providers === undefined ? rows : rows.filter(row => input.providers?.includes(row.provider) === true)
     const managers = yield* resolveManagers
-    const targets = selected.map(row => decide({ row, targetVersion: input.targetVersion, managers }))
+    const owners = yield* nixOwners(selected)
+    const targets = selected.map(row => decide({ row, targetVersion: input.targetVersion, managers, nixOwner: owners.get(row.provider) }))
     const createdAt = yield* Clock.currentTimeMillis
     const summary = {
       ready: targets.filter(target => target.state === 'ready').length,

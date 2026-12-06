@@ -69,6 +69,34 @@ const nixStorePackage = (realPath: string | undefined) => {
   return name === undefined ? undefined : name.replace(/-[0-9][0-9A-Za-z.!+_-]*$/u, '')
 }
 
+/**
+ * What installs a configuration-owned store package in the Nix flake that configures this machine: a pinned
+ * `packages/<pname>/default.nix`, an input a module takes the package from (nixpkgs included), or nothing the files
+ * name. Read by `nix-flake-owner.ts`; the hint below words it.
+ */
+export type NixFlakeOwner =
+  | { readonly kind: 'pin'; readonly flake: string; readonly file: string; readonly version: string | null }
+  | { readonly kind: 'input'; readonly flake: string; readonly input: string; readonly file: string }
+  | { readonly kind: 'unproven'; readonly flake: string }
+
+/** The rebuild a person runs after changing the configuration: the public commands, never one owner's own alias. */
+const rebuild = '(`home-manager switch`, `nixos-rebuild switch` or `darwin-rebuild switch`)'
+
+const nixSystemHint = (pkg: string | undefined, owner: NixFlakeOwner | undefined) => {
+  const subject = pkg === undefined ? 'the package that installs it' : `\`${pkg}\``
+  switch (owner?.kind) {
+    case 'pin':
+      return `The flake that configures this machine pins ${subject} in ${owner.file}${owner.version === null ? '' : ` (version ${owner.version})`}: set the new version and its hashes there, rebuild this machine from ${owner.flake} ${rebuild}, then re-read.`
+    case 'input':
+      return `The ${owner.input} input of ${owner.flake} provides ${subject} (${owner.file}): run \`nix flake update ${owner.input} --flake ${owner.flake}\`${owner.input === 'nixpkgs' ? ', which moves every package that flake takes from nixpkgs,' : ''} then rebuild this machine from it ${rebuild}, then re-read.`
+    case 'unproven':
+      return `A Nix configuration owns this copy, but nothing in ${owner.flake} names ${pkg ?? 'its package'} (no packages/${pkg ?? '<name>'}/default.nix, no input package reference): find what installs it there, change it, rebuild ${rebuild}, then re-read.`
+    default:
+      // Never `nix profile`: this copy is not in a profile, so the profile command would rewrite nothing it owns.
+      return `A Nix configuration owns this copy (\`/run/current-system\`, home-manager or nix-darwin), not a profile \`nix profile install\` wrote: change ${pkg === undefined ? 'the package that installs it' : `\`pkgs.${pkg}\``} in that configuration and rebuild it ${rebuild}, then re-read.`
+  }
+}
+
 /** The profile directory a Nix install's launcher lives in: what `nix profile upgrade` rewrites a generation of. */
 const nixProfileRoot = (resolvedPath: string | undefined) => {
   const found = /^(.*)\/bin\/[^/]+$/u.exec(posix(resolvedPath ?? ''))
@@ -91,11 +119,17 @@ const installKindOf = (row: Pick<VersionRow, 'installOwner' | 'resolvedPath' | '
   }
 }
 
+/** The store package of a configuration-owned Nix copy: what the flake that configures this machine has to name. */
+export const nixSystemPackageOf = (row: VersionRow) => (installKindOf(row) === 'nix-system' ? nixStorePackage(row.realPath) : undefined)
+
 /**
  * The step one install kind's own installer runs, and the sentence a person reads about it. `undefined` for an npm
  * install: that step also needs the registry package a caller resolves, so it stays with the plan that has it.
  */
-export const installStepOf = (row: VersionRow, options: { readonly releasePage?: string | undefined } = {}): InstallStep | undefined => {
+export const installStepOf = (
+  row: VersionRow,
+  options: { readonly releasePage?: string | undefined; readonly nixOwner?: NixFlakeOwner | undefined } = {},
+): InstallStep | undefined => {
   const kind = installKindOf(row)
   switch (kind) {
     case 'brew-cellar':
@@ -143,14 +177,8 @@ export const installStepOf = (row: VersionRow, options: { readonly releasePage?:
         hint: `Runs \`nix ${args.join(' ')}\`, then re-reads ${row.executable} to prove the version changed.`,
       }
     }
-    case 'nix-system': {
-      const pkg = nixStorePackage(row.realPath)
-      return {
-        kind,
-        // Never `nix profile`: this copy is not in a profile, so the profile command would rewrite nothing it owns.
-        hint: `A Nix configuration owns this copy (\`/run/current-system\`, home-manager or nix-darwin), not a profile \`nix profile install\` wrote: change ${pkg === undefined ? 'the package that installs it' : `\`pkgs.${pkg}\``} in that configuration and rebuild it (\`nixos-rebuild switch\`, \`home-manager switch\` or \`darwin-rebuild switch\`), then re-read.`,
-      }
-    }
+    case 'nix-system':
+      return { kind, hint: nixSystemHint(nixStorePackage(row.realPath), options.nixOwner) }
     case 'binary':
       return {
         kind,

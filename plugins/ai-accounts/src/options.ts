@@ -86,6 +86,10 @@ export const AiAccountsOptions = Schema.Struct({
   managerTimeoutMs: Schema.optionalKey(Millis).annotate({
     description: 'How long `harness.update` lets a CLI installer run before it is stopped and the update reported failed. Default: 10 minutes.',
   }),
+  nixFlake: Schema.optionalKey(Schema.String).annotate({
+    description:
+      'The Nix flake that configures this machine (a nixfiles checkout). A harness CLI that configuration installs gets a plan naming the package pin or the flake input that owns it, and the lock update to run. Default: $NH_FLAKE; unset keeps the generic rebuild step.',
+  }),
   updatePlanTtlMs: Schema.optionalKey(Millis).annotate({
     description:
       'How long the plan `harness.updatePlan` prints stays usable for `harness.update`: an approval does not linger while the machine changes under it. Default: 10 minutes.',

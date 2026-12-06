@@ -212,6 +212,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         path,
         managerTimeoutMs: decoded.managerTimeoutMs ?? 10 * minute,
         planTtlMs: decoded.updatePlanTtlMs ?? 10 * minute,
+        nixFlake: decoded.nixFlake,
       })
       // Installing a CLI maocode is missing is its own seam: the plan names the vendor's documented step, the install
       // runs it once after one approval, and the CLI signs in itself afterwards.

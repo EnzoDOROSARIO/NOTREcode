@@ -89,7 +89,13 @@ const rowOf = (install: Installed, version: string | undefined, root: string): V
  * A scratch machine and the update over it. `brew` and `nix` are fixture scripts on its PATH that record their exact
  * argv and install the version the test set for each CLI: the argv a plan prints is the argv one of them received.
  */
-const machine = Effect.fnUntraced(function* (options: { readonly drivers?: ReadonlyArray<'brew' | 'nix'> } = {}) {
+const machine = Effect.fnUntraced(function* (
+  options: {
+    readonly drivers?: ReadonlyArray<'brew' | 'nix'>
+    /** Files of the Nix flake that configures this scratch machine, relative to it; `NH_FLAKE` names it when present. */
+    readonly flake?: Readonly<Record<string, string>>
+  } = {},
+) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const root = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-harness-kinds-' })
@@ -117,6 +123,16 @@ const machine = Effect.fnUntraced(function* (options: { readonly drivers?: Reado
   yield* Effect.forEach(installed, install => fs.writeFileString(path.join(bump, install.provider), `${bumped[install.provider] ?? install.version}\n`), {
     concurrency: 1,
   })
+  const flake = path.join(root, 'nixfiles')
+  yield* Effect.forEach(
+    Object.entries(options.flake ?? {}),
+    ([file, text]) =>
+      Effect.gen(function* () {
+        yield* fs.makeDirectory(path.dirname(path.join(flake, file)), { recursive: true })
+        yield* fs.writeFileString(path.join(flake, file), text)
+      }),
+    { concurrency: 1 },
+  )
   const kept = yield* Ref.make<ReadonlyMap<string, StoredPlan>>(new Map())
   const plans = {
     keep: (entry: StoredPlan) => Ref.update(kept, all => new Map(all).set(entry.plan.planId, entry)),
@@ -151,9 +167,13 @@ const machine = Effect.fnUntraced(function* (options: { readonly drivers?: Reado
   })
   const { kernel } = yield* accountsKernel()
   const onPath = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-    Effect.provide(effect, ConfigProvider.layer(ConfigProvider.fromUnknown({ PATH: bin, HOME: root }))).pipe(Effect.provideService(Kernel, kernel))
+    Effect.provide(
+      effect,
+      ConfigProvider.layer(ConfigProvider.fromUnknown(options.flake === undefined ? { PATH: bin, HOME: root } : { PATH: bin, HOME: root, NH_FLAKE: flake })),
+    ).pipe(Effect.provideService(Kernel, kernel))
   return {
     root,
+    flake,
     brew: path.join(bin, 'brew'),
     nix: path.join(bin, 'nix'),
     update,
@@ -230,6 +250,77 @@ describe('harness update, by the install kind the inventory reports', () => {
           assert.include(copilot?.hint, 'home-manager switch')
           assert.notInclude(copilot?.hint, 'nix profile upgrade')
           assert.deepEqual(yield* machineUnderTest.ran(), [])
+        }),
+      ).pipe(Effect.provide(NodeServices.layer)),
+    20_000,
+  )
+
+  it.live(
+    'names the package pin of the flake that configures this machine, still running nothing',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const machineUnderTest = yield* machine({
+            flake: {
+              'flake.nix': '{ outputs = _: { }; }\n',
+              'packages/copilot-cli/default.nix': '{ stdenvNoCC }:\nstdenvNoCC.mkDerivation {\n  pname = "copilot-cli";\n  version = "1.0.98";\n}\n',
+            },
+          })
+          const plan = yield* machineUnderTest.onPath(machineUnderTest.update.plan({ providers: ['copilot'] }))
+          const copilot = plan.targets.find(each => each.provider === 'copilot')
+          assert.include(copilot, { state: 'manual' })
+          assert.deepEqual(copilot?.argv, [])
+          // The exact file and the version it pins now: the edit a person (or the fleet change) makes in that flake.
+          assert.include(copilot?.hint, `${machineUnderTest.flake}/packages/copilot-cli/default.nix`)
+          assert.include(copilot?.hint, '1.0.98')
+          assert.include(copilot?.hint, 'home-manager switch')
+          assert.notInclude(copilot?.hint, 'nix flake update')
+          assert.deepEqual(yield* machineUnderTest.ran(), [])
+        }),
+      ).pipe(Effect.provide(NodeServices.layer)),
+    20_000,
+  )
+
+  it.live(
+    'names the flake input whose packages a module installs, and the lock update that moves it',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const machineUnderTest = yield* machine({
+            flake: {
+              'flake.nix': '{ outputs = _: { }; }\n',
+              'flake.lock': JSON.stringify({
+                root: 'root',
+                version: 7,
+                nodes: { root: { inputs: { nixpkgs: 'nixpkgs', 'llm-agents': 'llm-agents' } }, nixpkgs: {}, 'llm-agents': {} },
+              }),
+              'modules/coding.nix': '{ inputs, pkgs, ... }:\n{\n  home.packages = [ inputs.llm-agents.packages.${pkgs.system}.copilot-cli pkgs.ripgrep ];\n}\n',
+            },
+          })
+          const plan = yield* machineUnderTest.onPath(machineUnderTest.update.plan({ providers: ['copilot'] }))
+          const copilot = plan.targets.find(each => each.provider === 'copilot')
+          assert.include(copilot, { state: 'manual' })
+          assert.include(copilot?.hint, `nix flake update llm-agents --flake ${machineUnderTest.flake}`)
+          assert.include(copilot?.hint, 'modules/coding.nix')
+          assert.deepEqual(yield* machineUnderTest.ran(), [])
+        }),
+      ).pipe(Effect.provide(NodeServices.layer)),
+    20_000,
+  )
+
+  it.live(
+    'says the flake does not name the package when nothing in it does, instead of inventing an edit',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const machineUnderTest = yield* machine({
+            flake: { 'flake.nix': '{ outputs = _: { }; }\n', 'modules/other.nix': '{ pkgs, ... }: { home.packages = [ pkgs.copilot-cli-extra ]; }\n' },
+          })
+          const plan = yield* machineUnderTest.onPath(machineUnderTest.update.plan({ providers: ['copilot'] }))
+          const copilot = plan.targets.find(each => each.provider === 'copilot')
+          assert.include(copilot, { state: 'manual' })
+          assert.include(copilot?.hint, `nothing in ${machineUnderTest.flake} names copilot-cli`)
+          assert.notInclude(copilot?.hint, 'nix flake update')
         }),
       ).pipe(Effect.provide(NodeServices.layer)),
     20_000,
