@@ -38,6 +38,8 @@ export const SettingsSectionsMessage = UiSchema.TaggedEnum({
   Ran: { command: PaletteCommand },
   Opened: { kind: Schema.String, section: Schema.String, title: Schema.String, docked: Schema.Boolean },
   Closed: { panel: Schema.String },
+  /** Words typed in the list's own filter: only the sections whose name holds them stay; `''` shows every section. */
+  Filtered: { value: Schema.String },
 })
 
 /** What the list asks the shell. */
@@ -63,6 +65,8 @@ const SettingsSectionsModel = Schema.Struct({
   trigger: Schema.String,
   /** Back was pressed: the next draw without the push puts the focus back on the row that opened the panel. */
   returning: Schema.Boolean,
+  /** The list's own filter (VS Code's and Linear's settings): the column's state, not a settings search. */
+  filter: Schema.String,
 })
 
 const sectionRef = (value: string) => Html.ref(`SettingsSection-${value}`, 'button')
@@ -87,6 +91,27 @@ const styles = {
     flex: '1 1 auto',
     minHeight: 0,
     overflow: 'hidden',
+  }),
+  // A small field at the column's top (DSH's 28 px controls), its icon inside; 44 px on a phone.
+  filterBox: css.class({ position: 'relative', display: 'flex', alignItems: 'center', flex: '0 0 auto' }),
+  filterIcon: css.class({ position: 'absolute', left: '8px', width: '14px', height: '14px', color: 'fg-subtle', pointerEvents: 'none' }),
+  filter: css.class({
+    boxSizing: 'border-box',
+    width: '100%',
+    minHeight: '28px',
+    paddingLeft: 3,
+    paddingRight: 1,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'md',
+    backgroundColor: 'bg-raised',
+    color: 'fg',
+    font: 'inherit',
+    fontSize: 'sm',
+    _placeholder: { color: 'fg-subtle' },
+    _focusVisible: { borderColor: 'accent', outline: 'none' },
+    phone: { minHeight: '44px', fontSize: 'base' },
   }),
   scroll: css.class({ flex: '1 1 auto', minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain', phone: { paddingBottom: 2 } }),
   empty: css.class({ margin: 0, paddingInline: 1.5, color: 'fg-subtle', fontSize: 'sm' }),
@@ -335,7 +360,7 @@ const menuView = SettingsSectionsDef.fragment((h, model: typeof SettingsSections
 })
 
 export const SettingsSections = SettingsSectionsDef.make({
-  init: $ => $.set({ facts: settingsSectionsFacts.current(), returning: false, menu: '', folders: false, trigger: '' }),
+  init: $ => $.set({ facts: settingsSectionsFacts.current(), returning: false, menu: '', folders: false, trigger: '', filter: '' }),
   subscriptions: () => [Subscription.make('facts', settingsSectionsFacts.changes.pipe(Stream.map(facts => SettingsSectionsMessage.Received({ facts }))))],
   update: {
     Received: ($, { facts }) => {
@@ -362,6 +387,7 @@ export const SettingsSections = SettingsSectionsDef.make({
     Ran: ($, { command }) => $.evolve({ menu: '', folders: false }).emit(SettingsSectionsEvents.Ran({ command })),
     Opened: ($, opened) => $.evolve({ menu: '', folders: false }).emit(SettingsSectionsEvents.OpenedPanel(opened)),
     Closed: ($, { panel }) => $.evolve({ menu: '', folders: false }).emit(SettingsSectionsEvents.ClosedPanel({ panel })),
+    Filtered: ($, { value }) => $.evolve({ filter: value }),
   },
   view: (h, model) => {
     const facts = model.facts
@@ -375,7 +401,12 @@ export const SettingsSections = SettingsSectionsDef.make({
           .children(h.span.class(classes(iconMasks.chevron, styles.backIcon)).attr('aria-hidden', 'true'), 'Back'),
         h.span.class(styles.phoneTitle).children(facts.activeLabel === '' ? 'Settings' : facts.activeLabel),
       )
-    const flat = facts.groups.flatMap(group => group.sections)
+    const words = model.filter.trim().toLowerCase()
+    const groups = facts.groups.flatMap(group => {
+      const sections = words === '' ? group.sections : group.sections.filter(section => section.label.toLowerCase().includes(words))
+      return sections.length === 0 ? [] : [{ ...group, sections }]
+    })
+    const flat = groups.flatMap(group => group.sections)
     const originButton = (origin: Origin, label: string, count: number) =>
       h.button
         .key(origin)
@@ -395,12 +426,26 @@ export const SettingsSections = SettingsSectionsDef.make({
           originButton('harness', 'maocode', facts.counts.harness),
           originButton('plugins', 'Plugins', facts.counts.plugins),
         ),
+      h.label.class(styles.filterBox).children(
+        h.span.class(classes(iconMasks.search, styles.filterIcon)).attr('aria-hidden', 'true'),
+        h.input
+          .attr('id', 'settings-sections-filter')
+          .attr('type', 'search')
+          .attr('aria-label', 'Filter sections')
+          .attr('placeholder', 'Filter sections')
+          .attr('autocomplete', 'off')
+          .attr('spellcheck', 'false')
+          .class(styles.filter)
+          .value(model.filter)
+          .on('input', ({ value }) => SettingsSectionsMessage.Filtered({ value }))
+          .on('keydown', ({ key }) => (key === 'Escape' && model.filter !== '' ? SettingsSectionsMessage.Filtered({ value: '' }) : undefined)),
+      ),
       // Modified with nothing modified is not a search that missed: it says nothing differs (dogfood 2026-12-04 #16).
       flat.length === 0
         ? h.p
             .attr('id', 'settings-sections-empty')
             .class(styles.empty)
-            .children(facts.modified && facts.query.trim() === '' ? 'Nothing differs from the defaults.' : 'No section matches.')
+            .children(facts.modified && facts.query.trim() === '' && words === '' ? 'Nothing differs from the defaults.' : 'No section matches.')
         : null,
       h.div
         .key('settings-sections-scroll')
@@ -412,7 +457,7 @@ export const SettingsSections = SettingsSectionsDef.make({
             .attr('aria-orientation', 'vertical')
             .class(styles.tablist)
             .children(
-              ...facts.groups.map(group =>
+              ...groups.map(group =>
                 h.div
                   .key(group.title)
                   .attr('role', 'presentation')
@@ -451,9 +496,11 @@ export const SettingsSections = SettingsSectionsDef.make({
                             if (key === 'ContextMenu') return SettingsSectionsMessage.MenuToggled({ value: section.value })
                             // Escape closes this row's menu and leaves the dialog, as Escape with the menu's focus does.
                             if (key === 'Escape' && model.menu === section.value) return SettingsSectionsMessage.MenuDismissed({ value: section.value })
-                            const target = targetIndex(flat.length, section.index, key)
+                            // The position among the rows on show: the filter may have left some out.
+                            const at = flat.findIndex(each => each.value === section.value)
+                            const target = targetIndex(flat.length, at, key)
                             const next = flat[target]
-                            return target === section.index || next === undefined ? undefined : SettingsSectionsMessage.Moved({ value: next.value })
+                            return target === at || next === undefined ? undefined : SettingsSectionsMessage.Moved({ value: next.value })
                           },
                           { preventDefault: true },
                         )

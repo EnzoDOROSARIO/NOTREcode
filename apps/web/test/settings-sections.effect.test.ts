@@ -49,6 +49,31 @@ const opened = (seed: Partial<SettingsSectionsFacts> = {}) =>
 const row = (value: string) => Locator.attr('data-settings-section', value)
 
 describe('web: Settings sections island', () => {
+  /** Owner round 36 (image 12): a long section list with no way to find one but scrolling (VS Code's and Linear's settings filter). */
+  it.effect('a filter at the top narrows the sections and their headings, and Escape clears it (r36-img12)', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      const filter = Locator.attr('id', 'settings-sections-filter')
+      s.expect(filter)
+        .toHaveAttribute('aria-label', 'Filter sections')
+        .type(filter, 'usa')
+        .expect(row('usage'))
+        .toExist()
+        .expect(row('general'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-settings-group', 'General'))
+        .toBeAbsent()
+        .type(filter, 'zzz')
+        .expect(Locator.attr('id', 'settings-sections-empty'))
+        .toHaveText('No section matches.')
+        .keydown(filter, 'Escape')
+        .expect(filter)
+        .toHaveValue('')
+        .expect(row('general'))
+        .toExist()
+    }),
+  )
+
   it.effect('draws one vertical tablist, grouped, with the shown section as the tab stop', () =>
     Effect.gen(function* () {
       const s = yield* opened()
