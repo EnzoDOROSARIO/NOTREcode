@@ -13,6 +13,22 @@ and W4/W5/team parts depend on those feature branches landing; B–D and E's mem
 **Goal:** any producer can emit a typed notification event without installing or importing the center; independently
 selectable adapters consume it, with actionable, synchronized, per-person inbox state where the center is enabled.
 
+## Status (2026-12-06)
+
+| Chunk | Status | Where |
+| --- | --- | --- |
+| A neutral contract | landed | `packages/runtime-contracts/src/notifications.ts`; a kind declares a `title` since 2026-12-06 |
+| B center adapter, C actions | landed | `plugins/inbox` (center state, `inbox.act`) |
+| D routing, preferences, quiet hours | landed | `plugins/notification-routing`: `notify.route`, the settings operations, quiet hours over midnight and DST, urgency advice; `notifications.preferences` also answers the installed channels, the declared kinds and each kind's effective answer per channel |
+| D surface: Settings › Notification rules | landed 2026-12-06 | `plugins/notification-routing/src/ui/settings.ts`: quiet hours after macOS Focus and Slack's schedule, the kinds × channels grid after Linear and GitHub, muted items with Unmute; scenes and captures |
+| E audiences | landed | `plugins/members/src/notification-audience.ts` (Owner, Thread, Participant, Caller), `plugins/team/src/notification-audience.ts` (Team, role), composed in `packages/runtime/src/builtins.ts` |
+| Z composition | landed | the router and the center share one audience resolver and one kind list in `builtins.ts` |
+| W writer migration | mostly landed | questions, goals, web access, health, queue, drop, mail, budgets, harness update, device login, server clients, shell and agent OSC publish typed kinds; runs and mentions still go through the inbox observers (W1) |
+| F–J exposures, web/TUI center, channels, retention | partly landed | the bell and panel (G) and the TUI inbox (H) exist; per-device rules in Settings and a TUI notification-rules view are open |
+
+Resume here: per-device quiet hours and rules in the Settings section, a TUI view of the same settings, then W1 (runs
+approvals and mentions as neutral kinds).
+
 ## 1. Goal and measured evidence (de89f9e4)
 
 1. **Kind is 5 literals, meaning lives in text.** `AttentionKind = needsApproval|failed|mentioned|finished|notification`
