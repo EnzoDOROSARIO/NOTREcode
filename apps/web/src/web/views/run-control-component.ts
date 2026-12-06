@@ -165,23 +165,29 @@ export const RunControl = RunControlDef.make({
     const lines = facts.call === null ? [] : facts.call.summary.split('\n')
     const shown = lines.slice(0, 3).join('\n')
     const hidden = lines.slice(3)
+    // D22: arguments may hold a secret, and only a decider needs them; the redaction reads like every other one.
     const args =
       facts.call === null || facts.call.summary === ''
         ? []
-        : [
-            h.code.attr('id', id('approval-args')).class(styles.args).children(shown),
-            ...(hidden.length === 0
-              ? []
-              : [
-                  h.details
-                    .attr('id', id('approval-args-more'))
-                    .class(styles.argsMore)
-                    .children(
-                      h.summary.class(styles.argsToggle).children(`Show ${hidden.length} more ${hidden.length === 1 ? 'line' : 'lines'}`),
-                      h.code.class(styles.args).children(hidden.join('\n')),
-                    ),
-                ]),
-          ]
+        : !facts.mayDecide
+          ? [
+              h.code.attr('id', id('approval-args')).class(styles.args).children('[redacted:arguments]'),
+              h.p.attr('id', id('approval-args-hidden')).class(styles.reason).children('Arguments hidden — you can’t approve this'),
+            ]
+          : [
+              h.code.attr('id', id('approval-args')).class(styles.args).children(shown),
+              ...(hidden.length === 0
+                ? []
+                : [
+                    h.details
+                      .attr('id', id('approval-args-more'))
+                      .class(styles.argsMore)
+                      .children(
+                        h.summary.class(styles.argsToggle).children(`Show ${hidden.length} more ${hidden.length === 1 ? 'line' : 'lines'}`),
+                        h.code.class(styles.args).children(hidden.join('\n')),
+                      ),
+                  ]),
+            ]
     const answer = (label: string, style: string, buttonId: string, message: typeof RunControlMessage.Type) =>
       h.button
         .attr('type', 'button')

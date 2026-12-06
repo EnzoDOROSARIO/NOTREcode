@@ -61,4 +61,27 @@ describe('a guest thread offers only what the person may do', () => {
       s.expect(Locator.attr('id', 'approval-waiting')).toHaveText('Waiting for approval')
     }),
   )
+
+  // D22: a call's arguments may hold a secret (a token in a curl, a password in a script); only a decider needs them.
+  it.effect('a person who may not decide reads the arguments redacted, and why', () =>
+    Effect.gen(function* () {
+      const secret = 'curl -H "Authorization: Bearer sk-live-123"\nline 2\nline 3\nline 4'
+      runControlChannels.of('guest-redacted').publish({ ...parked, call: { tool: 'shell.run', summary: secret }, mayDecide: false })
+      const s = yield* HtmlScene.make(RunControl, { panel: 'guest-redacted' })
+      s.expect(Locator.attr('id', 'approval-title')).toHaveText('Allow shell.run?')
+      s.expect(Locator.attr('id', 'approval-args')).toHaveText('[redacted:arguments]')
+      s.expect(Locator.attr('id', 'approval-args-hidden')).toHaveText('Arguments hidden — you can’t approve this')
+      s.expect(Locator.attr('id', 'approval-args-more')).toBeAbsent()
+      assert.notInclude(document.body.textContent ?? '', 'sk-live-123')
+    }),
+  )
+
+  it.effect('a person who may decide reads the arguments as the agent wrote them', () =>
+    Effect.gen(function* () {
+      runControlChannels.of('guest-approver').publish({ ...parked, mayDecide: true })
+      const s = yield* HtmlScene.make(RunControl, { panel: 'guest-approver' })
+      s.expect(Locator.attr('id', 'approval-args')).toHaveText('notes.txt')
+      s.expect(Locator.attr('id', 'approval-args-hidden')).toBeAbsent()
+    }),
+  )
 })
