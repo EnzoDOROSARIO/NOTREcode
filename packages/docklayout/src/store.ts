@@ -1,7 +1,7 @@
 import type { OperationDef } from '@maocode/kernel'
 import type { ClientError } from '@maocode/web-plugin/errors'
 import { Context, Effect } from 'effect'
-import type { LayoutPresetMissing, LayoutStorageFailure } from './contracts.ts'
+import type { LayoutDocumentMissing, LayoutPresetMissing, LayoutStorageFailure } from './contracts.ts'
 import type { LayoutDocument, LayoutDocumentInvalid } from './layout/document.ts'
 
 /**
@@ -9,7 +9,7 @@ import type { LayoutDocument, LayoutDocumentInvalid } from './layout/document.ts
  * (`Disconnected` when the connection drops). A caller can `catchTag` one and decide for itself; the words for each, and
  * what the layout does next, live in `ui/update.ts` (`storeNotices`), once for every store.
  */
-export type LayoutStoreFailure = LayoutStorageFailure | LayoutPresetMissing | LayoutDocumentInvalid | ClientError
+export type LayoutStoreFailure = LayoutStorageFailure | LayoutPresetMissing | LayoutDocumentMissing | LayoutDocumentInvalid | ClientError
 
 /**
  * Where the layout reads and writes its layout. The shell provides `kernelStore` (the `docklayout.*`

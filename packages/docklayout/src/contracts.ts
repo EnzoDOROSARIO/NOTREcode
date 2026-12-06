@@ -24,6 +24,11 @@ export class LayoutPresetMissing extends Schema.TaggedError<LayoutPresetMissing>
   hint: Schema.String,
 }) {}
 
+export class LayoutDocumentMissing extends Schema.TaggedError<LayoutDocumentMissing>()('LayoutDocumentMissing', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
 const StoredLayout = Schema.Struct({ document: Schema.NullOr(LayoutDocument), updatedAt: Schema.NullOr(Schema.Int) })
 
 export const layoutGet = defineOperation({
@@ -79,10 +84,30 @@ export const layoutPresetsGet = defineOperation({
 export const layoutPresetsSave = defineOperation({
   id: 'docklayout.presets.save',
   kind: 'mutation',
-  description: 'Save a panel layout under a name, replacing a preset of the same name. Runs only when the user asked.',
-  input: Schema.Struct({ name: PresetName, document: LayoutDocument }),
+  description:
+    'Save a panel layout under a name, replacing a preset of the same name. With no `document`, saves the arrangement `device` last saved, or the one any device saved last (the layout the person arranged most recently). Runs only when the user asked.',
+  input: Schema.Struct({
+    name: PresetName,
+    document: Schema.optionalKey(LayoutDocument).annotate({ description: 'The layout to save; omitted, a device’s saved layout is used.' }),
+    device: Schema.optionalKey(DeviceId).annotate({
+      description: 'Whose saved layout to use when `document` is omitted; omitted, the device that saved last.',
+    }),
+  }),
   output: PresetSummary,
-  error: Schema.Union([LayoutStorageFailure, LayoutDocumentInvalid]),
+  error: Schema.Union([LayoutStorageFailure, LayoutDocumentInvalid, LayoutDocumentMissing]),
+})
+
+export const layoutPresetsApply = defineOperation({
+  id: 'docklayout.presets.apply',
+  kind: 'mutation',
+  description:
+    "Switch a device to a saved panel layout preset: the preset becomes `device`'s layout, or the layout of the device that saved last when none is named; a page open on that device shows it when it next loads (the page's own Layouts menu and palette rows switch at once). Runs only when the user asked.",
+  input: Schema.Struct({
+    name: PresetName.annotate({ description: 'The preset to switch to, as `mao docklayout presets list` prints it.' }),
+    device: Schema.optionalKey(DeviceId).annotate({ description: 'The device to switch; omitted, the device that saved its layout last.' }),
+  }),
+  output: Schema.Struct({ device: DeviceId, updatedAt: Schema.Int }),
+  error: Schema.Union([LayoutStorageFailure, LayoutPresetMissing, LayoutDocumentMissing]),
 })
 
 export const layoutPresetsRemove = defineOperation({
@@ -103,5 +128,6 @@ export const layoutOperations = [
   layoutPresetsList,
   layoutPresetsGet,
   layoutPresetsSave,
+  layoutPresetsApply,
   layoutPresetsRemove,
 ] as const

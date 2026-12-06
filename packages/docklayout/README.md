@@ -93,17 +93,18 @@ Where the code comes from (`UiSource`, decision in [plans/09-decisions.md](../..
 
 ### Persistence (`src/plugin.ts`)
 
-| Operation                   | Kind     | `mao`                                            |
-| --------------------------- | -------- | ------------------------------------------------ |
-| `docklayout.get`            | query    | `mao docklayout get --device …`                  |
-| `docklayout.set`            | mutation | `mao docklayout set`                             |
-| `docklayout.reset`          | mutation | `mao docklayout reset` (confirm)                 |
-| `docklayout.presets.list`   | query    | `mao docklayout presets list`                    |
-| `docklayout.presets.get`    | query    | `mao docklayout presets get <name>`              |
-| `docklayout.presets.save`   | mutation | `mao docklayout presets save <name>`             |
-| `docklayout.presets.remove` | mutation | `mao docklayout presets remove <name>` (confirm) |
-| `ui.contributions`          | query    | `mao ui contributions`                           |
-| `ui.module`                 | query    | internal (serves plugin UI files to a page)      |
+| Operation                   | Kind     | `mao`                                                                                               |
+| --------------------------- | -------- | --------------------------------------------------------------------------------------------------- |
+| `docklayout.get`            | query    | `mao docklayout get --device …`                                                                     |
+| `docklayout.set`            | mutation | `mao docklayout set`                                                                                |
+| `docklayout.reset`          | mutation | `mao docklayout reset` (confirm)                                                                    |
+| `docklayout.presets.list`   | query    | `mao docklayout presets list`                                                                       |
+| `docklayout.presets.get`    | query    | `mao docklayout presets get <name>`                                                                 |
+| `docklayout.presets.save`   | mutation | `mao docklayout presets save <name>` (no document: the layout a device saved last, or `--device`'s) |
+| `docklayout.presets.apply`  | mutation | `mao docklayout presets apply <name>` (the device that saved last, or `--device`)                   |
+| `docklayout.presets.remove` | mutation | `mao docklayout presets remove <name>` (confirm)                                                    |
+| `ui.contributions`          | query    | `mao ui contributions`                                                                              |
+| `ui.module`                 | query    | internal (serves plugin UI files to a page)                                                         |
 
 Layouts are per device (the shell mints a device id per browser profile); presets are per user and shared by devices. A stored document is decoded through the versioned decoder on every read; one a build cannot read reads as none (the default shows and the next save replaces it).
 

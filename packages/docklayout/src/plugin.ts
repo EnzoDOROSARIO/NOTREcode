@@ -4,12 +4,14 @@ import { migrate, type Migration } from '@maocode/storage'
 import { Clock, Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
+  LayoutDocumentMissing,
   layoutGet,
   layoutReset,
   layoutSet,
   layoutOperations,
   LayoutPresetMissing,
   layoutPresetsGet,
+  layoutPresetsApply,
   layoutPresetsList,
   layoutPresetsRemove,
   layoutPresetsSave,
@@ -68,6 +70,15 @@ const readDocument = (text: string) => parseJson(text).pipe(Effect.flatMap(Docum
 
 const countPanels = (document: LayoutDocument) => Object.keys(document.layout.panels).length
 
+const DeviceRow = Schema.Struct({ device: Schema.String, document: Schema.String })
+const decodeDeviceRows = Schema.decodeUnknownEffect(Schema.Array(DeviceRow))
+
+const nothingSaved = (device: string | undefined) =>
+  new LayoutDocumentMissing({
+    message: device === undefined ? 'no device has saved a panel layout yet' : `the device ${device} has saved no panel layout yet`,
+    hint: 'Open the web app and arrange its panels (they are saved as you go), then save or switch again; or pass a document.',
+  })
+
 export const LayoutOptions = Schema.Struct({
   /** Plugin id → the plugin's folder; `ui.module` serves files under `<folder>/ui/` only. */
   uiRoots: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
@@ -90,6 +101,7 @@ const exposures = exposeTools({
     },
     { _tag: 'Tool', operation: layoutPresetsGet.id, cli: { path: ['docklayout', 'presets', 'get'], positional: ['name'], capabilities: [] } },
     { _tag: 'Tool', operation: layoutPresetsSave.id, cli: { path: ['docklayout', 'presets', 'save'], positional: ['name'], capabilities: [] } },
+    { _tag: 'Tool', operation: layoutPresetsApply.id, cli: { path: ['docklayout', 'presets', 'apply'], positional: ['name'], capabilities: [] } },
     {
       _tag: 'Tool',
       operation: layoutPresetsRemove.id,
@@ -114,6 +126,20 @@ export const layoutPlugin = (options: LayoutOptions = {}) =>
       const roots = options.uiRoots ?? {}
 
       const readUi = yield* makeUiReader
+
+      /** The layout `device` saved, or the one any device saved last: what "the current layout" means off the page. */
+      const savedLayout = (device: string | undefined) =>
+        Effect.gen(function* () {
+          const query =
+            device === undefined
+              ? sql`SELECT device, document FROM docklayout_documents ORDER BY updated_at DESC LIMIT 1`
+              : sql`SELECT device, document FROM docklayout_documents WHERE device = ${device}`
+          const rows = yield* query.pipe(Effect.flatMap(decodeDeviceRows), Effect.mapError(storageFailure))
+          const row = rows[0]
+          if (row === undefined) return yield* nothingSaved(device)
+          const document = yield* readDocument(row.document).pipe(Effect.mapError(storageFailure))
+          return { device: row.device, document }
+        })
 
       const presetSummaries = sql`SELECT name, document, updated_at FROM docklayout_presets ORDER BY updated_at DESC, name ASC`.pipe(
         Effect.flatMap(decodePresetRows),
@@ -197,11 +223,34 @@ export const layoutPlugin = (options: LayoutOptions = {}) =>
           strength: 'default',
           run: input =>
             Effect.gen(function* () {
-              const text = yield* encodeDocument(input.document).pipe(Effect.mapError(storageFailure))
+              const document = input.document ?? (yield* savedLayout(input.device)).document
+              const text = yield* encodeDocument(document).pipe(Effect.mapError(storageFailure))
               const updatedAt = yield* Clock.currentTimeMillis
               yield* sql`INSERT INTO docklayout_presets (name, document, updated_at) VALUES (${input.name}, ${text}, ${updatedAt})
                 ON CONFLICT (name) DO UPDATE SET document = excluded.document, updated_at = excluded.updated_at`.pipe(Effect.mapError(storageFailure))
-              return { name: input.name, panels: countPanels(input.document), updatedAt }
+              return { name: input.name, panels: countPanels(document), updatedAt }
+            }),
+        }),
+        contribute(layoutPresetsApply).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const preset = yield* sql`SELECT document, updated_at FROM docklayout_presets WHERE name = ${input.name}`.pipe(
+                Effect.flatMap(decodeRows),
+                Effect.mapError(storageFailure),
+              )
+              const row = preset[0]
+              if (row === undefined)
+                return yield* new LayoutPresetMissing({
+                  message: `no layout preset is named ${input.name}`,
+                  hint: 'List the saved presets with `mao docklayout presets list`, or save the current layout under this name first.',
+                })
+              const device = input.device ?? (yield* savedLayout(undefined)).device
+              const updatedAt = yield* Clock.currentTimeMillis
+              yield* sql`INSERT INTO docklayout_documents (device, document, updated_at) VALUES (${device}, ${row.document}, ${updatedAt})
+                ON CONFLICT (device) DO UPDATE SET document = excluded.document, updated_at = excluded.updated_at`.pipe(Effect.mapError(storageFailure))
+              return { device, updatedAt }
             }),
         }),
         contribute(layoutPresetsRemove).impl({
