@@ -4,6 +4,7 @@ import { localConnection } from '@maocode/sdk'
 import type { Connection } from '@maocode/sdk/client'
 import { Effect, Fiber, Schema, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
+import { Slash } from '../src/app/slash.ts'
 import { runTui } from '../src/runtime.ts'
 import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
 import { frameMatching } from './screen-frames.ts'
@@ -85,9 +86,17 @@ describe('the people screen', () => {
         yield* frameMatching(frames, seen => settled(seen) && seen.model.selected === null, 'the ready runtime')
 
         // `/people` is the plugin's own screen, listed from its manifest row: the palette names it and its first read.
+        // Read once the exposed operations arrived: they add loose rows (`/mcp.servers.loginComplete`) whose wider label
+        // truncates the detail column at 80 columns, so the row's detail is read from the model, not the frame.
         yield* term.type('/people')
-        const listed = yield* frameMatching(frames, seen => seen.text.includes('/people') && seen.model.focus === 'composer', 'the slash row')
-        assert.include(listed.text, 'People · participants.list', 'the slash list carries the plugin screen and the operation it loads')
+        const listed = yield* frameMatching(
+          frames,
+          seen => seen.text.includes('/people') && seen.model.focus === 'composer' && seen.model.tools !== undefined,
+          'the slash row',
+        )
+        const screenRow = Slash.rows(listed.model).find(row => row.name === 'people' && row.action._tag === 'Screen')
+        assert.strictEqual(screenRow?.detail, 'People · participants.list', 'the slash list carries the plugin screen and the operation it loads')
+        assert.include(listed.text, 'People · participants', 'the slash list shows that row')
 
         yield* term.press('return')
         const opened = yield* frameMatching(frames, seen => inScreen(seen, 4), 'the people screen')
