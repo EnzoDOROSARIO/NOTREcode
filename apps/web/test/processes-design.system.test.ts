@@ -127,6 +127,7 @@ const measureRow = (page: Page, name: string) =>
       const outsideText = (row.textContent ?? '').split(detailsText).join('')
       const values = [...row.querySelectorAll('[data-process-detail] dd')]
       const status = row.querySelector('[data-status]')
+      const command = row.querySelector('[data-tip-when="cut"]')
       return {
         page: document.documentElement.scrollWidth - window.innerWidth,
         row: row.scrollWidth - row.clientWidth,
@@ -134,9 +135,10 @@ const measureRow = (page: Page, name: string) =>
         values: values.map(value => value.scrollWidth - value.clientWidth),
         status: status === null ? '' : (status.textContent ?? '').trim(),
         statuses: row.querySelectorAll('[data-status]').length,
-        // The long command and the log path are folded into Details, not laid out in the row.
+        // The command and the log path are in full in Details; the row keeps the command as one muted, cut line only.
         folded: detailsText.includes('never-breaks') && detailsText.includes('/processes/logs/'),
-        outside: outsideText.includes('never-breaks') || outsideText.includes('/processes/logs/'),
+        outside: outsideText.includes('/processes/logs/'),
+        commandLine: command === null ? '' : getComputedStyle(command).whiteSpace,
       }
     }, name),
   )
@@ -198,12 +200,13 @@ describe('web: processes panel design', () => {
             yield* seeText(page, `[data-process="${failed}"]`, 'failed')
             yield* seeText(page, `[data-process="${running}"]`, 'running')
 
-            // One status per row; the command and the log path are behind Details, not in the row.
+            // One status per row; the command is one muted cut line, and it and the log path are in full behind Details.
             const head = yield* measureRow(page, running)
             assert.strictEqual(head.statuses, 1, 'a row has one status seat')
             assert.strictEqual(head.status, 'running', 'the status seat holds the state word')
             assert.isTrue(head.folded, 'the command and the log path sit in Details')
-            assert.isFalse(head.outside, 'neither is laid out in the row itself')
+            assert.isFalse(head.outside, 'the log path is not laid out in the row itself')
+            assert.strictEqual(head.commandLine, 'nowrap', 'the row keeps the command to one line')
             yield* shoot('')
 
             // A 360 px pane on the same page: the populated row, its open Details and the page itself fit.
@@ -216,7 +219,9 @@ describe('web: processes panel design', () => {
             assert.isAtMost(Math.max(...narrow.values), 0, `every Details value wraps inside the pane (${narrow.values.join(', ')})`)
 
             // Logs on the failed process: its own output, and the record it read is exactly the record it still holds.
+            // A failed process sits in the closed 'N finished' group under the running one, so a person opens it first.
             const before = state(yield* doorReads(page), failed)
+            yield* Effect.promise(() => page.locator('[data-processes-finished] > summary').click())
             yield* Effect.promise(() => page.locator(`[data-process="${failed}"] [data-process-action="logs"]`).click())
             yield* seeText(page, `[data-logs="${failed}"]`, 'boom-from-log')
             yield* seeText(page, `[data-process="${failed}"]`, 'failed')
