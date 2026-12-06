@@ -13,6 +13,7 @@ Status (user, 2026-11-26; evidence in §1):
 | Effect UI's own terminal target (OpenTUI)                                                | `REJECTED` (2026-11-26, final)                                      |
 | Effect UI components on our own `Canvas` renderer (`Host`)                               | `CANDIDATE`, three gates (§6)                                       |
 | The plugin UI API has one version; no backward compatibility before the first release    | `DECIDED` (owner, 2026-11-30)                                       |
+| Shared components declare kit examples beside them; the `ui-kit` panel lists them        | `DECIDED` 2026-12-06 (owner round 41, plugins/ui-kit/README.md)     |
 
 Islands are transitional, not the destination: each phase moves one view, and phase 4 replaces the shell root, so the
 end state is a full Effect UI shell. The TUI question is settled for now: the 2026-11-26 spike measured both terminals,
