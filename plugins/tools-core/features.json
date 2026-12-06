@@ -112,9 +112,9 @@
     {
       "id": "files-panel",
       "title": "Browse, read and edit the thread's files in a panel",
-      "summary": "Open the file tree lists the thread's workspace one folder at a time, folders first, with .gitignore'd entries dimmed. A file opens with line numbers (an image as a picture); clicking a line number selects it in the panel's address, so a link reopens the same file and line. Edit turns it into a text box and Save (⌘S) writes it; when an agent changed the file since it was opened, Save writes nothing and offers Reload or Overwrite. Two Files panels keep their own tree, file and line.",
+      "summary": "The thread's checkout beside the conversation, laid out like GitHub's code view and VS Code: the tree in a column beside the file (one at a time in a narrow pane or on a phone, with Back), breadcrumbs whose folders reveal themselves in the tree, and Go to file at the top of the tree (⌘P, ranked paths of the thread, `path:42` and `:42` for a line). The file opens with line numbers and syntax colours; clicking a number selects the line in the panel's address. ⌘F finds in the file (every match marked, `n of m`, Enter / ⇧Enter). What the thread changed against its base shows as status letters in the tree, gutter bars and a removed-lines wedge, `+N −M` that draws the change inline, and a changed-files filter; without the reviews plugin those marks are simply absent. Edit keeps the same view with a text box over the coloured lines; Save (⌘S) writes it, and when an agent changed the file since, Save writes nothing and offers Reload or Overwrite. Two Files panels keep their own tree, file and line.",
       "surfaces": ["web", "server"],
-      "operations": ["fs.list", "fs.readText", "fs.write", "fs.readImage"],
+      "operations": ["fs.list", "fs.readText", "fs.write", "fs.readImage", "fs.watch", "fs.mentions"],
       "proof": [
         {
           "kind": "unit",
@@ -133,18 +133,58 @@
         },
         {
           "kind": "unit",
+          "file": "plugins/tools-core/test/fs-browse.test.ts",
+          "test": "ranks paths in the named thread’s workspace for a call without a thread, never for an agent in another thread"
+        },
+        {
+          "kind": "unit",
           "file": "plugins/tools-core/test/files-panel.effect.test.ts",
           "test": "two panels keep their own state: opening a file in one leaves the other’s tree and file alone"
         },
         {
           "kind": "unit",
           "file": "plugins/tools-core/test/files-panel.effect.test.ts",
-          "test": "edits and saves with ⌘S, and offers Reload or Overwrite when an agent changed the file since"
+          "test": "shows the file beside the tree, and in a narrow pane takes turns with it: a file replaces the tree, Back returns"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/tools-core/test/files-panel.effect.test.ts",
+          "test": "goes to a file by name with ⌘P: ranked paths of the thread, arrow keys, Enter opens it at the line typed"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/tools-core/test/files-panel.effect.test.ts",
+          "test": "finds in the open file with ⌘F: marks every match, counts them, steps and wraps with Enter and ⇧Enter"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/tools-core/test/files-panel.effect.test.ts",
+          "test": "shows what the thread changed against its base: tree letters, gutter marks, the change inline and a changed-files list"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/tools-core/test/files-panel.effect.test.ts",
+          "test": "without the reviews plugin it draws no change marks and keeps working"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/tools-core/test/files-panel.effect.test.ts",
+          "test": "edits in place over the drawn lines, saves with ⌘S, and offers Reload or Overwrite when an agent changed the file since"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/tools-core/test/files-text.test.ts",
+          "test": "places a change’s added lines and deleted runs on the file as it is now"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/files-panel.system.test.ts",
+          "test": "goes to a file, edits over the drawn lines, finds in the file and draws its change, at 1280 and 390"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/desktop-files-01-tree.png",
-          "phone": "apps/web/artifacts/phone-files-01-tree.png"
+          "desktop": "apps/web/artifacts/desktop-files-01-go-to-file.png",
+          "phone": "apps/web/artifacts/phone-files-01-go-to-file.png"
         },
         {
           "kind": "screenshot",
@@ -153,20 +193,27 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/desktop-files-03-conflict.png",
-          "phone": "apps/web/artifacts/phone-files-03-conflict.png"
+          "desktop": "apps/web/artifacts/desktop-files-03-find.png",
+          "phone": "apps/web/artifacts/phone-files-03-find.png"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/desktop-files-04-changes.png",
+          "phone": "apps/web/artifacts/phone-files-04-changes.png"
         }
       ],
       "evidence": {
         "web": {
           "scenes": ["tools-core-files-populated", "tools-core-files-phone"],
           "screenshots": [
-            "apps/web/artifacts/desktop-files-01-tree.png",
-            "apps/web/artifacts/phone-files-01-tree.png",
+            "apps/web/artifacts/desktop-files-01-go-to-file.png",
+            "apps/web/artifacts/phone-files-01-go-to-file.png",
             "apps/web/artifacts/desktop-files-02-edit.png",
             "apps/web/artifacts/phone-files-02-edit.png",
-            "apps/web/artifacts/desktop-files-03-conflict.png",
-            "apps/web/artifacts/phone-files-03-conflict.png"
+            "apps/web/artifacts/desktop-files-03-find.png",
+            "apps/web/artifacts/phone-files-03-find.png",
+            "apps/web/artifacts/desktop-files-04-changes.png",
+            "apps/web/artifacts/phone-files-04-changes.png"
           ],
           "recordings": []
         }
