@@ -4,7 +4,7 @@ import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
 import { IslandEvents } from '@maocode/web-plugin'
 import { Effect } from 'effect'
-import { FocusSearch, LauncherMessage, LauncherNoDeps, LoadViews } from '../src/ui/launcher.ts'
+import { FocusSearch, LauncherMessage, LauncherNoDeps, LoadViews, Refine } from '../src/ui/launcher.ts'
 
 const views = [
   { kind: 'thread', title: 'New thread', description: 'A conversation with an agent.', icon: null, plugin: null, count: 0, tone: 'accent' as const },
@@ -17,7 +17,7 @@ describe('the launcher', () => {
   it.effect('lists the views with their line in two sections, filters them by the search, and a pick opens the view in its place', () =>
     Effect.gen(function* () {
       const s = (yield* HtmlScene.make(LauncherNoDeps, {})).mounted(FocusSearch)
-      s.resolve(LoadViews, LauncherMessage.Loaded({ views }))
+      s.resolve(LoadViews, LauncherMessage.Loaded({ views })).resolve(Refine, LauncherMessage.Refined({ off: [], counts: [] }))
       s.expect(Locator.attr('data-launcher-views', '3')).toExist()
       s.expect(Locator.attr('aria-label', 'Views')).toHaveText(/Usage/)
       s.expect(Locator.attr('aria-label', 'From plugins')).toHaveText(/Version control/)
@@ -32,7 +32,7 @@ describe('the launcher', () => {
   it.effect('leads with New thread and New project, as VS Code’s empty editor group and Arc’s new tab lead with what to start', () =>
     Effect.gen(function* () {
       const s = (yield* HtmlScene.make(LauncherNoDeps, {})).mounted(FocusSearch)
-      s.resolve(LoadViews, LauncherMessage.Loaded({ views }))
+      s.resolve(LoadViews, LauncherMessage.Loaded({ views })).resolve(Refine, LauncherMessage.Refined({ off: [], counts: [] }))
       s.expect(Locator.attr('aria-label', 'Start')).toHaveText(/^New thread.*New project/)
       s.expect(Locator.attr('aria-label', 'Views')).toHaveText(/^ViewsUsage/)
       s.click(Locator.attr('data-launcher-start', 'project'))
@@ -52,7 +52,7 @@ describe('the launcher', () => {
             ...views,
           ],
         }),
-      )
+      ).resolve(Refine, LauncherMessage.Refined({ off: [], counts: [] }))
       s.expect(Locator.attr('data-launcher-count', 'access-requests')).toHaveText('3')
       s.expect(Locator.attr('data-launcher-count', 'notification-inbox')).toHaveText('99+')
       s.expect(Locator.attr('data-launcher-count', 'usage')).toBeAbsent()
@@ -63,7 +63,24 @@ describe('the launcher', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(LauncherNoDeps, {})
       s.expectMount(FocusSearch({}))
+      s.resolve(LoadViews, LauncherMessage.Loaded({ views })).resolve(Refine, LauncherMessage.Refined({ off: [], counts: [] }))
+    }),
+  )
+
+  // Owner round 35 #5: a new tab showed only New thread and New project for 1-2 s, while `plugins.list` and every view's
+  // badge count answered. The page's own list draws at once (rows of placeholders before it), the reads only refine it.
+  it.effect('draws the page’s views at once, then drops a view whose plugin is off and adds the counts as the reads answer', () =>
+    Effect.gen(function* () {
+      const s = (yield* HtmlScene.make(LauncherNoDeps, {})).mounted(FocusSearch)
+      s.keepPending(LoadViews)
+      s.expect(Locator.attr('data-launcher-skeleton')).toExist()
       s.resolve(LoadViews, LauncherMessage.Loaded({ views }))
+      s.expectExact(Refine.make())
+      s.expect(Locator.attr('data-launcher-skeleton')).toBeAbsent()
+      s.expect(Locator.attr('data-launcher-view', 'vcs-history')).toExist()
+      s.resolve(Refine, LauncherMessage.Refined({ off: ['workspace-jj'], counts: [{ kind: 'usage', count: 4 }] }))
+      s.expect(Locator.attr('data-launcher-view', 'vcs-history')).toBeAbsent()
+      s.expect(Locator.attr('data-launcher-count', 'usage')).toHaveText('4')
     }),
   )
 
@@ -81,7 +98,7 @@ describe('the launcher', () => {
   it.effect('Enter opens the first view the search keeps; a search that keeps none says so', () =>
     Effect.gen(function* () {
       const s = (yield* HtmlScene.make(LauncherNoDeps, {})).mounted(FocusSearch)
-      s.resolve(LoadViews, LauncherMessage.Loaded({ views }))
+      s.resolve(LoadViews, LauncherMessage.Loaded({ views })).resolve(Refine, LauncherMessage.Refined({ off: [], counts: [] }))
       s.type(Locator.attr('data-launcher-search'), 'zzz')
       s.expect(Locator.attr('data-launcher-empty')).toHaveText('No view matches the search')
       s.type(Locator.attr('data-launcher-search'), 'thread')

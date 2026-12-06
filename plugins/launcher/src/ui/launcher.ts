@@ -29,8 +29,12 @@ const View = Schema.Struct({
 })
 type View = typeof View.Type
 
+const Count = Schema.Struct({ kind: Schema.String, count: Schema.Int })
+
 export const LauncherMessage = UiSchema.TaggedEnum({
   Loaded: { views: Schema.Array(View) },
+  /** What the server answered after the list drew: the plugins that are off, and each badged view's count. */
+  Refined: { off: Schema.Array(Schema.String), counts: Schema.Array(Count) },
   Typed: { query: Schema.String },
   Picked: { kind: Schema.String },
   /** Enter in the search opens the first view it matches. */
@@ -42,8 +46,36 @@ export const LauncherMessage = UiSchema.TaggedEnum({
 /** The installation's plugins that are on, as `plugins.list` answers; only the fields the launcher reads. */
 const Plugins = Schema.Array(Schema.Struct({ id: Schema.String, status: Schema.String }))
 
-/** The views to offer: the page's list, less thread views and views of a plugin that is off, by name. */
+/** The views to offer: the page's own list, less thread views, at once; nothing here waits on the server. */
 export class LoadViews extends Command.Service<LoadViews>()('launcher/LoadViews', { args: {}, success: LauncherMessage }) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const panels = yield* PagePanels
+      return () =>
+        Effect.promise(() => panels.views()).pipe(
+          Effect.map(listed =>
+            LauncherMessage.Loaded({
+              views: listed
+                .filter(view => !view.bound)
+                .map(view => ({
+                  kind: view.kind,
+                  title: view.title,
+                  description: view.description ?? null,
+                  icon: view.icon ?? null,
+                  plugin: view.plugin ?? null,
+                  count: 0,
+                  tone: view.badge?.tone ?? 'accent',
+                }))
+                .toSorted((left, right) => left.title.localeCompare(right.title)),
+            }),
+          ),
+        )
+    }),
+  )
+}
+
+/** The server's part, read after the list drew: which plugins are off (`plugins.list`) and each view's badge count. */
+export class Refine extends Command.Service<Refine>()('launcher/Refine', { args: {}, success: LauncherMessage }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
@@ -67,25 +99,21 @@ export class LoadViews extends Command.Service<LoadViews>()('launcher/LoadViews'
               Effect.orElseSucceed(() => 0),
             )
       return () =>
-        Effect.all([Effect.promise(() => panels.views()), pluginsOff], { concurrency: 'unbounded' }).pipe(
-          Effect.flatMap(([listed, off]) =>
-            Effect.forEach(
-              listed.filter(view => !view.bound && (view.plugin === undefined || !off.includes(view.plugin))),
-              view =>
-                Effect.map(countOf(view), count => ({
-                  kind: view.kind,
-                  title: view.title,
-                  description: view.description ?? null,
-                  icon: view.icon ?? null,
-                  plugin: view.plugin ?? null,
-                  count,
-                  tone: view.badge?.tone ?? 'accent',
-                })),
-              { concurrency: 'unbounded' },
+        Effect.all(
+          [
+            pluginsOff,
+            Effect.promise(() => panels.views()).pipe(
+              Effect.flatMap(listed =>
+                Effect.forEach(
+                  listed.filter(view => !view.bound && view.badge !== undefined),
+                  view => Effect.map(countOf(view), count => ({ kind: view.kind, count })),
+                  { concurrency: 'unbounded' },
+                ),
+              ),
             ),
-          ),
-          Effect.map(views => LauncherMessage.Loaded({ views: views.toSorted((left, right) => left.title.localeCompare(right.title)) })),
-        )
+          ],
+          { concurrency: 'unbounded' },
+        ).pipe(Effect.map(([off, counts]) => LauncherMessage.Refined({ off, counts })))
     }),
   )
 }
@@ -207,6 +235,8 @@ const styles = {
     paneTight: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
   }),
   empty: css.class({ margin: 0, paddingInline: 1, color: 'fg-muted', fontSize: 'sm' }),
+  // The rows' shape before the page's list arrives (a first open, while its chunk loads): no pop-in, only the words.
+  bar: css.class({ display: 'block', height: '10px', borderRadius: 'sm', backgroundColor: 'bg-muted' }),
 }
 
 const Model = Schema.Struct({
@@ -280,6 +310,35 @@ const startSection = Def.fragment((h, entries: ReadonlyArray<Start>) =>
     ),
 )
 
+const skeleton = Def.fragment(h =>
+  h.section
+    .key('skeleton')
+    .attr('aria-hidden', 'true')
+    .attr('data-launcher-skeleton', '')
+    .class(styles.section)
+    .children(
+      h.h2.class(styles.sectionTitle).children('Views'),
+      h.ul
+        .class(styles.grid)
+        .children(
+          ...[0, 1, 2, 3, 4, 5].map(index =>
+            h.li
+              .key(`row-${index}`)
+              .children(
+                h.span
+                  .class(styles.entry)
+                  .children(
+                    h.span.class(styles.glyph),
+                    h.span
+                      .class(styles.text)
+                      .children(h.span.class(styles.bar).attr('style', 'width: 40%'), h.span.class(styles.bar).attr('style', 'width: 70%')),
+                  ),
+              ),
+          ),
+        ),
+    ),
+)
+
 /** One section of views under its small title; a section the search empties is left out. */
 const section = Def.fragment((h, options: { readonly key: string; readonly title: string; readonly views: ReadonlyArray<View> }) =>
   options.views.length === 0
@@ -338,8 +397,15 @@ export const LauncherNoDeps = Def.make({
     Loaded: ($, { views }) => {
       const next = $.evolve({ views, loaded: true, pending: false })
       const first = $.model.pending ? shown(next.model)[0] : undefined
-      return first === undefined ? next : next.emit(opened(first.kind))
+      // The tab is replaced by the view the Enter named: nothing left to refine.
+      return first === undefined ? next.run(Refine.make()) : next.emit(opened(first.kind))
     },
+    Refined: ($, { off, counts }) =>
+      $.evolve({
+        views: $.model.views.flatMap(view =>
+          view.plugin !== null && off.includes(view.plugin) ? [] : [{ ...view, count: counts.find(each => each.kind === view.kind)?.count ?? view.count }],
+        ),
+      }),
     Typed: ($, { query }) => $.evolve({ query }),
     Picked: ($, { kind }) => $.evolve({}).emit(opened(kind)),
     StartedProject: $ => $.evolve({}).emit(IslandEvents.OpenPanel({ kind: newThreadKind, params: { threadId: '', add: 'clone' }, replace: true })),
@@ -377,24 +443,28 @@ export const LauncherNoDeps = Def.make({
               .on('keydown', ({ key }) => (key === 'Enter' ? LauncherMessage.Submitted() : undefined), { preventDefault: true }),
           ),
         ),
-        views.length === 0 && start.length === 0
-          ? h.p
-              .attr('data-launcher-empty', '')
-              .class(styles.empty)
-              .children(model.loaded ? 'No view matches the search' : 'Reading the views…')
-          : h.div
-              .attr('data-launcher-views', String(views.length))
-              .class(styles.sections)
-              .children(
-                start.length === 0 ? null : startSection(h, start),
-                section(h, { key: 'own', title: 'Views', views: own }),
-                section(h, { key: 'plugins', title: 'From plugins', views: plugins }),
-              ),
+        !model.loaded && words === ''
+          ? h.div.attr('data-launcher-views', '0').class(styles.sections).children(startSection(h, start), skeleton(h))
+          : views.length === 0 && start.length === 0
+            ? h.p
+                .attr('data-launcher-empty', '')
+                .class(styles.empty)
+                .children(model.loaded ? 'No view matches the search' : 'Reading the views…')
+            : h.div
+                .attr('data-launcher-views', String(views.length))
+                .class(styles.sections)
+                .children(
+                  start.length === 0 ? null : startSection(h, start),
+                  section(h, { key: 'own', title: 'Views', views: own }),
+                  section(h, { key: 'plugins', title: 'From plugins', views: plugins }),
+                ),
       )
   },
 })
 
 /** The launcher on Effect UI: its read takes this instance's page list and connection (`local`). */
-export const Launcher = LauncherNoDeps.pipe(Component.provide([LoadViews.layer.pipe(Layer.provide(PagePanels.layer))], { local: true }))
+export const Launcher = LauncherNoDeps.pipe(
+  Component.provide([LoadViews.layer.pipe(Layer.provide(PagePanels.layer)), Refine.layer.pipe(Layer.provide(PagePanels.layer))], { local: true }),
+)
 
 export default { component: Launcher, events: IslandEvents } satisfies IslandModule
