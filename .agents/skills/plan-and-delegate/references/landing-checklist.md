@@ -43,8 +43,9 @@ Run each from the repo root and require exit 0:
 2. Every new user-facing capability is exposed on every channel (agent tool, MCP, CLI, palette).
 3. A change to config, plugins or the CLI also runs `apps/cli/test/remote-*.test.ts` and
    `apps/cli/test/render-parity.test.ts`: the render baselines drift on main within the hour otherwise.
-4. A lint cap was never raised to pass; a budget that had to grow carries its measured numbers and its reason in the
-   same commit.
+4. A lint cap was never raised to pass; no helper commit edits a size budget: the landing script
+   ([tooling/land-line](../../../../tooling/land-line/README.md)) sets each from the integrated build, with its measured
+   numbers in a `Budget-Raise:` trailer.
 5. The diff has no `as unknown as`, no `@ts-`, no `.skip(`, no `TODO`, no decorative `oxlint-disable` without a reason.
 6. No red end-to-end test in the landed area, and no security boundary shipped with its e2e test parked as debt.
 

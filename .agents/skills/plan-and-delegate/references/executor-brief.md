@@ -46,6 +46,14 @@ jj -R <repo> workspace add --name <agent> --revision main@origin <repo-parent>/a
    report the blocker rather than silently running the heavy project locally.
 7. Look a command or a flag up in the CLI instead of guessing: `mao --help` is the everyday menu, `mao help <group>` one
    group, `mao --help --all` every hand-written and generated command, `mao ops list --json` the registry.
+8. Never edit a size budget (`webBudgets` in `apps/web/src/bundle-size.ts`, `budgetBytes` in
+   `apps/cli/test/thin-import-graph.test.ts`, `layoutBudgets` in `packages/docklayout/test/bundle-size.ts`,
+   `budgetGzipBytes` in `packages/sdk/test/browser-bundle-size.test.ts`). When a budget test fails, report the measured
+   number it prints; the landing script sets the budget from the build on the integrated tree.
+9. A failing test that the known-reds file lists (`known-reds.txt`, plan-and-delegate §11) is main's red, not yours:
+   name it in the report and move on.
+10. Never edit `docs/research/README.md` (generated: start your note with a `# ` heading and run `node --run regen`) or a
+    capture stamp by hand (the capture runners write `apps/web/artifacts/capture-stamps/`).
 
 ## Report
 

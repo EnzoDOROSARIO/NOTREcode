@@ -110,11 +110,28 @@ A read-only audit by the strongest model over the landed range (`<base>::main@or
    the route there: "not allowed for this Session" is that gate, not an outage.
 6. Spread a batch over accounts: never start every helper on one subscription account. A batch on one account ends
    together when its window empties (it happened); give parallel helpers different accounts or providers up front.
+7. **Which route for which helper.** Each subscription is one official CLI login per account profile
+   (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `COPILOT_HOME`, `VIBE_HOME`; plans/work/fleet-accounts-research.md §3), and each
+   machine holds its own login: never copy a rotating login (Codex `auth.json`) between machines, the refresh race logs
+   both out (§4 there). Before a batch, run `list_subagent_models` (no argument: providers and agents; `provider`: its
+   models; `provider` + `model`: its efforts) and assign routes so no one account carries more than its share: planner
+   and integrator on the strongest route, executors round-robin over the cheap routes of different accounts. On the
+   fleet, `node --run fleet -- place --quota-file <file> --route <id>` names the account per session from fresh readings
+   ([tooling/fleet-lead](../../../tooling/fleet-lead/README.md#quota-gated-preview)); stale or missing readings are
+   "quota unknown", never capacity.
+8. **An account at 0 %.** Do not start a chunk on it and do not retry into it. Send the next chunk (and the stopped
+   one, with its plan path and what is done) to the fallback route: the same tier on another account of the same
+   provider, then the same tier on another provider (`list_subagent_models` shows what this session may start). Note
+   the reset time (`resetAt`) and move the route back after it, not before. A helper that stopped mid-chunk on quota is
+   resumed with `send_message`, never restarted from scratch.
 
 ## 8. Lander refusals (2026-12-04/05: 13 landings, 9 refusals)
 
-1. Read the refusal's own assertion on the lander (`/tmp/land-git-gates/tests.log`) before guessing. Then run that
-   one file on this Mac twice. Passes 2/2 → load flake, requeue once. Fails → real, fix it.
+1. Read the verdict first: since 2026-12-06 the lander runs the **whole unit project** plus the bundled-CLI `system`
+   gate, and a tests refusal says `reds new=N already-red-on-main=M; first new: <test>`. Only new reds refuse (each was
+   rerun alone first); M is main's debt (§11). Then read the assertion in the gate log
+   (`~/fleet/gate-logs/<time>-<line>/tests.log` on the lander) and run that one file on this Mac twice. Passes 2/2 →
+   load flake, requeue once. Fails → real, fix it.
 2. The lander is macOS; the test hosts are Linux. Font widths, `tar`, `pnpm` on `PATH` and bundle sizes differ: a
    narrow-layout check or a budget that passes on cachyos can fail on the lander. Set size budgets ~100 B above the
    measurement and say which machine measured it.
@@ -144,9 +161,8 @@ A read-only audit by the strongest model over the landed range (`<base>::main@or
 
 ## 10. Red main, helper workspaces, landing (2026-12-06)
 
-1. **Known reds.** Before dispatching a batch, the lead runs the gates on `main@origin` and puts the failing tests (file,
-   test, first assertion) in the brief as a known-reds list. A helper that hits one names it and moves on; it never
-   spends its run fixing a red it did not cause.
+1. **Known reds.** Before dispatching a batch, the lead copies main's known reds (§11) into the brief. A helper that hits
+   one names it and moves on; it never spends its run fixing a red it did not cause.
 2. **Red on main is fixed or quarantined the same day** (AGENTS.md). The lead owns it: a fix with a regression test,
    or a `tooling/quarantine/quarantine.json` entry with owner and plans/17 row. A known-reds list older than a day is
    a bug.
@@ -165,3 +181,37 @@ A read-only audit by the strongest model over the landed range (`<base>::main@or
    revision on top, even a one-line typo.
 8. **Mark the plan row in the landing push.** The slice's own plan row and resume line say built (with the change id)
    in the same push that lands it; a row left `open` sends the next helper to build it again.
+9. **Helpers never edit size budgets.** A failing budget test is reported with the number it measured; the landing
+   script ([tooling/land-line](../../../tooling/land-line/README.md)) sets the web, thin TUI graph, docklayout and SDK
+   budgets from the build on the integrated tree, with a `Budget-Raise:` trailer. Generated files (the research index,
+   `*.gen.*`, the scene index) and capture stamps (one file per group) are never merged by hand either.
+10. **The auto-fixer never pushes to a line it did not create** (rule 5, as built). A refused `l-*` (or `relay-*`, or any branch the fleet
+    did not import) gets its fixer on `autofix-<line>`, and the lead is messaged when the fixer starts and when the branch
+    appears; the lead lands it or deletes it. `relay-cachyos.sh` never relays an `l-*` branch (2026-12-06: three relayed
+    fixer pushes moved landing lines under the lead).
+
+## 11. Known reds
+
+The fleet lander writes the failing unit test ids at main's tip after every gate run: `~/fleet/known-reds.txt` on the
+lander, copied to `known-reds.txt` beside `land-queue.log` on the Mac after each landing batch. Format:
+
+```
+main <sha> <time>
+checked *                        # the whole unit project ran on this main (else one `checked <file>` per file run)
+red <file> > <describe> > <test>  # one line per test that fails on main
+```
+
+1. A landing that pushes rewrites it from its own full run: what failed there and is red on main is the new list.
+2. A refusal whose failures are not yet checked on that main runs those files once on a clean main worktree and
+   appends what it found, so the verdict can say "already red on main" against "new".
+3. Readers: the lead's landing script prints its size on a refusal, helpers name a listed red instead of fixing it, and
+   `auto-fix.sh` sees only new reds in a verdict. `LAND_STRICT_REDS=1` on the lander makes any red refuse.
+4. **Flakes.** The unit and `system` gates rerun a new failure alone once; a pass there lands with `FLAKY` in the verdict
+   and a line in `flakes.txt` beside `known-reds.txt` (`<date> <time> line=<branches> <file> > <test>`). Each one is
+   fixed or quarantined the same day; a second failure refuses.
+5. **Land the line, not a copy.** A fixer's git rebase keeps jj's change-id header, so after an import jj can take the
+   fixer's copy for the newest version of the line's commits. Name the tip by commit id and let
+   [tooling/land-line](../../../tooling/land-line/README.md) pin it with its own bookmark; never resolve a tip through
+   `latest(change_id(…))`. Fixers build on the line's tip pinned by sha and add commits on top, never rewrite it.
+6. The list going down is the lead's job (AGENTS.md: a red on main is fixed or quarantined the same day); a line that
+   stays on it for a day is a bug.
