@@ -5,9 +5,11 @@ import { Socket } from 'effect/socket'
 import { decodeRelayEvents, decodeRelayFrame, encodeRelayRequest, type RelayEvent, type RelayRequest } from './relay-wire.ts'
 
 /** The relay socket or HTTP pull broke after it worked; the next session reconnects and the object replays what was not acked. */
+// audit-justified error-hint: a reconnect signal runRelay retries on; it never reaches a person, RelayRefused does
 export class RelayDropped extends Schema.TaggedError<RelayDropped>()('RelayDropped', { message: Schema.String }) {}
 
 /** The socket never got through (no WebSocket on this network, a proxy refusing the upgrade): pull over HTTP instead. */
+// audit-justified error-hint: runRelay catches it and pulls over HTTP instead; it never reaches a person
 class RelayUnreachable extends Schema.TaggedError<RelayUnreachable>()('RelayUnreachable', { message: Schema.String }) {}
 
 /** The object refused the relay token: no reconnect can help until the token matches. */

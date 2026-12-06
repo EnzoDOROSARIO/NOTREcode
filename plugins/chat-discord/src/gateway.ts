@@ -50,6 +50,7 @@ export class DiscordGatewayRefused extends Schema.TaggedError<DiscordGatewayRefu
 }) {}
 
 /** The connection dropped or Discord asked for a new one: the caller reconnects. */
+// audit-justified error-hint: a reconnect signal the gateway loop retries on; it never reaches a person, DiscordGatewayRefused does
 export class DiscordGatewayDropped extends Schema.TaggedError<DiscordGatewayDropped>()('DiscordGatewayDropped', {
   message: Schema.String,
 }) {}
