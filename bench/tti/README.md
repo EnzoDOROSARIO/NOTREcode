@@ -265,3 +265,45 @@ two are not): the address and the token are resolved from `config.json` plus the
 all, and the remote read drops to **3007 M instructions and 115 MiB** — cheaper than the local read, since it no longer
 builds a plugin generation it would only throw away. `apps/cli/test/remote-boot.test.ts` holds the structural assertion
 for it: the phase table a `--remote-url` read appends names no `plugin setup` row and no `DB open/migrate`.
+
+## Toward 150 ms: the guard, the macOS title and the daemon read (2026-12-06)
+
+Roadmap row 3 (`plans/work/README.md`). Bundles from `node apps/cli/build.ts --no-binaries --no-web --out-dir …`, one
+warm home per host (each command run once before timing), `hyperfine -N --warmup 1 --runs 8` (Mac rows 10–15 runs);
+wall medians and median retired instructions. Mac: Apple M4, macOS, Node 24.11.1, load 3.7–7.6 (the owner's working
+machine; the table's Mac columns are one back-to-back run at load 4.1–4.3, `server status` before had a 362 ms outlier). cachyos: AMD Ryzen 5 2600, CachyOS, Node 24.21.0, load 5–12. Before is `psynwwrn` (main), after is
+`srsutvrk`.
+
+Where the time went first: `MAOCODE_BOOT_TRACE=1` put 260 ms of a 333 ms `threads list` in "command dispatch", and a
+`registerHooks` load trace showed `mao help threads` loading 119 chunks against `mao --help`'s 20. The off-plugin guard
+(`apps/cli/src/exposed/plugin-state.ts`) imported `@maocode/runtime` to read `builtinPlugins`: one merged chunk of 21
+plugins' built-in modules and about a hundred contracts and settings chunks behind it. `node --cpu-prof` also showed
+11.6 ms in the entry's first function on macOS: the `process.title` setter (9.8–10.2 ms on its own, 0.1 ms on Linux).
+Node's compile cache (`NODE_COMPILE_CACHE`) moved nothing measurable on the M4 bundle (same instructions, noise in wall).
+
+| Command (bundle)    |      Mac before |       Mac after |  cachyos before |   cachyos after |
+| ------------------- | --------------: | --------------: | --------------: | --------------: |
+| `mao --version`     |    38 ms (306M) |    35 ms (283M) |    40 ms (131M) |    38 ms (133M) |
+| `mao --help`        | 103 ms (1 004M) |    94 ms (981M) | 252 ms (1 133M) | 243 ms (1 134M) |
+| `mao help threads`  | 143 ms (2 044M) |  89 ms (1 207M) | 454 ms (2 336M) | 292 ms (1 350M) |
+| `mao server status` | 245 ms (1 901M) | 126 ms (1 075M) | 422 ms (2 162M) | 268 ms (1 221M) |
+| `mao threads list`  | 193 ms (2 640M) | 181 ms (2 537M) | 704 ms (3 150M) | 658 ms (3 090M) |
+| `mao config get`    | 210 ms (3 026M) | 190 ms (3 003M) | 814 ms (3 541M) | 764 ms (3 551M) |
+
+Mac before → after per revision: the guard (`rnrxoywv`) took `help threads` 2 041 → 1 231 M instructions and 119 → 22
+chunks, `server status` 1 876 → 1 087 M and 122 → 27 chunks; the deferred macOS title (`okmuwmyr`) took 9 ms more off
+each (110 → 101, 102 → 93 ms back to back). Booting commands keep their cost: the runtime catalogue loads for the boot
+itself, and Node's start plus the Effect core is about 1 000 M instructions before any command runs.
+
+The daemon read (`cli.queriesViaDaemon`, off by default; `plans/03-harness.md` thin-client rows), one daemon of the
+same bundle hosting the project, `MAOCODE_SHARED_SERVER=off` (in-process) against the default:
+
+| Query              |  Mac in-process |  Mac via daemon | cachyos in-process | cachyos via daemon |
+| ------------------ | --------------: | --------------: | -----------------: | -----------------: |
+| `mao threads list` |          2 662M |          1 535M |    609 ms (2 988M) |    369 ms (1 653M) |
+| `mao runs list`    | 330 ms (3 737M) | 126 ms (1 472M) |    896 ms (4 247M) |    359 ms (1 616M) |
+| `mao models list`  | 319 ms (4 217M) | 123 ms (1 456M) |  1 018 ms (4 806M) |    350 ms (1 594M) |
+
+The Mac `threads list` wall times (244 → 201 ms) ran while the load climbed from 6.6 to 7.6, so only its instructions
+are quoted. A daemon read loads 39 chunks (162 in-process): the HTTP call moved out of `remote.ts`, whose static
+`@maocode/runtime` import had put the catalogue back on that path (2 186 → 1 535 M for `threads list`).
