@@ -243,6 +243,8 @@ const pill = (
     align: 'end',
     sideOffset: 8,
     collisionPadding: 12,
+    // As the context ring's sheet: never wider than a phone's page for the frame before the popup has its width.
+    positionMethod: 'fixed',
   } as const
   return Popover(h, {
     key: `meter-${options.popover}`,

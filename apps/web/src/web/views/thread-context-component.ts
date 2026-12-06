@@ -425,6 +425,9 @@ const popover = (h: View, model: ThreadContextModel) => {
       align: 'end',
       sideOffset: 8,
       collisionPadding: 8,
+      // The kit places the positioner once before the popup has its width: an "absolute" portal at the document's origin
+      // then reached past a phone's page for a frame (708 px, the redesign walk); "fixed" keeps it out of the scroll width.
+      positionMethod: 'fixed',
     },
     onEmit: { RequestedOpen: () => undefined, RequestedClose: () => ThreadContextMessage.Closed(), Settled: () => undefined },
     view: parts => {

@@ -230,6 +230,17 @@ describe('web redesign: every view, desktop and phone, light and dark', () => {
 
             yield* Effect.promise(() => page.locator('#context-meter').click())
             yield* seeAttached(page, '#context-sheet')
+            // The kit's last placement landed (the popup drawn inside the page) before the shot and the phone rules read it.
+            yield* Effect.promise(() =>
+              page.waitForFunction(
+                () => {
+                  const box = document.querySelector('#context-sheet')?.getBoundingClientRect()
+                  return box !== undefined && box.width > 0 && box.left >= 0 && box.right <= window.innerWidth
+                },
+                undefined,
+                { timeout: 15_000 },
+              ),
+            )
             yield* shoot('06-context')
             yield* checkPhone('context')
             yield* press(page, '#context-meter', 'Escape')

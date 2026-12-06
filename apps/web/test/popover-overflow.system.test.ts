@@ -1,0 +1,88 @@
+import { assert, describe, it } from '@effect/vitest'
+import type { Page } from '@playwright/test'
+import { Effect } from 'effect'
+import { fill, openSession, platform, press, seeAttached, seeText } from './dev-session.ts'
+
+/**
+ * A popover anchored above the composer never pans a phone's page sideways while it opens (the lander's redesign walk,
+ * phone-dark, 2026-12-06: "page is 708px wide" right after the context ring's sheet attached). The kit places the
+ * positioner once before the popup has its width, so for one frame an `"absolute"` portal at the document's origin
+ * reached past the 390 px page; `"fixed"` keeps that frame out of the page's scroll width. Every animation frame from the
+ * press until the popup settles is sampled, with the CPU slowed so the frames are many and the check cannot pass by luck.
+ */
+
+const phone = { name: 'phone-dark', width: 390, height: 844, colorScheme: 'dark' } as const
+
+/** The widest the page could be panned on any frame until `widest` reads it, kept on the root's dataset. */
+const sampleWidths = (page: Page) =>
+  Effect.promise(() =>
+    page.evaluate(() => {
+      const root = document.documentElement
+      root.dataset['widest'] = '0'
+      root.dataset['frames'] = '0'
+      delete root.dataset['sampled']
+      const tick = () => {
+        root.dataset['widest'] = String(Math.max(Number(root.dataset['widest']), document.scrollingElement?.scrollWidth ?? 0))
+        root.dataset['frames'] = String(Number(root.dataset['frames']) + 1)
+        if (root.dataset['sampled'] === undefined) requestAnimationFrame(tick)
+      }
+      requestAnimationFrame(tick)
+    }),
+  )
+
+const widest = (page: Page) =>
+  Effect.promise(() =>
+    page.evaluate(() => {
+      const root = document.documentElement
+      root.dataset['sampled'] = ''
+      return { widest: Number(root.dataset['widest']), frames: Number(root.dataset['frames']) }
+    }),
+  )
+
+/** The popup inside the page and drawn: the kit's last placement landed. */
+const settled = (page: Page, selector: string) =>
+  Effect.promise(() =>
+    page.waitForFunction(
+      target => {
+        const box = document.querySelector(target)?.getBoundingClientRect()
+        return box !== undefined && box.width > 0 && box.left >= 0 && box.right <= window.innerWidth
+      },
+      selector,
+      { timeout: 15_000 },
+    ),
+  )
+
+describe("a phone's composer popovers", () => {
+  it.layer(platform, { excludeTestServices: true })(it => {
+    it.effect(
+      'open without ever making the page wider than the phone',
+      () =>
+        Effect.gen(function* () {
+          const { open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Here is a helper.'], usage: { inputTokens: 2_400, outputTokens: 300 } }]))
+          const page = yield* open(phone)
+          yield* fill(page, '#message-draft', 'Write a helper')
+          yield* press(page, '#message-draft', 'Enter')
+          yield* seeText(page, '#messages', 'Here is a helper.')
+          const cdp = yield* Effect.promise(() => page.context().newCDPSession(page))
+          yield* Effect.promise(() => cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 }))
+          for (const { trigger, popup, close } of [
+            { trigger: '#context-meter', popup: '[id$="context-sheet"]', close: '#context-meter' },
+            { trigger: '[data-meter="tokens"]', popup: '[data-meter-popover="tokens"]', close: '[data-meter="tokens"]' },
+          ]) {
+            yield* seeAttached(page, trigger)
+            yield* sampleWidths(page)
+            yield* Effect.promise(() => page.locator(trigger).first().click())
+            yield* seeAttached(page, popup)
+            yield* settled(page, popup)
+            const seen = yield* widest(page)
+            assert.isAbove(seen.frames, 1, `${trigger}: frames were sampled`)
+            assert.isAtMost(seen.widest, phone.width, `${trigger}: the page never pans sideways while its popover opens (${seen.widest} px)`)
+            yield* press(page, close, 'Escape')
+          }
+          assert.deepStrictEqual(pageErrors, [])
+        }).pipe(Effect.scoped),
+      // Justified: one dev server boot, Chromium, one scripted turn, and two popovers opened with the CPU slowed 4×.
+      120_000,
+    )
+  })
+})
