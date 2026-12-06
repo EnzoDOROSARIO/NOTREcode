@@ -981,6 +981,13 @@ export const guestOperations: ReadonlyArray<string> = [
   'agent.steer',
   'agent.interrupt',
   'agent.context',
+  // The thread's message queue (multiplayer M9): a member's Enter queues while anyone's turn runs; the members guard
+  // decides each call on the invitation's grant (read to list, queue to change, steer to send now).
+  'agent.queue.list',
+  'agent.queue.add',
+  'agent.queue.remove',
+  'agent.queue.move',
+  'agent.queue.send',
   // A thread's portals: the panel lists them, and a ticket opens one in the guest's browser through the gateway (the
   // portal's own read check decides). Opening, closing, extending, auditing and link minting stay with a full client.
   'portals.list',

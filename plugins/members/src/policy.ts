@@ -99,6 +99,13 @@ export const defaultOperationRights = {
   'comments.add': 'comment',
   'comments.resolve': 'comment',
   'messages.send': 'queue',
+  // The thread's message queue (multiplayer M9): a queued message is a send that waits for the turn, and sending one now
+  // is a steer or a new turn.
+  'agent.queue.list': 'read',
+  'agent.queue.add': 'queue',
+  'agent.queue.remove': 'queue',
+  'agent.queue.move': 'queue',
+  'agent.queue.send': 'steer',
   'threads.create': 'queue',
   'agent.run': 'steer',
   'agent.steer': 'steer',
