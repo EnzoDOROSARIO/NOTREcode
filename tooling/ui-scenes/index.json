@@ -8921,6 +8921,343 @@
     ]
   },
   {
+    "plugin": "project-checks",
+    "file": "plugins/project-checks/ui/scenes.ts",
+    "scenes": [
+      {
+        "id": "project-checks-empty",
+        "label": "No check ran: every declared one was skipped, no changed file in its paths",
+        "state": "empty",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "checks.get",
+            "reply": {
+              "ok": true,
+              "output": {
+                "id": "rc_7f3a9c21d4e8",
+                "threadId": "t1",
+                "root": "/home/pat/acme/app",
+                "revision": "kqzvwxyz",
+                "trigger": "manual",
+                "by": "explorer",
+                "startedAt": 1796489400000,
+                "durationMs": 0,
+                "status": "passed",
+                "skipped": [
+                  {
+                    "checkId": "lint",
+                    "reason": "path"
+                  },
+                  {
+                    "checkId": "typecheck",
+                    "reason": "path"
+                  },
+                  {
+                    "checkId": "test",
+                    "reason": "path"
+                  }
+                ],
+                "summary": "no check ran · 3 skipped, no changed file in their paths",
+                "results": []
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "project-checks-loading",
+        "label": "Reading the receipt",
+        "state": "loading",
+        "viewport": "desktop",
+        "fixtures": []
+      },
+      {
+        "id": "project-checks-error",
+        "label": "The receipt is gone",
+        "state": "error",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "checks.get",
+            "reply": {
+              "ok": false,
+              "error": "CheckRunNotFound: no receipt for this tool call — run the checks again with mao checks run"
+            }
+          }
+        ]
+      },
+      {
+        "id": "project-checks-populated",
+        "label": "Lint and the type check passed, the tests failed: the failure opens on its diff and excerpt",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "checks.get",
+            "reply": {
+              "ok": true,
+              "output": {
+                "id": "rc_7f3a9c21d4e8",
+                "threadId": "t1",
+                "root": "/home/pat/acme/app",
+                "revision": "kqzvwxyz",
+                "trigger": "manual",
+                "by": "explorer",
+                "startedAt": 1796489400000,
+                "durationMs": 16100,
+                "status": "failed",
+                "skipped": [],
+                "summary": "2/3 passed · Tests failed (exit 1)",
+                "results": [
+                  {
+                    "status": "passed",
+                    "required": true,
+                    "exitCode": 0,
+                    "startedAt": 1796489400000,
+                    "durationMs": 2100,
+                    "output": "Found 0 warnings and 0 errors.\n",
+                    "tests": null,
+                    "checkId": "lint",
+                    "label": "Lint"
+                  },
+                  {
+                    "status": "passed",
+                    "required": true,
+                    "exitCode": 0,
+                    "startedAt": 1796489402100,
+                    "durationMs": 7700,
+                    "output": "",
+                    "tests": null,
+                    "checkId": "typecheck",
+                    "label": "Type check"
+                  },
+                  {
+                    "status": "failed",
+                    "required": true,
+                    "exitCode": 1,
+                    "startedAt": 1796489409800,
+                    "durationMs": 6300,
+                    "output": " FAIL  src/upload/retry.test.ts > retries a dropped upload\n AssertionError: expected 1 to be 3\n\n Test Files  1 failed | 11 passed (12)\n      Tests  1 failed | 63 passed (64)\n",
+                    "tests": {
+                      "reporter": "vitest",
+                      "files": {
+                        "passed": 11,
+                        "failed": 1,
+                        "skipped": 0,
+                        "total": 12
+                      },
+                      "tests": {
+                        "passed": 63,
+                        "failed": 1,
+                        "skipped": 0,
+                        "total": 64
+                      },
+                      "failures": [
+                        {
+                          "file": "src/upload/retry.test.ts",
+                          "name": "retries a dropped upload",
+                          "message": "expected 1 to be 3 // Object.is equality",
+                          "location": "src/upload/retry.test.ts:18:27",
+                          "diff": [
+                            {
+                              "kind": "expected",
+                              "text": "3"
+                            },
+                            {
+                              "kind": "actual",
+                              "text": "1"
+                            }
+                          ],
+                          "excerpt": [
+                            {
+                              "line": 16,
+                              "text": "  const queue = makeQueue({ attempts: 3 })",
+                              "failing": false
+                            },
+                            {
+                              "line": 17,
+                              "text": "  await queue.push(droppedUpload)",
+                              "failing": false
+                            },
+                            {
+                              "line": 18,
+                              "text": "  expect(queue.attempts(droppedUpload)).toBe(3)",
+                              "failing": true
+                            },
+                            {
+                              "line": 19,
+                              "text": "})",
+                              "failing": false
+                            }
+                          ]
+                        }
+                      ],
+                      "byFile": [
+                        {
+                          "file": "src/upload/retry.test.ts",
+                          "status": "failed",
+                          "tests": 6,
+                          "failed": 1,
+                          "skipped": 0,
+                          "durationMs": 420
+                        },
+                        {
+                          "file": "src/upload/queue.test.ts",
+                          "status": "passed",
+                          "tests": 9,
+                          "failed": 0,
+                          "skipped": 0,
+                          "durationMs": 180
+                        }
+                      ]
+                    },
+                    "checkId": "test",
+                    "label": "Tests"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "project-checks-phone",
+        "label": "The failed run on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "checks.get",
+            "reply": {
+              "ok": true,
+              "output": {
+                "id": "rc_7f3a9c21d4e8",
+                "threadId": "t1",
+                "root": "/home/pat/acme/app",
+                "revision": "kqzvwxyz",
+                "trigger": "manual",
+                "by": "explorer",
+                "startedAt": 1796489400000,
+                "durationMs": 16100,
+                "status": "failed",
+                "skipped": [],
+                "summary": "2/3 passed · Tests failed (exit 1)",
+                "results": [
+                  {
+                    "status": "passed",
+                    "required": true,
+                    "exitCode": 0,
+                    "startedAt": 1796489400000,
+                    "durationMs": 2100,
+                    "output": "Found 0 warnings and 0 errors.\n",
+                    "tests": null,
+                    "checkId": "lint",
+                    "label": "Lint"
+                  },
+                  {
+                    "status": "passed",
+                    "required": true,
+                    "exitCode": 0,
+                    "startedAt": 1796489402100,
+                    "durationMs": 7700,
+                    "output": "",
+                    "tests": null,
+                    "checkId": "typecheck",
+                    "label": "Type check"
+                  },
+                  {
+                    "status": "failed",
+                    "required": true,
+                    "exitCode": 1,
+                    "startedAt": 1796489409800,
+                    "durationMs": 6300,
+                    "output": " FAIL  src/upload/retry.test.ts > retries a dropped upload\n AssertionError: expected 1 to be 3\n\n Test Files  1 failed | 11 passed (12)\n      Tests  1 failed | 63 passed (64)\n",
+                    "tests": {
+                      "reporter": "vitest",
+                      "files": {
+                        "passed": 11,
+                        "failed": 1,
+                        "skipped": 0,
+                        "total": 12
+                      },
+                      "tests": {
+                        "passed": 63,
+                        "failed": 1,
+                        "skipped": 0,
+                        "total": 64
+                      },
+                      "failures": [
+                        {
+                          "file": "src/upload/retry.test.ts",
+                          "name": "retries a dropped upload",
+                          "message": "expected 1 to be 3 // Object.is equality",
+                          "location": "src/upload/retry.test.ts:18:27",
+                          "diff": [
+                            {
+                              "kind": "expected",
+                              "text": "3"
+                            },
+                            {
+                              "kind": "actual",
+                              "text": "1"
+                            }
+                          ],
+                          "excerpt": [
+                            {
+                              "line": 16,
+                              "text": "  const queue = makeQueue({ attempts: 3 })",
+                              "failing": false
+                            },
+                            {
+                              "line": 17,
+                              "text": "  await queue.push(droppedUpload)",
+                              "failing": false
+                            },
+                            {
+                              "line": 18,
+                              "text": "  expect(queue.attempts(droppedUpload)).toBe(3)",
+                              "failing": true
+                            },
+                            {
+                              "line": 19,
+                              "text": "})",
+                              "failing": false
+                            }
+                          ]
+                        }
+                      ],
+                      "byFile": [
+                        {
+                          "file": "src/upload/retry.test.ts",
+                          "status": "failed",
+                          "tests": 6,
+                          "failed": 1,
+                          "skipped": 0,
+                          "durationMs": 420
+                        },
+                        {
+                          "file": "src/upload/queue.test.ts",
+                          "status": "passed",
+                          "tests": 9,
+                          "failed": 0,
+                          "skipped": 0,
+                          "durationMs": 180
+                        }
+                      ]
+                    },
+                    "checkId": "test",
+                    "label": "Tests"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
     "plugin": "project-scripts",
     "file": "plugins/project-scripts/ui/scenes.ts",
     "scenes": [

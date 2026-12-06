@@ -31,6 +31,13 @@
       "surfaces": ["cli", "agent", "web"],
       "operations": ["checks.run", "checks.runs", "checks.get"],
       "settings": ["project-checks.outputTail", "project-checks.historyLimit"],
+      "evidence": {
+        "web": {
+          "scenes": ["project-checks-populated", "project-checks-phone"],
+          "screenshots": ["apps/web/artifacts/scene-project-checks-populated-1280-dark.png", "apps/web/artifacts/scene-project-checks-phone-390-dark.png"],
+          "recordings": []
+        }
+      },
       "proof": [
         {
           "kind": "unit",
@@ -116,6 +123,13 @@
       "summary": "Under each checks.run tool row the thread draws an Effect UI card: the summary, one row per check with its status, exit code, tally and duration, the check that failed open first with its per-file results, diffs, excerpts and trimmed output, the one command that runs that check again, Run again behind a confirm (it runs the project's own commands) and Ask to fix, which posts the failure to the thread and starts a turn.",
       "surfaces": ["web"],
       "operations": ["checks.run", "checks.get"],
+      "evidence": {
+        "web": {
+          "scenes": ["project-checks-populated", "project-checks-phone"],
+          "screenshots": ["apps/web/artifacts/scene-project-checks-populated-1280-dark.png", "apps/web/artifacts/scene-project-checks-phone-390-dark.png"],
+          "recordings": []
+        }
+      },
       "proof": [
         {
           "kind": "unit",

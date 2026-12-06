@@ -259,6 +259,21 @@ const drawn = {
         })
       }),
   },
+  'project-checks': {
+    draw: ({ element, client }: SceneDraw) =>
+      Effect.gen(function* () {
+        const module = yield* loading(() => import('@maocode/project-checks/ui/results-card'))
+        yield* mountIsland({
+          component: module.ChecksCard,
+          events: module.ChecksCardEvents,
+          props: {},
+          element,
+          // The card reads the receipt of the tool call the timeline mounted it under: the scene's one call on its thread.
+          layer: Layer.merge(kernelLayer(client), Layer.succeed(IslandParams, { threadId: sceneThread, callId: 'call-checks-1' })),
+          onEvent: () => {},
+        })
+      }),
+  },
   reviews: {
     draw: ({ element, client }: SceneDraw) =>
       Effect.gen(function* () {
