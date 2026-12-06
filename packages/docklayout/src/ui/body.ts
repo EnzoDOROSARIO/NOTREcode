@@ -52,6 +52,12 @@ const alertOf = (event: Schema.Json) => {
   return decoded?._tag === 'Alerted' ? decoded : undefined
 }
 
+/** A body saying what closing it would cost (`IslandEvents.ClosePrompt`); else `undefined`. */
+const closePromptOf = (event: Schema.Json) => {
+  const decoded = Option.getOrUndefined(decodeIslandEvent(event))
+  return decoded?._tag === 'ClosePrompt' ? decoded : undefined
+}
+
 /**
  * A contribution as the registry holds it: the `ui.contributions` entry minus the tag saying which one it is and the
  * `source` saying where its code comes from, so a field added to the contract reaches the layout without a second list
@@ -157,6 +163,7 @@ export class Bodies {
   static readonly panelRequestOf = panelRequestOf
   static readonly panelChangeOf = panelChangeOf
   static readonly alertOf = alertOf
+  static readonly closePromptOf = closePromptOf
   static readonly instanceKeyOf = instanceKeyOf
   static readonly copiable = copiable
 }

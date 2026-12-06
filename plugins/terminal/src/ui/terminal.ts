@@ -35,6 +35,8 @@ export const TerminalMessage = UiSchema.TaggedEnum({
   RequestedSend: {},
   Sent: { label: Schema.String },
   SendFailed: { message: Schema.String },
+  /** What the shell runs in the foreground now (`terminal.follow`'s `Running`): empty at its prompt. */
+  Running: { commands: Schema.Array(Schema.String) },
   /** `exitCode`: the shell's own (`null` when it was stopped or its code is unknown). */
   Ended: { status: Schema.String, exitCode: Schema.NullOr(Schema.Int) },
   ClickedReopen: {},
@@ -55,6 +57,12 @@ const TerminalModel = Schema.Struct({
   run: Schema.Int,
 })
 type TerminalModel = typeof TerminalModel.Type
+
+/** The close question for what the shell runs: `npm is still running in this terminal. Close it and end it?` */
+const runningQuestion = (commands: ReadonlyArray<string>) => {
+  const named = commands.length === 1 ? (commands[0] ?? '') : `${commands.slice(0, -1).join(', ')} and ${commands.at(-1) ?? ''}`
+  return `${named} ${commands.length === 1 ? 'is' : 'are'} still running in this terminal. Close it and end ${commands.length === 1 ? 'it' : 'them'}?`
+}
 
 /** The first size a shell gets before the panel measures itself; the mount resizes it right after. */
 const initialSize = { cols: 80, rows: 24 }
@@ -179,9 +187,17 @@ export const AttachTerminal = Mount.makeStream('TerminalAttach', { args: { name:
       )
       const sizing = Effect.forever(Effect.flatMap(Queue.take(sizes), size => client.invoke(terminalResize, { name, size }).pipe(Effect.ignore)))
       const screen = client.stream(terminalFollow, { name }).pipe(
-        Stream.runForEach(event =>
-          event._tag === 'Output' ? Effect.sync(() => attached.write(event.text)) : Queue.offer(messages, TerminalMessage.Ended({ status: event.status, exitCode: event.exitCode })),
-        ),
+        Stream.runForEach(event => {
+          switch (event._tag) {
+            case 'Output':
+              return Effect.sync(() => attached.write(event.text))
+            case 'Running':
+              return Queue.offer(messages, TerminalMessage.Running({ commands: event.commands }))
+            case 'Ended':
+              return Queue.offer(messages, TerminalMessage.Ended({ status: event.status, exitCode: event.exitCode }))
+          }
+        }),
+
         Effect.catch(error => Queue.offer(messages, TerminalMessage.Failed({ message: describeError(error), outdated: false }))),
       )
       yield* Effect.forkScoped(typing)
@@ -245,6 +261,8 @@ export const TerminalNoDeps = TerminalDef.make({
         : $.run(SendSelection.make({ thread: $.model.thread, text: $.model.selection, label: $.model.label })),
     Sent: ($, { label }) => $.evolve({ notice: `${label} added to the message.` }),
     SendFailed: ($, { message }) => $.evolve({ notice: message }),
+    // Closing the panel ends its shell: while the shell runs something, the layout asks first (VS Code, iTerm).
+    Running: ($, { commands }) => $.emit(IslandEvents.ClosePrompt({ question: commands.length === 0 ? null : runningQuestion(commands) })),
     // A failing exit marks the panel while it is out of sight (the hidden bottom panel's status item flashes a dot).
     Ended: ($, { status, exitCode }) =>
       exitCode === null || exitCode === 0

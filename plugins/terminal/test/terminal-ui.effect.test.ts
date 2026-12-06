@@ -73,4 +73,18 @@ describe('the terminal panel', () => {
         .toExist()
     }),
   )
+
+  // Lead review of round 33: closing a terminal whose shell runs something asks first (VS Code, iTerm); a shell at its
+  // prompt closes silently. The panel tells the layout what closing would cost, and that it costs nothing again.
+  it.effect('tells the layout to ask before closing while its shell runs something', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(TerminalNoDeps, {})
+      s.resolve(OpenTerminal, TerminalMessage.Opened({ name: 'terminal:t1:p3-mfx2', thread: 't1', pin: null }))
+        .expectMount(AttachTerminal({ name: 'terminal:t1:p3-mfx2', run: 0 }))
+        .mounted(AttachTerminal, TerminalMessage.Running({ commands: ['npm', 'node'] }))
+        .emitted(IslandEvents.ClosePrompt({ question: 'npm and node are still running in this terminal. Close it and end them?' }))
+        .mounted(AttachTerminal, TerminalMessage.Running({ commands: [] }))
+        .emitted(IslandEvents.ClosePrompt({ question: null }))
+    }),
+  )
 })

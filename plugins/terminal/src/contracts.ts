@@ -82,6 +82,11 @@ export const terminalResize = defineOperation({
 export const TerminalEvent = Schema.Union([
   /** What the terminal printed: the replayed tail first, then each new chunk. `cursor` continues a later follow. */
   Schema.TaggedStruct('Output', { text: Schema.String, cursor: Schema.Int }),
+  /**
+   * What the shell runs in the foreground now (`npm`, `vim`), sent when it changes; empty once the shell is back at its
+   * prompt. A panel asks before closing a terminal that runs something.
+   */
+  Schema.TaggedStruct('Running', { commands: Schema.Array(Schema.String) }),
   /** The shell is gone (exited, or stopped); nothing follows. */
   Schema.TaggedStruct('Ended', { status: Schema.Literals(processStatuses), exitCode: Schema.NullOr(Schema.Int) }),
 ])
@@ -91,7 +96,7 @@ export const terminalFollow = defineOperation({
   id: 'terminal.follow',
   kind: 'subscription',
   description:
-    'Follows a terminal’s output byte for byte, escapes included: the recent screen first (or from `from`), then each new chunk, then `Ended` once the shell is gone. Owner only.',
+    'Follows a terminal’s output byte for byte, escapes included: the recent screen first (or from `from`), then each new chunk, `Running` whenever what the shell runs in the foreground changes, then `Ended` once the shell is gone. Owner only.',
   input: Schema.Struct({
     name: TerminalName,
     from: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))).annotate({

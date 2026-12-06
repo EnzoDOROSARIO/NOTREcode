@@ -920,6 +920,18 @@ export class RailPopoversChunk {
   static readonly fetch = fetchRailPopovers
 }
 
+/** The close question's chunk, once fetched; `model.loaded` names it so the question draws when it arrives. */
+const closePromptKey = 'docklayout:close-prompt'
+let closePromptChunk: typeof import('./close-prompt.ts').ClosePrompt | undefined
+
+const ShowClosePrompt = Mount.make('LayoutShowClosePrompt', { args: {} }, () =>
+  Effect.promise(() =>
+    import('./close-prompt.ts').then(module => {
+      closePromptChunk = module.ClosePrompt
+    }),
+  ).pipe(Effect.as(LayoutMessage.LoadedBody({ key: closePromptKey }))),
+)
+
 const isJson = Schema.is(Schema.Json)
 
 /** A count to draw on a panel's tab and rail item, in its tone. */
@@ -1232,6 +1244,8 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
           .attr('role', 'tab')
           .attr('id', `wb-tab-${panel.id}`)
           .attr('data-wb-tab', panel.id)
+        .attr('data-wb-asks-close', model.prompts[panel.id] === undefined ? undefined : '')
+          .attr('data-wb-asks-close', model.prompts[panel.id] === undefined ? undefined : '')
           .class(styles.tab)
           .attr('aria-selected', String(selected))
           .attr('data-focused', String(selected && model.layout.active === group.id))
@@ -2439,6 +2453,16 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
 
     const notice = (): Out => (model.notice === '' ? null : h.p.class(styles.notice).attr('role', 'status').attr('data-wb-notice', '').children(model.notice))
 
+    /** The question a costly close asks first: its own chunk (`close-prompt.ts`), fetched the first time one asks. */
+    const closePrompt = (): Out => {
+      const closing = model.closing
+      if (closing === null) return null
+      const chunk = model.loaded.includes(closePromptKey) ? closePromptChunk : undefined
+      return chunk === undefined
+        ? h.span.attr('aria-busy', 'true').onMount(ShowClosePrompt().pipe(Mount.map(wrap)))
+        : chunk.view({ h, closing, wrap, messages: LayoutMessage })
+    }
+
     const phoneView = () => {
       const panels = Layouts.panelOrder(model.layout)
       const panelIds = panels.map(panel => panel.id)
@@ -2570,6 +2594,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
                   .children(titleRow?.view ?? null, keyedBody(current)),
           ),
           notice(),
+          closePrompt(),
         )
     }
 
@@ -2597,6 +2622,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
             ),
           h.div.class(styles.zen).attr('role', 'tabpanel').attr('data-wb-body', panel.id).attr('aria-label', titleOf(panel)).children(keyedBody(panel)),
           notice(),
+          closePrompt(),
         )
 
     const slotView = (slot: NonNullable<LayoutViewInputs<M, RV>['slot']>) => {
@@ -2678,6 +2704,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
           }),
           ghost(),
           notice(),
+          closePrompt(),
         )
     )
   }

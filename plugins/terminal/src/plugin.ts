@@ -14,6 +14,7 @@ import { readLogFrom } from '@maocode/processes/log'
 import { contributeUi } from '@maocode/runtime-contracts/ui'
 import { workspaceRoot } from '@maocode/tools-core/contracts'
 import { type Cause, Clock, Config, Duration, Effect, FileSystem, Option, Queue, Stream } from 'effect'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import {
   type Terminal,
   type TerminalError,
@@ -27,6 +28,7 @@ import {
   terminalOperations,
   terminalResize,
 } from './contracts.ts'
+import { foregroundCommands } from './foreground.ts'
 import { terminalPanel } from './ui-metadata.ts'
 
 export interface TerminalOptions {
@@ -92,6 +94,15 @@ export const terminalPlugin = (options: TerminalOptions = {}) =>
       const pollMs = options.followPollMs ?? 16
       const replayLines = options.replayLines ?? 2_000
       const home = Option.getOrElse(yield* Config.option(Config.String('HOME')), () => '/')
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      /** What `shell` runs in the foreground now; an unreadable process table reads as nothing (closing never asks then). */
+      const running = (shell: number | null) =>
+        shell === null
+          ? Effect.succeed([])
+          : spawner.string(ChildProcess.make('ps', ['-A', '-o', 'pid=,pgid=,tpgid=,comm='])).pipe(
+              Effect.map(table => foregroundCommands({ table, shell })),
+              Effect.orElseSucceed(() => []),
+            )
 
       const terminals = (thread: string | undefined) =>
         Effect.map(invoke(processesList, thread === undefined ? {} : { thread }), records =>
@@ -107,10 +118,20 @@ export const terminalPlugin = (options: TerminalOptions = {}) =>
             yield* requireOwner(terminalFollow.id)
             const queue = yield* Queue.bounded<TerminalEvent, TerminalError | InvokeError | Cause.Done>(256)
             const first = yield* invoke(processesLogs, { name: input.name, tail: replayLines })
-            const state = { cursor: input.from ?? first.cursor, checkedAt: 0 }
+            const state = { cursor: input.from ?? first.cursor, checkedAt: 0, runningAt: 0, running: '' }
             if (input.from === undefined && first.text !== '') yield* Queue.offer(queue, { _tag: 'Output', text: first.text, cursor: first.cursor })
             // The log is read every tick; the record (one supervisor round trip) only about once a second.
             const loop: Effect.Effect<void, TerminalError | InvokeError, Kernel> = Effect.gen(function* () {
+              // About once a second, output or not: what the shell runs in the foreground, sent when it changes.
+              const at = yield* Clock.currentTimeMillis
+              if (at - state.runningAt > 1_000) {
+                state.runningAt = at
+                const commands = yield* running(first.process.pid)
+                if (commands.join('\n') !== state.running) {
+                  state.running = commands.join('\n')
+                  yield* Queue.offer(queue, { _tag: 'Running', commands })
+                }
+              }
               const chunk = yield* readLogFrom(fs, first.process.log, state.cursor)
               if (chunk !== undefined) {
                 state.cursor = chunk.cursor

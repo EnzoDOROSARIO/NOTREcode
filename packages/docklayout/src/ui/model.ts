@@ -95,6 +95,10 @@ export const LayoutModel = Schema.Struct({
    * panel's status item flashes a dot for its own.
    */
   alerts: Schema.Array(Schema.String),
+  /** Panel → the question closing it asks first (`IslandEvents.ClosePrompt`: a terminal running a process); not saved. */
+  prompts: Schema.Record(Schema.String, Schema.String),
+  /** A close waiting on its question: the panels it closes once confirmed (VS Code's terminal kill confirmation). */
+  closing: Schema.NullOr(Schema.Struct({ panels: Schema.Array(Schema.String), question: Schema.String })),
   /** The panel zen mode shows alone (not saved: the layout is untouched while it shows, so leaving restores it). */
   zen: Schema.NullOr(Schema.String),
   /**
@@ -139,6 +143,9 @@ export const LayoutMessage = UiSchema.TaggedEnum({
   /** Close other tabs (`others`) or Close tabs to the right (`right`) of this tab; pinned tabs stay. */
   ClosedTabs: { panel: Schema.String, which: Schema.Literals(['others', 'right']) },
   PinnedTab: { panel: Schema.String, pinned: Schema.Boolean },
+  /** The close question answered: Close closes the panels it named, Cancel (or Escape) keeps them. */
+  ConfirmedClose: {},
+  CancelledClose: {},
   /**
    * The `+` after a strip's last tab: a new tab in that group. The layout opens `newTab` (`LayoutPartOptions`) there; a
    * host with its own new-tab command (the shell's New thread) runs that instead.

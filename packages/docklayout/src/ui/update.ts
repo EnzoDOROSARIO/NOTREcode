@@ -303,7 +303,7 @@ const editable = (target: EventTarget | null) =>
  * ⌘Enter and Escape), never on ⌘ (⌘K stays the shell's). Escape closes an open layout menu. The listener is on from
  * the start while the key table loads lazily: a press made before the table arrives waits for it instead of being lost.
  */
-const keyCommands = (dependencies: { readonly menuOpen: boolean; readonly zen: boolean }): Stream.Stream<LayoutMessage> =>
+const keyCommands = (dependencies: { readonly menuOpen: boolean; readonly zen: boolean; readonly closing: boolean }): Stream.Stream<LayoutMessage> =>
   Stream.callback<LayoutMessage>(queue =>
     Effect.gen(function* () {
       const early: Array<KeyboardEvent> = []
@@ -311,6 +311,11 @@ const keyCommands = (dependencies: { readonly menuOpen: boolean; readonly zen: b
       const emit = (message: LayoutMessage) => Queue.offerUnsafe(queue, message)
       const listener = (event: KeyboardEvent) => {
         if (event.defaultPrevented || editable(event.target)) return
+        if (event.key === 'Escape' && dependencies.closing) {
+          event.preventDefault()
+          emit(LayoutMessage.CancelledClose())
+          return
+        }
         if (event.key === 'Escape' && dependencies.zen && !dependencies.menuOpen) {
           event.preventDefault()
           emit(LayoutMessage.Pressed({ command: 'zen' }))
@@ -531,6 +536,8 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
       recent: [],
       zen: null,
       alerts: [],
+      prompts: {},
+      closing: null,
       menuText: '',
       dropped: null,
     },
@@ -552,9 +559,24 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
             recent: remember(model.recent, Layouts.activePanel(model.layout)?.id, Layouts.activePanel(layout)?.id, layout),
             zen: stillZen(model, layout),
             alerts: model.alerts.filter(panel => outOfSight(layout, panel)),
+            prompts: Object.fromEntries(Object.entries(model.prompts).filter(([panel]) => layout.panels[panel] !== undefined)),
           },
           commands,
         )
+
+  /**
+   * A change that closes panels, unless one of them says closing costs something (`prompts`): then nothing closes yet
+   * and the question shows, naming every panel the change closes, which Close closes (VS Code, iTerm).
+   */
+  const closeAsking = (model: LayoutModel, layout: Layout, commands: LayoutStep['commands'] = []): LayoutStep => {
+    const closed = Object.keys(model.layout.panels).filter(panel => layout.panels[panel] === undefined)
+    const asked = closed.flatMap(panel => {
+      const question = model.prompts[panel]
+      return question === undefined ? [] : [question]
+    })[0]
+    if (asked === undefined) return commit(model, layout, commands)
+    return step({ ...model, menu: null, closing: { panels: closed, question: asked } })
+  }
 
   /** Where a panel opened without a target goes: the focused group, or the main area when a dock or nothing has focus. */
   const openTarget = (model: LayoutModel): string | undefined => {
@@ -885,10 +907,17 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
             ? model.recent.find(id => id !== message.panel && closed.panels[id] !== undefined)
             : undefined
         const layout = back === undefined ? closed : Layouts.activatePanel(closed, { panel: back })
-        return commit({ ...model, menu: null }, layout, focusActiveTab(model, layout))
+        return closeAsking({ ...model, menu: null }, layout, focusActiveTab(model, layout))
       }
       case 'ClosedTabs':
-        return commit({ ...model, menu: null }, Layouts.closeTabs(model.layout, message))
+        return closeAsking({ ...model, menu: null }, Layouts.closeTabs(model.layout, message))
+      case 'ConfirmedClose': {
+        if (model.closing === null) return step(model)
+        const layout = model.closing.panels.reduce((each, panel) => Layouts.closePanel(each, { panel }), model.layout)
+        return commit({ ...model, closing: null }, layout, focusActiveTab(model, layout))
+      }
+      case 'CancelledClose':
+        return model.closing === null ? step(model) : step({ ...model, closing: null }, model.layout.active === null ? [] : focusActiveTab(model, model.layout))
       case 'PinnedTab':
         return commit({ ...model, menu: null }, Layouts.pinPanel(model.layout, { panel: message.panel, pinned: message.pinned }), [
           FocusSelector.make({ selector: tabSelector(message.panel, model.phone) }),
@@ -1022,14 +1051,14 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
         // A layout command waits until zen is left, so leaving restores the same layout.
         if (model.zen !== null) return step(model)
         const layout = keyCommand(model.layout, message.command)
-        return commit({ ...model, menu: null }, layout, layout === model.layout ? [] : focusActiveTab(model, layout))
+        return closeAsking({ ...model, menu: null }, layout, layout === model.layout ? [] : focusActiveTab(model, layout))
       }
       case 'ChoseGroupAction': {
         const action = message.action
         if (action === 'zen') return toggleZen({ ...model, menu: null }, message.group)
         if (action === 'openCopy') return openCopy({ ...model, menu: null }, message.group)
         const layout = groupAction(model.layout, message.group, action)
-        return commit({ ...model, menu: null }, layout, focusActiveTab(model, layout))
+        return closeAsking({ ...model, menu: null }, layout, focusActiveTab(model, layout))
       }
       case 'ToggledMenu': {
         const next = model.menu === message.menu ? null : message.menu
@@ -1109,6 +1138,12 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
           Object.keys(model.failed).map(key => LoadBody.make({ key })),
         )
       case 'BodyEmitted': {
+        const prompt = Bodies.closePromptOf(message.event)
+        if (prompt !== undefined) {
+          if (model.layout.panels[message.instance] === undefined) return step(model)
+          const prompts = Object.fromEntries(Object.entries(model.prompts).filter(([panel]) => panel !== message.instance))
+          return step({ ...model, prompts: prompt.question === null ? prompts : { ...prompts, [message.instance]: prompt.question } })
+        }
         // A failure in a view out of sight marks it until it is shown; one in plain sight needs no mark.
         if (Bodies.alertOf(message.event) !== undefined)
           return outOfSight(model.layout, message.instance) && !model.alerts.includes(message.instance)
@@ -1179,11 +1214,12 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
    * What the key listener reads at each press: the newest Model's menu and zen. The listener itself never restarts, so a
    * key pressed right after a menu closed is not lost while a new listener loads its key table.
    */
-  const keyState = { menuOpen: false, zen: false }
+  const keyState = { menuOpen: false, zen: false, closing: false }
 
   const layoutSubscriptions = <M>(model: LayoutModel, wrap: (message: LayoutMessage) => M): ReadonlyArray<Subscription.Subscription<M>> => {
     keyState.menuOpen = model.menu !== null
     keyState.zen = model.zen !== null
+    keyState.closing = model.closing !== null
     return [
       Subscription.make('docklayout-viewport', mediaChanges(phoneQuery).pipe(Stream.map(phone => wrap(LayoutMessage.ChangedViewport({ phone }))))),
       // The window's own resize, which the breakpoint query above does not see: a strip narrows while the phone's

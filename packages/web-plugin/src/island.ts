@@ -75,6 +75,11 @@ export const IslandEvents = UiSchema.TaggedEnum({
    * marked until it is shown (the bottom panel's status item flashes a dot), as VS Code marks a terminal that exited.
    */
   Alerted: { message: Schema.String },
+  /**
+   * What closing the panel would cost now, as the question to ask first (a terminal whose shell runs a process: VS Code
+   * and iTerm ask before ending it); `null` once closing costs nothing, and it closes without asking again.
+   */
+  ClosePrompt: { question: Schema.NullOr(Schema.String) },
 })
 export type IslandEvents = typeof IslandEvents.Type
 
