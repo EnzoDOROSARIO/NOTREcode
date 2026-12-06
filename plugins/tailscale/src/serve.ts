@@ -1,6 +1,6 @@
 import { Effect, Option, Schema } from 'effect'
 import type { Kernel } from '@maocode/kernel'
-import { type TailscaleCall, type TailscaleOutput } from './cli.ts'
+import { jsonDocumentOf, type TailscaleCall, type TailscaleOutput } from './cli.ts'
 import { type Machine, ServeNotOurs, ServeNotServing, ServePortInUse, TailscaleUnavailable } from './contracts.ts'
 import { serveHint } from './hints.ts'
 import type { TailscaleSettings } from './options.ts'
@@ -53,7 +53,7 @@ interface ServeStatus {
 
 /** Every HTTPS entry Tailscale serves, sorted by port: the URL it answers on and what its `/` handler proxies. */
 const decodeServeStatus = (raw: string): Effect.Effect<ServeStatus, TailscaleUnavailable> => {
-  const decoded = decodeServeJson(raw)
+  const decoded = decodeServeJson(jsonDocumentOf(raw))
   if (Option.isNone(decoded))
     return Effect.fail(
       unavailable(

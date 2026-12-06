@@ -85,6 +85,40 @@ describe('tailscale.machines', () => {
     ).pipe(Effect.provide(NodeServices.layer)),
   )
 
+  it.live('reads the whole status of a real macOS Tailscale app (15 KB, past the 4 KB output tail)', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        // The macOS app's own `tailscale status --json`, redacted to synthetic names and addresses with its shape and size kept.
+        const status = yield* fixture('status-macos-app.json')
+        assert.isAbove(status.length, 4_000)
+        const kernel = yield* kernelOf(yield* fakeTailscale({ status }))
+        const answer = yield* kernel.invoke(tailscaleMachines, {})
+        assert.strictEqual(answer.tailnet, 'tail0000.ts.net')
+        assert.deepInclude(answer.self, { name: 'box-a', dnsName: 'box-a.tail0000.ts.net', os: 'macOS', address: '100.64.0.1', online: true })
+        assert.strictEqual(answer.machines.length, 10)
+        assert.deepStrictEqual(
+          answer.machines.slice(0, 2).map(machine => [machine.name, machine.online]),
+          [
+            ['box-c', true],
+            ['box-d', true],
+          ],
+        )
+      }),
+    ).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('reads the status JSON behind warning lines the CLI prints before it', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const status = `Warning: client version "1.102.4" != tailscaled server version "1.100.0"\nHealth check: some DNS servers unreachable\n${yield* fixture('status.json')}`
+        const kernel = yield* kernelOf(yield* fakeTailscale({ status }))
+        const answer = yield* kernel.invoke(tailscaleMachines, {})
+        assert.strictEqual(answer.self.name, 'box-a')
+        assert.strictEqual(answer.machines.length, 3)
+      }),
+    ).pipe(Effect.provide(NodeServices.layer)),
+  )
+
   it.live('answers a missing binary as not-installed with the install hint, and starts nothing else', () =>
     Effect.scoped(
       Effect.gen(function* () {

@@ -1,4 +1,5 @@
 import { Effect, Option, Schema } from 'effect'
+import { jsonDocumentOf } from './cli.ts'
 import { type Machine, TailscaleUnavailable } from './contracts.ts'
 import { notConnectedHint } from './hints.ts'
 
@@ -79,7 +80,7 @@ export interface Tailnet {
  * MagicDNS suffix when it has one, and a typed `not-connected` answer while a tailnet is logged out or stopped.
  */
 export const decodeTailnetStatus = Effect.fn('tailnet status read')(function* (raw: string) {
-  const decoded = decodeStatus(raw)
+  const decoded = decodeStatus(jsonDocumentOf(raw))
   if (Option.isNone(decoded))
     return yield* Effect.fail(
       unavailable(

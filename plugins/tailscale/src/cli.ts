@@ -13,14 +13,23 @@ export interface TailscaleCall {
   readonly timeoutSeconds: number
 }
 
-/** What one invocation answered: the exit code, and the last 4 000 characters of each stream. */
+/** What one invocation answered: the exit code, the whole stdout (a `--json` document) and the last 4 000 bytes of stderr. */
 export interface TailscaleOutput {
   readonly exitCode: number
   readonly stdout: string
   readonly stderr: string
 }
 
-const bounded = boundedOutput({ maxBytes: 4_000 })
+// A real tailnet's `status --json` runs 1.5 KB a machine (15 KB for 11 on the owner's Mac): stdout is decoded whole, so
+// its bound only stops a runaway child; stderr keeps the tail that says why a call failed.
+const boundedStdout = boundedOutput({ maxBytes: 16_000_000 })
+const boundedStderr = boundedOutput({ maxBytes: 4_000 })
+
+/** The JSON document a `--json` call printed, after the warning or health lines some tailscale builds print before it. */
+export const jsonDocumentOf = (stdout: string): string => {
+  const start = stdout.search(/^\s*[{[]/mu)
+  return start === -1 ? stdout : stdout.slice(start)
+}
 
 const describePlatformError = (error: PlatformError.PlatformError): string =>
   error.reason._tag === 'NotFound' ? 'the tailscale program was not found' : `${error.message}`
@@ -48,7 +57,7 @@ export const makeTailscaleCli = (options: { readonly binary: string }) => {
             }),
           )
           if (call.stdin !== undefined) yield* Stream.run(Stream.make(call.stdin), handle.stdin).pipe(Effect.ignore, Effect.forkScoped)
-          const [exitCode, stdout, stderr] = yield* Effect.all([handle.exitCode, bounded.capture(handle.stdout), bounded.capture(handle.stderr)], {
+          const [exitCode, stdout, stderr] = yield* Effect.all([handle.exitCode, boundedStdout.capture(handle.stdout), boundedStderr.capture(handle.stderr)], {
             concurrency: 'unbounded',
           })
           return { exitCode: Number(exitCode), stdout, stderr }
