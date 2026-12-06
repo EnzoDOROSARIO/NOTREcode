@@ -13,6 +13,7 @@ import { contributeUi } from '@maocode/runtime-contracts/ui'
 import { serveUiFolder } from '@maocode/docklayout/serve-ui'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { runsFork, runsPrune, runsStorage } from '@maocode/runs/contracts'
+import { type Message, messagesList, type Thread, threadsGet, threadsList } from '@maocode/threads/contracts'
 import { migrate } from '@maocode/storage'
 import { allowListOf, checkUrl } from '@maocode/web-tools/address-guard'
 import { guardedLookup, type NodeLookup } from '@maocode/web-tools/pinned-lookup'
@@ -33,6 +34,7 @@ import {
   ArtifactRejected,
   artifactsGet,
   artifactsList,
+  artifactsMedia,
   artifactsOpen,
   artifactsPrune,
   artifactsPut,
@@ -42,10 +44,14 @@ import {
   ArtifactRevealRefused,
   ArtifactStorageFailure,
   type ArtifactPutInput,
+  type MediaInput,
+  artifactIdOf,
   artifactUri,
   operations,
 } from './contracts.ts'
 import { makeHandles } from './handles.ts'
+import { imageSizeOf } from './image-size.ts'
+import { type MediaDraft, MediaIndex } from './media.ts'
 import { artifactLeftovers } from './leftovers.ts'
 import { ArtifactLocalSource, makeLocalSource } from './local-source.ts'
 import { modelsAttachments } from './model-attachments.ts'
@@ -223,6 +229,26 @@ const exposures = exposeTools({
         // A count of nothing is not a line: the empty state above already said it. `map:0=,*=x|guard` prints nothing but
         // only counts as present for the `[[…]]` around it when there are rows, so the count is dropped for an empty page.
         after: [{ status: '[[{@count|map:0=,*=x|guard}{@count} file(s), {totalBytes} bytes in total]][[; more with --cursor {next}]]' }],
+      },
+    },
+    {
+      _tag: 'Tool',
+      operation: artifactsMedia.id,
+      title: 'Pictures and files of a thread',
+      cli: { capabilities: [] },
+      render: {
+        _tag: 'Table',
+        rows: 'items',
+        columns: [
+          { label: 'WHEN', value: '{at|time}' },
+          { label: 'TURN', value: '{turn}' },
+          { label: 'FROM', value: '{sender.id}' },
+          { label: 'KIND', value: '{kind}' },
+          { label: 'NAME', value: '{name}' },
+          { label: 'THREAD', value: '{threadTitle}' },
+        ],
+        empty: 'no pictures or files in these threads yet; next: attach one with mao chat --attach <file>',
+        after: [{ status: '[[more with --cursor {next}]]' }],
       },
     },
     {
@@ -492,6 +518,63 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
           return { token, path: `/artifacts/${encodeURIComponent(artifact.id)}?token=${encodeURIComponent(token)}`, expiresAt }
         })
 
+      /** Pixel sizes by artifact id: the bytes behind an id never change, so each header is read once per process. */
+      const sizes = new Map<string, { readonly width: number; readonly height: number } | null>()
+      const sizeOf = (artifact: Artifact) =>
+        Effect.gen(function* () {
+          const known = sizes.get(artifact.id)
+          if (known !== undefined) return known
+          const bytes = yield* readBytes(artifact).pipe(Effect.option)
+          const size = Option.isSome(bytes) ? (imageSizeOf(bytes.value) ?? null) : null
+          sizes.set(artifact.id, size)
+          return size
+        })
+
+      /** One thread's messages, oldest first, through `messages.list`: the caller's guards and redaction apply. */
+      const messagesOf = (thread: string) =>
+        Effect.gen(function* () {
+          const messages: Array<Message> = []
+          let cursor: number | null | undefined
+          for (let page = 0; page < mediaPagesPerThread && cursor !== null; page++) {
+            const read = yield* invoke(messagesList, cursor === undefined ? { thread, limit: 500 } : { thread, limit: 500, cursor })
+            messages.push(...read.messages)
+            cursor = read.next
+          }
+          return messages
+        })
+
+      /** A draft with its pixel size and a handle a page may fetch: stored files only; an http(s) image is its own URL. */
+      const filled = (draft: MediaDraft) =>
+        Effect.gen(function* () {
+          const id = artifactIdOf(draft.uri)
+          if (id === undefined) return { ...draft, width: null, height: null, src: /^https?:\/\//iu.test(draft.uri) ? draft.uri : null }
+          const artifact = yield* entries.get(id)
+          if (artifact === undefined) return { ...draft, width: null, height: null, src: null }
+          const size = draft.kind === 'image' || draft.kind === 'screenshot' ? yield* sizeOf(artifact) : null
+          return { ...draft, width: size?.width ?? null, height: size?.height ?? null, src: (yield* handleFor(artifact)).path }
+        })
+
+      const media = Effect.fn('artifacts media')(function* (input: MediaInput) {
+        const threads: ReadonlyArray<Thread> =
+          input.thread === undefined ? (yield* invoke(threadsList, { limit: mediaThreads })).threads : [yield* invoke(threadsGet, { thread: input.thread })]
+        const perThread = yield* Effect.forEach(
+          threads,
+          thread =>
+            input.thread === undefined
+              ? // Across threads, one the caller may not read lends nothing instead of failing the whole view.
+                messagesOf(thread.id).pipe(
+                  Effect.map(messages => MediaIndex.threadMedia({ thread, messages })),
+                  Effect.orElseSucceed((): ReadonlyArray<MediaDraft> => []),
+                )
+              : messagesOf(thread.id).pipe(Effect.map(messages => MediaIndex.threadMedia({ thread, messages }))),
+          { concurrency: 4 },
+        )
+        const sorted = MediaIndex.newestFirst(perThread.flat().filter(MediaIndex.keep(input)))
+        const page = MediaIndex.pageOf({ items: sorted, cursor: input.cursor ?? '', limit: input.limit ?? 500 })
+        yield* Effect.annotateCurrentSpan({ 'media.threads': threads.length, 'media.items': page.items.length })
+        return { items: yield* Effect.forEach(page.items, filled), next: page.next, threads: threads.length }
+      })
+
       const cards =
         options.cards === false
           ? []
@@ -621,6 +704,7 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
           strength: 'default',
           run: input => Effect.map(release(input.holder), counts => ({ holder: input.holder, ...counts })),
         }),
+        contribute(artifactsMedia).impl({ name: 'index', strength: 'default', run: media }),
         contribute(artifactsOpen).impl({
           name: 'store',
           strength: 'default',
@@ -684,6 +768,10 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
       ]
     }),
   })
+
+/** How many threads the all-threads view reads (the most recently updated), and how many 500-message pages per thread. */
+const mediaThreads = 200
+const mediaPagesPerThread = 20
 
 /** The config fields only: `root`, `baseDir`, `expose`, `localParticipant` and `dns` come from the runtime, not from config. */
 const configOf = (options: ArtifactsPluginOptions): ArtifactsOptions => ({

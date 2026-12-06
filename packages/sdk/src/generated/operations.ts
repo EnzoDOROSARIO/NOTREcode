@@ -36,6 +36,7 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "annotations.update",
   "artifacts.get",
   "artifacts.list",
+  "artifacts.media",
   "artifacts.prune",
   "artifacts.put",
   "artifacts.release",
@@ -745,6 +746,7 @@ export interface ExposedOperations {
   readonly "annotations.update": { readonly kind: "mutation"; readonly input: { readonly threadId: string; readonly id: string; readonly comment: string }; readonly output: AnnotationsAddOutput }
   readonly "artifacts.get": { readonly kind: "query"; readonly input: { readonly id: string; readonly include?: "none" | "text" | "base64"; readonly maxChars?: number; readonly offset?: number }; readonly output: { readonly artifact: Artifact; readonly handle: { readonly token: string; readonly path: string; readonly expiresAt: number }; readonly text: string | null; readonly truncated: boolean; readonly base64: string | null } }
   readonly "artifacts.list": { readonly kind: "query"; readonly input: { readonly thread?: string; readonly limit?: number; readonly cursor?: string }; readonly output: { readonly artifacts: ReadonlyArray<Artifact>; readonly next: string | null; readonly totalBytes: number } }
+  readonly "artifacts.media": { readonly kind: "query"; readonly input: { readonly thread?: string; readonly kinds?: ReadonlyArray<"image" | "screenshot" | "card" | "file">; readonly sender?: "person" | "agent"; readonly limit?: number; readonly cursor?: string }; readonly output: { readonly items: ReadonlyArray<{ readonly id: string; readonly thread: string; readonly threadTitle: string; readonly messageId: string; readonly seq: number; readonly turn: number; readonly at: number; readonly sender: { readonly id: string; readonly kind: string }; readonly kind: "image" | "screenshot" | "card" | "file"; readonly source: "attachment" | "stored" | "named"; readonly uri: string; readonly name: string; readonly mediaType: string | null; readonly width: number | null; readonly height: number | null; readonly src: string | null; readonly pair: "before" | "after" | null }>; readonly next: string | null; readonly threads: number } }
   readonly "artifacts.prune": { readonly kind: "mutation"; readonly input: { readonly confirm: true }; readonly output: { readonly removed: number; readonly freedBytes: number } }
   readonly "artifacts.put": { readonly kind: "mutation"; readonly input: { readonly path?: string; readonly url?: string; readonly base64?: string; readonly text?: string; readonly name?: string; readonly mediaType?: string; readonly thread?: string; readonly pinned?: boolean; readonly holder?: string; readonly ttlSeconds?: number }; readonly output: Artifact }
   readonly "artifacts.release": { readonly kind: "mutation"; readonly input: { readonly holder: string; readonly confirm: true }; readonly output: { readonly holder: string; readonly removed: number; readonly freedBytes: number } }

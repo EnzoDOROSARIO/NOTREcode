@@ -155,6 +155,26 @@
           "test": "lists and deletes only unpinned artifacts past their expiry, and refuses an id that is not a current leftover"
         }
       ]
+    },
+    {
+      "id": "media",
+      "title": "Every picture, card and file of a thread, by who sent it and when",
+      "summary": "artifacts.media lists what one thread's messages carry or name, or every thread's: attachments, files a tool stored (an artifacts.put result) and images the text only names (a Markdown link, a code span, a path or URL), newest first, each with its sender, turn, time, kind (image, screenshot, card, file), before/after side and a read handle. It reads messages through messages.list as the caller, so a thread the caller may not read lends nothing. Run `mao artifacts media --thread <id>`.",
+      "surfaces": ["agent", "mcp"],
+      "operations": ["artifacts.media"],
+      "settings": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/artifacts/test/media.test.ts",
+          "test": "indexes attachments, stored cards and named images per message, with sender, turn, time and pairs"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/artifacts/test/media.test.ts",
+          "test": "every thread the caller may read, and none a guard on messages.list hides from it"
+        }
+      ]
     }
   ]
 }

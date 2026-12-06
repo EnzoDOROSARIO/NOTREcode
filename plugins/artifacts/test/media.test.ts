@@ -1,0 +1,130 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe, it } from '@effect/vitest'
+import { contribute, definePlugin, Verdict, withInvocation } from '@maocode/kernel'
+import { agent } from '@maocode/kernel-test/invocation'
+import { messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
+import { Effect, Exit } from 'effect'
+import { artifactsMedia, artifactsPut } from '../src/contracts.ts'
+import { alice, artifactsKernel, pngBase64, scratch } from './harness.ts'
+
+const bot = agent('bot')
+
+/** A 2×1 PNG: a second picture whose bytes differ from the 1×1 one, so the pair is two artifacts. */
+const widePng = 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAADklEQVR4nGP4z8DwH4QBEfcD/ePF9e8AAAAASUVORK5CYII='
+
+/**
+ * `artifacts.media`: the pictures, cards and files of a thread, or of every thread, the way a person looks for them
+ * later (Google Photos' timeline, Telegram's shared media): who sent each, in which turn, when, newest first. It reads
+ * messages through `messages.list`, so a guard that hides a thread from the caller hides its media too.
+ */
+describe('artifacts.media', () => {
+  it.live('indexes attachments, stored cards and named images per message, with sender, turn, time and pairs', () =>
+    Effect.gen(function* () {
+      const dir = yield* scratch
+      const kernel = yield* artifactsKernel({ scratch: dir })
+      const thread = yield* kernel.invoke(threadsCreate, { title: 'Fix the header' })
+      const first = yield* kernel.invoke(messagesSend, {
+        thread: thread.id,
+        parts: [{ _tag: 'Text', text: 'before and after' }],
+        attachments: [
+          { base64: `data:image/png;base64,${pngBase64}`, name: 'Screenshot 2026-12-06 at 10.00.png' },
+          { base64: `data:image/png;base64,${widePng}`, name: 'header.png' },
+        ],
+      })
+      const card = yield* kernel.invoke(artifactsPut, { text: '<h1>Plan</h1>', mediaType: 'text/html', name: 'plan.html', thread: thread.id })
+      const reply = yield* kernel
+        .invoke(messagesSend, {
+          thread: thread.id,
+          parts: [
+            { _tag: 'ToolCall', callId: 'c1', tool: 'artifacts.put', input: { text: '<h1>Plan</h1>' } },
+            { _tag: 'ToolResult', callId: 'c1', output: card, isError: false },
+            { _tag: 'Text', text: 'Here is the result: ![after](docs/shots/after-desktop.png) and `https://example.com/a.webp`.' },
+          ],
+        })
+        .pipe(withInvocation(bot))
+      yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'thanks' }], attachments: [{ text: 'log', name: 'trace.log' }] })
+
+      const all = yield* kernel.invoke(artifactsMedia, { thread: thread.id })
+      assert.strictEqual(all.threads, 1)
+      assert.deepStrictEqual(
+        all.items.map(item => [item.name, item.kind, item.source, item.turn, item.sender.kind, item.pair]),
+        [
+          ['trace.log', 'file', 'attachment', 2, 'human', null],
+          ['plan.html', 'card', 'stored', 1, 'agent', null],
+          ['after-desktop.png', 'screenshot', 'named', 1, 'agent', 'after'],
+          ['a.webp', 'image', 'named', 1, 'agent', 'before'],
+          ['Screenshot 2026-12-06 at 10.00.png', 'screenshot', 'attachment', 1, 'human', 'before'],
+          ['header.png', 'image', 'attachment', 1, 'human', 'after'],
+        ],
+        'newest message first; inside one message, the order it carries them',
+      )
+      const [shot, header] = all.items.slice(-2)
+      assert.strictEqual(shot?.messageId, first.id)
+      assert.strictEqual(shot?.threadTitle, 'Fix the header')
+      assert.deepStrictEqual([shot?.width, shot?.height, header?.width, header?.height], [1, 1, 2, 1], 'the pixel size comes from the image header')
+      assert.match(shot?.src ?? '', /^\/artifacts\/sha256%3A[0-9a-f]{64}\?token=/u, 'a stored file carries a read handle path')
+      const named = all.items.find(item => item.name === 'after-desktop.png')
+      assert.deepStrictEqual([named?.uri, named?.src, named?.messageId], ['docs/shots/after-desktop.png', null, reply.id], 'a workspace path has no handle')
+      assert.strictEqual(all.items.find(item => item.name === 'a.webp')?.src, 'https://example.com/a.webp')
+
+      const agentShots = yield* kernel.invoke(artifactsMedia, { thread: thread.id, sender: 'agent', kinds: ['screenshot', 'card'] })
+      assert.deepStrictEqual(
+        agentShots.items.map(item => item.name),
+        ['plan.html', 'after-desktop.png'],
+      )
+
+      const paged = yield* kernel.invoke(artifactsMedia, { thread: thread.id, limit: 4 })
+      assert.strictEqual(paged.items.length, 4)
+      assert.isNotNull(paged.next)
+      const rest = yield* kernel.invoke(artifactsMedia, { thread: thread.id, limit: 4, cursor: paged.next ?? '' })
+      assert.deepStrictEqual(
+        [...paged.items, ...rest.items].map(item => item.id),
+        all.items.map(item => item.id),
+        'two pages are the whole list, in order, once each',
+      )
+      assert.isNull(rest.next)
+    }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('every thread the caller may read, and none a guard on messages.list hides from it', () =>
+    Effect.gen(function* () {
+      const dir = yield* scratch
+      const hidden: Array<string> = []
+      const guard = definePlugin({
+        id: 'hide-thread',
+        version: '1',
+        setup: Effect.succeed([
+          contribute(messagesList).admit({
+            name: 'hide',
+            guard: input => Effect.succeed(hidden.includes(input.thread) ? Verdict.deny('not yours') : Verdict.allow),
+          }),
+        ]),
+      })
+      const kernel = yield* artifactsKernel({ scratch: dir, providers: [guard] })
+      const one = yield* kernel.invoke(threadsCreate, { title: 'One' })
+      const two = yield* kernel.invoke(threadsCreate, { title: 'Two' })
+      yield* kernel.invoke(messagesSend, { thread: one.id, parts: [], attachments: [{ base64: pngBase64, name: 'one.png' }] })
+      yield* kernel.invoke(messagesSend, { thread: two.id, parts: [{ _tag: 'Text', text: 'see out/two.png' }] })
+
+      const both = yield* kernel.invoke(artifactsMedia, {})
+      assert.strictEqual(both.threads, 2)
+      assert.deepStrictEqual(
+        both.items.map(item => [item.threadTitle, item.name]),
+        [
+          ['Two', 'two.png'],
+          ['One', 'one.png'],
+        ],
+      )
+
+      hidden.push(two.id)
+      const visible = yield* kernel.invoke(artifactsMedia, {})
+      assert.deepStrictEqual(
+        visible.items.map(item => item.name),
+        ['one.png'],
+        'a thread the caller may not read lends none of its media',
+      )
+      const refused = yield* Effect.exit(kernel.invoke(artifactsMedia, { thread: two.id }))
+      assert.isTrue(Exit.isFailure(refused), 'asking for that thread by id is refused as messages.list refuses it')
+    }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+})

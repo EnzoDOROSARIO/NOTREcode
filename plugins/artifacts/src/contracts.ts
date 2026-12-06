@@ -1,4 +1,5 @@
 import { defineOperation } from '@maocode/kernel'
+import { ThreadNotFound, ThreadsInvalidCursor, ThreadsStorageFailure } from '@maocode/threads/contracts'
 import { Schema } from 'effect'
 
 const Millis = Schema.Int
@@ -221,6 +222,71 @@ export const artifactsOpen = defineOperation({
   error: Schema.Union([ArtifactNotFound, ArtifactHandleInvalid, ArtifactStorageFailure]),
 })
 
+/** What a media item is: a picture, a picture that looks like a screen capture, a page or diagram card, or any other file. */
+export const MediaKind = Schema.Literals(['image', 'screenshot', 'card', 'file'])
+export type MediaKind = typeof MediaKind.Type
+
+/** Who sent it, as a filter: the people in the thread, or the agents and automations working in it. */
+export const MediaSender = Schema.Literals(['person', 'agent'])
+export type MediaSender = typeof MediaSender.Type
+
+/**
+ * One picture, card or file a message carries or names: an attachment, a file a tool stored (an `artifacts.put` result
+ * in the message), or an image the text only names (a Markdown link, a code span, a bare path or URL).
+ */
+export const MediaItem = Schema.Struct({
+  /** `<messageId>:<n>`: stable while the message is, so a link can name the open item. */
+  id: Schema.String,
+  thread: Schema.String,
+  threadTitle: Schema.String,
+  messageId: Schema.String,
+  seq: Schema.Int,
+  /** The turn the message belongs to: the number of person messages up to it, from 1 (0 before the first). */
+  turn: Schema.Int,
+  at: Millis,
+  sender: Schema.Struct({ id: Schema.String, kind: Schema.String }),
+  kind: MediaKind,
+  source: Schema.Literals(['attachment', 'stored', 'named']),
+  /** `artifact:sha256:…`, a workspace path, or an http(s) URL. */
+  uri: Schema.String,
+  name: Schema.String,
+  mediaType: Schema.NullOr(Schema.String),
+  /** Pixel size read from the image header, when the store holds the bytes; null for a path or URL. */
+  width: Schema.NullOr(Schema.Int),
+  height: Schema.NullOr(Schema.Int),
+  /** A short-lived read handle path for a stored file, the URL itself for an http(s) image; null for a workspace path. */
+  src: Schema.NullOr(Schema.String),
+  /** A message carrying exactly two images, or images named before/after: which side this one is. */
+  pair: Schema.NullOr(Schema.Literals(['before', 'after'])),
+})
+export type MediaItem = typeof MediaItem.Type
+
+export const MediaInput = Schema.Struct({
+  thread: Schema.optionalKey(Schema.String).annotate({ description: 'One thread id, as `mao threads list` prints it; omit for every thread.' }),
+  kinds: Schema.optionalKey(Schema.Array(MediaKind)).annotate({ description: 'Keep only these kinds: image, screenshot, card, file. Omit for all.' }),
+  sender: Schema.optionalKey(MediaSender).annotate({ description: 'Keep only what people (`person`) or agents (`agent`) sent. Omit for both.' }),
+  limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 2000 }))).annotate({
+    description: 'How many items one page holds. Default 500.',
+  }),
+  cursor: Schema.optionalKey(Schema.String).annotate({ description: 'The `next` of the previous page; omit for the newest page.' }),
+})
+export type MediaInput = typeof MediaInput.Type
+
+export const artifactsMedia = defineOperation({
+  id: 'artifacts.media',
+  kind: 'query',
+  description:
+    "Every picture, page card and file one thread's messages carry or name, or every thread's with no `thread`, newest first: attachments, files a tool stored (an `artifacts.put` result), and images the text only names (a Markdown link, a code span, a path or URL). Each says who sent it, the turn and the time, and carries a read handle path for stored files. Messages are read through `messages.list`, so the caller sees only threads it may read, with its redaction applied.",
+  input: MediaInput,
+  output: Schema.Struct({
+    items: Schema.Array(MediaItem),
+    next: Schema.NullOr(Schema.String),
+    /** How many threads were read: every thread the caller may read, up to the bound, or the one asked for. */
+    threads: Schema.Int,
+  }),
+  error: Schema.Union([ThreadNotFound, ThreadsStorageFailure, ThreadsInvalidCursor, ArtifactStorageFailure]),
+})
+
 export const operations = [
   artifactsPut,
   artifactsGet,
@@ -230,4 +296,5 @@ export const operations = [
   artifactsRelease,
   artifactsReveal,
   artifactsOpen,
+  artifactsMedia,
 ] as const
