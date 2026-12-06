@@ -129,7 +129,12 @@ const exposures = exposeTools({
     },
     { _tag: 'Tool', operation: layoutPresetsGet.id, cli: { path: ['docklayout', 'presets', 'get'], positional: ['name'], capabilities: [] } },
     { _tag: 'Tool', operation: layoutPresetsSave.id, cli: { path: ['docklayout', 'presets', 'save'], positional: ['name'], capabilities: [] } },
-    { _tag: 'Tool', operation: layoutPresetsApply.id, cli: { path: ['docklayout', 'presets', 'apply'], positional: ['name'], capabilities: [] } },
+    {
+      _tag: 'Tool',
+      operation: layoutPresetsApply.id,
+      cli: { path: ['docklayout', 'presets', 'apply'], positional: ['name'], capabilities: [] },
+      render: { _tag: 'Text', lines: ['device {device} is on the preset; a page open there shows it when it next loads'] },
+    },
     {
       _tag: 'Tool',
       operation: layoutPresetsRemove.id,

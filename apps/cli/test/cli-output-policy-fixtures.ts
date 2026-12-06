@@ -224,7 +224,6 @@ const pendingRows = {
   'checkpoints.create': { shows: 'the checkpoint id, the message seq it recorded, and the workspace it belongs to' },
   'compositions.reject': { shows: 'the proposal rejected, its id, and that nothing changed because of it' },
   'context.compact': { shows: 'what was pruned and what was summarized, with the tokens the thread’s prompt lost' },
-  'docklayout.presets.apply': { shows: 'the device now on the preset, and that a page open there shows it on its next load' },
   'docklayout.presets.remove': { shows: 'the preset name that is gone, and how to save one again' },
   'docklayout.presets.save': { shows: 'the preset name it stored, and whether it replaced an earlier preset of that name' },
   'docklayout.reset': { shows: 'that this device falls back to the default arrangement, and how to load a saved preset instead' },
