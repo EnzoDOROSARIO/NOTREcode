@@ -1,6 +1,7 @@
 import { type KernelShape, type WireError } from '@maocode/kernel'
 import { renderedFromFormatter, type Rendered, type RenderedLine, RenderFormatterOutput, renderOutput, TableLayout } from '@maocode/runtime-contracts/render'
-import { Config, Effect, Option, Schema } from 'effect'
+import type { QueryRouteReason } from '@maocode/runtime-contracts/cli-settings'
+import { Clock, Config, Effect, Option, Schema } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { capabilities } from '../capabilities.ts'
 import { confirm } from '../confirm.ts'
@@ -252,18 +253,24 @@ const ownerTarget = Effect.fn('call owner target')(function* (options: { readonl
 })
 
 /**
- * Where a query runs when this installation opted into `cli.queriesViaDaemon`: the running shared daemon of this build,
- * home and secret set, found from its slot files without a runtime (`../shared-server/query-target.ts`). Off by default,
- * a mutation never goes, and an explicit target always wins.
+ * Where a local query runs (`cli.queriesViaDaemon`, on by default): the running shared daemon of this build, home and
+ * secret set, found from its slot files without a runtime (`../shared-server/query-target.ts`), or in-process with the
+ * reason `mao doctor` reports. A mutation never goes, and an explicit target always wins (`undefined`: nothing to record).
  */
-const daemonTarget = Effect.fn('call daemon target')(function* (options: { readonly target: CallTarget; readonly command: GeneratedCommand }) {
+const queryRouteOf = Effect.fn('call query route')(function* (options: { readonly target: CallTarget; readonly command: GeneratedCommand }) {
   if (options.target._tag !== 'Local' || options.command.exposed.kind !== 'query') return undefined
-  const found = yield* Effect.flatMap(
+  return yield* Effect.flatMap(
     Effect.promise(() => import('../shared-server/query-target.ts')),
-    module => module.daemonQueryTarget,
+    module => module.queryRoute,
   )
-  return Option.getOrUndefined(found)
 })
+
+/** Records where the last local query ran, for `mao doctor`; loaded on demand like the route itself, and never fails the call. */
+const recordRoute = (record: { readonly operation: string; readonly route: QueryRouteReason }) =>
+  Effect.flatMap(
+    Effect.promise(() => import('../shared-server/query-target.ts')),
+    module => Effect.flatMap(Clock.currentTimeMillis, at => module.recordQueryRoute({ ...record, at })),
+  )
 
 /** The terminal's width in columns, or the `80` a pipe has: a table is laid out even where nothing can report a width. */
 const terminalWidth = Effect.gen(function* () {
@@ -291,7 +298,8 @@ export const callGenerated = (options: {
     const operationId = command.exposed.operation
     const usage = `mao ${command.path.join(' ')}`
     const owned = yield* ownerTarget({ target: options.target ?? { _tag: 'Local' }, operationId })
-    const daemon = yield* daemonTarget({ target: owned, command })
+    const route = yield* queryRouteOf({ target: owned, command })
+    const daemon = route?._tag === 'Daemon' ? { url: route.url, token: route.token } : undefined
     const target: CallTarget = daemon === undefined ? owned : { _tag: 'Remote', ...daemon }
     // A one-shot boot submits queue mutations and pumps nothing: the queue's pump belongs to the installation's server.
     const input = waitByDefault(command, yield* generatedInput(options), target._tag === 'Remote')
@@ -379,6 +387,7 @@ export const callGenerated = (options: {
     // What the daemon answered as the operation's own failure is the answer; anything else (it is gone, refused the
     // project, or runs another shape) means the read runs here instead, as if no daemon had been found.
     const answeredByServer = new WeakSet<CliFailure>()
+    let fellBack = false
     const renderServerError = (error: WireError) => {
       const failure = cliErrors.renderCommandError(error)
       answeredByServer.add(failure)
@@ -399,10 +408,15 @@ export const callGenerated = (options: {
           ).pipe(
             Effect.catchIf(
               failure => daemon !== undefined && !answeredByServer.has(failure),
-              () => inProcess,
+              () =>
+                Effect.suspend(() => {
+                  fellBack = true
+                  return inProcess
+                }),
             ),
           )
         : yield* inProcess
+    if (route !== undefined) yield* recordRoute({ operation: operationId, route: route._tag === 'InProcess' ? route.reason : fellBack ? 'fallback' : 'daemon' })
     const out = yield* Output
     /**
      * A rendered table is laid out here, where the terminal is: the server that answered a `--remote` call has no width

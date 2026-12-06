@@ -295,7 +295,7 @@ chunks, `server status` 1 876 → 1 087 M and 122 → 27 chunks; the deferred ma
 each (110 → 101, 102 → 93 ms back to back). Booting commands keep their cost: the runtime catalogue loads for the boot
 itself, and Node's start plus the Effect core is about 1 000 M instructions before any command runs.
 
-The daemon read (`cli.queriesViaDaemon`, off by default; `plans/03-harness.md` thin-client rows), one daemon of the
+The daemon read (`cli.queriesViaDaemon`, on by default since 2026-12-06; `plans/03-harness.md` thin-client rows), one daemon of the
 same bundle hosting the project, `MAOCODE_SHARED_SERVER=off` (in-process) against the default:
 
 | Query              |  Mac in-process |  Mac via daemon | cachyos in-process | cachyos via daemon |

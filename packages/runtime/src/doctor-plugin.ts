@@ -14,6 +14,7 @@ import { loadPlugin } from './plugin-loaders.gen.ts'
 import { runtimeInfo } from './runtime-plugin.ts'
 import { trustStatus } from './trust.ts'
 import { TextKit } from '@maocode/runtime-contracts/text'
+import { LastQueryRoute, lastQueryRouteFile, type QueryRouteReason } from '@maocode/runtime-contracts/cli-settings'
 
 const megabytes = (bytes: number) => Math.round(bytes / (1024 * 1024))
 
@@ -416,6 +417,32 @@ export const doctorPlugin = definePlugin({
       return ok('disk', `the database is ${used} MB of a ${limitMegabytes} MB warning size`)
     })
 
+    /**
+     * Which path served the last one-shot query (`cli.queriesViaDaemon`, on by default): the shared daemon, or in-process
+     * and why. Only a daemon that was found and did not answer is worth a warning; every other in-process read is the
+     * design (no daemon running, the setting off, a boot of its own).
+     */
+    const queriesCheck = Effect.fn('doctor queries')(function* () {
+      const text = yield* fs.readFileString(path.join(config.home, ...lastQueryRouteFile)).pipe(Effect.option)
+      const record = Option.flatMap(text, value => Schema.decodeUnknownOption(Schema.fromJsonString(LastQueryRoute))(value))
+      if (Option.isNone(record)) return ok('queries', 'no one-shot query recorded yet')
+      const { operation, route } = record.value
+      const why = {
+        'no-daemon': 'no shared daemon was running',
+        'setting-off': 'cli.queriesViaDaemon is off',
+        'other-boot': '--safe, a profile or an LKG rollback asked for a boot of its own',
+        'shared-server-off': 'the shared server is off (cli.sharedServer)',
+      } satisfies Record<Exclude<QueryRouteReason, 'daemon' | 'fallback'>, string>
+      if (route === 'daemon') return ok('queries', `the last query (${operation}) was served by the shared daemon`)
+      if (route === 'fallback')
+        return warn(
+          'queries',
+          `the last query (${operation}) ran in-process: the shared daemon did not answer`,
+          '`mao server status` shows the daemon; `mao server restart` replaces it.',
+        )
+      return ok('queries', `the last query (${operation}) ran in-process: ${why[route]}`)
+    })
+
     // The tools this build drives on the host, each against the floor the manifest declares: a machine can be broken in a
     // way no config file explains.
     const toolsCheck = Effect.fn('doctor tools')(function* () {
@@ -469,6 +496,7 @@ export const doctorPlugin = definePlugin({
               modelCheck(),
               healthCheck(),
               diskCheck(limit),
+              queriesCheck(),
               toolsCheck(),
               networkCheck(),
             ])

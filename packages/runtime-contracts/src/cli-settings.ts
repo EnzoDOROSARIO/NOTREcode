@@ -42,8 +42,9 @@ export const CliFileSettings = Schema.Struct({
   sharedServerMaxProjects: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 256 }))),
   /**
    * Whether a one-shot read (`mao threads list`, any generated query) asks this installation's running shared server
-   * instead of booting a runtime of its own. Off by default. It never starts a server, and any failure to reach one runs
-   * the read in-process; mutations, `--safe` and a profile switch always run in-process.
+   * instead of booting a runtime of its own. On by default (owner, 2026-12-06); `false` keeps every read in-process. It
+   * never starts a server, and any failure to reach one runs the read in-process; mutations, `--safe` and a profile
+   * switch always run in-process. `mao doctor` names which path served the last read.
    */
   queriesViaDaemon: Schema.optionalKey(Schema.Boolean),
   /**
@@ -56,3 +57,18 @@ export const CliFileSettings = Schema.Struct({
   shortcuts: Schema.optionalKey(CliShortcuts),
 })
 export type CliFileSettings = typeof CliFileSettings.Type
+
+/**
+ * Where the last one-shot query ran, and why: `daemon` (the shared server answered), or in-process because the setting
+ * is off, another boot was asked for (`--safe`, a profile, an LKG rollback), the shared server is `off`, no daemon of
+ * this build was running, or the daemon did not answer and the read fell back.
+ */
+export const QueryRouteReason = Schema.Literals(['daemon', 'setting-off', 'other-boot', 'shared-server-off', 'no-daemon', 'fallback'])
+export type QueryRouteReason = typeof QueryRouteReason.Type
+
+/** `<home>/servers/last-query.json`: written by the CLI after each one-shot query, read by `mao doctor`. */
+export const LastQueryRoute = Schema.Struct({ operation: Schema.String, route: QueryRouteReason, at: Schema.Number })
+export type LastQueryRoute = typeof LastQueryRoute.Type
+
+/** The record's path under the installation home. */
+export const lastQueryRouteFile = ['servers', 'last-query.json'] as const

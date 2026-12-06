@@ -84,6 +84,7 @@ const builtinChecks = [
   'model',
   'health',
   'disk',
+  'queries',
   'tools',
   'network',
   'secrets',
@@ -137,7 +138,7 @@ const session = <A, E>(options: {
 
 describe('installation.doctor', () => {
   it.live(
-    'is an operation: the twelve built-in checks, a check set a plugin only appends to, and a hint on every warn or fail',
+    'is an operation: the thirteen built-in checks, a check set a plugin only appends to, and a hint on every warn or fail',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -173,6 +174,42 @@ describe('installation.doctor', () => {
         })
       }).pipe(Effect.provide(platform)),
     // Boots the local runtime (SQLite, every built-in): ~0.4 s idle, over 2 s at load 30.
+    15_000,
+  )
+
+  it.live(
+    '`queries` names which path served the last one-shot query, and warns only when the daemon did not answer',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const record = (route: string) =>
+          Effect.andThen(
+            fs.makeDirectory(path.join(dirs.home, 'servers'), { recursive: true }),
+            fs.writeFileString(path.join(dirs.home, 'servers', 'last-query.json'), JSON.stringify({ operation: 'threads.list', route, at: 1 })),
+          )
+        yield* session({
+          home: dirs.home,
+          profile: { project: dirs.project, pluginLoad: 'off' },
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const queries = Effect.map(kernel.invokeEncoded('installation.doctor', {}), encoded =>
+              Schema.decodeUnknownSync(DoctorReport)(encoded).findings.find(finding => finding.check === 'queries'),
+            )
+            assert.deepInclude(yield* queries, { status: 'ok', summary: 'no one-shot query recorded yet' })
+            yield* record('daemon')
+            assert.deepInclude(yield* queries, { status: 'ok', summary: 'the last query (threads.list) was served by the shared daemon' })
+            yield* record('no-daemon')
+            assert.deepInclude(yield* queries, { status: 'ok', summary: 'the last query (threads.list) ran in-process: no shared daemon was running' })
+            yield* record('fallback')
+            const fallback = yield* queries
+            assert.strictEqual(fallback?.status, 'warn')
+            assert.include(fallback?.hint ?? '', 'mao server status')
+          }),
+        })
+      }).pipe(Effect.provide(platform)),
+    // Boots the local runtime once and asks the doctor four times.
     15_000,
   )
 
