@@ -1,5 +1,11 @@
 $ mao config search port
 KEY                                VALUE                  SOURCE
+chat-bridge.transport              gateway                default
+  How this server hears Discord: `gateway` holds Discord’s Gateway connection
+  itself; `relay` dials out to the Cloudflare chat-bridge Worker
+  (chat-bridge.relayUrl), which reads Discord and receives slash commands, so
+  the server needs no public address. Posting goes to Discord’s REST API either
+  way.
 plugins.imports                    file                   default
   What one plugin version is made of: its own file (`file`, the default) or the
   file together with everything it imports (`closure`), which reloads a plugin
@@ -71,6 +77,9 @@ carrier-iroh.bindAddr              (plugin default)       default
 carrier-lan.bindAddr               (plugin default)       default
   Local address the listener binds. Default `0.0.0.0:0`: every interface (what a
   LAN peer needs), an ephemeral port.
+chat-bridge.relayUrl               (plugin default)       default
+  The Cloudflare chat-bridge Worker the relay transport dials, e.g.
+  https://maocode-chat-bridge.<account>.workers.dev.
 config.enabled                     true                   default
   Load the config plugin. Settings registry:
   config.get/set/unset/diff/search/schema, export and import, and named user
@@ -139,5 +148,5 @@ whiteboard.enabled                 false                  default
   Load the whiteboard plugin. Excalidraw whiteboards per thread and project:
   agents draw shapes, text and arrows, read boards back and export PNG/SVG
   (whiteboard.*).
-40 settings found
+42 settings found
 
