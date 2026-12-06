@@ -44,16 +44,15 @@ An assistant recommendation is not a decision until the user accepts it. Do not 
 24. [24-user-preferences.md](24-user-preferences.md) — the user's own software preferences (DSH web profile, Zed/Ghostty configuration, agent instructions), each with its evidence and verdict: default, alex profile, web-shell/TUI handoff, VISION or skip.
 25. [25-dshfiles-dx-review.md](25-dshfiles-dx-review.md) — dshfiles' developer experience (lint ratchet, skills index, scripts, CI, hooks, test harness) against maocode's: adopt / adapt / reject per item, what landed.
 26. [26-tool-context.md](26-tool-context.md) — what each channel (agent loop, MCP, WebMCP, code mode) puts in a model's context, measured; the progressive surface (core + tools.search/describe/call) that keeps every tool reachable.
-27. [27-unused-code-gate.md](27-unused-code-gate.md) — the knip unused-code gate (X-12): the cleanup not yet applied.
-28. [29-install-less-sharing.md](29-install-less-sharing.md) — `DEFERRED`: helping with one folder from a browser link (what a tab can do, security model, WebContainer alternatives with licenses); the three reusable pieces that landed.
-29. [30-effect-ui.md](30-effect-ui.md) — `DECIDED` 2026-11-26: the web UI migrates from Foldkit to Effect UI (strangler, islands until the full Effect UI shell); Effect UI's own terminal target `OPEN`, a custom renderer over our TUI `CANDIDATE`.
-30. [upstream-issues.md](upstream-issues.md) — upstream bugs, how maocode copes with each, and the draft issue to file.
-31. [VISION.md](../VISION.md) — every capability we want, one line each with its status, and the intent check against the original conversation.
-32. [31-deferred.md](31-deferred.md) — the index of every deferred, candidate and open item from the plans that had no versioned home (portals, spaces, team space, invites, secrets, runtimes, onboarding, obvious, lazy boot, ui parity, remote visibility, profiles, delta, and the assists, ACP, notifications, sharing, browser UI, features and queue holds).
+27. [29-install-less-sharing.md](29-install-less-sharing.md) — `DEFERRED`: helping with one folder from a browser link (what a tab can do, security model, WebContainer alternatives with licenses); the three reusable pieces that landed.
+28. [30-effect-ui.md](30-effect-ui.md) — `DECIDED` 2026-11-26: the web UI migrates from Foldkit to Effect UI (strangler, islands until the full Effect UI shell); Effect UI's own terminal target `OPEN`, a custom renderer over our TUI `CANDIDATE`.
+29. [upstream-issues.md](upstream-issues.md) — upstream bugs, how maocode copes with each, and the draft issue to file.
+30. [VISION.md](../VISION.md) — every capability we want, one line each with its status, and the intent check against the original conversation.
+31. [31-deferred.md](31-deferred.md) — the index of every deferred, candidate and open item from the plans that had no versioned home (portals, spaces, team space, invites, secrets, runtimes, onboarding, obvious, lazy boot, ui parity, remote visibility, profiles, delta, and the assists, ACP, notifications, sharing, browser UI, features and queue holds).
 
-33. [32-plans-as-steps.md](32-plans-as-steps.md) — `DECIDED` 2026-11-28: a plan is steps with win conditions (checks, an event, a judge through `decide.ask`, or a rare human gate that must name its reason); `goals` stays its own plugin.
-34. [Working plans](work/README.md) — versioned snapshots from 2026-11-26 and 2026-11-27, with landed chunks and open work.
-35. [Dropped ideas](dropped/README.md) — every idea the owner or the lead dropped or rejected, one line each with why and when, so the live plans carry current intent only.
+32. [32-plans-as-steps.md](32-plans-as-steps.md) — `DECIDED` 2026-11-28: a plan is steps with win conditions (checks, an event, a judge through `decide.ask`, or a rare human gate that must name its reason); `goals` stays its own plugin.
+33. [Working plans](work/README.md) — versioned snapshots from 2026-11-26 and 2026-11-27, with landed chunks and open work.
+34. [Dropped ideas](dropped/README.md) — every idea the owner or the lead dropped or rejected, one line each with why and when, so the live plans carry current intent only.
 
 ## Sources
 

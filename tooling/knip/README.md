@@ -55,8 +55,20 @@ workspace per case.
 | Unused dependencies |               24 + 28 |                 8 + 3 |             8 + 3 |
 | Duplicate exports   |                     1 |                     1 |                 0 |
 
-Every remaining export and type sits in a directory another agent was editing at the time; the list is in
-[plans/27-unused-code-gate.md](../../plans/27-unused-code-gate.md).
+The by-hand list of findings left in directories other agents were editing at the time needs no more work (2026-11-29):
+the gate reports no unused file, the named declarations are gone or no longer reported, and `--write` leaves 0 slack. The
+dependency findings left are held by caps (`deploy 3`, `agent-loop 2`, `agent-runtimes 1`, `apps/web 1`, `conformance
+1`, `members 1`) with the two catalog entries `ws` and `@types/ws`.
+
+## Entry exports (2026-11-27)
+
+`knip.jsonc` sets `includeEntryExports`, as dshfiles does through its `include`. On main that reported 976 exports and
+types no other file imports, against 47 under knip's default, and `caps.json` recorded 887 of them across 67 workspaces:
+729 in a plugin's `src/index.ts` re-exports, 138 in its `contracts`, `settings-contracts` and `ports` modules, the rest in
+the `evals`, `docs`, `deploy` and `apps` entry scripts. For a re-export the question is whether anything in maocode
+should import the name rather than reach it through the plugin's barrel: nothing does today, and knip's
+string-reference heuristic (a literal naming an export) hides some of them from the report (measured on 153 of the 976).
+A cap that rises means a new declaration nothing imports: delete it, or import it from where it belongs.
 
 ## Test
 
