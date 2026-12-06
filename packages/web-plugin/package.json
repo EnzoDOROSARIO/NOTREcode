@@ -34,6 +34,7 @@
     "./quote-marks": "./src/quote-marks.ts",
     "./icons": "./src/icons.ts",
     "./shell-channel": "./src/shell-channel.ts",
+    "./switch": "./src/switch.ts",
     "./toast": "./src/toast.ts",
     "./viewer": "./src/viewer.ts",
     "./host-call": "./src/host-call.ts",
