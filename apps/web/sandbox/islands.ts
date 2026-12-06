@@ -124,6 +124,21 @@ const drawn = {
         if (scene === 'health-populated-doctor') yield* pressWhenDrawn(element, '[data-action="doctor"]')
       }),
   },
+  // Settings › Harnesses: the plugin's scenes are its harness CLIs (`plugins/ai-accounts/ui/scenes.ts`).
+  'ai-accounts': {
+    draw: ({ element, client }: SceneDraw) =>
+      Effect.gen(function* () {
+        const module = yield* loading(() => import('@maocode/ai-accounts/ui/harnesses'))
+        yield* mountIsland({
+          component: module.default.component,
+          events: module.default.events,
+          props: {},
+          element,
+          layer: kernelLayer(client),
+          onEvent: () => {},
+        })
+      }),
+  },
   budgets: {
     draw: ({ element, client, scene }: SceneDraw) =>
       Effect.gen(function* () {

@@ -136,7 +136,7 @@ export const makeMaintenance = (deps: { readonly store: MaintenanceStore; readon
       machineId: deps.machineId,
       recipient: invocation.participant.id,
       verdict,
-      message: `no grant on this machine covers ${invocation.participant.id} (${verdict}), so nothing was updated.`,
+      message: `no grant on this machine covers ${invocation.participant.id}${verdict === 'missing' ? '' : ` (${verdict})`}: it can neither read nor update the CLIs here.`,
       hint: grantHints({ verdict, recipient: invocation.participant.id }),
     })
   })

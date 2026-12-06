@@ -18,7 +18,9 @@ import type { IslandModule } from '@maocode/web-plugin'
 import { Context, Effect, Layer, Schema } from 'effect'
 import { askPerson } from '@maocode/web-plugin/ask-person'
 import { PageDialog } from '@maocode/web-plugin/dialog'
-import { inlineError, settingsPanel } from '@maocode/web-plugin/design'
+import { classes, inlineError, settingsPanel } from '@maocode/web-plugin/design'
+import { PanelParts, panelClasses, panelIcons } from '@maocode/web-plugin/panel'
+import { copyText } from '@maocode/web-plugin/clipboard'
 import { css } from '@maocode/design/css'
 import { describeError } from '@maocode/web-plugin/errors'
 import { KernelClient } from '@maocode/web-plugin/client'
@@ -30,6 +32,11 @@ import { TextKit } from '@maocode/runtime-contracts/text'
  * installs it — with "Update all" (one plan, one confirmation) and a per-row update. It reads and writes only through
  * `harness.*`, so a Nix- or manually-installed CLI keeps its row and the step a person runs, never a button maocode
  * cannot honour, and nothing is updated by opening the view.
+ *
+ * A first read the server refuses (a paired phone with no grant) is not an error the person caused: like GitHub's and
+ * Tailscale's "ask an admin" states it is the panel's own empty shape — what it cannot read, why, the command its owner
+ * runs as a block with Copy, and Check again — never a red line under a button that cannot work
+ * (docs/research/panels-b14-2026-12-06.md).
  */
 
 const stateLabels = {
@@ -83,7 +90,22 @@ const styles = {
   rowHead: css.class({ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap', minHeight: '32px', phone: { minHeight: '44px' } }),
   name: css.class({ display: 'flex', alignItems: 'baseline', gap: 1, flex: '1 1 auto', minWidth: 0, flexWrap: 'wrap' }),
   end: css.class({ display: 'flex', alignItems: 'center', gap: 1, marginInlineStart: 'auto', flexWrap: 'wrap', justifyContent: 'flex-end' }),
-  code: css.class({ paddingInline: 0.5, borderRadius: 'xs', backgroundColor: 'bg-muted', color: 'fg', fontFamily: 'mono', fontSize: 'xs' }),
+  /** The command a refusal names, as a block to copy: GitHub's and Vercel's copyable snippet. */
+  command: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1,
+    width: 'min(56ch, 100%)',
+    minWidth: 0,
+    paddingInlineStart: '10px',
+    paddingInlineEnd: '4px',
+    paddingBlock: 0.5,
+    borderRadius: 'md',
+    backgroundColor: 'bg-code',
+    textAlign: 'start',
+  }),
+  commandText: css.class({ flex: '1 1 0', minWidth: 0, fontFamily: 'mono', fontSize: 'xs', whiteSpace: 'nowrap', overflowX: 'auto' }),
+  tap: css.class({ flex: 'none', phone: { minWidth: '44px', minHeight: '44px' } }),
   title: css.class({ fontSize: 'md', fontWeight: 'medium' }),
   version: css.class({ color: 'fg-muted', fontFamily: 'mono', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
   owner: css.class({ paddingInline: 0.75, borderRadius: 'xs', backgroundColor: 'bg-muted', color: 'fg-muted', fontSize: 'xs' }),
@@ -138,6 +160,8 @@ const HarnessesModel = Schema.Struct({
   error: Schema.String,
   /** The rows whose details (the path, what an update does, the step a person runs) are open, by provider or peer. */
   opened: Schema.Array(Schema.String),
+  /** The command just copied, so its button says Copied; `''` before any copy. */
+  copied: Schema.String,
 })
 
 export const HarnessesMessage = UiSchema.TaggedEnum({
@@ -155,6 +179,9 @@ export const HarnessesMessage = UiSchema.TaggedEnum({
   ClickedCancel: {},
   /** A row's details disclosure was pressed: shown, or hidden again. */
   ToggledDetails: { row: Schema.String },
+  /** A command a hint names, onto the clipboard. */
+  ClickedCopy: { text: Schema.String },
+  Copied: { text: Schema.String },
   Failed: { message: Schema.String },
 })
 type HarnessesMessage = typeof HarnessesMessage.Type
@@ -268,11 +295,14 @@ const machinesBlock = (h: H, model: typeof HarnessesModel.Type, scope: string) =
           .attr('id', id('fleet-summary'))
           .class(styles.hint)
           .children(
-            fleet === null
-              ? 'Reading the enrolled machines…'
-              : fleet.machines.length === 0
-                ? 'No machine is enrolled: `mao harness peer-enroll --url ws://HOST:PORT --token-ref secret:ALIAS` names one this installation may ask to update itself.'
-                : `${TextKit.plural({ count: fleet.machines.length, one: 'machine' })} enrolled, ${fleet.summary.ready} can update now.`,
+            ...codeSpans(
+              h,
+              fleet === null
+                ? 'Reading the enrolled machines…'
+                : fleet.machines.length === 0
+                  ? 'No machine is enrolled: `mao harness peer-enroll --url ws://HOST:PORT --token-ref secret:ALIAS` names one this installation may ask to update itself.'
+                  : `${TextKit.plural({ count: fleet.machines.length, one: 'machine' })} enrolled, ${fleet.summary.ready} can update now.`,
+            ),
           ),
         ready.length === 0
           ? null
@@ -311,6 +341,22 @@ export class AskHarnesses extends Command.Service<AskHarnesses>()('harnesses/Ask
           busy: message => HarnessesMessage.Failed({ message }),
         })
     }),
+  )
+}
+
+/** A hint's command onto the clipboard: the text the block shows, so what is pasted is what was read. */
+export class CopyCommand extends Command.Service<CopyCommand>()('harnesses/CopyCommand', {
+  args: { text: Schema.String },
+  success: HarnessesMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.succeed(({ text }: { readonly text: string }) =>
+      copyText(text).pipe(
+        Effect.map(copied =>
+          copied ? HarnessesMessage.Copied({ text }) : HarnessesMessage.Failed({ message: `Could not copy ${text}: select it and copy it by hand.` }),
+        ),
+      ),
+    ),
   )
 }
 
@@ -439,11 +485,61 @@ const versionLine = (h: H, target: HarnessUpdateTarget, id: (name: string) => st
 }
 
 /** A hint's `command` drawn as code, as the settings descriptions draw theirs: a backtick is markup, never text. */
-const codeSpans = (h: H, text: string) =>
-  text
-    .split(/(`[^`]+`)/u)
-    .filter(piece => piece !== '')
-    .map(piece => (piece.length > 2 && piece.startsWith('`') && piece.endsWith('`') ? h.code.class(styles.code).children(piece.slice(1, -1)) : piece))
+const codeSpans = (h: H, text: string) => PanelParts.inlineCode(h, text)
+
+/** The first command a text names in backticks, or `null`: the line a person pastes. */
+const commandOf = (text: string) => {
+  const named = /`([^`]+)`/u.exec(text)?.[1]?.trim() ?? ''
+  return named === '' ? null : named
+}
+
+/**
+ * A refused or failed first read, the panel's empty shape: what it could not read, the reason and its next step, the
+ * command that step names as a block with Copy, and Check again. A `message — hint` failure splits on its dash.
+ */
+const refusedState = (h: H, model: typeof HarnessesModel.Type, scope: string) => {
+  const [reason = model.error, ...rest] = model.error.split(' — ')
+  const next = rest.join(' — ')
+  const command = commandOf(model.error)
+  return h.div
+    .attr('id', `${scope}-refused`)
+    .attr('role', 'status')
+    .attr('data-harnesses-refused', '')
+    .class(panelClasses.empty)
+    .children(
+      h.span.attr('aria-hidden', 'true').class(panelClasses.emptyIcon).children(h.span.class(panelIcons.box)),
+      h.p.class(panelClasses.emptyTitle).children('Can’t read the CLIs on this machine'),
+      h.p
+        .attr('data-refused-reason', '')
+        .class(panelClasses.emptyText)
+        .children(...codeSpans(h, sentence(reason))),
+      next === ''
+        ? null
+        : h.p
+            .attr('data-refused-next', '')
+            .class(panelClasses.emptyText)
+            .children(...codeSpans(h, next)),
+      command === null
+        ? null
+        : h.div
+            .attr('data-copy-command', command)
+            .class(styles.command)
+            .children(
+              h.code.class(styles.commandText).children(command),
+              Button(h, { props: { type: 'button' }, onPress: HarnessesMessage.ClickedCopy({ text: command }) })
+                .attr('aria-label', `Copy ${command}`)
+                .class(classes(buttonClasses.ghostSm, styles.tap))
+                .children(model.copied === command ? 'Copied' : 'Copy'),
+            ),
+      Button(h, { props: { type: 'button', disabled: model.busy }, onPress: HarnessesMessage.ClickedCheck() })
+        .attr('id', `${scope}-check`)
+        .class(classes(buttonClasses.secondarySm, styles.tap))
+        .children('Check again'),
+    )
+}
+
+/** `no grant on this machine…` → `No grant on this machine…`: a server clause read as a sentence. */
+const sentence = (text: string) => (text === '' ? text : `${text.charAt(0).toUpperCase()}${text.slice(1)}`)
 
 /** Linear's and GitHub's row disclosure: a quiet text button that shows the row's long text under it, state in the Model. */
 const disclosure = (h: H, options: { readonly id: string; readonly row: string; readonly open: boolean; readonly label: string }) =>
@@ -461,9 +557,19 @@ const clamp = (text: string) => (text.length <= 2000 ? text : `${text.slice(0, 1
 
 export const HarnessesNoDeps = HarnessesDef.make({
   init: $ =>
-    $.set({ plan: null, confirming: '', done: '', busy: false, error: '', fleet: null, fleetError: '', fleetConfirming: false, fleetDone: '', opened: [] }).run(
-      LoadHarnesses.make({ refresh: false }),
-    ),
+    $.set({
+      plan: null,
+      confirming: '',
+      done: '',
+      busy: false,
+      error: '',
+      fleet: null,
+      fleetError: '',
+      fleetConfirming: false,
+      fleetDone: '',
+      opened: [],
+      copied: '',
+    }).run(LoadHarnesses.make({ refresh: false })),
   update: {
     Loaded: ($, { plan, fleet, fleetError }) => $.evolve({ plan, fleet, fleetError, busy: false, confirming: '', error: '' }),
     Updated: ($, { report, plan, fleet }) =>
@@ -527,6 +633,8 @@ export const HarnessesNoDeps = HarnessesDef.make({
     },
     ClickedCancel: $ => $.evolve({ confirming: '', fleetConfirming: false, error: '' }),
     ToggledDetails: ($, { row }) => $.evolve({ opened: open => (open.includes(row) ? open.filter(each => each !== row) : [...open, row]) }),
+    ClickedCopy: ($, { text }) => $.run(CopyCommand.make({ text })),
+    Copied: ($, { text }) => $.evolve({ copied: text }),
     Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
   },
   view: (h, model) => {
@@ -597,6 +705,11 @@ export const HarnessesNoDeps = HarnessesDef.make({
         )
     }
     const refused = plan === null && model.error !== ''
+    if (refused)
+      return h.section
+        .attr('id', scope)
+        .class(settingsPanel)
+        .children(refusedState(h, model, scope))
     return h.section
       .attr('id', scope)
       .class(settingsPanel)
@@ -605,7 +718,7 @@ export const HarnessesNoDeps = HarnessesDef.make({
           h.p
             .attr('id', id('summary'))
             .class(styles.hint)
-            .children(plan !== null ? summaryOf(plan) : refused ? '' : 'Reading the CLI versions on this machine…'),
+            .children(plan !== null ? summaryOf(plan) : 'Reading the CLI versions on this machine…'),
           h.div.class(styles.actions).children(
             Button(h, { props: { type: 'button', disabled: model.busy }, onPress: HarnessesMessage.ClickedCheck() })
               .attr('id', id('check'))
@@ -625,8 +738,7 @@ export const HarnessesNoDeps = HarnessesDef.make({
               .attr('id', id('rows'))
               .class(styles.rows)
               .children(...plan.targets.map(row)),
-        // A first read the server refused has nothing on its way: the alert below says why, not a "Reading…" that never ends.
-        refused ? null : machinesBlock(h, model, scope),
+        machinesBlock(h, model, scope),
         model.done === '' ? null : h.pre.attr('id', id('done')).class(styles.notice).children(model.done),
         model.error === ''
           ? h.p.attr('id', id('error'))
@@ -640,7 +752,7 @@ export const HarnessesNoDeps = HarnessesDef.make({
 
 /** Harnesses on Effect UI: its Commands read and write through the page's connection, provided by the island. */
 export const Harnesses = HarnessesNoDeps.pipe(
-  Component.provide([LoadHarnesses.layer, RunUpdate.layer, RunFleetUpdate.layer, AskHarnesses.layer.pipe(Layer.provide(PageDialog.layer))]),
+  Component.provide([LoadHarnesses.layer, RunUpdate.layer, RunFleetUpdate.layer, CopyCommand.layer, AskHarnesses.layer.pipe(Layer.provide(PageDialog.layer))]),
 )
 
 /** Settings › Harnesses as the island its `SettingsSection` loads (`@maocode/ai-accounts/ui/harnesses`). */
