@@ -8,8 +8,11 @@ export type ThemeSceneMessage =
   | { readonly type: 'size'; readonly width: number; readonly height: number }
   | { readonly type: 'rate'; readonly fps: number }
 
-/** `ready` after the first frame drawn; `unavailable` when it cannot draw (no context, software WebGL, a throw). */
-export type ThemeSceneStatus = 'ready' | 'unavailable'
+/**
+ * `ready` after the first frame drawn; `unavailable` when it cannot draw (no context, software WebGL, a throw); `scale` when
+ * the canvas stepped to another share of the window's pixels (`AdaptiveResolution`).
+ */
+export type ThemeSceneStatus = 'ready' | 'unavailable' | { readonly type: 'scale'; readonly scale: number }
 
 /** A frame as the scene sees it: seconds of scene time, and seconds since the frame it drew last. */
 export interface ThemeSceneTime {

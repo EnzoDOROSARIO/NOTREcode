@@ -88,3 +88,20 @@ its still picture on the CPU path. Halftone's two ⚠ cells are single runs wher
 2. The numbers are an M4 with SwiftShader standing in for a Linux CPU path; the owner's cachyos Chrome was not traced
    (_unverified_ there).
 3. Theme cards still show swatches; r37c adds real preview thumbnails.
+
+## Adaptive canvas scale (r43, 2026-12-06)
+
+Every animated theme's worker (`serveThemeScene` and the scene worker) now steps its canvas through 1, 0.75, 0.5 and 0.35
+of its pixels while its frames stay late (`AdaptiveResolution` in `@maocode/web-plugin/theme-scene-resolution`: median
+tick gap over 1.25× the budget or median draw over the budget across 30 ticks), and back up after 4 s of draws under 40%
+of the budget (the wait doubles each time an up step had to be undone). `node bench/theme-frames/frames.ts`, software
+profile (SwiftShader), 1280×800@2, Apple M4, scratch instance, 6 s each:
+
+| theme                | fps before → after | median gap ms | p95 gap ms    | scene worker % of a core |
+| -------------------- | ------------------ | ------------- | ------------- | ------------------------ |
+| Dither Dunes (light) | 16 → 23.8          | 59.3 → 35.1   | 80.6 → 83.4   | 97.6 → 35                |
+| Braille Stars (dark) | 22 → 28.5          | 28.1 → 16.9   | 141.1 → 116.5 | 50.4 → 25.1              |
+| Snow Pines (dark)    | 33.5 → 57.6        | 26.9 → 16.7   | 44.8 → 23.1   | 92.2 → 58.7              |
+
+Dither Dunes and Braille Stars step (`steps()`), so their frame rate stays under the budget by design; the share of a
+core is the number that moved. The owner's cachyos Chrome was not traced (_unverified_ there).

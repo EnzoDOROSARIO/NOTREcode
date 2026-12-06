@@ -59,6 +59,9 @@ export const animateScene = async (options: {
     if (live) worker.postMessage(message, transfer)
   }
   post({ type: 'canvas', canvas: offscreen }, [offscreen])
+  worker.addEventListener('message', ({ data }: MessageEvent<{ readonly type: 'scale'; readonly scale: number }>) => {
+    canvas.dataset['themeSceneScale'] = String(data.scale)
+  })
   options.host.insertBefore(canvas, options.before)
   let rastered = 0
   const raster = async (scale: number) => {

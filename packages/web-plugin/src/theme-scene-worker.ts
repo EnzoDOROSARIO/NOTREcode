@@ -1,5 +1,6 @@
 /// <reference lib="webworker" />
 import { FramePacer, type ThemeSceneMessage, type ThemeSceneStatus, type ThemeSceneTime } from './theme-scene-protocol.ts'
+import { AdaptiveResolution } from './theme-scene-resolution.ts'
 
 /**
  * The worker half of an animated theme (`docs/guide/animated-themes.md`): a theme's worker module calls
@@ -7,6 +8,7 @@ import { FramePacer, type ThemeSceneMessage, type ThemeSceneStatus, type ThemeSc
  * dshfiles' scene and pond workers (MIT): the canvas the page transfers, its size, frames paced to the display and the
  * theme's budget (`FramePacer`), a clock that stops while the page pauses the scene, and `unavailable` to the page
  * (which keeps the still picture) when there is no context, WebGL runs in software, the context is lost or a frame throws.
+ * The canvas follows `AdaptiveResolution`: frames that stay over budget draw on fewer pixels, the page scales them to fill.
  */
 declare const self: DedicatedWorkerGlobalScope
 
@@ -54,7 +56,10 @@ const begin = (scene: ThemeSceneSetup, canvas: OffscreenCanvas): Draw | undefine
 
 export const serveThemeScene = (scene: ThemeSceneSetup): void => {
   const pacer = FramePacer.make()
+  const resolution = AdaptiveResolution.make()
   let canvas: OffscreenCanvas | undefined
+  let base = { width: 0, height: 0 }
+  let lastTick: number | undefined
   let draw: Draw | undefined
   let fps = 0
   let handle: number | undefined
@@ -76,6 +81,14 @@ export const serveThemeScene = (scene: ThemeSceneSetup): void => {
     // The page removes the canvas and ends this worker, which releases the context and everything drawn on it.
     status('unavailable')
   }
+  const resize = () => {
+    if (canvas === undefined) return
+    const width = Math.max(1, Math.round(base.width * resolution.scale))
+    const height = Math.max(1, Math.round(base.height * resolution.scale))
+    if (canvas.width === width && canvas.height === height) return
+    canvas.width = width
+    canvas.height = height
+  }
   const schedule = () => {
     if (handle !== undefined || fps === 0 || draw === undefined || canvas === undefined || canvas.width === 0) return
     handle = typeof self.requestAnimationFrame === 'function' ? self.requestAnimationFrame(frame) : self.setTimeout(() => frame(performance.now()), 1000 / fps)
@@ -84,18 +97,26 @@ export const serveThemeScene = (scene: ThemeSceneSetup): void => {
     handle = undefined
     if (fps === 0 || draw === undefined || canvas === undefined) return
     const time = pacer.tick(now, fps)
+    let workMs: number | undefined
     if (time !== undefined) {
+      const started = performance.now()
       try {
         draw({ width: canvas.width, height: canvas.height, ...time })
       } catch (error) {
         unavailable(String(error))
         return
       }
+      workMs = performance.now() - started
       if (!ready) {
         ready = true
         status('ready')
       }
     }
+    if (lastTick !== undefined && resolution.tick({ gapMs: now - lastTick, workMs, budgetMs: 1000 / fps }) !== undefined) {
+      resize()
+      status({ type: 'scale', scale: resolution.scale })
+    }
+    lastTick = now
     schedule()
   }
   self.onmessage = ({ data }: MessageEvent<ThemeSceneMessage>) => {
@@ -114,13 +135,12 @@ export const serveThemeScene = (scene: ThemeSceneSetup): void => {
         break
       }
       case 'size':
-        if (canvas !== undefined && (canvas.width !== data.width || canvas.height !== data.height)) {
-          canvas.width = data.width
-          canvas.height = data.height
-        }
+        base = { width: data.width, height: data.height }
+        resize()
         break
       case 'rate':
         fps = data.fps
+        lastTick = undefined
         if (fps === 0) {
           cancel()
           pacer.pause()

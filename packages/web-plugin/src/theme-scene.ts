@@ -91,6 +91,10 @@ const playThemeScene = (options: {
   }
   worker.addEventListener('message', ({ data }: MessageEvent<ThemeSceneStatus>) => {
     if (data === 'unavailable') return stop()
+    if (typeof data === 'object') {
+      canvas.dataset['themeSceneScale'] = String(data.scale)
+      return
+    }
     canvas.style.display = 'block'
     options.onDrawing(true)
   })
