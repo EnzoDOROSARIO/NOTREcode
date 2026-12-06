@@ -487,7 +487,10 @@ describe('web: multiplayer presence and follow', () => {
           yield* Effect.promise(async () => small.goto(await Effect.runPromise(loginLink(ownerToken))))
           yield* connected(small)
           yield* openThread(small, phone, title, thread.id)
-          yield* Effect.promise(() => small.locator('#thread-replay').click())
+          // A phone's header keeps the title its room: Replay waits in the thread's ⋯ (`tab-menu-view.ts`).
+          assert.isFalse(yield* Effect.promise(() => small.locator('#thread-replay').isVisible()), 'a phone header folds Replay into the ⋯')
+          yield* Effect.promise(() => small.locator('#thread-menu').click())
+          yield* Effect.promise(() => small.locator('[data-tab-menu-item="replay"]').click())
           yield* Effect.promise(() => small.locator('#replay-dock').waitFor({ state: 'visible', timeout: 30_000 }))
           const box = yield* Effect.promise(() => small.locator('#replay-play').boundingBox())
           assert.isAtLeast(box?.height ?? 0, 44, 'Play is a 44 px target on a phone')
