@@ -51,7 +51,7 @@ describe('run control part', () => {
     const approved = RunControlPart.update(parked, RunControlMessage.Approve())
     assert.deepStrictEqual(
       approved.commands.map(command => [command.name, command._tag === 'Interrupt' ? null : command.args]),
-      [['AnswerApproval', { runId: 'run-1', approval: 'approval-1', approve: true }]],
+      [['AnswerApproval', { runId: 'run-1', approval: 'approval-1', approve: true, request: null }]],
     )
     assert.deepStrictEqual(RunControlPart.update(approved.model, RunControlMessage.Reject()).commands, [])
     const answered = RunControlPart.update(approved.model, RunControlMessage.Answered({ state: 'running', decided: null })).model
