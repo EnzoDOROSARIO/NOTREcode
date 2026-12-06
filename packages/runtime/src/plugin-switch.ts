@@ -35,6 +35,8 @@ interface Entry {
   readonly hosts: ReadonlyArray<PluginSurface>
   /** The operations its manifest declares: what a client asks to learn which turned-off plugin serves an operation. */
   readonly declares: ReadonlyArray<string>
+  /** Why its probation turned it off again, when it did. */
+  readonly reverted: string | undefined
 }
 
 const entriesOf = (control: PluginControlShape) =>
@@ -52,6 +54,7 @@ const entriesOf = (control: PluginControlShape) =>
       core: entry.manifest?.core === true,
       hosts: entry.manifest?.hosts ?? [],
       declares: entry.manifest?.capabilities?.operations ?? [],
+      reverted: active.reverted[entry.id],
     }))
     const installed: ReadonlyArray<Entry> = Object.entries(config.plugins.installed).map(([id, settings]) => ({
       id,
@@ -64,6 +67,7 @@ const entriesOf = (control: PluginControlShape) =>
       core: false,
       hosts: [],
       declares: [],
+      reverted: undefined,
     }))
     return [...builtins, ...installed]
   })
@@ -95,7 +99,7 @@ const summaryOf = (entry: Entry, loaded: ReadonlySet<string>): PluginSummary => 
   core: entry.core,
   hosts: entry.hosts,
   onboarding: 0,
-  diagnostics: [managerHint],
+  diagnostics: entry.reverted === undefined ? [managerHint] : [entry.reverted, managerHint],
 })
 
 const scopeFile = (control: PluginControlShape, scope: ConfigScope | undefined) =>

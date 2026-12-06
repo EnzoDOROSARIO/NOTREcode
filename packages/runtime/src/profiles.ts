@@ -14,7 +14,7 @@ import type { PluginHost, PluginHostOptions, PluginSource } from '@maocode/plugi
 import { makeConnectionRegistry, type RunningServer } from '@maocode/transport'
 import { ServerConnections } from '@maocode/server-clients/contracts'
 import { settingsFrom } from '@maocode/server-clients/settings'
-import { Cause, Clock, Config, Context, Effect, FileSystem, Layer, Option, Path, PubSub, Redacted, Ref, Semaphore, Schema, Stream } from 'effect'
+import { Cause, Clock, Config, Context, type Duration, Effect, FileSystem, Layer, Option, Path, PubSub, Redacted, Ref, Semaphore, Schema, Stream } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import type { ChildProcessSpawner } from 'effect/process'
 import { type BuiltinPlugin, builtinPlugins, resolveBuiltins, type RuntimeServices } from './builtins.ts'
@@ -40,6 +40,8 @@ import { type ConfigApplied, LiveConfig, LiveConfigRules, type LiveConfigShape, 
 import { withLocalParticipant } from './participant.ts'
 import { preparePluginApiSource } from './plugin-api.ts'
 import { type ActivePlugins, PluginApplyFailed, PluginControl, type PluginControlShape } from './plugin-control.ts'
+import { type BuiltinProbation, makeBuiltinProbation } from './builtin-probation.ts'
+import { pluginsDisable } from './plugin-switch-contracts.ts'
 import { type Profile, type RuntimeInfo, runtimePlugin } from './runtime-plugin.ts'
 import { layerEnvSecrets, Secrets, secretsUsed } from './secrets.ts'
 import { cacheTokensOf, type CacheTokens } from './cache-tokens.ts'
@@ -213,6 +215,8 @@ export interface ProfileOptions {
   readonly onlyBuiltins?: ReadonlyArray<string>
   /** A capability-scoped one-shot query leaves stranded runs for a complete generation. Defaults to true. */
   readonly recoverRuns?: boolean
+  /** How long each core read may take while a built-in switched on live is on probation. Default fifteen seconds. */
+  readonly probationHealthBudget?: Duration.Input
   /** Overrides `plugins.load`: a one-shot CLI command passes `off`, so the plugin host is never imported. */
   readonly pluginLoad?: PluginLoad
   /** Overrides `server.host` / `server.port` for this process (the server profile and `mao serve --port` use it). */
@@ -459,7 +463,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
       // The plugin manager's view of this composition root; `apply` is bound once the kernel (and host) exist.
       const platform = yield* Effect.context<FileSystem.FileSystem | Path.Path>()
       const ownIds = () => [ownPlugin.id, ...extraPlugins.map(plugin => plugin.id)]
-      const activeRef = yield* Ref.make<ActivePlugins>({
+      const activeRef = yield* Ref.make<Omit<ActivePlugins, 'reverted'>>({
         builtin: builtins.ids,
         members: builtins.members,
         definitions: builtins.definitions,
@@ -469,6 +473,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
       })
       const installedSettings = yield* Ref.make(config.plugins.installed)
       const kernelRef = yield* Ref.make<Option.Option<KernelShape>>(Option.none())
+      const probationRef = yield* Ref.make<Option.Option<BuiltinProbation>>(Option.none())
       const projectTrusted = Effect.map(Ref.get(trustReport), report => Option.match(report, { onNone: () => true, onSome: each => each.status === 'trusted' }))
       const readDocuments = (preloaded?: InstallationDocument) =>
         Effect.gen(function* () {
@@ -494,7 +499,11 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         },
         projectTrusted,
         read: Effect.map(readDocuments(), each => ({ ...each.fresh.config, project: paths.project })),
-        active: Ref.get(activeRef),
+        active: Effect.gen(function* () {
+          const active = yield* Ref.get(activeRef)
+          const probation = yield* Ref.get(probationRef)
+          return { ...active, reverted: Option.isSome(probation) ? yield* probation.value.reverted : {} }
+        }),
         settingsOf: id => Effect.map(Ref.get(installedSettings), settings => settings[id]?.config),
         prepareSource: directory => Effect.asVoid(preparePluginApiSource(directory)),
         apply: Effect.flatMap(liveConfig.apply({ force: true }), () =>
@@ -565,6 +574,13 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
       const boot = Effect.gen(function* () {
         const shape = yield* Kernel
         yield* Ref.set(kernelRef, Option.some(shape))
+        const probation = yield* makeBuiltinProbation({
+          kernel: shape,
+          probation: config.plugins.probation,
+          healthBudget: options.probationHealthBudget,
+          disable: id => shape.invoke(pluginsDisable, { id }),
+        })
+        yield* Ref.set(probationRef, Option.some(probation))
         // Captured once: a cache token is resolved per config apply without threading the service through the ref's type.
         const secretsForCache = yield* Secrets
         if (load !== 'off') {
@@ -696,10 +712,19 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
               ...LiveConfigRules.changedBuiltins(previous.file, read.fresh.config).map(id => `plugins.builtin.${id}`),
             ]
             const resolved = yield* resolveBuiltins({ builtins: catalog, config: next, ...narrowing }).pipe(Effect.mapError(applyFailed))
+            // A built-in switched on by this apply is on probation from its first setup: metered, then health-checked.
+            const servingBuiltins = new Set((yield* Ref.get(activeRef)).builtin)
+            const turnedOn = resolved.ids.filter(id => !servingBuiltins.has(id))
+            yield* probation.watch(turnedOn)
+            const ownerOf = new Map(Object.entries(resolved.members).flatMap(([id, members]) => members.map(member => [member, id] as const)))
+            const metered = yield* Effect.forEach(resolved.plugins, plugin => {
+              const owner = ownerOf.get(plugin.id)
+              return owner === undefined ? Effect.succeed(plugin) : probation.instrument(owner, plugin)
+            })
             const previousHosted = yield* Ref.get(hostedRef)
             const hostedChanged = !sameJson(previous.config.fleet, next.fleet) || !sameJson(previous.config.federation, next.federation)
             const hosted = hostedChanged ? yield* loadHostedExtras({ profile, config: next }) : previousHosted
-            const nextBase = baseOf(resolved.plugins, hosted)
+            const nextBase = baseOf(metered, hosted)
             const hosting = yield* Ref.get(hostRef)
             // Setups of the next generation read what is active (the manager marks MCP tools only when mcp loads) and the
             // next configuration (`withRuntimeServices`); a rejected generation restores all three.
@@ -802,6 +827,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
               yield* Effect.logWarning(
                 `config saved, but ${pendingRestart.map(each => `${each.key} (${each.reason})`).join('; ')} applies after a restart. ${pendingRestart[0]?.hint ?? ''}`,
               )
+            yield* probation.start(turnedOn)
             const generation = yield* shape.generation
             const applied: ConfigApplied = { generation: generation.id, changed, pendingRestart }
             yield* PubSub.publish(appliedHub, applied)

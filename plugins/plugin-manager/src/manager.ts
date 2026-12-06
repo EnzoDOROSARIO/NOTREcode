@@ -483,10 +483,12 @@ export const makeManager = (options: ManagerOptions) =>
               ? ['this process does not load plugin files (plugins.load is off); it loads in `mao serve` and plugin commands']
               : []
         // Only `local` has a loader today (plans/14 K6): a non-local declaration is shown, never refused.
-        const diagnostics =
+        const revertedNote = collected.active.reverted[known.id]
+        const placed =
           placement === 'local' || status !== 'enabled'
             ? loadingDiagnostics
             : [...loadingDiagnostics, `declares placement ${placement}; this maocode runs it local (no ${placement} loader yet: plans/14 K6)`]
+        const diagnostics = revertedNote === undefined ? placed : [revertedNote, ...placed]
         const steps = status === 'enabled' && !(yield* CheckingOnboarding) ? yield* evaluate(collected, known.id, stepsOf(known)) : []
         const missing = known.configured ? yield* unmet(collected, known, enabledSet(collected)) : []
         const summary: PluginSummary = {

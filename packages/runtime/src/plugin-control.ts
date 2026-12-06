@@ -23,6 +23,8 @@ export interface ActivePlugins {
   readonly base: ReadonlyArray<string>
   /** Whether this process loads plugin files at all (`plugins.load` is not `off`). */
   readonly hosting: boolean
+  /** Built-in id → why its probation turned it off again and how to bring it back (`builtin-probation.ts`). */
+  readonly reverted: Readonly<Record<string, string>>
 }
 
 /**
