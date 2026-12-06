@@ -177,8 +177,38 @@ const index = (options: {
   return { targets: sorted(options.targets, target => `${target.kind}:${target.id}`), features }
 }
 
+/** A target's capture group as `captures:check` names it (`tooling/capture-freshness`): its plugin's panel captures. */
+const groupOf = (target: UiTarget) => `panel:${target.plugin}`
+
+/**
+ * The captures of the named groups only (`--group panel:<plugin>`): a filtered run retakes and stamps nothing else, and
+ * records no CLI output and derives no TUI pair (the index over the full plan keeps theirs).
+ */
+const only = (options: { readonly plan: Plan; readonly groups: ReadonlySet<string> }): Plan => ({
+  recordings: [],
+  captures: options.plan.captures.filter(capture => options.groups.has(groupOf(capture.target))),
+  tui: {},
+})
+
+/**
+ * The targets a filtered run indexes: the named groups as this run discovered them, every other target as the index on
+ * disk already holds it, so the rest of the index stays as the last full run left it.
+ */
+const targetsWith = (options: {
+  readonly existing: ReadonlyArray<UiTarget>
+  readonly discovered: ReadonlyArray<UiTarget>
+  readonly groups: ReadonlySet<string>
+}) =>
+  sorted(
+    [...options.existing.filter(target => !options.groups.has(groupOf(target))), ...options.discovered.filter(target => options.groups.has(groupOf(target)))],
+    target => `${target.kind}:${target.id}`,
+  )
+
 /** The generator's plan and the index over it: pure, so a test proves every choice the runner then performs. */
 export class ProofPlans {
   static readonly plan = plan
   static readonly index = index
+  static readonly groupOf = groupOf
+  static readonly only = only
+  static readonly targetsWith = targetsWith
 }

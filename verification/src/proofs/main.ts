@@ -25,6 +25,8 @@ const usage = `node verification/src/proofs/main.ts [generate] [flags]
                         read-only invocation), capture each owed panel kind and Settings section at 1280 and 390,
                         derive the TUI snapshot pairs, write verification/features/generated.json, tear down
     --only <cli|web|tui>  only that part (repeatable); the other parts of the index keep what is on disk
+    --group panel:<plugin>  retake only that plugin's captures (repeatable, implies --only web), the group
+                          \`node --run captures:check\` names; every other picture, stamp and index row stays
     --list                print the plan, start nothing
     --check               recompute the index from the files on disk and fail when generated.json differs
 
@@ -47,12 +49,14 @@ interface Parsed {
   readonly parts: ReadonlySet<Part>
   readonly list: boolean
   readonly check: boolean
+  readonly groups: ReadonlySet<string>
 }
 
 const parse = Effect.fn('proofs parse')(function* (args: ReadonlyArray<string>) {
   const parts = new Set<Part>()
   let list = false
   let check = false
+  const groups = new Set<string>()
   for (let index = 0; index < args.length; index++) {
     const arg = args[index] ?? ''
     if (arg === 'generate') continue
@@ -65,9 +69,17 @@ const parse = Effect.fn('proofs parse')(function* (args: ReadonlyArray<string>) 
       if (value !== 'cli' && value !== 'web' && value !== 'tui')
         return yield* new UsageError({ message: `--only takes cli, web or tui, not ${value ?? '(nothing)'}`, hint: usage })
       parts.add(value)
+    } else if (arg === '--group') {
+      const value = args[++index]
+      if (value === undefined || !/^panel:[\w.-]+$/u.test(value))
+        return yield* new UsageError({ message: `--group takes panel:<plugin>, as captures:check names it, not ${value ?? '(nothing)'}`, hint: usage })
+      groups.add(value)
     } else return yield* new UsageError({ message: `unknown argument ${arg}`, hint: usage })
   }
-  return { parts: parts.size === 0 ? new Set<Part>(['cli', 'web', 'tui']) : parts, list, check } satisfies Parsed
+  if (groups.size > 0 && [...parts].some(part => part !== 'web'))
+    return yield* new UsageError({ message: '--group retakes web captures only: drop --only cli and --only tui', hint: usage })
+  if (groups.size > 0) return { parts: new Set<Part>(['web']), list, check, groups } satisfies Parsed
+  return { parts: parts.size === 0 ? new Set<Part>(['cli', 'web', 'tui']) : parts, list, check, groups } satisfies Parsed
 })
 
 const repoRoot = Effect.gen(function* () {
@@ -360,7 +372,8 @@ const program = Effect.gen(function* () {
   }
 
   if (parsed.list) {
-    const plan = planWith(existing.targets)
+    const full = planWith(existing.targets)
+    const plan = parsed.groups.size === 0 ? full : ProofPlans.only({ plan: full, groups: parsed.groups })
     for (const recording of plan.recordings)
       yield* Console.log(
         `cli  ${recording.operation}\tmao ${recording.path.join(' ')}${recording.invoke === undefined ? '' : ` + run ${quoted(recording.invoke)}`}`,
@@ -387,10 +400,20 @@ const program = Effect.gen(function* () {
         const state = yield* Effect.acquireRelease(Scratch.up({ evidence: undefined, readyTimeoutMs: 180_000, turns: undefined }), started =>
           Scratch.down({ dir: started.dir, dryRun: false }).pipe(Effect.ignore),
         )
-        if (web) targets = yield* discoverTargets(state)
+        if (web) {
+          const discovered = yield* discoverTargets(state)
+          const unknown = [...parsed.groups].filter(group => !discovered.some(target => ProofPlans.groupOf(target) === group))
+          if (unknown.length > 0)
+            return yield* new ProofsFailed({
+              message: `${unknown.join(', ')} names no panel or Settings section this instance draws`,
+              hint: 'Run `node --run captures:check` for the groups it names, or `node --run proofs:generate -- --list`.',
+            })
+          targets = parsed.groups.size === 0 ? discovered : ProofPlans.targetsWith({ existing: existing.targets, discovered, groups: parsed.groups })
+        }
         const plan = planWith(targets)
         if (parsed.parts.has('cli')) yield* Effect.forEach(plan.recordings, recording => record({ root, state, plan: recording }), { discard: true })
-        if (web) failures.push(...(yield* captureAll({ root, state, plan, thread: yield* scratchThread(state) })))
+        const captured = parsed.groups.size === 0 ? plan : ProofPlans.only({ plan, groups: parsed.groups })
+        if (web) failures.push(...(yield* captureAll({ root, state, plan: captured, thread: yield* scratchThread(state) })))
       }),
     )
   const changed = yield* writeIfChanged({ file: path.join(root, ...generatedPath), text: yield* indexText(planWith(targets), targets) })

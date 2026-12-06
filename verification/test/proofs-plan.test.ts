@@ -116,4 +116,34 @@ describe('proofs plan', () => {
     })
     expect(index.targets.map(target => `${target.kind}:${target.id}`)).toEqual(['panel:backlog-board', 'panel:other', 'settings:backlog.settings'])
   })
+
+  /**
+   * `--group panel:<plugin>`, the group `captures:check` names: the run retakes that plugin's pictures and stamps that
+   * plugin alone (the runner stamps the plugins of the captures it was given), and the index it writes keeps every other
+   * plugin's targets and files as the last full run left them, even a target this instance no longer discovers.
+   */
+  it('a filtered run captures only its group, and leaves the rest of the index as it was', () => {
+    const catalogs = [
+      { plugin: 'backlog', features: [feature({ surfaces: ['web'] })] },
+      { plugin: 'other', features: [feature({ id: 'other', surfaces: ['web', 'tui'], operations: [] })] },
+    ]
+    const groups = new Set(['panel:backlog'])
+    const full = plan(catalogs)
+    const filtered = ProofPlans.only({ plan: full, groups })
+    expect(filtered.captures.map(each => each.desktop)).toEqual([
+      'apps/web/artifacts/generated/panel-backlog-board-desktop.png',
+      'apps/web/artifacts/generated/settings-backlog-settings-desktop.png',
+    ])
+    expect([...new Set(filtered.captures.map(each => each.target.plugin))]).toEqual(['backlog'])
+    expect([filtered.recordings, filtered.tui]).toEqual([[], {}])
+
+    const renamed = { kind: 'panel', plugin: 'backlog', id: 'backlog-board', title: 'The board', threadView: false } as const
+    const kept = ProofPlans.targetsWith({ existing: targets, discovered: [renamed], groups })
+    expect(kept).toEqual([renamed, targets[2]])
+    const present = new Set(['apps/web/artifacts/generated/panel-other-desktop.png', 'apps/web/artifacts/generated/panel-other-phone.png'])
+    const before = ProofPlans.index({ catalogs, plan: full, targets, exists: file => present.has(file) })
+    const after = ProofPlans.index({ catalogs, plan: plan(catalogs), targets: kept, exists: file => present.has(file) })
+    expect(after.features['other/other']).toEqual(before.features['other/other'])
+    expect(after.targets.filter(target => target.plugin === 'other')).toEqual(before.targets.filter(target => target.plugin === 'other'))
+  })
 })
