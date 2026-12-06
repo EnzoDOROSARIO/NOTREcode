@@ -377,6 +377,54 @@
       "verdict": "keep",
       "concerns": ["thread mirror and prompting", "guest admission drafts"],
       "reason": "The mirror (bindings, relays both ways, owner prompting, routes, move) is one lifecycle behind one ChatAdapter; the platform already lives in chat-discord. About half the lines are the pure CB2/CB3 guest-admission and budget modules that nothing loads yet; they join the same lifecycle when guest turns land, so there is no seam to cut today."
+    },
+    {
+      "plugin": "plugins/host-monitor",
+      "verdict": "keep",
+      "concerns": ["host sampler and process attribution", "host panel and status items"],
+      "reason": "One sampler reads this host (or a paired host or fleet worker) and attributes each process to its maocode owner; the Host panel (ui/host.ts, about 40% of it) and the CPU, memory and disk status items only draw those samples. Past the line threshold on its views, with one sampler and no second implementation of it."
+    },
+    {
+      "plugin": "plugins/evals",
+      "verdict": "keep",
+      "concerns": ["eval runner and scorers", "results store and view"],
+      "reason": "An eval run executes task files through one runner, scores each answer (exact, script or a model judge, functions of options.ts's Scorer union) and stores the result the Evals view lists. A scorer is a variant of one union, not an adapter behind an interface, and there is one runner and one store."
+    },
+    {
+      "plugin": "plugins/codemode",
+      "verdict": "keep",
+      "concerns": ["sandboxed code runs over the tool registry"],
+      "reason": "One concern: an agent's program runs in a sandbox child against the exposed tools. The sandbox runner (the child that holds node:vm), the declarations it is typed against and the journal are the three halves of that one run, and nothing else implements any of them."
+    },
+    {
+      "plugin": "plugins/notification-routing",
+      "verdict": "keep",
+      "concerns": ["routing rules and quiet hours", "their settings screens"],
+      "reason": "Per-kind channel rules and quiet hours in one preferences store, with the web Settings page (ui/settings.ts) and the TUI /notification-rules screen that edit it. Past the line threshold by those two views; the store is the only backend and the routes are data."
+    },
+    {
+      "plugin": "plugins/secret-sharing",
+      "verdict": "keep",
+      "concerns": ["sealed grants and their store", "secrets view"],
+      "reason": "A grant seals one secret to one participant (drop's seal), the store keeps the grant and its state, and a run hands the secret over at call time; the Secrets view (ui/secrets.ts, over a third of it) lists and revokes the same grants. One grant lifecycle, with nothing to substitute behind it."
+    },
+    {
+      "plugin": "plugins/thread-notify",
+      "verdict": "keep",
+      "concerns": ["thread subscriptions and turn reports", "subscriptions views"],
+      "reason": "A subscription makes a watched thread report each finished turn back to the thread that asked; the web and TUI subscription screens list and edit the same store. Past the line threshold by those views, with one store and one report path."
+    },
+    {
+      "plugin": "plugins/inspect",
+      "verdict": "keep",
+      "concerns": ["slot provenance", "page inspector views"],
+      "reason": "Which plugin drew each region item and how to hide or reorder it (provenance.ts over ui.contributions and web.regions), and the in-page picker and panel that show it. The weight is the two views (ui/inspector.ts, ui/inspect-panel.ts); the provenance read is the only backend."
+    },
+    {
+      "plugin": "plugins/chat-discord",
+      "verdict": "keep",
+      "concerns": ["Discord REST and interactions", "inbound transports (gateway, relay)"],
+      "reason": "The Discord half of chat-bridge's ChatAdapter: REST posting and slash-command interactions, and two inbound transports chosen by chat-bridge.transport (a Gateway socket, or the Cloudflare relay Worker). The second transport is configuration of the same adapter, already behind one switch, and no other platform lives here."
     }
   ]
 }
