@@ -1,6 +1,5 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { Menu } from '@effect/ui-kit'
 import { css } from '@maocode/design/css'
 import { IslandEvents, type IslandModule, IslandParams } from '@maocode/web-plugin'
 import { askPerson } from '@maocode/web-plugin/ask-person'
@@ -14,12 +13,10 @@ import { Effect, Layer, Queue, Schema, Stream } from 'effect'
 import { workspacesIntegrate, workspacesStatus } from '../contracts.ts'
 
 /**
- * Where the focused thread works and its Land, in three places drawn by one component (owner round 38): the header's
- * Land, "↑ 2 to land", only while there are revisions to land, which runs `workspaces.integrate` behind its own
- * confirmation — the same write, dialog and words the Workspaces panel uses (one concern, one system); and dshfiles'
- * "Own workspace" at the start of the meter line under the composer, whose menu names the workspace, how far it is
- * ahead of its base, and opens its VCS graph or Land. A thread with no workspace of its own (it works in the project)
- * shows neither: the composer's folder chip names where it runs.
+ * A thread's Land, drawn by one component (owner rounds 38 and 44): the header's "↑ 2 to land", only while there are
+ * revisions to land and the context column's Changes card is not on screen, which runs `workspaces.integrate` behind its
+ * own confirmation — the same write, dialog and words the Workspaces panel uses (one concern, one system). Where the
+ * thread works is the column's Where and Changes cards' to say; a thread with no workspace of its own shows nothing.
  *
  * The same component, drawn as `TurnLand`, ends the newest finished turn (VISION 5.18, dshfiles' turn-end land offer):
  * what is left to land and the same Land, one press from the answer just read. One state, one set of commands, one
@@ -39,9 +36,7 @@ type Where = typeof Where.Type
 export const Message = UiSchema.TaggedEnum({
   Refreshed: {},
   Loaded: { thread: Schema.String, where: Schema.NullOr(Where) },
-  Toggled: { open: Schema.Boolean },
-  Picked: { value: Schema.String },
-  /** A press on Land, or its menu row: the person confirms first. */
+  /** A press on Land: the person confirms first. */
   ClickedLand: {},
   Cancelled: {},
   Confirmed: {},
@@ -158,11 +153,6 @@ export class Land extends Command.Service<Land>()('workspace-chip/Land', { args:
   )
 }
 
-/** DSH's workspace mark: a folder with a branch. */
-const workspaceIcon = css.class({
-  maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 20H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v5'/%3E%3Ccircle cx='13' cy='12' r='2'/%3E%3Cpath d='M18 19c-2.8 0-5-2.2-5-5v8'/%3E%3Ccircle cx='20' cy='19' r='2'/%3E%3C/svg%3E")`,
-})
-
 /** Land's mark: an arrow going up into a line (DSH's "to land" arrow). */
 const landIcon = css.class({
   maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 19V5'/%3E%3Cpath d='m5 12 7-7 7 7'/%3E%3C/svg%3E")`,
@@ -220,37 +210,12 @@ const styles = {
   title: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'fg' }),
   error: css.class({ color: 'danger', fontSize: 'xs' }),
   landed: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.5, color: 'fg-subtle', fontSize: 'xs' }),
-  placeAnchor: css.class({ display: 'inline-flex', minWidth: 0 }),
-  // The meter line's quiet reading (the usage plugin's pills): 20 px, a hover fill; a finger gets 44 px around it.
-  place: css.class({
-    position: 'relative',
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 0.75,
-    boxSizing: 'border-box',
-    minWidth: 0,
-    height: '20px',
-    paddingInline: 1,
-    borderWidth: 0,
-    borderRadius: 'sm',
-    backgroundColor: 'transparent',
-    color: 'fg-subtle',
-    fontFamily: 'sans',
-    fontSize: 'xs',
-    whiteSpace: 'nowrap',
-    cursor: 'pointer',
-    _hover: { backgroundColor: 'bg-hover', color: 'fg-muted' },
-    '&[aria-expanded="true"]': { backgroundColor: 'bg-hover', color: 'fg-muted' },
-    touch: { '&::after': { content: '""', position: 'absolute', insetInline: 0, insetBlock: '-12px' } },
-  }),
-  placeLabel: css.class({ overflow: 'hidden', textOverflow: 'ellipsis' }),
 }
 
 const Model = Schema.Struct({
   thread: Schema.String,
   where: Schema.NullOr(Where),
   loaded: Schema.Boolean,
-  open: Schema.Boolean,
   /** A Land confirmation is open: nothing moves until the person answers. */
   pending: Schema.Boolean,
   /** `workspaces.integrate` is running: the button says so and is not pressed again. */
@@ -282,7 +247,7 @@ const landBody = (where: Where): string => {
 }
 
 /** What one Land says when it is done: a conflict outranks the clean outcome, and names the next step. */
-/** The Land question: the same for the button and the menu's row, so both ask in one voice. */
+/** The Land question: the same for the header and the turn, so both ask in one voice. */
 const askLand = (where: Where) =>
   AskConfirm.make({
     title: `Land ${where.ahead} revision${where.ahead === 1 ? '' : 's'} into ${where.base}?`,
@@ -300,7 +265,7 @@ const landError = (landed: { readonly base: string; readonly conflicts: Readonly
 
 /** What the header and the turn share: the reads, the Land question, the write and what it answered. */
 const behavior = {
-  init: $ => $.set({ thread: '', where: null, loaded: false, open: false, pending: false, busy: false, notice: '', error: '', listed: false }).run(Load.make()),
+  init: $ => $.set({ thread: '', where: null, loaded: false, pending: false, busy: false, notice: '', error: '', listed: false }).run(Load.make()),
   // Lead decision (2026-12-03): re-read when an answer lands in the thread (a turn wrote it), never on a timer; and when
   // the other Land on the page landed this thread.
   subscriptions: ({ model }) =>
@@ -324,20 +289,10 @@ const behavior = {
   update: {
     Refreshed: $ => $.run(Load.make()),
     Loaded: ($, { thread, where }) => $.evolve({ thread, where, loaded: true }),
-    Toggled: ($, { open }) => $.evolve({ open }),
     ClickedLand: $ => {
       const where = $.model.where
       if (where === null || where.ahead === 0) return $.evolve({})
-      return $.evolve({ open: false, pending: true, notice: '', error: '' }).run(askLand(where))
-    },
-    Picked: ($, { value }) => {
-      if (value === 'land') {
-        const where = $.model.where
-        if (where === null || where.ahead === 0) return $.evolve({ open: false })
-        return $.evolve({ open: false, pending: true, notice: '', error: '' }).run(askLand(where))
-      }
-      // The Version control panel on this thread's workspace: the shell opens it, beside the thread.
-      return $.evolve({ open: false }).emit(IslandEvents.OpenPanel({ kind: 'vcs-history', params: { threadId: $.model.thread } }))
+      return $.evolve({ pending: true, notice: '', error: '' }).run(askLand(where))
     },
     Cancelled: $ => $.evolve({ pending: false }),
     Confirmed: $ => ($.model.pending ? $.evolve({ pending: false, busy: true, error: '' }).run(Land.make({ thread: $.model.thread })) : $.evolve({})),
@@ -371,71 +326,6 @@ export const WorkspaceChipNoDeps = Def.make({
         .children(h.span.class(headerChip.icon, landIcon).attr('aria-hidden', 'true'), h.span.class(headerChip.strong).children(`${where.ahead} to land`)),
       model.error === '' ? [] : h.span.attr('data-land-error', '').attr('role', 'alert').attr('hidden', '').children(model.error),
     )
-  },
-})
-
-/**
- * dshfiles' "Own workspace" at the start of the meter line under the composer: a quiet reading whose menu names the
- * workspace and its distance from the base, and opens its VCS graph or Land (the header's question). The tooltip carries
- * the name; the line itself stays two words.
- */
-export const WorkspacePlaceNoDeps = Def.make({
-  ...behavior,
-  view: (h, model) => {
-    const where = model.where
-    if (where === null) return h.span.attr('data-workspace-place', model.loaded ? 'none' : 'loading')
-    const distance = where.ahead === 0 ? `on ${where.base}` : `${where.ahead} ahead of ${where.base}`
-    const items = [
-      { value: 'history', label: 'Open VCS graph' },
-      // The menu reaches Land for a keyboard-only reader and a phone, whose header folds the Land button into its ⋯.
-      ...(where.ahead === 0 ? [] : [{ value: 'land', label: `Land into ${where.base}…` }]),
-    ]
-    return Menu(h, {
-      key: 'workspace-menu',
-      props: { open: model.open, id: `workspace-menu-${model.thread}`, items, side: 'top', align: 'start' },
-      onEmit: {
-        Picked: ({ value }) => Message.Picked({ value }),
-        Highlighted: () => undefined,
-        RequestedQuery: () => undefined,
-        Settled: () => undefined,
-        RequestedOpen: () => Message.Toggled({ open: true }),
-        RequestedClose: () => Message.Toggled({ open: false }),
-      },
-      view: menu =>
-        h.span
-          .class(styles.placeAnchor)
-          .children(
-            menu
-              .trigger({ element: h.button })
-              .attr('type', 'button')
-              .attr('id', `workspace-place-${model.thread}`)
-              .attr('data-workspace-place', where.name)
-              .attr('aria-label', `Own workspace ${where.name}, ${distance}`)
-              .attr('data-tip', `${where.name} · ${distance}`)
-              .class(styles.place)
-              .children(h.span.class(headerChip.icon, workspaceIcon).attr('aria-hidden', 'true'), h.span.class(styles.placeLabel).children('Own workspace')),
-            menu
-              .positioner(h.div.class(headerChip.positioner))
-              .children(
-                menu
-                  .popup(h.div.class(headerChip.popup))
-                  .children(
-                    h.div
-                      .class(headerChip.head)
-                      .children(h.span.class(headerChip.title).children(where.name), h.span.class(headerChip.muted).children(`${where.vcs} · ${distance}`)),
-                    h.div.class(headerChip.separator),
-                    menu.item({ element: h.div, value: 'history' }).class(headerChip.entry).attr('data-workspace-action', 'history').children('Open VCS graph'),
-                    where.ahead === 0
-                      ? []
-                      : menu
-                          .item({ element: h.div, value: 'land' })
-                          .class(headerChip.entry)
-                          .attr('data-workspace-action', 'land')
-                          .children(`Land into ${where.base}…`),
-                  ),
-              ),
-          ),
-    })
   },
 })
 
@@ -513,8 +403,5 @@ export const WorkspaceChip = WorkspaceChipNoDeps.pipe(Component.provide([...laye
 
 /** The turn's Land on Effect UI, with the header's layers: its own instance, the same reads and write. */
 export const TurnLand = TurnLandNoDeps.pipe(Component.provide([...layers], { local: true }))
-
-/** The meter line's "Own workspace" on Effect UI, with the same layers: its own instance, the same reads and Land. */
-export const WorkspacePlace = WorkspacePlaceNoDeps.pipe(Component.provide([...layers], { local: true }))
 
 export default { component: WorkspaceChip, events: IslandEvents } satisfies IslandModule

@@ -33,6 +33,9 @@ export const portsChip = {
   id: 'processes.ports',
   rank: 200,
   title: 'Ports',
+  // One home per fact (owner round 44): the bar keeps the title, who is here, the model, the diff and Share; the ports are
+  // reached now and then, so they wait in the thread's ⋯ with Open in editor and the scripts.
+  placement: 'menu',
   source: { _tag: 'Island', module: '@maocode/processes/ui/ports' },
 } satisfies UiContribution
 

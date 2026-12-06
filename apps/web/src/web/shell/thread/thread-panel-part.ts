@@ -16,6 +16,7 @@ import { PickedFile } from '../../views/attachments.ts'
 import { QueueChange } from '../../views/queue-change.ts'
 import { threadHeaderChannels } from '../../views/thread-header-facts.ts'
 import { ComposerBar } from './composer-bar.ts'
+import { ContextShown } from './context-shown.ts'
 import { FitHeader } from './header-fit.ts'
 import { HoldsMessage, HoldsModel, HoldsPart } from './holds-part.ts'
 import { ReviewCardMessage, ReviewCardModel, ReviewCardPart } from './review-card-part.ts'
@@ -85,6 +86,8 @@ export const ThreadPanelModel = Schema.Struct({
   dropping: Schema.Boolean,
   /** How many pinned header chips a phone's bar has room for (`header-fit.ts`); `null`: all, on a wide page or unmeasured. */
   headerFit: Schema.NullOr(Schema.Number),
+  /** The context column is on screen beside the conversation (`context-shown.ts`); assumed until the first measure. */
+  contextShown: Schema.Boolean,
 })
 export type ThreadPanelModel = typeof ThreadPanelModel.Type
 
@@ -127,6 +130,8 @@ export const ThreadPanelMessage = UiSchema.TaggedEnum({
   DroppedFiles: { files: Schema.Array(PickedFile) },
   /** The phone header measured how many pinned chips fit (`FitHeader`); the rest move into the thread's ⋯. */
   HeaderFitted: { pinned: Schema.NullOr(Schema.Number) },
+  /** The context column came on screen or left it (`ContextShown`): the header and the dock show what it no longer does. */
+  ContextMeasured: { shown: Schema.Boolean },
 })
 
 /**
@@ -346,6 +351,7 @@ const init = (): ThreadPanelStep => {
       dropping: false,
       columnWidth: readColumnWidth(),
       headerFit: null,
+      contextShown: true,
     },
     commands: wrapped(opened.commands, fromThreadView),
   }
@@ -459,6 +465,8 @@ const update = (current: ThreadPanelModel, message: ThreadPanelMessage): ThreadP
       return { model: model.dropping ? { ...model, dropping: false } : model, commands: [] }
     case 'HeaderFitted':
       return { model: model.headerFit === message.pinned ? model : { ...model, headerFit: message.pinned }, commands: [] }
+    case 'ContextMeasured':
+      return { model: model.contextShown === message.shown ? model : { ...model, contextShown: message.shown }, commands: [] }
     case 'DroppedFiles': {
       const settled = { ...model, dropping: false }
       return acceptsFiles(settled)
@@ -713,10 +721,7 @@ const styles = {
     _hover: { backgroundColor: 'bg-hover', color: 'fg' },
     '&[aria-pressed="true"]': { backgroundColor: 'bg-hover', borderColor: 'border', color: 'fg' },
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
-    // A pane as narrow as a phone keeps the title its 200 px: Replay waits in the thread's ⋯ (`tab-menu-view.ts`), and only
-    // Back to live, the way out of a replay, stays beside it, with a 44 px target on a phone.
     phone: { minWidth: '44px', minHeight: '44px' },
-    '@container (inline-size < 30rem)': { '&[aria-pressed="false"]': { display: 'none' } },
   }),
   replayNote: css.class({ margin: 0, paddingBlock: 0.75, color: 'fg-muted', fontSize: 'sm' }),
   runState: css.class({ display: 'inline-flex', flex: 'none', alignItems: 'center', gap: 0.75, color: 'fg-muted', fontSize: 'xs', whiteSpace: 'nowrap' }),
@@ -1056,29 +1061,15 @@ const headerView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thread
                 ? [h.span.class(srOnly).children(runControl.state)]
                 : [h.span.class(runDot(runControl.state)), h.span.class(styles.runWords).children(words)]),
             ),
+        // One home per fact (owner round 44): Replay is the thread ⋯'s entry (`tab-menu-view.ts`); the bar draws only Back
+        // to live, the way out of a replay.
         'core:replay': () =>
-          threadView.threadId === '' || threadView.replay
+          threadView.threadId === '' || threadView.replay || threadView.scrub === null
             ? null
             : h.button
-                .attrs({
-                  type: 'button',
-                  id: scopedId('thread-replay'),
-                  'aria-label': threadView.scrub === null ? 'Replay this thread' : 'Back to live',
-                  'aria-pressed': threadView.scrub === null ? 'false' : 'true',
-                  'data-tip': threadView.scrub === null ? 'Replay this thread' : 'Back to live',
-                })
+                .attrs({ type: 'button', id: scopedId('thread-replay'), 'aria-label': 'Back to live', 'aria-pressed': 'true', 'data-tip': 'Back to live' })
                 .class(styles.replayButton)
-                .on(
-                  'click',
-                  inputs.wrap(
-                    fromThreadView(
-                      ThreadViewMessage.Replay({
-                        event:
-                          threadView.scrub === null ? ThreadReplayEvent.Opened({ at: '' }) : ThreadReplayEvent.Scrubbed({ event: ScrubberEvents.Closed() }),
-                      }),
-                    ),
-                  ),
-                )
+                .on('click', inputs.wrap(fromThreadView(ThreadViewMessage.Replay({ event: ThreadReplayEvent.Scrubbed({ event: ScrubberEvents.Closed() }) }))))
                 .children(h.span.class(iconMasks.clock).attr('aria-hidden', 'true')),
       }),
     )
@@ -1361,6 +1352,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
               .class(styles.context)
               .attr('data-part', 'context-host')
               .attr('data-context-slot', model.threadView.threadId === '' ? undefined : inputs.contextColumn)
+              .onMount(ContextShown({}).pipe(Mount.map(shown => inputs.wrap(ThreadPanelMessage.ContextMeasured({ shown })))))
               .children(inputs.region(ThreadRegions.context, { 'core:context': () => inputs.context('column') })),
           ),
       )

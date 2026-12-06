@@ -11,8 +11,9 @@ export const accountStatusChips = {
 } satisfies UiContribution
 
 /**
- * The thread header's account and model (owner round 8): right after the workspace chip, before the thread's ⋯. Pinned:
- * a phone's one-line header keeps its mark when every other chip folds into the ⋯.
+ * The thread header's account and model (owner round 8): after who is here and before the diff (owner round 44's bar:
+ * title, presence, model, diff, Share, ⋯). Pinned: a phone's one-line header keeps its mark when every other chip folds
+ * into the ⋯.
  */
 export const routeChip = {
   _tag: 'SlotItem',
@@ -20,7 +21,8 @@ export const routeChip = {
   slot: 'thread.header.actions',
   id: 'ai-accounts.route',
   title: 'Account and model',
-  after: ['workspace-jj.chip'],
+  after: ['presence.watching'],
+  before: ['reviews.diff-stat', 'invites.share'],
   // Owner round 38: the model stays in the header, on every thread, whether or not it has a composer: it is how a person
   // sees which model a thread ran on, and "+N" which others before. A phone keeps the provider's mark beside the title.
   pinned: true,

@@ -1,0 +1,61 @@
+import { assert, describe, it } from '@effect/vitest'
+import * as AgentPlan from '@maocode/agent-plan/ui-metadata'
+import * as AiAccounts from '@maocode/ai-accounts/ui-metadata'
+import * as Processes from '@maocode/processes/ui-metadata'
+import { slotWhenHolds } from '@maocode/runtime-contracts/slot-when'
+import { slotCatalog } from '@maocode/runtime-contracts/ui'
+import * as WorkspaceJj from '@maocode/workspace-jj/ui-metadata'
+import { contextPlace } from '../src/web/shell/thread/context-shown.ts'
+
+/**
+ * One home per fact (owner round 44, "too many buttons"): the context column owns where the thread works, what it has to
+ * land and the plan step, so the header and the composer's dock show them only where the column does not. The header's
+ * slot items and the dock's read the column's place (`context`) as a slot param and say with `when` where they draw.
+ */
+
+const drawsAt = (item: { readonly when?: Parameters<typeof slotWhenHolds>[0]['when'] }, context: string) =>
+  slotWhenHolds({ when: item.when, params: { threadId: 't1', context } })
+
+describe('thread header: one home per fact', () => {
+  it('reads the column as shown, folded to its toggle, or absent (a narrow pane or a phone shows the strip)', () => {
+    assert.strictEqual(contextPlace({ shown: true, open: null }), 'column')
+    assert.strictEqual(contextPlace({ shown: true, open: true }), 'column')
+    assert.strictEqual(contextPlace({ shown: true, open: false }), 'folded')
+    assert.strictEqual(contextPlace({ shown: false, open: null }), 'strip')
+    assert.strictEqual(contextPlace({ shown: false, open: false }), 'strip')
+  })
+
+  it('keeps one compact Land in the bar only while the column cannot show its Changes card', () => {
+    assert.isFalse(drawsAt(WorkspaceJj.workspaceChip, 'column'), 'the Changes card has Land')
+    assert.isTrue(drawsAt(WorkspaceJj.workspaceChip, 'folded'), 'a folded column leaves Land one click away in the bar')
+    assert.isTrue(drawsAt(WorkspaceJj.workspaceChip, 'strip'), 'a narrow pane keeps Land in the bar')
+  })
+
+  it('drops the plan line above the composer while the Plan card is on screen', () => {
+    assert.isFalse(drawsAt(AgentPlan.planStepChip, 'column'))
+    assert.isTrue(drawsAt(AgentPlan.planStepChip, 'folded'))
+    assert.isTrue(drawsAt(AgentPlan.planStepChip, 'strip'))
+    // Where the line shows (a narrow pane, a phone), the strip leaves the step to it rather than naming it twice.
+    assert.isFalse(AgentPlan.planCard.strip)
+  })
+
+  it('leaves the meter line to the meter: nothing names the workspace under the composer', () => {
+    const items: ReadonlyArray<{ readonly _tag: string; readonly slot?: string }> = Object.values(WorkspaceJj)
+    assert.deepStrictEqual(
+      items.filter(item => item._tag === 'SlotItem' && item.slot === 'thread.composer.meter'),
+      [],
+    )
+  })
+
+  it('folds the ports into the ⋯ and orders the bar presence, model, diff, Land, Share', () => {
+    assert.strictEqual(Processes.portsChip.placement, 'menu')
+    assert.deepStrictEqual(AiAccounts.routeChip.after, ['presence.watching'])
+    assert.deepStrictEqual(AiAccounts.routeChip.before, ['reviews.diff-stat', 'invites.share'])
+    assert.deepStrictEqual(WorkspaceJj.workspaceChip.before, ['invites.share'])
+  })
+
+  it('catalogues the column place as a param of the header and the dock', () => {
+    for (const name of ['thread.header.actions', 'thread.header.lead', 'thread.composer.dock'])
+      assert.include(slotCatalog.find(entry => entry.name === name)?.params ?? [], 'context', name)
+  })
+})

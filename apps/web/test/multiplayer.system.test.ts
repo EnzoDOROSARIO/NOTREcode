@@ -448,7 +448,13 @@ describe('web: multiplayer presence and follow', () => {
           const playhead = (page: Page) => Effect.promise(() => page.locator('[data-replay-at]').getAttribute('data-replay-at'))
 
           // The presenter opens Replay and steps back to the edit: the transcript is the thread as it was then.
-          yield* Effect.promise(() => presenter.locator('#thread-replay').click())
+          // Replay is the thread ⋯'s entry (owner round 44: one home per action); the bar draws only Back to live.
+          const openReplay = (page: Page) =>
+            Effect.promise(async () => {
+              await page.locator('header button[aria-label="Thread actions"]').first().click()
+              await page.locator('[data-tab-menu-item="replay"]').click()
+            })
+          yield* openReplay(presenter)
           yield* Effect.promise(() => presenter.locator('#replay-dock').waitFor({ state: 'visible', timeout: 30_000 }))
           assert.strictEqual(yield* Effect.promise(() => presenter.locator('#message-draft').count()), 0, 'replay is read-only: no message box')
           for (let step = 0; step < markers.length && (yield* playhead(presenter)) !== edit; step++) {

@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation, jj } from '@maocode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { fill, openSession, platform, press, seeAttached, seeText, type Viewport } from './dev-session.ts'
+import { fill, openSession, platform, press, seeAttached, seeText, type Viewport, waitStep } from './dev-session.ts'
 
 /**
  * VISION 5.18 on the real dev app: a turn that finished with revisions to land ends with dshfiles' turn-end offer, and
@@ -74,7 +74,9 @@ describe('web: Land from the end of the turn', () => {
           yield* seeText(page, `${offer} [data-turn-land-summary]`, '2 revisions to land into main')
           // Only the newest turn offers it.
           assert.strictEqual(yield* Effect.promise(() => page.locator('[data-turn-land="offer"]').count()), 1)
-          yield* seeAttached(page, '[data-land="2"]')
+          // Beside the conversation the column's Changes card has Land (one home per fact), so the header draws none.
+          yield* seeAttached(page, '[data-part="context-column"] [data-context-card="workspace-jj.changes"] [data-context-action="land"]')
+          assert.strictEqual(yield* Effect.promise(() => page.locator('header [data-land]').count()), 0, 'the header leaves Land to the Changes card')
           yield* paths.shoot(page, 'turn-land/desktop-01-offer.png')
           yield* Effect.promise(() => page.locator(`${offer} [data-turn-land-summary]`).click())
           yield* seeText(page, `${offer} ul`, 'feat: the app is ready')
@@ -92,20 +94,18 @@ describe('web: Land from the end of the turn', () => {
           yield* paths.shoot(small, 'turn-land/phone-01-offer.png')
           yield* Effect.promise(() => small.close())
 
-          // The header's question, then the same write; the header chip follows the turn's Land.
+          // The header's question, then the same write; the Changes card follows the turn's Land.
           yield* Effect.promise(() => page.locator(`${offer} [data-turn-land-button]`).click())
           yield* seeText(page, '#page-dialog', 'Rebases onto main, then moves it. Nothing is pushed.')
           yield* paths.shoot(page, 'turn-land/desktop-03-confirm.png')
           yield* Effect.promise(() => page.locator('#page-dialog-confirm').click())
           yield* seeText(page, '[data-turn-land="landed"]', 'Landed 2 revisions into main')
-          yield* Effect.promise(() =>
-            page.waitForFunction(
-              () =>
-                document.querySelector('[data-workspace-place]:not([data-workspace-place="none"])')?.getAttribute('aria-label')?.endsWith('on main') === true,
-              undefined,
-              { timeout: 30_000 },
-            ),
-          )
+          yield* waitStep({
+            page,
+            step: 'the Changes card has nothing left to land',
+            locator: page.locator('[data-context-card="workspace-jj.changes"] [data-context-action="land"]'),
+            state: 'detached',
+          })
           yield* paths.shoot(page, 'turn-land/desktop-04-landed.png')
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),

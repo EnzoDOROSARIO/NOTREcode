@@ -96,6 +96,14 @@ describe('the plan’s pinned step', () => {
             const page = yield* open(viewport)
             yield* openThread(page, thread)
 
+            // One home per fact (owner round 44): on a wide pane the context column's Plan card holds the step, and the
+            // line above the composer gives way to it; folding the column brings the line back.
+            if (viewport.touch !== true) {
+              yield* seeVisible(page, '[data-part="context-column"] [data-context-card="agent-plan.plan"]', 30_000)
+              assert.strictEqual(yield* Effect.promise(() => page.locator(chip).count()), 0, 'the Plan card is the step’s one home beside the conversation')
+              yield* Effect.promise(() => page.locator('[data-part="context-fold"]').click())
+            }
+
             // A chip that was never drawn names itself instead of waiting out the test's budget.
             yield* seeVisible(page, chip, 30_000)
             // `innerText` breaks a flex row at its parts: the

@@ -149,8 +149,9 @@ describe('the thread panel’s regions on the real page', () => {
             // header row's end, right before DSH's trail (the thread's ⋯ and the right panel's toggle, owner round 4).
             assert.isAbove(Math.round(state.chip.top), Math.round(state.header.bottom), 'the chip is below the header, in the composer')
             if (!look.phone && state.trail !== null) {
+              // Replay is the ⋯'s entry; the bar draws only Back to live during a replay (owner round 44).
               const last = state.replay ?? state.runState
-              assert.isAtMost(Math.round(state.runState.right), Math.round(last.left + 1), 'the run state comes before Replay')
+              if (state.replay !== null) assert.isAtMost(Math.round(state.runState.right), Math.round(last.left + 1), 'the run state comes before Replay')
               assert.isAtMost(Math.round(last.right), Math.round(state.trail.left), 'Replay comes before the trail')
               assert.isBelow(Math.round(state.trail.left - last.right), 24, 'the run state and Replay sit at the row’s end, before the trail')
             }

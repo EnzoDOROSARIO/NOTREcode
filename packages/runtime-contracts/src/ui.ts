@@ -51,11 +51,11 @@ export const slotCatalog: ReadonlyArray<SlotCatalogEntry> = [
   { name: 'palette.actions', params: [], what: "The palette's plugin actions." },
   { name: 'settings.sections', params: [], what: 'One Settings page each (contribute a SettingsSection, not a SlotItem).' },
   { name: 'thread.header', params: ['threadId'], what: "A thread panel's top bar." },
-  { name: 'thread.header.lead', params: ['threadId'], what: "The top bar's start group: what the thread is doing (plan progress, ports)." },
+  { name: 'thread.header.lead', params: ['threadId', 'context'], what: "The top bar's start group (ports); `context`: where the context column stands." },
   {
     name: 'thread.header.actions',
-    params: ['threadId'],
-    what: "The top bar's end group: an item placed in the menu, past five items the rest, and on a phone every item not pinned fold into the thread's ⋯.",
+    params: ['threadId', 'context'],
+    what: "The top bar's end group; menu-placed items, those past five and a phone's unpinned ones fold into the ⋯. `context`: column, folded or strip.",
   },
   { name: 'thread.body', params: ['threadId'], what: "A thread panel's body, around the timeline." },
   {
@@ -66,7 +66,7 @@ export const slotCatalog: ReadonlyArray<SlotCatalogEntry> = [
   { name: 'thread.composer.attachments', params: ['threadId'], what: "The composer card's attachment row, above the draft." },
   { name: 'thread.composer.start', params: ['threadId'], what: "The composer card's control row, before the model chip." },
   { name: 'thread.composer.end', params: ['threadId'], what: "The composer card's control row, the model chip, the context ring and Send." },
-  { name: 'thread.composer.dock', params: ['threadId'], what: 'The stack above the composer card: live work, the goal, reminders, plan steps.' },
+  { name: 'thread.composer.dock', params: ['threadId', 'context'], what: 'The stack above the composer card: live work, the goal, reminders, plan steps.' },
   {
     name: 'thread.composer.meter',
     params: ['threadId', 'anchor'],

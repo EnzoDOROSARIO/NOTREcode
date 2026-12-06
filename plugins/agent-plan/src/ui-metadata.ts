@@ -3,7 +3,8 @@ import type { UiContribution } from '@maocode/runtime-contracts/ui'
 /**
  * The plan's pinned step in the composer's dock (DSH's todo panel, first in the stack above the card): "Step 2 of 5 ·
  * Fix the rounding bug · 12s", opening every step with its glyph and how long it took. An island, so the page loads the
- * chip's code from the plugin's own `./ui/plan` export and the entry chunk carries none of it.
+ * chip's code from the plugin's own `./ui/plan` export and the entry chunk carries none of it. One home per fact (owner
+ * round 44): while the context column shows its Plan card, the card is the step's home and this line draws nothing.
  */
 export const planStepChip = {
   _tag: 'SlotItem',
@@ -11,6 +12,7 @@ export const planStepChip = {
   slot: 'thread.composer.dock',
   id: 'agent-plan.pinned-step',
   before: ['goals.row'],
+  when: [{ param: 'context', not: 'column' }],
   title: 'Plan',
   source: { _tag: 'Island', module: '@maocode/agent-plan/ui/plan' },
 } satisfies UiContribution
@@ -45,6 +47,9 @@ export const planCard = {
   query: { operation: 'todos.get', input: { threadId: '{threadId}' } },
   has: { field: 'current' },
   summary: ['{label}'],
+  // A narrow pane keeps the step on its own line above the composer (`planStepChip`): the strip naming it too read it
+  // twice (round 44 council).
+  strip: false,
   delta: { list: 'steps', at: 'completedAt', label: ['{count} done since you looked'] },
   rows: { list: 'steps', label: ['{content}'], state: 'status' },
 } satisfies UiContribution

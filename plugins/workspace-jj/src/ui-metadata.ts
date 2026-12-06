@@ -30,7 +30,8 @@ export const pullRequestPanel = {
 
 /**
  * The header's Land (owner round 38): "↑ 2 to land" while the thread's workspace has revisions above its base, nothing
- * otherwise. A slot item of the thread header, before the thread's ⋯ menu.
+ * otherwise. One home per fact (round 44): the context column's Changes card has Land, so the bar keeps this one compact
+ * chip only where that card is not on screen (the column folded, a narrow pane, a phone), never more than a click away.
  */
 export const workspaceChip = {
   _tag: 'SlotItem',
@@ -39,21 +40,9 @@ export const workspaceChip = {
   id: 'workspace-jj.chip',
   title: 'Land',
   placement: 'bar',
+  before: ['invites.share'],
+  when: [{ param: 'context', not: 'column' }],
   source: { _tag: 'Island', module: '@maocode/workspace-jj/ui/workspace-chip' },
-} satisfies UiContribution
-
-/**
- * dshfiles' "Own workspace" at the start of the meter line under the composer (owner round 38, img5): where the thread
- * works, its distance from the base and its VCS graph, moved out of the header.
- */
-export const workspacePlace = {
-  _tag: 'SlotItem',
-  plugin: 'workspace-jj',
-  slot: 'thread.composer.meter',
-  id: 'workspace-jj.place',
-  title: 'Own workspace',
-  before: ['usage.meter'],
-  source: { _tag: 'Island', module: '@maocode/workspace-jj/ui/workspace-place' },
 } satisfies UiContribution
 
 /**
