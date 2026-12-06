@@ -5,6 +5,7 @@ import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { platform } from './dev-session.ts'
 import { servedBundle, setupLeft } from './served-app.ts'
+import { stopSupervisorOnClose } from './scratch-supervisor.ts'
 
 /**
  * Two browsers, one thread, one real `mao serve` (plan invite-collab C8): the owner at 1280 px invites one person named
@@ -217,6 +218,19 @@ const waitForChipName = (page: Page, name: string) =>
     name,
   )
 
+/** Another person's named caret over this page's composer; a missing one says which carets the page drew instead. */
+const waitForCaret = (page: Page, whose: string, selector: string) =>
+  waitForText(
+    page,
+    `${whose} caret`,
+    (expected: string) => document.querySelector(expected) !== null,
+    selector,
+    () =>
+      page
+        .locator('[data-cursor-participant]')
+        .evaluateAll(carets => `the carets drawn: ${JSON.stringify(carets.map(caret => caret.getAttribute('data-cursor-participant')))}`),
+  )
+
 /** A line in the owner's timeline, as the transcript draws it. */
 const waitForTimeline = (page: Page, text: string) =>
   waitForText(
@@ -259,6 +273,8 @@ describe('web: two browsers, one invitation', () => {
           const ownerToken = `owner-${crypto.randomUUID()}`
           // The bundle first: a build or a wait between releasing the port and binding it would leave the port to anyone.
           const bundle = path.join(yield* servedBundle, 'mao.mjs')
+          // A failed step still stops the home's supervisor before its scratch directory is removed.
+          yield* stopSupervisorOnClose({ home: serveHome, cli: bundle })
           const port = yield* reservePort
           assert.isAbove(port, 0, 'the OS named a free port for the served page')
           const publicUrl = `http://${tailnetHost}:${String(port)}`
@@ -386,7 +402,16 @@ describe('web: two browsers, one invitation', () => {
           yield* Effect.promise(() => owner.locator('[data-presence="watching"] button').click())
           yield* waitFor(owner, 'ul[aria-label="Watching this thread"]')
           assert.include(yield* Effect.promise(() => owner.locator('ul[aria-label="Watching this thread"]').innerText()), 'Bea')
+          // A press opens the list with focus on its first row once the open settles: Escape before that reached no
+          // popover, and the late focus then left the composer the owner had typed in, so its caret went away.
+          yield* waitForText(
+            owner,
+            'focus in the watching list',
+            (list: string) => document.getElementById(list)?.contains(document.activeElement) === true,
+            'presence-list',
+          )
           yield* Effect.promise(() => owner.keyboard.press('Escape'))
+          yield* waitFor(owner, '[data-presence="watching"] button[aria-expanded="false"]')
           yield* Effect.all([waitForShared(owner), waitForShared(guest)], { concurrency: 'unbounded' })
           yield* shoot(owner, 'invite-desktop-02-joined.png')
           yield* shoot(guest, 'invite-phone-02-joined.png')
@@ -400,8 +425,8 @@ describe('web: two browsers, one invitation', () => {
             concurrency: 'unbounded',
           })
           // Each page draws the other's caret under its name, beside its own.
-          yield* waitFor(owner, '[data-cursor-participant^="guest:"]')
-          yield* waitFor(guest, '[data-cursor-participant="owner"]')
+          yield* waitForCaret(owner, 'the guest’s', '[data-cursor-participant^="guest:"]')
+          yield* waitForCaret(guest, 'the owner’s', '[data-cursor-participant="owner"]')
           yield* shoot(owner, 'invite-desktop-03-typing.png')
           yield* shoot(guest, 'invite-phone-03-typing.png')
 
