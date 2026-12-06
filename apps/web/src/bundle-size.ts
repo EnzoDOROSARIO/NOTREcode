@@ -885,7 +885,8 @@ import { type BuiltChunk, buildWeb } from './build.ts'
 // and a grapheme cut the composer's create needs synchronously): 71 221 / 334 493 on this Mac against 71 198 / 334 169.
 // Entry 71 300 → 71 450 and initial 334 600 → 334 900 for multiplayer M7–M8 (the timeline's comment excerpt, the
 // composer's reader line and `reader` region param, a guest page's hidden New thread and `+`): 71 357 / 334 780 on this Mac.
-export const webBudgets = { entryGzipBytes: 71_450, initialGzipBytes: 334_900 } as const
+// Entry 71 450 → 71 500 and initial 334 900 → 335 700 for the Files follow-ups, one highlighter and the thread-wide drop mask: 71 400 / 335 619 on this Mac.
+export const webBudgets = { entryGzipBytes: 71_500, initialGzipBytes: 335_700 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>
