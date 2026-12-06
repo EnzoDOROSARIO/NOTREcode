@@ -119,6 +119,7 @@ Claims about speed or memory need numbers from a command you ran, on named hardw
 4. Version working plans written outside the repo in `plans/` before their chunks land. If no chunks land that day, version the plan by the end of the same day.
 5. Long runs keep a progress table with a "Resume here" line in the relevant plan; commit after each milestone.
 6. `poc/` holds proofs of concept. Each has a README with what it proves, measured numbers and limitations. A PoC is evidence, not product code: port what survives into `packages/`.
+7. Finish partial plans before starting new ones. When a plan's last slice lands, run the `complete-plan` skill: its living facts go into docs or the plugin README, its deferrals into [plans/31-deferred.md](plans/31-deferred.md), and the plan file is deleted.
 
 ## Skills
 
