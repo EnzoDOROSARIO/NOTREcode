@@ -341,8 +341,8 @@ export const runHeadless = (options: HeadlessOptions) => {
             return yield* turn.failure
           }
           const outcome = turn.success
-          // The event transcript holds a native loop's answer. An external agent posts its answer as thread messages, so
-          // the printer reads it back there instead of printing an empty `result`.
+          // The event transcript holds the streamed answer. A turn whose deltas never reached this process (an event fiber
+          // cut before delivery) still posted its answer as thread messages, so the printer reads it back there.
           const answer =
             transcript.text() === '' && outcome.run.kind.startsWith(externalRunPrefix)
               ? yield* answerFromThread(kernel, thread.id, startedAt)
@@ -356,7 +356,7 @@ export const runHeadless = (options: HeadlessOptions) => {
           if (format === 'json') yield* out.line(JSON.stringify(summary))
           if (format === 'stream-json') yield* out.line(JSON.stringify({ ...summary, seq: yield* emitter.next, at: yield* Clock.currentTimeMillis }))
           if (format === 'text') {
-            // Nothing streamed the answer (an external agent publishes no deltas), so print it before the run line.
+            // Nothing streamed the answer, so print the one read back from the thread before the run line.
             if (transcript.text() === '' && answer !== '') yield* out.line(answer)
             yield* out.status(`run ${outcome.run.runId}: ${outcome.run.state}`)
           }

@@ -173,7 +173,7 @@ describe.concurrent('chat', () => {
   )
 
   live(
-    'an external runtime finishes with its run: no wait for an agent.events TurnFinished it never publishes',
+    'an external runtime streams its answer and finishes with its run, the run line on its own line',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -201,14 +201,14 @@ export default claude
         })
 
         assert.isTrue(result.success, result.output)
-        // Completion comes from the run's terminal state (runs.watch replay + runs.get), not from agent.events.
+        // The answer streams as deltas; the runtime's TurnFinished closes its line before the run line.
+        assert.include(result.output, 'prompt:summarize the readme')
         assert.match(result.output, /^run [0-9a-f-]{36}: completed$/m)
         const runs = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['runs', 'list'] })
         assert.match(runs.output, / agent\.external\.claude-code /)
       }),
-    // The fake runtime never publishes agent.events TurnFinished, so finishing at all proves the command settles from
-    // the run's terminal state. It costs two CLI commands and a real child process: 9.6 s measured with eight CPU
-    // burners, where the old 4 s wall-clock bound failed; 30 s covers a loaded runner.
+    // Two CLI commands and a real child process: 9.6 s measured with eight CPU burners, where the old 4 s wall-clock
+    // bound failed; 30 s covers a loaded runner.
     30_000,
   )
 

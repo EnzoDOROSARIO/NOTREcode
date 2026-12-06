@@ -404,7 +404,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               )
             continue
           }
-          const base = { runId, threadId: input.threadId, step: 0 }
+          // The step the message posted below will carry, so the web drops its streamed preview once that message lands.
+          const base = { runId, threadId: input.threadId, step: (yield* Ref.get(step)) + 1 }
           if (event._tag === 'ToolCall') {
             yield* scope.progress({ key: event.callId, label: event.tool, phase: 'started' })
             yield* deps.publish({ _tag: 'ToolCalled', ...base, callId: event.callId, operationId: event.tool, input: event.input })
@@ -413,6 +414,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             yield* scope.progress({ key: event.callId, label: null, phase: event.isError ? 'failed' : 'succeeded' })
             yield* deps.publish({ _tag: 'ToolFinished', ...base, callId: event.callId, isError: event.isError })
           }
+          // A live reader (`mao chat`, `-p`) renders text from deltas only: without one the answer never reaches it.
+          if (event._tag === 'Text' && event.text.trim() !== '') yield* deps.publish({ _tag: 'TextDelta', ...base, delta: event.text })
           const part = partOf(event)
           if (part !== undefined) parts.push(part)
           if (event._tag === 'ToolCall') yield* Ref.update(toolCalls, count => count + 1)
@@ -839,6 +842,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         message: `the external agent exited with ${outcome.exitCode === null ? 'a signal' : `code ${outcome.exitCode}`}${outcome.signal === null ? '' : ` (${outcome.signal})`}${outcome.stderr === '' ? '' : ` (stderr: ${outcome.stderr})`}`,
         hint: failureHint(deps.binary, fullAccess, deps.protocol.failureHint),
       })
+    // A live reader waits for this before it closes the answer it streamed (`mao chat`, `-p`), as for a native turn.
+    yield* deps.publish({ _tag: 'TurnFinished', runId, threadId: input.threadId, step: yield* Ref.get(step), stopReason: 'stop' })
     const output = {
       sessionId: storedSession,
       exitCode: outcome.exitCode,

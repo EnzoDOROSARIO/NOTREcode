@@ -1,5 +1,5 @@
 import { assert, describe } from '@effect/vitest'
-import { agentInterrupt, agentRun, agentsList } from '@maocode/agent-loop'
+import { agentEvents, agentInterrupt, agentRun, agentsList, isAgentProgress } from '@maocode/agent-loop'
 import { Kernel } from '@maocode/kernel'
 import { usageReport } from '@maocode/observability'
 import { runsWatch } from '@maocode/runs'
@@ -57,6 +57,37 @@ describe.concurrent('opencode run --format json', () => {
           )
           const empty = yield* Effect.flip(kernel.invoke(agentRun, { threadId, agent: 'opencode', wait: true }))
           assert.strictEqual(empty._tag, 'NothingToRun')
+        }),
+      ),
+    spawns(1),
+  )
+
+  live(
+    "streams the CLI's answer as text deltas, so `mao chat` prints it and not only the tool lines",
+    () =>
+      withSession('opencode', () =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* threadWith('read the readme')
+          const answer = yield* Effect.forkChild(
+            kernel.stream(agentEvents, { threadId }).pipe(
+              Stream.filter(isAgentProgress),
+              Stream.map(delivery => delivery.event),
+              Stream.filter(event => event._tag === 'TextDelta' && event.delta.includes('done')),
+              Stream.runHead,
+              Effect.timeoutOption('5 seconds'),
+            ),
+            { startImmediately: true },
+          )
+          const run = yield* kernel.invoke(agentRun, { threadId, agent: 'opencode', wait: true })
+          assert.strictEqual(run.state, 'completed')
+          const delta = yield* Fiber.join(answer)
+          assert.isTrue(delta._tag === 'Some' && delta.value._tag === 'Some', 'the final text reached agent.events as a TextDelta')
+          if (delta._tag !== 'Some' || delta.value._tag !== 'Some') return
+          const posted = (yield* messagesOf(threadId)).find(message => message.parts.some(part => part._tag === 'Text' && part.text.includes('done')))
+          const stamp = posted?.parts.find(part => part._tag === 'Extension' && part.kind === 'agent.step')
+          // The web keeps a streamed preview until the message stamped with the same step arrives (`timeline.ts` livePosted).
+          assert.deepInclude(stamp?._tag === 'Extension' ? stamp.data : undefined, { runId: run.runId, step: delta.value.value.step })
         }),
       ),
     spawns(1),

@@ -1,4 +1,4 @@
-import { agentEvents, agentInterrupt, agentRun, isAgentProgress, turnRunKind, type AgentEvent } from '@maocode/agent-loop/contracts'
+import { agentEvents, agentInterrupt, agentRun, isAgentProgress, type AgentEvent } from '@maocode/agent-loop/contracts'
 import { type OperationDef, type StreamKind, type UnaryKind } from '@maocode/kernel'
 import {
   type PendingApproval,
@@ -410,10 +410,10 @@ const runTurn = <R>(options: TurnOptions<R>): Effect.Effect<TurnOutcome, CliFail
           yield* Deferred.await(parkRendered).pipe(Effect.raceFirst(Deferred.await(followerDone)), Effect.timeoutOption('5 seconds'))
       }
       const run = yield* settle(calls, runId, options.decide)
-      // The native loop publishes TurnFinished before its run settles, so waiting for it flushes queued deltas. An
-      // external runtime publishes no agent.events: its terminal run state is the completion signal. Bounded either way,
-      // and cut short by a follower that stopped, since nothing is left to flush.
-      if (run.state === 'completed' && run.kind === turnRunKind)
+      // Both the native loop and an external runtime publish TurnFinished before their run settles, so waiting for it
+      // flushes queued deltas and closes the streamed answer's line. Bounded, and cut short by a follower that stopped,
+      // since nothing is left to flush.
+      if (run.state === 'completed')
         yield* Deferred.await(turnFinished).pipe(Effect.raceFirst(Deferred.await(follower.signalled)), Effect.timeoutOption('5 seconds'))
       return { run, steps: yield* Ref.get(steps) }
     }).pipe(Effect.forkDetach({ startImmediately: true }))
@@ -496,9 +496,9 @@ const attachTurn = <R>(options: {
         ),
       ),
     )
-    // The loop publishes `TurnFinished` before its run settles, so waiting for that delivery (bounded) flushes the deltas
-    // the journal's terminal state overtook. An external runtime publishes none: the bound is the whole wait, cut short
-    // by a follower that stopped, since no delivery is coming to flush.
+    // Every agent runtime publishes `TurnFinished` before its run settles, so waiting for that delivery (bounded) flushes
+    // the deltas the journal's terminal state overtook; a failed or cancelled run publishes none, so the bound is the whole
+    // wait, cut short by a follower that stopped, since no delivery is coming to flush.
     yield* Deferred.await(flushed).pipe(Effect.raceFirst(Deferred.await(follower.signalled)), Effect.timeoutOption('5 seconds'))
     yield* Fiber.interrupt(events)
     const lastSeen = yield* Ref.get(cursor)
