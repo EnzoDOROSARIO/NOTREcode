@@ -508,8 +508,8 @@ const styles = {
   }),
   folderMini: css.class({ width: '8px', height: '8px', overflow: 'visible', '& > span': { transform: 'scale(0.5)', transformOrigin: '0 0' } }),
   railIcon: css.class({ display: 'inline-flex', color: 'inherit', '& svg': { width: '18px', height: '18px' } }),
-  // A rail item's one-click Hide (owner round 12): a small × in its top-right corner while hovered or focused, as a
-  // browser's tab close; a finger has the long-press menu's Hide from rail instead.
+  // A rail item's one-click Remove from strip (owner round 12): a small × in its top-right corner while hovered or
+  // focused, as a browser's tab close; a finger has the long-press menu's Remove from strip instead.
   railHide: css.class({
     position: 'absolute',
     top: '1px',
@@ -1119,8 +1119,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
     /** A phone switcher item's tab menu, hung from the item itself (`tab:<panel>|<anchor>`, as the thread's ⋯ hangs it). */
     const switchMenu = (panel: Panel) => wrap(LayoutMessage.ToggledMenu({ menu: `tab:${panel.id}|${switchId(panel)}` }))
 
-    const keyedMenu = (panel: Panel, key: { readonly key: string; readonly shift: boolean }) =>
-      (key.shift && key.key === 'F10') || key.key === 'ContextMenu' ? tabMenu(panel) : undefined
+    const keyedMenu = (key: { readonly key: string; readonly shift: boolean }) => (key.shift && key.key === 'F10') || key.key === 'ContextMenu'
 
     /** The `+` after a strip's last tab (DSH's New tab), or under a rail's last item: a new tab in that group. */
     const newTabButton = (group: Group, rail: boolean): Out =>
@@ -1169,8 +1168,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
           .on(
             'keydown',
             key => {
-              const menu = keyedMenu(panel, key)
-              if (menu !== undefined) return menu
+              if (keyedMenu(key)) return tabMenu(panel)
               // A modified key is a layout command (Ctrl+Alt+Enter maximizes), answered by the document listener.
               if (key.ctrl || key.alt || key.meta) return undefined
               // A focused tab activates like a button: Enter or Space shows that panel, whatever tab came before it.
@@ -1711,8 +1709,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         .on(
           'keydown',
           key => {
-            const menu = keyedMenu(panel, key)
-            if (menu !== undefined) return menu
+            if (keyedMenu(key)) return tabMenu(panel)
             if (key.ctrl || key.alt || key.meta) return undefined
             const neighbour =
               key.key === 'ArrowDown'
@@ -1739,8 +1736,8 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
             .class(styles.railHide)
             .attr('tabindex', '-1')
             .attr('data-wb-rail-hide', panel.id)
-            .attr('aria-label', `Hide ${title} from the rail`)
-            .attr('data-tip', model.phone ? undefined : 'Hide from rail')
+            .attr('aria-label', `Remove ${title} from the strip`)
+            .attr('data-tip', model.phone ? undefined : 'Remove from strip')
             .attr('data-tip-side', 'right')
             // Its own press: the item under it starts no drag, and its click neither shows nor collapses the item.
             .on('pointerdown', focusOnly(group.id))
@@ -1925,6 +1922,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
           .attr('aria-expanded', String(open))
           .attr('aria-controls', `wb-rail-add-${side}`)
           .on('click', wrap(LayoutMessage.ToggledMenu({ menu: menuKey })))
+          .on('keydown', key => (keyedMenu(key) ? wrap(LayoutMessage.ToggledMenu({ menu: menuKey })) : undefined), { preventDefault: true })
           .children(glyph('plus')),
         railPopover({
           id: `wb-rail-add-${side}`,
@@ -2071,12 +2069,8 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
                             icon: item.action,
                           }),
                         ),
-                        menuItem({
-                          label: side === 'left' ? 'Hide the left sidebar' : 'Hide the right sidebar',
-                          message: LayoutMessage.ToggledDock({ side }),
-                          data: ['data-wb-dock-toggle', side],
-                          icon: 'toLeft',
-                        }),
+                        // Collapse folds the column, its icon staying; the rail icon's own menu has Remove from strip.
+                        menuItem({ label: 'Collapse', message: LayoutMessage.ToggledDock({ side }), data: ['data-wb-dock-toggle', side], icon: 'toLeft' }),
                         menuItem({
                           label: `Close ${title}`,
                           message: LayoutMessage.ClosedTab({ panel: shown.id }),

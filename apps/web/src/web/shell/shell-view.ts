@@ -451,7 +451,19 @@ export const makeShellView = (options: ShellViewOptions) => {
       canAttach: item !== undefined && !item.threadView.busy && item.threadView.pending.length < maxPending,
       enabledPlugins: model.enabledPlugins,
       pluginsLoaded: model.pluginsLoaded,
+      hiddenViews: hiddenViews(model),
     }
+  }
+
+  /** The views removed from either rail's strip, named as their tabs are: the palette's Show rows. */
+  const hiddenViews = (model: ShellModel) => {
+    const { docks, panels } = model.panels.layout
+    return [...(docks?.left.hidden ?? []), ...(docks?.right.hidden ?? [])].flatMap(id => {
+      const panel = panels[id]
+      return panel === undefined
+        ? []
+        : [{ panel: id, title: ShellRead.panelTitle(model, panel) ?? panel.title ?? registry.kind(panel.kind)?.title ?? panel.kind }]
+    })
   }
 
   /** The picker: the shell's picker state published for it, on the page only while it is open. */
@@ -606,9 +618,13 @@ export const makeShellView = (options: ShellViewOptions) => {
                   'core:rail-undo': () =>
                     model.railUndo === null
                       ? null
-                      : h.div
-                          .class(styles.seat)
-                          .children(RailUndo(h, { key: 'rail-undo', props: { title: model.railUndo.title }, onEmit: () => ShellMessage.UndidRailHide() })),
+                      : h.div.class(styles.seat).children(
+                          RailUndo(h, {
+                            key: 'rail-undo',
+                            props: { title: model.railUndo.title, last: model.railUndo.last },
+                            onEmit: () => ShellMessage.UndidRailHide(),
+                          }),
+                        ),
                 },
               }),
               layoutView(h, model.panels, {

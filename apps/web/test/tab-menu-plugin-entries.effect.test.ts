@@ -62,3 +62,23 @@ describe("a tab's menu offers Open another in a tab", () => {
     }),
   )
 })
+
+/**
+ * The lead's review of round 33 item 9 (VS Code's activity-bar Hide / Hide from activity bar): a rail item's menu names
+ * both ways to hide, Collapse first (the column folds, its icon stays), then Remove from strip.
+ */
+describe("a rail item's menu offers Collapse and Remove from strip", () => {
+  it.effect('Collapse folds its sidebar through page.sidebar.collapse; Remove from strip runs page.rail.hide', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(TabMenuView, { facts: facts({ threadId: '', pluginEntries: [], place: 'right' }), submenu: '', header: false })
+      s.expect(Locator.attr('data-tab-menu-item', 'rail:collapse'))
+        .toHaveText('Collapse')
+        .expect(Locator.attr('data-tab-menu-item', 'rail:hide'))
+        .toHaveText('Remove from strip')
+        .childEmit(Menu, 'tab-menu', MenuEvents.Picked({ value: 'rail:collapse' }))
+        .emitted({ _tag: 'Ran', command: { id: 'page.sidebar.collapse', input: { side: 'right', collapsed: true } } })
+        .childEmit(Menu, 'tab-menu', MenuEvents.Picked({ value: 'rail:hide' }))
+        .emitted({ _tag: 'Ran', command: { id: 'page.rail.hide', input: { panel: 'p1', hidden: true } } })
+    }),
+  )
+})

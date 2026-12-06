@@ -55,10 +55,43 @@ describe('rail and sidebar right click', () => {
         .toHaveAttribute('aria-expanded', 'true')
         .mounted(RailPopoversChunk.mount, LayoutMessage.LoadedBody({ key: RailPopoversChunk.key }))
         .expect(Locator.attr('data-wb-rail-hidden-row', notes))
-        .toHaveAccessibleName('Show Notes on the rail')
+        .toHaveAccessibleName('Notes')
         .click(Locator.attr('data-wb-rail-hidden-row', notes))
         .expect(Locator.attr('data-wb-rail-item', notes))
         .toExist()
+    }),
+  )
+
+  /**
+   * The lead's review: the strip's right click is a checklist of every tool (VS Code's activity-bar menu): the views on
+   * the rail checked, the hidden ones not, each a switch; unchecking one removes it from the strip.
+   */
+  it.effect('the list is a checklist: a view on the strip is checked and unchecking it removes it from the strip', () =>
+    Effect.gen(function* () {
+      const { s, notes, counter } = yield* scene
+      s.fire(Locator.attr('data-wb-rail', 'left'), 'contextmenu')
+        .mounted(RailPopoversChunk.mount, LayoutMessage.LoadedBody({ key: RailPopoversChunk.key }))
+        .expect(Locator.attr('data-wb-rail-check', counter))
+        .toHaveAttribute('aria-checked', 'true')
+        .expect(Locator.attr('data-wb-rail-check', counter))
+        .toHaveAttribute('role', 'menuitemcheckbox')
+        .expect(Locator.attr('data-wb-rail-hidden-row', notes))
+        .toHaveAttribute('aria-checked', 'false')
+        .click(Locator.attr('data-wb-rail-check', counter))
+        .expect(Locator.attr('data-wb-rail-item', counter))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('Shift+F10 on the strip’s + opens the same checklist, for a keyboard', () =>
+    Effect.gen(function* () {
+      const { s } = yield* scene
+      s.keydown(Locator.attr('data-wb-rail-add', 'left'), 'F10', { shift: true })
+        .expect(Locator.attr('data-wb-rail-add', 'left'))
+        .toHaveAttribute('aria-expanded', 'true')
+        .mounted(RailPopoversChunk.mount, LayoutMessage.LoadedBody({ key: RailPopoversChunk.key }))
+        .expect(Locator.attr('role', 'menuitemcheckbox'))
+        .toHaveCount(2)
     }),
   )
 
@@ -68,7 +101,7 @@ describe('rail and sidebar right click', () => {
       s.fire(Locator.attr('data-wb-dock-header', 'left'), 'contextmenu')
         .resolve(LoadPresets, LayoutMessage.LoadedPresets({ presets: [] }))
         .expect(Locator.inside(Locator.attr('role', 'menu'), Locator.attr('data-wb-dock-toggle', 'left')))
-        .toHaveText('Hide the left sidebar')
+        .toHaveText('Collapse')
         .click(Locator.inside(Locator.attr('role', 'menu'), Locator.attr('data-wb-dock-toggle', 'left')))
         .expect(Locator.attr('data-wb-dock-pane'))
         .toBeAbsent()

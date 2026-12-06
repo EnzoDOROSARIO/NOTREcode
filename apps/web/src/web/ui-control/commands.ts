@@ -72,6 +72,7 @@ const specs = {
   'rail.reorder': { affects: ['layout.docks', 'layout.panels'] },
   'rail.hide': { affects: ['layout.docks'] },
   'rail.reset': { affects: ['layout.docks'] },
+  'sidebar.collapse': { affects: ['layout.docks'] },
   'thread.rename': { affects: [Tabs] },
   // The person's name for a kind (`web.panelNames`): the rail and the tabs draw it.
   'panel.rename': { affects: [Tabs, 'kernel'] },

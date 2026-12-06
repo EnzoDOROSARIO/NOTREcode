@@ -100,6 +100,8 @@ export const PaletteContext = Schema.Struct({
   enabledPlugins: Schema.Array(Schema.String),
   /** Whether `plugins.list` has answered; before it has, no row is hidden. */
   pluginsLoaded: Schema.Boolean,
+  /** The views removed from a rail's strip, each offered as Show <view>; absent or empty when there is none. */
+  hiddenViews: Schema.optionalKey(Schema.Array(Schema.Struct({ panel: Schema.String, title: Schema.String }))),
 })
 export type PaletteContext = typeof PaletteContext.Type
 

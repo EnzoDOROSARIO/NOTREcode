@@ -11,8 +11,8 @@ import { PaletteCommand, pageCommandId } from '../ui-control/palette-command.ts'
  * A tab's menu as drawn (DSH's, owner round 4): Pin tab and Edit title, a thread's @Mention thread, Change status › and
  * Copy ›, then Close tab, Close other tabs, Close tabs to the right, and Layout ›, each with its icon. Every entry runs a
  * typed page command (`page.tab.*`, `page.thread.*`): the palette, WebMCP and a test run the same ones without a mouse.
- * A tab that is not a thread offers what applies to any tab: Pin, Close… and Layout; a sidebar's rail item adds Hide from
- * rail and Organize rail…
+ * A tab that is not a thread offers what applies to any tab: Pin, Close… and Layout; a sidebar's rail item adds Collapse,
+ * Remove from strip and Organize rail…
  *
  * DSH's "Show plugin in thread panel" and "Show in thread panel" are not here: maocode has no thread side panel to show
  * a plugin or a thread in (a thread tab is the thread panel); Layout › moves a tab into a sidebar instead.
@@ -151,11 +151,13 @@ const sectionsOf = (facts: TabFacts): ReadonlyArray<ReadonlyArray<Entry>> => [
     { value: 'close-right', label: 'Close tabs to the right', icon: 'close', disabled: !facts.rightClosable },
   ],
   [{ value: 'layout', label: 'Layout', icon: 'panel', entries: layoutEntries(facts) }],
-  // A rail item's own (VS Code's activity bar menu): hide it from the rail, or arrange the whole rail.
+  // A rail item's own (VS Code's activity bar menu): the two ways to hide it, labelled, Collapse first (the column folds,
+  // its icon stays) then Remove from strip; or arrange the whole rail.
   ...(facts.place === 'left' || facts.place === 'right'
     ? [
         [
-          { value: 'rail:hide', label: 'Hide from rail', icon: 'collapse' },
+          { value: 'rail:collapse', label: 'Collapse', icon: 'sidebar' },
+          { value: 'rail:hide', label: 'Remove from strip', icon: 'collapse' },
           { value: 'rail:organize', label: 'Organize rail…', icon: 'sidebar' },
         ] satisfies ReadonlyArray<Entry>,
       ]
@@ -190,10 +192,11 @@ const commandOf = (facts: TabFacts, value: string): PaletteCommand | undefined =
       return option === '' ? undefined : run('tab.layout', { ...tab, action: option })
     case 'plugin':
       return option === '' ? undefined : { id: option, input: thread }
-    case 'rail':
-      return option === 'hide'
-        ? run('rail.hide', { panel: facts.panel, hidden: true })
-        : run('rail.organize', { side: facts.place === 'right' ? 'right' : 'left' })
+    case 'rail': {
+      const side = facts.place === 'right' ? 'right' : 'left'
+      if (option === 'hide') return run('rail.hide', { panel: facts.panel, hidden: true })
+      return option === 'collapse' ? run('sidebar.collapse', { side, collapsed: true }) : run('rail.organize', { side })
+    }
     default:
       return undefined
   }

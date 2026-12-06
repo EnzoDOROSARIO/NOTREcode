@@ -150,7 +150,7 @@ describe('rail polish scenes', () => {
       const { s, idOf } = yield* scene(false)
       const notes = idOf('notes')
       s.expect(Locator.attr('data-wb-rail-hide', notes))
-        .toHaveAccessibleName('Hide Notes from the rail')
+        .toHaveAccessibleName('Remove Notes from the strip')
         .click(Locator.attr('data-wb-rail-hide', notes))
         .expect(Locator.attr('data-wb-rail-item', notes))
         .toBeAbsent()

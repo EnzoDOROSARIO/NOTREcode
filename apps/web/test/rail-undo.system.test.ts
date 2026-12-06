@@ -24,7 +24,7 @@ describe('rail undo', () => {
             await usage.locator('[data-wb-rail-hide]').click()
           })
           yield* seeVisible(page, '#rail-undo')
-          assert.include(yield* Effect.promise(() => page.locator('#rail-undo').innerText()), 'Usage hidden from the rail')
+          assert.include(yield* Effect.promise(() => page.locator('#rail-undo').innerText()), 'Usage removed from the strip')
           assert.strictEqual(yield* Effect.promise(() => usage.count()), 0, 'hidden')
           yield* paths.shoot(page, 'dogfood-fixes/13-rail-undo-desktop.png')
           yield* Effect.promise(() => page.locator('[data-rail-undo]').click())

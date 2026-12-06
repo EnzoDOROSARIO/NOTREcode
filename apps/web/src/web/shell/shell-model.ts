@@ -65,8 +65,11 @@ export const ShellModel = Schema.Struct({
   connectionNow: Schema.Number,
   /** The connection came back after a drop: the bar says so for a moment, then fades. */
   reconnected: Schema.Boolean,
-  /** The view the rail's × just hid: a toast offers Undo for a few seconds (a mis-click one pixel off its icon). */
-  railUndo: Schema.NullOr(Schema.Struct({ panel: Schema.String, title: Schema.String })),
+  /**
+   * The view just removed from a rail's strip: a toast offers Undo for a few seconds (a mis-click one pixel off its icon).
+   * `last`: the side it was the last view of, which folded away with it; `null` while that side keeps a view.
+   */
+  railUndo: Schema.NullOr(Schema.Struct({ panel: Schema.String, title: Schema.String, last: Schema.NullOr(Schema.Literals(['left', 'right'])) })),
   /**
    * Who the focused thread panel follows (M2): `live` while it tracks their thread and scroll, `false` once an own
    * input stopped it and the bar offers Resume for a moment. Transient: never in the URL.

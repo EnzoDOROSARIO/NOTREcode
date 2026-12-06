@@ -841,7 +841,15 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * Undo. `node apps/web/src/bundle-size.ts` on this Mac: initial 325 605 B gz against main@origin uoutknmz's 325 494
  * (entry unchanged, 65 991); the renderer is already a shared chunk the Settings code loads, nothing of it moves later.
  */
-export const webBudgets = { entryGzipBytes: 66_090, initialGzipBytes: 325_710 } as const
+/*
+ * Entry 66 090 → 66 420 and initial 325 710 → 326 030 on 2026-12-06 for the lead's review of round 33 item 9: the last view
+ * removed from a side's strip folds that side (the shell's update, at the click), the palette's Show <view> rows read the
+ * hidden views from the shell, `page.sidebar.collapse`, and the strip's + opens its checklist on Shift+F10. `node
+ * apps/web/src/bundle-size.ts` on this Mac: entry 66 312 / initial 325 923 B gz against 65 991 / 325 605 before it. The
+ * rail item's menu, the checklist, the toast and its key glyphs already load with their first use; dropping the shell
+ * update's `Layouts` import and the sidebar menu's second Remove from strip trimmed it from +342 B gz.
+ */
+export const webBudgets = { entryGzipBytes: 66_420, initialGzipBytes: 326_030 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

@@ -143,6 +143,8 @@ const styles = {
   chevron: css.class({ transform: 'rotate(-90deg)', transitionProperty: 'transform', transitionDuration: 'fast' }),
   count: css.class({ color: 'fg-subtle', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
   indent: css.class({ flex: 'none', width: '12px' }),
+  // A checklist row's mark, drawn while it is checked (VS Code's menu check, at the row's end as macOS' View menu).
+  check: css.class({ flex: 'none', width: '16px', color: 'fg-muted', textAlign: 'center', '[aria-checked="true"] > &': { '&::before': { content: '"✓"' } } }),
 }
 
 /** A rail view as a phone's sheet lists it. */
@@ -458,10 +460,35 @@ const addContents = <M, R>(
   const openKind = (kind: string) =>
     wrap(LayoutMessage.OpenedPanel({ kind, params: {}, to: { _tag: 'Dock', side: options.side, index: options.end }, move: true }))
   // The views hidden from this rail come first, each one click from coming back (owner round 33 item 9).
+  const titled = (panel: Panel) => query === '' || inputs.titleOf(panel).toLowerCase().includes(query)
   const hidden = Rail.hiddenOf(Layouts.docksOf(model.layout)[options.side])
     .flatMap(id => model.layout.panels[id] ?? [])
-    .filter(panel => query === '' || inputs.titleOf(panel).toLowerCase().includes(query))
+    .filter(titled)
+  // A wide page's list is a checklist of every view (VS Code's activity-bar menu): the ones on the strip checked, and
+  // unchecking one removes it from the strip. A phone's sheet lists them to open instead (`rail` above).
+  const strip = model.phone
+    ? []
+    : railShown(inputs, options.side, options.tabs)
+        .flatMap(entry => (entry._tag === 'Panel' ? [entry.panel] : entry.members))
+        .filter(titled)
   const showHidden = (panel: Panel) => wrap(LayoutMessage.EditedRail({ edit: { _tag: 'SetHidden', panel: panel.id, hidden: false } }))
+  const checkRow = (panel: Panel, checked: boolean) =>
+    h.button
+      .key(`${checked ? 'on' : 'hidden'}-${panel.id}`)
+      .attr('type', 'button')
+      .attr('role', 'menuitemcheckbox')
+      .attr('aria-checked', String(checked))
+      .class(inputs.classes.menuItem)
+      .attr(checked ? 'data-wb-rail-check' : 'data-wb-rail-hidden-row', panel.id)
+      .on('click', wrap(LayoutMessage.EditedRail({ edit: { _tag: 'SetHidden', panel: panel.id, hidden: checked } })))
+      .children(
+        h.span
+          .class(inputs.classes.icon)
+          .attr('aria-hidden', 'true')
+          .children(h.span.class(inputs.iconOf(panel.kind))),
+        h.span.class(inputs.classes.grow).children(inputs.titleOf(panel)),
+        h.span.class(styles.check).attr('aria-hidden', 'true'),
+      )
   return [
     h.input
       .attr('type', 'search')
@@ -483,29 +510,16 @@ const addContents = <M, R>(
       .attr('aria-label', 'Views')
       .class(styles.list)
       .children(
-        onRail ? h.p.class(inputs.classes.heading).attr('aria-hidden', 'true').children('On the rail') : null,
+        onRail || strip.length > 0 ? h.p.class(inputs.classes.heading).attr('aria-hidden', 'true').children('On the rail') : null,
         ...railRows(inputs, rail),
+        ...strip.map(panel => checkRow(panel, true)),
         hidden.length === 0 ? null : h.p.class(inputs.classes.heading).attr('aria-hidden', 'true').children('Hidden'),
-        ...hidden.map(panel =>
-          h.button
-            .key(`hidden-${panel.id}`)
-            .attr('type', 'button')
-            .attr('role', 'menuitem')
-            .class(inputs.classes.menuItem)
-            .attr('data-wb-rail-hidden-row', panel.id)
-            .attr('aria-label', `Show ${inputs.titleOf(panel)} on the rail`)
-            .on('click', showHidden(panel))
-            .children(
-              h.span
-                .class(inputs.classes.icon)
-                .attr('aria-hidden', 'true')
-                .children(h.span.class(inputs.iconOf(panel.kind))),
-              h.span.class(inputs.classes.grow).children(inputs.titleOf(panel)),
-            ),
-        ),
-        (onRail || hidden.length > 0) && kinds.length > 0 ? h.p.class(inputs.classes.heading).attr('aria-hidden', 'true').children('Add to the rail') : null,
+        ...hidden.map(panel => checkRow(panel, false)),
+        (onRail || strip.length > 0 || hidden.length > 0) && kinds.length > 0
+          ? h.p.class(inputs.classes.heading).attr('aria-hidden', 'true').children('Add to the rail')
+          : null,
         kinds.length === 0
-          ? onRail || hidden.length > 0
+          ? onRail || strip.length > 0 || hidden.length > 0
             ? null
             : h.p.class(styles.note).children(`No view matches “${model.menuText.trim()}”.`)
           : kinds.map(kind =>

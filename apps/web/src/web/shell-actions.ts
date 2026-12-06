@@ -1673,6 +1673,28 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       const hidden = call.model.panels.layout.docks?.left.hidden?.includes(call.input.panel) ?? false
       return railEdit(call, { _tag: 'SetHidden', panel: call.input.panel, hidden: call.input.hidden ?? !hidden })
     },
+    // VS Code's View › Open View: every view removed from the strip is one palette row from coming back.
+    palette: query =>
+      (query.hiddenViews ?? []).map(view => ({
+        key: view.panel,
+        label: `Show ${view.title}`,
+        keywords: `show rail strip sidebar hidden ${view.title}`,
+        input: { panel: view.panel, hidden: false },
+      })),
+  }),
+  action({
+    name: 'sidebar.collapse',
+    webmcpLocal: true,
+    title: 'Collapse or open a sidebar',
+    description:
+      "Folds a sidebar's column (`collapsed: true`) or opens it again (`false`; left out, it flips), as a rail item's Collapse, its own click or Ctrl+Alt+B (Ctrl+Alt+Shift+B on the right) does: its rail icons stay, unlike page.rail.hide.",
+    input: Schema.Struct({ side: DockSide, collapsed: Schema.optionalKey(Schema.Boolean) }),
+    run: call => {
+      const collapsed = Layouts.docksOf(call.model.panels.layout)[call.input.side].collapsed
+      return (call.input.collapsed ?? !collapsed) === collapsed
+        ? []
+        : [call.m.GotPanelsMessage({ message: LayoutMessage.ToggledDock({ side: call.input.side }) })]
+    },
   }),
   action({
     name: 'rail.reset',
@@ -1991,7 +2013,8 @@ export const paletteless = {
   'rail.folder.add': 'it needs a view and a folder: a drop on a rail icon, or the folder picker in Organize rail, runs it',
   'rail.folder.remove': "it needs a view: dragging it out of its folder, or Organize rail's folder picker, runs it",
   'rail.reorder': 'it needs an item and a place: a drag on the rail or in Organize rail, or Alt+↑/↓ on a row, runs it',
-  'rail.hide': "it needs a view: Organize rail's switch per view runs it",
+  'rail.hide': "it needs a view: Organize rail's switch per view runs it, and a view off the strip is listed as Show <view>",
+  'sidebar.collapse': "Ctrl+Alt+B (Ctrl+Alt+Shift+B on the right), a rail item's Collapse and a click on the shown rail icon run it",
   'presence.follow': 'it needs a participant: a row of the watching chip in the thread header runs it',
   'presence.unfollow': 'the follow bar’s Stop runs it, and any own key, wheel or press ends following',
   'thread.rename': 'a thread tab’s Edit title (page.tab.rename, listed) and the thread list’s Rename run it',

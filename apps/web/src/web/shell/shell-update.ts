@@ -17,7 +17,7 @@ import { Palette, paletteInitial } from '../views/palette.ts'
 import { Picker, pickerClosed, pickerInitial, pickerOpened } from '../views/picker.ts'
 import type { RowObject } from '../views/row-object.ts'
 import { ChromeParts, type IslandHostMessage, SettingsDialogMessage } from './chrome-parts.ts'
-import type { Panel } from '@maocode/docklayout/tree'
+import type { Layout, Panel } from '@maocode/docklayout/tree'
 import { readLastThreadPanel, RememberLastThreadPanel } from './last-thread.ts'
 import { railToOffer, readRailOffered, RememberRailOffered } from './rail-offers.ts'
 import { SettingsSectionsMessage, SettingsSectionsPart } from './settings-sections-part.ts'
@@ -114,6 +114,17 @@ const railTitle = (model: ShellModel, id: string): string => {
   if (panel === undefined) return 'The view'
   return ShellRead.panelTitle(model, panel) ?? panel.title ?? registry.kind(panel.kind)?.title ?? panel.kind
 }
+
+/** The side whose strip `panel` left with no view on it, or `null` while that side keeps one (or it is no rail view). */
+const emptiedSide = (layout: Layout, panel: string): 'left' | 'right' | null => {
+  const side = (['left', 'right'] as const).find(each => layout.groups[layout.docks?.[each].group ?? '']?.panels.includes(panel))
+  const dock = side === undefined ? undefined : layout.docks?.[side]
+  const shown = layout.groups[dock?.group ?? '']?.panels.filter(id => !(dock?.hidden ?? []).includes(id))
+  return side !== undefined && shown?.length === 0 ? side : null
+}
+
+/** Whether a side's column is folded (a layout with no docks folds none). */
+const folded = (layout: Layout, side: 'left' | 'right') => layout.docks?.[side].collapsed ?? false
 
 /** A thread tab to open: the new-thread page or a thread, in the focused tab (`replace`) or a given one (`panel`). */
 interface ThreadPanelOpening {
@@ -573,10 +584,20 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         return step({ ...model, nextAttempt: null }, [model.status === 'closed' ? ReloadPage.make() : RetryConnection.make()])
       case 'SettledReconnect':
         return step({ ...model, reconnected: false })
-      case 'UndidRailHide':
-        return model.railUndo === null
-          ? step(model)
-          : runCommand({ ...model, railUndo: null }, { id: pageCommandId('rail.hide'), input: { panel: model.railUndo.panel, hidden: false } })
+      case 'UndidRailHide': {
+        const undo = model.railUndo
+        if (undo === null) return step(model)
+        // The side the view was the last of opens again with it.
+        const reopened =
+          undo.last !== null && folded(model.panels.layout, undo.last)
+            ? layout.layoutUpdate(model.panels, LayoutMessage.ToggledDock({ side: undo.last }))
+            : { model: model.panels, commands: [] }
+        const ran = runCommand(
+          { ...model, panels: reopened.model, railUndo: null },
+          { id: pageCommandId('rail.hide'), input: { panel: undo.panel, hidden: false } },
+        )
+        return step(ran.model, [...lifted(reopened.commands, toPanels), ...ran.commands])
+      }
       case 'SettledRailUndo':
         return step(model.railUndo?.panel === message.panel ? { ...model, railUndo: null } : model)
       case 'Followed':
@@ -873,13 +894,18 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         }
         const asked = message.message._tag === 'BodyEmitted' ? bodyAsked(model, message.message.event) : undefined
         if (asked !== undefined) return asked
-        const next = layout.layoutUpdate(model.panels, message.message)
         const edited = message.message
-        // A view hidden from the rail leaves a toast with Undo (DSH and Linear undo a removal instead of asking first).
-        const railUndo =
-          edited._tag === 'EditedRail' && edited.edit._tag === 'SetHidden' && edited.edit.hidden
-            ? { panel: edited.edit.panel, title: railTitle(model, edited.edit.panel) }
-            : model.railUndo
+        const removed = edited._tag === 'EditedRail' && edited.edit._tag === 'SetHidden' && edited.edit.hidden ? edited.edit.panel : undefined
+        const updated = layout.layoutUpdate(model.panels, message.message)
+        // The last view removed from a side's strip folds that side away with it (VS Code hides an emptied activity bar).
+        const last = removed === undefined ? null : emptiedSide(updated.model.layout, removed)
+        const fold =
+          last !== null && !folded(updated.model.layout, last)
+            ? layout.layoutUpdate(updated.model, LayoutMessage.ToggledDock({ side: last }))
+            : { model: updated.model, commands: [] }
+        const next = { model: fold.model, commands: [...updated.commands, ...fold.commands] }
+        // A view removed from the strip leaves a toast with Undo (DSH and Linear undo a removal instead of asking first).
+        const railUndo = removed === undefined ? model.railUndo : { panel: removed, title: railTitle(model, removed), last }
         // The tab menu's submenu goes with the menu it was open in.
         const submenu = TabMenu.openFor(next.model.menu) === TabMenu.openFor(model.panels.menu) ? model.tabSubmenu : ''
         // The phone's menu makes way for a panel an island in it opened (the inbox bell's rows), as a row's command does.

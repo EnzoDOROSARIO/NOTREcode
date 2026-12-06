@@ -183,6 +183,7 @@ describe('the web command catalog', () => {
       'settings.section',
       'settings.tab',
       'shortcuts.open',
+      'sidebar.collapse',
       // A tab's menu and its entries (`shell/tab-menu-view.ts`): the layout and the thread entries a person runs from a tab.
       'tab.close',
       'tab.closeothers',
