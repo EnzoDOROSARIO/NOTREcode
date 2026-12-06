@@ -78,7 +78,7 @@ only, checked on main `wntxnksu`.
 | Slice | What | Fails first | Depends | State |
 | ----- | ---- | ----------- | ------- | ----- |
 | R9 | Exact plugin export | `plugins/config/test/config.test.ts`: `--plugin a` export lists no row for installed plugin `b` | — | open |
-| R8 | Shared scrub and path rule | `plugins/config/test/portable.test.ts`: a profile with an `sk-…` value exports `secret:REDACTED_*`; an absolute `plugins.directories` entry becomes a placeholder | — | open |
+| R8 | Shared scrub and path rule | `plugins/config/test/profiles.test.ts` (profiles.export scrub): a profile with an `sk-…` value exports `secret:REDACTED_*` | — | ◐ the scrub: `profiles.export` runs `SecretReferences.redact` on the document it shares (own or resolved) and reports `redacted`; missing: the machine-path rule for `plugins.directories` |
 | R11 | Profiles in backups | `packages/runtime/test/backup.test.ts`: a home with one user profile restores it | — | open |
 | R10 | `--install` | `apps/cli/test/config-import-install.test.ts` on a scratch home | R1 | open |
 

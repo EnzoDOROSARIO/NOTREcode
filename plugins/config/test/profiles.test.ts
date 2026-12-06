@@ -780,3 +780,26 @@ describe('profiles.diff kinds', () => {
     }),
   )
 })
+
+// Blind council 2026-12-06 #11: a profile export skipped the scrub every config export runs.
+describe('profiles.export scrub', () => {
+  live('a credential pasted into a profile leaves only as a secret: reference, own or resolved, and is reported', () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup({
+        homeProfiles: [
+          profile('leaky', {
+            config: { plugins: { installed: { acme: { config: { token: 'sk-live-1234567890abcdefghij', name: 'ok', key: 'secret:ACME' } } } } },
+          }),
+        ],
+      })
+      for (const resolved of [false, true]) {
+        const exported = yield* fixture.profiles.export({ name: 'leaky', resolved })
+        assert.notInclude(JSON.stringify(exported.document), 'sk-live-1234567890abcdefghij')
+        assert.notInclude(exported.share, 'sk-live')
+        assert.deepStrictEqual(exported.redacted, ['profile:leaky.config.plugins.installed.acme.config.token'])
+        assert.include(JSON.stringify(exported.document), 'secret:REDACTED_TOKEN')
+        assert.include(exported.references, 'secret:ACME')
+      }
+    }),
+  )
+})

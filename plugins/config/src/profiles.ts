@@ -687,8 +687,12 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
       ...(accounts.length === 0 ? {} : { accounts: [...accounts] }),
       ...(own.notes === undefined ? {} : { notes: own.notes }),
     }
-    const document = input.resolved === true ? flattened : own
-    const result: ProfileExport = { document, share: yield* ConfigShare.pack(sharePrefix, document), references: references(document) }
+    // The same scrub as `config.export`: a profile holds references by Schema, and this is the backstop for a value that
+    // slipped through (an installed plugin's untyped config).
+    const redacted: Array<string> = []
+    const scrubbed = SecretReferences.redact(yield* toJson(input.resolved === true ? flattened : own), `profile:${own.name}`, redacted)
+    const document = yield* decodeProfile(scrubbed).pipe(Effect.orDie)
+    const result: ProfileExport = { document, share: yield* ConfigShare.pack(sharePrefix, document), references: references(document), redacted }
     return result
   })
 

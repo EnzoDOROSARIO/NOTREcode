@@ -251,6 +251,8 @@ export const ProfileExport = Schema.Struct({
   share: Schema.String,
   /** Account and secret names it references; values never leave the machine. */
   references: Schema.Array(Schema.String),
+  /** Values that looked like a credential and left as a `secret:` placeholder instead (`config.export`'s scrub). */
+  redacted: Schema.Array(Schema.String),
 })
 export type ProfileExport = typeof ProfileExport.Type
 
