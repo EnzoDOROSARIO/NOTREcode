@@ -125,5 +125,6 @@ export const pluginIslands = {
   '@maocode/workspace-jj/ui/turn-land': () => import('@maocode/workspace-jj/ui/turn-land'),
   '@maocode/workspace-jj/ui/vcs-history': () => import('@maocode/workspace-jj/ui/vcs-history'),
   '@maocode/workspace-jj/ui/workspace-chip': () => import('@maocode/workspace-jj/ui/workspace-chip'),
+  '@maocode/workspace-jj/ui/workspace-place': () => import('@maocode/workspace-jj/ui/workspace-place'),
   '@maocode/workspace-jj/ui/workspaces': () => import('@maocode/workspace-jj/ui/workspaces'),
 }

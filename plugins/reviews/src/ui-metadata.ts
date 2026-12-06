@@ -30,6 +30,8 @@ export const diffStatChip = {
   id: 'reviews.diff-stat',
   before: ['workspace-jj.chip'],
   title: 'Changes',
+  // Owner round 38: the bar's first claim, on a phone too; it draws nothing until the thread changed something.
+  placement: 'bar',
   source: { _tag: 'Island', module: '@maocode/reviews/ui/diff-stat' },
 } satisfies UiContribution
 

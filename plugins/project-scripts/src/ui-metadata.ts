@@ -15,6 +15,8 @@ export const scriptsMenu = {
   id: 'project-scripts.menu',
   before: ['host-open.picker'],
   title: 'Run a script',
+  // Owner round 38: in the thread's ⋯ on every width, beside Open; the palette runs a script by name.
+  placement: 'menu',
   source: { _tag: 'Island', module: '@maocode/project-scripts/ui/scripts-menu' },
 } satisfies UiContribution
 

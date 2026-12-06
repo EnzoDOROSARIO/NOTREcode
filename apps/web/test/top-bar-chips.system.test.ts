@@ -12,7 +12,8 @@ import { openSession, platform, seeAttached, seeText, type Viewport, waitStep } 
  *
  * 1. start group (`thread.header.lead`): processes' "2 ports" (agent-plan's "1/3 done" moved to the context column's
  *    Plan card, owner rounds 38 and 39: its `progressChip` is off by default);
- * 2. end group (`thread.header.actions`, before the ⋯): reviews' "+N −M", workspace-jj's "Own workspace · 2 to land".
+ * 2. end group (`thread.header.actions`, before the ⋯): reviews' "+N −M", workspace-jj's "↑ 2 to land"; Open in editor
+ *    waits in the ⋯ (`placement: 'menu'`) and the workspace is the meter line's "Own workspace" (owner round 38).
  *
  * Every value comes from the operations the chips read (`todos.get`, `processes.list`, `reviews.threadDiff`,
  * `workspaces.status`); the fixture writes through the same door the page uses (`workspaces.create`, `todos.write`,
@@ -210,8 +211,8 @@ const measure = (page: Page, thread: string) =>
         ports: box('#ports-chip'),
         open: box('#open-in-editor'),
         diff: box('#diff-stat'),
-        workspace: box('#workspace-chip'),
-        land: box('#workspace-chip ~ [data-land], [data-land]'),
+        workspace: box('[data-workspace-place]:not([data-workspace-place="none"])'),
+        land: box('[data-land]'),
         menu: box('#thread-menu'),
         overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
       }
@@ -235,7 +236,7 @@ const phoneHeader = (page: Page, thread: string) =>
         title: rect(header?.querySelector('[id$="thread-title"]')),
         menu: rect(header?.querySelector('[aria-label="Thread actions"]')),
         mores: [...(header?.querySelectorAll('[aria-label="Thread actions"], [aria-label="More thread actions"]') ?? [])].filter(drawn).length,
-        chips: [...(header?.querySelectorAll('#plan-progress, #ports-chip, #diff-stat, #workspace-chip, [data-land]') ?? [])].filter(drawn).length,
+        chips: [...(header?.querySelectorAll('#plan-progress, #ports-chip, #diff-stat, [data-land]') ?? [])].filter(drawn).length,
       }
     }, thread),
   )
@@ -244,7 +245,7 @@ const phoneHeader = (page: Page, thread: string) =>
 const menuChips = (page: Page) =>
   Effect.promise(() =>
     page.evaluate(() =>
-      ['#ports-chip', '#diff-stat', '#workspace-chip', '[data-land]'].map(selector => {
+      ['#ports-chip', '#diff-stat', '[data-land]'].map(selector => {
         const element = document.querySelector(`[data-tab-menu-chips] ${selector}`)
         return { selector, height: element?.getBoundingClientRect().height ?? 0 }
       }),
@@ -277,10 +278,12 @@ describe("web: DSH's top bar chips", () => {
             }
             yield* openThread(page, viewport, thread)
             if (viewport.name === 'phone') {
-              // DSH's phone top bar: one line, the drawer, the whole title and one ⋯; every chip folds into that menu.
+              // DSH's phone top bar: one line, the drawer, the whole title, the pinned marks and one ⋯; every chip folds
+              // into that menu, the diff stat first (the title keeps its room, owner round 38).
               const threadMenu = page.locator(`[data-thread-panel="${thread}"] [aria-label="Thread actions"]`)
               yield* Effect.promise(() => threadMenu.click())
               yield* seeAttached(page, '[data-tab-menu-chips] #diff-stat')
+              yield* seeAttached(page, '[data-tab-menu-chips] [data-land="2"]')
               yield* seeAttached(page, '[data-tab-menu-item="pin"]')
               // Replay's button leaves the phone's line for the ⋯, so the title keeps its room.
               yield* seeAttached(page, '[data-tab-menu-item="replay"]')
@@ -314,11 +317,10 @@ describe("web: DSH's top bar chips", () => {
             // Every chip from its own plugin's read, with the fixture's numbers.
             yield* seeText(page, '#ports-chip', '2 ports')
             yield* seeAttached(page, '#diff-stat')
-            yield* seeAttached(page, '#open-in-editor')
             yield* seeAttached(page, '[data-land="2"]')
             assert.match(yield* text(page, '#diff-stat'), /^\+\d+ −\d+$/u)
-            // DSH's chip reads the workspace alone now; the count and its verb are the Land button beside it.
-            assert.strictEqual((yield* text(page, '#workspace-chip')).replace(/\s+/gu, ' ').trim(), 'Own workspace')
+            // dshfiles' meter line names where the thread works; the header keeps only Land.
+            assert.strictEqual((yield* text(page, '[data-part="meter-line"] [data-workspace-place]')).replace(/\s+/gu, ' ').trim(), 'Own workspace')
             assert.strictEqual((yield* text(page, '[data-land="2"]')).replace(/\s+/gu, ' ').trim(), '2 to land')
             assert.strictEqual(yield* Effect.promise(() => page.locator('[data-land="2"]').getAttribute('aria-label')), 'Land 2 revisions into main')
             assert.match((yield* Effect.promise(() => page.locator('#diff-stat').getAttribute('data-tip'))) ?? '', /^2 files changed against main/u)
@@ -335,17 +337,18 @@ describe("web: DSH's top bar chips", () => {
               if (bar.ports === null || bar.diff === null || bar.workspace === null || bar.menu === null) return
               // DSH's order: the start group, a gap, then the diff and the workspace right before the ⋯.
               assert.isBelow(bar.ports.right + 200, bar.diff.left, 'a gap parts the start group from the end group')
-              assert.isNotNull(bar.open)
+              assert.isNull(bar.open, 'Open in editor waits in the ⋯')
               assert.isNotNull(bar.land)
-              if (bar.open === null || bar.land === null) return
-              assert.isBelow(bar.open.right, bar.diff.left + 1, 'Open comes before what changed')
-              assert.isBelow(bar.diff.right, bar.workspace.left + 1, 'the diff stat sits before the workspace chip')
-              assert.isBelow(bar.workspace.right, bar.land.left + 1, 'Land sits beside the workspace chip')
+              if (bar.land === null) return
+              assert.isBelow(bar.diff.right, bar.land.left + 1, 'the diff stat sits before Land')
               assert.isBelow(bar.land.right, bar.menu.left + 1, 'Land sits before the ⋯')
-              for (const chip of [bar.ports, bar.open, bar.diff, bar.workspace, bar.land]) assert.strictEqual(Math.round(chip.height), 28, 'a quiet 28 px chip')
+              assert.isAbove(bar.workspace.top, bar.menu.top + 100, 'Own workspace is on the meter line under the composer')
+              for (const chip of [bar.ports, bar.diff, bar.land]) assert.strictEqual(Math.round(chip.height), 28, 'a quiet 28 px chip')
 
-              // Open · ⌄: picking an editor starts it on the thread's workspace folder (the stub records the argv).
-              yield* Effect.promise(() => page.locator('#open-in-editor-menu-trigger').click())
+              // ⋯ › Open · ⌄: picking an editor starts it on the thread's workspace folder (the stub records the argv).
+              yield* Effect.promise(() => page.locator(`[data-thread-panel="${thread}"] [aria-label="Thread actions"]`).click())
+              yield* seeAttached(page, '[data-tab-menu-chips] #open-in-editor')
+              yield* Effect.promise(() => page.locator('[data-tab-menu-chips] #open-in-editor-menu-trigger').click())
               yield* seeAttached(page, '[role="menuitem"]:has-text("Zed")')
               yield* paths.shoot(page, 'top-bar/desktop-05-open-menu.png')
               yield* Effect.promise(() => page.locator('[role="menuitem"]:has-text("Zed")').first().click())
@@ -384,7 +387,7 @@ describe("web: DSH's top bar chips", () => {
             yield* Effect.promise(() => page.close())
           }
 
-          // Land, last: its confirmation lists what lands, and the chip reads "on main" after it moved the base.
+          // Land, last: its confirmation lists what lands, and Own workspace reads "on main" after it moved the base.
           {
             const page = yield* open(desktop)
             yield* openThread(page, desktop, thread)
@@ -393,11 +396,14 @@ describe("web: DSH's top bar chips", () => {
             yield* paths.shoot(page, 'top-bar/desktop-06-land-confirm.png')
             yield* Effect.promise(() => page.locator('#page-dialog-confirm').click())
             yield* Effect.promise(() =>
-              page.waitForFunction(() => document.querySelector('#workspace-chip')?.getAttribute('aria-label')?.endsWith('on main') === true, undefined, {
-                timeout: 30_000,
-              }),
+              page.waitForFunction(
+                () =>
+                  document.querySelector('[data-workspace-place]:not([data-workspace-place="none"])')?.getAttribute('aria-label')?.endsWith('on main') === true,
+                undefined,
+                { timeout: 30_000 },
+              ),
             )
-            yield* seeAttached(page, '#workspace-chip')
+            yield* seeAttached(page, '[data-workspace-chip="landed"]')
             yield* Effect.promise(() => page.close())
           }
 

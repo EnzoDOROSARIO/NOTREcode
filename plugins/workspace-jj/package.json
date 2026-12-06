@@ -17,6 +17,7 @@
     "./tui/workspaces": "./src/tui/workspaces.ts",
     "./ui/workspace-chip": "./src/ui/workspace-chip.ts",
     "./ui/turn-land": "./src/ui/turn-land.ts",
+    "./ui/workspace-place": "./src/ui/workspace-place.ts",
     "./ui/revision-chip": "./src/ui/revision-chip.ts",
     "./clone-contracts": "./src/clone-contracts.ts",
     "./clone-dialog": "./src/ui/clone-dialog.ts"

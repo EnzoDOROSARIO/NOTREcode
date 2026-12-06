@@ -17,6 +17,8 @@ export const openInEditorPicker = {
   id: 'host-open.picker',
   before: ['reviews.diff-stat'],
   title: 'Open in editor',
+  // Owner round 38: a launcher, reached now and then (and from the palette by name): in the thread's ⋯, the editor choice with it.
+  placement: 'menu',
   source: { _tag: 'Island', module: '@maocode/host-open/ui/picker' },
 } satisfies UiContribution
 

@@ -14,11 +14,12 @@ import { Effect, Layer, Queue, Schema, Stream } from 'effect'
 import { workspacesIntegrate, workspacesStatus } from '../contracts.ts'
 
 /**
- * DSH's workspace chip in the main view's top bar (owner round 4, r4-img8): where the focused thread works, as
- * "Own workspace · 2 to land ⌄". And, since owner r19 item 3, the Land button beside it: "↑ 2 to land", which runs
- * `workspaces.integrate` behind its own confirmation — the same write, dialog and words the Workspaces panel uses (one
- * concern, one system). A thread with no workspace of its own (it works in the project) shows nothing: the meter line
- * under the composer says so.
+ * Where the focused thread works and its Land, in three places drawn by one component (owner round 38): the header's
+ * Land, "↑ 2 to land", only while there are revisions to land, which runs `workspaces.integrate` behind its own
+ * confirmation — the same write, dialog and words the Workspaces panel uses (one concern, one system); and dshfiles'
+ * "Own workspace" at the start of the meter line under the composer, whose menu names the workspace, how far it is
+ * ahead of its base, and opens its VCS graph or Land. A thread with no workspace of its own (it works in the project)
+ * shows neither: the composer's folder chip names where it runs.
  *
  * The same component, drawn as `TurnLand`, ends the newest finished turn (VISION 5.18, dshfiles' turn-end land offer):
  * what is left to land and the same Land, one press from the answer just read. One state, one set of commands, one
@@ -219,6 +220,30 @@ const styles = {
   title: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'fg' }),
   error: css.class({ color: 'danger', fontSize: 'xs' }),
   landed: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.5, color: 'fg-subtle', fontSize: 'xs' }),
+  placeAnchor: css.class({ display: 'inline-flex', minWidth: 0 }),
+  // The meter line's quiet reading (the usage plugin's pills): 20 px, a hover fill; a finger gets 44 px around it.
+  place: css.class({
+    position: 'relative',
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 0.75,
+    boxSizing: 'border-box',
+    minWidth: 0,
+    height: '20px',
+    paddingInline: 1,
+    borderWidth: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg-subtle',
+    fontFamily: 'sans',
+    fontSize: 'xs',
+    whiteSpace: 'nowrap',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover', color: 'fg-muted' },
+    '&[aria-expanded="true"]': { backgroundColor: 'bg-hover', color: 'fg-muted' },
+    touch: { '&::after': { content: '""', position: 'absolute', insetInline: 0, insetBlock: '-12px' } },
+  }),
+  placeLabel: css.class({ overflow: 'hidden', textOverflow: 'ellipsis' }),
 }
 
 const Model = Schema.Struct({
@@ -248,7 +273,12 @@ const firstLine = (description: string) => description.split('\n')[0]?.trim() ??
 const landBody = (where: Where): string => {
   const listed = where.revisions.slice(0, 5).map(revision => firstLine(revision.description) || '(no description)')
   const more = where.revisions.length - listed.length
-  return [...listed, ...(more > 0 ? [`…and ${more} more`] : []), '', `Rebases onto ${where.base}, then moves it. Nothing is pushed.`].join('\n')
+  return [
+    ...listed,
+    ...(more > 0 ? [`…and ${more} more`] : []),
+    '',
+    `From the thread's own workspace ${where.name} (${where.vcs}). Rebases onto ${where.base}, then moves it. Nothing is pushed.`,
+  ].join('\n')
 }
 
 /** What one Land says when it is done: a conflict outranks the clean outcome, and names the next step. */
@@ -317,45 +347,73 @@ const behavior = {
   },
 } satisfies Omit<Parameters<typeof Def.make>[0], 'view'>
 
+/** The header's Land: what landing would bring and the one verb that does it, behind its confirmation. Nothing at 0. */
 export const WorkspaceChipNoDeps = Def.make({
   ...behavior,
   view: (h, model) => {
     const where = model.where
-    if (where === null) return h.span.attr('data-workspace-chip', model.loaded ? 'none' : 'loading')
+    if (where === null || where.ahead === 0) return h.span.attr('data-workspace-chip', where === null ? (model.loaded ? 'none' : 'loading') : 'landed')
+    return h.span.class(styles.group).children(
+      h.button
+        .attr('type', 'button')
+        .attr('id', 'workspace-land')
+        .attr('data-land', String(where.ahead))
+        .attr('aria-label', `Land ${where.ahead} revision${where.ahead === 1 ? '' : 's'} into ${where.base}`)
+        .attr('aria-busy', String(model.busy))
+        .attr('disabled', model.busy ? '' : undefined)
+        .attr(
+          'data-tip',
+          model.notice === '' ? `Land the ${where.ahead} revision${where.ahead === 1 ? '' : 's'} of ${where.name} into ${where.base}` : model.notice,
+        )
+        .attr('data-tip-side', 'bottom')
+        .class(headerChip.outlined)
+        .on('click', Message.ClickedLand())
+        .children(h.span.class(headerChip.icon, landIcon).attr('aria-hidden', 'true'), h.span.class(headerChip.strong).children(`${where.ahead} to land`)),
+      model.error === '' ? [] : h.span.attr('data-land-error', '').attr('role', 'alert').attr('hidden', '').children(model.error),
+    )
+  },
+})
+
+/**
+ * dshfiles' "Own workspace" at the start of the meter line under the composer: a quiet reading whose menu names the
+ * workspace and its distance from the base, and opens its VCS graph or Land (the header's question). The tooltip carries
+ * the name; the line itself stays two words.
+ */
+export const WorkspacePlaceNoDeps = Def.make({
+  ...behavior,
+  view: (h, model) => {
+    const where = model.where
+    if (where === null) return h.span.attr('data-workspace-place', model.loaded ? 'none' : 'loading')
     const distance = where.ahead === 0 ? `on ${where.base}` : `${where.ahead} ahead of ${where.base}`
     const items = [
       { value: 'history', label: 'Open VCS graph' },
-      // The menu reaches Land for a keyboard-only reader and a folded bar, where the sibling button may be hidden.
+      // The menu reaches Land for a keyboard-only reader and a phone, whose header folds the Land button into its ⋯.
       ...(where.ahead === 0 ? [] : [{ value: 'land', label: `Land into ${where.base}…` }]),
     ]
-    return h.span.class(styles.group).children(
-      Menu(h, {
-        key: 'workspace-menu',
-        props: { open: model.open, id: 'workspace-menu', items, side: 'bottom', align: 'end' },
-        onEmit: {
-          Picked: ({ value }) => Message.Picked({ value }),
-          Highlighted: () => undefined,
-          RequestedQuery: () => undefined,
-          Settled: () => undefined,
-          RequestedOpen: () => Message.Toggled({ open: true }),
-          RequestedClose: () => Message.Toggled({ open: false }),
-        },
-        view: menu =>
-          h.span.children(
+    return Menu(h, {
+      key: 'workspace-menu',
+      props: { open: model.open, id: `workspace-menu-${model.thread}`, items, side: 'top', align: 'start' },
+      onEmit: {
+        Picked: ({ value }) => Message.Picked({ value }),
+        Highlighted: () => undefined,
+        RequestedQuery: () => undefined,
+        Settled: () => undefined,
+        RequestedOpen: () => Message.Toggled({ open: true }),
+        RequestedClose: () => Message.Toggled({ open: false }),
+      },
+      view: menu =>
+        h.span
+          .class(styles.placeAnchor)
+          .children(
             menu
               .trigger({ element: h.button })
               .attr('type', 'button')
-              .attr('id', 'workspace-chip')
-              .attr('data-workspace-chip', where.name)
+              .attr('id', `workspace-place-${model.thread}`)
+              .attr('data-workspace-place', where.name)
               .attr('aria-label', `Own workspace ${where.name}, ${distance}`)
               .attr('data-tip', `${where.name} · ${distance}`)
-              .attr('data-tip-side', 'bottom')
-              .class(headerChip.outlined)
-              .children(
-                h.span.class(headerChip.icon, workspaceIcon).attr('aria-hidden', 'true'),
-                h.span.class(headerChip.strong).children('Own workspace'),
-                h.span.class(headerChip.chevron).attr('aria-hidden', 'true'),
-              ),
+              .class(styles.place)
+              .children(h.span.class(headerChip.icon, workspaceIcon).attr('aria-hidden', 'true'), h.span.class(styles.placeLabel).children('Own workspace')),
             menu
               .positioner(h.div.class(headerChip.positioner))
               .children(
@@ -377,23 +435,7 @@ export const WorkspaceChipNoDeps = Def.make({
                   ),
               ),
           ),
-      }),
-      // The Land button: what landing would bring, and the one verb that does it, behind its confirmation. Hidden at 0.
-      where.ahead === 0
-        ? []
-        : h.button
-            .attr('type', 'button')
-            .attr('data-land', String(where.ahead))
-            .attr('aria-label', `Land ${where.ahead} revision${where.ahead === 1 ? '' : 's'} into ${where.base}`)
-            .attr('aria-busy', String(model.busy))
-            .attr('disabled', model.busy ? '' : undefined)
-            .attr('data-tip', model.notice === '' ? `Land the ${where.ahead} revision${where.ahead === 1 ? '' : 's'} above ${where.base}` : model.notice)
-            .attr('data-tip-side', 'bottom')
-            .class(headerChip.outlined)
-            .on('click', Message.ClickedLand())
-            .children(h.span.class(headerChip.icon, landIcon).attr('aria-hidden', 'true'), h.span.class(headerChip.strong).children(`${where.ahead} to land`)),
-      model.error === '' ? [] : h.span.attr('data-land-error', '').attr('role', 'alert').attr('hidden', '').children(model.error),
-    )
+    })
   },
 })
 
@@ -466,10 +508,13 @@ export const TurnLandNoDeps = Def.make({
 
 const layers = [Load.layer, AskConfirm.layer.pipe(Layer.provide(PageDialog.layer)), Land.layer] as const
 
-/** The chip and its Land button on Effect UI: their reads take this instance's thread (`local`), never a sibling island's. */
+/** The header's Land on Effect UI: its reads take this instance's thread (`local`), never a sibling island's. */
 export const WorkspaceChip = WorkspaceChipNoDeps.pipe(Component.provide([...layers], { local: true }))
 
 /** The turn's Land on Effect UI, with the header's layers: its own instance, the same reads and write. */
 export const TurnLand = TurnLandNoDeps.pipe(Component.provide([...layers], { local: true }))
+
+/** The meter line's "Own workspace" on Effect UI, with the same layers: its own instance, the same reads and Land. */
+export const WorkspacePlace = WorkspacePlaceNoDeps.pipe(Component.provide([...layers], { local: true }))
 
 export default { component: WorkspaceChip, events: IslandEvents } satisfies IslandModule

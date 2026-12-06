@@ -9,7 +9,13 @@ import { emptyDocument, labelBody, layoutHost } from './ui-host.ts'
 
 /** `slots.test.ts` on the Effect UI layout part: the same slot budgets, drawn by the part's view in a scene. */
 
-type Fold = { readonly wide: number; readonly phone: number; readonly part: 'shown' | 'folded'; readonly pinnedShown?: number }
+type Fold = {
+  readonly wide: number
+  readonly phone: number
+  readonly part: 'shown' | 'folded'
+  readonly pinnedShown?: number
+  readonly placement?: 'bar' | 'menu'
+}
 
 /** The thread header's budget as the shell declares it: five in the bar on a wide page, none on a phone. */
 const header = { wide: 5, phone: 0 }
@@ -22,19 +28,23 @@ const testSlot = (
     readonly ranks?: ReadonlyArray<number>
     readonly fold?: Fold
     readonly pinned?: ReadonlyArray<number>
+    readonly menu?: ReadonlyArray<number>
+    readonly bar?: ReadonlyArray<number>
   } = {},
 ) =>
   Effect.gen(function* () {
     const registry = createRegistry<IslandParams>()
     for (const rank of options.ranks ?? [5, 1, 4, 2, 3]) {
-      registry.registerSlotItem({
+      const item = {
         slot: name,
         id: `item-${rank}`,
         rank,
         before: rank === 4 ? ['item-3'] : [],
         pinned: options.pinned?.includes(rank) === true,
         body: () => Promise.resolve(labelBody(`${rank}`)),
-      })
+      }
+      const placement = options.menu?.includes(rank) === true ? 'menu' : options.bar?.includes(rank) === true ? 'bar' : undefined
+      registry.registerSlotItem(placement === undefined ? item : { ...item, placement })
     }
     const keys = registry.slotItems(name).map(slotItemKey)
     yield* Effect.promise(() => Promise.all(keys.map(registry.load)))
@@ -109,6 +119,38 @@ describe('docked slot budgets', () => {
       folded.expect(item(4)).toExist().expect(item(2)).toBeAbsent()
       const wide = yield* testSlot('thread.header.actions', { pinned: [2, 4], fold: { ...fold, part: 'shown' } })
       wide.expect(item(4)).toExist().expect(Locator.attr('data-wb-slot-spilled', 'item-4')).toBeAbsent()
+    }),
+  )
+
+  // Owner round 38: VS Code's editor title draws its `navigation` group and puts the rest in its `…`. An item placed in
+  // the menu folds on every width and takes none of the budget, so the bar keeps room for what carries news.
+  it.effect('folds an item placed in the menu on a wide page too, and gives its budget slot to the next item', () =>
+    Effect.gen(function* () {
+      const ranks = [7, 1, 6, 4, 2, 5, 3]
+      const shown = yield* testSlot('thread.header.actions', { ranks, menu: [1, 2], fold: { ...header, part: 'shown' } })
+      for (const rank of [3, 4, 5, 6, 7]) shown.expect(item(rank)).toExist()
+      shown.expect(item(1)).toBeAbsent().expect(item(2)).toBeAbsent()
+      const folded = yield* testSlot('thread.header.actions', { ranks, menu: [1, 2], fold: { ...header, part: 'folded' } })
+      folded.expect(item(1)).toExist().expect(item(2)).toExist().expect(item(3)).toBeAbsent()
+      // A pinned item placed in the menu is in the menu: the placement is the plugin's word for every width.
+      const phone = yield* testSlot('thread.header.actions', { phone: true, pinned: [4], menu: [4], fold: { ...header, part: 'shown' } })
+      phone.expect(item(4)).toBeAbsent()
+    }),
+  )
+
+  // The council's rule (owner round 38): a plugin's header action defaults to the menu and earns the bar by declaring it;
+  // a pinned item that declares nothing stays in the bar.
+  it.effect('folds every item of a menu-default slot but those placed in the bar and the pinned ones', () =>
+    Effect.gen(function* () {
+      const fold = { ...header, placement: 'menu' as const }
+      const shown = yield* testSlot('thread.header.actions', { bar: [2, 5], pinned: [4], fold: { ...fold, part: 'shown' } })
+      shown.expect(item(2)).toExist().expect(item(5)).toExist().expect(item(4)).toExist()
+      shown.expect(item(1)).toBeAbsent().expect(item(3)).toBeAbsent()
+      const folded = yield* testSlot('thread.header.actions', { bar: [2, 5], pinned: [4], fold: { ...fold, part: 'folded' } })
+      folded.expect(item(1)).toExist().expect(item(3)).toExist().expect(item(2)).toBeAbsent()
+      // A phone with one free place gives it to the first bar item, and folds the next.
+      const phone = yield* testSlot('thread.header.actions', { phone: true, bar: [2, 5], pinned: [4], fold: { ...fold, phone: 1, part: 'shown' } })
+      phone.expect(item(2)).toExist().expect(item(4)).toExist().expect(item(5)).toBeAbsent()
     }),
   )
 

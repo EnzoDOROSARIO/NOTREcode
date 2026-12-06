@@ -6,7 +6,7 @@ import { fill, openSession, platform, press, seeAttached, seeText, type Viewport
 
 /**
  * VISION 5.18 on the real dev app: a turn that finished with revisions to land ends with dshfiles' turn-end offer, and
- * its Land asks the header Land's question and runs the same write; once landed, the header chip reads "on main" too.
+ * its Land asks the header Land's question and runs the same write; once landed, Own workspace reads "on main" too.
  * Screenshots under `apps/web/artifacts/turn-land/` with `MAOCODE_SCREENSHOTS=1`.
  */
 
@@ -99,9 +99,12 @@ describe('web: Land from the end of the turn', () => {
           yield* Effect.promise(() => page.locator('#page-dialog-confirm').click())
           yield* seeText(page, '[data-turn-land="landed"]', 'Landed 2 revisions into main')
           yield* Effect.promise(() =>
-            page.waitForFunction(() => document.querySelector('#workspace-chip')?.getAttribute('aria-label')?.endsWith('on main') === true, undefined, {
-              timeout: 30_000,
-            }),
+            page.waitForFunction(
+              () =>
+                document.querySelector('[data-workspace-place]:not([data-workspace-place="none"])')?.getAttribute('aria-label')?.endsWith('on main') === true,
+              undefined,
+              { timeout: 30_000 },
+            ),
           )
           yield* paths.shoot(page, 'turn-land/desktop-04-landed.png')
           assert.deepStrictEqual(pageErrors, [])

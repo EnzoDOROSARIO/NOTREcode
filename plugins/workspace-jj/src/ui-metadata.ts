@@ -29,16 +29,31 @@ export const pullRequestPanel = {
 } satisfies UiContribution
 
 /**
- * DSH's workspace chip in the main view's top bar (owner round 4): where the focused thread works, and the way to its
- * history. A slot item of the thread header, before the thread's ⋯ menu.
+ * The header's Land (owner round 38): "↑ 2 to land" while the thread's workspace has revisions above its base, nothing
+ * otherwise. A slot item of the thread header, before the thread's ⋯ menu.
  */
 export const workspaceChip = {
   _tag: 'SlotItem',
   plugin: 'workspace-jj',
   slot: 'thread.header.actions',
   id: 'workspace-jj.chip',
-  title: 'Workspace',
+  title: 'Land',
+  placement: 'bar',
   source: { _tag: 'Island', module: '@maocode/workspace-jj/ui/workspace-chip' },
+} satisfies UiContribution
+
+/**
+ * dshfiles' "Own workspace" at the start of the meter line under the composer (owner round 38, img5): where the thread
+ * works, its distance from the base and its VCS graph, moved out of the header.
+ */
+export const workspacePlace = {
+  _tag: 'SlotItem',
+  plugin: 'workspace-jj',
+  slot: 'thread.composer.meter',
+  id: 'workspace-jj.place',
+  title: 'Own workspace',
+  before: ['usage.meter'],
+  source: { _tag: 'Island', module: '@maocode/workspace-jj/ui/workspace-place' },
 } satisfies UiContribution
 
 /**

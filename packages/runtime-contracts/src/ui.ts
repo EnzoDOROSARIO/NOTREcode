@@ -55,7 +55,7 @@ export const slotCatalog: ReadonlyArray<SlotCatalogEntry> = [
   {
     name: 'thread.header.actions',
     params: ['threadId'],
-    what: "The top bar's end group; past five items they fold into the thread's ⋯ menu, and a phone folds every item not pinned.",
+    what: "The top bar's end group: an item placed in the menu, past five items the rest, and on a phone every item not pinned fold into the thread's ⋯.",
   },
   { name: 'thread.body', params: ['threadId'], what: "A thread panel's body, around the timeline." },
   {
@@ -615,6 +615,14 @@ export const UiContribution = Schema.Union([
      * being drawn is its work, such as the watching chip that renews this page's watch. Default false.
      */
     pinned: Schema.optionalKey(Schema.Boolean),
+    /**
+     * Where a budgeted slot (the thread header) draws the item. `bar` (default): in the bar while the slot's budget lasts,
+     * then in its menu. `menu`: always in the slot's menu (the thread's ⋯), on every width, taking none of the budget: for
+     * an action a person reaches for now and then (open in an editor, run a script), as VS Code's editor title keeps its
+     * `navigation` group in the bar and the rest in its `…`. An item that only matters while it has news (changes to
+     * review, revisions to land, someone else watching) stays `bar` and draws nothing without it.
+     */
+    placement: Schema.optionalKey(Schema.Literals(['bar', 'menu'])),
     /**
      * Offered, not drawn, until a person adds it (the status bar's items menu writes `web.regions` › `shown`): for an item
      * that spends machine time while it draws, such as a host reading polled every few seconds. Default false.

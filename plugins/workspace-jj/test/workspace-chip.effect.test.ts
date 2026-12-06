@@ -5,12 +5,12 @@ import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { IslandEvents } from '@maocode/web-plugin'
 import { Effect } from 'effect'
-import { AskConfirm, Land, Load, Message, TurnLandNoDeps, WorkspaceChipNoDeps } from '../src/ui/workspace-chip.ts'
+import { AskConfirm, Land, Load, Message, TurnLandNoDeps, WorkspaceChipNoDeps, WorkspacePlaceNoDeps } from '../src/ui/workspace-chip.ts'
 
 /**
- * DSH's workspace chip in the thread's top bar (owner round 4, r4-img8): where the thread works, and its history. And,
- * since owner r19 item 3, the Land button beside it: the revisions above the base, and the write that lands them behind
- * the same confirmation the Workspaces panel asks (its body lists what lands, and says nothing is pushed).
+ * Owner round 38: the header keeps only Land, while there are revisions to land, behind the same confirmation the
+ * Workspaces panel asks (its body lists what lands, names the workspace and says nothing is pushed); where the thread
+ * works moves to the meter line under the composer as dshfiles' "Own workspace", whose menu opens its history or Land.
  */
 
 const revisions = [
@@ -31,29 +31,32 @@ const where = (
 
 const loaded = (over: Parameters<typeof where>[0] = {}) => Message.Loaded({ thread: 't1', where: where(over) })
 
-const chip = Locator.attr('id', 'workspace-chip')
+const chip = Locator.attr('id', 'workspace-place-t1')
 const land = Locator.attr('data-land', '2')
 
 /** The question the Land button asks: what the person reads before anything moves. */
 const landAsk = AskConfirm.make({
   title: 'Land 2 revisions into main?',
-  body: 'feat: the app is ready\nfix: the flaky test\n\nRebases onto main, then moves it. Nothing is pushed.',
+  body: "feat: the app is ready\nfix: the flaky test\n\nFrom the thread's own workspace thread-t1 (jj). Rebases onto main, then moves it. Nothing is pushed.",
   confirmLabel: 'Land',
 })
 
-describe('the workspace chip', () => {
-  it.effect('names the workspace, its distance from the base, and the revisions to land beside it', () =>
+describe('the header Land and the meter line’s Own workspace', () => {
+  it.effect('the header draws only Land, with the revisions to land; where the thread works is the meter line’s', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(WorkspaceChipNoDeps, {})
       s.resolve(Load, loaded())
-      s.expect(chip).toHaveAttribute('aria-label', 'Own workspace thread-t1, 2 ahead of main')
-      // The chip itself says where the thread is; the count and its verb are the Land button beside it.
-      s.expect(chip).toHaveText('Own workspace')
       s.expect(land).toHaveText('2 to land')
       s.expect(land).toHaveAttribute('aria-label', 'Land 2 revisions into main')
-      s.childEmit(Menu, 'workspace-menu', MenuEvents.Picked({ value: 'history' })).emitted(
-        IslandEvents.OpenPanel({ kind: 'vcs-history', params: { threadId: 't1' } }),
-      )
+      s.expect(chip).toBeAbsent()
+      const place = yield* HtmlScene.make(WorkspacePlaceNoDeps, {})
+      place.resolve(Load, loaded())
+      place.expect(chip).toHaveAttribute('aria-label', 'Own workspace thread-t1, 2 ahead of main')
+      place.expect(chip).toHaveText('Own workspace')
+      place.expect(land).toBeAbsent()
+      place
+        .childEmit(Menu, 'workspace-menu', MenuEvents.Picked({ value: 'history' }))
+        .emitted(IslandEvents.OpenPanel({ kind: 'vcs-history', params: { threadId: 't1' } }))
     }),
   )
 
@@ -71,7 +74,6 @@ describe('the workspace chip', () => {
       )
       s.resolve(Load, loaded({ ahead: 0, revisions: [] }))
       s.expect(Locator.attr('data-land', '0')).toBeAbsent()
-      s.expect(chip).toHaveAttribute('aria-label', 'Own workspace thread-t1, on main')
       s.expect(land).toBeAbsent()
     }),
   )
@@ -103,22 +105,24 @@ describe('the workspace chip', () => {
     }),
   )
 
-  it.effect("the menu's Land row asks the same question, so a folded bar and a keyboard reach it", () =>
+  it.effect("Own workspace's Land row asks the same question, so a phone and a keyboard reach it", () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(WorkspaceChipNoDeps, {})
+      const s = yield* HtmlScene.make(WorkspacePlaceNoDeps, {})
       s.resolve(Load, loaded())
       s.childEmit(Menu, 'workspace-menu', MenuEvents.Picked({ value: 'land' })).expectExact(landAsk)
       s.resolve(AskConfirm, Message.Cancelled()).expectNone()
     }),
   )
 
-  it.effect('says nothing to land when the workspace sits on its base', () =>
+  it.effect('says nothing to land when the workspace sits on its base: the header draws nothing at all', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(WorkspaceChipNoDeps, {})
       s.resolve(Load, loaded({ ahead: 0, revisions: [] }))
-      s.expect(chip).toHaveText('Own workspace')
-      s.expect(chip).toHaveAttribute('aria-label', 'Own workspace thread-t1, on main')
       s.expect(Locator.attr('data-land')).toBeAbsent()
+      s.expect(Locator.attr('data-workspace-chip', 'landed')).toExist()
+      const place = yield* HtmlScene.make(WorkspacePlaceNoDeps, {})
+      place.resolve(Load, loaded({ ahead: 0, revisions: [] }))
+      place.expect(chip).toHaveAttribute('aria-label', 'Own workspace thread-t1, on main')
     }),
   )
 
@@ -127,7 +131,9 @@ describe('the workspace chip', () => {
       const s = yield* HtmlScene.make(WorkspaceChipNoDeps, {})
       s.resolve(Load, Message.Loaded({ thread: 't1', where: null }))
       s.expect(Locator.attr('data-workspace-chip', 'none')).toExist()
-      s.expect(chip).toBeAbsent()
+      const place = yield* HtmlScene.make(WorkspacePlaceNoDeps, {})
+      place.resolve(Load, Message.Loaded({ thread: 't1', where: null }))
+      place.expect(Locator.attr('data-workspace-place', 'none')).toExist()
       assert.isTrue(true)
     }),
   )

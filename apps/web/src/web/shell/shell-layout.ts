@@ -61,14 +61,16 @@ export const shellSlots = {
 
 /**
  * The slots that fold their items past a budget into the thread's ⋯ (`tab-menu.ts`, one menu with the thread's own
- * entries): the header keeps five actions on a wide page (DSH's bar: account and model, presence, the diff, the
- * workspace) and its start chips all. A phone keeps the header one line, as DSH's phone top bar does: the drawer, the
- * title and the ⋯ holding every chip (plan, ports, Open, the diff, the workspace, Land), except a pinned one
- * (`SlotItem.pinned`: the account's mark, and who is watching, whose chip renews this page's watch while it is drawn).
+ * entries). Owner round 38 and its council: a plugin's header action defaults to the ⋯ and earns the bar by declaring
+ * `placement: 'bar'` (the diff stat, Land, Share), each drawing nothing without news; the model and who else is watching
+ * are pinned (`SlotItem.pinned`). Five fit a wide bar; a phone keeps the header one line (the drawer, the title, the
+ * pinned marks, the ⋯) and folds the rest, the diff stat first in the ⋯: the council gave the diff the phone's one free
+ * place, but at 390 px it cut the title to 144 px, and the title's room was the owner's earlier call. The start chips all
+ * draw on a wide page and fold on a phone.
  */
 const overflowing = {
-  [shellSlots.threadHeader]: { wide: 5, phone: 0 },
-  [shellSlots.threadHeaderLead]: { wide: Number.POSITIVE_INFINITY, phone: 0 },
+  [shellSlots.threadHeader]: { wide: 5, phone: 0, placement: 'menu' },
+  [shellSlots.threadHeaderLead]: { wide: Number.POSITIVE_INFINITY, phone: 0, placement: 'bar' },
 } as const
 
 /** The budget a slot declares, or none: every item draws. */
