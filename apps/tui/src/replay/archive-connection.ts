@@ -1,7 +1,7 @@
 import type { AnyOperation, OperationDef, Participant, StreamKind, UnaryKind } from '@maocode/kernel'
 import { ApprovalRequired, InvalidInput, OperationDenied, PlanDrift, ResolutionError } from '@maocode/kernel'
 import { Drift, type ReplayRecord } from '@maocode/replay'
-import type { Connection } from '@maocode/sdk/client'
+import type { Connection, EncodedCallError } from '@maocode/sdk/client'
 import { ProtocolError } from '@maocode/transport/client'
 import { Effect, Option, Ref, Result, Schema, Stream } from 'effect'
 import { diverged, replayHint, TuiReplayDivergence } from './divergence.ts'
@@ -158,6 +158,19 @@ export const archiveConnection = (options: ArchiveConnectionOptions): Effect.Eff
         return yield* Effect.fail(contractDrift(operation.id, "the failure this recording holds matches neither a kernel error nor this build's error Schema"))
       })
 
+    /**
+     * A recorded failure of a call made by id (`starters.list`, `ui.statusItems`, a screen's own operation) keeps its tag
+     * too: the plugin the session ran without hides its rows instead of drawing a banner, so a drift here would replay a
+     * `Failed` the session never showed. This build knows no error Schema for a by-id call, so the failure is one the
+     * kernel classifies, and anything else is drift.
+     */
+    const recordedEncodedFailure = (operationId: string, recorded: Schema.Json): Effect.Effect<never, EncodedCallError> =>
+      Effect.gen(function* () {
+        const kernel = yield* Schema.decodeUnknownEffect(Schema.toCodecJson(InvokeFailure))(recorded).pipe(Effect.result)
+        if (kernel._tag === 'Success') return yield* Effect.fail(kernel.success)
+        return yield* Effect.fail(contractDrift(operationId, 'the failure this recording holds matches no error this build reads'))
+      })
+
     const markRead = (seq: number) => Ref.update(read, current => new Set([...current, seq]))
 
     /**
@@ -267,8 +280,7 @@ export const archiveConnection = (options: ArchiveConnectionOptions): Effect.Eff
               const answer = options.records.filter(isAnswerRecord).find(record => record.call === claimed.call)
               if (answer === undefined) return yield* unanswered(claimed)
               yield* markRead(answer.seq)
-              if (answer.kind === 'fail')
-                return yield* Effect.fail(contractDrift(operationId, 'a recorded failure cannot be decoded without the operation contract'))
+              if (answer.kind === 'fail') return yield* recordedEncodedFailure(operationId, answer.error)
               return answer.output
             }),
       streamEncoded: (operationId, input) =>
