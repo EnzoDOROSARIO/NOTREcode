@@ -280,7 +280,15 @@ const pureCalls = [
  * packages/docklayout/test/print-bundle-size.ts` measures 35 027 B on the combined tip; ~100 B over this Mac + ~30 B for
  * the lander.
  */
-export const layoutBudgets = { eagerGzipBytes: 35_160 } as const
+/*
+ * 35 160 → 37 320 on 2026-12-06 for the lead's review of round 33 (`node packages/docklayout/test/print-bundle-size.ts`
+ * on this Mac, per revision): switching layouts that keeps what you leave, with the status bar's layout chip, Revert,
+ * Save as new, Rename and Delete (35 034 → 36 048); the bottom panel's Hide, Maximize, status item and alerts (→ 36 653);
+ * the close question's prompts and its guard on every close (→ 37 087 once the question's dialog and its button styles
+ * moved to the lazy `ui/close-prompt.ts`, which cut 700 B); the saved layouts' key labels (→ 37 214). All of it is in the synchronous
+ * update or the first frame (the status bar draws at boot, every close runs the guard); ~100 B over this Mac for Linux.
+ */
+export const layoutBudgets = { eagerGzipBytes: 37_320 } as const
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(

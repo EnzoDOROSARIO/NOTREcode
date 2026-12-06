@@ -864,7 +864,15 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * apps/web/src/bundle-size.ts` on this Mac measures entry 66 810 / initial 326 542 B gz on the rebased line's tip; ~100 B
  * over this Mac.
  */
-export const webBudgets = { entryGzipBytes: 66_910, initialGzipBytes: 326_650 } as const
+/*
+ * Entry 66 910 → 68 790 and initial 326 650 → 328 730 on 2026-12-06 for the lead's review of round 33: the status bar's
+ * layout chip and bottom panel item (the bar now always draws), named layouts that save what you leave, the bottom
+ * panel's Hide and Maximize, the close question's guard, the new page commands and the terminal's alert and prompt
+ * events. `node apps/web/src/bundle-size.ts` on this Mac: entry 68 688 / initial 328 625 B gz against 66 810 / 326 542
+ * on its parent. The close question's dialog loads with its first use (`docklayout/src/ui/close-prompt.ts`, initial
+ * −174 B); the rest draws in the first frame or runs in the layout's update. ~100 B over this Mac.
+ */
+export const webBudgets = { entryGzipBytes: 68_790, initialGzipBytes: 328_730 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>
