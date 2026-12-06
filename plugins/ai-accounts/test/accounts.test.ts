@@ -867,6 +867,8 @@ describe('the accounts an active profile declares', () => {
       const adopted = listed.find(view => view.account.id === 'claude-work')?.account
       assert.strictEqual(adopted?.profileDir, path.join(home, '.claude'), "the CLI's own login is adopted, not copied")
       assert.strictEqual(adopted?.kind, 'claude')
+      // A note says something about the account; the row is named like one (owner round 37).
+      assert.strictEqual(adopted?.displayName, 'Claude work')
       // The second declared codex account has no login to adopt: it gets its own 0700 profile directory to sign in to.
       const fresh = listed.find(view => view.account.id === 'codex-alex2')?.account
       assert.match(fresh?.profileDir ?? '', /\/profiles\/codex\/codex-alex2$/)

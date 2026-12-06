@@ -38,6 +38,7 @@ import { isMistralApi, readMistralBilling, unreadMistral } from './mistral-billi
 import type { AccountState, Store, StoredAccount } from './store.ts'
 import { noLocalProfileReading, readVibeAccountStatus } from './vibe-account-status.ts'
 import { CopilotSignIn } from './copilot-account-status.ts'
+import { AccountNames } from './account-names.ts'
 
 interface CliOverride {
   readonly binary: string
@@ -390,7 +391,13 @@ export const makeAccounts = (deps: AccountsDeps) => {
       }
       const login = detected?.logins.find(each => each.kind === kind && each.adoptable && each.account === null && !claimed.has(each.profileDir))
       if (login !== undefined) claimed.add(login.profileDir)
-      const base = { id, kind, displayName: declaration.note ?? id, labels: login === undefined ? ['declared'] : ['adopted', 'declared'] }
+      // The note says something about the account, which is not what a row is named by (owner round 37).
+      const base = {
+        id,
+        kind,
+        displayName: AccountNames.fromId({ kind, id, provider: null }),
+        labels: login === undefined ? ['declared'] : ['adopted', 'declared'],
+      }
       const declared: AccountsAddInput = login === undefined ? base : { ...base, profileDir: login.profileDir }
       const added = yield* Effect.result(add(declared))
       if (added._tag === 'Failure') {
