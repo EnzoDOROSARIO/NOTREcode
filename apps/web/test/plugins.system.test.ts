@@ -210,7 +210,7 @@ describe('Settings > Plugins and the first-run screen', () => {
             yield* Effect.promise(() => page.keyboard.press('Escape'))
             yield* seeAttached(page, '#plugin-panel[data-plugin="inbox"]')
             yield* Effect.promise(() => page.locator('#plugin-panel [data-plugin-tab="contributions"]').click())
-            yield* seeText(page, '#plugin-panel [data-plugin-section="ui"]', 'thread.row.badges')
+            yield* seeAttached(page, '#plugin-panel [data-plugin-section="ui"] [data-reach="slot:inbox.row-badge"]')
             yield* shoot('06-plugin-panel')
             // Contributions ends on the generated anatomy, and the same graph as a diagram on its toggle.
             yield* Effect.promise(() => page.locator('#plugin-anatomy').scrollIntoViewIfNeeded())

@@ -94,7 +94,7 @@ const propose = (page: Page, reason: string) =>
     yield* pressKey(page, `${modKey}+k`)
     yield* seeWithin(page, '#palette-input')
     yield* openPaletteRow(page, {
-      query: 'compositions.propose',
+      query: '> compositions.propose',
       value: 'tool:compositions.propose',
       opened: '#tool-form[data-operation="compositions.propose"]',
     })
