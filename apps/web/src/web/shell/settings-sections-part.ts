@@ -18,7 +18,7 @@ import type { ShellRegistry } from './shell-layout.ts'
  * shell keeps the search, the filters, the focused row and the phone's push, because its commands and the address bar
  * act on them; the list itself is `settings-sections-component.ts`, a child that reads them from its facts channel.
  * While a search or Modified is on, the page shows every matching setting (VS Code's settings search); picking a
- * section from the narrowed list clears them and shows it.
+ * section from the narrowed list keeps them and scrolls those results to it (VS Code's settings editor).
  */
 export const SettingsSectionsModel = Schema.Struct({
   /** Searches section words and every setting's key and description (`configQ`). */
@@ -55,6 +55,21 @@ const FocusPanel = Command.make('FocusSettingsPanel', { args: {} }, () =>
     const element = document.querySelector('#settings-section-panel')
     if (element instanceof HTMLElement) element.focus()
     return SettingsSectionsMessage.FocusSet()
+  }),
+)
+
+/**
+ * A pick from the narrowed list lands inside the results the search drew: the page shows every matching setting under
+ * its plugin's heading, so it scrolls to the picked section's group there (VS Code's settings editor scrolls its results
+ * the same way). A section those results hold no heading for leaves them at their top, so a pick always lands somewhere.
+ */
+const RevealSection = Command.make('RevealSettingsSection', { args: { section: Schema.String } }, ({ section }) =>
+  Effect.sync(() => {
+    // `plugin:webmcp` and `config:webmcp` name their plugin after the colon; a value with none names one itself.
+    const plugin = section.slice(section.indexOf(':') + 1)
+    const target = document.getElementById(`config-group-${plugin}-title`) ?? document.getElementById('settings-section-panel')
+    target?.scrollIntoView({ block: 'start' })
+    return Component.noop
   }),
 )
 
@@ -135,10 +150,11 @@ const update = (model: SettingsSectionsModel, message: SettingsSectionsMessage):
     case 'Focused':
       return { model: { ...model, focused: message.value }, commands: [] }
     case 'Opened': {
-      // Picking a section from a narrowed list goes there: the search and Modified have done their job.
-      const opened = { ...model, focused: message.value, pushed: model.pushed || message.push, query: '', modified: false }
-      const written = SettingsGroups.searching(model) ? writing(opened).commands : []
-      return { model: opened, commands: [...written, ...(message.push ? [FocusPanel.make({})] : [])], selected: message.value }
+      // A section picked from the narrowed list stays within those results: the query keeps narrowing the list and the
+      // page scrolls to that section there, so the search never disappears from the box (it was cleared here before).
+      const opened = { ...model, focused: message.value, pushed: model.pushed || message.push }
+      const revealed = SettingsGroups.searching(model) ? [RevealSection.make({ section: message.value })] : []
+      return { model: opened, commands: [...revealed, ...(message.push ? [FocusPanel.make({})] : [])], selected: message.value }
     }
     case 'Back':
       return { model: { ...model, pushed: false }, commands: [] }

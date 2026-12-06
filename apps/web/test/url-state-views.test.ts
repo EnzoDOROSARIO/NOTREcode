@@ -345,11 +345,13 @@ describe('a view writes the choice it owns to the URL', () => {
     assert.include(search(), 'configOnly=1')
     const plugins = ran(SettingsSectionsPart.update(modified.model, SettingsSectionsMessage.ChoseOrigin({ origin: 'plugins' })))
     assert.include(search(), 'settingsIn=plugins')
-    // A pick from the narrowed list goes there: the search and Modified are done, the origin stays.
+    // A pick from the narrowed list stays inside those results: the search and Modified stay, and so does the origin.
     const picked = ran(SettingsSectionsPart.update(plugins.model, SettingsSectionsMessage.Opened({ value: 'usage', push: false })))
     assert.strictEqual(picked.selected, 'usage')
-    assert.isFalse(search().includes('configQ='))
-    assert.isFalse(search().includes('configOnly='))
+    assert.strictEqual(picked.model.query, 'usage')
+    assert.isTrue(picked.model.modified)
+    assert.include(search(), 'configQ=usage')
+    assert.include(search(), 'configOnly=1')
     assert.include(search(), 'settingsIn=plugins')
     // Back: the address bar names the search again, and Settings is that search again.
     globalThis.history.replaceState(null, '', '/?configQ=usage&configOnly=1')
