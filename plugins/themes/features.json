@@ -4,7 +4,7 @@
     {
       "id": "dshfiles-themes",
       "title": "Pick any dshfiles theme for the web UI",
-      "summary": "The dshfiles themes, ported: Neutral, Slate blue, Moss and Warm contrast, Dracula with Alucard, and the seventeen gallery themes (Koi Pond, Koi Mosaic, Night Reef, Aurora\u2026). Each is a `Theme` UI contribution: dshfiles' colour roles per scheme fitted to WCAG AA, its provenance and licence, and a decoration behind the conversation that holds still unless motion is on. With motion on, scenes and Koi Pond's swimming koi move on a canvas a worker draws (dshfiles' scene and pond stages: compiled scene sprites, koipond's WebGL2), at most 30 frames a second and none while the tab is hidden or the system asks for reduced motion, behind dshfiles' reading-veil band under the column. Settings \u203a Appearance offers each as a card with a light | dark preview; picking one paints it at once through the page's theme command (`page.theme.choose`, `web.theme.name`), and `web.theme.motion` lets a decoration move. Turning the plugin off leaves the built-in themes.",
+      "summary": "The dshfiles themes, ported: Neutral, Slate blue, Moss and Warm contrast, Dracula with Alucard, and the seventeen gallery themes (Koi Pond, Koi Mosaic, Night Reef, Aurora…). Each is a `Theme` UI contribution: dshfiles' colour roles per scheme fitted to WCAG AA, its provenance and licence, and a decoration behind the conversation that moves unless Motion is off or the system asks for reduced motion. Glyph Reef is maocode's own example of an animated Canvas 2D theme (docs/guide/animated-themes.md). With motion on, scenes and Koi Pond's swimming koi move on a canvas a worker draws (dshfiles' scene and pond stages: compiled scene sprites, koipond's WebGL2), at the frame budget each theme declares (Koi Pond 60, the scenes 30) and none while the tab is hidden or the system asks for reduced motion, behind dshfiles' reading-veil band under the column. Settings › Appearance offers each as a card with a light | dark preview; picking one paints it at once through the page's theme command (`page.theme.choose`, `web.theme.name`), and `web.theme.motion: false` holds every decoration still. Turning the plugin off leaves the built-in themes.",
       "surfaces": ["web"],
       "operations": [],
       "settings": [],
@@ -23,6 +23,11 @@
           "kind": "unit",
           "file": "apps/web/test/theme-part.test.ts",
           "test": "picking a contributed theme paints it and saves it with the motion choice kept"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/themes/test/glyph-reef.test.ts",
+          "test": "moves both animals every frame: a sixtieth of a second later neither is where it was"
         },
         {
           "kind": "system",
@@ -48,6 +53,11 @@
           "kind": "screenshot",
           "desktop": "apps/web/artifacts/themes/themes-desktop-01-koi-pond-light.png",
           "phone": "apps/web/artifacts/themes/themes-phone-01-picker.png"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/themes/themes-motion-desktop-glyph-reef.png",
+          "phone": "apps/web/artifacts/themes/themes-motion-phone-glyph-reef.png"
         }
       ]
     }

@@ -7,7 +7,9 @@ frames a second as the theme declares. maocode owns the rest: loading the scene 
 canvas size, pausing while the tab is hidden or unfocused, honouring reduced motion and the person's Motion switch, and
 falling back to the still picture when the browser cannot draw it.
 
-**Koi Pond** in `plugins/themes` is written this way (WebGL2, three.js, `src/theme/koi-pond.ts`).
+Two themes in `plugins/themes` are written this way: **Koi Pond** (WebGL2 with three.js, `src/theme/koi-pond.ts`) and
+**Glyph Reef** (Canvas 2D, `src/theme/glyph-reef.ts`, `glyph-reef-scene.ts`, `glyph-reef-worker.ts`): copy the second
+to start.
 
 ## 1. Declare it
 
@@ -44,7 +46,8 @@ export default defineAnimatedTheme({
 })
 ```
 
-`still` may also return a `glass` element laid over the scene (the reading tint, `glassLayer` in `plugins/themes`) and a
+Glyph Reef's still picture is its scene's first frame, drawn once on the page with the same drawing code the worker
+runs, so motion starts from it without a jump. `still` may also return a `glass` element laid over the scene (the reading tint, `glassLayer` in `plugins/themes`) and a
 `stop` for anything it started. `scene` may return `resolution`, the canvas's pixel size for a window; the default is the
 window at its device ratio, bounded to ~1.5 megapixels.
 
