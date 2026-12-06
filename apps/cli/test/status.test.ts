@@ -34,6 +34,13 @@ const RunningHere = Schema.Struct({
 })
 
 const Running = Schema.Struct({ running: RunningHere })
+
+/** The plugins' status items `--json` carries (`StatusItem`): each one with a text now. */
+const decodeStatusItems = Schema.decodeUnknownSync(
+  Schema.fromJsonString(
+    Schema.Struct({ statusItems: Schema.NullOr(Schema.Array(Schema.Struct({ id: Schema.String, text: Schema.String, tone: Schema.NullOr(Schema.String) }))) }),
+  ),
+)
 const decodeRunning = Schema.decodeUnknownSync(Schema.fromJsonString(Running))
 
 /** Where this process ran: `mode`, because `profile` is the settings profile `mao profiles` names. */
@@ -206,8 +213,12 @@ describe('mao status', () => {
         })
 
         // `--json` carries the same reading as data, so a script never parses the block.
-        const json = decodeRunning((yield* status(['status', '--json'])).stdout)
+        const printed = (yield* status(['status', '--json'])).stdout
+        const json = decodeRunning(printed)
         assert.strictEqual(json.running.runs?.[0]?.threadId, threadId)
+        // The plugins' status items, as the web status bar and the TUI draw them (`ui.statusItems`): served here, and none
+        // of them has a text on a fresh home (Watchtower has scanned nothing).
+        assert.deepStrictEqual(decodeStatusItems(printed).statusItems, [])
         assert.strictEqual(json.running.runs?.[0]?.state, 'waitingApproval')
         // A one-shot `mao status` boots no capability, so the supervisor's table is not served here: the field is
         // `null`, not `[]`, and the section leaves the line out rather than claiming no process runs.

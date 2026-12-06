@@ -7,6 +7,7 @@ import { contextVariables } from '../context-env.ts'
 import { Output, render } from '../output.ts'
 import type { RemoteTarget } from '../remote-flags.ts'
 import { CliSettings } from '../settings.ts'
+import { StatusItemText } from '@maocode/runtime-contracts/status-items'
 import { TextKit } from '@maocode/runtime-contracts/text'
 
 /** The `MAO_*` variables a turn exported into this shell, so `mao status` inside an agent's command says where it is. */
@@ -451,7 +452,7 @@ export const runStatus = (target: RemoteTarget, probe: boolean) =>
       // Everything this screen reads of a plugin, by operation id, so a plugin this installation leaves off costs one
       // failed call of nothing — and, from the same local reads, where else work could be. The inbox is one of them: its
       // plugin may be off, and a fresh installation has nothing in it.
-      const [inbox, recommendation, onboarding, runs, processes, keepAwake, leftovers, elsewhere] = yield* Effect.all(
+      const [inbox, recommendation, onboarding, runs, processes, keepAwake, leftovers, elsewhere, statusItems] = yield* Effect.all(
         [
           readRunning(caller, 'inbox.counts', {}, InboxCounts),
           readRunning(caller, 'models.recommend', {}, Recommendation),
@@ -463,6 +464,9 @@ export const runStatus = (target: RemoteTarget, probe: boolean) =>
           readRunning(caller, 'leftovers.list', {}, LeftoversRow),
           // `{}` unless `--probe` asked: a status screen that always scanned would make every read wait on a peer.
           readRunning(caller, 'runs.elsewhere', probe ? { probe: true } : {}, ElsewhereReport),
+          // The plugins' status items (`StatusItem`), in the words the web status bar and the TUI status line draw; a
+          // runtime without the layout plugin serves none (`null` in `--json`).
+          readRunning(caller, 'ui.statusItems', {}, Schema.Array(StatusItemText)),
         ],
         { concurrency: 'unbounded' },
       )
@@ -488,7 +492,15 @@ export const runStatus = (target: RemoteTarget, probe: boolean) =>
       // The inbox and the elsewhere report are printed as their operations answered them: the block reads two fields of
       // each, and `--json` claims to be the same reading as data, so it carries the source's answer, not the two fields.
       yield* render(
-        { ...runtime, mode, inbox: inbox?.output ?? null, model: modelJson(model), running, elsewhere: elsewhere?.output ?? null },
+        {
+          ...runtime,
+          mode,
+          inbox: inbox?.output ?? null,
+          model: modelJson(model),
+          running,
+          elsewhere: elsewhere?.output ?? null,
+          statusItems: statusItems?.decoded ?? null,
+        },
         Effect.gen(function* () {
           const settings = yield* CliSettings
           // A terminal that reports no columns (`0`, or nothing measured one) gets the width these screens are drawn at.
@@ -561,6 +573,7 @@ export const runStatus = (target: RemoteTarget, probe: boolean) =>
             activity.push(`  keep awake ${TextKit.plural({ count: count, one: 'holder' })}: ${holders} · ${running.keepAwake.inhibitor}`)
           }
           if (running.leftovers !== null) activity.push(`  leftovers ${running.leftovers.items.length} · mao leftovers`)
+          for (const item of statusItems?.decoded ?? []) activity.push(`  ${item.text}`)
 
           yield* out.line('')
           if (activity.length > 0) {
