@@ -70,10 +70,10 @@ of slice P0.
 | `mao threads list` peak phys_footprint | Node 68.2 MB (over its 65 MB budget), Bun 82.4 MB | plans/03 | must not grow |
 | CLI release bundle | 607 chunks, 12.3 MiB emitted (cachyos, 2026-12-06) | forge-graph.md | slim distribution smaller |
 | Release binary without web | 124 856 946 B (darwin-arm64, Bun 1.4.2) | [cli-core-split](cli-core-split.md) S12 | slim smaller |
-| Web entry / initial chunks, gzip | 71 023 / 340 062 B gz, all chunks 4 699 147 B gz (Apple M4, this checkout, 2026-12-06); budgets 71 200 / 340 200 B (`apps/web/src/bundle-size.ts:900`): 177 and 138 B of headroom | `node apps/web/src/bundle-size.ts` | must not grow |
+| Web entry / initial chunks, gzip | 71 023 / 340 062 B gz, all chunks 4 699 147 B gz (Apple M4, this checkout, 2026-12-06, morning); budgets since raised by four landings (kit, context column, r38-perf, r38-audit) to 72 100 / 346 100 B (`apps/web/src/bundle-size.ts:906`, review 2026-12-06): the measured floor is stale, P0 re-measures it | `node apps/web/src/bundle-size.ts` | must not grow |
 | Web first render / thread open painted | 7.3–10.8 s dev entry first render; open painted 266–624 ms at 5 000 messages (`bench/web-open`) | [bench/web-open](../../bench/web-open/README.md) | must not grow |
 | Cached thread switch, click → painted | 25.9 ms (200 messages, 2026-11-25); 55.4 ms task on the built page (`bench/web-frame`, M4, 2026-12-06) | plans/03, [bench/web-frame](../../bench/web-frame/README.md) | budget < 50 ms |
-| Web time to first interaction | ⚠ not recorded on the built page; owner target < 1 s (round 38 item 13, r38-perf in progress) | — | P0 records it |
+| Web time to first interaction | served page, navigation → composer accepts input: desktop 288 / 302 ms cold / warm; 4× phone on Wi-Fi 1 277 / 1 047 ms; Lighthouse 4G 4 906 / 1 961 ms (M-series Mac, load 24–34, 2026-12-06); owner target < 1 s, phone over | [plans/03](../03-harness.md#performance-budgets), [bench/tti](../../bench/tti/README.md) | must not grow |
 
 ## 4. Slices (failing-first)
 
@@ -91,7 +91,7 @@ Each slice names the test that fails before it and passes after, and the gates i
 | P7 | Read boots (D7) | `apps/cli/test/chat-follow-closure.test.ts`: `chat --follow` evaluates only the forge closure (today: the full profile) | `threads list` RSS back under 65 MB | composition F5 | open |
 | P8 | Web: island and decoration fallback to `ui.module` (D5) | `apps/web/test/theme-painter.test.ts`: a `Module` decoration absent from the gen map paints (today: returns false) | web entry/initial gzip unchanged | — | open |
 | P9 | Web: docklayout interaction layer on demand (D8) | `apps/web/test/bundle-budget.test.ts`: the drag/split module is not in the initial set | initial gzip down; thread switch unchanged | P0 | open |
-| P10 | Slim distributions forged end to end: `solo` (see [solo-and-team](solo-and-team.md)) and `core` (cli-core-split C1) built and booted in CI | `tooling/composition/test/forge-slim.test.ts` | slim ≤ full on every row | P1–P4 | open |
+| P10 | Slim distributions forged end to end: `minimal` (see [solo-and-team](solo-and-team.md) M1) and `core` (cli-core-split C1) built and booted in CI | `tooling/composition/test/forge-slim.test.ts` | slim ≤ full on every row | P1–P4 | open |
 
 ## 5. Ranked build order (top 10, 2026-12-06)
 
@@ -105,23 +105,30 @@ parallel with the ones above them in the same group.
 | 3 | P8 / T6 decorations and islands from `ui.module` | composability, [themes-v2](themes-v2.md) | third-party themes and islands silently draw nothing today | A ∥ |
 | 4 | P1 manifest v2 | composability | unlocks P2–P5, P10 | B |
 | 5 | T1 full token roles + T2 `extends` | themes-v2 | the "drastically change the look" ask; contract only | B ∥ |
-| 6 | M1 solo profile with multiplayer plugins off + M2 lazy-on at first share | [solo-and-team](solo-and-team.md) | the solo half of the multiplayer-and-solo ask, with a zero-cost proof | B ∥ |
+| 6 | M1 `minimal` as the true solo default (multiplayer plugins off) + M2 lazy-on at first share | [solo-and-team](solo-and-team.md) | the solo half of the multiplayer-and-solo ask, with a zero-cost proof | B ∥ |
 | 7 | P4 per-distribution `ui/` + P2 generated deps | composability | biggest artifact and install win, no runtime risk | C |
 | 8 | R2 layouts, presets, themes, packs in `config.export` + R4 profile diff with theme/layout/plugins | portability | profile export the owner asked for | C ∥ |
 | 9 | T3 `themes.export/import/diff` + T4 deterministic previews | themes-v2 | fork and preview a theme | C ∥ |
 | 10 | X4 typed slot contracts, then X1 region placement and X2 TUI regions as slots | [extensibility-gaps](extensibility-gaps.md) | VISION 1.30: web regions already replace and reorder; placement and the TUI are the last UI seams | D |
 
 Group A runs now (three disjoint workspaces); B after P0 lands its floor; C after P1; D after the r40 design and kit work
-lands, since it reshapes the same shell files.
+lands, since it reshapes the same shell files (landed 2026-12-06: `tztytswy`, `tyozoysx`, `qnoltkkl`, so D may start).
 
-Resume here: nothing built from this plan; next P0, R1 and P8 in parallel.
+Superseded as the cross-plan order by the ranked ten in
+[plans-review-2026-12-06](../../docs/research/plans-review-2026-12-06.md#4-next-ten-slices-across-every-plan), which
+adds the other plans of the day.
+
+Resume here: nothing built from this plan (checked on main `ruxnxxtu`, 2026-12-06); next P0, R1 and P8 in parallel.
 
 ## Owner decisions (2026-12-06)
 
+The registry row was written as D10, which §2 already used for storage at boot (and plans/31 cites); renumbered D17
+by the 2026-12-06 review. D9 restates §2's D9 in the owner's words; both hold.
+
 | #   | Decision                                                                                                                                                                                                                                                                      | Status    |
 | --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
-| D9  | Improve every "ships too much" case found (CLI deps, runtime built-ins, web plugin screens, generated SDK/TUI tables, default-on plugins); startup, first paint and memory no worse than today.                                                                                | `DECIDED` |
-| D10 | The plugin catalog may stay baked in as the **default registry**, but registries are pluggable sources: a person adds source URLs (like shadcn registries or manga-reader extension sources), each listed, trusted and removable, with the catalog merged and labelled by source. | `DECIDED` |
+| D9 (owner wording) | Improve every "ships too much" case found (CLI deps, runtime built-ins, web plugin screens, generated SDK/TUI tables, default-on plugins); startup, first paint and memory no worse than today.                                                                                | `DECIDED` |
+| D17 | The plugin catalog may stay baked in as the **default registry**, but registries are pluggable sources: a person adds source URLs (like shadcn registries or manga-reader extension sources), each listed, trusted and removable, with the catalog merged and labelled by source. | `DECIDED` |
 
 ## 6. Blind council 2026-12-06 (per-question seats), verified
 
@@ -147,7 +154,7 @@ repeated. Checked on main `wntxnksu` (2026-12-06).
 | #   | Decision | Status |
 | --- | -------- | ------ |
 | D11 | **On/off defaults move into the distribution profile.** `enabledByDefault` stays the plugin's suggestion; the distribution (and the `minimal` profile of [solo-and-team](solo-and-team.md) M1) decides what a fresh install runs. `core` and `full` distributions both build in CI (P10). | `CANDIDATE` (needs owner: changes who owns a default) |
-| D12 | **Registry sources (owner D10 above), shape.** `plugins.catalog.sources[]` with `{ id, url, trust }`; the baked default is pinned to a release tag, not `main`; one cache per source with last-copy fallback for every source; entries are qualified `source/id` so two sources never collide; a user source's releases need a valid signature unless the person marked it `trusted`; nothing fetches at boot, only when Discover opens. | `PREFERRED` |
+| D12 | **Registry sources (owner D17 above), shape.** `plugins.catalog.sources[]` with `{ id, url, trust }`; the baked default is pinned to a release tag, not `main`; one cache per source with last-copy fallback for every source; entries are qualified `source/id` so two sources never collide; a user source's releases need a valid signature unless the person marked it `trusted`; nothing fetches at boot, only when Discover opens. | `PREFERRED` |
 | D13 | **The command snapshot splits per command group.** `builtin-operations.gen.ts` becomes a small index plus one chunk per group, so a narrowed query parses its group only. | `PREFERRED` |
 | D14 | **Web assets decode per request.** The embedded build keeps a path → offset table and decodes one asset on its first request (cached by hash); precompressed bytes are served as they are. | `PREFERRED` |
 | D15 | **The local SDK boots through the runtime's selected loaders** instead of importing implementations statically. | `PREFERRED` |

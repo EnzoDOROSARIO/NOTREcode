@@ -11,9 +11,11 @@ with screenshots". The blind three-seat review scored theming 3 / 4 / 4. Composa
 Landed today: the animated theme contract (`qxqszpun`: a decoration module, a frame budget, Motion and reduced motion),
 Koi Pond at 60 fps, Glyph Reef (`musuxkrq`), an animated theme moving once picked (`oxlktwxz`), Appearance showing Light,
 Dark and System first with themes folded (`qqvppoqw`), one softer overlay backdrop (`rrvwnurw`), a missing theme chunk
-falling back to the theme's colours. In progress, not on main (⚠ not inspected here): round 40's design kit
-(`agent-web-ux-r40-design`), themes (`agent-web-ux-r40-themes`) and round 41's UI-kit viewer (`agent-web-ux-r41-kit`).
-Their kit is what T5 references; this plan does not define the kit's components.
+falling back to the theme's colours. Landed later the same day (review, main `ruxnxxtu`): round 40's kit (`tztytswy`,
+`tyozoysx`, `omwqlkxn`), the self-hosted Geist pair (`zzmwyluu`), round 41's UI-kit panel (`qnoltkkl`, `nqnsxukz`),
+theme cards with the theme's picture and an Animated mark (`tsvkoxzm`), every animated theme at 60 fps (`tnuzwwss`),
+Koi Mosaic drawn live (`znxqzttq`), a reading sheet over a theme's picture (`mlvurlsm`) and the light/dark audit
+(`prsplosoy`). Their kit is what T5 references; this plan does not define the kit's components.
 
 ### Review claims, verified
 
@@ -26,7 +28,7 @@ Their kit is what T5 references; this plan does not define the kit's components.
 | 5 | Layout lives on the profile, not the theme (Flash) | ✓ | `packages/runtime/src/config.ts:281-283` |
 | 6 | The TUI resolves its own palette (Sol) | ✓ | `apps/tui/src/app/theme.ts` (roles → `DesignStyle`, dark only); both read `packages/design/src/tokens.ts` |
 | 7 | No theme export, import, `extends` or diff (all) | ✓ | `plugins/themes/src/` holds `builtin.ts`, `plugin.ts`, `catalog.gen.ts`, `theme/`, `vendor/`; no such operation |
-| 8 | Previews are catalog screenshots only (Opus, Flash) | ✓ | theme cards show the theme's own picture (`tsvkoxzm`, in flight), no capture of the real UI per theme |
+| 8 | Previews are catalog screenshots only (Opus, Flash) | ✓ | theme cards show the theme's own picture (`tsvkoxzm`, landed), no capture of the real UI per theme |
 | 9 | Spacing is a fixed scale in code (inferred) | ✓ | `packages/design/src/tokens.ts:166-184` `spacingTokens` |
 
 ## 2. Decisions
@@ -65,12 +67,14 @@ Floor from [composability §3](composability.md#3-performance-gates-todays-numbe
 | T2 | `extends` resolution and cycle refusal | same test file: child over parent; a cycle fails decode with both ids | T1a | open |
 | T3 | `themes.export/import/diff/fork` in `plugins/themes` | `plugins/themes/test/portable.test.ts`: export → import round trip equal; diff of a fork lists only overridden keys; import of a theme with an unknown parent previews the error | T2 | open |
 | T4 | `themes.preview` over the scene runner, cached by hash; Settings › Appearance shows the four captures | `apps/web/test/theme-preview.system.test.ts` (runs on cachyos): two calls, one render; a changed token changes the hash | T3 | open |
-| T5 | Kit variant references | waits on the round 40/41 kit landing | kit | blocked |
+| T5 | Kit variant references | `packages/web-plugin/test/kit-variants.test.ts`: a theme naming `button: "outline"` gets the kit's outline class; an unknown variant fails decode | kit (landed 2026-12-06) | open |
 | T6 | Third-party decoration from `ui.module` | `apps/web/test/theme-painter.test.ts`: an installed plugin's decoration paints | — | open |
 | T7 | Profile theme words accept any registered theme id | `apps/web/test/theme.test.ts`: a profile naming a plugin's `koi-pond` picks it (today: falls to default) | — | open |
 | T8 | Looks as packs (theme + layout preset + kit variants) | `plugins/plugin-manager/test/look-pack.test.ts`: apply a look, undo restores all three | T3, portability R2 | open |
 
-Resume here: nothing built; T1a, T6 and T7 are independent and can start now.
+Resume here (checked on main `ruxnxxtu`, 2026-12-06): no slice built; T1a, T6 and T7 are independent and can start
+now, T5 is unblocked. Slice ids name the decision they build (the council slices below were renumbered from T9–T11,
+which collided with decisions T9–T11).
 
 ## 5. Blind council 2026-12-06 (per-question seats), verified
 
@@ -81,7 +85,7 @@ New claims only, checked on main `wntxnksu`.
 | - | ------------ | ------- | -------- |
 | 10 | The `info` role is required but never painted (Opus) | ✓ | `packages/design/src/theme.ts:27` lists it; nothing reads `roles.info` in `semantic()` |
 | 11 | Built-in themes are hard-coded selectors in the preset, so a new built-in is a source edit (Opus) | ✓ | `packages/design/src/preset.ts:73-76` (`_warm`, `_contrast…`) |
-| 12 | Geist is named with no `@font-face`: it silently falls back (Flash, Sol q6) | ✓ on main | `packages/design/src/preset.ts:23-24`; r40-design `zzmwyluu` self-hosts the pair (not on main) |
+| 12 | Geist is named with no `@font-face`: it silently falls back (Flash, Sol q6) | fixed | `zzmwyluu` self-hosts the pair: `apps/web/src/web/base.css:8,18` |
 | 13 | TUI takes only built-in names and always paints dark (Opus, Flash) | ✓ | `apps/tui/src/render/design-style.ts:59-60`, `apps/tui/src/runtime.ts:111` |
 | 14 | A picked theme whose plugin is off paints the default with no notice (Flash) | ✓ | `apps/web/src/web/theme-painter.ts:111-114` hides and returns `false`; nothing tells the person |
 | 15 | A decoration's `decorate` runs on the page thread with full DOM access (Opus) | ✓ shape, ⚠ risk | `packages/web-plugin/src/theme-decoration.ts:20-23`; the worker path exists for scenes |
@@ -98,6 +102,6 @@ New claims only, checked on main `wntxnksu`.
 
 | Slice | What | Fails first | Depends | State |
 | ----- | ---- | ----------- | ------- | ----- |
-| T9 | `info` role wired (T15) | `packages/design/test/preset.test.ts`: changing `info` changes `--mao-color-info` | — | open |
-| T10 | Missing-theme notice (T13) | `apps/web/test/theme-painter.test.ts`: a theme id with no contribution emits the notice | — | open |
-| T11 | Built-ins as contributions (T12) | `packages/design/test/preset.test.ts`: the preset holds no `_warm`/`_contrast` condition; byte-identical CSS for `default` | T1b | open |
+| T15 | `info` role wired | `packages/design/test/preset.test.ts`: changing `info` changes `--mao-color-info` | — | open |
+| T13 | Missing-theme notice | `apps/web/test/theme-painter.test.ts`: a theme id with no contribution emits the notice | — | open |
+| T12 | Built-ins as contributions | `packages/design/test/preset.test.ts`: the preset holds no `_warm`/`_contrast` condition; byte-identical CSS for `default` | T1b | open |

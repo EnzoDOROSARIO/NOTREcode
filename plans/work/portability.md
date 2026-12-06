@@ -52,7 +52,9 @@ the boot-closure test of composability P6.
 | R4 | Profile diff kinds | `plugins/config/test/profile-diff.test.ts`: two profiles differing only by theme and one plugin produce two rows (today: zero) | — | open |
 | R5 | One export action on web, CLI and palette | `apps/cli/test/config-export-all.test.ts` and a web scene | R1, R2a | open |
 
-Resume here: nothing built; R1 and R4 are independent and small, start them first.
+Resume here (checked on main `ruxnxxtu`, 2026-12-06): nothing built; R1 and R4 are independent and small, start them
+first. Slice ids name the decision they build (the council slices below were renumbered from R6–R9, which collided with
+decisions R6–R9).
 
 ## 5. Blind council 2026-12-06 (per-question seats), verified
 
@@ -79,7 +81,7 @@ only, checked on main `wntxnksu`.
 
 | Slice | What | Fails first | Depends | State |
 | ----- | ---- | ----------- | ------- | ----- |
-| R6 | Exact plugin export (R9) | `plugins/config/test/config.test.ts`: `--plugin a` export lists no row for installed plugin `b` | — | open |
-| R7 | Shared scrub and path rule (R8) | `plugins/config/test/portable.test.ts`: a profile with an `sk-…` value exports `secret:REDACTED_*`; an absolute `plugins.directories` entry becomes a placeholder | — | open |
-| R8 | Profiles in backups (R11) | `packages/runtime/test/backup.test.ts`: a home with one user profile restores it | — | open |
-| R9 | `--install` (R10) | `apps/cli/test/config-import-install.test.ts` on a scratch home | R1 | open |
+| R9 | Exact plugin export | `plugins/config/test/config.test.ts`: `--plugin a` export lists no row for installed plugin `b` | — | open |
+| R8 | Shared scrub and path rule | `plugins/config/test/portable.test.ts`: a profile with an `sk-…` value exports `secret:REDACTED_*`; an absolute `plugins.directories` entry becomes a placeholder | — | open |
+| R11 | Profiles in backups | `packages/runtime/test/backup.test.ts`: a home with one user profile restores it | — | open |
+| R10 | `--install` | `apps/cli/test/config-import-install.test.ts` on a scratch home | R1 | open |

@@ -30,14 +30,14 @@ read code only; nobody looked at the running app, so every visual claim is ⚠ u
 | 5 | **Two list rows for one shape.** Palette row 36 px, model picker row 38 px, defined apart (Sol) | ✓ | `views/palette-component.ts:266`, `views/picker-component.ts:280` | Raycast list item: icon box, title, muted subtitle, accessory, Kbd right |
 | 6 | **Review's split diff geometry.** The wide split row is a `1fr 1fr` grid; an added line renders one child, which auto-places in the old column; long lines scroll per cell; no syntax colour though `packages/web-plugin/src/highlight.ts` exists (Sol) | ✓ by reading, ⚠ not rendered | `plugins/reviews/src/ui/review.ts:478`, `:763-764`; no `highlight` import in the file | GitHub split diff: pinned old/new lanes, file-level scroll, gutter comment |
 | 7 | **The palette is a styled `div` with `role=dialog`, not the kit's Dialog**; after archiving from it focus falls to the rail behind (Sol) | ✓ | `shell/palette-frame.ts:66`; the gap is written in `apps/web/test/row-actions.system.test.ts:110-111` | Raycast / Linear ⌘K: modal focus trap, action bar for the selected row (⌘K inside) |
-| 8 | **Typography hierarchy.** `sm` and `md` are both 13 px; Geist named with no `@font-face` (falls back); the assistant lane caps at `min(85%, 600px)` rather than the 65ch DESIGN.md target (Sol) | ✓ / ⚠ 65ch | `packages/design/src/preset.ts:23-24,30,32`; `views/timeline-component.ts:214`; `apps/web/DESIGN.md:85,212` | Zed: separate UI and reading scales; prose capped, code and tables wide |
+| 8 | **Typography hierarchy.** `sm` and `md` are both 13 px; Geist named with no `@font-face` (falls back; fixed by `zzmwyluu`, `apps/web/src/web/base.css:8,18`); the assistant lane caps at `min(85%, 600px)` rather than the 65ch DESIGN.md target (Sol) | ✓ / ⚠ 65ch | `packages/design/src/preset.ts:23-24,30,32`; `views/timeline-component.ts:214`; `apps/web/DESIGN.md:85,212` | Zed: separate UI and reading scales; prose capped, code and tables wide |
 | 9 | **The code breaks its own type rules.** Uppercase tracked labels in `login/login-page.ts:248`, `replay/replay-page.ts:115` (also weight 700), `views/discover-component.ts:611` and six plugins (triggers, team, host-monitor, backlog, sessions, self-improve); 111 semibold/bold/600/700 uses in 69 files (some are view titles, ⚠ which) (Opus) | ✓ | `rg "textTransform: 'uppercase'"`, `rg "fontWeight: '(semibold\|bold\|600\|700)'"` | DESIGN.md's own rule; Linear's sentence-case labels |
 | 10 | **Thread column density.** 240 px column beside a 60 px rail; rows carry badges, age and two 28 px controls; the narrow composer row scrolls sideways with its scrollbar hidden (Sol) | ✓ sizes, ⚠ crowding | `shell/shell-layout.ts:117-118`; `shell/thread/thread-panel-part.ts:765` (`overflowX: 'auto'`, `scrollbarWidth: 'none'`) | Linear display options (title, state, age by default); a visible overflow menu |
 | 11 | **Files too large to polish safely**: `packages/docklayout/src/ui/view.ts` 2 751 lines, `thread-view-part.ts` 2 343, `shell-actions.ts` 2 327 (Opus) | ✓ | `wc -l` | extensibility-gaps rows 2–6, 11 split them along seams |
-| 12 | `DESIGN.md:218` still says "native `title` elsewhere for now" though a test bans native `title` (Opus) | ✓ | `apps/web/DESIGN.md:218`, `apps/web/test/native-title-guard.test.ts` | — |
+| 12 | `DESIGN.md:218` still said "native `title` elsewhere for now" though a test bans native `title` (Opus) | fixed | U6, 2026-12-06 review; the row had also fallen out of its table behind a blank line | — |
 | 13 | Palette Tab with typed text asks the agent (Sol: keep Tab for focus) | ✓ behaviour, kept | `views/palette-component.ts:1136` | Raycast's own Tab → "Ask AI": deliberate, not a defect |
 
-## 3. The kit work this builds on (not on main, ⚠ not inspected here)
+## 3. The kit work this builds on (landed on main 2026-12-06, review checked the change ids)
 
 1. Round 40 design, workspace `agent-web-ux-r40-design`: `tztytswyskrx` one kit for fields, checkbox, segmented,
    dialog, close and QR; `tyozoysxrzsw` dialogs and QR codes draw with the kit; `omwqlkxnxxsy` no pill radii on chips,
@@ -65,10 +65,12 @@ Ranks 1–5 extend that kit; nothing here defines components the kit already own
 | Slice | What | Fails first | Depends | State |
 | ----- | ---- | ----------- | ------- | ----- |
 | U1 | Layer and size tokens, focus utilities (Q2–Q4) | `apps/web/test/styles.test.ts`: a raw `zIndex` number fails; the px-literal ratchet fails above 788 | — | open |
-| U2 | Surface primitive; palette and picker migrated (Q1, Q5, rank 7) | `apps/web/test/palette-focus.system.test.ts`: archiving from the palette keeps focus inside it (today: the rail) | r40 kit landed, U1 | open |
+| U2 | Surface primitive; palette and picker migrated (Q1, Q5, rank 7) | `apps/web/test/palette-focus.system.test.ts`: archiving from the palette keeps focus inside it (today: the rail) | r40 kit (landed), U1 | open |
 | U3 | Review split lanes and highlight (Q7) | `plugins/reviews/test/review-split.test.ts`: an added line in split mode sits in the new column | — | open |
 | U4 | Type rules test and fixes (Q6) | `apps/web/test/styles.test.ts`: the uppercase list above fails | — | open |
 | U5 | Thread column defaults and composer overflow menu (rank 10) | a web scene at 1280 and 390 px; the visual council median ≥ 8 | U2 | open |
-| U6 | DESIGN.md:218 corrected (rank 12) | doc only | — | open |
+| U6 | DESIGN.md:218 corrected (rank 12) | doc only | — | built (2026-12-06 review) |
 
-Resume here: nothing built; U1, U3 and U4 are independent; U2 waits on the r40 kit.
+Resume here (checked on main `ruxnxxtu`, 2026-12-06): U6 built; U1, U3 and U4 are independent; U2 may start (the r40
+kit landed). U1's px ratchet lands in `apps/web/test/styles.test.ts`, red on main today for the pane-recipes debt
+(r42-port fixes it): start U1 after that fix lands.
