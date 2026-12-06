@@ -121,6 +121,50 @@ describe('browser sign-in on a loopback server', () => {
       timeout,
     )
 
+    // A tunnel (Tailscale Funnel, cloudflared) dials 127.0.0.1 from this machine, so the socket looks local and a tunnel
+    // that rewrites Host (`cloudflared --http-host-header`) even names a loopback host: only its headers say "internet".
+    const tunnelled = {
+      'Tailscale Funnel': { 'tailscale-funnel-request': '?1' },
+      cloudflared: { 'cf-connecting-ip': '203.0.113.9', 'cf-ray': '8f2c1d-CDG' },
+    } as const
+    for (const [tunnel, headers] of Object.entries(tunnelled))
+      it.effect(
+        `a request that came through ${tunnel} is remote: no page credential, the owner’s calls refused, sign-in still offered`,
+        () =>
+          withOwnerHome(
+            ownerConfig(),
+            Effect.gen(function* () {
+              const running = Option.getOrThrow((yield* Runtime).server)
+              const local = yield* request({ method: 'GET', url: `${running.url}/web/local`, headers: { ...headers, origin: running.url } })
+              assert.strictEqual(local.status, 204, `a ${tunnel} request is never handed the owner’s page credential`)
+              assert.notInclude(local.body, '"token"')
+              const call = yield* request({ method: 'POST', url: `${running.url}/invoke/threads.list`, headers })
+              assert.strictEqual(call.status, 401, 'with no invitation it reaches nothing')
+              const signIn = yield* request({ method: 'POST', url: `${running.url}/web/login`, headers: { ...headers, origin: running.url } })
+              assert.notStrictEqual(signIn.status, 404, 'an invitation link still signs the guest in')
+            }),
+          ),
+        timeout,
+      )
+
+    for (const [tunnel, headers] of Object.entries(tunnelled))
+      it.effect(
+        `with web-auth off a request that came through ${tunnel} is refused outright, page and credential alike`,
+        () =>
+          withOwnerHome(
+            ownerConfig({ plugins: { builtin: { 'web-auth': { enabled: false } } } }),
+            Effect.gen(function* () {
+              const running = Option.getOrThrow((yield* Runtime).server)
+              const local = yield* request({ method: 'GET', url: `${running.url}/web/local`, headers: { ...headers, origin: running.url } })
+              assert.strictEqual(local.status, 403, local.body)
+              assert.notInclude(local.body, '"token"')
+              const page = yield* request({ method: 'GET', url: `${running.url}/`, headers })
+              assert.strictEqual(page.status, 403, 'nobody signs in here, so the internet gets nothing')
+            }),
+          ),
+        timeout,
+      )
+
     for (const [label, plugins] of [
       ['on', {}],
       ['off', { plugins: { builtin: { 'web-auth': { enabled: false } } } }],

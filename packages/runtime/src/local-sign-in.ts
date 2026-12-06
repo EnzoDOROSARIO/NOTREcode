@@ -33,8 +33,14 @@ const splitHost = (host: string): { readonly name: string; readonly port: string
   return colon === -1 ? { name: host, port: '' } : { name: host.slice(0, colon), port: host.slice(colon + 1) }
 }
 
-/** Headers a reverse proxy adds: the browser behind it sits on another machine, whatever Host the proxy sends. */
-const proxyHeaders = ['forwarded', 'x-forwarded-for', 'x-forwarded-host', 'x-real-ip'] as const
+/**
+ * Headers a reverse proxy or a tunnel adds: the browser behind it sits on another machine, whatever Host it sends. A
+ * tunnel dials 127.0.0.1 from this machine, so its socket looks local: Tailscale Funnel marks every request with
+ * `Tailscale-Funnel-Request`, cloudflared with `Cf-Connecting-Ip` and `Cf-Ray`.
+ */
+const proxyHeaders = ['forwarded', 'x-forwarded-for', 'x-forwarded-host', 'x-real-ip', 'tailscale-funnel-request', 'cf-connecting-ip', 'cf-ray'] as const
+
+const forwarded = (request: HttpServerRequest.HttpServerRequest): boolean => proxyHeaders.some(name => request.headers[name] !== undefined)
 
 const WebAuthLocal = Schema.Struct({ localSignIn: Schema.optionalKey(Schema.Boolean), publicUrl: Schema.optionalKey(Schema.String) })
 
@@ -88,7 +94,7 @@ export class LocalSignIn {
 
   /** A request a browser on this machine made at a loopback name, not one a proxy forwarded from elsewhere. */
   static readonly fromThisMachine = (request: HttpServerRequest.HttpServerRequest): boolean =>
-    OwnerTokens.isLoopbackHost(splitHost(request.headers['host'] ?? '').name) && proxyHeaders.every(name => request.headers[name] === undefined)
+    OwnerTokens.isLoopbackHost(splitHost(request.headers['host'] ?? '').name) && !forwarded(request)
 
   /** `mao serve` says it before booting, and the server again on a live rebind. */
   static readonly remoteBindRefusal = remoteBindRefusal
@@ -109,8 +115,8 @@ export class LocalSignIn {
   static readonly authenticated = (local: LocalCredential): Authenticated => ({ participant: local.participant, scope: {} })
 
   /**
-   * The DNS-rebinding guard: a request whose `Host` is not a loopback name, or whose `Origin` is another site, was not
-   * made by a page this machine opened at its own address. `undefined` lets the request through. `exactOrigin` (for
+   * The DNS-rebinding and tunnel guard: a request whose `Host` is not a loopback name, whose `Origin` is another site, or
+   * that a proxy or tunnel forwarded, was not made by a page this machine opened at its own address. `undefined` lets the request through. `exactOrigin` (for
    * `/web/local`) also refuses a page on another loopback port, such as a dev server on this machine.
    */
   static readonly foreignRequest = (options: {
@@ -123,7 +129,7 @@ export class LocalSignIn {
     const host = splitHost(hostHeader)
     const origin = options.request.headers['origin']
     const originAllowed = origin === undefined || (options.exactOrigin ? ownOrigin(origin, hostHeader) : loopbackOrigin(origin))
-    if (OwnerTokens.isLoopbackHost(host.name) && originAllowed) return undefined
+    if (OwnerTokens.isLoopbackHost(host.name) && originAllowed && !forwarded(options.request)) return undefined
     // The port the browser reached is this server's, whatever name it used to get here.
     const port = host.port === '' ? String(options.fallbackPort) : host.port
     const open = `Open http://127.0.0.1:${port} or http://localhost:${port} on this machine`
