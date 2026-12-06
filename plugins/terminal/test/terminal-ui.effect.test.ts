@@ -3,7 +3,7 @@ import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
 import { IslandEvents } from '@maocode/web-plugin'
 import { Effect } from 'effect'
-import { AttachTerminal, OpenTerminal, RestartSupervisor, TerminalMessage, TerminalNoDeps } from '../src/ui/terminal.ts'
+import { AttachTerminal, OpenTerminal, RestartSupervisor, TerminalMessage, TerminalNoDeps, TypeInTerminal } from '../src/ui/terminal.ts'
 
 /**
  * A terminal panel owns one shell (owner r33 item 14): the first open pins that shell's key and thread in the panel's
@@ -29,6 +29,27 @@ describe('the terminal panel', () => {
         .expectMount(AttachTerminal({ name: 'terminal:t1:p3-mfx2', run: 0 }))
         .expect(Locator.attr('data-terminal', 'terminal:t1:p3-mfx2'))
         .toExist()
+    }),
+  )
+
+  // Run in terminal (additions A6): a panel opened to run a code block types it into its new shell once its prompt is up,
+  // Enter included, and clears it from its params, so neither a reload nor Open a new shell runs it again.
+  it.effect('types the code it was opened to run once, and clears it from the panel params', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(TerminalNoDeps, {})
+      s.resolve(OpenTerminal, TerminalMessage.Opened({ name: 'terminal:t1:p5', thread: 't1', pin: { key: 'p5', thread: 't1' }, run: 'pnpm i\npnpm test' }))
+        .emitted(IslandEvents.ParamsChanged({ params: { key: 'p5', thread: 't1' } }))
+        .expectMount(AttachTerminal({ name: 'terminal:t1:p5', run: 0 }))
+        // Typed only once the shell's prompt is up: its rc files may flush keys that arrive earlier.
+        .mounted(AttachTerminal, TerminalMessage.Settled())
+        .expectHas(TypeInTerminal.make({ name: 'terminal:t1:p5', text: 'pnpm i\npnpm test' }))
+        .resolve(TypeInTerminal, TerminalMessage.Typed())
+        .emitted(IslandEvents.ParamsChanged({ params: { run: '' } }))
+        .mounted(AttachTerminal, TerminalMessage.Ended({ status: 'exited', exitCode: 0 }))
+        .click(Locator.attr('data-terminal-reopen'))
+        .resolve(OpenTerminal, TerminalMessage.Opened({ name: 'terminal:t1:p5', thread: 't1', pin: null, run: 'pnpm i\npnpm test' }))
+        .expectMount(AttachTerminal({ name: 'terminal:t1:p5', run: 1 }))
+        .mounted(AttachTerminal, TerminalMessage.Settled())
     }),
   )
 

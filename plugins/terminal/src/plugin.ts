@@ -29,7 +29,7 @@ import {
   terminalResize,
 } from './contracts.ts'
 import { foregroundCommands } from './foreground.ts'
-import { terminalPanel } from './ui-metadata.ts'
+import { runCodeBlock, runInTerminalCommand, terminalPanel } from './ui-metadata.ts'
 
 export interface TerminalOptions {
   /** How often a follow reads the terminal's log for new output. Default 16 ms: a key's echo should feel immediate. */
@@ -206,7 +206,7 @@ export const terminalPlugin = (options: TerminalOptions = {}) =>
           strength: 'default',
           run: input => Effect.andThen(requireOwner(terminalClose.id), Effect.map(invoke(processesStop, { name: input.name, timeoutMs: 2_000 }), terminalOf)),
         }),
-        contributeUi({ plugin: 'terminal', entries: [terminalPanel] }),
+        contributeUi({ plugin: 'terminal', entries: [terminalPanel, runInTerminalCommand, runCodeBlock] }),
       ]
     }),
   })
