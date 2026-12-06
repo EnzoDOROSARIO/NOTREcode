@@ -1,6 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
-import type { Page } from '@playwright/test'
 import { openSession, openSettings, platform, seeAttached, seeText, settingsTab, type Viewport } from './dev-session.ts'
 
 /**
@@ -25,7 +24,11 @@ const fakeClis = (directory: string) =>
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     yield* fs.makeDirectory(directory, { recursive: true })
-    const fixture = JSON.stringify({ '.codex': { loggedIn: true }, 'claude-1': { loggedIn: true, fiveHour: 20, sevenDay: 40 } })
+    const fixture = JSON.stringify({
+      '.codex': { loggedIn: true },
+      'claude-v': { loggedIn: true, fiveHour: 20, sevenDay: 40 },
+      'claude-r': { loggedIn: false },
+    })
     const fake = path.join(import.meta.dirname, '..', '..', '..', 'plugins', 'ai-accounts', 'test', 'fixtures', 'fake-cli.mjs')
     for (const kind of ['claude', 'codex']) {
       const file = path.join(directory, kind)
@@ -34,24 +37,10 @@ const fakeClis = (directory: string) =>
     }
   })
 
-/** Whether `first` comes before `second` in document order: what a Tab walk reaches first. */
-const orderOf = (page: Page, first: string, second: string) =>
-  Effect.promise(() =>
-    page.evaluate(
-      ([before, after]: ReadonlyArray<string>) => {
-        const a = document.querySelector(before ?? '')
-        const b = document.querySelector(after ?? '')
-        if (a === null || b === null) return null
-        return (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
-      },
-      [first, second],
-    ),
-  )
-
 describe('Settings › Accounts', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'adopts the detected Codex login, adds Claude Code, shows its exact login line, and checks it again',
+      'adds the detected Codex login from the found checklist, checks it again from its card, and adds an account through DSH’s dialog',
       () =>
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
@@ -61,10 +50,36 @@ describe('Settings › Accounts', () => {
           const shims = path.join(scratch, 'bin')
           yield* fs.makeDirectory(path.join(home, '.codex'), { recursive: true })
           yield* fakeClis(shims)
+          // What DSH signed in (owner round 37): two Claude homes it points at, and a Copilot row maocode cannot attach.
+          const dshStore = path.join(home, '.dsh', 'plugins', 'ai-accounts')
+          for (const name of ['claude-v', 'claude-r']) yield* fs.makeDirectory(path.join(dshStore, 'homes', name), { recursive: true })
+          yield* fs.writeFileString(
+            path.join(dshStore, 'accounts.json'),
+            JSON.stringify({
+              accounts: [
+                {
+                  instanceId: 'claude_work_c956f3cb410d4f93a9ea563e5c29c236',
+                  kind: 'claude',
+                  displayName: 'Claude V',
+                  enabled: true,
+                  homePath: path.join(dshStore, 'homes', 'claude-v'),
+                },
+                {
+                  instanceId: 'claude_work_9388d421aedf426ba60f5967e741c56b',
+                  kind: 'claude',
+                  displayName: 'Claude R',
+                  enabled: true,
+                  homePath: path.join(dshStore, 'homes', 'claude-r'),
+                },
+                { instanceId: 'github-copilot_work', kind: 'github-copilot', displayName: 'GitHub Copilot 1', enabled: true },
+              ],
+            }),
+          )
           // Every profile variable is pinned under the scratch home: an inherited one would adopt the developer's logins.
           const { paths, open, pageErrors } = yield* openSession('[]', {
             env: {
               HOME: home,
+              DSH_HOME: path.join(home, '.dsh'),
               PATH: `${shims}:${process.env.PATH ?? ''}`,
               CODEX_HOME: path.join(home, '.codex'),
               CLAUDE_CONFIG_DIR: path.join(home, '.claude'),
@@ -76,54 +91,46 @@ describe('Settings › Accounts', () => {
 
           for (const viewport of viewports) {
             const page = yield* open(viewport)
-            yield* Effect.promise(() => page.context().grantPermissions(['clipboard-read', 'clipboard-write']))
             yield* openSettings(page, viewport)
             yield* settingsTab(page, 'Accounts')
-            // The login found on this machine offers its one action; nothing is adopted until it is clicked.
-            yield* seeAttached(page, '#accounts [data-kind="codex"]')
-            // Once adopted on the first viewport, the account row keeps its state for the second.
-            const adopt = yield* Effect.promise(() => page.locator('#accounts-adopt-codex').count())
+            // Once added on the first viewport, the accounts keep their state for the second, and nothing is left to find.
+            yield* Effect.promise(() => page.locator('#accounts-add-found, #accounts [data-account-card="codex-default"]').first().waitFor())
+            const adopt = yield* Effect.promise(() => page.locator('#accounts-add-found').count())
             if (adopt > 0) {
-              yield* seeText(page, '#accounts-adopt-codex', 'Use this login')
+              // The login found on this machine and what DSH signed in are one checklist; nothing is added until it is pressed.
+              yield* seeAttached(page, '#accounts [data-found="login:codex"]')
+              yield* seeAttached(page, '#accounts [data-found="dsh:claude_work_c956f3cb410d4f93a9ea563e5c29c236"]')
+              yield* seeText(page, '#accounts-add-found', 'Add 3 accounts')
               yield* paths.shoot(page, `accounts-${viewport.name}-01-detected.png`)
-              yield* Effect.promise(() => page.locator('#accounts-adopt-codex').click())
+              // The checklist exists only before the first press, so its phone capture is the same page at 390 px.
+              if (viewport.touch !== true) {
+                yield* Effect.promise(() => page.setViewportSize({ width: 390, height: 844 }))
+                yield* settingsTab(page, 'Accounts')
+                yield* seeAttached(page, '#accounts-add-found')
+                yield* paths.shoot(page, 'accounts-phone-01-detected.png')
+                yield* Effect.promise(() => page.setViewportSize({ width: viewport.width, height: viewport.height }))
+              }
+              yield* Effect.promise(() => page.locator('#accounts-add-found').click())
             }
-            yield* seeAttached(page, '#accounts [data-account="codex-default"][data-auth="signed in"]')
+            yield* seeAttached(page, '#accounts [data-account-card="codex-default"][data-health="healthy"]')
+            // The imported Claude account was checked once: its card reads its state, not "Not checked yet".
+            yield* seeAttached(
+              page,
+              '#accounts [data-provider-group="Claude"] [data-account-card="claude_work_c956f3cb410d4f93a9ea563e5c29c236"][data-health="healthy"]',
+            )
             yield* paths.shoot(page, `accounts-${viewport.name}-02-signed-in.png`)
 
-            // Adding a CLI account shows the command that signs in to that account's own profile, before any check.
-            // The first viewport adds it; the second sees the account the first one already checked.
-            const signedIn = yield* Effect.promise(() => page.locator('#accounts-auth-claude-1[data-auth="signed in"]').count())
-            if (signedIn === 0) {
-              const added = yield* Effect.promise(() => page.locator('#accounts-login-claude-1').count())
-              if (added === 0) {
-                yield* Effect.promise(() => page.locator('#accounts-add').click())
-                yield* Effect.promise(() => page.locator('#accounts-new-claude').click())
-              }
-              yield* seeText(page, '#accounts-login-claude-1', 'CLAUDE_CONFIG_DIR=')
-              yield* seeText(page, '#accounts-login-claude-1', 'claude auth login')
+            // Keyboard only: the card's Details opens its usage and Check again, and Enter asks for the status again.
+            yield* Effect.promise(() => page.locator('#accounts-details-codex-default').click())
+            yield* Effect.promise(() => page.locator('#accounts-check-codex-default').focus())
+            yield* Effect.promise(() => page.keyboard.press('Enter'))
+            yield* seeAttached(page, '#accounts [data-account-card="codex-default"][data-health="healthy"]')
 
-              // Copy writes exactly the line the row shows, and says so.
-              const line = yield* Effect.promise(() => page.locator('#accounts-login-claude-1').innerText())
-              yield* Effect.promise(() => page.locator('#accounts-copy-claude-1').click())
-              // The label turns to Copied once the write resolved: reading the clipboard before that races the write.
-              yield* seeText(page, '#accounts-copy-claude-1', 'Copied')
-              assert.strictEqual(yield* Effect.promise(() => page.locator('#accounts-copy-claude-1').innerText()), 'Copied')
-              assert.strictEqual(yield* Effect.promise(() => page.evaluate(() => navigator.clipboard.readText())), line)
-
-              assert.isTrue(yield* orderOf(page, '#accounts-copy-claude-1', '#accounts-check-claude-1'), 'Copy precedes Check again in the Tab order')
-              assert.strictEqual(yield* Effect.promise(() => page.locator('#accounts-auth-claude-1').getAttribute('data-auth')), 'unchecked')
-
-              // Keyboard only: Tab from Copy lands on Check again, and Enter asks for the status again. The fake reports
-              // signed in, so the row drops the sign-in line it no longer needs.
-              yield* Effect.promise(() => page.locator('#accounts-copy-claude-1').focus())
-              yield* Effect.promise(() => page.keyboard.press('Tab'))
-              assert.strictEqual(yield* Effect.promise(() => page.evaluate(() => document.activeElement?.id)), 'accounts-check-claude-1')
-              yield* Effect.promise(() => page.keyboard.press('Enter'))
-              yield* seeAttached(page, '#accounts-auth-claude-1[data-auth="signed in"]')
-              assert.strictEqual(yield* Effect.promise(() => page.locator('#accounts-login-claude-1').count()), 0, 'signed in drops the sign-in line')
-            }
+            // Add an account opens the AI accounts panel's own dialog (DSH's provider grid), not a second form.
+            yield* Effect.promise(() => page.locator('#accounts-add').click())
+            yield* seeAttached(page, '[data-add-account-dialog] [data-add-provider="claude"]')
             yield* paths.shoot(page, `accounts-${viewport.name}-03-claude.png`)
+            yield* Effect.promise(() => page.locator('[data-add-account-dialog] [data-add-cancel]').click())
 
             // 390 px: the Settings column still fits the phone.
             const width = yield* Effect.promise(() => page.locator('#accounts').evaluate(element => element.getBoundingClientRect().width))

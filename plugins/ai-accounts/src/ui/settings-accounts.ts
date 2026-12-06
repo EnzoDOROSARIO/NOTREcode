@@ -5,7 +5,6 @@ import {
   type Account,
   AccountKind,
   AccountView,
-  accountsAdd,
   accountsAdopt,
   accountsDetect,
   accountsList,
@@ -20,7 +19,11 @@ import { accountsImportFrom, ImportResult, type ImportRow } from '../import-cont
 import type { IslandModule } from '@maocode/web-plugin'
 import { Context, Effect, Schema } from 'effect'
 import { copyText, CopyUnavailable } from '@maocode/web-plugin/clipboard'
+import { AccountNames } from '../account-names.ts'
 import { AccountParts } from './parts.ts'
+
+/** DSH's Add account dialog, the one the AI accounts panel opens: fetched only when Add an account is pressed. */
+const AddAccountChild = Component.lazy('AddAccountDialog', () => import('./add-account.ts').then(module => module.AddAccountDialog))
 import { inlineError, settingsPanel } from '@maocode/web-plugin/design'
 import { css } from '@maocode/design/css'
 import { describeError } from '@maocode/web-plugin/errors'
@@ -36,25 +39,6 @@ import { buttonClasses } from '@maocode/web-plugin/button-classes'
 
 const CliKind = Schema.Literals(['claude', 'codex', 'opencode', 'copilot', 'vibe'])
 type CliKind = typeof CliKind.Type
-
-/** The order `accounts.detect` reports logins in, with the label each row uses. */
-const cliKinds: ReadonlyArray<CliKind> = ['claude', 'codex', 'opencode', 'copilot', 'vibe']
-
-const kindLabels = {
-  claude: 'Claude Code',
-  codex: 'Codex',
-  opencode: 'OpenCode',
-  copilot: 'GitHub Copilot CLI',
-  vibe: 'Mistral Vibe',
-  api: 'API key',
-} satisfies Record<AccountKind, string>
-
-const authText = (view: AccountView): 'signed in' | 'signed out' | 'unchecked' => {
-  if (view.auth === null) return 'unchecked'
-  if (view.auth.state === 'authenticated') return 'signed in'
-  if (view.auth.state === 'unauthenticated') return 'signed out'
-  return 'unchecked'
-}
 
 /** The env reference an API-key account resolves: the value stays in the server's environment, never here. */
 const secretExport = (account: Account): string => `export MAOCODE_SECRET_${(account.secret ?? 'secret:API_KEY').slice('secret:'.length)}=…`
@@ -73,37 +57,48 @@ const leftText = (used: number | undefined, limit: number | undefined, currency:
 const exhaustedText = (until: number | null): string =>
   `Quota spent, so routing skips this account${until === null ? '' : ` until ${AccountParts.momentText(until)}`}. Wait for the reset, top up, or add another account.`
 
+/**
+ * DSH's AI accounts rail (`@dshfiles/ai-accounts` account-group.tsx, quick-account-setup.png): one group per provider,
+ * one card per account with its tile, name, one line and a status dot; what an account needs (its sign-in line, its usage
+ * bars, the last check's words) opens under its card. Found logins and DSH accounts are one checklist above them.
+ */
 const styles = {
-  // One bordered list, a hairline between kinds: DSH's settings rows and Linear's integrations, not a card per CLI.
-  kinds: css.class({
-    display: 'flex',
-    flexDirection: 'column',
-    margin: 0,
-    padding: 0,
-    listStyle: 'none',
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
-    borderRadius: 'md',
-  }),
-  kind: css.class({
+  group: css.class({ display: 'flex', flexDirection: 'column', gap: 1 }),
+  groupName: css.class({ display: 'flex', alignItems: 'baseline', gap: 1, margin: 0, fontSize: 'xs', fontWeight: 'medium', color: 'fg-muted' }),
+  groupCount: css.class({ color: 'fg-subtle', fontVariantNumeric: 'tabular-nums' }),
+  cards: css.class({ display: 'flex', flexDirection: 'column', gap: 1, margin: 0, padding: 0, listStyle: 'none' }),
+  pane: css.class({
     display: 'flex',
     flexDirection: 'column',
     gap: 1,
-    paddingBlock: 1,
+    marginTop: -1,
+    paddingBlock: 1.5,
     paddingInline: 1.5,
-    '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
+    borderWidth: '1px',
+    borderTopWidth: 0,
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderBottomLeftRadius: 'lg',
+    borderBottomRightRadius: 'lg',
   }),
-  kindHead: css.class({
+  foundRow: css.class({
     display: 'flex',
     alignItems: 'center',
-    justifyContent: 'space-between',
     gap: 1.5,
-    flexWrap: 'wrap',
-    minHeight: '32px',
-    phone: { minHeight: '44px' },
+    minHeight: '44px',
+    paddingBlock: 1,
+    paddingInline: 1.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'lg',
+    backgroundColor: 'bg-raised',
+    cursor: 'pointer',
+    _hover: { borderColor: 'border-strong' },
   }),
-  kindName: css.class({ fontSize: 'md', fontWeight: 'medium' }),
+  check: css.class({ flex: 'none', width: '16px', height: '16px', margin: 0, accentColor: 'accent' }),
+  foundName: css.class({ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 'sm', fontWeight: 'medium' }),
+  staying: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, paddingBlock: 0.5 }),
   toolbar: css.class({ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', justifyContent: 'flex-end' }),
   disclosure: css.class({
     display: 'inline-flex',
@@ -119,38 +114,8 @@ const styles = {
     _hover: { backgroundColor: 'bg-hover', color: 'fg' },
     phone: { minHeight: '44px' },
   }),
-  banner: css.class({
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 2,
-    flexWrap: 'wrap',
-    paddingBlock: 1,
-    paddingInline: 1.5,
-    borderRadius: 'md',
-    backgroundColor: 'bg-muted',
-    fontSize: 'sm',
-  }),
-  account: css.class({
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 1,
-    '& + &': { borderTopWidth: '1px', borderTopStyle: 'dashed', borderTopColor: 'border', paddingTop: 1 },
-  }),
-  row: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1.5, flexWrap: 'wrap' }),
   name: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, minWidth: 0, fontSize: 'md' }),
   meta: css.class({ color: 'fg-muted', fontSize: 'xs', overflowWrap: 'anywhere' }),
-  // A state dot and a word, as DSH's account rows read: no pill.
-  chip: css.class({
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 0.75,
-    fontSize: 'xs',
-    color: 'fg-muted',
-    '&::before': { content: '""', width: '6px', height: '6px', borderRadius: 'full', backgroundColor: 'fg-subtle' },
-    '&[data-auth="signed in"]::before': { backgroundColor: 'success' },
-    '&[data-auth="signed out"]::before': { backgroundColor: 'danger' },
-  }),
   windows: css.class({ display: 'flex', flexDirection: 'column', gap: 1 }),
   window: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, fontSize: 'xs', color: 'fg-muted' }),
   left: css.class({ color: 'fg' }),
@@ -174,32 +139,6 @@ const styles = {
   }),
   note: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm' }),
   actions: css.class({ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center' }),
-  form: css.class({
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 1.5,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
-    borderRadius: 'lg',
-    paddingBlock: 1.5,
-    paddingInline: 2,
-  }),
-  fields: css.class({ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'flex-end', phone: { flexDirection: 'column', alignItems: 'stretch' } }),
-  field: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, minWidth: 0, flex: '1 1 12rem', fontSize: 'xs', color: 'fg-muted' }),
-  input: css.class({
-    width: '100%',
-    minHeight: '32px',
-    paddingInline: 1,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
-    borderRadius: 'md',
-    backgroundColor: 'bg',
-    color: 'fg',
-    fontSize: 'md',
-    phone: { minHeight: '44px' },
-  }),
 }
 
 const AccountsModel = Schema.Struct({
@@ -209,8 +148,6 @@ const AccountsModel = Schema.Struct({
   instructions: Schema.Record(Schema.String, LoginInstructions),
   /** The add panel shows the CLI kinds and the API-key form. */
   adding: Schema.Boolean,
-  provider: Schema.String,
-  alias: Schema.String,
   /** The account whose login line was copied last, so its row can say so. */
   copied: Schema.String,
   busy: Schema.Boolean,
@@ -219,8 +156,8 @@ const AccountsModel = Schema.Struct({
   opened: Schema.Array(Schema.String),
   /** What DSH already signed in, as the last preview read it; null when there is no DSH store or the caller may not read it. */
   dsh: Schema.NullOr(ImportResult),
-  /** The DSH review panel is open. */
-  reviewing: Schema.Boolean,
+  /** The found rows (`login:<kind>`, `dsh:<source id>`) the person unticked: every other one is added. */
+  unticked: Schema.Array(Schema.String),
 })
 
 export const AccountsMessage = UiSchema.TaggedEnum({
@@ -231,24 +168,20 @@ export const AccountsMessage = UiSchema.TaggedEnum({
     dsh: Schema.optionalKey(Schema.NullOr(ImportResult)),
   },
   Failed: { message: Schema.String },
-  /** Adopting detected logins, adding a CLI account and reading its instructions end here: the rows reload afterwards. */
-  Added: { instructions: Schema.Array(LoginInstructions) },
   ClickedAddPanel: {},
-  ClickedAdopt: { kinds: Schema.Array(CliKind) },
-  ClickedAdd: { kind: AccountKind },
+  /** The DSH Add account dialog closed; `added` names the account it created, or is empty. */
+  ClosedAddAccount: { added: Schema.String },
   ClickedCheck: { account: Schema.String },
-  ClickedAddApiKey: {},
   ClickedCopy: { account: Schema.String, shell: Schema.String },
   Copied: { account: Schema.String },
-  TypedProvider: { value: Schema.String },
-  TypedAlias: { value: Schema.String },
   /** An account's Details disclosure was pressed: its sign-in prose shown, or hidden again. */
   ToggledDetails: { account: Schema.String },
   /** Open AI accounts: the panel holding each account's usage, models and settings, instead of a copy of it here. */
   ClickedOpenPanel: {},
-  ClickedImportReview: {},
-  ClickedImportApply: {},
-  /** The accounts DSH signed in were created: the rows reload, and the review closes. */
+  /** A found login or DSH row was ticked or unticked. */
+  ToggledFound: { key: Schema.String },
+  ClickedAddFound: {},
+  /** The ticked logins and DSH rows became accounts: the rows reload. */
   Imported: {},
 })
 type AccountsMessage = typeof AccountsMessage.Type
@@ -297,61 +230,29 @@ export class LoadAccounts extends Command.Service<LoadAccounts>()('accounts/Load
   )
 }
 
-/** Adopt each login, record its status, and read the sign-in line of any that still needs one. */
-export class AdoptLogins extends Command.Service<AdoptLogins>()('accounts/AdoptLogins', {
-  args: { kinds: Schema.Array(CliKind) },
+/**
+ * The found checklist's one press: adopt the ticked logins (each checked once through its CLI), then import the ticked
+ * DSH rows. The reload that follows reads every sign-in line still owed.
+ */
+export class AddFound extends Command.Service<AddFound>()('accounts/AddFound', {
+  args: { kinds: Schema.Array(CliKind), dsh: Schema.Array(Schema.String) },
   success: AccountsMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
-      return ({ kinds }: { readonly kinds: ReadonlyArray<CliKind> }) =>
+      return ({ kinds, dsh }: { readonly kinds: ReadonlyArray<CliKind>; readonly dsh: ReadonlyArray<string> }) =>
         Effect.gen(function* () {
-          const { adopted } = yield* client.invoke(accountsAdopt, { kinds })
-          const instructions = yield* Effect.forEach(
-            adopted,
-            account =>
-              Effect.gen(function* () {
-                yield* client.invoke(accountsStatus, { account: account.id })
-                return yield* client.invoke(accountsLogin, { account: account.id })
-              }),
-            { concurrency: 'unbounded' },
-          )
-          return AccountsMessage.Added({ instructions })
-        }).pipe(Effect.catch(error => failed(error)))
-    }),
-  )
-}
-
-/** `accounts.add { kind }` (a private 0700 profile), then the line that signs it in. */
-export class AddAccount extends Command.Service<AddAccount>()('accounts/AddAccount', {
-  args: { kind: AccountKind },
-  success: AccountsMessage,
-}) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const client = yield* KernelClient
-      return ({ kind }: { readonly kind: AccountKind }) =>
-        Effect.gen(function* () {
-          const account = yield* client.invoke(accountsAdd, { kind })
-          return AccountsMessage.Added({ instructions: [yield* client.invoke(accountsLogin, { account: account.id })] })
-        }).pipe(Effect.catch(error => failed(error)))
-    }),
-  )
-}
-
-/** An API-key account stores the `secret:ALIAS` reference and its provider prefix; the key itself never comes here. */
-class AddApiKey extends Command.Service<AddApiKey>()('accounts/AddApiKey', {
-  args: { provider: Schema.String, alias: Schema.String },
-  success: AccountsMessage,
-}) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const client = yield* KernelClient
-      return ({ provider, alias }: { readonly provider: string; readonly alias: string }) =>
-        Effect.gen(function* () {
-          const account = yield* client.invoke(accountsAdd, { kind: 'api', provider, secret: `secret:${alias}` })
-          return AccountsMessage.Added({ instructions: [yield* client.invoke(accountsLogin, { account: account.id })] })
+          const adopted = kinds.length === 0 ? [] : (yield* client.invoke(accountsAdopt, { kinds })).adopted.map(account => account.id)
+          const imported =
+            dsh.length === 0
+              ? []
+              : (yield* client.invoke(accountsImportFrom, { source: 'dsh', apply: true, only: [...dsh] })).rows.flatMap(row =>
+                  row.imported && row.account !== null ? [row.account] : [],
+                )
+          // Each new account is checked once, so its card opens on its state rather than "Not checked yet".
+          yield* Effect.forEach([...adopted, ...imported], account => Effect.ignore(client.invoke(accountsStatus, { account })), { concurrency: 'unbounded' })
+          return AccountsMessage.Imported()
         }).pipe(Effect.catch(error => failed(error)))
     }),
   )
@@ -372,23 +273,6 @@ export class CheckAccount extends Command.Service<CheckAccount>()('accounts/Chec
           yield* client.invoke(accountsQuota, { account })
           return yield* readAccounts(client)
         }).pipe(Effect.catch(error => failed(error)))
-    }),
-  )
-}
-
-/** `accounts.importFrom { source: 'dsh', apply: true }`: each DSH account on the CLI home DSH already signed in. */
-export class ImportFromDsh extends Command.Service<ImportFromDsh>()('accounts/ImportFromDsh', {
-  args: {},
-  success: AccountsMessage,
-}) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const client = yield* KernelClient
-      return () =>
-        client.invoke(accountsImportFrom, { source: 'dsh', apply: true }).pipe(
-          Effect.as(AccountsMessage.Imported()),
-          Effect.catch(error => failed(error)),
-        )
     }),
   )
 }
@@ -429,6 +313,58 @@ const AccountsDef = Html.component({
 
 const isPending = (login: DetectedLogin) => login.adoptable && login.account === null
 
+type Model = typeof AccountsModel.Type
+
+/** One row of the found checklist: a login on this machine, or an account DSH signed in, named and never pathed. */
+interface Found {
+  readonly key: string
+  readonly kind: AccountKind
+  readonly provider: string | null
+  readonly name: string
+  readonly meta: string
+  /** The login's kind to adopt, or the DSH row to import. */
+  readonly source: { readonly _tag: 'login'; readonly kind: CliKind } | { readonly _tag: 'dsh'; readonly id: string }
+}
+
+/** A DSH API-key row's provider is the kind DSH wrote it with (`mistral`, `opencode-go`, `commandcode`). */
+const dshProvider = (row: ImportRow) => (row.kind === 'api' ? row.sourceKind : null)
+
+/** The logins no account uses yet, then the DSH rows that can be attached: what one press adds. */
+const foundOf = (model: Model): ReadonlyArray<Found> => [
+  ...model.logins.filter(isPending).map((login): Found => ({
+    key: `login:${login.kind}`,
+    kind: login.kind,
+    provider: null,
+    name: AccountNames.provider({ kind: login.kind, provider: null }),
+    meta: 'Login found on this machine',
+    source: { _tag: 'login', kind: login.kind },
+  })),
+  ...(model.dsh?.rows ?? []).flatMap((row): ReadonlyArray<Found> => {
+    if (row.kind === null || (row.action !== 'home' && row.action !== 'secret')) return []
+    const named = { kind: row.kind, provider: dshProvider(row) }
+    return [
+      {
+        key: `dsh:${row.sourceId}`,
+        ...named,
+        name: row.displayName ?? AccountNames.fromId({ ...named, id: row.sourceId }),
+        meta: `From DSH · ${AccountNames.provider(named)}${row.kind === 'api' ? ' API key' : ''}${row.enabled ? '' : ' · off in DSH'}`,
+        source: { _tag: 'dsh', id: row.sourceId },
+      },
+    ]
+  }),
+]
+
+const tickedOf = (model: Model) => foundOf(model).filter(found => !model.unticked.includes(found.key))
+
+/** What the one press adds: the ticked logins' kinds and the ticked DSH rows' ids. */
+const foundSources = (model: Model) => {
+  const ticked = tickedOf(model)
+  return {
+    kinds: ticked.flatMap(found => (found.source._tag === 'login' ? [found.source.kind] : [])),
+    dsh: ticked.flatMap(found => (found.source._tag === 'dsh' ? [found.source.id] : [])),
+  }
+}
+
 type H = Html.Tags<AccountsMessage>
 
 const windowBar = (h: H, { label, usedPercent, resetsAt, used, limit, currency }: QuotaWindow) => {
@@ -446,6 +382,12 @@ const windowBar = (h: H, { label, usedPercent, resetsAt, used, limit, currency }
   )
 }
 
+/** The card's second line: the fullest usage window (`Weekly 11% used`), else what the last check knows. */
+const cardMeta = (view: AccountView): string => {
+  const fullest = (view.quota?.windows ?? []).toSorted((left, right) => right.usedPercent - left.usedPercent)[0]
+  return fullest === undefined ? AccountParts.accountStatus(view).identity : `${fullest.label} ${Math.round(fullest.usedPercent)}% used`
+}
+
 export const AccountsNoDeps = AccountsDef.make({
   init: $ =>
     $.set({
@@ -453,14 +395,12 @@ export const AccountsNoDeps = AccountsDef.make({
       accounts: [],
       instructions: {},
       adding: false,
-      provider: '',
-      alias: '',
       copied: '',
       busy: false,
       error: '',
       opened: [],
       dsh: null,
-      reviewing: false,
+      unticked: [],
     }).run(LoadAccounts.make()),
   update: {
     Loaded: ($, { logins, accounts, instructions, dsh }) =>
@@ -473,68 +413,51 @@ export const AccountsNoDeps = AccountsDef.make({
         busy: false,
         error: '',
       }),
-    Added: ($, { instructions }) =>
-      $.evolve({
-        instructions: current => ({ ...current, ...Object.fromEntries(instructions.map(instruction => [instruction.account, instruction])) }),
-        adding: false,
-        provider: '',
-        alias: '',
-        busy: false,
-        error: '',
-      })
-        .emit(AccountsEvents.Changed())
-        .run(LoadAccounts.make()),
-    ClickedAddPanel: $ => $.evolve({ adding: open => !open, error: '' }),
-    ClickedAdopt: ($, { kinds }) => $.evolve({ busy: true }).run(AdoptLogins.make({ kinds })),
-    ClickedAdd: ($, { kind }) => $.evolve({ busy: true, adding: false }).run(AddAccount.make({ kind })),
-    ClickedAddApiKey: $ => $.evolve({ busy: true }).run(AddApiKey.make({ provider: $.model.provider.trim(), alias: $.model.alias.trim() })),
+    ClickedAddPanel: $ => $.evolve({ adding: true, error: '' }),
+    // The account the dialog added opens on its card: its sign-in line, if one is owed, is the next thing to do.
+    ClosedAddAccount: ($, { added }) =>
+      added === ''
+        ? $.evolve({ adding: false })
+        : $.evolve({ adding: false, opened: open => (open.includes(added) ? open : [...open, added]) })
+            .emit(AccountsEvents.Changed())
+            .run(LoadAccounts.make()),
     ClickedCheck: ($, { account }) => $.evolve({ busy: true, copied: '' }).run(CheckAccount.make({ account })),
     ClickedCopy: ($, { account, shell }) => $.run(CopyShell.make({ account, shell })),
     Copied: ($, { account }) => $.evolve({ copied: account }),
-    TypedProvider: ($, { value }) => $.evolve({ provider: value }),
-    TypedAlias: ($, { value }) => $.evolve({ alias: value }),
     ToggledDetails: ($, { account }) => $.evolve({ opened: open => (open.includes(account) ? open.filter(each => each !== account) : [...open, account]) }),
     ClickedOpenPanel: $ => $.emit(AccountsEvents.OpenPanel({ kind: 'ai-accounts', params: {} })),
     Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
-    ClickedImportReview: $ => $.evolve({ reviewing: open => !open, error: '' }),
-    ClickedImportApply: $ => $.evolve({ busy: true }).run(ImportFromDsh.make()),
-    Imported: $ => $.evolve({ busy: false, reviewing: false, error: '' }).emit(AccountsEvents.Changed()).run(LoadAccounts.make()),
+    ToggledFound: ($, { key }) => $.evolve({ unticked: off => (off.includes(key) ? off.filter(each => each !== key) : [...off, key]) }),
+    ClickedAddFound: $ => $.evolve({ busy: true, error: '' }).run(AddFound.make(foundSources($.model))),
+    Imported: $ => $.evolve({ busy: false, unticked: [], error: '' }).emit(AccountsEvents.Changed()).run(LoadAccounts.make()),
   },
   view: (h, model) => {
     const scope = h.props.scope ?? 'accounts'
     const id = (name: string) => `${scope}-${name}`
-    const pending = model.logins.filter(isPending)
-    const empty = model.logins.length === 0 && model.accounts.length === 0
-    const accountRow = (view: AccountView) => {
+    const found = foundOf(model)
+    const ticked = tickedOf(model)
+    const staying = (model.dsh?.rows ?? []).filter(row => row.action === 'skipped' || row.action === 'conflict')
+    const empty = model.accounts.length === 0 && found.length === 0
+    /** What opens under a card: usage, the last check's words, the sign-in line with Copy, and Check again. */
+    const detailsPane = (view: AccountView) => {
       const account = view.account
       const line = loginLine(account, model.instructions[account.id])
-      const state = authText(view)
       const windows = view.quota?.windows ?? []
       const prose = line === '' ? '' : (model.instructions[account.id]?.instructions ?? '')
-      const open = model.opened.includes(account.id)
-      return h.div
-        .attr('data-account', account.id)
-        .attr('data-auth', state)
-        .class(styles.account)
+      const checked = view.auth?.detail ?? null
+      return h.li
+        .key(`details-${account.id}`)
+        .attr('id', id(`details-body-${account.id}`))
+        .attr('data-account-details', account.id)
+        .class(styles.pane)
         .children(
-          h.div.class(styles.row).children(
-            h.div
-              .class(styles.name)
-              .children(
-                h.span.children(account.displayName),
-                h.span.class(styles.meta).children(`${kindLabels[account.kind]} · ${account.id}${account.host === 'local' ? '' : ` · ${account.host}`}`),
-              ),
-            h.span
-              .attr('id', id(`auth-${account.id}`))
-              .attr('data-auth', state)
-              .class(styles.chip)
-              .children(state),
-          ),
           windows.length === 0
-            ? h.p
-                .attr('id', id(`quota-${account.id}`))
-                .class(styles.note)
-                .children(view.quota === null ? '' : (view.quota.reason ?? 'This CLI exposes no usage window.'))
+            ? view.quota === null
+              ? null
+              : h.p
+                  .attr('id', id(`quota-${account.id}`))
+                  .class(styles.note)
+                  .children(view.quota.reason ?? 'This CLI exposes no usage window.')
             : h.div
                 .attr('id', id(`quota-${account.id}`))
                 .class(styles.windows)
@@ -549,6 +472,8 @@ export const AccountsNoDeps = AccountsDef.make({
                 .class(styles.note)
                 .children(exhaustedText(view.quota.exhaustedUntil))
             : null,
+          checked === null || checked === '' ? null : h.p.class(styles.note).children(checked),
+          prose === '' ? null : h.p.class(styles.note).children(prose),
           line === '' ? null : h.pre.class(styles.shell).children(h.code.attr('id', id(`login-${account.id}`)).children(line)),
           h.div.class(styles.actions).children(
             line === ''
@@ -561,81 +486,61 @@ export const AccountsNoDeps = AccountsDef.make({
               .attr('id', id(`check-${account.id}`))
               .class(buttonClasses.secondarySm)
               .children('Check again'),
-            // Linear's "How to fix": the long sign-in prose waits behind a quiet disclosure; the line above is the action.
-            prose === ''
-              ? null
-              : h.button
-                  .attr('type', 'button')
-                  .attr('id', id(`details-${account.id}`))
-                  .attr('aria-expanded', String(open))
-                  .class(styles.disclosure)
-                  .on('click', () => AccountsMessage.ToggledDetails({ account: account.id }))
-                  .children('Details'),
           ),
-          open && prose !== ''
-            ? h.p
-                .attr('id', id(`details-body-${account.id}`))
-                .class(styles.note)
-                .children(prose)
-            : null,
         )
     }
-    const kindRow = (kind: CliKind) => {
-      const detected = pending.filter(login => login.kind === kind)
-      const mine = model.accounts.filter(view => view.account.kind === kind)
-      const hint = model.logins.find(login => login.kind === kind && !login.adoptable)
+    const accountCard = (view: AccountView) => {
+      const account = view.account
+      const open = model.opened.includes(account.id)
+      const signIn = loginLine(account, model.instructions[account.id]) !== '' && view.auth?.state !== 'authenticated'
+      return [
+        AccountParts.accountCard(h, {
+          view: { ...view, account: { ...account, displayName: AccountNames.readable(account) } },
+          selected: open,
+          onSelect: AccountsMessage.ToggledDetails({ account: account.id }),
+          detail: 'plan',
+          meta: cardMeta(view),
+          expanded: open,
+          actions: [
+            h.button
+              .attr('type', 'button')
+              .attr('id', id(`details-${account.id}`))
+              .attr('aria-expanded', String(open))
+              .attr('aria-controls', id(`details-body-${account.id}`))
+              .class(signIn ? buttonClasses.secondarySm : styles.disclosure)
+              .on('click', () => AccountsMessage.ToggledDetails({ account: account.id }))
+              .children(signIn ? 'Sign in' : 'Details'),
+          ],
+        }),
+        open ? detailsPane(view) : null,
+      ]
+    }
+    /** One provider's accounts under its name: DSH's account rail, grouped the way Settings › AI accounts lists them. */
+    const groups = [...Map.groupBy(model.accounts, view => AccountNames.provider(view.account)).entries()]
+    const foundRow = (row: Found) => {
+      const checked = !model.unticked.includes(row.key)
+      const rowId = id(`found-${row.key.replace(':', '-')}`)
       return h.li
-        .attr('data-kind', kind)
-        .class(styles.kind)
+        .key(row.key)
+        .attr('data-found', row.key)
         .children(
-          h.div.class(styles.kindHead).children(
-            h.span.class(styles.kindName).children(kindLabels[kind]),
-            detected.length > 0
-              ? Button(h, { props: { type: 'button', disabled: model.busy }, onPress: AccountsMessage.ClickedAdopt({ kinds: [kind] }) })
-                  .attr('id', id(`adopt-${kind}`))
-                  .class(buttonClasses.primarySm)
-                  .children('Use this login')
-              : mine.length === 0
-                ? Button(h, { props: { type: 'button', disabled: model.busy }, onPress: AccountsMessage.ClickedAdd({ kind }) })
-                    .attr('id', id(`add-${kind}`))
-                    .class(buttonClasses.secondarySm)
-                    .children(`Add ${kindLabels[kind]}`)
-                : null,
-          ),
-          ...mine.map(accountRow),
-          hint === undefined ? null : h.p.attr('data-hint', kind).class(styles.note).children(hint.hint),
+          h.label
+            .attr('for', rowId)
+            .class(styles.foundRow)
+            .children(
+              h.input
+                .attr('id', rowId)
+                .attr('type', 'checkbox')
+                .attr('data-found-toggle', row.key)
+                .attr('checked', checked ? '' : undefined)
+                .attr('disabled', model.busy ? '' : undefined)
+                .class(styles.check)
+                .on('change', () => AccountsMessage.ToggledFound({ key: row.key })),
+              AccountParts.providerMark(h, { kind: row.kind, provider: row.provider, size: 'tile', label: AccountNames.provider(row) }),
+              h.span.class(styles.name).children(h.span.class(styles.foundName).children(row.name), h.span.class(styles.meta).children(row.meta)),
+            ),
         )
     }
-    const apiAccounts = model.accounts.filter(view => view.account.kind === 'api')
-    const dshRows = model.dsh?.rows ?? []
-    const importable = dshRows.filter(row => row.action === 'home' || row.action === 'secret')
-    const staying = dshRows.filter(row => row.action === 'skipped')
-    const dshRow = (row: ImportRow) =>
-      h.li
-        .attr('data-dsh-row', row.sourceId)
-        .class(styles.account)
-        .children(
-          h.div
-            .class(styles.name)
-            .children(
-              h.span.children(row.displayName ?? row.sourceId),
-              h.span.class(styles.meta).children(`${row.kind === null ? row.sourceKind : kindLabels[row.kind]} · ${row.account ?? row.sourceId}`),
-              h.span.class(styles.meta).children(row.target ?? ''),
-            ),
-        )
-    const stayingRow = (row: ImportRow) =>
-      h.li
-        .attr('data-dsh-row', row.sourceId)
-        .class(styles.account)
-        .children(
-          h.div
-            .class(styles.name)
-            .children(
-              h.span.children(`${row.displayName ?? row.sourceId} · ${row.sourceKind}`),
-              h.span.class(styles.meta).children(row.reason ?? ''),
-              h.span.class(styles.meta).children(row.hint ?? ''),
-            ),
-        )
     return h.section
       .attr('id', scope)
       .class(settingsPanel)
@@ -648,129 +553,66 @@ export const AccountsNoDeps = AccountsDef.make({
                 .class(buttonClasses.secondarySm)
                 .children('Open AI accounts'),
             ),
-        pending.length === 0
+        found.length === 0
           ? null
-          : h.div.class(styles.banner).children(
-              h.span.children(pending.length === 1 ? '1 CLI login found on this machine.' : `${pending.length} CLI logins found on this machine.`),
-              pending.length > 1
-                ? Button(h, {
-                    props: { type: 'button', disabled: model.busy },
-                    onPress: AccountsMessage.ClickedAdopt({ kinds: pending.map(login => login.kind) }),
-                  })
-                    .attr('id', id('adopt-all'))
-                    .class(buttonClasses.primarySm)
-                    .children(`Use all ${pending.length}`)
-                : null,
-            ),
-        importable.length === 0
-          ? null
-          : h.div.class(styles.banner).children(
-              h.span.children(importable.length === 1 ? 'DSH has 1 signed-in account.' : `DSH has ${importable.length} signed-in accounts.`),
-              Button(h, { props: { type: 'button', disabled: model.busy }, onPress: AccountsMessage.ClickedImportReview() })
-                .attr('id', id('import-dsh'))
-                .attr('aria-expanded', model.reviewing ? 'true' : 'false')
-                .attr('aria-controls', id('import-dsh-review'))
-                .class(model.reviewing ? buttonClasses.secondarySm : buttonClasses.primarySm)
-                .children('Import from DSH'),
-            ),
-        model.reviewing && importable.length > 0
-          ? h.div
-              .attr('id', id('import-dsh-review'))
-              .class(styles.form)
+          : h.div
+              .attr('id', id('found'))
+              .class(styles.group)
               .children(
-                h.ul.class(styles.kinds).children(...importable.map(dshRow)),
+                h.h3.class(styles.groupName).children('Found on this machine'),
+                h.ul.class(styles.cards).children(...found.map(foundRow)),
                 staying.length === 0
                   ? null
                   : h.details.children(
-                      h.summary.class(styles.note).children(staying.length === 1 ? '1 stays in DSH' : `${staying.length} stay in DSH`),
-                      h.ul.class(styles.kinds).children(...staying.map(stayingRow)),
+                      h.summary.class(styles.note).children(`${staying.length} can’t be imported`),
+                      h.ul.class(styles.cards).children(
+                        ...staying.map(row =>
+                          h.li
+                            .key(row.sourceId)
+                            .attr('data-dsh-row', row.sourceId)
+                            .class(styles.staying)
+                            .children(
+                              h.span
+                                .class(styles.foundName)
+                                .children(row.displayName ?? AccountNames.fromId({ kind: row.kind ?? 'api', id: row.sourceId, provider: row.sourceKind })),
+                              h.span.class(styles.meta).children(row.reason ?? ''),
+                              row.hint === null ? null : h.span.class(styles.meta).children(row.hint),
+                            ),
+                        ),
+                      ),
                     ),
                 h.div.class(styles.actions).children(
-                  Button(h, { props: { type: 'button', disabled: model.busy }, onPress: AccountsMessage.ClickedImportApply() })
-                    .attr('id', id('import-dsh-apply'))
+                  Button(h, { props: { type: 'button', disabled: model.busy || ticked.length === 0 }, onPress: AccountsMessage.ClickedAddFound() })
+                    .attr('id', id('add-found'))
                     .class(buttonClasses.primarySm)
-                    .children(importable.length === 1 ? 'Import 1 account' : `Import ${importable.length} accounts`),
-                  Button(h, { props: { type: 'button', disabled: model.busy }, onPress: AccountsMessage.ClickedImportReview() })
-                    .attr('id', id('import-dsh-cancel'))
-                    .class(buttonClasses.secondarySm)
-                    .children('Cancel'),
+                    .children(model.busy ? 'Adding…' : ticked.length === 1 ? 'Add 1 account' : `Add ${ticked.length} accounts`),
                 ),
-              )
-          : null,
-        empty
-          ? h.div.attr('id', id('empty')).children(
-              h.p.class(styles.note).children('No AI account yet: add the CLI login you already use, or an API key.'),
-              Button(h, { props: { type: 'button', disabled: model.busy }, onPress: AccountsMessage.ClickedAddPanel() })
-                .attr('id', id('add'))
-                .class(buttonClasses.primarySm)
-                .children('Add an account'),
-            )
-          : h.ul
-              .attr('id', id('kinds'))
-              .class(styles.kinds)
-              .children(
-                ...cliKinds
-                  .filter(kind => model.accounts.some(view => view.account.kind === kind) || model.logins.some(login => login.kind === kind))
-                  .map(kindRow),
-                apiAccounts.length === 0
-                  ? null
-                  : h.li
-                      .attr('id', id('api'))
-                      .attr('data-kind', 'api')
-                      .class(styles.kind)
-                      .children(h.div.class(styles.kindHead).children(h.span.class(styles.kindName).children(kindLabels.api)), ...apiAccounts.map(accountRow)),
               ),
+        ...groups.map(([provider, views]) =>
+          h.div
+            .key(`group-${provider}`)
+            .attr('data-provider-group', provider)
+            .class(styles.group)
+            .children(
+              h.h3.class(styles.groupName).children(provider, h.span.class(styles.groupCount).children(String(views.length))),
+              h.ul.class(styles.cards).children(...views.flatMap(accountCard)),
+            ),
+        ),
+        empty ? h.p.attr('id', id('empty')).class(styles.note).children('No AI account yet: add the CLI login you already use, or an API key.') : null,
         model.adding
-          ? h.div
-              .attr('id', id('add-panel'))
-              .class(styles.form)
-              .children(
-                h.div.class(styles.actions).children(
-                  ...cliKinds.map(kind =>
-                    Button(h, { props: { type: 'button', disabled: model.busy }, onPress: AccountsMessage.ClickedAdd({ kind }) })
-                      .attr('id', id(`new-${kind}`))
-                      .class(buttonClasses.secondarySm)
-                      .children(`Add ${kindLabels[kind]}`),
-                  ),
-                ),
-                h.div.class(styles.fields).children(
-                  h.label.class(styles.field).children(
-                    'Provider',
-                    h.input
-                      .attr('id', id('api-provider'))
-                      .attr('type', 'text')
-                      .attr('aria-label', 'Provider')
-                      .attr('placeholder', 'anthropic')
-                      .value(model.provider)
-                      .on('input', ({ value }) => AccountsMessage.TypedProvider({ value })),
-                  ),
-                  h.label.class(styles.field).children(
-                    'Secret alias',
-                    h.input
-                      .attr('id', id('api-alias'))
-                      .attr('type', 'text')
-                      .attr('aria-label', 'Secret alias')
-                      .attr('placeholder', 'ANTHROPIC_API_KEY')
-                      .value(model.alias)
-                      .on('input', ({ value }) => AccountsMessage.TypedAlias({ value })),
-                  ),
-                  Button(h, {
-                    props: { type: 'button', disabled: model.busy || model.provider.trim() === '' || model.alias.trim() === '' },
-                    onPress: AccountsMessage.ClickedAddApiKey(),
-                  })
-                    .attr('id', id('add-api-key'))
-                    .class(buttonClasses.secondarySm)
-                    .children('Add an API key'),
-                ),
-              )
-          : empty
-            ? null
-            : h.div.class(styles.actions).children(
-                Button(h, { props: { type: 'button', disabled: model.busy }, onPress: AccountsMessage.ClickedAddPanel() })
-                  .attr('id', id('add'))
-                  .class(buttonClasses.secondarySm)
-                  .children('Add an account'),
-              ),
+          ? AddAccountChild(h, {
+              key: 'add-account',
+              props: { scope: id('add-account') },
+              onEmit: event => AccountsMessage.ClosedAddAccount({ added: event.added }),
+            })
+          : null,
+        h.div.class(styles.actions).children(
+          Button(h, { props: { type: 'button', disabled: model.busy }, onPress: AccountsMessage.ClickedAddPanel() })
+            .attr('id', id('add'))
+            .attr('aria-haspopup', 'dialog')
+            .class(empty ? buttonClasses.primarySm : buttonClasses.secondarySm)
+            .children('Add an account'),
+        ),
         model.error === ''
           ? h.p.attr('id', id('error'))
           : h.p
@@ -782,9 +624,7 @@ export const AccountsNoDeps = AccountsDef.make({
 })
 
 /** Accounts on Effect UI: its Commands read and write through the page's connection, provided by the island. */
-export const Accounts = AccountsNoDeps.pipe(
-  Component.provide([LoadAccounts.layer, AdoptLogins.layer, AddAccount.layer, AddApiKey.layer, CheckAccount.layer, CopyShell.layer, ImportFromDsh.layer]),
-)
+export const Accounts = AccountsNoDeps.pipe(Component.provide([LoadAccounts.layer, AddFound.layer, CheckAccount.layer, CopyShell.layer]))
 
 /** Settings › Accounts as the island its `SettingsSection` loads (`@maocode/ai-accounts/ui/accounts`). */
 export default { component: Accounts, events: AccountsEvents } satisfies IslandModule<typeof AccountsEvents.Type>

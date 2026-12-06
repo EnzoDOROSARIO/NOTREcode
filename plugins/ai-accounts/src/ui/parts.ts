@@ -197,14 +197,18 @@ const accountCard = <M>(
     readonly view: AccountView
     readonly selected: boolean
     readonly onSelect: M
-    readonly actions?: View.Children<M>
+    readonly actions?: View.Children<M, never>
     /** `plan`: the second line is the identity (the panel); `provider`: `Provider · identity` (Settings). */
     readonly detail: 'plan' | 'provider'
+    /** The page's own second line (Settings: the fullest usage window), instead of the one `detail` picks. */
+    readonly meta?: string
+    /** Set when the card's press opens what lies under it (Settings' details) rather than selecting it. */
+    readonly expanded?: boolean
   },
 ) => {
   const account = input.view.account
   const status = accountStatus(input.view)
-  const meta = input.detail === 'provider' ? `${kindLabels[account.kind]} · ${status.identity}` : status.identity
+  const meta = input.meta ?? (input.detail === 'provider' ? `${kindLabels[account.kind]} · ${status.identity}` : status.identity)
   return h.li
     .key(account.id)
     .class(cardStyles.card)
@@ -215,8 +219,9 @@ const accountCard = <M>(
       h.button
         .attr('type', 'button')
         .attr('data-account-select', account.id)
-        .attr('aria-label', `Select ${account.displayName}`)
-        .attr('aria-current', input.selected ? 'true' : undefined)
+        .attr('aria-label', input.expanded === undefined ? `Select ${account.displayName}` : account.displayName)
+        .attr('aria-expanded', input.expanded === undefined ? undefined : String(input.expanded))
+        .attr('aria-current', input.expanded === undefined && input.selected ? 'true' : undefined)
         .class(cardStyles.select)
         .on('click', input.onSelect)
         .children(

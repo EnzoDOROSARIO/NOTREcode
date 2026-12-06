@@ -236,9 +236,9 @@ describe('the first screen', () => {
                 yield* Effect.promise(() => page.locator('#onboarding [data-step]').first().waitFor({ timeout: 0 }))
                 // The open step is the account one, and it draws the Accounts view inline: the login's one action is there.
                 yield* seeAttached(page, '#onboarding [data-inline-accounts="ai-accounts/adopt-logins"] #onboarding-accounts')
-                const adopt = page.locator('#onboarding-accounts-adopt-codex')
-                yield* seeAttached(page, '#onboarding-accounts-adopt-codex')
-                yield* seeText(page, '#onboarding-accounts-adopt-codex', 'Use this login')
+                const adopt = page.locator('#onboarding-accounts-add-found')
+                yield* seeAttached(page, '#onboarding-accounts-add-found')
+                yield* seeText(page, '#onboarding-accounts-add-found', 'Add 1 account')
                 // The plugin's feature lines arrive with the catalog after the first paint: the Accounts view drawn before
                 // them stays the same node, so the person's focus and the view's state survive them.
                 const inlineAccounts = page.locator('[data-inline-accounts="ai-accounts/adopt-logins"]')
@@ -291,7 +291,7 @@ describe('the first screen', () => {
                 yield* Effect.promise(() => page.reload())
                 yield* Effect.promise(() => page.locator('#onboarding [data-step]').first().waitFor({ timeout: 0 }))
                 assert.strictEqual(
-                  yield* Effect.promise(() => page.locator('#onboarding-accounts-adopt-codex').count()),
+                  yield* Effect.promise(() => page.locator('#onboarding-accounts-add-found').count()),
                   0,
                   `${viewport.name}: a reload offers no fresh Adopt action`,
                 )

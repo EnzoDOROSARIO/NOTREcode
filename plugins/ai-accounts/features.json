@@ -27,7 +27,7 @@
         {
           "kind": "unit",
           "file": "plugins/ai-accounts/test/settings-accounts.effect.test.ts",
-          "test": "scene: a detected login offers Use this login, and an account shows its chip, quota and exact command"
+          "test": "story: the found checklist adds every ticked login and DSH row in one press, then reloads the rows"
         },
         {
           "kind": "system",
@@ -36,15 +36,15 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/first-view-desktop-light-03-inline-accounts.png",
-          "phone": "apps/web/artifacts/first-view-phone-light-03-inline-accounts.png"
+          "desktop": "apps/web/artifacts/g2-onboarding-touch/desktop-light-01-before.png",
+          "phone": "apps/web/artifacts/g2-onboarding-touch/phone-light-01-before.png"
         }
       ]
     },
     {
       "id": "import-from-dsh",
       "title": "Import the accounts DSH already signed in",
-      "summary": "accounts.importFrom { source: 'dsh' } reads DSH's account metadata (one bounded file; never a token) and attaches each account to the official CLI home DSH already points that CLI at, keeping the DSH id (claude_work_51c00034…) so DSH routes name the same account. Settings › Accounts offers it as Import from DSH: a review of what each row becomes and what stays behind, then Import N. A preview writes nothing; only the person at this installation (or a credential granted the owner-only operation) may run it.",
+      "summary": "accounts.importFrom { source: 'dsh' } reads DSH's account metadata (one bounded file; never a token) and attaches each account to the official CLI home DSH already points that CLI at, keeping the DSH id so DSH routes name the same account; `only` limits an apply to the rows a person ticked. Settings › Accounts and the setup page list what DSH signed in in one Found on this machine checklist with the logins detected here, by name and provider (never an id or a path), the rows that cannot come along folded with their reason, and one Add N accounts press. A preview writes nothing; only the person at this installation (or a credential granted the owner-only operation) may run it.",
       "surfaces": ["web", "cli", "agent", "mcp"],
       "operations": ["accounts.importFrom"],
       "proof": [
@@ -61,17 +61,17 @@
         {
           "kind": "unit",
           "file": "plugins/ai-accounts/test/settings-accounts.effect.test.ts",
-          "test": "scene: DSH accounts are offered as Import from DSH, reviewed row by row, then imported in one press"
+          "test": "scene: what DSH signed in reads as a checklist of names and providers, never ids or paths (owner round 37)"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/ai-accounts/test/import-dsh.system.test.ts",
+          "test": "`only` creates the rows a person ticked and leaves every other importable row a preview"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/accounts-import-dsh-review-desktop.png",
-          "phone": "apps/web/artifacts/accounts-import-dsh-review-phone.png"
-        },
-        {
-          "kind": "screenshot",
-          "desktop": "apps/web/artifacts/accounts-import-dsh-imported-desktop.png",
-          "phone": "apps/web/artifacts/accounts-import-dsh-imported-phone.png"
+          "desktop": "apps/web/artifacts/accounts-desktop-01-detected.png",
+          "phone": "apps/web/artifacts/accounts-phone-01-detected.png"
         }
       ]
     },
