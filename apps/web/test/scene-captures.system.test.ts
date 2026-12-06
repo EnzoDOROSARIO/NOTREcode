@@ -2,6 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { chromium, type Page } from '@playwright/test'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Option, Path } from 'effect'
+import { CaptureFreshness } from '../../../tooling/capture-freshness/freshness.ts'
 import { SceneIndex } from '../../../tooling/ui-scenes/discovery.ts'
 import { sceneIsland } from '../sandbox/islands.ts'
 import { sandboxIndex, serveSandbox } from '../sandbox/serve.ts'
@@ -144,6 +145,8 @@ describe('the scene captures', () => {
           }
           assert.lengthOf(written, drawn.length)
           if (capturing) for (const capture of written) assert.isTrue(yield* fs.exists(capture.file), `${capture.file} exists after writing it`)
+          // Every scene was just retaken from the UI on disk: the stamp `captures:check` compares the next change against.
+          if (capturing) yield* CaptureFreshness.stamp({ root: path.resolve(root, '../..'), kind: 'scene' })
           assert.isAtLeast(phone.length, 2, 'the index declares more than one phone scene to compare')
           // Every phone capture is its own picture, in this run and in the committed file: nine identical list screenshots
           // were what a scene below the fold left behind, and a name-only check could not tell them apart.

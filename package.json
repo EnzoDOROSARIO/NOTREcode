@@ -42,6 +42,7 @@
     "map": "node verification/src/scratch/main.ts map",
     "features:check": "node verification/src/features/main.ts check",
     "proofs:generate": "node verification/src/proofs/main.ts generate",
+    "captures:check": "node tooling/capture-freshness/main.ts",
     "obvious:check": "vitest run apps/cli/test/obvious.test.ts plugins/mcp/test/obvious.test.ts tooling/obvious --passWithNoTests",
     "docs:build": "node docs/src/main.ts build",
     "docs:check": "node --run regen -- --check",

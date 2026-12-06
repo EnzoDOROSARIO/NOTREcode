@@ -5,6 +5,7 @@ import { Config, Console, Effect, FileSystem, Option, Path, Runtime, Schema, Std
 import { builtinOperations } from '../../../apps/cli/src/exposed/builtin-operations.gen.ts'
 import { exposedPlan } from '../../../apps/cli/src/exposed/plan.ts'
 import { writeScreenshotReported } from '../../../apps/web/test/screenshot-write.ts'
+import { CaptureFreshness } from '../../../tooling/capture-freshness/freshness.ts'
 import { Features, generatedPath } from '../features/check.ts'
 import { decodeFile, GeneratedEvidence, type UiTarget } from '../features/schema.ts'
 import { mao, scrub, viewports, waitConnected, type ViewportName } from '../scratch/drive.ts'
@@ -274,6 +275,7 @@ const captureAll = Effect.fn('proofs capture')(function* (options: {
     opened => Effect.promise(() => opened.close()),
   )
   const failures: Array<string> = []
+  const failedPlugins = new Set<string>()
   for (const capture of options.plan.captures) {
     const shots = yield* Effect.result(
       Effect.forEach(['desktop', 'phone'] as const, viewport =>
@@ -288,6 +290,7 @@ const captureAll = Effect.fn('proofs capture')(function* (options: {
       ),
     )
     if (shots._tag === 'Failure') {
+      failedPlugins.add(capture.target.plugin)
       failures.push(`${shots.failure.message} → ${shots.failure.hint}`)
       yield* Console.log(`✗ ${shots.failure.message}`)
       continue
@@ -298,6 +301,9 @@ const captureAll = Effect.fn('proofs capture')(function* (options: {
     yield* writeScreenshotReported({ file: path.join(options.root, capture.phone), bytes: phone ?? new Uint8Array() })
     yield* Console.log(`✓ ${capture.target.kind}:${capture.target.id}`)
   }
+  // The plugins whose every picture was just retaken from the UI on disk: the stamp `captures:check` compares against.
+  const retaken = [...new Set(options.plan.captures.map(capture => capture.target.plugin))].filter(plugin => !failedPlugins.has(plugin))
+  yield* CaptureFreshness.stamp({ root: options.root, kind: 'panel', plugins: retaken })
   return failures
 }, Effect.scoped)
 

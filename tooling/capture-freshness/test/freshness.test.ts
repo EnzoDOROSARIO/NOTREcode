@@ -1,0 +1,84 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe, it } from '@effect/vitest'
+import { Effect, FileSystem, Path } from 'effect'
+import { CaptureFreshness } from '../freshness.ts'
+
+/**
+ * The captures follow the code (r34): a view whose UI source changed since its pictures were taken is stale, and the
+ * check names the command that retakes them. The stamp is a content hash of the plugin's UI files written by the capture
+ * runners themselves, so a checkout, a rebase or a clock never makes a picture look fresh or stale.
+ */
+
+const repository = (path: Path.Path) => path.resolve(import.meta.dirname, '../../..')
+
+/** A scratch repository with one plugin view and its proofs:generate pair. */
+const scratch = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'capture-freshness-' })
+  const write = (file: string, text: string) =>
+    Effect.gen(function* () {
+      yield* fs.makeDirectory(path.dirname(path.join(root, file)), { recursive: true })
+      yield* fs.writeFileString(path.join(root, file), text)
+    })
+  yield* write('plugins/demo/src/ui/view.ts', 'export const view = 1\n')
+  yield* write('verification/features/generated.json', JSON.stringify({ targets: [{ kind: 'panel', plugin: 'demo', id: 'demo.view' }], features: {} }))
+  yield* write('apps/web/artifacts/generated/panel-demo-view-desktop.png', 'png')
+  yield* write('apps/web/artifacts/generated/panel-demo-view-phone.png', 'png')
+  return { root, write }
+})
+
+describe('capture freshness', () => {
+  it.layer(NodeServices.layer)(it => {
+    it.effect('a view whose UI changed since its captures is stale, naming the command that retakes them', () =>
+      Effect.gen(function* () {
+        const { root, write } = yield* scratch
+        const before = yield* CaptureFreshness.stale(root)
+        assert.deepStrictEqual(
+          before.map(group => group.key),
+          ['panel:demo'],
+          'a capture with no stamp is stale',
+        )
+        yield* CaptureFreshness.stamp({ root, kind: 'panel' })
+        assert.deepStrictEqual(yield* CaptureFreshness.stale(root), [], 'stamped right after its captures: fresh')
+
+        yield* write('plugins/demo/src/ui/view.ts', 'export const view = 2\n')
+        const after = yield* CaptureFreshness.stale(root)
+        assert.deepStrictEqual(
+          after.map(group => group.key),
+          ['panel:demo'],
+        )
+        assert.include(after[0]?.refresh ?? '', 'proofs:generate')
+        assert.deepStrictEqual(after[0]?.captures, [
+          'apps/web/artifacts/generated/panel-demo-view-desktop.png',
+          'apps/web/artifacts/generated/panel-demo-view-phone.png',
+        ])
+      }).pipe(Effect.scoped),
+    )
+
+    it.effect('a file outside the plugin UI leaves its captures fresh', () =>
+      Effect.gen(function* () {
+        const { root, write } = yield* scratch
+        yield* CaptureFreshness.stamp({ root, kind: 'panel' })
+        yield* write('plugins/demo/src/store.ts', 'export const store = 1\n')
+        assert.deepStrictEqual(yield* CaptureFreshness.stale(root), [])
+      }).pipe(Effect.scoped),
+    )
+
+    /**
+     * The gate: every committed scene and panel capture of this repository was taken from the UI source it shows. A red
+     * run lists each stale view and the command that refreshes it (`node --run captures:check` prints the same).
+     */
+    it.effect('every committed capture is newer than its view’s UI source', () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path
+        const stale = yield* CaptureFreshness.stale(repository(path))
+        assert.deepStrictEqual(
+          stale.map(group => `${group.key}: ${group.refresh}`),
+          [],
+          'these views changed since their captures; run the commands listed',
+        )
+      }),
+    )
+  })
+})
