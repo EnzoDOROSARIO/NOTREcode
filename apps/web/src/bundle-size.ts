@@ -822,7 +822,12 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * tab menu's facts and the palette row. `node apps/web/src/bundle-size.ts` on this Mac: entry 65 682 / initial 325 186 B
  * gz, against 65 574 / 325 030 on its parent (the tab menu's own entry stays in its lazy chunk). ~100 B over this Mac.
  */
-export const webBudgets = { entryGzipBytes: 65_790, initialGzipBytes: 325_290 } as const
+/*
+ * Entry 65 790 → 66 000 and initial 325 290 → 325 500 on 2026-12-06: main@origin 27337369e measured 65 812 / 325 324 B gz
+ * on this Mac (open-another-in-a-tab and the evening dogfood fixes stacked past the budget); the waiting fleet, panels and
+ * turn-land lines measure within ±40 B of that. ~100 B above the lander's reading.
+ */
+export const webBudgets = { entryGzipBytes: 66_000, initialGzipBytes: 325_500 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>
