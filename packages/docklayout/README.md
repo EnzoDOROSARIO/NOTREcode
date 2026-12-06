@@ -72,17 +72,18 @@ Where the code comes from (`UiSource`, decision in [plans/09-decisions.md](../..
 4. **Floating groups** move by their header anywhere over the layout, sidebars included (drawn in the root, their rect a fraction of it; owner round 33), and stay inside it.
 5. **Keyboard** (document listener, never while typing in a field, never with ⌘ so ⌘K stays the shell's; reads `event.code` so macOS Option characters do not break it):
 
-| Keys                       | Command                                       |
-| -------------------------- | --------------------------------------------- |
-| Ctrl+Alt+] / [             | Focus next / previous group                   |
-| Ctrl+Alt+PageDown / PageUp | Next / previous tab                           |
-| Ctrl+Alt+\ / -             | Split right / down                            |
-| Ctrl+Alt+Shift+Arrow       | Move the tab to a new group that side         |
-| Ctrl+Alt+W                 | Close tab                                     |
-| Ctrl+Alt+Enter             | Maximize or restore the group                 |
-| Ctrl+Alt+F                 | Float or dock the group                       |
-| Ctrl+Alt+B / Shift+B       | Show or hide the left / right sidebar         |
-| Ctrl+Alt+Z                 | Zen mode (Escape or the corner button leaves) |
+| Keys                       | Command                                               |
+| -------------------------- | ----------------------------------------------------- |
+| Ctrl+Alt+] / [             | Focus next / previous group                           |
+| Ctrl+Alt+PageDown / PageUp | Next / previous tab                                   |
+| Ctrl+Alt+\ / -             | Split right / down                                    |
+| Ctrl+Alt+Shift+Arrow       | Move the tab to a new group that side                 |
+| Ctrl+Alt+W                 | Close tab                                             |
+| Ctrl+Alt+Enter             | Maximize or restore the group                         |
+| Ctrl+Alt+F                 | Float or dock the group                               |
+| Ctrl+Alt+B / Shift+B       | Show or hide the left / right sidebar                 |
+| Ctrl+Alt+Z                 | Zen mode (Escape or the corner button leaves)         |
+| Ctrl+Alt+1 … 9             | Switch to the saved layout at that place (name order) |
 
 6. **Docks** (`ui/view.ts`): a dock draws its group's tabs as a vertical **rail** (icon over a short label, `role=tablist` `aria-orientation=vertical`, `data-wb-rail-item`), then, unless collapsed, the shown panel under a header (title, a menu with Move to main area / to the other side / Close, a hide button) and a resize handle (`role=separator`, pointer from the press width, arrows ±16 px, Shift ±64). A press on a rail item starts a drag (it does not activate); its click shows the panel, or collapses the dock when it is the one shown. An empty dock draws its rail only when the shell gives it a foot (`railFoot` view input: the shell's Settings, theme switch, connection), else a 16 px drop strip while a tab is dragged. Opening a panel while a dock has focus lands in the split tree's last focused group (`mainGroup`), and `replace` retargets the main area's panel, never the sidebar's. `emptyMain` draws the main area when every panel is docked or closed (the shell's New thread). Group menus gain Move to left / right sidebar, so every move a drag does has a keyboard path. Closing the view a dock shows shows nothing in its place (owner round 33, as a JetBrains tool window hides its area): a dock showing one group folds to its rail, a stacked half goes away and its other views join the rail of the half that stays; a tab strip still shows its next tab. Ctrl+Alt+B / Ctrl+Alt+Shift+B toggle the left / right dock.
 7. **Bottom dock** (VS Code's Panel, DSH's terminal drawer): `bottom: { group, collapsed, height }` (optional; 120–900 px) holds one tab group of any kind under the stage. `DropTarget.Bottom { index }` lands a panel on its strip (creating the group when empty), an `Edge` on its group merges (it never splits, never maximizes), its last tab leaving empties it. `toggleBottom` / `resizeBottom` (clamped); showing one of its panels expands it. The view draws it under the stage: a 1 px top edge (`data-wb-bottom-splitter`, drag from the press height, ↑/↓ ±16 px, Shift ±64), its group's strip with a minimise toggle (`data-wb-bottom-toggle`, the bottom-panel glyph VS Code's layout controls draw; minimised draws the strip alone, as a JetBrains tool window's Hide leaves its stripe button, and a tab click restores it; owner round 33). Group menus gain Move to bottom panel; Ctrl+Alt+J toggles it. `groupOrder` reads it after the tree.
@@ -163,7 +164,7 @@ CLI: `apps/cli/test/docklayout.test.ts` drives the generated `mao docklayout pre
 ## Progress (2026-11-25, h-design-2)
 
 1. `OpenedPanel.panel`: retarget that panel (same kind) instead of the focused one, so a thread panel that created its thread moves its own tab.
-2. Presets in the group menu: a Layouts section lists `docklayout.presets.list` (read when the menu opens), applies one (`presets.get` → `AppliedDocument`), saves the current arrangement under a typed name (`presets.save`) and resets to the default. `LayoutStoreShape.presets` is optional: a store without it (the demo's `browserStore`) shows the section with no presets and refuses to save with a notice. The calls live in `preset-calls.ts`, a lazy chunk.
+2. Presets in the group menu: a Layouts section lists `docklayout.presets.list` (read when the menu opens), applies one (`presets.get` → `AppliedDocument`), saves the current arrangement under a typed name (`presets.save`) and resets to the default. Since owner round 33 (JetBrains' Window > Layouts, Arc's spaces): the list is in name order with each of the first nine rows naming its key (Ctrl+Alt+1…9 switches to it), the shown layout is checked (`LayoutModel.preset`: applied or saved under its name, forgotten by a reset) and the save field starts on its name, so Save keeps the changes in it. `LayoutStoreShape.presets` is optional: a store without it (the demo's `browserStore`) shows the section with no presets and refuses to save with a notice. The calls live in `preset-calls.ts`, a lazy chunk.
 3. The web shell saves through `kernelStore` (device id per browser profile, `localStorage` `maocode.device`); a layout an older build left in `localStorage` is read once and dropped after the first kernel save (`apps/web/test/layout-store.system.test.ts`).
 
 ## Progress (2026-11-25, h-web-shell: user feedback items 4 and 5)

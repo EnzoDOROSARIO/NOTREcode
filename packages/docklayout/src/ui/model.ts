@@ -73,6 +73,8 @@ export const LayoutModel = Schema.Struct({
   /** The saved layouts listed in the group menu (read when it opens) and the name typed to save the current one. */
   presets: Schema.Array(Schema.Struct({ name: Schema.String, panels: Schema.Int })),
   presetName: Schema.String,
+  /** The named layout shown (JetBrains' checked layout): applied or saved under that name, forgotten by a reset. */
+  preset: Schema.NullOr(Schema.String),
   /** The split-tree group focused last: a panel opened while a dock has focus lands there, not in the dock. */
   mainGroup: Schema.NullOr(Schema.String),
   /** Panels shown most recently first (not saved): on a phone, closing the shown panel goes back to the one before it. */
@@ -184,11 +186,12 @@ export const LayoutMessage = UiSchema.TaggedEnum({
   /** A hosted body's event, encoded by its own events Schema; `panelRequest` may turn it into navigation. */
   BodyEmitted: { instance: Schema.String, body: Schema.String, event: Schema.Json },
   ResetLayout: {},
-  AppliedDocument: { document: LayoutDocumentShape },
+  AppliedDocument: { document: LayoutDocumentShape, preset: Schema.optionalKey(Schema.String) },
   LoadedPresets: { presets: Schema.Array(Schema.Struct({ name: Schema.String, panels: Schema.Int })) },
   TypedPresetName: { value: Schema.String },
   SavedPreset: {},
-  ChosePreset: { name: Schema.String },
+  /** A saved layout by name, or by its place in name order (`index` from 1, Ctrl+Alt+1…9). */
+  ChosePreset: { name: Schema.String, index: Schema.optionalKey(Schema.Int) },
   PresetDone: { notice: Schema.String },
   FocusedElement: {},
 })

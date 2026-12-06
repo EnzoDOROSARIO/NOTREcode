@@ -116,6 +116,9 @@ export class SaveLayout extends Command.Service<SaveLayout>()('maocode/docklayou
 
 const noPresets = 'This page keeps no named layouts.'
 
+/** Saved layouts in name order: the menu lists them so, and Ctrl+Alt+1…9 counts them so. */
+export const byName = <P extends { readonly name: string }>(presets: ReadonlyArray<P>) => presets.toSorted((a, b) => a.name.localeCompare(b.name))
+
 export class LoadPresets extends Command.Service<LoadPresets>()('maocode/docklayout/LoadPresets', { args: {}, success: LayoutMessage }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
@@ -123,7 +126,7 @@ export class LoadPresets extends Command.Service<LoadPresets>()('maocode/docklay
       return () => {
         if (store.presets === undefined) return Effect.succeed(LayoutMessage.LoadedPresets({ presets: [] }))
         return store.presets.list.pipe(
-          Effect.map(presets => LayoutMessage.LoadedPresets({ presets: presets.map(preset => ({ name: preset.name, panels: preset.panels })) })),
+          Effect.map(presets => LayoutMessage.LoadedPresets({ presets: byName(presets).map(preset => ({ name: preset.name, panels: preset.panels })) })),
           Effect.catch(error => Effect.succeed(LayoutMessage.PresetDone({ notice: storeNotices.presetList(error) }))),
         )
       }
@@ -150,19 +153,21 @@ export class SavePreset extends Command.Service<SavePreset>()('maocode/docklayou
 }
 
 export class ApplyPreset extends Command.Service<ApplyPreset>()('maocode/docklayout/ApplyPreset', {
-  args: { name: Schema.String },
+  args: { name: Schema.String, index: Schema.optionalKey(Schema.Int) },
   success: LayoutMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const store = yield* LayoutStore
-      return ({ name }: { readonly name: string }) => {
-        if (store.presets === undefined) return Effect.succeed(LayoutMessage.PresetDone({ notice: noPresets }))
-        return store.presets.get(name).pipe(
-          Effect.map(document => LayoutMessage.AppliedDocument({ document })),
-          Effect.catch(error => Effect.succeed(LayoutMessage.PresetDone({ notice: storeNotices.presetGet(error, name) }))),
-        )
-      }
+      return (args: { readonly name: string; readonly index?: number }) =>
+        Effect.gen(function* () {
+          const presets = store.presets
+          if (presets === undefined) return LayoutMessage.PresetDone({ notice: noPresets })
+          // By place: the nth saved layout in name order, or why there is none.
+          const name = args.index === undefined ? args.name : (byName(yield* presets.list)[args.index - 1]?.name ?? '')
+          if (name === '') return LayoutMessage.PresetDone({ notice: `No saved layout ${args.index ?? ''}: save one under Layouts in a group's ⋯ menu.` })
+          return LayoutMessage.AppliedDocument({ document: yield* presets.get(name), preset: name })
+        }).pipe(Effect.catch(error => Effect.succeed(LayoutMessage.PresetDone({ notice: storeNotices.presetGet(error, args.name) }))))
     }),
   )
 }
@@ -234,7 +239,7 @@ const keyCommands = (dependencies: { readonly menuOpen: boolean; readonly zen: b
   Stream.callback<LayoutMessage>(queue =>
     Effect.gen(function* () {
       const early: Array<KeyboardEvent> = []
-      let commandFor: typeof import('../keys.ts').commandFor | undefined
+      let keys: typeof import('../keys.ts') | undefined
       const emit = (message: LayoutMessage) => Queue.offerUnsafe(queue, message)
       const listener = (event: KeyboardEvent) => {
         if (event.defaultPrevented || editable(event.target)) return
@@ -248,20 +253,21 @@ const keyCommands = (dependencies: { readonly menuOpen: boolean; readonly zen: b
           emit(LayoutMessage.ToggledMenu({ menu: null }))
           return
         }
-        if (commandFor === undefined) {
+        if (keys === undefined) {
           early.push(event)
           return
         }
-        const command = commandFor(event.code, event)
-        if (command === undefined) return
+        const command = keys.commandFor(event.code, event)
+        const index = keys.KeyHints.layoutIndex(event.code, event)
+        if (command === undefined && index === undefined) return
         event.preventDefault()
-        emit(LayoutMessage.Pressed({ command }))
+        emit(command === undefined ? LayoutMessage.ChosePreset({ name: '', index: index ?? 1 }) : LayoutMessage.Pressed({ command }))
       }
       yield* Effect.acquireRelease(
         Effect.sync(() => document.addEventListener('keydown', listener)),
         () => Effect.sync(() => document.removeEventListener('keydown', listener)),
       )
-      commandFor = (yield* Effect.promise(() => import('../keys.ts'))).commandFor
+      keys = yield* Effect.promise(() => import('../keys.ts'))
       for (const event of early) listener(event)
       return yield* Effect.never
     }),
@@ -437,6 +443,7 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
       kinds: registry.version(),
       presets: [],
       presetName: '',
+      preset: null,
       mainGroup: null,
       recent: [],
       zen: null,
@@ -929,7 +936,7 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
       }
       case 'ToggledMenu': {
         const next = model.menu === message.menu ? null : message.menu
-        if (next?.startsWith('menu:') === true) return step({ ...model, menu: next, presetName: '' }, [LoadPresets.make()])
+        if (next?.startsWith('menu:') === true) return step({ ...model, menu: next, presetName: model.preset ?? '' }, [LoadPresets.make()])
         // A folder's popover opens with its name in its field; the rail `+` with an empty search.
         if (next?.startsWith(folderMenu) === true || next?.startsWith('add:') === true) {
           const menuText = next.startsWith(folderMenu) ? (folderName(model.layout, next.slice(folderMenu.length)) ?? '') : ''
@@ -944,10 +951,12 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
       case 'SavedPreset': {
         const name = model.presetName.trim()
         if (name === '') return step(model)
-        return step({ ...model, menu: null, presetName: '' }, [SavePreset.make({ name, document: documentOf(model) })])
+        return step({ ...model, menu: null, presetName: '', preset: name }, [SavePreset.make({ name, document: documentOf(model) })])
       }
       case 'ChosePreset':
-        return step({ ...model, menu: null }, [ApplyPreset.make({ name: message.name })])
+        return step({ ...model, menu: null }, [
+          ApplyPreset.make(message.index === undefined ? { name: message.name } : { name: message.name, index: message.index }),
+        ])
       case 'PresetDone':
         return step({ ...model, notice: message.notice })
       case 'MovedFloating':
@@ -1029,9 +1038,9 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
         )
       }
       case 'ResetLayout':
-        return step(applied(model, defaultDocument()))
+        return step({ ...applied(model, defaultDocument()), preset: null })
       case 'AppliedDocument':
-        return step(applied(model, message.document))
+        return step({ ...applied(model, message.document), preset: message.preset ?? null })
       case 'FocusedElement':
         return step(model)
     }

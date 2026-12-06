@@ -1355,6 +1355,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
           .attr('role', 'menuitem')
           .class(styles.menuItem)
           .attr('data-wb-preset', preset.name)
+          .attr('aria-current', String(preset.name === model.preset))
           .on('click', wrap(LayoutMessage.ChosePreset({ name: preset.name })))
           .children(menuIcon('layout'), h.span.class(styles.grow).children(preset.name), h.span.class(styles.count).children(String(preset.panels))),
       ),

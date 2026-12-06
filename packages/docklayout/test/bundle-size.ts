@@ -267,7 +267,14 @@ const pureCalls = [
  * packages/docklayout/test/print-bundle-size.ts` measures 34 626 B on its parent and 34 696 B after (+70); ~100 B over
  * this Mac for Linux.
  */
-export const layoutBudgets = { eagerGzipBytes: 34_800 } as const
+/*
+ * 34 800 → 35 050 on 2026-12-06 for owner round 33 #19 (named layouts switched quickly): the shown layout's name in the
+ * Model (applied, saved, reset), the save field starting on it, Ctrl+Alt+1…9 in the key listener and the switch by
+ * place in `ApplyPreset`, all in the synchronous update or the first frame; the key table and its menu labels stay in
+ * the lazy `keys.ts`. `node packages/docklayout/test/print-bundle-size.ts` measures 34 703 B on its parent and 34 944 B
+ * after (+241); ~100 B over this Mac for Linux.
+ */
+export const layoutBudgets = { eagerGzipBytes: 35_050 } as const
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(

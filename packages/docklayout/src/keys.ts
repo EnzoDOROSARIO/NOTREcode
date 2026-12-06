@@ -65,6 +65,12 @@ export const commandFor = (code: string, modifiers: Modifiers): KeyCommand | und
   return commandIn(modifiers.shiftKey ? shifted : plain, code)
 }
 
+/** Ctrl+Alt+1…9: the saved layout at that place in name order (Arc's Ctrl+1, Ctrl+2 between spaces). */
+const layoutIndexFor = (code: string, modifiers: Modifiers): number | undefined => {
+  const digit = /^Digit([1-9])$/u.exec(code)?.[1]
+  return digit === undefined || !modifiers.ctrlKey || !modifiers.altKey || modifiers.shiftKey || modifiers.metaKey ? undefined : Number(digit)
+}
+
 const appleGlyphs: ReadonlyArray<readonly [string, string]> = [
   ['Ctrl+', '⌃'],
   ['Alt+', '⌥'],
@@ -96,10 +102,14 @@ const labelMenu = (menu: Element) => {
     const binding = keyBindings.find(each => each.command === command)
     if (binding !== undefined) item.setAttribute('data-wb-keys', keyLabel({ keys: binding.keys, apple }))
   }
+  // The first nine saved layouts, in the order Ctrl+Alt+1…9 counts them.
+  for (const [index, item] of [...menu.querySelectorAll('[data-wb-preset]')].slice(0, 9).entries())
+    item.setAttribute('data-wb-keys', keyLabel({ keys: `Ctrl+Alt+${index + 1}`, apple }))
 }
 
-/** The keys a layout menu prints beside its entries. */
+/** The keys a layout menu prints beside its entries, and the saved layout a Ctrl+Alt+digit switches to. */
 export class KeyHints {
   static readonly label = keyLabel
   static readonly labelMenu = labelMenu
+  static readonly layoutIndex = layoutIndexFor
 }
