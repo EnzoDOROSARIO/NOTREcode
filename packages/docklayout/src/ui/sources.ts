@@ -242,6 +242,9 @@ const frameClass = css.class({
   minHeight: '420px',
   border: '0',
   colorScheme: 'normal',
+  // Until it is loaded and themed (`data-wb-frame-ready`), the pane's own background shows through.
+  visibility: 'hidden',
+  '&[data-wb-frame-ready]': { visibility: 'visible' },
   '[data-wb-body] &': { position: 'absolute', inset: 0, height: '100%', minHeight: 0 },
 })
 
@@ -321,12 +324,23 @@ const frameBody = (options: {
             ),
             Effect.forkScoped,
           )
+        // Shown two frames after the theme went out: the frame's message handler repaints it with the page's tokens first.
+        const ready = () => frame.setAttribute('data-wb-frame-ready', '')
+        let reveal = 0
+        const shown = () => {
+          reveal = requestAnimationFrame(() => {
+            reveal = requestAnimationFrame(ready)
+          })
+        }
         const onMessage = (event: MessageEvent) => {
           if (event.source !== frame.contentWindow) return
           const message = decodeFrameRequest(event.data)
           if (Option.isNone(message)) return
           // A frame that loaded before this listener asks for its input instead of waiting for a load event.
-          if (message.value.type === 'mao.ready') return reply(init())
+          if (message.value.type === 'mao.ready') {
+            reply(init())
+            return shown()
+          }
           if (message.value.type === 'mao.url') {
             const asked = kept === undefined || event.origin !== sandboxOrigin ? Option.none() : kept.decode(message.value.values)
             if (kept === undefined || Option.isNone(asked)) return
@@ -383,7 +397,10 @@ const frameBody = (options: {
             ),
           )
         }
-        const onLoad = () => reply(init())
+        const onLoad = () => {
+          reply(init())
+          shown()
+        }
         const scheme = globalThis.matchMedia('(prefers-color-scheme: dark)')
         const onScheme = () => reply({ type: 'mao.theme', theme: pageTheme() })
         // The shell repaints by setting `data-scheme` / `data-theme`: the frame follows once the page has.
@@ -401,10 +418,13 @@ const frameBody = (options: {
               frame.removeEventListener('load', onLoad)
               scheme.removeEventListener('change', onScheme)
               painted.disconnect()
+              cancelAnimationFrame(reveal)
             }),
         )
-        // A frame can finish loading before the mount runs: send the input now too (a frame still loading drops it).
-        onLoad()
+        // A frame can finish loading before the mount runs: send the input now too (a frame still loading drops it), and
+        // show it after a second all the same, since neither its load nor its `mao.ready` reached this listener then.
+        reply(init())
+        yield* Effect.sleep('1 second').pipe(Effect.andThen(Effect.sync(ready)), Effect.forkScoped)
         return yield* Effect.never
       }),
     ),

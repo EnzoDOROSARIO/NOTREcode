@@ -469,6 +469,45 @@ describe('a plugin frame on the Effect UI registry', () => {
     }).pipe(Effect.scoped, Effect.provide(services)),
   )
 
+  // Owner round 35 #14: opening Tasks flashed the pane black. A frame page follows the system scheme (`color-scheme:
+  // light dark`, `Canvas`) until `mao.init` hands it the page's theme, so a light page on a dark Mac drew a black frame
+  // for a moment. The frame stays hidden, showing the pane's own background, until it loaded and was handed its theme.
+  it.effect('keeps a frame hidden until it loaded and was handed the page theme, so it never paints the system scheme first', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const root = yield* fs.makeTempDirectoryScoped()
+      yield* fs.makeDirectory(path.join(root, 'ui'), { recursive: true })
+      yield* fs.writeFileString(path.join(root, 'ui', 'tasks.html'), '<!doctype html><p>tasks</p>')
+      const tasks = definePlugin({
+        id: 'tasks',
+        version: '1.0.0',
+        setup: Effect.succeed([
+          contributeUi({
+            plugin: 'tasks',
+            entries: [{ _tag: 'PanelKind', plugin: 'tasks', id: 'tasks.list', title: 'Tasks', source: { _tag: 'Frame', path: 'ui/tasks.html' } }],
+          }),
+        ]),
+      })
+      const kernel = yield* makeKernel([exposureBase, layoutPlugin({ uiRoots: { tasks: root } }), tasks])
+      const registry = createRegistry<IslandParams>()
+      PluginUi.registerContributions({
+        registry,
+        entries: yield* kernel.invoke(uiContributions, {}),
+        builtins: {},
+        invoke: (operation, input) => kernel.invoke(operation, input),
+      })
+      const element = yield* mounted({
+        registry,
+        defaultDocument: () => ({ version: documentVersion, layout: openEach([{ kind: 'tasks.list' }]), states: {} }),
+      })
+      const frame = yield* appeared(element, 'iframe[data-wb-frame="Tasks"]')
+      expect(frame.hasAttribute('data-wb-frame-ready')).toBe(false)
+      frame.dispatchEvent(new Event('load'))
+      yield* appeared(element, 'iframe[data-wb-frame="Tasks"][data-wb-frame-ready]')
+    }).pipe(Effect.scoped, Effect.provide(services)),
+  )
+
   // Golden rule 7 for a frame: its view choice (Operations' Table | Graph) is the panel's own URL state, declared as data
   // on its source. The page decodes what the frame asks to keep with that declaration, takes it only from that panel's
   // sandboxed frame, writes it under that panel's names (a default left out), and hands it back on the next load.
