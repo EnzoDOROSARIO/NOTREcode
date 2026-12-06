@@ -1,0 +1,21 @@
+# A compiled release binary opens a terminal through Bun's PTY (plans/work/cli-core-split.md C0)
+# 2026-12-06, Apple M4, Bun 1.4.2. `node apps/cli/build.ts --no-web --out-dir <scratch>/dist`, the binary copied to
+# <scratch>/bin/mao and run from a scratch home outside the checkout (MAOCODE_HOME=MAOCODE_PROJECT=<scratch>/home, NODE_PATH empty).
+
+$ mao --version
+mao 0.0.3 (source 8a4ebc08b939)
+
+$ mao processes start shell 'stty size; [ -t 1 ] && echo is-tty; sleep 30' --terminal.cols 87 --terminal.rows 29 --json
+{ "name": "shell", "status": "running", "pid": 34027, "terminal": true, … }
+
+$ od -c <scratch>/home/processes/logs/<id>.log
+0000000   2   9       8   7  \r  \n   i   s   -   t   t   y  \r  \n
+
+$ mao processes shutdown --yes --json
+{ "stopped": [ "shell" ] }
+
+$ ps -p 34027 ; pgrep -fl <scratch>/bin/mao
+pid 34027 gone
+no mao left
+
+# dist/mao-bun-bytecode: 124 856 946 bytes (119 MiB), darwin-arm64, without the web UI.

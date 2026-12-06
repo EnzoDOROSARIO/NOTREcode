@@ -1,10 +1,12 @@
-import { Effect, Schema } from 'effect'
+import { Duration, Effect, Schema } from 'effect'
 
 /**
  * The supervisor's one door to a pseudo-terminal. `effect/process` spawns pipes, never a terminal, so a shell that needs
- * line editing, colours and a size gets the prebuilt `@lydell/node-pty` (darwin and linux binaries, no install script).
- * It is imported only here, and only when a terminal starts: a supervisor that never opens one never loads the addon.
- * Listed in `packages/transport/test/no-node-imports.test.ts`.
+ * line editing, colours and a size gets one from the runtime it runs in. On Node that is the prebuilt `@lydell/node-pty`
+ * (darwin and linux binaries, no install script), imported only here and only when a terminal starts: a supervisor that
+ * never opens one never loads the addon. Listed in `packages/transport/test/no-node-imports.test.ts`. On Bun (the release
+ * binary and its supervisor) it is Bun's own PTY, `Bun.spawn({ terminal })`: node-pty loads there but loses the session's
+ * output (oven-sh/bun#25822, `test/pty-runtime.system.test.ts`), and a binary has no platform package beside it anyway.
  */
 export class PtyUnavailable extends Schema.TaggedError<PtyUnavailable>()('PtyUnavailable', { message: Schema.String, hint: Schema.String }) {}
 
@@ -23,13 +25,147 @@ const messageOf = (error: unknown): string => (error instanceof Error ? error.me
 /** node-pty's own failure is a paragraph of npm advice; its first line names what is missing. */
 const firstLine = (text: string) => text.split('\n', 1)[0] ?? text
 
-export const spawnPty = Effect.fn('pty spawn')(function* (options: {
+interface PtyOptions {
   readonly command: string
   readonly cwd: string
   readonly env: Readonly<Record<string, string>>
   readonly cols: number
   readonly rows: number
-}) {
+}
+
+const terminalEnv = (env: Readonly<Record<string, string>>) => ({ ...env, TERM: 'xterm-256color', COLORTERM: 'truecolor' })
+
+/** The part of Bun's API this adapter calls (Bun ≥ 1.3.5); typed here because the workspace carries no Bun types. */
+interface BunTerminal {
+  readonly write: (data: string) => number
+  readonly resize: (cols: number, rows: number) => void
+  readonly close: () => void
+}
+
+interface BunSubprocess {
+  readonly pid: number
+  readonly exited: Promise<number>
+  /** Absent on a Bun older than 1.3.5, which ignores the `terminal` option and spawns pipes. */
+  readonly terminal?: BunTerminal | undefined
+  readonly kill: (signal?: string) => void
+}
+
+interface BunRuntime {
+  readonly spawn: (
+    command: ReadonlyArray<string>,
+    options: {
+      readonly cwd: string
+      readonly env: Readonly<Record<string, string>>
+      readonly terminal: {
+        readonly cols: number
+        readonly rows: number
+        readonly name: string
+        readonly data: (terminal: BunTerminal, data: Uint8Array) => void
+        /** The PTY stream closed (EOF): every byte the session wrote has been delivered. */
+        readonly exit: (terminal: BunTerminal) => void
+      }
+    },
+  ) => BunSubprocess
+}
+
+const isBunRuntime = (value: unknown): value is BunRuntime =>
+  typeof value === 'object' && value !== null && 'spawn' in value && typeof value.spawn === 'function'
+
+const bunRuntime = (): BunRuntime | undefined => {
+  const candidate: unknown = Object.getOwnPropertyDescriptor(globalThis, 'Bun')?.value
+  return isBunRuntime(candidate) ? candidate : undefined
+}
+
+/**
+ * A shell that exits while a background job still holds the terminal never sends EOF; past this the exit is reported
+ * anyway, as node-pty does, and the terminal is closed.
+ */
+const eofGraceMs = 500
+
+const bunPty = Effect.fn('pty spawn bun')(function* (bun: BunRuntime, options: PtyOptions) {
+  const decoder = new TextDecoder()
+  const pending: Array<string> = []
+  let dataListener: ((data: string) => void) | undefined
+  let exitListener: ((exit: { readonly exitCode: number }) => void) | undefined
+  let processExit: number | undefined
+  let streamClosed = false
+  let reported: number | undefined
+  let closeTerminal: (() => void) | undefined
+  // Bun delivers output from the moment it spawns, before the caller attaches a listener; nothing is dropped meanwhile.
+  const emit = (text: string) => {
+    if (text === '') return
+    if (dataListener === undefined) pending.push(text)
+    else dataListener(text)
+  }
+  const finish = () => {
+    if (processExit === undefined || !streamClosed || reported !== undefined) return
+    reported = processExit
+    emit(decoder.decode())
+    closeTerminal?.()
+    exitListener?.({ exitCode: reported })
+  }
+  const spawned = yield* Effect.try({
+    try: () =>
+      bun.spawn(['/bin/sh', '-c', options.command], {
+        cwd: options.cwd,
+        env: terminalEnv(options.env),
+        terminal: {
+          cols: options.cols,
+          rows: options.rows,
+          name: 'xterm-256color',
+          data: (_terminal, bytes) => emit(decoder.decode(bytes, { stream: true })),
+          exit: () => {
+            streamClosed = true
+            finish()
+          },
+        },
+      }),
+    catch: error =>
+      new PtyUnavailable({ message: messageOf(error), hint: 'Check that the shell and the working directory exist, then open the terminal again.' }),
+  })
+  const terminal = spawned.terminal
+  if (terminal === undefined) {
+    spawned.kill('SIGKILL')
+    return yield* new PtyUnavailable({
+      message: 'this Bun has no pseudo-terminal (Bun.spawn ignored the terminal option)',
+      hint: 'Upgrade mao (`mao upgrade`): its binary needs Bun 1.3.5 or newer to open a terminal.',
+    })
+  }
+  closeTerminal = () => terminal.close()
+  yield* Effect.promise(() => spawned.exited).pipe(
+    Effect.tap(code =>
+      Effect.sync(() => {
+        processExit = code
+        finish()
+      }),
+    ),
+    Effect.andThen(Effect.sleep(Duration.millis(eofGraceMs))),
+    Effect.andThen(
+      Effect.sync(() => {
+        streamClosed = true
+        finish()
+      }),
+    ),
+    Effect.forkScoped,
+  )
+  const opened: Pty = {
+    pid: spawned.pid,
+    write: data => void terminal.write(data),
+    resize: size => terminal.resize(size.cols, size.rows),
+    hangUp: () => spawned.kill('SIGHUP'),
+    onData: listener => {
+      dataListener = listener
+      for (const text of pending.splice(0)) listener(text)
+    },
+    onExit: listener => {
+      exitListener = listener
+      if (reported !== undefined) listener({ exitCode: reported })
+    },
+  }
+  return opened
+})
+
+const nodePty = Effect.fn('pty spawn node')(function* (options: PtyOptions) {
   const binding = yield* Effect.tryPromise({
     try: () => import('@lydell/node-pty'),
     catch: error =>
@@ -45,7 +181,7 @@ export const spawnPty = Effect.fn('pty spawn')(function* (options: {
         cols: options.cols,
         rows: options.rows,
         cwd: options.cwd,
-        env: { ...options.env, TERM: 'xterm-256color', COLORTERM: 'truecolor' },
+        env: terminalEnv(options.env),
       }),
     catch: error =>
       new PtyUnavailable({ message: messageOf(error), hint: 'Check that the shell and the working directory exist, then open the terminal again.' }),
@@ -60,3 +196,12 @@ export const spawnPty = Effect.fn('pty spawn')(function* (options: {
   }
   return opened
 })
+
+/**
+ * A terminal from the runtime this process runs in: Bun's own PTY under Bun, `@lydell/node-pty` under Node. The scope
+ * owns the Bun session's exit watch; close it once the terminal is done with (the supervisor's session scope does).
+ */
+export const spawnPty = (options: PtyOptions) => {
+  const bun = bunRuntime()
+  return bun === undefined ? nodePty(options) : bunPty(bun, options)
+}

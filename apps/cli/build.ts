@@ -195,8 +195,10 @@ const buildCli = Effect.fn('cli build')(function* () {
   } else yield* Console.log('dist/.source-commit\tskipped (no Git commit here: a launcher will run the sources)')
   if (!binaries) return
 
-  // Bun rebundles the Rolldown output. Keep the dev-only Vite loader external there too, including for an out-of-tree dist.
-  const bunExternals = ['--external', 'vite']
+  // Bun rebundles the Rolldown output. Keep the dev-only Vite loader external there too, including for an out-of-tree dist,
+  // and node-pty: a binary opens terminals through Bun's own PTY (`plugins/processes/src/supervisor/pty.ts`) and never
+  // loads the addon, whose platform package Bun could not embed.
+  const bunExternals = ['--external', 'vite', '--external', '@lydell/node-pty']
 
   // `--compile-executable-path` is not used: Bun downloads the target's own runtime (one ~80 MiB fetch per new target), so
   // a release build needs the network; it does not need the target's OS, which is what lets one host build every asset.
