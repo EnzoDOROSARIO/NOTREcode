@@ -16,13 +16,14 @@ describe('self-improve: a built-in, on by default, recording only', () => {
         const listed = yield* mao('plugins', 'list')
         assert.match(listed.stdout, /self-improve/u)
 
-        // A mutation that fails is friction; the same miss from a query (`runs show`) is a lookup, not recorded.
-        assert.isFalse((yield* mao('runs', 'approve', 'no-such-run')).success)
+        // A mutation that fails is friction; the same miss from a query (`runs show`) is a lookup, not recorded. `runs reject`
+        // is the generated verb, so the miss reaches the mutation (`runs approve` reads the run first, a query).
+        assert.isFalse((yield* mao('runs', 'reject', 'no-such-run')).success)
         assert.isFalse((yield* mao('runs', 'show', 'no-such-run')).success)
         const signals = yield* mao('improve', 'signals')
         assert.isTrue(signals.success, signals.output)
         assert.match(signals.stdout, /^HITS\s+THREADS\s+RECURRING\s+KEY$/mu)
-        assert.match(signals.stdout, /^1\s+1\s+-\s+failure:runs\.approve:\w+$/mu)
+        assert.match(signals.stdout, /^1\s+1\s+-\s+failure:runs\.reject:\w+$/mu)
         assert.notInclude(signals.stdout, 'runs.get')
         yield* recordOutput({ name: 'improve-signals', command: 'mao improve signals', text: signals.output, replace: [] })
 
