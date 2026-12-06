@@ -165,7 +165,7 @@ describe('Settings › Appearance themes', () => {
           // Dracula draws its night sky; a built-in theme then takes the decoration down.
           yield* openAppearance(page, desktop)
           yield* pick(page, 'dracula')
-          yield* seeAttached(page, '#mao-theme-decoration > div')
+          yield* seeAttached(page, '#mao-theme-decoration > div:first-child')
           yield* Effect.promise(() => page.mouse.move(0, 0))
           yield* shoot('04-dracula-dark')
           yield* Effect.promise(() => page.locator(`${panel} [data-theme-name="default"]`).click())
