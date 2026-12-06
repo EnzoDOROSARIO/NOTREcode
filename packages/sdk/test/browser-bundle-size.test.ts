@@ -41,7 +41,11 @@ import { rolldown } from 'rolldown'
 // problems (40e51305b), the model picker's account groups (5cca27867, be341e6ee, 5414f7b0f), agents.ofThread
 // (3891275d8) — and TextKit's locale row clock (fa759c12a), a static on a class render.ts already pulls in. Contract
 // Schemas cannot load later, so no lazy split applies; ~100 B headroom as before for the macOS lander.
-const budgetGzipBytes = 77_040
+// 77 040 → 77 240 (2026-12-06): the Share and presence line measures 77 127 B gz on this Mac (77 052 on the macOS lander)
+// against main@origin 544f2ef5. No module entered the chunk: the growth is contract fields the client decodes — the
+// per-thread approval policy and roles (members), an agent's presence state and who follows whom (presence), a remembered
+// approval (runs) — which cannot load later.
+const budgetGzipBytes = 77_240
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(
