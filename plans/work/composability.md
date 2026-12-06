@@ -1,0 +1,117 @@
+# Composability: ship what the distribution names, and nothing else, at today's speed
+
+Owner, 2026-12-06: "where do we ship too much and should rely more on composability, while keeping EXCELLENT performance
+at least on par with today". Input: a blind three-seat review (Claude Opus 5.5, GPT 6.2 Sol, DeepSeek 4.1 Flash) that read
+the repository as a third-party "Harness X" and scored composability 5 / 6 / 5. This plan verifies every claim against
+`main@origin` (`vsqqklou`, 2026-12-06) and turns the confirmed ones into slices.
+
+It extends [composition.md](composition.md) (distribution manifest, loader tables, `dist/forge.json`, libSQL pilot) and
+[cli-core-split.md](cli-core-split.md) (thin core, first-party packs, install never at boot, C0–C7). It does not repeat
+their decisions: a slice here either finishes a step those plans left open or covers the web and runtime halves they do
+not. Siblings from the same review: [themes-v2](themes-v2.md), [portability](portability.md),
+[solo-and-team](solo-and-team.md), [extensibility-gaps](extensibility-gaps.md). Status tags as in
+[plans/README.md](../README.md).
+
+## 1. Review claims, verified (2026-12-06)
+
+✓ confirmed on main, ✗ wrong, ⚠ unverified (nobody ran it). The reviewers read a snapshot a few hours older than main.
+
+| # | Claim (seat) | Verdict | Evidence |
+| - | ------------ | ------- | -------- |
+| 1 | The runtime is the monolith: ~114 `@maocode/*` deps (Opus) | ✓ | `packages/runtime/package.json`: 114 entries |
+| 2 | 60 `*-builtin.ts` files live in the runtime (Opus) | ✗ count, ✓ shape | 52 files `packages/runtime/src/*-builtin.ts`; 20 packages load through their own `./builtin` (`packages/runtime/src/builtin-entries.gen.ts`, 20 `import()` rows) |
+| 3 | `apps/web` has 93 workspace deps; islands and decorations are build-time `import()` maps (Opus) | ✓ | `apps/web/package.json` 94 entries; `apps/web/src/web/plugin-islands.gen.ts` (123 lines), `apps/web/src/web/theme-decorations.gen.ts:2-7` |
+| 4 | The CLI subcommand table is built the same way (Opus, Flash) | ✓ | `apps/cli/src/contributed-loaders.gen.ts` (124 lines), `contract-loaders.gen.ts`, `apps/tui/src/app/screens.gen.ts` |
+| 5 | `layout-builtin.ts` hard-codes `uiPackages` (Opus) | ✓ | `packages/runtime/src/layout-builtin.ts:14-17` (`backlog`, `task-collab`, `agent-mail`) |
+| 6 | `builtins.ts` eagerly imports settings from relay, participants, presence, server-clients (Opus) | ✓ | `packages/runtime/src/builtins.ts:21,56,61,62` (`/settings` and `/config` subpaths: contract modules, small, but static) |
+| 7 | 48 built-ins on by default, multiplayer ones included (Opus) | ✓ | 48 files carry `enabledByDefault: true`; members `members-builtin.ts:19`, invites `invites-builtin.ts:17`, web-auth `web-auth-builtin.ts:22`, drafts `drafts-builtin.ts:18`, collab `collab-builtin.ts:63,76`, comments `plugins/comments/src/builtin.ts:13` |
+| 8 | `apps/cli/package.json` declares ~61 plugin deps (Flash) | ✓ | 64 entries (cli-core-split counts 60 plugin packages) |
+| 9 | Every plugin `ui/` folder is embedded in every CLI artifact, `--no-web` included (Sol, Flash) | ✓ | `apps/cli/build.ts:90` calls `readUiFolders` unconditionally, after the `web` branch at :83 |
+| 10 | `themesBuiltin` is a static import though it is data (Flash) | ✓ | `builtin-entries.gen.ts:19,80` |
+| 11 | `chat --follow` boots the full capability profile for a read (Sol) | ✓ | `apps/cli/src/commands/chat.ts:217-218` (the comment says so: every capability, boot recovery off) |
+| 12 | Every runtime boot opens SQL (Sol) | ✓ | `packages/runtime/src/profiles.ts:517` (`openStorage` in the standard profile) |
+| 13 | The web shell eagerly mounts docklayout (Sol) | ✓ | `apps/web/src/web/shell/root.ts:3` static `makeLayoutView` import |
+| 14 | One stylesheet scanned across every plugin's UI code (Sol) | ✓ | `apps/web/src/vite-config.ts:47` `scannedSources` includes `/plugins/[^/]+/src/ui/` |
+| 15 | `distribution.json` is the real knob and generators read it (Flash) | ✓ | `packages/runtime/distribution.json`, `tooling/plugin-surfaces/main.ts`, `tooling/composition/distribution.ts` |
+| 16 | Startup, first paint and memory would hold under the proposed changes (all) | ⚠ | Nobody measured; §3 sets the gates |
+
+Landed today and relevant: the CLI core split plan and its C0 (Bun PTY in the release binary, `rynynvqm`); the forge
+graph comparison (`urrvoyst`); `cli.queriesViaDaemon` (`srsutvrk`); generated built-in placements for the off-plugin guard
+(`rnrxoywv`). The animated theme contract (`qxqszpun`) is the theme half: see [themes-v2](themes-v2.md).
+
+## 2. Decisions
+
+| #   | Decision | Status |
+| --- | -------- | ------ |
+| D1  | **One distribution manifest drives every generated table.** `distribution.json` grows, per package, the facts the five `.gen.ts` maps hold today: built-in entry, CLI commands and contract loaders, TUI screens, web islands, theme decorations. Each table is generated from the manifest (not by scanning the workspace), so a forged distribution without a package has none of its rows. The tables stay as generated files for bundlers; the manifest is their only input. | `PREFERRED` |
+| D2  | **Every `*-builtin.ts` moves into its plugin** as `plugins/<id>/src/builtin.ts` behind the package's `./builtin` subpath, loaded through `builtin-entries.gen.ts` like the 20 already moved. The runtime keeps only the registry, the drift check and the boot's own Layer composition. `layout-builtin.ts`'s `uiPackages` becomes manifest data. | `PREFERRED` |
+| D3  | **Dependencies are generated from the distribution.** `apps/cli`, `apps/web` and `packages/runtime` `package.json` plugin entries are written by `tooling/composition` from the manifest (one regen target, `--check` in CI); hand-listed plugin deps are an error. Type-only and test needs go to `devDependencies` per composition.md's inventory. | `PREFERRED` |
+| D4  | **`ui/` assets are embedded per distribution.** `readUiFolders` takes the manifest's package list; `--no-web` embeds none. A core-only binary (cli-core-split S7) carries none and serves a pack's `ui/` from the pack. | `PREFERRED` |
+| D5  | **Islands and decorations load from the plugin's own `ui.module`, not only the gen maps.** The page tries the bundled map first (no extra fetch for first-party code, same chunks as today), then `ui.module` for an installed plugin's `Module` source. `theme-painter.ts:70-71` stops returning "no decoration" for a module the map lacks. Shared with extensibility-gaps X3 and themes-v2 T6. | `PREFERRED` |
+| D6  | **Settings Schemas read at boot stay contract imports, but lazy where the plugin is off.** The four static settings imports in `builtins.ts` become manifest-declared `settings` loaders resolved on first read; an installation with relay, participants, presence and server-clients off evaluates none of them. | `PREFERRED` |
+| D7  | **A read boots a read profile.** `chat --follow`, `threads list`, `runs show` and other queries the forge marks read-only boot the closure the forge recorded, falling back to the full profile when the closure is unknown (composition.md F5 rule: never silently omit). `cli.queriesViaDaemon` stays the faster path when a daemon runs. | `PREFERRED` |
+| D8  | **Web first paint keeps the thread shell only.** Docklayout's interaction layer (drag, split, drop targets) loads on first use; the static layout of the current panels paints from the shell. Optional CSS stays in the one scanned sheet until a measurement shows its share of first paint; splitting it is `CANDIDATE`. | `PREFERRED` (layer split), `CANDIDATE` (CSS split) |
+| D9  | **The `full` distribution stays byte-for-byte equivalent at boot.** Every slice compares the full build's entry chunk, initial web chunks and boot set before and after; a slim distribution may only get faster. | `DECIDED` (owner ask: "at least on par") |
+| D10 | Storage stays mandatory at boot for now: config, profiles and generations live in SQLite. Making a pure-read command skip it is `CANDIDATE` behind D7's measurement. | `CANDIDATE` |
+
+## 3. Performance gates (today's numbers are the floor)
+
+A slice may not make any row worse on the full distribution beyond the stated noise band; a slim distribution must be
+equal or better. Numbers are copied from their source, with host and date; a row marked ⚠ is measured as the first step
+of slice P0.
+
+| Gate | Floor today | Source | Noise band |
+| ---- | ----------- | ------ | ---------- |
+| Cold CLI start | Node 82 ms, Bun 55 ms (Apple M1 Pro, 2026-11-25) | [plans/03](../03-harness.md#performance-budgets) | budget < 200 ms |
+| Warm CLI start | Bun 35.5 ms, Node 71.1 ms (M1 Pro, load 80, 2026-11-30) | plans/03 | budget < 50 ms |
+| `--version` / `--help` / `threads list --json` | 60.3 / 322.6 / 816.8 ms; peak RSS 73 / 117 / 167 MB (cachyos, 2026-12-06) | [apps/cli/bench/forge-graph.md](../../apps/cli/bench/forge-graph.md) | ±10 % (load 10–18) |
+| `mao tui` first frame / bare `mao` prompt | 177 / 205 ms (emi, 2026-11-30) | plans/03 | budget < 200 ms |
+| Idle REPL phys_footprint | Node 62 MB, Bun 60 MB | plans/03 | budget Node < 80, Bun < 115 MB |
+| `mao threads list` peak phys_footprint | Node 68.2 MB (over its 65 MB budget), Bun 82.4 MB | plans/03 | must not grow |
+| CLI release bundle | 607 chunks, 12.3 MiB emitted (cachyos, 2026-12-06) | forge-graph.md | slim distribution smaller |
+| Release binary without web | 124 856 946 B (darwin-arm64, Bun 1.4.2) | [cli-core-split](cli-core-split.md) S12 | slim smaller |
+| Web entry / initial chunks, gzip | 71 023 / 340 062 B gz, all chunks 4 699 147 B gz (Apple M4, this checkout, 2026-12-06); budgets 71 200 / 340 200 B (`apps/web/src/bundle-size.ts:900`): 177 and 138 B of headroom | `node apps/web/src/bundle-size.ts` | must not grow |
+| Web first render / thread open painted | 7.3–10.8 s dev entry first render; open painted 266–624 ms at 5 000 messages (`bench/web-open`) | [bench/web-open](../../bench/web-open/README.md) | must not grow |
+| Cached thread switch, click → painted | 25.9 ms (200 messages, 2026-11-25); 55.4 ms task on the built page (`bench/web-frame`, M4, 2026-12-06) | plans/03, [bench/web-frame](../../bench/web-frame/README.md) | budget < 50 ms |
+| Web time to first interaction | ⚠ not recorded on the built page; owner target < 1 s (round 38 item 13, r38-perf in progress) | — | P0 records it |
+
+## 4. Slices (failing-first)
+
+Each slice names the test that fails before it and passes after, and the gates it re-measures.
+
+| Slice | What | Fails first | Gates | Depends | State |
+| ----- | ---- | ----------- | ----- | ------- | ----- |
+| P0 | Record the floor: one script `bench/composability/floor.ts` runs the table above on one named host and writes `results/floor-<date>.json`; the web TTI row comes from r38-perf's measurement | none (a measurement) | all | — | open |
+| P1 | Manifest schema v2: per-package `builtin`, `commands`, `screens`, `islands`, `decorations`, `settings` (D1); `tooling/composition/distribution.ts` decodes it; generators read only it | `tooling/composition/test/boundary.test.ts`: a forged manifest without `@maocode/backlog` produces tables with no backlog row (today the islands map still has one) | build graph identical for `full` | — | open |
+| P2 | Generated deps (D3): regen target `distribution-deps` writes the plugin entries of `apps/cli`, `apps/web`, `packages/runtime`; `--check` fails on a hand edit | a new boundary case: a hand-added `@maocode/x` dep in `apps/cli/package.json` fails `node --run regen -- --check` | install time, lockfile size | P1 | open |
+| P3 | Built-ins into their plugins (D2), in batches of ~10 by owner directory; `uiPackages` into the manifest | `packages/runtime/test/builtins.test.ts` pins `ls packages/runtime/src/*-builtin.ts` to the shrinking list (52 → 0 kept files besides registry) | cold start, `--help`, entry chunk unchanged | P1 | open |
+| P4 | Per-distribution `ui/` embedding (D4) | `apps/cli/test/build-ui-assets.test.ts`: `--no-web` build lists 0 ui files; a forged two-plugin manifest lists only theirs | binary size (smaller), panel load still works (`ui.module`) | P1 | open |
+| P5 | `themes` and the other data-only built-ins behind `load` (Flash #3) | `builtin-entries.gen.ts` boundary: no static `./builtin` import for a package whose entry is data | entry chunk ≤ today | P3 | open |
+| P6 | Lazy settings loaders (D6) | `packages/runtime/test/boot-closure.test.ts`: with relay/participants/presence/server-clients off, none of their modules is in the evaluated set | `threads list` RSS | P1 | open |
+| P7 | Read boots (D7) | `apps/cli/test/chat-follow-closure.test.ts`: `chat --follow` evaluates only the forge closure (today: the full profile) | `threads list` RSS back under 65 MB | composition F5 | open |
+| P8 | Web: island and decoration fallback to `ui.module` (D5) | `apps/web/test/theme-painter.test.ts`: a `Module` decoration absent from the gen map paints (today: returns false) | web entry/initial gzip unchanged | — | open |
+| P9 | Web: docklayout interaction layer on demand (D8) | `apps/web/test/bundle-budget.test.ts`: the drag/split module is not in the initial set | initial gzip down; thread switch unchanged | P0 | open |
+| P10 | Slim distributions forged end to end: `solo` (see [solo-and-team](solo-and-team.md)) and `core` (cli-core-split C1) built and booted in CI | `tooling/composition/test/forge-slim.test.ts` | slim ≤ full on every row | P1–P4 | open |
+
+## 5. Ranked build order (top 10, 2026-12-06)
+
+Impact over effort, across the five plans of this review. "∥" marks slices that touch disjoint files and can run in
+parallel with the ones above them in the same group.
+
+| Rank | Slice | Plan | Why first | Parallel group |
+| ---- | ----- | ---- | --------- | -------------- |
+| 1 | P0 measure the floor | composability | every other slice is gated on it | A |
+| 2 | R1 installed-plugin config round-trip bug | [portability](portability.md) | a real data-loss bug in a ✓ VISION claim; small | A ∥ |
+| 3 | P8 / T6 decorations and islands from `ui.module` | composability, [themes-v2](themes-v2.md) | third-party themes and islands silently draw nothing today | A ∥ |
+| 4 | P1 manifest v2 | composability | unlocks P2–P5, P10 | B |
+| 5 | T1 full token roles + T2 `extends` | themes-v2 | the "drastically change the look" ask; contract only | B ∥ |
+| 6 | M1 solo profile with multiplayer plugins off + M2 lazy-on at first share | [solo-and-team](solo-and-team.md) | the solo half of the multiplayer-and-solo ask, with a zero-cost proof | B ∥ |
+| 7 | P4 per-distribution `ui/` + P2 generated deps | composability | biggest artifact and install win, no runtime risk | C |
+| 8 | R2 layouts, presets, themes, packs in `config.export` + R4 profile diff with theme/layout/plugins | portability | profile export the owner asked for | C ∥ |
+| 9 | T3 `themes.export/import/diff` + T4 deterministic previews | themes-v2 | fork and preview a theme | C ∥ |
+| 10 | X4 typed slot contracts, then X1 region placement and X2 TUI regions as slots | [extensibility-gaps](extensibility-gaps.md) | VISION 1.30: web regions already replace and reorder; placement and the TUI are the last UI seams | D |
+
+Group A runs now (three disjoint workspaces); B after P0 lands its floor; C after P1; D after the r40 design and kit work
+lands, since it reshapes the same shell files.
+
+Resume here: nothing built from this plan; next P0, R1 and P8 in parallel.
