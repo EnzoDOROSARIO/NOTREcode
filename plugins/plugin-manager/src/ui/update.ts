@@ -271,6 +271,18 @@ const factsView = UpdateDef.fragment((h, model: UpdateModel, status: UpdateStatu
     .children(...facts.map((fact, index) => h.li.children(index === 0 ? fact : `· ${fact}`)))
 })
 
+/**
+ * Why Update… cannot run while revisions wait, in one line: the checkout's own reason (`installation.updates`'s
+ * `blocked`), or, when it names none, the next step a person takes instead of a grey button with no explanation.
+ */
+const blockedOf = (status: UpdateStatus): string | null => {
+  if (status.canApply || status.behind === 0) return null
+  if (status.blocked !== null) return status.blocked
+  return status.commands.length === 0
+    ? 'This checkout cannot be updated from here: `mao upgrade` updates this kind of install.'
+    : 'This checkout cannot be fast-forwarded from here: update it by hand with the commands below.'
+}
+
 /** The incoming revisions, newest first, then what taking them changes. */
 const incomingView = UpdateDef.fragment((h, _model: UpdateModel, status: UpdateStatus) =>
   h.div.class(styles.section).children(
@@ -352,6 +364,10 @@ const unreadableView = UpdateDef.fragment((h, model: UpdateModel) =>
 
 const checkView = UpdateDef.fragment((h, model: UpdateModel, status: UpdateStatus) => {
   const busy = model.busy !== ''
+  // Only an update running holds the update back: a read or a check in flight is no reason to hide the button that the
+  // next answer will enable, and its press asks first and re-reads the checkout before it moves anything.
+  const applying = model.busy === 'apply'
+  const blocked = blockedOf(status)
   return h.div.class(styles.card).children(
     h.div.class(styles.head).children(
       h.p.class(styles.headline).attr('id', 'update-headline').children(headlineOf(status)),
@@ -359,14 +375,14 @@ const checkView = UpdateDef.fragment((h, model: UpdateModel, status: UpdateStatu
         .attr('data-update-action', 'check')
         .class(buttonClasses.secondarySm)
         .children(model.busy === 'fetch' ? 'Checking…' : 'Check for updates'),
-      Button(h, { props: { type: 'button', disabled: busy || !status.canApply }, onPress: UpdateMessage.ClickedUpdate() })
+      Button(h, { props: { type: 'button', disabled: applying || !status.canApply }, onPress: UpdateMessage.ClickedUpdate() })
         .attr('data-update-action', 'apply')
         .class(buttonClasses.primarySm)
         .children(model.busy === 'apply' ? 'Updating…' : 'Update…'),
     ),
     factsView(h, model, status),
     status.unavailable === null ? [] : h.p.class(panelClasses.note).attr('id', 'update-unavailable').children(status.unavailable),
-    status.blocked === null ? [] : h.p.class(panelClasses.note).attr('id', 'update-blocked').attr('role', 'status').children(status.blocked),
+    blocked === null ? [] : h.p.class(panelClasses.note).attr('id', 'update-blocked').attr('role', 'status').children(blocked),
     status.incoming.length === 0 ? [] : incomingView(h, model, status),
     status.commands.length === 0 || status.behind === 0
       ? []

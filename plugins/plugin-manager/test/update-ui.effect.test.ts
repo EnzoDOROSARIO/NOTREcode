@@ -210,6 +210,34 @@ describe('Update maocode', () => {
     }),
   )
 
+  /**
+   * Owner report: the panel's Update… was greyed while nobody had clicked it. A check in flight is no reason to hold an
+   * update back (the press asks first, and `installation.update` re-reads the checkout before it moves anything), and a
+   * checkout the update cannot fast-forward names why in one line instead of leaving a dead grey button.
+   */
+  it.effect('panel: a check in flight leaves Update… ready, and an update that cannot run says why in one line', () =>
+    Effect.gen(function* () {
+      const s = yield* panel()
+      s.resolve(LoadStatus, UpdateMessage.Loaded({ status: behind, now }))
+        .expect(HtmlLocator.role('button', { name: 'Update…' }))
+        .toBeDisabled(false)
+        .click(HtmlLocator.role('button', { name: 'Check for updates' }))
+        .expectExact(FetchUpdates.make())
+        // Checking greys the check itself, never the update it will make possible.
+        .expect(HtmlLocator.role('button', { name: 'Checking…' }))
+        .toBeDisabled()
+        .expect(HtmlLocator.role('button', { name: 'Update…' }))
+        .toBeDisabled(false)
+        .resolve(FetchUpdates, UpdateMessage.Loaded({ status: { ...behind, canApply: false, blocked: null }, now }))
+        .expect(Locator.attr('id', 'update-headline'))
+        .toHaveText('2 new revisions for maocode: review them, then Update')
+        .expect(HtmlLocator.role('button', { name: 'Update…' }))
+        .toBeDisabled()
+        .expect(Locator.attr('id', 'update-blocked'))
+        .toHaveText('This checkout cannot be fast-forwarded from here: update it by hand with the commands below.')
+    }),
+  )
+
   it.effect('panel: an installation that runs from no checkout says what updates it, and offers nothing to press', () =>
     Effect.gen(function* () {
       const s = yield* panel()
