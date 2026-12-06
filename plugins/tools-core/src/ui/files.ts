@@ -12,6 +12,7 @@ import { PanelParts } from '@maocode/web-plugin/panel'
 import { PanelUrl } from '@maocode/web-plugin/url-state'
 import { Effect, Schema, Stream } from 'effect'
 import { FsEntry, fsList, fsMentions, fsReadImage, fsReadText, FsWatchEvent, fsWatch, fsWrite } from '../contracts.ts'
+import { findMatches, type Match, splitPieces } from './files-text.ts'
 
 /**
  * The Files panel (`plans/work/dsh-gap-2026-12-04.md` row 4), ported from dshfiles' `editor` panel and laid out like it:
@@ -54,8 +55,12 @@ const isTreeKey = Schema.is(TreeKey)
 const QueryKey = Schema.Literals(['ArrowUp', 'ArrowDown', 'Enter', 'Escape'])
 const isQueryKey = Schema.is(QueryKey)
 
-/** The panel's own shortcuts, wherever its focus is: ⌘P / Ctrl+P is Go to file (VS Code, GitHub's `t`). */
-const PanelKey = Schema.Literals(['goToFile'])
+/** The panel's own shortcuts, wherever its focus is: ⌘P / Ctrl+P is Go to file (VS Code, GitHub's `t`), ⌘F / Ctrl+F finds in the file. */
+const PanelKey = Schema.Literals(['goToFile', 'find'])
+
+/** The keys the find box answers, as VS Code's does: Enter the next match, ⇧Enter the previous, Esc closes. */
+const FindKey = Schema.Literals(['Enter', 'Escape'])
+const isFindKey = Schema.is(FindKey)
 
 export const FilesMessage = UiSchema.TaggedEnum({
   /** The panel's thread, file and line as it opened: params first, then its URL state. */
@@ -77,6 +82,11 @@ export const FilesMessage = UiSchema.TaggedEnum({
   FindFilesFailed: { query: Schema.String, message: Schema.String },
   PickedResult: { path: Schema.String },
   FocusedQuery: {},
+  TypedFind: { value: Schema.String },
+  PressedFindKey: { key: FindKey, shift: Schema.Boolean },
+  /** The find box's ↑ or ↓: the previous or next match, wrapping at the ends. */
+  ClickedFindStep: { step: Schema.Literals(['previous', 'next']) },
+  ClickedFindClose: {},
   FocusedRow: {},
   ClickedFile: { path: Schema.String },
   ClickedLine: { line: Schema.Int },
@@ -142,6 +152,10 @@ const FilesModel = Schema.Struct({
   results: Schema.Array(Schema.String),
   resultCursor: Schema.Int,
   resultsError: Schema.String,
+  /** The find box: open or not, its text (kept when closed, as VS Code keeps it) and the current match's index. */
+  findOpen: Schema.Boolean,
+  findQuery: Schema.String,
+  findIndex: Schema.Int,
 })
 type FilesModel = typeof FilesModel.Type
 
@@ -308,10 +322,16 @@ export class HighlightFile extends Command.Service<HighlightFile>()('files-islan
 const lineRef = Html.ref('FilesSelectedLine', 'div')
 const cursorRef = Html.ref('FilesTreeCursor', 'button')
 const queryRef = Html.ref('FilesQuery', 'input')
+const findRef = Html.ref('FilesFind', 'input')
+const matchRef = Html.ref('FilesMatch', 'span')
 
 /** The panel's shortcuts from a key anywhere in it; every element with its own `keydown` asks this first. */
-const panelKey = (payload: { readonly key: string; readonly meta: boolean; readonly ctrl: boolean; readonly alt: boolean }) =>
-  (payload.meta || payload.ctrl) && !payload.alt && payload.key.toLowerCase() === 'p' ? FilesMessage.PressedPanelKey({ key: 'goToFile' }) : undefined
+const panelKey = (payload: { readonly key: string; readonly meta: boolean; readonly ctrl: boolean; readonly alt: boolean }) => {
+  if (!(payload.meta || payload.ctrl) || payload.alt) return undefined
+  const key = payload.key.toLowerCase()
+  if (key === 'p') return FilesMessage.PressedPanelKey({ key: 'goToFile' })
+  return key === 'f' ? FilesMessage.PressedPanelKey({ key: 'find' }) : undefined
+}
 
 /** A row the tree draws, in the order it draws them: what the explorer keys walk. */
 interface TreeRow {
@@ -362,6 +382,24 @@ const openFile = ($: Step, file: string, line: number): Step => {
 const loadingDir: DirState = { status: 'loading', entries: [], truncated: false, error: '' }
 
 const clearedQuery = { query: '', results: [], resultCursor: 0, resultsError: '' } as const
+
+/** The text the viewer draws: the draft while editing, else the file. */
+const shownText = (model: FilesModel) => (model.editing ? model.draft : model.text)
+
+const scrollToMatch = HtmlCommand.scrollIntoView(matchRef, () => FilesMessage.Scrolled(), { block: 'center', inline: 'nearest' })
+
+/** The first match at or after the selected line, as VS Code's find starts from the cursor; the first one otherwise. */
+const firstMatchFrom = (model: FilesModel, query: string) => {
+  const index = findMatches({ text: shownText(model), query }).findIndex(match => match.line >= model.line)
+  return Math.max(0, index)
+}
+
+/** The next (`1`) or previous (`-1`) match, wrapping at both ends. */
+const stepMatch = ($: Step, step: 1 | -1): Step => {
+  const count = findMatches({ text: shownText($.model), query: $.model.findQuery }).length
+  if (count === 0) return $
+  return $.evolve({ findIndex: ($.model.findIndex + step + count) % count }).run(scrollToMatch)
+}
 
 /** `:42` in Go to file: that line of the open file, selected and scrolled to the middle. */
 const goToLine = ($: Step, line: number): Step =>
@@ -462,8 +500,8 @@ const styles = {
     none: css.class(treeColumnBase, { display: 'none' }),
   },
   file: {
-    shown: css.class(column, { flex: '1 1 0px' }),
-    wideOnly: css.class(column, { flex: '1 1 0px', paneCompact: { display: 'none' } }),
+    shown: css.class(column, { position: 'relative', flex: '1 1 0px' }),
+    wideOnly: css.class(column, { position: 'relative', flex: '1 1 0px', paneCompact: { display: 'none' } }),
   },
   bar: css.class(bar),
   treeBar: css.class(bar),
@@ -566,6 +604,58 @@ const styles = {
   }),
   preview: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 2, padding: 3, minHeight: '100%' }),
   image: css.class({ maxWidth: '100%', maxHeight: '70vh', objectFit: 'contain' }),
+  findBox: css.class({
+    position: 'absolute',
+    top: '46px',
+    insetInlineEnd: '16px',
+    zIndex: 1,
+    display: 'flex',
+    alignItems: 'center',
+    gap: 0.25,
+    padding: 0.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'lg',
+    backgroundColor: 'bg-raised',
+    boxShadow: 'popover',
+    paneCompact: { position: 'static', borderRadius: 0, borderWidth: 0, borderBottomWidth: '1px', boxShadow: 'none', paddingInline: 1 },
+  }),
+  findInput: css.class({
+    boxSizing: 'border-box',
+    width: '200px',
+    height: '26px',
+    paddingInline: 1,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border-strong',
+    borderRadius: 'sm',
+    backgroundColor: 'bg',
+    color: 'fg',
+    font: 'inherit',
+    fontSize: 'md',
+    _placeholder: { color: 'fg-subtle' },
+    _focusVisible: { outline: '2px solid', outlineColor: 'accent', outlineOffset: '-1px' },
+    paneCompact: { flex: '1 1 0px', width: 'auto', minWidth: 0 },
+    phone: { height: '44px', fontSize: 'base' },
+  }),
+  findCount: css.class({
+    flex: 'none',
+    minWidth: '64px',
+    paddingInline: 0.5,
+    fontSize: 'xs',
+    color: 'fg-muted',
+    fontVariantNumeric: 'tabular-nums',
+    textAlign: 'center',
+  }),
+  flip: css.class({ transform: 'rotate(180deg)' }),
+  match: css.class({ borderRadius: 'xs', $raw: { backgroundColor: 'color-mix(in srgb, var(--mao-color-accent) 22%, transparent)' } }),
+  matchCurrent: css.class({
+    borderRadius: 'xs',
+    outline: '1px solid',
+    outlineColor: 'accent',
+    $raw: { backgroundColor: 'color-mix(in srgb, var(--mao-color-accent) 45%, transparent)' },
+  }),
   queryRow: css.class({ position: 'relative', display: 'flex', alignItems: 'center', flex: '1 1 0px', minWidth: 0 }),
   queryIcon: css.class({ position: 'absolute', insetInlineStart: '9px', color: 'fg-subtle', pointerEvents: 'none' }),
   query: css.class({
@@ -693,17 +783,35 @@ const lineText = (
   h: H,
   text: string,
   tokens: ReadonlyArray<{ readonly text: string; readonly tone: Tone | null }> | undefined,
+  find: { readonly ranges: ReadonlyArray<{ readonly start: number; readonly end: number; readonly index: number }>; readonly current: number },
 ): View.Children<FilesMessage> => {
   if (text === '') return [' ']
-  if (tokens === undefined || tokens.map(token => token.text).join('') !== text) return [text]
-  return tokens.map(token =>
-    token.tone === null ? token.text : h.span.attr('data-tone', token.tone).class(Highlight.toneClasses[token.tone]).children(token.text),
-  )
+  const coloured = tokens !== undefined && tokens.map(token => token.text).join('') === text ? tokens : [{ text, tone: null }]
+  return splitPieces({ tokens: coloured, ranges: find.ranges }).map(piece => {
+    const tone = piece.tone ?? undefined
+    const toned = tone === undefined ? false : Highlight.toneClasses[tone]
+    if (piece.match === null) return toned === false ? piece.text : h.span.attr('data-tone', tone).class(toned).children(piece.text)
+    const current = piece.match === find.current
+    const mark = h.span
+      .attr('data-files-match', String(piece.match))
+      .attr('data-tone', tone)
+      .class(classes(current ? styles.matchCurrent : styles.match, toned))
+      .children(piece.text)
+    return current ? mark.ref(matchRef) : mark
+  })
+}
+
+/** The find box's matches grouped by line, each with its index in the file's list, for the line that draws them. */
+const matchesByLine = (matches: ReadonlyArray<Match>) => {
+  const byLine = new Map<number, Array<{ readonly start: number; readonly end: number; readonly index: number }>>()
+  for (const [index, match] of matches.entries()) byLine.set(match.line, [...(byLine.get(match.line) ?? []), { start: match.start, end: match.end, index }])
+  return byLine
 }
 
 const viewer = (h: H, model: FilesModel) => {
   const lines = model.text.split('\n')
   if (lines.at(-1) === '' && lines.length > 1) lines.pop()
+  const found = model.findOpen ? matchesByLine(findMatches({ text: model.text, query: model.findQuery })) : new Map()
   return h.div
     .attr('data-files-viewer', model.file)
     .attr('data-files-selected-line', String(model.line))
@@ -725,7 +833,7 @@ const viewer = (h: H, model: FilesModel) => {
             .class(styles.gutter)
             .on('click', FilesMessage.ClickedLine({ line: number }))
             .children(String(number)),
-          h.span.class(styles.text).children(...lineText(h, text, model.highlighted?.[index])),
+          h.span.class(styles.text).children(...lineText(h, text, model.highlighted?.[index], { ranges: found.get(number) ?? [], current: model.findIndex })),
         )
       }),
       lines.length > drawnLines
@@ -991,11 +1099,71 @@ const conflictBanner = (h: H) =>
         ),
     )
 
+/** VS Code's find box: docked at the code's top right, `3 of 12`, ↑ ↓ and close; a full-width row in a narrow pane. */
+const findBox = (h: H, model: FilesModel) => {
+  const count = findMatches({ text: shownText(model), query: model.findQuery }).length
+  const label = model.findQuery === '' ? '' : count === 0 ? 'No results' : `${Math.min(model.findIndex, count - 1) + 1} of ${count}`
+  return h.div
+    .attr('role', 'search')
+    .attr('aria-label', 'Find in file')
+    .attr('data-files-find', '')
+    .class(classes(styles.findBox, phoneTargets))
+    .children(
+      h.input
+        .ref(findRef)
+        .attr('type', 'search')
+        .attr('data-files-find-input', '')
+        .attr('aria-label', 'Find in file')
+        .attr('placeholder', 'Find')
+        .attr('autocomplete', 'off')
+        .attr('spellcheck', 'false')
+        .class(styles.findInput)
+        .value(model.findQuery)
+        .on('input', ({ value }) => FilesMessage.TypedFind({ value }))
+        .on(
+          'keydown',
+          payload =>
+            panelKey(payload) ??
+            (isFindKey(payload.key) && !payload.composing ? FilesMessage.PressedFindKey({ key: payload.key, shift: payload.shift }) : undefined),
+          { preventDefault: true },
+        ),
+      h.span.attr('role', 'status').attr('data-files-find-count', '').class(styles.findCount).children(label),
+      h.button
+        .attr('type', 'button')
+        .attr('data-files-action', 'find-previous')
+        .attr('aria-label', 'Previous match (⇧Enter)')
+        .class(buttonClasses.iconSm)
+        .disabled(count === 0)
+        .on('click', FilesMessage.ClickedFindStep({ step: 'previous' }))
+        .children(h.span.attr('aria-hidden', 'true').class(classes(iconMasks.chevronDown, styles.flip))),
+      h.button
+        .attr('type', 'button')
+        .attr('data-files-action', 'find-next')
+        .attr('aria-label', 'Next match (Enter)')
+        .class(buttonClasses.iconSm)
+        .disabled(count === 0)
+        .on('click', FilesMessage.ClickedFindStep({ step: 'next' }))
+        .children(h.span.attr('aria-hidden', 'true').class(iconMasks.chevronDown)),
+      h.button
+        .attr('type', 'button')
+        .attr('data-files-action', 'find-close')
+        .attr('aria-label', 'Close find (Esc)')
+        .class(buttonClasses.iconSm)
+        .on('click', FilesMessage.ClickedFindClose())
+        .children(h.span.attr('aria-hidden', 'true').class(iconMasks.close)),
+    )
+}
+
 const fileColumn = (h: H, model: FilesModel) =>
   h.div
     .attr('data-files-file-column', '')
     .class(model.pane === 'file' ? styles.file.shown : styles.file.wideOnly)
-    .children(fileBar(h, model), model.conflict ? conflictBanner(h) : null, h.div.class(styles.body).children(content(h, model)))
+    .children(
+      fileBar(h, model),
+      model.conflict ? conflictBanner(h) : null,
+      model.findOpen && model.doc === 'text' ? findBox(h, model) : null,
+      h.div.class(styles.body).children(content(h, model)),
+    )
 
 export const FilesNoDeps = FilesDef.make({
   init: $ =>
@@ -1025,6 +1193,9 @@ export const FilesNoDeps = FilesDef.make({
       results: [],
       resultCursor: 0,
       resultsError: '',
+      findOpen: false,
+      findQuery: '',
+      findIndex: 0,
     }).run(StartFiles.make()),
   update: {
     Started: ($, { thread, file, line }) => {
@@ -1070,11 +1241,23 @@ export const FilesNoDeps = FilesDef.make({
       }
     },
     FocusedRow: $ => $,
-    PressedPanelKey: $ =>
-      $.evolve({ pane: 'tree', showTree: true }).run(
-        HtmlCommand.focus(queryRef, () => FilesMessage.FocusedQuery()),
-        HtmlCommand.select(queryRef, () => FilesMessage.FocusedQuery()),
-      ),
+    PressedPanelKey: ($, { key }) =>
+      key === 'find'
+        ? $.evolve({ findOpen: true, pane: 'file' }).run(
+            HtmlCommand.focus(findRef, () => FilesMessage.FocusedQuery()),
+            HtmlCommand.select(findRef, () => FilesMessage.FocusedQuery()),
+          )
+        : $.evolve({ pane: 'tree', showTree: true }).run(
+            HtmlCommand.focus(queryRef, () => FilesMessage.FocusedQuery()),
+            HtmlCommand.select(queryRef, () => FilesMessage.FocusedQuery()),
+          ),
+    TypedFind: ($, { value }) => {
+      const typed = $.evolve({ findQuery: value, findIndex: firstMatchFrom($.model, value) })
+      return findMatches({ text: shownText($.model), query: value }).length === 0 ? typed : typed.run(scrollToMatch)
+    },
+    PressedFindKey: ($, { key, shift }) => (key === 'Escape' ? $.evolve({ findOpen: false }) : stepMatch($, shift ? -1 : 1)),
+    ClickedFindStep: ($, { step }) => stepMatch($, step === 'next' ? 1 : -1),
+    ClickedFindClose: $ => $.evolve({ findOpen: false }),
     FocusedQuery: $ => $,
     TypedQuery: ($, { value }) => {
       const typed = $.evolve({ query: value, resultCursor: 0, resultsError: '' })

@@ -191,6 +191,49 @@ describe('the Files panel', () => {
     }),
   )
 
+  // VS Code's find box: ⌘F from anywhere in the panel, every match marked over the colours, `n of m`, Enter and ⇧Enter
+  // step and wrap, Esc closes and keeps the text for next time.
+  it.effect('finds in the open file with ⌘F: marks every match, counts them, steps and wraps with Enter and ⇧Enter', () =>
+    Effect.gen(function* () {
+      const text = 'retry once\nno match\nRetry twice\n'
+      const s = yield* opened()
+      const find = Locator.attr('data-files-find-input')
+      s.click(Locator.attr('data-files-file', 'README.md'))
+        .resolve(filesUrl.writing, undefined)
+        .resolve(OpenFile, FilesMessage.Opened({ path: 'README.md', text, bytes: text.length }))
+        .resolve(HighlightFile, FilesMessage.Highlighted({ path: 'README.md', text, lines: null }))
+        .keydown(Locator.attr('data-files-viewer', 'README.md'), 'f', { ctrl: true })
+        .expectDefaultPrevented()
+        .resolve(HtmlCommand.Focus, { found: true })
+        .resolve(HtmlCommand.Select, { found: true })
+        .type(find, 'retry')
+        .resolve(HtmlCommand.ScrollIntoView, { found: true })
+        .expect(Locator.attr('data-files-match'))
+        .toHaveCount(2)
+        .expect(Locator.attr('data-files-find-count'))
+        .toHaveText('1 of 2')
+        .expect(Locator.inside(Locator.attr('data-files-line', '3'), Locator.attr('data-files-match', '1')))
+        .toHaveText('Retry')
+        .keydown(find, 'Enter')
+        .resolve(HtmlCommand.ScrollIntoView, { found: true })
+        .expect(Locator.attr('data-files-find-count'))
+        .toHaveText('2 of 2')
+        .keydown(find, 'Enter')
+        .resolve(HtmlCommand.ScrollIntoView, { found: true })
+        .expect(Locator.attr('data-files-find-count'))
+        .toHaveText('1 of 2')
+        .keydown(find, 'Enter', { shift: true })
+        .resolve(HtmlCommand.ScrollIntoView, { found: true })
+        .expect(Locator.attr('data-files-find-count'))
+        .toHaveText('2 of 2')
+        .keydown(find, 'Escape')
+        .expect(Locator.attr('data-files-find'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-files-match'))
+        .toBeAbsent()
+    }),
+  )
+
   // VS Code's breadcrumbs and GitHub's path: each folder of the open file is a button that shows it in the tree.
   it.effect('names the open file by its path, one button per folder that reveals the folder in the tree', () =>
     Effect.gen(function* () {
