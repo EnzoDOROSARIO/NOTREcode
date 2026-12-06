@@ -37,7 +37,7 @@ export const presenceTopic = EventTopic.make({ name: 'presence.changes', schema:
 const defaultSession = 'default'
 
 /** The fields of a `runs.list` row this plugin reads; the runs plugin owns the rest. */
-const ActiveRuns = Schema.Array(Schema.Struct({ runId: Schema.String, kind: Schema.String, createdAt: Schema.Number, updatedAt: Schema.Number }))
+const ActiveRuns = Schema.Array(Schema.Struct({ runId: Schema.String, kind: Schema.String, state: Schema.String, createdAt: Schema.Number, updatedAt: Schema.Number }))
 const decodeRuns = Schema.decodeUnknownOption(ActiveRuns)
 const activeStates = ['running', 'waitingApproval', 'waiting']
 
@@ -152,8 +152,12 @@ const leaseWatcher = (row: LeaseRow, options: { readonly now: number; readonly s
     seenAt: row.seen_at,
     ageMillis,
     stale: ageMillis >= options.staleAfterMillis,
+    activity: null,
   }
 }
+
+/** A run's state as presence words it: what a person reading the header needs, nothing about other states. */
+const activityOf = (state: string): Watcher['activity'] => (state === 'waitingApproval' ? 'waiting-approval' : state === 'running' ? 'running' : null)
 
 const makePresence = (options: {
   readonly settings: PresenceSettings
@@ -302,7 +306,11 @@ const makePresence = (options: {
         [store.live({ thread, now, limit: settings.maxWatchers }), activeRuns(thread), subscribers(thread, threadsLoaded)],
         { concurrency: 3 },
       )
-      const leases = rows.map(row => leaseWatcher(row, { now, staleAfterMillis: settings.staleAfterMillis }))
+      const states = new Map(runs.map(run => [run.runId, activityOf(run.state)] as const))
+      const leases = rows.map(row => {
+        const lease = leaseWatcher(row, { now, staleAfterMillis: settings.staleAfterMillis })
+        return lease.runId === null ? lease : { ...lease, activity: states.get(lease.runId) ?? null }
+      })
       const announced = new Set(leases.flatMap(lease => (lease.runId === null ? [] : [lease.runId])))
       const fromRuns = runs
         .filter(run => !announced.has(run.runId))
@@ -319,6 +327,7 @@ const makePresence = (options: {
           seenAt: run.updatedAt,
           ageMillis: Math.max(0, now - run.updatedAt),
           stale: false,
+          activity: activityOf(run.state),
         }))
       const subscribedIds = new Set(subscribed.map(ref => ref.id))
       // Only a fresh lease outranks a subscription: a stale one is a view that stopped heartbeating, not a view that left.
@@ -337,6 +346,7 @@ const makePresence = (options: {
         seenAt: now,
         ageMillis: 0,
         stale: false,
+        activity: null,
       }))
       // A stale lease whose holder still has the view open is shown once, as that subscription.
       const shownLeases = leases.filter(lease => !lease.stale || !subscribedIds.has(lease.participant))

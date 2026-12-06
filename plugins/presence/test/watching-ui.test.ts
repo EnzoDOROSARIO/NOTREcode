@@ -358,6 +358,22 @@ describe('the header’s avatars follow on a press', () => {
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
 
+  it.live('a person is a circle with initials, an agent a 6 px square that says what it is doing (council round 40)', () =>
+    Effect.gen(function* () {
+      const waiting = { ...watcher('run:r1'), runId: 'r1', activity: 'waiting-approval' }
+      const chip = yield* chipOf(() => Effect.succeed({ ...people, watchers: [watcher('alice'), { ...watcher('bob'), name: 'Bob' }, waiting] }))
+      const shown = yield* chip.mount(watching, { threadId: 't1' })
+      const bob = yield* appeared(shown, 'button[data-follow-avatar="bob"]')
+      const agent = yield* appeared(shown, 'button[data-follow-avatar="run:r1"]')
+      assert.strictEqual(bob.getAttribute('data-shape'), 'circle')
+      assert.strictEqual(bob.textContent, 'BO', 'initials, never colour alone')
+      assert.strictEqual(agent.getAttribute('data-shape'), 'square')
+      assert.strictEqual(agent.getAttribute('data-activity'), 'waiting-approval')
+      assert.strictEqual(agent.getAttribute('aria-label'), 'Follow agent r1 · waiting for approval')
+      assert.isNotNull(agent.querySelector('[data-part="activity"]'), 'a status mark on the square')
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
   it.live('past three people the list button reads +N', () =>
     Effect.gen(function* () {
       const crowd = { ...fakeView, watchers: ['alice', 'bob', 'carol', 'dan', 'eve', 'fay'].map(watcher) }

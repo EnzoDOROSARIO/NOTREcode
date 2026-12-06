@@ -79,7 +79,9 @@ const oneActiveRun = definePlugin({
         Effect.succeed(
           input.threadId === 't1' && input.states?.includes('running') === true
             ? [{ runId: 'r1', kind: 'agent.turn', threadId: 't1', state: 'running', createdAt: 1_000, updatedAt: 4_000 }]
-            : [],
+            : input.threadId === 't-parked' && input.states?.includes('waitingApproval') === true
+              ? [{ runId: 'r2', kind: 'agent.turn', threadId: 't-parked', state: 'waitingApproval', createdAt: 1_000, updatedAt: 4_000 }]
+              : [],
         ),
     }),
   ]),
@@ -224,8 +226,15 @@ describe('presence leases', () => {
           seenAt: 4_000,
           ageMillis: 1_000,
           stale: false,
+          activity: 'running',
         },
       ])
+      // Owner round 40 council: an agent in presence says what it is doing, so a person sees one waiting on them.
+      const parked = yield* kernel.invoke(presenceList, { thread: 't-parked' })
+      assert.deepStrictEqual(
+        parked.watchers.map(watcher => [watcher.participant, watcher.activity]),
+        [['run:r2', 'waiting-approval']],
+      )
       const agent = agentCaller('agent:coder', { scope: { thread: 't1' }, correlationId: 'run-r1' })
       const announced = yield* kernel.invoke(presenceWatch, { runId: 'r1' }).pipe(withInvocation(agent))
       assert.deepStrictEqual(

@@ -61,6 +61,11 @@ export const Watcher = Schema.Struct({
   ageMillis: Millis,
   /** Not seen for `staleAfterMillis`: listed until its lease expires, shown dimmed. */
   stale: Schema.Boolean,
+  /**
+   * What an agent run is doing now (owner round 40 council): `running`, or `waiting-approval` while a person must answer
+   * it. Null for people, and for an agent whose run the reader cannot see.
+   */
+  activity: Schema.NullOr(Schema.Literals(['running', 'waiting-approval'])),
 })
 export type Watcher = typeof Watcher.Type
 

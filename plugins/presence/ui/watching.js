@@ -15,6 +15,13 @@ const newSession = () => {
 }
 
 const labelOf = watcher => watcher.name ?? watcher.participant.replace(/^run:/, 'agent ')
+const isAgent = watcher => watcher.kind === 'agent'
+/** Who a press follows: an agent by its run (`run:<id>`, Zed's follow), whether it heartbeats or is listed from its run. */
+const followIdOf = watcher => (isAgent(watcher) && typeof watcher.runId === 'string' ? `run:${watcher.runId}` : watcher.participant)
+/** What an agent is doing, in words (council round 40): a person sees the one waiting on them. */
+const activityWords = { running: 'running', 'waiting-approval': 'waiting for approval' }
+const activityOf = watcher => (isAgent(watcher) && watcher.activity !== null && watcher.activity !== undefined ? watcher.activity : null)
+const withActivity = (text, watcher) => (activityOf(watcher) === null ? text : `${text} · ${activityWords[activityOf(watcher)] ?? activityOf(watcher)}`)
 const initials = watcher => {
   const words = labelOf(watcher)
     .split(/[^\p{L}\p{N}]+/u)
@@ -34,7 +41,7 @@ const toneOf = color => (color === 'green' ? 'var(--mao-color-success)' : color 
 
 // DSH's scale: 24 px tiles with 6 px corners (the Share sheet's), a 2 px page-coloured ring so an overlap reads, the
 // person's colour as the fill. A colour not read yet is the quiet grey, never a guess.
-const avatarStyle = ({ color, stale, first, followed }) => ({
+const avatarStyle = ({ color, stale, first, followed, agent }) => ({
   display: 'inline-flex',
   alignItems: 'center',
   justifyContent: 'center',
@@ -44,7 +51,8 @@ const avatarStyle = ({ color, stale, first, followed }) => ({
   marginLeft: first ? '0' : '-6px',
   padding: '0',
   border: '2px solid var(--mao-color-bg)',
-  borderRadius: 'var(--mao-radius-md, 6px)',
+  // People are circles, agents 6 px squares (Figma, Docs, Linear; council round 40): the shape tells them apart at 24 px.
+  borderRadius: agent ? 'var(--mao-radius-md, 6px)' : '999px',
   background: color === null ? 'var(--mao-color-bg-hover)' : toneOf(color),
   color: color === null ? 'var(--mao-color-fg-muted)' : 'var(--mao-color-bg)',
   font: 'inherit',
@@ -57,6 +65,17 @@ const avatarStyle = ({ color, stale, first, followed }) => ({
   zIndex: followed ? '1' : '0',
   outline: followed ? `2px solid ${color === null ? 'var(--mao-color-accent)' : toneOf(color)}` : 'none',
   outlineOffset: '1px',
+})
+// An agent's status on its square's corner: green while it runs, amber while a person must approve it.
+const activityStyle = activity => ({
+  position: 'absolute',
+  right: '-3px',
+  bottom: '-3px',
+  width: '8px',
+  height: '8px',
+  borderRadius: '999px',
+  border: '2px solid var(--mao-color-bg)',
+  background: activity === 'waiting-approval' ? 'var(--mao-color-warning)' : 'var(--mao-color-success)',
 })
 // The list's button: a ghost square beside the stack, as the header's other icon buttons; a phone lifts it to 44 px.
 const moreStyle = narrow => ({
@@ -122,6 +141,7 @@ const presence = api => {
     focus: Schema.NullOr(Focus),
     ageMillis: Schema.Number,
     stale: Schema.Boolean,
+    activity: Schema.optionalKey(Schema.NullOr(Schema.String)),
   })
   /** The thread's watchers, as `presence.changed` sends them and every heartbeat answers them. */
   const Listed = Schema.Struct({ watching: Schema.Number, watchers: Schema.Array(Watcher), heartbeatMillis: Schema.Number })
@@ -493,26 +513,38 @@ const effectUi = api => {
       // The title names where each person is (Figma and Linear avatars on the object), so the list button says what they see.
       const names = people.map(placed).join(', ')
       const colorOf = watcher => state.colors[watcher.participant] ?? null
-      const followed = watcher => state.following === watcher.participant
+      const followed = watcher => state.following === followIdOf(watcher)
       const shown = people.slice(0, 3)
       const extra = people.length - shown.length
       const tile = (element, watcher, index) =>
         element
           .key(watcher.participant)
           .attr('data-color', colorOf(watcher) ?? '')
-          .style(avatarStyle({ color: colorOf(watcher), stale: watcher.stale, first: index === 0, followed: followed(watcher) }))
-          .children(initials(watcher))
+          .attr('data-shape', isAgent(watcher) ? 'square' : 'circle')
+          .attr('data-activity', activityOf(watcher) ?? undefined)
+          .style(avatarStyle({ color: colorOf(watcher), stale: watcher.stale, first: index === 0, followed: followed(watcher), agent: isAgent(watcher) }))
+          .children(
+            initials(watcher),
+            ...(activityOf(watcher) === null
+              ? []
+              : [
+                  h.span
+                    .attr('data-part', 'activity')
+                    .attr('aria-hidden', 'true')
+                    .style(activityStyle(activityOf(watcher))),
+                ]),
+          )
       // Desktop: each avatar is its own button (Zed's title bar, Google Docs' avatars): a press follows, a second one stops.
       const avatarButton = (watcher, index) =>
         tile(h.button, watcher, index)
           .attr('type', 'button')
-          .attr('data-follow-avatar', watcher.participant)
+          .attr('data-follow-avatar', followIdOf(watcher))
           .attr('data-follow-control', '')
           .attr('aria-pressed', followed(watcher) ? 'true' : 'false')
-          .attr('aria-label', followed(watcher) ? `Stop following ${labelOf(watcher)}` : `Follow ${labelOf(watcher)}`)
-          .attr('data-tip', followed(watcher) ? `${placed(watcher)} · press to stop following` : `${placed(watcher)} · press to follow`)
+          .attr('aria-label', withActivity(followed(watcher) ? `Stop following ${labelOf(watcher)}` : `Follow ${labelOf(watcher)}`, watcher))
+          .attr('data-tip', `${withActivity(placed(watcher), watcher)} · ${followed(watcher) ? 'press to stop following' : 'press to follow'}`)
           .attr('data-tip-side', 'bottom')
-          .on('click', Message.PressedFollow({ participant: watcher.participant, name: labelOf(watcher) }))
+          .on('click', Message.PressedFollow({ participant: followIdOf(watcher), name: labelOf(watcher) }))
       const list = () =>
         h.div.style(listStyle).children(
           h.ul
@@ -526,16 +558,16 @@ const effectUi = api => {
                   .children(
                     h.button
                       .attr('type', 'button')
-                      .attr('data-follow', watcher.participant)
+                      .attr('data-follow', followIdOf(watcher))
                       .attr('data-follow-control', '')
                       .attr('aria-pressed', followed(watcher) ? 'true' : 'false')
-                      .attr('aria-label', followed(watcher) ? `Stop following ${labelOf(watcher)}` : `Follow ${labelOf(watcher)}`)
+                      .attr('aria-label', withActivity(followed(watcher) ? `Stop following ${labelOf(watcher)}` : `Follow ${labelOf(watcher)}`, watcher))
                       .style({ ...rowStyle(watcher.stale), ...followStyle })
-                      .on('click', Message.PressedFollow({ participant: watcher.participant, name: labelOf(watcher) }))
+                      .on('click', Message.PressedFollow({ participant: followIdOf(watcher), name: labelOf(watcher) }))
                       .children(
                         h.span
                           .attr('aria-hidden', 'true')
-                          .style(avatarStyle({ color: colorOf(watcher), stale: false, first: true, followed: false }))
+                          .style(avatarStyle({ color: colorOf(watcher), stale: false, first: true, followed: false, agent: isAgent(watcher) }))
                           .children(initials(watcher)),
                         h.span.style({ flex: '1', overflow: 'hidden', textOverflow: 'ellipsis' }).children(placed(watcher)),
                         h.span
@@ -543,7 +575,9 @@ const effectUi = api => {
                           .children(
                             followed(watcher)
                               ? 'Following'
-                              : [watcher.kind, watcher.via, watcher.stale ? `away ${age(watcher.ageMillis)}` : ''].filter(Boolean).join(' · '),
+                              : activityOf(watcher) !== null
+                                ? (activityWords[activityOf(watcher)] ?? activityOf(watcher))
+                                : [watcher.kind, watcher.via, watcher.stale ? `away ${age(watcher.ageMillis)}` : ''].filter(Boolean).join(' · '),
                           ),
                       ),
                   ),
