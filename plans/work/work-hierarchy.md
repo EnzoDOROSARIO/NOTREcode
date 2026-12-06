@@ -1,4 +1,4 @@
-# Work hierarchy: initiatives, phases, plans, items, and a recap computed from what landed
+# Work hierarchy: workstreams, phases, plans, items, and a recap computed from what landed
 
 Status: `DECIDED` 2026-12-06 for the rows in §2 (owner ask 2026-12-06; council of three providers converged at
 8.5/10 each after three rounds). Slice 1 (§7) is the first build. Research, references and the council's answers
@@ -9,10 +9,16 @@ a plan to a phase; a phase in a work queue (better names welcome); plus goals. M
 recap or changelog is easy: check what landed, linked to a checklist item of a plan/phase/queue. Each layer can have
 0/1/many backends: .md files, GitHub issues, or the plugin's own sqlite. I'd use .md files."
 
+Owner addition (2026-12-06, after the council): "every layer is optional and multiple: a thread may or may not put its
+checklist in a plan; several plans at once, in 0/1/many phases; the ONLY mandatory, unique thing is the top layer". It
+replaces the council's one-owning-parent rule (old WH5, WH12) and is folded in below as WH18–WH20.
+
 ## 1. The model
 
 ```
-Initiative ── Phase ── Plan ── Item            durable work, ids, stored in backends
+Workstream (exactly one per node) ─┬─ Phase* ─ Plan* ─ Item      * = optional, zero or many
+                                   ├─ Plan* (in no phase) ─ Item
+                                   └─ Item (a checklist with no plan)
                                  ▲
      thread todos (scratch) ─────┘ a todo may name the item it serves
      goal (a loop in a thread) ── names the node it serves
@@ -20,9 +26,11 @@ Initiative ── Phase ── Plan ── Item            durable work, ids, st
      landed revision ──────────── `Work-Item:` / `Work-Done:` trailers name items
 ```
 
-1. **Initiative** (the owner's "work queue"; "queue" already names the integration queue and the agent's message
-   queue): a long-lived outcome, many phases. Linear's initiative.
-2. **Phase**: a stage of an initiative with an exit, many plans. Shape Up's cycle bet, Linear's milestone.
+1. **Workstream** (the owner's "work queue"; "queue" already names the integration queue and the agent's message
+   queue, and Linear's "initiative" is optional where this is not): the one mandatory layer. Every phase, plan and
+   item belongs to exactly one workstream; a workstream file may hold a checklist itself.
+2. **Phase**: an optional stage of a workstream with an exit. A plan sits in zero, one or many phases (`phases:`).
+   Shape Up's cycle bet, Linear's milestone.
 3. **Plan**: one markdown file with its checklist (the owner's plan file; Linear's project, Shape Up's pitch with
    scopes as its sections). The `plans` plugin runs a plan: `plans.start { stepsFrom: 'work', node }` turns its open
    items into steps, as `stepsFrom: 'todos'` does today (`plugins/plans/src/contracts.ts:324`). One concern, one
@@ -35,29 +43,34 @@ Initiative ── Phase ── Plan ── Item            durable work, ids, st
    optional `node` it serves. A node's own "done when" reuses the plans plugin's `Condition` (`Checks`, `Judge`,
    `Approval`, `Event`); each result is stored with the revision it was checked at and the condition's hash, so an
    edited condition or a revert makes an earlier pass stale.
-7. Many children per parent, and **one owning parent** per node: it places the node in counts and the changelog.
-   Another parent may list it as a cross-link; cycles are refused.
+7. Every layer below the workstream is optional and many: an item may sit in no plan, a plan in no phase or in
+   several. Counts and the changelog group by workstream (unique), then plan; a plan in two phases shows under both
+   and counts once (totals dedupe by id). No cycles are possible: only plans name phases, and only the workstream is
+   a parent.
 
 ## 2. Decisions
 
 | #    | Decision                                                                                                                                                                                                                                                                                         | Status    | Why                                                                                                                                                                       |
 | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| WH1  | Layers are Initiative › Phase › Plan › Item; thread todos are scratch, goals are loops, neither is a layer                                                                                                                                                                                       | DECIDED   | All three seats named the same four layers unprompted (round 1) and put standing objectives beside the tree, attachable anywhere                                         |
+| WH1  | Layers are Workstream › Phase › Plan › Item (renamed from Initiative by WH18); thread todos are scratch, goals are loops, neither is a layer                                                                                                                                                                                       | DECIDED   | All three seats named the same four layers unprompted (round 1) and put standing objectives beside the tree, attachable anywhere                                         |
 | WH2  | A new `work` plugin owns the tree index and the recap; backends are contributions to it                                                                                                                                                                                                          | DECIDED   | The backlog stays the SQLite backend and the GitHub/Linear path (it already has parent/children and tracker sync, `plugins/backlog/src/contracts.ts:80`); no second board |
-| WH3  | Markdown is the default backend: files under `work.roots` (default `["plans"]`) whose front matter has `work: initiative \| phase \| plan`; other files are ignored                                                                                                                              | DECIDED   | The owner's preference; existing plans opt in by adding front matter, nothing is migrated in bulk                                                                         |
+| WH3  | Markdown is the default backend: files under `work.roots` (default `["plans"]`) whose front matter has `work: workstream \| phase \| plan`; other files are ignored                                                                                                                              | DECIDED   | The owner's preference; existing plans opt in by adding front matter, nothing is migrated in bulk                                                                         |
 | WH4  | Ids: 8 characters of Crockford base32, `id:` in front matter for files, ` ^<id>` at the end of a checklist line (Obsidian's block-id syntax); assigned on first write by `work.ids` (preview unless `apply: true`), immutable through rewording and moves; written in chat as `w:<id>`             | DECIDED   | Short ids collide across parallel branches (all three seats, round 2); the line id is editable on a phone and Obsidian links to it                                        |
-| WH5  | The owning parent is the child's front matter `parent:`; a parent file listing a child it does not own makes a cross-link; `work.check` reports both                                                                                                                                            | DECIDED   | One value, one place: a move is a one-line edit; multi-parent counting double counts (Opus, Flash round 2)                                                               |
+| WH5  | ~~The owning parent is the child's front matter `parent:`; a parent file listing a child it does not own makes a cross-link; `work.check` reports both~~                                                                                                                                          | REJECTED  | One value, one place: a move is a one-line edit; multi-parent counting double counts (Opus, Flash round 2)                                                               |
 | WH6  | One owning backend per node; the others mirror it read-only and show drift, never merge it                                                                                                                                                                                                       | DECIDED   | "Conflicts shown" with no owner never resolves (all three, round 2)                                                                                                      |
 | WH7  | Evidence is a trailer on the landed revision: `Work-Item: <id>` contributes, `Work-Done: <id>` completes; one line per item; a squash unions them; the lander dedupes by (change id, item)                                                                                                       | DECIDED   | Trailers survive rebase and add up on squash; the trailer seam exists (`workspaces.integrate` `trailers`, `plugins/workspace-jj/src/contracts.ts:473`)                   |
 | WH8  | A checkbox is a claim, never proof. Agents do not tick in their revision; after a landing batch the lander may write the ticks as one projection revision with `Work-Projection: ticks` (opt-in per project), which the recap skips                                                             | DECIDED   | Parallel ticks in one file conflict (Opus round 2); the projection revision would otherwise show as unattributed (round 3, all three)                                    |
 | WH9  | The lander refuses an id unknown at the landing tip, unless the revision's own diff introduces it; it refuses duplicated ids; deleted ids stay reserved (tombstones from history)                                                                                                               | DECIDED   | Flash's id lifecycle (round 2) and Sol's created-and-deleted-in-one-batch case (round 3)                                                                                  |
 | WH10 | Recap is a pure fold over main's whole link history up to `to`, read at the `from` and `to` tips; item states: `done`, `partial` (contributions, no `Work-Done`), `claimed` (ticked, no evidence), `removed`, `moved`; plus unattributed revisions                                               | DECIDED   | Folding the whole history gives a baseline on the first run and lets a revert inside the window cancel a link from before it (Opus, Sol round 3)                         |
 | WH11 | Reverts cancel per item, in order: a revert names the reverted revision (jj/git's own line) and cancels its links; a partial revert names items with `Work-Revert: <id>`; a revert of a revert restores                                                                                         | DECIDED   | Sol round 1 and 2: undone work leaves the changelog, partial undo keeps the rest                                                                                          |
-| WH12 | Placement: the owning parent at `to` wins; a node whose parent changed in the window reads "moved from …"; a cross-linked node takes its `audience` from its owning parent                                                                                                                     | DECIDED   | Opus and Flash round 3                                                                                                                                                   |
+| WH12 | ~~Placement: the owning parent at `to` wins; a node whose parent changed in the window reads "moved from …"; a cross-linked node takes its `audience` from its owning parent~~ | REJECTED  | Opus and Flash round 3                                                                                                                                                   |
 | WH13 | Output is byte-identical for the same inputs (hierarchy order, then id, then revision order); markdown nodes are read at the tip commits; backlog or GitHub nodes are frozen into a stored recap receipt, which later recaps read instead of live data                                         | DECIDED   | Determinism is the point of the ask; live metadata breaks replay (Sol, Flash round 2–3)                                                                                  |
 | WH14 | The changelog is the recap filtered to `audience: user` (front matter on a plan, inherited by its items, an item may override with ` #user` / ` #internal`); the `changelog` skill writes the prose, the line set is the operation's                                                            | DECIDED   | Changesets' rule: data next to the work picks the lines, never commit prose                                                                                               |
 | WH15 | Landed and closed are separate: `Work-Done` lands an item; its done-when conditions, when present, close it                                                                                                                                                                                      | DECIDED   | Sol round 2: an approval or event may close later                                                                                                                         |
 | WH16 | The `Work-Item` trailers are stamped by a `work` contribution on `workspaces.snapshot` / `workspaces.integrate` from the thread's linked items, like the team plugin's `Maocode-Thread`; until then agents write them in `jj describe -m`                                                       | PREFERRED | Same seam as `plugins/team/src/commit-links.ts:14`; slice 3                                                                                                              |
+| WH18 | The top layer is a **workstream**: exactly one per node, mandatory; front matter `workstream: <id>` on every phase and plan file | DECIDED | Owner addition 2026-12-06 (the only mandatory, unique layer); "queue" is taken twice in maocode |
+| WH19 | Phases and plans are optional and many: a plan's `phases:` lists zero or more phases; an item may sit straight in a workstream or phase file; the recap reports `workstream`, `plan` (or none) and `phases` per item | DECIDED | Owner addition 2026-12-06; replaces WH5 and WH12 |
+| WH20 | Placement and audience: an item is placed by the file holding it at `to` ("moved from" names the file at `from`); audience is item › file › workstream, never a phase (a plan has several) | DECIDED | Keeps the output deterministic without an owning phase |
 | WH17 | Jira, Notion and Gitea backends come through the backlog's provider seam when a real project needs one                                                                                                                                                                                           | DEFERRED  | [dsh-gap](dsh-gap-2026-12-04.md) row 12; no project needs one today                                                                                                       |
 
 ## 3. Markdown format
@@ -66,7 +79,8 @@ Initiative ── Phase ── Plan ── Item            durable work, ids, st
 ---
 work: plan
 id: k7f2m9qa
-parent: ph3x8a1c        # owning phase
+workstream: ws4c9d2e     # the one mandatory layer
+phases: [ph3x8a1c]      # zero, one or many
 audience: user          # inherited by every item; omit for internal
 ---
 
@@ -77,20 +91,20 @@ audience: user          # inherited by every item; omit for internal
 - [x] Open at a line from any path ^e5f6g7h8 #internal
 ```
 
-A phase lists its plans as links (`- [Files panel](files-panel.md)`); an initiative lists its phases. `work.check`
-compares those lists with each child's `parent:`. A line with no ` ^id` is an item without an id until `work.ids`
+A phase or workstream file may list its plans as links for reading; the data is each plan's `workstream:` and
+`phases:`, and `work.check` reports a listing that disagrees. A line with no ` ^id` is an item without an id until `work.ids`
 assigns one; the recap counts it as "no id" and cannot link it.
 
 ## 4. Operations (every channel, from one declaration)
 
 | Operation        | Kind     | What                                                                                                                                         |
 | ---------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `work.tree`      | query    | The index: nodes, owning parents, cross-links, per-node `done/total`, backend and drift; filter by node, initiative, state                   |
+| `work.tree`      | query    | The index: nodes, workstreams, phases, per-node `done/total`, backend and drift; filter by node, workstream, state                   |
 | `work.get`       | query    | One node (`w:<id>`) with its items, linked threads, landed revisions, goals and condition results                                            |
-| `work.check`     | query    | Lint: missing or duplicated ids, cycles, listing vs `parent:` mismatch, unknown parents, a trailer naming an unknown id                      |
+| `work.check`     | query    | Lint: missing or duplicated ids, cycles, listing vs `phases:` mismatch, a missing or unknown workstream, a trailer naming an unknown id                      |
 | `work.ids`       | mutation | Assigns missing ids; a preview of each file's diff unless `apply: true` (golden rule 17); runs only when the user asked                     |
 | `work.recap`     | query    | `{ from, to }` (revisions, tags or days): the fold of WH10–WH13 as data, with unattributed revisions; stores a receipt when backends are live |
-| `work.changelog` | query    | The recap's `audience: user` lines grouped by initiative and plan; the `changelog` skill turns them into prose                               |
+| `work.changelog` | query    | The recap's `audience: user` lines grouped by workstream and plan; the `changelog` skill turns them into prose                               |
 | `work.tick`      | mutation | Writes the projection revision of WH8 for a landed batch; preview unless `apply: true`; lander-only by default                              |
 
 The recap reads trailers with `vcs.log` (`plugins/workspace-jj/src/vcs-contracts.ts:126`) and file contents at a tip
@@ -108,7 +122,7 @@ with `vcs.show`; no new VCS code.
 
 ## 6. UI
 
-1. A **Work** panel (`multiple: true`): the outline from Linear's initiatives view, `n/m` beside each node as on
+1. A **Work** panel (`multiple: true`): the outline from Linear's initiatives view (workstreams at the top), `n/m` beside each node as on
    GitHub sub-issues, rows at DSH density; an item row shows its threads and landed revisions as names with the id in
    the copy action. Selection and filters in the URL. Phone: drill down one layer per screen.
 2. A **Recap** view in the same panel: window picker (since last tag, this week, custom), the sections of WH10, a
@@ -119,7 +133,7 @@ with `vcs.show`; no new VCS code.
 
 ## VISION lines (for the lead to add in §8)
 
-1. ○ Work is a hierarchy of initiatives, phases, plans and checklist items, many per layer, stored as markdown files in the repository by default and also on the board, GitHub or Linear, each node owned by one backend and one parent. missing: all of it; the markdown parser and the recap fold come first.
+1. ○ Work is a hierarchy: one workstream per piece of work, then optional phases and plans, many of each, down to checklist items, stored as markdown files in the repository by default and also on the board, GitHub or Linear, each node owned by one backend. missing: all of it; the markdown parser and the recap fold come first.
 2. ○ A recap or changelog of a window is computed from what landed: each landed revision names the checklist items it advanced or finished, and the same window always gives the same lines, with unattributed work listed instead of guessed. missing: the trailers, the lander's check and the recap operation.
 
 ## 7. Slices (failing-first tests)
@@ -135,4 +149,4 @@ with `vcs.show`; no new VCS code.
 | 7  | Work panel and Recap view, scenes, desktop and phone sheets                                                 | two panels keep their own selection; keyboard-only walk                                                                                                                                                       |
 | 8  | `changelog` and `work-recap` skills read `work.changelog` / `work.recap` first and fall back to today's gathering | skill text check in `tooling/agents-md`                                                                                                                                                                  |
 
-Resume here: slice 1.
+Resume here: slice 2. Slice 1 is built in `plugins/work` (pure core, `plugins/work/test/recap.test.ts`, 12 tests, not yet a loaded plugin).
