@@ -47,6 +47,45 @@ export const headerChip = {
   chip: css.class(chipBase, { borderColor: 'transparent' }),
   /** A chip that names a thing (the diff, the workspace): DSH draws these outlined. */
   outlined: css.class(chipBase, { borderColor: 'border' }),
+  /**
+   * A split control's box (the thread header's Open button): one chip around both halves, its border, radius and height
+   * drawn once here. It clips its halves, so a half's hover fill follows the chip's rounded corner.
+   */
+  split: css.class({
+    display: 'inline-flex',
+    flex: 'none',
+    alignItems: 'stretch',
+    boxSizing: 'border-box',
+    height: '28px',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'md',
+    backgroundColor: 'transparent',
+    overflow: 'hidden',
+    phone: { display: 'none' },
+  }),
+  /** The first half of a split control: the chip's box with no border or radius of its own, filling its height. */
+  splitStart: css.class(chipBase, {
+    height: '100%',
+    borderWidth: 0,
+    borderRadius: 0,
+    // Inset, so the ring stays inside the box the group clips.
+    _focusVisible: { outlineOffset: '-2px' },
+    touch: { height: '100%' },
+  }),
+  /** The last half: the hairline between the halves is its left border, in the chip's own colour. */
+  splitEnd: css.class(chipBase, {
+    height: '100%',
+    paddingInline: 0.5,
+    borderWidth: 0,
+    borderLeftWidth: '1px',
+    borderLeftStyle: 'solid',
+    borderLeftColor: 'border',
+    borderRadius: 0,
+    _focusVisible: { outlineOffset: '-2px' },
+    touch: { height: '100%' },
+  }),
   /** The icon box, 14 px, painted with the text colour. */
   icon: css.class(mask, { width: '14px', height: '14px' }),
   /** DSH's chevron after a chip that opens a list. */

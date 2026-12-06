@@ -71,18 +71,6 @@ export class Open extends Command.Service<Open>()('host-open-picker/Open', { arg
 }
 
 const styles = {
-  /** The split control: one quiet chip, its two halves sharing one border. */
-  split: css.class({
-    display: 'inline-flex',
-    flex: 'none',
-    alignItems: 'center',
-    borderRadius: 'md',
-    overflow: 'hidden',
-    // A phone is never the server's screen, and its bar has no room: the workspace chip and Land keep the row.
-    phone: { display: 'none' },
-  }),
-  /** The chevron's own box: the same chip, with the border only between the halves. */
-  chevron: css.class({ paddingInline: 0.5, borderLeftWidth: '1px', borderLeftStyle: 'solid', borderLeftColor: 'border' }),
   /** A folder with an arrow leaving it: the Open mark (Codex's toolbar glyph). */
   openIcon: css.class({
     maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 3h7v7'/%3E%3Cpath d='M10 14 21 3'/%3E%3Cpath d='M21 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5'/%3E%3C/svg%3E")`,
@@ -145,7 +133,8 @@ export const OpenInEditorPickerNoDeps = Def.make({
       label: editor.id === 'file-manager' ? fileManagerLabel(editor.label) : editor.id === preferred ? `✓ ${editor.label}` : editor.label,
     }))
     return h.span
-      .class(styles.split)
+      .class(headerChip.split)
+      .attr('data-split', 'open')
       .attr('data-editors', model.editors.map(editor => editor.id).join(' '))
       .children(
         h.button
@@ -154,7 +143,8 @@ export const OpenInEditorPickerNoDeps = Def.make({
           .attr('aria-label', `Open in ${preferredLabel}`)
           .attr('data-tip', model.error === '' ? `Open the thread's folder in ${preferredLabel}` : model.error)
           .attr('data-tip-side', 'bottom')
-          .class(headerChip.outlined)
+          .attr('data-split-part', 'start')
+          .class(headerChip.splitStart)
           .on('click', Message.OpenEditor({ editor: preferred }))
           .children(h.span.class(headerChip.icon, styles.openIcon).attr('aria-hidden', 'true'), 'Open'),
         Menu(h, {
@@ -177,7 +167,8 @@ export const OpenInEditorPickerNoDeps = Def.make({
                 .attr('aria-label', 'Open in another editor')
                 .attr('data-tip', 'Open in another editor')
                 .attr('data-tip-side', 'bottom')
-                .class(headerChip.outlined, styles.chevron)
+                .attr('data-split-part', 'end')
+                .class(headerChip.splitEnd)
                 .children(h.span.class(headerChip.chevron).attr('aria-hidden', 'true')),
               menu.positioner(h.div.class(headerChip.positioner)).children(
                 menu.popup(h.div.class(headerChip.popup)).children(

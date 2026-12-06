@@ -4,6 +4,7 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { IslandEvents } from '@maocode/web-plugin'
+import { headerChip } from '@maocode/web-plugin/header-chip'
 import { viewer } from '@maocode/web-plugin/viewer'
 import { Effect, Schema } from 'effect'
 import { hostEditors } from '../src/contracts.ts'
@@ -30,6 +31,10 @@ const loaded = (over: Partial<Parameters<typeof Message.Loaded>[0]> = {}) =>
 const openedMenu = () => MenuEvents.RequestedOpen({ reason: 'trigger-press', triggerId: 'open-in-editor-menu-trigger' })
 const main = Locator.attr('id', 'open-in-editor')
 const chevron = Locator.attr('id', 'open-in-editor-menu-trigger')
+const group = Locator.attr('data-split', 'open')
+
+/** A YumCSS class list carries one atom per declaration: the atom is a member of it. */
+const hasClass = (atoms: string) => new RegExp(`(?:^|\\s)${atoms}(?:\\s|$)`, 'u')
 
 /** A page served by this machine; `viewer.remote` is put back whatever the test does. */
 const onThisPage = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
@@ -48,6 +53,22 @@ const sceneEditors = (scene: string) => {
 }
 
 describe('the Open in editor picker', () => {
+  it.effect('is one split control: a single border around both halves, a divider between them, none on either half', () =>
+    onThisPage(
+      Effect.gen(function* () {
+        const s = yield* HtmlScene.make(OpenInEditorPickerNoDeps, {})
+        s.resolve(Load, loaded())
+        // The group draws the one border, the radius and the height the other header chips have.
+        s.expect(group).toHaveAttribute('class', hasClass(headerChip.split))
+        // Each half is a borderless chip inside it: the Open button first, the chevron after the divider.
+        s.expect(main).toHaveAttribute('class', hasClass(headerChip.splitStart))
+        s.expect(chevron).toHaveAttribute('class', hasClass(headerChip.splitEnd))
+        s.expect(Locator.attr('data-split-part', 'start')).toExist()
+        s.expect(Locator.attr('data-split-part', 'end')).toExist()
+      }),
+    ),
+  )
+
   it.effect('scene: the populated scene opens Zed, and the empty one draws nothing', () =>
     onThisPage(
       Effect.gen(function* () {

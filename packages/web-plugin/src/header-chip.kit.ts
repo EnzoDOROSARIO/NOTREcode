@@ -14,6 +14,11 @@ export const headerChipKit: KitEntry = {
   props: [
     { name: 'chip', type: 'class', description: 'Quiet: no border until hovered.' },
     { name: 'outlined', type: 'class', description: 'With a border at rest.' },
+    {
+      name: 'split / splitStart / splitEnd',
+      type: 'class',
+      description: 'A split control: one border around both halves, a hairline between them; the halves draw no border of their own.',
+    },
     { name: 'icon', type: 'class', description: 'The 14 px icon box; join a class that sets maskImage.' },
     { name: 'chevron', type: 'class', description: 'The trailing chevron of a chip that opens a list.' },
     { name: 'positioner / popup / entry', type: 'class', description: 'The list it opens.' },
