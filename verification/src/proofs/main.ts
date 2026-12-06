@@ -4,6 +4,7 @@ import { chromium, type Page } from '@playwright/test'
 import { Config, Console, Effect, FileSystem, Option, Path, Runtime, Schema, Stdio } from 'effect'
 import { builtinOperations } from '../../../apps/cli/src/exposed/builtin-operations.gen.ts'
 import { exposedPlan } from '../../../apps/cli/src/exposed/plan.ts'
+import { captureStyle, installCaptureClock, settledForCapture, steadyCapture } from '../../../apps/web/test/capture-steady.ts'
 import { writeScreenshotReported } from '../../../apps/web/test/screenshot-write.ts'
 import { CaptureFreshness } from '../../../tooling/capture-freshness/freshness.ts'
 import { Features, generatedPath } from '../features/check.ts'
@@ -193,11 +194,14 @@ const openTarget = async (options: { readonly page: Page; readonly base: string;
   return `action:panel.open:${target.id}`
 }
 
-/** Waits until nothing in the page still says it is loading: the panel body, a spinner, the network. */
+/**
+ * Waits until nothing in the page still says it is loading: the panel body, the network, then the page's own reads.
+ * Answers what kept the page from going quiet, if anything.
+ */
 const settled = async (page: Page) => {
   await page.waitForFunction(() => document.querySelector('[data-wb-body-loading]') === null, undefined, { timeout: 30_000 })
   await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => undefined)
-  await page.evaluate(() => document.fonts.ready.then(() => undefined))
+  return settledForCapture(page)
 }
 
 /** One capture of one target at one viewport; the failure names the target and leaves no file in the artifacts. */
@@ -220,6 +224,7 @@ const captureOne = (options: {
         colorScheme: 'dark',
       })
       try {
+        await installCaptureClock(page)
         const opened = await openTarget({ page, base: options.state.url, target: options.target, thread: options.thread })
         await Effect.runPromise(waitConnected({ page, file: options.failed, log: options.state.log }))
         if (options.target.kind === 'settings') {
@@ -242,8 +247,13 @@ const captureOne = (options: {
           await page.locator('#palette-input').waitFor({ state: 'detached', timeout: 10_000 })
           await page.waitForURL(url => url.searchParams.get('view') === options.target.id, { timeout: 20_000 })
         }
-        await settled(page)
-        return await page.screenshot({ animations: 'disabled', style: '#foldkit-devtools { display: none }' })
+        const unsettled = await settled(page)
+        // A capture of a page that never went quiet may differ on the next run: the log names what kept it busy.
+        if (unsettled !== undefined)
+          await Effect.runPromise(Console.log(`· ${options.viewport} ${options.target.kind}:${options.target.id} never went quiet: ${unsettled}`))
+        // Two runs a minute apart rewrote most pictures for their ages, durations and run ids: those read the same on both.
+        await steadyCapture(page, [[options.state.dir, '<scratch>']])
+        return await page.screenshot({ animations: 'disabled', caret: 'hide', style: captureStyle })
       } catch (error) {
         await page.screenshot({ path: options.failed, fullPage: true }).catch(() => undefined)
         throw error

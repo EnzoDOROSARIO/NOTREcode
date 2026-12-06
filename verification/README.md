@@ -352,6 +352,37 @@ when something changed. `--only cli|web|tui` narrows a run, `--list` prints the 
 stale against the catalogs and the files on disk. Heavy: run it on a remote worker (`remote-test.sh`), look at the
 captures, then commit them with the index; a blank or broken capture is a generator bug, never committed.
 
+### Captures are the same on two consecutive runs
+
+A capture is evidence, so two runs a minute apart must leave the checkout clean. Three layers keep them steady:
+
+1. **Settled, not just loaded** (`apps/web/test/capture-steady.ts`, `settledForCapture`): the panel body has loaded, the
+   network is idle, nothing drawn carries `aria-busy="true"` (a closed drawer's list does not count), no line says `Reading…`/`Loading…`, and the page text has not
+   changed for 500 ms. A read over the page's WebSocket is invisible to `networkidle`, which is how one run captured a
+   Settings section's loading line and the next its answer. A page that never goes quiet is still captured after 15 s,
+   and the run log names what kept it busy (`· phone settings:x never went quiet: busy <section …>`).
+2. **Run-specific characters fixed** (`steadyCapture`): Playwright's page clock, installed before the page loads, is
+   paused, then every text node is rewritten the way `steady`/`scrub` treat CLI recordings: clock times and dates keep
+   their width with each digit `1`, a duration or an age keeps its unit with one `1` (`987ms` → `1ms`, `11m ago` →
+   `1m ago`: an age grows a digit as a run slows), every run or thread id becomes the same characters (`bf87168f` →
+   `a1b2c3d4`), and the scratch directory reads `<scratch>`. The hover tooltip (wherever the last press left the
+   pointer) is hidden from the picture.
+3. **Pixel threshold** (`apps/web/test/screenshot-write.ts`): a picture under 0.1 % changed pixels keeps the committed
+   file, which absorbs antialiasing.
+
+Measured 2026-12-06, two `MAOCODE_SCREENSHOTS=1 node --run proofs:generate -- --only web` runs back to back: on
+cachyos the second run rewrote 8 of 88 generated PNGs before (up to 26 % of their pixels: a section photographed
+mid-read, run ids, durations) and 1 after (a hover tooltip, hidden since); on this Mac 0 or 1 of 88 (the Clients
+panel's live session counters, 0.15 % of its pixels), and a run
+takes about 4.5 minutes (6 on cachyos, down from 17 while a closed drawer's list held every page busy). Scene captures
+run on Playwright's fixed clock at the fixtures' newest anchor (`sceneClock` in `apps/web/test/scene-captures.ts`): two
+runs rewrote 0 of their PNGs, and a retake hours later no longer moves an age.
+
+Because of that, `node --run captures:check` gates: it fails when a plugin's UI files changed since its captures were
+stamped (`apps/web/artifacts/capture-stamps.json`), and names the runner that retakes them. Retake on the machine the
+committed pictures came from (this Mac for the current set: font rendering differs per OS, so a Linux retake rewrites
+every picture), then commit the pictures with the stamps.
+
 What the generator may run beyond its default is data in `src/proofs/inputs.json`: `invoke` gives safe argv for an
 operation with required input or a mutation, `skip` keeps an invocation out with its reason (it only refuses on a
 scratch home, or dumps every tool), `captureSkip` keeps a panel kind or Settings section out with its reason
