@@ -1,0 +1,288 @@
+import { Effect, Option, Schema } from 'effect'
+import { FieldPath, fieldOf } from './status-items.ts'
+
+/**
+ * A card of the thread's context column as data (`ContextCard`, golden rule 16) and the one reader that evaluates it, in
+ * a module of its own: the web column, the phone's status strip and `mao ui context-cards` all draw a card from
+ * `ContextCards.view`, so a thin client imports this without the rest of the UI contracts.
+ *
+ * t3code's and Claude's right-side cards (owner round 39): where the thread runs, its changes, its subagents, its plan,
+ * its checks. A plugin declares what it knows; the column decides nothing about any of them.
+ */
+
+const JsonObject = Schema.Record(Schema.String, Schema.Json)
+type JsonObject = typeof JsonObject.Type
+
+/** Templates over a JSON answer (`{run.summary}`, `{count} running`): the first whose every field fills is drawn. */
+const Templates = Schema.NonEmptyArray(Schema.NonEmptyString)
+
+const PageCommandId = Schema.String.check(Schema.isPattern(/^page(\.[a-z][a-z0-9]*){2,}$/))
+
+/**
+ * One test over the answer: the field `field` names `equals` a value, or, without `equals`, holds something (a non-empty
+ * list or text, `true`, a number other than 0, an object).
+ */
+const Check = Schema.Struct({ field: FieldPath, equals: Schema.optionalKey(Schema.Union([Schema.String, Schema.Number, Schema.Boolean])) })
+type Check = typeof Check.Type
+
+/**
+ * A card with no code of its own: `query` is read with `{threadId}` (the thread the column shows) and `{since}` (when this
+ * viewer last read it, `threads.seen`; left out for a first visit) in its `input`, re-read on every `watch` event. The card
+ * shows while `has` holds (default: always, once the query answers); `needs` says it needs the person now, and `reason` the
+ * words the column's attention line shows. `summary` is its one line (the folded card, the phone's strip); `{count}` is
+ * the number of rows. `delta` is what changed since the viewer last read the thread ("2 done since you looked"), drawn
+ * beside the title: the entries of `list` (default: the answer itself; an answer that is no list is one entry) whose `at` (epoch ms) is later than
+ * `{since}`, counted into `label`'s `{count}`; nothing on a first visit or with none newer. `facts` are fixed
+ * label and value lines (Machine, Branch), each drawn when its value fills. `rows` lists the
+ * answer's `list` (default: the answer itself), each row's `state` drawn as a mark (`running`, `failed`, `passed`…) and
+ * `since` (epoch ms) as a live timer; a press runs `open`, whose string values `{field}` are the row's fields. `actions`
+ * are buttons, each shown while its `when` holds. `island` names a bundled plugin's `./ui/*` component that draws the body
+ * instead of the rows. `rank` orders the cards (lowest first) after the ones that need the person. `strip: false` keeps a
+ * card's line out of a phone's one-line strip (where the thread runs rarely changes); the sheet it opens still shows it.
+ */
+export const ContextCard = Schema.TaggedStruct('ContextCard', {
+  plugin: Schema.NonEmptyString,
+  id: Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,39}$/u)),
+  title: Schema.NonEmptyString,
+  icon: Schema.optionalKey(Schema.String),
+  rank: Schema.optionalKey(Schema.Number),
+  query: Schema.Struct({ operation: Schema.NonEmptyString, input: Schema.optionalKey(JsonObject), watch: Schema.optionalKey(Schema.NonEmptyString) }),
+  has: Schema.optionalKey(Check),
+  needs: Schema.optionalKey(Schema.Struct({ ...Check.fields, reason: Templates })),
+  summary: Templates,
+  delta: Schema.optionalKey(Schema.Struct({ list: Schema.optionalKey(FieldPath), at: FieldPath, label: Templates })),
+  facts: Schema.optionalKey(
+    Schema.Array(Schema.Struct({ label: Schema.NonEmptyString, value: Templates, icon: Schema.optionalKey(Schema.String) })).check(Schema.isMaxLength(6)),
+  ),
+  rows: Schema.optionalKey(
+    Schema.Struct({
+      list: Schema.optionalKey(FieldPath),
+      label: Templates,
+      detail: Schema.optionalKey(Templates),
+      value: Schema.optionalKey(Templates),
+      state: Schema.optionalKey(FieldPath),
+      since: Schema.optionalKey(FieldPath),
+      open: Schema.optionalKey(Schema.Struct({ command: PageCommandId, input: JsonObject })),
+    }),
+  ),
+  actions: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        id: Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,31}$/u)),
+        title: Schema.NonEmptyString,
+        icon: Schema.optionalKey(Schema.String),
+        command: PageCommandId,
+        input: JsonObject,
+        when: Schema.optionalKey(Check),
+      }),
+    ).check(Schema.isMaxLength(4)),
+  ),
+  island: Schema.optionalKey(Schema.NonEmptyString),
+  strip: Schema.optionalKey(Schema.Boolean),
+})
+export type ContextCard = typeof ContextCard.Type
+
+const CardCommand = Schema.Struct({ command: Schema.String, input: JsonObject })
+
+/** One card as the column draws it: every template filled, every test decided. */
+export const ContextCardView = Schema.Struct({
+  /** `plugin.id`. */
+  id: Schema.String,
+  plugin: Schema.String,
+  title: Schema.String,
+  icon: Schema.NullOr(Schema.String),
+  /** Why it needs the person now; null when it does not. */
+  needs: Schema.NullOr(Schema.String),
+  summary: Schema.NullOr(Schema.String),
+  delta: Schema.NullOr(Schema.String),
+  facts: Schema.Array(Schema.Struct({ label: Schema.String, value: Schema.String, icon: Schema.NullOr(Schema.String) })),
+  rows: Schema.Array(
+    Schema.Struct({
+      label: Schema.String,
+      detail: Schema.NullOr(Schema.String),
+      value: Schema.NullOr(Schema.String),
+      state: Schema.NullOr(Schema.String),
+      since: Schema.NullOr(Schema.Number),
+      open: Schema.NullOr(CardCommand),
+    }),
+  ),
+  actions: Schema.Array(Schema.Struct({ id: Schema.String, title: Schema.String, icon: Schema.NullOr(Schema.String), ...CardCommand.fields })),
+  island: Schema.NullOr(Schema.String),
+  /** Whether its line belongs in a phone's one-line strip. */
+  strip: Schema.Boolean,
+})
+export type ContextCardView = typeof ContextCardView.Type
+
+const isJsonObject = Schema.is(JsonObject)
+
+const at = (value: Schema.Json | undefined, path: string): Schema.Json | undefined => path.split('.').reduce<Schema.Json | undefined>(fieldOf, value)
+
+const holds = (value: Schema.Json | undefined): boolean => {
+  if (Array.isArray(value)) return value.length > 0
+  if (typeof value === 'string') return value !== ''
+  if (typeof value === 'number') return value !== 0
+  if (value !== undefined && isJsonObject(value)) return true
+  return value === true
+}
+
+const passes = (check: Check | undefined, answer: Schema.Json): boolean => {
+  if (check === undefined) return true
+  const value = at(answer, check.field)
+  return check.equals === undefined ? holds(value) : value === check.equals
+}
+
+const textOf = (value: Schema.Json | undefined): string => (typeof value === 'string' ? value : typeof value === 'number' ? String(value) : '')
+
+/** The first template whose every `{field}` fills from `values`, or null. */
+const filled = (templates: ReadonlyArray<string> | undefined, values: Schema.Json, count: number): string | null => {
+  for (const template of templates ?? []) {
+    let empty = false
+    const text = template.replace(/\{([A-Za-z_][A-Za-z0-9_.]*)\}/gu, (_, path: string) => {
+      const value = path === 'count' ? String(count) : textOf(at(values, path))
+      if (value === '') empty = true
+      return value
+    })
+    if (!empty && text.trim() !== '') return text
+  }
+  return null
+}
+
+const whole = /^\{([A-Za-z_][A-Za-z0-9_.]*)\}$/u
+
+/** A command input whose string values `{field}`, at any depth, are fields of `values` (left out when missing), the rest kept. */
+const inputOf = (template: Schema.Json, values: Schema.Json): JsonObject => {
+  const filledInput: { [key: string]: Schema.Json } = {}
+  if (!isJsonObject(template)) return filledInput
+  for (const [key, value] of Object.entries(template)) {
+    const path = typeof value === 'string' ? whole.exec(value)?.[1] : undefined
+    const given = isJsonObject(value) ? inputOf(value, values) : path === undefined ? value : at(values, path)
+    if (given !== undefined && given !== null) filledInput[key] = given
+  }
+  return filledInput
+}
+
+/** The query input a card reads with: `{threadId}` the column's thread, `{since}` when this viewer last read it. */
+const input = (options: { readonly card: ContextCard; readonly threadId: string; readonly since: number | null }): JsonObject =>
+  inputOf(options.card.query.input ?? {}, options.since === null ? { threadId: options.threadId } : { threadId: options.threadId, since: options.since })
+
+/** How many entries of the delta's list changed after `since`: none on a first visit. */
+const newer = (delta: NonNullable<ContextCard['delta']>, answer: Schema.Json, since: number | null): number => {
+  if (since === null) return 0
+  const listed = delta.list === undefined ? answer : at(answer, delta.list)
+  return (Array.isArray(listed) ? listed : listed === undefined ? [] : [listed]).filter(entry => {
+    const when = at(entry, delta.at)
+    return typeof when === 'number' && when > since
+  }).length
+}
+
+/** One card from its query's answer, or null while it has nothing to say (by default, while the answer holds nothing). */
+const view = (options: {
+  readonly card: ContextCard
+  readonly answer: Schema.Json
+  readonly threadId: string
+  readonly since?: number | null
+}): ContextCardView | null => {
+  const { card, answer } = options
+  if (card.has === undefined ? !holds(answer) : !passes(card.has, answer)) return null
+  const changed = card.delta === undefined ? 0 : newer(card.delta, answer, options.since ?? null)
+  const rowsAt = card.rows === undefined ? [] : card.rows.list === undefined ? answer : at(answer, card.rows.list)
+  const listed = Array.isArray(rowsAt) ? rowsAt : []
+  const rows = card.rows === undefined ? [] : listed.flatMap(row => rowOf(card.rows, row, options.threadId))
+  const count = rows.length
+  return {
+    id: `${card.plugin}.${card.id}`,
+    plugin: card.plugin,
+    title: card.title,
+    icon: card.icon ?? null,
+    needs: card.needs !== undefined && passes(card.needs, answer) ? (filled(card.needs.reason, answer, count) ?? card.title) : null,
+    summary: filled(card.summary, answer, count),
+    delta: card.delta === undefined || changed === 0 ? null : filled(card.delta.label, answer, changed),
+    facts: (card.facts ?? []).flatMap(fact => {
+      const value = filled(fact.value, answer, count)
+      return value === null ? [] : [{ label: fact.label, value, icon: fact.icon ?? null }]
+    }),
+    rows,
+    actions: (card.actions ?? []).flatMap(action =>
+      passes(action.when, answer)
+        ? [
+            {
+              id: action.id,
+              title: action.title,
+              icon: action.icon ?? null,
+              command: action.command,
+              input: inputOf(action.input, { threadId: options.threadId }),
+            },
+          ]
+        : [],
+    ),
+    island: card.island ?? null,
+    strip: card.strip ?? true,
+  }
+}
+
+const rowOf = (rows: ContextCard['rows'], row: Schema.Json, threadId: string): ReadonlyArray<ContextCardView['rows'][number]> => {
+  if (rows === undefined) return []
+  const label = filled(rows.label, row, 0)
+  if (label === null) return []
+  const state = rows.state === undefined ? '' : textOf(at(row, rows.state))
+  const since = rows.since === undefined ? undefined : at(row, rows.since)
+  const values: Schema.Json = Object.assign({ threadId }, isJsonObject(row) ? row : {})
+  return [
+    {
+      label,
+      detail: filled(rows.detail, row, 0),
+      value: filled(rows.value, row, 0),
+      state: state === '' ? null : state,
+      since: typeof since === 'number' ? since : null,
+      open: rows.open === undefined ? null : { command: rows.open.command, input: inputOf(rows.open.input, values) },
+    },
+  ]
+}
+
+/** The cards that need the person first, then by rank (default 1000), then by id: the column's order. */
+const ordered = (cards: ReadonlyArray<readonly [ContextCardView, number]>): ReadonlyArray<ContextCardView> =>
+  [...cards]
+    .sort(([left, leftRank], [right, rightRank]) =>
+      (left.needs === null) !== (right.needs === null) ? (left.needs === null ? 1 : -1) : leftRank - rightRank || left.id.localeCompare(right.id),
+    )
+    .map(([card]) => card)
+
+const decodeCard = Schema.decodeUnknownOption(ContextCard)
+
+/** The context cards among `ui.contributions`' entries, decoded; every other entry is left out. */
+const of = (entries: ReadonlyArray<unknown>): ReadonlyArray<ContextCard> => entries.flatMap(entry => Option.toArray(decodeCard(entry)))
+
+/**
+ * Every card of a thread with something to say now, through `invoke` (an operation by id): `ui.contributions`, then each
+ * card's query. A card whose query fails is left out: the column is never worth an error.
+ */
+const read = <E>(
+  invoke: (operation: string, input: Schema.Json) => Effect.Effect<unknown, E>,
+  options: { readonly threadId: string; readonly since: number | null },
+): Effect.Effect<ReadonlyArray<ContextCardView>> =>
+  invoke('ui.contributions', {}).pipe(
+    Effect.map(answer => of(Array.isArray(answer) ? answer : [])),
+    Effect.flatMap(cards =>
+      Effect.forEach(
+        cards,
+        card =>
+          invoke(card.query.operation, input({ card, ...options })).pipe(
+            Effect.flatMap(answer => Schema.decodeUnknownEffect(Schema.Json)(answer)),
+            Effect.map(answer => view({ card, answer, ...options })),
+            Effect.orElseSucceed(() => null),
+            Effect.map(shown => (shown === null ? [] : [[shown, card.rank ?? 1000] as const])),
+          ),
+        { concurrency: 'unbounded' },
+      ),
+    ),
+    Effect.map(views => ordered(views.flat())),
+    Effect.orElseSucceed(() => []),
+  )
+
+/** How every client reads a `ContextCard`: its query's input, its view from the answer, and all of a thread's now. */
+export class ContextCards {
+  static readonly input = input
+  static readonly view = view
+  static readonly of = of
+  static readonly read = read
+}

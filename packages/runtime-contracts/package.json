@@ -30,6 +30,7 @@
     "./shared-server": "./src/shared-server.ts",
     "./tokens": "./src/tokens.ts",
     "./slot-when": "./src/slot-when.ts",
+    "./context-cards": "./src/context-cards.ts",
     "./status-items": "./src/status-items.ts",
     "./text": "./src/text.ts",
     "./tool-view": "./src/tool-view.ts",

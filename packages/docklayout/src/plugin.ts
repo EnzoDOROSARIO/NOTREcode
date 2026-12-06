@@ -17,7 +17,7 @@ import {
   layoutPresetsSave,
   LayoutStorageFailure,
 } from './contracts.ts'
-import { statusItemsImpl, uiContributions, uiModule, uiStatusItems } from '@maocode/runtime-contracts/ui'
+import { contextCardsImpl, statusItemsImpl, uiContextCards, uiContributions, uiModule, uiStatusItems } from '@maocode/runtime-contracts/ui'
 import { LayoutDocument } from './layout/document.ts'
 import { Documents } from './layout/migrate.ts'
 import { makeUiReader } from './serve-ui.ts'
@@ -93,6 +93,7 @@ const exposures = exposeTools({
   entries: [
     { _tag: 'Tool', operation: uiContributions.id, cli: { path: ['ui', 'contributions'], capabilities: [] } },
     { _tag: 'Tool', operation: uiStatusItems.id, cli: { path: ['ui', 'status-items'], capabilities: [] } },
+    { _tag: 'Tool', operation: uiContextCards.id, cli: { path: ['ui', 'context-cards'], capabilities: [] } },
     { _tag: 'Internal', operation: uiModule.id, reason: 'serves plugin UI files to a page; not a tool an agent or a person calls directly' },
     { _tag: 'Tool', operation: layoutGet.id, cli: { path: ['docklayout', 'get'], capabilities: [] } },
     { _tag: 'Tool', operation: layoutSet.id, cli: { path: ['docklayout', 'set'], capabilities: [] } },
@@ -165,6 +166,7 @@ export const layoutPlugin = (options: LayoutOptions = {}) =>
         whenLoaded(exposures),
         contribute(uiContributions).impl({ name: 'base', strength: 'default', run: () => Effect.succeed([]) }),
         statusItemsImpl,
+        contextCardsImpl,
         contribute(uiModule).impl({ name: 'plugin-folder', strength: 'default', run: input => readUi(roots[input.plugin], input) }),
         contribute(layoutGet).impl({
           name: 'sqlite',

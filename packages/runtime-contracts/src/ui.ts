@@ -1,5 +1,6 @@
 import { contribute, defineOperation, Kernel, whenLoaded } from '@maocode/kernel'
 import { Effect, Schema } from 'effect'
+import { ContextCard as ContextCardEntry, ContextCards, ContextCardView } from './context-cards.ts'
 import { SettingsCategory } from './settings-category.ts'
 import { countOf, FieldPath, fieldOf, StatusItem as StatusItemEntry, StatusItemText, StatusItems } from './status-items.ts'
 
@@ -526,6 +527,7 @@ export const UiContribution = Schema.Union([
   PathOpener,
   CodeBlockAction,
   StatusItemEntry,
+  ContextCardEntry,
   Schema.TaggedStruct('PanelKind', {
     plugin: Schema.NonEmptyString,
     id: Schema.NonEmptyString,
@@ -829,6 +831,7 @@ export type MenuItem = Extract<UiContribution, { readonly _tag: 'MenuItem' }>
 export type PathOpener = Extract<UiContribution, { readonly _tag: 'PathOpener' }>
 export type CodeBlockAction = Extract<UiContribution, { readonly _tag: 'CodeBlockAction' }>
 export type StatusItem = Extract<UiContribution, { readonly _tag: 'StatusItem' }>
+export type ContextCard = Extract<UiContribution, { readonly _tag: 'ContextCard' }>
 export type PaletteScope = typeof PaletteScope.Type
 export type MentionChip = typeof MentionChip.Type
 
@@ -855,6 +858,30 @@ export const statusItemsImpl = contribute(uiStatusItems).impl({
   name: 'status-items',
   strength: 'default',
   run: () => Effect.flatMap(Kernel, kernel => StatusItems.read((operation, input) => kernel.invokeEncoded(operation, input))),
+})
+
+export const uiContextCards = defineOperation({
+  id: 'ui.contextCards',
+  kind: 'query',
+  description:
+    "The cards of a thread's context column (`ContextCard` in `ui.contributions`) that have something to say now: each card's query read for the thread, the ones that need you first (with why), then by rank, each with its one-line summary, what changed since you last read the thread, its rows and its actions. The web column, the phone's status strip and the TUI show these. Read-only.",
+  input: Schema.Struct({
+    threadId: Schema.NonEmptyString.annotate({ description: 'Thread id, as `mao threads list` prints it.' }),
+    since: Schema.optionalKey(
+      Schema.Number.annotate({ description: 'Epoch ms the viewer last read the thread (`threads.seen` `at`): what each card counts as new. Omit for none.' }),
+    ),
+  }),
+  output: Schema.Array(ContextCardView),
+})
+
+/** `ui.contextCards` read through the kernel by operation id, so the layout serves it without knowing any plugin's query. */
+export const contextCardsImpl = contribute(uiContextCards).impl({
+  name: 'context-cards',
+  strength: 'default',
+  run: input =>
+    Effect.flatMap(Kernel, kernel =>
+      ContextCards.read((operation, payload) => kernel.invokeEncoded(operation, payload), { threadId: input.threadId, since: input.since ?? null }),
+    ),
 })
 
 /**

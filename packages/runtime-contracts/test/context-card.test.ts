@@ -1,0 +1,175 @@
+import { assert, describe, it } from '@effect/vitest'
+import { contribute, defineOperation, definePlugin, makeKernel } from '@maocode/kernel'
+import { Effect, Schema } from 'effect'
+import { ContextCards } from '../src/context-cards.ts'
+import { contextCardsImpl, UiContribution, uiContextCards, uiContributions } from '../src/ui.ts'
+
+/**
+ * A card of the thread's context column as data (golden rule 16, owner round 39): a query, when the card has something
+ * to say, when it needs the person, the rows and actions a generic renderer draws, and the one line a phone's strip
+ * shows. The web column, the phone strip and `mao ui context-cards` all read the same evaluated cards.
+ */
+
+const checks = {
+  _tag: 'ContextCard',
+  plugin: 'project-checks',
+  id: 'checks',
+  title: 'Checks',
+  rank: 500,
+  query: { operation: 'checks.done', input: { threadId: '{threadId}' } },
+  has: { field: 'run' },
+  needs: { field: 'run.status', equals: 'failed', reason: ['{run.summary}'] },
+  summary: ['{run.summary}'],
+  rows: { list: 'run.results', label: ['{label}'], state: 'status', open: { command: 'page.panel.open', input: { kind: 'checks', run: '{checkId}' } } },
+  actions: [{ id: 'rerun', title: 'Run again', command: 'page.projectchecks.run', input: {}, when: { field: 'run' } }],
+} as const
+
+const decode = Schema.decodeUnknownResult(UiContribution)
+
+describe('ContextCard', () => {
+  it('is a UI contribution any client decodes', () => {
+    assert.deepStrictEqual(Schema.decodeUnknownSync(UiContribution)(checks), checks)
+  })
+
+  it('names a query, a summary and page commands', () => {
+    assert.isTrue(decode({ ...checks, summary: [] })._tag === 'Failure', 'a card has a summary line')
+    assert.isTrue(decode({ ...checks, query: { operation: '' } })._tag === 'Failure', 'a card reads a query')
+    assert.isTrue(
+      decode({ ...checks, actions: [{ id: 'x', title: 'X', command: 'checks.run', input: {} }] })._tag === 'Failure',
+      'an action runs a page.* command',
+    )
+  })
+
+  it('shows only with content, says why it needs the person, and fills its rows and actions', () => {
+    const failed = {
+      run: {
+        status: 'failed',
+        summary: '1 of 2 failed',
+        results: [
+          { checkId: 'lint', label: 'Lint', status: 'passed' },
+          { checkId: 'test', label: 'Test', status: 'failed' },
+        ],
+      },
+    }
+    const view = ContextCards.view({ card: checks, answer: failed, threadId: 't1' })
+    assert.strictEqual(view?.id, 'project-checks.checks')
+    assert.strictEqual(view?.needs, '1 of 2 failed')
+    assert.strictEqual(view?.summary, '1 of 2 failed')
+    assert.deepStrictEqual(
+      view?.rows.map(row => [row.label, row.state, row.open?.input]),
+      [
+        ['Lint', 'passed', { kind: 'checks', run: 'lint' }],
+        ['Test', 'failed', { kind: 'checks', run: 'test' }],
+      ],
+    )
+    assert.deepStrictEqual(view?.facts, [])
+    const branch = ContextCards.view({
+      card: {
+        ...checks,
+        facts: [
+          { label: 'Branch', value: ['{branch}'] },
+          { label: 'Ahead', value: ['{ahead} to land'] },
+        ],
+      },
+      answer: { ...failed, branch: 'main' },
+      threadId: 't1',
+    })
+    assert.deepStrictEqual(branch?.facts, [{ label: 'Branch', value: 'main', icon: null }], 'a fact whose value is missing is left out')
+    assert.deepStrictEqual(
+      view?.actions.map(action => action.id),
+      ['rerun'],
+    )
+    const passed = ContextCards.view({ card: checks, answer: { run: { ...failed.run, status: 'passed', summary: '2 passed' } }, threadId: 't1' })
+    assert.strictEqual(passed?.needs, null, 'a passing run needs nobody')
+    assert.strictEqual(ContextCards.view({ card: checks, answer: { run: null }, threadId: 't1' }), null, 'no run: no card')
+  })
+
+  it('counts what changed since the viewer last read the thread, and says nothing on a first visit', () => {
+    const { needs: _needs, ...unneeded } = checks
+    const plan = {
+      ...unneeded,
+      has: { field: 'steps' },
+      delta: { list: 'steps', at: 'completedAt', label: ['{count} done since you looked'] },
+    } as const
+    const answer = { steps: [{ completedAt: 10 }, { completedAt: 30 }, { completedAt: 40 }, { completedAt: null }], run: null }
+    assert.strictEqual(ContextCards.view({ card: plan, answer, threadId: 't1', since: 20 })?.delta, '2 done since you looked')
+    assert.strictEqual(ContextCards.view({ card: plan, answer, threadId: 't1', since: 50 })?.delta, null, 'nothing newer')
+    assert.strictEqual(ContextCards.view({ card: plan, answer, threadId: 't1', since: null })?.delta, null, 'a first visit')
+    const run = { ...checks, delta: { at: 'run.startedAt', label: ['New run'] } } as const
+    assert.strictEqual(
+      ContextCards.view({ card: run, answer: { run: { status: 'passed', summary: 'ok', results: [], startedAt: 30 } }, threadId: 't1', since: 20 })?.delta,
+      'New run',
+    )
+  })
+
+  it('fills the query input with the thread and the time the viewer last read it', () => {
+    const delta = { ...checks, query: { operation: 'x', input: { threadId: '{threadId}', since: '{since}' } } }
+    assert.deepStrictEqual(ContextCards.input({ card: delta, threadId: 't1', since: 42 }), { threadId: 't1', since: 42 })
+    assert.deepStrictEqual(ContextCards.input({ card: delta, threadId: 't1', since: null }), { threadId: 't1' })
+    const nested = { ...checks, query: { operation: 'x', input: { params: { threadId: '{threadId}' } } } }
+    assert.deepStrictEqual(ContextCards.input({ card: nested, threadId: 't1', since: null }), { params: { threadId: 't1' } })
+  })
+})
+
+/** The read every client shares (`ContextCards.read`), on a real kernel: `ui.contributions`, then each card's query. */
+describe('reading the context cards', () => {
+  const plan = defineOperation({
+    id: 'demo.plan',
+    kind: 'query',
+    description: 'A plan.',
+    input: Schema.Struct({ threadId: Schema.String }),
+    output: Schema.Struct({ threadId: Schema.String, label: Schema.String, blocked: Schema.Boolean }),
+  })
+  const none = defineOperation({ id: 'demo.none', kind: 'query', description: 'Nothing.', input: Schema.Struct({}), output: Schema.Array(Schema.String) })
+  const cards: ReadonlyArray<UiContribution> = [
+    {
+      _tag: 'ContextCard',
+      plugin: 'demo',
+      id: 'where',
+      title: 'Where',
+      rank: 100,
+      query: { operation: 'demo.plan', input: { threadId: '{threadId}' } },
+      summary: ['{threadId}'],
+    },
+    {
+      _tag: 'ContextCard',
+      plugin: 'demo',
+      id: 'plan',
+      title: 'Plan',
+      rank: 400,
+      query: { operation: 'demo.plan', input: { threadId: '{threadId}' } },
+      needs: { field: 'blocked', reason: ['Blocked: {label}'] },
+      summary: ['{label}'],
+    },
+    { _tag: 'ContextCard', plugin: 'demo', id: 'broken', title: 'Broken', query: { operation: 'demo.off' }, summary: ['never'] },
+    { _tag: 'ContextCard', plugin: 'demo', id: 'empty', title: 'Empty', query: { operation: 'demo.none' }, summary: ['never'] },
+  ]
+  const demo = definePlugin({
+    id: 'demo',
+    version: '1.0.0',
+    operations: [uiContributions, uiContextCards, plan, none],
+    setup: Effect.succeed([
+      contextCardsImpl,
+      contribute(uiContributions).impl({ name: 'demo', strength: 'default', run: () => Effect.succeed(cards) }),
+      contribute(plan).impl({
+        name: 'demo',
+        strength: 'default',
+        run: input => Effect.succeed({ threadId: input.threadId, label: 'Step 2 of 3', blocked: true }),
+      }),
+    ]),
+  })
+
+  it.effect('puts the cards that need the person first, then by rank, and drops an empty answer and a query nobody serves', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([demo])
+      const read = yield* kernel.invoke(uiContextCards, { threadId: 't9' })
+      assert.deepStrictEqual(
+        read.map(card => [card.id, card.needs, card.summary]),
+        [
+          ['demo.plan', 'Blocked: Step 2 of 3', 'Step 2 of 3'],
+          ['demo.where', null, 't9'],
+        ],
+      )
+    }).pipe(Effect.scoped),
+  )
+})
