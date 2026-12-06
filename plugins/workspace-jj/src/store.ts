@@ -83,6 +83,13 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    // The projects whose thread workspaces land on their own once ready: a row only for a project someone turned on.
+    id: '006-jj-auto-land',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(sql`CREATE TABLE jj_auto_land (project TEXT PRIMARY KEY, updated_at INTEGER NOT NULL)`),
+    ),
+  },
 ]
 
 const WorkspaceRow = Schema.Struct({
@@ -106,6 +113,8 @@ const RepoRow = Schema.Struct({
 
 const decodeWorkspaces = Schema.decodeUnknownEffect(Schema.Array(WorkspaceRow))
 const decodeRepos = Schema.decodeUnknownEffect(Schema.Array(RepoRow))
+
+const decodeAutoLand = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ project: Schema.String })))
 
 const toWorkspace = (row: typeof WorkspaceRow.Type): Workspace => ({
   thread: row.thread_id,
@@ -206,6 +215,20 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
           ? sql`SELECT ${fields} FROM jj_workspaces ORDER BY created_at ASC, rowid ASC`
           : sql`SELECT ${fields} FROM jj_workspaces WHERE project = ${project} ORDER BY created_at ASC, rowid ASC`,
       ),
+
+    /** The projects that land each thread workspace on their own once it is ready. */
+    autoLand: () =>
+      sql`SELECT project FROM jj_auto_land`.pipe(
+        Effect.flatMap(decodeAutoLand),
+        Effect.mapError(storageFailure),
+        Effect.map(rows => new Set(rows.map(row => row.project))),
+      ),
+
+    setAutoLand: (input: { readonly project: string; readonly enabled: boolean; readonly at: number }) =>
+      (input.enabled
+        ? sql`INSERT INTO jj_auto_land (project, updated_at) VALUES (${input.project}, ${input.at}) ON CONFLICT (project) DO UPDATE SET updated_at = excluded.updated_at`
+        : sql`DELETE FROM jj_auto_land WHERE project = ${input.project}`
+      ).pipe(Effect.catchTag('SqlError', failStorage), Effect.asVoid),
 
     remove: (thread: string) =>
       sql

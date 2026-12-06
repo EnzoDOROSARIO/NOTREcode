@@ -10,7 +10,7 @@ import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { threadsPlugin } from '@maocode/threads'
 import { threadsCreate } from '@maocode/threads/contracts'
 import { workspaceRoot } from '@maocode/tools-core/contracts'
-import { workspacesRevision } from '@maocode/workspace-jj/contracts'
+import { workspacesLandReady, workspacesRevision } from '@maocode/workspace-jj/contracts'
 import { Effect, FileSystem, Path, Ref, Schema, type Scope } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { CheckRun, type CheckDefinition } from '../src/contracts.ts'
@@ -401,6 +401,42 @@ describe('checks operations', () => {
       ),
     // One check waits out its 1 s timeout on purpose.
     10_000,
+  )
+
+  it.live('a passed after-turn run asks workspace-jj to land the commit it covered; a failed one asks nothing', () =>
+    Effect.gen(function* () {
+      const asked = yield* Ref.make<ReadonlyArray<{ readonly thread: string; readonly checkedCommit: string }>>([])
+      const lander = definePlugin({
+        id: 'land-ready-fixture',
+        version: '1.0.0',
+        operations: [workspacesLandReady],
+        setup: Effect.succeed([
+          contribute(workspacesLandReady).impl({
+            name: 'fixture',
+            strength: 'default',
+            run: input =>
+              Effect.as(
+                Ref.update(asked, all => [...all, { thread: input.thread, checkedCommit: input.checkedCommit }]),
+                { outcome: 'skipped' as const, note: '' },
+              ),
+          }),
+        ]),
+      })
+      return yield* withChecks(
+        { checks: [sh('test', 'test -f done')], afterTurn: 'report' },
+        ({ kernel, root }) =>
+          Effect.gen(function* () {
+            const fs = yield* FileSystem.FileSystem
+            const stop = { runId: 'run-1', threadId: 't9', agent: 'coder', step: 3, stopHookActive: false }
+            yield* kernel.invoke(agentStopCheck, stop).pipe(withInvocation(agent('t9')))
+            assert.deepStrictEqual(yield* Ref.get(asked), [], 'a failed run lands nothing')
+            yield* fs.writeFileString(`${root}/done`, '')
+            yield* kernel.invoke(agentStopCheck, stop).pipe(withInvocation(agent('t9')))
+            assert.deepStrictEqual(yield* Ref.get(asked), [{ thread: 't9', checkedCommit: 'r1' }], 'a passed run asks to land the commit it covered')
+          }),
+        lander,
+      )
+    }),
   )
 
   it.live('verify after a turn keeps a failing turn going once, and requireFor refuses an agent until the checks pass', () =>

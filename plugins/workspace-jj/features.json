@@ -47,9 +47,9 @@
     {
       "id": "landing-board",
       "title": "See every project and what to land",
-      "summary": "The Workspaces panel groups every thread workspace by project: each section folds, its header counts what needs you, is ready, blocked or stale, and lands all ready ones behind a confirmation; each row says what it holds, how far main moved past it, its state and why, with Land, its Review and its thread. From a terminal: `mao ops run workspaces.landing`.",
+      "summary": "The Workspaces panel groups every thread workspace by project: each section folds, its header counts what needs you, is ready, blocked or stale, and lands all ready ones behind a confirmation; each row says what it holds, how far main moved past it, its state and why, with Land, its Review and its thread. A project's Auto lands each thread when it is ready and its checks passed. From a terminal: `mao ops run workspaces.landing`.",
       "surfaces": ["web", "agent"],
-      "operations": ["workspaces.landing", "workspaces.landAll"],
+      "operations": ["workspaces.landing", "workspaces.landAll", "workspaces.autoLand", "workspaces.landReady"],
       "proof": [
         {
           "kind": "unit",
@@ -69,7 +69,7 @@
         {
           "kind": "system",
           "file": "plugins/workspace-jj/test/landing.system.test.ts",
-          "test": "groups a project’s workspaces by state, counts them, and Land all lands only the ready ones once confirmed"
+          "test": "Auto lands a ready workspace only when its project has Auto on and the passed checks covered its current commit"
         },
         {
           "kind": "screenshot",

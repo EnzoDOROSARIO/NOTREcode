@@ -14,6 +14,7 @@ import { copyText } from '@maocode/web-plugin/clipboard'
 import { iconMasks } from '@maocode/web-plugin/icons'
 import { describeError } from '@maocode/web-plugin/errors'
 import { PanelUrl } from '@maocode/web-plugin/url-state'
+import { switchControl } from '@maocode/web-plugin/switch'
 import { TextKit } from '@maocode/runtime-contracts/text'
 import {
   LandAllOutcome,
@@ -22,6 +23,7 @@ import {
   LandingState,
   Revision,
   workspacesDiff,
+  workspacesAutoLand,
   workspacesIntegrate,
   workspacesLandAll,
   workspacesLanding,
@@ -54,6 +56,8 @@ export const WorkspacesMessage = UiSchema.TaggedEnum({
   ClickedRefresh: {},
   ClickedLand: { thread: Schema.String, base: Schema.String, pending: Schema.Int },
   ClickedLandAll: { project: Schema.String },
+  /** The project header's Auto: each ready thread lands by itself once its checks passed. */
+  ToggledAutoLand: { project: Schema.String, enabled: Schema.Boolean },
   /** Land all's plan: the ready workspaces it would land, before the person confirms. */
   Planned: { project: Schema.String, name: Schema.String, outcomes: Schema.Array(LandAllOutcome) },
   LandedAll: { outcomes: Schema.Array(LandAllOutcome) },
@@ -187,6 +191,25 @@ export class Integrate extends Command.Service<Integrate>()('workspaces-island/I
                 upToDate: integrated.upToDate,
                 note: integrated.note,
               }),
+            onFailure: error => WorkspacesMessage.Failed({ message: describeError(error) }),
+          }),
+        )
+    }),
+  )
+}
+
+/** `workspaces.autoLand`: the project's Auto on or off, then the board is read again. */
+export class SetAutoLand extends Command.Service<SetAutoLand>()('workspaces-island/SetAutoLand', {
+  args: { project: Schema.String, enabled: Schema.Boolean },
+  success: WorkspacesMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ project, enabled }: { readonly project: string; readonly enabled: boolean }) =>
+        client.invoke(workspacesAutoLand, { project, enabled }).pipe(
+          Effect.match({
+            onSuccess: () => WorkspacesMessage.ClickedRefresh(),
             onFailure: error => WorkspacesMessage.Failed({ message: describeError(error) }),
           }),
         )
@@ -683,6 +706,15 @@ const projectView = WorkspacesDef.fragment((h, model: WorkspacesModel, project: 
             countsView(h, project),
           ),
         h.div.class(styles.projectActions).children(
+          switchControl(h, {
+            id: `workspaces-auto-${project.name}`,
+            label: 'Land each thread when it is ready',
+            checked: project.autoLand,
+            onToggle: WorkspacesMessage.ToggledAutoLand({ project: project.project, enabled: !project.autoLand }),
+            disabled: model.busy,
+            showLabel: true,
+            labelAfter: true,
+          }).attr('data-action', 'auto-land'),
           ready === 0
             ? []
             : Button(h, { props: { type: 'button', disabled: model.busy }, onPress: WorkspacesMessage.ClickedLandAll({ project: project.project }) })
@@ -807,6 +839,11 @@ export const WorkspacesNoDeps = WorkspacesDef.make({
       const name = $.model.projects.find(each => each.project === project)?.name ?? project
       return $.evolve({ menu: '', notice: '' }).run(PlanLandAll.make({ project, name }))
     },
+    ToggledAutoLand: ($, { project, enabled }) =>
+      $.evolve({
+        projects: $.model.projects.map(each => (each.project === project ? { ...each, autoLand: enabled } : each)),
+        notice: '',
+      }).run(SetAutoLand.make({ project, enabled })),
     Planned: ($, { project, name, outcomes }) =>
       outcomes.length === 0
         ? $.evolve({ notice: `Nothing in ${name} is ready to land any more.` }).run(LoadBoard.make())
@@ -892,6 +929,7 @@ const component = WorkspacesNoDeps.pipe(
     LoadDiff.layer,
     Integrate.layer,
     PlanLandAll.layer,
+    SetAutoLand.layer,
     LandAll.layer,
     Remove.layer,
     CopyPath.layer,

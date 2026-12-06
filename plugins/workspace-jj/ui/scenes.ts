@@ -29,6 +29,7 @@ const project = (path: string, rows: ReadonlyArray<LandingRow>): LandingProject 
   project: path,
   name: path.split('/').at(-1) ?? path,
   counts: LandingModel.counts(rows),
+  autoLand: false,
   rows: [...rows],
 })
 

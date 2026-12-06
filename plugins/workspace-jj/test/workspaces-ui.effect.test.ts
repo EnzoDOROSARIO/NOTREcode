@@ -15,6 +15,7 @@ import {
   LoadDiff,
   PlanLandAll,
   Remove,
+  SetAutoLand,
   WorkspacesMessage,
   WorkspacesNoDeps,
   workspacesUrl,
@@ -47,6 +48,7 @@ const project = (path: string, rows: ReadonlyArray<LandingRow>): LandingProject 
   project: path,
   name: path.split('/').at(-1) ?? path,
   counts: LandingModel.counts(rows),
+  autoLand: false,
   rows: [...rows],
 })
 
@@ -323,6 +325,24 @@ describe('Workspaces landing board on Effect UI', () => {
         .expect(Locator.attr('id', 'workspaces-notice'))
         .toHaveText('Removed thread-r1.')
         .resolve(LoadBoard, loaded([]))
+    }),
+  )
+
+  it.effect('scene: a project’s Auto says what it does, turns on at once, and the board is read again', () =>
+    Effect.gen(function* () {
+      const s = yield* fresh()
+      s.resolve(LoadBoard, loaded([maocode]))
+        .expect(inProject('/p/maocode', Locator.attr('data-action', 'auto-land')))
+        .toHaveText('Land each thread when it is ready')
+        .expect(inProject('/p/maocode', Locator.attr('data-action', 'auto-land')))
+        .toHaveAttribute('aria-checked', 'false')
+        .click(inProject('/p/maocode', Locator.attr('data-action', 'auto-land')))
+        .expectExact(SetAutoLand.make({ project: '/p/maocode', enabled: true }))
+        .expect(inProject('/p/maocode', Locator.attr('data-action', 'auto-land')))
+        .toHaveAttribute('aria-checked', 'true')
+        .resolve(SetAutoLand, WorkspacesMessage.ClickedRefresh())
+        .expectExact(LoadBoard)
+        .resolve(LoadBoard, loaded([{ ...maocode, autoLand: true }]))
     }),
   )
 

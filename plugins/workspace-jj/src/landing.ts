@@ -10,10 +10,14 @@ import {
   type Workspace,
   type WorkspaceRepo,
   workspaceRepos,
+  workspacesAutoLand,
   workspacesIntegrate,
   workspacesLandAll,
   workspacesLanding,
+  workspacesLandReady,
+  workspacesRevision,
 } from './contracts.ts'
+import { publishAutoLanded } from './notification.ts'
 import type { Git } from './git.ts'
 import type { Jj } from './jj.ts'
 import { type LandingFacts, LandingModel } from './landing-model.ts'
@@ -117,65 +121,111 @@ export const landingContributions = (deps: {
     return { working, waiting, known: runs._tag === 'Some' || questions._tag === 'Some' }
   })
 
-  const board = (input: { readonly project?: string | undefined; readonly staleAfterDays?: number | undefined }) =>
+  type Live = Effect.Success<typeof activity>
+
+  /** One workspace's row: its repositories read, its thread's runs and questions, then one classification. */
+  const rowOf = (recorded: Workspace, live: Live, staleAfterDays: number) =>
     Effect.gen(function* () {
       const kernel = yield* Kernel
       const now = yield* Clock.currentTimeMillis
+      const workspace = yield* withRepos(recorded)
+      const missing = !(yield* fs.exists(workspace.path).pipe(Effect.orElseSucceed(() => false)))
+      const perRepo = missing ? [] : yield* Effect.forEach(workspaceRepos(workspace), repoFacts, { concurrency: 1 })
+      const behinds = perRepo.map(each => each.behind)
+      const times = perRepo.flatMap(each => (each.changedAt === null ? [] : [each.changedAt]))
+      const facts: LandingFacts = {
+        pending: perRepo.reduce((sum, each) => sum + each.pending, 0),
+        conflicted: perRepo.reduce((sum, each) => sum + each.conflicted, 0),
+        undescribed: perRepo.reduce((sum, each) => sum + each.undescribed, 0),
+        behind: behinds.length === 0 || behinds.includes(null) ? null : behinds.reduce<number>((sum, each) => sum + (each ?? 0), 0),
+        changedAt: times.length === 0 ? null : Math.max(...times),
+        missing,
+        working: live.working.has(workspace.thread),
+        waiting: live.waiting.get(workspace.thread) ?? null,
+      }
+      const verdict = LandingModel.classify({ facts, now, staleAfterDays, base: workspace.base })
+      const title = yield* kernel.invoke(threadsGet, { thread: workspace.thread }).pipe(
+        Effect.map(thread => thread.title),
+        Effect.orElseSucceed(() => ''),
+      )
+      return {
+        thread: workspace.thread,
+        title,
+        workspace: workspace.name,
+        path: workspace.path,
+        base: workspace.base,
+        pending: facts.pending,
+        behind: facts.behind,
+        state: verdict.state,
+        reason: verdict.reason,
+        changedAt: facts.changedAt,
+      } satisfies LandingRow
+    })
+
+  const board = (input: { readonly project?: string | undefined; readonly staleAfterDays?: number | undefined }) =>
+    Effect.gen(function* () {
       const staleAfterDays = input.staleAfterDays ?? defaultStaleAfterDays
       const workspaces = yield* store.list(input.project)
       const live = yield* activity
+      const auto = yield* store.autoLand()
       const rows = yield* Effect.forEach(
         workspaces,
-        recorded =>
-          Effect.gen(function* () {
-            const workspace = yield* withRepos(recorded)
-            const missing = !(yield* fs.exists(workspace.path).pipe(Effect.orElseSucceed(() => false)))
-            const perRepo = missing ? [] : yield* Effect.forEach(workspaceRepos(workspace), repoFacts, { concurrency: 1 })
-            const behinds = perRepo.map(each => each.behind)
-            const times = perRepo.flatMap(each => (each.changedAt === null ? [] : [each.changedAt]))
-            const facts: LandingFacts = {
-              pending: perRepo.reduce((sum, each) => sum + each.pending, 0),
-              conflicted: perRepo.reduce((sum, each) => sum + each.conflicted, 0),
-              undescribed: perRepo.reduce((sum, each) => sum + each.undescribed, 0),
-              behind: behinds.length === 0 || behinds.includes(null) ? null : behinds.reduce<number>((sum, each) => sum + (each ?? 0), 0),
-              changedAt: times.length === 0 ? null : Math.max(...times),
-              missing,
-              working: live.working.has(workspace.thread),
-              waiting: live.waiting.get(workspace.thread) ?? null,
-            }
-            const verdict = LandingModel.classify({ facts, now, staleAfterDays, base: workspace.base })
-            const title = yield* kernel.invoke(threadsGet, { thread: workspace.thread }).pipe(
-              Effect.map(thread => thread.title),
-              Effect.orElseSucceed(() => ''),
-            )
-            return {
-              project: workspace.project,
-              row: {
-                thread: workspace.thread,
-                title,
-                workspace: workspace.name,
-                path: workspace.path,
-                base: workspace.base,
-                pending: facts.pending,
-                behind: facts.behind,
-                state: verdict.state,
-                reason: verdict.reason,
-                changedAt: facts.changedAt,
-              } satisfies LandingRow,
-            }
-          }),
+        recorded => Effect.map(rowOf(recorded, live, staleAfterDays), row => ({ project: recorded.project, row })),
         { concurrency: readConcurrency },
       )
       const byProject = Map.groupBy(rows, entry => entry.project)
       const projects = [...byProject].map(([project, entries]): LandingProject => {
         const ordered = LandingModel.order(entries.map(entry => entry.row))
-        return { project, name: projectName(project), counts: LandingModel.counts(ordered), rows: ordered }
+        return { project, name: projectName(project), counts: LandingModel.counts(ordered), autoLand: auto.has(project), rows: ordered }
       })
       return { projects: LandingModel.orderProjects(projects), activity: live.known ? ('known' as const) : ('unknown' as const) }
     })
 
+  /** One auto-landing, as the inbox shows it: what landed, and how to take it back. */
+  const announce = (input: { readonly row: LandingRow; readonly project: string; readonly revisions: ReadonlyArray<{ readonly changeId: string }> }) =>
+    publishAutoLanded({
+      thread: input.row.thread,
+      title: `Landed “${input.row.title === '' ? input.row.workspace : input.row.title}” on ${input.row.base}`,
+      body: `${input.revisions.length} revision(s) landed by Auto in ${projectName(input.project)}. To take them back: \`jj revert -r '${input.revisions
+        .map(revision => revision.changeId.slice(0, 12))
+        .join(' | ')}' --onto ${input.row.base}\` in ${input.project}. To stop it, turn Auto off for ${projectName(input.project)} in Workspaces.`,
+    })
+
+  const landReady = (input: { readonly thread: string; readonly checkedCommit: string }) =>
+    Effect.gen(function* () {
+      const kernel = yield* Kernel
+      const recorded = yield* store.get(input.thread)
+      const skipped = (note: string) => ({ outcome: 'skipped' as const, note })
+      if (!(yield* store.autoLand()).has(recorded.project)) return skipped(`Auto is off for ${projectName(recorded.project)}.`)
+      const current = yield* kernel.invoke(workspacesRevision, { thread: input.thread }).pipe(Effect.option)
+      if (current._tag === 'None' || current.value.commitId !== input.checkedCommit)
+        return skipped('The checks passed on an older revision than the workspace holds now.')
+      // The caller is this thread's own stop hook: its turn is ending, so it does not count as working.
+      const live = yield* activity
+      live.working.delete(input.thread)
+      const row = yield* rowOf(recorded, live, defaultStaleAfterDays)
+      if (row.state !== 'ready') return skipped(row.reason === '' ? `It is ${row.state}, not ready.` : row.reason)
+      const landed = yield* kernel.invoke(workspacesIntegrate, { thread: input.thread }).pipe(Effect.option)
+      if (landed._tag === 'None') return skipped(`It did not land: run \`mao workspaces integrate ${input.thread}\` to see why.`)
+      if (landed.value.conflicts.length > 0)
+        return { outcome: 'conflicted' as const, note: `${landed.value.conflicts.length} conflicted revision(s) against ${landed.value.base}; nothing moved.` }
+      if (!landed.value.baseAdvanced) return skipped(landed.value.note ?? `${landed.value.base} did not move.`)
+      yield* announce({ row, project: recorded.project, revisions: landed.value.revisions })
+      return { outcome: 'landed' as const, note: `Landed ${landed.value.revisions.length} revision(s) on ${landed.value.base}.` }
+    })
+
   return [
     contribute(workspacesLanding).impl({ name: 'workspace', strength: 'default', run: input => board(input) }),
+    contribute(workspacesAutoLand).impl({
+      name: 'workspace',
+      strength: 'default',
+      run: input =>
+        Effect.gen(function* () {
+          yield* store.setAutoLand({ project: input.project, enabled: input.enabled, at: yield* Clock.currentTimeMillis })
+          return { project: input.project, enabled: input.enabled }
+        }),
+    }),
+    contribute(workspacesLandReady).impl({ name: 'workspace', strength: 'default', run: input => landReady(input) }),
     contribute(workspacesLandAll).impl({
       name: 'workspace',
       strength: 'default',

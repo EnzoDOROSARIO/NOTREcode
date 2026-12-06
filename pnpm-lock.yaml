@@ -2097,6 +2097,9 @@ importers:
       '@maocode/workflows':
         specifier: workspace:*
         version: link:../../plugins/workflows
+      '@maocode/workspace-jj':
+        specifier: workspace:*
+        version: link:../../plugins/workspace-jj
       '@maocode/workstream':
         specifier: workspace:*
         version: link:../../plugins/workstream

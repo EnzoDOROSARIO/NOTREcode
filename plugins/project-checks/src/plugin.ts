@@ -411,6 +411,14 @@ export const projectChecksPlugin = (options: ProjectChecksOptions = {}) =>
                     const receipt = yield* run({ threadId: input.threadId }, 'after-turn')
                     if (afterTurn === 'verify' && receipt.status === 'failed' && !input.stopHookActive)
                       return { continue: true, reason: ChecksModel.verificationPrompt(receipt) }
+                    // A project whose Auto is on lands this thread's workspace now: only on a passed run, and only for the
+                    // commit the run covered (`workspaces.landReady` refuses a newer one, and everything not ready).
+                    if (receipt.status === 'passed' && receipt.revision !== null)
+                      yield* Effect.ignore(
+                        Effect.flatMap(Kernel, kernel =>
+                          kernel.invokeEncoded('workspaces.landReady', { thread: input.threadId, checkedCommit: receipt.revision }),
+                        ),
+                      )
                     return output
                   }).pipe(
                     Effect.catchCause(cause =>

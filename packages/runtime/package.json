@@ -134,6 +134,7 @@
     "@maocode/webmcp": "workspace:*",
     "@maocode/whiteboard": "workspace:*",
     "@maocode/workflows": "workspace:*",
+    "@maocode/workspace-jj": "workspace:*",
     "@maocode/workstream": "workspace:*",
     "effect": "catalog:"
   },

@@ -27683,6 +27683,7 @@
                       "stale": 1,
                       "clean": 1
                     },
+                    "autoLand": false,
                     "rows": [
                       {
                         "thread": "ask1",
@@ -27768,6 +27769,7 @@
                       "stale": 0,
                       "clean": 0
                     },
+                    "autoLand": false,
                     "rows": [
                       {
                         "thread": "rdy3",
@@ -27824,6 +27826,7 @@
                       "stale": 1,
                       "clean": 1
                     },
+                    "autoLand": false,
                     "rows": [
                       {
                         "thread": "ask1",
@@ -27909,6 +27912,7 @@
                       "stale": 0,
                       "clean": 0
                     },
+                    "autoLand": false,
                     "rows": [
                       {
                         "thread": "rdy3",

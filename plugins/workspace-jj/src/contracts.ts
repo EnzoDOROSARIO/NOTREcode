@@ -842,6 +842,8 @@ export const LandingProject = Schema.Struct({
   /** Its last path segment: what a section header says. */
   name: Schema.String,
   counts: LandingCounts,
+  /** Each thread workspace of this project lands on its own once it is ready and its checks passed (`workspaces.autoLand`). */
+  autoLand: Schema.Boolean,
   rows: Schema.Array(LandingRow),
 })
 export type LandingProject = typeof LandingProject.Type
@@ -886,9 +888,39 @@ export const workspacesLandAll = defineOperation({
   error: Schema.Union([WorkspaceStorageFailure]),
 })
 
+export const workspacesAutoLand = defineOperation({
+  id: 'workspaces.autoLand',
+  kind: 'mutation',
+  description: `Turns a project's Auto on or off: on, each of its thread workspaces lands on its base by itself through \`workspaces.integrate\` when an agent's turn ends with the project checks passed on that revision and the workspace is ready (described, conflict-free, no question waiting). A workspace whose checks failed or did not run never lands; each landing leaves an inbox entry with how to take it back. Off by default. ${mutates}`,
+  input: Schema.Struct({
+    project: Schema.String.annotate({ description: 'The project (its absolute path, as `mao workspaces list` prints it).' }),
+    enabled: Schema.Boolean,
+  }),
+  output: Schema.Struct({ project: Schema.String, enabled: Schema.Boolean }),
+  error: Schema.Union([WorkspaceStorageFailure]),
+})
+
+export const workspacesLandReady = defineOperation({
+  id: 'workspaces.landReady',
+  kind: 'mutation',
+  description: `Lands one thread workspace through \`workspaces.integrate\` when its project's Auto is on, it is ready, and \`checkedCommit\` — the commit a passed project-checks run covered — is still its working copy's. Otherwise it changes nothing and says why. The project checks call it at the end of an agent's turn; the thread's own turn does not count as working. ${mutates}`,
+  input: Schema.Struct({
+    thread: ThreadId,
+    checkedCommit: Schema.String.annotate({ description: 'The workspace commit a passed check run covered (`checks.runs` → `revision`).' }),
+  }),
+  output: Schema.Struct({
+    outcome: Schema.Literals(['landed', 'skipped', 'conflicted']),
+    /** Why it did not land, or what landed, in one sentence. */
+    note: Schema.String,
+  }),
+  error: Schema.Union([WorkspaceNotFound, WorkspaceStorageFailure]),
+})
+
 export const workspaceOperations = [
   workspacesLanding,
   workspacesLandAll,
+  workspacesAutoLand,
+  workspacesLandReady,
   workspacesProject,
   threadPullRequestOpen,
   threadPullRequestList,

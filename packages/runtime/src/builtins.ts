@@ -462,6 +462,7 @@ const producedNotificationKinds = async () => {
   const clientNotifications = await import('@maocode/server-clients/notification')
   const questionNotifications = await import('@maocode/agent-loop/notification')
   const mailNotifications = await import('@maocode/agent-mail/notification')
+  const workspaceNotifications = await import('@maocode/workspace-jj/notification')
   return [
     { kind: web.webAccessRequestKind, owner: { ...web.webAccessProducer, installation: null } },
     { kind: budgets.budgetsThresholdKind, owner: { ...budgets.budgetsProducer, installation: null } },
@@ -476,6 +477,7 @@ const producedNotificationKinds = async () => {
     ...clientNotifications.serverClientNotificationKinds,
     ...questionNotifications.questionNotificationKinds,
     ...mailNotifications.mailNotificationKinds,
+    ...workspaceNotifications.workspaceNotificationKinds,
   ]
 }
 

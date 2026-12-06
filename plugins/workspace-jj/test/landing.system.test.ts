@@ -1,6 +1,14 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
-import { workspacesCreate, workspacesLandAll, workspacesLanding, workspacesSnapshot } from '../src/contracts.ts'
+import {
+  workspacesAutoLand,
+  workspacesCreate,
+  workspacesLandAll,
+  workspacesLanding,
+  workspacesLandReady,
+  workspacesRevision,
+  workspacesSnapshot,
+} from '../src/contracts.ts'
 import { initRepo, services, workspaceKernel } from './harness.ts'
 
 /**
@@ -59,6 +67,43 @@ describe('workspaces.landing and workspaces.landAll', () => {
         const after = (yield* kernel.invoke(workspacesLanding, {})).projects[0]
         assert.deepStrictEqual(after?.counts, { needsYou: 1, ready: 0, blocked: 0, stale: 0, clean: 3 })
         assert.strictEqual(after?.rows.find(row => row.thread === 'bravo')?.behind, 2, 'main moved past the work left behind')
+      }).pipe(Effect.provide(services)),
+    60_000,
+  )
+
+  it.live(
+    'Auto lands a ready workspace only when its project has Auto on and the passed checks covered its current commit',
+    () =>
+      Effect.gen(function* () {
+        const { root } = yield* initRepo
+        const kernel = yield* workspaceKernel()
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const ready = yield* kernel.invoke(workspacesCreate, { thread: 'ready', project: root })
+        yield* fs.writeFileString(path.join(ready.path, 'ready.txt'), 'ready\n')
+        yield* kernel.invoke(workspacesSnapshot, { thread: 'ready', message: 'feat: ready' })
+        const wip = yield* kernel.invoke(workspacesCreate, { thread: 'wip', project: root })
+        yield* fs.writeFileString(path.join(wip.path, 'wip.txt'), 'wip\n')
+        const commitOf = (thread: string) => Effect.map(kernel.invoke(workspacesRevision, { thread }), revision => revision.commitId)
+
+        const off = yield* kernel.invoke(workspacesLandReady, { thread: 'ready', checkedCommit: yield* commitOf('ready') })
+        assert.deepStrictEqual(off.outcome, 'skipped', 'Auto is off by default')
+        assert.isFalse((yield* kernel.invoke(workspacesLanding, {})).projects[0]?.autoLand)
+
+        yield* kernel.invoke(workspacesAutoLand, { project: root, enabled: true })
+        assert.isTrue((yield* kernel.invoke(workspacesLanding, {})).projects[0]?.autoLand)
+        const stale = yield* kernel.invoke(workspacesLandReady, { thread: 'ready', checkedCommit: 'not-the-current-commit' })
+        assert.strictEqual(stale.outcome, 'skipped', 'checks that covered another commit never land it')
+        const undescribed = yield* kernel.invoke(workspacesLandReady, { thread: 'wip', checkedCommit: yield* commitOf('wip') })
+        assert.deepStrictEqual(undescribed, { outcome: 'skipped', note: '1 revision needs a description' })
+
+        const landed = yield* kernel.invoke(workspacesLandReady, { thread: 'ready', checkedCommit: yield* commitOf('ready') })
+        assert.strictEqual(landed.outcome, 'landed')
+        const rows = (yield* kernel.invoke(workspacesLanding, {})).projects[0]?.rows ?? []
+        assert.strictEqual(rows.find(row => row.thread === 'ready')?.state, 'clean', 'it landed through workspaces.integrate')
+
+        yield* kernel.invoke(workspacesAutoLand, { project: root, enabled: false })
+        assert.isFalse((yield* kernel.invoke(workspacesLanding, {})).projects[0]?.autoLand)
       }).pipe(Effect.provide(services)),
     60_000,
   )

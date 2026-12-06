@@ -494,6 +494,7 @@ export const adminOperations: ReadonlyArray<string> = [
   'workspaces.snapshot',
   'workspaces.integrate',
   'workspaces.landAll',
+  'workspaces.autoLand',
   'workspaces.remove',
   // A workspace recipe carries the environment it exports (names and values) and the untracked files it copies out of the
   // project: reading it hands a credential the project's own variables, so it is an owner read like the create it
