@@ -692,3 +692,16 @@ Shipped [multiplayer](work/multiplayer.md) D52: the tunnel plugin, `web.publicOr
 | Crops, tiles and browser DOM beside screenshots | DEFERRED | Small text and 2 px misalignments are where describers fail; the DOM and accessibility tree give exact text and boxes.                                                                    |
 | Persistent, coalesced `vision.look` cache       | DEFERRED | The cache is per process and in memory; two identical concurrent looks both pay.                                                                                                          |
 | PDF capability apart from image capability      | OPEN     | Flash reads images, not PDFs (models.dev), but `vision: true` sends it PDFs as file parts.                                                                                                |
+
+## Thread header, meter line and layouts menu, owner round 38 (2026-12-06)
+
+Landed per [docs/research/thread-header-footer-2026-12-06.md](../docs/research/thread-header-footer-2026-12-06.md) §4; these parts did not.
+
+| Item                                                                                                  | Status   | Why                                                                                                                                                 |
+| ----------------------------------------------------------------------------------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A cost per token bucket in Token usage (dshfiles' rows)                                               | DEFERRED | A usage entry stores one total; a split read from today's price is wrong for older calls and subscriptions. Needs `usage.record` to store the split |
+| The header fits its items by measured width (ResizeObserver) and "news" means changed since last seen | DEFERRED | The count budget with items that draw nothing without news covers today's six header items; both council seats asked for it                         |
+| The plan step and the ports chip leave the header for the status bar or a context column              | DEFERRED | The council and the lead placed them there; they lead the bar on a wide page and fold on a phone today                                              |
+| The header's Land hides once the turn card is the fresher home                                        | DEFERRED | Flash's "one home per item"; Land shows while revisions wait                                                                                        |
+| Review remembers each viewer's last reviewed snapshot and reopens on what changed since               | DEFERRED | The council's extra idea (GPT Sol); needs a per-viewer review mark                                                                                  |
+| "Change model…" only where the thread can still switch                                                | DEFERRED | The header's slot input does not say whether the viewer has a composer; the picker opens with nothing to switch on such a thread                    |
