@@ -4,9 +4,11 @@ import { panelClasses, PanelParts } from '@maocode/web-plugin/panel'
 import { BrandMarks } from '@maocode/web-plugin/provider-icon'
 import { SelectField } from '@maocode/web-plugin/select-field'
 import type { UsageDashboard, UsageEntry } from '../contracts.ts'
+import { quotaColumns, quotaRows, requestsColumns, toolsColumns } from './usage-columns.ts'
 import { UsageFormat } from './usage-format.ts'
 import { type OperationRow, type QuotaAccount, UsageMessage, type UsageModel, type UsageMsg } from './usage-model.ts'
 import { UsageParts } from './usage-parts.ts'
+import { type SortColumn, type TableSort, UsageSort } from './usage-sort.ts'
 
 /** The filter bar every tab shares, and the Requests, Tools and Quota tabs. */
 
@@ -59,6 +61,25 @@ const styles = {
     borderBottomColor: 'border',
   }),
   thNumber: css.class({ textAlign: 'right' }),
+  /** A header's button: the column's words and its arrow, quiet until hovered, ringed when the keyboard reaches it. */
+  sort: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    minHeight: '24px',
+    padding: 0,
+    border: 0,
+    backgroundColor: 'transparent',
+    color: 'inherit',
+    font: 'inherit',
+    fontWeight: 'medium',
+    whiteSpace: 'nowrap',
+    cursor: 'pointer',
+    _hover: { color: 'fg' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '1px' },
+    phone: { minHeight: '44px' },
+  }),
+  /** The column the table is sorted by reads as the table's own ink, not as a quiet label. */
+  sorted: css.class({ color: 'fg' }),
   td: css.class({
     paddingBlock: 0.75,
     paddingInline: 0.75,
@@ -91,6 +112,8 @@ const styles = {
   meterHot: css.class({ backgroundColor: 'warning' }),
   meterFull: css.class({ backgroundColor: 'danger' }),
   accounts: css.class({ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 300px), 1fr))', gap: 2 }),
+  /** The Quota tab: its order control above the cards, which are what the list draws instead of rows. */
+  quota: css.class({ display: 'flex', flexDirection: 'column', gap: 1.5, minWidth: 0 }),
   account: css.class({ display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0 }),
   accountHead: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }),
   accountName: css.class({
@@ -221,6 +244,32 @@ const head = (h: Html.H<UsageMsg>, label: string, text = false) =>
     .attr('scope', 'col')
     .class(styles.th, text ? '' : styles.thNumber)
     .children(label)
+
+/** The columns the tables read left to right; every other column holds a figure and reads right. */
+const textColumns = new Set(['model', 'thread', 'status', 'operation', 'plugin'])
+
+/**
+ * A column header that sorts: the column's words in a button, so a click sorts by it and the keyboard reaches it, and
+ * the column on screen carries the arrow and `aria-sort` (the cell's, as WAI-ARIA asks). Clicking the column already
+ * sorted turns the order around, which `ChoseSort` reads from the sort in the model.
+ */
+const sortHead = <Row>(h: Html.H<UsageMsg>, options: { readonly table: 'requests' | 'tools'; readonly sort: TableSort; readonly column: SortColumn<Row> }) => {
+  const column = options.column
+  const arrow = UsageSort.arrowOf(options.sort, column.key)
+  return h.th
+    .attr('scope', 'col')
+    .attr('aria-sort', arrow === '' ? 'none' : arrow === ' ↑' ? 'ascending' : 'descending')
+    .class(styles.th, textColumns.has(column.key) ? '' : styles.thNumber)
+    .children(
+      h.button
+        .attr('type', 'button')
+        .attr('data-sort', column.key)
+        .class(styles.sort, arrow === '' ? '' : styles.sorted)
+        .on('click', UsageMessage.ChoseSort({ table: options.table, column: column.key }))
+        .children(column.label, arrow === '' ? null : arrow),
+    )
+}
+
 const num = (h: Html.H<UsageMsg>, value: string) => h.td.class(styles.td, UsageParts.partStyles.number).children(value)
 
 /** dshfiles' request log: status chips with counts, search, and one row per call; a row's thread opens it. */
@@ -233,6 +282,7 @@ const requestsTab = (h: Html.H<UsageMsg>, model: UsageModel, requests: ReadonlyA
     { value: 'failed', label: `Failed ${UsageFormat.count(outcomes.failed)}` },
     { value: 'aborted', label: `Aborted ${UsageFormat.count(outcomes.aborted)}` },
   ] as const
+  const ordered = UsageSort.orderBy(requests, requestsColumns, model.requestsSort)
   return h.div
     .attr('id', 'usage-requests')
     .class(panelClasses.section)
@@ -261,22 +311,9 @@ const requestsTab = (h: Html.H<UsageMsg>, model: UsageModel, requests: ReadonlyA
               .attr('id', 'usage-requests-table')
               .class(styles.table)
               .children(
-                h.thead(
-                  h.tr.children(
-                    head(h, 'Model', true),
-                    head(h, 'When'),
-                    head(h, 'Thread', true),
-                    head(h, 'Input'),
-                    head(h, 'Cache read'),
-                    head(h, 'Output'),
-                    head(h, 'Cost'),
-                    head(h, 'Duration'),
-                    head(h, 'TTFT'),
-                    head(h, 'Status', true),
-                  ),
-                ),
+                h.thead(h.tr.children(...requestsColumns.map(column => sortHead(h, { table: 'requests', sort: model.requestsSort, column })))),
                 h.tbody(
-                  requests.map((entry, index) => {
+                  ordered.map((entry, index) => {
                     const status = outcomeOf(entry)
                     const thread = entry.thread
                     return h.tr
@@ -338,11 +375,12 @@ const statTile = (h: Html.H<UsageMsg>, label: string, value: string) =>
   h.div.class(styles.tile).children(h.span.class(styles.tileLabel).children(label), h.span.class(styles.tileValue).attr('data-tip', value).children(value))
 
 /** Tools: every operation agents and the page called in the window, from the trace store, busiest first. */
-const toolsTab = (h: Html.H<UsageMsg>, operations: ReadonlyArray<OperationRow>) => {
+const toolsTab = (h: Html.H<UsageMsg>, model: UsageModel, operations: ReadonlyArray<OperationRow>) => {
   const calls = operations.reduce((total, row) => total + row.calls, 0)
   const failures = operations.reduce((total, row) => total + row.failures, 0)
   const busiest = operations[0]
   const largest = Math.max(1, ...operations.map(row => row.calls))
+  const ordered = UsageSort.orderBy(operations, toolsColumns, model.toolsSort)
   return h.div
     .attr('id', 'usage-tools')
     .class(panelClasses.section)
@@ -368,17 +406,14 @@ const toolsTab = (h: Html.H<UsageMsg>, operations: ReadonlyArray<OperationRow>) 
               .children(
                 h.thead(
                   h.tr.children(
-                    head(h, 'Operation', true),
-                    head(h, 'Plugin', true),
-                    head(h, 'Calls'),
+                    ...toolsColumns.slice(0, 3).map(column => sortHead(h, { table: 'tools', sort: model.toolsSort, column })),
+                    // The meter's column has no words to sort by: it draws the share of the busiest operation.
                     head(h, ''),
-                    head(h, 'Failures'),
-                    head(h, 'p50'),
-                    head(h, 'p95'),
+                    ...toolsColumns.slice(3).map(column => sortHead(h, { table: 'tools', sort: model.toolsSort, column })),
                   ),
                 ),
                 h.tbody(
-                  operations.map(row =>
+                  ordered.map(row =>
                     h.tr
                       .key(row.operationId)
                       .attr('data-part', 'usage-tool')
@@ -412,72 +447,104 @@ const resetIn = (at: number | null, now: number) => {
 
 const stateNotes = { unreported: 'This CLI reports no quota', unknown: 'Quota could not be read', never: 'Quota not read yet' } as const
 
-/** Quota: each account's plan windows beside what it cost in the window (dshfiles' Quota › Accounts). */
-const quotaTab = (h: Html.H<UsageMsg>, model: UsageModel, accounts: ReadonlyArray<QuotaAccount>, dashboard: UsageDashboard | null) =>
-  accounts.length === 0
-    ? PanelParts.empty(h, {
-        title: 'No AI account yet',
-        text: 'Add a subscription or an API key in AI accounts; its limits show here.',
-        action: { label: 'Open AI accounts', onPress: UsageMessage.ClickedOpenAccounts() },
-      })
-    : h.div
-        .attr('id', 'usage-quota')
-        .class(styles.accounts)
+/**
+ * The Quota list's order control: its cards have no header row to click, so the tab names the columns the list orders
+ * by and shows the arrow on the one in force. Clicking the chosen column again turns the order around, as a header does.
+ */
+const quotaSortControl = (h: Html.H<UsageMsg>, sort: TableSort) =>
+  UsageParts.segmented(h, {
+    label: 'Order accounts',
+    value: sort.column,
+    options: quotaColumns.map(column => ({ value: column.key, label: `${column.label}${UsageSort.arrowOf(sort, column.key)}` })),
+    marker: 'data-usage-sort',
+    onPick: column => UsageMessage.ChoseSort({ table: 'quota', column }),
+  })
+
+/** One account's card: its plan windows beside what it cost in the window. */
+const accountCard = (
+  h: Html.H<UsageMsg>,
+  model: UsageModel,
+  quota: QuotaAccount,
+  spent: { readonly costMicros: number; readonly requests: number; readonly tokens: number } | undefined,
+) => {
+  const brand = BrandMarks.of({ kind: quota.kind, provider: quota.provider })
+  return h.section
+    .key(quota.id)
+    .attr('data-part', 'usage-account')
+    .attr('data-account', quota.id)
+    .class(UsageParts.partStyles.card, styles.account)
+    .children(
+      h.div
+        .class(styles.accountHead)
         .children(
-          accounts.map(account => {
-            const spent = dashboard?.shares.account.find(share => share.key === account.id)
-            const brand = BrandMarks.of({ kind: account.kind, provider: account.provider })
-            return h.section
-              .key(account.id)
-              .attr('data-part', 'usage-account')
-              .attr('data-account', account.id)
-              .class(UsageParts.partStyles.card, styles.account)
-              .children(
-                h.div
-                  .class(styles.accountHead)
-                  .children(
-                    brand === null ? null : BrandMarks.mark(h, { brand, size: 'md' }),
-                    h.h2.class(styles.accountName).children(account.name),
-                    h.span.class(panelClasses.chip).children(account.plan ?? account.kind),
-                    account.enabled ? null : h.span.class(panelClasses.chip).children('Disabled'),
-                  ),
-                account.state === 'known' && account.windows.length > 0
-                  ? h.ul.class(styles.windows).children(
-                      account.windows.map(window =>
-                        h.li
-                          .key(window.id)
-                          .class(styles.window)
-                          .children(
-                            h.span.children(window.label),
-                            h.span
-                              .class(UsageParts.partStyles.number, UsageParts.partStyles.muted)
-                              .children(`${Math.round(window.usedPercent)}% · ${resetIn(window.resetsAt, model.now)}`),
-                            h.span
-                              .class(styles.meterTrack, styles.windowMeter)
-                              .attr('role', 'meter')
-                              .attr('aria-label', `${window.label}: ${Math.round(window.usedPercent)}% used`)
-                              .attr('aria-valuenow', String(Math.round(window.usedPercent)))
-                              .attr('aria-valuemin', '0')
-                              .attr('aria-valuemax', '100')
-                              .children(
-                                h.span
-                                  .class(styles.meterFill, window.usedPercent >= 100 ? styles.meterFull : window.usedPercent >= 80 ? styles.meterHot : '')
-                                  .style({ width: `${Math.min(100, window.usedPercent)}%` }),
-                              ),
-                          ),
-                      ),
-                    )
-                  : h.p.class(panelClasses.note).children(account.state === 'known' ? 'No limit window reported' : stateNotes[account.state]),
-                h.p
-                  .class(styles.spent)
-                  .children(
-                    spent === undefined
-                      ? 'No request in this window'
-                      : `${UsageFormat.money(spent.costMicros)} · ${UsageFormat.count(spent.requests)} requests · ${UsageFormat.tokens(spent.tokens)} tokens in this window`,
-                  ),
-              )
-          }),
-        )
+          brand === null ? null : BrandMarks.mark(h, { brand, size: 'md' }),
+          h.h2.class(styles.accountName).children(quota.name),
+          h.span.class(panelClasses.chip).children(quota.plan ?? quota.kind),
+          quota.enabled ? null : h.span.class(panelClasses.chip).children('Disabled'),
+        ),
+      quota.state === 'known' && quota.windows.length > 0
+        ? h.ul.class(styles.windows).children(
+            quota.windows.map(window =>
+              h.li
+                .key(window.id)
+                .class(styles.window)
+                .children(
+                  h.span.children(window.label),
+                  h.span
+                    .class(UsageParts.partStyles.number, UsageParts.partStyles.muted)
+                    .children(`${Math.round(window.usedPercent)}% · ${resetIn(window.resetsAt, model.now)}`),
+                  h.span
+                    .class(styles.meterTrack, styles.windowMeter)
+                    .attr('role', 'meter')
+                    .attr('aria-label', `${window.label}: ${Math.round(window.usedPercent)}% used`)
+                    .attr('aria-valuenow', String(Math.round(window.usedPercent)))
+                    .attr('aria-valuemin', '0')
+                    .attr('aria-valuemax', '100')
+                    .children(
+                      h.span
+                        .class(styles.meterFill, window.usedPercent >= 100 ? styles.meterFull : window.usedPercent >= 80 ? styles.meterHot : '')
+                        .style({ width: `${Math.min(100, window.usedPercent)}%` }),
+                    ),
+                ),
+            ),
+          )
+        : h.p.class(panelClasses.note).children(quota.state === 'known' ? 'No limit window reported' : stateNotes[quota.state]),
+      h.p
+        .class(styles.spent)
+        .children(
+          spent === undefined
+            ? 'No request in this window'
+            : `${UsageFormat.money(spent.costMicros)} · ${UsageFormat.count(spent.requests)} requests · ${UsageFormat.tokens(spent.tokens)} tokens in this window`,
+        ),
+    )
+}
+
+/** Quota: each account's plan windows beside what it cost in the window (dshfiles' Quota › Accounts), in the order the
+ * person last chose. */
+const quotaTab = (h: Html.H<UsageMsg>, model: UsageModel, accounts: ReadonlyArray<QuotaAccount>, dashboard: UsageDashboard | null) => {
+  if (accounts.length === 0)
+    return PanelParts.empty(h, {
+      title: 'No AI account yet',
+      text: 'Add a subscription or an API key in AI accounts; its limits show here.',
+      action: { label: 'Open AI accounts', onPress: UsageMessage.ClickedOpenAccounts() },
+    })
+  return h.div
+    .attr('id', 'usage-quota')
+    .class(styles.quota)
+    .children(
+      quotaSortControl(h, model.quotaSort),
+      h.div.class(styles.accounts).children(
+        UsageSort.orderBy(quotaRows(accounts, dashboard), quotaColumns, model.quotaSort).map(row =>
+          accountCard(
+            h,
+            model,
+            row.account,
+            dashboard?.shares.account.find(share => share.key === row.account.id),
+          ),
+        ),
+      ),
+    )
+}
 
 /** The filter bar and the Requests, Tools and Quota tabs. */
 export class UsageTabs {

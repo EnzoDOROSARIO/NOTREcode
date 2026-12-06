@@ -14,17 +14,22 @@ import {
   LoadQuota,
   LoadRequests,
   LoadTools,
+  openingSorts,
   type RequestFilters,
   type UsageFilters,
   UsageMessage,
   type UsageModel,
   type UsageMsg,
   UsageShape,
+  type UsageSortTable,
+  type UsageSorts,
   type UsageTab,
   UsageUrl,
   usageUrl,
 } from './usage-model.ts'
+import { quotaColumns, requestsColumns, toolsColumns } from './usage-columns.ts'
 import { overview } from './usage-overview.ts'
+import { UsageSort } from './usage-sort.ts'
 import { UsageTabs } from './usage-tabs.ts'
 
 /**
@@ -76,11 +81,34 @@ const refilter = (options: {
   readonly mode?: 'push' | 'replace'
 }) => {
   // The write runs before the reads: an update's Commands start in order (PanelUrl.save).
-  const save = UsageUrl.save({ tab: options.model.tab, filters: options.filters, requests: options.requests, mode: options.mode ?? 'push' })
+  const save = UsageUrl.save({
+    tab: options.model.tab,
+    filters: options.filters,
+    requests: options.requests,
+    sorts: UsageUrl.sortsOf(options.model),
+    mode: options.mode ?? 'push',
+  })
   return {
     fields: pending(options.model.tab, options.filters, options.requests),
     loads: [save, ...loadsOf(options.model.tab, options.filters, options.requests)],
   }
+}
+
+/** The model fields one table's order lives in. */
+const sortFieldOf = { requests: 'requestsSort', tools: 'toolsSort', quota: 'quotaSort' } as const
+
+/** The columns a table declares: every header and every order is read from the same list. */
+const sortColumnsOf = (table: UsageSortTable) => (table === 'requests' ? requestsColumns : table === 'tools' ? toolsColumns : quotaColumns)
+
+/** The three orders with `table`'s turned to `column`, in the shape the address bar carries them. */
+const sortsAfter = (
+  model: UsageModel,
+  options: { readonly table: UsageSortTable; readonly sort: { readonly column: string; readonly direction: 'asc' | 'desc' } },
+): UsageSorts => {
+  const sorts = UsageUrl.sortsOf(model)
+  if (options.table === 'requests') return { ...sorts, requests: options.sort }
+  if (options.table === 'tools') return { ...sorts, tools: options.sort }
+  return { ...sorts, quota: options.sort }
 }
 
 const tabLabels = { overview: 'Overview', quota: 'Quota', requests: 'Requests', tools: 'Tools' } as const satisfies Readonly<Record<UsageTab, string>>
@@ -181,7 +209,7 @@ const body = (h: Html.H<UsageMsg>, model: UsageModel) => {
         title: 'Tools needs tracing',
         text: 'Turn on the tracing plugin in Settings › Plugins: it times every operation and tool call, and this tab lists them.',
       })
-    return model.tools === null ? loading(h) : UsageTabs.toolsTab(h, model.tools)
+    return model.tools === null ? loading(h) : UsageTabs.toolsTab(h, model, model.tools)
   }
   if (model.quotaError !== '') return failure(h, model.quotaError)
   return model.quota === null ? loading(h) : UsageTabs.quotaTab(h, model, model.quota, model.dashboard)
@@ -205,22 +233,42 @@ export const UsageNoDeps = UsageDef.make({
       quota: null,
       titles: {},
       now: 0,
+      ...openingSorts,
     }).run(usageUrl.load(values => UsageMessage.Opened(UsageUrl.viewOf(values)))),
   update: {
     TurnFinished: $ => $.run(...loadsOf($.model.tab, $.model.filters, $.model.requestFilters)),
     Retried: $ => $.evolve(pending($.model.tab, $.model.filters, $.model.requestFilters)).run(...loadsOf($.model.tab, $.model.filters, $.model.requestFilters)),
-    Opened: ($, { tab, filters, requests }) => $.evolve(pending(tab, filters, requests)).run(...loadsOf(tab, filters, requests)),
-    UrlState: ($, { tab, filters, requests }) =>
-      tab === $.model.tab &&
-      UsageUrl.dashboardKey(filters) === UsageUrl.dashboardKey($.model.filters) &&
-      UsageUrl.requestsKey(filters, requests, 0) === UsageUrl.requestsKey($.model.filters, $.model.requestFilters, 0)
-        ? $
-        : $.evolve(pending(tab, filters, requests)).run(...loadsOf(tab, filters, requests)),
+    Opened: ($, { tab, filters, requests, sorts }) =>
+      $.evolve({
+        ...pending(tab, filters, requests),
+        requestsSort: sorts.requests,
+        toolsSort: sorts.tools,
+        quotaSort: sorts.quota,
+      }).run(...loadsOf(tab, filters, requests)),
+    UrlState: ($, { tab, filters, requests, sorts }) => {
+      // The orders are drawn from the model, never read: a Back or Forward that only turns a table redraws it.
+      const orders = { requestsSort: sorts.requests, toolsSort: sorts.tools, quotaSort: sorts.quota }
+      return tab === $.model.tab &&
+        UsageUrl.dashboardKey(filters) === UsageUrl.dashboardKey($.model.filters) &&
+        UsageUrl.requestsKey(filters, requests, 0) === UsageUrl.requestsKey($.model.filters, $.model.requestFilters, 0)
+        ? $.evolve(orders)
+        : $.evolve({ ...pending(tab, filters, requests), ...orders }).run(...loadsOf(tab, filters, requests))
+    },
     ChoseTab: ($, { tab }) =>
       $.evolve(pending(tab, $.model.filters, $.model.requestFilters)).run(
-        UsageUrl.save({ tab, filters: $.model.filters, requests: $.model.requestFilters, mode: 'push' }),
+        UsageUrl.save({ tab, filters: $.model.filters, requests: $.model.requestFilters, sorts: UsageUrl.sortsOf($.model), mode: 'push' }),
         ...loadsOf(tab, $.model.filters, $.model.requestFilters),
       ),
+    ChoseSort: ($, { table, column }) => {
+      const sort = UsageSort.toggled({ sort: $.model[sortFieldOf[table]], columns: sortColumnsOf(table), column })
+      // A column this table does not draw keeps the order it has: a hand-edited link never blanks a table.
+      if (sort === null) return $
+      const sorts = sortsAfter($.model, { table, sort })
+      const write = UsageUrl.save({ tab: $.model.tab, filters: $.model.filters, requests: $.model.requestFilters, sorts, mode: 'push' })
+      if (table === 'requests') return $.evolve({ requestsSort: sort }).run(write)
+      if (table === 'tools') return $.evolve({ toolsSort: sort }).run(write)
+      return $.evolve({ quotaSort: sort }).run(write)
+    },
     ChoseRange: ($, { range }) => {
       // Custom starts from the window on screen, so its two days are never blank.
       const seeded = range === 'custom' && ($.model.filters.from === '' || $.model.filters.to === '')

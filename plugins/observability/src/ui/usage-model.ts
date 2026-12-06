@@ -5,6 +5,7 @@ import { isNotExposed, KernelClient } from '@maocode/web-plugin/client'
 import { describeError } from '@maocode/web-plugin/errors'
 import { PanelUrl, type PanelUrlValues } from '@maocode/web-plugin/url-state'
 import { UsageDashboard, usageDashboard, UsageDimension, UsageEntry, UsageGrain, usageRequests } from '../contracts.ts'
+import { TableSort } from './usage-sort.ts'
 
 /**
  * The Usage page's state, URL and reads (dshfiles' Usage page, `docs/research/usage-panel-2026-12-05.md`): four tabs,
@@ -46,7 +47,25 @@ export type UsageFilters = typeof UsageFilters.Type
 export const RequestFilters = Schema.Struct({ outcome: Schema.Literals(['', 'succeeded', 'failed', 'aborted']), search: Schema.String })
 export type RequestFilters = typeof RequestFilters.Type
 
+/** A table whose rows the panel orders: the request log, the traced operations, or the quota cards. */
+export const UsageSortTable = Schema.Literals(['requests', 'tools', 'quota'])
+export type UsageSortTable = typeof UsageSortTable.Type
+
+/** Each table's order: the column it sorts on, and the way. */
+export const UsageSorts = Schema.Struct({ requests: TableSort, tools: TableSort, quota: TableSort })
+export type UsageSorts = typeof UsageSorts.Type
+
 export const defaultFilters: UsageFilters = { range: '7d', from: '', to: '', grain: '', group: 'model', purpose: '' }
+
+/** The order each table opens with: the newest call first, the busiest operation first, the accounts A to Z. */
+export const defaultSorts: UsageSorts = {
+  requests: { column: 'when', direction: 'desc' },
+  tools: { column: 'calls', direction: 'desc' },
+  quota: { column: 'name', direction: 'asc' },
+}
+
+/** `defaultSorts` in the shape the Model holds them: the three fields a page opens on. */
+export const openingSorts = { requestsSort: defaultSorts.requests, toolsSort: defaultSorts.tools, quotaSort: defaultSorts.quota }
 
 /**
  * The page's own URL state (`p.usage.*`, PanelUrl): a value this build cannot decode reads as its default and a default
@@ -64,21 +83,38 @@ export const usageUrl = PanelUrl.make({
     purpose: UsageFilters.fields.purpose,
     outcome: RequestFilters.fields.outcome,
     q: Schema.String,
+    requestsSort: TableSort,
+    toolsSort: TableSort,
+    quotaSort: TableSort,
   },
-  defaults: { tab: 'overview', ...defaultFilters, outcome: '', q: '' },
+  defaults: {
+    tab: 'overview',
+    ...defaultFilters,
+    outcome: '',
+    q: '',
+    requestsSort: defaultSorts.requests,
+    toolsSort: defaultSorts.tools,
+    quotaSort: defaultSorts.quota,
+  },
 })
 
 type UsageUrlValues = PanelUrlValues<typeof usageUrl.fields>
 
-/** The tab, filters and request filters one URL reading names. */
+/** The tab, filters, request filters and table orders one URL reading names. */
 const viewOf = (values: UsageUrlValues) => ({
   tab: values.tab,
   filters: { range: values.range, from: values.from, to: values.to, grain: values.grain, group: values.group, purpose: values.purpose },
   requests: { outcome: values.outcome, search: values.q.slice(0, 200) } satisfies RequestFilters,
+  sorts: { requests: values.requestsSort, tools: values.toolsSort, quota: values.quotaSort } satisfies UsageSorts,
 })
 
 /** The URL values one view names; a custom window's two days only while the range is custom. */
-const valuesOf = (options: { readonly tab: UsageTab; readonly filters: UsageFilters; readonly requests: RequestFilters }): UsageUrlValues => ({
+const valuesOf = (options: {
+  readonly tab: UsageTab
+  readonly filters: UsageFilters
+  readonly requests: RequestFilters
+  readonly sorts: UsageSorts
+}): UsageUrlValues => ({
   tab: options.tab,
   range: options.filters.range,
   from: options.filters.range === 'custom' ? options.filters.from : '',
@@ -88,11 +124,26 @@ const valuesOf = (options: { readonly tab: UsageTab; readonly filters: UsageFilt
   purpose: options.filters.purpose,
   outcome: options.requests.outcome,
   q: options.requests.search,
+  requestsSort: options.sorts.requests,
+  toolsSort: options.sorts.tools,
+  quotaSort: options.sorts.quota,
 })
 
 /** The Command writing the view to the address bar. */
-const save = (options: { readonly tab: UsageTab; readonly filters: UsageFilters; readonly requests: RequestFilters; readonly mode: 'push' | 'replace' }) =>
-  usageUrl.save(valuesOf(options), options.mode)
+const save = (options: {
+  readonly tab: UsageTab
+  readonly filters: UsageFilters
+  readonly requests: RequestFilters
+  readonly sorts: UsageSorts
+  readonly mode: 'push' | 'replace'
+}) => usageUrl.save(valuesOf(options), options.mode)
+
+/** The three orders a panel holds, in the shape the address bar and the view's messages carry them. */
+const sortsOf = (model: Pick<UsageModel, 'requestsSort' | 'toolsSort' | 'quotaSort'>): UsageSorts => ({
+  requests: model.requestsSort,
+  tools: model.toolsSort,
+  quota: model.quotaSort,
+})
 
 const day = 86_400_000
 
@@ -185,10 +236,12 @@ const decodeAccounts = Schema.decodeUnknownEffect(
 export const UsageMessage = UiSchema.TaggedEnum({
   TurnFinished: {},
   /** The address bar moved (Back or Forward): the page follows it. */
-  UrlState: { tab: UsageTab, filters: UsageFilters, requests: RequestFilters },
+  UrlState: { tab: UsageTab, filters: UsageFilters, requests: RequestFilters, sorts: UsageSorts },
   /** The page opened on the view its URL names. */
-  Opened: { tab: UsageTab, filters: UsageFilters, requests: RequestFilters },
+  Opened: { tab: UsageTab, filters: UsageFilters, requests: RequestFilters, sorts: UsageSorts },
   ChoseTab: { tab: UsageTab },
+  /** A header (or the Quota list's order control) was clicked: that table sorts by that column, or turns the order. */
+  ChoseSort: { table: UsageSortTable, column: Schema.String },
   ChoseRange: { range: UsageRange },
   ChoseDay: { edge: Schema.Literals(['from', 'to']), value: Schema.String },
   ChoseGrain: { grain: UsageFilters.fields.grain },
@@ -368,6 +421,10 @@ export const UsageShape = Schema.Struct({
   tab: UsageTab,
   filters: UsageFilters,
   requestFilters: RequestFilters,
+  /** Each table's order, kept per panel like every other choice: the column it sorts on, and the way. */
+  requestsSort: TableSort,
+  toolsSort: TableSort,
+  quotaSort: TableSort,
   metric: UsageMetric,
   share: UsageShareBy,
   moreNumbers: Schema.Boolean,
@@ -408,4 +465,5 @@ export class UsageUrl {
   static readonly dashboardKey = dashboardKey
   static readonly requestsKey = requestsKey
   static readonly toolsKey = toolsKey
+  static readonly sortsOf = sortsOf
 }

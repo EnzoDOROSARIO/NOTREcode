@@ -7,7 +7,7 @@ import { PageUrl } from '../src/web/url-state.ts'
 import { ListUrl, LoadThreadsPage, ReadClock, ThreadListMessage, ThreadListNoDeps } from '@maocode/threads/ui/thread-list'
 import { BacklogMessage, BacklogNoDeps, boardUrl, LoadBoard, viewFromUrl } from '@maocode/backlog/ui/board'
 import { foldDashboard } from '@maocode/observability'
-import { LoadDashboard, UsageMessage, UsageNoDeps, usageUrl } from '@maocode/observability/ui/usage'
+import { LoadDashboard, UsageMessage, UsageNoDeps, UsageUrl, usageUrl } from '@maocode/observability/ui/usage'
 import { SettingsSectionsMessage, type SettingsSectionsModel, SettingsSectionsPart } from '../src/web/shell/settings-sections-part.ts'
 import { LoadPlugins, PluginManagerMessage, PluginManagerNoDeps } from '../src/web/views/plugin-manager-component.ts'
 import { DiscoverMessage, DiscoverNoDeps, LoadCatalog, LoadSteps } from '../src/web/views/discover-component.ts'
@@ -164,7 +164,14 @@ const usage = (): Surface => {
         readUrl = () => {
           const range = parameter('p.usage.range') === '30d' ? '30d' : '7d'
           const asked = range !== page.model.filters.range
-          page = page.send(UsageMessage.UrlState({ tab: 'overview', filters: { ...page.model.filters, range }, requests: page.model.requestFilters }))
+          page = page.send(
+            UsageMessage.UrlState({
+              tab: 'overview',
+              filters: { ...page.model.filters, range },
+              requests: page.model.requestFilters,
+              sorts: UsageUrl.sortsOf(page.model),
+            }),
+          )
           if (asked) page = page.resolve(LoadDashboard, loaded(page.model.dashboardKey))
         }
         chosen = () => (page.model.filters.range === '7d' ? '' : page.model.filters.range)

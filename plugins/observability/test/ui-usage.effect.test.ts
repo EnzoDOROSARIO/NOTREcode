@@ -168,7 +168,12 @@ describe('Usage overview over the real store', () => {
       )
       // The page's write as its Command runs it: this view's values, under this panel's names.
       const written = () => {
-        const view = { tab: s.model.tab, filters: s.model.filters, requests: s.model.requestFilters }
+        const view = {
+          tab: s.model.tab,
+          filters: s.model.filters,
+          requests: s.model.requestFilters,
+          sorts: UsageUrl.sortsOf(s.model),
+        }
         s.expectHas(UsageUrl.save({ ...view, mode: 'push' }))
         Effect.runSync(usageUrl.write(UsageUrl.valuesOf(view), 'push'))
         s.resolve(usageUrl.writing, undefined)

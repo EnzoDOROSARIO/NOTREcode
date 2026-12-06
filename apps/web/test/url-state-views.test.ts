@@ -75,13 +75,17 @@ describe('a view writes the choice it owns to the URL', () => {
       page.resolve(usageUrl.reading, usageUrl.defaults)
       page.resolve(LoadDashboard, loaded(page.model.dashboardKey))
       page.send(UsageMessage.ChoseRange({ range: '30d' }))
-      page.expectHas(UsageUrl.save({ tab: 'overview', filters: page.model.filters, requests: page.model.requestFilters, mode: 'push' }))
+      page.expectHas(
+        UsageUrl.save({ tab: 'overview', filters: page.model.filters, requests: page.model.requestFilters, sorts: UsageUrl.sortsOf(page.model), mode: 'push' }),
+      )
       Effect.runSync(usageUrl.write({ range: '30d' }, 'push'))
       page.resolve(usageUrl.writing, undefined)
       page.resolve(LoadDashboard, loaded(page.model.dashboardKey))
       assert.include(search(), 'p.usage.range=30d')
       page.send(UsageMessage.ChoseGroup({ group: 'account' }))
-      page.expectHas(UsageUrl.save({ tab: 'overview', filters: page.model.filters, requests: page.model.requestFilters, mode: 'push' }))
+      page.expectHas(
+        UsageUrl.save({ tab: 'overview', filters: page.model.filters, requests: page.model.requestFilters, sorts: UsageUrl.sortsOf(page.model), mode: 'push' }),
+      )
       Effect.runSync(usageUrl.write({ group: 'account' }, 'push'))
       page.resolve(usageUrl.writing, undefined)
       page.resolve(LoadDashboard, loaded(page.model.dashboardKey))
@@ -89,7 +93,14 @@ describe('a view writes the choice it owns to the URL', () => {
 
       // Back: the address bar names the last window again, and the page follows it without another choice.
       globalThis.history.replaceState(null, '', '/?p.usage.range=30d')
-      page.send(UsageMessage.UrlState({ tab: 'overview', filters: { ...page.model.filters, group: 'model' }, requests: page.model.requestFilters }))
+      page.send(
+        UsageMessage.UrlState({
+          tab: 'overview',
+          filters: { ...page.model.filters, group: 'model' },
+          requests: page.model.requestFilters,
+          sorts: UsageUrl.sortsOf(page.model),
+        }),
+      )
       assert.strictEqual(page.model.filters.group, 'model')
       assert.strictEqual(page.model.filters.range, '30d')
       page.resolve(LoadDashboard, loaded(page.model.dashboardKey))
