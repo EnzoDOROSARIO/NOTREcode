@@ -32,22 +32,27 @@ MAOCODE_FLEET_DIR=~/dev/maocode-threads tooling/land-line/land-line.sh <tip-comm
    client (their tests print the measurement when they fail). A budget within 60 B of its measurement moves to the next
    hundred above it, in one `build:` commit with a `Budget-Raise:` trailer per number.
 7. **Refuses stale captures**: `node --run captures:check` must say every committed capture shows its current UI.
-8. **Pushes** the tip as `<bookmark>`, appends it to `$MAOCODE_FLEET_DIR/land-remote.txt`, runs `land-remote.sh` and
-   prints the lander's verdict. On a refusal it also prints the size of main's **known reds**
-   (`$MAOCODE_FLEET_DIR/known-reds.txt`, see the plan-and-delegate skill §11) so you can tell main's reds from the line's.
+8. **Pushes** the tip as `<bookmark>` and **enqueues** it (`landq.sh enqueue`, [tooling/land-queue](../land-queue/README.md)),
+   then returns: it never waits on the lander. A detached follower waits for the entry's verdict, writes it to
+   `$MAOCODE_FLEET_DIR/landq/follow-<seq>-<bookmark>.log` and runs `LAND_LINE_AFTER_LAND` or `LAND_LINE_ON_REFUSAL`. On
+   a refusal it also prints the size of main's **known reds** (`$MAOCODE_FLEET_DIR/known-reds.txt`, see the
+   plan-and-delegate skill §11) so you can tell main's reds from the line's. `LAND_LINE_WAIT=1` blocks until the verdict.
 
 ## Environment
 
 | Variable               | Meaning                                                                                   |
 | ---------------------- | ----------------------------------------------------------------------------------------- |
-| `MAOCODE_FLEET_DIR`    | required: the folder holding `land-remote.sh`, `land-remote.txt` and `land-queue.log`     |
+| `MAOCODE_FLEET_DIR`    | required: the folder holding `landq.sh`, its `landq/` state and `land-queue.log`          |
+| `LAND_LINE_QUEUE`      | the queue script; defaults to `$MAOCODE_FLEET_DIR/landq.sh`                               |
+| `LAND_LINE_WAIT`       | `1`: wait for the verdict instead of returning after the enqueue                          |
 | `LAND_LINE_REPO`       | the jj workspace to work in; defaults to the current one (`jj workspace root`)            |
 | `LAND_LINE_AFTER_LAND` | a shell command run after a `PUSHED` verdict (e.g. restart a live server on the new main) |
 | `LAND_LINE_ON_REFUSAL` | a shell command run after any other verdict, with `$B` set (e.g. fetch the gate logs)     |
 
 Machine names, addresses and paths live in those variables, never in this directory.
 
-Exit codes: 0 landed, 1 bad tip, 2 conflicts left, 3 stale captures, 4 push refused, 5 the lander refused, 64 usage.
+Exit codes: 0 queued (or landed with `LAND_LINE_WAIT=1`), 1 bad tip, 2 conflicts left, 3 stale captures, 4 push refused or
+not enqueued, 5 the lander refused (`LAND_LINE_WAIT=1`), 64 usage.
 
 Provenance: ported from the lead's scratch `land1.sh` (2026-12-06). Its two merge resolvers (`union.py` for Markdown
 indexes, `stamps3.py` for the capture stamps) were not ported: the files they merged are generated or split now. Machine

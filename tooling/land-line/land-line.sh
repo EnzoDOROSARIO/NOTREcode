@@ -106,14 +106,25 @@ case "$CC" in *"every committed capture"*) ;; *) echo "$B: STALE captures, not l
 
 jj bookmark set "$B" -r "$T" --allow-backwards >/dev/null 2>&1
 jj git push -b "$B" >/dev/null 2>&1 || { echo "$B: push refused"; exit 4; }
-(cd "$FLEET" && echo "$B" >>land-remote.txt && timeout 14400 bash land-remote.sh >/dev/null 2>&1)
-V=$(grep "VERDICT agent-imp-$B " "$FLEET/land-queue.log" | tail -1 | cut -c1-240); echo "$V"
-case "$V" in
-  *PUSHED\ \(*) [ -n "${LAND_LINE_AFTER_LAND:-}" ] && bash -c "$LAND_LINE_AFTER_LAND" ;;
-  *)
-    # The lander writes main's known reds after every gate run: say which failures were main's, not this line's.
-    [ -f "$FLEET/known-reds.txt" ] && echo "$B: known reds for $(head -1 "$FLEET/known-reds.txt"): $(grep -c '^red ' "$FLEET/known-reds.txt")"
-    [ -n "${LAND_LINE_ON_REFUSAL:-}" ] && B=$B bash -c "$LAND_LINE_ON_REFUSAL"
-    exit 5
-    ;;
-esac
+# Enqueue, never wait on the lander (2026-12-06: this script ran land-remote.sh, which exited at once while another
+# drainer held its lock, and two such loops waited on each other for two hours). The queue's one consumer lands it; a
+# detached follower runs the after-land or refusal hook when the entry ends. LAND_LINE_WAIT=1 blocks until then.
+LANDQ=${LAND_LINE_QUEUE:-$FLEET/landq.sh}
+Q=$(bash "$LANDQ" enqueue "$B" --by land-line) || { echo "$B: could not enqueue: $Q"; exit 4; }
+echo "$B: $Q"
+SEQ=$(echo "$Q" | awk '/^QUEUED/{print $2; exit}')
+follow() {
+  local V; V=$(bash "$LANDQ" wait "$SEQ")
+  echo "$V"
+  case "$V" in
+    *"	pushed	"*) [ -n "${LAND_LINE_AFTER_LAND:-}" ] && bash -c "$LAND_LINE_AFTER_LAND"; return 0 ;;
+  esac
+  # The lander writes main's known reds after every gate run: say which failures were main's, not this line's.
+  [ -f "$FLEET/known-reds.txt" ] && echo "$B: known reds for $(head -1 "$FLEET/known-reds.txt"): $(grep -c '^red ' "$FLEET/known-reds.txt")"
+  [ -n "${LAND_LINE_ON_REFUSAL:-}" ] && B=$B bash -c "$LAND_LINE_ON_REFUSAL"
+  return 5
+}
+if [ "${LAND_LINE_WAIT:-0}" = 1 ]; then follow; exit $?; fi
+trap - EXIT; jj bookmark delete "$TB" >/dev/null 2>&1
+(follow >>"$FLEET/landq/follow-$SEQ-$B.log" 2>&1 &)
+echo "$B: queued as $SEQ; \`bash $LANDQ status\` shows it, $FLEET/landq/follow-$SEQ-$B.log gets its verdict"
