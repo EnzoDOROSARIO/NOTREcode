@@ -356,6 +356,8 @@ export const clientOperations: ReadonlyArray<string> = [
   'workspaces.list',
   'workspaces.status',
   'workspaces.changes',
+  // The landing board: every workspace with what landing it needs, read from the same records and repositories.
+  'workspaces.landing',
   // The new-thread start bar: what a folder can start from (its bookmarks or branches) and the pick remembered for it, a
   // preference like adding a project. Starting a thread in a new workspace writes the repository, so it is @admin.
   'workspaces.startOptions',
@@ -491,6 +493,7 @@ export const adminOperations: ReadonlyArray<string> = [
   // for it was refused while its CLI knew it.
   'workspaces.snapshot',
   'workspaces.integrate',
+  'workspaces.landAll',
   'workspaces.remove',
   // A workspace recipe carries the environment it exports (names and values) and the untracked files it copies out of the
   // project: reading it hands a credential the project's own variables, so it is an owner read like the create it

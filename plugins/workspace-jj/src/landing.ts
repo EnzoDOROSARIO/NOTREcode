@@ -1,0 +1,227 @@
+import { contribute, type Contribution, Kernel } from '@maocode/kernel'
+import { questionsList } from '@maocode/agent-loop/questions'
+import { runsList } from '@maocode/runs/contracts'
+import { threadsGet } from '@maocode/threads/contracts'
+import { Clock, Effect, type FileSystem } from 'effect'
+import {
+  type LandAllOutcome,
+  type LandingProject,
+  type LandingRow,
+  type Workspace,
+  type WorkspaceRepo,
+  workspaceRepos,
+  workspacesIntegrate,
+  workspacesLandAll,
+  workspacesLanding,
+} from './contracts.ts'
+import type { Git } from './git.ts'
+import type { Jj } from './jj.ts'
+import { type LandingFacts, LandingModel } from './landing-model.ts'
+import type { WorkspaceStore } from './store.ts'
+
+/** DSH's default stale window: work main moved past and nobody touched for a week is not offered as Ready. */
+const defaultStaleAfterDays = 7
+
+/** jj processes one board read keeps running at once: two per workspace, bounded so a 600-workspace read stays polite. */
+const readConcurrency = 4
+
+/** One pending revision per line: conflict, emptiness, committer time (epoch seconds), the description's first line. */
+const pendingTemplate = String.raw`if(conflict, "c", "-") ++ "\t" ++ if(empty, "e", "-") ++ "\t" ++ committer.timestamp().utc().format("%s") ++ "\t" ++ description.first_line() ++ "\n"`
+
+interface RepoFacts {
+  readonly pending: number
+  readonly conflicted: number
+  readonly undescribed: number
+  readonly behind: number | null
+  readonly changedAt: number | null
+}
+
+const parsePending = (output: string): Omit<RepoFacts, 'behind'> => {
+  const lines = output
+    .split('\n')
+    .filter(line => line !== '')
+    .map(line => {
+      const [conflict = '-', empty = '-', seconds = '', ...description] = line.split('\t')
+      return { conflicted: conflict === 'c', empty: empty === 'e', at: Number(seconds) * 1000, description: description.join('\t') }
+    })
+    .filter(revision => !revision.empty)
+  const times = lines.map(revision => revision.at).filter(Number.isFinite)
+  return {
+    pending: lines.length,
+    conflicted: lines.filter(revision => revision.conflicted).length,
+    undescribed: lines.filter(revision => LandingModel.isPlaceholder(revision.description)).length,
+    changedAt: times.length === 0 ? null : Math.max(...times),
+  }
+}
+
+const projectName = (project: string): string =>
+  project
+    .split('/')
+    .filter(part => part !== '')
+    .at(-1) ?? project
+
+/**
+ * `workspaces.landing` and `workspaces.landAll`: the landing board across every project (DSH's Workspaces page, GitHub's
+ * pull request dashboard), read from the workspace records, two VCS reads per repository and the thread's runs and
+ * questions. A repository that cannot be read leaves its row's counts unknown instead of failing the board.
+ */
+export const landingContributions = (deps: {
+  readonly store: WorkspaceStore
+  readonly jj: Jj
+  readonly git: Git
+  readonly fs: FileSystem.FileSystem
+}): ReadonlyArray<Contribution> => {
+  const { store, jj, git, fs } = deps
+
+  const isGit = (repo: WorkspaceRepo) => repo.vcs === 'git'
+
+  const repoFacts = (repo: WorkspaceRepo): Effect.Effect<RepoFacts> =>
+    Effect.gen(function* () {
+      if (isGit(repo)) {
+        const revisions = yield* git.revisions({ cwd: repo.path, base: repo.base })
+        const newest = yield* git.text(['log', '-1', '--format=%ct', `${repo.base}..HEAD`], { cwd: repo.path })
+        const behind = yield* git.text(['rev-list', '--count', `HEAD..${repo.base}`], { cwd: repo.path })
+        const work = revisions.filter(revision => !revision.empty)
+        return {
+          pending: work.length,
+          conflicted: work.filter(revision => revision.conflicted).length,
+          undescribed: work.filter(revision => LandingModel.isPlaceholder(revision.description)).length,
+          behind: Number.isFinite(Number(behind)) ? Number(behind) : null,
+          changedAt: newest === '' ? null : Number(newest) * 1000,
+        }
+      }
+      const pending = parsePending(yield* jj.text(['log', '-r', `(${repo.base})..@`, '--no-graph', '-T', pendingTemplate], { cwd: repo.path }))
+      const behind = yield* jj.text(['log', '-r', `(@..(${repo.base})) ~ empty()`, '--no-graph', '-T', '"x"'], { cwd: repo.path }).pipe(
+        Effect.map(marks => marks.length),
+        Effect.orElseSucceed(() => null),
+      )
+      return { ...pending, behind }
+    }).pipe(Effect.orElseSucceed((): RepoFacts => ({ pending: 0, conflicted: 0, undescribed: 0, behind: null, changedAt: null })))
+
+  const withRepos = (workspace: Workspace) =>
+    workspace.vcs === 'multi' ? Effect.map(store.repos(workspace.thread), repos => ({ ...workspace, repos })) : Effect.succeed(workspace)
+
+  /** Who is working and who waits on the person: `unknown` when neither the runs nor the questions plugin answered. */
+  const activity = Effect.gen(function* () {
+    const kernel = yield* Kernel
+    const runs = yield* kernel.invoke(runsList, { states: ['queued', 'running', 'waitingApproval'], limit: 1000 }).pipe(Effect.option)
+    const questions = yield* kernel.invoke(questionsList, { status: 'pending', limit: 200 }).pipe(Effect.option)
+    const working = new Set<string>()
+    const waiting = new Map<string, 'question' | 'approval'>()
+    for (const run of runs._tag === 'Some' ? runs.value : []) {
+      if (run.threadId === null) continue
+      if (run.state === 'waitingApproval') waiting.set(run.threadId, 'approval')
+      else working.add(run.threadId)
+    }
+    for (const question of questions._tag === 'Some' ? questions.value : []) if (question.threadId !== null) waiting.set(question.threadId, 'question')
+    return { working, waiting, known: runs._tag === 'Some' || questions._tag === 'Some' }
+  })
+
+  const board = (input: { readonly project?: string | undefined; readonly staleAfterDays?: number | undefined }) =>
+    Effect.gen(function* () {
+      const kernel = yield* Kernel
+      const now = yield* Clock.currentTimeMillis
+      const staleAfterDays = input.staleAfterDays ?? defaultStaleAfterDays
+      const workspaces = yield* store.list(input.project)
+      const live = yield* activity
+      const rows = yield* Effect.forEach(
+        workspaces,
+        recorded =>
+          Effect.gen(function* () {
+            const workspace = yield* withRepos(recorded)
+            const missing = !(yield* fs.exists(workspace.path).pipe(Effect.orElseSucceed(() => false)))
+            const perRepo = missing ? [] : yield* Effect.forEach(workspaceRepos(workspace), repoFacts, { concurrency: 1 })
+            const behinds = perRepo.map(each => each.behind)
+            const times = perRepo.flatMap(each => (each.changedAt === null ? [] : [each.changedAt]))
+            const facts: LandingFacts = {
+              pending: perRepo.reduce((sum, each) => sum + each.pending, 0),
+              conflicted: perRepo.reduce((sum, each) => sum + each.conflicted, 0),
+              undescribed: perRepo.reduce((sum, each) => sum + each.undescribed, 0),
+              behind: behinds.length === 0 || behinds.includes(null) ? null : behinds.reduce<number>((sum, each) => sum + (each ?? 0), 0),
+              changedAt: times.length === 0 ? null : Math.max(...times),
+              missing,
+              working: live.working.has(workspace.thread),
+              waiting: live.waiting.get(workspace.thread) ?? null,
+            }
+            const verdict = LandingModel.classify({ facts, now, staleAfterDays, base: workspace.base })
+            const title = yield* kernel.invoke(threadsGet, { thread: workspace.thread }).pipe(
+              Effect.map(thread => thread.title),
+              Effect.orElseSucceed(() => ''),
+            )
+            return {
+              project: workspace.project,
+              row: {
+                thread: workspace.thread,
+                title,
+                workspace: workspace.name,
+                path: workspace.path,
+                base: workspace.base,
+                pending: facts.pending,
+                behind: facts.behind,
+                state: verdict.state,
+                reason: verdict.reason,
+                changedAt: facts.changedAt,
+              } satisfies LandingRow,
+            }
+          }),
+        { concurrency: readConcurrency },
+      )
+      const byProject = Map.groupBy(rows, entry => entry.project)
+      const projects = [...byProject].map(([project, entries]): LandingProject => {
+        const ordered = LandingModel.order(entries.map(entry => entry.row))
+        return { project, name: projectName(project), counts: LandingModel.counts(ordered), rows: ordered }
+      })
+      return { projects: LandingModel.orderProjects(projects), activity: live.known ? ('known' as const) : ('unknown' as const) }
+    })
+
+  return [
+    contribute(workspacesLanding).impl({ name: 'workspace', strength: 'default', run: input => board(input) }),
+    contribute(workspacesLandAll).impl({
+      name: 'workspace',
+      strength: 'default',
+      run: input =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const read = yield* board({ project: input.project })
+          const ready = read.projects.flatMap(project => project.rows).filter(row => row.state === 'ready')
+          if (input.confirm !== true)
+            return {
+              project: input.project,
+              outcomes: ready.map((row): LandAllOutcome => ({
+                thread: row.thread,
+                title: row.title,
+                outcome: 'planned',
+                note: `Lands ${row.pending} onto ${row.base}`,
+              })),
+            }
+          // One after the other, oldest change first: each landing moves the base the next one rebases onto.
+          const outcomes = yield* Effect.forEach(
+            ready.toReversed(),
+            row =>
+              kernel.invoke(workspacesIntegrate, { thread: row.thread }).pipe(
+                Effect.map((landed): LandAllOutcome =>
+                  landed.conflicts.length > 0
+                    ? { thread: row.thread, title: row.title, outcome: 'conflicted', note: `${landed.conflicts.length} conflicted against ${landed.base}` }
+                    : landed.baseAdvanced
+                      ? { thread: row.thread, title: row.title, outcome: 'landed', note: `Landed ${landed.revisions.length} on ${landed.base}` }
+                      : { thread: row.thread, title: row.title, outcome: 'failed', note: landed.note ?? `${landed.base} did not move` },
+                ),
+                Effect.catch(error =>
+                  Effect.succeed<LandAllOutcome>({
+                    thread: row.thread,
+                    title: row.title,
+                    outcome: 'failed',
+                    note:
+                      'hint' in error && typeof error.hint === 'string'
+                        ? error.hint
+                        : `It did not land: run \`mao workspaces integrate ${row.thread}\` to see why.`,
+                  }),
+                ),
+              ),
+            { concurrency: 1 },
+          )
+          return { project: input.project, outcomes }
+        }),
+    }),
+  ]
+}

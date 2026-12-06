@@ -803,7 +803,92 @@ export const workspacesStartThread = defineOperation({
   ]),
 })
 
+/**
+ * Where one thread workspace stands with landing (DSH's Workspaces page): `needs-you` waits on the person (a question, an
+ * approval, a missing description), `ready` can land, `blocked` cannot yet (a conflict, a working agent, a missing
+ * folder), `stale` is work the base moved past that nobody touched for the stale window, `clean` has nothing to land.
+ */
+export const LandingState = Schema.Literals(['needs-you', 'ready', 'blocked', 'stale', 'clean'])
+export type LandingState = typeof LandingState.Type
+
+const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
+
+export const LandingRow = Schema.Struct({
+  thread: Schema.String,
+  /** The thread's title; `''` when the thread is gone. */
+  title: Schema.String,
+  /** The workspace's name (its directory's), for the copy action and a gone thread's row. */
+  workspace: Schema.String,
+  path: Schema.String,
+  base: Schema.String,
+  /** Revisions above the base that are not the empty working copy. */
+  pending: Count,
+  /** Revisions the base has that the workspace lacks; null when it could not be counted. */
+  behind: Schema.NullOr(Count),
+  state: LandingState,
+  /** Why it waits on the person or is blocked, in one sentence; `''` otherwise. */
+  reason: Schema.String,
+  /** When its newest pending revision was last rewritten, epoch ms; null when it has none. */
+  changedAt: Schema.NullOr(Schema.Number),
+})
+export type LandingRow = typeof LandingRow.Type
+
+export const LandingCounts = Schema.Struct({ needsYou: Count, ready: Count, blocked: Count, stale: Count, clean: Count })
+export type LandingCounts = typeof LandingCounts.Type
+
+export const LandingProject = Schema.Struct({
+  /** Absolute path of the project, as `workspaces.list` records it. */
+  project: Schema.String,
+  /** Its last path segment: what a section header says. */
+  name: Schema.String,
+  counts: LandingCounts,
+  rows: Schema.Array(LandingRow),
+})
+export type LandingProject = typeof LandingProject.Type
+
+export const workspacesLanding = defineOperation({
+  id: 'workspaces.landing',
+  kind: 'query',
+  description:
+    'Every thread workspace, grouped by project, with what landing it needs: pending revisions, how far its base moved ahead, and one state (needs-you, ready, blocked, stale, clean) with the reason, plus each project’s counts. Projects that wait on the person come first. `activity` is `unknown` when no runs or questions plugin answered, so a working thread may read as ready. Read-only.',
+  input: Schema.Struct({
+    project: Schema.optionalKey(Schema.String).annotate({ description: 'Only this project (its absolute path, as `mao workspaces list` prints it).' }),
+    staleAfterDays: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 365 }))).annotate({
+      description: 'Days without a change after which work the base moved past is stale; 0 turns the rule off. Default 7.',
+    }),
+  }),
+  output: Schema.Struct({
+    projects: Schema.Array(LandingProject),
+    activity: Schema.Literals(['known', 'unknown']),
+  }),
+  error: Schema.Union([WorkspaceStorageFailure]),
+})
+
+/** One workspace a Land all touched: landed, stopped by a conflict, or refused with the reason. */
+export const LandAllOutcome = Schema.Struct({
+  thread: Schema.String,
+  title: Schema.String,
+  outcome: Schema.Literals(['landed', 'conflicted', 'failed', 'planned']),
+  /** What happened, or why it did not land, in one sentence. */
+  note: Schema.String,
+})
+export type LandAllOutcome = typeof LandAllOutcome.Type
+
+export const workspacesLandAll = defineOperation({
+  id: 'workspaces.landAll',
+  kind: 'mutation',
+  description: `Lands every ready thread workspace of one project, one after the other, through \`workspaces.integrate\` (a conflict is reported, never forced, and the next one still lands). Without \`confirm: true\` it changes nothing and returns the workspaces it would land as \`planned\`. Never pushes. ${mutates}`,
+  input: Schema.Struct({
+    project: Schema.String.annotate({ description: 'The project whose ready workspaces land (its absolute path).' }),
+    confirm: Schema.optionalKey(Schema.Boolean).annotate({ description: 'true lands them; omitted returns the plan and changes nothing.' }),
+  }),
+  output: Schema.Struct({ project: Schema.String, outcomes: Schema.Array(LandAllOutcome) }),
+  error: Schema.Union([WorkspaceStorageFailure]),
+})
+
 export const workspaceOperations = [
+  workspacesLanding,
+  workspacesLandAll,
   workspacesProject,
   threadPullRequestOpen,
   threadPullRequestList,

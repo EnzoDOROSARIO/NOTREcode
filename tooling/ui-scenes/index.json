@@ -16906,6 +16906,32 @@
                     ]
                   },
                   {
+                    "id": "checkbox",
+                    "title": "Checkbox",
+                    "group": "Forms",
+                    "source": "h.input.attr('type', 'checkbox') // painted by the design preset; no import",
+                    "declaredBy": "@maocode/web-plugin/kit-entries",
+                    "covers": [],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "ticked-unticked",
+                        "label": "Ticked and unticked",
+                        "states": ["default", "selected"],
+                        "code": ""
+                      },
+                      {
+                        "id": "disabled",
+                        "label": "Disabled, ticked and unticked",
+                        "states": ["disabled"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "select-field",
                     "title": "Select field",
                     "group": "Forms",
@@ -19155,6 +19181,32 @@
                     ]
                   },
                   {
+                    "id": "checkbox",
+                    "title": "Checkbox",
+                    "group": "Forms",
+                    "source": "h.input.attr('type', 'checkbox') // painted by the design preset; no import",
+                    "declaredBy": "@maocode/web-plugin/kit-entries",
+                    "covers": [],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "ticked-unticked",
+                        "label": "Ticked and unticked",
+                        "states": ["default", "selected"],
+                        "code": ""
+                      },
+                      {
+                        "id": "disabled",
+                        "label": "Disabled, ticked and unticked",
+                        "states": ["disabled"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "select-field",
                     "title": "Select field",
                     "group": "Forms",
@@ -21376,6 +21428,32 @@
                         "id": "open",
                         "label": "Open: output tail and foot",
                         "states": ["open"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "checkbox",
+                    "title": "Checkbox",
+                    "group": "Forms",
+                    "source": "h.input.attr('type', 'checkbox') // painted by the design preset; no import",
+                    "declaredBy": "@maocode/web-plugin/kit-entries",
+                    "covers": [],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "ticked-unticked",
+                        "label": "Ticked and unticked",
+                        "states": ["default", "selected"],
+                        "code": ""
+                      },
+                      {
+                        "id": "disabled",
+                        "label": "Disabled, ticked and unticked",
+                        "states": ["disabled"],
                         "code": ""
                       }
                     ]
@@ -24583,6 +24661,32 @@
                     ]
                   },
                   {
+                    "id": "checkbox",
+                    "title": "Checkbox",
+                    "group": "Forms",
+                    "source": "h.input.attr('type', 'checkbox') // painted by the design preset; no import",
+                    "declaredBy": "@maocode/web-plugin/kit-entries",
+                    "covers": [],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "ticked-unticked",
+                        "label": "Ticked and unticked",
+                        "states": ["default", "selected"],
+                        "code": ""
+                      },
+                      {
+                        "id": "disabled",
+                        "label": "Disabled, ticked and unticked",
+                        "states": ["disabled"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "select-field",
                     "title": "Select field",
                     "group": "Forms",
@@ -27506,6 +27610,334 @@
                 ],
                 "statusChanges": [],
                 "newCommits": 7
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "plugin": "workspace-jj",
+    "file": "plugins/workspace-jj/ui/scenes.ts",
+    "scenes": [
+      {
+        "id": "workspace-jj-empty",
+        "label": "No thread workspace yet",
+        "state": "empty",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "workspaces.landing",
+            "reply": {
+              "ok": true,
+              "output": {
+                "projects": [],
+                "activity": "known"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "workspace-jj-loading",
+        "label": "Reading the workspaces",
+        "state": "loading",
+        "viewport": "desktop",
+        "fixtures": []
+      },
+      {
+        "id": "workspace-jj-error",
+        "label": "The read failed",
+        "state": "error",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "workspaces.landing",
+            "reply": {
+              "ok": false,
+              "error": "WorkspaceStorageFailure: database is locked — check the SQLite file"
+            }
+          }
+        ]
+      },
+      {
+        "id": "workspace-jj-populated",
+        "label": "Two projects with what needs you, what is ready, blocked or stale",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "workspaces.landing",
+            "reply": {
+              "ok": true,
+              "output": {
+                "projects": [
+                  {
+                    "project": "/home/dev/maocode",
+                    "name": "maocode",
+                    "counts": {
+                      "needsYou": 1,
+                      "ready": 2,
+                      "blocked": 1,
+                      "stale": 1,
+                      "clean": 1
+                    },
+                    "rows": [
+                      {
+                        "thread": "ask1",
+                        "title": "Rename the queue panel",
+                        "workspace": "thread-ask1",
+                        "path": "/home/dev/maocode-threads/thread-ask1",
+                        "base": "main",
+                        "pending": 1,
+                        "behind": 0,
+                        "state": "needs-you",
+                        "reason": "Waiting for your answer",
+                        "changedAt": 1765996400000
+                      },
+                      {
+                        "thread": "rdy1",
+                        "title": "Add the landing board to Workspaces",
+                        "workspace": "thread-rdy1",
+                        "path": "/home/dev/maocode-threads/thread-rdy1",
+                        "base": "main",
+                        "pending": 2,
+                        "behind": 3,
+                        "state": "ready",
+                        "reason": "",
+                        "changedAt": 1765996400000
+                      },
+                      {
+                        "thread": "rdy2",
+                        "title": "Fix the login redirect after sign-in",
+                        "workspace": "thread-rdy2",
+                        "path": "/home/dev/maocode-threads/thread-rdy2",
+                        "base": "main",
+                        "pending": 1,
+                        "behind": 0,
+                        "state": "ready",
+                        "reason": "",
+                        "changedAt": 1765996400000
+                      },
+                      {
+                        "thread": "cfl1",
+                        "title": "Split the settings search",
+                        "workspace": "thread-cfl1",
+                        "path": "/home/dev/maocode-threads/thread-cfl1",
+                        "base": "main",
+                        "pending": 2,
+                        "behind": 6,
+                        "state": "blocked",
+                        "reason": "1 conflicted revision against main",
+                        "changedAt": 1765996400000
+                      },
+                      {
+                        "thread": "old1",
+                        "title": "Theme tokens audit",
+                        "workspace": "thread-old1",
+                        "path": "/home/dev/maocode-threads/thread-old1",
+                        "base": "main",
+                        "pending": 2,
+                        "behind": 40,
+                        "state": "stale",
+                        "reason": "No change in 9 days; main moved 40 ahead",
+                        "changedAt": 1765222400000
+                      },
+                      {
+                        "thread": "cln1",
+                        "title": "Settings search experiment",
+                        "workspace": "thread-cln1",
+                        "path": "/home/dev/maocode-threads/thread-cln1",
+                        "base": "main",
+                        "pending": 0,
+                        "behind": 0,
+                        "state": "clean",
+                        "reason": "",
+                        "changedAt": null
+                      }
+                    ]
+                  },
+                  {
+                    "project": "/home/dev/dshfiles",
+                    "name": "dshfiles",
+                    "counts": {
+                      "needsYou": 0,
+                      "ready": 1,
+                      "blocked": 1,
+                      "stale": 0,
+                      "clean": 0
+                    },
+                    "rows": [
+                      {
+                        "thread": "rdy3",
+                        "title": "Port the Usage page",
+                        "workspace": "thread-rdy3",
+                        "path": "/home/dev/maocode-threads/thread-rdy3",
+                        "base": "main",
+                        "pending": 2,
+                        "behind": 0,
+                        "state": "ready",
+                        "reason": "",
+                        "changedAt": 1765996400000
+                      },
+                      {
+                        "thread": "wrk1",
+                        "title": "Bundle size report",
+                        "workspace": "thread-wrk1",
+                        "path": "/home/dev/maocode-threads/thread-wrk1",
+                        "base": "main",
+                        "pending": 2,
+                        "behind": 0,
+                        "state": "blocked",
+                        "reason": "The agent is still working",
+                        "changedAt": 1765996400000
+                      }
+                    ]
+                  }
+                ],
+                "activity": "known"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "workspace-jj-phone",
+        "label": "The landing board on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "workspaces.landing",
+            "reply": {
+              "ok": true,
+              "output": {
+                "projects": [
+                  {
+                    "project": "/home/dev/maocode",
+                    "name": "maocode",
+                    "counts": {
+                      "needsYou": 1,
+                      "ready": 2,
+                      "blocked": 1,
+                      "stale": 1,
+                      "clean": 1
+                    },
+                    "rows": [
+                      {
+                        "thread": "ask1",
+                        "title": "Rename the queue panel",
+                        "workspace": "thread-ask1",
+                        "path": "/home/dev/maocode-threads/thread-ask1",
+                        "base": "main",
+                        "pending": 1,
+                        "behind": 0,
+                        "state": "needs-you",
+                        "reason": "Waiting for your answer",
+                        "changedAt": 1765996400000
+                      },
+                      {
+                        "thread": "rdy1",
+                        "title": "Add the landing board to Workspaces",
+                        "workspace": "thread-rdy1",
+                        "path": "/home/dev/maocode-threads/thread-rdy1",
+                        "base": "main",
+                        "pending": 2,
+                        "behind": 3,
+                        "state": "ready",
+                        "reason": "",
+                        "changedAt": 1765996400000
+                      },
+                      {
+                        "thread": "rdy2",
+                        "title": "Fix the login redirect after sign-in",
+                        "workspace": "thread-rdy2",
+                        "path": "/home/dev/maocode-threads/thread-rdy2",
+                        "base": "main",
+                        "pending": 1,
+                        "behind": 0,
+                        "state": "ready",
+                        "reason": "",
+                        "changedAt": 1765996400000
+                      },
+                      {
+                        "thread": "cfl1",
+                        "title": "Split the settings search",
+                        "workspace": "thread-cfl1",
+                        "path": "/home/dev/maocode-threads/thread-cfl1",
+                        "base": "main",
+                        "pending": 2,
+                        "behind": 6,
+                        "state": "blocked",
+                        "reason": "1 conflicted revision against main",
+                        "changedAt": 1765996400000
+                      },
+                      {
+                        "thread": "old1",
+                        "title": "Theme tokens audit",
+                        "workspace": "thread-old1",
+                        "path": "/home/dev/maocode-threads/thread-old1",
+                        "base": "main",
+                        "pending": 2,
+                        "behind": 40,
+                        "state": "stale",
+                        "reason": "No change in 9 days; main moved 40 ahead",
+                        "changedAt": 1765222400000
+                      },
+                      {
+                        "thread": "cln1",
+                        "title": "Settings search experiment",
+                        "workspace": "thread-cln1",
+                        "path": "/home/dev/maocode-threads/thread-cln1",
+                        "base": "main",
+                        "pending": 0,
+                        "behind": 0,
+                        "state": "clean",
+                        "reason": "",
+                        "changedAt": null
+                      }
+                    ]
+                  },
+                  {
+                    "project": "/home/dev/dshfiles",
+                    "name": "dshfiles",
+                    "counts": {
+                      "needsYou": 0,
+                      "ready": 1,
+                      "blocked": 1,
+                      "stale": 0,
+                      "clean": 0
+                    },
+                    "rows": [
+                      {
+                        "thread": "rdy3",
+                        "title": "Port the Usage page",
+                        "workspace": "thread-rdy3",
+                        "path": "/home/dev/maocode-threads/thread-rdy3",
+                        "base": "main",
+                        "pending": 2,
+                        "behind": 0,
+                        "state": "ready",
+                        "reason": "",
+                        "changedAt": 1765996400000
+                      },
+                      {
+                        "thread": "wrk1",
+                        "title": "Bundle size report",
+                        "workspace": "thread-wrk1",
+                        "path": "/home/dev/maocode-threads/thread-wrk1",
+                        "base": "main",
+                        "pending": 2,
+                        "behind": 0,
+                        "state": "blocked",
+                        "reason": "The agent is still working",
+                        "changedAt": 1765996400000
+                      }
+                    ]
+                  }
+                ],
+                "activity": "known"
               }
             }
           }

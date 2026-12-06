@@ -2,399 +2,380 @@
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import type { Revision, Workspace } from '../src/contracts.ts'
+import { IslandEvents } from '@maocode/web-plugin'
 import { Effect } from 'effect'
-import { AskConfirm, CopyPath, Integrate, LoadDiff, LoadWorkspaces, Remove, WorkspacesMessage, WorkspacesNoDeps } from '../src/ui/workspaces.ts'
+import type { LandingProject, LandingRow, LandingState } from '../src/contracts.ts'
+import { LandingModel } from '../src/landing-model.ts'
+import {
+  AskConfirm,
+  CopyPath,
+  Integrate,
+  LandAll,
+  LoadBoard,
+  LoadDiff,
+  PlanLandAll,
+  Remove,
+  WorkspacesMessage,
+  WorkspacesNoDeps,
+  workspacesUrl,
+} from '../src/ui/workspaces.ts'
 
 /**
- * The Workspaces panel (`plans/work/ui-parity.md` W1): its empty state, its failure alert, one row per recorded workspace
- * with the status `workspaces.status` reported, the patch `workspaces.diff` shows, and both writes behind a
- * confirmation — nothing is integrated or removed on the first click.
+ * The Workspaces panel as a landing board (owner round 50, after DSH's Workspaces page): one collapsible section per
+ * project with its counts and its Land all ready, one row per thread workspace with its state and reason, filters by
+ * state across every project, links to the thread and its Review, and every write behind a confirmation. The filter and
+ * the folded projects are each panel's own.
  */
 
-const workspace = (thread: string, options?: { readonly base?: string; readonly name?: string; readonly path?: string }): Workspace => ({
+const now = 1_800_000_000_000
+
+const row = (thread: string, state: LandingState, overrides: Partial<LandingRow> = {}): LandingRow => ({
   thread,
-  project: '/p/maocode',
-  name: options?.name ?? `thread-${thread}`,
-  path: options?.path ?? `/p/maocode-threads/thread-${thread}`,
-  base: options?.base ?? 'main@origin',
-  vcs: 'jj',
-  createdAt: 1_700_000_000_000,
-  repos: [],
+  title: `Thread ${thread}`,
+  workspace: `thread-${thread}`,
+  path: `/p/threads/thread-${thread}`,
+  base: 'main',
+  pending: state === 'clean' ? 0 : 2,
+  behind: 0,
+  state,
+  reason: '',
+  changedAt: now - 3_600_000,
+  ...overrides,
 })
 
-const revision = (changeId: string, description: string, conflicted = false, empty = false): Revision => ({
-  changeId,
-  commitId: `${changeId}abcdef`,
-  description,
-  conflicted,
-  empty,
+const project = (path: string, rows: ReadonlyArray<LandingRow>): LandingProject => ({
+  project: path,
+  name: path.split('/').at(-1) ?? path,
+  counts: LandingModel.counts(rows),
+  rows: [...rows],
 })
 
-const statusOf = { A: 'added', M: 'modified', D: 'deleted', R: 'renamed' } as const
+const maocode = project('/p/maocode', [
+  row('ask', 'needs-you', { reason: 'Waiting for your answer' }),
+  row('r1', 'ready', { behind: 3 }),
+  row('r2', 'ready'),
+  row('conflict', 'blocked', { reason: '1 conflicted revision against main' }),
+  row('old', 'stale', { reason: 'No change in 9 days; main moved 40 ahead', behind: 40 }),
+])
+const dshfiles = project('/p/dshfiles', [row('d1', 'ready'), row('done', 'clean')])
 
-/** A row as `workspaces.status` and `threads.get` answer it; `changes` is one `M path` line per changed file. */
-const row = (
-  thread: string,
-  changes: string,
-  revisions: ReadonlyArray<Revision> = [],
-  options?: { readonly name?: string; readonly path?: string; readonly title?: string },
-) => ({
-  workspace: workspace(thread, options),
-  title: options?.title ?? '',
-  revisions: [...revisions],
-  files: changes
-    .split('\n')
-    .filter(line => line.trim() !== '')
-    .map(line => ({
-      path: line.slice(2),
-      status: statusOf[line[0] === 'A' || line[0] === 'D' || line[0] === 'R' ? line[0] : 'M'],
-      additions: null,
-      deletions: null,
-    })),
-})
+const loaded = (projects: ReadonlyArray<LandingProject>) => WorkspacesMessage.Loaded({ projects: [...projects], activity: 'known', now })
+
+/** A scene whose URL read answered with the defaults: no filter, nothing folded. */
+const fresh = () => Effect.map(HtmlScene.make(WorkspacesNoDeps, {}), s => s.resolve(workspacesUrl.reading, workspacesUrl.defaults))
 
 const inRow = (thread: string, locator: Locator.Locator) => Locator.inside(Locator.attr('data-workspace', thread), locator)
-
+const inProject = (path: string, locator: Locator.Locator) => Locator.inside(Locator.attr('data-project', path), locator)
 const button = (name: string) => HtmlLocator.role('button', { name })
 
-/** The row's `⋯` control: the one overflow, where the destructive action lives. */
-const menu = (thread: string) => inRow(thread, Locator.attr('data-action', 'menu'))
-
-/** Remove, the menu's last item: a row never draws it outside the menu. */
-const removeItem = (thread: string) => inRow(thread, Locator.attr('data-action', 'remove'))
-
-describe('Workspaces on Effect UI', () => {
-  it.effect('scene: with no workspace recorded it says how one is made', () =>
+describe('Workspaces landing board on Effect UI', () => {
+  it.effect('scene: before the first read it shows the rows coming; with no workspace it says how one is made', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(WorkspacesNoDeps, {})
-      s.expectExact(LoadWorkspaces)
-        // Owner round 9: before the first read answers, the panel says it is reading, never that there is none.
+      const s = yield* fresh()
+      s.expect(Locator.attr('data-workspaces-reading'))
+        .toExist()
         .expect(Locator.text('No thread workspace yet'))
         .toBeAbsent()
-        .expect(Locator.text('Reading the workspaces…'))
-        .toExist()
-        .resolve(LoadWorkspaces, WorkspacesMessage.Loaded({ rows: [] }))
+        .resolve(LoadBoard, loaded([]))
         .expect(Locator.text('No thread workspace yet'))
         .toExist()
     }),
   )
 
-  it.effect('scene: a failed read shows why as an alert', () =>
+  it.effect('scene: a failed read shows why as an alert, and no empty state claims there is none', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(WorkspacesNoDeps, {})
-      s.resolve(LoadWorkspaces, WorkspacesMessage.Failed({ message: 'Disconnected: retry' }))
+      const s = yield* fresh()
+      s.resolve(LoadBoard, WorkspacesMessage.Failed({ message: 'Disconnected: retry' }))
         .expect(HtmlLocator.role('alert'))
-        .toHaveText('Disconnected: retry')
-        // A failed read knows nothing about the list: no empty state claims there is no workspace.
+        .toHaveText(/^Disconnected: retry/)
         .expect(Locator.text('No thread workspace yet'))
+        .toBeAbsent()
+        // The alert's Retry reads the board again.
+        .click(button('Retry'))
+        .expectExact(LoadBoard)
+        .resolve(LoadBoard, loaded([]))
+    }),
+  )
+
+  it.effect('scene: one section per project, its counts in its header, the one that needs you first', () =>
+    Effect.gen(function* () {
+      const s = yield* fresh()
+      s.resolve(LoadBoard, loaded([maocode, dshfiles]))
+        .expect(Locator.attr('data-project'))
+        .toHaveCount(2)
+        .expect(inProject('/p/maocode', Locator.attr('data-project-counts')))
+        .toHaveText(/1 needs you\s*2 ready\s*1 blocked\s*1 stale/)
+        // A zero is not drawn: maocode has nothing done, dshfiles nothing blocked.
+        .expect(inProject('/p/maocode', Locator.attr('data-count', 'clean')))
+        .toBeAbsent()
+        .expect(inProject('/p/dshfiles', Locator.attr('data-project-counts')))
+        .toHaveText(/1 ready\s*1 done/)
+        .expect(inProject('/p/maocode', Locator.attr('data-workspace')))
+        .toHaveCount(5)
+        .expect(Locator.attr('data-panel-count'))
+        .toHaveText('7')
+    }),
+  )
+
+  it.effect('scene: a row names its thread, what it holds, how far main moved past it, its state and why', () =>
+    Effect.gen(function* () {
+      const s = yield* fresh()
+      s.resolve(LoadBoard, loaded([maocode]))
+        .expect(inRow('r1', Locator.attr('data-workspace-title', 'r1')))
+        .toHaveText('Thread r1')
+        .expect(inRow('r1', Locator.attr('data-pending')))
+        .toHaveText('2 pending revisions')
+        .expect(inRow('r1', Locator.attr('data-behind')))
+        .toHaveText('3 behind main')
+        .expect(inRow('r2', Locator.text('on main')))
+        .toExist()
+        .expect(inRow('conflict', Locator.attr('data-workspace-state')))
+        .toHaveText('Blocked')
+        .expect(inRow('conflict', Locator.attr('data-workspace-reason')))
+        .toHaveText('1 conflicted revision against main')
+        .expect(inRow('ask', Locator.attr('data-workspace-reason')))
+        .toHaveText('Waiting for your answer')
+        // Never a raw id or a full path as a visible value.
+        .expect(inRow('r1', Locator.text('thread-r1', { exact: true })))
+        .toBeAbsent()
+        .expect(inRow('r1', Locator.text('/p/threads/thread-r1')))
         .toBeAbsent()
     }),
   )
 
-  it.effect('scene: a row names its project, base and work, lists its Changes and revisions, and Diff reads the patch', () =>
+  it.effect('scene: Land shows on ready rows, Land anyway on stale ones, and on nothing that cannot land', () =>
+    Effect.gen(function* () {
+      const s = yield* fresh()
+      s.resolve(LoadBoard, loaded([maocode, dshfiles]))
+        .expect(inRow('r1', Locator.attr('data-action', 'land')))
+        .toHaveText('Land')
+        .expect(inRow('old', Locator.attr('data-action', 'land')))
+        .toHaveText('Land anyway')
+        .expect(inRow('conflict', Locator.attr('data-action', 'land')))
+        .toBeAbsent()
+        .expect(inRow('ask', Locator.attr('data-action', 'land')))
+        .toBeAbsent()
+        .expect(inRow('done', Locator.attr('data-action', 'land')))
+        .toBeAbsent()
+        // Nothing pending, nothing to review.
+        .expect(inRow('done', Locator.attr('data-action', 'review')))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: a project folds and unfolds from its header, and the panel writes it to its own URL state', () =>
+    Effect.gen(function* () {
+      const s = yield* fresh()
+      s.resolve(LoadBoard, loaded([maocode, dshfiles]))
+        .click(inProject('/p/maocode', Locator.attr('data-action', 'toggle-project')))
+        .resolve(workspacesUrl.writing, undefined)
+        .expect(inProject('/p/maocode', Locator.attr('data-workspace')))
+        .toHaveCount(0)
+        .expect(inProject('/p/maocode', Locator.attr('aria-expanded', 'false')))
+        .toExist()
+        // Its counts and its Land all stay in the folded header.
+        .expect(inProject('/p/maocode', Locator.attr('data-project-counts')))
+        .toHaveText(/2 ready/)
+        .expect(inProject('/p/maocode', Locator.attr('data-action', 'land-all')))
+        .toHaveText('Land all ready (2)')
+        .expect(inProject('/p/dshfiles', Locator.attr('data-workspace')))
+        .toHaveCount(2)
+        .click(inProject('/p/maocode', Locator.attr('data-action', 'toggle-project')))
+        .resolve(workspacesUrl.writing, undefined)
+        .expect(inProject('/p/maocode', Locator.attr('data-workspace')))
+        .toHaveCount(5)
+    }),
+  )
+
+  it.effect('scene: a state filter keeps only those rows and the projects that hold one; a zero filter takes no seat', () =>
+    Effect.gen(function* () {
+      const s = yield* fresh()
+      s.resolve(LoadBoard, loaded([maocode, dshfiles]))
+        .expect(Locator.attr('data-filter'))
+        .toHaveCount(6)
+        .expect(Locator.attr('data-filter', 'ready'))
+        .toHaveText('Ready 3')
+        .click(Locator.attr('data-filter', 'blocked'))
+        .resolve(workspacesUrl.writing, undefined)
+        .expect(Locator.attr('data-workspace'))
+        .toHaveCount(1)
+        .expect(Locator.attr('data-project', '/p/dshfiles'))
+        .toBeAbsent()
+        .click(Locator.attr('data-filter', ''))
+        .resolve(workspacesUrl.writing, undefined)
+        .expect(Locator.attr('data-workspace'))
+        .toHaveCount(7)
+    }),
+  )
+
+  it.effect('scene: a link’s filter is read at start, and a filter with no row says so with a way back to all', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(WorkspacesNoDeps, {})
-      s.resolve(
-        LoadWorkspaces,
-        WorkspacesMessage.Loaded({ rows: [row('t1', 'M apps/web/src/web/main.ts\nA docs/new.md', [revision('k1abcdefgh', 'Work in progress\nbody')])] }),
-      )
-        .expect(inRow('t1', Locator.text('maocode · jj · base main@origin · 1 revision above')))
+      s.resolve(workspacesUrl.reading, { state: 'stale', folded: ['/p/dshfiles'] })
+        .resolve(LoadBoard, loaded([dshfiles]))
+        .expect(Locator.attr('data-workspaces-filter-empty'))
         .toExist()
-        // VS Code's Changes row: the file name, its folder muted, the status letter.
-        .expect(inRow('t1', Locator.attr('data-file')))
-        .toHaveCount(2)
-        .expect(inRow('t1', Locator.attr('data-file', 'apps/web/src/web/main.ts')))
-        .toHaveText(/main\.ts\s*apps\/web\/src\/web\s*M/)
-        .expect(inRow('t1', Locator.attr('data-file-status', 'added')))
-        .toHaveText('A')
-        // lazyjj's revision line: the short change id, the description's first line.
-        .expect(inRow('t1', Locator.attr('data-revision', 'k1abcdefgh')))
-        .toHaveText(/k1abcdef\s*Work in progress$/)
-        .click(inRow('t1', button('Diff')))
-        .expectExact(LoadDiff.make({ thread: 't1' }))
-        .resolve(LoadDiff, WorkspacesMessage.LoadedDiff({ thread: 't1', patch: 'diff --git a/a b/a', truncated: false }))
+        .click(button('Show all'))
+        .resolve(workspacesUrl.writing, undefined)
+        // dshfiles stays folded as the link said: its header, no rows.
+        .expect(Locator.attr('data-project', '/p/dshfiles'))
+        .toExist()
+        .expect(Locator.attr('data-workspace'))
+        .toHaveCount(0)
+    }),
+  )
+
+  it.effect('scene: the title opens the thread and Review opens its review', () =>
+    Effect.gen(function* () {
+      const s = yield* fresh()
+      s.resolve(LoadBoard, loaded([maocode]))
+        .click(inRow('r1', Locator.attr('data-workspace-title', 'r1')))
+        .emitted(IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: 'r1' } }))
+        .click(inRow('r1', button('Review')))
+        .emitted(IslandEvents.OpenPanel({ kind: 'review', params: { threadId: 'r1' } }))
+    }),
+  )
+
+  it.effect('scene: Land asks first, Cancel lands nothing, and a confirmation lands that one workspace then reads again', () =>
+    Effect.gen(function* () {
+      const s = yield* fresh()
+      s.resolve(LoadBoard, loaded([maocode]))
+        .click(inRow('r2', button('Land')))
+        .resolve(AskConfirm, WorkspacesMessage.Cancelled())
+        .expectNone()
+        .click(inRow('r2', button('Land')))
+        .resolve(AskConfirm, WorkspacesMessage.Confirmed())
+        .expectExact(Integrate.make({ thread: 'r2' }))
+        .resolve(
+          Integrate,
+          WorkspacesMessage.Integrated({ thread: 'r2', base: 'main', revisions: [], conflicts: [], baseAdvanced: true, upToDate: false, note: null }),
+        )
+        .expect(Locator.attr('id', 'workspaces-notice'))
+        .toHaveText('Landed 0 revisions on main.')
+        .expectExact(LoadBoard)
+        .resolve(LoadBoard, loaded([]))
+    }),
+  )
+
+  it.effect('scene: Land all ready lists what it lands, lands it on confirmation, and says how each went', () =>
+    Effect.gen(function* () {
+      const s = yield* fresh()
+      s.resolve(LoadBoard, loaded([maocode]))
+        .click(inProject('/p/maocode', button('Land all ready (2)')))
+        .expectExact(PlanLandAll.make({ project: '/p/maocode', name: 'maocode' }))
+        .resolve(
+          PlanLandAll,
+          WorkspacesMessage.Planned({
+            project: '/p/maocode',
+            name: 'maocode',
+            outcomes: [
+              { thread: 'r1', title: 'Thread r1', outcome: 'planned', note: '' },
+              { thread: 'r2', title: 'Thread r2', outcome: 'planned', note: '' },
+            ],
+          }),
+        )
+        .expectExact(
+          AskConfirm.make({
+            title: 'Land 2 ready workspaces of maocode?',
+            body: 'Thread r1 · Thread r2. One after the other: a conflict stops only that one. Nothing is pushed.',
+            confirmLabel: 'Land 2',
+            danger: false,
+          }),
+        )
+        .resolve(AskConfirm, WorkspacesMessage.Confirmed())
+        .expectExact(LandAll.make({ project: '/p/maocode' }))
+        .resolve(
+          LandAll,
+          WorkspacesMessage.LandedAll({
+            outcomes: [
+              { thread: 'r1', title: 'Thread r1', outcome: 'landed', note: 'Landed 2 on main' },
+              { thread: 'r2', title: 'Thread r2', outcome: 'conflicted', note: '1 conflicted against main' },
+            ],
+          }),
+        )
+        .expect(Locator.attr('id', 'workspaces-notice'))
+        .toHaveText('Landed 1 of 2; Thread r2: 1 conflicted against main.')
+        .resolve(LoadBoard, loaded([]))
+    }),
+  )
+
+  it.effect('scene: the ⋯ menu shows the diff, copies the path, and Remove asks first', () =>
+    Effect.gen(function* () {
+      const s = yield* fresh()
+      s.resolve(LoadBoard, loaded([maocode]))
+        .click(inRow('r1', Locator.attr('data-action', 'menu')))
+        .expect(inRow('r1', HtmlLocator.role('menuitem')))
+        .toHaveCount(4)
+        .click(inRow('r1', Locator.attr('data-action', 'diff')))
+        .expectExact(LoadDiff.make({ thread: 'r1' }))
+        .resolve(LoadDiff, WorkspacesMessage.LoadedDiff({ thread: 'r1', patch: 'diff --git a/a b/a', truncated: false }))
         .expect(Locator.attr('data-diff'))
         .toHaveText('diff --git a/a b/a')
-    }),
-  )
-
-  it.effect('scene: an empty patch says nothing changed instead of drawing an empty block', () =>
-    Effect.gen(function* () {
-      const s = yield* HtmlScene.make(WorkspacesNoDeps, {})
-      s.resolve(LoadWorkspaces, WorkspacesMessage.Loaded({ rows: [row('t1', '')] }))
-        .click(inRow('t1', button('Diff')))
-        .resolve(LoadDiff, WorkspacesMessage.LoadedDiff({ thread: 't1', patch: '  ', truncated: false }))
-        .expect(Locator.text('No change against the base.'))
-        .toExist()
-        .expect(Locator.attr('data-diff'))
-        .toBeAbsent()
-    }),
-  )
-
-  it.effect('scene: Integrate asks first, then rebases and reads the list again', () =>
-    Effect.gen(function* () {
-      const s = yield* HtmlScene.make(WorkspacesNoDeps, {})
-      s.resolve(LoadWorkspaces, WorkspacesMessage.Loaded({ rows: [row('t1', '', [revision('k1', 'One'), revision('k2', 'Two')])] }))
-        .click(inRow('t1', button('Integrate')))
+        .click(inRow('r1', Locator.attr('data-action', 'menu')))
+        .click(inRow('r1', Locator.attr('data-action', 'copy-path')))
+        .expectExact(CopyPath.make({ path: '/p/threads/thread-r1' }))
+        .resolve(CopyPath, WorkspacesMessage.Copied({ message: 'Copied /p/threads/thread-r1' }))
+        .click(inRow('r1', Locator.attr('data-action', 'menu')))
+        .click(inRow('r1', Locator.attr('data-action', 'remove')))
         .resolve(AskConfirm, WorkspacesMessage.Confirmed())
-        .expectExact(Integrate.make({ thread: 't1' }))
-        .resolve(
-          Integrate,
-          WorkspacesMessage.Integrated({
-            thread: 't1',
-            base: 'main@origin',
-            revisions: [revision('k1', 'One'), revision('k2', 'Two')],
-            conflicts: [],
-            baseAdvanced: true,
-            upToDate: false,
-            note: null,
-          }),
-        )
-        .expect(Locator.text('Integrated 2 revision(s) into main@origin.'))
-        .toExist()
-        .expectExact(LoadWorkspaces)
-        .resolve(LoadWorkspaces, WorkspacesMessage.Loaded({ rows: [] }))
-    }),
-  )
-
-  it.effect('scene: a conflicting integrate says how many revisions need resolving, as an alert', () =>
-    Effect.gen(function* () {
-      const s = yield* HtmlScene.make(WorkspacesNoDeps, {})
-      s.resolve(LoadWorkspaces, WorkspacesMessage.Loaded({ rows: [row('t1', '', [revision('k1', 'One', true)])] }))
-        .click(inRow('t1', button('Integrate')))
-        .resolve(AskConfirm, WorkspacesMessage.Confirmed())
-        .resolve(
-          Integrate,
-          WorkspacesMessage.Integrated({
-            thread: 't1',
-            base: 'main@origin',
-            revisions: [revision('k1', 'One', true)],
-            conflicts: [revision('k1', 'One', true)],
-            baseAdvanced: false,
-            upToDate: false,
-            note: null,
-          }),
-        )
-        .expect(HtmlLocator.role('alert'))
-        .toHaveText('1 conflicted revision(s) against main@origin: resolve them in the workspace, then Integrate again.')
-        .resolve(LoadWorkspaces, WorkspacesMessage.Loaded({ rows: [] }))
-    }),
-  )
-
-  it.effect('scene: Remove asks first, Cancel keeps the workspace, and a confirmation removes it', () =>
-    Effect.gen(function* () {
-      const s = yield* HtmlScene.make(WorkspacesNoDeps, {})
-      s.resolve(LoadWorkspaces, WorkspacesMessage.Loaded({ rows: [row('t1', '')] }))
-        .click(menu('t1'))
-        .click(removeItem('t1'))
-        .resolve(AskConfirm, WorkspacesMessage.Cancelled())
-        .expectNone()
-        .click(menu('t1'))
-        .click(removeItem('t1'))
-        .resolve(AskConfirm, WorkspacesMessage.Confirmed())
-        .expectExact(Remove.make({ thread: 't1' }))
-        .resolve(Remove, WorkspacesMessage.Removed({ thread: 't1', name: 'thread-t1', path: '/p/maocode-threads/thread-t1' }))
-        .expect(Locator.text('Removed thread-t1 (/p/maocode-threads/thread-t1).'))
-        .toExist()
-        .resolve(LoadWorkspaces, WorkspacesMessage.Loaded({ rows: [] }))
-    }),
-  )
-
-  it.effect('scene: a failed write keeps the list and shows its hint as an alert', () =>
-    Effect.gen(function* () {
-      const s = yield* HtmlScene.make(WorkspacesNoDeps, {})
-      s.resolve(LoadWorkspaces, WorkspacesMessage.Loaded({ rows: [row('t1', '')] }))
-        .click(menu('t1'))
-        .click(removeItem('t1'))
-        .resolve(AskConfirm, WorkspacesMessage.Confirmed())
-        .resolve(
-          Remove,
-          WorkspacesMessage.Failed({
-            message: 'WorkspaceHasChanges: thread t1 still holds changes — integrate or discard them first',
-          }),
-        )
-        .expect(HtmlLocator.role('alert'))
-        .toHaveText('WorkspaceHasChanges: thread t1 still holds changes — integrate or discard them first')
-        .expect(inRow('t1', button('Diff')))
-        .toExist()
-    }),
-  )
-
-  it.effect('scene: Diff under a workspace without a revision reads its status and says there is nothing above', () =>
-    Effect.gen(function* () {
-      const s = yield* HtmlScene.make(WorkspacesNoDeps, {})
-      s.resolve(LoadWorkspaces, WorkspacesMessage.Loaded({ rows: [row('t1', ''), row('t2', '')] }))
-        .click(inRow('t2', button('Diff')))
-        .expectExact(LoadDiff.make({ thread: 't2' }))
-        .resolve(LoadDiff, WorkspacesMessage.LoadedDiff({ thread: 't2', patch: '', truncated: false }))
-        .expect(inRow('t2', Locator.text('No change against the base.')))
-        .toExist()
-        .expect(inRow('t1', Locator.text('No change against the base.')))
-        .toBeAbsent()
-    }),
-  )
-
-  it.effect('scene: a row is named by its thread title, never by thread-<id> or its absolute path, and copies its path from ⋯', () =>
-    Effect.gen(function* () {
-      const s = yield* HtmlScene.make(WorkspacesNoDeps, {})
-      s.resolve(LoadWorkspaces, WorkspacesMessage.Loaded({ rows: [row('t1', 'M panel.txt', [revision('k1', 'One')], { title: 'Fix the login redirect' })] }))
-        .expect(inRow('t1', Locator.attr('data-workspace-title', 't1')))
-        .toHaveText('Fix the login redirect')
-        .expect(inRow('t1', Locator.text('thread-t1', { exact: true })))
-        .toBeAbsent()
-        .expect(inRow('t1', Locator.text('/p/maocode-threads/thread-t1')))
-        .toBeAbsent()
-        .click(menu('t1'))
-        .click(inRow('t1', Locator.attr('data-action', 'copy-path')))
-        .expectExact(CopyPath.make({ path: '/p/maocode-threads/thread-t1' }))
-        .resolve(CopyPath, WorkspacesMessage.Copied({ message: 'Copied /p/maocode-threads/thread-t1' }))
+        .expectExact(Remove.make({ thread: 'r1' }))
+        .resolve(Remove, WorkspacesMessage.Removed({ name: 'thread-r1' }))
         .expect(Locator.attr('id', 'workspaces-notice'))
-        .toHaveText('Copied /p/maocode-threads/thread-t1')
+        .toHaveText('Removed thread-r1.')
+        .resolve(LoadBoard, loaded([]))
     }),
   )
 
-  it.effect('scene: a long Changes list shows its first files and the rest on request', () =>
+  it.effect('scene: without runs or questions answering, it says a working thread can read as ready', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(WorkspacesNoDeps, {})
-      const many = Array.from({ length: 9 }, (_, index) => `M src/file-${index}.ts`).join('\n')
-      s.resolve(LoadWorkspaces, WorkspacesMessage.Loaded({ rows: [row('t1', many, [revision('k1', '')])] }))
-        .expect(inRow('t1', Locator.attr('data-file')))
-        .toHaveCount(6)
-        .expect(inRow('t1', Locator.attr('data-action', 'more-files')))
-        .toHaveText('3 more')
-        .click(inRow('t1', Locator.attr('data-action', 'more-files')))
-        .expect(inRow('t1', Locator.attr('data-file')))
-        .toHaveCount(9)
-        // A revision with no description says so instead of drawing an empty line.
-        .expect(inRow('t1', Locator.attr('data-revision', 'k1')))
-        .toHaveText(/no description/)
-    }),
-  )
-
-  it.effect('scene: a workspace named blank falls back to its directory name', () =>
-    Effect.gen(function* () {
-      const s = yield* HtmlScene.make(WorkspacesNoDeps, {})
-      s.resolve(
-        LoadWorkspaces,
-        WorkspacesMessage.Loaded({ rows: [row('t1', '', [revision('k1', 'One')], { name: '', path: '/p/maocode-threads/thread-t1' })] }),
-      )
-        .expect(inRow('t1', Locator.text('thread-t1', { exact: true })))
+      const s = yield* fresh()
+      s.resolve(LoadBoard, WorkspacesMessage.Loaded({ projects: [maocode], activity: 'unknown', now }))
+        .expect(Locator.attr('id', 'workspaces-activity'))
         .toExist()
     }),
   )
 
-  it.effect('scene: only a workspace holding a revision above its base carries the filled Integrate', () =>
-    Effect.gen(function* () {
-      const s = yield* HtmlScene.make(WorkspacesNoDeps, {})
-      // The empty revision is the fresh working copy a clean workspace always has: a placeholder, not work to integrate.
-      s.resolve(
-        LoadWorkspaces,
-        WorkspacesMessage.Loaded({
-          rows: [row('t1', 'M panel.txt', [revision('k1', 'One')]), row('t2', '', [revision('k0', 'Working copy', false, true)])],
-        }),
-      )
-        .expect(inRow('t1', Locator.attr('data-action', 'integrate')))
-        .toHaveCount(1)
-        .expect(inRow('t1', Locator.attr('data-primary', 'true')))
-        .toHaveCount(1)
-        .expect(inRow('t2', Locator.attr('data-primary', 'true')))
-        .toBeAbsent()
-        // It stays reachable, quiet: the operation's own answer to a clean workspace is still the row's to show.
-        .expect(inRow('t2', Locator.attr('data-action', 'integrate')))
-        .toExist()
-        .expect(inRow('t2', Locator.text('nothing above base')))
-        .toExist()
-    }),
-  )
-
-  it.effect('scene: Cancel writes nothing, and one confirmation advances only the chosen workspace', () =>
-    Effect.gen(function* () {
-      const s = yield* HtmlScene.make(WorkspacesNoDeps, {})
-      s.resolve(
-        LoadWorkspaces,
-        WorkspacesMessage.Loaded({ rows: [row('t1', 'M one.txt', [revision('k1', 'One')]), row('t2', 'M two.txt', [revision('k2', 'Two')])] }),
-      )
-        .click(inRow('t2', button('Integrate')))
-        .resolve(AskConfirm, WorkspacesMessage.Cancelled())
-        .expectNone()
-        .expectNone()
-        .click(inRow('t2', button('Integrate')))
-        .resolve(AskConfirm, WorkspacesMessage.Confirmed())
-        // One write, for the row the user confirmed: the other workspace is not touched.
-        .expectExact(Integrate.make({ thread: 't2' }))
-        .resolve(
-          Integrate,
-          WorkspacesMessage.Integrated({
-            thread: 't2',
-            base: 'main@origin',
-            revisions: [revision('k2', 'Two')],
-            conflicts: [],
-            baseAdvanced: true,
-            upToDate: false,
-            note: null,
-          }),
-        )
-        // The list is read again, and the untouched workspace still says what it holds.
-        .resolve(LoadWorkspaces, WorkspacesMessage.Loaded({ rows: [row('t1', 'M one.txt', [revision('k1', 'One')]), row('t2', '', [revision('k2', 'Two')])] }))
-        .expect(inRow('t1', Locator.text('1 revision above')))
-        .toExist()
-        .expect(inRow('t1', Locator.attr('data-file', 'one.txt')))
-        .toExist()
-    }),
-  )
-
-  it.effect('scene: Remove sits under the row menu, never in the row itself', () =>
-    Effect.gen(function* () {
-      const s = yield* HtmlScene.make(WorkspacesNoDeps, {})
-      s.resolve(LoadWorkspaces, WorkspacesMessage.Loaded({ rows: [row('t1', '', [revision('k1', 'One')])] }))
-        .expect(removeItem('t1'))
-        .toBeAbsent()
-        .click(menu('t1'))
-        .expect(inRow('t1', HtmlLocator.role('menuitem')))
-        .toHaveCount(2)
-        .expect(removeItem('t1'))
-        .toHaveText('Remove')
-    }),
-  )
-
-  it.effect('story: the write state is the Model, not the DOM: busy follows the write', () =>
+  it.effect('story: the write state is the Model: busy follows the confirmed write', () =>
     Effect.gen(function* () {
       const s = yield* Story.make(WorkspacesNoDeps, {})
-      s.resolve(LoadWorkspaces, WorkspacesMessage.Loaded({ rows: [row('t1', '')] }))
-      s.send(WorkspacesMessage.ClickedIntegrate({ thread: 't1', base: 'main@origin' }))
-      assert.deepStrictEqual(s.model.pending, { action: 'integrate', thread: 't1', what: 'main@origin' })
+      s.resolve(workspacesUrl.reading, workspacesUrl.defaults).resolve(LoadBoard, loaded([maocode]))
+      s.send(WorkspacesMessage.ClickedLand({ thread: 'r1', base: 'main', pending: 2 }))
+      assert.deepStrictEqual(s.model.pending, { action: 'land', target: 'r1' })
       s.resolve(AskConfirm, WorkspacesMessage.Confirmed())
       assert.strictEqual(s.model.busy, true)
       assert.strictEqual(s.model.pending, null)
       s.resolve(
         Integrate,
-        WorkspacesMessage.Integrated({
-          thread: 't1',
-          base: 'main@origin',
-          revisions: [],
-          conflicts: [],
-          baseAdvanced: false,
-          upToDate: true,
-          note: null,
-        }),
-      ).resolve(LoadWorkspaces, WorkspacesMessage.Loaded({ rows: [] }))
+        WorkspacesMessage.Integrated({ thread: 'r1', base: 'main', revisions: [], conflicts: [], baseAdvanced: false, upToDate: true, note: null }),
+      ).resolve(LoadBoard, loaded([]))
+      assert.strictEqual(s.model.busy, false)
     }),
   )
 
-  // Writing-plugins rule 7: two Workspaces panels (two windows) keep their own open diff.
-  it.effect('two panels keep their own state: a diff open in one leaves the other closed', () =>
+  // Writing-plugins rule 7: two Workspaces panels keep their own folded projects, filter and open diff.
+  it.effect('two panels keep their own state: folding, filtering and a diff in one leave the other as it was', () =>
     Effect.gen(function* () {
-      const first = yield* HtmlScene.make(WorkspacesNoDeps, {})
-      const second = yield* HtmlScene.make(WorkspacesNoDeps, {})
-      first.resolve(LoadWorkspaces, WorkspacesMessage.Loaded({ rows: [row('t1', '')] }))
-      second.resolve(LoadWorkspaces, WorkspacesMessage.Loaded({ rows: [row('t1', '')] }))
+      const first = yield* fresh()
+      const second = yield* fresh()
+      first.resolve(LoadBoard, loaded([maocode, dshfiles]))
+      second.resolve(LoadBoard, loaded([maocode, dshfiles]))
       first
-        .click(inRow('t1', button('Diff')))
-        .resolve(LoadDiff, WorkspacesMessage.LoadedDiff({ thread: 't1', patch: 'diff --git a/a b/a', truncated: false }))
+        .click(inProject('/p/maocode', Locator.attr('data-action', 'toggle-project')))
+        .resolve(workspacesUrl.writing, undefined)
+        .click(Locator.attr('data-filter', 'ready'))
+        .resolve(workspacesUrl.writing, undefined)
+        .click(inRow('d1', Locator.attr('data-action', 'menu')))
+        .click(inRow('d1', Locator.attr('data-action', 'diff')))
+        .resolve(LoadDiff, WorkspacesMessage.LoadedDiff({ thread: 'd1', patch: 'diff --git a/a b/a', truncated: false }))
+        .expect(Locator.attr('data-workspace'))
+        .toHaveCount(1)
+      second
         .expect(Locator.attr('data-diff'))
-        .toExist()
-      second.expect(Locator.attr('data-diff')).toBeAbsent()
+        .toBeAbsent()
+        .expect(Locator.attr('data-filter', ''))
+        .toHaveAttribute('aria-pressed', 'true')
+        .expect(Locator.attr('data-workspace'))
+        .toHaveCount(7)
     }),
   )
 })

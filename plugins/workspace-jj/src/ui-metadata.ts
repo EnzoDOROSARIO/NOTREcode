@@ -91,17 +91,18 @@ export const revisionChip = {
 } satisfies UiContribution
 
 /**
- * Workspaces: every thread workspace this installation keeps, its revision and what it has to land, with the diff,
- * Integrate and Remove (behind a confirmation). One list per installation, so opening it again focuses the open one.
+ * Workspaces, the landing board: every project's thread workspaces, what each needs to land and the project's Land all
+ * ready (DSH's Workspaces page). Two panels keep their own filter and folded projects, so it opens more than once.
  */
 export const workspacesPanel = {
   _tag: 'PanelKind',
   plugin: 'workspace-jj',
   id: 'workspaces',
   title: 'Workspaces',
-  description: 'Every thread workspace, its revision and what it has to land.',
+  description: 'Every project’s thread workspaces: what is ready to land, stale, blocked or waiting on you.',
+  keywords: 'land landing merge ready stale blocked needs you projects jj',
   icon: 'folder',
-  multiple: false,
+  multiple: true,
   source: { _tag: 'Island', module: '@maocode/workspace-jj/ui/workspaces' },
 } satisfies UiContribution
 

@@ -26,7 +26,7 @@
         {
           "kind": "unit",
           "file": "plugins/workspace-jj/test/workspaces-ui.effect.test.ts",
-          "test": "scene: a row names its project, base and work, lists its Changes and revisions, and Diff reads the patch"
+          "test": "scene: a row names its thread, what it holds, how far main moved past it, its state and why"
         },
         {
           "kind": "unit",
@@ -45,6 +45,53 @@
       ]
     },
     {
+      "id": "landing-board",
+      "title": "See every project and what to land",
+      "summary": "The Workspaces panel groups every thread workspace by project: each section folds, its header counts what needs you, is ready, blocked or stale, and lands all ready ones behind a confirmation; each row says what it holds, how far main moved past it, its state and why, with Land, its Review and its thread. From a terminal: `mao ops run workspaces.landing`.",
+      "surfaces": ["web", "agent"],
+      "operations": ["workspaces.landing", "workspaces.landAll"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/workspace-jj/test/landing-model.test.ts",
+          "test": "a question or an approval waiting on the person outranks every blocker"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace-jj/test/workspaces-ui.effect.test.ts",
+          "test": "scene: one section per project, its counts in its header, the one that needs you first"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace-jj/test/workspaces-ui.effect.test.ts",
+          "test": "two panels keep their own state: folding, filtering and a diff in one leave the other as it was"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/workspace-jj/test/landing.system.test.ts",
+          "test": "groups a project’s workspaces by state, counts them, and Land all lands only the ready ones once confirmed"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/r50-land/after-1280.png",
+          "phone": "apps/web/artifacts/r50-land/after-390.png"
+        }
+      ],
+      "evidence": {
+        "web": {
+          "scenes": ["workspace-jj-populated", "workspace-jj-phone", "workspace-jj-empty", "workspace-jj-loading", "workspace-jj-error"],
+          "screenshots": [
+            "apps/web/artifacts/r50-land/after-1280.png",
+            "apps/web/artifacts/r50-land/after-390.png",
+            "apps/web/artifacts/r50-land/after-folded-ready-1280.png",
+            "apps/web/artifacts/r50-land/after-folded-ready-390.png",
+            "apps/web/artifacts/r50-land/after-land-all-confirm-390.png"
+          ],
+          "recordings": []
+        }
+      }
+    },
+    {
       "id": "status",
       "title": "See the workspace's revision and the patch it holds",
       "summary": "Status reports the working-copy state and every revision above the base, and the diff reads the thread's whole change as a git patch with a byte cap that cuts at a file boundary. The panel shows the patch under the rows; an empty one says nothing changed instead of drawing an empty block.",
@@ -59,12 +106,12 @@
         {
           "kind": "unit",
           "file": "plugins/workspace-jj/test/workspaces-ui.effect.test.ts",
-          "test": "scene: an empty patch says nothing changed instead of drawing an empty block"
+          "test": "scene: the ⋯ menu shows the diff, copies the path, and Remove asks first"
         },
         {
           "kind": "unit",
           "file": "plugins/workspace-jj/test/workspaces-ui.effect.test.ts",
-          "test": "scene: Diff under a workspace without a revision reads its status and says there is nothing above"
+          "test": "scene: Land shows on ready rows, Land anyway on stale ones, and on nothing that cannot land"
         },
         {
           "kind": "screenshot",
@@ -93,7 +140,7 @@
         {
           "kind": "unit",
           "file": "plugins/workspace-jj/test/workspaces-ui.effect.test.ts",
-          "test": "scene: Integrate asks first, then rebases and reads the list again"
+          "test": "scene: Land asks first, Cancel lands nothing, and a confirmation lands that one workspace then reads again"
         },
         {
           "kind": "cli",
@@ -131,7 +178,7 @@
         {
           "kind": "unit",
           "file": "plugins/workspace-jj/test/workspaces-ui.effect.test.ts",
-          "test": "scene: Remove asks first, Cancel keeps the workspace, and a confirmation removes it"
+          "test": "scene: the ⋯ menu shows the diff, copies the path, and Remove asks first"
         },
         {
           "kind": "screenshot",

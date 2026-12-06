@@ -1,7 +1,7 @@
-import { Command, Component, UiSchema } from '@effect/ui'
+import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html, HtmlCommand } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
-import { Effect, Layer, Schema } from 'effect'
+import { Clock, Effect, Layer, Schema, Stream } from 'effect'
 import { askPerson } from '@maocode/web-plugin/ask-person'
 import { PageDialog } from '@maocode/web-plugin/dialog'
 import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
@@ -12,56 +12,59 @@ import { KernelClient } from '@maocode/web-plugin/client'
 import { classes, phoneTargets, settingsNote } from '@maocode/web-plugin/design'
 import { copyText } from '@maocode/web-plugin/clipboard'
 import { iconMasks } from '@maocode/web-plugin/icons'
-import { threadsGet } from '@maocode/threads/contracts'
 import { describeError } from '@maocode/web-plugin/errors'
-import { Revision, Workspace, workspacesDiff, workspacesIntegrate, workspacesList, workspacesRemove, workspacesStatus } from '../contracts.ts'
+import { PanelUrl } from '@maocode/web-plugin/url-state'
 import { TextKit } from '@maocode/runtime-contracts/text'
-import { VcsFileChange } from '../vcs-contracts.ts'
+import {
+  LandAllOutcome,
+  LandingProject,
+  type LandingRow,
+  LandingState,
+  Revision,
+  workspacesDiff,
+  workspacesIntegrate,
+  workspacesLandAll,
+  workspacesLanding,
+  workspacesRemove,
+} from '../contracts.ts'
 
 /**
- * The Workspaces panel (`plans/work/ui-parity.md` §4.1; rebuilt after `docs/research/policies-workspaces-2026-12-05.md`):
- * every thread workspace `workspaces.list` records, laid out as VS Code's Source Control lays out several repositories —
- * each one named by its thread's title, its base and how much sits above it, then its Changes (one line per file: the
- * status letter, the name, the folder muted) and, as lazyjj and Tower list them, the revisions above the base (short
- * change id, description). The patch `workspaces.diff` shows opens under the row, and the two writes — integrate and
- * remove — each wait for their own confirmation. No raw `jj status` and no absolute path in the row: the path is copied
- * from the row's `⋯`.
- *
- * An Effect UI island (`effect-ui/island.ts`): it reads through the page's connection and the shell gives it a palette
- * row and a panel kind (`effect-ui/islands.ts`). The one named verb — Integrate — is filled only when the row holds a
- * revision above its base; Remove, the destructive one, lives last under the row's `⋯`.
+ * The Workspaces panel, a landing board (owner round 50; `docs/research/land-board-2026-12-06.md`): every project, one
+ * collapsible section each with its counts and its Land all ready in the header (DSH's Workspaces repository header,
+ * Linear's collapsible groups), one row per thread workspace — its thread's title, what it holds, how far its base moved
+ * ahead, one state with the reason (GitHub's merge box), Land, its Review and a `⋯` — and filters by state across every
+ * project (DSH's Needs you / Ready / Stale / Blocked tabs, Graphite's inbox sections). Everything it shows is
+ * `workspaces.landing`'s answer; every write is an operation behind the page's confirmation. The filter and the folded
+ * projects are this panel's own URL state, so two panels keep their own.
  */
 
-const Row = Schema.Struct({
-  workspace: Workspace,
-  /** The thread's title (`threads.get`); `''` when the thread is gone, and the row falls back to the workspace's name. */
-  title: Schema.String,
-  revisions: Schema.Array(Revision),
-  /** Every file the workspace changed against its base (`workspaces.status`). */
-  files: Schema.Array(VcsFileChange),
-})
-
-/** The write waiting for its confirmation: nothing is integrated or removed until the user answers. */
+/** The write waiting for its confirmation: nothing lands or goes until the person answers. */
 const PendingWrite = Schema.Struct({
-  action: Schema.Literals(['integrate', 'remove']),
-  thread: Schema.String,
-  /** What the confirm names: the base Integrate moves, or the path Remove deletes. */
-  what: Schema.String,
+  action: Schema.Literals(['land', 'land-all', 'remove']),
+  /** The thread for one workspace's write, the project for Land all. */
+  target: Schema.String,
 })
 
 export const WorkspacesMessage = UiSchema.TaggedEnum({
-  Loaded: { rows: Schema.Array(Row) },
+  Loaded: { projects: Schema.Array(LandingProject), activity: Schema.Literals(['known', 'unknown']), now: Schema.Number },
+  /** The filter and the folded projects a link, a reload or Back carry. */
+  ReadUrl: { state: Schema.String, folded: Schema.Array(Schema.String) },
+  PickedFilter: { state: Schema.String },
+  ToggledProject: { project: Schema.String },
+  ClickedRefresh: {},
+  ClickedLand: { thread: Schema.String, base: Schema.String, pending: Schema.Int },
+  ClickedLandAll: { project: Schema.String },
+  /** Land all's plan: the ready workspaces it would land, before the person confirms. */
+  Planned: { project: Schema.String, name: Schema.String, outcomes: Schema.Array(LandAllOutcome) },
+  LandedAll: { outcomes: Schema.Array(LandAllOutcome) },
+  ClickedOpenThread: { thread: Schema.String },
+  ClickedReview: { thread: Schema.String },
   LoadedDiff: { thread: Schema.String, patch: Schema.String, truncated: Schema.Boolean },
   ClickedDiff: { thread: Schema.String },
-  ClickedIntegrate: { thread: Schema.String, base: Schema.String },
   ClickedRemove: { thread: Schema.String, path: Schema.String },
-  /** The row's `⋯`: the one overflow, where Remove lives last. */
   ToggledMenu: { thread: Schema.String },
   ClosedMenu: {},
-  /** The row's `⋯` › Copy path: the workspace directory onto the clipboard. */
   ClickedCopyPath: { path: Schema.String },
-  /** The row's "N more": the rest of its Changes. */
-  ToggledFiles: { thread: Schema.String },
   Copied: { message: Schema.String },
   Cancelled: {},
   Confirmed: {},
@@ -74,12 +77,22 @@ export const WorkspacesMessage = UiSchema.TaggedEnum({
     upToDate: Schema.Boolean,
     note: Schema.NullOr(Schema.String),
   },
-  Removed: { thread: Schema.String, name: Schema.String, path: Schema.String },
+  Removed: { name: Schema.String },
   Failed: { message: Schema.String },
 })
 
-/** The panel's data: `workspaces.list`, then per row `workspaces.status` and the thread's title, then the one diff it shows. */
-export class LoadWorkspaces extends Command.Service<LoadWorkspaces>()('workspaces-island/LoadWorkspaces', {
+/**
+ * This panel's URL state (`p.workspace-jj.<panel>.state`, `.folded`): the state it filters on (`''` for all) and the
+ * projects it folds, so a link and a reload open the same board and two panels keep their own (writing-plugins rule 7).
+ */
+export const workspacesUrl = PanelUrl.make({
+  plugin: 'workspace-jj',
+  fields: { state: Schema.String, folded: PanelUrl.list },
+  defaults: { state: '', folded: [] },
+})
+
+/** The board: `workspaces.landing`, read with the time it answered, so a row's age is the read's. */
+export class LoadBoard extends Command.Service<LoadBoard>()('workspaces-island/LoadBoard', {
   args: {},
   success: WorkspacesMessage,
   mode: 'switch',
@@ -88,24 +101,12 @@ export class LoadWorkspaces extends Command.Service<LoadWorkspaces>()('workspace
     Effect.gen(function* () {
       const client = yield* KernelClient
       return () =>
-        Effect.gen(function* () {
-          const workspaces = yield* client.invoke(workspacesList, {})
-          const rows = yield* Effect.forEach(
-            workspaces,
-            workspace =>
-              Effect.all({
-                status: client.invoke(workspacesStatus, { thread: workspace.thread }),
-                // A workspace whose thread is gone keeps its row: it is named by its directory instead.
-                title: client.invoke(threadsGet, { thread: workspace.thread }).pipe(
-                  Effect.map(thread => thread.title),
-                  Effect.orElseSucceed(() => ''),
-                ),
-              }).pipe(Effect.map(({ status, title }) => ({ workspace, title, revisions: status.revisions, files: status.files }))),
-            // One call per workspace, bounded by what the installation records: the panel waits for all of them once.
-            { concurrency: 'unbounded' },
-          )
-          return WorkspacesMessage.Loaded({ rows })
-        }).pipe(Effect.match({ onSuccess: loaded => loaded, onFailure: error => WorkspacesMessage.Failed({ message: describeError(error) }) }))
+        client.invoke(workspacesLanding, {}).pipe(
+          Effect.flatMap(board =>
+            Effect.map(Clock.currentTimeMillis, now => WorkspacesMessage.Loaded({ projects: board.projects, activity: board.activity, now })),
+          ),
+          Effect.catch(error => Effect.succeed(WorkspacesMessage.Failed({ message: describeError(error) }))),
+        )
     }),
   )
 }
@@ -142,7 +143,7 @@ export class CopyPath extends Command.Service<CopyPath>()('workspaces-island/Cop
   )
 }
 
-/** Integrate and Remove ask first: a person answers it in the page dialog, and their answer is `Confirmed` or `Cancelled`. */
+/** Land, Land all and Remove ask first: a person answers in the page dialog, and their answer is `Confirmed` or `Cancelled`. */
 export class AskConfirm extends Command.Service<AskConfirm>()('workspaces-island/AskConfirm', {
   args: { title: Schema.String, body: Schema.String, confirmLabel: Schema.String, danger: Schema.Boolean },
   success: WorkspacesMessage,
@@ -150,23 +151,13 @@ export class AskConfirm extends Command.Service<AskConfirm>()('workspaces-island
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const dialogs = yield* PageDialog
-      return ({
-        title,
-        body,
-        confirmLabel,
-        danger,
-      }: {
-        readonly title: string
-        readonly body: string
-        readonly confirmLabel: string
-        readonly danger: boolean
-      }) =>
+      return (input: { readonly title: string; readonly body: string; readonly confirmLabel: string; readonly danger: boolean }) =>
         askPerson<typeof WorkspacesMessage.Type>(dialogs, {
           plugin: 'workspaces',
-          title,
-          body,
-          confirmLabel,
-          tone: danger ? 'danger' : 'primary',
+          title: input.title,
+          body: input.body,
+          confirmLabel: input.confirmLabel,
+          tone: input.danger ? 'danger' : 'primary',
           yes: WorkspacesMessage.Confirmed(),
           no: WorkspacesMessage.Cancelled(),
           busy: message => WorkspacesMessage.Failed({ message }),
@@ -175,7 +166,7 @@ export class AskConfirm extends Command.Service<AskConfirm>()('workspaces-island
   )
 }
 
-/** `workspaces.integrate`: rebases the workspace's revisions onto its base, then the list is read again. */
+/** `workspaces.integrate`: lands one workspace's revisions on its base, then the board is read again. */
 export class Integrate extends Command.Service<Integrate>()('workspaces-island/Integrate', {
   args: { thread: Schema.String },
   success: WorkspacesMessage,
@@ -203,7 +194,45 @@ export class Integrate extends Command.Service<Integrate>()('workspaces-island/I
   )
 }
 
-/** `workspaces.remove`: deletes the workspace directory and its record; the user confirmed first. */
+/** `workspaces.landAll` without `confirm`: the plan the confirmation lists. Nothing lands. */
+export class PlanLandAll extends Command.Service<PlanLandAll>()('workspaces-island/PlanLandAll', {
+  args: { project: Schema.String, name: Schema.String },
+  success: WorkspacesMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ project, name }: { readonly project: string; readonly name: string }) =>
+        client.invoke(workspacesLandAll, { project }).pipe(
+          Effect.match({
+            onSuccess: plan => WorkspacesMessage.Planned({ project, name, outcomes: plan.outcomes }),
+            onFailure: error => WorkspacesMessage.Failed({ message: describeError(error) }),
+          }),
+        )
+    }),
+  )
+}
+
+/** `workspaces.landAll` with `confirm: true`: every ready workspace of the project lands, one after the other. */
+export class LandAll extends Command.Service<LandAll>()('workspaces-island/LandAll', {
+  args: { project: Schema.String },
+  success: WorkspacesMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ project }: { readonly project: string }) =>
+        client.invoke(workspacesLandAll, { project, confirm: true }).pipe(
+          Effect.match({
+            onSuccess: landed => WorkspacesMessage.LandedAll({ outcomes: landed.outcomes }),
+            onFailure: error => WorkspacesMessage.Failed({ message: describeError(error) }),
+          }),
+        )
+    }),
+  )
+}
+
+/** `workspaces.remove`: deletes the workspace directory and its record; the person confirmed first. */
 export class Remove extends Command.Service<Remove>()('workspaces-island/Remove', {
   args: { thread: Schema.String },
   success: WorkspacesMessage,
@@ -214,7 +243,7 @@ export class Remove extends Command.Service<Remove>()('workspaces-island/Remove'
       return ({ thread }: { readonly thread: string }) =>
         client.invoke(workspacesRemove, { thread, confirm: true }).pipe(
           Effect.match({
-            onSuccess: removed => WorkspacesMessage.Removed({ thread: removed.thread, name: removed.name, path: removed.path }),
+            onSuccess: removed => WorkspacesMessage.Removed({ name: removed.name }),
             onFailure: error => WorkspacesMessage.Failed({ message: describeError(error) }),
           }),
         )
@@ -222,72 +251,138 @@ export class Remove extends Command.Service<Remove>()('workspaces-island/Remove'
   )
 }
 
+/** The state glyph's dot: ink for ready, the one colour for what needs the person or is blocked, hollow for the rest. */
+const dotBase = { display: 'inline-block', flex: 'none', width: '8px', height: '8px', borderRadius: 'round', boxSizing: 'border-box' } as const
+
 const styles = {
-  row: css.class({
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 1,
-    paddingBlock: 1.5,
-    paddingInline: 2,
-    minWidth: 0,
-    '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
-    phone: { paddingInline: 1.5 },
-  }),
-  head: css.class({ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 1.5, flexWrap: 'wrap', minWidth: 0 }),
-  main: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, minWidth: 0, flex: '1 1 240px' }),
-  title: css.class({ margin: 0, display: 'flex', alignItems: 'center', gap: 0.75, fontWeight: 'medium', fontSize: 'md', color: 'fg', minWidth: 0 }),
-  titleText: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
-  glyph: css.class({ color: 'fg-muted' }),
-  /** The project, the VCS, the base and the revision count: what the row's one verb would move. */
-  meta: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm', minWidth: 0, overflowWrap: 'anywhere' }),
-  actions: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1, minWidth: 0 }),
-  group: css.class({ display: 'flex', flexDirection: 'column', minWidth: 0, margin: 0, padding: 0, listStyle: 'none' }),
-  groupTitle: css.class({ margin: 0, paddingBlock: 0.25, color: 'fg-subtle', fontSize: 'xs', fontWeight: 'medium' }),
-  /** VS Code's Changes row: 22 px, the name, the folder muted, the status letter at the end in its colour. */
-  file: css.class({
-    display: 'flex',
+  /** The filters, then one section per project, 20 px apart as the page's groups are. */
+  board: css.class({ display: 'flex', flexDirection: 'column', gap: 2.5, minWidth: 0 }),
+  /** The board's Refresh, at the end of the filter row. */
+  refresh: css.class({ marginInlineStart: 'auto' }),
+  /** One project: its header row, then its table of workspaces. */
+  project: css.class({ display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0 }),
+  projectHead: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, minWidth: 0, flexWrap: 'wrap' }),
+  projectActions: css.class({ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap', minWidth: 0 }),
+  /** The disclosure: chevron, project name, its counts. The whole line is the target (Linear's group header). */
+  toggle: css.class({
+    display: 'inline-flex',
     alignItems: 'center',
     gap: 1,
-    minHeight: '24px',
     minWidth: 0,
-    fontSize: 'sm',
-    phone: { minHeight: '32px' },
+    minHeight: '32px',
+    marginInlineStart: '-6px',
+    paddingInline: 0.75,
+    border: 0,
+    borderRadius: 'md',
+    backgroundColor: 'transparent',
+    color: 'fg',
+    font: 'inherit',
+    textAlign: 'left',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
+    phone: { minHeight: '44px', flex: '1 1 auto' },
   }),
-  fileName: css.class({ flex: 'none', maxWidth: '60%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'fg' }),
-  fileDir: css.class({ flex: '1 1 0', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'fg-subtle', fontSize: 'xs' }),
-  letter: css.class({
-    flex: 'none',
-    width: '14px',
-    textAlign: 'center',
-    fontFamily: 'mono',
-    fontSize: 'xs',
+  chevron: css.class({
+    color: 'fg-subtle',
+    transitionProperty: 'transform',
+    transitionDuration: 'fast',
+    transitionTimingFunction: 'out',
+    '[aria-expanded="false"] > &': { transform: 'rotate(-90deg)' },
+  }),
+  projectName: css.class({
+    margin: 0,
+    fontSize: 'md',
     fontWeight: 'semibold',
-    color: 'warning-ink',
-    '&[data-file-status="added"]': { color: 'success-ink' },
-    '&[data-file-status="deleted"]': { color: 'danger-ink' },
-    '&[data-file-status="renamed"], &[data-file-status="copied"]': { color: 'accent-ink' },
+    color: 'fg',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
   }),
-  more: css.class({
-    alignSelf: 'flex-start',
-    minHeight: '24px',
+  counts: css.class({ display: 'inline-flex', alignItems: 'center', flexWrap: 'wrap', gap: 1.25, minWidth: 0, color: 'fg-muted', fontSize: 'sm' }),
+  count: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.5, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }),
+  dot: css.class(dotBase, {
+    backgroundColor: 'fg',
+    '&[data-state="needs-you"]': { backgroundColor: 'warning' },
+    '&[data-state="blocked"]': { backgroundColor: 'danger' },
+    '&[data-state="stale"]': { backgroundColor: 'transparent', borderWidth: '1.5px', borderStyle: 'solid', borderColor: 'fg-subtle' },
+    '&[data-state="clean"]': { backgroundColor: 'border-strong' },
+  }),
+  /** DSH's row grid: the thread, what it holds, its state, its actions; on a phone the cells stack. */
+  row: css.class({
+    boxSizing: 'border-box',
+    display: 'grid',
+    gridTemplateColumns: 'minmax(0, 1fr) 9.5rem 13rem 11rem',
+    alignItems: 'center',
+    columnGap: 2,
+    rowGap: 0.75,
+    minHeight: '52px',
+    paddingBlock: 1.25,
+    paddingInline: 2,
+    '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
+    _hover: { backgroundColor: 'bg-hover' },
+    paneNarrow: { gridTemplateColumns: 'minmax(0, 1fr)', paddingInline: 1.5 },
+    phone: { gridTemplateColumns: 'minmax(0, 1fr)', paddingInline: 1.5 },
+  }),
+  thread: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, minWidth: 0 }),
+  titleLine: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }),
+  /** The thread's title is the link to the thread. */
+  title: css.class({
+    minWidth: 0,
     padding: 0,
     border: 0,
     backgroundColor: 'transparent',
-    color: 'fg-muted',
+    color: 'fg',
     font: 'inherit',
-    fontSize: 'xs',
+    fontSize: 'md',
+    fontWeight: 'medium',
+    textAlign: 'left',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
     cursor: 'pointer',
-    _hover: { color: 'fg' },
-    phone: { minHeight: '44px' },
+    _hover: { textDecoration: 'underline', textUnderlineOffset: '2px' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '2px', borderRadius: 'xs' },
   }),
-  /** lazyjj's revision line: the short change id in mono, then the description. */
-  revision: css.class({ display: 'flex', alignItems: 'baseline', gap: 1, minHeight: '24px', minWidth: 0, fontSize: 'sm' }),
-  changeId: css.class({ flex: 'none', fontFamily: 'mono', fontSize: 'xs', color: 'accent-ink' }),
-  description: css.class({ flex: '1 1 0', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'fg' }),
-  untitled: css.class({ color: 'fg-subtle', fontStyle: 'italic' }),
-  menu: css.class({
+  meta: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  work: css.class({
     display: 'flex',
     flexDirection: 'column',
+    gap: 0.25,
+    minWidth: 0,
+    fontSize: 'sm',
+    fontVariantNumeric: 'tabular-nums',
+    paneNarrow: { gridColumn: '1 / -1', flexDirection: 'row', gap: 1.5 },
+    phone: { gridColumn: '1 / -1', flexDirection: 'row', gap: 1.5 },
+  }),
+  pending: css.class({ color: 'fg', whiteSpace: 'nowrap', '&[data-none]': { color: 'fg-muted' } }),
+  behind: css.class({ color: 'fg-muted', whiteSpace: 'nowrap', '&[data-behind]': { color: 'warning-ink' } }),
+  state: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 0.25,
+    minWidth: 0,
+    paneNarrow: { gridColumn: '1 / -1' },
+    phone: { gridColumn: '1 / -1' },
+  }),
+  stateLabel: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.75, fontSize: 'sm', color: 'fg', whiteSpace: 'nowrap' }),
+  reason: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs', minWidth: 0, overflowWrap: 'anywhere' }),
+  actions: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: 0.5,
+    paneNarrow: { justifyContent: 'flex-start' },
+    phone: { justifyContent: 'flex-start' },
+  }),
+  /** The row's diff, under it across every column. */
+  detail: css.class({ gridColumn: '1 / -1', display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0 }),
+  menu: css.class({
+    gridColumn: '1 / -1',
+    justifySelf: 'end',
+    display: 'flex',
+    flexDirection: 'column',
+    minWidth: '180px',
     margin: 0,
     padding: 0.5,
     borderWidth: '1px',
@@ -296,15 +391,14 @@ const styles = {
     borderRadius: 'md',
     backgroundColor: 'bg-raised',
     boxShadow: 'control',
+    phone: { justifySelf: 'stretch' },
   }),
   menuItem: css.class({
     display: 'flex',
     alignItems: 'center',
     minHeight: '28px',
     paddingInline: 1,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'transparent',
+    border: 0,
     borderRadius: 'sm',
     backgroundColor: 'transparent',
     color: 'fg',
@@ -316,7 +410,6 @@ const styles = {
     _hover: { backgroundColor: 'bg-hover' },
   }),
   menuDanger: css.class({ color: 'danger-ink', _hover: { backgroundColor: 'danger-subtle' } }),
-  diff: css.class({ display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0 }),
   patch: css.class({
     margin: 0,
     padding: 1.5,
@@ -332,30 +425,66 @@ const styles = {
 }
 
 const WorkspacesModel = Schema.Struct({
-  rows: Schema.Array(Row),
+  projects: Schema.Array(LandingProject),
+  activity: Schema.Literals(['known', 'unknown']),
+  now: Schema.Number,
+  /** The state the rows are filtered on; `''` shows every row. */
+  filter: Schema.String,
+  /** Projects whose table is folded in this panel. */
+  folded: Schema.Array(Schema.String),
   diffOf: Schema.String,
   patch: Schema.String,
   truncated: Schema.Boolean,
   pending: Schema.NullOr(PendingWrite),
   /** The row whose `⋯` menu is open, `''` for none: one menu at a time. */
   menu: Schema.String,
-  /** The rows whose whole Changes list is shown, past the first few files. */
-  expanded: Schema.Array(Schema.String),
   notice: Schema.String,
   error: Schema.String,
+  /** The first read has not answered yet. */
+  reading: Schema.Boolean,
   busy: Schema.Boolean,
 })
 
 type WorkspacesModel = typeof WorkspacesModel.Type
-type WorkspaceRow = typeof Row.Type
-/** The confirmed write's payload, as the model holds it. */
-type PendingWriteValue = typeof PendingWrite.Type
 
 const WorkspacesDef = Html.component({ name: 'Workspaces', model: WorkspacesModel, message: WorkspacesMessage, events: IslandEvents })
 
-/** What one write says when it is done: a conflict outranks the clean outcome, and needs the user's next step. */
+const stateLabels = {
+  'needs-you': 'Needs you',
+  ready: 'Ready to land',
+  blocked: 'Blocked',
+  stale: 'Stale',
+  clean: 'Nothing to land',
+} satisfies Record<LandingState, string>
+
+/** The filters in their order: what needs the person first, `All` last (DSH's tabs). */
+const filterOrder: ReadonlyArray<{ readonly value: string; readonly label: string; readonly count: (counts: LandingProject['counts']) => number }> = [
+  { value: 'needs-you', label: 'Needs you', count: counts => counts.needsYou },
+  { value: 'ready', label: 'Ready', count: counts => counts.ready },
+  { value: 'blocked', label: 'Blocked', count: counts => counts.blocked },
+  { value: 'stale', label: 'Stale', count: counts => counts.stale },
+  { value: 'clean', label: 'Done', count: counts => counts.clean },
+]
+
+const isState = Schema.is(LandingState)
+
+/** A link's state that names no state reads as All, never an error. */
+const filterOf = (state: string): string => (isState(state) ? state : '')
+
+const total = (projects: ReadonlyArray<LandingProject>, count: (counts: LandingProject['counts']) => number) =>
+  projects.reduce((sum, project) => sum + count(project.counts), 0)
+
+const rowCount = (projects: ReadonlyArray<LandingProject>) => projects.reduce((sum, project) => sum + project.rows.length, 0)
+
+const shown = (model: WorkspacesModel, project: LandingProject): ReadonlyArray<LandingRow> =>
+  model.filter === '' ? project.rows : project.rows.filter(row => row.state === model.filter)
+
+const findRow = (model: WorkspacesModel, thread: string) => model.projects.flatMap(project => project.rows).find(row => row.thread === thread)
+
 const integratedError = (out: { readonly base: string; readonly conflicts: ReadonlyArray<Revision> }): string =>
-  out.conflicts.length === 0 ? '' : `${out.conflicts.length} conflicted revision(s) against ${out.base}: resolve them in the workspace, then Integrate again.`
+  out.conflicts.length === 0
+    ? ''
+    : `${TextKit.plural({ count: out.conflicts.length, one: 'conflicted revision' })} against ${out.base}: resolve them in the workspace, then land again.`
 
 const integratedNotice = (out: {
   readonly base: string
@@ -366,51 +495,16 @@ const integratedNotice = (out: {
   readonly note: string | null
 }): string => {
   if (out.conflicts.length > 0) return ''
-  if (out.upToDate) return `Nothing to integrate into ${out.base}.`
-  if (out.baseAdvanced) return `Integrated ${out.revisions.length} revision(s) into ${out.base}.`
-  return `Rebased ${out.revisions.length} revision(s) onto ${out.base}; the base was not moved${out.note === null ? '.' : `: ${out.note}`}`
+  if (out.upToDate) return `Nothing to land on ${out.base}.`
+  if (out.baseAdvanced) return `Landed ${TextKit.plural({ count: out.revisions.length, one: 'revision' })} on ${out.base}.`
+  return `Rebased ${TextKit.plural({ count: out.revisions.length, one: 'revision' })} onto ${out.base}; it did not move${out.note === null ? '.' : `: ${out.note}`}`
 }
 
-const confirmBody = (action: PendingWriteValue['action']): string =>
-  action === 'integrate'
-    ? 'Its revisions are rebased, then the base advances; conflicts are reported, never forced.'
-    : 'Its directory is deleted; a workspace that still holds unintegrated changes refuses to go.'
-
-/** `workspaces.diff`'s patch in a `<pre>`; nothing changed is said, not shown as an empty block. */
-const diffView = WorkspacesDef.fragment((h, model: WorkspacesModel) =>
-  h.div
-    .class(styles.diff)
-    .children(
-      model.patch.trim() === ''
-        ? h.p.class(settingsNote).children('No change against the base.')
-        : h.pre.attr('data-diff', '').class(styles.patch).children(model.patch),
-      model.truncated ? h.p.class(settingsNote).children('The patch was cut at a file boundary: narrow the workspace to see the rest.') : [],
-    ),
-)
-
-/**
- * The revisions a row holds above its base. An empty revision is the fresh working copy (or a description-only edit)
- * every clean workspace carries: a placeholder, not work to integrate, so it never draws the filled verb.
- */
-const knownWork = (row: WorkspaceRow): ReadonlyArray<Revision> => row.revisions.filter(revision => !revision.empty)
-
-/** The row's name: the workspace's own, or its directory when the record has no name. */
-const displayName = (workspace: Workspace): string => {
-  if (workspace.name.trim() !== '') return workspace.name
-  const parts = workspace.path.split('/').filter(part => part !== '')
-  return parts.at(-1) ?? workspace.path
-}
-
-/** The base as one line names it: a `refs/…` path keeps its last part, a full commit hash its short form. */
-const shortBase = (base: string): string => {
-  const named = base.startsWith('refs/') ? (base.split('/').at(-1) ?? base) : base
-  return /^[0-9a-f]{12,}$/.test(named) ? named.slice(0, 8) : named
-}
-
-/** How much work sits above the base, in the row's own words: `nothing above base` reads as an answer, not a count. */
-const revisionSummary = (row: WorkspaceRow): string => {
-  const count = knownWork(row).length
-  return count === 0 ? 'nothing above base' : `${TextKit.plural({ count: count, one: 'revision' })} above`
+const landedAllNotice = (outcomes: ReadonlyArray<LandAllOutcome>): string => {
+  const landed = outcomes.filter(outcome => outcome.outcome === 'landed').length
+  const rest = outcomes.filter(outcome => outcome.outcome !== 'landed')
+  if (rest.length === 0) return `Landed ${TextKit.plural({ count: landed, one: 'workspace' })}.`
+  return `Landed ${landed} of ${outcomes.length}; ${rest.map(outcome => `${outcome.title === '' ? outcome.thread : outcome.title}: ${outcome.note}`).join('; ')}.`
 }
 
 /** The row's `⋯` control, so closing the menu by Escape puts the caret back on it. */
@@ -418,51 +512,222 @@ const menuRef = (thread: string) => Html.ref(`workspace-row-menu-${thread}`, 'bu
 
 const returnFocus = (thread: string) => HtmlCommand.Focus.make({ ref: menuRef(thread) }).pipe(Command.asNoop)
 
-/**
- * The row's one overflow: a real `menu`, its items buttons, Escape closing it from whichever control holds the caret.
- * Remove is the destructive one and sits last, so the row's own line keeps one named verb.
- */
-const rowMenu = WorkspacesDef.fragment((h, row: WorkspaceRow) =>
-  h.div
-    .attr('data-menu-items', '')
-    .attr('role', 'menu')
-    .attr('aria-label', `Actions for ${displayName(row.workspace)}`)
-    .class(styles.menu)
+const nameOf = (row: LandingRow) => (row.title.trim() === '' ? row.workspace : row.title)
+
+const baseName = (base: string): string => {
+  const named = base.startsWith('refs/') ? (base.split('/').at(-1) ?? base) : base
+  return /^[0-9a-f]{12,}$/.test(named) ? named.slice(0, 8) : named
+}
+
+const dot = WorkspacesDef.fragment((h, state: LandingState) => h.span.attr('aria-hidden', 'true').attr('data-state', state).class(styles.dot))
+
+/** A project's counts in its header: the states it holds, a zero never drawn (DSH's `drawnCount`). */
+const countsView = WorkspacesDef.fragment((h, project: LandingProject) =>
+  h.span
+    .attr('data-project-counts', project.project)
+    .class(styles.counts)
     .children(
-      Button(h, { props: { type: 'button' }, onPress: WorkspacesMessage.ClickedCopyPath({ path: row.workspace.path }) })
-        .attr('role', 'menuitem')
-        .attr('data-action', 'copy-path')
-        .attr('data-tip', row.workspace.path)
-        .class(styles.menuItem)
-        .on('keydown', ({ key }) => (key === 'Escape' ? WorkspacesMessage.ClosedMenu() : undefined), { preventDefault: true })
-        .children('Copy path'),
-      Button(h, {
-        props: { type: 'button' },
-        onPress: WorkspacesMessage.ClickedRemove({ thread: row.workspace.thread, path: row.workspace.path }),
-      })
-        .attr('role', 'menuitem')
-        .attr('data-action', 'remove')
-        .class(classes(styles.menuItem, styles.menuDanger))
-        .on(
-          'keydown',
-          ({ key }) =>
-            key === 'Escape'
-              ? WorkspacesMessage.ClosedMenu()
-              : key === 'Enter' || key === ' '
-                ? WorkspacesMessage.ClickedRemove({ thread: row.workspace.thread, path: row.workspace.path })
-                : undefined,
-          { preventDefault: true },
-        )
-        .children('Remove'),
+      ...filterOrder.flatMap(filter => {
+        const count = filter.count(project.counts)
+        const state = filter.value
+        if (count === 0 || !isState(state)) return []
+        return [h.span.key(state).attr('data-count', state).class(styles.count).children(dot(h, state), `${count} ${filter.label.toLowerCase()}`)]
+      }),
     ),
 )
 
-/**
- * No row to draw: the first read still running says so, a failed read leaves the alert above to say why (no empty state
- * claims there is none), and only an answered read with no workspace is the empty state.
- */
+/** The row's one overflow: Open thread, Diff, Copy path, then the destructive Remove last. */
+const rowMenu = WorkspacesDef.fragment((h, row: LandingRow) => {
+  const escape = ({ key }: { readonly key: string }) => (key === 'Escape' ? WorkspacesMessage.ClosedMenu() : undefined)
+  const item = (action: string, label: string, onPress: typeof WorkspacesMessage.Type, danger = false) =>
+    Button(h, { props: { type: 'button' }, onPress })
+      .attr('role', 'menuitem')
+      .attr('data-action', action)
+      .class(classes(styles.menuItem, danger && styles.menuDanger))
+      .on('keydown', escape)
+      .children(label)
+  return h.div
+    .attr('data-menu-items', '')
+    .attr('role', 'menu')
+    .attr('aria-label', `Actions for ${nameOf(row)}`)
+    .class(styles.menu)
+    .children(
+      item('open-thread', 'Open thread', WorkspacesMessage.ClickedOpenThread({ thread: row.thread })),
+      item('diff', 'Show diff', WorkspacesMessage.ClickedDiff({ thread: row.thread })),
+      item('copy-path', 'Copy path', WorkspacesMessage.ClickedCopyPath({ path: row.path })).attr('data-tip', row.path),
+      item('remove', 'Remove workspace…', WorkspacesMessage.ClickedRemove({ thread: row.thread, path: row.path }), true),
+    )
+})
+
+const diffView = WorkspacesDef.fragment((h, model: WorkspacesModel) =>
+  h.div
+    .class(styles.detail)
+    .children(
+      model.patch.trim() === ''
+        ? h.p.class(settingsNote).children('No change against the base.')
+        : h.pre.attr('data-diff', '').class(styles.patch).children(model.patch),
+      model.truncated ? h.p.class(settingsNote).children('The patch was cut at a file boundary: open its Review to see the rest.') : [],
+    ),
+)
+
+/** What a row holds against its base: pending revisions, then how far the base moved past it. */
+const workView = WorkspacesDef.fragment((h, row: LandingRow) => {
+  const base = baseName(row.base)
+  const behind = row.behind === null ? `behind ${base}: unknown` : row.behind === 0 ? `on ${base}` : `${row.behind} behind ${base}`
+  return h.div.class(styles.work).children(
+    h.span
+      .attr('data-pending', String(row.pending))
+      .attr('data-none', row.pending === 0 ? '' : undefined)
+      .class(styles.pending)
+      .children(row.pending === 0 ? 'No pending revision' : `${TextKit.plural({ count: row.pending, one: 'pending revision' })}`),
+    h.span
+      .attr('data-behind', row.behind !== null && row.behind > 0 ? String(row.behind) : undefined)
+      .class(styles.behind)
+      .children(behind),
+  )
+})
+
+/** One thread workspace: its thread (the link to it), what it holds, its state and why, then Land, Review and `⋯`. */
+const rowView = WorkspacesDef.fragment((h, model: WorkspacesModel, row: LandingRow) => {
+  const thread = row.thread
+  const menuOpen = model.menu === thread
+  const name = nameOf(row)
+  const closesOnEscape = (key: string) => (key === 'Escape' && menuOpen ? WorkspacesMessage.ClosedMenu() : undefined)
+  const landable = row.state === 'ready' || row.state === 'stale'
+  return h.li
+    .key(thread)
+    .class(styles.row)
+    .attr('data-workspace', thread)
+    .attr('data-state', row.state)
+    .attr('data-menu', menuOpen ? 'true' : 'false')
+    .on('keydown', ({ key }) => closesOnEscape(key))
+    .children(
+      h.div.class(styles.thread).children(
+        h.div.class(styles.titleLine).children(
+          h.button
+            .attr('type', 'button')
+            .attr('data-workspace-title', thread)
+            .attr('data-tip', name)
+            .attr('aria-label', `Open thread: ${name}`)
+            .class(styles.title)
+            .on('click', () => WorkspacesMessage.ClickedOpenThread({ thread }))
+            .children(name),
+        ),
+        row.changedAt === null
+          ? []
+          : h.p
+              .attr('data-workspace-meta', thread)
+              .class(styles.meta)
+              .children(`Changed ${TextKit.age({ now: model.now, at: row.changedAt, style: 'detail' })}`),
+      ),
+      workView(h, row),
+      h.div
+        .class(styles.state)
+        .children(
+          h.span.attr('data-workspace-state', row.state).class(styles.stateLabel).children(dot(h, row.state), stateLabels[row.state]),
+          row.reason === '' ? [] : h.p.attr('data-workspace-reason', thread).class(styles.reason).children(row.reason),
+        ),
+      h.div.class(styles.actions).children(
+        landable
+          ? Button(h, {
+              props: { type: 'button', disabled: model.busy },
+              onPress: WorkspacesMessage.ClickedLand({ thread, base: row.base, pending: row.pending }),
+            })
+              .attr('data-action', 'land')
+              .attr('data-primary', row.state === 'ready' ? 'true' : undefined)
+              .class(classes(row.state === 'ready' ? buttonClasses.secondarySm : buttonClasses.ghostSm, phoneTargets))
+              .children(row.state === 'ready' ? 'Land' : 'Land anyway')
+          : [],
+        row.pending === 0
+          ? []
+          : Button(h, { props: { type: 'button' }, onPress: WorkspacesMessage.ClickedReview({ thread }) })
+              .attr('data-action', 'review')
+              .class(classes(buttonClasses.ghostSm, phoneTargets))
+              .children('Review'),
+        Button(h, { props: { type: 'button' }, onPress: WorkspacesMessage.ToggledMenu({ thread }) })
+          .attr('data-action', 'menu')
+          .attr('aria-label', `More actions for ${name}`)
+          .attr('aria-haspopup', 'menu')
+          .attr('aria-expanded', menuOpen ? 'true' : 'false')
+          .class(classes(buttonClasses.iconSm, phoneTargets))
+          .ref(menuRef(thread))
+          .children(h.span.attr('aria-hidden', 'true').class(iconMasks.dots)),
+      ),
+      menuOpen ? rowMenu(h, row) : [],
+      model.diffOf === thread ? diffView(h, model) : [],
+    )
+})
+
+/** One project: the disclosure with its counts, its Land all ready, then its table — folded per panel. */
+const projectView = WorkspacesDef.fragment((h, model: WorkspacesModel, project: LandingProject) => {
+  const rows = shown(model, project)
+  const open = !model.folded.includes(project.project)
+  const ready = project.counts.ready
+  return h.section
+    .key(project.project)
+    .attr('data-project', project.project)
+    .attr('aria-label', project.name)
+    .class(styles.project)
+    .children(
+      h.div.class(styles.projectHead).children(
+        h.button
+          .attr('type', 'button')
+          .attr('data-action', 'toggle-project')
+          .attr('aria-expanded', open ? 'true' : 'false')
+          .attr('data-tip', project.project)
+          .class(styles.toggle)
+          .on('click', () => WorkspacesMessage.ToggledProject({ project: project.project }))
+          .children(
+            h.span.attr('aria-hidden', 'true').class(classes(iconMasks.chevronDown, styles.chevron)),
+            h.h2.class(styles.projectName).children(project.name),
+            countsView(h, project),
+          ),
+        h.div.class(styles.projectActions).children(
+          ready === 0
+            ? []
+            : Button(h, { props: { type: 'button', disabled: model.busy }, onPress: WorkspacesMessage.ClickedLandAll({ project: project.project }) })
+                .attr('data-action', 'land-all')
+                .class(classes(buttonClasses.primarySm, phoneTargets))
+                .children(`Land all ready (${ready})`),
+        ),
+      ),
+      open
+        ? h.ul
+            .attr('data-project-rows', project.project)
+            .class(panelClasses.list)
+            .children(...rows.map(row => rowView(h, model, row)))
+        : [],
+    )
+})
+
+/** The filters across every project: a zero-count filter takes no seat, All and the picked one always do (DSH A2 #38). */
+const filtersView = WorkspacesDef.fragment((h, model: WorkspacesModel) => {
+  const options = filterOrder
+    .map(filter => ({ value: filter.value, count: total(model.projects, filter.count), label: filter.label }))
+    .filter(option => option.count > 0 || option.value === model.filter)
+    .map(option => ({ value: option.value, label: `${option.label} ${option.count}` }))
+  return h.div
+    .attr('id', 'workspaces-filters')
+    .class(panelClasses.toolbar)
+    .children(
+      PanelParts.segmented(h, {
+        label: 'Filter workspaces by state',
+        value: model.filter,
+        marker: 'data-filter',
+        options: [...options, { value: '', label: `All ${rowCount(model.projects)}` }],
+        onPick: state => WorkspacesMessage.PickedFilter({ state }),
+      }),
+      Button(h, { props: { type: 'button', disabled: model.busy }, onPress: WorkspacesMessage.ClickedRefresh() })
+        .attr('data-action', 'refresh')
+        .attr('aria-label', 'Refresh')
+        .attr('data-tip', 'Refresh')
+        .class(classes(buttonClasses.iconSm, phoneTargets, styles.refresh))
+        .children(h.span.attr('aria-hidden', 'true').class(iconMasks.refresh)),
+    )
+})
+
 const emptyView = WorkspacesDef.fragment((h, model: WorkspacesModel) => {
-  if (model.busy) return h.p.attr('id', 'workspaces-reading').class(panelClasses.note).children('Reading the workspaces…')
+  if (model.reading) return PanelParts.loading(h, { label: 'Reading the workspaces…', marker: 'data-workspaces-reading' })
   if (model.error !== '') return []
   return h.div.attr('id', 'workspaces-empty').children(
     PanelParts.empty(h, {
@@ -473,212 +738,161 @@ const emptyView = WorkspacesDef.fragment((h, model: WorkspacesModel) => {
   )
 })
 
-/** A Changes list shows this many files before its "more" line (VS Code's list scrolls; a row in a list of rows folds). */
-const filesShown = 6
-
-const statusLetter = { added: 'A', modified: 'M', deleted: 'D', renamed: 'R', copied: 'C' } satisfies Record<VcsFileChange['status'], string>
-
-/** A file as VS Code's Changes list names it: the file name, then its folder muted (a rename by its new path). */
-const splitPath = (path: string) => {
-  const target = path.split(' => ').at(-1) ?? path
-  const slash = target.lastIndexOf('/')
-  return slash === -1 ? { name: target, folder: '' } : { name: target.slice(slash + 1), folder: target.slice(0, slash) }
-}
-
-const projectName = (project: string) =>
-  project
-    .split('/')
-    .filter(part => part !== '')
-    .at(-1) ?? project
-
-/** The row's Changes: one line per file, the first few until the person asks for the rest. */
-const filesView = WorkspacesDef.fragment((h, model: WorkspacesModel, row: WorkspaceRow) => {
-  const thread = row.workspace.thread
-  const all = model.expanded.includes(thread)
-  const shown = all ? row.files : row.files.slice(0, filesShown)
-  return h.div.class(styles.group).children(
-    h.p.class(styles.groupTitle).children(`Changes · ${row.files.length}`),
-    h.ul
-      .attr('data-workspace-files', thread)
-      .class(styles.group)
-      .children(
-        ...shown.map(file => {
-          const named = splitPath(file.path)
-          return h.li
-            .key(file.path)
-            .attr('data-file', file.path)
-            .attr('data-tip', file.path)
-            .class(styles.file)
-            .children(
-              h.span.class(styles.fileName).children(named.name),
-              h.span.class(styles.fileDir).children(named.folder),
-              h.span.attr('data-file-status', file.status).attr('aria-label', file.status).class(styles.letter).children(statusLetter[file.status]),
-            )
-        }),
-      ),
-    row.files.length > shown.length
-      ? h.button
-          .attr('type', 'button')
-          .attr('data-action', 'more-files')
-          .class(styles.more)
-          .on('click', () => WorkspacesMessage.ToggledFiles({ thread }))
-          .children(`${row.files.length - shown.length} more`)
-      : [],
-  )
-})
-
-/** lazyjj's and Tower's revision list: the work above the base, newest first, with its short change id. */
-const revisionsView = WorkspacesDef.fragment((h, row: WorkspaceRow) => {
-  const work = knownWork(row)
-  return h.div.class(styles.group).children(
-    h.p.class(styles.groupTitle).children(`Revisions · ${work.length}`),
-    h.ul
-      .attr('data-workspace-revisions', row.workspace.thread)
-      .class(styles.group)
-      .children(
-        ...work.map(revision => {
-          const line = revision.description.split('\n')[0]?.trim() ?? ''
-          return h.li
-            .key(revision.changeId)
-            .attr('data-revision', revision.changeId)
-            .class(styles.revision)
-            .children(
-              h.span.class(styles.changeId).children(revision.changeId.slice(0, 8)),
-              line === ''
-                ? h.span.class(classes(styles.description, styles.untitled)).children('no description')
-                : h.span.class(styles.description).children(line),
-              revision.conflicted ? h.span.attr('data-conflicted', '').class(panelClasses.chipDanger).children('conflict') : [],
-            )
-        }),
-      ),
-  )
-})
-
-/**
- * One workspace, as VS Code's Source Control draws one repository among several: its thread's title, the project, the
- * base and the count above it, the one named verb — filled only when the row holds work — the quiet Diff and the `⋯`;
- * then its Changes and its revisions.
- */
-const rowView = WorkspacesDef.fragment((h, model: WorkspacesModel, row: WorkspaceRow) => {
-  const thread = row.workspace.thread
-  const base = row.workspace.base
-  const menuOpen = model.menu === thread
-  const work = knownWork(row).length
-  const name = row.title.trim() === '' ? displayName(row.workspace) : row.title
-  const closesOnEscape = (key: string) => (key === 'Escape' && menuOpen ? WorkspacesMessage.ClosedMenu() : undefined)
-  return h.li
-    .key(thread)
-    .class(styles.row)
-    .attr('data-workspace', thread)
-    .attr('data-menu', menuOpen ? 'true' : 'false')
-    .on('keydown', ({ key }) => closesOnEscape(key), { preventDefault: true })
+const boardView = WorkspacesDef.fragment((h, model: WorkspacesModel) => {
+  const visible = model.projects.filter(project => shown(model, project).length > 0)
+  const filterName = filterOrder.find(filter => filter.value === model.filter)?.label ?? ''
+  return h.div
+    .attr('id', 'workspaces-board')
+    .class(styles.board)
     .children(
-      h.div.class(styles.head).children(
-        h.div.class(styles.main).children(
-          h.p
-            .attr('data-workspace-title', thread)
-            .attr('data-tip', row.workspace.name)
-            .class(styles.title)
-            .children(h.span.class(classes(iconMasks.branch, styles.glyph)).attr('aria-hidden', 'true'), h.span.class(styles.titleText).children(name)),
-          h.p
-            .attr('data-workspace-meta', thread)
-            .class(styles.meta)
-            .children(`${projectName(row.workspace.project)} · ${row.workspace.vcs} · base ${shortBase(base)} · ${revisionSummary(row)}`),
-        ),
-        h.div.class(styles.actions).children(
-          Button(h, { props: { type: 'button', disabled: model.busy }, onPress: WorkspacesMessage.ClickedIntegrate({ thread, base }) })
-            .attr('data-action', 'integrate')
-            // One filled verb, and only for a row that holds a revision above its base: a clean workspace keeps the
-            // control (the operation's own answer is still worth reaching) in the quiet treatment.
-            .attr('data-primary', work === 0 ? undefined : 'true')
-            .class(classes(work === 0 ? buttonClasses.ghostSm : buttonClasses.primarySm, phoneTargets))
-            .children('Integrate'),
-          Button(h, { props: { type: 'button' }, onPress: WorkspacesMessage.ClickedDiff({ thread }) })
-            .attr('data-action', 'diff')
-            .class(classes(buttonClasses.ghostSm, phoneTargets))
-            .children('Diff'),
-          Button(h, { props: { type: 'button' }, onPress: WorkspacesMessage.ToggledMenu({ thread }) })
-            .attr('data-action', 'menu')
-            .attr('aria-label', `Actions for ${name}`)
-            .attr('aria-haspopup', 'menu')
-            .attr('aria-expanded', menuOpen ? 'true' : 'false')
-            .class(classes(buttonClasses.iconSm, phoneTargets))
-            .ref(menuRef(thread))
-            .on('keydown', ({ key }) => closesOnEscape(key), { preventDefault: true })
-            .children('⋯'),
-        ),
-      ),
-      menuOpen ? rowMenu(h, row) : [],
-      row.files.length === 0 ? [] : filesView(h, model, row),
-      work === 0 ? [] : revisionsView(h, row),
-      model.diffOf === thread ? diffView(h, model) : [],
+      filtersView(h, model),
+      model.activity === 'unknown'
+        ? h.p
+            .attr('id', 'workspaces-activity')
+            .class(panelClasses.note)
+            .children('Which threads are working is unknown here: a working thread can read as Ready.')
+        : [],
+      visible.length === 0
+        ? PanelParts.empty(h, {
+            icon: panelIcons.branch,
+            title: `No workspace is ${filterName.toLowerCase()}`,
+            action: { label: 'Show all', onPress: WorkspacesMessage.PickedFilter({ state: '' }) },
+            marker: 'data-workspaces-filter-empty',
+          })
+        : visible.map(project => projectView(h, model, project)),
     )
 })
 
+const confirmLand = (row: LandingRow | undefined, base: string, pending: number) =>
+  AskConfirm.make({
+    title: `Land ${TextKit.plural({ count: pending, one: 'revision' })} on ${baseName(base)}?`,
+    body: `${row === undefined ? '' : `“${nameOf(row)}”: `}they move onto the current tip of ${baseName(base)} and it advances to them. Nothing is pushed.`,
+    confirmLabel: row?.state === 'stale' ? 'Land anyway' : 'Land',
+    danger: false,
+  })
+
 export const WorkspacesNoDeps = WorkspacesDef.make({
   init: $ =>
-    $.set({ rows: [], diffOf: '', patch: '', truncated: false, pending: null, menu: '', expanded: [], notice: '', error: '', busy: true }).run(
-      LoadWorkspaces.make(),
+    $.set({
+      projects: [],
+      activity: 'known',
+      now: 0,
+      filter: '',
+      folded: [],
+      diffOf: '',
+      patch: '',
+      truncated: false,
+      pending: null,
+      menu: '',
+      notice: '',
+      error: '',
+      reading: true,
+      busy: false,
+    }).run(
+      workspacesUrl.load(values => WorkspacesMessage.ReadUrl(values)),
+      LoadBoard.make(),
     ),
   update: {
-    Loaded: ($, { rows }) => $.evolve({ rows, busy: false, error: '' }),
+    Loaded: ($, { projects, activity, now }) => $.evolve({ projects, activity, now, reading: false, busy: false, error: '' }),
+    ReadUrl: ($, { state, folded }) => $.evolve({ filter: filterOf(state), folded }),
+    PickedFilter: ($, { state }) => $.evolve({ filter: filterOf(state), menu: '' }).run(workspacesUrl.save({ state: filterOf(state) })),
+    ToggledProject: ($, { project }) => {
+      const folded = $.model.folded.includes(project) ? $.model.folded.filter(each => each !== project) : [...$.model.folded, project]
+      return $.evolve({ folded }).run(workspacesUrl.save({ folded }))
+    },
+    ClickedRefresh: $ => $.evolve({ error: '' }).run(LoadBoard.make()),
+    ClickedLand: ($, { thread, base, pending }) =>
+      $.evolve({ pending: { action: 'land', target: thread }, menu: '', notice: '' }).run(confirmLand(findRow($.model, thread), base, pending)),
+    ClickedLandAll: ($, { project }) => {
+      const name = $.model.projects.find(each => each.project === project)?.name ?? project
+      return $.evolve({ menu: '', notice: '' }).run(PlanLandAll.make({ project, name }))
+    },
+    Planned: ($, { project, name, outcomes }) =>
+      outcomes.length === 0
+        ? $.evolve({ notice: `Nothing in ${name} is ready to land any more.` }).run(LoadBoard.make())
+        : $.evolve({ pending: { action: 'land-all', target: project } }).run(
+            AskConfirm.make({
+              title: `Land ${TextKit.plural({ count: outcomes.length, one: 'ready workspace' })} of ${name}?`,
+              body: `${outcomes.map(outcome => (outcome.title === '' ? outcome.thread : outcome.title)).join(' · ')}. One after the other: a conflict stops only that one. Nothing is pushed.`,
+              confirmLabel: `Land ${outcomes.length}`,
+              danger: false,
+            }),
+          ),
+    LandedAll: ($, { outcomes }) =>
+      $.evolve({
+        busy: false,
+        notice: landedAllNotice(outcomes),
+        error: outcomes.some(outcome => outcome.outcome !== 'landed') ? 'Some workspaces did not land: each one says why below.' : '',
+      }).run(LoadBoard.make()),
+    ClickedOpenThread: ($, { thread }) => $.evolve({ menu: '' }).emit(IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: thread } })),
+    ClickedReview: ($, { thread }) => $.evolve({ menu: '' }).emit(IslandEvents.OpenPanel({ kind: 'review', params: { threadId: thread } })),
     LoadedDiff: ($, { thread, patch, truncated }) => $.evolve({ diffOf: thread, patch, truncated }),
-    ClickedDiff: ($, { thread }) => $.evolve({ diffOf: thread, patch: '', truncated: false }).run(LoadDiff.make({ thread })),
-    ClickedIntegrate: ($, { thread, base }) =>
-      $.evolve({ pending: { action: 'integrate', thread, what: base }, menu: '', notice: '' }).run(
-        AskConfirm.make({ title: `Integrate this workspace into ${base}?`, body: confirmBody('integrate'), confirmLabel: 'Integrate', danger: false }),
-      ),
+    ClickedDiff: ($, { thread }) =>
+      $.model.diffOf === thread
+        ? $.evolve({ diffOf: '', patch: '', truncated: false, menu: '' })
+        : $.evolve({ diffOf: thread, patch: '', truncated: false, menu: '' }).run(LoadDiff.make({ thread })),
     ClickedRemove: ($, { thread, path }) =>
-      $.evolve({ pending: { action: 'remove', thread, what: path }, menu: '', notice: '' }).run(
-        AskConfirm.make({ title: `Remove ${path}?`, body: confirmBody('remove'), confirmLabel: 'Remove', danger: true }),
+      $.evolve({ pending: { action: 'remove', target: thread }, menu: '', notice: '' }).run(
+        AskConfirm.make({
+          title: `Remove ${path}?`,
+          body: 'Its directory is deleted; a workspace that still holds work that has not landed refuses to go.',
+          confirmLabel: 'Remove',
+          danger: true,
+        }),
       ),
     ToggledMenu: ($, { thread }) => $.evolve({ menu: $.model.menu === thread ? '' : thread }),
     ClosedMenu: $ => ($.model.menu === '' ? $.evolve({}) : $.evolve({ menu: '' }).run(returnFocus($.model.menu))),
-    ToggledFiles: ($, { thread }) =>
-      $.evolve({ expanded: $.model.expanded.includes(thread) ? $.model.expanded.filter(each => each !== thread) : [...$.model.expanded, thread] }),
     ClickedCopyPath: ($, { path }) => $.evolve({ menu: '' }).run(CopyPath.make({ path })),
     Copied: ($, { message }) => $.evolve({ notice: message }),
     Cancelled: $ => $.evolve({ pending: null }),
     Confirmed: $ => {
       const pending = $.model.pending
       if (pending === null) return $.evolve({})
-      const write = pending.action === 'integrate' ? Integrate.make({ thread: pending.thread }) : Remove.make({ thread: pending.thread })
+      const write =
+        pending.action === 'land'
+          ? Integrate.make({ thread: pending.target })
+          : pending.action === 'land-all'
+            ? LandAll.make({ project: pending.target })
+            : Remove.make({ thread: pending.target })
       return $.evolve({ pending: null, busy: true, error: '' }).run(write)
     },
-    Integrated: ($, integrated) =>
-      $.evolve({ busy: false, error: integratedError(integrated), notice: integratedNotice(integrated) }).run(LoadWorkspaces.make()),
-    Removed: ($, { name, path }) => $.evolve({ busy: false, notice: `Removed ${name} (${path}).` }).run(LoadWorkspaces.make()),
-    Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
+    Integrated: ($, integrated) => $.evolve({ busy: false, error: integratedError(integrated), notice: integratedNotice(integrated) }).run(LoadBoard.make()),
+    Removed: ($, { name }) => $.evolve({ busy: false, notice: `Removed ${name}.` }).run(LoadBoard.make()),
+    Failed: ($, { message }) => $.evolve({ busy: false, reading: false, error: message }),
   },
+  subscriptions: () => [Subscription.make('workspacesUrl', workspacesUrl.changes.pipe(Stream.map(values => WorkspacesMessage.ReadUrl(values))))],
   view: (h, model) =>
     h.section
       .attr('id', 'workspaces-panel')
       .attr('data-panel-page', '')
-      .attr('aria-busy', String(model.busy))
+      .attr('aria-busy', String(model.busy || model.reading))
       .class(panelClasses.page)
       .children(
         PanelParts.header(h, {
           title: 'Workspaces',
-          count: model.error === '' ? model.rows.length : undefined,
-          subtitle: 'Every thread workspace: what it changed and what it would integrate into its base.',
+          count: model.reading || model.error !== '' ? undefined : rowCount(model.projects),
         }),
-        model.error === '' ? h.p.attr('id', 'workspaces-error') : PanelParts.error(h, { message: model.error, id: 'workspaces-error' }),
+        model.error === ''
+          ? h.p.attr('id', 'workspaces-error')
+          : PanelParts.error(h, {
+              message: model.error,
+              id: 'workspaces-error',
+              recovery: 'Read the board again; a write that failed says what to do in its message.',
+              action: { label: 'Retry', onPress: WorkspacesMessage.ClickedRefresh() },
+            }),
         model.notice === '' ? [] : h.p.attr('id', 'workspaces-notice').attr('role', 'status').class(panelClasses.notice).children(model.notice),
-        model.rows.length === 0
-          ? emptyView(h, model)
-          : h.ul
-              .attr('id', 'workspaces-list')
-              .class(panelClasses.list)
-              .children(...model.rows.map(row => rowView(h, model, row))),
+        model.projects.length === 0 ? emptyView(h, model) : boardView(h, model),
       ),
 })
 
-/** The workspace list on Effect UI: its Commands read, integrate and remove through the page's connection. */
+/** The landing board on Effect UI: its Commands read, land and remove through the page's connection. */
 const component = WorkspacesNoDeps.pipe(
   Component.provide([
-    LoadWorkspaces.layer,
+    LoadBoard.layer,
     LoadDiff.layer,
     Integrate.layer,
+    PlanLandAll.layer,
+    LandAll.layer,
     Remove.layer,
     CopyPath.layer,
     AskConfirm.layer.pipe(Layer.provide(PageDialog.layer)),

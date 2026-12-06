@@ -2,14 +2,14 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { invokeOperation, jj } from '@maocode/kernel-test/child'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { fill, openSession, platform, pressKey, seeAttached, seeText, seeVisible, type Viewport } from './dev-session.ts'
+import { fill, openSession, platform, pressKey, seeAttached, seeText, type Viewport } from './dev-session.ts'
 
 /**
- * The Workspaces row's design (W15, the plan's "Surface Integrate only for owned work"): on a phone's 390 px a row is
- * one calm line — its workspace's name, the base and the count above it — with one filled verb for the row that holds a
- * revision above its base, a quiet Diff, the Details fold one press away, and Remove last under the row's `⋯`. A deeply
- * nested workspace path unwraps inside that fold instead of panning the page. Real JJ repositories, two threads, one
- * workspace each (one edited), no provider keys: the scripted model answers and nothing else runs.
+ * The Workspaces landing board on the real app (owner round 50, after DSH's Workspaces page): two real JJ projects, one
+ * collapsible section each with its counts and its Land all ready, one row per thread workspace with its state, and at
+ * 390 px every control a 44 px target with nothing panning sideways. Land all ready lands the project's ready workspaces
+ * behind its confirmation. No provider keys: the scripted model answers and nothing else runs. The screenshots are the
+ * contact sheet's `after` column (`apps/web/artifacts/r50-land/`).
  */
 
 const viewports: ReadonlyArray<Viewport> = [
@@ -21,37 +21,35 @@ const script = JSON.stringify([{ text: ['Nothing to run here.'] }])
 const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
 const phone = (viewport: Viewport) => viewport.width < 768
 
-/** A real JJ repository, deep enough that a workspace path is longer than a phone's row. */
-const makeProject = Effect.gen(function* () {
-  const fs = yield* FileSystem.FileSystem
-  const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-workspaces-design-' })
-  const project = path.join(root, 'projects', 'a-quite-long-project-directory-name', 'another-deeply-named-folder', 'maocode')
-  yield* fs.makeDirectory(project, { recursive: true })
-  yield* jj({ args: ['git', 'init'], cwd: project })
-  yield* fs.writeFileString(path.join(project, 'notes.txt'), 'hello world\n')
-  yield* jj({ args: ['describe', '-m', 'base'], cwd: project })
-  yield* jj({ args: ['bookmark', 'create', 'main', '-r', '@'], cwd: project })
-  yield* jj({ args: ['new'], cwd: project })
-  return project
-})
+/** A real JJ repository named `name`, deep enough that a workspace path is longer than a phone's row. */
+const makeProject = (name: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-workspaces-board-' })
+    const project = path.join(root, 'projects', 'a-quite-long-project-directory-name', name)
+    yield* fs.makeDirectory(project, { recursive: true })
+    yield* jj({ args: ['git', 'init'], cwd: project })
+    yield* fs.writeFileString(path.join(project, 'notes.txt'), 'hello world\n')
+    yield* jj({ args: ['describe', '-m', 'base'], cwd: project })
+    yield* jj({ args: ['bookmark', 'create', 'main', '-r', '@'], cwd: project })
+    yield* jj({ args: ['new'], cwd: project })
+    return project
+  })
 
 const Created = Schema.Struct({ id: Schema.String })
 const CreatedWorkspace = Schema.Struct({ path: Schema.String })
 
-/** One text file of the changed workspace: the revision above its base the filled verb is for. */
-const writeChange = (file: string) =>
+/** What each thread does in its workspace: described work (ready), work with no description (needs you), or nothing. */
+type Work = 'described' | 'undescribed' | 'none'
+
+/** The fixture, through the app's own operations: titled threads on both projects, one workspace each. */
+const fixture = (options: {
+  readonly page: Page
+  readonly projects: ReadonlyArray<{ readonly path: string; readonly threads: ReadonlyArray<readonly [string, Work]> }>
+}) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
-    yield* fs.writeFileString(file, 'panel row\n')
-  })
-
-/**
- * The fixture, through the app's own operations: two threads on the scratch project, one workspace each, and one edit
- * inside the first so its row holds work while the second is a clean working copy.
- */
-const fixture = (options: { readonly page: Page; readonly project: string }) =>
-  Effect.gen(function* () {
     const path = yield* Path.Path
     const server = yield* Effect.promise(() => options.page.locator('meta[name="maocode-server"]').getAttribute('content'))
     const token = yield* Effect.promise(() => options.page.locator('meta[name="maocode-token"]').getAttribute('content'))
@@ -59,12 +57,16 @@ const fixture = (options: { readonly page: Page; readonly project: string }) =>
     assert.isNotNull(token, 'the page carries its token')
     const call = (operation: string, input: Schema.Json) => invokeOperation({ server, token, operation, input })
     const decode = <A>(schema: Schema.Codec<A, unknown>, body: string) => Schema.decodeUnknownEffect(Schema.fromJsonString(schema))(body)
-    const changedThread = (yield* decode(Created, yield* call('threads.create', { title: 'Design: work above base', project: options.project }))).id
-    const cleanThread = (yield* decode(Created, yield* call('threads.create', { title: 'Design: clean workspace', project: options.project }))).id
-    const changed = yield* decode(CreatedWorkspace, yield* call('workspaces.create', { thread: changedThread, project: options.project }))
-    yield* decode(CreatedWorkspace, yield* call('workspaces.create', { thread: cleanThread, project: options.project }))
-    yield* writeChange(path.join(changed.path, 'panel.txt'))
-    return { changedThread, cleanThread }
+    const threads = new Map<string, string>()
+    for (const project of options.projects)
+      for (const [title, work] of project.threads) {
+        const thread = (yield* decode(Created, yield* call('threads.create', { title, project: project.path }))).id
+        const workspace = yield* decode(CreatedWorkspace, yield* call('workspaces.create', { thread, project: project.path }))
+        if (work !== 'none') yield* fs.writeFileString(path.join(workspace.path, `${thread.slice(0, 8)}.txt`), `${title}\n`)
+        if (work === 'described') yield* call('workspaces.snapshot', { thread, message: title })
+        threads.set(title, thread)
+      }
+    return threads
   })
 
 /** Opens the palette by keyboard and runs the row `query` names, waiting for it to arrive. */
@@ -84,19 +86,16 @@ const clickSelector = (page: Page, selector: string) => Effect.promise(() => pag
 const seeGone = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).waitFor({ state: 'detached', timeout: 0 }))
 const matching = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).count())
 
-/**
- * How far the row, and the page under it, pan sideways: the row is a wrapper (`minWidth: 0`) whose longest child
- * wraps, so both numbers are 0 at 390 px with its changes listed.
- */
-const overflow = (page: Page, row: string) =>
+/** How far the board and the page under it pan sideways: both 0 at 390 px. */
+const overflow = (page: Page, selector: string) =>
   Effect.promise(() =>
-    page.evaluate(selector => {
-      const element = document.querySelector(selector)
+    page.evaluate(target => {
+      const element = document.querySelector(target)
       return {
-        row: element === null ? -1 : element.scrollWidth - element.clientWidth,
+        board: element === null ? -1 : element.scrollWidth - element.clientWidth,
         page: document.documentElement.scrollWidth - window.innerWidth,
       }
-    }, row),
+    }, selector),
   )
 
 /** A phone lifts every control to the 44 px touch target (`button-classes.ts`, `press.phone`). */
@@ -108,72 +107,105 @@ const seeTouchTarget = (page: Page, selector: string) =>
     assert.isAtLeast(box.width, 44, `${selector} keeps a 44 px target on a phone (width ${box.width})`)
   })
 
-describe('the Workspaces row on the real app', () => {
+describe('the Workspaces landing board on the real app', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'fills one verb for the workspace holding work, keeps Remove under the menu, and lists its changes inside the row at 390 px',
+      'shows each project as a section with its counts, folds one, filters by state, and lands a project’s ready work',
       () =>
         Effect.gen(function* () {
-          const project = yield* makeProject
-          const { open, pageErrors } = yield* openSession(script, { devArgs: ['--project', project] })
-          const data = { changedThread: '', cleanThread: '' }
+          const maocode = yield* makeProject('maocode')
+          const dshfiles = yield* makeProject('dshfiles')
+          const { open, pageErrors, paths } = yield* openSession(script, { devArgs: ['--project', maocode] })
+          const threads = new Map<string, string>()
+          const section = (project: string) => `[data-project="${project}"]`
 
           for (const viewport of viewports) {
             const page = yield* open(viewport)
-            if (data.changedThread === '') Object.assign(data, yield* fixture({ page, project }))
-            const changed = `[data-workspace="${data.changedThread}"]`
-            const clean = `[data-workspace="${data.cleanThread}"]`
+            if (threads.size === 0)
+              for (const [title, thread] of yield* fixture({
+                page,
+                projects: [
+                  {
+                    path: maocode,
+                    threads: [
+                      ['Fix the login redirect after sign-in', 'described'],
+                      ['Add the landing board to Workspaces', 'described'],
+                      ['Rename the queue panel', 'undescribed'],
+                      ['Settings search experiment', 'none'],
+                    ],
+                  },
+                  {
+                    path: dshfiles,
+                    threads: [
+                      ['Port the Usage page', 'described'],
+                      ['Theme tokens audit', 'undescribed'],
+                    ],
+                  },
+                ],
+              }))
+                threads.set(title, thread)
+            const shoot = (name: string) => paths.shoot(page, `r50-land/${name}-${viewport.name === 'phone' ? '390' : '1280'}.png`)
 
             yield* openFromPalette(page, 'Open Workspaces')
-            yield* seeAttached(page, '#workspaces-list')
-            yield* seeAttached(page, changed)
-            yield* seeAttached(page, clean)
+            yield* seeAttached(page, '#workspaces-board')
+            yield* seeAttached(page, section(maocode))
+            yield* seeAttached(page, section(dshfiles))
+            // The section header carries the project's counts and its Land all ready.
+            yield* seeText(page, `${section(maocode)} [data-project-counts]`, '2 ready')
+            yield* seeText(page, `${section(maocode)} [data-project-counts]`, '1 needs you')
+            yield* seeText(page, `${section(maocode)} [data-action="land-all"]`, 'Land all ready (2)')
+            yield* seeText(page, `[data-workspace="${threads.get('Rename the queue panel')}"]`, 'needs a description')
+            yield* shoot('after')
 
-            // One filled verb, and only for the row that holds a revision above its base: the clean workspace's own
-            // Integrate stays reachable in the quiet treatment instead.
-            assert.strictEqual(
-              yield* matching(page, `${changed} [data-action="integrate"][data-primary="true"]`),
-              1,
-              'the changed workspace carries the one filled Integrate',
-            )
-            assert.strictEqual(
-              yield* matching(page, `${clean} [data-action="integrate"][data-primary="true"]`),
-              0,
-              'a clean workspace draws no filled Integrate',
-            )
-            assert.strictEqual(yield* matching(page, `${clean} [data-action="integrate"]`), 1, 'its Integrate is still there, quiet')
+            if (phone(viewport)) {
+              const ready = `[data-workspace="${threads.get('Fix the login redirect after sign-in')}"]`
+              yield* Effect.forEach(
+                [
+                  `${section(maocode)} [data-action="toggle-project"]`,
+                  `${section(maocode)} [data-action="land-all"]`,
+                  `${ready} [data-action="land"]`,
+                  `${ready} [data-action="review"]`,
+                  `${ready} [data-action="menu"]`,
+                  '[data-filter="ready"]',
+                ],
+                selector => seeTouchTarget(page, selector),
+                { discard: true },
+              )
+              const panned = yield* overflow(page, '#workspaces-board')
+              assert.isAtMost(panned.board, 0, `the board wraps its rows (it overflows by ${panned.board} px)`)
+              assert.isAtMost(panned.page, 0, `the page does not pan sideways (it overflows by ${panned.page} px)`)
+            }
 
-            // Remove is not a row button: the one overflow holds it, last, after Copy path (VS Code's Source Control menu).
-            assert.strictEqual(yield* matching(page, `${changed} [data-action="remove"]`), 0, 'Remove is under the menu, not in the row')
-            yield* clickSelector(page, `${changed} [data-action="menu"]`)
-            yield* seeVisible(page, '[data-menu-items]')
-            const items = yield* Effect.promise(() => page.locator('[data-menu-items] [role="menuitem"]').allInnerTexts())
-            assert.deepStrictEqual(items, ['Copy path', 'Remove'], 'the overflow holds Copy path, then the one destructive action last')
-            if (phone(viewport))
-              yield* Effect.forEach(['integrate', 'diff', 'menu'], action => seeTouchTarget(page, `${changed} [data-action="${action}"]`), {
-                discard: true,
-              })
+            // Fold dshfiles: its header and counts stay, its rows go; the filter keeps only ready rows.
+            yield* clickSelector(page, `${section(dshfiles)} [data-action="toggle-project"]`)
+            assert.strictEqual(yield* matching(page, `${section(dshfiles)} [data-workspace]`), 0, 'a folded project draws no row')
+            yield* seeText(page, `${section(dshfiles)} [data-project-counts]`, '1 ready')
+            yield* clickSelector(page, '[data-filter="ready"]')
+            assert.strictEqual(yield* matching(page, `${section(maocode)} [data-workspace]`), 2, 'Ready keeps the two ready rows')
+            yield* shoot('after-folded-ready')
+            yield* clickSelector(page, '[data-filter=""]')
+            yield* clickSelector(page, `${section(dshfiles)} [data-action="toggle-project"]`)
 
-            // Behind its confirmation, Cancel writes nothing: the row is still listed afterwards.
-            yield* clickSelector(page, `${changed} [data-action="remove"]`)
-            yield* seeAttached(page, '#page-dialog')
-            yield* clickSelector(page, '#page-dialog-cancel')
-            yield* seeGone(page, '#page-dialog')
-            yield* seeAttached(page, changed)
-
-            // Its changes are listed in the row (VS Code's Source Control), and the row still does not pan on a phone.
-            yield* seeText(page, `${changed} [data-workspace-files]`, 'panel.txt')
-            const before = yield* overflow(page, changed)
-            assert.isAtMost(before.row, 0, `the row wraps its own lines (the row overflows by ${before.row} px)`)
-            assert.isAtMost(before.page, 0, `the page does not pan sideways (the page overflows by ${before.page} px)`)
+            // Last, on the phone: Land all ready lists what it lands, and lands it on confirmation.
+            if (phone(viewport)) {
+              yield* clickSelector(page, `${section(maocode)} [data-action="land-all"]`)
+              yield* seeAttached(page, '#page-dialog')
+              yield* seeText(page, '#page-dialog', 'Land 2 ready workspaces of maocode?')
+              yield* seeText(page, '#page-dialog', 'Add the landing board to Workspaces')
+              yield* shoot('after-land-all-confirm')
+              yield* clickSelector(page, '#page-dialog-confirm')
+              yield* seeGone(page, '#page-dialog')
+              yield* seeText(page, '#workspaces-notice', 'Landed 2 workspaces.')
+              yield* seeText(page, `${section(maocode)} [data-project-counts]`, '3 done')
+            }
 
             yield* Effect.promise(() => page.close())
           }
 
-          assert.deepStrictEqual(pageErrors, [], 'no page errors: the row mounts, reads and writes its own state')
+          assert.deepStrictEqual(pageErrors, [], 'no page errors: the board mounts, reads and writes its own state')
         }).pipe(Effect.scoped),
-      // Boots the dev server (Vite + runtime) and Chromium, creates two JJ workspaces and walks them at two viewports:
-      // measured ~55 s.
+      // Boots the dev server (Vite + runtime) and Chromium, creates six JJ workspaces in two projects and walks them at
+      // two viewports, landing two: measured ~60 s.
       180_000,
     )
   })

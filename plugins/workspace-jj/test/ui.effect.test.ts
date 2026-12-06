@@ -112,12 +112,12 @@ describe('Pull request panel', () => {
           panel.source._tag === 'Island' ? panel.source.module : panel.source._tag,
         ]),
         // `multiple`: two Pull request panels are two threads' views, which the last scene below proves. The History
-        // panel (`vcs-history.effect.test.ts`) is the plugin's second kind, and the Workspaces list (one per
-        // installation, `workspaces-ui.effect.test.ts`) its third.
+        // panel (`vcs-history.effect.test.ts`) is the plugin's second kind, and the Workspaces board (two panels
+        // keep their own filter and folds, `workspaces-ui.effect.test.ts`) its third.
         [
           ['pull-request', 'Pull request', true, 'Island', '@maocode/workspace-jj/ui/pull-request'],
           ['vcs-history', 'VCS graph', true, 'Island', '@maocode/workspace-jj/ui/vcs-history'],
-          ['workspaces', 'Workspaces', false, 'Island', '@maocode/workspace-jj/ui/workspaces'],
+          ['workspaces', 'Workspaces', true, 'Island', '@maocode/workspace-jj/ui/workspaces'],
         ],
       )
       // The contributed module is this package's own `./ui/pull-request` export: a mountable component and its events.

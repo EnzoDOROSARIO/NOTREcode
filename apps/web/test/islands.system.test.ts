@@ -124,7 +124,7 @@ const seeTouchTarget = (page: Page, selector: string) =>
   })
 
 /** The actions each panel draws, and the confirmation each write opens: measured on a phone, asserted below. */
-const workspaceActions = ['[data-action="diff"]', '[data-action="integrate"]', '[data-action="menu"]', '#page-dialog-confirm', '#page-dialog-cancel']
+const workspaceActions = ['[data-action="toggle-project"]', '[data-action="menu"]', '[data-menu-items] [data-action="remove"]']
 const checkpointActions = ['[data-checkpoint-action="diff"]', '[data-checkpoint-action="rewind"]', '#page-dialog-confirm', '#page-dialog-cancel']
 const processActions = ['[data-action="start"]', '[data-process-action="logs"]', '[data-process-action="stop"]', '[data-action="close-logs"]']
 const healthActions = ['[data-health-action="dismiss"]', '[data-action="doctor"]']
@@ -290,32 +290,24 @@ describe('web: registry islands', () => {
             yield* clickSelector(page, '#page-dialog-cancel')
             yield* seeGone(page, '#page-dialog')
 
-            // Workspaces: one row per recorded workspace, with the project's own jj status and the base it branches from.
+            // Workspaces, the landing board: the project's section, the thread's row with its state — its change has no
+            // description yet, so it waits on the person — and the row's menu, whose Show diff reads `workspaces.diff`.
             yield* openFromPalette(page, 'Open Workspaces')
-            yield* seeAttached(page, '#workspaces-list')
-            yield* seeText(page, `[data-workspace="${thread}"]`, 'jj · base main')
-            yield* seeText(page, `[data-workspace="${thread}"]`, 'panel.txt')
+            yield* seeAttached(page, '#workspaces-board')
+            yield* seeText(page, `[data-workspace="${thread}"] [data-workspace-state]`, 'Needs you')
+            yield* seeText(page, `[data-workspace="${thread}"] [data-workspace-reason]`, 'needs a description')
             yield* shoot('workspaces-02-rows')
 
-            // Its diff: `workspaces.diff` runs in the workspace, so the patch names the files the fixture changed.
+            yield* clickSelector(page, `[data-workspace="${thread}"] [data-action="menu"]`)
+            yield* seeAttached(page, `[data-workspace="${thread}"] [data-menu-items] [data-action="copy-path"][data-tip="${workspace}"]`)
+            if (phone(viewport)) yield* Effect.forEach(workspaceActions, selector => seeTouchTarget(page, selector), { discard: true })
             yield* clickSelector(page, `[data-workspace="${thread}"] [data-action="diff"]`)
             yield* seeAttached(page, `[data-workspace="${thread}"] [data-diff]`)
             yield* seeText(page, `[data-workspace="${thread}"] [data-diff]`, 'panel.txt')
             yield* shoot('workspaces-03-diff')
-
-            // Integrate asks first, naming the base it would move; cancelling writes nothing.
-            yield* clickSelector(page, `[data-workspace="${thread}"] [data-action="integrate"]`)
-            yield* seeAttached(page, '#page-dialog')
-            yield* seeText(page, '#page-dialog', 'Integrate this workspace into main?')
-            yield* shoot('workspaces-04-confirm')
-            if (phone(viewport)) yield* Effect.forEach(workspaceActions, selector => seeTouchTarget(page, selector), { discard: true })
-            yield* clickSelector(page, '#page-dialog-cancel')
-            yield* seeGone(page, '#page-dialog')
-            // The row's `⋯` menu holds the workspace path as Copy path (1dea68566) and Remove last (15b98b75c), measured once
-            // the menu is open; Escape folds it away.
+            // Escape folds an open menu away and gives the caret back to its `⋯`.
             yield* clickSelector(page, `[data-workspace="${thread}"] [data-action="menu"]`)
-            yield* seeAttached(page, `[data-workspace="${thread}"] [data-menu-items] [data-action="copy-path"][data-tip="${workspace}"]`)
-            if (phone(viewport)) yield* seeTouchTarget(page, '[data-menu-items] [data-action="remove"]')
+            yield* seeAttached(page, '[data-menu-items]')
             yield* pressKey(page, 'Escape')
             yield* seeGone(page, '[data-menu-items]')
 

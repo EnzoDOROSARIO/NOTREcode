@@ -10,6 +10,7 @@ import { workspaceOperations } from './contracts.ts'
 import { vcsOperations } from './vcs-contracts.ts'
 import { makeGit } from './git.ts'
 import { gitGuardContributions } from './git-guard.ts'
+import { landingContributions } from './landing.ts'
 import { makeJj } from './jj.ts'
 import { jjWorkspaceLeftovers } from './jj-leftovers.ts'
 import { workspaceLeftovers } from './leftovers.ts'
@@ -172,6 +173,8 @@ export const workspaceJjPlugin = (options: WorkspaceJjOptions = {}) =>
           setupTimeoutMs: options.setupTimeoutMs ?? 10 * 60_000,
           pullRequests,
         }),
+        // The landing board: every project's workspaces, what each needs to land, and a project's Land all.
+        ...landingContributions({ store, jj, git, fs }),
         // A project from a remote: the picker's Clone a repository….
         ...cloneContributions(cloneDependencies({ spawner, fs, path, options })),
         // Where a new thread works: the start bar's options, the remembered choice per project, a thread with its workspace.
