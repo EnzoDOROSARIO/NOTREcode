@@ -57,6 +57,17 @@ export const AiAccountsOptions = Schema.Struct({
     description:
       "Also refresh accounts whose CLI profile lives on a fleet worker in the same background sweep, one accounts.refresh per host through fleet.exec. Off by default: it spends that machine's time and needs a connected worker.",
   }),
+  /**
+   * Which accounts the status bar draws: `known` (the default) keeps one chip per account whose quota it can name — a
+   * percentage, "limit", the "off" a person set, or the "sign in" an account that needs action asks for — and leaves
+   * out the ones that read nothing: no reading yet, a CLI that reports no usage, or a reading whose windows all
+   * reset since. `all` draws every account, those included.
+   */
+  statusBar: Schema.optionalKey(Schema.Literals(['known', 'all'])).annotate({
+    description:
+      'Which accounts the status bar draws: `known` (the default) keeps one chip per account whose quota it can name — a percentage, "limit", the "off" a person set, or the "sign in" an account that needs action asks for — and leaves out the ones that read nothing. `all` draws every account.',
+    default: 'known',
+  }),
   /** How long a runtime-reported exhaustion lasts when the provider reported no reset. Default 15 minutes. */
   exhaustedCooldownMs: Schema.optionalKey(Millis).annotate({
     description: 'How long a runtime-reported exhaustion lasts when the provider reported no reset. Default 15 minutes.',

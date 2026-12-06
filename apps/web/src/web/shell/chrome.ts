@@ -119,8 +119,12 @@ export const shellStyles = {
     gap: 0.5,
     paddingInline: 1.5,
     paddingBlock: 0.25,
-    // Along the window's bottom; it wraps rather than scrolls, so a chip's popover is never clipped by the bar.
-    flexWrap: 'wrap',
+    // One 20 px line along the window's bottom, never a second: an item too wide folds its own content (the AI accounts'
+    // chips into a "+N" chip) instead of wrapping the bar over the work area. Its popovers live in the top layer, so
+    // nothing here clips them.
+    flexWrap: 'nowrap',
+    minWidth: 0,
+    overflowX: 'clip',
     backgroundColor: 'bg-sidebar',
     borderTopWidth: '1px',
     borderTopStyle: 'solid',

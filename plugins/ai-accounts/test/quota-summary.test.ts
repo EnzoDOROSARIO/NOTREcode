@@ -98,6 +98,34 @@ describe("the status bar's quota summary (DSH's UsageOverviewModel)", () => {
     assert.match(QuotaSummary.windowLine(overSession, now), /^session: reset \S+ \d{2}:\d{2}$/u)
   })
 
+  it('folds the chips a one-line bar has no room for, keeping room for the "+N" chip that names them', () => {
+    const chips = [{ width: 60 }, { width: 60 }, { width: 60 }]
+    // Every chip fits: no "+N" chip takes room.
+    assert.strictEqual(QuotaSummary.chipsThatFit({ chips, room: 400, gap: 4, overflow: 34 }), 3)
+    // Two fit beside the chip that names the third.
+    assert.strictEqual(QuotaSummary.chipsThatFit({ chips, room: 180, gap: 4, overflow: 34 }), 2)
+    // One chip and the "+2" that names the other two fit; a bar too narrow for even that folds them all.
+    assert.strictEqual(QuotaSummary.chipsThatFit({ chips, room: 100, gap: 4, overflow: 34 }), 1)
+    assert.strictEqual(QuotaSummary.chipsThatFit({ chips, room: 90, gap: 4, overflow: 34 }), 0)
+    // Twenty accounts: the bar keeps the first eight, the rest fold into "+12".
+    assert.strictEqual(QuotaSummary.chipsThatFit({ chips: Array.from({ length: 20 }, () => ({ width: 60 })), room: 600, gap: 4, overflow: 34 }), 8)
+    // A fraction of a pixel is not overflow.
+    assert.strictEqual(QuotaSummary.chipsThatFit({ chips: [{ width: 60 }, { width: 60 }], room: 123.6, gap: 4, overflow: 34 }), 2)
+    assert.strictEqual(QuotaSummary.chipsThatFit({ chips: [{ width: 60 }, { width: 60 }], room: 123, gap: 4, overflow: 34 }), 1)
+  })
+
+  it('calls a quota known only when the bar can say something: a percentage, limit, off or sign in, never an empty word', () => {
+    const fresh = { enabled: true, exhausted: false, signedOut: false }
+    assert.isTrue(QuotaSummary.hasKnownQuota({ ...fresh, windows: [window('weekly', 28, now + 6 * day)] }, now))
+    assert.isTrue(QuotaSummary.hasKnownQuota({ ...fresh, exhausted: true, windows: [window('weekly', 0, now + day)] }, now))
+    // An account a person turned off says so, and one that needs action says "sign in".
+    assert.isTrue(QuotaSummary.hasKnownQuota({ ...fresh, enabled: false, windows: [] }, now))
+    assert.isTrue(QuotaSummary.hasKnownQuota({ ...fresh, signedOut: true, windows: [] }, now))
+    // Nothing read yet, and a reading whose windows all reset since: both read nothing.
+    assert.isFalse(QuotaSummary.hasKnownQuota({ ...fresh, windows: [] }, now))
+    assert.isFalse(QuotaSummary.hasKnownQuota({ ...fresh, windows: [window('weekly', 47, now - hour)] }, now))
+  })
+
   it('lists one window as the hover card says it', () => {
     assert.match(
       QuotaSummary.windowLine(window('Weekly limit', 9, now + 6 * day + 7 * hour), now),

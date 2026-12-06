@@ -107,6 +107,41 @@ const quotaSegment = (account: AccountQuota, now: number): QuotaSegment => {
   return { window, words: `${Math.round(left)}%`, reset, tone: left <= lowPercent ? 'low' : 'ok', fill: left, metered: true }
 }
 
+/** A chip as the bar laid it out: the width it takes on its one line. */
+interface ChipWidth {
+  readonly width: number
+}
+
+/**
+ * How many chips fit one line of `room`, with `gap` between them and room kept for the "+N" chip that names the rest: a
+ * status bar with 16 accounts folded the chips past this count instead of wrapping onto a second line (the thread
+ * header's phone fit, `header-fit.ts`).
+ */
+const chipsThatFit = (options: {
+  readonly chips: ReadonlyArray<ChipWidth>
+  readonly room: number
+  readonly gap: number
+  /** The width the "+N" chip takes when it is drawn, once a chip is left out. */
+  readonly overflow: number
+}): number => {
+  let used = 0
+  for (const [index, chip] of options.chips.entries()) {
+    const next = used + (index > 0 ? options.gap : 0) + chip.width
+    const folds = index + 1 < options.chips.length
+    if (next + (folds ? options.gap + options.overflow : 0) > options.room + 0.5) return index
+    used = next
+  }
+  return options.chips.length
+}
+
+/**
+ * Whether the bar can say something about an account's quota: a percentage, "limit", the "off" a person set, or the
+ * "sign in" of an account that needs action. An account that reads nothing — nothing read yet, a CLI that reports no usage,
+ * or a reading whose windows all reset since — is not known, so the bar leaves it out unless the person asks for every
+ * account (`ai-accounts.statusBar`).
+ */
+const hasKnownQuota = (account: AccountQuota, now: number) => quotaSegment(account, now).words !== ''
+
 /** The status bar's quota words, one namespace for the chip, its hover card and the account cards. */
 export class QuotaSummary {
   static readonly percentLeft = percentLeft
@@ -117,4 +152,6 @@ export class QuotaSummary {
   static readonly formatResetShort = formatResetShort
   static readonly windowLine = windowLine
   static readonly segment = quotaSegment
+  static readonly hasKnownQuota = hasKnownQuota
+  static readonly chipsThatFit = chipsThatFit
 }

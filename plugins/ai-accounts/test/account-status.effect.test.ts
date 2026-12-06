@@ -3,7 +3,17 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { AccountStatusMessage, AccountStatusNoDeps, LoadAccounts, LoadRules, RefreshAccounts, SavePrefs, SetEnabled, type QuotaChip } from '../src/ui/status.ts'
+import {
+  AccountStatusMessage,
+  AccountStatusNoDeps,
+  FitChips,
+  LoadAccounts,
+  LoadRules,
+  RefreshAccounts,
+  SavePrefs,
+  SetEnabled,
+  type QuotaChip,
+} from '../src/ui/status.ts'
 
 /**
  * The status bar's account chips and their cards. A reading that nobody refreshes goes stale (owner round 35: Codex
@@ -37,8 +47,13 @@ const chip = (over: Partial<QuotaChip> = {}): QuotaChip => ({
   ...over,
 })
 
-const loaded = (chips: ReadonlyArray<QuotaChip>, hidden: ReadonlyArray<string> = []) =>
-  AccountStatusMessage.Loaded({ chips, now, thread: '', prefs: { order: [], pinned: [], hidden, shortNames: true }, edits: 0 })
+/** The chips a read answered with: every account drawn unless a test asks for the `known` bar (`ai-accounts.statusBar`). */
+const loaded = (chips: ReadonlyArray<QuotaChip>, hidden: ReadonlyArray<string> = [], bar: 'known' | 'all' = 'all') =>
+  AccountStatusMessage.Loaded({ chips, now, thread: '', prefs: { order: [], pinned: [], hidden, shortNames: true }, edits: 0, bar })
+
+/** A read with no answer for `ai-accounts.statusBar`: the bar keeps its own default, `known`. */
+const readWithoutSetting = (chips: ReadonlyArray<QuotaChip>) =>
+  AccountStatusMessage.Loaded({ chips, now, thread: '', prefs: { order: [], pinned: [], hidden: [], shortNames: true }, edits: 0 })
 
 const claude = chip({
   id: 'claude-work',
@@ -55,6 +70,16 @@ const alex = chip({
   checkedAt: now - 60_000,
 })
 
+/** Sixteen accounts and more: the bar folds the chips its one line has no room for into "+N". */
+const many: ReadonlyArray<QuotaChip> = Array.from({ length: 20 }, (_, index) =>
+  chip({
+    id: `codex-${index}`,
+    name: `Codex ${index}`,
+    windows: [{ id: 'weekly', label: 'Weekly', kind: 'weekly', usedPercent: 10 + index, resetsAt: now + 6 * hour, windowMinutes: 10_080 }],
+    checkedAt: now - 60_000,
+  }),
+)
+
 /** The cards open on three accounts, every first read answered. */
 const opened = (hidden: ReadonlyArray<string> = []) =>
   Effect.map(mounted(), s =>
@@ -67,7 +92,11 @@ const opened = (hidden: ReadonlyArray<string> = []) =>
 
 const mounted = () =>
   Effect.map(HtmlScene.make(AccountStatusNoDeps, {}), s =>
-    s.resolve(LoadAccounts, loaded([chip()])).resolve(LoadRules, AccountStatusMessage.LoadedRules({ rules: [] })),
+    s
+      .resolve(LoadAccounts, loaded([chip()]))
+      // The bar's fit-to-width mount (`FitChips`) runs for the bar's whole life: acknowledged, never ended here.
+      .expectMount(FitChips({}))
+      .resolve(LoadRules, AccountStatusMessage.LoadedRules({ rules: [] })),
   )
 
 describe('the status bar account chips', () => {
@@ -219,6 +248,68 @@ describe('the status bar account chips', () => {
       s.resolve(SavePrefs, AccountStatusMessage.Refreshed())
       s.resolve(LoadAccounts, loaded([chip()]))
       assert.deepStrictEqual(s.model.prefs, { order: [], pinned: ['codex-default'], hidden: [], shortNames: false })
+    }),
+  )
+
+  it.effect('scene: 20 accounts stay on one line: the chips that do not fit fold into "+N", whose popover lists them', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(AccountStatusNoDeps, {})
+      // The bar measured room for four chips: its `FitChips` mount ends with that count.
+      s.resolve(LoadAccounts, loaded(many))
+        .resolve(RefreshAccounts, loaded(many))
+        .expectMount(FitChips({}))
+        .mounted(FitChips, 4)
+        .resolve(LoadRules, AccountStatusMessage.LoadedRules({ rules: [] }))
+        .expect(Locator.attr('data-account-chip'))
+        .toHaveCount(4)
+        .expect(Locator.attr('data-account-chip', 'codex-0'))
+        .toExist()
+        .expect(Locator.attr('data-account-chip', 'codex-4'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-part', 'account-overflow'))
+        .toHaveText('+16')
+        .click(Locator.attr('data-part', 'account-overflow'))
+        .expect(Locator.attr('data-part', 'account-overflow-list'))
+        .toExist()
+        .expect(Locator.attr('data-account-overflow-row'))
+        .toHaveCount(16)
+    }),
+  )
+
+  it.effect(
+    'scene: by default (no ai-accounts.statusBar answer) an account whose quota is unknown stays off the bar, and a signed-out one keeps its "sign in" chip',
+    () =>
+      Effect.gen(function* () {
+        const never = chip({ id: 'codex-never', name: 'Codex never read', windows: [], checkedAt: null })
+        const signedOut = chip({ id: 'codex-out', name: 'Codex signed out', windows: [], signedOut: true })
+        const unknown = chip({ id: 'codex-shot', name: 'Codex stale' })
+        const s = yield* HtmlScene.make(AccountStatusNoDeps, {})
+        s.resolve(LoadAccounts, readWithoutSetting([unknown, never, signedOut]))
+          .resolve(RefreshAccounts, readWithoutSetting([unknown, never, signedOut]))
+          .expectMount(FitChips({}))
+          .resolve(LoadRules, AccountStatusMessage.LoadedRules({ rules: [] }))
+          // `unknown`'s windows all reset since and `never` has none: both read nothing.
+          .expect(Locator.attr('data-account-chip', 'codex-shot'))
+          .toBeAbsent()
+          .expect(Locator.attr('data-account-chip', 'codex-never'))
+          .toBeAbsent()
+          .expect(Locator.attr('data-account-chip', 'codex-out'))
+          .toHaveText(/sign in/)
+      }),
+  )
+
+  it.effect('scene: ai-accounts.statusBar set to "all" draws every account, the ones that read nothing included', () =>
+    Effect.gen(function* () {
+      const never = chip({ id: 'codex-never', name: 'Codex never read', windows: [], checkedAt: null })
+      const s = yield* HtmlScene.make(AccountStatusNoDeps, {})
+      s.resolve(LoadAccounts, loaded([alex, never], [], 'all'))
+        .resolve(RefreshAccounts, loaded([alex, never], [], 'all'))
+        .expectMount(FitChips({}))
+        .resolve(LoadRules, AccountStatusMessage.LoadedRules({ rules: [] }))
+        .expect(Locator.attr('data-account-chip', 'codex-never'))
+        .toHaveText(/^CNR/u)
+        .expect(Locator.attr('data-account-chip', 'codex-alex2'))
+        .toHaveText(/80%/)
     }),
   )
 })

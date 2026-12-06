@@ -1,4 +1,4 @@
-import { Command, Component, Subscription, UiSchema } from '@effect/ui'
+import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Menu, MenuTrigger, Popover, Tooltip } from '@effect/ui-kit'
 import { css } from '@maocode/design/css'
@@ -6,7 +6,7 @@ import { IslandEvents, type IslandModule, IslandParams } from '@maocode/web-plug
 import { KernelClient } from '@maocode/web-plugin/client'
 import { BrandMarks } from '@maocode/web-plugin/provider-icon'
 import { FocusedThread } from '@maocode/web-plugin/focused-thread'
-import { Clock, Effect, Layer, Schema, Stream } from 'effect'
+import { Clock, Effect, Layer, Queue, Schema, Stream } from 'effect'
 import {
   AccountKind,
   accountsDisable,
@@ -84,9 +84,19 @@ const defaultPrefs: Prefs = { order: [], pinned: [], hidden: [], shortNames: tru
 const Configured = Schema.Struct({ settings: Schema.Array(Schema.Struct({ value: Schema.Json })) })
 type Chip = typeof Chip.Type
 
+/**
+ * `ai-accounts.statusBar`: `known` draws a chip per account whose quota the bar can name, `all` draws every account.
+ * Read by key like the chip preferences, since this plugin cannot depend on the config plugin's contracts (config reaches
+ * the runtime, which loads this plugin).
+ */
+const BarMode = Schema.Literals(['known', 'all'])
+type BarMode = typeof BarMode.Type
+const barKey = 'ai-accounts.statusBar'
+const defaultBar: BarMode = 'known'
+
 const Message = UiSchema.TaggedEnum({
   /** `edits`: the count of the page's own preference changes when the read started (`Model.prefsEdits`). */
-  Loaded: { chips: Schema.Array(Chip), now: Schema.Number, thread: Schema.String, prefs: Prefs, edits: Schema.Number },
+  Loaded: { chips: Schema.Array(Chip), now: Schema.Number, thread: Schema.String, prefs: Prefs, edits: Schema.Number, bar: Schema.optionalKey(BarMode) },
   Failed: {},
   Refreshed: {},
   /** A minute passed: the stale readings are re-read (`accounts.refresh` spends nothing on fresh ones). */
@@ -121,6 +131,10 @@ const Message = UiSchema.TaggedEnum({
   PickedChipAction: { value: Schema.String },
   /** The chip menu finished closing: a preference picked in it applies now, once the chip it hung from may leave. */
   SettledChipMenu: { open: Schema.Boolean },
+  /** A reading of the bar's own room: how many account chips its one line takes, the rest folding into "+N". */
+  Fitted: { shown: Schema.Number },
+  /** The "+N" chip: its popover lists the accounts it holds, or closes. */
+  ToggledOverflow: { open: Schema.Boolean },
   /** The cards' +: the add-account dialog opens over the page and the cards close. */
   PressedAddAccount: {},
   ClosedAddAccount: { added: Schema.String },
@@ -146,13 +160,19 @@ const readChips = Effect.fn('account chips read')(function* (refresh: boolean, e
       Effect.flatMap(found => Schema.decodeUnknownEffect(Prefs)(found.settings[0]?.value)),
       Effect.orElseSucceed(() => defaultPrefs),
     ),
+    client.invokeById('config.get', { key: barKey }).pipe(
+      Effect.flatMap(Schema.decodeUnknownEffect(Configured)),
+      Effect.flatMap(found => Schema.decodeUnknownEffect(BarMode)(found.settings[0]?.value)),
+      Effect.orElseSucceed(() => defaultBar),
+    ),
     Clock.currentTimeMillis,
   ]).pipe(
-    Effect.map(([views, working, routed, prefs, now]) =>
+    Effect.map(([views, working, routed, prefs, bar, now]) =>
       Message.Loaded({
         now,
         thread,
         prefs,
+        bar,
         edits,
         chips: views.map(view => ({
           id: view.account.id,
@@ -280,6 +300,64 @@ class UseForThread extends Command.Service<UseForThread>()('ai-accounts-status/U
 const chipId = (account: string) => `account-chip-${account}`
 /** The row of chips: the cards open against it, as DSH's popover opens against its strip. */
 const rowId = 'account-status-row'
+/** The "+N" chip: the list of the accounts it holds opens against it. */
+const overflowId = 'account-overflow-chip'
+/** The room a "+N" chip takes before it is drawn once: its real width refines the fit (`FitChips`). */
+const overflowReserve = 34
+
+/**
+ * How many chips the bar's one line takes, each time that changes: the rest fold into its "+N" chip
+ * (`QuotaSummary.chipsThatFit`, the same fit-to-width the thread header's phone bar uses in `header-fit.ts`). Without it
+ * a person with 16 accounts saw the chips wrap onto three lines and the status bar grow over the work area. The measure
+ * reads the row's own boxes, so the stylesheet stays the one place that lays it out.
+ */
+export const FitChips = Mount.makeStream('FitAccountChips', { args: {} }, (element: Element) =>
+  Stream.callback<number>(queue =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        // A page that cannot observe, or has not laid the row out yet, folds nothing: every chip draws.
+        if (typeof ResizeObserver === 'undefined') return () => undefined
+        const resized = new ResizeObserver(() => measure())
+        // Each box is observed once: observing reports its size at once, so observing again on every measure would loop.
+        const observed = new WeakSet<Element>()
+        const observe = (target: Element) => {
+          if (observed.has(target)) return
+          observed.add(target)
+          resized.observe(target)
+        }
+        const measure = () => {
+          observe(element)
+          const row = element.querySelector('[data-part="account-status"]')
+          if (row === null) return
+          const room = element.getBoundingClientRect().width
+          if (room <= 0) return
+          const gap = Number.parseFloat(getComputedStyle(row).columnGap) || 0
+          const chips: Array<{ width: number }> = []
+          let overflow = 0
+          for (const child of row.children) {
+            const chip = child.matches('[data-account-chip]') ? child : child.querySelector('[data-account-chip]')
+            if (chip !== null) {
+              chips.push({ width: chip.getBoundingClientRect().width })
+              observe(chip)
+              continue
+            }
+            if (child.getAttribute('data-part') === 'account-overflow') overflow = child.getBoundingClientRect().width
+          }
+          Queue.offerUnsafe(queue, QuotaSummary.chipsThatFit({ chips, room, gap, overflow: overflow > 0 ? overflow : overflowReserve }))
+        }
+        // A chip that loads, or redraws as other words ("88%" to "9%"), changes the row's boxes.
+        const changed = new MutationObserver(() => measure())
+        changed.observe(element, { childList: true, subtree: true, characterData: true })
+        measure()
+        return () => {
+          resized.disconnect()
+          changed.disconnect()
+        }
+      }),
+      stop => Effect.sync(stop),
+    ),
+  ).pipe(Stream.changes),
+)
 
 /** The chips in the order the person set: pinned first, then their order, then the rest as the accounts list them. */
 const orderedChips = (chips: ReadonlyArray<Chip>, prefs: Prefs) => {
@@ -374,8 +452,9 @@ const toneFill = {
 const floating = css.class({ margin: 0, padding: 0, border: 0, backgroundColor: 'transparent', overflow: 'visible' })
 
 const styles = {
-  wrap: css.class({ position: 'relative', display: 'inline-flex', minWidth: 0 }),
-  row: css.class({ display: 'inline-flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.25, outline: 'none' }),
+  wrap: css.class({ position: 'relative', display: 'inline-flex', minWidth: 0, maxWidth: '100%' }),
+  // One line, never a second: the chips the bar has no room for fold into its "+N" chip (`FitChips`).
+  row: css.class({ display: 'inline-flex', flexWrap: 'nowrap', minWidth: 0, alignItems: 'center', gap: 0.25, outline: 'none' }),
   // One chip and its hover card: a flex box, so the chip's line box adds nothing to the bar's 20 px.
   slot: css.class({ display: 'inline-flex' }),
   floating,
@@ -408,6 +487,10 @@ const styles = {
     '&[data-disabled]': { color: 'fg-subtle', cursor: 'default' },
     phone: { minHeight: '44px' },
   }),
+  // One folded account in the "+N" chip's list: its mark, its name, then the words the bar could not fit.
+  overflowRow: css.class({ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0, minHeight: '28px', paddingInline: 1.25, fontSize: 'xs' }),
+  overflowName: css.class({ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'fg' }),
+  overflowWords: css.class({ flex: 'none', fontVariantNumeric: 'tabular-nums', color: 'fg-muted' }),
   // DSH's compact segment: 20 px tall, a hover fill only, no box while healthy.
   chip: css.class({
     display: 'inline-flex',
@@ -721,6 +804,12 @@ const Model = Schema.Struct({
   hiddenOpen: Schema.Boolean,
   /** The budget rules on accounts, as sentences (`LoadRules`). */
   rules: Schema.Array(AccountRule),
+  /** `ai-accounts.statusBar`: `known` hides the accounts whose quota the bar cannot name, `all` draws every account. */
+  bar: BarMode,
+  /** How many chips the bar's one line takes (`FitChips`); `null` before its first measurement, which folds nothing. */
+  fit: Schema.NullOr(Schema.Number),
+  /** The "+N" chip's list of the accounts it holds is open. */
+  overflowOpen: Schema.Boolean,
 })
 
 /** The add-account dialog the AI accounts panel opens too, loaded with the first press of +. */
@@ -858,11 +947,17 @@ export const AccountStatusNoDeps = StatusDef.make({
       refreshing: false,
       hiddenOpen: false,
       rules: [],
+      bar: defaultBar,
+      fit: null,
+      overflowOpen: false,
     }).run(LoadAccounts.make({ edits: 0 }), LoadRules.make(), RefreshAccounts.make({ edits: 0 })),
   update: {
     // A read that started before the page's last change answers with the preferences that change replaced.
-    Loaded: ($, { chips, now, thread, prefs, edits }) =>
-      $.evolve({ chips, now, thread, prefs: edits === $.model.prefsEdits ? prefs : $.model.prefs, refreshing: false }),
+    Loaded: ($, { chips, now, thread, prefs, edits, bar }) =>
+      $.evolve({ chips, now, thread, prefs: edits === $.model.prefsEdits ? prefs : $.model.prefs, bar: bar ?? defaultBar, refreshing: false }),
+    // The bar measured its own line: the chips past that count fold into "+N".
+    Fitted: ($, { shown }) => $.evolve({ fit: shown }),
+    ToggledOverflow: ($, { open }) => $.evolve({ overflowOpen: open }),
     LoadedRules: ($, { rules }) => $.evolve({ rules }),
     OpenedChipMenu: ($, { account }) => $.evolve({ menuFor: account, menuOpen: true, open: false, tip: '' }),
     ToggledChipMenu: ($, { open }) => $.evolve({ menuOpen: open && $.model.menuFor !== '' }),
@@ -883,13 +978,13 @@ export const AccountStatusNoDeps = StatusDef.make({
       open || $.model.pending === null
         ? $.evolve({})
         : $.evolve({ prefs: $.model.pending, pending: null, prefsEdits: $.model.prefsEdits + 1 }).run(SavePrefs.make({ prefs: $.model.pending })),
-    Failed: $ => $.evolve({ chips: [], open: false, refreshing: false }),
+    Failed: $ => $.evolve({ chips: [], open: false, refreshing: false, overflowOpen: false }),
     Refreshed: $ => $.run(LoadAccounts.make({ edits: $.model.prefsEdits })),
     Ticked: $ => $.run(RefreshAccounts.make({ edits: $.model.prefsEdits })),
     Clicked: ($, { account }) =>
       $.model.open && $.model.cardsFor === account
         ? $.evolve({ open: false })
-        : $.evolve({ open: true, cardsFor: account, tip: '' }).run(RefreshAccounts.make({ edits: $.model.prefsEdits }), LoadRules.make()),
+        : $.evolve({ open: true, cardsFor: account, tip: '', overflowOpen: false }).run(RefreshAccounts.make({ edits: $.model.prefsEdits }), LoadRules.make()),
     ClosedCards: $ => $.evolve({ open: false, hiddenOpen: false }),
     PressedAddAccount: $ => $.evolve({ open: false, adding: true, tip: '' }),
     ClosedAddAccount: ($, { added }) =>
@@ -920,6 +1015,13 @@ export const AccountStatusNoDeps = StatusDef.make({
     const shown = ordered.filter(chip => !model.prefs.hidden.includes(chip.id))
     const hiddenCount = ordered.length - shown.length
     if (ordered.length === 0) return h.span([])
+    const quotaOf = (each: Chip) => ({ windows: each.windows, enabled: each.enabled, exhausted: each.exhausted, signedOut: each.signedOut })
+    // `ai-accounts.statusBar`: an account whose quota the bar cannot name (nothing read yet, a CLI that reports no
+    // usage, a reading whose windows all reset since) takes none of the few chip places the one line has.
+    const listed = model.bar === 'all' ? shown : shown.filter(each => QuotaSummary.hasKnownQuota(quotaOf(each), model.now))
+    // The chips the bar's one line takes (`FitChips`); before its first measure nothing folds.
+    const drawn = listed.slice(0, Math.min(model.fit ?? listed.length, listed.length))
+    const folded = listed.slice(drawn.length)
     const mark = (each: Chip) => chipMark(h, each)
     const tipLines = (each: Chip) => [
       h.span.class(styles.tipName).children(each.name),
@@ -932,7 +1034,7 @@ export const AccountStatusNoDeps = StatusDef.make({
       ...(each.working === 0 ? [] : [h.span.children(workingWords(each.working))]),
     ]
     const chip = (each: Chip) => {
-      const segment = QuotaSummary.segment({ windows: each.windows, enabled: each.enabled, exhausted: each.exhausted, signedOut: each.signedOut }, model.now)
+      const segment = QuotaSummary.segment(quotaOf(each), model.now)
       return Tooltip(h, {
         key: `tip-${each.id}`,
         props: {
@@ -1050,7 +1152,24 @@ export const AccountStatusNoDeps = StatusDef.make({
           .attr('id', rowId)
           .attr('data-part', 'account-status')
           .children(
-            ...shown.map(chip),
+            ...drawn.map(chip),
+            // The chips the one line has no room for: one "+N" chip names them, and its popover lists them.
+            ...(folded.length === 0
+              ? []
+              : [
+                  h.button
+                    .attr('type', 'button')
+                    .attr('id', overflowId)
+                    .attr('data-part', 'account-overflow')
+                    .attr('aria-haspopup', 'dialog')
+                    .attr('aria-expanded', String(model.overflowOpen))
+                    .attr('aria-label', `${folded.length} more accounts`)
+                    .attr('data-tip', `${folded.length} more accounts`)
+                    .attr('data-tip-side', 'top')
+                    .class(styles.chip)
+                    .on('click', Message.ToggledOverflow({ open: !model.overflowOpen }))
+                    .children(`+${folded.length}`),
+                ]),
             // Every chip hidden: one quiet button brings them back, so the bar never loses its way to them.
             ...(shown.length === 0
               ? [
@@ -1236,17 +1355,71 @@ export const AccountStatusNoDeps = StatusDef.make({
         )
       },
     })
-    return h.div.class(styles.wrap).children(
-      menu,
-      cards,
-      model.adding
-        ? AddAccountChild(h, {
-            key: 'add-account',
-            props: { scope: 'account-status-add' },
-            onEmit: event => Message.ClosedAddAccount({ added: event.added }),
-          })
-        : null,
-    )
+    // The "+N" chip's list: the accounts the bar's one line had no room for, each with the words its chip carries.
+    const overflowList = Popover(h, {
+      key: 'account-overflow',
+      props: {
+        open: model.overflowOpen && folded.length > 0,
+        id: 'account-overflow-list',
+        triggerId: overflowId,
+        anchor: overflowId,
+        side: 'top',
+        align: 'end',
+        sideOffset: 6,
+        collisionPadding: 8,
+      },
+      onEmit: {
+        RequestedOpen: () => undefined,
+        RequestedClose: () => Message.ToggledOverflow({ open: false }),
+        Settled: () => undefined,
+      },
+      view: popover => {
+        const portal = popover.portal(h.dialog.class(styles.floating))
+        return h.span.children(
+          ...(portal === undefined
+            ? []
+            : [
+                portal.children(
+                  popover.positioner(h.div.class(styles.floating)).children(
+                    popover
+                      .popup(h.div.class(styles.menuPopup))
+                      .attr('aria-label', 'More accounts')
+                      .attr('data-part', 'account-overflow-list')
+                      .children(
+                        ...folded.map(each => {
+                          const segment = QuotaSummary.segment(quotaOf(each), model.now)
+                          return h.div
+                            .key(each.id)
+                            .class(styles.overflowRow)
+                            .attr('data-account-overflow-row', each.id)
+                            .children(
+                              chipMark(h, each),
+                              h.span.class(styles.overflowName).children(each.name),
+                              h.span.class(styles.overflowWords, segment.tone === 'ok' ? '' : toneText[segment.tone]).children(segment.words),
+                            )
+                        }),
+                      ),
+                  ),
+                ),
+              ]),
+        )
+      },
+    })
+    return h.div
+      .class(styles.wrap)
+      .onMount(FitChips({}).pipe(Mount.map(shown => Message.Fitted({ shown }))))
+      .children(
+        menu,
+        cards,
+        overflowList,
+        model.adding
+          ? AddAccountChild(h, {
+              key: 'add-account',
+              props: { scope: 'account-status-add' },
+              onEmit: event => Message.ClosedAddAccount({ added: event.added }),
+            })
+          : null,
+      )
   },
 })
 
