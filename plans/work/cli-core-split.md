@@ -1,0 +1,82 @@
+# CLI core split: a small core that loads the plugins a profile names
+
+Owner, 2026-12-06: "we really have to think about how to split apps/cli so that it doesn't statically install every
+plugin and rather just loads stuff from someone's profile/config." Research, the adopt/adapt/reject table, the measured
+terminal-binding probe and the council answers: [docs/research/cli-core-split-2026-12-06.md](../../docs/research/cli-core-split-2026-12-06.md).
+This plan continues [composition.md](composition.md) (chunks 1–5: distribution manifest, loader tables, `dist/forge.json`,
+the libSQL pilot); it does not reopen what that plan decided. Status tags as in [plans/README.md](../README.md).
+
+## Where we are (2026-12-06, `main@origin` `8a4ebc08`)
+
+1. `apps/cli/package.json` declares 60 `@maocode/*` packages; `packages/runtime/package.json` the rest of the universe.
+   `packages/runtime/distribution.json` names 119 packages, a `core` list of 12 and the default profile (95 built-in ids).
+2. `apps/cli/build.ts` makes one rolldown bundle (607 chunks, 12.3 MiB, `apps/cli/bench/forge-graph.md`) and
+   `bun build --compile` per target; every plugin is inside every artifact. Lazy chunks keep boot cheap, so the cost is
+   artifact size, install footprint and "every user gets all 119", not startup.
+3. Installed third-party plugins already have the machinery a thin core needs: `plugins.install` source forms (npm, git,
+   tarball, directory; marketplace D5), a content-addressed store with `plugins.lock.json` and sha256 integrity
+   (`plugins/plugin-manager/src/store.ts`), and the plugin-API shim that hands a plugin file the host's own `effect`,
+   `@maocode/kernel`, `@maocode/runtime`… (`packages/plugin-host/src/plugin-api.ts`, `globalThis.__maocodePluginApi`).
+4. Release binaries cannot open terminals: `@lydell/node-pty` is external and has no platform package beside a binary,
+   and the research probe shows it hangs under Bun even when present. Bun's own PTY works.
+
+## Decisions
+
+| #   | Decision | Status |
+| --- | -------- | ------ |
+| S1  | **The core** is what boots, explains itself and installs the rest: kernel, host, transport, plugin-host, the runtime shell (boot, config, profiles, distribution reader, loader), cli-plugin and the hand-written commands (`--version`, `--help`, `setup`, `doctor`, `config`, `profiles`, `plugins`, `upgrade`, `lkg`, `serve`), and the storage driver the config store needs (`storage-sqlite`). Everything else is a plugin package the profile names. Today's `distribution.json` `core` (12 packages, including `agent-loop`, `processes`, `federation`, `tui`) is wider than this bootstrap: C1 writes the bootstrap allowlist and a transitive import guard (council r2). Golden rule 1 holds on every channel: with every non-core plugin missing, `mao` boots, `mao doctor` and `mao plugins` work, the MCP server, web palette and TUI list what is missing, a known command of a missing plugin names the one install command and a typo still gets its did-you-mean (the command metadata stays in the core). | `PREFERRED` |
+| S2  | **A profile names plugins by id, source and range** (`plugins.<id>: { source: "maocode:standard" \| "npm:…" \| "github:…" \| "workspace:", version: "^0.4" }`); the existing `plugins.lock.json` pins each to an exact version, resolved source and `sha256-` integrity. Ranges are resolved once, by an install, never by a boot (Deno's frozen lock, lazy.nvim's lock). The distribution's default profile becomes the first such document, with `source: "maocode:standard"`. A project or thread selects among installed plugins as today (switches and settings per scope); installing stays per installation, so the load plan is keyed by the effective profile, not only the lock. | `PREFERRED` |
+| S3  | **First-party packs**: each built-in builds to one ESM pack (Obsidian's `main.js` + manifest) whose bare imports of `effect`, `@maocode/kernel`, `@maocode/runtime` and every other plugin's contract subpath resolve through the host's plugin-API registry, so one process has one `effect`. The release publishes the packs as one platform-neutral `maocode-standard-<version>.tar.zst` plus small native packs per target (the iroh carrier and libSQL addons; the terminal needs none after S8), listed in the signed `SHA256SUMS`. | `PREFERRED` |
+| S4  | **Install, never at boot.** A boot reads the lock and a compiled load plan (lock + effective profile + host compatibility → one JSON keyed by their hash) and only `import()`s files already on disk; it never resolves a range or opens a socket. Installs happen on `mao setup`, `mao plugins add/enable`, `mao upgrade` and `mao plugins sync` (`--frozen` for CI), staged and switched atomically: the lock, the resolved closure, the load plan and the command index are one generation written beside the previous one and activated by one rename; the previous generation stays bootable for `plugins.revert` (golden rule 6). Two concurrent syncs serialise on a home lock. A command whose plugin is not installed fails with the command that installs it (rule 11), never a silent fetch. | `PREFERRED` |
+| S5  | **Offline and first run.** `install.sh` downloads the binary and the standard pack by default (`--core-only` skips the pack); an air-gapped install copies both files. `mao` without a pack runs the core and says `mao plugins sync` once. After the first sync everything runs offline. The `mao assist` one-liner (`plugins/assist/src/invite.ts`) downloads only the executable today: it fetches the matching pack too before the release default changes (council r2). | `PREFERRED` |
+| S6  | **Dev checkout**: no packs. The source run and the Node bundle keep resolving first-party plugins from `workspace:*` links (Vite/Zed dev extensions); the profile's `maocode:standard` source maps to the workspace when the runtime runs from a checkout. `mao-update` (nixfiles devClis) keeps building the bundle in place. | `PREFERRED` |
+| S7  | **Release binary (Bun)**: the binary carries the core only and loads packs from `$MAOCODE_HOME/plugins/` by absolute path (proven: a compiled Bun binary `import()`s a file on disk). The Node bundle used by the LKG gate and `mao-update` can stay fat until C5 lands. | `PREFERRED` |
+| S8  | **Terminals in a release binary use Bun's PTY** (`Bun.spawn({ terminal })`, Bun ≥ 1.3.5), selected like `packages/storage/src/platform-sqlite.ts` selects `bun:sqlite`; the Node bundle keeps `@lydell/node-pty`. This replaces the owner-approved "ship the node-pty platform package next to the release binary", which the probe shows would load and then hang; council r2 agreed (Sol, Flash) and called the shipping option a non-choice. Built as C0. | `PREFERRED`, owner to confirm |
+| S9  | **Workers / Durable Objects** have no store: a deploy forges a static distribution from the same lock (the forge already writes per-command closures), so the same packs run there with host-only plugins (terminal, processes) reported unavailable. | `PREFERRED` |
+| S10 | **Signatures**: first-party packs inherit the release's Ed25519 signature over `SHA256SUMS` (`tooling/release-sign`); third-party plugins keep integrity plus the optional did:key badge (marketplace D12). | `PREFERRED` |
+| S11 | **Fat default or thin default?** Thin binary + signed standard pack beside it, fetched by the installer as a pair (council r2: both seats), versus fetching the pack during `mao setup`, versus keeping the standard set inside the binary (today). | `OPEN` (owner), recommended: pack beside |
+| S13 | **Pack/core skew**: a pack carries the plugin-API version it was built against (`apiVersion` in its manifest) and the core refuses an incompatible pack before running any of it, with the sync command as the hint; an upgrade installs the binary and the matching pack as one generation (council r2, Flash). | `PREFERRED` |
+| S14 | **Third-party code runs in-process** as today (trust prompt, optional isolation through `plugin-host` isolation); a pack signature proves origin, not safety. No new sandbox in this plan. | `PREFERRED` |
+| S12 | **Measured targets** (to be measured, not claimed): binary size core-only vs today (⚠ today's per-target size is not recorded in the repo: measure with `node apps/cli/build.ts --targets darwin-arm64` on one named host), first measurement: `mao-bun-bytecode` without the web UI is 124 856 946 B (119 MiB) on darwin-arm64, Bun 1.4.2, 2026-12-06 (`apps/cli/artifacts/terminal-bun-binary.txt`); standard pack size, cold/warm start of `--version`, `--help`, `threads list` against the composition.md baseline (60 / 323 / 817 ms on cachyos) and the 50/200 ms budgets in plans/03, `mao setup` time with a local pack. A regression budget is the owner's (composition acceptance 4). | `OPEN` (owner) |
+
+## Chunks
+
+Each chunk ships with failing-first tests; numbers before and after go in the change description.
+
+| Chunk | What | Proof | State |
+| ----- | ---- | ----- | ----- |
+| C0 | Terminals in the release binary through Bun's PTY (S8), no new release asset; Bun leaves `@lydell/node-pty` external | `plugins/processes/test/pty-runtime.system.test.ts`: one session under `node` and one under `bun` (size at spawn, keys and a resize after spawn, both stdin and stdout a tty, exit 7, every byte before the exit); failed first under Bun (output after the keys lost). A compiled binary opened `processes start --terminal` and shut it down with no process left (`apps/cli/artifacts/terminal-bun-binary.txt`) | built (this change); Linux and Bun 1.4.5 unverified |
+| C1 | Core boots with no non-core plugin installed: the bootstrap allowlist (S1) and its import guard; a distribution limited to it boots `--help`, `doctor`, `plugins list` on CLI, MCP, web and TUI, and a known command of a missing plugin names `mao plugins sync` | a forged core-only distribution in `tooling/composition/test/`, then the compiled core-only binary on a scratch home (C6) | open |
+| C2 | Profile `plugins.<id>.source/version` (S2) decoded by `UserProfileFile`; `plugins.lock.json` entries for first-party sources; the distribution's default profile rewritten in that form | `packages/runtime/test/` profile decode cases (valid, missing source, bad range) | open |
+| C3 | Pack build: `tooling/composition/pack.ts` builds one built-in into a pack against the plugin-API registry; the registry grows a contract-module table generated from the `contracts` subpaths; packs carry `apiVersion` (S13) | two packs that share a real contract (one calls the other's operation) load in a runtime that bundles neither: one `effect` instance, Schema and service identity across them, an incompatible pack refused before activation, and the same locked pair through the Workers forge (S9) | open |
+| C4 | Load plan: the boot reads lock + distribution into a cached plan and imports packs by absolute path; missing pack → typed error with the install command | boot test on a scratch home with and without the pack; startup bench against the composition baseline | open |
+| C5 | `mao plugins sync [--frozen]`, `setup` and `upgrade` install the standard pack (staged, verified against `SHA256SUMS` + signature, one-generation switch, revert) | system test on a local release directory: concurrent syncs, an install interrupted after staging, revert to a bootable generation | open |
+| C6 | Release: `build.ts --targets` emits a core-only binary and `maocode-standard-<version>.tar.zst`; `release-cli.yml` and `install.sh` ship and fetch it; `apps/cli/package.json` drops the plugin dependencies the core no longer imports | release dry run on cachyos; `forge-graph.ts` before/after | open |
+| C7 | Migrate `distribution.json`: `packages` becomes the standard pack's contents, `core` the binary's, `profile` the default profile in S2 form; `tooling/composition` checks follow | `tooling/composition/test/boundary.test.ts` | open |
+
+Resume here: C0 is built (owner confirms S8); next C1 then C2, which need nothing from the owner; C5–C6 wait for S11 and S12.
+
+## Council
+
+Rounds: 2 (answers verbatim in the research doc). Claude Opus was not run as a separate seat: this agent is Opus 5.5 and wrote the draft.
+
+| Seat | Round 1 (direction) | Round 2 (this plan) |
+| --- | --- | --- |
+| GPT Sol (`gpt-6.2-sol`, high) | 9/10 | 8/10 |
+| DeepSeek Flash (`deepseek-v4.1-flash-free`) | 8/10 | 7.5/10 |
+
+Agreed: thin core, install never at boot, C0 first. Disagreed in round 1 on S11 (Sol: fetch at setup; Flash: pack beside);
+in round 2 both picked the pack beside the binary. Round-2 findings folded in: S1 bootstrap narrower than `core`, every
+channel degrades (S1, C1), the one-generation switch (S4, C5), the assist one-liner (S5), the two-pack ABI pilot (C3), pack
+skew (S13), in-process trust (S14). Left for C0's follow-up: the compiled-binary check on Linux and on the release's Bun 1.4.5.
+
+## Open decisions for the owner
+
+1. S8 — confirm Bun's PTY for release terminals (built as C0) instead of shipping `@lydell/node-pty` beside the binary (the
+   probe shows the shipped binding loads and then hangs or loses output under Bun)?
+2. S11 — thin binary + standard pack beside it (recommended), standard pack fetched at setup, or keep the standard set in
+   the binary?
+3. S12 — the regression budget: max core binary size, max `mao setup` time, and whether a pack install may run on first
+   `mao` in a terminal (prompted) or only on explicit commands.
+4. Which plugins beyond `distribution.json` `core` must work offline from the binary alone (e.g. `threads`, `agent-loop`,
+   `models` for a first turn with no pack)?
