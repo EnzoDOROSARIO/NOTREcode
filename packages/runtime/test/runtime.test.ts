@@ -116,6 +116,7 @@ describe('local profile', () => {
               'workflows',
               'agent-mail',
               'thread-notify',
+              'vision',
               'skills',
               'launcher',
               'web-tools',

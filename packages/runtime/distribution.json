@@ -114,6 +114,7 @@
     "@maocode/tunnel",
     "@maocode/tui-mcp",
     "@maocode/tweet-context",
+    "@maocode/vision",
     "@maocode/watchtower",
     "@maocode/web-app",
     "@maocode/web-auth",
@@ -265,6 +266,9 @@
             "source": "maocode:standard"
           },
           "thread-titles": {
+            "source": "maocode:standard"
+          },
+          "vision": {
             "source": "maocode:standard"
           },
           "workstream": {

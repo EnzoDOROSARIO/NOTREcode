@@ -107,6 +107,7 @@ describe('built-in plugins', () => {
               'workflows',
               'agent-mail',
               'thread-notify',
+              'vision',
               'skills',
               'launcher',
               'web-tools',

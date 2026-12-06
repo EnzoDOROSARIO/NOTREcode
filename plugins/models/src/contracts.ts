@@ -368,8 +368,10 @@ export const modelsRecommend = defineOperation({
   id: 'models.recommend',
   kind: 'query',
   description:
-    'A cheap default model from what is available (an account is configured for it): the lowest input plus output price, priced models first; with none available, a test fallback when one is loaded, else null and how to add an account. Reads models.list only.',
-  input: Schema.Struct({}),
+    'A cheap default model from what is available (an account is configured for it): the lowest input plus output price, priced models first; with none available, a test fallback when one is loaded, else null and how to add an account. `vision: true` considers only models that read images. Reads models.list only.',
+  input: Schema.Struct({
+    vision: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Only models that read images (what `vision.look` runs on).' }),
+  }),
   output: ModelRecommendation,
 })
 

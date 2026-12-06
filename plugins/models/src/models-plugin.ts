@@ -456,7 +456,7 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
           // Best effort: a catalog nobody can read names no available model, so the answer says how to add an account,
           // and the warning says why. `models.recommend` has no error channel on purpose: a
           // person asking for a default model is never refused.
-          run: () =>
+          run: input =>
             Effect.gen(function* () {
               const kernel = yield* Kernel
               const models = yield* kernel
@@ -466,7 +466,7 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
                     Effect.as(Effect.logWarning(`models.recommend could not read the catalog (${error._tag}); recommending none`), []),
                   ),
                 )
-              return recommend(models)
+              return recommend(input.vision === true ? models.filter(model => model.vision === true) : models)
             }),
         }),
         contribute(modelsProviders).impl({

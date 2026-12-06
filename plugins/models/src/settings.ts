@@ -15,6 +15,11 @@ export const ModelsSettings = Schema.Struct({
   }),
   /** Overrides a provider's default price for a model id. */
   prices: Schema.optionalKey(Schema.Record(Schema.String, Price)).annotate({ description: "Overrides a provider's default price for a model id." }),
+  /** Whether a model reads images, over its provider's catalog: a catalog that is wrong or a model it does not list. */
+  vision: Schema.optionalKey(Schema.Record(Schema.String, Schema.Boolean)).annotate({
+    description:
+      "Whether a model id reads images, over its provider's catalog (true: images reach it; false: it gets a notice and the vision.look tool instead).",
+  }),
   reasoningEfforts: Schema.optionalKey(Schema.Record(Schema.String, ReasoningEffort)).annotate({
     description: 'Default reasoning effort per model id (or provider prefix) when a request names none; the exact id wins.',
   }),

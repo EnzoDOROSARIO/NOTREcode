@@ -99,6 +99,7 @@ export const commandGroups: CommandGroupDescriptions = {
   skills: 'Skills: SKILL.md folders installed by packs or kept in the project (.agents/skills), read on demand.',
   workspaces: "One JJ workspace per thread: create, inspect, snapshot, integrate a thread's work onto its base, remove.",
   vcs: 'Version control history of a jj or git repository: the revision graph, one revision, fetch, push and undo.',
+  vision: 'Images for models that cannot read them: `mao vision look <image>` has a model with vision describe it or answer a question.',
   memory: 'Durable notes and ranked search.',
   drafts: 'Shared drafts: several people and agents co-edit one document with a CRDT, with a resumable live feed.',
   drop: 'Drop: send one text, file or sealed secret to a paired device, a person in a thread or another installation.',

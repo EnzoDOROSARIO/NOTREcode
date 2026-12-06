@@ -2079,6 +2079,9 @@ importers:
       '@maocode/ui-kit':
         specifier: workspace:*
         version: link:../../plugins/ui-kit
+      '@maocode/vision':
+        specifier: workspace:*
+        version: link:../../plugins/vision
       '@maocode/web-app':
         specifier: workspace:*
         version: link:../../plugins/web-app
@@ -8588,6 +8591,66 @@ importers:
       happy-dom:
         specifier: 'catalog:'
         version: 21.0.4
+
+  plugins/vision:
+    dependencies:
+      '@maocode/artifacts':
+        specifier: workspace:*
+        version: link:../artifacts
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@maocode/mcp':
+        specifier: workspace:*
+        version: link:../mcp
+      '@maocode/models':
+        specifier: workspace:*
+        version: link:../models
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.7
+
+  plugins/vision/test:
+    devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.7(effect@4.1.7)(redis@6.3.1)
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@maocode/artifacts':
+        specifier: workspace:*
+        version: link:../../artifacts
+      '@maocode/events-bus':
+        specifier: workspace:*
+        version: link:../../events-bus
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../../packages/kernel
+      '@maocode/kernel-test':
+        specifier: workspace:*
+        version: link:../../../packages/kernel/test
+      '@maocode/models':
+        specifier: workspace:*
+        version: link:../../models
+      '@maocode/observability':
+        specifier: workspace:*
+        version: link:../../observability
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/runtime-contracts
+      '@maocode/storage-sqlite':
+        specifier: workspace:*
+        version: link:../../storage-sqlite
+      '@maocode/threads':
+        specifier: workspace:*
+        version: link:../../threads
+      '@maocode/vision':
+        specifier: workspace:*
+        version: link:..
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.7
 
   plugins/watchtower:
     dependencies:

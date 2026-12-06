@@ -151,6 +151,8 @@ describe('agent loop', () => {
                 // Agent messages (agent-mail) are on by default too.
                 'agents_send',
                 'agents_read',
+                // The scripted model reads no images, so the vision plugin leaves it its way to look at one.
+                'vision_look',
                 'tools_search',
               ],
               'the exposed tools are deferred behind tools_search',
@@ -252,6 +254,7 @@ describe('agent loop', () => {
               'wake_me',
               'agents_send',
               'agents_read',
+              'vision_look',
               'tools_search',
             ],
             'the default allowlist gains the memory tools only because the plugin is loaded',

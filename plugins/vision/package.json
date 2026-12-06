@@ -1,0 +1,29 @@
+{
+  "name": "@maocode/vision",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./builtin": "./src/builtin.ts",
+    "./contracts": "./src/contracts.ts"
+  },
+  "dependencies": {
+    "@maocode/artifacts": "workspace:*",
+    "@maocode/kernel": "workspace:*",
+    "@maocode/mcp": "workspace:*",
+    "@maocode/models": "workspace:*",
+    "effect": "catalog:"
+  },
+  "maocode": {
+    "id": "vision",
+    "name": "Vision for blind models",
+    "description": "vision.look: a model that cannot read images asks a cheap model that can for a description of an image, or an answer about it. Offered only to agents whose model cannot see.",
+    "capabilities": {
+      "operations": [
+        "vision.look"
+      ]
+    }
+  }
+}

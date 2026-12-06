@@ -40,6 +40,8 @@ export const optionalDefaultTools = [
   // Messages between agents (`@maocode/agent-mail`): send one, answer one (`replyTo`), read your mailbox.
   'agents.send',
   'agents.read',
+  // Vision for blind models (`@maocode/vision`): its around removes the tool from requests to a model that reads images.
+  'vision.look',
 ] as const
 
 /**

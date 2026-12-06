@@ -243,7 +243,9 @@ export const defineProvider = <R = never>(spec: ProviderSpec<R>) =>
       const prices = new Map<string, Price>(spec.catalog.flatMap(entry => (entry.price ? [[`${spec.id}/${entry.name}`, entry.price] as const] : [])))
       const priceOf = (model: string) => settings.prices?.[model] ?? prices.get(model)
       const configured = settings.accounts?.some(candidate => candidate.provider === spec.id) === true
-      const visionOf = new Map(spec.catalog.map(entry => [`${spec.id}/${entry.name}`, entry.vision ?? spec.vision === true]))
+      const visionOf = new Map(
+        spec.catalog.map(entry => [`${spec.id}/${entry.name}`, settings.vision?.[`${spec.id}/${entry.name}`] ?? entry.vision ?? spec.vision === true]),
+      )
       const spanAttributes = (request: ModelRequest) => ({ 'model.id': request.model, 'model.provider': spec.id })
       /** Opt-in (`models.firstUsefulEventTiming`): one first-event timestamp per provider attempt. */
       const timingFirstEvent = settings.firstUsefulEventTiming === true
@@ -321,7 +323,10 @@ export const defineProvider = <R = never>(spec: ProviderSpec<R>) =>
             const model = yield* spec.languageModel({ model: modelNameOf(request.model), request, account, apiKey }).pipe(Effect.provideContext(services))
             const estimate = { input: estimateTokens(promptCharacters(request)), outputCharacters: 0 }
             const toolkit = toToolkit(request)
-            const converted = toPrompt(request.system, request.messages, { vision: visionOf.get(request.model) ?? spec.vision === true, model: request.model })
+            const converted = toPrompt(request.system, request.messages, {
+              vision: visionOf.get(request.model) ?? settings.vision?.[request.model] ?? spec.vision === true,
+              model: request.model,
+            })
             const prompt = spec.preparePrompt === undefined ? converted : spec.preparePrompt(converted, request)
             // `models.firstUsefulEventTiming` reads a monotonic start next to the request, so the number it reports is the
             // provider's latency and not prompt conversion. `now` above stays the wall clock a retry-after is measured
@@ -432,7 +437,7 @@ export const defineProvider = <R = never>(spec: ProviderSpec<R>) =>
           provider: spec.id,
           available: !spec.needsAccount || configured,
           price: priceOf(id) ?? null,
-          vision: entry.vision ?? spec.vision === true,
+          vision: visionOf.get(id) ?? false,
         }
         return keyVariable === null ? model : { ...model, keyVariable }
       })

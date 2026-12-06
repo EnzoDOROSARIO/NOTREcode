@@ -20,6 +20,7 @@ import { themesBuiltin } from '@maocode/themes/builtin'
 import { timestampsBuiltin } from '@maocode/timestamps/builtin'
 import { tunnelBuiltin } from '@maocode/tunnel/builtin'
 import { tweetContextBuiltin } from '@maocode/tweet-context/builtin'
+import { visionBuiltin } from '@maocode/vision/builtin'
 import { webmcpBuiltin } from '@maocode/webmcp/builtin'
 import { workstreamBuiltin } from '@maocode/workstream/builtin'
 import { builtin } from './builtin.ts'
@@ -56,6 +57,7 @@ export type CarriedPackages = {
   readonly '@maocode/timestamps': typeof import('@maocode/timestamps')
   readonly '@maocode/tunnel': typeof import('@maocode/tunnel')
   readonly '@maocode/tweet-context': typeof import('@maocode/tweet-context')
+  readonly '@maocode/vision': typeof import('@maocode/vision')
   readonly '@maocode/webmcp': typeof import('@maocode/webmcp')
   readonly '@maocode/workstream': typeof import('@maocode/workstream')
 }
@@ -85,6 +87,7 @@ export const pluginBuiltinEntries = {
   '@maocode/timestamps': () => builtin(timestampsBuiltin),
   '@maocode/tunnel': () => builtin(tunnelBuiltin),
   '@maocode/tweet-context': () => builtin(tweetContextBuiltin),
+  '@maocode/vision': () => builtin(visionBuiltin),
   '@maocode/webmcp': () => builtin(webmcpBuiltin),
   '@maocode/workstream': () => builtin(workstreamBuiltin),
 } satisfies { readonly [Name in keyof CarriedPackages]: () => BuiltinPlugin }

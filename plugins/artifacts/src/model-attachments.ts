@@ -1,6 +1,6 @@
-import { contribute, type InvokeError, type Kernel } from '@maocode/kernel'
-import { type ModelMessage, type ModelRequest, modelsInvoke, type UserAttachment } from '@maocode/models/contracts'
-import { Effect, Result, Schema } from 'effect'
+import { contribute, type InvokeError, Kernel } from '@maocode/kernel'
+import { type ModelMessage, type ModelRequest, modelsInvoke, modelsList, type UserAttachment } from '@maocode/models/contracts'
+import { Effect, Option, Result, Schema } from 'effect'
 import { Base64 } from 'effect/encoding'
 import { type Artifact, artifactIdOf, type ArtifactIdInvalid, type ArtifactNotFound, type ArtifactStorageFailure } from './contracts.ts'
 import { type ImageSize, imageSizeOf } from './image-size.ts'
@@ -83,6 +83,21 @@ const artifactsIn = (value: Schema.Json, depth = 0): ReadonlyArray<typeof Artifa
   return Object.values(value).flatMap(item => artifactsIn(item, depth + 1))
 }
 
+/** The vision plugin's operation, named by id so this plugin works without it: a blind model is pointed at it when loaded. */
+const lookOperation = 'vision.look'
+
+/**
+ * Whether `model` reads images, and whether a blind one can ask `vision.look` instead: then each image becomes a notice
+ * naming the tool and the artifact, never a file part the provider would turn into "switch model".
+ */
+const sightOf = Effect.fn('artifacts model sight')(function* (model: string) {
+  const kernel = yield* Kernel
+  if (Option.isNone(yield* Effect.option(kernel.operation(lookOperation)))) return { blindWithLook: false }
+  const listed = yield* kernel.invoke(modelsList, {}).pipe(Effect.orElseSucceed(() => []))
+  const known = listed.find(candidate => candidate.id === model)
+  return { blindWithLook: known !== undefined && known.vision !== true }
+})
+
 const sizeLabel = (size: number) => (size < 1024 ? `${size} B` : size < 1024 * 1024 ? `${Math.round(size / 1024)} KB` : `${(size / 1024 / 1024).toFixed(1)} MB`)
 
 /**
@@ -116,6 +131,7 @@ export const modelsAttachments = (options: { readonly get: Get; readonly maxInli
         { concurrency: 4 },
       )
       const loaded = new Map(uris.map((uri, index) => [uri, results[index]] as const))
+      const sight = yield* sightOf(request.model)
       // Images are what the store holds, not what a reference claims to be; the newest of them win the budget.
       const images = withToolImages.flatMap((message, messageIndex) =>
         message.role === 'user' && message.attachments !== undefined
@@ -154,6 +170,12 @@ export const modelsAttachments = (options: { readonly get: Get; readonly maxInli
             continue
           }
           const artifact = found.artifact
+          if (sight.blindWithLook && artifact.mediaType.startsWith('image/')) {
+            notes.push(
+              `[image ${label} (${artifact.mediaType}, ${sizeLabel(artifact.size)}) not shown: ${request.model} cannot read images; call vision_look with image "${artifact.id}" and your question to have a model with vision describe it]`,
+            )
+            continue
+          }
           if (viewable.has(artifact.mediaType)) {
             const image = imageOf.get(`${messageIndex}:${attachmentIndex}`)
             if (image === undefined || !sendable.has(image.key) || found.base64 === null) {

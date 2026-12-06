@@ -1,0 +1,60 @@
+{
+  "plugin": "vision",
+  "features": [
+    {
+      "id": "look-for-blind-models",
+      "title": "A model that cannot see asks one that can about an image",
+      "summary": "vision.look takes an artifact id, an artifact: URI or a server path and an optional question, and the configured vision.model, else the cheapest available model with vision, describes the image (regions, verbatim text, layout, states, anything broken) or answers the question. The answer names the model, the image id and the cost; the same image, question and model are answered from memory for 0. The call is a models.invoke, so usage counts it.",
+      "surfaces": ["agent", "mcp"],
+      "operations": ["vision.look", "models.recommend"],
+      "settings": ["vision.model", "vision.maxOutputTokens", "vision.reasoningEffort", "vision.cacheEntries"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/vision/test/vision.test.ts",
+          "test": "the cheapest model with vision describes an image, its cost is counted, and the same question is not paid twice"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/vision/test/vision.test.ts",
+          "test": "a file path is stored as an artifact first, and a non-image is refused with what to do"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/vision/test/vision.test.ts",
+          "test": "with no model that reads images, the refusal says how to get one"
+        }
+      ]
+    },
+    {
+      "id": "only-blind-models",
+      "title": "Only blind models get the tool, and their images become a pointer to it",
+      "summary": "A request to a model whose vision is true never carries vision_look; one to a blind model keeps it. An image attached to a blind model, or produced by its tool, reaches it as a notice naming vision_look and the artifact id instead of a file part; without the plugin the notice says to switch models. models.vision overrides a provider's catalog per model.",
+      "surfaces": ["agent"],
+      "operations": ["vision.look", "models.list"],
+      "settings": ["models.vision"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/vision/test/vision.test.ts",
+          "test": "an agent on a blind model keeps vision_look; one on a model with vision never sees it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/vision/test/vision.test.ts",
+          "test": "an image sent to a blind model becomes a notice naming vision_look and the artifact; without the plugin it says to switch"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/vision/test/vision.test.ts",
+          "test": "models.vision overrides the catalog: a model marked as seeing is the one that looks"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-runtimes/test/attachment-prompt.test.ts",
+          "test": "points a blind runtime at vision_look for an image, with the uri to pass"
+        }
+      ]
+    }
+  ]
+}
