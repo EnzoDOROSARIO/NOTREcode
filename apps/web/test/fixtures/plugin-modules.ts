@@ -3,7 +3,7 @@ import { createRegistry, type Invoke, slotItemKey } from '@maocode/docklayout'
 import type { UiContribution } from '@maocode/runtime-contracts/ui'
 import { PluginUi } from '@maocode/docklayout/sources'
 import { IslandParams } from '@maocode/web-plugin'
-import { Effect, Layer, type Schema } from 'effect'
+import { Effect, Layer, type Schema, type Stream } from 'effect'
 import { mountIsland } from '../../src/web/effect-ui/island.ts'
 import { pluginEffectUi } from '../../src/web/effect-ui/plugin-module.ts'
 import './popover-api.ts'
@@ -11,12 +11,21 @@ import './popover-api.ts'
 /** A call by operation id with encoded JSON, as the page sends it over the transport. */
 type InvokeById = (operation: string, input: Schema.Json) => Effect.Effect<unknown, unknown>
 
+/** A subscription by operation id with encoded JSON, as the page follows one over the transport. */
+export type StreamById = (operation: string, input: Schema.Json) => Stream.Stream<unknown, unknown>
+
 /**
  * A plugin's `ui.contributions` entries hosted as the page hosts them: each `Module` read through `ui.module` from
  * `invoke`, loaded on the plugin UI API with the page's own Effect UI, and mounted as an island on its params. The
- * module's calls go to `invokeById` (a scene, a fake or a real kernel, as the transport's path).
+ * module's calls go to `invokeById` and its subscriptions to `streamById` (a scene, a fake or a real kernel, as the
+ * transport's path); without `streamById` the module's `api.stream` refuses, as on a page that cannot stream.
  */
-export const pluginModules = (options: { readonly entries: ReadonlyArray<UiContribution>; readonly invoke: Invoke; readonly invokeById: InvokeById }) => {
+export const pluginModules = (options: {
+  readonly entries: ReadonlyArray<UiContribution>
+  readonly invoke: Invoke
+  readonly invokeById: InvokeById
+  readonly streamById?: StreamById | undefined
+}) => {
   const registry = createRegistry<IslandParams>()
   PluginUi.registerContributions({
     registry,
@@ -24,6 +33,7 @@ export const pluginModules = (options: { readonly entries: ReadonlyArray<UiContr
     builtins: {},
     invoke: options.invoke,
     invokeById: options.invokeById,
+    streamById: options.streamById,
     effectUi: pluginEffectUi,
   })
   const keyOf = (id: string) => {

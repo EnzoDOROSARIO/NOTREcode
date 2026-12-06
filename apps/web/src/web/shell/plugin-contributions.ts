@@ -1,3 +1,4 @@
+import { encodedOperation } from '@maocode/transport/client'
 import { Effect } from 'effect'
 import { pageDialogs } from '@maocode/web-plugin/dialog'
 import { pluginEffectUi } from '../effect-ui/plugin-module.ts'
@@ -62,6 +63,8 @@ export const makePluginContributions = (registry: ShellRegistry) => {
         effectUi: pluginEffectUi,
         invoke: client.invoke,
         invokeById: client.invokeById,
+        // `api.stream`: the page's one stream channel, by id (a module holds no contract), resumed and shared like the shell's.
+        streamById: (operation, input) => client.stream(encodedOperation(operation, 'subscription'), input),
         icons: name => (isMask(name) ? iconMasks[name] : undefined),
         grants: PluginUi.grantTable(plugins),
         // `api.toast`: the thread list draws the page's one toast, from this same store.

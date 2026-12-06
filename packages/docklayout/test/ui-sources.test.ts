@@ -3,7 +3,7 @@ import { describe, expect, it } from '@effect/vitest'
 import { definePlugin, makeKernel } from '@maocode/kernel'
 import { IslandParams } from '@maocode/web-plugin'
 import { loadPluginModuleEffectUi } from '@maocode/web-plugin/module'
-import { Deferred, Effect, FileSystem, Path, Schema } from 'effect'
+import { Deferred, Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { contributeUi, settingControlSlot, uiContributions, UiContribution } from '@maocode/runtime-contracts/ui'
 import { documentVersion, emptyLayout, type Layout, Layouts } from '../src/layout/index.ts'
 import { layoutPlugin } from '../src/plugin.ts'
@@ -47,6 +47,30 @@ const loaderModule = `export default api => {
   })
   const layer = Load.toLayer(api.Effect.succeed(() => api.Effect.map(api.Effect.orDie(api.invoke('docklayout.presets.list', {})), output => Message.Loaded({ presets: output.presets.length }))))
   return { component: Loader.pipe(api.ui.Component.provide([layer])), events: Events }
+}
+`
+
+/**
+ * A module that follows a subscription (`api.stream`) from its component's subscriptions: each element it decodes with
+ * its own Schema replaces the model; a stream that fails says why.
+ */
+const followerModule = `export default api => {
+  const Tick = api.Schema.Struct({ count: api.Schema.Int })
+  const decodeTick = api.Schema.decodeUnknownEffect(Tick)
+  const Message = api.ui.UiSchema.TaggedEnum({ Ticked: { count: api.Schema.Int }, Failed: { why: api.Schema.String } })
+  const Events = api.ui.UiSchema.TaggedEnum({})
+  const ticks = api.stream('graph.ticks', { from: 1 }).pipe(
+    api.Stream.mapEffect(tick => decodeTick(tick)),
+    api.Stream.map(tick => Message.Ticked({ count: tick.count })),
+    api.Stream.catch(error => api.Stream.make(Message.Failed({ why: error._tag + ': ' + error.message }))),
+  )
+  const Follower = api.html.Html.component({ name: 'Follower', model: api.Schema.String, message: Message, events: Events }).make({
+    init: () => 'waiting',
+    update: { Ticked: ($, { count }) => $.set('tick ' + count), Failed: ($, { why }) => $.set(why) },
+    subscriptions: () => [api.ui.Subscription.make('ticks', ticks)],
+    view: (h, text) => h.p.attr('data-follower', '').children(text),
+  })
+  return { component: Follower, events: Events }
 }
 `
 
@@ -329,6 +353,52 @@ describe('plugin UI sources on the Effect UI registry', () => {
       dispose()
       expect(registry.kinds()).toEqual([])
       expect(registry.slotItems('statusbar.items')).toEqual([])
+    }).pipe(Effect.scoped, Effect.provide(services)),
+  )
+
+  it.effect('a module follows a subscription by id through api.stream, and a page that cannot stream refuses it naming the update', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const root = yield* fs.makeTempDirectoryScoped()
+      yield* fs.makeDirectory(path.join(root, 'ui'), { recursive: true })
+      yield* fs.writeFileString(path.join(root, 'ui', 'follower.js'), followerModule)
+      const graph = definePlugin({
+        id: 'graph',
+        version: '1.0.0',
+        setup: Effect.succeed([
+          contributeUi({
+            plugin: 'graph',
+            entries: [{ _tag: 'PanelKind', plugin: 'graph', id: 'graph.follower', title: 'Follower', source: { _tag: 'Module', path: 'ui/follower.js' } }],
+          }),
+        ]),
+      })
+      const kernel = yield* makeKernel([exposureBase, layoutPlugin({ uiRoots: { graph: root } }), graph])
+      const entries = yield* kernel.invoke(uiContributions, {})
+      const invoke: Invoke = (operation, input) => kernel.invoke(operation, input)
+      const followed: Array<{ readonly operation: string; readonly input: unknown }> = []
+      const layout = openEach([{ kind: 'graph.follower' }])
+
+      const streaming = createRegistry<IslandParams>()
+      PluginUi.registerContributions({
+        registry: streaming,
+        entries,
+        invoke,
+        effectUi,
+        builtins: {},
+        streamById: (operation, input) => {
+          followed.push({ operation, input })
+          return Stream.make({ count: 1 }, { count: 2 })
+        },
+      })
+      const shown = yield* mounted({ registry: streaming, defaultDocument: () => ({ version: documentVersion, layout, states: {} }) })
+      yield* appeared(shown, '[data-follower]', 'tick 2')
+      expect(followed).toEqual([{ operation: 'graph.ticks', input: { from: 1 } }])
+
+      const refusing = createRegistry<IslandParams>()
+      PluginUi.registerContributions({ registry: refusing, entries, invoke, effectUi, builtins: {} })
+      const refused = yield* mounted({ registry: refusing, defaultDocument: () => ({ version: documentVersion, layout, states: {} }) })
+      yield* appeared(refused, '[data-follower]', 'StreamUnavailable: this page cannot follow graph.ticks')
     }).pipe(Effect.scoped, Effect.provide(services)),
   )
 

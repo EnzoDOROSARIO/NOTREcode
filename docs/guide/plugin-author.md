@@ -173,6 +173,12 @@ export default definePlugin({
      (`plugins/server-clients/ui/clients-chip.js`).
    - `api.Schema`, `api.Effect`, `api.Option`, `api.invoke(operationId, input)`, `api.toast(...)`: the page's own Effect, so a call is
      the same kernel call as any client's, checked and granted the same way.
+   - `api.stream(operationId, input)` and `api.Stream` (`map`, `filter`, `mapEffect`, `catch`, `unwrap`, `make`, `empty`):
+     a subscription followed on the page's own stream channel (resumed across reconnects, shared with identical
+     followers), each element as JSON. Follow it from the component's
+     `subscriptions` (`api.ui.Subscription.make('changes', api.stream(...).pipe(api.Stream.mapEffect(decode), …))`) and
+     decode each element with your Schema; `plugins/presence/ui/watching.js` follows `presence.changed` this way. A page
+     that cannot stream fails it with `StreamUnavailable`.
    - `api.dialog.confirm({ title, body, confirmLabel, tone })` and `api.dialog.ask(request)`: a question a person answers
      in the page's one dialog, asked in your plugin's name (the page sets `plugin`; a module cannot ask as another). It
      resumes with the decision (`true` for a confirm's yes), or fails `DialogBusy` while another question is open and

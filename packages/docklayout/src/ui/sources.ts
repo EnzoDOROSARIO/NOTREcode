@@ -52,11 +52,33 @@ const unavailable = Effect.fail(
   new DialogUnavailable({ message: 'this page has no dialog for plugins to ask in', hint: 'Update the web app, then reload the page.' }),
 )
 
+/** The page reaches the kernel without a transport that streams (an older page, or a host that gave the bridge none). */
+export class StreamUnavailable extends Schema.TaggedError<StreamUnavailable>()('StreamUnavailable', {
+  operation: Schema.String,
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
 /** The dialog API bound to one plugin: `plugin` is the entry's, whatever the module or frame put in the request. */
 const dialogApi = (plugin: string, dialogs: DialogHost | undefined): PluginDialogApi => ({
   ask: request => (dialogs === undefined ? unavailable : dialogs.ask({ ...request, plugin })),
   confirm: input => (dialogs === undefined ? unavailable : dialogs.confirm({ ...input, plugin })),
 })
+
+/**
+ * The `Stream` combinators a module follows a subscription with. A curated set rather than the namespace: handing over
+ * the whole module keeps every export in the page's first load (measured +13.6 kB gzip), the cost `api.Schema` already
+ * pays, while these few are ones the shell's own code loads anyway.
+ */
+const moduleStream = {
+  map: Stream.map,
+  filter: Stream.filter,
+  mapEffect: Stream.mapEffect,
+  catch: Stream.catch,
+  unwrap: Stream.unwrap,
+  make: Stream.make,
+  empty: Stream.empty,
+} satisfies Partial<typeof Stream>
 
 /** What every plugin UI module's factory and frame call reaches the kernel with. */
 export interface PluginSharedApi {
@@ -65,6 +87,13 @@ export interface PluginSharedApi {
   readonly Option: typeof Option
   /** Calls a kernel operation by id; the server decodes the input and checks exposure and grants as for any client. */
   readonly invoke: (operation: string, input: Schema.Json) => Effect.Effect<Schema.Json, unknown>
+  readonly Stream: typeof moduleStream
+  /**
+   * Follows a kernel subscription by id: each element as the server encoded it, decoded as JSON on the page's own stream
+   * channel (resumed across reconnects, shared with identical followers). A body follows it from a subscription and
+   * decodes each element with its own Schema; it ends when the subscription is dropped.
+   */
+  readonly stream: (operation: string, input: Schema.Json) => Stream.Stream<Schema.Json, unknown>
   /** Says something happened, without opening a panel: the shell's one toast (`role=status`, five seconds). */
   readonly toast: (input: PluginToastInput) => void
   /** Asks a person a question in the page dialog, as this plugin (`api.dialog.confirm` for a yes/no). */
@@ -82,6 +111,9 @@ export interface PluginEffectUi {
 /** A call by operation id with encoded JSON: what plugin code holding no contract module uses. */
 type InvokeById = (operation: string, input: Schema.Json) => Effect.Effect<unknown, unknown>
 
+/** A subscription by operation id with encoded JSON: the transport's stream of a contract it does not hold. */
+type StreamById = (operation: string, input: Schema.Json) => Stream.Stream<unknown, unknown>
+
 const decodeJson = Schema.decodeUnknownEffect(Schema.Json)
 
 /**
@@ -93,9 +125,16 @@ const invokeById = (invoke: Invoke, byId?: InvokeById) => (operation: string, in
     ? invoke(defineOperation({ id: operation, kind: 'query', input: Schema.Json, output: Schema.Json }), input)
     : Effect.flatMap(byId(operation, input), decodeJson)
 
+/** A subscription by operation id, decoded as JSON; a page that gave no `streamById` refuses it naming the update. */
+const streamById = (byId?: StreamById) => (operation: string, input: Schema.Json) =>
+  byId === undefined
+    ? Stream.fail(new StreamUnavailable({ operation, message: `this page cannot follow ${operation}`, hint: 'Update the web app, then reload the page.' }))
+    : byId(operation, input).pipe(Stream.mapEffect(element => decodeJson(element)))
+
 const sharedApi = (options: {
   readonly invoke: Invoke
   readonly invokeById?: InvokeById
+  readonly streamById?: StreamById | undefined
   readonly toast?: (input: PluginToastInput) => void
   /** The plugin this API answers for: its dialog questions carry this id. */
   readonly plugin: string
@@ -105,6 +144,8 @@ const sharedApi = (options: {
   Effect,
   Option,
   invoke: invokeById(options.invoke, options.invokeById),
+  Stream: moduleStream,
+  stream: streamById(options.streamById),
   toast: options.toast ?? (() => undefined),
   dialog: dialogApi(options.plugin, options.dialogs),
 })
@@ -465,6 +506,8 @@ const registerContributions = <R>(options: {
   readonly invoke: Invoke
   /** Calls by id over the transport, for plugin modules and frames (see `invokeById`). */
   readonly invokeById?: InvokeById
+  /** Subscriptions by id over the transport, for plugin modules (`api.stream`); absent refuses `StreamUnavailable`. */
+  readonly streamById?: StreamById | undefined
   /** The mask class drawing an entry's `icon` (the shell's `iconMasks`); omitted draws none. */
   readonly icons?: (name: string) => string | undefined
   /** Operation grants per plugin, for frames (`grantTable` over `plugins.list`). Default: none. */

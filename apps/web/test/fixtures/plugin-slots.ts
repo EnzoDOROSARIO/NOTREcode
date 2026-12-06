@@ -4,7 +4,7 @@ import { definePlugin, makeKernel } from '@maocode/kernel'
 import { Effect, Path, type Schema } from 'effect'
 import type { SceneFixtureEntry, SceneReply } from '../../../../tooling/ui-scenes/contracts.ts'
 import { SceneKernel } from '../../../../tooling/ui-scenes/kernel.ts'
-import { pluginModules } from './plugin-modules.ts'
+import { pluginModules, type StreamById } from './plugin-modules.ts'
 
 /**
  * One slot item a plugin declares, as its producer declares it: a module in its `ui/` folder, on the plugin UI API. Without a
@@ -33,6 +33,8 @@ export const pluginSlots = (options: {
   readonly call?: (operation: string) => SceneReply | undefined
   /** Answers every call instead of the scene: a real plugin's kernel, or a fake that records each input. */
   readonly invokeById?: (operation: string, input: Schema.Json) => Effect.Effect<unknown, unknown>
+  /** Answers every subscription (`api.stream`): a real plugin's kernel, or a fake that records each input. */
+  readonly streamById?: StreamById | undefined
 }) =>
   Effect.gen(function* () {
     const path = yield* Path.Path
@@ -54,7 +56,12 @@ export const pluginSlots = (options: {
     const kernel = yield* makeKernel([layoutPlugin({ uiRoots: { [options.plugin]: path.resolve(options.folder) } }), producer])
     const entries = yield* kernel.invoke(uiContributions, {})
     const scene = yield* SceneKernel.make({ scene: `${options.plugin}-slots`, fixtures: options.fixtures, call: options.call })
-    const hosted = pluginModules({ entries, invoke: kernel.invoke, invokeById: options.invokeById ?? scene.client.invokeById })
+    const hosted = pluginModules({
+      entries,
+      invoke: kernel.invoke,
+      invokeById: options.invokeById ?? scene.client.invokeById,
+      streamById: options.streamById,
+    })
     /** Loads the slot item as the page does, and mounts the island it answered with on `params`. */
     const mount = (module: SlotModule, params: Readonly<Record<string, string>>) => hosted.mount(module.id, params)
     return { mount, events: hosted.events }

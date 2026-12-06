@@ -228,6 +228,9 @@ const runtimeDispatch = (file: string, argument: string) =>
   (file === 'packages/web-plugin/src/host-call.ts' && (argument === 'request.operation' || argument === 'operation')) ||
   // A plugin island's client: it forwards whatever operation the island names, checked on the server as any call.
   (file === 'apps/web/src/web/shell/plugin-island.ts' && argument === 'operation') ||
+  // A plugin module's `api.stream`: it follows whatever subscription the module names (`presence.changed`, scanned in the
+  // module itself), checked on the server as any call.
+  (file === 'apps/web/src/web/shell/plugin-contributions.ts' && argument.startsWith('encodedOperation(operation')) ||
   // A reference chip's lookup: the operation its plugin's `MentionSource.chip.read` names (R13-D), checked on the server.
   (file === 'apps/web/src/web/views/mention-labels.ts' && argument === 'read.operation') ||
   // A setting's id picker: the query its plugin's config Schema names (`x-source`), checked on the server as any call.
