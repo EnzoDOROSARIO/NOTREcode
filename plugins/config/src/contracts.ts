@@ -320,12 +320,16 @@ export type ImportChange = typeof ImportChange.Type
 
 export const UnknownPlugin = Schema.Struct({ id: Schema.String, keys: Schema.Array(Schema.String), hint: Schema.String })
 
+/** Permissions the document's side granted an installed plugin that this side has not: a person grants them, an import never does. */
+export const PendingGrant = Schema.Struct({ id: Schema.String, permissions: Schema.Array(Schema.String), hint: Schema.String })
+
 export const ImportResult = Schema.Struct({
   applied: Schema.Boolean,
   mode: Schema.Literals(['merge', 'replace']),
   changes: Schema.Array(ImportChange),
   /** Plugins the document configures or lists as installed that this installation does not have, with how to install them. */
   unknownPlugins: Schema.Array(UnknownPlugin),
+  pendingGrants: Schema.Array(PendingGrant),
   /** Referenced secrets this installation cannot resolve yet. */
   missingSecrets: Schema.Array(Schema.String),
   restartRequired: Schema.Boolean,

@@ -431,6 +431,7 @@ const describeImport = (result: ImportResult, options: { readonly hint: boolean 
     const out = yield* Output
     for (const change of result.changes) yield* out.line(actionLine(change))
     for (const plugin of result.unknownPlugins) yield* out.status(`unknown plugin ${plugin.id}: ${plugin.hint}`)
+    for (const grant of result.pendingGrants) yield* out.status(`not granted ${grant.id}: ${grant.permissions.join(', ')}. ${grant.hint}`)
     if (result.missingSecrets.length > 0) yield* out.status(`missing secrets: ${result.missingSecrets.map(alias => `MAOCODE_SECRET_${alias}`).join(', ')}`)
     if (options.hint) yield* out.status(result.hint)
   })

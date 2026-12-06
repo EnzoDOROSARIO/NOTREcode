@@ -532,7 +532,8 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
         return definition === undefined ? [] : [{ entry, definition }]
       })
 
-      const localIds = new Set([...registry.plugins.map(plugin => plugin.id), ...pluginIdsOf(yield* options.installedPlugins)])
+      const localInstalled = new Set(pluginIdsOf(yield* options.installedPlugins))
+      const localIds = new Set([...registry.plugins.map(plugin => plugin.id), ...localInstalled])
       const unknownKeys = entries.filter(entry => !registry.byKey.has(entry.key))
       const remoteInstalled = pluginIdsOf(document.plugins?.installed ?? null).filter(id => wanted === null || wanted.has(id))
       const unknownIds = [...new Set([...unknownKeys.map(entry => pluginOfKey(entry.key)), ...remoteInstalled.filter(id => !localIds.has(id))])]
@@ -574,6 +575,44 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
         })
       }
 
+      // An installed plugin's config travels in its row; it applies only where that plugin is installed too.
+      const installedRows = rowsOf(document.plugins?.installed ?? null).flatMap(row =>
+        isObject(row) && typeof row['id'] === 'string' && localInstalled.has(row['id']) && (wanted === null || wanted.has(row['id']))
+          ? [{ id: row['id'], config: row['config'], grant: row['grant'] }]
+          : [],
+      )
+      // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- each row applies to the document the previous one produced
+      for (const row of installedRows) {
+        if (row.config === undefined) continue
+        const slot = yield* documentFor({ scope: 'installation' })
+        const path = ['plugins', 'installed', row.id, 'config']
+        const from = ConfigDocument.getAt(slot.before, path)
+        slot.after = ConfigDocument.setAt(slot.after, path, row.config)
+        changesList.push({
+          key: `${row.id}.config`,
+          plugin: row.id,
+          scope: 'installation',
+          action: ConfigDocument.sameJson(from, row.config) ? 'unchanged' : 'set',
+          from: from ?? null,
+          to: row.config,
+          apply: 'live',
+        })
+      }
+      const localGrants = yield* options.installedGrants ?? Effect.succeed(null)
+      const pendingGrants = installedRows.flatMap(row => {
+        const granted = new Set(localGrants?.find(entry => entry.id === row.id)?.granted ?? [])
+        const permissions = Array.isArray(row.grant) ? row.grant.filter(item => typeof item === 'string' && !granted.has(item)) : []
+        return permissions.length === 0
+          ? []
+          : [
+              {
+                id: row.id,
+                permissions,
+                hint: `Grant them yourself after the import: \`mao plugins enable ${row.id} --grant ${permissions.join(' --grant ')}\`.`,
+              },
+            ]
+      })
+
       if (mode === 'replace') {
         const plugins = wanted ?? new Set(document.selection.plugins ?? (document.selection.keys === null ? registry.plugins.map(plugin => plugin.id) : []))
         const keys = new Set(document.selection.keys ?? [])
@@ -604,7 +643,11 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
           { discard: true },
         )
 
-      const referenced = SecretReferences.aliases([...document.secrets.map(alias => `secret:${alias}`), ...entries.map(entry => entry.value)])
+      const referenced = SecretReferences.aliases([
+        ...document.secrets.map(alias => `secret:${alias}`),
+        ...entries.map(entry => entry.value),
+        ...installedRows.flatMap(row => (row.config === undefined ? [] : [row.config])),
+      ])
       const missingSecrets = yield* Effect.filter(referenced, alias => Effect.map(options.secretExists(alias), exists => !exists))
 
       const effective = changesList.filter(item => item.action !== 'unchanged')
@@ -620,6 +663,7 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
         mode,
         changes: changesList,
         unknownPlugins,
+        pendingGrants,
         missingSecrets,
         restartRequired: applied && restartRequired,
         hint: applied

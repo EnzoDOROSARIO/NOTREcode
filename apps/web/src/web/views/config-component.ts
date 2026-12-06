@@ -1016,6 +1016,7 @@ const portableView = ConfigDef.fragment((h, model: ConfigModel) =>
               h.li.children(`${change.action} ${change.key} = ${change.to === null ? '—' : show(change.to)} [${change.scope}]`),
             ),
             model.preview.unknownPlugins.map(plugin => h.li.children(plugin.hint)),
+            model.preview.pendingGrants.map(grant => h.li.children(grant.hint)),
             model.preview.missingSecrets.map(alias => h.li.children(`missing secret MAOCODE_SECRET_${alias}`)),
           ),
     model.preview === null ? [] : h.p.attr('id', 'config-import-hint').class(settingsNote).children(model.preview.hint),

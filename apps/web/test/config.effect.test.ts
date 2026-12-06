@@ -78,6 +78,7 @@ const preview: ImportResult = {
     },
   ],
   unknownPlugins: [],
+  pendingGrants: [],
   missingSecrets: [],
   restartRequired: false,
   hint: 'Nothing was written: Apply writes the changes above.',

@@ -312,6 +312,45 @@ describe('export and import', () => {
     }),
   )
 
+  // portability R1: the export carried `plugins.installed.<id>.config`, the import dropped it.
+  live('an installed plugin config round-trips: previewed, applied with confirm, grants arrive pending and never granted', () =>
+    Effect.gen(function* () {
+      const source = yield* setup({
+        installation: { plugins: { installed: { 'acme-tools': { config: { greeting: 'hello', token: 'secret:ACME_TOKEN' } } } } },
+        grants: [{ id: 'acme-tools', granted: ['fs.read'] }],
+        installed: [{ id: 'acme-tools', kind: 'installed', status: 'enabled', source: 'npm:@acme/tools' }],
+      })
+      const exported = yield* source.service.export({})
+      const target = yield* setup({
+        installation: { server: { port: 9999 } },
+        installed: [{ id: 'acme-tools', kind: 'installed', status: 'enabled' }],
+      })
+      const preview = yield* target.service.import({ share: exported.share ?? '' })
+      assert.deepInclude(
+        preview.changes.find(change => change.key === 'acme-tools.config'),
+        { plugin: 'acme-tools', scope: 'installation', action: 'set', from: null, to: { greeting: 'hello', token: 'secret:ACME_TOKEN' } },
+      )
+      assert.deepStrictEqual(preview.pendingGrants, [
+        { id: 'acme-tools', permissions: ['fs.read'], hint: 'Grant them yourself after the import: `mao plugins enable acme-tools --grant fs.read`.' },
+      ])
+      assert.deepStrictEqual(preview.missingSecrets, ['ACME_TOKEN'])
+      assert.deepStrictEqual(yield* target.readJson(target.installationFile), { server: { port: 9999 } }, 'a preview writes nothing')
+      const applied = yield* target.service.import({ document: exported.document, apply: true, confirm: true })
+      assert.isTrue(applied.applied)
+      assert.deepStrictEqual(yield* target.readJson(target.installationFile), {
+        server: { port: 9999 },
+        plugins: { installed: { 'acme-tools': { config: { greeting: 'hello', token: 'secret:ACME_TOKEN' } } } },
+      })
+      const again = yield* target.service.import({ document: exported.document })
+      assert.strictEqual(again.changes.find(change => change.key === 'acme-tools.config')?.action, 'unchanged')
+      // A plugin this side does not have keeps today's install hint and nothing of it is written.
+      const bare = yield* setup({})
+      const skipped = yield* bare.service.import({ document: exported.document, apply: true, confirm: true })
+      assert.isUndefined(skipped.changes.find(change => change.key === 'acme-tools.config'))
+      assert.include(skipped.unknownPlugins[0]?.hint, 'mao plugins install npm:@acme/tools')
+    }),
+  )
+
   live('a default export names only what differs and non-built-in plugins; full: true lists everything', () =>
     Effect.gen(function* () {
       const installed = [

@@ -53,7 +53,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 
 1. ✓ Every setting has a schema, a default, a description and scopes. The user sees where each value comes from and what differs from the defaults.
 2. ✓ Settings change live, without a restart. Settings that need a restart say so.
-3. ◐ Export, share and import the whole configuration, or just one plugin's or one feature's, never carrying a secret. missing: an installed plugin's settings come back on import, and layouts, presets, themes, packs, skills and compositions travel in the same export.
+3. ◐ Export, share and import the whole configuration, or just one plugin's or one feature's, never carrying a secret. missing: layouts, presets, themes, packs, skills and compositions travel in the same export, and an installed plugin's imported settings are checked against its own Schema before they are written.
 4. ✓ "Explain" shows why an operation runs the way it does: which implementation won, which ones it shadowed, and every step.
 5. ✓ Operations can be configured as data, with history, diff and rollback. Agents propose changes and a person approves them, and the plugin's user guide explains how.
 6. ✓ Claude Code and Codex hooks run inside maocode, each one approved, and the plugin's user guide explains how.

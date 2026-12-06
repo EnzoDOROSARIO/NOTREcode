@@ -45,7 +45,7 @@ the boot-closure test of composability P6.
 
 | Slice | What | Fails first | Depends | State |
 | ----- | ---- | ----------- | ------- | ----- |
-| R1 | Installed-plugin config import (bug) | `plugins/config/test/portable-installed.test.ts`: export an installation with an installed plugin's config, import into a fresh home with the plugin installed: the value is set (today: unset); grants arrive pending | — | open |
+| R1 | Installed-plugin config import (bug) | `plugins/config/test/config.test.ts` (installed plugin config round-trips): export an installation with an installed plugin's config, import into a fresh home with the plugin installed: the value is set (today: unset); grants arrive pending | — | done: `config.import` previews and applies `plugins.installed.<id>.config` for a plugin installed here, reports `pendingGrants` with the `mao plugins enable <id> --grant …` a person runs; missing: the value is not checked against the plugin's own Schema before the write (the plugin manager checks it at load) |
 | R2a | `portable.section` contract and the `layouts` section (docklayout) | `packages/docklayout/test/portable.test.ts`: presets export → import equal; a device layout exports as a named preset | — | open |
 | R2b | `themes` section | `plugins/themes/test/portable.test.ts` (shared with themes-v2 T3) | themes-v2 T3 | open |
 | R2c | `packs`, `skills`, `compositions` sections | one test per owner, round trip and a skipped-section preview when the owner is off | R2a | open |
