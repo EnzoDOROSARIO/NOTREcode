@@ -1,5 +1,5 @@
 import { satisfiesRange } from '@maocode/runtime'
-import { Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { Config, DateTime, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { ChangeNote, type NoteCursor, type PluginManagerError, PluginOperationFailed, type PluginSummary } from './contracts.ts'
 import { Store } from './store.ts'
 
@@ -93,6 +93,34 @@ const isRelease = (version: string) => satisfiesRange({ version, range: version 
 /** Whether `right` is a newer release than `left`; an unparseable side is never newer. */
 const newer = (left: string, right: string) => isRelease(left) && isRelease(right) && satisfiesRange({ version: right, range: `>${left}` })
 
+/**
+ * Where a person's reading stands for one plugin: a version and, since owner round 33, the day of the newest note of that
+ * version read (`0.1.0@2026-11-29`). Before a first release every plugin stays at one version, so a cursor of versions
+ * alone read every later note of it as read. A cursor without a day (an older file, a lockfile's version at first boot)
+ * reads its whole version.
+ */
+const parseCursor = (cursor: string) => {
+  const [version = '', date = ''] = cursor.split('@')
+  return { version, date }
+}
+
+const unread = (cursor: { readonly version: string; readonly date: string }, note: Pick<ChangeNote, 'version' | 'date'>) =>
+  newer(cursor.version, note.version) || (cursor.version === note.version && cursor.date !== '' && note.date > cursor.date)
+
+/** The cursor after reading through `to`: never moved back; a cursor of the same version without a day takes the day. */
+const later = (current: string | undefined, to: { readonly version: string; readonly date: string }): string => {
+  const next = `${to.version}@${to.date}`
+  if (current === undefined) return next
+  const at = parseCursor(current)
+  return unread(at, to) || (at.version === to.version && at.date === '') ? next : current
+}
+
+export class NoteCursors {
+  static readonly parse = parseCursor
+  static readonly unread = unread
+  static readonly later = later
+}
+
 /** A note still applies to the version this installation runs: a rollback hides the note of the version it left. */
 const applies = (installed: string | null, note: ChangeNote) => installed === null || !isRelease(installed) || !newer(installed, note.version)
 
@@ -177,7 +205,7 @@ export const makeWhatsNew = <Requirements = never>(options: {
           const installed = yield* options.plugins()
           const notes = yield* readNotes(yield* notesDirectory)
           const own = (yield* readCursors(cursorsFile)).participants[localParticipant] ?? {}
-          const unread: Array<ChangeNote> = []
+          const unreadNotes: Array<ChangeNote> = []
           const read: Array<NoteCursor> = []
           for (const plugin of installed) {
             // A plugin this installation turned off is not one whose changes are news here.
@@ -185,18 +213,18 @@ export const makeWhatsNew = <Requirements = never>(options: {
             const mine = (notes.get(plugin.id) ?? []).filter(note => applies(plugin.version, note))
             if (mine.length === 0) continue
             const through = own[plugin.id] ?? ''
-            const floor = since !== undefined && isRelease(since) ? since : through
-            for (const note of mine) if (floor === '' || newer(floor, note.version)) unread.push(note)
-            read.push({ plugin: plugin.id, through: through === '' ? null : through })
+            const floor = parseCursor(since !== undefined && isRelease(since) ? since : through)
+            for (const note of mine) if (floor.version === '' || unread(floor, note)) unreadNotes.push(note)
+            read.push({ plugin: plugin.id, through: through === '' ? null : floor.version })
           }
           // Newest first by the day it was written; the version breaks a tie between two notes of one day, then the plugin.
-          unread.sort(
+          unreadNotes.sort(
             (left, right) =>
               right.date.localeCompare(left.date) ||
               left.plugin.localeCompare(right.plugin) ||
               (newer(left.version, right.version) ? 1 : newer(right.version, left.version) ? -1 : 0),
           )
-          return { notes: unread, read: read.sort((left, right) => left.plugin.localeCompare(right.plugin)) }
+          return { notes: unreadNotes, read: read.sort((left, right) => left.plugin.localeCompare(right.plugin)) }
         }),
       )
 
@@ -213,9 +241,11 @@ export const makeWhatsNew = <Requirements = never>(options: {
             const cursors = yield* readCursors(cursorsFile)
             const own = { ...cursors.participants[localParticipant] }
             for (const [plugin, versions] of notes) {
-              if (!versions.some(note => !newer(input.through, note.version))) continue
-              const current = own[plugin]
-              if (current === undefined || newer(current, input.through)) own[plugin] = input.through
+              const covered = versions.filter(note => !newer(input.through, note.version))
+              if (covered.length === 0) continue
+              // Through a version means through its newest note: a later note of that version (before a release) is news again.
+              const newest = covered.filter(note => note.version === input.through).reduce((day, note) => (note.date > day ? note.date : day), '')
+              own[plugin] = later(own[plugin], { version: input.through, date: newest === '' ? '0000-00-00' : newest })
             }
             yield* writeCursors(cursorsFile, { whatsNewVersion: 1, participants: { ...cursors.participants, [localParticipant]: own } })
             return yield* answer(undefined)
@@ -234,7 +264,9 @@ export const makeWhatsNew = <Requirements = never>(options: {
             const own = { ...cursors.participants[localParticipant] }
             const missing = Object.entries(lock.plugins).filter(([id]) => own[id] === undefined)
             if (missing.length === 0) return
-            for (const [id, entry] of missing) own[id] = entry.version
+            // The installed version through today: a note of that version written later (before a first release) is news.
+            const today = DateTime.formatIso(yield* DateTime.now).slice(0, 10)
+            for (const [id, entry] of missing) own[id] = `${entry.version}@${today}`
             yield* writeCursors(cursorsFile, { whatsNewVersion: 1, participants: { ...cursors.participants, [localParticipant]: own } })
           }),
         ),

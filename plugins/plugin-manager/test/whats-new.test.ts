@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Kernel } from '@maocode/kernel'
 import { Effect, FileSystem, Path } from 'effect'
 import { pluginsUpdate, pluginsWhatsNew, pluginsWhatsNewAck } from '../src/contracts.ts'
-import { parseChangeNotes } from '../src/whats-new.ts'
+import { NoteCursors, parseChangeNotes } from '../src/whats-new.ts'
 import { scratch, session, writeGreeter } from './harness.ts'
 
 /**
@@ -182,6 +182,28 @@ describe('what’s new', () => {
       }).pipe(Effect.provide(NodeServices.layer)),
     boots,
   )
+
+  /**
+   * Owner round 33 item 18: before a first release every plugin stays at 0.1.0, so a cursor that only knew versions read
+   * every later note of 0.1.0 as already read, and an automated note could never show. The cursor now holds the day too.
+   */
+  it('a later note of the version already read is still news; one of an older day or version is not', () => {
+    const note = (version: string, date: string) => ({ plugin: 'greeter', version, date, lines: ['x'] as const })
+    const read = NoteCursors.parse('0.1.0@2026-11-29')
+    assert.isTrue(NoteCursors.unread(read, note('0.1.0', '2026-12-05')))
+    assert.isFalse(NoteCursors.unread(read, note('0.1.0', '2026-11-29')))
+    assert.isFalse(NoteCursors.unread(read, note('0.0.9', '2026-12-05')))
+    assert.isTrue(NoteCursors.unread(read, note('0.2.0', '2026-11-01')))
+    // A cursor written before it held a day (or a lockfile's version at first boot) reads its whole version as read.
+    assert.isFalse(NoteCursors.unread(NoteCursors.parse('0.1.0'), note('0.1.0', '2026-12-05')))
+    assert.strictEqual(NoteCursors.parse('0.1.0@2026-11-29').version, '0.1.0')
+    // Marking read never moves a cursor back.
+    assert.strictEqual(NoteCursors.later('0.1.0@2026-12-05', { version: '0.1.0', date: '2026-11-29' }), '0.1.0@2026-12-05')
+    assert.strictEqual(NoteCursors.later('0.1.0@2026-11-29', { version: '0.1.0', date: '2026-12-05' }), '0.1.0@2026-12-05')
+    assert.strictEqual(NoteCursors.later(undefined, { version: '0.1.0', date: '2026-12-05' }), '0.1.0@2026-12-05')
+    assert.strictEqual(NoteCursors.later('0.1.0', { version: '0.1.0', date: '2026-12-05' }), '0.1.0@2026-12-05', 'a cursor without a day takes one')
+    assert.strictEqual(NoteCursors.later('0.2.0', { version: '0.1.0', date: '2026-12-05' }), '0.2.0')
+  })
 
   it.effect('parses one authored file: the plugin it is for, its releases, and the line that is neither', () =>
     Effect.gen(function* () {
