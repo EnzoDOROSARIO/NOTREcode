@@ -8,6 +8,13 @@
       "surfaces": ["web", "cli", "agent", "mcp"],
       "operations": ["budgets.list", "budgets.get", "budgets.set", "budgets.status"],
       "settings": ["budgets.budgets", "budgets.operations", "budgets.maxOutputTokens"],
+      "evidence": {
+        "web": {
+          "scenes": ["budgets-populated", "budgets-phone"],
+          "screenshots": ["apps/web/artifacts/scene-budgets-populated-1280-dark.png", "apps/web/artifacts/scene-budgets-phone-390-dark.png"],
+          "recordings": []
+        }
+      },
       "proof": [
         {
           "kind": "unit",
@@ -61,6 +68,13 @@
       "summary": "At the pause threshold the runs that spent under the subject park at their next activity boundary: the step that crossed the line commits and the next one waits. A call refused inside a run fails that run with the budget as its reason; raising the limit or resuming continues the work, which is checked again at its next call.",
       "surfaces": ["web", "agent", "mcp", "server"],
       "operations": ["budgets.resume", "budgets.status"],
+      "evidence": {
+        "web": {
+          "scenes": ["budgets-populated", "budgets-phone"],
+          "screenshots": ["apps/web/artifacts/scene-budgets-populated-1280-dark.png", "apps/web/artifacts/scene-budgets-phone-390-dark.png"],
+          "recordings": []
+        }
+      },
       "proof": [
         {
           "kind": "unit",
