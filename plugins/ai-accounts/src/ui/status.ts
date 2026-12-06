@@ -19,6 +19,7 @@ import {
   ExtraUsage,
   QuotaWindow,
 } from '../contracts.ts'
+import { AccountNames } from '../account-names.ts'
 import { QuotaSummary } from '../quota-summary.ts'
 import { panelGlyphs } from './panel-styles.ts'
 import { AccountParts } from './parts.ts'
@@ -727,7 +728,7 @@ export const AddAccountChild = Component.lazy('AddAccountDialog', () => import('
 
 /** A chip's provider mark, from the one brand set every page draws. */
 const chipMark = <M>(h: Html.Tags<M>, each: Chip) =>
-  BrandMarks.mark(h, { brand: BrandMarks.of({ kind: each.kind, provider: each.provider }) ?? 'key', size: 'sm', label: kindNames[each.kind] })
+  BrandMarks.mark(h, { brand: BrandMarks.of({ kind: each.kind, provider: each.provider }) ?? 'key', size: 'sm', label: AccountNames.product(each) })
 
 const planLabel = AccountParts.planLabel
 

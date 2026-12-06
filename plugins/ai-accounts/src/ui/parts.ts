@@ -3,6 +3,7 @@ import type { Html } from '@effect/ui/html'
 import { css } from '@maocode/design/css'
 import { type Brand, BrandMarks } from '@maocode/web-plugin/provider-icon'
 import { switchControl } from '@maocode/web-plugin/switch'
+import { AccountNames } from '../account-names.ts'
 import { type AccountKind, type AccountView, noLocalProfile } from '../contracts.ts'
 import type { AccountModelRow } from '../panel-contracts.ts'
 
@@ -99,7 +100,7 @@ const accountStatus = (view: AccountView): AccountStatus => {
   if (auth?.state === 'unauthenticated') return { health: 'down', label: 'Sign-in expired', identity: method ?? 'Not signed in', detail }
   const signedIn = auth?.state === 'authenticated' || (view.account.kind === 'api' && view.account.secret !== null)
   if (view.quota?.exhausted === true) return { health: 'limited', label: 'Limit reached', identity: method ?? 'Signed in', detail: view.quota.reason ?? detail }
-  if (signedIn) return { health: 'healthy', label: 'Connected', identity: method ?? (view.account.kind === 'api' ? 'API key' : 'Signed in'), detail }
+  if (signedIn) return { health: 'healthy', label: 'Connected', identity: method ?? (view.account.kind === 'api' ? 'Key saved' : 'Signed in'), detail }
   if (auth?.state === 'unknown') return { health: 'unchecked', label: 'Unconfirmed', identity: method ?? 'Sign-in unconfirmed', detail }
   return { health: 'unchecked', label: 'Not checked', identity: 'Not checked yet', detail }
 }
@@ -217,7 +218,7 @@ const accountCard = <M>(
   const status = accountStatus(input.view)
   const plan = input.view.quota?.plan ?? input.view.auth?.plan
   const identity = plan === undefined ? status.identity : `${planLabel(plan)} · ${status.identity}`
-  const meta = input.meta ?? (input.detail === 'provider' ? `${kindLabels[account.kind]} · ${status.identity}` : identity)
+  const meta = input.meta ?? (input.detail === 'provider' ? `${AccountNames.product(account)} · ${status.identity}` : identity)
   return h.li
     .key(account.id)
     .class(cardStyles.card)
@@ -234,7 +235,7 @@ const accountCard = <M>(
         .class(cardStyles.select)
         .on('click', input.onSelect)
         .children(
-          providerMark(h, { kind: account.kind, provider: account.provider, size: 'tile', label: kindLabels[account.kind] }),
+          providerMark(h, { kind: account.kind, provider: account.provider, size: 'tile', label: AccountNames.product(account) }),
           h.span.class(cardStyles.text).children(h.span.class(cardStyles.name).children(account.displayName), h.span.class(cardStyles.meta).children(meta)),
         ),
       statusDot(h, status, { words: 'unhealthy' }),

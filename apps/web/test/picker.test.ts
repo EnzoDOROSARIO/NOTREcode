@@ -105,14 +105,14 @@ describe('model picker groups (owner round 37)', () => {
   const groupsOf = (input: { readonly agents: typeof withCli.agents; readonly models: typeof withCli.models }) =>
     Picker.groups({ rows: Picker.rows({ ...input, query: '' }), accounts })
 
-  it('groups the rows by the account that runs them, named with its access type', () => {
+  it('groups the rows by the account that runs them: a subscription with its CLI, a key by its account names alone (owner round 51: never "API key")', () => {
     const groups = groupsOf({ agents: withCli.agents, models: [...withCli.models, model('deepseek/deepseek-chat', true)] })
     assert.deepStrictEqual(
       groups.map(group => [group.title, group.rows.map(row => row.key)]),
       [
         ['scripted', ['agent:default', 'model:scripted/default', 'model:scripted/alt']],
         ['Work, Perso · Claude Code subscription', ['agent:claude-code', 'choice:claude-code:claude-opus-4-1']],
-        ['DeepSeek · deepseek API key', ['model:deepseek/deepseek-chat']],
+        ['DeepSeek', ['model:deepseek/deepseek-chat']],
       ],
     )
   })

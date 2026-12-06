@@ -24,6 +24,15 @@ describe('AccountNames', () => {
     assert.strictEqual(AccountNames.readable(account('Codex CLI profile, adopted with `mao accounts adopt`')), 'Claude work')
   })
 
+  it('names what an account is by its product, never "API key" for a provider it knows (owner round 51)', () => {
+    assert.strictEqual(AccountNames.product({ kind: 'api', provider: 'opencode-go' }), 'OpenCode Go')
+    assert.strictEqual(AccountNames.product({ kind: 'api', provider: 'mistral' }), 'Mistral')
+    assert.strictEqual(AccountNames.product({ kind: 'claude', provider: null }), 'Claude')
+    assert.strictEqual(AccountNames.product({ kind: 'opencode', provider: null }), 'OpenCode')
+    assert.strictEqual(AccountNames.product({ kind: 'api', provider: 'acme-llm' }), 'Acme llm API key')
+    assert.strictEqual(AccountNames.product({ kind: 'api', provider: null }), 'API key')
+  })
+
   it('names a provider the way its maker does', () => {
     assert.strictEqual(AccountNames.provider({ kind: 'api', provider: 'opencode-go' }), 'OpenCode Go')
     assert.strictEqual(AccountNames.provider({ kind: 'api', provider: 'commandcode' }), 'Command Code')

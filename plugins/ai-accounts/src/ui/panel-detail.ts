@@ -2,6 +2,7 @@ import type { View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { SelectField } from '@maocode/web-plugin/select-field'
+import { AccountNames } from '../account-names.ts'
 import { type AccountView, type ExtraUsage, noLocalProfile } from '../contracts.ts'
 import { panelGlyphs, panelStyles as styles } from './panel-styles.ts'
 import { PanelDef, PanelMessage, type PanelModel } from './panel-state.ts'
@@ -45,13 +46,13 @@ const accountHeader = (h: H, model: PanelModel, view: AccountView) => {
   const read = AccountParts.accountStatus(view)
   const status = model.checking === account.id ? AccountParts.checkingStatus(read) : read
   const checked = view.auth === null ? null : `Checked ${AccountParts.momentText(view.auth.checkedAt)}`
-  const meta = [AccountParts.kindLabels[account.kind], read.identity, checked].filter(part => part !== null).join(' · ')
+  const meta = [AccountNames.product(account), read.identity, checked].filter(part => part !== null).join(' · ')
   return h.header
     .class(styles.detailHead)
     .attr('data-detail-head', account.id)
     .children(
       backButton(h),
-      AccountParts.providerMark(h, { kind: account.kind, provider: account.provider, size: 'tile', label: AccountParts.kindLabels[account.kind] }),
+      AccountParts.providerMark(h, { kind: account.kind, provider: account.provider, size: 'tile', label: AccountNames.product(account) }),
       h.div.class(styles.detailText).children(
         model.renaming
           ? h.input
@@ -161,7 +162,7 @@ const settingsTab = PanelDef.fragment((h, model: PanelModel, view: AccountView) 
           ),
         ),
         ...fact(h, 'Account ID', h.code.class(styles.mono).children(account.id)),
-        ...fact(h, 'Account type', AccountParts.kindLabels[account.kind]),
+        ...fact(h, 'Account type', AccountNames.product(account)),
         ...(account.provider === null ? [] : fact(h, 'Provider', account.provider)),
         ...fact(
           h,
@@ -200,9 +201,7 @@ const settingsTab = PanelDef.fragment((h, model: PanelModel, view: AccountView) 
       'Routing and priority',
       'How this account is used when several are available.',
       h.div.class(styles.row).children(
-        h.span
-          .attr('data-priority', String(at + 1))
-          .children(`Routing priority: ${at + 1} of ${peers.length} ${AccountParts.kindLabels[account.kind]} accounts`),
+        h.span.attr('data-priority', String(at + 1)).children(`Routing priority: ${at + 1} of ${peers.length} ${AccountNames.product(account)} accounts`),
         h.span.children(
           h.button
             .attr('type', 'button')

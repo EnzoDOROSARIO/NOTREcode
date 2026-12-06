@@ -6,6 +6,7 @@ import { inlineError } from '@maocode/web-plugin/design'
 import { PageDialog } from '@maocode/web-plugin/dialog'
 import { headerChip } from '@maocode/web-plugin/header-chip'
 import { Layer, Stream } from 'effect'
+import { AccountNames } from '../account-names.ts'
 import type { AccountView } from '../contracts.ts'
 import type { AccountModelSettingsChange } from '../panel-contracts.ts'
 import { AccountDetail } from './panel-detail.ts'
@@ -120,7 +121,7 @@ const matches = (view: AccountView, query: string) => {
   const words = query.trim().toLowerCase()
   if (words === '') return true
   const account = view.account
-  return [account.displayName, account.id, AccountParts.kindLabels[account.kind], account.provider ?? ''].some(text => text.toLowerCase().includes(words))
+  return [account.displayName, account.id, AccountNames.product(account), account.provider ?? ''].some(text => text.toLowerCase().includes(words))
 }
 
 export const AiAccountsPanelNoDeps = PanelDef.make({

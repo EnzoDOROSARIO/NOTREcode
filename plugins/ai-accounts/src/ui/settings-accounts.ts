@@ -336,7 +336,7 @@ const foundOf = (model: Model): ReadonlyArray<Found> => [
         key: `dsh:${row.sourceId}`,
         ...named,
         name: row.displayName ?? AccountNames.fromId({ ...named, id: row.sourceId }),
-        meta: `From DSH · ${AccountNames.provider(named)}${row.kind === 'api' ? ' API key' : ''}${row.enabled ? '' : ' · off in DSH'}`,
+        meta: `From DSH · ${AccountNames.product(named)}${row.enabled ? '' : ' · off in DSH'}`,
         source: { _tag: 'dsh', id: row.sourceId },
       },
     ]

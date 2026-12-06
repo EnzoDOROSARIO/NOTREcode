@@ -35,6 +35,18 @@ const provider = (account: Named): string => {
   return providerLabels.get(id) ?? capitalized(id.replaceAll(/[-_]+/gu, ' '))
 }
 
+/**
+ * What the account is, as its maker sells it: `OpenCode Go` for a key on the OpenCode Go plan, `Claude` for a Claude login.
+ * Only a provider nobody named here reads as an API key, since how it signs in tells a person nothing about what it is.
+ */
+const product = (account: Named): string => {
+  const id = account.kind === 'api' ? account.provider : account.kind
+  if (id === null) return 'API key'
+  const known = providerLabels.get(id)
+  if (known !== undefined) return known
+  return account.kind === 'api' ? `${provider(account)} API key` : provider(account)
+}
+
 /** DSH's route suffix: 32 hex digits after the last `_`. */
 const routeHash = /_[0-9a-f]{32}$/u
 
@@ -56,6 +68,7 @@ const readable = (account: Named & { readonly id: string; readonly displayName: 
 
 export class AccountNames {
   static readonly provider = provider
+  static readonly product = product
   static readonly fromId = fromId
   static readonly readable = readable
 }

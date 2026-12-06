@@ -155,9 +155,9 @@ export class Picker {
   }
 
   /**
-   * The rows by the account that runs them (owner round 37, council 2/2): a CLI's rows under its subscription, a native
-   * model under the API key of its provider, each titled with the account names and the access type ("Work · Claude Code
-   * subscription"). Groups keep the order their first row had.
+   * The rows by the account that runs them (owner round 37, council 2/2): a CLI's rows under its subscription ("Work ·
+   * Claude Code subscription"), a native model under its provider's accounts, titled with their names alone ("OpenCode Go
+   * Mathias"): the name already says the product, and how a key signs in is no access type (owner round 51). Groups keep the order their first row had.
    */
   static groups(input: { readonly rows: ReadonlyArray<PickerRow>; readonly accounts: ReadonlyArray<PickerGroupAccount> }): ReadonlyArray<PickerGroup> {
     const groups = new Map<string, { title: string; rows: Array<PickerRow> }>()
@@ -170,7 +170,7 @@ export class Picker {
       }
       const provider = row.provider === '' ? row.model.slice(0, Math.max(0, row.model.indexOf('/'))) : row.provider
       const names = input.accounts.filter(account => account.kind === 'api' && account.provider === provider).map(account => account.name)
-      return [`provider:${provider}`, names.length === 0 ? provider : titled(names, `${provider} API key`)]
+      return [`provider:${provider}`, names.length === 0 ? provider : names.join(', ')]
     }
     for (const row of input.rows) {
       const [key, title] = titleOf(row)
