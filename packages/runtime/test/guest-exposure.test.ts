@@ -18,6 +18,8 @@ const guest = [
   'presence.list',
   'presence.watch',
   'presence.leave',
+  // The live watching chip (owner round 40): who joins, leaves or moves in the invited thread, as it happens.
+  'presence.changed',
   // The guest's own "hide where I am" preference: the watching chip reads and writes it, never another participant's.
   'presence.visibility',
   'presence.setVisibility',

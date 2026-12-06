@@ -985,6 +985,8 @@ export const guestOperations: ReadonlyArray<string> = [
   'presence.list',
   'presence.watch',
   'presence.leave',
+  // The live watching chip (owner round 40): who joins, leaves or moves in the invited thread, as it happens.
+  'presence.changed',
   'presence.visibility',
   'presence.setVisibility',
   'participants.get',

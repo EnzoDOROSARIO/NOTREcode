@@ -7,7 +7,7 @@ import { contribute, CurrentInvocation, defineOperation, definePlugin, type Invo
 import { agent as agentCaller } from '@maocode/kernel-test/invocation'
 import { toolsExposed } from '@maocode/mcp/contracts'
 import { makeMembersPlugin } from '@maocode/members'
-import { membersAdd, orgsCreate, threadsUnshare } from '@maocode/members/contracts'
+import { membersAdd, orgsCreate, threadsShare, threadsUnshare } from '@maocode/members/contracts'
 import { makeParticipantsPlugin, participantsSetFor } from '@maocode/participants'
 import {
   makePresencePlugin,
@@ -372,6 +372,28 @@ describe('presence on private threads (members loaded)', () => {
         readers.watchers.map(watcher => watcher.participant),
         ['alice'],
         'bob’s refused heartbeat left no lease',
+      )
+    }).pipe(Effect.provide(database)),
+  )
+})
+
+describe('a guest’s live watching chip (owner round 40)', () => {
+  it.effect('a guest follows who watches its invited thread live, and is refused every other thread’s', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([threadsPlugin, makeMembersPlugin({ owners: ['root'] }), makePresencePlugin()])
+      const guest = as('guest:inv_a:1')
+      const invited = yield* kernel.invoke(threadsCreate, { title: 'Invited' }).pipe(withInvocation(root))
+      const other = yield* kernel.invoke(threadsCreate, { title: 'Elsewhere' }).pipe(withInvocation(root))
+      yield* kernel.invoke(threadsShare, { thread: invited.id, with: 'guest:inv_a:*', rights: ['read'] }).pipe(withInvocation(root))
+      yield* kernel.invoke(presenceWatch, { thread: invited.id }).pipe(withInvocation(root))
+      const first = yield* Stream.runHead(kernel.stream(presenceChanged, { thread: invited.id }).pipe(Stream.provideService(CurrentInvocation, guest)))
+      assert.deepStrictEqual(
+        Option.map(first, view => view.watchers.map(watcher => watcher.participant)),
+        Option.some(['root']),
+      )
+      assert.strictEqual(
+        (yield* Effect.flip(Stream.runHead(kernel.stream(presenceChanged, { thread: other.id }).pipe(Stream.provideService(CurrentInvocation, guest)))))._tag,
+        'PresenceDenied',
       )
     }).pipe(Effect.provide(database)),
   )
