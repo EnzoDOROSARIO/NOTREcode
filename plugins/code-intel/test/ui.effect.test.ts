@@ -9,6 +9,7 @@ import { codeIntelPlugin } from '../src/plugin.ts'
 import { problemsPanel } from '../src/ui-metadata.ts'
 import problemsIsland, { CheckFiles, ListFiles, ProblemsEvents, ProblemsMessage, ProblemsNoDeps, ProblemRows, problemsUrl } from '../src/ui/problems.ts'
 import { IslandEvents } from '@maocode/web-plugin'
+import { pagePathOpeners } from '@maocode/web-plugin/path-openers'
 
 /**
  * The Problems panel (work order N6): the code-intel plugin's own Effect UI island, so the diagnostics the plugin already
@@ -79,7 +80,7 @@ const boom: Diagnostic = { file: 'src/a.ts', line: 2, col: 1, severity: 'error',
 const warn: Diagnostic = { file: 'src/b.ts', line: 1, col: 3, severity: 'warning', message: 'warning here' }
 
 const listedBoth = (over: Partial<Parameters<typeof ProblemsMessage.Listed>[0]> = {}) =>
-  ProblemsMessage.Listed({ threadId: 'thread-1', pinned: true, editor: 'vscode', files: ['src/a.ts', 'src/b.ts'], ...over })
+  ProblemsMessage.Listed({ threadId: 'thread-1', pinned: true, files: ['src/a.ts', 'src/b.ts'], ...over })
 
 const checked = (diagnostics: ReadonlyArray<Diagnostic>, over: Partial<Parameters<typeof ProblemsMessage.Checked>[0]> = {}) =>
   ProblemsMessage.Checked({ diagnostics: [...diagnostics], checked: ['src/a.ts', 'src/b.ts'], unchecked: [], truncated: false, ...over })
@@ -199,15 +200,28 @@ describe('Problems panel', () => {
     }),
   )
 
-  it.effect('scene: pressing a problem opens its file at its line in the editor; without an editor the row only reads', () =>
+  // VS Code's Problems row opens its file at its line; the opener is the one a linked path in an answer runs (`PathOpener`).
+  it.effect('scene: pressing a problem opens its file at its line through the opener a plugin declares; without one the row only reads', () =>
     Effect.gen(function* () {
-      const s = yield* opened()
-      s.click(Locator.inside(inFile('src/b.ts', Locator.attr('data-problem-severity', 'warning')), Locator.tag('button'))).emitted(
-        IslandEvents.RunCommand({ command: 'hostopen.open', input: { editor: 'vscode', path: 'src/b.ts', line: 1 } }),
-      )
-      const reading = yield* opened(checked([boom, warn]), listedBoth({ editor: '' }))
+      const reading = yield* opened()
       reading.expect(Locator.inside(inFile('src/a.ts', Locator.attr('data-problem-severity', 'error')), Locator.tag('button'))).toHaveAttribute('disabled', '')
-    }),
+      pagePathOpeners.provide(() => [
+        {
+          _tag: 'PathOpener',
+          plugin: 'host-open',
+          id: 'editor',
+          title: 'Open in editor',
+          command: 'page.hostopen.path',
+          input: { thread: '{threadId}', path: '{path}', line: '{line}' },
+        },
+      ])
+      yield* Effect.addFinalizer(() => Effect.sync(() => pagePathOpeners.provide(() => [])))
+      const s = yield* opened()
+      s.expect(Locator.inside(inFile('src/b.ts', Locator.attr('data-problem-severity', 'warning')), Locator.tag('button')))
+        .toHaveAttribute('data-tip', 'Open in editor: src/b.ts:1')
+        .click(Locator.inside(inFile('src/b.ts', Locator.attr('data-problem-severity', 'warning')), Locator.tag('button')))
+        .emitted(IslandEvents.RunCommand({ command: 'hostopen.path', input: { thread: 'thread-1', path: 'src/b.ts', line: 1 } }))
+    }).pipe(Effect.scoped),
   )
 
   it.effect('scene: Refresh reads the thread again, once, and the rows it answers replace the ones before', () =>
@@ -256,7 +270,7 @@ describe('Problems panel', () => {
       s.resolve(problemsUrl.reading, problemsUrl.defaults)
         .expect(Locator.attr('data-problems-loading'))
         .toExist()
-        .resolve(ListFiles, listedBoth({ threadId: '', pinned: false, editor: '', files: [] }))
+        .resolve(ListFiles, listedBoth({ threadId: '', pinned: false, files: [] }))
         .expect(Locator.attr('data-problems-no-thread'))
         .toExist()
         .expect(Locator.attr('data-problems-action', 'refresh'))

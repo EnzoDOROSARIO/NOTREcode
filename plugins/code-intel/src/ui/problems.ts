@@ -11,6 +11,7 @@ import { describeError } from '@maocode/web-plugin/errors'
 import { FocusedThread } from '@maocode/web-plugin/focused-thread'
 import { iconMasks } from '@maocode/web-plugin/icons'
 import { PanelParts, panelClasses, panelIcons } from '@maocode/web-plugin/panel'
+import { pagePathOpeners } from '@maocode/web-plugin/path-openers'
 import { PanelUrl } from '@maocode/web-plugin/url-state'
 import { Effect, Layer, Schema, Stream } from 'effect'
 import { Unchecked, codeDiagnostics } from '../contracts.ts'
@@ -23,7 +24,8 @@ export const problemsUrl = PanelUrl.make({ plugin: 'code-intel', fields: { q: Sc
  * lists, docs/research/panel-audit-2026-12-05.md): the diagnostics `code.diagnostics` reads in the files a thread
  * changed, as VS Code draws them — a count per severity that doubles as its filter, a text filter, one collapsible group
  * per file (name, folder, count) and one line per problem (severity glyph, message, `Ln, Col`), a press on which opens
- * the file at that line in the person's editor (`page.hostopen.open`).
+ * the file at that line through the opener a plugin declares for its path (`PathOpener`, the one a linked path in an
+ * answer runs: the editor with `host-open`, a file viewer that claims it above).
  *
  * Which thread: the panel's own `threadId` (the palette and `page.panel.open` fill it from the focused thread, and the
  * kind is offered only while a thread is focused), else the page's focused thread, followed as it changes — a Problems
@@ -52,9 +54,6 @@ const ThreadToolCalls = Schema.Struct({
   /** The cursor of the next older page: a thread longer than one page still names files this read does not see. */
   next: Schema.NullOr(Schema.Number),
 })
-
-/** `host.editors`, for the editor a problem opens in: the one the last open used, else the first this machine has. */
-const HostEditors = Schema.Struct({ editors: Schema.Array(Schema.Struct({ id: Schema.String })), preferred: Schema.NullOr(Schema.String) })
 
 /** One page of a thread's messages, newest first: `messages.list` answers at most 500. */
 const messagesLimit = 500
@@ -104,13 +103,11 @@ type Level = typeof Level.Type
 export const ProblemsMessage = UiSchema.TaggedEnum({
   /**
    * The files this read will check: the thread it read (`''`: no thread in view), whether that thread is the panel's own
-   * (`pinned`) or the focused one, the editor a problem opens in (`''`: none), and why there is
-   * nothing to check when `files` is empty.
+   * (`pinned`) or the focused one, and why there is nothing to check when `files` is empty.
    */
   Listed: {
     threadId: Schema.String,
     pinned: Schema.Boolean,
-    editor: Schema.String,
     files: Schema.Array(Schema.String),
   },
   /** What `code.diagnostics` answered: the diagnostics, the files a server answered for, and the ones none did. */
@@ -128,7 +125,8 @@ export const ProblemsMessage = UiSchema.TaggedEnum({
   ReadUrl: { q: Schema.String },
   ToggledLevel: { level: Level },
   ToggledFile: { file: Schema.String },
-  OpenedProblem: { file: Schema.String, line: Schema.Int },
+  /** A problem pressed: the page runs the opener a plugin declares for its file (`PathOpener`), at its line. */
+  OpenedProblem: { command: Schema.String, input: Schema.Record(Schema.String, Schema.Json) },
   Failed: { message: Schema.String },
 })
 
@@ -151,17 +149,11 @@ export class ListFiles extends Command.Service<ListFiles>()('problems-island/Lis
         Effect.gen(function* () {
           const pinned = owned !== ''
           const thread = pinned ? owned : follow ? threadId : focused.current()
-          if (thread === '') return ProblemsMessage.Listed({ threadId: '', pinned, editor: '', files: [] })
-          // Opening a problem needs an editor on the machine maocode runs on; without `host-open`, rows only read.
-          const editor = yield* client.invokeById('host.editors', {}).pipe(
-            Effect.flatMap(value => Schema.decodeUnknownEffect(HostEditors)(value)),
-            Effect.map(answer => answer.preferred ?? answer.editors[0]?.id ?? ''),
-            Effect.orElseSucceed(() => ''),
-          )
+          if (thread === '') return ProblemsMessage.Listed({ threadId: '', pinned, files: [] })
           const page = yield* client
             .invokeById('messages.list', { thread, order: 'desc', limit: messagesLimit })
             .pipe(Effect.flatMap(value => Schema.decodeUnknownEffect(ThreadToolCalls)(value)))
-          return ProblemsMessage.Listed({ threadId: thread, pinned, editor, files: [...filesOf(page.messages)] })
+          return ProblemsMessage.Listed({ threadId: thread, pinned, files: [...filesOf(page.messages)] })
         }).pipe(
           Effect.match({
             onSuccess: message => message,
@@ -286,8 +278,6 @@ const ProblemsModel = Schema.Struct({
   threadId: Schema.String,
   /** The thread is the panel's own param; else the panel follows the page's focused thread. */
   pinned: Schema.Boolean,
-  /** The editor a problem opens in, `''` when this installation has none to open. */
-  editor: Schema.String,
   /** The files this panel last asked about: what Refresh asks about again. */
   files: Schema.Array(Schema.String),
   diagnostics: Schema.Array(Diagnostic),
@@ -375,18 +365,23 @@ const groupView = ProblemsDef.fragment((h, model: ProblemsModel, group: { readon
             .attr('data-problems-file-rows', group.file)
             .class(styles.rows)
             .children(
-              ...group.rows.map(row =>
-                h.li
+              ...group.rows.map(row => {
+                const opening = pagePathOpeners.opening({ path: group.file, line: row.line, threadId: model.threadId })
+                return h.li
                   .key(`${String(row.line)}:${String(row.col)}:${row.message}`)
                   .attr('data-problem', `${group.file}:${String(row.line)}:${String(row.col)}`)
                   .attr('data-problem-severity', row.severity)
                   .children(
                     h.button
                       .attr('type', 'button')
-                      .attr('disabled', model.editor === '' ? '' : undefined)
-                      .attr('data-tip', model.editor === '' ? row.message : `Open ${group.file} at line ${String(row.line)}`)
+                      .attr('disabled', opening === undefined ? '' : undefined)
+                      .attr('data-tip', opening === undefined ? row.message : `${opening.title}: ${group.file}:${String(row.line)}`)
                       .class(styles.problem)
-                      .on('click', ProblemsMessage.OpenedProblem({ file: group.file, line: row.line }))
+                      .on('click', () =>
+                        opening === undefined
+                          ? undefined
+                          : ProblemsMessage.OpenedProblem({ command: opening.command.replace(/^page\./u, ''), input: opening.input }),
+                      )
                       .children(
                         h.span.attr('aria-hidden', 'true').class(levelGlyphs[levelOf(row.severity)]),
                         h.span.class(srOnly).children(`${row.severity}:`),
@@ -396,8 +391,8 @@ const groupView = ProblemsDef.fragment((h, model: ProblemsModel, group: { readon
                           .class(styles.position)
                           .children(`Ln ${String(row.line)}, Col ${String(row.col)}`),
                       ),
-                  ),
-              ),
+                  )
+              }),
             )
         : [],
     )
@@ -457,7 +452,6 @@ export const ProblemsNoDeps = ProblemsDef.make({
     $.set({
       threadId: '',
       pinned: false,
-      editor: '',
       files: [],
       diagnostics: [],
       checked: [],
@@ -475,11 +469,10 @@ export const ProblemsNoDeps = ProblemsDef.make({
     ),
   update: {
     // A fresh list replaces what the panel showed, and asks `code.diagnostics` about it at once: one press, one read.
-    Listed: ($, { threadId, pinned, editor, files }) => {
+    Listed: ($, { threadId, pinned, files }) => {
       const settled = $.evolve({
         threadId,
         pinned,
-        editor,
         files: [...files],
         diagnostics: threadId === $.model.threadId ? $.model.diagnostics : [],
         checked: [],
@@ -502,8 +495,7 @@ export const ProblemsNoDeps = ProblemsDef.make({
     ReadUrl: ($, { q }) => $.evolve({ query: q }),
     ToggledLevel: ($, { level }) => $.evolve({ hidden: toggled($.model.hidden, level) }),
     ToggledFile: ($, { file }) => $.evolve({ collapsed: toggled($.model.collapsed, file) }),
-    OpenedProblem: ($, { file, line }) =>
-      $.model.editor === '' ? $ : $.emit(IslandEvents.RunCommand({ command: 'hostopen.open', input: { editor: $.model.editor, path: file, line } })),
+    OpenedProblem: ($, { command, input }) => $.emit(IslandEvents.RunCommand({ command, input })),
     Failed: ($, { message }) => $.evolve({ busy: false, loaded: true, error: message }),
   },
   view: (h, model) => {
