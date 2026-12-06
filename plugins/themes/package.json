@@ -10,7 +10,8 @@
     "./theme/scene": "./src/theme/scene.ts",
     "./theme/night-sky": "./src/theme/night-sky.ts",
     "./theme/koi-pond": "./src/theme/koi-pond.ts",
-    "./theme/glyph-reef": "./src/theme/glyph-reef.ts"
+    "./theme/glyph-reef": "./src/theme/glyph-reef.ts",
+    "./theme/koi-mosaic": "./src/theme/koi-mosaic.ts"
   },
   "dependencies": {
     "@maocode/kernel": "workspace:*",

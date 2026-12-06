@@ -11,7 +11,6 @@ import { glassLayer } from './glass.ts'
  */
 const scenes = {
   'honu-lagoon': { glass: ['#e6fbff', 0.42], build: () => import('../vendor/theme-examples/honu-lagoon.ts').then(module => module.honuLagoonSvg()) },
-  'koi-mosaic': { glass: ['#eef8f1', 0.36], build: () => import('../vendor/theme-examples/koi-mosaic.ts').then(module => module.koiMosaicSvg()) },
   'halftone-dawn': { glass: ['#f6ead9', 0.55], build: () => import('../vendor/theme-examples/halftone-dawn.ts').then(module => module.halftoneDawnSvg()) },
   'halftone-dusk': { glass: ['#1f2336', 0.5], build: () => import('../vendor/theme-examples/halftone-dawn.ts').then(module => module.halftoneDuskSvg()) },
   'plotter-tide': { glass: ['#f4efe4', 0.32], build: () => import('../vendor/theme-examples/plotter-tide.ts').then(module => module.plotterTideSvg()) },

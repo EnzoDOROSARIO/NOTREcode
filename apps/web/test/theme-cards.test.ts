@@ -11,7 +11,10 @@ describe('theme cards', () => {
   const card = (id: string) => cards.find(each => each.id === id)
 
   it('a pictured theme names its scene per scheme, so the card draws the theme’s own still picture', () => {
-    assert.deepStrictEqual(card('koi-mosaic')?.scenes, { light: { module: '@maocode/themes/theme/scene', name: 'koi-mosaic' }, dark: null })
+    assert.deepStrictEqual(card('koi-mosaic')?.scenes, {
+      light: { module: '@maocode/themes/theme/koi-mosaic', name: 'koi-mosaic' },
+      dark: { module: '@maocode/themes/theme/koi-mosaic', name: 'koi-mosaic-night' },
+    })
     assert.deepStrictEqual(card('koi-pond')?.scenes.dark, { module: '@maocode/themes/theme/koi-pond', name: 'koi-pond' })
     assert.notDeepEqual(card('koi-mosaic')?.scenes, card('koi-pond')?.scenes, 'the two koi themes draw two different pictures')
   })

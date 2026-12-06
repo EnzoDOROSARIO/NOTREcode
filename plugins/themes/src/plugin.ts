@@ -26,8 +26,31 @@ const glyphReefOf = (nightReef: ThemeContribution): ReadonlyArray<ThemeContribut
         },
       ]
 
+/**
+ * Koi Mosaic drawn live (`./theme/koi-mosaic.ts`) instead of the compiled SVG, which drew about 5 frames a second on Linux
+ * and stepped its koi a tile at a time; its night half takes Koi Pond's dark colours, which hold WCAG AA over teal water.
+ */
+const koiMosaicOf = (theme: ThemeContribution): ReadonlyArray<ThemeContribution> => {
+  const night = generated.find(entry => entry.id === 'koi-pond')?.dark
+  if (theme.light === undefined || night === undefined) return [theme]
+  return [
+    {
+      ...theme,
+      description: 'A tiled koi pond from above: three koi glide under lily pads, glints and rings on the water. Made for light and dark.',
+      provenance: {
+        source: `maocode plugins/themes/src/theme/koi-mosaic-scene.ts; ${theme.provenance.source}`,
+        license: 'MIT (colours, code), Apache-2.0 (picture)',
+      },
+      light: { colors: theme.light.colors, decoration: { module: '@maocode/themes/theme/koi-mosaic', name: 'koi-mosaic', animation: { fps: 60 } } },
+      dark: { colors: night.colors, decoration: { module: '@maocode/themes/theme/koi-mosaic', name: 'koi-mosaic-night', animation: { fps: 60 } } },
+    },
+  ]
+}
+
 /** The ported themes, in the order Settings › Appearance offers them after the built-in ones; Glyph Reef after Night Reef. */
-export const themeCatalog: ReadonlyArray<ThemeContribution> = generated.flatMap(theme => (theme.id === 'night-reef' ? [theme, ...glyphReefOf(theme)] : [theme]))
+export const themeCatalog: ReadonlyArray<ThemeContribution> = generated.flatMap(theme =>
+  theme.id === 'night-reef' ? [theme, ...glyphReefOf(theme)] : theme.id === 'koi-mosaic' ? koiMosaicOf(theme) : [theme],
+)
 
 /**
  * The dshfiles themes as UI contributions: the page offers each one in Settings › Appearance and paints it from these
