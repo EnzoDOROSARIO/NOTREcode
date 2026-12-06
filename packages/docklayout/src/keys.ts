@@ -102,9 +102,6 @@ const labelMenu = (menu: Element) => {
     const binding = keyBindings.find(each => each.command === command)
     if (binding !== undefined) item.setAttribute('data-wb-keys', keyLabel({ keys: binding.keys, apple }))
   }
-  // The first nine saved layouts, in the order Ctrl+Alt+1…9 counts them.
-  for (const [index, item] of [...menu.querySelectorAll('[data-wb-preset]')].slice(0, 9).entries())
-    item.setAttribute('data-wb-keys', keyLabel({ keys: `Ctrl+Alt+${index + 1}`, apple }))
 }
 
 /** The keys a layout menu prints beside its entries, and the saved layout a Ctrl+Alt+digit switches to. */

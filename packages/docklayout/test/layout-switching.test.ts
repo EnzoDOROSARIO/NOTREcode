@@ -166,4 +166,32 @@ describe('switching named layouts', () => {
         assert.isNotNull(open.querySelector(`[${hook}]`), hook)
     }).pipe(Effect.scoped),
   )
+
+  // The saved layouts arrive after the menu opened (and after its other keys were labelled): each still names its key.
+  it.effect('names Ctrl+Alt+1…9 beside saved layouts that load after the menu opened', () =>
+    Effect.gen(function* () {
+      const saved = yield* Ref.make<Record<string, LayoutDocument>>({ Review: layoutDoc('notes'), Write: layoutDoc('traces') })
+      const store = Layer.succeed(LayoutStore, {
+        load: Effect.succeed(null),
+        save: () => Effect.void,
+        presets: {
+          list: Effect.map(Ref.get(saved), all => Object.keys(all).map(name => ({ name, panels: 1 }))),
+          get: name => Effect.map(Ref.get(saved), all => all[name] ?? layoutDoc('missing')),
+          save: (name, each) => Ref.update(saved, all => ({ ...all, [name]: each })),
+          remove: () => Effect.void,
+        },
+      })
+      const registry = createRegistry<IslandParams>()
+      registerDemoKinds(registry)
+      const element = yield* Effect.acquireRelease(
+        Effect.sync(() => document.body.appendChild(document.createElement('div'))),
+        created => Effect.sync(() => created.remove()),
+      )
+      const { Host } = layoutHost({ registry, defaultDocument: emptyDocument }, { part: 'status' })
+      yield* BrowserHost.mountEffect(Host, {}, element, { head: false }).pipe(Effect.provide(layoutCommands.pipe(Layer.provide(store))))
+      ;(yield* appeared(element, '[data-wb-layout-chip]')).dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      const write = yield* appeared(element, '[data-wb-preset="Write"]')
+      expect(write.getAttribute('data-wb-keys')).toMatch(/2$/u)
+    }).pipe(Effect.scoped),
+  )
 })

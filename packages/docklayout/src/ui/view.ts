@@ -932,6 +932,9 @@ const ShowClosePrompt = Mount.make('LayoutShowClosePrompt', { args: {} }, () =>
   ).pipe(Effect.as(LayoutMessage.LoadedBody({ key: closePromptKey }))),
 )
 
+/** Apple keyboards print modifiers as glyphs (`⌃⌥1`), others by name (`Ctrl+Alt+1`), as `KeyHints.label` does. */
+const appleKeys = /mac|iphone|ipad/iu.test(`${navigator.platform} ${navigator.userAgent}`)
+
 const isJson = Schema.is(Schema.Json)
 
 /** A count to draw on a panel's tab and rail item, in its tone. */
@@ -1244,7 +1247,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
           .attr('role', 'tab')
           .attr('id', `wb-tab-${panel.id}`)
           .attr('data-wb-tab', panel.id)
-        .attr('data-wb-asks-close', model.prompts[panel.id] === undefined ? undefined : '')
+          .attr('data-wb-asks-close', model.prompts[panel.id] === undefined ? undefined : '')
           .attr('data-wb-asks-close', model.prompts[panel.id] === undefined ? undefined : '')
           .class(styles.tab)
           .attr('aria-selected', String(selected))
@@ -1424,23 +1427,30 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
      * left keeps what it showed), revert the shown one to what it saved, save the arrangement as a new one, rename or
      * delete the shown one, or go back to the default, which no named layout follows.
      */
-    const presetItems = (): ReadonlyArray<Out> => {
+    const presetItems = (options: { readonly separated: boolean }): ReadonlyArray<Out> => {
       const shown = model.preset
       const renaming = model.renamingPreset && shown !== null
       return [
-        h.p.class(styles.menuHeading, styles.menuSeparated).attr('aria-hidden', 'true').children('Layouts'),
-        ...model.presets.map(preset =>
+        h.p
+          .class(styles.menuHeading, options.separated && styles.menuSeparated)
+          .attr('aria-hidden', 'true')
+          .children('Layouts'),
+        ...model.presets.map((preset, index) =>
           h.button
             .attr('type', 'button')
             .attr('role', 'menuitemradio')
             .class(styles.menuItem)
             .attr('data-wb-preset', preset.name)
+            // Ctrl+Alt+1…9 by place, printed here: the list loads after the menu opened and labelled its other keys.
+            .attr('data-wb-keys', index < 9 ? `${appleKeys ? '⌃⌥' : 'Ctrl+Alt+'}${index + 1}` : undefined)
             .attr('aria-checked', String(preset.name === shown))
             .attr('aria-current', String(preset.name === shown))
             .on('click', wrap(LayoutMessage.ChosePreset({ name: preset.name })))
             .children(menuIcon('layout'), h.span.class(styles.grow).children(preset.name), h.span.class(styles.count).children(String(preset.panels))),
         ),
-        shown === null ? null : menuItem({ label: 'Revert to saved', message: LayoutMessage.RevertedPreset(), data: ['data-wb-preset-revert', ''], icon: 'revert' }),
+        shown === null
+          ? null
+          : menuItem({ label: 'Revert to saved', message: LayoutMessage.RevertedPreset(), data: ['data-wb-preset-revert', ''], icon: 'revert' }),
         h.form
           .class(styles.presetForm)
           .attr('aria-label', renaming ? 'Rename this layout' : 'Save this layout as a new one')
@@ -1480,21 +1490,26 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         .class(styles.statusItems)
         .attr('data-wb-status', '')
         .children(
-          h.div
-            .class(styles.statusAnchor)
-            .children(
-              h.button
-                .attr('type', 'button')
-                .class(styles.statusChip)
-                .attr('data-wb-layout-chip', model.preset ?? '')
-                .attr('aria-haspopup', 'menu')
-                .attr('aria-expanded', String(open))
-                .attr('aria-label', model.preset === null ? 'Layouts' : `Layout: ${model.preset}`)
-                .attr('data-tip', model.phone ? undefined : 'Layouts')
-                .on('click', wrap(LayoutMessage.ToggledMenu({ menu: layoutsMenu })))
-                .children(menuIcon('layout'), h.span.class(styles.grow).children(name)),
-              open ? h.div.attr('role', 'menu').class(styles.menu).onMount(PlaceMenu()).attr('aria-label', 'Layouts').children(presetItems()) : null,
-            ),
+          h.div.class(styles.statusAnchor).children(
+            h.button
+              .attr('type', 'button')
+              .class(styles.statusChip)
+              .attr('data-wb-layout-chip', model.preset ?? '')
+              .attr('aria-haspopup', 'menu')
+              .attr('aria-expanded', String(open))
+              .attr('aria-label', model.preset === null ? 'Layouts' : `Layout: ${model.preset}`)
+              .attr('data-tip', model.phone ? undefined : 'Layouts')
+              .on('click', wrap(LayoutMessage.ToggledMenu({ menu: layoutsMenu })))
+              .children(menuIcon('layout'), h.span.class(styles.grow).children(name)),
+            open
+              ? h.div
+                  .attr('role', 'menu')
+                  .class(styles.menu)
+                  .onMount(PlaceMenu())
+                  .attr('aria-label', 'Layouts')
+                  .children(presetItems({ separated: false }))
+              : null,
+          ),
           bottomStatus(),
         )
     }
@@ -1522,7 +1537,11 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         .attr('data-alert', alerted.length > 0 ? '' : undefined)
         .attr('data-tip', `${bottom.collapsed ? 'Show' : 'Hide'} panel (Ctrl+Alt+J)`)
         .on('click', wrap(LayoutMessage.ToggledBottom()))
-        .children(glyph('panelBottom'), h.span.children(String(group.panels.length)), alerted.length > 0 ? h.span.class(styles.alertDot).attr('aria-hidden', 'true') : null)
+        .children(
+          glyph('panelBottom'),
+          h.span.children(String(group.panels.length)),
+          alerted.length > 0 ? h.span.class(styles.alertDot).attr('aria-hidden', 'true') : null,
+        )
     }
 
     const groupMenu = (group: Group, floating: boolean): ReadonlyArray<Out> => {
@@ -1559,7 +1578,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
                     `New ${kind.title}`,
                   ),
               ),
-              ...presetItems(),
+              ...presetItems({ separated: true }),
             ]
           : open === tabsKey
             ? tabItems(
@@ -1686,10 +1705,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
             h.div
               .class(styles.actions)
               .on('pointerdown', focusOnly(group.id))
-              .children(
-                groupMenu(group, floating !== undefined),
-                placement.bottom === undefined ? null : bottomControls(placement.bottom),
-              ),
+              .children(groupMenu(group, floating !== undefined), placement.bottom === undefined ? null : bottomControls(placement.bottom)),
           ),
           h.div
             .attr('role', 'tabpanel')
