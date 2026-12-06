@@ -113,15 +113,19 @@ describe('web: Discover', () => {
             yield* seeVisible(page, '#discover-detail')
             yield* shoot('02-detail')
             yield* click(page, '#discover-toggle')
-            yield* seeWithin(page, '#discover-notice [data-tone="info"]', 'generation')
+            // A toast says what happened, with Undo (owner round 34 item 5): never the config file or a generation.
+            yield* seeWithin(page, '#discover-toast', 'disabled')
             yield* seeState(page, switched.id, 'disabled')
+            const toast = yield* Effect.promise(() => page.locator('#discover-toast').innerText())
+            assert.notMatch(toast, /config\.json|generation|\//u, 'the toast names no path')
             yield* shoot('03-switched')
 
-            // Back on: the same operation, the other direction, and the row says so again. The switch's own label is the
-            // signal — the notice keeps its text, so it cannot say a second write landed.
-            yield* click(page, '#discover-toggle')
+            // Undo: the same operation the other way, from the toast, and the page's switch says Disable again.
+            yield* click(page, '#discover-toast [data-toast-undo]')
             yield* seeWithin(page, '#discover-toggle', 'Disable')
             yield* seeState(page, switched.id, 'enabled')
+            yield* seeWithin(page, '#discover-toast', 'enabled')
+            yield* shoot('03-undone')
 
             // A real refusal: switching off a plugin other loaded plugins require, where the operation names them. A plugin's
             // page replaces the list, so Back returns to it first.

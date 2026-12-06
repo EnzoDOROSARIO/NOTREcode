@@ -3,40 +3,17 @@ import { Html } from '@effect/ui/html'
 import { Schema } from 'effect'
 import { css } from '../design/css.ts'
 import { buttonClasses } from '../ui/button-classes.ts'
+import { toastClasses } from '../ui/toast-classes.ts'
 import { isApple } from './shortcuts-list.ts'
 
 /**
  * The toast a view hidden from the rail leaves (dogfood 2026-12-04 #13): the rail's × sits one pixel from the icon, so a
- * mis-click hid Usage with no way back but Organize rail. Linear's and DSH's undo toast, adopted: what happened and
- * Undo, in the window's bottom corner (VS Code's notifications), gone after a few seconds. Undo runs
+ * mis-click hid Usage with no way back but Organize rail. The page's undo toast (`toast-classes.ts`); Undo runs
  * `page.rail.hide { hidden: false }`. The last view of a side folds that side away: the toast then says the side is
  * hidden and names the key that brings it back (VS Code's "Activity bar hidden" notice), in the keyboard's own glyphs.
  * Loaded with the first hide, never with the page.
  */
 const styles = {
-  toast: css.class({
-    position: 'fixed',
-    right: '16px',
-    bottom: '16px',
-    zIndex: 60,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 2,
-    maxWidth: 'calc(100vw - 16px)',
-    paddingBlock: 1,
-    paddingInline: 1.5,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
-    borderRadius: 'lg',
-    backgroundColor: 'bg-raised',
-    boxShadow: 'popover',
-    color: 'fg',
-    fontSize: 'sm',
-    animation: 'rise 160ms var(--mao-ease-out) both',
-    phone: { left: '8px', bottom: '8px' },
-  }),
-  message: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   key: css.class({ flex: 'none', color: 'fg-muted', fontFamily: 'mono', fontSize: 'xs', touch: { display: 'none' } }),
 }
 
@@ -61,10 +38,10 @@ export const RailUndo = RailUndoDef.make({
     h.div
       .attr('id', 'rail-undo')
       .attr('role', 'status')
-      .class(styles.toast)
+      .class(toastClasses.toast)
       .children(
         h.span
-          .class(styles.message)
+          .class(toastClasses.message)
           .children(h.props.last === null ? `${h.props.title} removed from the strip` : `${h.props.last === 'left' ? 'Left' : 'Right'} side hidden`),
         h.button.attr('type', 'button').attr('data-rail-undo', '').class(buttonClasses.ghostSm).on('click', RailUndoMessage.PressedUndo()).children('Undo'),
         h.props.last === null ? null : h.kbd.class(styles.key).attr('data-rail-undo-key', h.props.last).children(sideKey(h.props.last, isApple())),

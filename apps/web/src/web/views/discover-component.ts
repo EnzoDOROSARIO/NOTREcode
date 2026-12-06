@@ -30,6 +30,7 @@ import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { DiscoverGroup, DiscoverLayout, DiscoverStateFilter, PageUrl } from '../url-state.ts'
 import { buttonClasses } from '../ui/button-classes.ts'
+import { toastClasses } from '../ui/toast-classes.ts'
 import { DiscoverSteps } from './discover-panel.ts'
 import { render } from './discover-render.ts'
 
@@ -74,9 +75,11 @@ export const DiscoverMessage = UiSchema.TaggedEnum({
   DetailFailed: { id: Schema.String, message: Schema.String },
   ShotLoaded: { file: Schema.String, src: Schema.String },
   ShotFailed: { file: Schema.String, message: Schema.String },
-  /** The write to run: the switch on a card or a page, off to on or on to off. */
-  Toggle: { id: Schema.String, enable: Schema.Boolean },
-  Toggled: { id: Schema.String, result: ChangeResult },
+  /** The write to run: the switch on a card or a page, or the toast's Undo (`undo`), which offers no second Undo. */
+  Toggle: { id: Schema.String, enable: Schema.Boolean, undo: Schema.optionalKey(Schema.Boolean) },
+  /** The write landed: `adds` names what enabling put on screen (its panels, then a count of its commands). */
+  Toggled: { id: Schema.String, result: ChangeResult, enable: Schema.Boolean, adds: Schema.Array(Schema.String), undo: Schema.Boolean },
+  ToastExpired: { id: Schema.Number },
   FailedWrite: { message: Schema.String },
   /** Install a plugin only the public catalog lists, from the source it names, with the permissions granted so far. */
   Install: { id: Schema.String, source: Schema.String, grant: Schema.Array(Schema.String) },
@@ -183,16 +186,23 @@ export class LoadShot extends Command.Service<LoadShot>()('discover/LoadShot', {
 
 /** The one switch: the operation owns the requirements, the grants and the reload, and its refusal is shown as it is. */
 export class Toggle extends Command.Service<Toggle>()('discover/Toggle', {
-  args: { id: Schema.String, enable: Schema.Boolean },
+  args: { id: Schema.String, enable: Schema.Boolean, undo: Schema.Boolean },
   success: DiscoverMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
-      return ({ id, enable }: { readonly id: string; readonly enable: boolean }) =>
+      // What enabling put on screen, for the toast: a plugin whose anatomy cannot be read still says it is enabled.
+      const addsOf = (id: string) =>
+        client.invoke(pluginsAnatomy, { id }).pipe(
+          Effect.map(addedBy),
+          Effect.orElseSucceed((): ReadonlyArray<string> => []),
+        )
+      return ({ id, enable, undo }: { readonly id: string; readonly enable: boolean; readonly undo: boolean }) =>
         (enable ? client.invoke(pluginsEnable, { id }) : client.invoke(pluginsDisable, { id })).pipe(
+          Effect.flatMap(result => Effect.map(enable ? addsOf(id) : Effect.succeed([]), adds => ({ result, adds }))),
           Effect.match({
-            onSuccess: result => DiscoverMessage.Toggled({ id, result }),
+            onSuccess: ({ result, adds }) => DiscoverMessage.Toggled({ id, result, enable, adds: [...adds], undo }),
             onFailure: error => DiscoverMessage.FailedWrite({ message: describeError(error) }),
           }),
         )
@@ -213,7 +223,15 @@ export class InstallFromIndex extends Command.Service<InstallFromIndex>()('disco
       const client = yield* KernelClient
       return (args: { readonly id: string; readonly source: string; readonly grant: ReadonlyArray<string> }) =>
         client.invoke(pluginsInstall, args.grant.length === 0 ? { source: args.source } : { source: args.source, grant: args.grant }).pipe(
-          Effect.map(result => DiscoverMessage.Toggled({ id: args.id, result: { id: result.id, files: result.files, generation: result.generation } })),
+          Effect.map(result =>
+            DiscoverMessage.Toggled({
+              id: args.id,
+              result: { id: result.id, files: result.files, generation: result.generation },
+              enable: true,
+              adds: [],
+              undo: false,
+            }),
+          ),
           Effect.catchTag('PluginPermissionsMissing', error =>
             Effect.succeed(DiscoverMessage.AskedGrant({ id: args.id, source: args.source, missing: [...args.grant, ...error.missing] })),
           ),
@@ -221,6 +239,23 @@ export class InstallFromIndex extends Command.Service<InstallFromIndex>()('disco
         )
     }),
   )
+}
+
+/** How long the toast stays: Linear's and the rail's six seconds. */
+const toastFor = '6 seconds'
+
+/** The toast leaves after `toastFor`; its id keeps an older timer from dismissing a newer toast. */
+export class ExpireToast extends Command.Service<ExpireToast>()('discover/ExpireToast', { args: { id: Schema.Number }, success: DiscoverMessage }) {
+  static readonly layer = this.toLayer(
+    Effect.succeed(({ id }: { readonly id: number }) => Effect.as(Effect.sleep(toastFor), DiscoverMessage.ToastExpired({ id }))),
+  )
+}
+
+/** What a plugin puts on screen, in a toast's words: its panels by name, then how many commands it adds. */
+const addedBy = (anatomy: PluginAnatomy): ReadonlyArray<string> => {
+  const panels = anatomy.ui.filter(each => each.kind === 'panel').map(each => each.title)
+  const commands = anatomy.ui.filter(each => each.kind === 'page-command' || each.kind === 'composer-command').length
+  return [...panels.slice(0, 2), ...(commands === 0 ? [] : [`${commands} ${commands === 1 ? 'command' : 'commands'}`])]
 }
 
 const Shot = Schema.Struct({ src: Schema.NullOr(Schema.String), error: Schema.String })
@@ -251,14 +286,15 @@ const DiscoverModel = Schema.Struct({
   shots: Schema.Record(Schema.String, Shot),
   /** The plugin a switch is in flight for: its button says so and does not take a second press. */
   pending: Schema.NullOr(Schema.String),
-  /** What the last write did, in the operation's own words. */
-  notice: Schema.NullOr(Schema.Struct({ tone: Schema.Literals(['info', 'error']), message: Schema.String })),
+  /** The last write's refusal, in the operation's own words. */
+  notice: Schema.NullOr(Schema.Struct({ tone: Schema.Literals(['error']), message: Schema.String })),
+  /** What the last write did, as the toast says it; `undo` offers the switch back. */
+  toast: Schema.NullOr(
+    Schema.Struct({ id: Schema.Number, plugin: Schema.String, text: Schema.String, adds: Schema.String, undo: Schema.NullOr(Schema.Boolean) }),
+  ),
+  toastSeq: Schema.Number,
 })
 type DiscoverModel = typeof DiscoverModel.Type
-
-/** The write's own answer: the files it wrote and the generation it produced. */
-const wroteText = (result: Schema.Schema.Type<typeof ChangeResult>): string =>
-  `${result.id}: ${result.files.length === 0 ? 'no file written' : result.files.map(file => file.file).join(', ')} · generation ${result.generation.generation}`
 
 const isOn = (entry: MarketEntry) => entry.status === 'enabled'
 
@@ -391,6 +427,7 @@ const styles = {
     phone: { minHeight: '44px' },
   }),
   tagCount: css.class({ color: 'fg-subtle', fontVariantNumeric: 'tabular-nums' }),
+  toastAdds: css.class({ marginInlineStart: '8px', color: 'fg-muted' }),
   row: css.class({ position: 'relative' }),
   // A phone row keeps the name, the pitch and the switch: the badges would squeeze the name to a few letters.
   rowMeta: css.class({ phone: { display: 'none' } }),
@@ -1043,6 +1080,28 @@ const withThumbs = <R, L>($: Component.Step<DiscoverModel, DiscoverMessage, type
   return $.evolve({ shots: { ...$.model.shots, ...asked } }).run(...due.map(read => LoadShot.make(read)))
 }
 
+/** The write's toast, in the window's corner: what happened, what it added, and Undo. */
+const toastView = (h: Html.H<DiscoverMessage>, toast: DiscoverModel['toast']) =>
+  toast === null
+    ? null
+    : h.div
+        .attr('id', 'discover-toast')
+        .attr('role', 'status')
+        .class(toastClasses.toast)
+        .children(
+          h.span
+            .class(toastClasses.message)
+            .children(h.strong.children(toast.text), toast.adds === '' ? null : h.span.class(styles.toastAdds).children(toast.adds)),
+          toast.undo === null
+            ? null
+            : h.button
+                .attr('type', 'button')
+                .attr('data-toast-undo', toast.plugin)
+                .class(buttonClasses.ghostSm)
+                .on('click', DiscoverMessage.Toggle({ id: toast.plugin, enable: toast.undo, undo: true }))
+                .children('Undo'),
+        )
+
 /** Under the header: the read's refusal, the read still running, a plugin's page, or the grid. */
 const bodyView = (h: Html.H<DiscoverMessage>, model: DiscoverModel) => {
   if (model.error !== '')
@@ -1092,6 +1151,8 @@ export const DiscoverNoDeps = DiscoverDef.make({
       shots: {},
       pending: null,
       notice: null,
+      toast: null,
+      toastSeq: 0,
     }).run(LoadCatalog.make({ refresh: false }), LoadSteps.make()),
   update: {
     CatalogLoaded: ($, { entries, catalog }) => {
@@ -1173,14 +1234,28 @@ export const DiscoverNoDeps = DiscoverDef.make({
     DetailFailed: ($, { id, message }) => (id === $.model.selected ? $.evolve({ detailError: message }) : $),
     ShotLoaded: ($, { file, src }) => withThumbs($.evolve({ shots: { ...$.model.shots, [file]: { src, error: '' } } })),
     ShotFailed: ($, { file, message }) => withThumbs($.evolve({ shots: { ...$.model.shots, [file]: { src: null, error: message } } })),
-    Toggle: ($, { id, enable }) => ($.model.pending === null ? $.evolve({ pending: id, notice: null }).run(Toggle.make({ id, enable })) : $),
-    Toggled: ($, { id, result }) => {
-      const next = $.evolve({ pending: null, grant: null, notice: { tone: 'info', message: wroteText(result) } }).run(
-        LoadCatalog.make({ refresh: false }),
-        LoadSteps.make(),
-      )
+    Toggle: ($, { id, enable, undo }) =>
+      $.model.pending === null ? $.evolve({ pending: id, notice: null, toast: null }).run(Toggle.make({ id, enable, undo: undo ?? false })) : $,
+    // Linear's and Gmail's toast: what happened and Undo, never the file and generation the write produced.
+    Toggled: ($, { id, enable, adds, undo }) => {
+      const entry = $.model.entries.find(each => each.id === id)
+      const installed = entry?.kind === 'index'
+      const toastId = $.model.toastSeq + 1
+      const next = $.evolve({
+        pending: null,
+        grant: null,
+        toastSeq: toastId,
+        toast: {
+          id: toastId,
+          plugin: id,
+          text: `${entry?.name ?? id} ${installed ? 'installed' : enable ? 'enabled' : 'disabled'}`,
+          adds: adds.length === 0 ? '' : `Adds ${adds.join(', ')}`,
+          undo: undo || installed ? null : !enable,
+        },
+      }).run(LoadCatalog.make({ refresh: false }), LoadSteps.make(), ExpireToast.make({ id: toastId }))
       return id === $.model.selected ? next.run(LoadImpact.make({ id })) : next
     },
+    ToastExpired: ($, { id }) => ($.model.toast?.id === id ? $.evolve({ toast: null }) : $),
     FailedWrite: ($, { message }) => $.evolve({ pending: null, grant: null, notice: { tone: 'error', message } }),
     Install: ($, args) => ($.model.pending === null ? $.evolve({ pending: args.id, grant: null, notice: null }).run(InstallFromIndex.make(args)) : $),
     AskedGrant: ($, grant) => $.evolve({ pending: null, grant }),
@@ -1218,10 +1293,20 @@ export const DiscoverNoDeps = DiscoverDef.make({
           : h.div.attr('id', 'discover-notice').children(render(h, CatalogView.notice({ tone: model.notice.tone, message: model.notice.message }))),
         grantView(h, model),
         bodyView(h, model),
+        toastView(h, model.toast),
       ),
 })
 
 /** Discover on Effect UI: its Commands read and switch through the page's connection, provided by the island. */
 export const component = DiscoverNoDeps.pipe(
-  Component.provide([LoadCatalog.layer, LoadSteps.layer, LoadAnatomy.layer, LoadImpact.layer, LoadShot.layer, Toggle.layer, InstallFromIndex.layer]),
+  Component.provide([
+    LoadCatalog.layer,
+    LoadSteps.layer,
+    LoadAnatomy.layer,
+    LoadImpact.layer,
+    LoadShot.layer,
+    Toggle.layer,
+    InstallFromIndex.layer,
+    ExpireToast.layer,
+  ]),
 )

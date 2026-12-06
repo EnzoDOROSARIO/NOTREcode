@@ -13,6 +13,7 @@ import {
   LoadImpact,
   LoadShot,
   LoadSteps,
+  ExpireToast,
   Toggle,
 } from '../src/web/views/discover-component.ts'
 
@@ -151,7 +152,7 @@ describe('Discover marketplace', () => {
     }),
   )
 
-  it.effect('a card turns a plugin on in one click, says it is working, then reports what the operation wrote', () =>
+  it.effect('a card enables a plugin in one click, says it is working, then a toast names what it added with Undo, never a path (owner round 34 item 5)', () =>
     Effect.gen(function* () {
       const s = yield* scene()
       s.resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: catalog }))
@@ -161,16 +162,34 @@ describe('Discover marketplace', () => {
         .expectHas(Toggle)
         .expect(HtmlLocator.role('button', { name: 'Enabling… Backlog' }))
         .toExist()
-        .resolve(Toggle, DiscoverMessage.Toggled({ id: 'backlog', result: changed('backlog') }))
-        .expect(Locator.inside(Locator.attr('id', 'discover-notice'), Locator.attr('data-tone', 'info')))
-        .toExist()
-        .expect(Locator.text('generation 7'))
-        .toExist()
-        // The write reloaded the installation: the catalog is read again, and the card now says the plugin is on.
+        .resolve(Toggle, DiscoverMessage.Toggled({ id: 'backlog', result: changed('backlog'), enable: true, adds: ['Board', '2 commands'], undo: false }))
+        .expect(Locator.attr('id', 'discover-toast'))
+        .toHaveText(/^Backlog enabledAdds Board, 2 commandsUndo$/)
+        .expect(Locator.text('installation/config.json', { exact: false }))
+        .toBeAbsent()
+        .expect(Locator.text('generation', { exact: false }))
+        .toBeAbsent()
+        .keepPending(ExpireToast)
+        // The write reloaded the installation: the catalog is read again, and the card now says the plugin is enabled.
         .resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: [{ ...backlog, status: 'enabled' }, goals, threads] }))
         .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
         .expect(HtmlLocator.role('button', { name: 'Disable Backlog' }))
         .toExist()
+        // Undo is the same switch the other way; its own toast offers no second Undo.
+        .click(HtmlLocator.role('button', { name: 'Undo' }))
+        .expectHas(Toggle.make({ id: 'backlog', enable: false, undo: true }))
+        .resolve(Toggle, DiscoverMessage.Toggled({ id: 'backlog', result: changed('backlog'), enable: false, adds: [], undo: true }))
+        .expect(Locator.attr('id', 'discover-toast'))
+        .toHaveText('Backlog disabled')
+        // The first toast's timer, ending late, leaves the newer toast standing; the newer one's own timer takes it.
+        .resolve(ExpireToast.make({ id: 1 }), DiscoverMessage.ToastExpired({ id: 1 }))
+        .expect(Locator.attr('id', 'discover-toast'))
+        .toExist()
+        .resolve(ExpireToast.make({ id: 2 }), DiscoverMessage.ToastExpired({ id: 2 }))
+        .expect(Locator.attr('id', 'discover-toast'))
+        .toBeAbsent()
+        .resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: catalog }))
+        .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
     }),
   )
 
@@ -352,11 +371,12 @@ describe('Discover marketplace', () => {
         .toExist()
         .click(HtmlLocator.role('button', { name: 'Allow and install' }))
         .expectHas(InstallFromIndex)
-        .resolve(InstallFromIndex, DiscoverMessage.Toggled({ id: 'linear-sync', result: changed('linear-sync') }))
+        .resolve(InstallFromIndex, DiscoverMessage.Toggled({ id: 'linear-sync', result: changed('linear-sync'), enable: true, adds: [], undo: false }))
         .expect(Locator.attr('id', 'discover-grant'))
         .toBeAbsent()
-        .expect(Locator.text('generation 7'))
-        .toExist()
+        .expect(Locator.attr('id', 'discover-toast'))
+        .toHaveText('Linear sync installed')
+        .resolve(ExpireToast, DiscoverMessage.ToastExpired({ id: 1 }))
         .resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: catalog }))
         .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
     }),
