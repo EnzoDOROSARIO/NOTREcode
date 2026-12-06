@@ -1,6 +1,8 @@
 import { Command, Component, Mount, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { Button } from '@effect/ui-kit'
+import { Button, Menu, MenuTrigger } from '@effect/ui-kit'
+import { iconMasks, isMask } from '@maocode/web-plugin/icons'
+import { pageMenuItems } from '@maocode/web-plugin/menu-items'
 import { type DiffFile, type DiffLine } from '../contracts.ts'
 import { ThreadDiff, reviewsMarkViewed, reviewsThreadComment, reviewsThreadDiff } from '../thread-diff.ts'
 import { Effect, Schema, Stream } from 'effect'
@@ -60,6 +62,11 @@ export const ReviewMessage = UiSchema.TaggedEnum({
   ImageLoaded: { path: Schema.String, src: Schema.String, bytes: Schema.Int },
   /** The image could not be read (too large, gone since the diff): the file keeps its binary note and says why. */
   ImageFailed: { path: Schema.String, message: Schema.String },
+  /** A file's ⋯ pressed, or its row right-clicked: the plugins' entries for that file open, or close. */
+  ToggledFileMenu: { path: Schema.String },
+  ClosedFileMenu: {},
+  /** A plugin's file entry picked (`MenuItem` on `file`): the page runs its command (no `page.`), filled for the file. */
+  PickedFileEntry: { command: Schema.String, input: Schema.Record(Schema.String, Schema.Json) },
 })
 
 /** The parameters this panel reads: the thread whose change set it shows. */
@@ -281,6 +288,68 @@ const styles = {
   folder: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, minWidth: 0 }),
   folderName: css.class({ color: 'fg-muted', fontFamily: 'mono', fontSize: 'xs', paddingBlock: 0.25, paddingInline: 0.75, overflowWrap: 'anywhere' }),
   file: css.class(fileBase),
+  fileItem: css.class({ display: 'flex', alignItems: 'center', gap: 0.25, minWidth: 0 }),
+  // Shown with the row's pointer or focus, or while its menu is open; always on a touch screen (DSH's row ⋯).
+  fileMore: css.class({
+    flex: 'none',
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '24px',
+    height: '24px',
+    padding: 0,
+    border: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg-subtle',
+    cursor: 'pointer',
+    opacity: 0,
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+    _groupHover: { opacity: 1 },
+    '&:focus-visible, &[aria-expanded="true"]': { opacity: 1 },
+    touch: { opacity: 1 },
+    phone: { width: '44px', height: '44px', opacity: 1 },
+  }),
+  menuPositioner: css.class({
+    margin: 0,
+    padding: 0,
+    border: 0,
+    backgroundColor: 'transparent',
+    overflow: 'visible',
+    zIndex: 30,
+    '&:not([style*="--anchor-width"])': { opacity: 0, pointerEvents: 'none' },
+  }),
+  menuPopup: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 'px',
+    minWidth: '200px',
+    padding: 0.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'lg',
+    backgroundColor: 'bg-raised',
+    color: 'fg',
+    boxShadow: 'popover',
+    outline: 'none',
+  }),
+  menuEntry: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1.25,
+    minHeight: '32px',
+    paddingInline: 1.25,
+    borderRadius: 'md',
+    fontFamily: 'sans',
+    fontSize: 'sm',
+    cursor: 'pointer',
+    userSelect: 'none',
+    outline: 'none',
+    '&[data-highlighted]': { backgroundColor: 'bg-hover' },
+    phone: { minHeight: '44px' },
+  }),
+  menuLabel: css.class({ flex: 1, minWidth: 0 }),
   fileOn: css.class(fileBase, { backgroundColor: 'bg-muted', borderColor: 'border' }),
   letter: css.class({ flex: 'none', width: '16px', fontWeight: 'medium' }),
   letterAdded: css.class({ color: 'success-ink' }),
@@ -513,6 +582,8 @@ const ReviewModel = Schema.Struct({
   busy: Schema.Boolean,
   /** The changed image of the file shown, once read; `src` is `''` while the read is out. */
   image: Schema.NullOr(Schema.Struct({ path: Schema.String, src: Schema.String, bytes: Schema.Int, error: Schema.String })),
+  /** The file whose menu is open; `''` for none. */
+  menu: Schema.String,
 })
 
 type ReviewModel = typeof ReviewModel.Type
@@ -709,35 +780,116 @@ const hunkView = ReviewDef.fragment((h, model: ReviewModel, file: FileRow, hunk:
 const pathText = (file: FileRow): string => (file.status === 'renamed' && file.oldPath !== null ? `${file.oldPath} → ${file.path}` : file.path)
 const countText = (file: FileRow): ReadonlyArray<string> => (file.additions + file.deletions === 0 ? [] : [`+${file.additions} -${file.deletions}`])
 
+/**
+ * The ⋯ after a file's row and its menu: the entries plugins add to a file (`MenuItem` on `file`, VS Code's
+ * `scm/resourceState/context`), filled with its path and the thread. Nothing is drawn while no plugin adds one.
+ */
+const fileMenu = ReviewDef.fragment((h, model: ReviewModel, file: FileRow) => {
+  const entries = pageMenuItems.entries({ menu: 'file', facts: { path: file.path, threadId: model.threadId } })
+  if (entries.length === 0) return []
+  const open = model.menu === file.path
+  const trigger = `review-file-menu-${file.fingerprint}`
+  // The kit's trigger, as the thread row's ⋯: it places the popup against this button and gives the focus back to it.
+  const button = MenuTrigger(h, {
+    element: h.button
+      .attr('type', 'button')
+      .attr('id', trigger)
+      .class(styles.fileMore)
+      .attr('data-file-menu', file.path)
+      .attr('aria-label', `More actions for ${file.path}`),
+    props: { open, popupId: 'review-file-menu' },
+    onPress: ReviewMessage.ToggledFileMenu({ path: file.path }),
+  }).children(h.span.class(iconMasks.dots).attr('aria-hidden', 'true'))
+  if (!open) return [button]
+  const picked = ({ value }: { readonly value: string }) => {
+    const entry = entries.find(each => each.value === value)
+    return entry === undefined ? undefined : ReviewMessage.PickedFileEntry(pageMenuItems.runArgs(entry))
+  }
+  return [
+    button,
+    Menu(h, {
+      key: 'file-menu',
+      props: {
+        open: true,
+        id: 'review-file-menu',
+        triggerId: trigger,
+        items: entries.map(entry => ({ value: entry.value, label: entry.label })),
+        side: 'bottom',
+        align: 'end',
+      },
+      onEmit: {
+        Picked: picked,
+        Highlighted: () => undefined,
+        RequestedQuery: () => undefined,
+        Settled: () => undefined,
+        RequestedOpen: () => undefined,
+        RequestedClose: () => ReviewMessage.ClosedFileMenu(),
+      },
+      view: menu =>
+        menu.positioner(h.div.class(styles.menuPositioner)).children(
+          menu
+            .popup(h.div.class(styles.menuPopup))
+            .attr('aria-label', `Actions for ${file.path}`)
+            .children(
+              ...entries.map(entry =>
+                menu
+                  .item({ element: h.div, value: entry.value })
+                  .class(styles.menuEntry)
+                  .attr('data-file-menu-item', entry.value)
+                  .children(
+                    h.span.class(iconMasks[entry.icon !== undefined && isMask(entry.icon) ? entry.icon : 'command']).attr('aria-hidden', 'true'),
+                    h.span.class(classes(styles.menuLabel, truncate)).children(entry.label),
+                  ),
+              ),
+            ),
+        ),
+    }),
+  ]
+})
+
 /** One file in the tree: its status letter, its path (both, for a rename), its line counts and its binary marker. */
 const fileRow = ReviewDef.fragment((h, model: ReviewModel, file: FileRow) =>
-  h.li.key(file.path).children(
-    h.button
-      .attr('type', 'button')
-      .attr('data-file', file.path)
-      .attr('data-selected', String(model.file === file.path))
-      .attr('data-binary', String(file.binary))
-      .attr('data-viewed', String(file.viewed))
-      // The whole path, both revisions of a rename, stays reachable where the row is too narrow to draw it.
-      .attr('data-tip', pathText(file))
-      .attr('aria-current', model.file === file.path ? 'true' : 'false')
-      .class(model.file === file.path ? styles.fileOn : styles.file)
-      .on('click', () => ReviewMessage.SelectedFile({ path: file.path }))
-      .children(
-        h.span.attr('data-file-status', letter[file.status]).class(classes(styles.letter, letterStyle[file.status])).children(letter[file.status]),
-        h.span
-          .class(file.viewed ? styles.pathViewed : styles.path)
-          .children(
-            ...(file.status === 'renamed' && file.oldPath !== null
-              ? [h.span.attr('data-file-old', '').class(styles.oldPath).children(`${file.oldPath} → `)]
-              : []),
-            file.path,
-          ),
-        ...countText(file).map(counts => h.span.class(styles.counts).children(counts)),
-        ...(file.binary ? [h.span.class(styles.binary).children('bin')] : []),
-        ...(file.viewed ? [h.span.attr('aria-label', 'viewed').class(styles.viewedMark).children('✓')] : []),
-      ),
-  ),
+  h.li
+    .key(file.path)
+    .class(classes('group', styles.fileItem))
+    .children(
+      h.button
+        .attr('type', 'button')
+        .attr('data-file', file.path)
+        .attr('data-selected', String(model.file === file.path))
+        .attr('data-binary', String(file.binary))
+        .attr('data-viewed', String(file.viewed))
+        // The whole path, both revisions of a rename, stays reachable where the row is too narrow to draw it.
+        .attr('data-tip', pathText(file))
+        .attr('aria-current', model.file === file.path ? 'true' : 'false')
+        .class(model.file === file.path ? styles.fileOn : styles.file)
+        .on('click', () => ReviewMessage.SelectedFile({ path: file.path }))
+        .on(
+          'contextmenu',
+          () =>
+            pageMenuItems.entries({ menu: 'file', facts: { path: file.path, threadId: model.threadId } }).length === 0
+              ? undefined
+              : ReviewMessage.ToggledFileMenu({ path: file.path }),
+          {
+            preventDefault: true,
+          },
+        )
+        .children(
+          h.span.attr('data-file-status', letter[file.status]).class(classes(styles.letter, letterStyle[file.status])).children(letter[file.status]),
+          h.span
+            .class(file.viewed ? styles.pathViewed : styles.path)
+            .children(
+              ...(file.status === 'renamed' && file.oldPath !== null
+                ? [h.span.attr('data-file-old', '').class(styles.oldPath).children(`${file.oldPath} → `)]
+                : []),
+              file.path,
+            ),
+          ...countText(file).map(counts => h.span.class(styles.counts).children(counts)),
+          ...(file.binary ? [h.span.class(styles.binary).children('bin')] : []),
+          ...(file.viewed ? [h.span.attr('aria-label', 'viewed').class(styles.viewedMark).children('✓')] : []),
+        ),
+      ...fileMenu(h, model, file),
+    ),
 )
 
 /** A folder's list holds the lists of its folders, so its own type is named here: an inferred one would be circular. */
@@ -939,6 +1091,7 @@ export const ReviewNoDeps = ReviewDef.make({
       error: '',
       busy: false,
       image: null,
+      menu: '',
     }).run(LoadThreadDiff.make()),
   update: {
     Loaded: ($, { diff }) => {
@@ -960,6 +1113,9 @@ export const ReviewNoDeps = ReviewDef.make({
     },
     OpenedEditor: ($, { file, line, side }) => $.evolve({ editing: { file, line, side }, draft: '', error: '' }),
     ClosedEditor: $ => $.evolve({ editing: null, draft: '' }),
+    ToggledFileMenu: ($, { path }) => $.evolve({ menu: $.model.menu === path ? '' : path }),
+    ClosedFileMenu: $ => $.evolve({ menu: '' }),
+    PickedFileEntry: ($, { command, input }) => $.evolve({ menu: '' }).emit(IslandEvents.RunCommand({ command, input })),
     DraftedComment: ($, { body }) => $.evolve({ draft: body }),
     SubmittedComment: $ => {
       const editing = $.model.editing

@@ -1,6 +1,9 @@
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
+import { Menu, MenuEvents } from '@effect/ui-kit'
+import { IslandEvents } from '@maocode/web-plugin'
+import { pageMenuItems } from '@maocode/web-plugin/menu-items'
 import { Effect } from 'effect'
 import type { ThreadDiff } from '../src/thread-diff.ts'
 import Island, { Review, ReviewNoDeps, ReviewMessage, LoadImage, LoadThreadDiff, MarkViewed, RevealHunk } from '../src/ui/review.ts'
@@ -215,6 +218,46 @@ describe('A thread with no workspace', () => {
         .toExist()
         .expect(Locator.text('This thread has no workspace yet: create one with mao workspaces create --thread t1.'))
         .toExist()
+    }),
+  )
+})
+
+/** A changed file's ⋯ (and its right click) lists the plugins' `file` entries, filled with its path and thread (A1). */
+describe("a changed file's menu lists the plugins' entries", () => {
+  it.effect('an entry draws under the file’s ⋯ and runs its page command with the path', () =>
+    Effect.gen(function* () {
+      pageMenuItems.provide(() => [
+        {
+          _tag: 'MenuItem',
+          plugin: 'host-open',
+          id: 'editor',
+          menu: 'file',
+          title: 'Open in editor',
+          command: 'page.hostopen.path',
+          input: { path: '{path}', threadId: '{threadId}' },
+        },
+      ])
+      yield* Effect.addFinalizer(() => Effect.sync(() => pageMenuItems.provide(() => [])))
+      const s = yield* HtmlScene.make(ReviewNoDeps, {})
+      s.resolve(LoadThreadDiff, ReviewMessage.Loaded({ diff: twoFiles({ a: false, b: false }) }))
+        .expectMount(RevealHunk({ hunk: 0, reveal: 0 }))
+        .click(Locator.attr('data-file-menu', 'b.ts'))
+        .expect(Locator.attr('data-file-menu-item', 'plugin:host-open/editor'))
+        .toHaveText('Open in editor')
+        .childEmit(Menu, 'file-menu', MenuEvents.Picked({ value: 'plugin:host-open/editor' }))
+        .emitted(IslandEvents.RunCommand({ command: 'hostopen.path', input: { path: 'b.ts', threadId: 't1' } }))
+        .expect(Locator.attr('data-file-menu-item', 'plugin:host-open/editor'))
+        .toBeAbsent()
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('no ⋯ while no plugin adds a file entry', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ReviewNoDeps, {})
+      s.resolve(LoadThreadDiff, ReviewMessage.Loaded({ diff: twoFiles({ a: false, b: false }) }))
+        .expectMount(RevealHunk({ hunk: 0, reveal: 0 }))
+        .expect(Locator.attr('data-file-menu', 'a.ts'))
+        .toBeAbsent()
     }),
   )
 })
