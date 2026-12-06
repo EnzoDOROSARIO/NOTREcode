@@ -40,6 +40,23 @@ describe('thread panel part', () => {
     assert.isNull(next.model.outbox, 'a started turn asks the shell for nothing')
   })
 
+  it('a file drop reads the files into the composer, and a thread that cannot take them reads nothing and drops the mask', () => {
+    const notes = new File(['all green'], 'notes.md', { type: 'text/markdown' })
+    const idle = ThreadPanelPart.update(onThread('t1', 'Fix login'), ThreadPanelMessage.DragEntered()).model
+    assert.isTrue(idle.dropping)
+    const dropped = ThreadPanelPart.update(idle, ThreadPanelMessage.DroppedFiles({ files: [notes] }))
+    assert.isFalse(dropped.model.dropping)
+    assert.deepStrictEqual(
+      dropped.commands.map(command => command.name),
+      ['ReadFiles'],
+    )
+    const viewOnly = { ...idle, threadView: { ...idle.threadView, rights: ['read' as const] } }
+    const refused = ThreadPanelPart.update(viewOnly, ThreadPanelMessage.DroppedFiles({ files: [notes] }))
+    assert.isFalse(refused.model.dropping)
+    assert.deepStrictEqual(refused.commands, [])
+    assert.isFalse(ThreadPanelPart.update(idle, ThreadPanelMessage.DragLeft()).model.dropping)
+  })
+
   it('a turn a header child started is the one the header follows', () => {
     const next = ThreadPanelPart.update(parkedRun(onThread('t1', 'Fix login')), ThreadPanelMessage.HeaderAsked({ ask: { _tag: 'FollowRun', runId: 'run-3' } }))
     assert.deepStrictEqual(next.model.runControl, RunControlPart.init('run-3'))

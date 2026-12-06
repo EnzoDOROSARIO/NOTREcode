@@ -6,6 +6,7 @@ import { Effect, Layer, Schema } from 'effect'
 import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
 import { KernelClient } from '../src/web/kernel-client.ts'
 import { showThread, ThreadPanelMessage, ThreadPanelModel, ThreadPanelPart } from '../src/web/shell/thread/thread-panel-part.ts'
+import { keepDraft, readDraft } from '../src/web/views/draft-store.ts'
 import { threadHeaderChannels } from '../src/web/views/thread-header-facts.ts'
 import { appeared } from './fixtures/appeared.ts'
 
@@ -88,6 +89,37 @@ describe('the thread panel part drawn by an Effect UI host', () => {
       yield* appeared(element, '[data-thread-panel="t2"]')
       assert.strictEqual(threadHeaderChannels.of(panel).current().threadId, 't2', 'the context meter reads another thread')
       element.remove()
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('a file dragged anywhere over the thread shows where it goes, and dropped on the conversation it joins the composer', () =>
+    Effect.gen(function* () {
+      const scene = yield* SceneKernel.make({ scene: 'thread-panel-drop', fixtures: [] })
+      const kernel = Layer.succeed(KernelClient, KernelClient.of(scene.client))
+      const element = document.createElement('div')
+      document.body.append(element)
+      yield* BrowserHost.mountEffect(Host, {}, element, { head: false }).pipe(Effect.provide(Layer.provideMerge(ThreadPanelPart.layer, kernel)))
+      const conversation = yield* appeared(element, '[data-timeline-island] #messages')
+      const notes = new File(['# Build log\nall green\n'], 'notes.md', { type: 'text/markdown' })
+      // happy-dom's DragEvent drops its `dataTransfer` and its DataTransfer lists MIME types, not `Files`: the event carries
+      // the file drag a browser reports (`attachments.system.test.ts` drives the real one in Chromium).
+      const drag = (type: 'dragenter' | 'dragleave' | 'drop') => {
+        const event = new DragEvent(type, { bubbles: true, cancelable: true })
+        Object.defineProperty(event, 'dataTransfer', { value: { types: ['Files'], files: [notes], items: [], dropEffect: 'none', getData: () => '' } })
+        conversation.dispatchEvent(event)
+      }
+
+      assert.isNull(element.querySelector('[data-part="drop-overlay"]'), 'no overlay before a drag')
+      drag('dragenter')
+      // Claude.ai's and DSH's drop mask, scoped to this panel: two threads side by side each say where their drop goes.
+      assert.match((yield* appeared(element, '[data-thread-panel="t1"] [data-part="drop-overlay"]')).textContent ?? '', /Drop to attach/)
+      drag('drop')
+      yield* appeared(element, '[data-part="composer-attachments"] [data-part="pending-file"]', /notes\.md/)
+      assert.isNull(element.querySelector('[data-part="drop-overlay"]'), 'the overlay leaves with the drop')
+      element.remove()
+      // The composer kept the file as t1's draft (`draft-store.ts`); the suite shares one storage, so the next file's t1 starts empty.
+      keepDraft('t1', '', [])
+      assert.isNull(readDraft('t1'))
     }).pipe(Effect.scoped),
   )
 })
