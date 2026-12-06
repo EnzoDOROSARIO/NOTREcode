@@ -4,7 +4,19 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Schema } from 'effect'
-import FilesIsland, { Files, FilesMessage, FilesNoDeps, filesUrl, HighlightFile, ListFolder, OpenFile, SaveFile, StartFiles } from '../src/ui/files.ts'
+import FilesIsland, {
+  Files,
+  FilesMessage,
+  FilesNoDeps,
+  filesUrl,
+  HighlightFile,
+  ListFolder,
+  OpenFile,
+  parseQuery,
+  SaveFile,
+  SearchFiles,
+  StartFiles,
+} from '../src/ui/files.ts'
 import { filesMentionSource, filesOpenCommand, filesPanel, filesPathOpener } from '../src/ui-metadata.ts'
 import { UiContribution } from '@maocode/runtime-contracts/ui'
 import { pathOpening } from '@maocode/web-plugin/path-openers'
@@ -132,6 +144,50 @@ describe('the Files panel', () => {
         .resolve(HtmlCommand.Focus, { found: true })
         .expect(Locator.attr('data-files-panel', 't1'))
         .toHaveAttribute('data-files-pane', 'tree')
+    }),
+  )
+
+  // GitHub's Go to file at the top of the tree, with VS Code's Quick Open keys: ⌘P from anywhere in the panel, the
+  // ranked paths of the panel's thread replace the tree while there is text, ↑↓ Enter open, `path:42` lands on a line.
+  it.effect('goes to a file by name with ⌘P: ranked paths of the thread, arrow keys, Enter opens it at the line typed', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      const query = Locator.attr('data-files-query')
+      s.keydown(Locator.attr('data-files-folder', 'src'), 'p', { meta: true })
+        .expectDefaultPrevented()
+        .resolve(HtmlCommand.Focus, { found: true })
+        .resolve(HtmlCommand.Select, { found: true })
+        .type(query, 'idx:2')
+        .expectExact(SearchFiles.make({ thread: 't1', query: 'idx' }))
+        .resolve(SearchFiles, FilesMessage.FoundFiles({ query: 'idx', paths: ['src/index.ts', 'test/index.test.ts'] }))
+        .expect(Locator.attr('data-files-tree'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-files-result', 'src/index.ts'))
+        .toHaveAttribute('aria-selected', 'true')
+        .keydown(query, 'ArrowDown')
+        .expect(Locator.attr('data-files-result', 'test/index.test.ts'))
+        .toHaveAttribute('aria-selected', 'true')
+        .keydown(query, 'ArrowUp')
+        .keydown(query, 'Enter')
+        .expectExact(
+          filesUrl.save({ file: 'src/index.ts', line: '2' }, 'push'),
+          OpenFile.make({ thread: 't1', path: 'src/index.ts' }),
+          ListFolder.make({ thread: 't1', path: 'src' }),
+        )
+        .resolve(filesUrl.writing, undefined)
+        .resolve(ListFolder, FilesMessage.Listed({ path: 'src', entries: src, truncated: false }))
+        .resolve(OpenFile, FilesMessage.Opened({ path: 'src/index.ts', text: 'a\nb\n', bytes: 4 }))
+        .resolve(HighlightFile, FilesMessage.Highlighted({ path: 'src/index.ts', text: 'a\nb\n', lines: null }))
+        .resolve(HtmlCommand.ScrollIntoView, { found: true })
+        .expect(Locator.attr('data-files-tree'))
+        .toExist()
+        .expect(Locator.attr('data-files-viewer', 'src/index.ts'))
+        .toHaveAttribute('data-files-selected-line', '2')
+        .expect(Locator.attr('data-files-panel', 't1'))
+        .toHaveAttribute('data-files-pane', 'file')
+      assert.deepStrictEqual(parseQuery('src/a.ts:42'), { path: 'src/a.ts', line: 42 })
+      assert.deepStrictEqual(parseQuery(':7'), { path: '', line: 7 })
+      assert.deepStrictEqual(parseQuery('a.ts'), { path: 'a.ts', line: 0 })
     }),
   )
 

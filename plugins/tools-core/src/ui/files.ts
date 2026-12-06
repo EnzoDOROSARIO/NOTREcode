@@ -11,7 +11,7 @@ import { iconMasks } from '@maocode/web-plugin/icons'
 import { PanelParts } from '@maocode/web-plugin/panel'
 import { PanelUrl } from '@maocode/web-plugin/url-state'
 import { Effect, Schema, Stream } from 'effect'
-import { FsEntry, fsList, fsReadImage, fsReadText, FsWatchEvent, fsWatch, fsWrite } from '../contracts.ts'
+import { FsEntry, fsList, fsMentions, fsReadImage, fsReadText, FsWatchEvent, fsWatch, fsWrite } from '../contracts.ts'
 
 /**
  * The Files panel (`plans/work/dsh-gap-2026-12-04.md` row 4), ported from dshfiles' `editor` panel and laid out like it:
@@ -50,6 +50,13 @@ const HighlightedLines = Schema.Array(Schema.Array(Schema.Struct({ text: Schema.
 const TreeKey = Schema.Literals(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End'])
 const isTreeKey = Schema.is(TreeKey)
 
+/** The keys Go to file answers, as VS Code's Quick Open does: ↑ ↓ move, Enter opens, Esc clears. */
+const QueryKey = Schema.Literals(['ArrowUp', 'ArrowDown', 'Enter', 'Escape'])
+const isQueryKey = Schema.is(QueryKey)
+
+/** The panel's own shortcuts, wherever its focus is: ⌘P / Ctrl+P is Go to file (VS Code, GitHub's `t`). */
+const PanelKey = Schema.Literals(['goToFile'])
+
 export const FilesMessage = UiSchema.TaggedEnum({
   /** The panel's thread, file and line as it opened: params first, then its URL state. */
   Started: { thread: Schema.String, file: Schema.String, line: Schema.Int },
@@ -62,6 +69,14 @@ export const FilesMessage = UiSchema.TaggedEnum({
   ClickedFolder: { path: Schema.String },
   /** A key on the tree (VS Code's explorer keys): ↑ ↓ Home End move the cursor, → and ← open, enter, close or climb. */
   PressedTreeKey: { key: TreeKey },
+  PressedPanelKey: { key: PanelKey },
+  /** Go to file's text: a path to rank (`fs.mentions`), `path:42` for a line of it, `:42` for a line of the open file. */
+  TypedQuery: { value: Schema.String },
+  PressedQueryKey: { key: QueryKey },
+  FoundFiles: { query: Schema.String, paths: Schema.Array(Schema.String) },
+  FindFilesFailed: { query: Schema.String, message: Schema.String },
+  PickedResult: { path: Schema.String },
+  FocusedQuery: {},
   FocusedRow: {},
   ClickedFile: { path: Schema.String },
   ClickedLine: { line: Schema.Int },
@@ -122,6 +137,11 @@ const FilesModel = Schema.Struct({
   highlighted: Schema.NullOr(HighlightedLines),
   /** The open file is being read again after a change on disk: keep the reader's place, scroll nowhere. */
   reloading: Schema.Boolean,
+  /** Go to file: what was typed, the ranked paths for its path part, the row Enter opens, and a failed ranking's message. */
+  query: Schema.String,
+  results: Schema.Array(Schema.String),
+  resultCursor: Schema.Int,
+  resultsError: Schema.String,
 })
 type FilesModel = typeof FilesModel.Type
 
@@ -133,6 +153,12 @@ const ancestorsOf = (path: string) => {
 const lineOf = (text: string) => {
   const line = Number.parseInt(text, 10)
   return Number.isSafeInteger(line) && line > 0 ? line : 0
+}
+
+/** Go to file's text as VS Code's Quick Open reads it: `src/a.ts:42` is a path and a line, `:42` a line of the open file. */
+export const parseQuery = (query: string): { readonly path: string; readonly line: number } => {
+  const match = /^(.*?)(?::(\d*))?$/u.exec(query.trim())
+  return { path: match?.[1] ?? '', line: lineOf(match?.[2] ?? '') }
 }
 
 const joinPath = (folder: string, name: string) => (folder === '' ? name : `${folder}/${name}`)
@@ -243,6 +269,29 @@ const watching = ([thread, path]: ReadonlyArray<string | number | boolean | null
     }),
   ).pipe(Stream.catchCause(() => Stream.make(FilesMessage.WatchFailed())))
 
+/** Paths Go to file lists at most: past that, typing more is faster than scrolling. */
+const resultLimit = 50
+
+/** Go to file's ranking (`fs.mentions`) in the panel's thread's checkout; a newer query cancels an older one. */
+export class SearchFiles extends Command.Service<SearchFiles>()('files-island/SearchFiles', {
+  args: { thread: Schema.String, query: Schema.String },
+  success: FilesMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ thread, query }) =>
+        client.invoke(fsMentions, { query, thread, limit: resultLimit }).pipe(
+          Effect.match({
+            onSuccess: found => FilesMessage.FoundFiles({ query, paths: found.paths }),
+            onFailure: error => FilesMessage.FindFilesFailed({ query, message: describeError(error) }),
+          }),
+        )
+    }),
+  )
+}
+
 /** The open file coloured by the one highlighter the timeline's code blocks use; it reads the language from the path. */
 export class HighlightFile extends Command.Service<HighlightFile>()('files-island/HighlightFile', {
   args: { path: Schema.String, text: Schema.String },
@@ -258,6 +307,11 @@ export class HighlightFile extends Command.Service<HighlightFile>()('files-islan
 
 const lineRef = Html.ref('FilesSelectedLine', 'div')
 const cursorRef = Html.ref('FilesTreeCursor', 'button')
+const queryRef = Html.ref('FilesQuery', 'input')
+
+/** The panel's shortcuts from a key anywhere in it; every element with its own `keydown` asks this first. */
+const panelKey = (payload: { readonly key: string; readonly meta: boolean; readonly ctrl: boolean; readonly alt: boolean }) =>
+  (payload.meta || payload.ctrl) && !payload.alt && payload.key.toLowerCase() === 'p' ? FilesMessage.PressedPanelKey({ key: 'goToFile' }) : undefined
 
 /** A row the tree draws, in the order it draws them: what the explorer keys walk. */
 interface TreeRow {
@@ -306,6 +360,23 @@ const openFile = ($: Step, file: string, line: number): Step => {
 }
 
 const loadingDir: DirState = { status: 'loading', entries: [], truncated: false, error: '' }
+
+const clearedQuery = { query: '', results: [], resultCursor: 0, resultsError: '' } as const
+
+/** `:42` in Go to file: that line of the open file, selected and scrolled to the middle. */
+const goToLine = ($: Step, line: number): Step =>
+  $.evolve({ ...clearedQuery, line, pane: 'file' }).run(
+    filesUrl.save({ line: String(line) }),
+    HtmlCommand.scrollIntoView(lineRef, () => FilesMessage.Scrolled(), { block: 'center' }),
+  )
+
+/** A Go to file pick: the file opens (at `line` when the query named one) and the query clears, as Quick Open closes. */
+const pickPath = ($: Step, path: string, line: number): Step => {
+  if (dirty($.model)) return $.evolve({ notice: 'Save or cancel the edit first.' })
+  if (path === $.model.file && $.model.doc !== 'failed') return line > 0 ? goToLine($, line) : $.evolve({ ...clearedQuery, pane: 'file' })
+  const saved = $.evolve({ ...clearedQuery, cursor: path, pane: 'file' }).run(filesUrl.save({ file: path, line: line > 0 ? String(line) : '' }, 'push'))
+  return openFile(saved, path, line)
+}
 
 /** Colours `text` when the highlighter knows the file's language: nothing runs for a file it leaves plain. */
 const highlight = ($: Step, path: string, text: string): Step => (Highlight.languageOf(path) === undefined ? $ : $.run(HighlightFile.make({ path, text })))
@@ -395,8 +466,7 @@ const styles = {
     wideOnly: css.class(column, { flex: '1 1 0px', paneCompact: { display: 'none' } }),
   },
   bar: css.class(bar),
-  treeBar: css.class(bar, { paddingInlineStart: '12px' }),
-  treeTitle: css.class({ flex: '1 1 0px', minWidth: 0, fontSize: 'md', fontWeight: 'medium', color: 'fg' }),
+  treeBar: css.class(bar),
   /** Back to the tree: only a narrow pane has one, the wide tree is always beside the file. */
   back: css.class({ display: 'none', paneCompact: { display: 'inline-flex' } }),
   /** The wide tree's toggle: a narrow pane has Back instead. */
@@ -496,6 +566,44 @@ const styles = {
   }),
   preview: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 2, padding: 3, minHeight: '100%' }),
   image: css.class({ maxWidth: '100%', maxHeight: '70vh', objectFit: 'contain' }),
+  queryRow: css.class({ position: 'relative', display: 'flex', alignItems: 'center', flex: '1 1 0px', minWidth: 0 }),
+  queryIcon: css.class({ position: 'absolute', insetInlineStart: '9px', color: 'fg-subtle', pointerEvents: 'none' }),
+  query: css.class({
+    boxSizing: 'border-box',
+    width: '100%',
+    height: '30px',
+    paddingInlineStart: '30px',
+    paddingInlineEnd: '36px',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border-strong',
+    borderRadius: 'md',
+    backgroundColor: 'bg-raised',
+    color: 'fg',
+    font: 'inherit',
+    fontSize: 'md',
+    _placeholder: { color: 'fg-subtle' },
+    _focusVisible: { outline: '2px solid', outlineColor: 'accent', outlineOffset: '-1px' },
+    phone: { height: '44px', fontSize: 'base' },
+  }),
+  kbd: css.class({
+    position: 'absolute',
+    insetInlineEnd: '7px',
+    paddingInline: 0.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'xs',
+    backgroundColor: 'bg-muted',
+    color: 'fg-muted',
+    fontFamily: 'mono',
+    fontSize: 'xs',
+    lineHeight: 'tight',
+    pointerEvents: 'none',
+    phone: { display: 'none' },
+  }),
+  resultName: css.class({ flex: 'none', maxWidth: '70%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  resultFolder: css.class({ flex: '1 1 0px', minWidth: 0, fontSize: 'sm', color: 'fg-subtle' }),
   meta: css.class({ flex: 'none', fontSize: 'xs', color: 'fg-subtle', fontVariantNumeric: 'tabular-nums', paneNarrow: { display: 'none' } }),
 }
 
@@ -705,7 +813,7 @@ const treeColumn = (h: H, model: FilesModel) =>
       h.div
         .class(classes(styles.treeBar, phoneTargets))
         .children(
-          h.span.class(classes(styles.treeTitle, truncate)).children('Files'),
+          queryField(h, model),
           h.button
             .attr('type', 'button')
             .attr('data-files-action', 'refresh')
@@ -715,18 +823,98 @@ const treeColumn = (h: H, model: FilesModel) =>
             .on('click', FilesMessage.ClickedRefresh())
             .children(h.span.attr('aria-hidden', 'true').class(iconMasks.refresh)),
         ),
-      h.nav
-        .attr('data-files-tree', '')
-        .attr('aria-label', 'Workspace files')
-        .on('keydown', ({ key }) => (isTreeKey(key) ? FilesMessage.PressedTreeKey({ key }) : undefined), { preventDefault: true })
-        .class(classes(styles.treeBody, phoneTargets))
-        .children(
-          h.ul
-            .attr('role', 'tree')
-            .class(styles.group)
-            .children(...folderRows(h, model, '', 0, cursorOf(model))),
-        ),
+      model.query === ''
+        ? h.nav
+            .attr('data-files-tree', '')
+            .attr('aria-label', 'Workspace files')
+            .on('keydown', payload => panelKey(payload) ?? (isTreeKey(payload.key) ? FilesMessage.PressedTreeKey({ key: payload.key }) : undefined), {
+              preventDefault: true,
+            })
+            .class(classes(styles.treeBody, phoneTargets))
+            .children(
+              h.ul
+                .attr('role', 'tree')
+                .class(styles.group)
+                .children(...folderRows(h, model, '', 0, cursorOf(model))),
+            )
+        : results(h, model),
     )
+
+/** Go to file (GitHub's box at the top of the tree, VS Code's ⌘P): a combobox over the ranked paths below it. */
+const queryField = (h: H, model: FilesModel) =>
+  h.div.class(styles.queryRow).children(
+    h.span.attr('aria-hidden', 'true').class(classes(iconMasks.search, styles.queryIcon)),
+    h.input
+      .ref(queryRef)
+      .attr('type', 'search')
+      .attr('data-files-query', '')
+      .attr('role', 'combobox')
+      .attr('aria-label', 'Go to file')
+      .attr('aria-expanded', String(model.query !== ''))
+      .attr('aria-controls', 'files-results')
+      .attr('aria-activedescendant', model.results[model.resultCursor] === undefined ? '' : `files-result-${model.resultCursor}`)
+      .attr('aria-keyshortcuts', 'Meta+P Control+P')
+      .attr('placeholder', 'Go to file')
+      .attr('autocomplete', 'off')
+      .attr('spellcheck', 'false')
+      .class(styles.query)
+      .value(model.query)
+      .on('input', ({ value }) => FilesMessage.TypedQuery({ value }))
+      .on(
+        'keydown',
+        payload => panelKey(payload) ?? (isQueryKey(payload.key) && !payload.composing ? FilesMessage.PressedQueryKey({ key: payload.key }) : undefined),
+        {
+          preventDefault: true,
+        },
+      ),
+    model.query === '' ? h.kbd.attr('aria-hidden', 'true').class(styles.kbd).children('⌘P') : null,
+  )
+
+const folderOf = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf('/')))
+const nameOf = (path: string) => path.slice(path.lastIndexOf('/') + 1)
+
+/** The ranked paths, name first and its folder dimmed after it (VS Code's Quick Open rows); `:42` offers its line. */
+const results = (h: H, model: FilesModel) => {
+  const { path, line } = parseQuery(model.query)
+  if (path === '')
+    return h.div
+      .attr('data-files-results', '')
+      .class(styles.treeBody)
+      .children(
+        h.p
+          .class(styles.note)
+          .children(
+            model.file === '' ? 'Open a file to go to one of its lines.' : line > 0 ? `Enter: line ${line} of ${nameOf(model.file)}` : 'Type a line number.',
+          ),
+      )
+  if (model.resultsError !== '')
+    return h.div.attr('data-files-results', '').class(styles.treeBody).children(h.p.class(styles.failed).children(model.resultsError))
+  return h.ul
+    .attr('id', 'files-results')
+    .attr('role', 'listbox')
+    .attr('aria-label', 'Matching files')
+    .attr('data-files-results', '')
+    .class(classes(styles.treeBody, phoneTargets))
+    .children(
+      ...model.results.map((result, index) =>
+        h.li
+          .key(result)
+          .attr('id', `files-result-${index}`)
+          .attr('role', 'option')
+          .attr('aria-selected', String(index === model.resultCursor))
+          .attr('data-files-result', result)
+          .class(index === model.resultCursor ? styles.rowActive : styles.row)
+          .style({ paddingInlineStart: '8px' })
+          .on('click', FilesMessage.PickedResult({ path: result }))
+          .children(
+            icon(h, iconMasks.file),
+            h.span.class(styles.resultName).children(nameOf(result)),
+            h.span.class(classes(styles.resultFolder, truncate)).children(folderOf(result)),
+          ),
+      ),
+      model.results.length === 0 ? h.li.attr('role', 'none').class(styles.note).children(`No file matches “${path}”.`) : null,
+    )
+}
 
 /** The open file's path as one button per folder (each reveals it in the tree), then the file's own name. */
 const crumbs = (h: H, model: FilesModel) => {
@@ -833,6 +1021,10 @@ export const FilesNoDeps = FilesDef.make({
       notice: '',
       reloading: false,
       highlighted: null,
+      query: '',
+      results: [],
+      resultCursor: 0,
+      resultsError: '',
     }).run(StartFiles.make()),
   update: {
     Started: ($, { thread, file, line }) => {
@@ -878,6 +1070,39 @@ export const FilesNoDeps = FilesDef.make({
       }
     },
     FocusedRow: $ => $,
+    PressedPanelKey: $ =>
+      $.evolve({ pane: 'tree', showTree: true }).run(
+        HtmlCommand.focus(queryRef, () => FilesMessage.FocusedQuery()),
+        HtmlCommand.select(queryRef, () => FilesMessage.FocusedQuery()),
+      ),
+    FocusedQuery: $ => $,
+    TypedQuery: ($, { value }) => {
+      const typed = $.evolve({ query: value, resultCursor: 0, resultsError: '' })
+      const { path } = parseQuery(value)
+      return path === '' ? typed.evolve({ results: [] }) : typed.run(SearchFiles.make({ thread: $.model.thread, query: path }))
+    },
+    FoundFiles: ($, { query, paths }) => (query === parseQuery($.model.query).path ? $.evolve({ results: [...paths], resultsError: '' }) : $),
+    FindFilesFailed: ($, { query, message }) => (query === parseQuery($.model.query).path ? $.evolve({ results: [], resultsError: message }) : $),
+    PressedQueryKey: ($, { key }) => {
+      const last = $.model.results.length - 1
+      switch (key) {
+        case 'ArrowDown':
+          return $.evolve({ resultCursor: Math.min(last, $.model.resultCursor + 1) })
+        case 'ArrowUp':
+          return $.evolve({ resultCursor: Math.max(0, $.model.resultCursor - 1) })
+        case 'Escape':
+          return $.model.query === ''
+            ? $.run(HtmlCommand.focus(cursorRef, () => FilesMessage.FocusedRow()))
+            : $.evolve({ query: '', results: [], resultCursor: 0, resultsError: '' })
+        case 'Enter': {
+          const { path, line } = parseQuery($.model.query)
+          if (path === '') return line > 0 && $.model.file !== '' ? goToLine($, line) : $
+          const picked = $.model.results[$.model.resultCursor]
+          return picked === undefined ? $ : pickPath($, picked, line)
+        }
+      }
+    },
+    PickedResult: ($, { path }) => pickPath($, path, parseQuery($.model.query).line),
     ClickedFolder: ($, { path }) => toggleFolder($.evolve({ cursor: path }), path),
     ClickedFile: ($, { path }) => {
       if (dirty($.model)) return $.evolve({ notice: 'Save or cancel the edit first.' })
@@ -975,12 +1200,13 @@ export const FilesNoDeps = FilesDef.make({
       .attr('data-files-pane', model.pane)
       .attr('aria-label', 'Files')
       .class(styles.root)
+      .on('keydown', panelKey, { preventDefault: true })
       .children(h.div.class(styles.layout).children(treeColumn(h, model), fileColumn(h, model)))
   },
 })
 
 export const Files = FilesNoDeps.pipe(
-  Component.provide([StartFiles.layer, ListFolder.layer, OpenFile.layer, SaveFile.layer, HighlightFile.layer], { local: true }),
+  Component.provide([StartFiles.layer, ListFolder.layer, OpenFile.layer, SaveFile.layer, HighlightFile.layer, SearchFiles.layer], { local: true }),
 )
 
 export default { component: Files, events: IslandEvents } satisfies IslandModule
