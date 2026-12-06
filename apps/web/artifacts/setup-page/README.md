@@ -11,3 +11,7 @@ instance (`node verification/src/scratch/main.ts up`: scripted model, no provide
 
 Also driven live in the same session: → moved welcome to theme and wrote `?setup=theme`, the focus landed on Continue,
 Enter pressed it (accounts), and the browser's Back returned to theme.
+
+`settings-setup-{desktop,phone}.png`: Settings › Setup on the same instance (`/?settings=setup`; the phone taps the row),
+whose one button opens `?setup`. The first-run card's own `Open setup` link is proven by
+`test/onboarding.effect.test.ts`: the scratch home reports every required step done, so it draws no card to capture.

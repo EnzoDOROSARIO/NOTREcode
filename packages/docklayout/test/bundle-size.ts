@@ -243,7 +243,6 @@ const pureCalls = [
  * update and its entry in the group and sidebar ⋯ menus, which the layout draws itself. `node
  * packages/docklayout/test/print-bundle-size.ts` measures 34 206 B on its parent and 34 367 B after (+161; trimmed from
  * +241 by sharing the menu entry and the drop's copy rule, and reusing the strip's `+` glyph). ~95 B over this Mac for Linux.
- * Raised 34 460 → 34 600 on 2026-12-06 (r34): panel bodies name their kind (data-wb-kind) for Inspect, +8 B gz (34 450 → 34 458 here, 34 532 on cachyos).
  */
 /*
  * 34 460 → 34 570 on 2026-12-06 for owner round 33 #1 (closing the view a sidebar shows shows nothing in its place):

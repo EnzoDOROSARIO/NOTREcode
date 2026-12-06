@@ -8,6 +8,7 @@ import type { LayoutH, makeLayoutView } from '@maocode/docklayout/ui/view'
 import { ModelChanges } from '@maocode/threads/contracts'
 import type { Schema } from 'effect'
 import { classes, phoneTargets, settingsNote, settingsPanel } from '../design/common.ts'
+import { buttonClasses } from '../ui/button-classes.ts'
 import { css } from '../design/css.ts'
 import { shellChannel } from '@maocode/web-plugin/shell-channel'
 import { islands } from '../effect-ui/islands.ts'
@@ -331,6 +332,11 @@ export const makeShellView = (options: ShellViewOptions) => {
   /** One Settings section's panel: a built-in view, a registered island (`island:<id>`) or a plugin's section (`plugin:<id>`). */
   const settingsSectionPanel = (h: H, model: ShellModel, value: string): Content => {
     if (value === 'general') return settingsForm(h, { plugin: '', query: '', modified: false })
+    // The full-page first run (`?setup`): a link, so it opens over this page and Back returns here.
+    if (value === 'setup')
+      return h.div
+        .class(settingsPanel)
+        .children(h.div.children(h.a.attr('id', 'settings-open-setup').attr('href', '?setup').class(buttonClasses.primary).children('Open setup')))
     // The manager first; the hot-plugin versions (history and revert) below it.
     if (value === 'plugins')
       return h.div.class(settingsPanel).children(

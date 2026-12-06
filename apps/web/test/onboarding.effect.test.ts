@@ -200,6 +200,15 @@ describe('the first-run card', () => {
     }),
   )
 
+  it.effect('scene: the card opens the full-page setup flow, the same steps one screen at a time', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(OnboardingNoDeps, { report: JSON.stringify(given) })
+      s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given }))
+        .expect(HtmlLocator.role('link', { name: 'Open setup' }))
+        .toHaveAttribute('href', '?setup')
+    }),
+  )
+
   it.effect('story: Skip sends onboarding.skip for that step', () =>
     Effect.gen(function* () {
       const s = yield* Story.make(OnboardingNoDeps, { report: JSON.stringify(given) })

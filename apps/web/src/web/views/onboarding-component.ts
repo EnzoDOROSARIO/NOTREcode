@@ -1285,6 +1285,8 @@ const view = (h: H, model: Model) => {
           // One question at a time counts its own steps (Step 3 of 7): the checklist's count would say it twice.
           current === undefined ? h.span.attr('id', 'onboarding-progress').class(settingsNote).children(progress) : null,
           nextTodo === undefined ? null : layoutButton(h, model.layout),
+          // The same steps as a page of their own, one screen at a time (Raycast's and Linear's first run).
+          h.a.attr('id', 'onboarding-open-setup').attr('href', '?setup').class(buttonClasses.secondarySm).children('Open setup'),
           skipButton(h, 'Skip for now'),
         ),
       ),

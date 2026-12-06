@@ -171,6 +171,16 @@ const shellSections: ReadonlyArray<SettingsSection> = [
     keywords: 'install enable disable update revert versions',
     description: 'Install, turn on or off, update and revert plugins.',
   },
+  {
+    value: 'setup',
+    label: 'Setup',
+    group: 'harness',
+    category: 'general',
+    plugin: '',
+    icon: iconMasks.listChecks,
+    keywords: 'onboarding first run welcome accounts project theme recommended plugins',
+    description: 'Walk through the first-run setup again.',
+  },
 ]
 
 /** Where each built-in Settings island sits and its one line; one not named here is Advanced, so it is never dropped. */

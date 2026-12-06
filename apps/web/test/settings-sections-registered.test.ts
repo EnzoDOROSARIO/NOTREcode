@@ -28,3 +28,11 @@ describe('Settings lists what plugins registered', () => {
     )
   })
 })
+
+describe('Settings › Setup', () => {
+  it('lists Setup under General, beside General and Plugins, so the first run is reachable again', () => {
+    const sections = SettingsSectionsPart.sections(createRegistry<ShellBodyRequirements>(), index, undefined)
+    const setup = sections.find(entry => entry.value === 'setup')
+    assert.deepStrictEqual([setup?.label, setup?.group, setup?.category], ['Setup', 'harness', 'general'])
+  })
+})
