@@ -2,7 +2,7 @@ import { DockSide, DropTarget, Layouts, type Panel, type RailEdit, Rails } from 
 import { GroupAction, LayoutMessage } from '@maocode/docklayout/ui/model'
 import { Mentions } from '@maocode/runtime-contracts/mention-tokens'
 import type { PageCommand, PanelPlacement } from '@maocode/runtime-contracts/ui'
-import { JsonSchema, Result, Schema, SchemaRepresentation } from 'effect'
+import { JsonSchema, Option, Result, Schema, SchemaRepresentation } from 'effect'
 import type { IslandEntry } from './effect-ui/islands.ts'
 import { islands } from './effect-ui/islands.ts'
 import { ShortcutsMessage } from './shell/chrome-parts.ts'
@@ -120,6 +120,17 @@ const action = <S extends Schema.Top & Schema.ConstraintDecoder<unknown>>(option
     palette: options.palette ?? (() => []),
   }
 }
+
+const layoutWords = 'layout layouts arrangement workspace'
+
+/** A word typed starts one of the layout words: the palette reads the saved layouts then, not at rest. */
+const namesLayouts = (query: PaletteQuery) =>
+  query.query
+    .toLowerCase()
+    .split(/[^a-z0-9]+/u)
+    .some(part => part !== '' && layoutWords.split(' ').some(word => word.startsWith(part)))
+
+const decodePresets = Schema.decodeUnknownOption(Schema.Struct({ presets: Schema.Array(Schema.Struct({ name: Schema.String })) }))
 
 const JsonObject = Schema.Record(Schema.String, Schema.Json)
 type JsonObject = typeof JsonObject.Type
@@ -1398,6 +1409,63 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     run: call => [call.m.GotPanelsMessage({ message: LayoutMessage.Pressed({ command: 'zen' }) })],
     palette: () => [{ label: 'Zen mode', keywords: 'zen focus distraction free fullscreen', input: empty, onQuery: true }],
   }),
+  // Named layouts (owner round 33 #19), as VS Code's and JetBrains' layout commands are palette rows.
+  {
+    ...action({
+      name: 'layout.preset.apply',
+      webmcpLocal: true,
+      title: 'Switch to a saved layout',
+      description:
+        'Replaces the arrangement with a saved layout (`docklayout.presets.list` names them; Ctrl+Alt+1…9 switches by place in name order). The arrangement shown before is not kept unless it was saved.',
+      input: Schema.Struct({ name: Schema.String.check(Schema.isNonEmpty()) }),
+      run: call => [call.m.GotPanelsMessage({ message: LayoutMessage.ChosePreset({ name: call.input.name }) })],
+    }),
+    rows: {
+      read: query => (namesLayouts(query) ? { operation: 'docklayout.presets.list', input: {} } : undefined),
+      listed: (query, answer) =>
+        namesLayouts(query)
+          ? Option.match(decodePresets(answer), {
+              onNone: () => [],
+              onSome: listed =>
+                listed.presets.map(preset => ({
+                  key: `preset:${preset.name}`,
+                  label: `Layout: ${preset.name}`,
+                  keywords: `${layoutWords} ${preset.name}`,
+                  input: { name: preset.name },
+                  onQuery: true,
+                })),
+            })
+          : [],
+    },
+  },
+  action({
+    name: 'layout.preset.save',
+    webmcpLocal: true,
+    title: 'Save the layout under a name',
+    description:
+      'Saves the arrangement shown as a named layout, replacing one of the same name (JetBrains’ Save Current Layout as New, or Save Changes in Current Layout under its own name). Runs only when the user asked.',
+    input: Schema.Struct({ name: Schema.String.check(Schema.isNonEmpty()) }),
+    run: call => [
+      call.m.GotPanelsMessage({ message: LayoutMessage.TypedPresetName({ value: call.input.name }) }),
+      call.m.GotPanelsMessage({ message: LayoutMessage.SavedPreset() }),
+    ],
+    // The name is what follows "save layout (as)" in the query: `save layout as Review`.
+    palette: query => {
+      const name = /^\s*save\s+layout\s+(?:as\s+)?(.+)$/iu.exec(query.query)?.[1]?.trim()
+      return name === undefined || name === '' ? [] : [{ label: `Save layout as “${name}”`, keywords: `save ${layoutWords} ${name}`, input: { name } }]
+    },
+  }),
+  action({
+    name: 'layout.reset',
+    webmcpLocal: true,
+    destructive: true,
+    title: 'Reset the layout',
+    description:
+      'Replaces the arrangement with the default one: every panel but the default closes. Saved layouts are kept. Destructive: call it only when the user asked, with `confirm: true`.',
+    input: Schema.Struct({ confirm: Schema.Literal(true) }),
+    run: call => [call.m.GotPanelsMessage({ message: LayoutMessage.ResetLayout() })],
+    palette: () => [{ label: 'Reset layout to default', keywords: `reset restore default ${layoutWords}`, input: { confirm: true }, onQuery: true }],
+  }),
   action({
     name: 'presence.follow',
     webmcpLocal: true,
@@ -2015,6 +2083,8 @@ export const paletteless = {
   'rail.reorder': 'it needs an item and a place: a drag on the rail or in Organize rail, or Alt+↑/↓ on a row, runs it',
   'rail.hide': "it needs a view: Organize rail's switch per view runs it, and a view off the strip is listed as Show <view>",
   'sidebar.collapse': "Ctrl+Alt+B (Ctrl+Alt+Shift+B on the right), a rail item's Collapse and a click on the shown rail icon run it",
+  'layout.preset.apply': 'its rows are the saved layouts (`Layout: <name>`), read from docklayout.presets.list once a word typed names layouts',
+  'layout.preset.save': 'it needs a name: `Save layout as “…”` appears once one is typed after "save layout"',
   'presence.follow': 'it needs a participant: a row of the watching chip in the thread header runs it',
   'presence.unfollow': 'the follow bar’s Stop runs it, and any own key, wheel or press ends following',
   'thread.rename': 'a thread tab’s Edit title (page.tab.rename, listed) and the thread list’s Rename run it',

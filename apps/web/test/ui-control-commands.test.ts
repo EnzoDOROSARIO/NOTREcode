@@ -225,7 +225,10 @@ describe('the web command catalog', () => {
       'webmcp.menu',
       'webmcp.show',
       'zen.toggle',
-    ]
+      'layout.preset.apply',
+      'layout.preset.save',
+      'layout.reset',
+    ].toSorted()
     const layoutTools = [
       'layout.activate',
       'layout.close',
@@ -236,8 +239,6 @@ describe('the web command catalog', () => {
       'layout.menu',
       'layout.move',
       'layout.open',
-      'layout.preset.apply',
-      'layout.reset',
     ]
     assert.deepEqual(tools.map(tool => tool.name).toSorted(), [...shellTools, ...layoutTools].toSorted())
     // The other direction: every command an agent may run is a tool, so nothing is declared and left unreachable.

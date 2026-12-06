@@ -150,6 +150,10 @@ const specs = {
   'run.retry': { affects: [`items.${WebItems.runs}`], when: focused },
   'theme.choose': { affects: ['theme'] },
   'zen.toggle': { affects: ['layout.zen'] },
+  // Named layouts: switching and resetting replace the arrangement; saving changes the stored layouts and the shown name.
+  'layout.preset.apply': { affects: ['layout.panels'] },
+  'layout.preset.save': { affects: ['kernel'] },
+  'layout.reset': { affects: ['layout.panels'] },
   'panel.open': { affects: ['layout.panels'] },
   // A view's declared action runs its page command: a panel opens, a form opens in the palette, or an operation runs.
   'panel.action': { affects: ['layout.panels', Overlays, 'kernel'] },

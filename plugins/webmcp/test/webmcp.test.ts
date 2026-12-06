@@ -688,15 +688,15 @@ describe('page actions', () => {
 
   it('a refused input answers one line naming the tool, not a multi-line schema error', () =>
     Effect.gen(function* () {
-      const reset = byName(layoutActions).get('layout.reset')
-      assert.isDefined(reset)
-      const tool = pageTool({ action: reset!, page: { dispatch: () => Effect.void, state: () => ({ layout: 'unchanged' }) } })
+      const close = byName(layoutActions).get('layout.close')
+      assert.isDefined(close)
+      const tool = pageTool({ action: close!, page: { dispatch: () => Effect.void, state: () => ({ layout: 'unchanged' }) } })
       const answer = yield* Effect.promise(() => tool.execute({}))
       const text = answer.content[0]?.text ?? ''
       assert.isTrue(answer.isError)
       assert.notInclude(text, '\n')
-      assert.include(text, 'page.layout.reset:')
-      assert.include(text, 'confirm')
+      assert.include(text, 'page.layout.close:')
+      assert.include(text, 'panel')
     }).pipe(Effect.runPromise))
 
   it('the layout declares its actions as data, keyboard commands included', () => {
@@ -704,9 +704,8 @@ describe('page actions', () => {
     assert.deepStrictEqual(byName.get('layout.command')?.messages({ command: 'splitRight' }), [{ _tag: 'Pressed', command: 'splitRight' }])
     assert.include(byName.get('layout.command')?.description ?? '', 'splitRight', 'the description lists the key bindings')
     assert.isString(byName.get('layout.command')?.messages({ command: 'explode' }), 'an unknown command is refused')
-    assert.isString(byName.get('layout.reset')?.messages({}), 'reset needs confirm: true')
-    assert.deepStrictEqual(byName.get('layout.reset')?.messages({ confirm: true }), [{ _tag: 'ResetLayout' }])
-    assert.isTrue(byName.get('layout.reset')?.destructive)
+    assert.isString(byName.get('layout.close')?.messages({}), 'close needs a panel')
+    assert.deepStrictEqual(byName.get('layout.close')?.messages({ panel: 'p1' }), [{ _tag: 'ClosedTab', panel: 'p1' }])
     assert.deepStrictEqual(byName.get('layout.menu')?.messages({ menu: 'tabs:phone' }), [{ _tag: 'ToggledMenu', menu: 'tabs:phone' }])
     assert.deepStrictEqual(byName.get('layout.menu')?.messages({ menu: null }), [{ _tag: 'ToggledMenu', menu: null }])
   })

@@ -26,7 +26,6 @@ const action = <S extends Schema.Top & Schema.ConstraintDecoder<unknown>>(option
   readonly title: string
   readonly description: string
   readonly input: S
-  readonly destructive?: boolean
   readonly messages: (input: S['Type']) => ReadonlyArray<Message>
 }): LayoutAction => {
   const decode = Schema.decodeUnknownResult(options.input)
@@ -35,7 +34,6 @@ const action = <S extends Schema.Top & Schema.ConstraintDecoder<unknown>>(option
     title: options.title,
     description: options.description,
     input: options.input,
-    ...(options.destructive === undefined ? {} : { destructive: options.destructive }),
     messages: input => Result.match(decode(input), { onFailure: error => error.message, onSuccess: options.messages }),
   }
 }
@@ -127,21 +125,5 @@ export const layoutActions: ReadonlyArray<LayoutAction> = [
       "Opens one of the layout's menus, as its button does: `tabs:phone` (a phone's More panels list), `tabs:<group>` (a group's All tabs list), `menu:<group>` (a group's actions). Naming the open one, or `null`, closes it. `page.state` reports the open one as `layout.menu`.",
     input: Schema.Struct({ menu: Schema.NullOr(Schema.String) }),
     messages: input => [Message.ToggledMenu({ menu: input.menu })],
-  }),
-  action({
-    name: 'layout.preset.apply',
-    title: 'Apply a saved layout',
-    description: 'Replaces the arrangement with a saved preset (`docklayout.presets.list` names them); the previous one is not kept.',
-    input: Schema.Struct({ name: Schema.String }),
-    messages: input => [Message.ChosePreset({ name: input.name })],
-  }),
-  action({
-    name: 'layout.reset',
-    title: 'Reset the layout',
-    description:
-      'Replaces the arrangement with the default one: every panel but the default closes. Destructive: call it only when the user asked, with `confirm: true`.',
-    input: Schema.Struct({ confirm: Schema.Literal(true) }),
-    destructive: true,
-    messages: () => [Message.ResetLayout()],
   }),
 ]
