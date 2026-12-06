@@ -1,8 +1,9 @@
 // "3 watching" in the thread header: initials of who else has the thread open, opening the list with how and since
-// when. The slot passes { threadId }; the chip heartbeats presence.watch every heartbeatMillis the answer names, and
-// each answer is the current view, so the chip needs no subscription. A hidden tab or a page being unloaded leaves
-// (presence.leave) and stops heartbeating; showing the tab again watches at once. Closing the thread stops the
-// heartbeats and the lease expires on its own.
+// when. The slot passes { threadId }; the chip heartbeats presence.watch every heartbeatMillis the answer names, which
+// keeps its lease, and follows presence.changed between beats (api.stream), so a person joining or leaving and a turn
+// starting or ending show at once. A hidden tab or a page being unloaded leaves (presence.leave), stops heartbeating
+// and stops following; showing the tab again watches at once. Closing the thread stops the heartbeats and the lease
+// expires on its own.
 export default api => effectUi(api)
 
 const newSession = () => {
@@ -23,7 +24,7 @@ const age = ms => {
   return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m`
 }
 /** Everyone but the viewer (any of their tabs): alone on a thread, the chip shows nothing. */
-const othersOf = view => view.watchers.filter(watcher => watcher.participant !== view.self.participant)
+const othersOf = (view, self) => view.watchers.filter(watcher => watcher.participant !== self)
 const distinct = watchers => [...new Map(watchers.map(watcher => [watcher.participant, watcher])).values()]
 
 // DSH's quiet header chip (`@maocode/web-plugin/header-chip`, lead decision 2026-12-03): 28 px, muted words, a hover
@@ -104,18 +105,19 @@ const presence = api => {
     ageMillis: Schema.Number,
     stale: Schema.Boolean,
   })
-  const View = Schema.Struct({
-    watching: Schema.Number,
-    watchers: Schema.Array(Watcher),
-    heartbeatMillis: Schema.Number,
-    self: Schema.Struct({ participant: Schema.String, session: Schema.String }),
-  })
+  /** The thread's watchers, as `presence.changed` sends them and every heartbeat answers them. */
+  const Listed = Schema.Struct({ watching: Schema.Number, watchers: Schema.Array(Watcher), heartbeatMillis: Schema.Number })
+  /** A heartbeat's answer: the list, and who the viewer is (the chip leaves the viewer's own tabs out). */
+  const View = Schema.Struct({ ...Listed.fields, self: Schema.Struct({ participant: Schema.String, session: Schema.String }) })
   const decodeView = Schema.decodeUnknownOption(View)
+  const decodeListed = Schema.decodeUnknownOption(Listed)
   const State = Schema.Struct({
     session: Schema.String,
     open: Schema.Boolean,
     hidden: Schema.Boolean,
-    view: Schema.NullOr(View),
+    view: Schema.NullOr(Listed),
+    /** The viewer's participant, from the first heartbeat's answer; until then nobody is known. */
+    self: Schema.NullOr(Schema.String),
     /** Whether the caller shares where it is; null until `presence.visibility` answers. */
     shareWhere: Schema.NullOr(Schema.Boolean),
     error: Schema.NullOr(Schema.String),
@@ -153,6 +155,18 @@ const presence = api => {
   // Best effort: a page being unloaded may not finish the call, and the lease then expires after ttlMillis.
   const leave = (threadId, session) => Effect.ignore(api.invoke('presence.leave', { thread: threadId, session }))
 
+  /**
+   * The thread's view each time it changes (`presence.changed`). A page that cannot follow it, or a stream that fails,
+   * ends quietly: the heartbeat still answers the view every `heartbeatMillis`.
+   */
+  const changes = threadId =>
+    api.stream('presence.changed', { thread: threadId }).pipe(
+      api.Stream.map(element => decodeListed(element)),
+      api.Stream.filter(listed => listed._tag === 'Some'),
+      api.Stream.map(listed => listed.value),
+      api.Stream.catch(() => api.Stream.empty),
+    )
+
   /** Whether the caller shares where it is, so the switch starts from the server's answer, not a guess. */
   const readVisibility = () =>
     Effect.match(api.invoke('presence.visibility', {}), {
@@ -189,7 +203,7 @@ const presence = api => {
       })
     })
 
-  const started = () => ({ session: newSession(), open: false, hidden: false, view: null, shareWhere: null, error: null })
+  const started = () => ({ session: newSession(), open: false, hidden: false, view: null, self: null, shareWhere: null, error: null })
 
   const transition = (state, message) => {
     switch (message._tag) {
@@ -206,7 +220,12 @@ const presence = api => {
       case 'Seen':
         // A heartbeat that landed after the tab was hidden renewed the lease: leave again, schedule nothing.
         if (state.hidden) return { state, run: [{ _tag: 'Leave' }] }
-        return { state: { ...state, view: message.view, error: null }, run: [{ _tag: 'Watch', delayMillis: message.view.heartbeatMillis }] }
+        return {
+          state: { ...state, view: message.view, self: message.view.self.participant, error: null },
+          run: [{ _tag: 'Watch', delayMillis: message.view.heartbeatMillis }],
+        }
+      case 'Changed':
+        return { state: state.hidden ? state : { ...state, view: message.view }, run: [] }
       case 'Failed':
         return { state: { ...state, error: message.error }, run: [] }
       case 'Hidden':
@@ -228,13 +247,14 @@ const presence = api => {
     }
   }
 
-  return { View, State, watch, leave, visibility, readVisibility, setVisibility, started, transition }
+  return { View, Listed, State, watch, leave, changes, visibility, readVisibility, setVisibility, started, transition }
 }
 
-const messageFields = (Schema, View) => ({
+const messageFields = (Schema, View, Listed) => ({
   ListOpened: {},
   ListClosed: {},
   Seen: { view: View },
+  Changed: { view: Listed },
   Failed: { error: Schema.String },
   Hidden: {},
   Shown: {},
@@ -271,8 +291,8 @@ const whereOf = watcher => {
 
 const effectUi = api => {
   const { Schema, Effect } = api
-  const { View, State, watch, leave, visibility, readVisibility, setVisibility, started, transition } = presence(api)
-  const Message = api.ui.UiSchema.TaggedEnum(messageFields(Schema, View))
+  const { View, Listed, State, watch, leave, changes, visibility, readVisibility, setVisibility, started, transition } = presence(api)
+  const Message = api.ui.UiSchema.TaggedEnum(messageFields(Schema, View, Listed))
   // `RunCommand` is the page's island event (`IslandEvents`): the shell owns following, the chip only asks for it.
   const Events = api.ui.UiSchema.TaggedEnum({ RunCommand: { command: Schema.String, input: Schema.Record(Schema.String, Schema.Json) } })
 
@@ -328,6 +348,7 @@ const effectUi = api => {
       ListOpened: step,
       ListClosed: step,
       Seen: step,
+      Changed: step,
       Failed: step,
       Hidden: step,
       Shown: step,
@@ -340,11 +361,23 @@ const effectUi = api => {
       PressedFollow: ($, { participant, name }) =>
         $.set({ ...$.model, open: false }).emit(Events.RunCommand({ command: 'presence.follow', input: { participant, name } })),
     },
+    // A hidden tab left the thread: it follows nothing until it is shown again.
+    subscriptions: $ =>
+      $.model.hidden
+        ? []
+        : [
+            api.ui.Subscription.make(
+              'presence-changes',
+              api.Stream.unwrap(api.params.use(params => Effect.succeed(changes(params.threadId ?? '')))).pipe(
+                api.Stream.map(view => Message.Changed({ view })),
+              ),
+            ),
+          ],
     view: (h, state) => {
       if (state.error !== null) return h.span.attr('data-presence', 'error').attr('role', 'status').attr('data-tip', state.error)
       // Until the first heartbeat answers nobody is known, not nobody watching (golden rule 19).
-      if (state.view === null) return h.span.attr('data-presence', 'reading')
-      const others = othersOf(state.view)
+      if (state.view === null || state.self === null) return h.span.attr('data-presence', 'reading')
+      const others = othersOf(state.view, state.self)
       if (others.length === 0) return h.span.attr('data-presence', 'alone')
       const people = distinct(others)
       const count = `${state.view.watching} watching`

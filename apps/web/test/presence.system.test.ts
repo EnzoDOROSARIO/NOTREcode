@@ -1,14 +1,15 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Schema } from 'effect'
-import { fill, openSession, platform, press, seeAttached, seeText, type Viewport, webmcpBrowser } from './dev-session.ts'
+import { fill, openSession, platform, press, seeAttached, seeText, type Viewport, waitStep, webmcpBrowser } from './dev-session.ts'
 import { pairedTools } from './paired-page.ts'
 
 /**
  * The "watching" chip in the real thread header (`thread.header.actions`, `plugins/presence/ui/watching.js`). Two pages
  * of the local user are one person, so both stay `alone` (the chip hides the viewer's own participant across every tab
  * of theirs). A second watcher is an active agent run: a turn parked on the demo tool's approval is listed with
- * `includeRuns`, so both pages show `2 watching`, the chip's list names the `agent`, and the chip clears on both once
- * the run ends, each page on its own 10 s heartbeat. `MAOCODE_SCREENSHOTS=1` writes
+ * `includeRuns`, so both pages show `2 watching`, the chip's list names the `agent`, and the chip clears on both within
+ * a second of the run ending: each follows `presence.changed`, which announces the run's end, instead of waiting for its
+ * next 10 s heartbeat. `MAOCODE_SCREENSHOTS=1` writes
  * `artifacts/presence-{desktop,phone}-0{1,2}-*.png`.
  */
 const variants: ReadonlyArray<Viewport> = [
@@ -77,10 +78,17 @@ describe('web: the watching chip', () => {
 
             yield* Effect.promise(() => first.getByRole('button', { name: 'Approve', exact: true }).click())
             yield* seeText(first, '#messages', 'Saved.')
-            // The run is over, so the next heartbeat on each page lists nobody but the viewer.
-            yield* Effect.all([seeAttached(first, '[data-presence="alone"]'), seeAttached(second, '[data-presence="alone"]')], {
-              concurrency: 'unbounded',
-            })
+            // The run is over: presence announces it, so both pages list nobody but the viewer within a second, well inside
+            // the 10 s heartbeat that used to carry it.
+            const left = (page: typeof first) =>
+              waitStep({
+                page,
+                step: 'the finished turn left the chip within 1 s',
+                locator: page.locator('[data-presence="alone"]'),
+                state: 'attached',
+                timeout: 1_000,
+              })
+            yield* Effect.all([left(first), left(second)], { concurrency: 'unbounded' })
             yield* Effect.promise(() => first.close())
             yield* Effect.promise(() => second.close())
           }

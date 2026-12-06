@@ -52,6 +52,8 @@ export const clientOperations: ReadonlyArray<string> = [
   'presence.list',
   'presence.watch',
   'presence.leave',
+  // The header chip follows a thread's watchers between heartbeats: the same read as presence.list, as a subscription.
+  'presence.changed',
   // Where the caller is and whether it shares it: its own preference only, never another participant's.
   'presence.visibility',
   'presence.setVisibility',

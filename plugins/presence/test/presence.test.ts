@@ -399,6 +399,85 @@ describe('presence.changed', () => {
       assert.strictEqual(yield* Queue.take(views), 1)
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
+
+  it.effect('sends a new view when a run in the thread starts or ends, and nothing for a run elsewhere', () =>
+    Effect.gen(function* () {
+      // A runs plugin whose runs start and end as the test says: `runs.list` reads the live set, `runs.watch` journals each
+      // lifecycle step and `runs.get` names a run's thread, the three reads presence makes of the real one.
+      const live = new Map<string, string>()
+      const steps = yield* Queue.unbounded<{ readonly runId: string; readonly state: string }>()
+      const runsWatch = defineOperation({
+        id: 'runs.watch',
+        kind: 'subscription',
+        input: Schema.Struct({ fromNow: Schema.optionalKey(Schema.Boolean) }),
+        output: Schema.Struct({
+          cursor: Schema.Number,
+          runId: Schema.String,
+          at: Schema.Number,
+          event: Schema.Struct({ _tag: Schema.Literal('Lifecycle'), state: Schema.String }),
+        }),
+      })
+      const runsGet = defineOperation({
+        id: 'runs.get',
+        kind: 'query',
+        input: Schema.Struct({ runId: Schema.String }),
+        output: Schema.Struct({ runId: Schema.String, threadId: Schema.NullOr(Schema.String) }),
+      })
+      const runs = definePlugin({
+        id: 'runs-fixture',
+        version: '1.0.0',
+        operations: [runsList, runsWatch, runsGet],
+        setup: Effect.succeed([
+          contribute(runsList).impl({
+            name: 'fixture',
+            strength: 'default',
+            run: input =>
+              Effect.sync(() =>
+                [...live].flatMap(([runId, threadId]) =>
+                  threadId === input.threadId ? [{ runId, kind: 'agent.turn', threadId, state: 'running', createdAt: 1_000, updatedAt: 4_000 }] : [],
+                ),
+              ),
+          }),
+          contribute(runsGet).impl({
+            name: 'fixture',
+            strength: 'default',
+            run: input => Effect.succeed({ runId: input.runId, threadId: input.runId.startsWith('elsewhere') ? 't2' : 't1' }),
+          }),
+          contribute(runsWatch).impl({
+            name: 'fixture',
+            strength: 'default',
+            run: () =>
+              Stream.fromQueue(steps).pipe(
+                Stream.map((step, cursor) => ({ cursor, runId: step.runId, at: 0, event: { _tag: 'Lifecycle' as const, state: step.state } })),
+              ),
+          }),
+        ]),
+      })
+      const kernel = yield* makeKernelWithBus([runs, makePresencePlugin()])
+      const views = yield* Queue.unbounded<ReadonlyArray<string>>()
+      yield* kernel.stream(presenceChanged, { thread: 't1' }).pipe(
+        Stream.runForEach(view =>
+          Queue.offer(
+            views,
+            view.watchers.map(watcher => watcher.participant),
+          ),
+        ),
+        Effect.forkScoped,
+      )
+      assert.deepStrictEqual(yield* Queue.take(views), [])
+
+      const step = (runId: string, state: string, threadId: string) =>
+        Effect.andThen(
+          Effect.sync(() => (state === 'running' ? live.set(runId, threadId) : live.delete(runId))),
+          Queue.offer(steps, { runId, state }),
+        )
+      yield* step('r1', 'running', 't1')
+      assert.deepStrictEqual(yield* Queue.take(views), ['run:r1'], 'the turn starting is a watcher arriving')
+      yield* step('elsewhere-1', 'running', 't2')
+      yield* step('r1', 'completed', 't1')
+      assert.deepStrictEqual(yield* Queue.take(views), [], 'the turn ending leaves at once, and a run in another thread sent nothing')
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
 })
 
 describe('watching chip (Effect UI module in the thread header, drawn in watching-ui.test.ts)', () => {

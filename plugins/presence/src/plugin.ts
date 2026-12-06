@@ -44,6 +44,9 @@ const activeStates = ['running', 'waitingApproval', 'waiting']
 /** The field of a `runs.get` answer this plugin reads: the thread an agent run works in. */
 const decodeRunThread = Schema.decodeUnknownOption(Schema.Struct({ threadId: Schema.NullOr(Schema.String) }))
 
+/** The fields of a `runs.watch` element this plugin reads: a run's lifecycle step, which starts or ends an agent watcher. */
+const decodeLifecycle = Schema.decodeUnknownOption(Schema.Struct({ runId: Schema.String, event: Schema.Struct({ _tag: Schema.Literal('Lifecycle') }) }))
+
 /** The fields of a `presence.get` answer (threads plugin) this plugin reads. */
 const decodeSubscribers = Schema.decodeUnknownOption(
   Schema.Struct({ watchers: Schema.Array(Schema.Struct({ id: Schema.String, kind: Schema.String, installation: Schema.NullOr(Schema.String) })) }),
@@ -224,6 +227,36 @@ const makePresence = (options: {
         )
       : Effect.succeed([])
 
+  /**
+   * Each lifecycle step of a run in `thread`: a turn that starts or ends is a watcher arriving or leaving, announced to
+   * this follower at once rather than at the next heartbeat. Followed only while someone follows `presence.changed`, so
+   * a server nobody watches pays nothing; no runs plugin, or a `runs.watch` this caller may not read, sends nothing.
+   */
+  const runSteps = (thread: string) =>
+    settings.includeRuns
+      ? Stream.unwrap(
+          Effect.map(Effect.service(Kernel), kernel => {
+            // A run never changes thread: each one is asked once.
+            const threads = new Map<string, boolean>()
+            const inThread = (runId: string) => {
+              const known = threads.get(runId)
+              if (known !== undefined) return Effect.succeed(known)
+              return kernel.invokeEncoded('runs.get', { runId }).pipe(
+                Effect.map(answer => Option.exists(decodeRunThread(answer), run => run.threadId === thread)),
+                Effect.catch(() => Effect.succeed(false)),
+                Effect.tap(here => Effect.sync(() => threads.set(runId, here))),
+              )
+            }
+            return kernel.streamEncoded('runs.watch', { fromNow: true }).pipe(
+              Stream.filterEffect(element =>
+                Option.match(decodeLifecycle(element), { onNone: () => Effect.succeed(false), onSome: step => inThread(step.runId) }),
+              ),
+              Stream.catch(() => Stream.empty),
+            )
+          }),
+        )
+      : Stream.empty
+
   const expireThread = (thread: string, now: number) => Effect.flatMap(store.expire({ thread, now }), removed => (removed > 0 ? announce(thread) : Effect.void))
 
   /**
@@ -395,7 +428,8 @@ const makePresence = (options: {
           Stream.filter(delivery => delivery._tag === 'Lagged' || delivery.value.thread === thread),
           Stream.mapEffect(() => list(thread)),
         )
-        return Stream.concat(first, updates)
+        // Run steps are followed from the start, beside the snapshot: a turn that ends while it is read is still seen.
+        return Stream.merge(Stream.concat(first, updates), runSteps(thread).pipe(Stream.mapEffect(() => list(thread))))
       }),
     )
 

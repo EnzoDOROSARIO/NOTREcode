@@ -6,7 +6,7 @@ import { contribute, definePlugin, type Invocation, withInvocation } from '@maoc
 import { toolsExposed } from '@maocode/mcp/contracts'
 import { makePresencePlugin, presenceList } from '@maocode/presence'
 import { SqlitePlatform } from '@maocode/storage-sqlite'
-import { Duration, Effect, FileSystem, Layer, Path, Queue, Schedule, type Schema } from 'effect'
+import { Duration, Effect, FileSystem, Layer, Path, Queue, Schedule, type Schema, Stream } from 'effect'
 import { appeared } from '../../../apps/web/test/fixtures/appeared.ts'
 import { pluginSlots } from '../../../apps/web/test/fixtures/plugin-slots.ts'
 
@@ -59,11 +59,20 @@ const fakeView = {
 }
 
 type InvokeById = (operation: string, input: Schema.Json) => Effect.Effect<unknown, unknown>
+type StreamById = (operation: string, input: Schema.Json) => Stream.Stream<unknown, unknown>
 
 const watching = { slot: 'thread.header.actions', id: 'presence.watching', module: 'ui/watching.js' }
 
-/** The chip as the page hosts it, its calls going to `invokeById`. */
-const chipOf = (invokeById: InvokeById) => pluginSlots({ plugin: 'presence', folder: 'plugins/presence', modules: [watching], fixtures: [], invokeById })
+/** The chip as the page hosts it, its calls going to `invokeById` and its subscriptions to `streamById`. */
+const chipOf = (invokeById: InvokeById, streamById?: StreamById) =>
+  pluginSlots({
+    plugin: 'presence',
+    folder: 'plugins/presence',
+    modules: [watching],
+    fixtures: [],
+    invokeById,
+    streamById,
+  })
 
 /** Makes the page's tab hidden or visible, as the browser does, and says so with `visibilitychange`. */
 const setVisibility = (state: 'hidden' | 'visible') => {
@@ -84,6 +93,46 @@ describe('the watching chip on Effect UI', () => {
       assert.strictEqual(button.getAttribute('aria-label'), '3 watching: bob, agent r1')
       assert.deepStrictEqual(calls[0]?.operation, 'presence.watch')
       assert.deepInclude(calls[0]?.input, { thread: 't1', via: 'web' })
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  it.live('follows presence.changed for its thread: the turn that ended leaves the chip at once, with no heartbeat in between', () =>
+    Effect.gen(function* () {
+      const changes = yield* Queue.unbounded<unknown>()
+      const followed: Array<{ readonly operation: string; readonly input: unknown }> = []
+      // Only the first heartbeat answers: whatever the chip draws after it came from the stream.
+      let watches = 0
+      const chip = yield* chipOf(
+        () => {
+          watches += 1
+          return watches === 1 ? Effect.succeed(fakeView) : Effect.never
+        },
+        (operation, input) => {
+          followed.push({ operation, input })
+          return Stream.fromQueue(changes)
+        },
+      )
+      const shown = yield* chip.mount(watching, { threadId: 't1' })
+      const button = yield* appeared(shown, '[data-presence="watching"] button')
+      assert.strictEqual(button.getAttribute('aria-label'), '3 watching: bob, agent r1')
+      assert.deepStrictEqual(followed, [{ operation: 'presence.changed', input: { thread: 't1' } }])
+
+      // The run ended: presence sends the thread's view without it, and the chip draws it before any heartbeat.
+      const { self: _self, joined: _joined, ...listed } = fakeView
+      yield* Queue.offer(changes, { ...listed, watching: 2, watchers: ['alice', 'bob'].map(watcher) })
+      yield* appeared(shown, '[data-presence="watching"] button[aria-label="2 watching: bob"]')
+
+      yield* Queue.offer(changes, { ...listed, watching: 1, watchers: ['alice'].map(watcher) })
+      yield* appeared(shown, '[data-presence="alone"]')
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  it.live('keeps heartbeating when the page cannot follow presence.changed', () =>
+    Effect.gen(function* () {
+      const chip = yield* chipOf(() => Effect.succeed(fakeView))
+      const shown = yield* chip.mount(watching, { threadId: 't1' })
+      const button = yield* appeared(shown, '[data-presence="watching"] button')
+      assert.strictEqual(button.getAttribute('aria-label'), '3 watching: bob, agent r1', 'a refused stream is no error: the heartbeat still answers')
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
 
