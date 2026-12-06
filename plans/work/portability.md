@@ -1,0 +1,55 @@
+# Portability: the whole setup in one export, round-tripped and diffable
+
+Owner, 2026-12-06: "easy export of the current config/profile". Golden rule 5: the whole configuration, one plugin's or
+one feature's can be exported, shared and imported, and the user always sees what differs from the defaults. The blind
+three-seat review scored portability 4 / 5 / 6 and found one real bug. Theme export itself is
+[themes-v2](themes-v2.md) T3; this plan puts themes, layouts and the rest into the configuration and profile exports.
+Ranked order: [composability §5](composability.md#5-ranked-build-order-top-10-2026-12-06). Never touches
+[config-operations-plan](config-operations-plan.md) or [config-islands-plan](config-islands-plan.md).
+
+## 1. Review claims, verified (main `vsqqklou`, 2026-12-06)
+
+| # | Claim (seat) | Verdict | Evidence |
+| - | ------------ | ------- | -------- |
+| 1 | `config.export` / `config.import` are versioned, per plugin or key, redact secrets, preview before apply, `mao1.` share string (all) | ✓ | `plugins/config/src/contracts.ts:291,338`; `plugins/config/src/service.ts:426-500` |
+| 2 | **Installed-plugin config is exported but import never applies it** (Sol) | ✓ bug | export writes `plugins.installed.<id>.config` into each row (`service.ts:459-470`); import reads `document.plugins.installed` only for ids and install hints (`service.ts:535-539`) and applies registered settings only; the row's `config` and `grant` are dropped |
+| 3 | Layouts and presets are not exported (Opus, Flash) | ✓ | `plugins/config/src/portable.ts` has no layout, preset or theme; docklayout stores layouts per device and presets per user (`packages/docklayout/src/contracts.ts:12`, `docklayout.presets.*` :66-101) |
+| 4 | Themes, packs, skills, compositions not in the export (Flash) | ✓ | no such section in `service.ts` export or `portable.ts` |
+| 5 | Profiles carry `layout` and `theme` names and have export/import/share (Flash) | ✓ | `plugins/config/src/profile-contracts.ts:167-168,258,268` |
+| 6 | `profiles.diff` emits setting rows only; theme, layout and plugin-set differences are invisible (Flash) | ✓ | `plugins/config/src/profile-diff.ts:10-22` (`ProfileDiffRow`: key, plugin, value, default, base) |
+| 7 | Profile appearance carries names the web parser maps to built-ins only (Sol) | ✓ | `apps/web/src/web/theme.ts:114-125`; fixed by themes-v2 T7 |
+| 8 | Settings registry indexes runtime and built-in schemas only (Sol) | ✓ | `plugins/config/src/registry.ts:406-412` (`makeRegistry` over `coreSettings` and `builtins`) |
+
+VISION 2.3 reads ✓ "Export, share and import the whole configuration…": claims 2–4 make it ◐ (edited by this
+review's VISION change).
+
+## 2. Decisions
+
+| #   | Decision | Status |
+| --- | -------- | ------ |
+| R1  | **Installed plugins round-trip.** The registry indexes an installed plugin's settings Schema from its manifest (the plugin-host already reads it); `config.import` previews and applies `plugins.installed.<id>.config` through that Schema, and `grant` as a pending grant a person approves (never auto-granted). A plugin not installed keeps today's hint. | `PREFERRED` |
+| R2  | **Sections beyond settings.** The export document grows optional sections, each opt-in by name (`include: ["settings", "plugins", "layouts", "themes", "packs", "skills", "compositions"]`, default `settings` + `plugins` as today): `layouts` (docklayout presets, and the current device's layout as a named preset, never another device's), `themes` (user themes as data, from themes-v2 T3), `packs` (user-defined packs and looks), `skills` (user and project skills' files, by content hash), `compositions` (operation compositions). Each section imports through its owner's operation (docklayout, themes, plugin-manager…), with the same preview-then-apply contract. | `PREFERRED` |
+| R3  | **The owner decodes its section.** `config.export` asks each section's owning plugin for its part through one operation contract (`portable.section.export` / `.import`) instead of reading their stores; a plugin that is off contributes nothing and the preview says which section was skipped and why. | `PREFERRED` |
+| R4  | **Profile diff shows everything a profile changes.** `profiles.diff` rows gain a `kind`: `setting` (today), `plugin` (on/off, installed source), `theme` (name and, with themes-v2, the resolved token diff), `layout` (preset name and panel set). The web profile page and `mao profiles diff` group by kind. | `PREFERRED` |
+| R5  | **One "export my setup" action.** Settings › Profiles › Export, `mao config export --all` and the palette produce one document with every section the user picked, a byte size, the secret aliases it names (never values) and a share string when it fits. | `PREFERRED` |
+| R6  | Memory and thread history are not configuration: they stay with `threads.export` and backup. | `DECIDED` (VISION 5.2 covers threads) |
+| R7  | Exporting another device's layout | `REJECTED`: layouts are per device by design; presets travel |
+
+## 3. Performance gates
+
+Export and import run on demand, never at boot; the floor in [composability §3](composability.md#3-performance-gates-todays-numbers-are-the-floor)
+must not move. R3's section contract is resolved lazily (no section owner module loads until an export asks), checked by
+the boot-closure test of composability P6.
+
+## 4. Slices (failing-first)
+
+| Slice | What | Fails first | Depends | State |
+| ----- | ---- | ----------- | ------- | ----- |
+| R1 | Installed-plugin config import (bug) | `plugins/config/test/portable-installed.test.ts`: export an installation with an installed plugin's config, import into a fresh home with the plugin installed: the value is set (today: unset); grants arrive pending | — | open |
+| R2a | `portable.section` contract and the `layouts` section (docklayout) | `packages/docklayout/test/portable.test.ts`: presets export → import equal; a device layout exports as a named preset | — | open |
+| R2b | `themes` section | `plugins/themes/test/portable.test.ts` (shared with themes-v2 T3) | themes-v2 T3 | open |
+| R2c | `packs`, `skills`, `compositions` sections | one test per owner, round trip and a skipped-section preview when the owner is off | R2a | open |
+| R4 | Profile diff kinds | `plugins/config/test/profile-diff.test.ts`: two profiles differing only by theme and one plugin produce two rows (today: zero) | — | open |
+| R5 | One export action on web, CLI and palette | `apps/cli/test/config-export-all.test.ts` and a web scene | R1, R2a | open |
+
+Resume here: nothing built; R1 and R4 are independent and small, start them first.
