@@ -7,6 +7,9 @@ import { writeFileSync } from 'node:fs'
  */
 let claimed = false
 
+/** Whether `titleProcess` named this process already: a deferred first name (`afterMs`) never overwrites it. */
+let titled = false
+
 /**
  * Takes ownership of this process's name, for the modules a runtime starts as an entry point: `apps/cli/src/main.ts`
  * (every `mao` command, `mao server run`, `mao __supervisor`), the supervisor's own `daemon.ts` entry, and the isolated
@@ -38,17 +41,32 @@ export const claimProcessName = (): void => {
  *
  * Only a claimed process is renamed (`claimProcessName`): a test runner that imports `mao tui` and starts it in-process,
  * or a daemon hosting a command, keeps the name it already has.
+ *
+ * `afterMs` names the process once it has run that long, unless something titled it first: on macOS the setter costs
+ * about 10 ms (libuv loads the frameworks that rename a process: 9.8-10.2 ms on an Apple M4 against 0.1 ms on Linux,
+ * 2026-12-06), which a one-shot `mao threads list` paid on every run for a name nobody sees. A command still running
+ * after the delay is named as before, one that names itself sooner (`mao serve <url>`, the daemon, the TUI) keeps its
+ * own name, and the timer never keeps the process alive.
  */
-export const titleProcess = (title: string): void => {
+export const titleProcess = (title: string, options: { readonly afterMs?: number } = {}): void => {
   if (!claimed) return
+  if (options.afterMs !== undefined) {
+    const timer = setTimeout(() => {
+      if (!titled) titleProcess(title)
+    }, options.afterMs)
+    timer.unref()
+    return
+  }
   const host = globalThis.process
   if (host === undefined) return
+  titled = true
   host.title = title
   if (host.platform !== 'linux') return
   try {
     // The kernel truncates to 15 bytes; a runtime without `/proc` (a sandbox, another OS behind a remote layer) keeps
-    // the title above, which is what `args` shows.
-    writeFileSync('/proc/self/comm', `${title}\n`)
+    // the title above, which is what `args` shows. No trailing newline: the kernel keeps it, so a title under 15 bytes
+    // read back as `mao threads?` in `ps`.
+    writeFileSync('/proc/self/comm', title)
   } catch {
     return
   }

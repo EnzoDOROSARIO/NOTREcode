@@ -56,8 +56,9 @@ const args = globalThis.process?.argv.slice(2) ?? []
 // Named before anything else loads: `ps -o comm=` and a desktop monitor read the kernel's name, not argv, so an unnamed
 // process shows `MainThread` (Node's main thread) or the executable's file name (Bun). Each command refines this once it
 // knows its port, project or plugin. This entry owns the name: a test runner that imports a command keeps its own.
+// On macOS the setter costs ~10 ms, so a command is named there once it outlives a brief run (`afterMs`).
 claimProcessName()
-titleProcess(titleFromArgs(args))
+titleProcess(titleFromArgs(args), globalThis.process?.platform === 'darwin' ? { afterMs: 250 } : {})
 // The build `mao-lkg` starts takes the full path even here: its boot warns when the installation's data is newer.
 const launchedAsLkg = (globalThis.process?.env.MAOCODE_LKG_ID ?? '') !== ''
 /** The opt-in boot trace is armed here: its first row predates the runtime it measures (`start.ts`). */

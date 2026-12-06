@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, Option, Path, Schedule } from 'effect'
+import { Effect, Option, Path, Schedule, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { scratch } from './harness.ts'
 
@@ -85,6 +85,44 @@ describe('process names', () => {
         'ps -o comm= names a process that titled itself',
       )
       assert.strictEqual(comm, title)
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  /**
+   * On macOS the entry names a command only once it outlives a brief run (`titleProcess` with `afterMs`): the setter costs about
+   * 10 ms there. A command that names itself before the delay (`mao serve <url>`, the daemon) must keep that name, and
+   * one that never does still gets the deferred one.
+   */
+  it.live('a deferred first name yields to one the command set itself, and names a command that set none', () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      const runner = path.join(import.meta.dirname, '..', '..', '..', 'packages', 'host', 'src', 'process-name.ts')
+      const named = (script: string, expected: string) =>
+        Effect.gen(function* () {
+          const child = yield* spawner.spawn(
+            ChildProcess.make(
+              globalThis.process?.execPath ?? 'node',
+              [
+                '--input-type=module',
+                '-e',
+                // `ready` is printed after the deferred timer had its turn, so `ps` reads the name that stays.
+                `import { claimProcessName, titleProcess } from ${JSON.stringify(runner)}; claimProcessName(); ${script}; setTimeout(() => console.log('ready'), 20); setTimeout(() => {}, 60_000)`,
+              ],
+              { killSignal: 'SIGKILL' },
+            ),
+          )
+          yield* Effect.addFinalizer(() => child.kill({ killSignal: 'SIGKILL' }).pipe(Effect.ignore))
+          yield* child.stdout.pipe(
+            Stream.decodeText(),
+            Stream.splitLines,
+            Stream.filter(line => line === 'ready'),
+            Stream.runHead,
+          )
+          assert.strictEqual(yield* psField({ field: 'comm', pid: Number(child.pid) }), expected)
+        })
+      yield* named(`titleProcess('mao early', { afterMs: 0 }); titleProcess('mao refined')`, 'mao refined')
+      yield* named(`titleProcess('mao later', { afterMs: 0 })`, 'mao later')
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 })
