@@ -186,6 +186,10 @@ describe('the web command catalog', () => {
       'settings.tab',
       'shortcuts.open',
       'sidebar.collapse',
+      // The status bar's items (owner round 35): its items menu, a drag between two items, a menu row's hide or add.
+      'status.hide',
+      'status.menu',
+      'status.move',
       // A tab's menu and its entries (`shell/tab-menu-view.ts`): the layout and the thread entries a person runs from a tab.
       'tab.close',
       'tab.closeothers',

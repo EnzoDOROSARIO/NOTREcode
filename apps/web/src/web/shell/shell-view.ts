@@ -42,9 +42,11 @@ import { paletteFrame } from './palette-frame.ts'
 import { draftKind } from './plugin-contributions.ts'
 import { makeRegion, type RegionOptions, ShellRegions } from './regions.ts'
 import { SettingsSectionsPart } from './settings-sections-part.ts'
+import { StatusItems } from './status-items.ts'
 import { TabMenu } from './tab-menu.ts'
 import { type ShellBodyRequirements, ShellLayout, type ShellRegistry, shellKinds, shellSlots, slotBudget } from './shell-layout.ts'
 import { ShellMessage, type ShellModel } from './shell-model.ts'
+import { pageCommandId } from '../ui-control/palette-command.ts'
 import { modelShortName } from './model-short-name.ts'
 import { PanelActions } from './panel-actions.ts'
 import { ShellRead } from './shell-read.ts'
@@ -740,12 +742,39 @@ export const makeShellView = (options: ShellViewOptions) => {
                   .children(
                     webmcpStrip(h, model, true),
                     layoutView(h, model.panels, { wrap: toPanels, part: 'status' }),
+                    // The plugins' items, each declared data a person drags into order or takes off the bar
+                    // (`status-items.ts`); the menu at the end lists them all, the ones offered hidden included.
                     filled(shellSlots.statusbar)
-                      ? slot(h, model, {
+                      ? region(h, model, {
                           name: shellSlots.statusbar,
                           input: {},
                           key: 'statusbar',
+                          core: {},
+                          drag: StatusItems.drag,
+                          dragAxis: 'row',
+                          onDrop: (item, onto) => ShellMessage.RanStatusMenu({ command: { id: pageCommandId('status.move'), input: { item, before: onto } } }),
                         })
+                      : null,
+                    filled(shellSlots.statusbar)
+                      ? h.button
+                          .attr('type', 'button')
+                          .attr('id', 'status-items-menu')
+                          .attr('aria-label', 'Status bar items')
+                          .attr('aria-haspopup', 'menu')
+                          .attr('aria-expanded', String(model.statusMenu))
+                          .attr('data-tip', 'Status bar items')
+                          .class(shellStyles.statusMenuButton)
+                          .on('click', ShellMessage.RanStatusMenu({ command: { id: pageCommandId('status.menu'), input: { open: !model.statusMenu } } }))
+                          .children(h.span.class(iconMasks.settings).attr('aria-hidden', 'true'))
+                      : null,
+                    filled(shellSlots.statusbar)
+                      ? StatusItems.menu(
+                          h,
+                          model,
+                          registry
+                            .slotItems(shellSlots.statusbar)
+                            .map(item => ({ id: item.id, title: item.title ?? item.id, hiddenByDefault: item.hiddenByDefault })),
+                        )
                       : null,
                   ),
             },

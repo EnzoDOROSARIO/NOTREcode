@@ -1831,6 +1831,36 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     palette: () => [{ label: 'Reset rail', keywords: 'rail folders hidden default reset sidebar', input: empty, onQuery: true }],
   }),
   action({
+    name: 'status.menu',
+    webmcpLocal: true,
+    title: "Open the status bar's items menu",
+    description:
+      "Opens (`open: true`) or closes the status bar's items menu, as its icon at the bar's end does: one checked row per status bar item, the ones offered hidden (a host reading) unchecked. page.status.hide is what a row runs.",
+    input: Schema.Struct({ open: Schema.optionalKey(Schema.Boolean) }),
+    run: call => [call.m.ToggledStatusMenu({ open: call.input.open ?? !call.model.statusMenu })],
+    palette: () => [
+      { label: 'Status bar items…', keywords: 'status bar items chips add remove hide show host cpu memory disk', input: { open: true }, onQuery: true },
+    ],
+  }),
+  action({
+    name: 'status.move',
+    webmcpLocal: true,
+    title: 'Move a status bar item',
+    description:
+      'Moves a status bar item (`item`, its slot item id: `keep-awake.chip`; ui.contributions lists them) before another one (`before`; left out or empty, to the end), as dragging it onto that item does. Written to `web.regions`, so every open page follows. Run only when the user asked.',
+    input: Schema.Struct({ item: Schema.NonEmptyString, before: Schema.optionalKey(Schema.String) }),
+    run: call => [call.m.MovedStatusItem({ item: call.input.item, before: call.input.before ?? '' })],
+  }),
+  action({
+    name: 'status.hide',
+    webmcpLocal: true,
+    title: 'Hide or add a status bar item',
+    description:
+      "Takes a status bar item off the bar (`hidden: true`) or puts it back (`false`), an item offered hidden (a host reading) included, as a row of the status bar's items menu does. Written to `web.regions`, so every open page follows. Run only when the user asked.",
+    input: Schema.Struct({ item: Schema.NonEmptyString, hidden: Schema.Boolean }),
+    run: call => [call.m.HidStatusItem({ item: call.input.item, hidden: call.input.hidden })],
+  }),
+  action({
     name: 'thread.rename',
     webmcpLocal: true,
     title: 'Rename a thread',
@@ -2144,6 +2174,8 @@ export const paletteless = {
   'presence.unfollow': 'the follow bar’s Stop runs it, and any own key, wheel or press ends following',
   'thread.rename': 'a thread tab’s Edit title (page.tab.rename, listed) and the thread list’s Rename run it',
   'panel.rename': 'a rail item’s or a tab’s Rename (page.tab.rename, listed) runs it',
+  'status.move': 'it needs two items: a drag between two status bar items runs it',
+  'status.hide': "it needs an item: a row of the status bar's items menu (page.status.menu, listed) runs it",
   'thread.mark': 'it needs a thread id: a thread tab’s Change status › and the thread list’s row menu run it',
   'thread.mention': 'it needs a thread id: a thread tab’s @Mention thread runs it, and the message box completes `@thread:`',
   'palette.open': 'the palette is open already',

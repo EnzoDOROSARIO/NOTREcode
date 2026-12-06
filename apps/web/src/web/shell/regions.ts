@@ -2,7 +2,7 @@ import type { View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { slotWhenHolds } from '@maocode/runtime-contracts/slot-when'
 import type { UiContribution } from '@maocode/runtime-contracts/ui'
-import { resolveSlot } from '@maocode/docklayout/order'
+import { resolveSlot, type SlotOrderable } from '@maocode/docklayout/order'
 import type { Panel } from '@maocode/docklayout/tree'
 import type { SlotItem } from '@maocode/docklayout/ui/body'
 import type { LayoutMessage } from '@maocode/docklayout/ui/model'
@@ -13,6 +13,7 @@ import type { KernelClient } from '../kernel-client.ts'
 import type { CommandItem } from './chrome.ts'
 import type { ShellBodyRequirements, ShellRegistry } from './shell-layout.ts'
 import { type RegionLayout, ShellMessage, type ShellModel } from './shell-model.ts'
+import { StatusItems } from './status-items.ts'
 import { type composerPopoverSlot, threadCoreItems, type ThreadRegionName } from './thread/thread-regions.ts'
 
 /**
@@ -26,16 +27,29 @@ import { type composerPopoverSlot, threadCoreItems, type ThreadRegionName } from
  */
 
 /**
- * A region's settled items with `web.regions` applied: the hidden ones dropped, the ones `order` names first in that
- * order, the rest after them as the slot settled them. An id no item has is ignored, so a plugin turned off leaves no gap.
+ * A region's settled items with `web.regions` applied: the hidden ones dropped (and the ones offered hidden,
+ * `hiddenByDefault`, until `shown` names them), the ones `order` names first in that order, the rest after them as the
+ * slot settled them. An id no item has is ignored, so a plugin turned off leaves no gap.
  */
-const arranged = <Item extends { readonly id: string }>(items: ReadonlyArray<Item>, prefs: RegionLayout[string] | undefined): ReadonlyArray<Item> => {
-  if (prefs === undefined) return items
-  const hidden = new Set(prefs.hidden ?? [])
-  const shown = items.filter(item => !hidden.has(item.id))
+const arranged = <Item extends { readonly id: string; readonly hiddenByDefault?: boolean | undefined }>(
+  items: ReadonlyArray<Item>,
+  prefs: RegionLayout[string] | undefined,
+): ReadonlyArray<Item> => {
+  const shown = items.filter(item => !StatusItems.isHidden(prefs, item))
+  if (prefs === undefined) return shown
   const order = prefs.order ?? []
   const first = order.flatMap(id => shown.filter(item => item.id === id))
   return [...first, ...shown.filter(item => !order.includes(item.id))]
+}
+
+/** The ids a region with no core item draws, in order, once `web.regions` applied: what a move is computed against. */
+const drawnIds = <Item extends SlotOrderable & { readonly hiddenByDefault?: boolean | undefined }>(
+  items: ReadonlyArray<Item>,
+  prefs: RegionLayout[string] | undefined,
+) => arranged(resolveSlot(items).ordered, prefs).map(item => item.id)
+
+export class Regions {
+  static readonly drawnIds = drawnIds
 }
 
 /** The regions, by the name a plugin says in `contributeUi`: `shell.<part>`. */
@@ -56,8 +70,8 @@ export type ShellRegions = typeof ShellRegions
 /** One region's name: what `data-ui-region` carries and what a plugin fills. */
 type ShellRegionName = ShellRegions[keyof ShellRegions]
 
-/** A region this view draws: one of the shell's, or one of the thread panel's (`thread/thread-regions.ts`). */
-type RegionName = ShellRegionName | ThreadRegionName | typeof composerPopoverSlot
+/** A region this view draws: one of the shell's, one of the thread panel's (`thread/thread-regions.ts`), the composer's popover or the status bar's items. */
+type RegionName = ShellRegionName | ThreadRegionName | typeof composerPopoverSlot | typeof StatusItems.slot
 
 type ShellSlotItem = Extract<UiContribution, { readonly _tag: 'SlotItem' }>
 
@@ -109,6 +123,14 @@ const styles = {
   // A draggable item needs a box of its own (a `display: contents` element starts no drag); it centres its control as
   // the rail foot's column does.
   dragged: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'center' }),
+  // A status bar item: a box of its own in the row; another item dropped on it goes before it.
+  // An item that draws nothing now (keep-awake while the machine is idle) takes no room and no gap in the row.
+  draggedRow: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    minWidth: 0,
+    '&:not(:has(:is(button, a, span, p, img, svg, [role])))': { display: 'none' },
+  }),
 }
 
 type H = Html.H<ShellMessage>
@@ -155,6 +177,10 @@ export interface RegionOptions {
   readonly pick?: { readonly only: ReadonlyArray<string> } | { readonly except: ReadonlyArray<string> } | undefined
   /** An HTML drag data type: each item's wrapper drags its id with it, so another region of the slot takes it. */
   readonly drag?: string | undefined
+  /** How a dragged item's wrapper lays out: the rail foot's column (default) or a status bar's row. */
+  readonly dragAxis?: 'column' | 'row' | undefined
+  /** An item of this region dropped on another one (`onto`): what the region makes of it. Needs `drag`. */
+  readonly onDrop?: ((item: string, onto: string) => ShellMessage | undefined) | undefined
 }
 
 /**
@@ -192,9 +218,20 @@ export const makeRegion = (options: { readonly registry: ShellRegistry }) => {
           }
           const wrapper = h.div
             .key(item.id)
-            .class(input.drag === undefined ? styles.contents : styles.dragged)
+            .class(input.drag === undefined ? styles.contents : input.dragAxis === 'row' ? styles.draggedRow : styles.dragged)
             .attr('data-ui-item', item.id)
-          return (input.drag === undefined ? wrapper : wrapper.draggable({ [input.drag]: item.id }, { effectAllowed: 'move' })).children(drawn())
+          const drag = input.drag
+          if (drag === undefined) return wrapper.children(drawn())
+          const dragged = wrapper.draggable({ [drag]: item.id }, { effectAllowed: 'move' })
+          const onDrop = input.onDrop
+          return (
+            onDrop === undefined
+              ? dragged
+              : dragged.dropTarget({ accepts: [drag], dropEffect: 'move' }).on('drop', drop => {
+                  const moved = drop.data[drag]
+                  return moved === undefined || moved === '' || moved === item.id ? undefined : onDrop(moved, item.id)
+                })
+          ).children(drawn())
         }),
       )
   }

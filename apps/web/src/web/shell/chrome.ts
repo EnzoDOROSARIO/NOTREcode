@@ -132,6 +132,25 @@ export const shellStyles = {
     touch: { '& :is(button, a, [role="button"])': { minWidth: '44px', minHeight: '44px' } },
     phone: { '& :is(button, a, [role="button"])': { minWidth: '44px', minHeight: '44px' } },
   }),
+  // The status bar's items menu (VS Code's status bar menu): a quiet 20 px icon at the bar's end.
+  statusMenuButton: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '20px',
+    height: '20px',
+    marginLeft: 'auto',
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg-subtle',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+    '&[aria-expanded="true"]': { backgroundColor: 'bg-hover', color: 'fg' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
+    '& > span': { width: '12px', height: '12px' },
+  }),
   sidebarSlot: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, paddingInline: 1, paddingBlock: 1 }),
   // The drawer's threads: rows like its controls, scrolling on their own so the app's controls stay reachable.
   drawerThreads: css.class({

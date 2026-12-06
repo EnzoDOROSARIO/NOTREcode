@@ -500,6 +500,11 @@ export const UiContribution = Schema.Union([
      * being drawn is its work, such as the watching chip that renews this page's watch. Default false.
      */
     pinned: Schema.optionalKey(Schema.Boolean),
+    /**
+     * Offered, not drawn, until a person adds it (the status bar's items menu writes `web.regions` › `shown`): for an item
+     * that spends machine time while it draws, such as a host reading polled every few seconds. Default false.
+     */
+    hiddenByDefault: Schema.optionalKey(Schema.Boolean),
     source: Schema.Union([...sources, CommandSource]),
   }),
   /**

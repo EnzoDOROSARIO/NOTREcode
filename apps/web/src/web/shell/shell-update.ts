@@ -25,6 +25,8 @@ import { type ShellBodyRequirements, ShellLayout, shellKinds } from './shell-lay
 import { ShellMessage, type ShellModel } from './shell-model.ts'
 import { ShellRead } from './shell-read.ts'
 import { pageRegistry as registry } from './page-registry.ts'
+import { Regions } from './regions.ts'
+import { StatusItems } from './status-items.ts'
 import { TabMenu } from './tab-menu.ts'
 import { ThemePart } from './theme-part.ts'
 import { showThread, type ThreadPanelMessage, type ThreadPanelOut, ThreadPanelPart } from './thread/thread-panel-part.ts'
@@ -51,7 +53,15 @@ class RetryConnection extends Command.Service<RetryConnection>()('RetryConnectio
 }
 
 /** What every shell Command needs, provided once by the root: the page's connection and the layout's store. */
-export const shellCommands = Layer.mergeAll(ThreadPanelPart.layer, ThemePart.layer, ChromeParts.layer, TabMenu.layer, layoutCommands, RetryConnection.layer)
+export const shellCommands = Layer.mergeAll(
+  ThreadPanelPart.layer,
+  ThemePart.layer,
+  ChromeParts.layer,
+  TabMenu.layer,
+  StatusItems.save.layer,
+  layoutCommands,
+  RetryConnection.layer,
+)
 
 type ShellServices = Layer.Success<typeof shellCommands>
 type ShellCommand = Command.Command<ShellMessage | Component.Noop, ShellServices>
@@ -729,6 +739,23 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         return step({ ...model, settingsIndex: message.index })
       case 'ReceivedRegionLayout':
         return step({ ...model, regionLayout: message.layout })
+      case 'MovedStatusItem': {
+        const slot = StatusItems.slot
+        const prefs = model.regionLayout[slot]
+        const drawn = Regions.drawnIds(options.registry.slotItems(slot), prefs)
+        const layout = { ...model.regionLayout, [slot]: StatusItems.moved({ prefs, drawn, item: message.item, before: message.before }) }
+        return step({ ...model, regionLayout: layout }, [StatusItems.save.make({ layout })])
+      }
+      case 'HidStatusItem': {
+        const slot = StatusItems.slot
+        const entry = options.registry.slotItems(slot).find(item => item.id === message.item) ?? { id: message.item }
+        const layout = { ...model.regionLayout, [slot]: StatusItems.toggled({ prefs: model.regionLayout[slot], entry, hidden: message.hidden }) }
+        return step({ ...model, regionLayout: layout }, [StatusItems.save.make({ layout })])
+      }
+      case 'ToggledStatusMenu':
+        return step({ ...model, statusMenu: message.open })
+      case 'RanStatusMenu':
+        return runCommand({ ...model, statusMenu: false }, message.command)
       case 'ReceivedPanelNames':
         return step({ ...model, panelNames: message.names })
       case 'RenamedPanel': {
@@ -1119,6 +1146,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       pluginsLoaded: false,
       settingsExpanded: false,
       regionLayout: {},
+      statusMenu: false,
       panelNames: {},
       settingsOpensIn: 'tab',
       settingsRestoring: false,

@@ -35,8 +35,16 @@ import { ThreadAct } from './thread-tab-act.ts'
  * run, review, picker and palette state from it. Every stateful child is a part whose Model sits under its field.
  */
 
-/** One region's `web.regions` entry: the item ids it hides, and the ids it draws first, in that order. */
-const RegionPrefs = Schema.Struct({ hidden: Schema.optionalKey(Schema.Array(Schema.String)), order: Schema.optionalKey(Schema.Array(Schema.String)) })
+/**
+ * One region's `web.regions` entry: the item ids it hides, the ids it draws first in that order, and the items offered
+ * hidden (`SlotItem.hiddenByDefault`) that a person added.
+ */
+export const RegionPrefs = Schema.Struct({
+  hidden: Schema.optionalKey(Schema.Array(Schema.String)),
+  order: Schema.optionalKey(Schema.Array(Schema.String)),
+  shown: Schema.optionalKey(Schema.Array(Schema.String)),
+})
+export type RegionPrefs = typeof RegionPrefs.Type
 
 /** `web.regions`: what a person set per region, by its slot name. */
 export const RegionLayout = Schema.Record(Schema.String, RegionPrefs)
@@ -94,6 +102,8 @@ export const ShellModel = Schema.Struct({
   settingsTab: Schema.String,
   /** `web.regions`: the region items a person hid or moved first, by region. */
   regionLayout: RegionLayout,
+  /** The status bar's items menu is open (`page.status.menu`). */
+  statusMenu: Schema.Boolean,
   /** The person's names for panel kinds (`web.panelNames`), which the registry draws everywhere a kind is named. */
   panelNames: Schema.Record(Schema.String, Schema.String),
   /** Where Settings opens (`web.settingsOpensIn`): a tab (the default) or the dialog over the page. */
@@ -239,6 +249,14 @@ export const ShellMessage = UiSchema.TaggedEnum({
   OpenedSettings: {},
   ReceivedSettingsPlacement: { opensIn: Schema.Literals(['tab', 'overlay']) },
   ReceivedRegionLayout: { layout: RegionLayout },
+  /** `page.status.move`: a status bar item goes before another one (`''`: last), as a drag between them does. */
+  MovedStatusItem: { item: Schema.String, before: Schema.String },
+  /** `page.status.hide`: a status bar item leaves the bar, or comes back (one offered hidden is added). */
+  HidStatusItem: { item: Schema.String, hidden: Schema.Boolean },
+  /** `page.status.menu`: the status bar's items menu opens or closes. */
+  ToggledStatusMenu: { open: Schema.Boolean },
+  /** An entry of that menu: the page command it stands for, run as a palette row runs one. */
+  RanStatusMenu: { command: PaletteCommand },
   ReceivedPanelNames: { names: Schema.Record(Schema.String, Schema.String) },
   /** `page.panel.rename`: the person's name for a panel kind; `''` gives back the plugin's. */
   RenamedPanel: { kind: Schema.String, title: Schema.String },

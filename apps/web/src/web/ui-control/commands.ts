@@ -73,6 +73,10 @@ const specs = {
   'rail.hide': { affects: ['layout.docks'] },
   'rail.reset': { affects: ['layout.docks'] },
   'sidebar.collapse': { affects: ['layout.docks'] },
+  // The status bar's items (`web.regions['statusbar.items']`) and its items menu.
+  'status.menu': { affects: [Overlays] },
+  'status.move': { affects: ['kernel'] },
+  'status.hide': { affects: ['kernel'] },
   'thread.rename': { affects: [Tabs] },
   // The person's name for a kind (`web.panelNames`): the rail and the tabs draw it.
   'panel.rename': { affects: [Tabs, 'kernel'] },
