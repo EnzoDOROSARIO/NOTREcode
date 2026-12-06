@@ -1,7 +1,9 @@
 import { Command, Subscription, UiSchema } from '@effect/ui'
-import { Effect, Schema, Stream } from 'effect'
+import { viewer } from '@maocode/web-plugin/viewer'
+import { type Context, Effect, Schema, Stream } from 'effect'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
+import { PageUrl } from '../url-state.ts'
 import { editable } from './key-sequence.ts'
 
 /**
@@ -112,6 +114,21 @@ export const OnboardingMessage = UiSchema.TaggedEnum({
 export type OnboardingMessage = typeof OnboardingMessage.Type
 
 /**
+ * A brand-new installation's first visit hands over to the setup page (`?setup`), replacing this entry so Back does not
+ * come back to it; the check and its contracts load only while setup is incomplete on the host's own browser, and an
+ * invitation's guest never gets it.
+ */
+const openSetupOnFirstVisit = (client: Context.Service.Shape<typeof KernelClient>, complete: boolean) =>
+  complete || viewer.remote
+    ? Effect.void
+    : Effect.promise(() => import('../setup-first-visit.ts')).pipe(
+        Effect.flatMap(({ SetupFirstVisit }) =>
+          SetupFirstVisit.check(client, { complete, remote: viewer.remote, owner: SetupFirstVisit.owner(viewer.participant) }),
+        ),
+        Effect.flatMap(opens => (opens ? Effect.sync(() => PageUrl.go({ setup: '' }, 'replace')).pipe(Effect.andThen(Effect.never)) : Effect.void)),
+      )
+
+/**
  * The checklist, called by contract. The contract module loads with the first status read, not with the page: it carries
  * the plugin-manager contracts (19 kB gz, over half the page's headroom), and the shell only needs the answer.
  */
@@ -122,6 +139,7 @@ class LoadOnboarding extends Command.Service<LoadOnboarding>()('LoadOnboarding',
       return () =>
         Effect.promise(() => import('@maocode/plugin-manager/contracts')).pipe(
           Effect.flatMap(({ onboardingStatus }) => client.invoke(onboardingStatus, {})),
+          Effect.tap(report => openSetupOnFirstVisit(client, report.complete)),
           Effect.match({
             onSuccess: report => {
               const step = report.steps.find(candidate => !candidate.optional && candidate.status === 'todo')

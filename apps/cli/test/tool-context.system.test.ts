@@ -194,7 +194,8 @@ describe('tool context per channel', () => {
           const dev = yield* spawner.spawn(
             ChildProcess.make(node, ['apps/web/src/dev.ts', '--port', '0', '--server-port', '0', '--home', `${scratch}/dev-home`], {
               cwd: root,
-              env: { MAOCODE_OPEN: '0' },
+              // A fresh dev home would open `?setup` on its first visit; this page drives the shell.
+              env: { MAOCODE_OPEN: '0', MAOCODE_WEB_SETUP_OPENS: 'never' },
               extendEnv: true,
               killSignal: 'SIGKILL',
             }),

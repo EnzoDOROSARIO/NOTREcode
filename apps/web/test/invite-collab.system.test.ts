@@ -4,7 +4,7 @@ import { chromium, type Browser, type BrowserContext, type Page } from '@playwri
 import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { platform } from './dev-session.ts'
-import { servedBundle } from './served-app.ts'
+import { servedBundle, setupLeft } from './served-app.ts'
 
 /**
  * Two browsers, one thread, one real `mao serve` (plan invite-collab C8): the owner at 1280 px invites one person named
@@ -265,7 +265,7 @@ describe('web: two browsers, one invitation', () => {
           yield* fs.writeFileString(
             path.join(serveHome, 'config.json'),
             `${JSON.stringify(
-              {
+              setupLeft({
                 participant: { id: 'owner', kind: 'human' },
                 server: {
                   host: '127.0.0.1',
@@ -284,7 +284,7 @@ describe('web: two browsers, one invitation', () => {
                     'web-auth': { config: { publicUrl } },
                   },
                 },
-              },
+              }),
               null,
               2,
             )}\n`,

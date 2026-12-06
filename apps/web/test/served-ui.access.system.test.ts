@@ -3,7 +3,7 @@ import { chromium, type Browser, type Page } from '@playwright/test'
 import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { platform } from './dev-session.ts'
-import { servedBundle } from './served-app.ts'
+import { servedBundle, setupLeft } from './served-app.ts'
 
 /**
  * "Request access" on the served sign-in page, two browser viewports and a real `mao serve`: the visitor asks, the owner
@@ -175,7 +175,7 @@ describe('web: requesting access from the sign-in page', () => {
           yield* fs.writeFileString(
             path.join(home, 'config.json'),
             `${JSON.stringify(
-              {
+              setupLeft({
                 participant: { id: 'owner', kind: 'human' },
                 server: {
                   host: '127.0.0.1',
@@ -185,7 +185,7 @@ describe('web: requesting access from the sign-in page', () => {
                 },
                 // The subject is the sign-in screen itself, which this machine's page skips by default.
                 plugins: { builtin: { 'web-auth': { config: { localSignIn: true } } } },
-              },
+              }),
               null,
               2,
             )}\n`,

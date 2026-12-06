@@ -133,6 +133,8 @@ export const devConfig = (options: {
   readonly allowUnenforcedNetwork?: boolean | undefined
   /** `web.settingsOpensIn`: the browser suites written against the Settings dialog keep it (`overlay`). */
   readonly settingsOpensIn?: string | undefined
+  /** `web.setupOpens`: the browser suites written against a fresh home's shell keep it from opening `?setup` (`never`). */
+  readonly setupOpens?: string | undefined
   /** `MAOCODE_WEB_OWNER=1`: the page holds the owner's authority, as `mao serve` on loopback gives it (owner-only views). */
   readonly owner?: boolean | undefined
 }) => {
@@ -149,7 +151,10 @@ export const devConfig = (options: {
   if (options.modelsAccounts !== undefined) builtin.models = { config: { accounts: options.modelsAccounts } }
   if (options.webmcpReads === true) builtin.webmcp = { config: { reads: true } }
   if (options.defaultModel !== undefined) builtin['agent-loop'] = { config: { defaultModel: options.defaultModel } }
-  if (options.settingsOpensIn !== undefined) builtin.web = { config: { settingsOpensIn: options.settingsOpensIn } }
+  const web: Record<string, string> = {}
+  if (options.settingsOpensIn !== undefined) web.settingsOpensIn = options.settingsOpensIn
+  if (options.setupOpens !== undefined) web.setupOpens = options.setupOpens
+  if (Object.keys(web).length > 0) builtin.web = { config: web }
   // A dev or test home is scratch (golden rule 18): the owner's DSH keys stay unread, and their names off its screenshots.
   builtin['ai-accounts'] = { ...builtin['ai-accounts'], config: { dshCredentials: false } }
   const plugins =
@@ -245,6 +250,8 @@ export const startDev = Effect.fn('web dev start')(function* (options: DevOption
   const webmcpReads = Option.getOrUndefined(yield* Config.option(Config.String('MAOCODE_WEB_WEBMCP_READS'))) === '1'
   // `MAOCODE_WEB_SETTINGS_OPENS_IN=overlay`: Settings opens as the dialog over the page instead of a tab.
   const settingsOpensIn = Option.getOrUndefined(yield* Config.option(Config.Literals(['tab', 'overlay'], 'MAOCODE_WEB_SETTINGS_OPENS_IN')))
+  // `MAOCODE_WEB_SETUP_OPENS=never`: a fresh home's first visit stays on the shell instead of opening `?setup`.
+  const setupOpens = Option.getOrUndefined(yield* Config.option(Config.Literals(['first-visit', 'never'], 'MAOCODE_WEB_SETUP_OPENS')))
   // `MAOCODE_WEB_OWNER=1`: the page speaks as the installation owner (a terminal, approvals), as on `mao serve` at this machine.
   const owner = Option.getOrUndefined(yield* Config.option(Config.String('MAOCODE_WEB_OWNER'))) === '1'
   if ((secondParticipant === undefined) !== (secondToken === undefined))
@@ -266,6 +273,7 @@ export const startDev = Effect.fn('web dev start')(function* (options: DevOption
           webmcpReads,
           allowUnenforcedNetwork,
           settingsOpensIn,
+          setupOpens,
           owner,
         }),
       }),

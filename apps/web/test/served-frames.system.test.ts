@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { chromium, type Browser, type Page } from '@playwright/test'
 import { Effect, FileSystem, Option, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { servedBundle } from './served-app.ts'
+import { servedBundle, setupLeft } from './served-app.ts'
 import { platform, type Viewport } from './dev-session.ts'
 import { servedPairedTools } from './paired-page.ts'
 
@@ -141,7 +141,7 @@ describe('web: plugin frames on the served UI', () => {
           yield* fs.writeFileString(
             path.join(home, 'config.json'),
             `${JSON.stringify(
-              {
+              setupLeft({
                 participant: { id: 'owner', kind: 'human' },
                 // Off by default, and their panels are the frames this test opens.
                 plugins: { builtin: { backlog: { enabled: true }, 'task-collab': { enabled: true } } },
@@ -151,7 +151,7 @@ describe('web: plugin frames on the served UI', () => {
                   tokens: [{ token: 'secret:OWNER', participant: { id: 'owner', kind: 'human' } }],
                   expose: ['@default', '@ui', '@admin', '@tools'],
                 },
-              },
+              }),
               null,
               2,
             )}\n`,

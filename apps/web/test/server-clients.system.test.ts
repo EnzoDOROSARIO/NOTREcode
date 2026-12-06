@@ -8,6 +8,7 @@ import { pairedTools } from './paired-page.ts'
 import { seePopoverContract } from './popover-contract.ts'
 import { stopSupervisorOnClose } from './scratch-supervisor.ts'
 import { writeScreenshotReported } from './screenshot-write.ts'
+import { setupLeft } from './served-app.ts'
 
 /**
  * The `server-clients` web surface on the real thing: a real `mao serve` process tracks its connections, a real `mao`
@@ -262,7 +263,7 @@ describe('web: server clients', () => {
           yield* fs.writeFileString(
             path.join(serveHome, 'config.json'),
             `${JSON.stringify(
-              {
+              setupLeft({
                 participant: { id: 'owner', kind: 'human' },
                 server: {
                   host: '0.0.0.0',
@@ -274,7 +275,7 @@ describe('web: server clients', () => {
                   // Who is connected is @admin only (rule 11): the server must serve it to this token.
                   expose: ['@default', '@ui', '@admin', '@tools'],
                 },
-              },
+              }),
               null,
               2,
             )}\n`,

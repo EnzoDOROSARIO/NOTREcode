@@ -6,6 +6,7 @@ import { openSession, platform, seeAttached, seeText, webmcpBrowser, type Viewpo
 import { pairedTools } from './paired-page.ts'
 import { stopSupervisorOnClose } from './scratch-supervisor.ts'
 import { writeScreenshotReported } from './screenshot-write.ts'
+import { setupLeft } from './served-app.ts'
 
 /**
  * The Secrets page's share form on a real `mao serve` that coordinates a fleet: the machine field lists the fleet's
@@ -111,7 +112,7 @@ describe('web: secret sharing machine picker', () => {
           yield* fs.writeFileString(
             path.join(serveHome, 'config.json'),
             `${JSON.stringify(
-              {
+              setupLeft({
                 participant: { id: 'owner', kind: 'human' },
                 fleet: { enabled: true },
                 plugins: { builtin: { 'secret-sharing': { enabled: true } } },
@@ -120,7 +121,7 @@ describe('web: secret sharing machine picker', () => {
                   tokens: [{ token: 'secret:WEB', participant: { id: 'owner', kind: 'human' } }],
                   expose: ['@default', '@ui', '@admin', '@tools'],
                 },
-              },
+              }),
               null,
               2,
             )}\n`,

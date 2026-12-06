@@ -24,7 +24,8 @@ const startDev = (options: { readonly cwd: string; readonly node: string; readon
     const child = yield* spawner.spawn(
       ChildProcess.make(options.node, ['apps/web/src/dev.ts', '--port', '0', '--server-port', '0', '--home', options.home], {
         cwd: options.cwd,
-        env: { MAOCODE_OPEN: '0' },
+        // A fresh dev home would open `?setup` on its first visit; this page drives the shell.
+        env: { MAOCODE_OPEN: '0', MAOCODE_WEB_SETUP_OPENS: 'never' },
         extendEnv: true,
         killSignal: 'SIGKILL',
       }),

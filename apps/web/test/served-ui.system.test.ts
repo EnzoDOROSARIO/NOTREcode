@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { chromium, type Browser, type Page } from '@playwright/test'
 import { Effect, FileSystem, Option, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { servedBundle } from './served-app.ts'
+import { servedBundle, setupLeft } from './served-app.ts'
 import { platform } from './dev-session.ts'
 import { writeScreenshotReported } from './screenshot-write.ts'
 
@@ -147,7 +147,7 @@ describe('web: the served UI', () => {
           yield* fs.writeFileString(
             path.join(serveHome, 'config.json'),
             `${JSON.stringify(
-              {
+              setupLeft({
                 participant: { id: 'owner', kind: 'human' },
                 server: {
                   host: '127.0.0.1',
@@ -160,7 +160,7 @@ describe('web: the served UI', () => {
                 },
                 // The subject is the sign-in screen itself, which this machine's page skips by default.
                 plugins: { builtin: { 'web-auth': { config: { localSignIn: true } } } },
-              },
+              }),
               null,
               2,
             )}\n`,

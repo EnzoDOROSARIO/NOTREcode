@@ -122,6 +122,15 @@ export const servedBundle = Effect.gen(function* () {
 })
 
 /**
+ * A served home's config whose first visit stays on the app (`web.setupOpens: never`): a brand-new installation would
+ * open the setup page by itself, and these suites drive the shell. `setup-first-visit.system.test.ts` proves the default.
+ */
+export const setupLeft = <C extends object>(config: C & { readonly plugins?: { readonly builtin?: object } }) => ({
+  ...config,
+  plugins: { ...config.plugins, builtin: { ...config.plugins?.builtin, web: { config: { setupOpens: 'never' } } } },
+})
+
+/**
  * `mao serve` prints its address on stdout once bound; stderr is drained so the server never blocks on a pipe.
  *
  * `ownerPipe` asks for the test-only owner pipe (`MAOCODE_TEST_OWNER_PIPE=1`, `apps/cli/src/commands/serve.ts`): this
@@ -144,12 +153,18 @@ export const startServe = (options: {
     const base = { ...options.env, HOME: options.home, MAOCODE_HOME: options.home, MAOCODE_OPEN: '0' }
     const env = owner === undefined ? base : { ...base, MAOCODE_TEST_OWNER_PIPE: '1' }
     yield* stopSupervisorOnClose({ home: options.home, cli: options.bundle })
-    // The suites written against the Settings dialog keep it (a tab is the default), as the dev sessions do.
-    const preference = yield* spawn({ args: [options.bundle, 'config', 'set', 'web.settingsOpensIn', 'overlay'], cwd: options.cwd, env: base })
-    yield* preference.stdout.pipe(Stream.runDrain, Effect.forkScoped)
-    yield* preference.stderr.pipe(Stream.runDrain, Effect.forkScoped)
-    const preferred = yield* preference.exitCode
-    if (Number(preferred) !== 0) return yield* Effect.die(new Error(`mao config set web.settingsOpensIn exited ${preferred}`))
+    // The suites written against the Settings dialog keep it (a tab is the default), as the dev sessions do; and they drive
+    // the shell, which a fresh home's first visit would leave for `?setup`.
+    for (const [key, value] of [
+      ['web.settingsOpensIn', 'overlay'],
+      ['web.setupOpens', 'never'],
+    ] as const) {
+      const preference = yield* spawn({ args: [options.bundle, 'config', 'set', key, value], cwd: options.cwd, env: base })
+      yield* preference.stdout.pipe(Stream.runDrain, Effect.forkScoped)
+      yield* preference.stderr.pipe(Stream.runDrain, Effect.forkScoped)
+      const preferred = yield* preference.exitCode
+      if (Number(preferred) !== 0) return yield* Effect.die(new Error(`mao config set ${key} exited ${preferred}`))
+    }
     const child = yield* spawn({
       args: [options.bundle, 'serve', '--port', '0'],
       cwd: options.cwd,

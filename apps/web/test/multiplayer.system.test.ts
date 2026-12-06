@@ -4,7 +4,7 @@ import { chromium, type Browser, type BrowserContext, type Page } from '@playwri
 import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { platform, type Viewport } from './dev-session.ts'
-import { servedBundle } from './served-app.ts'
+import { servedBundle, setupLeft } from './served-app.ts'
 
 /**
  * Multiplayer M1 and M2 on the real app: one real `mao serve` (a scratch home, the run's shared bundle), the owner's
@@ -176,7 +176,7 @@ describe('web: multiplayer presence and follow', () => {
           yield* fs.writeFileString(
             path.join(serveHome, 'config.json'),
             `${JSON.stringify(
-              {
+              setupLeft({
                 participant: { id: 'owner', kind: 'human' },
                 server: {
                   host: '127.0.0.1',
@@ -192,7 +192,7 @@ describe('web: multiplayer presence and follow', () => {
                     'agent-loop': { config: { agents: [{ id: 'default', model: 'scripted/default' }] } },
                   },
                 },
-              },
+              }),
               null,
               2,
             )}\n`,

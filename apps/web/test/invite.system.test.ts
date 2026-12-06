@@ -4,7 +4,7 @@ import { Effect, FileSystem, Option, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { platform } from './dev-session.ts'
 import { stopSupervisorOnClose } from './scratch-supervisor.ts'
-import { servedBundle } from './served-app.ts'
+import { servedBundle, setupLeft } from './served-app.ts'
 
 /**
  * The Invite panel on the real thing, two processes plus a browser: a real `mao serve` from the run's shared bundle
@@ -182,7 +182,7 @@ describe('web: the Invite panel', () => {
           yield* fs.writeFileString(
             path.join(serveHome, 'config.json'),
             `${JSON.stringify(
-              {
+              setupLeft({
                 participant: { id: 'owner', kind: 'human' },
                 server: {
                   host: '127.0.0.1',
@@ -197,7 +197,7 @@ describe('web: the Invite panel', () => {
                 // The invitation link is built on the address a guest's browser reaches; the login link names loopback
                 // itself, so the test can mint both against one server.
                 plugins: { builtin: { 'web-auth': { config: { publicUrl } } } },
-              },
+              }),
               null,
               2,
             )}\n`,

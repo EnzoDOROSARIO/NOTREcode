@@ -7,6 +7,7 @@ import { openSession, platform, seeAttached, seeText, webmcpBrowser, type Viewpo
 import { pairedTools } from './paired-page.ts'
 import { stopSupervisorOnClose } from './scratch-supervisor.ts'
 import { writeScreenshotReported } from './screenshot-write.ts'
+import { setupLeft } from './served-app.ts'
 
 /**
  * Managing the fleet's machines on a real `mao serve` that coordinates a fleet (the r28 fleet gaps): a host renamed in the
@@ -154,7 +155,7 @@ describe('web: managing fleet machines', () => {
           const owner = { token: 'secret:WEB', participant: { id: 'owner', kind: 'human' } }
           yield* fs.writeFileString(
             path.join(serveHome, 'config.json'),
-            `${JSON.stringify({ participant: owner.participant, fleet: { enabled: true }, server: { port: 0, tokens: [owner], expose: ['@default', '@ui', '@admin', '@tools'] } }, null, 2)}\n`,
+            `${JSON.stringify(setupLeft({ participant: owner.participant, fleet: { enabled: true }, server: { port: 0, tokens: [owner], expose: ['@default', '@ui', '@admin', '@tools'] } }), null, 2)}\n`,
           )
           yield* fs.writeFileString(path.join(cliHome, 'config.json'), `${JSON.stringify({ server: { tokens: [owner] } }, null, 2)}\n`)
           const serve = yield* Effect.acquireRelease(startServe({ home: serveHome, env: secrets }), ({ child }) => child.kill().pipe(Effect.ignore))

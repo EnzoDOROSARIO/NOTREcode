@@ -244,11 +244,16 @@ export class PageUrl {
     else globalThis.history.replaceState(null, '', url)
   }
 
-  /** Loads the page at `changes` applied to the address bar: a full load, for a page that hands over to another one. */
-  static go(changes: UrlPatch): void {
+  /**
+   * Loads the page at `changes` applied to the address bar: a full load, for a page that hands over to another one.
+   * `replace` takes the current entry's place, so Back skips the page that handed over.
+   */
+  static go(changes: UrlPatch, mode: 'push' | 'replace' = 'push'): void {
     const location = where()
     if (location === undefined) return
-    location.assign(`${location.pathname}${PageUrl.patch(location.search, changes)}`)
+    const url = `${location.pathname}${PageUrl.patch(location.search, changes)}`
+    if (mode === 'replace') location.replace(url)
+    else location.assign(url)
   }
 
   /**

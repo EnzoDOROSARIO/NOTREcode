@@ -57,6 +57,13 @@ const WebConfig = Schema.Struct({
       default: 'tab',
     }),
   ),
+  setupOpens: Schema.optionalKey(
+    Schema.Literals(['first-visit', 'never']).annotate({
+      description:
+        'Whether the first visit to a brand-new installation (setup not complete, no thread yet) opens the setup page (`?setup`) by itself. Leaving that page, skipped or finished, sets it to never.',
+      default: 'first-visit',
+    }),
+  ),
   regions: Schema.optionalKey(
     Schema.Record(
       Schema.String,

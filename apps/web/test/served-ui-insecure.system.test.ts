@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { chromium, type Browser, type Page } from '@playwright/test'
 import { Effect, FileSystem, Option, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { servedBundle } from './served-app.ts'
+import { servedBundle, setupLeft } from './served-app.ts'
 import { platform } from './dev-session.ts'
 
 /**
@@ -144,7 +144,7 @@ describe('web: the served UI from an insecure origin', () => {
           yield* fs.writeFileString(
             path.join(serveHome, 'config.json'),
             `${JSON.stringify(
-              {
+              setupLeft({
                 participant: { id: 'owner', kind: 'human' },
                 server: {
                   host: address.address,
@@ -161,7 +161,7 @@ describe('web: the served UI from an insecure origin', () => {
                 // The clients chip is a plugin module file (`plugins/server-clients/ui/`), served from the bundle's
                 // embedded UI map: the page loading it here is part of the proof.
                 plugins: { builtin: { 'web-auth': { config: { allowInsecureOrigins: [address.address] } } } },
-              },
+              }),
               null,
               2,
             )}\n`,

@@ -15,6 +15,7 @@ import { configSet } from '@maocode/config/contracts'
 import { ProjectPicker } from '@maocode/threads/project-picker'
 import { modeLabels, PageTheme, themeModes } from '../theme.ts'
 import { PageUrl } from '../url-state.ts'
+import { SetupFirstVisit } from '../setup-first-visit.ts'
 import { type SetupScreen, SetupScreens } from './setup-screens.ts'
 import { ThemeCards } from './theme-cards.ts'
 
@@ -252,18 +253,29 @@ export class SaveSetupTheme extends Command.Service<SaveSetupTheme>()('onboardin
   )
 }
 
-/** Leaves the setup page for the app: the thread the flow created when there is one, else the new-thread page. */
+/**
+ * Leaves the setup page for the app: the thread the flow created when there is one, else the new-thread page. Leaving,
+ * skipped or finished, is recorded on the installation first, so no later first visit opens the page by itself; a
+ * refused write still leaves, the page being one Settings › Setup click away.
+ */
 export class LeaveSetup extends Command.Service<LeaveSetup>()('onboarding/LeaveSetup', {
   args: { thread: Schema.String },
   success: OnboardingMessage,
 }) {
   static readonly layer = this.toLayer(
-    Effect.succeed(({ thread }: { readonly thread: string }) =>
-      Effect.sync(() => {
-        PageUrl.go({ setup: null, thread: thread === '' ? null : thread })
-        return OnboardingMessage.Placed()
-      }),
-    ),
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ thread }: { readonly thread: string }) =>
+        SetupFirstVisit.settle(client).pipe(
+          Effect.ignore,
+          Effect.andThen(
+            Effect.sync(() => {
+              PageUrl.go({ setup: null, thread: thread === '' ? null : thread })
+              return OnboardingMessage.Placed()
+            }),
+          ),
+        )
+    }),
   )
 }
 

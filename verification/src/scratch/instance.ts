@@ -130,6 +130,9 @@ const sealedEnvironment = (state: Pick<ScratchState, 'home' | 'user' | 'scriptFi
       MAOCODE_HOME: state.home,
       MAOCODE_SCRIPTED_MODEL: state.scriptFile,
       MAOCODE_OPEN: '0',
+      // A fresh home's first visit would open `?setup` by itself; a verification drives the app, and `--pass-env
+      // MAOCODE_WEB_SETUP_OPENS` with `first-visit` brings the setup page back.
+      MAOCODE_WEB_SETUP_OPENS: 'never',
       NO_COLOR: '1',
       CI: '1',
     }

@@ -199,9 +199,10 @@ export const openSession = (
       browser => Effect.promise(() => browser.close()),
     )
     // The suites written against the Settings dialog keep it; a test of the default passes `MAOCODE_WEB_SETTINGS_OPENS_IN: 'tab'`.
+    // A fresh home's first visit would open `?setup` by itself: the suites drive the shell, and the setup test asks for it.
     const userHome = path.join(scratch, 'user-home')
     yield* fs.makeDirectory(userHome, { recursive: true })
-    const env = { ...sealedEnv(userHome), MAOCODE_WEB_SETTINGS_OPENS_IN: 'overlay', ...options.env }
+    const env = { ...sealedEnv(userHome), MAOCODE_WEB_SETTINGS_OPENS_IN: 'overlay', MAOCODE_WEB_SETUP_OPENS: 'never', ...options.env }
     const [ready, browser] = yield* Effect.all(
       [
         startDev({

@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { chromium, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { servedBundle } from './served-app.ts'
+import { servedBundle, setupLeft } from './served-app.ts'
 import { platform } from './dev-session.ts'
 
 /**
@@ -128,7 +128,7 @@ describe('web: the served diagram chunk under a locked-down CSP', () => {
           yield* fs.writeFileString(
             path.join(serveHome, 'config.json'),
             `${JSON.stringify(
-              {
+              setupLeft({
                 participant: { id: 'owner', kind: 'human' },
                 server: {
                   host: '127.0.0.1',
@@ -136,7 +136,7 @@ describe('web: the served diagram chunk under a locked-down CSP', () => {
                   tokens: [{ token: 'secret:OWNER', participant: { id: 'owner', kind: 'human' } }],
                   expose: ['@default', '@ui', '@admin'],
                 },
-              },
+              }),
               null,
               2,
             )}\n`,
