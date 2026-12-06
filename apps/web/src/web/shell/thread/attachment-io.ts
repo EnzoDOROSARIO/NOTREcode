@@ -11,20 +11,32 @@ import { maxBytes, type Pending } from '../../views/attachments.ts'
  * neither the file reader nor this operation's schema. Picking itself is `HtmlFiles.pick`, a Command of the thread view.
  */
 
-/** Reads files into pending attachments; files over the limit are reported by name instead. */
+const nameOf = (file: globalThis.File) => (file.name === '' ? 'pasted' : file.name)
+
+/**
+ * Reads files into pending attachments; files over the limit are reported by name instead, and so is each one whose read
+ * fails: a dropped folder arrives as a `File` with no bytes behind it, and the files dropped with it still attach.
+ */
 export const readFiles = (files: ReadonlyArray<globalThis.File>) =>
   Effect.gen(function* () {
     const fitting = files.filter(file => file.size <= maxBytes)
     const tooLarge = files.filter(file => file.size > maxBytes).map(file => file.name)
-    const items = yield* Effect.forEach(fitting, file =>
-      Effect.map(HtmlFiles.readAsDataUrl(file), dataUrl => ({
-        name: file.name === '' ? 'pasted' : file.name,
-        mediaType: file.type === '' ? 'application/octet-stream' : file.type,
-        size: file.size,
-        dataUrl,
-      })),
+    const read = yield* Effect.forEach(fitting, file =>
+      HtmlFiles.readAsDataUrl(file).pipe(
+        Effect.match({
+          onFailure: () => ({ _tag: 'Unreadable' as const, name: nameOf(file) }),
+          onSuccess: dataUrl => ({
+            _tag: 'Read' as const,
+            item: { name: nameOf(file), mediaType: file.type === '' ? 'application/octet-stream' : file.type, size: file.size, dataUrl },
+          }),
+        }),
+      ),
     )
-    return { items, tooLarge }
+    return {
+      items: read.flatMap(entry => (entry._tag === 'Read' ? [entry.item] : [])),
+      tooLarge,
+      unreadable: read.flatMap(entry => (entry._tag === 'Unreadable' ? [entry.name] : [])),
+    }
   })
 
 /**

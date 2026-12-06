@@ -283,7 +283,7 @@ describe('thread view messages', () => {
   it('a failed send keeps its error tag while its words show, and drops it when another notice replaces them', () => {
     const failed = send(threadViewInitial('t1', 'Fix login'), { _tag: 'Failed', message: 'no model is connected yet', tag: 'AgentModelMissing' }).model
     assert.strictEqual(failed.errorTag, 'AgentModelMissing')
-    const replaced = send(failed, { _tag: 'AddedFiles', items: [], tooLarge: ['huge.bin'] }).model
+    const replaced = send(failed, { _tag: 'AddedFiles', items: [], tooLarge: ['huge.bin'], unreadable: [] }).model
     assert.match(replaced.error, /Too large/)
     assert.strictEqual(replaced.errorTag, '', 'another notice carries no fix')
     const retried = send(failed, { _tag: 'Retried', runId: 'run-2' }).model

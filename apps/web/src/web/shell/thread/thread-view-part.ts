@@ -339,7 +339,7 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   Failed: { message: Schema.String, tag: Schema.optionalKey(Schema.String) },
   PickFiles: {},
   GotFiles: { files: Schema.Array(PickedFile) },
-  AddedFiles: { items: Schema.Array(Pending), tooLarge: Schema.Array(Schema.String) },
+  AddedFiles: { items: Schema.Array(Pending), tooLarge: Schema.Array(Schema.String), unreadable: Schema.Array(Schema.String) },
   RemovedFile: { index: Schema.Number },
   LoadedThumb: { uri: Schema.String, dataUrl: Schema.String },
   /** An image a message names was hovered or focused: read it for its preview if it is not yet. */
@@ -439,6 +439,15 @@ const RevealCall = Command.make('RevealCall', { args: { root: Schema.String, cal
     Effect.map(found => ThreadViewMessage.RevealSettled({ found })),
   ),
 )
+
+/** What a read left out, in the composer's notice: files over the limit, and folders or files the browser could not read. */
+const addedFilesNotice = (read: { readonly tooLarge: ReadonlyArray<string>; readonly unreadable: ReadonlyArray<string> }): string | undefined => {
+  const parts = [
+    ...(read.tooLarge.length === 0 ? [] : [`Too large to attach (over 20 MB): ${read.tooLarge.join(', ')}. Attach a smaller file.`]),
+    ...(read.unreadable.length === 0 ? [] : [`Not attached: ${read.unreadable.join(', ')}. A folder cannot be attached: drop the files inside it.`]),
+  ]
+  return parts.length === 0 ? undefined : parts.join(' ')
+}
 
 const ReadFiles = Command.make('ReadFiles', { args: { files: Schema.Array(PickedFile) } }, ({ files }) =>
   attachmentIo.pipe(
@@ -1069,7 +1078,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       return only({
         ...model,
         pending: [...model.pending, ...message.items].slice(0, maxPending),
-        error: message.tooLarge.length === 0 ? model.error : `Too large to attach (over 20 MB): ${message.tooLarge.join(', ')}. Attach a smaller file.`,
+        error: addedFilesNotice(message) ?? model.error,
       })
     case 'RemovedFile':
       return only({ ...model, pending: model.pending.filter((_, at) => at !== message.index) })
