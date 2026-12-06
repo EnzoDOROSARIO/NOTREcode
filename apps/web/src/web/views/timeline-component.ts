@@ -294,7 +294,9 @@ const styles = {
   notice: css.class({ margin: 0, color: 'fg-subtle', fontSize: 'xs', textAlign: 'center' }),
   // ChatGPT's and Claude's model line under an answer: one quiet line, aligned with the prose it describes.
   receipt: css.class({ margin: 0, color: 'fg-subtle', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
-  tool: css.class({ '& + &': { marginTop: '-1.5' } }),
+  // DSH's process list (ReasoningRow, ToolRow): a turn's Thought and tool rows sit as one compact list, 4 px apart,
+  // while prose keeps the timeline's own gap from them.
+  process: css.class({ '& + &': { marginTop: '-1.5' } }),
   toolHeadRow: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }),
   toolMeta: css.class({
     display: 'flex',
@@ -316,7 +318,7 @@ const styles = {
     gap: 1,
     minWidth: 0,
     maxWidth: '100%',
-    minHeight: '32px',
+    minHeight: '28px',
     marginLeft: '-1',
     paddingBlock: 0.25,
     paddingInline: 1,
@@ -1061,7 +1063,7 @@ export const Timeline = TimelineDef.make({
       return [
         h.div
           .key(row.key)
-          .class(styles.tool)
+          .class(styles.process)
           .attr('data-part', 'tool')
           .attr('data-call', row.callId)
           .attr('data-status', row.status)
@@ -1476,6 +1478,7 @@ export const Timeline = TimelineDef.make({
           return [
             h.div
               .key(item.key)
+              .class(styles.process)
               .attr('data-part', 'thought')
               .children(
                 h.button
