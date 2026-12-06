@@ -77,7 +77,7 @@ const styles = {
   pill: css.class({
     fontSize: 'xs',
     color: 'fg-muted',
-    '&[data-source="overridden"]': { paddingBlock: 0.25, paddingInline: 1, borderRadius: 'full', backgroundColor: 'accent-subtle', color: 'accent-ink' },
+    '&[data-source="overridden"]': { paddingBlock: 0.25, paddingInline: 1, borderRadius: 'sm', backgroundColor: 'accent-subtle', color: 'accent-ink' },
   }),
   muted: css.class({ color: 'fg-muted', fontSize: 'xs' }),
   fold: css.class({

@@ -72,7 +72,7 @@ const styles = {
     alignItems: 'center',
     height: '22px',
     paddingInline: 1,
-    borderRadius: 'full',
+    borderRadius: 'sm',
     fontSize: '2xs',
     fontWeight: 'medium',
   }),

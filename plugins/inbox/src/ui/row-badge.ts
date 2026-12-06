@@ -80,8 +80,11 @@ const styles = {
   /** A quiet count beside the row's title: the title keeps the row's width, the words live in the label and tooltip. */
   badge: css.class({
     flex: 'none',
+    boxSizing: 'border-box',
+    minWidth: '18px',
     paddingInline: 0.75,
     borderRadius: 'full',
+    textAlign: 'center',
     backgroundColor: 'bg-hover',
     color: 'fg',
     fontSize: 'xs',

@@ -139,7 +139,7 @@ const styles = {
     scrollbarWidth: 'none',
     paddingBlock: 1,
     paddingInline: 0.5,
-    borderRadius: 'full',
+    borderRadius: 'lg',
     backgroundColor: 'bg-muted',
   }),
   mark: css.class({

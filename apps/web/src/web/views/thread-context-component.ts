@@ -280,7 +280,7 @@ const styles = {
     gap: 0.5,
     height: '28px',
     paddingLeft: 1,
-    borderRadius: 'full',
+    borderRadius: 'md',
     backgroundColor: 'accent-subtle',
     color: 'accent-ink',
     fontSize: 'sm',

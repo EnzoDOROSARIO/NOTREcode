@@ -215,7 +215,7 @@ const nameStyle = { display: 'flex', alignItems: 'center', gap: '6px', minWidth:
 const badgeStyle = {
   flex: 'none',
   padding: '0 6px',
-  borderRadius: 'var(--mao-radius-full, 999px)',
+  borderRadius: 'var(--mao-radius-sm, 4px)',
   background: 'var(--mao-color-bg-active)',
   color: 'var(--mao-color-fg-muted)',
   fontSize: '11px',
