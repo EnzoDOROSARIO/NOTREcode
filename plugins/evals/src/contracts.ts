@@ -132,6 +132,8 @@ export const EvalResult = Schema.Struct({
   outputTokens: Count,
   /** Tool calls the model made in the turn (a `code.run` program's own calls are inside one). */
   toolCalls: Count,
+  /** Threads other than the turn's own that spent tokens: the subagents its delegation or workflows started. */
+  subagents: Count,
   millis: Count,
   budgetMicros: Count,
   /**
@@ -157,6 +159,7 @@ const EvalSummary = Schema.Struct({
   inputTokens: Count,
   outputTokens: Count,
   toolCalls: Count,
+  subagents: Count,
   millis: Count,
 })
 

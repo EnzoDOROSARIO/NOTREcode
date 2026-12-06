@@ -56,7 +56,8 @@ gets no maocode system prompt or tools (`agent-runtimes`); its preset therefore 
 `mao plugins enable codemode`, `settings: { "codemode.toolMode": "codemode" }` runs `mao config set` per key. A setting
 the home refuses fails that run with the key and the reason. Each row also counts the model's tool calls in the turn
 (`toolCalls`, the `tool_call` lines of `mao -p --output-format stream-json`); a `code.run` program's own calls count as
-one.
+one. `subagents` counts the threads other than the turn's own that spent tokens in the run's home: the children its
+`agent.delegate` or `workflows.run` calls started, so a row says whether a configuration actually split the work.
 
 ## Tasks
 

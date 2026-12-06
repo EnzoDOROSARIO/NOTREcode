@@ -532,15 +532,17 @@ export const makeRunner = (services: RunnerServices) => {
         // The home is this run's alone, so its whole usage is the run's, a turn stopped at its time limit included.
         const usage =
           refused !== null
-            ? { costMicros: 0, inputTokens: 0, outputTokens: 0 }
+            ? { costMicros: 0, inputTokens: 0, outputTokens: 0, subagents: 0 }
             : yield* mao(['ops', 'run', 'usage.report', '--input', JSON.stringify({ groupBy: 'thread' }), '--json'], place).pipe(
                 Effect.flatMap(read => decodeUsage(read.stdout)),
                 Effect.map(report => ({
                   costMicros: report.groups.reduce((sum, group) => sum + group.costMicros, 0),
                   inputTokens: report.groups.reduce((sum, group) => sum + group.inputTokens, 0),
                   outputTokens: report.groups.reduce((sum, group) => sum + group.outputTokens, 0),
+                  // One group per thread that spent: the turn's own, then every subagent thread it started.
+                  subagents: Math.max(0, report.groups.filter(group => group.inputTokens + group.outputTokens > 0).length - 1),
                 })),
-                Effect.orElseSucceed(() => ({ costMicros: 0, inputTokens: 0, outputTokens: 0 })),
+                Effect.orElseSucceed(() => ({ costMicros: 0, inputTokens: 0, outputTokens: 0, subagents: 0 })),
               )
         const wantsReply = cell.task.scorers.some(scorer => scorer.type === 'judge' && scorer.reply !== false)
         const reply = Option.isSome(summary) && wantsReply ? yield* replyOf(summary.value.threadId, place) : ''
@@ -611,6 +613,7 @@ export const makeRunner = (services: RunnerServices) => {
         inputTokens: sum(row => row.inputTokens),
         outputTokens: sum(row => row.outputTokens),
         toolCalls: sum(row => row.toolCalls),
+        subagents: sum(row => row.subagents),
         millis: sum(row => row.millis),
       }
     })
