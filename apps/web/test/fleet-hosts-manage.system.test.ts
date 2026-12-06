@@ -65,19 +65,27 @@ const call = (options: { readonly home: string; readonly url: string; readonly e
     if (code !== 0) return yield* Effect.die(new Error(`mao ${options.args.join(' ')} exited ${code}: ${out} ${err}`))
   })
 
-/** The page the Vite server built, connected to this `mao serve`: only the transport's meta tag changes. */
+/**
+ * The page the Vite server built, connected to this `mao serve`: only the transport's meta tag changes. The page is opened
+ * with service workers blocked, since a document the app's offline worker answers skips this route and keeps the dev
+ * runtime's address: the panels then read that runtime's empty fleet.
+ */
 const pointAtServer = (page: Page, wsUrl: string) =>
-  Effect.promise(async () => {
+  Effect.gen(function* () {
     const devUrl = page.url()
-    await page.route('**/*', async route => {
-      if (route.request().resourceType() !== 'document') return route.continue()
-      const response = await route.fetch()
-      const body = (await response.text()).replace(/(<meta name="maocode-ws" content=")[^"]*(")/u, `$1${wsUrl}$2`)
-      await route.fulfill({ response, body })
+    yield* Effect.promise(async () => {
+      await page.route('**/*', async route => {
+        if (route.request().resourceType() !== 'document') return route.continue()
+        const response = await route.fetch()
+        const body = (await response.text()).replace(/(<meta name="maocode-ws" content=")[^"]*(")/u, `$1${wsUrl}$2`)
+        await route.fulfill({ response, body })
+      })
+      await page.goto('about:blank')
+      await page.goto(devUrl)
     })
-    await page.goto('about:blank')
-    await page.goto(devUrl)
-    await page.locator('#connection[data-status="connected"]').waitFor({ state: 'attached', timeout: 0 })
+    yield* seeAttached(page, '#connection[data-status="connected"]')
+    const served = yield* Effect.promise(() => page.locator('meta[name="maocode-ws"]').getAttribute('content'))
+    assert.strictEqual(served, wsUrl, 'the page talks to this mao serve, not the dev runtime')
   })
 
 const shoot = (page: Page, plugin: string, name: string) =>
@@ -162,7 +170,7 @@ describe('web: managing fleet machines', () => {
           })
 
           for (const viewport of viewports) {
-            const page = yield* openAt(viewport, '/')
+            const page = yield* openAt(viewport, '/', { serviceWorkers: 'block' })
             yield* pointAtServer(page, `ws://127.0.0.1:${port}`)
             const tools = yield* pairedTools(page, viewport)
             yield* openPanel(tools, page, 'fleet.hosts')

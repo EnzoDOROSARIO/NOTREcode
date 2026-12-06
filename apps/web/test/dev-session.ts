@@ -265,8 +265,12 @@ export const openSession = (
       }).pipe(
         Effect.tap(page => waitStep({ page, step: 'the page connects', locator: page.locator('#connection[data-status="connected"]'), state: 'attached' })),
       )
-    /** A page at a viewport on any path of the dev server, not waiting for a connection (the pairing page has none). */
-    const openAt = (viewport: Viewport, path: string) =>
+    /**
+     * A page at a viewport on any path of the dev server, not waiting for a connection (the pairing page has none).
+     * `serviceWorkers: 'block'` keeps the app's offline worker out: a page whose documents a test rewrites through
+     * `page.route` needs it, because Playwright never routes a request the worker answers (playwright#1090).
+     */
+    const openAt = (viewport: Viewport, path: string, options: { readonly serviceWorkers?: 'allow' | 'block' } = {}) =>
       Effect.promise(async () => {
         const page = await browser.newPage({
           viewport: { width: viewport.width, height: viewport.height },
@@ -274,6 +278,7 @@ export const openSession = (
           colorScheme: viewport.colorScheme ?? 'light',
           hasTouch: viewport.touch ?? false,
           isMobile: viewport.touch ?? false,
+          serviceWorkers: options.serviceWorkers ?? 'allow',
         })
         await remember(page)
         page.on('pageerror', error => pageErrors.push(error.message))
