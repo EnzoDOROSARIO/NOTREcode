@@ -231,8 +231,10 @@ describe('web styles', () => {
         assert.include(sheet, 'color-mix(in oklab, var(--mao-color-fg) 85%')
         assert.match(sheet, /@media \(max-width: 767px\)\{[^@]*min-height:44px/u)
       },
-      // The scan of every view source, once: ~1 s on an M-series laptop.
-      10_000,
+      // CPU-bound, no timer to wait on: one single-threaded scan of every UI source. Linux x86-64, 2026-12-06: 8.1 s alone on
+      // two idle cores (taskset -c 6,7), 8.7 s on one, 19.6 s on one core shared with a busy loop; macOS M-series at load
+      // 40: 9.3-11.6 s. CI's 2-core VM runs two workers and timed out at 10 s.
+      30_000,
     )
 
     // The pane rules, proven on fixtures first so a rule that stopped matching cannot pass as "no debt": a good recipe
