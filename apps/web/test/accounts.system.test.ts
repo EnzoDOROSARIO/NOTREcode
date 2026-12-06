@@ -202,7 +202,10 @@ describe('Settings › Accounts', () => {
             // The recommended plugins: checkboxes, and one primary button that enables the ticked ones and moves on.
             const plugins = yield* openAt(viewport, '/?setup=plugins')
             yield* seeAttached(plugins, '#setup-page [data-setup-primary]')
-            assert.match(yield* Effect.promise(() => plugins.locator('#setup-continue').innerText()), /^Enable \d+ and continue$/u)
+            // Nothing is ticked until the person picks (council 2026-12-06); Skip keeps them off.
+            assert.strictEqual(yield* Effect.promise(() => plugins.locator('#setup-continue').innerText()), 'Enable plugins and continue')
+            yield* Effect.promise(() => plugins.locator('#setup-page input[type="checkbox"]').first().check())
+            yield* seeText(plugins, '#setup-continue', 'Enable 1 plugin and continue')
             yield* paths.shoot(plugins, `setup-page/setup-${viewport.name}-05-plugins.png`)
             yield* Effect.promise(() => plugins.close())
           }

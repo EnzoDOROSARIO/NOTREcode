@@ -49,8 +49,8 @@ describe('the recommended plugins step', () => {
             const prompt = step?.action?.prompts[0]
             assert.isTrue(prompt?.multiple)
             assert.deepStrictEqual(prompt?.choices, offered)
-            // Every offered plugin is ticked by default, and each row reads as a plugin, not an id.
-            assert.strictEqual(prompt?.default, offered.join(','))
+            // Nothing is ticked by default (council 2026-12-06: the person picks), and each row reads as a plugin, not an id.
+            assert.strictEqual(prompt?.default, '')
             const backlogLabel = prompt?.labels.find(label => label.value === 'backlog')
             assert.strictEqual(backlogLabel?.label, before.choices.find(choice => choice.id === 'backlog')?.name)
             assert.isNotNull(backlogLabel?.detail ?? null)

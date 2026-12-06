@@ -1244,16 +1244,20 @@ const pageView = (h: H, model: Model) => {
   // is Skip's job, so the button is gone rather than a Continue that leaves it unclear what it did.
   const continueButton =
     plugins !== undefined && next !== undefined
-      ? ticked === 0
-        ? null
-        : Button(h, {
-            props: { type: 'button', disabled: model.running !== '' },
-            onPress: OnboardingMessage.RanThenMoved({ plugin: plugins.plugin, step: plugins.id, screen: next.id }),
-          })
-            .attr('id', 'setup-continue')
-            .attr('data-setup-primary', '')
-            .class(buttonClasses.primary)
-            .children(model.running === stepKey(plugins) ? 'Enabling…' : `Enable ${ticked} and continue`)
+      ? Button(h, {
+          props: { type: 'button', disabled: model.running !== '' || ticked === 0 },
+          onPress: OnboardingMessage.RanThenMoved({ plugin: plugins.plugin, step: plugins.id, screen: next.id }),
+        })
+          .attr('id', 'setup-continue')
+          .attr('data-setup-primary', '')
+          .class(buttonClasses.primary)
+          .children(
+            model.running === stepKey(plugins)
+              ? 'Enabling…'
+              : ticked === 0
+                ? 'Enable plugins and continue'
+                : `Enable ${ticked} ${ticked === 1 ? 'plugin' : 'plugins'} and continue`,
+          )
       : asked !== undefined && asked.action !== null && next !== undefined
         ? Button(h, {
             props: { type: 'button', disabled: model.running !== '' },
@@ -1337,7 +1341,7 @@ const pageView = (h: H, model: Model) => {
               ? Button(h, { props: { type: 'button', disabled: model.running !== '' }, onPress: OnboardingMessage.ScreenSkipped() })
                   .attr('id', 'setup-skip')
                   .class(buttonClasses.ghost)
-                  .children('Skip')
+                  .children(plugins === undefined ? 'Skip' : 'Skip — keep them off')
               : null,
             continueButton,
           ),

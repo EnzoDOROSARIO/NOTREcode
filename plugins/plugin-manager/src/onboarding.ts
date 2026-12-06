@@ -107,7 +107,10 @@ const harnessTail: ReadonlyArray<OnboardingStep> = [
       input: { ids: '{{plugins}}' },
       // One action (owner round 37): it enables the ticked ones; Skip enables none.
       label: 'Enable',
-      prompts: [{ key: 'plugins', label: 'Recommended plugins', multiple: true, choicesFrom: { operation: 'plugins.recommended', path: 'choices' } }],
+      // Unticked by default (council 2026-12-06): each one is the person's pick, never a pre-ticked list to undo.
+      prompts: [
+        { key: 'plugins', label: 'Recommended plugins', multiple: true, default: '', choicesFrom: { operation: 'plugins.recommended', path: 'choices' } },
+      ],
     },
     optional: true,
     // Turning plugins on is the owner's choice: an unattended run leaves it.
