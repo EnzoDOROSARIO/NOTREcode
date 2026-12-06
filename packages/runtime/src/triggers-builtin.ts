@@ -52,6 +52,10 @@ const DelegationConfig = Schema.Struct({
   maxChildren: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 32 }))).annotate({
     description: 'Children one thread may have unreported at once. Default 6.',
   }),
+  /** Tasks one agent.delegate call may start. Default 16; spend is limited by the budgets plugin. */
+  maxTasksPerCall: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 64 }))).annotate({
+    description: 'Tasks one agent.delegate call may start, each its own subagent. Default 16; spend is limited by the budgets plugin.',
+  }),
   /** How the children of one `agent.delegate` call are spaced. On by default; a batch of one never waits. */
   stagger: Schema.optionalKey(
     Schema.Struct({

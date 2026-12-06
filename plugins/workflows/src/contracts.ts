@@ -39,8 +39,8 @@ export const WorkflowRunInput = Schema.Struct({
     .check(Schema.isMaxLength(16))
     .annotate({ description: 'The steps of the workflow, in plan order: a step runs when every step it dependsOn finished.' }),
   concurrency: Schema.optionalKey(
-    Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 8 })).annotate({
-      description: 'How many steps of one layer may run at once. Default 2.',
+    Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 32 })).annotate({
+      description: 'How many steps of one layer may run at once. Default: the workflows concurrency setting (4).',
     }),
   ),
 })
@@ -60,7 +60,7 @@ export const workflowsRun = defineOperation({
   id: 'workflows.run',
   kind: 'mutation',
   description:
-    'Runs a fan-out/pipeline workflow: each step becomes a subagent turn (agent.delegate) whose prompt may embed a finished dependency’s answer as {{steps.<id>.answer}}; a step starts once every step it dependsOn finished, a failed step skips its dependents, and one layer runs at most `concurrency` steps at once (default 2, max 8). Returns every step’s state, thread and answer. Spends model tokens: runs only when the user asked.',
+    'Runs a fan-out/pipeline workflow: each step becomes a subagent turn (agent.delegate) whose prompt may embed a finished dependency’s answer as {{steps.<id>.answer}}; a step starts once every step it dependsOn finished, a failed step skips its dependents, and one layer runs at most `concurrency` steps at once (default 4, the workflows concurrency setting; max 32). Returns every step’s state, thread and answer. Spends model tokens: runs only when the user asked.',
   input: WorkflowRunInput,
   output: WorkflowRunOutput,
   error: WorkflowInvalid,

@@ -46,7 +46,9 @@ export const agentDelegate = defineOperation({
     'Starts subagents: one child thread and agent turn per task, in the background. Returns at once; END YOUR TURN after calling it. You are woken with a message holding every child’s result (`wake: "all"`, default) or one message per child (`wake: "each"`). Check progress with agent.children. Runs only when the user or agent asked.',
   input: Schema.Struct({
     threadId: Schema.optionalKey(Schema.String).annotate({ description: 'The coordinator thread; defaults to the calling thread.' }),
-    tasks: Schema.NonEmptyArray(DelegateTask).check(Schema.isMaxLength(8)),
+    tasks: Schema.NonEmptyArray(DelegateTask)
+      .check(Schema.isMaxLength(64))
+      .annotate({ description: "One child per task; at most the delegation plugin's maxTasksPerCall setting (default 16)." }),
     workspace: Schema.optionalKey(WorkspaceMode).annotate({
       description: 'shared (default): children work in the same workspace; isolated: a JJ workspace per child (workspaces.create).',
     }),

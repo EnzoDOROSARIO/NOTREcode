@@ -15,6 +15,8 @@ export interface WorkflowsOptions {
    * Default 30 minutes: a step that runs longer is one to inspect, not one to hold the whole run open.
    */
   readonly stepWindowMillis?: number
+  /** How many steps of one layer run at once when a call names none. Default 4; spend is bounded by the budgets plugin. */
+  readonly concurrency?: number
 }
 
 /** A run that will not change state again. */
@@ -78,7 +80,7 @@ export const workflowsPlugin = (options: WorkflowsOptions = {}) =>
             const invocation = yield* CurrentInvocation
             const stepWindow = Duration.millis(Math.max(1_000, options.stepWindowMillis ?? 1_800_000))
             const planned = yield* plan({ steps: input.steps })
-            const concurrency = input.concurrency ?? 2
+            const concurrency = input.concurrency ?? options.concurrency ?? 4
             const project = yield* projectOf(kernel, invocation)
             /** What a finished step answered: the only thing a later prompt may embed. */
             const answers = new Map<string, string>()
@@ -176,7 +178,7 @@ export const workflowsPlugin = (options: WorkflowsOptions = {}) =>
                 return result === undefined ? [] : [result]
               }),
             }
-          }).pipe(Effect.withSpan('workflows run', { attributes: { steps: input.steps.length, concurrency: input.concurrency ?? 2 } })),
+          }).pipe(Effect.withSpan('workflows run', { attributes: { steps: input.steps.length, concurrency: input.concurrency ?? options.concurrency ?? 4 } })),
       }),
       whenLoaded(exposures),
     ]),

@@ -34,6 +34,8 @@ export interface DelegationOptions {
   readonly maxDepth?: number
   /** Children one thread may have unreported at once. Default 6. */
   readonly maxChildren?: number
+  /** Tasks one `agent.delegate` call may start. Default 16; spend is bounded by the budgets plugin, not by this count. */
+  readonly maxTasksPerCall?: number
   /**
    * How the children of one `agent.delegate` call are spaced: the first starts at once and each next one as soon as the
    * previous one's first model response arrived, so the provider has cached the batch's prefix by then and every later
@@ -166,6 +168,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
       const sql = yield* SqlClient.SqlClient
       const maxDepth = options.maxDepth ?? 2
       const maxChildren = options.maxChildren ?? 6
+      const maxTasksPerCall = options.maxTasksPerCall ?? 16
       const stagger = yield* makeStagger(options.stagger)
       const injectSettled = options.injectSettled ?? false
       const handbackAdvice = options.handbackAdvice ?? 'off'
@@ -226,6 +229,11 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           const parentId = input.threadId ?? invocation.scope.thread
           if (parentId === undefined)
             return yield* new DelegationRefused({ message: 'agent.delegate needs a coordinator thread', hint: 'Pass threadId, or call it from an agent turn.' })
+          if (input.tasks.length > maxTasksPerCall)
+            return yield* new DelegationRefused({
+              message: `${input.tasks.length} tasks in one call exceed the limit of ${maxTasksPerCall}`,
+              hint: 'Split the work into several agent.delegate calls, or raise plugins.builtin.delegation.config.maxTasksPerCall.',
+            })
           const parent = yield* kernel.invoke(threadsGet, { thread: parentId }).pipe(Effect.mapError(failure(`threads.get ${parentId}`)))
           const depth = Option.match(yield* byChild(parentId), { onNone: () => 0, onSome: row => row.depth }) + 1
           if (depth > maxDepth)
