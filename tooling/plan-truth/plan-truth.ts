@@ -64,6 +64,43 @@ const suspectsOf = (input: {
 /** The operation ids the generated SDK table lists: what `mao ops list` exposes on main. */
 const operationsOf = (generated: string): ReadonlySet<string> => new Set([...generated.matchAll(/^\s+"([^"]+)",$/gmu)].map(match => match[1] ?? ''))
 
+interface DuplicateId {
+  readonly file: string
+  readonly id: string
+  readonly lines: ReadonlyArray<number>
+}
+
+const decisionId = /^[A-Z][A-Za-z]{0,4}-?\d+[a-z]?$/u
+
+/**
+ * Decision ids used twice in one plan file: two lines landed in parallel each wrote their own D38–D40 (2026-12-06), and a
+ * later row citing "D39" then means two things. Only tables with a `Decision` column count: a slice table that repeats
+ * the decision ids it implements is not a second decision.
+ */
+const duplicateIds = (input: { readonly file: string; readonly text: string }): ReadonlyArray<DuplicateId> => {
+  const seen = new Map<string, Array<number>>()
+  let inTable = false
+  let decisions = false
+  input.text.split('\n').forEach((line, index) => {
+    if (!line.trimStart().startsWith('|')) {
+      inTable = false
+      return
+    }
+    const cells = cellsOf(line)
+    if (!inTable) {
+      inTable = true
+      decisions = cells.some(cell => /^decision$/iu.test(cell))
+      return
+    }
+    const id = cells[0] ?? ''
+    if (decisions && decisionId.test(id)) seen.set(id, [...(seen.get(id) ?? []), index + 1])
+  })
+  return [...seen].filter(([, lines]) => lines.length > 1).map(([id, lines]) => ({ file: input.file, id, lines }))
+}
+
+const renderDuplicate = (duplicate: DuplicateId) =>
+  `⚠ ${duplicate.file}: decision id ${duplicate.id} is used ${duplicate.lines.length} times (lines ${duplicate.lines.join(', ')}) — renumber the newer rows`
+
 const render = (suspect: Suspect) =>
   `⚠ ${suspect.row.file}:${suspect.row.line} ${suspect.row.label}: says not started, but the ${suspect.kind} \`${suspect.name}\` exists — mark it ◐/landed or say what is still missing`
 
@@ -79,12 +116,13 @@ const check = Effect.fn('PlanTruth.check')(function* (root: string) {
       Effect.orElseSucceed(() => []),
     )
   const files = ['VISION.md', ...(yield* markdownIn('plans')), ...(yield* markdownIn('plans/work'))].toSorted()
-  const rows = yield* Effect.forEach(files, file =>
+  const texts = yield* Effect.forEach(files, file =>
     fs.readFileString(path.join(root, file)).pipe(
-      Effect.map(text => openRows({ file, text })),
-      Effect.orElseSucceed(() => []),
+      Effect.map(text => ({ file, text })),
+      Effect.orElseSucceed(() => ({ file, text: '' })),
     ),
   )
+  const rows = texts.map(openRows)
   const candidates = [...new Set(rows.flat().flatMap(row => row.names.filter(name => testFile.test(name))))]
   const present = new Set<string>()
   yield* Effect.forEach(candidates, name =>
@@ -94,7 +132,10 @@ const check = Effect.fn('PlanTruth.check')(function* (root: string) {
     ),
   )
   const generated = yield* fs.readFileString(path.join(root, operationsTable)).pipe(Effect.orElseSucceed(() => ''))
-  return suspectsOf({ rows: rows.flat(), fileExists: name => present.has(name), operations: operationsOf(generated) })
+  return {
+    suspects: suspectsOf({ rows: rows.flat(), fileExists: name => present.has(name), operations: operationsOf(generated) }),
+    duplicates: texts.flatMap(duplicateIds),
+  }
 })
 
-export const PlanTruth = { openRows, suspectsOf, operationsOf, render, check }
+export const PlanTruth = { openRows, suspectsOf, operationsOf, duplicateIds, render, renderDuplicate, check }
