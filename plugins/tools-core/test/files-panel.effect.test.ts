@@ -415,24 +415,41 @@ describe('the Files panel', () => {
         .expect(Locator.attr('data-files-file', 'src/new.ts'))
         .toExist()
         .click(Locator.attr('data-files-action', 'edit'))
+        .resolve(HtmlCommand.Focus, { found: true })
         .subscription(fileKey, changed('src/index.ts'))
         .expectNone()
     }),
   )
 
-  it.effect('edits and saves with ⌘S, and offers Reload or Overwrite when an agent changed the file since', () =>
+  // GitHub's code view editor: Edit keeps the same view, the text box lies over the drawn lines (numbers and colours
+  // stay), Esc leaves an unchanged edit; ⌘S saves, and an agent's write since offers Reload or Overwrite.
+  it.effect('edits in place over the drawn lines, saves with ⌘S, and offers Reload or Overwrite when an agent changed the file since', () =>
     Effect.gen(function* () {
       const s = yield* opened()
+      const editor = Locator.attr('data-files-editor', 'README.md')
       s.click(Locator.attr('data-files-file', 'README.md'))
         .resolve(filesUrl.writing, undefined)
         .resolve(OpenFile, FilesMessage.Opened({ path: 'README.md', text: '# Hello\n', bytes: 8 }))
         .resolve(HighlightFile, FilesMessage.Highlighted({ path: 'README.md', text: '# Hello\n', lines: null }))
         .click(Locator.attr('data-files-action', 'edit'))
+        .resolve(HtmlCommand.Focus, { found: true })
+        .expect(Locator.inside(Locator.attr('data-files-viewer', 'README.md'), editor))
+        .toExist()
+        .expect(Locator.attr('data-files-line', '1'))
+        .toHaveText(/# Hello/u)
+        .keydown(editor, 'Escape')
+        .expect(editor)
+        .toBeAbsent()
+        .click(Locator.attr('data-files-action', 'edit'))
+        .resolve(HtmlCommand.Focus, { found: true })
         .expect(Locator.attr('data-files-action', 'save'))
         .toBeDisabled()
-        .type(Locator.attr('data-files-editor', 'README.md'), '# Hello, world\n')
+        .type(editor, '# Hello, world\n')
+        .resolve(HighlightFile, FilesMessage.Highlighted({ path: 'README.md', text: '# Hello, world\n', lines: null }))
         .expect(Locator.attr('data-files-state'))
         .toHaveText('Unsaved')
+        .expect(Locator.attr('data-files-line', '1'))
+        .toHaveText(/# Hello, world/u)
         .keydown(Locator.attr('data-files-editor', 'README.md'), 's', { meta: true })
         .expectExact(SaveFile.make({ thread: 't1', path: 'README.md', text: '# Hello, world\n', overwrite: false }))
         .resolve(SaveFile, FilesMessage.SaveConflict())

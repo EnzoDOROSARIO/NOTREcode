@@ -552,6 +552,35 @@ const rowBase = {
 
 const column = { display: 'flex', flexDirection: 'column', minWidth: 0, minHeight: 0 } as const
 
+const codeBase = {
+  margin: 0,
+  paddingBlock: 1,
+  fontFamily: 'mono',
+  fontSize: 'sm',
+  lineHeight: 'code',
+  minWidth: 'max-content',
+  _focusVisible: { outline: '2px solid', outlineColor: 'accent', outlineOffset: '-2px' },
+} as const
+
+const gutterBase = {
+  // VS Code's gutter stays put while the code scrolls sideways, as it does when the caret nears the edge.
+  position: 'sticky',
+  insetInlineStart: 0,
+  zIndex: 1,
+  flex: 'none',
+  width: '52px',
+  paddingRight: 2,
+  border: 0,
+  color: 'fg-subtle',
+  font: 'inherit',
+  lineHeight: 'inherit',
+  textAlign: 'end',
+  fontVariantNumeric: 'tabular-nums',
+  cursor: 'pointer',
+  userSelect: 'none',
+  _hover: { color: 'fg' },
+} as const
+
 /** The tree column beside the file (GitHub's code view, VS Code's explorer): 260 px wide, the whole pane when narrow. */
 const treeColumnBase = {
   ...column,
@@ -595,9 +624,9 @@ const styles = {
   bar: css.class(bar),
   treeBar: css.class(bar),
   /** Back to the tree: only a narrow pane has one, the wide tree is always beside the file. */
-  back: css.class({ display: 'none', paneCompact: { display: 'inline-flex' } }),
+  back: css.class({ display: 'none', flex: 'none', paneCompact: { display: 'inline-flex' } }),
   /** The wide tree's toggle: a narrow pane has Back instead. */
-  treeToggle: css.class({ paneCompact: { display: 'none' } }),
+  treeToggle: css.class({ display: 'inline-flex', flex: 'none', paneCompact: { display: 'none' } }),
   crumbs: css.class({ display: 'flex', alignItems: 'center', flex: '1 1 0px', minWidth: 0, overflow: 'hidden', fontSize: 'md', whiteSpace: 'nowrap' }),
   crumb: css.class({
     flex: '0 1 auto',
@@ -651,57 +680,56 @@ const styles = {
   bannerText: css.class({ flex: '1 1 200px', minWidth: 0 }),
   bannerActions: css.class({ display: 'flex', alignItems: 'center', gap: 1 }),
   body: css.class({ position: 'relative', flex: '1 1 0px', minHeight: 0, overflow: 'auto', backgroundColor: 'bg' }),
-  code: css.class({ margin: 0, paddingBlock: 1, fontFamily: 'mono', fontSize: 'sm', lineHeight: 'code', minWidth: 'max-content' }),
+  code: css.class(codeBase),
   line: css.class({ display: 'flex', _hover: { backgroundColor: 'bg-hover' } }),
   lineSelected: css.class({ display: 'flex', backgroundColor: 'accent-subtle' }),
-  gutter: css.class({
-    position: 'relative',
-    flex: 'none',
-    width: '52px',
-    paddingRight: 2,
-    border: 0,
-    backgroundColor: 'transparent',
-    color: 'fg-subtle',
-    font: 'inherit',
-    lineHeight: 'inherit',
-    textAlign: 'end',
-    fontVariantNumeric: 'tabular-nums',
-    cursor: 'pointer',
-    userSelect: 'none',
-    _hover: { color: 'fg' },
-  }),
+  gutter: css.class(gutterBase, { backgroundColor: 'bg' }),
+  /** The sticky gutter takes its line's tint, so a selected or added line reads as one band. */
+  gutterSelected: css.class(gutterBase, { backgroundColor: 'accent-subtle' }),
+  gutterOnAdded: css.class(gutterBase, { backgroundColor: 'success-subtle' }),
   text: css.class({ whiteSpace: 'pre', paddingRight: 3 }),
+  /**
+   * GitHub's code view editor: a real text box laid exactly over the highlighted lines (same font, size, line height and
+   * left edge), its own text transparent and its caret and selection visible, so editing keeps the colours, the line
+   * numbers, the change marks and the find marks drawn under it.
+   */
   editor: css.class({
-    display: 'block',
+    position: 'absolute',
+    top: '8px',
+    bottom: '8px',
+    insetInlineStart: '52px',
+    insetInlineEnd: 0,
     boxSizing: 'border-box',
-    width: '100%',
-    height: '100%',
     margin: 0,
-    paddingBlock: 1,
-    paddingInline: 2,
+    padding: 0,
+    paddingInlineEnd: '24px',
     border: 0,
     resize: 'none',
-    backgroundColor: 'bg',
-    color: 'fg',
-    fontFamily: 'mono',
-    fontSize: 'sm',
-    lineHeight: 'code',
+    overflow: 'hidden',
+    backgroundColor: 'transparent',
+    color: 'transparent',
+    caretColor: 'fg',
+    font: 'inherit',
+    lineHeight: 'inherit',
     whiteSpace: 'pre',
-    tabSize: 2,
     _focusVisible: { outline: 'none' },
-    // 16 px on a phone, so focusing the text box does not zoom the page (iOS zooms anything smaller).
-    phone: { fontSize: 'base' },
   }),
+  /** Editing on a phone draws the code at 16 px, text box and lines alike, so focusing it does not zoom the page (iOS). */
+  codeEditing: css.class(codeBase, { position: 'relative', phone: { fontSize: 'base' } }),
   preview: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 2, padding: 3, minHeight: '100%' }),
   image: css.class({ maxWidth: '100%', maxHeight: '70vh', objectFit: 'contain' }),
   lineAdded: css.class({ display: 'flex', backgroundColor: 'success-subtle' }),
   lineDeleted: css.class({ display: 'flex', backgroundColor: 'danger-subtle', color: 'fg-muted', userSelect: 'none' }),
   gutterDeleted: css.class({
+    position: 'sticky',
+    insetInlineStart: 0,
+    zIndex: 1,
     flex: 'none',
     boxSizing: 'border-box',
     width: '52px',
     paddingRight: 2,
     color: 'danger-ink',
+    backgroundColor: 'danger-subtle',
     textAlign: 'end',
     fontVariantNumeric: 'tabular-nums',
   }),
@@ -972,55 +1000,90 @@ const deletedRows = (h: H, at: number, deleted: ReadonlyArray<DeletedLine>) =>
       ),
   )
 
+const editorRef = Html.ref('FilesEditor', 'textarea')
+
+/** The text box over the lines while editing: ⌘S saves, Esc leaves an unchanged edit, the panel's keys still answer. */
+const editorBox = (h: H, model: FilesModel) =>
+  h.textarea
+    .ref(editorRef)
+    .attr('data-files-editor', model.file)
+    .attr('aria-label', `Edit ${model.file}`)
+    .attr('spellcheck', 'false')
+    .attr('autocapitalize', 'off')
+    .attr('autocomplete', 'off')
+    .attr('wrap', 'off')
+    .class(styles.editor)
+    .disabled(model.saving)
+    .value(model.draft)
+    .on('input', ({ value }) => FilesMessage.TypedDraft({ value }))
+    .on(
+      'keydown',
+      payload => {
+        if ((payload.meta || payload.ctrl) && payload.key.toLowerCase() === 's') return FilesMessage.ClickedSave()
+        if (payload.key === 'Escape' && !payload.composing && !dirty(model)) return FilesMessage.ClickedCancel()
+        return panelKey(payload)
+      },
+      { preventDefault: true },
+    )
+
 const viewer = (h: H, model: FilesModel) => {
-  const lines = model.text.split('\n')
+  const shown = shownText(model)
+  const lines = shown.split('\n')
   if (lines.at(-1) === '' && lines.length > 1) lines.pop()
-  const found = model.findOpen ? matchesByLine(findMatches({ text: model.text, query: model.findQuery })) : new Map()
-  const change = changeOf(model)
+  const found = model.findOpen ? matchesByLine(findMatches({ text: shown, query: model.findQuery })) : new Map()
+  // A draft's lines have moved since the base was compared: the marks come back with the saved file.
+  const change = model.editing ? undefined : changeOf(model)
   const marks = change === undefined ? undefined : lineChanges(change.hunks)
   const inline = model.diff && marks !== undefined
   const drawn = lines.slice(0, drawnLines)
-  return h.div
-    .attr('data-files-viewer', model.file)
-    .attr('data-files-selected-line', String(model.line))
-    .attr('data-files-diff', String(inline))
-    .attr('role', 'region')
-    .attr('aria-label', model.file)
-    .class(styles.code)
-    .children(
-      ...drawn.flatMap((text, index) => {
-        const number = index + 1
-        const selected = number === model.line
-        const added = marks?.added.has(number) === true
-        const removedAbove = marks?.deletedBefore.get(number)
-        const row = h.div
-          .key(String(number))
-          .attr('data-files-line', String(number))
-          .attr('data-files-added', String(added))
-          .class(selected ? styles.lineSelected : inline && added ? styles.lineAdded : styles.line)
-        return [
-          ...(inline && removedAbove !== undefined ? deletedRows(h, number, removedAbove) : []),
-          (selected ? row.ref(lineRef) : row).children(
-            h.button
-              .attr('type', 'button')
-              .attr('aria-label', `Line ${number}`)
-              .class(classes(styles.gutter, added && styles.gutterAdded))
-              .on('click', FilesMessage.ClickedLine({ line: number }))
-              .children(
-                !inline && removedAbove !== undefined
-                  ? h.span.attr('data-files-removed-above', String(removedAbove.length)).attr('aria-hidden', 'true').class(styles.removedMark)
-                  : null,
-                String(number),
-              ),
-            h.span.class(styles.text).children(...lineText(h, text, model.highlighted?.[index], { ranges: found.get(number) ?? [], current: model.findIndex })),
-          ),
-        ]
-      }),
-      ...(inline ? deletedRows(h, drawn.length + 1, marks.deletedBefore.get(drawn.length + 1) ?? []) : []),
-      lines.length > drawnLines
-        ? h.p.class(styles.note).children(`${lines.length - drawnLines} more lines are not drawn: open the file in your editor.`)
-        : null,
-    )
+  return (
+    h.div
+      .attr('data-files-viewer', model.file)
+      .attr('data-files-selected-line', String(model.line))
+      .attr('data-files-diff', String(inline))
+      .attr('role', 'region')
+      .attr('aria-label', model.file)
+      // A tab stop, so the keyboard scrolls the code and the panel's ⌘P and ⌘F answer from it.
+      .attr('tabindex', '0')
+      .class(model.editing ? styles.codeEditing : styles.code)
+      .children(
+        model.editing ? editorBox(h, model) : null,
+        ...drawn.flatMap((text, index) => {
+          const number = index + 1
+          const selected = number === model.line
+          const added = marks?.added.has(number) === true
+          const removedAbove = marks?.deletedBefore.get(number)
+          const row = h.div
+            .key(String(number))
+            .attr('data-files-line', String(number))
+            .attr('data-files-added', String(added))
+            .class(selected ? styles.lineSelected : inline && added ? styles.lineAdded : styles.line)
+          return [
+            ...(inline && removedAbove !== undefined ? deletedRows(h, number, removedAbove) : []),
+            (selected ? row.ref(lineRef) : row).children(
+              h.button
+                .attr('type', 'button')
+                .attr('aria-label', `Line ${number}`)
+                .class(classes(selected ? styles.gutterSelected : inline && added ? styles.gutterOnAdded : styles.gutter, added && styles.gutterAdded))
+                .on('click', FilesMessage.ClickedLine({ line: number }))
+                .children(
+                  !inline && removedAbove !== undefined
+                    ? h.span.attr('data-files-removed-above', String(removedAbove.length)).attr('aria-hidden', 'true').class(styles.removedMark)
+                    : null,
+                  String(number),
+                ),
+              h.span
+                .class(styles.text)
+                .children(...lineText(h, text, model.highlighted?.[index], { ranges: found.get(number) ?? [], current: model.findIndex })),
+            ),
+          ]
+        }),
+        ...(inline ? deletedRows(h, drawn.length + 1, marks.deletedBefore.get(drawn.length + 1) ?? []) : []),
+        lines.length > drawnLines
+          ? h.p.class(styles.note).children(`${lines.length - drawnLines} more lines are not drawn: open the file in your editor.`)
+          : null,
+      )
+  )
 }
 
 const content = (h: H, model: FilesModel) => {
@@ -1041,20 +1104,7 @@ const content = (h: H, model: FilesModel) => {
         .class(styles.preview)
         .children(h.img.attr('data-files-image', model.file).attr('alt', model.file).attr('src', model.image).class(styles.image))
     case 'text':
-      return model.editing
-        ? h.textarea
-            .attr('data-files-editor', model.file)
-            .attr('aria-label', `Edit ${model.file}`)
-            .attr('spellcheck', 'false')
-            .attr('autocapitalize', 'off')
-            .class(styles.editor)
-            .disabled(model.saving)
-            .value(model.draft)
-            .on('input', ({ value }) => FilesMessage.TypedDraft({ value }))
-            .on('keydown', ({ key, meta, ctrl }) => ((meta || ctrl) && key.toLowerCase() === 's' ? FilesMessage.ClickedSave() : undefined), {
-              preventDefault: true,
-            })
-        : viewer(h, model)
+      return viewer(h, model)
   }
 }
 
@@ -1291,22 +1341,28 @@ const crumbs = (h: H, model: FilesModel) => {
 
 const fileBar = (h: H, model: FilesModel) =>
   h.div.class(classes(styles.bar, phoneTargets)).children(
-    h.button
-      .attr('type', 'button')
-      .attr('data-files-action', 'back')
-      .attr('aria-label', 'Back to the file tree')
-      .class(classes(buttonClasses.iconSm, styles.back))
-      .on('click', FilesMessage.ClickedBack())
-      .children(h.span.attr('aria-hidden', 'true').class(iconMasks.arrowLeft)),
-    h.button
-      .attr('type', 'button')
-      .attr('data-files-action', 'tree')
-      .attr('aria-label', model.showTree ? 'Hide the file tree' : 'Show the file tree')
-      .attr('data-tip', model.showTree ? 'Hide the file tree' : 'Show the file tree')
-      .attr('aria-pressed', String(model.showTree))
-      .class(classes(buttonClasses.iconSm, styles.treeToggle))
-      .on('click', FilesMessage.ClickedTree())
-      .children(h.span.attr('aria-hidden', 'true').class(iconMasks.sidebar)),
+    h.span
+      .class(styles.back)
+      .children(
+        h.button
+          .attr('type', 'button')
+          .attr('data-files-action', 'back')
+          .attr('aria-label', 'Back to the file tree')
+          .class(buttonClasses.iconSm)
+          .on('click', FilesMessage.ClickedBack())
+          .children(h.span.attr('aria-hidden', 'true').class(iconMasks.arrowLeft)),
+      ),
+    h.span.class(styles.treeToggle).children(
+      h.button
+        .attr('type', 'button')
+        .attr('data-files-action', 'tree')
+        .attr('aria-label', model.showTree ? 'Hide the file tree' : 'Show the file tree')
+        .attr('data-tip', model.showTree ? 'Hide the file tree' : 'Show the file tree')
+        .attr('aria-pressed', String(model.showTree))
+        .class(buttonClasses.iconSm)
+        .on('click', FilesMessage.ClickedTree())
+        .children(h.span.attr('aria-hidden', 'true').class(iconMasks.sidebar)),
+    ),
     crumbs(h, model),
     h.span.attr('role', 'status').attr('data-files-state', '').class(styles.meta).children(statusOf(model)),
     diffButton(h, model),
@@ -1592,13 +1648,22 @@ export const FilesNoDeps = FilesDef.make({
     OpenedImage: ($, { path, src, bytes }) => (path === $.model.file ? $.evolve({ doc: 'image', image: src, bytes, text: '', error: '' }) : $),
     OpenedBinary: ($, { path }) => (path === $.model.file ? $.evolve({ doc: 'binary', text: '', bytes: 0, error: '' }) : $),
     OpenFailed: ($, { path, message }) => (path === $.model.file ? $.evolve({ doc: 'failed', error: message }) : $),
-    ClickedEdit: $ => ($.model.doc === 'text' ? $.evolve({ editing: true, draft: $.model.text, notice: '' }) : $),
-    TypedDraft: ($, { value }) => $.evolve({ draft: value }),
+    ClickedEdit: $ =>
+      $.model.doc === 'text'
+        ? $.evolve({ editing: true, draft: $.model.text, notice: '' }).run(
+            HtmlCommand.focus(editorRef, () => FilesMessage.FocusedQuery(), { preventScroll: true }),
+          )
+        : $,
+    // The draft is coloured again as it changes; a line whose tokens no longer match stays plain until they come back.
+    TypedDraft: ($, { value }) => highlight($.evolve({ draft: value }), $.model.file, value),
     ClickedSave: $ =>
       !dirty($.model) || $.model.saving || $.model.conflict
         ? $
         : $.evolve({ saving: true, notice: '' }).run(SaveFile.make({ thread: $.model.thread, path: $.model.file, text: $.model.draft, overwrite: false })),
-    ClickedCancel: $ => $.evolve({ editing: false, draft: '', conflict: false, notice: '' }),
+    ClickedCancel: $ => {
+      const left = $.evolve({ editing: false, draft: '', conflict: false, notice: '' })
+      return $.model.draft === $.model.text ? left : highlight(left, $.model.file, $.model.text)
+    },
     Saved: ($, { path, text }) =>
       path === $.model.file
         ? highlight(
@@ -1616,7 +1681,7 @@ export const FilesNoDeps = FilesDef.make({
             text,
           )
         : $,
-    Highlighted: ($, { path, text, lines }) => (path === $.model.file && text === $.model.text ? $.evolve({ highlighted: lines }) : $),
+    Highlighted: ($, { path, text, lines }) => (path === $.model.file && text === shownText($.model) ? $.evolve({ highlighted: lines }) : $),
     SaveConflict: $ => $.evolve({ saving: false, conflict: true }),
     SaveFailed: ($, { message }) => $.evolve({ saving: false, notice: message }),
     ClickedReload: $ =>

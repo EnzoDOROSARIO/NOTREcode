@@ -100,8 +100,15 @@ const threadDiff = {
   },
 }
 
+/** Go to file's ranking for whatever is typed: the scene answers one list, best match first. */
+const mentions = {
+  operation: 'fs.mentions',
+  reply: { ok: true as const, output: { paths: ['src/upload.ts', 'test/upload.test.ts', 'src/upload-queue.ts'], total: 3, truncated: false } },
+}
+
 const opened = [
   list(root),
+  mentions,
   { operation: 'fs.readText', reply: { ok: true as const, output: { path: 'retry.ts', text, bytes: text.length, modifiedAt: 1_796_489_400_000 } } },
   threadDiff,
 ]
