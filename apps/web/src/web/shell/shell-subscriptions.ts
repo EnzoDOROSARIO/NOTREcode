@@ -155,9 +155,10 @@ const longPress = (registry: ShellRegistry): Stream.Stream<ShellMessage> =>
  * ⌘K / Ctrl-K anywhere, Mod+. on a list row a plugin's `RowKind` names, and Escape while an overlay or the phone drawer
  * is open: the keys the page answers outside a field's own. The drawer's Escape is here too: the focus may still be on
  * the button that opened it. `/` outside a field goes to the thread search (Linear's), and Alt+↑/↓ to the previous or
- * next thread (Slack's, VS Code's).
+ * next thread (Slack's, VS Code's). While the focused thread replays, `,` and `.` step its events and Escape goes back
+ * to live (`WebCommands.keys` decides which, from the frame).
  */
-const keys = (open: { readonly palette: boolean; readonly picker: boolean; readonly sidebar: boolean }, registry: ShellRegistry) =>
+const keys = (open: { readonly palette: boolean; readonly picker: boolean; readonly sidebar: boolean; readonly replay: boolean }, registry: ShellRegistry) =>
   Stream.fromEventListener<KeyboardEvent>(document, 'keydown').pipe(
     Stream.flatMap((event): Stream.Stream<ShellMessage> => {
       const plainMod = isMod(event) && !event.altKey && !event.shiftKey
@@ -191,6 +192,15 @@ const keys = (open: { readonly palette: boolean; readonly picker: boolean; reado
         event.preventDefault()
         return Stream.make(ShellMessage.PressedShortcut({ keys: `Alt+${event.key}`, from: '' }))
       }
+      // The scrubber's own range takes no text, so the step keys still answer while it has the focus.
+      const typing = editable(event.target) && !(event.target instanceof HTMLInputElement && event.target.type === 'range')
+      if (open.replay && (event.key === ',' || event.key === '.') && !isMod(event) && !event.altKey && !event.defaultPrevented && !typing) {
+        event.preventDefault()
+        return Stream.make(ShellMessage.PressedShortcut({ keys: event.key, from: '' }))
+      }
+      // Not cancelled: an open dialog still closes on its own Escape, and the binding holds only once no overlay is open.
+      if (open.replay && event.key === 'Escape' && !event.defaultPrevented && !typing)
+        return Stream.make(ShellMessage.PressedShortcut({ keys: 'Escape', from: '' }))
       // A plugin page command's own key (`PageCommand.keys`): only one the page does not keep and no other plugin claims.
       const chord = WebKeys.chordOf(event)
       if (chord !== undefined && !event.defaultPrevented && WebKeys.contributed(registry.pageCommands()).bindings.some(binding => binding.keys === chord)) {
@@ -401,13 +411,14 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
   const write = makePlaceWriter()
   let latest: ShellModel | undefined
   /** What the key listener reads at each press; the listener never restarts, so a key right after a close is kept. */
-  const overlays = { palette: false, picker: false, sidebar: false }
+  const overlays = { palette: false, picker: false, sidebar: false, replay: false }
 
   return (model: ShellModel): ReadonlyArray<Subscription.Subscription<ShellMessage, KernelClient>> => {
     latest = model
     overlays.palette = model.palette.open
     overlays.picker = model.picker.open
     overlays.sidebar = model.sidebarOpen
+    overlays.replay = (model.threads[model.currentPanel]?.threadView.scrub ?? null) !== null
     // The thread the chrome acts on, for the views that follow it (`FocusedThread`): focusing another kind keeps it.
     document.documentElement.setAttribute(focusedThreadAttribute, ShellRead.currentThreadId(model))
     const connected = model.status === 'connected'

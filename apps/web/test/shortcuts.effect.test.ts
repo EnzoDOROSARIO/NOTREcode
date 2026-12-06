@@ -31,6 +31,11 @@ const handlers: ReadonlyArray<{ readonly file: string; readonly binding: string;
   { file: 'shell/shell-subscriptions.ts', binding: '/', source: "event.key === '/' && !isMod(event) && !event.altKey && !editable(event.target)" },
   { file: 'shell/shell-subscriptions.ts', binding: 'Alt+ArrowUp', source: "(event.key === 'ArrowUp' || event.key === 'ArrowDown')" },
   { file: 'shell/shell-subscriptions.ts', binding: 'Alt+ArrowDown', source: "(event.key === 'ArrowUp' || event.key === 'ArrowDown')" },
+  // Replay's keys answer only while the focused thread replays: the listener sends them then, and the frame-scoped
+  // bindings in `WebCommands.keys` pick the command.
+  { file: 'shell/shell-subscriptions.ts', binding: ',', source: "open.replay && (event.key === ',' || event.key === '.')" },
+  { file: 'shell/shell-subscriptions.ts', binding: '.', source: "open.replay && (event.key === ',' || event.key === '.')" },
+  { file: 'shell/shell-subscriptions.ts', binding: 'Escape', source: "open.replay && event.key === 'Escape'" },
   // A sequence, not a chord: the two keys are read one after the other, so the row names the second key's table.
   { file: 'shell/key-sequence.ts', binding: 'G N', source: "sequenceKeys: ReadonlyArray<string> = ['N', 'S']" },
   { file: 'shell/key-sequence.ts', binding: 'G S', source: "sequenceKeys: ReadonlyArray<string> = ['N', 'S']" },
